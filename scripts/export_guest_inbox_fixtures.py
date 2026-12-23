@@ -220,7 +220,8 @@ def receipts_fixture() -> str:
         assert isinstance(value, capability.Refused | receipt.Unreachable)
         for state_name, state in [(None, None), *((n, s) for n, (_, s) in states.items())]:
             for local in COPIES:
-                for name in ("grant", answer):
+                # A stored revocation beside an answer that is not one.
+                for name in dict.fromkeys(("grant", answer, "revoked:removed")):
                     shown = receipt.refusal_receipt(
                         value, state, local_copy=local, next_attempt=attempts[name], **context
                     )

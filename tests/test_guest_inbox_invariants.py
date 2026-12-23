@@ -160,9 +160,10 @@ def test_the_generated_states_cover_every_state_and_close_cause() -> None:
 
 def _leaves_live(refused: Refused, attempt: IntentGrant | Refused) -> bool:
     ends = ("revoked", "key_mismatch", "attempt_closed", "not_uploading", "not_reserved")
-    if refused.reason in (*ends, "part_conflict"):
+    ends = (*ends, "part_conflict")
+    if refused.reason in ends:
         return False
-    return not (isinstance(attempt, Refused) and attempt.reason in ("revoked", "key_mismatch"))
+    return not (isinstance(attempt, Refused) and attempt.reason in ends)
 
 
 def test_i1_an_envelope_past_uploading_wins_over_every_refusal() -> None:
@@ -199,6 +200,8 @@ def test_i1_an_envelope_past_uploading_wins_over_every_refusal() -> None:
                         assert shown.hint != HINT_NEW_LINK
                         assert "send" not in shown.hint.lower()
                         assert temporary or shown.hint != HINT_WILL_RETRY
+                    elif isinstance(state, Uploading):
+                        assert shown.phase not in ("uploading", "paused")
                     if local == "present" and shown.phase not in ("uploading", "saved"):
                         assert shown.offers_local_save
 

@@ -2,6 +2,7 @@
 
 import { expect } from "vitest";
 import type { AttemptStore } from "../../record/inbox/attemptStore";
+import { endsAttempt } from "../../record/inbox/policy";
 import {
   COPY_WAITING_HOST,
   COPY_WITHDRAWN,
@@ -9,6 +10,8 @@ import {
   HINT_WILL_RETRY,
 } from "../../record/inbox/receipt";
 import type { Attempt } from "../../record/inbox/records";
+import { pastUploading } from "../../record/inbox/reduce";
+import { finalRefusal } from "../../record/inbox/renewal";
 import { ROOM_TONE_TAKE_INDEX } from "../../record/inbox/wire";
 import { keeperWavPath, roomToneWavPath } from "../../record/keeper/store";
 import { GUESTS, guestKey, takeKey } from "./modelPorts";
@@ -103,6 +106,27 @@ export async function checkRows(
         expect(
           next?.kind === "refused" && next.reason === "expired",
           "says an upload continues that was refused",
+        ).toBe(false);
+      }
+      /* A blocked tab shows what it last read, which may be behind, and with
+       * no lock and no channel another tab of this guest stores unheard. */
+      const behind =
+        !seen.locks &&
+        !seen.channel &&
+        live().filter((c) => c.guest === guest).length > 1;
+      const goesOn =
+        row.receipt.hint === HINT_UNREACHABLE ||
+        (row.receipt.phase === "uploading" && !snapshot.blocked);
+      const open = attempt && !pastUploading(attempt.last?.state ?? null);
+      if (goesOn && !behind && attempt && open) {
+        const next = attempt.last?.next;
+        /* A newer link can lift what an old link's answer says, not these. */
+        const lifts =
+          attempt.frozen.linkKey !== inForce?.key &&
+          !(next?.kind === "refused" && finalRefusal(next));
+        expect(
+          attempt.ended !== null || (!lifts && endsAttempt(next)),
+          "says an upload goes on that has been ended",
         ).toBe(false);
       }
       const path = pathOf(guest, row.takeIndex, row.segmentIndex);

@@ -237,6 +237,19 @@ const COMMANDS = [
  */
 const PINNED = [20261222, 353637753, -715243180];
 const asked = process.env.INBOX_MODEL_SEED;
+/*
+ * A day the random ones rarely draw: the link is revoked, `status` says so and
+ * the `intent` after it is lost. No answer has refused the upload itself.
+ */
+const REVOKED_UNHEARD = async (world: ModelWorld): Promise<void> => {
+  await world.capability(0, 0, "revoke");
+  await world.fault("intent", "before");
+  await world.record(0, 1, false);
+  await world.check();
+  /* The tab goes offline before it can ask again. */
+  await world.flip("online");
+  await world.check();
+};
 /* Undefined lets fast-check pick a seed; a failure prints it. */
 const SEEDS = asked ? [asked === "random" ? undefined : Number(asked)] : PINNED;
 const RUNS = Number(process.env.INBOX_MODEL_RUNS ?? (asked ? 300 : 120));
@@ -246,6 +259,21 @@ const TIMEOUT_MS = asked ? 900_000 : 300_000;
 describe("the guest inbox under random days", () => {
   beforeAll(() => queue.install());
   afterAll(() => queue.restore());
+
+  it.each([true, false])(
+    "keeps them for a revocation only status has named (locks %s)",
+    async (locks) => {
+      const world = await createModelWorld({ locks, channel: true });
+      try {
+        await world.begin();
+        await REVOKED_UNHEARD(world);
+        await world.finish();
+      } finally {
+        await world.stop();
+      }
+    },
+    TIMEOUT_MS,
+  );
 
   it.each(SEEDS)(
     "keeps its promises (seed %s)",

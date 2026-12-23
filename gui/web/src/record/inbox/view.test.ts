@@ -1,15 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { savedMacFor } from "./keys";
-import type { Refused, WireState } from "./policy";
+import { createMemory } from "./memory";
+import {
+  REASON_CLASS,
+  REFUSAL_REASONS,
+  REVOCATION_KINDS,
+  type ReceiptPhase,
+  type Refused,
+  type WireState,
+} from "./policy";
 import {
   COPY_WAITING_HOST,
   COPY_WITHDRAWN,
   HINT_ASK_HOST,
   HINT_NO_COPY,
+  HINT_SEND_AGAIN,
   HINT_UNREACHABLE,
   HINT_UNREACHABLE_KEEP,
 } from "./receipt";
 import type { Attempt, ItemStatus, LinkRecord, Withdrawal } from "./records";
+import { reduce } from "./reduce";
 import type { FileFact, FileProbe } from "./source";
 import { blockedItems, type InboxItem, itemsOf, type ViewWorld } from "./view";
 
@@ -307,5 +317,237 @@ describe("every row against every condition", () => {
       }
     }
     expect(Object.fromEntries(found)).toEqual({});
+  });
+});
+
+/* Every refusal against what its row promises, however and whenever it is read. */
+
+const ANSWERS: readonly Refused[] = REFUSAL_REASONS.flatMap((reason) =>
+  reason === "revoked"
+    ? REVOCATION_KINDS.map((kind) => refused(reason, kind))
+    : [refused(reason)],
+);
+
+/** The cause of each answer that says the upload will never be accepted. */
+const ENDINGS: { readonly [name: string]: ReceiptPhase } = {
+  "revoked:link": "not_accepted",
+  "revoked:removed": "not_accepted",
+  "revoked:tombstone": "not_accepted",
+  "revoked:consent": "not_agreed",
+  "revoked:guest_withdrew": "withdrawn",
+  "revoked:key_retired": "free_path",
+  key_mismatch: "free_path",
+  attempt_closed: "free_path",
+  not_uploading: "free_path",
+  not_reserved: "free_path",
+  part_conflict: "free_path",
+};
+/** Lasting refusals that a fresh header's answer also means for one reserved. */
+const ALSO_RESERVED = ["expired", "no_entitlement", "out_of_scope"];
+
+const STATES: { readonly [name: string]: WireState | null } = {
+  unreserved: null,
+  uploading,
+  staged: { kind: "staged" },
+  abandoned: closed("abandoned"),
+  damaged: closed("damaged"),
+  not_accepted: closed("refused", "participant_removed"),
+};
+const PAST: { readonly [name: string]: ReceiptPhase } = {
+  staged: "waiting_for_host",
+  abandoned: "free_path",
+  damaged: "damaged",
+  not_accepted: "not_accepted",
+};
+
+/**
+ * How the client came to hold an answer: named by a status reply, as the
+ * refusal of a call, or by a status reply after an earlier pause.
+ */
+const ARRIVALS = ["named", "refusal", "after_pause"] as const;
+
+type Stored = { attempt: Attempt; item: ItemStatus };
+
+/** What the reducer and the sending tab keep of the answer. */
+function store(
+  state: WireState | null,
+  answer: Refused,
+  arrival: (typeof ARRIVALS)[number],
+): Stored {
+  const reply =
+    arrival === "refusal"
+      ? { kind: "refused" as const, refused: answer }
+      : { kind: "ok" as const };
+  const attempt = reduce(attemptOf({ state: null }), {
+    type: "reply",
+    reply: { ...reply, snapshot: { attempt: "h", state, next: answer } },
+    linkSecret: LINK.linkSecret,
+    atMs: NOW,
+  });
+  if (arrival === "after_pause") {
+    return { attempt, item: { refused: refused("capacity") } };
+  }
+  const kept = arrival === "refusal" && REASON_CLASS[answer.reason] !== "ended";
+  return { attempt, item: kept ? { refused: answer } : {} };
+}
+
+/** What a new sending tab takes over from the last one. */
+function reloaded(item: ItemStatus): ItemStatus {
+  const memory = createMemory({ now: () => NOW } as never, () => 0);
+  memory.adopt({
+    silentSince: null,
+    answeredAtMs: null,
+    items: { h: item },
+    unusable: {},
+  });
+  return memory.status().items.h ?? {};
+}
+
+type Promise_ = {
+  state: string;
+  answer: Refused;
+  arrival: (typeof ARRIVALS)[number];
+  otherLink: boolean;
+};
+
+/** An earlier pause that nothing has lifted. */
+const paused = (state: string): ReceiptPhase =>
+  state === "uploading" ? "paused" : "free_path";
+
+/** The one phase of the row, or null when the upload simply goes on. */
+function promised(c: Promise_): ReceiptPhase | null {
+  const { state, answer, arrival, otherLink } = c;
+  const name = answer.revocation
+    ? `${answer.reason}:${answer.revocation}`
+    : answer.reason;
+  const past = PAST[state];
+  if (past) {
+    /* A closed upload that could go again reads a named revocation instead. */
+    const again = state === "abandoned" || state === "damaged";
+    const revocation =
+      answer.reason === "revoked" || answer.reason === "key_mismatch";
+    const final =
+      ["removed", "consent", "tombstone", "guest_withdrew"].includes(
+        answer.revocation ?? "",
+      ) || !otherLink;
+    return again && revocation && final ? (ENDINGS[name] ?? past) : past;
+  }
+  const reason = REASON_CLASS[answer.reason];
+  const ending = ENDINGS[name];
+  if (ending) {
+    /* An old link's answer says nothing about the newer one, so it goes on. */
+    const lifted =
+      arrival !== "refusal" &&
+      otherLink &&
+      !["removed", "consent", "tombstone", "guest_withdrew"].includes(
+        answer.revocation ?? "",
+      );
+    if (!lifted) return ending;
+    return arrival === "after_pause" ? paused(state) : null;
+  }
+  if (arrival === "after_pause") return paused(state);
+  if (reason === "temporary") return null;
+  if (arrival === "named" && otherLink) return null;
+  if (state === "unreserved") return "free_path";
+  if (arrival === "named" && !ALSO_RESERVED.includes(answer.reason)) {
+    return null;
+  }
+  return "paused";
+}
+
+function answeredRows(c: Promise_) {
+  const { attempt, item } = store(STATES[c.state] ?? null, c.answer, c.arrival);
+  const newer = { ...LINK, key: `${GUEST}/cap2/keys` };
+  const seen: { where: string; row: InboxItem | undefined }[] = [];
+  for (const reload of [false, true])
+    for (const net of NETS) {
+      const base = worldOf({
+        hostReachable: false,
+        net,
+        probe: "present",
+        record: "uploading",
+        withdrawal: "none",
+        unusable: false,
+      });
+      const kept = reload ? reloaded(item) : item;
+      const [row] = itemsOf({
+        ...base,
+        attempts: [attempt],
+        links: c.otherLink ? [LINK, newer] : [LINK],
+        linkInForce: c.otherLink ? newer : LINK,
+        status: { ...base.status, items: { h: kept } },
+      });
+      seen.push({ where: `${net}${reload ? " reloaded" : ""}`, row });
+    }
+  return seen;
+}
+
+function promises(): Promise_[] {
+  return Object.keys(STATES).flatMap((state) =>
+    ANSWERS.flatMap((answer) =>
+      ARRIVALS.flatMap((arrival) =>
+        /* Only a status reply can name an answer after a pause. */
+        [false, true].map((otherLink) => ({
+          state,
+          answer,
+          arrival,
+          otherLink,
+        })),
+      ),
+    ),
+  );
+}
+
+describe("every stored answer against what its row promises", () => {
+  it("names every ended reason and revocation kind", () => {
+    const ended = ANSWERS.filter((a) => REASON_CLASS[a.reason] === "ended");
+    expect(
+      ended.map((a) => [a.reason, a.revocation].filter(Boolean).join(":")),
+    ).toEqual(expect.arrayContaining(Object.keys(ENDINGS)));
+    expect(ended).toHaveLength(Object.keys(ENDINGS).length);
+  });
+
+  it("reads the same heard, silent, offline and after a reload", () => {
+    const wrong: string[] = [];
+    for (const c of promises()) {
+      const phase = promised(c);
+      const { state, answer, arrival, otherLink } = c;
+      const name = [
+        state,
+        answer.reason,
+        answer.revocation,
+        arrival,
+        otherLink ? "old link" : "own link",
+      ].join(" ");
+      for (const { where, row } of answeredRows(c)) {
+        if (!row) {
+          wrong.push(`${name} ${where}: no row`);
+          continue;
+        }
+        const { receipt } = row;
+        /* Nothing is reserved yet, so an answered broker reads as the free path. */
+        const asFreePath =
+          phase === null &&
+          state === "unreserved" &&
+          REASON_CLASS[answer.reason] === "temporary" &&
+          receipt.phase === "free_path";
+        if (asFreePath && where.startsWith("heard")) continue;
+        const goesOn =
+          receipt.phase === "uploading" || receipt.hint === HINT_UNREACHABLE;
+        if (phase === null) {
+          if (!goesOn) wrong.push(`${name} ${where}: ${receipt.text}`);
+          continue;
+        }
+        if (receipt.phase !== phase || goesOn) {
+          wrong.push(`${name} ${where}: ${receipt.phase} ${receipt.hint}`);
+        }
+        /* Only a closed or ended upload may be offered again. */
+        if (receipt.offersRetry) {
+          expect(receipt.hint).toBe(HINT_SEND_AGAIN);
+          expect(phase).not.toBe("paused");
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
   });
 });
