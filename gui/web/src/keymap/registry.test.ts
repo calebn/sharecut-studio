@@ -88,6 +88,53 @@ describe("keymap registry", () => {
     expect(ids).toContain("history.undo");
   });
 
+  it("gives each command one main row, and a laptop alias only beside it", () => {
+    const main = KEYMAP_COMMANDS.filter((c) => !c.laptopAlias).map((c) => c.id);
+    expect(new Set(main).size).toBe(main.length);
+    const aliases = KEYMAP_COMMANDS.filter((c) => c.laptopAlias);
+    expect(aliases.map((c) => c.id)).toEqual([
+      "navigation.goToStart",
+      "navigation.goToEnd",
+    ]);
+    for (const { id } of aliases) {
+      expect(main).toContain(id);
+      expect(keymapCommandById(id)?.laptopAlias, id).toBeUndefined();
+    }
+  });
+
+  it("shows Home and End, or the Command chords on a Mac", () => {
+    expect(displayShortcutFor("navigation.goToStart", false)).toBe("Home");
+    expect(displayShortcutFor("navigation.goToEnd", false)).toBe("End");
+    expect(displayShortcutFor("navigation.goToStart", true)).toBe("⌘←");
+    expect(titleWithShortcut("Go to end", "navigation.goToEnd", true)).toBe(
+      "Go to end (⌘→)",
+    );
+    expect(ariaKeyShortcutsFor("navigation.goToStart", false)).toBe("Home");
+    expect(ariaKeyShortcutsFor("navigation.goToEnd", true)).toBe(
+      "Meta+ArrowRight",
+    );
+  });
+
+  it("remaps the main key only and shows it, keeping the laptop chord", () => {
+    _resetKeymapOverridesForTests();
+    try {
+      setKeymapOverride("navigation.goToStart", ["Q"]);
+      const id = (event: Parameters<typeof keyEvent>[0]) =>
+        matchKeymapCommand(keyEvent(event))?.id;
+      expect(id({ key: "q", code: "KeyQ" })).toBe("navigation.goToStart");
+      expect(id({ key: "q", code: "KeyQ", metaKey: true })).toBeUndefined();
+      expect(id({ key: "Home", code: "Home" })).toBeUndefined();
+      expect(id({ key: "ArrowLeft", code: "ArrowLeft", metaKey: true })).toBe(
+        "navigation.goToStart",
+      );
+      for (const apple of [true, false]) {
+        expect(displayShortcutFor("navigation.goToStart", apple)).toBe("Q");
+      }
+    } finally {
+      _resetKeymapOverridesForTests();
+    }
+  });
+
   it("KEYMAP_CATEGORY_ORDER lists each category once, covers every command, and has no empty category", () => {
     expect(new Set(KEYMAP_CATEGORY_ORDER).size).toBe(
       KEYMAP_CATEGORY_ORDER.length,

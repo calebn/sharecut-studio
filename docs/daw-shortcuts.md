@@ -40,10 +40,10 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 | `Mod+Enter` | Take the hand-off (`stage.handoff`) | Prepare stage with an available hand-off (host) | Mod+Enter: the open stage's hand-off button, Prepare today |
 | `ArrowLeft` | Nudge playhead back (`navigation.nudgePlayheadBack`) | Always (when not typing in a field or on a focused Scrub field) | Shift for 5 seconds |
 | `ArrowRight` | Nudge playhead forward (`navigation.nudgePlayheadForward`) | Always (when not typing in a field or on a focused Scrub field) | Shift for 5 seconds |
-| `Mod+ArrowLeft` | Go to start (`navigation.goToStart`) | Always (when not typing in a field or on a focused Scrub field) | Mod+ArrowLeft: Home alias for laptops |
 | `Home` | Go to start (`navigation.goToStart`) | Always (when not typing in a field or on a focused Scrub field) | Also Mod+ArrowLeft (laptops without Home) |
-| `Mod+ArrowRight` | Go to end (`navigation.goToEnd`) | Always (when not typing in a field or on a focused Scrub field) | Mod+ArrowRight: End alias for laptops |
+| `Mod+ArrowLeft` | Go to start (`navigation.goToStart`) | Always (when not typing in a field or on a focused Scrub field) | Mod+ArrowLeft: Home alias for laptops |
 | `End` | Go to end (`navigation.goToEnd`) | Always (when not typing in a field or on a focused Scrub field) | Also Mod+ArrowRight (laptops without End) |
+| `Mod+ArrowRight` | Go to end (`navigation.goToEnd`) | Always (when not typing in a field or on a focused Scrub field) | Mod+ArrowRight: End alias for laptops |
 
 ## history
 
