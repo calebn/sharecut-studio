@@ -4,7 +4,9 @@ import type {
   VideoFolderDiscoveryResponse,
   VideoFolderPersonResponse,
 } from "../api";
+import type { FolderCamera } from "../hooks/videoIngestModel";
 import type { ProgramFramingView } from "../types/project.generated";
+import type { VideoIngestTrackOption } from "../video/videoIngestTracks";
 
 /** The words of the Cameras panel for a camera, its files and a scanned folder. */
 
@@ -99,35 +101,78 @@ export function vendorBadgeLabel(
   return VENDOR_LABELS[vendor] ?? "Generic";
 }
 
-export function buildCandidateGroups(person: VideoFolderPersonResponse) {
-  if (person.chapter_groups.length > 0) {
-    const groups = person.chapter_groups.map((g, idx) => ({
-      key: `${g.group_key}:${g.file_paths.join("|")}:${idx}`,
-      label: `${g.camera_family}: ${g.file_paths.join(", ")}`,
-      paths: g.file_paths,
-      actionLabel: `Use ${person.speaker_label} group ${idx + 1} for import`,
-    }));
-    if (groups.length < 2) return groups;
-    const all = {
-      key: "all",
-      label:
-        "All of them as one camera, for a recording that was stopped and started again",
-      paths: groups.flatMap((group) => group.paths),
-      actionLabel: `Use all of ${person.speaker_label} for import`,
-    };
-    return [...groups, all];
-  }
-  if (person.video_paths.length > 0) {
-    return [
-      {
-        key: `video:${person.speaker_label}`,
-        label: `video: ${person.video_paths.join(", ")}`,
-        paths: person.video_paths,
-        actionLabel: `Use ${person.speaker_label} for import`,
-      },
-    ];
-  }
-  return [];
+const fileKey = (path: string, size: number) =>
+  `${path.split(/[\\/]/).at(-1)}:${size}`;
+
+/** Tells, by name and size, whether a file of a scanned folder is in a camera of the show. */
+export function filesInShow(
+  cameras: readonly VideoCameraResponse[],
+): (path: string, size: number) => boolean {
+  const held = new Set(
+    cameras.flatMap((camera) =>
+      camera.media.map((media) =>
+        fileKey(media.label ?? "", media.size_bytes ?? -1),
+      ),
+    ),
+  );
+  return (path, size) => held.has(fileKey(path, size));
+}
+
+/** The recordings of a person, each to be used for an import, and all of them as one camera. */
+export function buildCandidateGroups(
+  person: VideoFolderPersonResponse,
+  inShow: ReturnType<typeof filesInShow>,
+) {
+  const several = person.chapter_groups.length > 1;
+  const groups = person.chapter_groups.map((g, idx) => ({
+    key: `${g.group_key}:${g.file_paths.join("|")}:${idx}`,
+    label: `${g.camera_family}: ${g.file_paths.join(", ")}`,
+    paths: g.file_paths,
+    actionLabel: `Use ${person.speaker_label} group ${idx + 1} for import`,
+    inShow: g.file_paths.every((path, at) =>
+      inShow(path, g.file_sizes[at] ?? -1),
+    ),
+  }));
+  if (!several || groups.some((group) => group.inShow)) return groups;
+  const all = {
+    key: "all",
+    label:
+      "All of them as one camera, for a recording that was stopped and started again",
+    paths: groups.flatMap((group) => group.paths),
+    actionLabel: `Use all of ${person.speaker_label} for import`,
+    inShow: false,
+  };
+  return [...groups, all];
+}
+
+/**
+ * The people of a scanned folder whose camera needs no choice: one recording that isn't in
+ * the show yet, and a track of their own to follow.
+ */
+export function folderCameras(
+  people: readonly VideoFolderPersonResponse[],
+  cameras: readonly VideoCameraResponse[],
+  tracks: readonly VideoIngestTrackOption[],
+): readonly FolderCamera[] {
+  const inShow = filesInShow(cameras);
+  const withVideo = people.filter((person) => person.chapter_groups.length > 0);
+  return withVideo.flatMap((person) => {
+    const [only, ...more] = buildCandidateGroups(person, inShow);
+    const track = tracks.find(({ id }) => id === person.suggested_track_id);
+    // Two people can match one track, one by its speaker and one by its label.
+    const shared = withVideo.some(
+      (other) => other !== person && other.suggested_track_id === track?.id,
+    );
+    return only && more.length === 0 && track && !shared && !only.inShow
+      ? [
+          {
+            sourcePaths: only.paths,
+            label: person.speaker_label,
+            followsTrackId: track.id,
+          },
+        ]
+      : [];
+  });
 }
 
 /** *text*, one path a line, with the *paths* that it doesn't have yet. */

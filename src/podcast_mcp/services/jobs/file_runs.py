@@ -109,3 +109,20 @@ def run_video_sync(job: Job) -> FileRun:
     with job._lock:
         job.message = None  # the last file's, or a cancel that came too late
     return "Cameras listened to", dict(result.to_dict())
+
+
+def run_video_import(job: Job) -> FileRun:
+    from podcast_mcp.services.media import import_cameras
+
+    result = import_cameras(
+        job.project_path, cancel_check=lambda: job.cancel_requested, **(job.config or {})
+    )
+    with job._lock:
+        job.message = None  # the last file's, or a cancel that came too late
+    asked = len(result.imported) + len(result.present) + len(result.refused)
+    said = (
+        f"{len(result.refused)} of {asked} cameras couldn't be imported"
+        if result.refused
+        else "Cameras imported"
+    )
+    return said, dict(result.to_dict())

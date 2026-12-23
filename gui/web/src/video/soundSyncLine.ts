@@ -1,4 +1,4 @@
-import type { CameraSoundSyncResult } from "../api";
+import type { CameraSoundSyncResult, CamerasImportResult } from "../api";
 
 const names = new Intl.ListFormat("en", { type: "conjunction" });
 
@@ -22,4 +22,24 @@ export function soundSyncLine(result: CameraSoundSyncResult): string {
     );
   }
   return lines.join(" ") || "Every camera is already in sync.";
+}
+
+/** What came of the cameras of a folder. */
+export function camerasImportLine(result: CamerasImportResult): string {
+  const { imported, present, refused } = result;
+  const listened =
+    result.synced.length + result.not_heard.length + result.missing.length > 0;
+  return [
+    imported.length > 0 && `Imported ${names.format(imported)}.`,
+    present.length > 0 &&
+      `${names.format(present)} ${present.length === 1 ? "was" : "were"} in the show already.`,
+    ...refused.map(
+      ({ label, reason }) => `${label} wasn't imported: ${reason}`,
+    ),
+    listened && soundSyncLine(result),
+    result.sync_failed &&
+      "ShareCut couldn't line them up. Press Sync all cameras to try again.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }

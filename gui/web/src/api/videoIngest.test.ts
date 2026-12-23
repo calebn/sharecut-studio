@@ -11,10 +11,12 @@ import {
   discoverVideoCameraFolder,
   importVideoCameras,
   parseCameraSoundSync,
+  parseCamerasImport,
   pickVideoPaths,
   planVideoImport,
   relinkVideoCamera,
   removeVideoCamera,
+  startVideoImport,
   startVideoSync,
   syncVideoCameras,
 } from "./videoIngest";
@@ -300,6 +302,49 @@ describe("videoIngest API adapter", () => {
         folderPath: "imports/riverside",
       }),
     ).rejects.toThrow(/unreadable/);
+  });
+
+  it("starts the import of several people and reads what came of it", async () => {
+    const spy = reply({
+      job_id: "i1",
+      job: pipelineJobSnapshot({ id: "i1", kind: "video_import" }),
+    });
+    await expect(
+      startVideoImport({
+        projectPath: PROJECT_PATH,
+        cameras: [
+          { sourcePaths: ["zoom/a.mp4"], label: "Ann", followsTrackId: "t1" },
+        ],
+        storageMode: "copy",
+        lipOffsetMs: 5,
+      }),
+    ).resolves.toMatchObject({ kind: "video_import" });
+    const [url, init] = spy.mock.calls[0]!;
+    expect(url as string).toBe(`/api/video/cameras/import/run?${PATH_QUERY}`);
+    expect(JSON.parse(init?.body as string)).toEqual({
+      cameras: [
+        { source_paths: ["zoom/a.mp4"], label: "Ann", follows_track_id: "t1" },
+      ],
+      storage_mode: "copy",
+      lip_offset_ms: 5,
+    });
+
+    const result = {
+      imported: ["Ann"],
+      present: [],
+      refused: [{ label: "Bob", reason: "The disk is full." }],
+      synced: ["Ann"],
+      not_heard: [],
+      missing: [],
+      sync_failed: false,
+    };
+    expect(parseCamerasImport(result)).toEqual(result);
+    expect(() =>
+      parseCamerasImport({ ...result, refused: [{ label: "Bob" }] }),
+    ).toThrow(/unreadable/);
+    expect(() => parseCamerasImport({ ...result, present: undefined })).toThrow(
+      /unreadable/,
+    );
   });
 
   it("asks for files or a folder in the computer's own window", async () => {

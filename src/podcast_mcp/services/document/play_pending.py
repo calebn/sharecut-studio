@@ -75,9 +75,9 @@ log = logging.getLogger(__name__)
 WARM_FLOOR_WORKERS = 3
 
 # The pad range the GUI routes validate against, from the one place the service validates it.
-PENDING_PREVIEW_PAD_DEFAULT_SEC = DEFAULT_PAD_SEC
-PENDING_PREVIEW_PAD_MIN_SEC = MIN_PAD_SEC
-PENDING_PREVIEW_PAD_MAX_SEC = MAX_PAD_SEC
+PENDING_PREVIEW_PAD_DEFAULT_SEC: float = DEFAULT_PAD_SEC
+PENDING_PREVIEW_PAD_MIN_SEC: float = MIN_PAD_SEC
+PENDING_PREVIEW_PAD_MAX_SEC: float = MAX_PAD_SEC
 
 
 # Pending-preview sides each mode renders.

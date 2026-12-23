@@ -3932,6 +3932,7 @@ export interface SlotJobSnapshot {
     | "video_export"
     | "video_collect"
     | "video_sync"
+    | "video_import"
     | "debleed"
     | "agent";
   label: string | null;
@@ -4570,6 +4571,7 @@ export interface VideoChapterGroupResponse {
   group_key: string;
   camera_family: "gopro" | "chapter_suffix" | "single";
   file_paths: Array<string>;
+  file_sizes: Array<number>;
 }
 
 export interface VideoCollectCountsResponse {
@@ -5117,6 +5119,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/cameras/collect/run": ExportJobStartedResponse;
   readonly "POST /api/video/cameras/discover-folder": VideoFolderDiscoveryResponse;
   readonly "POST /api/video/cameras/import": VideoCameraImportResponse;
+  readonly "POST /api/video/cameras/import/run": ExportJobStartedResponse;
   readonly "POST /api/video/cameras/pick":
     | VideoPickSelectedResponse
     | ProjectPickCancelledResponse

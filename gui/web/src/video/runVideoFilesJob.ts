@@ -1,10 +1,14 @@
 import {
   type CameraSoundSyncResult,
+  type CamerasImportResult,
   parseCameraSoundSync,
+  parseCamerasImport,
   parseVideoCollectCounts,
   type StartVideoCollectOptions,
+  type StartVideoImportOptions,
   type StartVideoSyncOptions,
   startVideoCollect,
+  startVideoImport,
   startVideoSync,
   type VideoCollectCountsResponse,
 } from "../api";
@@ -18,7 +22,7 @@ const TIMEOUT_MS = 24 * 60 * 60 * 1000;
 /** Follows a job on the camera files until it ends, also after the panel that started it closed. */
 async function runVideoFilesJob<T>(
   projectPath: string,
-  kind: "video_collect" | "video_sync",
+  kind: "video_collect" | "video_sync" | "video_import",
   failLabel: string,
   start: (signal: AbortSignal) => Promise<PipelineJobSnapshot>,
   parse: (result: unknown) => T,
@@ -51,6 +55,21 @@ export function runVideoCollect(
     "Collect media failed.",
     (signal) => startVideoCollect({ ...options, signal }),
     parseVideoCollectCounts,
+    summarize,
+  );
+}
+
+/** Imports a camera for each person. *summarize* says what came of them. */
+export function runVideoImport(
+  options: Omit<StartVideoImportOptions, "signal">,
+  summarize: (result: CamerasImportResult) => string,
+): Promise<CamerasImportResult> {
+  return runVideoFilesJob(
+    options.projectPath,
+    "video_import",
+    "Camera import failed.",
+    (signal) => startVideoImport({ ...options, signal }),
+    parseCamerasImport,
     summarize,
   );
 }

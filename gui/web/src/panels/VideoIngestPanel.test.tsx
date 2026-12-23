@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -7,10 +14,12 @@ import {
   fetchVideoCameras,
   followJobToOk,
   importVideoCameras,
+  JobCancelledError,
   pickVideoPaths,
   planVideoImport,
   relinkVideoCamera,
   removeVideoCamera,
+  startVideoImport,
   startVideoSync,
   syncVideoCameras,
   type VideoCamerasSnapshot,
@@ -35,6 +44,7 @@ import {
 } from "../test/videoIngestFixtures";
 import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
 import { showEpisode } from "../test/videoReframeFixtures";
+import type { PipelineJobSnapshot } from "../types/pipeline";
 import { VideoIngestPanel } from "./VideoIngestPanel";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -47,6 +57,7 @@ vi.mock("../api", async (importOriginal) => ({
   relinkVideoCamera: vi.fn(),
   removeVideoCamera: vi.fn(),
   syncVideoCameras: vi.fn(),
+  startVideoImport: vi.fn(),
   startVideoSync: vi.fn(),
   followJobToOk: vi.fn(),
   cancelPipelineRun: vi.fn(),
@@ -812,11 +823,13 @@ describe("VideoIngestPanel", () => {
                     "imports/riverside/GH01.MP4",
                     "imports/riverside/GH02.MP4",
                   ],
+                  file_sizes: [1, 2],
                 },
                 {
                   group_key: "gopro:alice",
                   camera_family: "gopro",
                   file_paths: ["imports/riverside/take2/GH01.MP4"],
+                  file_sizes: [3],
                 },
               ],
               suggested_track_id: "track-alice",
@@ -1079,6 +1092,224 @@ describe("VideoIngestPanel", () => {
       "true",
     );
     expect(screen.getByRole("button", { name: "Import camera" })).toBeEnabled();
+  });
+
+  function scannedPeople() {
+    const person = (name: string, track: string | null, files = 1) => {
+      const paths = Array.from(
+        { length: files },
+        (_, take) => `zoom/${name}-${take}.mp4`,
+      );
+      return {
+        speaker_label: name,
+        audio_paths: [`zoom/${name}.wav`],
+        video_paths: paths,
+        chapter_groups: paths.map((path) => ({
+          group_key: path,
+          camera_family: "single" as const,
+          file_paths: [path],
+          file_sizes: [1000],
+        })),
+        suggested_track_id: track,
+      };
+    };
+    return videoFolderDiscoveryResult({
+      people: [
+        person("Ann", "t-ann"),
+        person("Bob", "t-bob"),
+        person("Cy", "t-cy", 2),
+        person("Dee", null),
+      ],
+    });
+  }
+
+  async function checkEveryone(plan = videoImportPlan({ same_time: true })) {
+    useDawStore.getState().hydrate(
+      PROJECT_PATH,
+      minimalProject({
+        tracks: ["ann", "bob", "cy"].map((id) =>
+          sampleTrack({ id: `t-${id}`, label: id }),
+        ),
+      }),
+    );
+    useDawStore.setState({ guestMode: null });
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: false,
+      cameras: [],
+    });
+    vi.mocked(discoverVideoCameraFolder).mockResolvedValue(scannedPeople());
+    vi.mocked(planVideoImport).mockResolvedValue(plan);
+    const user = userEvent.setup();
+    renderPanel();
+    await user.type(await screen.findByLabelText("Vendor folder"), "zoom");
+    await user.click(screen.getByRole("button", { name: "Scan folder" }));
+    // Cy has two recordings and nobody knows whose Dee is, so those two are the host's to place.
+    expect(
+      await screen.findByText(
+        "Ann, Bob: one camera each, following their own track.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Import 2 cameras" }));
+    const card = await screen.findByRole("group", {
+      name: "Check before import",
+    });
+    expect(planVideoImport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourcePaths: ["zoom/Ann-0.mp4", "zoom/Bob-0.mp4"],
+        cameraId: "",
+      }),
+    );
+    expect(card).toHaveTextContent("Each person gets a camera of their own.");
+    expect(card).not.toHaveTextContent("recorded at the same time");
+    return { user, card };
+  }
+
+  it("imports the cameras of everyone in a scanned folder at once, as a job", async () => {
+    const { user, card } = await checkEveryone();
+    vi.mocked(startVideoImport).mockResolvedValue(
+      pipelineJobSnapshot({ id: "i1", kind: "video_import" }),
+    );
+    vi.mocked(followJobToOk).mockResolvedValue(
+      pipelineJobSnapshot({
+        id: "i1",
+        kind: "video_import",
+        status: "ok",
+        result: {
+          imported: ["Ann"],
+          present: [],
+          refused: [{ label: "Bob", reason: "The disk is full." }],
+          synced: ["Ann"],
+          not_heard: [],
+          missing: [],
+          sync_failed: false,
+        },
+      }),
+    );
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam1",
+          label: "Ann",
+          media: [videoCameraMedia({ label: "Ann-0.mp4", size_bytes: 1000 })],
+        }),
+      ],
+    });
+    // One button at a time starts it.
+    await user.click(screen.getByRole("button", { name: "Import 2 cameras" }));
+    expect(
+      await screen.findByText(
+        "Imported Ann. Bob wasn't imported: The disk is full. Ann is in sync.",
+      ),
+    ).toBeInTheDocument();
+    expect(vi.mocked(startVideoImport).mock.calls[0]![0]).toMatchObject({
+      cameras: [
+        {
+          label: "Ann",
+          followsTrackId: "t-ann",
+          sourcePaths: ["zoom/Ann-0.mp4"],
+        },
+        {
+          label: "Bob",
+          followsTrackId: "t-bob",
+          sourcePaths: ["zoom/Bob-0.mp4"],
+        },
+      ],
+      storageMode: "auto",
+      lipOffsetMs: 0,
+    });
+    expect(card).not.toBeInTheDocument();
+    // Ann is done, and Bob alone is left to use for an import.
+    expect(screen.getByText("In the show")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Use Ann group 1 for import" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Use Bob group 1 for import" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Import 2 cameras" }),
+    ).toBeNull();
+  });
+
+  async function runEveryone() {
+    const { user } = await checkEveryone();
+    vi.mocked(startVideoImport).mockResolvedValue(
+      pipelineJobSnapshot({ id: "i1", kind: "video_import" }),
+    );
+    const job: { signal?: AbortSignal } = {};
+    const ended = deferredPromise<PipelineJobSnapshot>();
+    vi.mocked(followJobToOk).mockImplementation((_job, _label, options) => {
+      job.signal = options?.signal;
+      return ended.promise;
+    });
+    await user.click(screen.getByRole("button", { name: "Import 2 cameras" }));
+    await waitFor(() => expect(followJobToOk).toHaveBeenCalled());
+    return { job, ended };
+  }
+
+  it("goes on with an import after the tab was left", async () => {
+    const { job } = await runEveryone();
+    cleanup();
+    expect(job.signal?.aborted).toBe(false);
+  });
+
+  it("says that a cancel keeps the cameras that are in", async () => {
+    const { ended } = await runEveryone();
+    act(() =>
+      ended.reject(new JobCancelledError(pipelineJobSnapshot(), "Cancelled")),
+    );
+    expect(
+      await screen.findByText(
+        "Cancelled. The cameras that were imported stay in the show.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("offers the others when one person's file is bad", async () => {
+    const { user } = await checkEveryone(
+      videoImportPlan({
+        ready: false,
+        files: [
+          videoImportPlan().files[0]!,
+          { ...videoImportPlan().files[0]!, refusal: "It is damaged." },
+        ],
+      }),
+    );
+    vi.mocked(startVideoImport).mockRejectedValue(new Error("Busy"));
+    await user.click(screen.getByRole("button", { name: "Import the others" }));
+    expect(await screen.findByText("Busy")).toBeInTheDocument();
+    // It never started, so the check stays for another try.
+    expect(
+      screen.getByRole("button", { name: "Import the others" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the import that runs, and leaves out a person whose track is gone", async () => {
+    await checkEveryone();
+    act(() =>
+      useDawStore.setState({
+        videoJob: pipelineJobSnapshot({
+          id: "i1",
+          kind: "video_import",
+          status: "running",
+          project_path: PROJECT_PATH,
+          message: "Importing Ann, 1 of 2",
+        }),
+      }),
+    );
+    expect(screen.getByText("Adding cameras")).toBeInTheDocument();
+    expect(screen.getByText(/Importing Ann, 1 of 2/)).toBeInTheDocument();
+    act(() => {
+      useDawStore.setState({ videoJob: null });
+      useDawStore.getState().hydrate(
+        PROJECT_PATH,
+        minimalProject({
+          tracks: [sampleTrack({ id: "t-ann", label: "ann" })],
+        }),
+      );
+    });
+    expect(screen.queryByText(/one camera each/)).toBeNull();
   });
 
   it("can't import a camera into a show without a person to follow", async () => {

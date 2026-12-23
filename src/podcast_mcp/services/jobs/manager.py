@@ -306,6 +306,10 @@ class JobManager:
         """Line cameras up with the sound they follow; *cfg* is for ``sync_cameras_from_sound``."""
         return self._spawn(project_path, kind="video_sync", label="Sync cameras", config=cfg)
 
+    def start_video_import(self, project_path: Path, cfg: dict[str, Any]) -> Job:
+        """Import a camera for each person; *cfg* is for ``import_cameras``."""
+        return self._spawn(project_path, kind="video_import", label="Import cameras", config=cfg)
+
     def start_held_run(self, project_path: Path, cfg: HeldRunConfig) -> Job:
         return self._spawn(project_path, kind="debleed", label=cfg.label, config=asdict(cfg))
 

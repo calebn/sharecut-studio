@@ -427,7 +427,18 @@ typed. A folder outside the project is scanned only for a host at that computer;
 listed with their whole paths, as an import takes them. A folder in it that may not be read is
 skipped.
 
-A camera follows one person's track, picked under **Follows**.
+A camera follows one person's track, picked under **Follows**. A scanned folder names the track of
+each person whose name matches one. **Import 3 cameras** takes everyone at once who has one
+recording and a track of their own: one check of all their files, then a job
+(`POST /api/video/cameras/import/run`, `services/media/camera_batch_import.py`) that imports a
+camera for each and lines them up by sound. It goes on when the tab is left. Each camera is an undo
+step of its own, so one that fails, or a Cancel, leaves the others in the show. The files are
+copied before the project is held, so the show can be edited meanwhile
+(`services/media/_camera_files.py`); moving or duplicating it waits. A file that can't be read
+(`source_unreadable`) or is still being copied (`source_changed`) stays out. A file that a camera
+of the show already has is not imported again; the scan marks it **In the show**, by name and size.
+A person with several recordings, or without a track of that name, is placed with **Use for
+import**, since those can be one camera or two.
 
 ### Checking an import
 
@@ -1248,8 +1259,9 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `GET` | `/api/video/assets/{quick_fp}/{asset_path:path}` | `media_host_gate` | `video_proxies:video_asset` |
 | `HEAD` | `/api/video/assets/{quick_fp}/{asset_path:path}` | `media_host_gate` | `video_proxies:video_asset` |
 | `GET` | `/api/video/cameras` | `host_gate` | `video_ingest:video_cameras_list` |
-| `POST` | `/api/video/cameras/discover-folder` | `host_gate` | `video_ingest:video_cameras_discover_folder` |
-| `POST` | `/api/video/cameras/pick` | `host_gate` | `video_ingest:video_cameras_pick` |
+| `POST` | `/api/video/cameras/discover-folder` | `host_gate` | `video_folders:video_cameras_discover_folder` |
+| `POST` | `/api/video/cameras/pick` | `host_gate` | `video_folders:video_cameras_pick` |
+| `POST` | `/api/video/cameras/import/run` | `host_gate` | `video_folders:video_cameras_import_run` |
 | `POST` | `/api/video/cameras/preflight` | `host_gate` | `video_ingest:video_cameras_preflight` |
 | `POST` | `/api/video/cameras/import` | `host_gate` | `video_ingest:video_cameras_import` |
 | `POST` | `/api/video/cameras/sync` | `host_gate` | `video_ingest:video_cameras_sync` |

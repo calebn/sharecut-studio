@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { pickVideoPaths } from "../api";
+import { useProjectMutation } from "../hooks/useProjectMutation";
 import { useModels } from "../models";
 import { Button, InlineError } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
-import { errorMessage } from "../utils/apiError";
 import { useStableCallback } from "../utils/useStableCallback";
 
 const NO_WINDOW = "The file window didn't open. Type the path instead.";
@@ -17,18 +17,20 @@ export function PickPathsButton({
   what,
   label,
   busy,
+  scansNext = false,
   onPicked,
 }: {
   readonly what: "files" | "folder";
   readonly label: string;
   readonly busy: boolean;
+  /** The answer starts a scan, which disables the button for a while. */
+  readonly scansNext?: boolean;
   readonly onPicked: (paths: readonly string[]) => void;
 }) {
   const { canPickFolder } = useModels();
-  const [open, setOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy: open, error, setError, run } = useProjectMutation();
   const button = useRef<HTMLButtonElement>(null);
-  // A folder is scanned next, which disables the button and drops the keyboard.
+  // A disabled button drops the keyboard.
   const returnFocus = useRef(false);
   useEffect(() => {
     if (busy || !returnFocus.current) return;
@@ -50,23 +52,13 @@ export function PickPathsButton({
   const pick = async () => {
     // Disabling the button instead would drop the keyboard's place.
     if (open) return;
-    setOpen(true);
-    setError(null);
-    try {
-      const answer = await pickVideoPaths(what);
-      if (!mounted.current) return;
-      if ("paths" in answer) {
-        returnFocus.current =
-          what === "folder" && document.activeElement === button.current;
-        picked(answer.paths);
-      } else if ("unavailable" in answer) setError(NO_WINDOW);
-    } catch (failure) {
-      if (mounted.current) {
-        setError(errorMessage(failure, "The file window didn't open."));
-      }
-    } finally {
-      if (mounted.current) setOpen(false);
-    }
+    const answer = await run(() => pickVideoPaths(what));
+    if (!answer || !mounted.current) return;
+    if ("paths" in answer) {
+      returnFocus.current =
+        scansNext && document.activeElement === button.current;
+      picked(answer.paths);
+    } else if ("unavailable" in answer) setError(NO_WINDOW);
   };
 
   if (!canPickFolder) return null;

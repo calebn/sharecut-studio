@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { VideoStorageMode } from "../api";
 import { JobProgressRow } from "../feedback/JobProgressRow";
-import { useVideoIngest, type VideoIngestModel } from "../hooks/useVideoIngest";
+import { useVideoIngest } from "../hooks/useVideoIngest";
+import type { VideoIngestModel } from "../hooks/videoIngestModel";
 import { useDaw } from "../state/useDaw";
 import {
   Button,
@@ -26,6 +27,8 @@ import {
   addPaths,
   buildCandidateGroups,
   cameraName,
+  filesInShow,
+  folderCameras,
   framingBadgeLabel,
   mediaSummary,
   rotationBadgeLabel,
@@ -66,17 +69,15 @@ function VideoIngestPanelView({
   // next project's panel busy.
   const [collectingPath, setCollectingPath] = useState<string | null>(null);
   const collecting = collectingPath === projectPath;
-  const syncJob = useRunningVideoJob(
-    "video_sync",
-    projectPath,
-    () => void ingest.reload(),
-  );
+  const reload = () => void ingest.reload();
+  const syncJob = useRunningVideoJob("video_sync", projectPath, reload);
+  const importJob = useRunningVideoJob("video_import", projectPath, reload);
+  const job = importJob ?? syncJob;
   const [cancelFailed, setCancelFailed] = useState<{
     readonly jobId: string;
     readonly message: string;
   } | null>(null);
-  const model =
-    collecting || syncJob !== null ? { ...ingest, busy: true } : ingest;
+  const model = collecting || job !== null ? { ...ingest, busy: true } : ingest;
   const folderPathId = useId();
   const searchRootsId = useId();
   const sourcePathsId = useId();
@@ -89,8 +90,14 @@ function VideoIngestPanelView({
   const hasCameras = model.cameras.length > 0;
   const hasVideoCandidates =
     model.folderDiscovery?.people.some(
-      (person) => buildCandidateGroups(person).length > 0,
+      (person) => person.chapter_groups.length > 0,
     ) ?? false;
+  const everyone = folderCameras(
+    model.folderDiscovery?.people ?? [],
+    model.cameras,
+    trackOptions,
+  );
+  const inShow = filesInShow(model.cameras);
   const addTo = model.cameras.find(
     (camera) => camera.camera_id === model.importDraft.cameraId,
   );
@@ -194,13 +201,14 @@ function VideoIngestPanelView({
         </div>
       </div>
 
-      {syncJob ? (
+      {job ? (
         <JobProgressRow
-          title="Finding where the cameras fit"
-          job={syncJob}
+          title={importJob ? "Adding cameras" : "Finding where the cameras fit"}
+          job={job}
+          startingCopy="Starting…"
           cancellingCopy="Cancelling…"
           onCancelFailed={(message) =>
-            setCancelFailed({ jobId: syncJob.id, message })
+            setCancelFailed({ jobId: job.id, message })
           }
         />
       ) : null}
@@ -356,7 +364,7 @@ function VideoIngestPanelView({
             key={projectPath}
             projectPath={projectPath}
             cameras={model.cameras}
-            busy={ingest.busy || syncJob !== null}
+            busy={ingest.busy || job !== null}
             onWorkingChange={(working) =>
               setCollectingPath((current) =>
                 working
@@ -403,6 +411,7 @@ function VideoIngestPanelView({
             key={projectPath}
             what="folder"
             label="Choose folder"
+            scansNext
             busy={model.busy}
             onPicked={([folder = ""]) => {
               model.setFolderPathText(folder);
@@ -435,52 +444,75 @@ function VideoIngestPanelView({
                 No camera candidates found in this folder.
               </p>
             ) : (
-              <ul className="video-ingest-list">
-                {model.folderDiscovery.people.map((person, personIdx) => {
-                  const candidateGroups = buildCandidateGroups(person);
-                  return (
-                    <li
-                      key={`${person.speaker_label}:${personIdx}`}
-                      className="video-ingest-card"
+              <>
+                {everyone.length > 1 && model.importPlanPeople === 0 ? (
+                  <div className="video-ingest-row">
+                    <span className="video-ingest-meta">
+                      {`${everyone.map((person) => person.label).join(", ")}: one camera each, following their own track.`}
+                    </span>
+                    <Button
+                      variant="primary"
+                      disabledReason={model.busy ? BUSY_REASON : undefined}
+                      onClick={() => void model.checkImport(everyone)}
                     >
-                      <div className="video-ingest-row">
-                        <strong>{person.speaker_label}</strong>
-                        {person.suggested_track_id ? (
-                          <span className="video-ingest-meta">
-                            {`Suggested track: ${resolveTrackDisplayName(person.suggested_track_id, trackOptions)}`}
-                          </span>
-                        ) : null}
-                      </div>
-                      {candidateGroups.length === 0 ? (
-                        <span className="video-ingest-meta">
-                          Audio only — no video files.
-                        </span>
-                      ) : (
-                        candidateGroups.map((group) => (
-                          <div key={group.key} className="video-ingest-row">
+                      {`Import ${everyone.length} cameras`}
+                    </Button>
+                  </div>
+                ) : null}
+                <ul className="video-ingest-list">
+                  {model.folderDiscovery.people.map((person, personIdx) => {
+                    const candidateGroups = buildCandidateGroups(
+                      person,
+                      inShow,
+                    );
+                    return (
+                      <li
+                        key={`${person.speaker_label}:${personIdx}`}
+                        className="video-ingest-card"
+                      >
+                        <div className="video-ingest-row">
+                          <strong>{person.speaker_label}</strong>
+                          {person.suggested_track_id ? (
                             <span className="video-ingest-meta">
-                              {group.label}
+                              {`Suggested track: ${resolveTrackDisplayName(person.suggested_track_id, trackOptions)}`}
                             </span>
-                            <Button
-                              aria-label={group.actionLabel}
-                              onClick={() =>
-                                model.applyDiscoveredCandidate({
-                                  sourcePaths: group.paths,
-                                  label: person.speaker_label,
-                                  suggestedTrackId:
-                                    person.suggested_track_id ?? null,
-                                })
-                              }
-                            >
-                              Use for import
-                            </Button>
-                          </div>
-                        ))
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
+                          ) : null}
+                        </div>
+                        {candidateGroups.length === 0 ? (
+                          <span className="video-ingest-meta">
+                            Audio only — no video files.
+                          </span>
+                        ) : (
+                          candidateGroups.map((group) => (
+                            <div key={group.key} className="video-ingest-row">
+                              <span className="video-ingest-meta">
+                                {group.label}
+                              </span>
+                              {group.inShow ? (
+                                <Pill tone="ok">In the show</Pill>
+                              ) : (
+                                <Button
+                                  aria-label={group.actionLabel}
+                                  onClick={() =>
+                                    model.applyDiscoveredCandidate({
+                                      sourcePaths: group.paths,
+                                      label: person.speaker_label,
+                                      suggestedTrackId:
+                                        person.suggested_track_id ?? null,
+                                    })
+                                  }
+                                >
+                                  Use for import
+                                </Button>
+                              )}
+                            </div>
+                          ))
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
             )}
           </div>
         ) : null}
@@ -617,12 +649,15 @@ function VideoIngestPanelView({
             </Button>
           )}
         </div>
-        {model.importPlan ? (
+        {model.importPlan && !importJob ? (
           <VideoImportPlan
             plan={model.importPlan}
+            people={model.importPlanPeople}
             camera={addTo && cameraName(addTo, model.cameras)}
             busy={model.busy}
-            blocked={importDisabledReason}
+            blocked={
+              model.importPlanPeople > 0 ? undefined : importDisabledReason
+            }
             onImport={() => void model.importCamera()}
             onCancel={model.dropImportPlan}
             onHold={(held) => {
@@ -650,8 +685,8 @@ function VideoIngestPanelView({
 
       <InlineError
         message={
-          syncJob
-            ? cancelFailed?.jobId === syncJob.id
+          job
+            ? cancelFailed?.jobId === job.id
               ? cancelFailed.message
               : null
             : model.error

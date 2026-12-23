@@ -40,6 +40,7 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 | `POST` | `/api/video/cameras/pick` | `host_gate` | Ask for camera files, or a folder of them, in the file window of the computer that runs the Studio |
 | `POST` | `/api/video/cameras/preflight` | `host_gate` | List the files of a camera import with sizes, storage and disk space (changes nothing) |
 | `POST` | `/api/video/cameras/import` | `host_gate` | Import the files of one camera as a new camera, or add them to the camera `camera_id` |
+| `POST` | `/api/video/cameras/import/run` | `host_gate` | Import a camera for each person of a folder and line them up by sound, as a job |
 | `POST` | `/api/video/cameras/sync` | `host_gate` | Put cameras at an offset that was typed |
 | `POST` | `/api/video/cameras/sync/run` | `host_gate` | Line cameras up with the track they follow by the sound in their files, as a job |
 | `POST` | `/api/video/cameras/collect` | `host_gate` | Collect media: what copying the camera files kept in place into the project would do |

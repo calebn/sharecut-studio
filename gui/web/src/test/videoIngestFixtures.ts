@@ -113,6 +113,7 @@ export function videoFolderDiscoveryResult(
             group_key: "single:Alice_video.mp4",
             camera_family: "single",
             file_paths: ["imports/riverside/Alice_video.mp4"],
+            file_sizes: [1000],
           },
         ],
         suggested_track_id: "track-alice",

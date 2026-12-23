@@ -15,13 +15,15 @@ from podcast_mcp.services.jobs.status_results import JobsStatus
 
 _AGENT_LIVE_LIMIT = 8
 _BOOTSTRAP_RECENT = 3
-VIDEO_JOB_KINDS: frozenset[JobKind] = frozenset({"video_export", "video_collect", "video_sync"})
+VIDEO_JOB_KINDS: frozenset[JobKind] = frozenset(
+    {"video_export", "video_collect", "video_sync", "video_import"}
+)
 
 
 def _busy_message(kind: JobKind) -> str:
     """What a start of *kind* is told while the slot it needs is taken."""
     what = (
-        "A video export, Collect media or a camera sync"
+        "A video export, Collect media, a camera import or a camera sync"
         if kind in VIDEO_JOB_KINDS
         else "Another job"
     )

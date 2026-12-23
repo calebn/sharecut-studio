@@ -5,18 +5,19 @@ Orchestration only: the codec policy, storage choice, identity and sync maths li
 import, a relink and a sync are each atomic and undoable. A camera that has no sync
 evidence is saved as an honest ``unsynced`` row; confidence is never invented.
 
-``VideoImportOptions.probe`` defaults to ``FFmpegEngine().probe_video_json``, and
-``clone`` storage attempts an atomic APFS copy-on-write clone on macOS before falling
-back cleanly to ``copy_file_atomic``.
+``VideoImportOptions.probe`` defaults to ``FFmpegEngine().probe_video_json``. The files are read,
+copied or cloned before the project is held (``_camera_files``).
 """
 
 from __future__ import annotations
 
-import ctypes
+import contextlib
+import logging
 import os
-import tempfile
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
+from functools import partial
+from itertools import chain, count
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -58,6 +59,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.video import MediaKind
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._camera_files import FileToRead, ReadyFile, ready_files
 from podcast_mcp.services.media.camera_sync import (
     SyncEvidence,
     dialogue_track,
@@ -68,31 +70,35 @@ from podcast_mcp.services.media.camera_sync import (
     submit_camera_mutation,
     sync_row,
 )
-from podcast_mcp.util import host_platform
-from podcast_mcp.util.atomic_json import copy_file_atomic
+from podcast_mcp.util.atomic_file import publish_completed_file, retry_windows_sharing
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.project_state import project_commit_lock
+from podcast_mcp.util.workspace_admission import operation, project_ref
 from podcast_mcp.util.workspace_paths import workspace_relpath
+from podcast_mcp.util.write_failure import project_write_failed
 
 VIDEO_DIR = "video"
 #: What a camera file can be called, each with its dot.
 CAMERA_FILE_TYPES = VIDEO_MEDIA_EXTENSIONS
+log = logging.getLogger(__name__)
+
 _INVALID = "invalid_arguments"
 _T = TypeVar("_T")
 _MODES: dict[str, StorageMode] = {"reference": "reference", "clone": "clone", "copy": "copy"}
 
 VideoProbeFn = Callable[[Path], Mapping[str, Any]]
-MaterializeFn = Callable[[Path, Path], StorageMode]
 VolumeProbeFn = Callable[[Path, Path], VolumeCapabilities]
 
 
 @dataclass(frozen=True)
 class VideoImportOptions:
-    """Seams for ``import_video_camera``: optional ffprobe, sync, volume, and materializer overrides."""
+    """Seams for ``import_video_camera``: optional ffprobe, sync and volume overrides, and progress."""
 
     probe: VideoProbeFn | None = None
     sync_evidence: SyncEvidence | None = None
     volume_probe: VolumeProbeFn | None = None
-    materialize: MaterializeFn | None = None
+    #: Told the share of the files that was read, 0 to 1. What it raises ends the import.
+    on_progress: Callable[[float], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -146,56 +152,23 @@ class _Inspected:
     meta: VideoProbeMetadata
     kind: MediaKind
     quick_fp: str
-    sha256: str
 
 
 @dataclass(frozen=True)
 class _Plan:
     inspected: tuple[_Inspected, ...]
-    modes: tuple[StorageMode, ...]
     follows_track_id: str
     label: str
     #: The camera that gets the files, or None for a new one.
     camera_id: str | None
-    materialize: MaterializeFn | None
+    #: The fingerprints of what that camera had when the files were checked.
+    had: Collection[str]
+    ready: Sequence[ReadyFile]
     evidence: SyncEvidence | None
 
 
 def _refuse(message: str, code: str = _INVALID) -> CodedValueError:
     return CodedValueError(message, code=code)
-
-
-def copy_into_project(source: Path, dest: Path) -> StorageMode:
-    """Copy ``source`` to ``dest`` atomically, recording ``copy`` storage mode."""
-    copy_file_atomic(source, dest)
-    return "copy"
-
-
-def _try_apfs_clone(source: Path, dest: Path) -> bool:
-    if host_platform.current().kernel != "darwin":
-        return False
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".clone-") as tmp_dir:
-        staged = Path(tmp_dir) / dest.name
-        try:
-            libc = ctypes.CDLL(None, use_errno=True)
-            clonefile = libc.clonefile
-            clonefile.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32)
-            clonefile.restype = ctypes.c_int
-            if clonefile(os.fsencode(source), os.fsencode(staged), 0) != 0:
-                return False
-            os.replace(staged, dest)
-            return True
-        except (OSError, AttributeError):
-            return False
-
-
-def clone_into_project(source: Path, dest: Path) -> StorageMode:
-    """Clone ``source`` atomically via APFS copy-on-write, falling back to an atomic copy."""
-    if _try_apfs_clone(source, dest):
-        return "clone"
-    copy_file_atomic(source, dest)
-    return "copy"
 
 
 def _require_path_seq(raw: Sequence[Path], name: str) -> Sequence[Path]:
@@ -224,7 +197,10 @@ def checked_source_path(raw: Path) -> Path:
 
 
 def _inspect(
-    path: Path, kind: MediaKind, fingerprint: QuickFingerprint, probe: VideoProbeFn
+    path: Path,
+    kind: MediaKind,
+    fingerprint: QuickFingerprint,
+    probe: VideoProbeFn,
 ) -> _Inspected:
     meta = parse_video_probe_payload(probe(path))
     if meta.duration_sec is None:
@@ -235,7 +211,6 @@ def _inspect(
         meta=meta,
         kind=kind,
         quick_fp=fingerprint.digest,
-        sha256=stream_sha256(path).sha256,
     )
 
 
@@ -292,7 +267,14 @@ def _chosen_mode(requested: StorageMode | None, row: VideoPreflightItem) -> Stor
 
 def _destination(project: EpisodeProject, name: str, source_id: str) -> Path:
     directory = project.raw_dir() / VIDEO_DIR
-    return directory / (f"{source_id}_{name}" if (directory / name).exists() else name)
+    clash = (f"{source_id}_{'' if n == 1 else f'{n}_'}{name}" for n in count(1))
+    # Also not the name of a file that is missing now, or its camera would show this one.
+    used = {source.path.casefold() for source in project.sources}
+    return next(
+        path
+        for path in (directory / each for each in chain([name], clash))
+        if not os.path.lexists(path) and workspace_relpath(project, path).casefold() not in used
+    )
 
 
 def _later(evidence: SyncEvidence | None, seconds: float) -> SyncEvidence | None:
@@ -310,19 +292,14 @@ def _add_media(
     media_ids = {m.id for m in camera.media}
     first = video_stream_info_from_probe(plan.inspected[0].meta)
     begun = 0.0
-    for item, mode in zip(plan.inspected, plan.modes, strict=True):
+    for item, ready in zip(plan.inspected, plan.ready, strict=True):
         source_id = next_id(f"{camera.id}_src", taken)
         taken.add(source_id)
-        if mode == "reference":
+        if ready.staged is None:
             stored_path = workspace_relpath(project, item.path)
         else:
             dest = _destination(project, item.path.name, source_id)
-            if plan.materialize is not None:
-                mode = plan.materialize(item.path, dest)
-            elif mode == "clone":
-                mode = clone_into_project(item.path, dest)
-            else:
-                mode = copy_into_project(item.path, dest)
+            publish_completed_file(ready.staged, dest)
             created.append(dest)
             stored_path = workspace_relpath(project, dest)
         audio = item.meta.audio_streams[0] if item.meta.audio_streams else None
@@ -336,7 +313,10 @@ def _add_media(
             channels=audio.channels if audio else None,
             video=video,
             storage=MediaStorage(
-                mode=mode, quick_fp=item.quick_fp, sha256=item.sha256, size_bytes=item.size_bytes
+                mode=ready.mode,
+                quick_fp=item.quick_fp,
+                sha256=ready.sha256,
+                size_bytes=item.size_bytes,
             ),
         )
         media_id = next_id(f"{camera.id}_m", media_ids)
@@ -355,7 +335,7 @@ def _add_media(
                 sync=[sync_row(measured, f"{media_id}_sync")],
             )
         )
-        rows.append(_imported_row(media_id, source, measured, item))
+        rows.append(_imported_row(media_id, source, measured, item, ready.sha256))
     return rows
 
 
@@ -364,6 +344,7 @@ def _imported_row(
     source: SourceRecording,
     measured: CameraSyncMeasurement,
     item: _Inspected,
+    sha256: str,
 ) -> ImportedCameraMediaResult:
     assert source.storage is not None
     return ImportedCameraMediaResult(
@@ -373,7 +354,7 @@ def _imported_row(
         kind=item.kind,
         storage_mode=source.storage.mode,
         quick_fp=item.quick_fp,
-        sha256=item.sha256,
+        sha256=sha256,
         size_bytes=item.size_bytes,
         sync_method=measured.method,
         sync_confidence=measured.confidence,
@@ -413,7 +394,13 @@ def _apply_import(
     lead = lead_source(project, track, create=True)
     if plan.camera_id is not None:
         camera = known_camera(project, plan.camera_id)
-        _refuse_twice(files_of(project, camera), ((i.path, i.quick_fp) for i in plan.inspected))
+        held = files_of(project, camera)
+        # Its id goes to the next camera when it is removed, and a copy takes minutes.
+        if camera.follows_track_id != plan.follows_track_id or (
+            plan.had and held.keys().isdisjoint(plan.had)
+        ):
+            raise _refuse(f"{plan.label} was replaced while its files were read. Try again.")
+        _refuse_twice(held, ((i.path, i.quick_fp) for i in plan.inspected))
     else:
         camera = Camera(
             id=next_id("cam", {c.id for c in project.timeline.cameras}),
@@ -424,6 +411,25 @@ def _apply_import(
     if plan.camera_id is None:
         project.timeline.cameras.append(camera)
     return ImportVideoCameraResult(camera.id, camera.label, track.id, lead.id, tuple(rows))
+
+
+def _remove_unsaved(ws: ProjectWorkspace, created: Sequence[Path]) -> None:
+    """Remove the files of a failed import, except where the show was saved with them.
+
+    A save can go through and the step after it fail. When the show can't be read, they stay.
+    """
+    if not created:
+        return
+    try:
+        with project_commit_lock(ws.project):
+            saved = ProjectWorkspace.open(ws.path, adopt=False).project
+            kept = {source.path for source in saved.sources}
+            for path in created:
+                if workspace_relpath(ws.project, path) not in kept:
+                    with contextlib.suppress(OSError):
+                        retry_windows_sharing(partial(path.unlink, missing_ok=True))
+    except Exception as exc:
+        log.warning("the files of a failed import stay: %s", type(exc).__name__)
 
 
 def import_video_camera(
@@ -475,7 +481,8 @@ def import_video_camera(
         )
     prints = {path: compute_quick_fp(path) for group in groups for path in group.files}
     # Before the files are read in full, which takes minutes for a large one.
-    _refuse_twice(files_of(ws.project, known), ((p, row.digest) for p, row in prints.items()))
+    held = files_of(ws.project, known)
+    _refuse_twice(held, ((p, row.digest) for p, row in prints.items()))
     probe_fn = opts.probe if opts.probe is not None else FFmpegEngine().probe_video_json
     inspected = tuple(
         _inspect(path, "chapter" if len(group.files) > 1 else "file", prints[path], probe_fn)
@@ -484,29 +491,46 @@ def import_video_camera(
     )
     dest_dir = ws.project.raw_dir() / VIDEO_DIR
     preflight = _preflight(inspected, dest_dir, opts.volume_probe, requested)
-    plan = _Plan(
-        inspected=inspected,
-        modes=tuple(_chosen_mode(requested, row) for row in preflight.items),
-        follows_track_id=follows_track_id,
-        label=known.label if known is not None else (label or inspected[0].path.stem).strip(),
-        camera_id=camera_id,
-        materialize=opts.materialize,
-        evidence=opts.sync_evidence,
-    )
+    name = known.label if known is not None else (label or inspected[0].path.stem).strip()
     files = "1 file" if len(inspected) == 1 else f"{len(inspected)} files"
-    what = f"camera {plan.label}" if known is None else f"{files} for camera {plan.label}"
+    what = f"camera {name}" if known is None else f"{files} for camera {name}"
+    whole = sum(item.size_bytes for item in inspected) or 1
+
+    def on_bytes(read: int) -> None:
+        if opts.on_progress is not None:
+            opts.on_progress(min(1.0, read / whole))
+
     created: list[Path] = []
+    files_to_read = [
+        FileToRead(item.path, _chosen_mode(requested, row), item.size_bytes)
+        for item, row in zip(inspected, preflight.items, strict=True)
+    ]
     try:
-        result = submit_camera_mutation(
-            ws,
-            f"import {what}",
-            f"imported {what}",
-            lambda project: _apply_import(project, plan, created),
-            operation="import_video_camera",
-        )
-    except BaseException:
-        for path in created:
-            path.unlink(missing_ok=True)
+        # The folder can't be moved or duplicated in the middle; edits go on.
+        with (
+            operation(project_ref(ws.project)),
+            ready_files(files_to_read, dest_dir, on_bytes) as ready,
+        ):
+            plan = _Plan(
+                inspected=inspected,
+                ready=ready,
+                follows_track_id=follows_track_id,
+                label=name,
+                camera_id=camera_id,
+                had=held.keys(),
+                evidence=opts.sync_evidence,
+            )
+            result = submit_camera_mutation(
+                ws,
+                f"import {what}",
+                f"imported {what}",
+                lambda project: _apply_import(project, plan, created),
+                operation="import_video_camera",
+            )
+    except BaseException as exc:
+        _remove_unsaved(ws, created)
+        if failed := project_write_failed(exc, ws.path.parent):
+            raise failed from exc
         raise
     return ImportVideoCameraResult(
         result.camera_id,

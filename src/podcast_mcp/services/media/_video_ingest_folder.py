@@ -42,6 +42,8 @@ class VendorChapterGroupView:
     group_key: str
     camera_family: CameraFamily
     file_paths: tuple[str, ...]
+    #: Bytes of each file, which with its name tells whether a camera of the show has it.
+    file_sizes: tuple[int, ...]
 
     def to_dict(self) -> Mapping[str, Any]:
         return asdict(self)
@@ -147,26 +149,35 @@ def _scan_regular_files(
             raise _err("ShareCut can't read this folder.") from exc
 
         for entry in entries:
-            if entry.name.startswith(".") or entry.is_symlink():
+            if entry.name.startswith("."):
                 continue
             try:
-                resolved = entry.resolve()
-            except OSError:
+                inside = not entry.is_symlink() and entry.resolve().is_relative_to(root_dir)
+                is_file = entry.is_file()
+                is_dir = entry.is_dir()
+            except OSError:  # in a folder that may be listed and not entered
                 continue
-            if not resolved.is_relative_to(root_dir):
+            if not inside:
                 continue
-            if entry.is_file():
+            if is_file:
                 if len(files) >= file_cap:
                     truncated = True
                     return
                 files.append(entry)
-            elif entry.is_dir() and depth < depth_limit:
+            elif is_dir and depth < depth_limit:
                 _walk(entry, depth + 1)
                 if truncated:
                     return
 
     _walk(root_dir, 0)
     return files, truncated
+
+
+def _size(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except OSError:  # gone since it was listed
+        return 0
 
 
 def _import_path(path: Path, ws_root: Path) -> str:
@@ -223,6 +234,7 @@ def plan_vendor_video_folder(
                     group_key=group.group_key,
                     camera_family=group.camera_family,
                     file_paths=tuple(_import_path(f, ws_root) for f in group.files),
+                    file_sizes=tuple(_size(f) for f in group.files),
                 )
                 for group in group_camera_chapters(person.video_paths)
             ),

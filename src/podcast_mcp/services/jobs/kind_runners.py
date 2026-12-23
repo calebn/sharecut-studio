@@ -9,6 +9,7 @@ from podcast_mcp.services.jobs.file_runs import (
     run_daw_export,
     run_video_collect,
     run_video_export,
+    run_video_import,
     run_video_sync,
 )
 from podcast_mcp.services.jobs.held_run_job import run_held_job
@@ -30,6 +31,7 @@ KIND_RUNNERS: Mapping[str, KindRunner] = MappingProxyType(
         "debleed": run_held_job,
         "video_collect": _writes_files(run_video_collect),
         "video_export": _writes_files(run_video_export),
+        "video_import": _writes_files(run_video_import),
         "video_sync": _writes_files(run_video_sync),
     }
 )

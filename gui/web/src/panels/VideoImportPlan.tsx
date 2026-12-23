@@ -52,8 +52,10 @@ function cameraLine(
   plan: VideoCameraPreflightResponse,
   accepted: number,
   camera: string | undefined,
+  people: number,
 ): string | null {
   if (accepted === 0) return null;
+  if (people > 0) return "Each person gets a camera of their own.";
   const told = [
     camera
       ? `Added to ${camera}.`
@@ -101,6 +103,7 @@ function useKeyboardHandover(onHold: (held: boolean) => void) {
 export function VideoImportPlan({
   plan,
   camera,
+  people = 0,
   busy,
   blocked,
   onImport,
@@ -110,6 +113,8 @@ export function VideoImportPlan({
   readonly plan: VideoCameraPreflightResponse;
   /** The camera that gets the files, or none for a new one. */
   readonly camera?: string;
+  /** How many people the files are of, each with a camera; 0 when all are of one camera. */
+  readonly people?: number;
   readonly busy: boolean;
   /** Why the import can't run now, such as no track to follow. */
   readonly blocked?: string;
@@ -121,6 +126,9 @@ export function VideoImportPlan({
   const summary = useId();
   const card = useKeyboardHandover(onHold);
   const accepted = plan.files.filter((file) => !file.refusal).length;
+  // Each person's camera is imported on its own, so a bad file only leaves out its own.
+  const others =
+    !plan.ready && people > 0 && accepted > 0 && plan.enough_space !== false;
   const busyReason = busy ? BUSY_REASON : undefined;
   return (
     <div
@@ -144,26 +152,32 @@ export function VideoImportPlan({
           accepted > 0
             ? `${filesLabel(accepted)}, ${formatBytes(plan.source_bytes)}. ${spaceLine(plan)}`
             : "None of these files can be imported.",
-          cameraLine(plan, accepted, camera),
+          cameraLine(plan, accepted, camera, people),
           plan.files.length > accepted && accepted > 0
-            ? "Take the marked files out to import the rest."
+            ? people > 0
+              ? "The marked files are left out."
+              : "Take the marked files out to import the rest."
             : null,
         ]
           .filter(Boolean)
           .join(" ")}
       </p>
       <div className="video-ingest-row">
-        {plan.ready ? (
+        {plan.ready || others ? (
           <Button
             variant="primary"
             disabledReason={busyReason ?? blocked}
             onClick={onImport}
           >
-            {busy ? "Working…" : `Import ${filesLabel(accepted)}`}
+            {busy
+              ? "Working…"
+              : others
+                ? "Import the others"
+                : `Import ${people > 0 ? `${people} cameras` : filesLabel(accepted)}`}
           </Button>
         ) : null}
         <Button disabledReason={busyReason} onClick={onCancel}>
-          {plan.ready ? "Cancel" : "Close"}
+          {plan.ready || others ? "Cancel" : "Close"}
         </Button>
       </div>
     </div>
