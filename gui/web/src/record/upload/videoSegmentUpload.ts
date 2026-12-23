@@ -1,6 +1,9 @@
 import { md5 } from "@noble/hashes/legacy.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import type { VideoPresignResponse } from "../../types/api.generated";
+import type {
+  VideoPresignResponse,
+  VideoStatusResponse,
+} from "../../types/api.generated";
 import { ApiError } from "../../utils/apiError";
 import type {
   SegmentFacts,
@@ -47,9 +50,17 @@ export type UploadSource = {
 
 export type SegmentUpload = {
   step(signal: AbortSignal): Promise<"more" | "done">;
+  storedBytes(): number;
 };
 
 export type VideoSegmentUploadHandler = (source: UploadSource) => SegmentUpload;
+
+export type GuestVideoUploader = {
+  readonly handler: VideoSegmentUploadHandler;
+  retryNow(): void;
+  status(signal: AbortSignal): Promise<VideoStatusResponse>;
+  readonly wakeKey: string | null;
+} | null;
 
 export type UploadFault =
   | { readonly kind: "retry" }
@@ -204,6 +215,19 @@ export function createGuestVideoUploader(
     };
     let known: Known | null = null;
     let refusals = 0;
+    let storedBytes = 0;
+    const partBytes = (n: number): number =>
+      Math.max(
+        0,
+        Math.min(
+          VIDEO_UPLOAD_PART_BYTES,
+          segment.bytes - (n - 1) * VIDEO_UPLOAD_PART_BYTES,
+        ),
+      );
+    const countStored = (stored: ReadonlySet<number>): void => {
+      storedBytes = 0;
+      for (const n of stored) storedBytes += partBytes(n);
+    };
 
     const ask = async (
       parts: VideoPresignBody["parts"],
@@ -269,6 +293,7 @@ export function createGuestVideoUploader(
         const { checksum } = answer;
         if (checksum !== "sha256" && checksum !== "md5") throw holdSegment();
         known = { checksum, stored: new Set(answer.uploaded ?? []) };
+        countStored(known.stored);
       }
       let n = 1;
       while (known.stored.has(n)) n += 1;
@@ -296,10 +321,12 @@ export function createGuestVideoUploader(
         }
       }
       known.stored.add(n);
+      countStored(known.stored);
       return "more";
     };
 
     return {
+      storedBytes: () => storedBytes,
       async step(signal) {
         for (const key of ["room", segment.take] as const) {
           const gate = closed.get(key);
@@ -310,7 +337,9 @@ export function createGuestVideoUploader(
         }
         const startedIn = generation;
         try {
-          return await advance(signal);
+          const outcome = await advance(signal);
+          if (outcome === "done") storedBytes = segment.bytes;
+          return outcome;
         } catch (error) {
           const limited = error instanceof ApiError && error.status === 429;
           if (!limited) known = null;

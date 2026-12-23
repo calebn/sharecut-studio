@@ -16,7 +16,7 @@ import {
   type VideoKeeperStatus,
   type VideoKeeperStorageMode,
   type VideoPreflightReport,
-  type VideoSegmentUploadStats,
+  type VideoSendSummary,
 } from "../record";
 import {
   Button,
@@ -28,6 +28,8 @@ import {
 import type { PillTone } from "../ui/pillClassName";
 import { readHandheld } from "../utils/handheldScreen";
 import { RecordLiveTileVideo } from "./RecordLiveTileVideo";
+import { RecordLiveVideoSend } from "./RecordLiveVideoSend";
+import { formatByteCount, videoSendRowCopy } from "./videoSendCopy";
 
 export type RecordLiveCameraViewProps = {
   readonly status: CameraPermissionStatus;
@@ -49,7 +51,7 @@ export type RecordLiveKeeperViewProps = {
   readonly status: VideoKeeperStatus | null;
   readonly storageMode?: VideoKeeperStorageMode;
   readonly pacerSnapshot: UseVideoKeeperCaptureResult["pacerSnapshot"];
-  readonly uploadStats?: VideoSegmentUploadStats;
+  readonly sendSummary?: VideoSendSummary;
   readonly audioUploadActive: boolean;
   readonly error: string | null;
   readonly onRequestPersist?: () => void;
@@ -86,16 +88,6 @@ function admissionReasonLabel(
     case "capability_disabled":
       return "Video disabled";
   }
-}
-
-function formatByteCount(bytes: number): string {
-  if (bytes >= 1_048_576) {
-    return `${(bytes / 1_048_576).toFixed(1)} MiB`;
-  }
-  if (bytes >= 1024) {
-    return `${Math.round(bytes / 1024)} KiB`;
-  }
-  return `${String(bytes)} B`;
 }
 
 function roomStatusTone(model: RecordLiveVideoModel): PillTone {
@@ -213,35 +205,19 @@ export function RecordLiveVideoBody({
     browserKeeper?.status?.storagePersisted === true ||
       browserKeeper?.preflight?.storage.persisted === true,
   );
-  const queuedVideoUploads = browserKeeper?.pacerSnapshot
-    ? browserKeeper.pacerSnapshot.queued.video +
-      browserKeeper.pacerSnapshot.active.video +
-      browserKeeper.pacerSnapshot.waitingRetry.video
-    : 0;
-  const uploadStats = browserKeeper?.uploadStats;
-  const hasUploadActivity = Boolean(
-    uploadStats &&
-      (uploadStats.uploadedCount > 0 ||
-        uploadStats.failedCount > 0 ||
-        queuedVideoUploads > 0),
-  );
   const memoryHeld = browserKeeper?.storageMode === "memory";
-  const savedLabel = memoryHeld ? "not saved to device" : "saved";
-  const backlogTitle = memoryHeld
-    ? "Held on this page only"
-    : "Saved on this device";
-  const uploadSummaryParts: string[] = [];
-  if (hasUploadActivity && uploadStats) {
-    if (uploadStats.uploadedCount > 0 || queuedVideoUploads > 0) {
-      uploadSummaryParts.push(`${String(uploadStats.uploadedCount)} uploaded`);
-    }
-    if (queuedVideoUploads > 0) {
-      uploadSummaryParts.push(`${String(queuedVideoUploads)} queued`);
-    }
-    if (uploadStats.failedCount > 0) {
-      uploadSummaryParts.push(`${String(uploadStats.failedCount)} failed`);
-    }
-  }
+  const sendSummary = browserKeeper?.sendSummary;
+  const takeLive = browserKeeper?.status?.phase === "recording";
+  const heldLabel = memoryHeld ? "not saved to device" : "on this device";
+  const heldBytes = Math.max(
+    backlog?.deviceResidentBytes ?? 0,
+    browserKeeper?.status?.totalDurableBytes ?? 0,
+  );
+  const pageOnly = Boolean(
+    sendSummary?.pageOnly || (memoryHeld && heldBytes > 0),
+  );
+  const backlogTitle = pageOnly ? "Held on this page only" : "On this device";
+  const showBacklog = Boolean(backlog) && (pageOnly || !memoryHeld);
   const hasKeeperSection = Boolean(
     browserKeeper &&
       (browserKeeper.preflight ||
@@ -249,7 +225,8 @@ export function RecordLiveVideoBody({
         browserKeeper.status ||
         browserKeeper.error ||
         browserKeeper.preflighting ||
-        hasUploadActivity),
+        (sendSummary !== undefined &&
+          videoSendRowCopy(sendSummary, takeLive) !== null)),
   );
 
   return (
@@ -436,19 +413,14 @@ export function RecordLiveVideoBody({
                 {browserKeeper.persisting ? "Saving…" : "Keep storage"}
               </Button>
             ) : null}
-            {uploadStats &&
-            uploadStats.failedCount > 0 &&
-            browserKeeper.onRetryUploads ? (
-              <Button onClick={browserKeeper.onRetryUploads}>
-                Retry video uploads
-              </Button>
-            ) : null}
           </div>
 
-          {uploadSummaryParts.length > 0 ? (
-            <p className="record-live-video-meta" role="status">
-              {`Video uploads: ${uploadSummaryParts.join(" · ")}`}
-            </p>
+          {sendSummary ? (
+            <RecordLiveVideoSend
+              summary={sendSummary}
+              takeLive={takeLive}
+              onRetry={browserKeeper.onRetryUploads}
+            />
           ) : null}
 
           {browserKeeper.status &&
@@ -459,14 +431,14 @@ export function RecordLiveVideoBody({
             browserKeeper.status.totalDurableBytes > 0 ||
             browserKeeper.status.segmentIndex > 0) ? (
             <p className="record-live-video-meta">
-              {`${browserKeeper.status.phase === "recording" ? "Capturing" : "Captured"} ${browserKeeper.status.rung} · ${formatByteCount(browserKeeper.status.totalDurableBytes)} ${savedLabel} · ${String(browserKeeper.status.segmentIndex)} sealed`}
+              {`${browserKeeper.status.phase === "recording" ? "Capturing" : "Captured"} ${browserKeeper.status.rung} · ${formatByteCount(browserKeeper.status.totalDurableBytes)} ${heldLabel} · ${String(browserKeeper.status.segmentIndex)} sealed`}
             </p>
           ) : browserKeeper.status &&
             browserKeeper.status.videoStopped &&
             (browserKeeper.status.totalDurableBytes > 0 ||
               browserKeeper.status.segmentIndex > 0) ? (
             <p className="record-live-video-meta">
-              {`Captured ${formatByteCount(browserKeeper.status.totalDurableBytes)} ${savedLabel} · ${String(browserKeeper.status.segmentIndex)} sealed`}
+              {`Captured ${formatByteCount(browserKeeper.status.totalDurableBytes)} ${heldLabel} · ${String(browserKeeper.status.segmentIndex)} sealed`}
             </p>
           ) : null}
 
@@ -515,12 +487,7 @@ export function RecordLiveVideoBody({
             </ul>
           ) : null}
 
-          <InlineError
-            message={
-              browserKeeper.error ?? uploadStats?.lastUploadError ?? null
-            }
-            origin="state"
-          />
+          <InlineError message={browserKeeper.error} origin="state" />
         </div>
       ) : null}
 
@@ -597,7 +564,7 @@ export function RecordLiveVideoBody({
         </div>
       ) : null}
 
-      {backlog ? (
+      {backlog && showBacklog ? (
         <div
           className="record-live-video-backlog"
           role="region"

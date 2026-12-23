@@ -222,6 +222,7 @@ export {
 } from "./types";
 export { UploadStatus } from "./UploadStatus";
 export { isAudioUploadPriorityActive } from "./upload/useRecordUpload";
+export type { GuestVideoUploader } from "./upload/videoSegmentUpload";
 export {
   type UseCameraPermissionOptions,
   type UseCameraPermissionResult,
@@ -269,7 +270,6 @@ export {
   type VideoKeeperStorageMode,
   type VideoRecoveryDescriptor,
   type VideoSegmentUploadHandler,
-  type VideoSegmentUploadStats,
 } from "./useVideoKeeperCapture";
 export {
   type AcquiredWakeLockHandle,
@@ -285,3 +285,9 @@ export {
   type WakeLockAdapter,
   type WakeLockSentinelLike,
 } from "./videoPreflight";
+export {
+  NO_VIDEO_SEND,
+  parkedVideoSend,
+  type VideoSendSummary,
+  videoSendSummary,
+} from "./videoSendStatus";

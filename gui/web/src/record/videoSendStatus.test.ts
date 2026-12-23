@@ -1,0 +1,229 @@
+import { describe, expect, it } from "vitest";
+import type { SendEntry } from "./keeper/videoSendQueue";
+import {
+  asksBeforeLeave,
+  NO_VIDEO_SEND,
+  parkedVideoSend,
+  type VideoSendSummary,
+  videoAllowsClose,
+  videoCover,
+  videoRoomPhase,
+  videoSendSummary,
+} from "./videoSendStatus";
+
+let n = 0;
+const base = (durable = true) => {
+  n += 1;
+  return { key: `0:${String(n)}`, take: 0, segment: n, durable };
+};
+const facts = { bytes: 100, durationSec: 2, sha256: "a".repeat(64) };
+const open = (durable = true): SendEntry => ({
+  ...base(durable),
+  state: "open",
+});
+const queued = (storedBytes = 0, durable = true): SendEntry => ({
+  ...base(durable),
+  ...facts,
+  state: "queued",
+  storedBytes,
+  reason: null,
+});
+const held = (
+  reason: "no_bucket" | "other" = "other",
+  durable = true,
+): SendEntry => ({
+  ...base(durable),
+  ...facts,
+  state: "held",
+  storedBytes: 0,
+  reason,
+});
+const sent = (): SendEntry => ({
+  ...base(),
+  ...facts,
+  state: "sent",
+  landed: false,
+});
+const stopped = (code: string, durable = true): SendEntry => ({
+  ...base(durable),
+  state: "stopped",
+  code,
+});
+
+const of = (
+  entries: SendEntry[],
+  paused: Parameters<typeof videoSendSummary>[1] = null,
+  checking = false,
+) => videoSendSummary({ entries, checking }, paused);
+
+describe("videoSendSummary", () => {
+  it("is none without an uploader or anything to send", () => {
+    expect(videoSendSummary(null, null)).toEqual(NO_VIDEO_SEND);
+    expect(of([])).toMatchObject({ phase: "none", unsentCount: 0 });
+  });
+
+  it.each<[string, SendEntry[], Parameters<typeof of>[1], string, string?]>([
+    ["queued", [queued(), held(), sent()], null, "sending"],
+    ["open", [open(), held()], null, "sending"],
+    ["open while offline", [open()], "offline", "sending"],
+    ["offline", [queued(), held()], "offline", "waiting", "offline"],
+    ["audio", [queued()], "high_priority_active", "waiting", "audio"],
+    ["a full video slot", [queued()], "concurrency_full", "sending"],
+    ["held", [held(), stopped("unreadable"), sent()], null, "held", "other"],
+    ["no bucket", [held(), held("no_bucket")], null, "held", "no_bucket"],
+    ["held offline", [held()], "offline", "held", "other"],
+    ["stopped", [stopped("unreadable"), sent()], null, "stopped"],
+    [
+      "discarded",
+      [stopped("discarded"), stopped("take_discarded"), sent()],
+      null,
+      "stopped",
+      "discarded",
+    ],
+    [
+      "discarded and unreadable",
+      [stopped("discarded"), stopped("unreadable")],
+      null,
+      "stopped",
+    ],
+    ["sent", [sent()], null, "sent"],
+  ])("reads %s", (_, entries, paused, phase, reason) => {
+    expect(of(entries, paused)).toMatchObject({
+      phase,
+      reason: reason ?? null,
+    });
+  });
+
+  it("is checking until the first scan ends, whatever it holds", () => {
+    expect(of([], null, true).phase).toBe("checking");
+    expect(of([queued(), sent()], "offline", true).phase).toBe("checking");
+  });
+
+  it("totals bytes without open or stopped segments and caps at 99", () => {
+    expect(
+      of([sent(), queued(50), held(), open(), stopped("x")]),
+    ).toMatchObject({
+      totalBytes: 300,
+      sentBytes: 150,
+      percent: 50,
+      unsentCount: 4,
+    });
+    expect(of([sent(), queued(1)])).toMatchObject({ percent: 50 });
+    expect(of([queued(100)])).toMatchObject({ percent: 99 });
+    expect(of([open()])).toMatchObject({ percent: 0, totalBytes: 0 });
+  });
+
+  it("is page only while anything unsent is not on the device", () => {
+    expect(of([queued(0, false)]).pageOnly).toBe(true);
+    expect(of([open(false)]).pageOnly).toBe(true);
+    expect(of([stopped("unreadable", false)]).pageOnly).toBe(true);
+    expect(of([stopped("discarded", false)]).pageOnly).toBe(false);
+    expect(of([queued(), sent()]).pageOnly).toBe(false);
+  });
+
+  it("parks unsent video as held, and page-only video as gone", () => {
+    expect(parkedVideoSend(of([queued()]))).toMatchObject({
+      phase: "held",
+      reason: null,
+    });
+    expect(parkedVideoSend(of([held("no_bucket")]))).toMatchObject({
+      phase: "held",
+      reason: "no_bucket",
+    });
+    expect(parkedVideoSend(of([queued(0, false)]))).toMatchObject({
+      phase: "held",
+      reason: "gone",
+    });
+    for (const entries of [[sent()], [stopped("discarded")], []]) {
+      expect(parkedVideoSend(of(entries))).toEqual(of(entries));
+    }
+    const checking = of([], null, true);
+    expect(parkedVideoSend(checking)).toEqual(checking);
+  });
+});
+
+const summaries = {
+  none: NO_VIDEO_SEND,
+  checking: of([], null, true),
+  sending: of([sent(), queued()]),
+  waiting: of([queued()], "offline"),
+  held: of([held()]),
+  stopped: of([stopped("unreadable")]),
+  discarded: of([stopped("discarded")]),
+  sent: of([sent()]),
+  pageOnly: of([held("other", false)]),
+} satisfies Record<string, VideoSendSummary>;
+type Name = keyof typeof summaries;
+const names = Object.keys(summaries) as Name[];
+const where = (test: (name: Name) => boolean) => names.filter(test);
+
+describe("video send rules", () => {
+  it("overrides only the saved room phase", () => {
+    const saved = { kind: "saved" } as const;
+    const kinds = Object.fromEntries(
+      names.map((name) => [name, videoRoomPhase(saved, summaries[name]).kind]),
+    );
+    expect(kinds).toEqual({
+      none: "saved",
+      checking: "recording-ended",
+      sending: "saving",
+      waiting: "saving",
+      held: "recording-ended",
+      stopped: "recording-ended",
+      discarded: "saved",
+      sent: "saved",
+      pageOnly: "recording-ended",
+    });
+    expect(videoRoomPhase(saved, summaries.sending)).toEqual({
+      kind: "saving",
+      savedPeople: 0,
+      totalPeople: 1,
+      percent: 50,
+    });
+    const waiting = { kind: "waiting" } as const;
+    expect(videoRoomPhase(waiting, summaries.sending)).toBe(waiting);
+  });
+
+  it("asks before leaving and allows Done to close", () => {
+    expect(where((name) => asksBeforeLeave(summaries[name]))).toEqual([
+      "sending",
+      "waiting",
+      "pageOnly",
+    ]);
+    expect(where((name) => videoAllowsClose(summaries[name]))).toEqual([
+      "none",
+      "discarded",
+      "sent",
+    ]);
+    expect(asksBeforeLeave(parkedVideoSend(summaries.pageOnly))).toBe(false);
+  });
+
+  it("never lets a cover say the page can close over unsent video", () => {
+    const cover = {
+      title: "You left the room",
+      children: "You can close this page.",
+    };
+    const saved = {
+      title: "You left the room",
+      children:
+        "Your recording is saved to Sam's project. You can close this page.",
+    };
+    for (const name of ["none", "sent", "discarded"] as const) {
+      expect(videoCover(saved, summaries[name], "Sam", true)).toBe(saved);
+    }
+    expect(videoCover(saved, summaries.held, "Sam", true)).toEqual({
+      title: "You left the room",
+      children:
+        "Your audio is saved to Sam's project. Some of your video is still on this device and hasn't been sent.",
+    });
+    expect(videoCover(saved, summaries.pageOnly, "Sam", true).children).toBe(
+      "Your audio is saved to Sam's project. Some of your video wasn't sent and is gone.",
+    );
+    expect(videoCover(cover, summaries.stopped, "Sam", false).children).toBe(
+      "Some of your video is still on this device and hasn't been sent.",
+    );
+    expect(videoCover(saved, summaries.checking, "Sam", true).children).toBe(
+      "Your recording is saved to Sam's project.",
+    );
+  });
+});

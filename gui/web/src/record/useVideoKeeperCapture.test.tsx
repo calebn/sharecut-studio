@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { fmp4Fragment, fmp4Init } from "../test/fmp4Boxes";
+import { sendCounts, testUploader } from "../test/videoSend";
 import {
   createCrashableVideoStorage,
   type MediaRecorderEventLike,
@@ -22,6 +23,7 @@ function oneStep(
   send: (source: UploadSource, signal: AbortSignal) => Promise<void>,
 ): VideoSegmentUploadHandler {
   return (source) => ({
+    storedBytes: () => 0,
     step: async (signal) => {
       await send(source, signal);
       return "done";
@@ -665,13 +667,15 @@ describe("useVideoKeeperCapture", () => {
             clock: makeFakeClock(),
             defaultRetry: { maxAttempts: 1 },
           },
-          uploadSegment: oneStep(async ({ read }) => {
-            const bytes = await read(0, 1024);
-            if (shouldFail) {
-              throw new Error("Transient upload failure");
-            }
-            uploadedPayloads.push(bytes);
-          }),
+          uploader: testUploader(
+            oneStep(async ({ read }) => {
+              const bytes = await read(0, 1024);
+              if (shouldFail) {
+                throw new Error("Transient upload failure");
+              }
+              uploadedPayloads.push(bytes);
+            }),
+          ),
         }),
       { initialProps: { audioUploadActive: currentAudioActive } },
     );
@@ -698,12 +702,9 @@ describe("useVideoKeeperCapture", () => {
     rerender({ audioUploadActive: false });
 
     await waitFor(() => {
-      expect(result.current.uploadStats.failedCount).toBe(1);
+      expect(sendCounts(result.current.send).failed).toBe(1);
     });
-    expect(result.current.uploadStats.uploadedCount).toBe(0);
-    expect(result.current.uploadStats.lastUploadError).toBe(
-      "Transient upload failure",
-    );
+    expect(sendCounts(result.current.send).uploaded).toBe(0);
 
     // Recover and retry failed uploads.
     shouldFail = false;
@@ -712,10 +713,9 @@ describe("useVideoKeeperCapture", () => {
     });
 
     await waitFor(() => {
-      expect(result.current.uploadStats.uploadedCount).toBe(1);
+      expect(sendCounts(result.current.send).uploaded).toBe(1);
     });
-    expect(result.current.uploadStats.failedCount).toBe(0);
-    expect(result.current.uploadStats.lastUploadError).toBeNull();
+    expect(sendCounts(result.current.send).failed).toBe(0);
     expect(uploadedPayloads).toEqual([new Uint8Array([10, 20, 30, 40])]);
 
     // Crash recovery truncates unflushed trailing bytes past durableLenBytes.
@@ -763,13 +763,15 @@ describe("useVideoKeeperCapture", () => {
             clock: makeFakeClock(),
             defaultRetry: { maxAttempts: 1 },
           },
-          uploadSegment: oneStep(async ({ segment, read }) => {
-            const bytes = await read(0, 64);
-            uploadedTakes.push(bytes[0] ?? -1);
-            if (segment.segment === 0 && (bytes[0] ?? 0) === 11) {
-              throw new Error("Take 0 failure");
-            }
-          }),
+          uploader: testUploader(
+            oneStep(async ({ segment, read }) => {
+              const bytes = await read(0, 64);
+              uploadedTakes.push(bytes[0] ?? -1);
+              if (segment.segment === 0 && (bytes[0] ?? 0) === 11) {
+                throw new Error("Take 0 failure");
+              }
+            }),
+          ),
         }),
       { initialProps: { takeIndex: 0 } },
     );
@@ -784,10 +786,10 @@ describe("useVideoKeeperCapture", () => {
       });
       await result.current.stopRecording();
     });
-    await waitFor(() => expect(result.current.uploadStats.failedCount).toBe(1));
+    await waitFor(() => expect(sendCounts(result.current.send).failed).toBe(1));
 
     rerender({ takeIndex: 1 });
-    expect(result.current.uploadStats.failedCount).toBe(1);
+    expect(sendCounts(result.current.send).failed).toBe(1);
     await act(async () => {
       await result.current.startRecording();
       await result.current.pushFragment({
@@ -798,7 +800,7 @@ describe("useVideoKeeperCapture", () => {
       await result.current.stopRecording();
     });
     await waitFor(() =>
-      expect(result.current.uploadStats.uploadedCount).toBe(1),
+      expect(sendCounts(result.current.send).uploaded).toBe(1),
     );
     await act(async () => {
       result.current.retryFailedUploads();
@@ -882,9 +884,10 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
       useVideoKeeperCapture({
         ...hookOptions(),
         writer: makeMemoryWriter(),
-        uploadSegment: () => {
+        uploader: testUploader(() => {
           let steps = 0;
           return {
+            storedBytes: () => 0,
             step: async () => {
               order.push("video");
               steps += 1;
@@ -902,7 +905,7 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
               return steps < 3 ? "more" : "done";
             },
           };
-        },
+        }),
       }),
     );
 
@@ -912,7 +915,7 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
       releaseAudio();
     });
     await waitFor(() =>
-      expect(result.current.uploadStats.uploadedCount).toBe(1),
+      expect(sendCounts(result.current.send).uploaded).toBe(1),
     );
 
     expect(order).toEqual([
@@ -931,9 +934,11 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
       useVideoKeeperCapture({
         ...hookOptions(),
         writer: makeMemoryWriter(),
-        uploadSegment: oneStep(async (_source, signal) => {
-          calls.push(signal);
-        }),
+        uploader: testUploader(
+          oneStep(async (_source, signal) => {
+            calls.push(signal);
+          }),
+        ),
       }),
     );
 
@@ -954,10 +959,12 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
       useVideoKeeperCapture({
         ...hookOptions(),
         writer: makeMemoryWriter(),
-        uploadSegment: oneStep(async () => {
-          started += 1;
-          await gate;
-        }),
+        uploader: testUploader(
+          oneStep(async () => {
+            started += 1;
+            await gate;
+          }),
+        ),
       }),
     );
 
@@ -989,16 +996,18 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
           participantId: "p_takes",
           takeIndex,
           storageBackend: storage,
-          uploadSegment: oneStep(async ({ read }) => {
-            entered = true;
-            await gate;
-            try {
-              reads.push(Array.from(await read(0, 4)));
-            } catch (err) {
-              errors.push((err as Error).message);
-              throw err;
-            }
-          }),
+          uploader: testUploader(
+            oneStep(async ({ read }) => {
+              entered = true;
+              await gate;
+              try {
+                reads.push(Array.from(await read(0, 4)));
+              } catch (err) {
+                errors.push((err as Error).message);
+                throw err;
+              }
+            }),
+          ),
         }),
       { initialProps: { takeIndex: 0 } },
     );
@@ -1014,7 +1023,7 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
     expect(errors).toEqual([]);
     expect(reads).toEqual([[1, 2, 3, 4]]);
     await waitFor(() =>
-      expect(result.current.uploadStats.uploadedCount).toBe(1),
+      expect(sendCounts(result.current.send).uploaded).toBe(1),
     );
     unmount();
   });
@@ -1031,24 +1040,26 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
             clock: makeFakeClock(),
             defaultRetry: { maxAttempts: 1 },
           },
-          uploadSegment: oneStep(async () => {
-            if (fail) throw new Error("Network down");
-          }),
+          uploader: testUploader(
+            oneStep(async () => {
+              if (fail) throw new Error("Network down");
+            }),
+          ),
         }),
       { initialProps: { takeIndex: 0 } },
     );
 
     await recordSegment(() => result.current, new Uint8Array([1]));
-    await waitFor(() => expect(result.current.uploadStats.failedCount).toBe(1));
+    await waitFor(() => expect(sendCounts(result.current.send).failed).toBe(1));
     rerender({ takeIndex: 1 });
 
-    expect(result.current.uploadStats.failedCount).toBe(1);
+    expect(sendCounts(result.current.send).failed).toBe(1);
     fail = false;
     await act(async () => {
       result.current.retryFailedUploads();
     });
     await waitFor(() =>
-      expect(result.current.uploadStats.uploadedCount).toBe(1),
+      expect(sendCounts(result.current.send).uploaded).toBe(1),
     );
     unmount();
   });
@@ -1203,16 +1214,18 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
             clock: makeFakeClock(),
             defaultRetry: { maxAttempts: 1 },
           },
-          uploadSegment: oneStep(async ({ read }) => {
-            await read(0, 1);
-            if (fail) throw new Error("Network down");
-          }),
+          uploader: testUploader(
+            oneStep(async ({ read }) => {
+              await read(0, 1);
+              if (fail) throw new Error("Network down");
+            }),
+          ),
         }),
       { initialProps: { takeIndex: 0 } },
     );
 
     await recordSegment(() => result.current, new Uint8Array([1]));
-    await waitFor(() => expect(result.current.uploadStats.failedCount).toBe(1));
+    await waitFor(() => expect(sendCounts(result.current.send).failed).toBe(1));
     rerender({ takeIndex: 1 });
     await act(async () => {
       await Promise.resolve();
@@ -1224,7 +1237,7 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
       result.current.retryFailedUploads();
     });
     await waitFor(() => expect(closed).toBe(1));
-    expect(result.current.uploadStats.uploadedCount).toBe(1);
+    expect(sendCounts(result.current.send).uploaded).toBe(1);
     unmount();
   });
 
@@ -1239,9 +1252,10 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
           clock: makeFakeClock(),
           defaultRetry: { maxAttempts: 1 },
         },
-        uploadSegment: () => {
+        uploader: testUploader(() => {
           let part = 1;
           return {
+            storedBytes: () => 0,
             step: async () => {
               parts.push(part);
               if (fail && part === 2) throw new Error("Network down");
@@ -1249,18 +1263,18 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
               return part > 3 ? "done" : "more";
             },
           };
-        },
+        }),
       }),
     );
 
     await recordSegment(() => result.current, new Uint8Array(8));
-    await waitFor(() => expect(result.current.uploadStats.failedCount).toBe(1));
+    await waitFor(() => expect(sendCounts(result.current.send).failed).toBe(1));
     fail = false;
     await act(async () => {
       result.current.retryFailedUploads();
     });
     await waitFor(() =>
-      expect(result.current.uploadStats.uploadedCount).toBe(1),
+      expect(sendCounts(result.current.send).uploaded).toBe(1),
     );
 
     expect(parts).toEqual([1, 2, 2, 3]);

@@ -180,6 +180,7 @@ function fakeTransport(overrides: Partial<Server> = {}) {
       completes.push(body);
       return { state: server.completeState() };
     },
+    status: async () => ({ segments: [] }),
   };
   return { transport, server, stored, presigns, completes, puts, timeouts };
 }
@@ -246,6 +247,37 @@ describe("guest video segment upload", () => {
     createGuestVideoUploader(server.transport, nowMs).handler(
       sourceOf(bytes).source,
     );
+
+  it("keeps the stored bytes across a fault until a presign corrects them", async () => {
+    let calls = 0;
+    const server = fakeTransport({
+      put: () => {
+        calls += 1;
+        if (calls === 2) throw new Error("Video part upload failed");
+      },
+    });
+    const upload = make(server, 2 * PART + 5);
+    expect(upload.storedBytes()).toBe(0);
+    await upload.step(signal());
+    expect(upload.storedBytes()).toBe(PART);
+    await fault(upload);
+    expect(upload.storedBytes()).toBe(PART);
+    server.stored.delete(1);
+    server.stored.add(3);
+    await upload.step(signal());
+    expect(upload.storedBytes()).toBe(PART + 5);
+    expect(await run(upload)).toEqual(["more", "done"]);
+    expect(upload.storedBytes()).toBe(2 * PART + 5);
+  });
+
+  it("counts every byte as stored when the host already has the segment", async () => {
+    const server = fakeTransport({
+      answer: () => ({ state: "uploaded", parts: [] }),
+    });
+    const upload = make(server, 8);
+    expect(await upload.step(signal())).toBe("done");
+    expect(upload.storedBytes()).toBe(8);
+  });
 
   it("sends one missing part per step and completes on the step after", async () => {
     const server = fakeTransport();

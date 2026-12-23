@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commandLocks } from "../test/commandLocks";
 import { createFakeSyncOpfs } from "../test/fakeSyncOpfs";
+import { sendCounts, testUploader } from "../test/videoSend";
 import {
   type UseVideoKeeperCaptureOptions,
   useVideoKeeperCapture,
@@ -13,6 +14,7 @@ import {
 import type { SealedSegmentDescriptor } from "./keeper/videoKeeperRuntime";
 import {
   createMemoryWriterSink,
+  createSegmentSource,
   createSegmentUploadJob,
   type SegmentOutcomeRecord,
   type SegmentUploadJob,
@@ -92,10 +94,15 @@ function runner(
     void writer.append(segmentIndex, new Uint8Array([1, 2, 3, 4]));
     await writer.flush(segmentIndex);
     const controller = new AbortController();
+    const inFlightReads = new Set<Promise<unknown>>();
     const job = createSegmentUploadJob({
-      segment: descriptor(segmentIndex),
-      writer,
-      inFlightReads: new Set(),
+      source: createSegmentSource({
+        segment: descriptor(segmentIndex),
+        writer,
+        inFlightReads,
+        signal: controller.signal,
+      }),
+      inFlightReads,
       signal: controller.signal,
       handler,
       record,
@@ -121,6 +128,7 @@ const steps = (
   return ({ segment }) => {
     let n = 0;
     return {
+      storedBytes: () => 0,
       step: async () => {
         const name = `${String(segment.segment + 1)}${"abc"[n]}`;
         order.push(name);
@@ -151,6 +159,7 @@ describe("video segment upload runner", () => {
     const time = recordingClock();
     const pacer = createVideoUploadPacer({ clock: time.clock });
     const h = runner(pacer, ({ segment }) => ({
+      storedBytes: () => 0,
       step: async () => {
         if (segment.segment === 0) {
           throw new VideoUploadFaultError(
@@ -231,6 +240,8 @@ describe("video segment upload runner", () => {
           });
         },
         stopped: async () => undefined,
+        sealed: async () => undefined,
+        reopen: async () => null,
       },
     );
     await h.add(0);
@@ -270,6 +281,7 @@ function bucket(overrides: Partial<VideoTransport> = {}): VideoTransport {
     }),
     putPart: async () => undefined,
     complete: async () => ({ state: "uploaded" }),
+    status: async () => ({ segments: [] }),
     ...overrides,
   };
 }
@@ -326,11 +338,14 @@ describe("useVideoKeeperCapture segment upload", () => {
   it("has the sent record on disk when the segment is counted", async () => {
     const onDisk: (string | undefined)[] = [];
     const view = mount({
-      uploadSegment: () => ({ step: async () => "done" }),
+      uploader: testUploader(() => ({
+        step: async () => "done",
+        storedBytes: () => 0,
+      })),
     });
     await view.recordOne();
     await waitFor(() => {
-      if (view.hook.result.current.uploadStats.uploadedCount === 1) {
+      if (sendCounts(view.hook.result.current.send).uploaded === 1) {
         onDisk.push(view.record()?.state);
       }
       expect(onDisk).not.toEqual([]);
@@ -341,7 +356,8 @@ describe("useVideoKeeperCapture segment upload", () => {
   it("records a stop once and Retry does not send it again", async () => {
     let calls = 0;
     const view = mount({
-      uploadSegment: () => ({
+      uploader: testUploader(() => ({
+        storedBytes: () => 0,
         step: async () => {
           calls += 1;
           throw new VideoUploadFaultError(
@@ -349,11 +365,11 @@ describe("useVideoKeeperCapture segment upload", () => {
             null,
           );
         },
-      }),
+      })),
     });
     await view.recordOne();
     await waitFor(() =>
-      expect(view.hook.result.current.uploadStats.failedCount).toBe(1),
+      expect(sendCounts(view.hook.result.current.send).failed).toBe(1),
     );
     expect(view.record()).toMatchObject({
       state: "stopped",
@@ -362,7 +378,7 @@ describe("useVideoKeeperCapture segment upload", () => {
     await act(async () => {
       view.hook.result.current.retryFailedUploads();
     });
-    expect(view.hook.result.current.uploadStats.failedCount).toBe(1);
+    expect(sendCounts(view.hook.result.current.send).failed).toBe(1);
     expect(view.hook.result.current.pacerSnapshot?.queued.video).toBe(0);
     expect(calls).toBe(1);
   });
@@ -372,7 +388,8 @@ describe("useVideoKeeperCapture segment upload", () => {
     const time = recordingClock();
     const view = mount({
       pacerOptions: { clock: time.clock },
-      uploadSegment: () => ({
+      uploader: testUploader(() => ({
+        storedBytes: () => 0,
         step: async () => {
           calls += 1;
           if (calls > 1) return "done";
@@ -381,34 +398,33 @@ describe("useVideoKeeperCapture segment upload", () => {
             300_000,
           );
         },
-      }),
+      })),
     });
     await view.recordOne();
     await waitFor(() => expect(time.delays).toContain(300_000));
-    expect(view.hook.result.current.uploadStats).toEqual({
-      uploadedCount: 0,
-      failedCount: 0,
-      lastUploadError: null,
-    });
+    expect(view.hook.result.current.send?.entries).toMatchObject([
+      { state: "held", reason: "other" },
+    ]);
     await act(async () => {
       view.hook.result.current.retryFailedUploads();
     });
     await waitFor(() =>
-      expect(view.hook.result.current.uploadStats.uploadedCount).toBe(1),
+      expect(sendCounts(view.hook.result.current.send).uploaded).toBe(1),
     );
   });
 
   it("leaves the record sealed when the guest leaves mid-upload", async () => {
     let signal: AbortSignal | undefined;
     const view = mount({
-      uploadSegment: () => ({
+      uploader: testUploader(() => ({
+        storedBytes: () => 0,
         step: (s) => {
           signal = s;
           return new Promise((_resolve, reject) => {
             s.addEventListener("abort", () => reject(s.reason));
           });
         },
-      }),
+      })),
     });
     await view.recordOne();
     await waitFor(() => expect(signal).toBeDefined());
@@ -439,11 +455,11 @@ describe("useVideoKeeperCapture segment upload", () => {
       lease,
     }));
     const view = mount({
-      uploadSegment: createGuestVideoUploader(transport).handler,
+      uploader: testUploader(createGuestVideoUploader(transport).handler),
     });
     await view.recordOne();
     await waitFor(() =>
-      expect(view.hook.result.current.uploadStats.uploadedCount).toBe(1),
+      expect(sendCounts(view.hook.result.current.send).uploaded).toBe(1),
     );
     expect(seen).toEqual(["first", "first", null, "second"]);
     vi.restoreAllMocks();
@@ -473,16 +489,20 @@ describe("video upload not wired", () => {
 
   it("passes no uploader from the guest room", () => {
     expect(read("GuestRoomApp.tsx")).not.toMatch(
-      /uploadSegment|createGuestVideoUploader|guestVideoTransport/,
+      /uploadSegment|createGuestVideoUploader|guestVideoTransport|videoUploader|useGuestVideoUploader|uploader=/,
     );
   });
 
-  it.each(["upload/videoHttp.ts", "upload/videoSegmentUpload.ts"])(
-    "%s neither calls fetch itself nor deletes video",
-    (path) => {
-      expect(read(path)).not.toMatch(
-        /\bfetch\(|removeEntry|\.remove\(|truncate\(/,
-      );
-    },
-  );
+  it.each([
+    "upload/videoHttp.ts",
+    "upload/videoSegmentUpload.ts",
+    "keeper/videoSendQueue.ts",
+    "keeper/videoSegmentResume.ts",
+    "useVideoSendQueue.ts",
+    "videoSendStatus.ts",
+  ])("%s neither calls fetch itself nor deletes video", (path) => {
+    expect(read(path)).not.toMatch(
+      /\bfetch\(|removeEntry|\.remove\(|truncate\(/,
+    );
+  });
 });

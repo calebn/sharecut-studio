@@ -1,0 +1,248 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+import { createFmp4Splitter } from "./fmp4";
+import { KEEPER_OPFS_ROOT, opfsDirHandle } from "./opfsPath";
+import {
+  createSegmentOutcomeRecord,
+  openSegmentFileSource,
+  videoSegmentFileName,
+  videoSegmentLockName,
+} from "./videoKeeperWriterHelpers";
+import {
+  createSegmentRecorder,
+  parseVideoSegmentRecord,
+  type SegmentFacts,
+  type SegmentIdentity,
+  type VideoSegmentRecord,
+  videoSegmentRecordName,
+} from "./videoSegmentRecord";
+import {
+  type SendSegment,
+  UNREADABLE_VIDEO,
+  type VideoSendQueue,
+  videoSendKey,
+} from "./videoSendQueue";
+import { VIDEO_UPLOAD_PART_BYTES } from "./videoUploadPacer";
+
+export type ResumeVideoDeps = {
+  readonly root: FileSystemDirectoryHandle;
+  readonly sessionId: string;
+  readonly participantId: string;
+  readonly queue: Pick<
+    VideoSendQueue,
+    "has" | "add" | "settle" | "runtimeStopped"
+  >;
+  readonly locks: LockManager | null;
+  readonly signal: AbortSignal;
+};
+
+const SEGMENT_FILE = /^video-(\d+)\.(?:mp4|json)$/;
+
+const isMissing = (error: unknown): boolean =>
+  error instanceof DOMException && error.name === "NotFoundError";
+
+async function orMissing<T>(work: Promise<T>): Promise<T | null> {
+  try {
+    return await work;
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw error;
+  }
+}
+
+async function names(
+  dir: FileSystemDirectoryHandle,
+  pattern: RegExp,
+): Promise<number[]> {
+  const found = new Set<number>();
+  for await (const [name] of dir.entries()) {
+    const match = pattern.exec(name);
+    if (match) found.add(Number(match[1] ?? match[0]));
+  }
+  return [...found].sort((a, b) => a - b);
+}
+
+async function fileIn(
+  dir: FileSystemDirectoryHandle,
+  name: string,
+): Promise<File | null> {
+  const handle = await orMissing(dir.getFileHandle(name));
+  return handle ? handle.getFile() : null;
+}
+
+async function wholeFragments(
+  file: File,
+  signal: AbortSignal,
+): Promise<SegmentFacts | null> {
+  const split = createFmp4Splitter();
+  const hash = sha256.create();
+  let bytes = 0;
+  let durationSec = 0;
+  for (let at = 0; at < file.size; at += VIDEO_UPLOAD_PART_BYTES) {
+    const slice = file.slice(at, at + VIDEO_UPLOAD_PART_BYTES);
+    const chunk = new Uint8Array(await slice.arrayBuffer());
+    signal.throwIfAborted();
+    for (const fragment of split(chunk)) {
+      if (bytes === 0) {
+        hash.update(fragment.init);
+        bytes = fragment.init.byteLength;
+      }
+      hash.update(fragment.data);
+      bytes += fragment.data.byteLength;
+      durationSec += fragment.durationSec;
+    }
+  }
+  return durationSec > 0
+    ? { bytes, durationSec, sha256: bytesToHex(hash.digest()) }
+    : null;
+}
+
+export async function resumeVideoSegments(
+  deps: ResumeVideoDeps,
+): Promise<void> {
+  const { root, sessionId, participantId, queue, locks, signal } = deps;
+
+  const resumeOne = async (
+    take: number,
+    segment: number,
+    dir: FileSystemDirectoryHandle,
+    recorder: ReturnType<typeof createSegmentRecorder>,
+  ): Promise<void> => {
+    const key = videoSendKey(take, segment);
+    const entry: SendSegment = { key, take, segment, durable: true };
+    const openDir = async () => dir;
+    const unreadable = () => {
+      if (!signal.aborted) {
+        queue.settle({ ...entry, state: "stopped", code: UNREADABLE_VIDEO });
+      }
+    };
+    const look = async () => {
+      const video = await fileIn(dir, videoSegmentFileName(segment));
+      const json = await fileIn(dir, videoSegmentRecordName(segment));
+      const record = json
+        ? parseVideoSegmentRecord(
+            new TextDecoder().decode(await json.arrayBuffer()),
+            segment,
+          )
+        : null;
+      return { video, record: record?.take === take ? record : null };
+    };
+    const send = async (
+      identity: SegmentIdentity,
+      facts: SegmentFacts,
+    ): Promise<void> => {
+      const source = await openSegmentFileSource(
+        openDir,
+        { ...identity, ...facts },
+        signal,
+      );
+      if (signal.aborted) return;
+      if (!source) {
+        unreadable();
+        return;
+      }
+      queue.add(
+        source,
+        createSegmentOutcomeRecord({
+          recorder: () => recorder,
+          openDir,
+          identity,
+          facts,
+        }),
+        signal,
+      );
+    };
+    const settle = async (record: VideoSegmentRecord | null): Promise<void> => {
+      if (!record || record.state === "open") {
+        unreadable();
+        return;
+      }
+      const { v, rung, startSec, bytes, durationSec, sha256: digest } = record;
+      const identity = { v, take, segment, rung, startSec };
+      const facts = { bytes, durationSec, sha256: digest };
+      if (record.state === "sealed") {
+        await send(identity, facts);
+      } else if (record.state === "stopped") {
+        queue.settle({ ...entry, state: "stopped", code: record.code });
+      } else {
+        queue.settle(
+          { ...entry, ...facts, state: "sent", landed: false },
+          {
+            source: null,
+            record: createSegmentOutcomeRecord({
+              recorder: () => recorder,
+              openDir,
+              identity,
+              facts,
+            }),
+            signal,
+            inFlightReads: null,
+          },
+        );
+      }
+    };
+    const salvage = async (manager: LockManager): Promise<void> => {
+      const name = videoSegmentLockName(
+        sessionId,
+        take,
+        participantId,
+        segment,
+      );
+      const apply = await manager.request(name, { signal }, async () => {
+        const { video, record } = await look();
+        signal.throwIfAborted();
+        if (!video?.size) {
+          return async () => {
+            queue.runtimeStopped(new Set([key]));
+          };
+        }
+        if (record?.state !== "open") return () => settle(record);
+        const facts = await wholeFragments(video, signal);
+        if (!facts) return async () => unreadable();
+        const { v, rung, startSec } = record;
+        const identity = { v, take, segment, rung, startSec };
+        await recorder.sealed(identity, facts);
+        return () => send(identity, facts);
+      });
+      if (!signal.aborted) await apply();
+    };
+
+    const { video, record } = await look();
+    if (signal.aborted || !video?.size) return;
+    if (record?.state !== "open") {
+      await settle(record);
+    } else if (!locks) {
+      unreadable();
+    } else if (queue.settle({ ...entry, state: "open" })) {
+      void salvage(locks).catch(unreadable);
+    }
+  };
+
+  const session = await orMissing(
+    opfsDirHandle(root, [KEEPER_OPFS_ROOT, sessionId], false),
+  );
+  if (!session) return;
+  for (const take of await names(session, /^\d+$/)) {
+    if (signal.aborted) return;
+    const dir = await orMissing(
+      opfsDirHandle(session, [String(take), participantId], false),
+    );
+    if (!dir) continue;
+    const recorder = createSegmentRecorder(dir);
+    for (const segment of await names(dir, SEGMENT_FILE)) {
+      if (signal.aborted) return;
+      if (queue.has(videoSendKey(take, segment))) continue;
+      await resumeOne(take, segment, dir, recorder).catch(() => {
+        if (signal.aborted) return;
+        queue.settle({
+          key: videoSendKey(take, segment),
+          take,
+          segment,
+          durable: true,
+          state: "stopped",
+          code: UNREADABLE_VIDEO,
+        });
+      });
+    }
+  }
+}
