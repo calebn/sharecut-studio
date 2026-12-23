@@ -4,7 +4,7 @@ import { isFrameFolded } from "../stage/frame/useShortFrame";
 import { useDawStore } from "../state/dawStore";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import type { LaneHeightMode } from "../utils/laneHeightPref";
-import { FIT_GUTTER, LANE_HEIGHT, RULER_HEIGHT } from "../utils/layout";
+import { FIT_GUTTER, RULER_HEIGHT } from "../utils/layout";
 import {
   type LaneFit,
   resolveLaneHeight,
@@ -25,23 +25,25 @@ export function clearShortLanes(scroller: HTMLElement | null): void {
 
 /**
  * The height the lanes could have. Under the Script (stacked) that is the whole
- * workspace, whatever the content-sized column has now; null when the Script
- * must stay: an unfolded frame, or a field being typed in (a software keyboard
- * shrinks the frame).
+ * workspace, whatever the content-sized column has now (hidden in Script focus
+ * too); null when the Script must stay: an unfolded frame, or a field being
+ * typed in under visible lanes (a software keyboard shrinks the frame).
  */
 function laneSpacePx(
   scroller: HTMLElement,
   stacked: HTMLElement | null,
 ): number | null {
   if (!stacked) return scroller.clientHeight;
+  const column = scroller.closest(".edit-timeline-col");
   const typing = document.activeElement;
   if (
     !isFrameFolded() ||
-    (isTypingTarget(typing) && typing?.closest(".edit-script"))
+    (!column?.closest("[hidden]") &&
+      isTypingTarget(typing) &&
+      typing?.closest(".edit-script"))
   ) {
     return null;
   }
-  const column = scroller.closest(".edit-timeline-col");
   const above =
     scroller.getBoundingClientRect().top -
     (column?.getBoundingClientRect().top ?? 0);
@@ -97,7 +99,8 @@ export function useShortLaneRefit(
 ): void {
   useResizeObserver(() => scroller.current?.closest(STACKED), refit);
   useEffect(() => {
-    const workspace = scroller.current?.closest<HTMLElement>(STACKED);
+    // Any arrangement: a side-by-side workspace can become stacked while mounted.
+    const workspace = scroller.current?.closest<HTMLElement>(".edit-workspace");
     if (!workspace) return;
     let timer = 0;
     const onFocusOut = (e: FocusEvent) => {
@@ -129,11 +132,6 @@ export function fitDrawnLaneHeight(
   },
   stageHeightPx: number,
 ): number {
-  // Script focus hides this column while the Script has no room: keep the fit.
-  const { scriptYields, drawnLaneHeightPx } = useDawStore.getState();
-  if (scriptYields && scroller?.closest("[hidden]")) {
-    return drawnLaneHeightPx ?? LANE_HEIGHT;
-  }
   let shrunk: number | null = null;
   if (inputs.fit.kind === "touchShort") {
     shrunk = fitShortLanes(scroller, {

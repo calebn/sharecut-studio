@@ -48,10 +48,21 @@ describe("while a short screen's lanes take the Script's room", () => {
     });
   });
 
-  it("opens Script focus for a Find that was opened on the way to Edit", () => {
+  it("never enters Script focus when the lanes shrink under an open Find", () => {
     useDawStore.setState({ scriptYields: false });
     setChrome({ transcriptFindReplaceOpen: true });
     useDawStore.getState().setScriptYields(true);
-    expect(useDawStore.getState().scriptFocus).toBe(true);
+    expect(useDawStore.getState().scriptFocus).toBe(false);
+  });
+
+  it("Find from another stage asks the Script to show, until that stage is left", async () => {
+    useDawStore.setState({ stage: "review", scriptYields: false });
+    await run("transcript.findReplace");
+    expect(useDawStore.getState()).toMatchObject({
+      pendingScriptShow: true,
+      scriptFocus: false,
+    });
+    useDawStore.getState().openStage("review");
+    expect(useDawStore.getState().pendingScriptShow).toBe(false);
   });
 });

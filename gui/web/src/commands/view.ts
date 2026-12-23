@@ -336,11 +336,10 @@ export function registerTranscriptViewCommands(): void {
     // A Script with no room opens in Script focus; Find opens there, never shuts unseen.
     const unseen = state.scriptYields && !state.scriptFocus;
     if (unseen) state.setScriptFocus(true);
-    useDawStore
-      .getState()
-      .setTranscriptFindReplaceOpen(
-        unseen || !state.chrome.transcriptFindReplaceOpen,
-      );
+    const opening = unseen || !state.chrome.transcriptFindReplaceOpen;
+    // From another stage, whether the Script has room is not known yet.
+    if (opening && state.stage !== "edit") state.setPendingScriptShow(true);
+    useDawStore.getState().setTranscriptFindReplaceOpen(opening);
     return { status: "ok" };
   });
 

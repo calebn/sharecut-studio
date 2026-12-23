@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { createRelocatedE2eProject } from "./liveProject";
 import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
-import { openProject } from "./stageNav";
+import { goToStage, openPanel, openProject } from "./stageNav";
 
 test.use({ hasTouch: true, isMobile: true, reducedMotion: "reduce" });
 
@@ -206,6 +207,14 @@ test("a tapped word does not hold the Script on screen", async ({ page }) => {
   });
 });
 
+const storedScriptFocus = (page: Page) =>
+  page.evaluate(() => localStorage.getItem("sharecut.scriptFocus"));
+
+async function expectNotEntered(page: Page) {
+  await expect(focusedWorkspace(page)).toHaveCount(0);
+  expect(await storedScriptFocus(page)).not.toBe("1");
+}
+
 test("a focused text field keeps the Script until it loses focus", async ({
   page,
 }) => {
@@ -217,9 +226,106 @@ test("a focused text field keeps the Script until it loses focus", async ({
     await expect(script(page)).toBeVisible();
     expect(await laneHeight(page)).toBe(72);
     await field.blur();
-    // Find is still open, so it moves with the Script into Script focus.
+    await expectShrunk(page);
+    await expectNotEntered(page);
+  });
+});
+
+test("a Find left open never takes the app into Script focus", async ({
+  page,
+}) => {
+  await openShort(page, { width: 844, height: 390 }, async () => {
+    await page.keyboard.press("ControlOrMeta+f");
+    const field = page.locator(".edit-script input").first();
+    await expect(field).toBeFocused();
+    await field.blur();
+    await page.setViewportSize({ width: 844, height: 269 });
+    await expectShrunk(page);
+    await expectNotEntered(page);
+    await goToStage(page, "review");
+    await goToStage(page, "edit");
+    // The returning Find field takes focus, so the Script stays under the lanes.
+    await expect(field).toBeFocused();
+    await expectPlain(page);
+    await expectNotEntered(page);
+    await field.blur();
+    await expectShrunk(page);
+    await expectNotEntered(page);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expectPlain(page);
+    await expectNotEntered(page);
+    await page.reload();
+    await expectPlain(page);
+    await expectNotEntered(page);
+  });
+});
+
+test("Find from Review on a sideways phone opens in Script focus", async ({
+  page,
+}) => {
+  await openShort(page, { width: 852, height: 269 }, async () => {
+    await goToStage(page, "review");
+    await page.keyboard.press("ControlOrMeta+f");
     await expect(focusedWorkspace(page)).toBeVisible();
-    await expect(field).toBeVisible();
+    await expect(page.locator(".edit-script input").first()).toBeFocused();
+  });
+});
+
+function unsureWordProject(prefix: string) {
+  const copy = createRelocatedE2eProject(prefix);
+  const data = JSON.parse(fs.readFileSync(copy.projectPath, "utf8"));
+  const track = data.transcripts.per_track.find(
+    (t: { track_id: string }) => t.track_id === "reference",
+  );
+  track.words[20].confidence = 0.4;
+  fs.writeFileSync(copy.projectPath, JSON.stringify(data));
+  return copy;
+}
+
+test("Open in Edit for a word on a sideways phone shows it in Script focus", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 852, height: 269 });
+  await withShareableProject(
+    async (projectPath) => {
+      await openProject(page, projectPath, { stage: "review" });
+      await openPanel(page, "queue");
+      await page
+        .getByRole("region", { name: "Unsure words" })
+        .locator(".sys-queue-main")
+        .tap();
+      await page.getByRole("button", { name: "Open in Edit" }).click();
+      await expect(focusedWorkspace(page)).toBeVisible();
+      await expect(
+        page.locator(".edit-script-body .sys-script-word").nth(20),
+      ).toBeInViewport();
+    },
+    undefined,
+    unsureWordProject,
+  );
+});
+
+test("the Script returns when the screen grows during Script focus", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "sharecut.laneHeight",
+      JSON.stringify({ mode: "fixed", px: 72 }),
+    ),
+  );
+  await openShort(page, { width: 852, height: 269 }, async () => {
+    await expectShrunk(page);
+    await page.keyboard.press("t");
+    await expect(focusedWorkspace(page)).toBeVisible();
+    await page.setViewportSize({ width: 852, height: 700 });
+    await expect(page.locator("html")).not.toHaveAttribute(
+      "data-frame-short",
+      "",
+    );
+    await page.getByRole("button", { name: "Script focus" }).first().click();
+    await expect(focusedWorkspace(page)).toHaveCount(0);
+    await expectPlain(page);
   });
 });
 
