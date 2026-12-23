@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
@@ -223,6 +223,7 @@ describe("GuestRoomApp live video wiring (VID-16 Slice 2)", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     uploadOverride.value = null;
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -301,6 +302,27 @@ describe("GuestRoomApp live video wiring (VID-16 Slice 2)", () => {
         ),
       ).toBe("audio_only");
     });
+  });
+
+  it("keeps live video on while the room socket is only silent", async () => {
+    stubRoom({
+      ...BASE_BOOTSTRAP,
+      capabilities: ["join", "monitor", "comment", "video"],
+      video_enabled: true,
+    });
+    render(<GuestRoomApp token="guest-tok-quiet" />);
+    expect(await screen.findByText("360p15")).toBeTruthy();
+    const socket = vi.mocked(WebSocket).mock.results[0]
+      ?.value as LiveVideoSocket;
+    vi.useFakeTimers();
+    await act(async () => {
+      socket.onmessage?.({
+        data: JSON.stringify({ plane: "record", type: "Keepalive" }),
+      });
+    });
+    await act(() => vi.advanceTimersByTimeAsync(11_000));
+    expect(screen.getAllByText(/Reconnecting…$/).length).toBeGreaterThan(0);
+    expect(screen.getByText("360p15")).toBeTruthy();
   });
 
   it("forwards guest audio upload activity into RecordRoomLiveVideo for S13 priority", async () => {
