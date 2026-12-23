@@ -125,6 +125,8 @@
   aspect-ratio: var(--phone-source-aspect, 16 / 9);
   background: var(--color-bg-sunken);
   overflow: hidden;
+  /* Titles and captions stack inside the picture, not over the page. */
+  isolation: isolate;
 }
 
 .phone-video-preview[data-size="full"] .phone-video-preview-stage {

@@ -946,7 +946,9 @@ them.
 The phone preview plays the show the same way: every camera on screen with its crop, and the
 next row's cameras loaded out of sight. It plays the 360p files however few cameras are on
 screen, and shows a still while paused as the monitor does. A camera with no picture there
-yet shows its name and "No video yet".
+yet shows its name and "No video yet". Captions, name titles, stills and b-roll lie over it as
+an export draws them (`panels/ShowLayers.tsx`, which the monitor uses too), b-roll from the
+360p files. One camera shown alone has none of them.
 
 The reframe buttons act on the lead camera, and the picture shows the new crop before it is
 saved. A shot with its own crop keeps it, and a line under the buttons says so. The frame
@@ -1000,7 +1002,7 @@ and "No video yet" where nothing is ready.
 
 ### The picture in Edit
 
-While captions are on, the picture in Edit and the video monitor show them where an export
+While captions are on, the picture in Edit, the video monitor and the phone preview show them where an export
 burns them in (`panels/MonitorCaptions.tsx`, #6037). `GET /api/video/captions/cues` says when
 each one is up, with the times of the export's own script, and
 `POST /api/video/captions/picture` draws one as a see-through frame with the same libass and

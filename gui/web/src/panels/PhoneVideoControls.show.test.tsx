@@ -3,10 +3,16 @@ import userEvent from "@testing-library/user-event";
 import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  drawCaptionPicture,
+  drawOverlayPicture,
   fetchCameraTimelines,
+  fetchCaptionCues,
   fetchVideoCameras,
   fetchVideoManifest,
+  fetchVideoOverlays,
+  type OverlayEntryResponse,
   type ShowPictureRow,
+  startVideoPrepare,
   submitDocumentCommand,
 } from "../api";
 import { ModelsContext } from "../models/useModels";
@@ -32,8 +38,12 @@ import { PhoneVideoControls } from "./PhoneVideoControls";
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   cancelVideoPrepare: async () => [],
+  drawCaptionPicture: vi.fn(),
+  drawOverlayPicture: vi.fn(),
+  fetchCaptionCues: vi.fn(),
+  fetchVideoOverlays: vi.fn(),
   fetchVideoPrepare: async () => [],
-  startVideoPrepare: async () => [],
+  startVideoPrepare: vi.fn(),
   fetchVideoCameras: vi.fn(),
   fetchCameraTimelines: vi.fn(),
   fetchVideoManifest: vi.fn(),
@@ -54,6 +64,32 @@ const PICTURE: readonly ShowPictureRow[] = [
   [5, 10, "cam-b", ["cam-a"]],
   [10, 15, null, []],
 ];
+const OVERLAYS = [
+  {
+    id: "title",
+    kind: "lower_third",
+    start_sec: 0,
+    end_sec: 5,
+    ref: "dana",
+    name: "Dana",
+    z: 1,
+  },
+  {
+    id: "cutaway",
+    kind: "broll",
+    start_sec: 0,
+    end_sec: 5,
+    ref: "city",
+    z: 0,
+    source_start: 0,
+    clip: {
+      quick_fp: "fp-city",
+      width: 1920,
+      height: 1080,
+      duration_sec: 60,
+    },
+  },
+] as unknown as OverlayEntryResponse[];
 const models = {
   ...modelsApi({ status: modelStatus(registryRows()) }),
   video: true,
@@ -135,6 +171,12 @@ describe("PhoneVideoControls playing the show", () => {
       videoManifest({ quick_fp: fp }),
     );
     vi.mocked(submitDocumentCommand).mockImplementation(pictureHost);
+    vi.mocked(startVideoPrepare).mockResolvedValue([]);
+    vi.mocked(fetchCaptionCues).mockResolvedValue([]);
+    vi.mocked(fetchVideoOverlays).mockResolvedValue({
+      visible: true,
+      overlays: [],
+    });
   });
 
   afterEach(() => {
@@ -173,6 +215,64 @@ describe("PhoneVideoControls playing the show", () => {
       expect(video.src).toContain("/360p/");
     }
     await expectNoA11yViolations(container);
+  });
+
+  it("shows captions, titles and b-roll over the show as an export does", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:drawn");
+    URL.revokeObjectURL = vi.fn();
+    vi.mocked(drawCaptionPicture).mockResolvedValue(new Blob(["png"]));
+    vi.mocked(drawOverlayPicture).mockResolvedValue(new Blob(["png"]));
+    vi.mocked(fetchCaptionCues).mockResolvedValue([
+      { start_sec: 1, end_sec: 4, lines: ["Hello there"], margin_v: 0 },
+    ]);
+    vi.mocked(fetchVideoOverlays).mockResolvedValue({
+      visible: true,
+      overlays: OVERLAYS,
+    });
+    vi.mocked(startVideoPrepare).mockResolvedValue([
+      {
+        quick_fp: "fp-city",
+        state: "ready",
+        done: 1,
+        total: 1,
+        failed: 0,
+        error_code: null,
+      },
+    ]);
+    const { container, preview, user } = await openPreview(2, {
+      captions: { enabled: true, style_id: "clean", max_lines: 2 },
+    });
+    const caption = () =>
+      within(preview).queryByRole("img", { name: "Hello there" });
+    await waitFor(() => expect(caption()).not.toBeNull());
+    expect(fetchCaptionCues).toHaveBeenCalledWith(
+      PATH,
+      "16:9",
+      null,
+      expect.anything(),
+    );
+    const title = () =>
+      preview.querySelector('[data-overlay-kind="lower_third"]');
+    await waitFor(() => expect(title()).not.toBeNull());
+    await waitFor(() =>
+      expect(
+        preview.querySelector<HTMLVideoElement>('video[src*="fp-city"]')?.src,
+      ).toContain("/360p/"),
+    );
+    await expectNoA11yViolations(container);
+
+    // One camera alone is there to frame it, so nothing covers it.
+    await user.click(pick("Guest"));
+    expect(caption()).toBeNull();
+    expect(title()).toBeNull();
+  });
+
+  it("leaves captions out while they are off", async () => {
+    await openPreview(2, {
+      captions: { enabled: false, style_id: "clean", max_lines: 2 },
+    });
+    await waitFor(() => expect(fetchVideoOverlays).toHaveBeenCalled());
+    expect(fetchCaptionCues).not.toHaveBeenCalled();
   });
 
   it("says so where the show has no picture", async () => {
@@ -350,7 +450,8 @@ describe("PhoneVideoControls playing the show", () => {
   });
 
   it("names a grid tile that has no video yet", async () => {
-    let answer!: (manifest: ReturnType<typeof videoManifest>) => void;
+    let answer: ((manifest: ReturnType<typeof videoManifest>) => void) | null =
+      null;
     vi.mocked(fetchVideoManifest).mockImplementation((_path, fp) =>
       fp === "fp-cam-a"
         ? new Promise((resolve) => {
@@ -371,7 +472,8 @@ describe("PhoneVideoControls playing the show", () => {
       tiers: {},
       sprites: [],
     });
-    await act(async () => answer(none));
+    await waitFor(() => expect(answer).not.toBeNull());
+    await act(async () => answer?.(none));
     expect(tile).toHaveTextContent("No video yet");
     // The other camera has its picture, so its name is only under the preview.
     expect(within(preview).getAllByText("Guest")).toHaveLength(1);

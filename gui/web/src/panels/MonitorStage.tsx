@@ -5,8 +5,7 @@ import type { CompositorSlotPlan } from "../video/compositorLayout";
 import { slotPlaceVars } from "../video/monitorFrame";
 import type { MonitorOverlayPreviewBundle } from "../video/monitorOverlays";
 import { MonitorCameraSlots } from "./MonitorCameraSlots";
-import { MonitorCaptions } from "./MonitorCaptions";
-import { ConnectedVideoMonitorOverlayLayers } from "./VideoMonitorOverlayLayers";
+import { ShowLayers } from "./ShowLayers";
 
 const SLATE_LABELS: Record<string, string> = {
   no_camera: "No camera assigned",
@@ -81,23 +80,15 @@ export function MonitorStage({
         >
           {children}
         </MonitorCameraSlots>
-        {overlays ? (
-          <ConnectedVideoMonitorOverlayLayers
-            projectPath={projectPath}
-            reloadEpoch={model.reloadEpoch}
-            prepare={model.prepare}
-            bundle={overlays}
-            aspectRatio={model.aspectRatio}
-            explicitPlayheadSec={playheadSec}
-          />
-        ) : null}
-        {captions ? (
-          <MonitorCaptions
-            projectPath={projectPath}
-            aspect={model.aspectRatio}
-            playheadSec={playheadSec}
-          />
-        ) : null}
+        <ShowLayers
+          projectPath={projectPath}
+          aspect={model.aspectRatio}
+          overlays={overlays}
+          captions={captions}
+          prepare={model.prepare}
+          reloadEpoch={model.reloadEpoch}
+          playheadSec={playheadSec}
+        />
       </div>
     </div>
   );
