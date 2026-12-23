@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from itertools import permutations
 from pathlib import Path
 from typing import get_args
 
@@ -23,6 +24,7 @@ from tests.guest_inbox_fixtures import (
 )
 
 from podcast_mcp.engines.guest_inbox import (
+    REVOCATION_CLOSE,
     Closed,
     GuestWithdrew,
     HostRefused,
@@ -48,6 +50,7 @@ from podcast_mcp.engines.guest_inbox_capability import (
     add_revocation,
     close_attempt,
     decide_intent,
+    revocation_refusal,
 )
 from podcast_mcp.engines.guest_inbox_receipt import (
     COPY_DAMAGED,
@@ -87,6 +90,7 @@ from podcast_mcp.engines.guest_inbox_receipt import (
     NextAttempt,
     ReceiptCause,
     Unreachable,
+    cause_of_closed,
     guest_receipt,
     receipt_for,
     refusal_receipt,
@@ -545,7 +549,8 @@ def test_the_doc_table_still_holds_when_the_next_attempt_is_revoked(
     replacement = _shown(revoked, local, revoked)
     for cause in get_args(ReceiptCause):
         receipt = receipt_for(cause, local, revoked)
-        if cause in ("damaged", "expired", "abandoned", "part_conflict", "waiting_host"):
+        final = cause == "key_retired" and kind not in ("link", "key_retired")
+        if final or cause in ("damaged", "expired", "abandoned", "part_conflict", "waiting_host"):
             assert receipt == replacement
         else:
             assert receipt.text in rows[cause][1]
@@ -611,3 +616,29 @@ def test_every_retriable_cause_says_the_host_need_not_be_online(cause: ReceiptCa
     offered = receipt_for(cause, "present", _next())
     assert offered.offers_retry
     assert offered.hint == HINT_SEND_AGAIN
+
+
+@pytest.mark.parametrize("local", COPIES)
+@pytest.mark.parametrize("kind", ["removed", "consent", "tombstone", "guest_withdrew"])
+def test_a_final_revocation_outranks_a_retired_key(kind: RevocationKind, local: LocalCopy) -> None:
+    final = Refused("revoked", kind)
+    wanted = receipt_for(cause_of_closed(Closed(*REVOCATION_CLOSE[kind])), local, final)
+    assert receipt_for("key_retired", local, final) == wanted
+    for earlier in (
+        Refused("key_mismatch"),
+        Refused("revoked", "key_retired"),
+        Refused("revoked", "link"),
+    ):
+        assert _shown(earlier, local, final) == wanted
+
+
+@pytest.mark.parametrize("order", list(permutations(get_args(RevocationKind), 2)))
+def test_the_broker_names_a_final_revocation_before_an_earlier_one_a_new_link_lifts(
+    order: tuple[RevocationKind, RevocationKind],
+) -> None:
+    state = make_cap_state()
+    for seq, kind in enumerate(order, start=1):
+        state = add_revocation(state, Revocation(kind, NOW + seq, seq))
+    lifts = {"link", "key_retired"}
+    named = order[1] if order[0] in lifts and order[1] not in lifts else order[0]
+    assert revocation_refusal(state, HEADER) == Refused("revoked", named)

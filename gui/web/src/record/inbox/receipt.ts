@@ -15,6 +15,7 @@ import {
   type Unreachable,
   type WireState,
 } from "./policy";
+import { finalRefusal } from "./renewal";
 import { partBounds } from "./wire";
 
 export const COPY_UPLOADING = "Uploading";
@@ -214,14 +215,22 @@ function hintFor(
     : "";
 }
 
+/** A revocation that no new link or Send again can undo. */
+function isFinal(answer: NextAttempt | Unreachable): boolean {
+  return answer.kind === "refused" && finalRefusal(answer);
+}
+
 export function receiptFor(
   cause: ReceiptCause,
   localCopy: LocalCopy,
   nextAttempt: NextAttempt,
   bytesStaged = 0,
 ): GuestReceipt {
+  /* A retired key lifts with a new link: only a final revocation beats it. */
+  const replaceable =
+    RETRIABLE.has(cause) || (cause === "key_retired" && isFinal(nextAttempt));
   const shown =
-    RETRIABLE.has(cause) && nextAttempt.kind === "refused"
+    replaceable && nextAttempt.kind === "refused"
       ? (revocationCause(nextAttempt) ?? cause)
       : cause;
   const [phase, words] = WORDS[shown];
@@ -347,7 +356,10 @@ export function refusalReceipt(
   const { localCopy } = context;
   /* Short of past Uploading, an answer that ends the upload beats the rest. */
   if (!state || state.kind === "uploading") {
-    const ending = [answer, nextAttempt].find(endsAttempt);
+    /* A final revocation goes before whichever ending came first. */
+    const answers = [answer, nextAttempt];
+    const ending =
+      answers.filter(endsAttempt).find(isFinal) ?? answers.find(endsAttempt);
     if (ending) return freeReceipt(ending, localCopy, nextAttempt);
   }
   if (!state) {

@@ -16,6 +16,7 @@ from podcast_mcp.engines.guest_inbox import (
     staged_bytes,
 )
 from podcast_mcp.engines.guest_inbox_capability import (
+    FINAL_REVOCATIONS,
     INCOMPLETE_DAYS,
     STAGING_DAYS,
     IntentGrant,
@@ -206,13 +207,24 @@ def _revocation_cause(refused: Refused) -> ReceiptCause | None:
     return None
 
 
+def _final(answer: NextAttempt) -> bool:
+    """True for a revocation that no new link or Send again can undo."""
+    return (
+        isinstance(answer, Refused)
+        and answer.reason == "revoked"
+        and answer.kind in FINAL_REVOCATIONS
+    )
+
+
 def receipt_for(
     cause: ReceiptCause,
     local_copy: LocalCopy,
     next_attempt: NextAttempt,
     bytes_staged: int = 0,
 ) -> GuestReceipt:
-    if cause in _RETRIABLE and isinstance(next_attempt, Refused):
+    # A retired key lifts with a new link, so only a final revocation goes before it.
+    replaceable = cause in _RETRIABLE or (cause == "key_retired" and _final(next_attempt))
+    if replaceable and isinstance(next_attempt, Refused):
         cause = _revocation_cause(next_attempt) or cause
     phase, text = _WORDS[cause]
     present = local_copy == "present"
@@ -309,7 +321,8 @@ def refusal_receipt(
         next_attempt = answer
     # Short of past Uploading, an answer that ends the upload beats the rest.
     if state is None or isinstance(state, Uploading):
-        for ending in (answer, next_attempt):
+        # A final revocation goes before whichever ending came first.
+        for ending in sorted((answer, next_attempt), key=lambda a: not _final(a)):
             if isinstance(ending, Refused) and _ends(ending):
                 return _free_receipt(ending, local_copy, next_attempt)
     if state is None:
