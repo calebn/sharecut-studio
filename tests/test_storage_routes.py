@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -114,6 +115,14 @@ def test_a_new_user_connects_switches_copies_and_gets_originals_back(
     for secret in SENTINELS:
         assert secret not in everything
     assert "s3.example.test" not in snapshots
+
+    bundle = client.post("/api/diagnostics/bundle", json={"path": str(project)})
+    assert bundle.status_code == 200, bundle.text
+    with zipfile.ZipFile(bundle.json()["path"]) as archive:
+        packed = b"".join(archive.read(name) for name in archive.namelist())
+    for secret in SENTINELS:
+        assert secret not in bundle.text
+        assert secret.encode() not in packed
 
 
 def test_no_refusal_echoes_the_key(
