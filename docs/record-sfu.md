@@ -151,7 +151,10 @@ With Cloudflare, each person's browser asks the host to make its media server ca
 "payload": {...}}`), checked like a `Signal` (on the roster, not removed, the current
 connection, `monitor` capability for guests) and sharing its bigger frame size and rate limit
 (`services/record/live_media.py`). The host answers with an `Echo` whose `command_type` is
-`Live`. The payload's `op` is one of:
+`Live`, carrying back the payload's optional `request_id` so a browser with several requests
+in flight can match each reply. A refusal comes back the same way, as that reply with an
+`error` (`code` and the guest's `detail`); only a permission refusal is an `Error` frame. The
+payload's `op` is one of:
 
 - `publish`: `offer` (the browser's SDP) and `tracks` (`mid` and a short `name` such as `mic`
   or `cam`, up to 8). The host opens the person's media server session on first use and
@@ -171,11 +174,17 @@ When someone's published tracks change, the room gets a `LiveTracks` event
 (`participant_id`, `tracks`), so the others pull or drop them. A person who leaves for good is
 forgotten, the room hears an empty `LiveTracks`, and their tracks close on the media server in
 the background. Nobody is sent a media server session id: a pull names a person and a track,
-and the host looks the session up. Refusals are coded: `live_media_off` (no media server, the
+and the host looks the session up. Refusal codes: `live_media_off` (no media server, the
 room stays browser to browser), `live_track_gone` (that person's track stopped),
 `live_media_unavailable` and `live_media_refused`. The bootstrap's `room.live_media` says
 which way the room's live media travels (`mesh` or `sfu`); the caps stay at 4 until the
 browser side is in.
+
+In the browser, `record/monitor/liveChannel.ts` sends the requests and matches the replies,
+and `record/monitor/sfu.ts` holds the one peer connection to the media server: it publishes
+the microphone and a camera in a full and a small layer (`f`, `s`), pulls each person's
+tracks when the room says they publish, answers the server's offer, and drops tracks that
+stop or whose person leaves the roster. Producers only receive.
 
 ## Caps
 

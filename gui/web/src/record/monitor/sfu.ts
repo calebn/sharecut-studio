@@ -1,0 +1,364 @@
+/**
+ * The room's live audio and video through the host's media server (#6557).
+ *
+ * One peer connection to the media server carries everything: this person's
+ * microphone and camera go up once, and each other person's tracks come down.
+ * The host makes every media server call for this browser through
+ * `LiveChannel`, so the browser never holds a server credential or another
+ * person's session. The mesh (`mesh.ts`) stays the room's transport when no
+ * media server is configured; the room picks one when it opens.
+ *
+ * Publishing: add a send-only transceiver, offer, `publish`, take the answer.
+ * Receiving: `pull` the tracks someone published, take the server's offer,
+ * answer, then `answer` so the server applies it. A `LiveTracks` event says
+ * when someone's published tracks change, so their tracks are pulled or
+ * dropped. All negotiation runs one step at a time.
+ */
+
+import type { RecordRole } from "../types";
+import {
+  type LiveChannel,
+  type LiveReply,
+  LiveRequestError,
+  type LiveTrack,
+  type LiveTracksEvent,
+} from "./liveChannel";
+import type { LocalLiveVideo, RemoteVideoListener } from "./meshVideo";
+import { scaleDownFor } from "./meshVideo";
+
+export const MIC_TRACK = "mic";
+export const CAMERA_TRACK = "cam";
+/** Camera layers: the full picture and a quarter-size one for small tiles. */
+export const LAYER_FULL = "f";
+export const LAYER_SMALL = "s";
+export const GONE_CODE = "live_track_gone";
+
+export type SfuPeerFactory = (config: RTCConfiguration) => RTCPeerConnection;
+
+export type RecordSfuOpts = {
+  localId: string;
+  role: RecordRole;
+  localStream: MediaStream | null;
+  channel: Pick<LiveChannel, "request">;
+  onRemoteTrack: (peerId: string, stream: MediaStream) => void;
+  onRemoteGone: (peerId: string) => void;
+  onRemoteVideo?: RemoteVideoListener;
+  onError?: (err: unknown) => void;
+  iceServers?: RTCIceServer[];
+  createPeer?: SfuPeerFactory;
+  /** Test seam: browsers build a `MediaStream`. */
+  makeStream?: (tracks: MediaStreamTrack[]) => MediaStream;
+};
+
+type Received = { peerId: string; name: string };
+
+export class RecordSfu {
+  private readonly localId: string;
+  private readonly role: RecordRole;
+  private readonly channel: Pick<LiveChannel, "request">;
+  private readonly onRemoteTrack: RecordSfuOpts["onRemoteTrack"];
+  private readonly onRemoteGone: RecordSfuOpts["onRemoteGone"];
+  private readonly onRemoteVideo?: RemoteVideoListener;
+  private readonly onError?: (err: unknown) => void;
+  private readonly makeStream: (tracks: MediaStreamTrack[]) => MediaStream;
+  private readonly pc: RTCPeerConnection;
+  private chain: Promise<void> = Promise.resolve();
+  private closed = false;
+  private localStream: MediaStream | null;
+  private localVideo: LocalLiveVideo = null;
+  private sendEnabled = true;
+  /** This person's tracks on the server, by short name. */
+  private readonly sending = new Map<string, RTCRtpTransceiver>();
+  /** Tracks received from others, by transceiver mid. */
+  private readonly received = new Map<string, Received>();
+  /** What each other person publishes, as the room last said. */
+  private readonly offered = new Map<string, Set<string>>();
+  /** Who is in the room; tracks of anyone else are never pulled. */
+  private roster: Set<string> | null = null;
+  private readonly audioOf = new Set<string>();
+  private readonly videoOf = new Set<string>();
+
+  constructor(opts: RecordSfuOpts) {
+    this.localId = opts.localId;
+    this.role = opts.role;
+    this.channel = opts.channel;
+    this.localStream = opts.localStream;
+    this.onRemoteTrack = opts.onRemoteTrack;
+    this.onRemoteGone = opts.onRemoteGone;
+    this.onRemoteVideo = opts.onRemoteVideo;
+    this.onError = opts.onError;
+    this.makeStream = opts.makeStream ?? ((tracks) => new MediaStream(tracks));
+    const createPeer =
+      opts.createPeer ?? ((config) => new RTCPeerConnection(config));
+    this.pc = createPeer({
+      iceServers: opts.iceServers ?? [],
+      bundlePolicy: "max-bundle",
+    });
+    this.pc.ontrack = (ev) => this.onTrack(ev);
+  }
+
+  /** Publishes what this person has and pulls what the room already publishes. */
+  start(): Promise<void> {
+    this.publishLocal();
+    return this.enqueue(async () => {
+      const reply = await this.channel.request("list");
+      for (const [peerId, names] of Object.entries(reply.published ?? {})) {
+        if (peerId !== this.localId) this.offered.set(peerId, new Set(names));
+      }
+      for (const peerId of this.offered.keys()) await this.syncPeer(peerId);
+    });
+  }
+
+  setLocalStream(stream: MediaStream | null): void {
+    this.localStream = stream;
+    this.publishLocal();
+  }
+
+  /** Sends a camera (`null`: audio only) at the plan's caps. */
+  setLocalVideo(next: LocalLiveVideo): void {
+    this.localVideo = next;
+    this.publishLocal();
+  }
+
+  /** Mutes this person's microphone on the server without renegotiating. */
+  setSendEnabled(enabled: boolean): void {
+    this.sendEnabled = enabled;
+    this.applySendEnabled();
+  }
+
+  /** Who is in the room: anyone gone is dropped at once. */
+  syncPeers(peerIds: string[]): void {
+    this.roster = new Set(peerIds.filter((id) => id !== this.localId));
+    for (const peerId of [...this.offered.keys()]) {
+      if (!this.roster.has(peerId)) {
+        this.offered.delete(peerId);
+        void this.enqueue(() => this.syncPeer(peerId));
+      }
+    }
+    for (const peerId of this.roster) {
+      if (this.offered.has(peerId)) {
+        void this.enqueue(() => this.syncPeer(peerId));
+      }
+    }
+  }
+
+  /** Someone's published tracks changed. */
+  handleLiveTracks(event: LiveTracksEvent): void {
+    if (this.closed || event.participant_id === this.localId) return;
+    this.offered.set(event.participant_id, new Set(event.tracks));
+    void this.enqueue(() => this.syncPeer(event.participant_id));
+  }
+
+  /** Switches a person's camera to the full or the small layer. */
+  setLayer(peerId: string, rid: string): Promise<void> {
+    return this.enqueue(async () => {
+      for (const [mid, got] of this.received) {
+        if (got.peerId === peerId && got.name === CAMERA_TRACK) {
+          await this.channel.request("layer", { mid, rid });
+        }
+      }
+    });
+  }
+
+  dispose(): void {
+    if (this.closed) return;
+    this.closed = true;
+    for (const peerId of this.audioOf) this.onRemoteGone(peerId);
+    for (const peerId of this.videoOf) this.onRemoteVideo?.(peerId, null);
+    this.audioOf.clear();
+    this.videoOf.clear();
+    this.received.clear();
+    try {
+      this.pc.close();
+    } catch {
+      // already closed
+    }
+  }
+
+  // --- negotiation -----------------------------------------------------------------
+
+  private enqueue(step: () => Promise<void>): Promise<void> {
+    const run = this.chain.then(async () => {
+      if (this.closed) return;
+      try {
+        await step();
+      } catch (err) {
+        if (!this.closed) this.onError?.(err);
+      }
+    });
+    this.chain = run;
+    return run;
+  }
+
+  private publishLocal(): void {
+    if (this.role === "producer") return; // producers only watch and listen
+    void this.enqueue(async () => {
+      const mic = this.localStream?.getAudioTracks()[0] ?? null;
+      await this.send(MIC_TRACK, mic);
+      const camera = this.localVideo?.track ?? null;
+      await this.send(CAMERA_TRACK, camera);
+      this.applySendEnabled();
+    });
+  }
+
+  private async send(
+    name: string,
+    track: MediaStreamTrack | null,
+  ): Promise<void> {
+    const held = this.sending.get(name);
+    if (held) {
+      // The track changed (a new microphone, the camera off): no new negotiation.
+      if (held.sender.track !== track) await held.sender.replaceTrack(track);
+      if (track && name === CAMERA_TRACK) await this.applyCameraCaps(held);
+      return;
+    }
+    if (!track) return;
+    const transceiver = this.pc.addTransceiver(track, {
+      direction: "sendonly",
+      sendEncodings:
+        name === CAMERA_TRACK ? this.cameraLayers(track) : undefined,
+    });
+    const offer = await this.pc.createOffer();
+    await this.pc.setLocalDescription(offer);
+    const mid = transceiver.mid;
+    const sdp = this.pc.localDescription?.sdp;
+    if (!mid || !sdp) throw new Error("the browser gave the track no mid");
+    const reply = await this.channel.request("publish", {
+      offer: sdp,
+      tracks: [{ mid, name }],
+    });
+    if (reply.sdp_type !== "answer" || !reply.sdp) {
+      throw new Error("the media server sent no answer");
+    }
+    await this.pc.setRemoteDescription({ type: "answer", sdp: reply.sdp });
+    this.sending.set(name, transceiver);
+  }
+
+  private cameraLayers(track: MediaStreamTrack): RTCRtpEncodingParameters[] {
+    const caps = this.localVideo?.caps;
+    const full = caps ? scaleDownFor(track, caps.maxHeight) : 1;
+    const rate = caps
+      ? {
+          maxBitrate: Math.floor(caps.maxBitrateBps),
+          maxFramerate: caps.maxFramerate,
+        }
+      : null;
+    const small = caps
+      ? {
+          maxBitrate: Math.floor(caps.maxBitrateBps / 3),
+          maxFramerate: caps.maxFramerate,
+        }
+      : null;
+    return [
+      { rid: LAYER_FULL, scaleResolutionDownBy: full, ...rate },
+      { rid: LAYER_SMALL, scaleResolutionDownBy: full * 2, ...small },
+    ];
+  }
+
+  private async applyCameraCaps(transceiver: RTCRtpTransceiver): Promise<void> {
+    const sender = transceiver.sender;
+    const track = sender.track;
+    if (!track || typeof sender.getParameters !== "function") return;
+    const params = sender.getParameters();
+    const wanted = this.cameraLayers(track);
+    params.encodings = (params.encodings ?? []).map((enc, i) => ({
+      ...enc,
+      ...(wanted[i] ?? {}),
+    }));
+    try {
+      await sender.setParameters(params);
+    } catch {
+      // An engine that refuses new caps keeps sending at the old ones.
+    }
+  }
+
+  private applySendEnabled(): void {
+    const enabled = this.sendEnabled && this.role !== "producer";
+    const mic = this.sending.get(MIC_TRACK)?.sender.track;
+    if (mic) mic.enabled = enabled;
+  }
+
+  /** Pulls what this person publishes and isn't received yet; drops what stopped. */
+  private async syncPeer(peerId: string): Promise<void> {
+    const inRoom = this.roster === null || this.roster.has(peerId);
+    const wanted = inRoom
+      ? (this.offered.get(peerId) ?? new Set<string>())
+      : new Set<string>();
+    const have = new Map<string, string>(); // name -> mid
+    for (const [mid, got] of this.received) {
+      if (got.peerId === peerId) have.set(got.name, mid);
+    }
+    const stopped = [...have].filter(([name]) => !wanted.has(name));
+    if (stopped.length > 0) await this.stopReceiving(peerId, stopped);
+    const missing = [...wanted].filter((name) => !have.has(name));
+    if (missing.length > 0) await this.receive(peerId, missing);
+  }
+
+  private async receive(peerId: string, names: string[]): Promise<void> {
+    let reply: LiveReply;
+    try {
+      reply = await this.channel.request("pull", {
+        tracks: names.map((name) => ({ participant_id: peerId, name })),
+      });
+    } catch (err) {
+      // They stopped between the room's word and this request: nothing to do.
+      if (err instanceof LiveRequestError && err.code === GONE_CODE) return;
+      throw err;
+    }
+    // Known before the offer lands, so each arriving track finds its person.
+    for (const track of reply.tracks ?? []) this.noteReceived(track, peerId);
+    if (reply.sdp_type === "offer" && reply.sdp) {
+      await this.pc.setRemoteDescription({ type: "offer", sdp: reply.sdp });
+      const answer = await this.pc.createAnswer();
+      await this.pc.setLocalDescription(answer);
+      const sdp = this.pc.localDescription?.sdp;
+      if (!sdp) throw new Error("the browser made no answer");
+      await this.channel.request("answer", { answer: sdp });
+    }
+  }
+
+  private noteReceived(track: LiveTrack, peerId: string): void {
+    if (!track.mid) return;
+    this.received.set(track.mid, {
+      peerId: track.participant_id ?? peerId,
+      name: track.name,
+    });
+  }
+
+  private async stopReceiving(
+    peerId: string,
+    stopped: Array<[string, string]>,
+  ): Promise<void> {
+    const mids = stopped.map(([, mid]) => mid);
+    for (const mid of mids) this.received.delete(mid);
+    for (const [name] of stopped) {
+      if (name === MIC_TRACK && this.audioOf.delete(peerId)) {
+        this.onRemoteGone(peerId);
+      }
+      if (name === CAMERA_TRACK && this.videoOf.delete(peerId)) {
+        this.onRemoteVideo?.(peerId, null);
+      }
+    }
+    try {
+      await this.channel.request("close", { mids });
+    } catch (err) {
+      // The server already let go of them (they left): nothing more to close.
+      if (!(err instanceof LiveRequestError)) throw err;
+    }
+  }
+
+  private onTrack(ev: RTCTrackEvent): void {
+    if (this.closed) return;
+    const mid = ev.transceiver?.mid;
+    const got = mid ? this.received.get(mid) : undefined;
+    if (!got) return;
+    const stream = this.makeStream([ev.track]);
+    if (ev.track.kind === "audio") {
+      this.audioOf.add(got.peerId);
+      this.onRemoteTrack(got.peerId, stream);
+    } else if (ev.track.kind === "video") {
+      this.videoOf.add(got.peerId);
+      this.onRemoteVideo?.(got.peerId, stream);
+    }
+  }
+}

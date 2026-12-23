@@ -14,6 +14,11 @@ class LiveTrackWire(TypedDict):
     participant_id: NotRequired[str]
 
 
+class LiveErrorWire(TypedDict):
+    code: str
+    detail: str
+
+
 class LiveEcho(TypedDict):
     """The host's answer to one ``Live`` command, sent back to the person who sent it."""
 
@@ -21,7 +26,9 @@ class LiveEcho(TypedDict):
     type: Literal["Echo"]
     command_type: Literal["Live"]
     participant_id: str
-    op: Literal["publish", "pull", "answer", "layer", "close", "list"]
+    op: NotRequired[Literal["publish", "pull", "answer", "layer", "close", "list"]]
+    request_id: NotRequired[str]
+    error: NotRequired[LiveErrorWire]
     sdp_type: NotRequired[Literal["offer", "answer"]]
     sdp: NotRequired[str]
     renegotiate: NotRequired[bool]

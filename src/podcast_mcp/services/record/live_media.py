@@ -14,6 +14,7 @@ sessions anyway, and every browser publishes and pulls again when the room reope
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, field
@@ -42,7 +43,7 @@ from podcast_mcp.services.record.sfu_cloudflare import (
 )
 from podcast_mcp.services.record.state import RecordRole
 from podcast_mcp.services.session_sync import get_hub
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.ws_limits import RECORD_SIGNAL_SDP_MAX_CHARS
 
 log = logging.getLogger(__name__)
@@ -58,6 +59,8 @@ _NAME = r"^[a-z0-9]{1,24}$"
 _MID = r"^[A-Za-z0-9_-]{1,32}$"
 _RID = r"^[A-Za-z0-9_-]{1,16}$"
 _PARTICIPANT = r"^[A-Za-z0-9_]{1,64}$"
+_REQUEST_ID = r"^[A-Za-z0-9_-]{1,32}$"
+_OPS = frozenset({"publish", "pull", "answer", "layer", "close", "list"})
 _Sdp = Annotated[str, Field(min_length=1, max_length=RECORD_SIGNAL_SDP_MAX_CHARS)]
 _Mid = Annotated[str, Field(pattern=_MID)]
 
@@ -90,12 +93,17 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class _Op(_Strict):
+    # Echoed in the reply, so a browser with several requests in flight can match them.
+    request_id: Annotated[str, Field(pattern=_REQUEST_ID)] | None = None
+
+
 class _PublishTrack(_Strict):
     mid: _Mid
     name: Annotated[str, Field(pattern=_NAME)]
 
 
-class _Publish(_Strict):
+class _Publish(_Op):
     op: Literal["publish"]
     offer: _Sdp
     tracks: list[_PublishTrack] = Field(min_length=1, max_length=MAX_PUBLISHED_TRACKS)
@@ -106,29 +114,29 @@ class _PullTrack(_Strict):
     name: Annotated[str, Field(pattern=_NAME)]
 
 
-class _Pull(_Strict):
+class _Pull(_Op):
     op: Literal["pull"]
     tracks: list[_PullTrack] = Field(min_length=1, max_length=MAX_TRACKS_PER_REQUEST)
     rid: Annotated[str, Field(pattern=_RID)] | None = None
 
 
-class _Answer(_Strict):
+class _Answer(_Op):
     op: Literal["answer"]
     answer: _Sdp
 
 
-class _Layer(_Strict):
+class _Layer(_Op):
     op: Literal["layer"]
     mid: _Mid
     rid: Annotated[str, Field(pattern=_RID)]
 
 
-class _Close(_Strict):
+class _Close(_Op):
     op: Literal["close"]
     mids: list[_Mid] = Field(min_length=1, max_length=MAX_TRACKS_PER_REQUEST)
 
 
-class _List(_Strict):
+class _List(_Op):
     op: Literal["list"]
 
 
@@ -266,6 +274,8 @@ class LiveRoom:
             "participant_id": participant_id,
             "op": request.op,
         }
+        if request.request_id is not None:
+            echo["request_id"] = request.request_id
         if isinstance(request, _Publish):
             if role == "producer":
                 raise RecordAuthzError("producers only watch and listen")
@@ -462,17 +472,58 @@ def live_media_provider() -> LiveMediaProvider | None:
         return _PROVIDER[0]
 
 
-def live_room(hub_key: str, room_session_id: str) -> LiveRoom:
-    """This room's live media state; a new room (a remint) starts with none."""
+def live_room(hub_key: str, room_session_id: str) -> LiveRoom | None:
+    """This room's live media state, ``None`` with no media server; a new room (a remint)
+    starts with none."""
     provider = live_media_provider()
     if provider is None:
-        raise CodedValueError("This room connects people directly.", code=OFF_CODE)
+        return None
     with _LOCK:
         held = _ROOMS.get(hub_key)
         if held is None or held[0] != room_session_id:
             held = (room_session_id, LiveRoom(hub_key, provider))
             _ROOMS[hub_key] = held
         return held[1]
+
+
+def answer(
+    room: LiveRoom | None,
+    participant_id: str,
+    role: RecordRole,
+    payload: object,
+    connection_id: str | None,
+    roster: Set[str] | None,
+    epoch: int,
+) -> LiveEcho:
+    """Run a ``Live`` command for the record socket. A refusal comes back as the command's own
+    reply, with its code and the guest's copy, so the browser can tell which request failed;
+    a permission refusal still raises."""
+    try:
+        if room is None:
+            raise CodedValueError("This room connects people directly.", code=OFF_CODE)
+        return room.handle(
+            participant_id, role, payload, connection_id=connection_id, roster=roster, epoch=epoch
+        )
+    except CodedError as exc:
+        return refusal(participant_id, payload, exc)
+
+
+def refusal(participant_id: str, payload: object, exc: CodedError) -> LiveEcho:
+    echo: LiveEcho = {
+        "plane": "record",
+        "type": "Echo",
+        "command_type": "Live",
+        "participant_id": participant_id,
+        "error": {"code": exc.code, "detail": exc.guest_message()},
+    }
+    if isinstance(payload, Mapping):
+        request_id = payload.get("request_id")
+        if isinstance(request_id, str) and re.fullmatch(_REQUEST_ID, request_id):
+            echo["request_id"] = request_id
+        op = payload.get("op")
+        if op in _OPS:
+            echo["op"] = op
+    return echo
 
 
 def drop_live_person(hub_key: str, room_session_id: str, participant_id: str) -> None:
