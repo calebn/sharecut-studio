@@ -31,6 +31,7 @@ import {
 } from "../video/monitorFrame";
 import {
   availableTiersFor,
+  hasFullHdPreviews,
   layoutForCameras,
   type MonitorLayout,
   needsNewManifest,
@@ -483,15 +484,14 @@ export function useVideoMonitor(
   const onPreviewsBuilt = useCallback(
     async (row: VideoCameraPrepareResponse, signal: AbortSignal) => {
       const fp = row.quick_fp;
-      const ours = loadedCameras?.some(({ media }) =>
-        media.some((file) => file.quick_fp === fp),
-      );
-      if (!ours) return; // B-roll's: the overlays read those.
+      const file = loadedCameras
+        ?.flatMap(({ media }) => media)
+        .find((media) => media.quick_fp === fp);
+      if (!file) return; // B-roll's: the overlays read those.
       const loaded = manifests?.[fp] ?? null;
       const targetSec = fileSecOf(timelines, fp, readTargetSec());
-      if (!needsNewManifest(loaded, row, targetSec, hostLocal1080pOptIn)) {
-        return;
-      }
+      const fullHd = hostLocal1080pOptIn && hasFullHdPreviews(file);
+      if (!needsNewManifest(loaded, row, targetSec, fullHd)) return;
       const manifest = await fetchVideoManifest(projectPath, fp, signal);
       if (signal.aborted) return;
       setSnapshot((prev) =>

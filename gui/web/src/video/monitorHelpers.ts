@@ -4,6 +4,7 @@
  */
 
 import type {
+  VideoCameraMediaResponse,
   VideoCameraPrepareResponse,
   VideoCameraResponse,
   VideoManifestResponse,
@@ -126,6 +127,14 @@ export function dropProjectKeys<T>(
     }
   }
   return changed ? next : map;
+}
+
+/** Whether a file is larger than its 540p previews, so that the host makes 1080p ones too. */
+export function hasFullHdPreviews({
+  display_width: width,
+  display_height: height,
+}: Pick<VideoCameraMediaResponse, "display_width" | "display_height">) {
+  return !width || !height || Math.min(width, height) > 540;
 }
 
 /**

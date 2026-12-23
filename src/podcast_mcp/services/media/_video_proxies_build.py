@@ -22,11 +22,13 @@ from podcast_mcp.engines.video_cache import (
     validate_quick_fp,
 )
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
+from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.engines.video_proxy_plan import (
     PROXY_TIER_SPECS,
     ProxyBuildJob,
     ProxyTier,
     SpriteGridPlan,
+    compute_proxy_dimensions,
 )
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.services.media._video_ffmpeg_run import run_video_ffmpeg
@@ -94,7 +96,10 @@ def _plain_path(raw: object) -> Path:
 
 @dataclass(frozen=True, slots=True)
 class CameraVideoSource:
-    """One camera source file plus the probed facts the planners need."""
+    """One camera source file plus the probed facts the planners need.
+
+    *width* and *height* are those of the picture as it is shown, after its rotation.
+    """
 
     quick_fp: str
     source_path: Path
@@ -123,6 +128,13 @@ class CameraVideoSource:
 
     def needs(self, job: ProxyBuildJob) -> bool:
         """Whether *job* makes something that is shown from this file."""
+        if job.tier == "proxy_1080p_local":
+            size, smaller = (
+                compute_proxy_dimensions(self.width, self.height, tier)
+                for tier in (job.tier, "proxy_540p")
+            )
+            if size == smaller:
+                return False
         if self.only_spans is None:
             return True
         return job.kind != "sprite_sheet" and any(
@@ -147,8 +159,7 @@ def video_source(
         quick_fp,
         media_path,
         duration,
-        v.width,
-        v.height,
+        *effective_display_dimensions(v.width, v.height, v.rotation),
         v.fps_num / v.fps_den,
         v.codec.lower(),
         hdr=v.hdr is not None,

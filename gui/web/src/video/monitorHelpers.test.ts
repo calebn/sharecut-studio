@@ -1,6 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { videoManifest, videoPrepareRow } from "../test/videoMonitorFixtures";
-import { layoutForCameras, needsNewManifest } from "./monitorHelpers";
+import {
+  hasFullHdPreviews,
+  layoutForCameras,
+  needsNewManifest,
+} from "./monitorHelpers";
+
+describe("hasFullHdPreviews", () => {
+  it.each([
+    [1920, 1080, true],
+    [1024, 576, true],
+    [960, 540, false],
+    [540, 960, false],
+    [null, null, true],
+  ])("%s x %s: %s", (display_width, display_height, expected) => {
+    expect(hasFullHdPreviews({ display_width, display_height })).toBe(expected);
+  });
+});
 
 describe("needsNewManifest", () => {
   // The fixture lists three previews: one sheet, and 0 to 60 s of each tier of a 120 s camera.

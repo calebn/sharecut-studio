@@ -22,6 +22,7 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ffmpeg.video_args import build_sprite_sheet_args
 from podcast_mcp.engines.video_cache import DiskUsage, touch_entry
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
+from podcast_mcp.engines.video_probe_parser import RotationDegrees
 from podcast_mcp.engines.video_proxy_plan import (
     RELAY_MAX_SEGMENT_BYTES,
     ManifestAudience,
@@ -263,6 +264,43 @@ def test_cached_rebuild_never_resolves_ffmpeg_or_probe(
     second.build_camera_manifest(source, "host")
     second.evict_video_cache(active_quick_fps=(FP,))
     assert (len(built), len(probes)) == (1, 1)
+
+
+@pytest.mark.parametrize(
+    ("size", "sizes_built"),
+    [((960, 540), 2), ((540, 960), 2), ((1024, 576), 3), ((1080, 1920), 3)],
+)
+def test_no_1080p_files_that_are_no_sharper(
+    tmp_path: Path, size: tuple[int, int], sizes_built: int
+) -> None:
+    service = _service(tmp_path)
+    source = dataclasses.replace(_source(tmp_path), width=size[0], height=size[1])
+    planned = 1 + 3 * sizes_built
+    assert service.preview_counts(source, include_1080p_local=True) == (0, planned)
+    assert service.build_camera_proxies(source, include_1080p_local=True).built == planned
+    assert service.preview_counts(source, include_1080p_local=True) == (planned, planned)
+
+
+@pytest.mark.parametrize(
+    ("rotation", "scale"), [(0, "960:540"), (90, "540:960"), (180, "960:540"), (270, "540:960")]
+)
+def test_a_turned_file_is_scaled_as_it_is_shown(
+    tmp_path: Path, rotation: RotationDegrees, scale: str
+) -> None:
+    runner = FakeRunner()
+    video = VideoStreamInfo(
+        codec="h264",
+        width=1920,
+        height=1080,
+        rotation=rotation,
+        fps_num=30,
+        fps_den=1,
+        duration_sec=5.0,
+    )
+    recording = SourceRecording(id="cam", path="cam.mov", duration_sec=5.0, video=video)
+    source = _video_proxies_build.video_source(recording, tmp_path / "cam.mov", FP)
+    _service(tmp_path, runner=runner).build_camera_proxies(source, tiers=("proxy_540p",))
+    assert any(f"scale={scale}:" in arg for argv in runner.calls for arg in argv)
 
 
 def test_1080p_only_when_requested(tmp_path: Path) -> None:
