@@ -25,6 +25,7 @@ const nodeTestFiles = [
   "src/audio/transport/transportSupply.test.ts",
   "src/audio/transport/transportLayout.test.ts",
   "src/audio/transport/transportLayoutCrossfade.test.ts",
+  "e2e/projectFileWords.test.ts",
 ];
 
 export default defineConfig({
