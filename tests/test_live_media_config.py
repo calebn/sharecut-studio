@@ -66,6 +66,10 @@ def test_the_secret_never_shows_in_repr() -> None:
             {"provider": "cloudflare", "cloudflare_app_id": "../x", "cloudflare_app_secret": "s"},
             "letters, digits",
         ),
+        (
+            {"provider": "cloudflare", "cloudflare_app_id": "x", "cloudflare_app_secret": "a\nb"},
+            "no spaces",
+        ),
     ],
 )
 def test_a_half_set_up_media_server_is_refused_at_start(block: object, message: str) -> None:

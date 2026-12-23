@@ -185,6 +185,8 @@ def test_a_per_track_failure_inside_a_200_reply_is_a_refusal() -> None:
         (201, {}, UNAVAILABLE_CODE),  # no session id
         (201, {"sessionId": "../other-app"}, REFUSED_CODE),
         (307, b"", UNAVAILABLE_CODE),  # a refused redirect is no answer
+        (403, b"<html>denied</html>", UNAVAILABLE_CODE),
+        (404, b"<html>not found</html>", REFUSED_CODE),
         (204, b"x" * (MAX_REPLY_BYTES + 1), UNAVAILABLE_CODE),
     ],
 )
