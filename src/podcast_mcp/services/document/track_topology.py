@@ -263,11 +263,12 @@ class TrackTopologyService:
     ) -> TrackTopologyReport:
         """Classify every dialogue track pair across ``[start, end]`` of the timeline.
 
-        One report runs at a time in this process. A caller that waited reads the project as
-        saved now, so callers queued behind one report mostly find its pairs already classified.
+        One report runs at a time in this process, so callers queued behind one report mostly
+        find its pairs already classified. Nothing under the lock may wait for a project's
+        edits: the lock is shared by every project.
         """
         with _PAIRS.lock:
-            return self._report(self._ws.reload(), start, end)
+            return self._report(self._ws.project, start, end)
 
     def _report(
         self, project: EpisodeProject, start: float | None, end: float | None

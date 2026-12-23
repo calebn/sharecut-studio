@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -329,3 +330,22 @@ def test_reports_run_one_at_a_time_and_share_the_answer(
     assert most == 1
     assert len(classified) == 1
     assert all(report == reports[0] for report in reports)
+
+
+def test_a_report_does_not_wait_for_an_edit_in_progress(tmp_path: Path) -> None:
+    ws = ProjectWorkspace.open(_project(tmp_path, "combined"))
+    editing, finish = threading.Event(), threading.Event()
+
+    def edit() -> None:
+        with ProjectWorkspace.open(ws.path).transaction():
+            editing.set()
+            finish.wait(30)
+
+    with ThreadPoolExecutor(2) as pool:
+        held = pool.submit(edit)
+        try:
+            assert editing.wait(10)
+            assert pool.submit(TrackTopologyService(ws).report).result(timeout=20)["findings"]
+        finally:
+            finish.set()
+        held.result()
