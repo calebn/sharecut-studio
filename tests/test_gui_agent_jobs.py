@@ -748,10 +748,23 @@ def test_pipeline_run_studio_job_error_lists_the_steps_it_finished(
             "transcript_overwrite_refused",
             _LONG_REFUSAL,
         ),
+        (
+            CodedValueError(
+                "Model failed to load (/opt/host/models/x.onnx): bad graph\nUse the default model.",
+                code="stem_missing",
+            ),
+            "stem_missing",
+            "Model failed to load: bad graph",
+        ),
     ],
-    ids=["traceback_stays_out", "coded_failure_keeps_its_code", "long_coded_failure_stays_whole"],
+    ids=[
+        "traceback_stays_out",
+        "coded_failure_keeps_its_code",
+        "long_coded_failure_stays_whole",
+        "coded_failure_loses_host_paths",
+    ],
 )
-def test_a_failed_pipeline_run_error_uses_the_cleaned_line_and_the_failure_code(
+def test_a_failed_pipeline_run_error_line_and_code(
     tmp_path, monkeypatch, stop, code, first
 ) -> None:
     from podcast_mcp.mcp.tools import pipeline as mcp_pipeline
@@ -769,8 +782,30 @@ def test_a_failed_pipeline_run_error_uses_the_cleaned_line_and_the_failure_code(
     assert raised.value.code == code
     text = str(raised.value)
     assert text.splitlines()[0] == first
-    assert "secret.py" not in text and "Traceback" not in text
+    assert "secret.py" not in text and "Traceback" not in text and "/opt/host" not in text
     assert f"  ok    align_tracks: {_DRIFT_NOTE}" in text
+
+
+def test_a_long_coded_failure_stays_short_in_the_job_snapshot(tmp_path, monkeypatch) -> None:
+    from podcast_mcp.mcp.tools import pipeline as mcp_pipeline
+
+    proj = tmp_path / "ep.json"
+    proj.write_text("{}")
+    _patch_fake_pipeline(monkeypatch, proj, None)
+    _stops_after_align(
+        monkeypatch, CodedValueError(_LONG_REFUSAL, code="transcript_overwrite_refused")
+    )
+    mgr = shared_job_manager(reset=True)
+    try:
+        with pytest.raises(mcp_pipeline.PipelineRunError):
+            mcp_pipeline.pipeline_run(str(proj), only_step="ingest_tracks", use_working_set=False)
+        assert mgr._job is not None
+        snap = mgr._job.snapshot()
+    finally:
+        shared_job_manager(reset=True)
+    assert "error_detail" not in snap
+    assert len(snap["error"]) <= 200 < len(_LONG_REFUSAL)
+    assert len(snap["message"]) <= 200
 
 
 def test_a_cancel_request_during_the_run_lists_the_steps_it_finished(tmp_path, monkeypatch) -> None:
