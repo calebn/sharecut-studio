@@ -181,6 +181,8 @@ Untimed clips have one shift. `align_tracks` keeps established held placements a
 A lead-only skip can realign a following track's continuous source within the rate adjustment budget.
 Cut speech checks sample requested cut spans only where they meet playable pieces of a word, and report the word once across those pieces. Host audition projects selected transcript words and saved bleed-mute envelopes onto each placed piece. The shared-axis waveform reuses proven lane extracts. Fresh audition and Suggested comparison reuse pending preview's window renderer in `engines/window_render.py` and report the actual sample clock without replacing persisted stems. Rendered reports share selected word placements between captions and plots. Pending cut edges use the exact-selection seal or ordinary source placement proof and attach evidence on the bounded stem frame clock.
 
+**Work in child processes.** Only `util/process` starts programs (`tests/test_process_guard.py`). `engines/debleed_workers.py` uses it to run de-bleed blocks in children: it owns the children, the pipe format and the number of blocks in flight, while `engines/debleed_envelope.py` keeps block order, blending and output writes on the calling thread ([audio-engineering.md § De-bleed child processes](audio-engineering.md#de-bleed-child-processes)).
+
 **Native sample grid** (`engines/sample_grid.py`, #1258). Every reader that turns clips into
 samples asks one function. At a reader's rate `r` a clip piece plays source samples
 `[round(source_start * r), round(source_end * r))`. Its edges round in the source clock, as
