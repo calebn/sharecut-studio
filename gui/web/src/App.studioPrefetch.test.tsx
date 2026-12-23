@@ -13,6 +13,11 @@ describe("App studio prefetch", () => {
       loaded.push("studio");
       return { DawApp: () => null };
     });
+    vi.doMock("./hostDawApp", async () => {
+      await import("./dawApp");
+      loaded.push("host studio");
+      return { HostDawApp: () => null };
+    });
     vi.doMock("./stages/home/HomeScreen", async () => {
       loaded.push("home");
       await new Promise<void>((resolve) => {
@@ -42,9 +47,14 @@ describe("App studio prefetch", () => {
     return app.default;
   }
 
-  it("fetches the studio at import for a review link", async () => {
+  it("fetches the studio at import for a review link, without the host's part", async () => {
     await importAppAt("/r/token");
     expect(loaded).toEqual(["studio"]);
+  });
+
+  it("fetches the host's studio at import for an episode", async () => {
+    await importAppAt("/?project=/shows/episode.sharecut");
+    expect(loaded).toEqual(["studio", "host studio"]);
   });
 
   it("fetches neither studio nor Home at import for a record room", async () => {
@@ -58,6 +68,8 @@ describe("App studio prefetch", () => {
     render(<App />);
     await vi.waitFor(() => expect(loaded).toEqual(["home"]));
     finishHome();
-    await vi.waitFor(() => expect(loaded).toEqual(["home", "studio"]));
+    await vi.waitFor(() =>
+      expect(loaded).toEqual(["home", "studio", "host studio"]),
+    );
   });
 });

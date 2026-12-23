@@ -1,8 +1,13 @@
-import { useEffect, useRef } from "react";
+import {
+  type ComponentType,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+} from "react";
 import { registerDawWebMcpTools } from "./agentic/webmcp";
 import { runPointerCommand } from "./commands/pointer";
 import { registerDawCommands } from "./commands/register";
-import { useDesktopCloseGuard } from "./desktop/useDesktopCloseGuard";
 import { FeedbackToast } from "./feedback/FeedbackToast";
 import { HelpHost } from "./home/HelpHost";
 import { EditorCutTotalProvider } from "./hooks/EditorCutTotalProvider";
@@ -23,16 +28,9 @@ import { VideoStudioHost } from "./panels/VideoStudioHost";
 import {
   isHostRecordBusy,
   isHostRecordBusyNow,
-  useHostRecordRecovery,
   useRecordHostStore,
 } from "./record";
-import { HostRoomProvider } from "./record/hostRoomContext";
-import { sendRecordHostCommand } from "./record/hostWire";
-import { useRecordMonitor } from "./record/monitor/useRecordMonitor";
-import { useHostKeeperCapture } from "./record/useHostKeeperCapture";
-import { useHostRoom } from "./record/useHostRoom";
-import { useHostRoomIce } from "./record/useHostRoomIce";
-import { useOutputDevice } from "./record/useOutputDevice";
+import { HostRoomProvider, KeeperBusyContext } from "./record/hostRoomContext";
 import { SegmentLibrarySheet } from "./segments";
 import { SettingsHost } from "./settings/SettingsHost";
 import { isShareProjectKey } from "./shareMode";
@@ -129,7 +127,39 @@ function setSetupWaitingProject(setupWaitingProject: string | null) {
     useDawStore.setState({ setupWaitingProject });
 }
 
-export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
+/** Fills in level profiles while nothing records. */
+function ProfilePreparation({
+  enabled,
+  children,
+}: {
+  enabled: boolean;
+  children: ReactNode;
+}) {
+  const roomBusy = useRecordHostStore(isHostRecordBusy);
+  const keeperBusy = useContext(KeeperBusyContext);
+  return (
+    <ProfilePreparationProvider
+      enabled={enabled}
+      recordingBusy={roomBusy || keeperBusy}
+      recordBusyNow={isHostRecordBusyNow}
+    >
+      {children}
+    </ProfilePreparationProvider>
+  );
+}
+
+function NoRecording({ children }: { children: ReactNode }) {
+  return <HostRoomProvider value={null}>{children}</HostRoomProvider>;
+}
+
+/** The studio. `HostDawApp` adds the host's recording, which a guest never downloads. */
+export function DawApp({
+  guestShare = false,
+  HostRecorder = NoRecording,
+}: {
+  guestShare?: boolean;
+  HostRecorder?: ComponentType<{ enabled: boolean; children: ReactNode }>;
+}) {
   const {
     projectPath,
     setProject,
@@ -226,72 +256,6 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
   useEffect(() => registerDawWebMcpTools(), []);
 
   useDawKeymapListener();
-  const hostKeeper = useHostKeeperCapture(
-    !guestShare && !isShareProjectKey(projectPath),
-  );
-  const hostRecordBusy = useRecordHostStore(isHostRecordBusy);
-  useHostRecordRecovery(projectPath, syncEnabled && hasProject);
-  const hostStartPending = useRecordHostStore((s) => s.startPending);
-  useDesktopCloseGuard(
-    hostStartPending ||
-      hostKeeper.recordingLocally ||
-      hostKeeper.finalizing ||
-      hostKeeper.snapshot?.state === "recording" ||
-      hostKeeper.snapshot?.state === "paused",
-    "host",
-    hostKeeper.snapshot !== null,
-  );
-  const recordSessionId = hostKeeper.snapshot?.session_id ?? null;
-  const hostIce = useHostRoomIce(
-    projectPath,
-    syncEnabled ? recordSessionId : null,
-  );
-  const hostMonitor = useRecordMonitor({
-    enabled: hostKeeper.monitorEnabled && hostIce.ready,
-    localId: hostKeeper.snapshot ? "p_host" : null,
-    role: "host",
-    snapshot: hostKeeper.snapshot,
-    localStream: hostKeeper.stream,
-    muted: hostKeeper.muted,
-    send: (payload) => sendRecordHostCommand("Signal", payload),
-    liveMedia: hostIce.liveMedia,
-    sendLive: (payload) => sendRecordHostCommand("Live", payload),
-    iceServers: hostIce.iceServers,
-    iceExpiresAtMs: hostIce.expiresAtMs,
-    refreshIceServers: hostIce.refreshIceServers,
-  });
-  const hostOutput = useOutputDevice(hostMonitor);
-  const setHostPeerLevels = useRecordHostStore((s) => s.setPeerLevels);
-  useEffect(() => {
-    setHostPeerLevels(hostMonitor.levels);
-  }, [hostMonitor.levels, setHostPeerLevels]);
-
-  const recordStageActive = useDawStore((s) => s.stage === "record");
-  const hostRoom = useHostRoom(
-    {
-      recordingLocally: hostKeeper.recordingLocally,
-      keeperFinalizing: hostKeeper.finalizing,
-      keeperError: hostKeeper.error,
-      onRetryKeeper: hostKeeper.retry,
-      micError: hostKeeper.micError,
-      micPending: hostKeeper.micPending,
-      micStatus: hostKeeper.micStatus,
-      hearing: hostMonitor.hearing,
-      monitorError: hostMonitor.error,
-      stream: hostKeeper.stream,
-      micLost: hostKeeper.micLost,
-      onRetryMic: hostKeeper.retryMic,
-      onCheckMic: hostKeeper.checkMic,
-      micCheckFailed: hostKeeper.micCheckFailed,
-      devices: hostKeeper.devices,
-      deviceId: hostKeeper.deviceId,
-      staleMic: hostKeeper.staleMic,
-      onDeviceChange: hostKeeper.setDeviceId,
-      output: hostOutput,
-    },
-    { hydrate: syncEnabled && recordStageActive },
-  );
-
   const stage = useDawStore((s) => s.stage);
   // The page title says where you are first, so a tab, a window list and a screen
   // reader read "Deliver | Episode" before the name (#6510, DA-10).
@@ -314,7 +278,7 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
   );
 
   return (
-    <HostRoomProvider value={hostRoom}>
+    <HostRecorder enabled={syncEnabled}>
       <ExportFlowProvider>
         <BounceRunnerProvider>
           <FindMoreFlowProvider>
@@ -322,15 +286,7 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
               {engines}
               <div data-daw-app-chrome>
                 <EditorCutTotalProvider>
-                  <ProfilePreparationProvider
-                    enabled={syncEnabled && hasProject}
-                    recordingBusy={
-                      hostRecordBusy ||
-                      hostKeeper.recordingLocally ||
-                      hostKeeper.finalizing
-                    }
-                    recordBusyNow={isHostRecordBusyNow}
-                  >
+                  <ProfilePreparation enabled={syncEnabled && hasProject}>
                     <StageFrame guestShare={guestShare} sheets={EDIT_SHEETS}>
                       {(viewAnchor) => (
                         <>
@@ -346,7 +302,7 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
                         </>
                       )}
                     </StageFrame>
-                  </ProfilePreparationProvider>
+                  </ProfilePreparation>
                 </EditorCutTotalProvider>
                 <VideoStudioHost />
               </div>
@@ -375,6 +331,6 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
           </FindMoreFlowProvider>
         </BounceRunnerProvider>
       </ExportFlowProvider>
-    </HostRoomProvider>
+    </HostRecorder>
   );
 }

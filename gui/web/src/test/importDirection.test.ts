@@ -86,6 +86,7 @@ const LAYER_TABLE: readonly {
       "LoadBoundary",
       "StudioLoadBoundary",
       "dawApp",
+      "hostDawApp",
       "main",
       "TransportEngine",
       "comments",
@@ -581,6 +582,7 @@ describe("App entry chunk", () => {
       .map((e) => e.to);
     expect(staticTargets).not.toContain("stages/home/HomeScreen");
     expect(staticTargets).not.toContain("dawApp");
+    expect(staticTargets).not.toContain("hostDawApp");
   });
 
   it("keeps each stage and the video studio out of the studio's own file (#6513)", () => {
@@ -592,6 +594,7 @@ describe("App entry chunk", () => {
       "stage/hosts/DeliverStage",
       "stage/hosts/GuestDeliver",
       "panels/VideoStudio",
+      "record/HostRecorder",
     ];
     const graph = new Map(
       [...sourceFiles()].map((f) => [

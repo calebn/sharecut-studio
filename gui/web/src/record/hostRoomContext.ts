@@ -40,6 +40,9 @@ function createPicker<T>(): (value: T, equal: (a: T, b: T) => boolean) => T {
   };
 }
 
+/** True while this computer records or finishes its own microphone file. */
+export const KeeperBusyContext = createContext(false);
+
 const HostRoomContext = createContext<RoomStore | null>(null);
 
 /** Holds the room in a store the context never replaces, so a selector's reader re-renders only when its pick changes. */

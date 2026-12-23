@@ -12,6 +12,9 @@ describe("the file a shared module lands in", () => {
     [["studio", "edit"], "studio-shared"],
     [["review", "edit", "prepare"], "review-shared"],
     [["edit", "videoStudio"], "stages-shared"],
+    [["studio", "hostStudio"], null],
+    [["room", "hostStudio", "record"], "recording-shared"],
+    [["hostStudio", "record"], "host-shared"],
   ] as const)("%j goes to %s", (users, file) => {
     expect(sharedFileFor(new Set(users))).toBe(file);
   });

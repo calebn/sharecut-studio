@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadHostRecordState } from "./api";
 import { DawApp } from "./dawApp";
+import { HostDawApp } from "./hostDawApp";
 import type { StageFrameProps } from "./stage/frame/StageFrame";
 import { useDawStore } from "./state/dawStore";
 import { minimalProject } from "./test/fixtures";
@@ -101,7 +102,7 @@ describe("DawApp host room", () => {
   });
 
   it("fetches the room only once the Record stage is active", async () => {
-    render(<DawApp />);
+    render(<HostDawApp />);
     await act(async () => undefined);
     expect(loadHostRecordState).not.toHaveBeenCalled();
     act(() => useDawStore.setState({ stage: "record" }));
@@ -131,7 +132,7 @@ describe("DawApp host room", () => {
       project: { ...project, meta: { ...project.meta, name: "Episode 142" } },
       stage: "deliver",
     });
-    render(<DawApp />);
+    render(<HostDawApp />);
     await act(async () => undefined);
     expect(document.title).toBe("Deliver | Episode 142");
     act(() => useDawStore.setState({ stage: "edit" }));
