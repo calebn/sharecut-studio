@@ -197,8 +197,8 @@ class JobManager:
             project_path, kind="render_preview", label="Render preview", origin=JobOrigin(share_id)
         )
 
-    def start_restore(self, project_path: Path) -> str | None:
-        return start_restore(self._catalog, self._spawn, project_path)
+    def start_restore(self, project_path: Path, *, everything: bool = False) -> str | None:
+        return start_restore(self._catalog, self._spawn, project_path, everything=everything)
 
     def start_copy(self, project_path: Path, *, verify_only: bool = False) -> Job:
         """Copy (or only re-check) the originals in the storage slot, beside any other job."""
@@ -825,7 +825,7 @@ class JobManager:
         if job.cancel_requested:
             raise CancelledProgress(cancelled_copy(job.kind))
         if job.kind == "storage_restore":
-            return run_restore(ws, cancel_check)
+            return run_restore(ws, job, cancel_check)
         if job.kind == "bounce":
             return run_bounce(ws, job, cancel_check)
         if job.kind == "split_speakers":

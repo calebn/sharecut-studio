@@ -18,8 +18,10 @@ from filelock import Timeout
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.storage_profiles import ByoProfileStore
 from podcast_mcp.services.media.storage_record import released_paths
 from podcast_mcp.services.media.storage_restore import RestoreStep, restore_local, restore_lock
+from podcast_mcp.services.media.storage_summary import cloud_only_paths
 from podcast_mcp.services.media.storage_sync import StorageSyncError
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.progress import (
@@ -125,9 +127,25 @@ def _restore_missing(ws: ProjectWorkspace, cancel_check: Callable[[], bool] | No
             raise _failure(reason)
 
 
-def run_restore_job(ws: ProjectWorkspace, cancel_check: Callable[[], bool]) -> None:
+def _restore_all(ws: ProjectWorkspace, cancel_check: Callable[[], bool] | None) -> None:
+    """Every original that is only in the bucket, freed or merely absent: Get originals back."""
+    with _locked(ws.project, cancel_check):
+        project = ws.reload()
+        paths = cloud_only_paths(project, ByoProfileStore()) | _missing(project)
+        if not paths:
+            return
+        reason = _restore(ws.path, paths, cancel_check)
+        root = ws.reload().workspace_path()
+        if not all((root / path).is_file() for path in paths):
+            raise _failure(reason)
+
+
+def run_restore_job(
+    ws: ProjectWorkspace, cancel_check: Callable[[], bool], *, everything: bool = False
+) -> None:
+    """``everything`` also fetches originals that are absent here without having been freed."""
     try:
-        _restore_missing(ws, cancel_check)
+        (_restore_all if everything else _restore_missing)(ws, cancel_check)
     except SourceReleasedError as exc:
         with _guard:
             _failed[ws.path] = exc

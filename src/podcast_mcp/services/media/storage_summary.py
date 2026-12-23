@@ -8,6 +8,7 @@ bucket is called, so a same-size edit of a copied file is not seen here; ``sync`
 from __future__ import annotations
 
 import os
+import shutil
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -86,6 +87,13 @@ class _Original:
     size: int
     freeable: bool = False
     checked_at: str | None = None
+    error: str | None = None
+
+
+class FileProblem(TypedDict):
+    name: str
+    state: str
+    code: str | None
 
 
 def _bucket_of(storage: ProjectStorage | None, profiles: ByoProfileStore) -> _Bucket:
@@ -156,7 +164,7 @@ def _present(
     ):
         return _Original(FileState.HERE, size)
     if entry.state is SyncState.FAILED:
-        return _Original(FileState.FAILED, size)
+        return _Original(FileState.FAILED, size, error=entry.error)
     if entry.state is not SyncState.STORED:
         return _Original(FileState.HERE, size)
     if entry.size_bytes != size:
@@ -184,25 +192,50 @@ def _original(
     return _present(size, entry, bucket, deletable=deletable)
 
 
-def summarize_files(
-    project: EpisodeProject, profiles: ByoProfileStore, *, can_free: bool
-) -> tuple[StorageFiles, list[str]]:
-    """Every audio original in one state, video counted apart, and the ledger's warnings."""
+def _originals(
+    project: EpisodeProject, profiles: ByoProfileStore
+) -> tuple[dict[str, _Original], list[int], list[str]]:
+    """Each audio original by path, the video sizes, and the ledger's warnings."""
     entries, warnings = read_ledger(ledger_path(project))
     bucket = _bucket_of(project.storage, profiles)
     freed = released_paths(project)
     grouped: dict[str, list[SourceRecording]] = {}
     for source in project.sources:
         grouped.setdefault(source.path, []).append(source)
-    originals: list[_Original] = []
+    originals: dict[str, _Original] = {}
     video: list[int] = []
     for path, sources in grouped.items():
         if any(s.video is not None for s in sources):
             video.append(_size_of(project.workspace_path() / path) or 0)
             continue
-        originals.append(
-            _original(project, path, sources, entries.get(path), path in freed, bucket)
+        originals[path] = _original(
+            project, path, sources, entries.get(path), path in freed, bucket
         )
+    return originals, video, warnings
+
+
+def cloud_only_paths(project: EpisodeProject, profiles: ByoProfileStore) -> set[str]:
+    """The audio originals that are not here and are in the project's bucket."""
+    originals = _originals(project, profiles)[0]
+    return {path for path, o in originals.items() if o.state is FileState.CLOUD_ONLY}
+
+
+def file_problems(project: EpisodeProject, profiles: ByoProfileStore) -> list[FileProblem]:
+    """The originals a person has to hear about by name: failed to copy, or changed since."""
+    originals = _originals(project, profiles)[0]
+    return [
+        FileProblem(name=Path(path).name, state=o.state.value, code=o.error)
+        for path, o in originals.items()
+        if o.state in (FileState.FAILED, FileState.CHANGED)
+    ]
+
+
+def summarize_files(
+    project: EpisodeProject, profiles: ByoProfileStore, *, can_free: bool
+) -> tuple[StorageFiles, list[str]]:
+    """Every audio original in one state, video counted apart, and the ledger's warnings."""
+    by_path, video, warnings = _originals(project, profiles)
+    originals = list(by_path.values())
 
     def tally(state: FileState) -> FileTally:
         sizes = [o.size for o in originals if o.state is state]
@@ -249,12 +282,39 @@ def read_status(
     )
 
 
+class StoragePanel(TypedDict):
+    """What Studio's Storage sheet reads about one project, beside its status."""
+
+    status: StorageReportWire
+    problems: list[FileProblem]
+    free_bytes: int | None
+
+
+def read_panel(project_path: str, *, profiles: ByoProfileStore | None = None) -> StoragePanel:
+    store = profiles or ByoProfileStore()
+    project = ProjectWorkspace.open(project_path, adopt=False).project
+    try:
+        free: int | None = shutil.disk_usage(project.workspace_path()).free
+    except OSError:
+        free = None
+    return StoragePanel(
+        status=read_status(project_path, profiles=store).wire(),
+        problems=file_problems(project, store),
+        free_bytes=free,
+    )
+
+
 __all__ = [
+    "FileProblem",
     "FileState",
     "FileTally",
     "StorageFiles",
+    "StoragePanel",
     "StorageReport",
     "StorageReportWire",
+    "cloud_only_paths",
+    "file_problems",
+    "read_panel",
     "read_status",
     "summarize_files",
 ]

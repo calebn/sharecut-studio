@@ -55,6 +55,7 @@ from podcast_mcp.gui.routes import (
     segments,
     session,
     speaker,
+    storage,
     transcript,
     video_export,
     video_folders,
@@ -464,6 +465,7 @@ def _include_core_routers(app: FastAPI, *, loopback_is_trusted: bool) -> None:
     app.include_router(video_proxies.media_router, dependencies=[Depends(media_host_gate)])
     app.include_router(video_reframe.router, dependencies=[Depends(host_gate)])
     app.include_router(video_segment_landing.router, dependencies=[Depends(host_gate)])
+    app.include_router(storage.router, dependencies=[Depends(host_gate)])
     app.include_router(host_proxy.router)
 
 
