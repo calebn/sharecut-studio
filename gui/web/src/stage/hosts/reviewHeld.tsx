@@ -99,13 +99,13 @@ export function withDebleed(
   { live, ended }: DebleedJob,
 ): ReviewEntry {
   const { item, content } = entry;
-  const is = (itemId: string | undefined) =>
+  const isEntry = (itemId: string | undefined) =>
     !!itemId && item.id === reviewIdOf(itemId);
-  if (ended && is(ended.item_id)) {
+  if (ended && isEntry(ended.item_id)) {
     const reason = debleedEndReason(ended);
     return reason ? { item, content: noted(content, reason) } : entry;
   }
-  if (!live || !is(live.item_id)) return entry;
+  if (!live || !isEntry(live.item_id)) return entry;
   const title = debleedTitle(live);
   const percent = pipelineProgressPercent(live);
   return {

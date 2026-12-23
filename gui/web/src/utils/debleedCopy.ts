@@ -49,9 +49,7 @@ export const debleedTitle = (job: Pick<PipelineJobSnapshot, "label">) =>
 export function debleedEndReason(job: PipelineJobSnapshot): string | null {
   if (job.status === "cancelled") return STOPPED;
   if (job.status !== "error") return null;
-  return job.error_code
-    ? heldCopy(job.error_code, job.error ?? job.message)
-    : heldCopy("debleed_failed", null);
+  return heldCopy(job.error_code || "debleed_failed", job.error ?? job.message);
 }
 
 export function debleedDoneMessage(job: PipelineJobSnapshot): string {
