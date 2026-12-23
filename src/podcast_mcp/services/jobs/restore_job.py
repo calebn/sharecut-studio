@@ -17,10 +17,23 @@ def _live_job(catalog: JobCatalog) -> Job | None:
     return job if job is not None and job.status in LIVE_JOB_STATUSES else None
 
 
-def start_restore(catalog: JobCatalog, spawn: Callable[..., Job], project_path: Path) -> str | None:
+def start_restore(
+    catalog: JobCatalog,
+    spawn: Callable[..., Job],
+    project_path: Path,
+    *,
+    everything: bool = False,
+) -> str | None:
+    """Start the fetch, or join the one running for this project. ``None``: the slot is taken."""
     current = _live_job(catalog)
     if current is None:
-        start = partial(spawn, project_path, kind="storage_restore", label="Fetch originals")
+        start = partial(
+            spawn,
+            project_path,
+            kind="storage_restore",
+            label="Fetch originals",
+            config={"everything": everything},
+        )
         try:
             return start().id
         except JobSlotBusyError:
@@ -48,6 +61,8 @@ def refuse_while_restoring(catalog: JobCatalog, project_path: Path, kind: str) -
         )
 
 
-def run_restore(ws: ProjectWorkspace, cancel_check: Callable[[], bool]) -> tuple[str, None]:
-    run_restore_job(ws, cancel_check)
+def run_restore(
+    ws: ProjectWorkspace, job: Job, cancel_check: Callable[[], bool]
+) -> tuple[str, None]:
+    run_restore_job(ws, cancel_check, everything=bool((job.config or {}).get("everything")))
     return "Originals are back on this computer", None

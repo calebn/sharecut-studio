@@ -446,14 +446,16 @@ def is_loopback_peer(request: Request) -> bool:
     return host is not None and is_loopback_host(host.removeprefix("::ffff:"))
 
 
-def require_loopback_peer(request: Request, refusal: str = REVEAL_REFUSED) -> None:
-    """Refuse a reveal from any peer that is not this computer (403 ``reveal_not_allowed``).
+def require_loopback_peer(
+    request: Request, refusal: str = REVEAL_REFUSED, *, code: str = "reveal_not_allowed"
+) -> None:
+    """Refuse any peer that is not this computer (403 *code*, a reveal's by default).
 
     Stricter than the project-switch gate: a request with no peer address is refused too,
     because the file manager opens on the machine that runs the server.
     """
     if not is_loopback_peer(request):
-        raise coded_http_error(403, refusal, code="reveal_not_allowed")
+        raise coded_http_error(403, refusal, code=code)
 
 
 def host_pick(

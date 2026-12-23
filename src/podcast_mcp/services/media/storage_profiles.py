@@ -107,6 +107,10 @@ class ByoProfileStore:
                 code="storage_profiles_unreadable",
             ) from exc
 
+    @property
+    def secrets_path(self) -> Path:
+        return self._secrets
+
     def secrets_problem(self) -> str | None:
         path = self._secrets
         if (

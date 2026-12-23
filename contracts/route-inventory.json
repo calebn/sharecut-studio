@@ -612,6 +612,30 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.storage:project_storage",
+      "method": "GET",
+      "path": "/api/project/storage"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.storage:project_storage_copy",
+      "method": "POST",
+      "path": "/api/project/storage/copy"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.storage:project_storage_fetch",
+      "method": "POST",
+      "path": "/api/project/storage/fetch"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.storage:project_storage_mode",
+      "method": "POST",
+      "path": "/api/project/storage/mode"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.project:get_project_topology",
       "method": "GET",
       "path": "/api/project/topology"
@@ -1461,6 +1485,24 @@
       "handler": "podcast_mcp.gui.routes.speaker:speaker_split",
       "method": "POST",
       "path": "/api/speaker/split"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.storage:save_bucket",
+      "method": "POST",
+      "path": "/api/storage/buckets"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.storage:delete_bucket",
+      "method": "DELETE",
+      "path": "/api/storage/buckets/{name}"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.storage:check_bucket",
+      "method": "POST",
+      "path": "/api/storage/buckets/{name}/check"
     },
     {
       "gate": "host",

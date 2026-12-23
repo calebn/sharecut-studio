@@ -1044,6 +1044,17 @@ export interface FeedView {
   file: "none" | "current" | "stale";
 }
 
+export interface FileProblem {
+  name: string;
+  state: string;
+  code: string | null;
+}
+
+export interface FileTally {
+  count: number;
+  bytes: number;
+}
+
 export interface Finding {
   key: string | null;
   severity: "blocker" | "warn" | "info";
@@ -3965,6 +3976,7 @@ export interface SlotJobSnapshot {
     | "pipeline"
     | "render_preview"
     | "storage_restore"
+    | "storage_sync"
     | "bounce"
     | "daw_export"
     | "export"
@@ -4130,6 +4142,79 @@ export interface StepTimingView {
   error: string | null;
   summary: string | null;
   reuse?: StepReuse;
+}
+
+export interface StorageBucketCheckResponse {
+  name: string;
+  reachable: boolean;
+}
+
+export interface StorageBucketRemovedResponse {
+  removed: boolean;
+}
+
+/** One connected bucket: where it is, never its key. */
+export interface StorageBucketResponse {
+  name: string;
+  bucket: string;
+  endpoint_url: string;
+  region: string;
+  has_key: boolean;
+}
+
+export interface StorageBucketSavedResponse {
+  name: string;
+  has_key: boolean;
+}
+
+export interface StorageFiles {
+  here: FileTally;
+  copied: FileTally;
+  changed: FileTally;
+  failed: FileTally;
+  cloud_only: FileTally;
+  missing: FileTally;
+  outside: FileTally;
+  video: FileTally;
+  freeable_bytes: number;
+  last_checked_at: string | null;
+}
+
+export interface StorageJobRef {
+  id: string;
+  kind: "storage_sync" | "storage_restore";
+}
+
+export interface StorageJobStartedResponse {
+  job_id: string;
+}
+
+export interface StorageModeResponse {
+  applied: boolean;
+  changed: boolean;
+}
+
+/** ``GET /api/project/storage``: the status, its problems and this computer's buckets. */
+export interface StoragePanelResponse {
+  status: StorageReportWire;
+  problems: Array<FileProblem>;
+  free_bytes: number | null;
+  buckets: Array<StorageBucketResponse>;
+  secrets_file: string | null;
+  can_manage_keys: boolean;
+  recording_open: boolean;
+  job: StorageJobRef | null;
+}
+
+export interface StorageReportWire {
+  stored_mode: string;
+  effective_mode: string;
+  target: string | null;
+  byo_profile: string | null;
+  workspace_id: string | null;
+  warnings: Array<string>;
+  reason: string | null;
+  files: StorageFiles;
 }
 
 export interface TakeRefusalWire {
@@ -4905,6 +4990,7 @@ export interface ApiRouteResponses {
   readonly "DELETE /api/review/{token}/daw/media/upload/{batch_id}": MediaUploadCancelResponse;
   readonly "DELETE /api/segments/import/{staged_id}": SegmentImportCancelResponse;
   readonly "DELETE /api/segments/{segment_id}": SegmentRemovedResponse;
+  readonly "DELETE /api/storage/buckets/{name}": StorageBucketRemovedResponse;
   readonly "DELETE /api/transcript/glossary/{entry_id}": GlossaryRemoveResponse;
   readonly "GET /api/bootstrap/status": BootstrapStatusResponse;
   readonly "GET /api/bootstrap/status-job": BootstrapJobStatusResponse;
@@ -4943,6 +5029,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/project": ProjectView | ProjectProjectionPatchResponse;
   readonly "GET /api/project/meta": ProjectMetaResponse;
   readonly "GET /api/project/prosody": ProsodyOverlayReport;
+  readonly "GET /api/project/storage": StoragePanelResponse;
   readonly "GET /api/project/topology": TrackTopologyReport;
   readonly "GET /api/projects/recent": RecentProjectsResponse;
   readonly "GET /api/proxy/manifest": HostProxyManifestResponse;
@@ -5087,6 +5174,9 @@ export interface ApiRouteResponses {
     | ProjectPickCancelledResponse
     | ProjectPickUnavailableResponse;
   readonly "POST /api/project/reveal": ProjectRevealResponse;
+  readonly "POST /api/project/storage/copy": StorageJobStartedResponse;
+  readonly "POST /api/project/storage/fetch": StorageJobStartedResponse;
+  readonly "POST /api/project/storage/mode": StorageModeResponse;
   readonly "POST /api/projects/recent/duplicate": ProjectPathNameResponse;
   readonly "POST /api/projects/recent/reveal": ProjectRevealResponse;
   readonly "POST /api/rec/{token}/upload": RecordUploadPartResponse;
@@ -5148,6 +5238,8 @@ export interface ApiRouteResponses {
   readonly "POST /api/shares/{share_token}/revoke": ShareRevokeResponse;
   readonly "POST /api/speaker/move-lane-span": SpeakerMoveLaneSpanResponse;
   readonly "POST /api/speaker/split": SpeakerSplitResponse;
+  readonly "POST /api/storage/buckets": StorageBucketSavedResponse;
+  readonly "POST /api/storage/buckets/{name}/check": StorageBucketCheckResponse;
   readonly "POST /api/transcript/export": TranscriptExportResponse;
   readonly "POST /api/transcript/glossary": GlossaryAddResponse;
   readonly "POST /api/transcript/glossary/suggest": GlossarySuggestionResponse;

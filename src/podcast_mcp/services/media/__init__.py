@@ -190,6 +190,7 @@ if TYPE_CHECKING:
         preview_report,
     )
     from podcast_mcp.services.media.storage_collect import CollectResult, collect_media
+    from podcast_mcp.services.media.storage_connect import connect_profile
     from podcast_mcp.services.media.storage_modes import (
         StorageModeError,
         StorageStatus,
@@ -221,8 +222,12 @@ if TYPE_CHECKING:
         restore_local,
     )
     from podcast_mcp.services.media.storage_summary import (
+        FileProblem,
         StorageFiles,
+        StoragePanel,
         StorageReport,
+        StorageReportWire,
+        read_panel,
         read_status,
     )
     from podcast_mcp.services.media.storage_sync import (
@@ -473,6 +478,7 @@ __all__ = [
     "DownloadResult",
     "FaceDetection",
     "FaceLandmarks",
+    "FileProblem",
     "GeneratingWaveformEntry",
     "GlossaryAddResult",
     "GlossaryApplyResult",
@@ -553,7 +559,9 @@ __all__ = [
     "StillExtractResult",
     "StorageFiles",
     "StorageModeError",
+    "StoragePanel",
     "StorageReport",
+    "StorageReportWire",
     "StorageStatus",
     "StorageSyncError",
     "StreamedDownloadServiceResult",
@@ -630,6 +638,7 @@ __all__ = [
     "clear_pieces",
     "coerce_enrollment",
     "collect_media",
+    "connect_profile",
     "cors_blocked_message",
     "cors_rule",
     "daw_format_blocker",
@@ -703,6 +712,7 @@ __all__ = [
     "project_preview_sources",
     "proxy_manifest_payload",
     "publish_staged_items",
+    "read_panel",
     "read_status",
     "release_local",
     "released_paths",
