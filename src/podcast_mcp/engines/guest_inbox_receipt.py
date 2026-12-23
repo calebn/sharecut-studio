@@ -208,7 +208,7 @@ def _revocation_cause(refused: Refused) -> ReceiptCause | None:
 
 
 def _final(answer: NextAttempt) -> bool:
-    """True for a revocation that no new link or Send again can undo."""
+    """True for a final revocation: nothing takes over an upload told of it."""
     return (
         isinstance(answer, Refused)
         and answer.reason == "revoked"
