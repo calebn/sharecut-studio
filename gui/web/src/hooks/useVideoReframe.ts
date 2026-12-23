@@ -616,7 +616,13 @@ export function useVideoReframe(
     const lastCamera = newest.get(at.cameraKey);
     await runAction(async (path, signal) => {
       const result = await findFaces(
-        { projectPath: path, cameraId, aspect: at.crop.aspect, signal },
+        {
+          projectPath: path,
+          cameraId,
+          shotId: applyToCamera ? null : at.shotId,
+          aspect: at.crop.aspect,
+          signal,
+        },
         applyToCamera,
         again,
       );

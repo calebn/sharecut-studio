@@ -651,6 +651,8 @@ nudge, zoom and reset speak the crop they leave, and each auto-frame speaks what
 Auto-frame needs the face finder (`video-faces`, 0.2 MB,
 [setup.md](setup.md)). Without it the route answers `model_needed`, and the tab and the phone
 show the row with **Get** and frame by themselves once it is there (`panels/FaceModelNeed.tsx`).
+It looks at 9 moments spread over the parts of the show with this camera, in whichever of its
+files they are, or at 5 moments of the shot for **Preview auto-frame** on a shot (`shot_id`).
 When it finds no clear face, or can't read the camera's video, it says so and changes no crop.
 At the end of the show the last shot counts as the shot at the playhead, as in the monitor.
 A line beside the crop's numbers says how sharp it exports: "Sharp" with the source pixels

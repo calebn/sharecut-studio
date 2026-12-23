@@ -92,6 +92,9 @@ class ReframeConfigPayload(_StrictInput):
 class CameraAutoReframeRequest(_StrictInput):
     detections: list[SampledFrameDetectionsPayload] = Field(default_factory=list)
     aspect: CropAspect = "9:16"
+    shot_id: str | None = Field(
+        default=None, description="Look for faces in this shot only, not in all of the show."
+    )
     config: ReframeConfigPayload | None = None
 
 
@@ -273,6 +276,7 @@ def video_camera_auto_reframe(
             camera_id=camera_id,
             detections=detections,
             aspect=body.aspect,
+            shot_id=body.shot_id,
             config=cfg,
         )
         return AutoReframeResponse.model_validate(res)

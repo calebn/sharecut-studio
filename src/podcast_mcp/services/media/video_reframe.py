@@ -42,7 +42,14 @@ from podcast_mcp.engines.video_reframe import (
     plan_shot_reframe,
 )
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.video import Camera, CaptionSettings, FrameBox, ProgramOutput, VideoColors
+from podcast_mcp.models.video import (
+    Camera,
+    CaptionSettings,
+    FrameBox,
+    ProgramOutput,
+    Shot,
+    VideoColors,
+)
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_reframe_sample import (
     FaceDetector,
@@ -128,6 +135,13 @@ def _find_camera(project: EpisodeProject, camera_id: str) -> Camera:
     if cam is None:
         raise _refuse(f"No camera {cid!r}.", code="camera_not_found")
     return cam
+
+
+def _camera_shot(project: EpisodeProject, camera: Camera, shot_id: str) -> Shot:
+    for shot in project.timeline.program.shots:
+        if shot.id == shot_id and camera.id in (shot.cam, *shot.also):
+            return shot
+    raise _refuse(f"Camera {camera.id!r} has no shot {shot_id!r}.", code="shot_not_found")
 
 
 def _camera_dimensions(project: EpisodeProject, camera: Camera) -> tuple[int, int]:
@@ -250,11 +264,15 @@ def auto_reframe_camera(
     camera_id: str,
     detections: Sequence[SampledFrameDetections] = (),
     aspect: AspectRatio = "9:16",
+    shot_id: str | None = None,
     config: ReframeConfig | None = None,
     frame_sampler: FrameSampler | None = None,
     face_detector: FaceDetector | None = None,
 ) -> AutoReframeResult:
-    """Compute a robust YuNet landmark crop plan. ``SetCameraFraming`` saves one."""
+    """Compute a crop around the faces in *shot_id*, or in all the camera shows of the show.
+
+    It saves nothing: ``SetShotFraming`` and ``SetCameraFraming`` do.
+    """
     _require_video(ws.project)
     if not isinstance(aspect, str):
         raise _refuse("aspect must be a string.", code="invalid_aspect_ratio")
@@ -265,6 +283,7 @@ def auto_reframe_camera(
     if face_detector is not None and not callable(face_detector):
         raise _refuse("face_detector must be callable or None.")
     cam = _find_camera(ws.project, camera_id)
+    shot = None if shot_id is None else _camera_shot(ws.project, cam, shot_id)
     src_w, src_h = _camera_dimensions(ws.project, cam)
     parsed_aspect = parse_aspect_ratio(aspect)
     cfg = config if config is not None else ReframeConfig()
@@ -273,7 +292,7 @@ def auto_reframe_camera(
         sample_camera_face_detections(
             ws,
             camera=cam,
-            display_size=(src_w, src_h),
+            shot=shot,
             frame_sampler=frame_sampler,
             face_detector=face_detector,
         )

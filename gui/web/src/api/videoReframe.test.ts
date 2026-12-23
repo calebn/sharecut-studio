@@ -60,6 +60,7 @@ describe("videoReframe API adapter", () => {
       autoReframeCamera({
         projectPath: PROJECT_PATH,
         cameraId: "cam-a",
+        shotId: "shot-1",
         aspect: "9:16",
       }),
     ).resolves.toEqual(expected);
@@ -71,6 +72,7 @@ describe("videoReframe API adapter", () => {
     expect(init?.method).toBe("POST");
     expect(JSON.parse(init?.body as string)).toEqual({
       aspect: "9:16",
+      shot_id: "shot-1",
     });
 
     reply({ camera_id: "cam-a", pixel_crop: { width: 0 } });
