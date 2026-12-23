@@ -250,7 +250,7 @@ describe("Toast", () => {
     expect(screen.getByRole("group", { name: long })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("button", { name: "Dismiss" })).toHaveFocus();
-    await expectNoA11yViolations(region());
+    await expectNoA11yViolations(region() as HTMLElement);
 
     overflows.mockReturnValue(107);
     screen.getByRole("button", { name: "Dismiss" }).blur();

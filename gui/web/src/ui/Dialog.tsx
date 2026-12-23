@@ -1,13 +1,4 @@
-import {
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useStableCallback } from "../utils/useStableCallback";
 import { CloseButton } from "./CloseButton";
@@ -15,35 +6,8 @@ import { type DialogAnchor, useAnchoredPanel } from "./useAnchoredPanel";
 import { useDialogModal } from "./useDialogModal";
 import { useModalOpen } from "./useModalOpen";
 import { useOutsidePointerDown } from "./useOutsidePointerDown";
-import { useResizeObserver } from "./useResizeObserver";
+import { useScrolls } from "./useScrolls";
 import { useTopLayerPanel } from "./useTopLayerPanel";
-
-/** True while `ref` overflows its box, kept current as it or its content resizes. */
-function useScrolls(
-  ref: RefObject<HTMLElement | null>,
-  active: boolean,
-): boolean {
-  const [scrolls, setScrolls] = useState(false);
-  const measure = () => {
-    const element = ref.current;
-    if (!element) return;
-    // A focused body keeps its stop until focus leaves, so Tab still runs through the modal trap.
-    setScrolls(
-      element.scrollHeight > element.clientHeight + 1 ||
-        element.scrollWidth > element.clientWidth + 1 ||
-        element === element.ownerDocument.activeElement,
-    );
-  };
-  useLayoutEffect(() => {
-    if (active) measure();
-  });
-  useResizeObserver(
-    [ref, () => [...(ref.current?.children ?? [])]],
-    measure,
-    active,
-  );
-  return scrolls;
-}
 
 type Props = {
   /** Anchored preserve-focus dismissal keeps outside focus; Close and Escape restore the opener. The default restores the anchor. */
