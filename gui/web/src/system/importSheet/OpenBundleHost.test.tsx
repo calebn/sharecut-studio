@@ -426,6 +426,56 @@ describe("OpenBundleHost", () => {
     expect(previewSegment).toHaveBeenCalledTimes(1);
   });
 
+  it("offers a held file again after the host unmounts and mounts again", async () => {
+    window.history.replaceState(null, "", `/?${CLOSE_GUARD_PARAM}=host`);
+    push();
+    render(<OpenBundleHost />);
+    await waitFor(() => expect(said()).toBe(FINISH_THE_TAKE));
+    act(() => useDawStore.setState({ guestMode: "review" } as never));
+    act(() => useDawStore.setState({ guestMode: null }));
+    window.history.replaceState(null, "", "/");
+    await sheet(2000);
+    expect(dropInbox).toHaveBeenCalledExactlyOnceWith(ID);
+    expect(previewSegment).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers a file whose read was cut short by an unmount when the host mounts again", async () => {
+    fetchInbox.mockReset().mockImplementationOnce(
+      (_id, _name, signal) =>
+        new Promise<File>((_, reject) => {
+          signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          );
+        }),
+    );
+    fetchInbox.mockResolvedValue(SEGMENT_FILE());
+    push();
+    const view = render(<OpenBundleHost />);
+    await waitFor(() => expect(fetchInbox).toHaveBeenCalledTimes(1));
+    view.unmount();
+    render(<OpenBundleHost />);
+    await sheet();
+    expect(fetchInbox).toHaveBeenCalledTimes(2);
+    expect(dropInbox).toHaveBeenCalledExactlyOnceWith(ID);
+  });
+
+  it("does not offer a finished file again when the host mounts again", async () => {
+    push();
+    const view = render(<OpenBundleHost />);
+    const dialog = await sheet();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    view.unmount();
+    render(<OpenBundleHost />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(fetchInbox).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("aborts the fetch on unmount and does not open or drop anything", async () => {
     let seen: AbortSignal | undefined;
     fetchInbox.mockReset().mockImplementation((_id, _name, signal) => {

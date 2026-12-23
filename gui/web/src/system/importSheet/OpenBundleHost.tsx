@@ -3,8 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { dropInboxFile, fetchInboxFile } from "../../api";
 import {
   drainOpenBundleQueue,
+  finishOpenBundle,
   OPEN_BUNDLE_EVENT,
   type OpenBundleItem,
+  waitingOpenBundles,
 } from "../../desktop/openBundleQueue";
 import { desktopCloseGuardArmed } from "../../desktop/useDesktopCloseGuard";
 import type { KitLibraryState } from "../../kits/useKitLibrary";
@@ -172,23 +174,24 @@ function Feeder({
   return null;
 }
 
+/** Files this page took but had not finished survive an unmount, so a remount picks them up again. */
 function ReceivedBundles() {
-  const [items, setItems] = useState<readonly OpenBundleItem[]>([]);
+  const [items, setItems] =
+    useState<readonly OpenBundleItem[]>(waitingOpenBundles);
 
   useEffect(() => {
     const drain = () => {
-      const fresh = drainOpenBundleQueue();
-      if (fresh.length > 0) setItems((held) => [...held, ...fresh]);
+      if (drainOpenBundleQueue().length > 0) setItems(waitingOpenBundles());
     };
     drain();
     window.addEventListener(OPEN_BUNDLE_EVENT, drain);
     return () => window.removeEventListener(OPEN_BUNDLE_EVENT, drain);
   }, []);
 
-  const onTaken = useCallback(
-    (id: string) => setItems((held) => held.filter((item) => item.id !== id)),
-    [],
-  );
+  const onTaken = useCallback((id: string) => {
+    finishOpenBundle(id);
+    setItems(waitingOpenBundles());
+  }, []);
   const feeder = useMemo(
     () => <Feeder items={items} onTaken={onTaken} />,
     [items, onTaken],
