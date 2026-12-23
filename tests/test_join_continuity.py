@@ -5,6 +5,7 @@ from __future__ import annotations
 import wave
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -996,3 +997,25 @@ def test_dialogue_segment_lane_joins_and_profile_work_without_track_media(
     with pytest.raises(CodedValueError) as raised:
         track_level_profile(project, "empty")
     assert raised.value.code == "track_has_no_media"
+
+
+@pytest.mark.parametrize("filled", [False, True])
+def test_a_join_decodes_both_rates_only_for_a_gate_filled_recording(
+    minimal_project, tmp_path, monkeypatch, filled
+):
+    from podcast_mcp.edits import join_continuity as jc
+
+    recording = tmp_path / "raw.wav"
+    built: list[list[str]] = []
+    monkeypatch.setattr(
+        jc, "primary_track_recording", lambda *_a: (recording, recording if filled else None)
+    )
+    monkeypatch.setattr(
+        jc, "build_track_audio_caches", lambda _p, tracks: built.append(tracks) or {}
+    )
+    monkeypatch.setattr(
+        jc, "composite_rms_cache", lambda *_a, **_k: SimpleNamespace(samples=np.ones(4))
+    )
+    samples = jc._resolve_source_samples(load_project(minimal_project), "host", 16_000)
+    assert samples.tolist() == [1, 1, 1, 1]
+    assert built == ([["host"]] if filled else [])

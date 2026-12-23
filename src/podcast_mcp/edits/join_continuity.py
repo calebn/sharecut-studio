@@ -569,10 +569,11 @@ def _resolve_source_samples(
     sr: int,
     audio_caches: dict[str, TrackAudioCache] | None = None,
 ) -> np.ndarray:
-    caches = (
-        audio_caches if audio_caches is not None else build_track_audio_caches(project, [track_id])
-    )
-    cache = caches.get(track_id)
+    if audio_caches is None:
+        # Both rates only where that keeps the summed recording for the batch.
+        filled = primary_track_recording(project, track_id)[1] is not None
+        audio_caches = build_track_audio_caches(project, [track_id]) if filled else {}
+    cache = audio_caches.get(track_id)
     if cache is not None and cache.waveform.sample_rate == sr:
         return cache.waveform.samples
     path, fill_path = primary_track_recording(project, track_id)
