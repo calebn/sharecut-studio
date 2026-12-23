@@ -108,6 +108,10 @@ ISOLATED: dict[str, str] = {
         "Keyed by words revision, transcript identities, and track speakers; a test that patches "
         "the merge must not read an earlier test's rows."
     ),
+    "podcast_mcp.services.document.track_topology:_PAIRS": (
+        "Keyed by track ids, levels and a digest of the samples; tests patch and count the "
+        "classifier on the same fixture audio, so each test starts empty (#6632)."
+    ),
 }
 
 SHARED: dict[str, str] = {

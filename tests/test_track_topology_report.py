@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -259,3 +262,70 @@ def test_mcp_and_cli_return_the_same_report(tmp_path: Path) -> None:
     assert "like a combined call recording" in text.output
     assert "Replace with solo file (recommended)" in text.output
     assert "Listen: victim at" in text.output
+
+
+def _count_classified(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    seen: list[str] = []
+    real = report_module.classify_pair_topology
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        seen.append(f"{kwargs['track_id']}-{kwargs['peer_id']}")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(report_module, "classify_pair_topology", spy)
+    return seen
+
+
+def test_an_edit_the_classifier_cannot_hear_reuses_the_pairs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _project(tmp_path, "combined")
+    classified = _count_classified(monkeypatch)
+    before = TrackTopologyService(ProjectWorkspace.open(path)).report()
+    ws = ProjectWorkspace.open(path)
+    victim = ws.project.track_by_id("victim")
+    assert victim is not None
+    victim.label, victim.muted = "Renamed", True
+    after = TrackTopologyService(ws).report()
+    assert len(classified) == 1
+    assert after["pairs"] == before["pairs"]
+    assert after["findings"][0]["message"].startswith("“Renamed” also carries")
+
+
+def test_replaced_audio_is_classified_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _project(tmp_path, "combined")
+    classified = _count_classified(monkeypatch)
+    assert TrackTopologyService(ProjectWorkspace.open(path)).report()["findings"]
+    assert _project(tmp_path, "clean") == path
+    assert TrackTopologyService(ProjectWorkspace.open(path)).report()["findings"] == []
+    assert len(classified) == 2
+
+
+def test_reports_run_one_at_a_time_and_share_the_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _project(tmp_path, "combined")
+    classified = _count_classified(monkeypatch)
+    running, most = 0, 0
+    real = report_module.raw_timeline_window
+
+    def read(*args: Any, **kwargs: Any) -> np.ndarray:
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        time.sleep(0.02)  # room for another report to overlap
+        try:
+            return real(*args, **kwargs)
+        finally:
+            running -= 1
+
+    monkeypatch.setattr(report_module, "raw_timeline_window", read)
+    with ThreadPoolExecutor(4) as pool:
+        reports = list(
+            pool.map(lambda _: TrackTopologyService(ProjectWorkspace.open(path)).report(), range(4))
+        )
+    assert most == 1
+    assert len(classified) == 1
+    assert all(report == reports[0] for report in reports)

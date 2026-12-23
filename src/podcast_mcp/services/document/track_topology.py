@@ -9,6 +9,7 @@ listed in ``pairs`` only: de-bleed handles them on its own. A combined call reco
 
 from __future__ import annotations
 
+import hashlib
 from typing import Literal, NotRequired
 
 import numpy as np
@@ -31,12 +32,15 @@ from podcast_mcp.services.document.bleed_diagnose import (
     _resolve_window_bounds,
     _track_level_profile,
 )
+from podcast_mcp.util.bounded_cache import BoundedCache
 
 SCHEMA_VERSION: Literal["track_topology.v1"] = "track_topology.v1"
 # Reading every pair of a long episode at once would hold the whole of each track in
 # memory; the topology of a recording does not change halfway, so the first half hour
 # answers it.
 MAX_ANALYSIS_SEC = 1800.0
+
+_PAIRS: BoundedCache[tuple[object, ...], tuple[PairTopology, PairTopology]] = BoundedCache(256)
 
 FindingKind = Literal["combined_call_recording", "duplicate"]
 ActionId = Literal["replace_with_solo_file", "extract_with_peer", "mute_one_copy"]
@@ -257,8 +261,17 @@ class TrackTopologyService:
     def report(
         self, *, start: float | None = None, end: float | None = None
     ) -> TrackTopologyReport:
-        """Classify every dialogue track pair across ``[start, end]`` of the timeline."""
-        project = self._ws.project
+        """Classify every dialogue track pair across ``[start, end]`` of the timeline.
+
+        One report runs at a time in this process. A caller that waited reads the project as
+        saved now, so callers queued behind one report mostly find its pairs already classified.
+        """
+        with _PAIRS.lock:
+            return self._report(self._ws.reload(), start, end)
+
+    def _report(
+        self, project: EpisodeProject, start: float | None, end: float | None
+    ) -> TrackTopologyReport:
         dialogue_ids, pair_ids = _resolve_pair_ids(project, None, None)
         if not pair_ids:
             return _empty_report(start, end)
@@ -282,20 +295,28 @@ class TrackTopologyService:
             )
             profiles[tid] = _track_level_profile(project, tid, audio[tid], DIAGNOSE_SAMPLE_RATE)
 
+        heard = {
+            tid: (tid, profiles[tid], hashlib.blake2b(audio[tid]).digest()) for tid in dialogue_ids
+        }
         pairs: list[PairTopologyWire] = []
         findings: list[TopologyFindingWire] = []
         for a, b in pair_ids:
             if a > b:
                 continue
-            fwd, rev = classify_pair_topology(
-                audio[a],
-                audio[b],
-                DIAGNOSE_SAMPLE_RATE,
-                profiles[a],
-                profiles[b],
-                track_id=a,
-                peer_id=b,
-            )
+            key = (heard[a], heard[b])
+            known = _PAIRS.get(key)
+            if known is None:
+                known = classify_pair_topology(
+                    audio[a],
+                    audio[b],
+                    DIAGNOSE_SAMPLE_RATE,
+                    profiles[a],
+                    profiles[b],
+                    track_id=a,
+                    peer_id=b,
+                )
+                _PAIRS.put(key, known)
+            fwd, rev = known
             for own in (fwd, rev):
                 wire = _pair_to_wire(own)
                 is_strong_bleed = (
