@@ -1,0 +1,9 @@
+/* Forced colors drop the selected tab's tint, inset ring and accent ink, so
+   a system-coloured underline marks it instead: the current phone tab, and
+   the selected segment of the bar. */
+@media (forced-colors: active) {
+  :where(.sys-stage-bar--bar) .sys-stage-tab[aria-selected="true"],
+  .sys-stage-bar--tabs .sys-stage-tab[data-current] {
+    border-block-end: 0.1875rem solid SelectedItem;
+  }
+}

@@ -503,7 +503,7 @@ function planRows(plan: RerunPlan): ReadyRowData[] {
     if (!time || !plan.settings) return row("suggest", "Whole episode");
     const analysis = enabledPlanOperations(plan.settings, "suggest").length > 0;
     if (analysis)
-      return row("suggest", `Whole episode · sound actions ${time}`);
+      return row("suggest", `Whole episode · sound actions take ${time}`);
     if (plan.skipped.has("suggest"))
       return {
         id: "suggest",

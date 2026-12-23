@@ -431,7 +431,7 @@ describe("audio added to a project that already ran", () => {
       "suggest",
     ]);
     expect(view.rows.find((r) => r.id === "suggest")?.detail).toMatch(
-      /^Whole episode · sound actions about /,
+      /^Whole episode · sound actions take about /,
     );
   });
 
@@ -439,7 +439,7 @@ describe("audio added to a project that already ran", () => {
     config.enabled = STEPS;
     const { view } = render().result.current;
     expect(view.rows.find((r) => r.id === "suggest")?.detail).toBe(
-      "Whole episode · sound actions about 20 s",
+      "Whole episode · sound actions take about 20 s",
     );
   });
 
