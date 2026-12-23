@@ -21318,7 +21318,7 @@
             "type": "boolean"
           },
           "outputs": {
-            "description": "The frame rate to export an aspect at, as fps_num over fps_den. The aspects left out keep theirs.",
+            "description": "The frame rate to export an aspect at, as fps_num over fps_den. The aspects left out keep theirs, and 4:5 uses the rate of 9:16.",
             "items": {
               "$ref": "#/components/schemas/OutputRate"
             },

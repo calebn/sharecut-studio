@@ -609,7 +609,7 @@ Clearing a crop leaves the pin, and an unpin hands the shot back to the director
 nothing. `SetCaptions` changes any of `enabled`, `style_id` and `max_lines` and keeps the
 rest. `SetVideoColors` does the same for `program.colors`. `SetOutputs` sets the frame rate of the aspects it names and keeps the others, or clears
 them all; an export takes
-the rate of its preset's aspect, and an aspect not listed uses the preset's own rate.
+the rate of its preset's aspect, and an aspect not listed uses the preset's own rate. 4:5 takes the rate of 9:16.
 **Frame rate** in the Export panel saves it for the aspect of the preset beside it, and marks
 the rate that most of the camera footage runs at. The readiness check warns when an export
 would repeat or skip some camera frames, such as 25 fps footage at 30. A variable-rate file

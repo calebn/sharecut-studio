@@ -352,7 +352,7 @@ class SetOutputsPayload(BaseModel):
     outputs: list[OutputRate] = Field(
         default_factory=list,
         description="The frame rate to export an aspect at, as fps_num over fps_den. "
-        "The aspects left out keep theirs.",
+        "The aspects left out keep theirs, and 4:5 uses the rate of 9:16.",
     )
     clear: bool = Field(
         default=False,
