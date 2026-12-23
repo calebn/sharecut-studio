@@ -401,6 +401,7 @@ describe("useSeamAudition", () => {
         "The seam moved before the roll saved. Nothing changed.",
       ),
     );
+    expect(api.loadBoundaryContext).toHaveBeenCalledTimes(2);
     expect(api.auditionBoundary).toHaveBeenCalledTimes(1);
     expect(useDawStore.getState().sourcePreview).toBeNull();
   });
