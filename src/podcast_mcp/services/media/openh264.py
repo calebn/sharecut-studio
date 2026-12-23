@@ -29,6 +29,7 @@ from podcast_mcp.engines.video_openh264 import (
     OpenH264TransitionInput,
 )
 from podcast_mcp.util import host_platform
+from podcast_mcp.util.atomic_file import read_text_shared
 from podcast_mcp.util.atomic_json import write_bytes_atomic, write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -142,12 +143,13 @@ def _parse_install_state(raw: object) -> OpenH264InstallState:
 
 
 def _read_prefs_unlocked(path: Path) -> _PrefsSnapshot:
+    """The saved preferences; raises ``OSError`` when the file is there and can't be read."""
     empty = _PrefsSnapshot((), False, OpenH264InstallState())
     if not path.is_file():
         return empty
     try:
-        loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        loaded = yaml.safe_load(read_text_shared(path))
+    except (UnicodeDecodeError, yaml.YAMLError):
         return empty
     if not isinstance(loaded, dict):
         return empty
@@ -414,7 +416,10 @@ class OpenH264Service:
 
     def _load_prefs(self) -> _PrefsSnapshot:
         with _PREFS_LOCK:
-            return _read_prefs_unlocked(self._root() / "prefs.yaml")
+            try:
+                return _read_prefs_unlocked(self._root() / "prefs.yaml")
+            except OSError:
+                return _PrefsSnapshot((), False, OpenH264InstallState())
 
     def _save_prefs(
         self, *, state: OpenH264InstallState | None = None, video_ever_used: bool | None = None

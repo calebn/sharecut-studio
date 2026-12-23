@@ -536,3 +536,37 @@ def test_turbo_cached_under_the_old_repo_name_loads_without_a_download(
     new = cache / "models--dropbox-dash--faster-whisper-large-v3-turbo" / "snapshots" / pin.revision
     assert resolve_whisper_model_path("large-v3-turbo") == str(new)
     assert not old.exists()
+
+
+def test_a_refused_preferences_file_is_not_rewritten(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file that won't open is not an empty one: saving over it would drop its other settings."""
+    from podcast_mcp.engines.models.whisper import (
+        persist_whisper_model,
+        prefs_path,
+        read_whisper_model_pref,
+    )
+    from podcast_mcp.services.media.openh264 import OpenH264Service
+
+    monkeypatch.setenv("PODCAST_MCP_CACHE", str(tmp_path / "cache"))
+    path = prefs_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    saved = "video_ever_used: true\nwhisper_model: large-v3\n"
+    path.write_text(saved, encoding="utf-8")
+    real_read = Path.read_text
+
+    def refused(self: Path, *args: object, **kwargs: object) -> str:
+        if self == path:
+            raise PermissionError(13, "Permission denied", str(self))
+        return real_read(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    with monkeypatch.context() as held:
+        held.setattr(Path, "read_text", refused)
+        assert read_whisper_model_pref() is None
+        assert OpenH264Service().get_status().video_ever_used is False
+        with pytest.raises(PermissionError):
+            persist_whisper_model("tiny.en")
+        with pytest.raises(PermissionError):
+            OpenH264Service().mark_video_used()
+    assert path.read_text(encoding="utf-8") == saved

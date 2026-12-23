@@ -55,6 +55,9 @@ def setup(
         except ValueError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(2) from exc
+        except OSError as exc:
+            typer.echo(f"Couldn't save the Whisper model preference: {exc}", err=True)
+            raise typer.Exit(1) from exc
         typer.echo(f"Whisper model preference: {chosen}")
     try:
         ok, msg = FFmpegEngine().check_available()

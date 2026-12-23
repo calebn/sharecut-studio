@@ -413,3 +413,15 @@ def test_doctor_fails_on_whisper_pin_mismatch(tmp_path, monkeypatch):
     assert result.exit_code == 1
     assert "[fail] whisper model large-v3-turbo" in result.stderr
     assert "--upgrade" in result.stderr
+
+
+def test_setup_says_when_the_model_choice_cannot_be_saved(tmp_path, monkeypatch):
+    monkeypatch.setenv("PODCAST_MCP_CACHE", str(tmp_path / "cache"))
+
+    def refuse(_model: str) -> str:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr("podcast_mcp.cli.setup_cmd.persist_whisper_model", refuse)
+    result = runner.invoke(setup_app, ["setup", "--whisper-model", "small.en"])
+    assert result.exit_code == 1
+    assert "Couldn't save the Whisper model preference" in result.output

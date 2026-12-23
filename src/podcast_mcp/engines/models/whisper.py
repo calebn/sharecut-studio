@@ -18,6 +18,7 @@ import yaml
 from podcast_mcp import settings
 from podcast_mcp.engines.models import whisper_cpp_models
 from podcast_mcp.util.asset_sources import DownloadProgress, OnProgress, notice_sink
+from podcast_mcp.util.atomic_file import read_text_shared
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.model_manifest import (
@@ -260,11 +261,12 @@ def _env_whisper_model() -> str | None:
 
 
 def _prefs_mapping(path: Path) -> dict[str, Any]:
+    """The saved preferences; raises ``OSError`` when the file is there and can't be read."""
     if not path.is_file():
         return {}
     try:
-        loaded = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
+        loaded = yaml.safe_load(read_text_shared(path)) or {}
+    except (UnicodeDecodeError, yaml.YAMLError):
         return {}
     return loaded if isinstance(loaded, dict) else {}
 
@@ -273,7 +275,10 @@ def read_whisper_model_pref() -> str | None:
     path = prefs_path()
     if not path.is_file():
         return None
-    data = _prefs_mapping(path)
+    try:
+        data = _prefs_mapping(path)
+    except OSError:
+        return None
     value = data.get("whisper_model")
     if not isinstance(value, str) or not value.strip():
         return None
