@@ -65,6 +65,8 @@ def _http_scope(
         "method": method,
         "headers": headers,
         "asgi": {"version": "3.0", "spec_version": spec_version},
+        # A server that offers pathsend must still never be handed the path.
+        "extensions": {"http.response.pathsend": {}},
     }
 
 
@@ -343,6 +345,24 @@ def test_close_waits_for_an_in_flight_read(tmp_path: Path) -> None:
         response._read_at(0, 1)
 
 
+@pytest.mark.parametrize("headers", [[], [(b"range", b"bytes=0-8")]])
+def test_pinned_response_fails_when_the_file_shrinks_under_it(
+    tmp_path: Path, asgi_spec_version: str, headers: list[tuple[bytes, bytes]]
+) -> None:
+    media = tmp_path / "mix.mp3"
+    media.write_bytes(b"0123456789")
+    response = PinnedFileResponse(media)
+    response.chunk_size = 3
+
+    async def send(event: dict) -> None:
+        if event.get("body"):
+            os.truncate(media, 2)
+
+    with pytest.raises(Exception) as raised:
+        anyio.run(response, _http_scope("GET", headers, asgi_spec_version), _server_receive(), send)
+    assert "pinned media changed" in str(getattr(raised.value, "exceptions", [raised.value])[0])
+
+
 def test_pinned_audio_response_releases_callback_when_nothing_streams(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -414,19 +434,10 @@ def test_audio_response_closes_the_pinned_file_on_not_modified(tmp_path: Path) -
     assert len(closed) == 1 and closed[0]._source.closed
 
 
-_STARLETTE_HOOKS = (
-    "_handle_simple",
-    "_handle_single_range",
-    "_handle_multiple_ranges",
-    "generate_multipart",
-)
-
-
-@pytest.mark.parametrize("hook", _STARLETTE_HOOKS)
-def test_pinned_response_overrides_match_starlette_signatures(hook: str) -> None:
-    """The private FileResponse hooks drift between releases; fail loudly when they do."""
-    upstream = inspect.signature(getattr(FileResponse, hook)).parameters
-    ours = inspect.signature(getattr(PinnedFileResponse, hook)).parameters
+def test_pinned_response_override_matches_starlette_signature() -> None:
+    """FileResponse._open_file is private and drifts between releases; fail loudly when it does."""
+    upstream = inspect.signature(FileResponse._open_file).parameters
+    ours = inspect.signature(PinnedFileResponse._open_file).parameters
     assert list(ours) == list(upstream)
 
 
