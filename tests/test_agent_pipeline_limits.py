@@ -23,6 +23,7 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.actor import without_actor
+from podcast_mcp.models.agent_policy import AgentReview
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services import jobs as jobs_module
 from podcast_mcp.services.app import ProjectWorkspace
@@ -38,12 +39,12 @@ SIDECARS = ("transcript_refine_status.json", "align_accept_status.json")
 
 @pytest.fixture
 def project(minimal_project: Path) -> Path:
-    return Path(minimal_project)
+    return minimal_project
 
 
-def _review(path: Path, review: str) -> None:
+def _review(path: Path, review: AgentReview) -> None:
     loaded = load_project(path)
-    loaded.meta.agent_review = review  # type: ignore[assignment]
+    loaded.meta.agent_review = review
     with write_grant(WriteGrantKind.DISPATCHER):
         save_project(loaded)
 
@@ -217,7 +218,7 @@ def launched(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 @pytest.mark.parametrize("review", ["required", "off"])
 @pytest.mark.parametrize("host", ["0.0.0.0", "", "::", "192.168.1.5"])
 async def test_an_agent_cannot_open_studio_off_loopback(
-    project: Path, launched: list[str], review: str, host: str
+    project: Path, launched: list[str], review: AgentReview, host: str
 ) -> None:
     _review(project, review)
     await _refused(project, "open_gui_tool", host=host)
