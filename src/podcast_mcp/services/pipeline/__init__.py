@@ -3,6 +3,14 @@ from typing import TYPE_CHECKING
 from podcast_mcp.util.lazy_exports import resolve_export
 
 if TYPE_CHECKING:
+    from podcast_mcp.services.pipeline.agent_limits import (
+        agent_is_held,
+        held_agent_config,
+        refuse_held_agent_debleed,
+        refuse_held_agent_dropped_gates,
+        refuse_held_agent_run_settings,
+        require_review_gates,
+    )
     from podcast_mcp.services.pipeline.bootstrap import (
         BootstrapRequest,
         component_status,
@@ -108,6 +116,7 @@ __all__ = [
     "VariantJobResult",
     "WhisperWeightsMissingError",
     "WordAlignerMissingError",
+    "agent_is_held",
     "analyze_working_set",
     "asr_options_for",
     "build_config_payload",
@@ -125,6 +134,7 @@ __all__ = [
     "export_config_snapshot",
     "format_export_qc_lines",
     "format_step_lines",
+    "held_agent_config",
     "install_model",
     "merge_pipeline_config",
     "model_spec",
@@ -138,7 +148,11 @@ __all__ = [
     "read_export_settings",
     "reconcile_pending",
     "refresh_master",
+    "refuse_held_agent_debleed",
+    "refuse_held_agent_dropped_gates",
+    "refuse_held_agent_run_settings",
     "render_preview_result",
+    "require_review_gates",
     "rerender_preview",
     "resolve_skip_steps",
     "resolve_whisper_model",
@@ -199,6 +213,12 @@ _MODULE_BY_NAME = {
     "check_steps": "step_selection",
     "resolve_skip_steps": "step_selection",
     "render_preview_result": "preview",
+    "agent_is_held": "agent_limits",
+    "held_agent_config": "agent_limits",
+    "refuse_held_agent_debleed": "agent_limits",
+    "refuse_held_agent_dropped_gates": "agent_limits",
+    "refuse_held_agent_run_settings": "agent_limits",
+    "require_review_gates": "agent_limits",
     "rerender_preview": "preview",
     "reconcile_pending": "reconcile_background",
     "NoAudibleTrackError": "master_refresh",

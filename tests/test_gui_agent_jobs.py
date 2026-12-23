@@ -592,7 +592,11 @@ def _patch_fake_pipeline(
         lambda: type(
             "Store",
             (),
-            {"get": staticmethod(lambda _p: None), "put": staticmethod(lambda *_a, **_k: None)},
+            {
+                "get": staticmethod(lambda _p: None),
+                "peek": staticmethod(lambda _p: None),
+                "put": staticmethod(lambda *_a, **_k: None),
+            },
         )(),
     )
 

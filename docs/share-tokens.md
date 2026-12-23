@@ -1205,6 +1205,10 @@ enforced-by:
 - tests/test_agent_flip.py::test_a_host_storage_apply_still_changes_the_project
 - tests/test_agent_tool_writes_pinned.py::test_every_pinned_tool_is_registered_and_named_in_the_decision
 - tests/test_agent_tool_writes_pinned.py::test_no_unlisted_tool_writes_for_an_agent
+- tests/test_agent_pipeline_limits.py::test_an_agent_run_stops_at_a_gate_the_default_batch_mode_would_waive
+- tests/test_agent_pipeline_limits.py::test_an_agent_cannot_change_what_the_gates_and_speaker_count_read
+- tests/test_agent_pipeline_limits.py::test_an_agent_run_that_would_debleed_is_refused
+- tests/test_agent_pipeline_limits.py::test_an_agent_cannot_open_studio_off_loopback
 -->
 
 By default (`agent_review` is `required`) a host MCP agent's document commands never change
@@ -1246,7 +1250,19 @@ in the project;
 `include_audio`; `ingest_suggest_alignment_tool` writes diagnostic images (under
 `diag_dir` when given); reading tools may fill the peak and waveform caches.
 The session tools `open_gui_tool`, `set_session_*`, `seek_session_*` and `stop_session_*` change
-only live session state. `precorrect_transcript_tool` is held for an agent by default (not at `agent_review: off`) and only with `dry_run=false`: it submits the
+only live session state, and `open_gui_tool` refuses an agent a non-loopback `host` at
+either setting (serving Studio on the network is the host's `podcast gui --host`).
+
+`pipeline_run` and `pipeline_set_config_tool` are still not held, but at `required` an agent
+cannot use them to get past a review. Its run treats both gates (`analysis.transcript_refine.mode`,
+`align.accept.mode`) as `require`, whatever the working set, `PODCAST_BATCH` or the default Batch
+mode say, without changing the working set. Refused (`actor_not_permitted`): `unattended=true`,
+`reset=true`, skipping or turning off a gate step, a `config` that changes a gate mode or
+`analysis.speaker_id`'s speaker count or its source, and a run that would include
+`debleed_tracks` (`debleed_tracks_tool` waits for the host). A config an agent does send keeps the
+host's current values of those keys. At `off` both tools behave as for the host.
+
+`precorrect_transcript_tool` is held for an agent by default (not at `agent_review: off`) and only with `dry_run=false`: it submits the
 `PrecorrectTranscript` command. The default dry run writes
 `artifacts/transcript_precorrect_report.json` at once (derived). `transcript_refine_done_tool`,
 `transcript_refine_waive_tool`, `align_done_tool` and `align_waive_tool` submit

@@ -15,7 +15,8 @@ started/stopped at different times. Do **not** use file length as a sync signal
 are unrelated segments to arrange by hand.
 
 Agents must **not** set `--unattended` / `PODCAST_BATCH` to skip the gate — clear
-it with listen + `podcast align done` (or explicit waive).
+it with listen + `podcast align done` (or explicit waive). While the host reviews agent edits,
+an agent's `pipeline_run` enforces the gate whatever the mode or Batch setting says.
 
 ## Pipeline path (preferred after ASR)
 

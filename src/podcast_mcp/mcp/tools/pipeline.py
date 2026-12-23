@@ -14,12 +14,18 @@ from podcast_mcp.services.jobs import current_job_manager
 from podcast_mcp.services.pipeline import (
     OnnxOverrideUnsupportedError,
     PipelineService,
+    agent_is_held,
     ensure_whisper_cached_for_run,
     ensure_word_aligner_for_run,
     ensure_word_aligner_override_supported_for_run,
     format_export_qc_lines,
     format_step_lines,
+    held_agent_config,
     parse_export_target,
+    refuse_held_agent_debleed,
+    refuse_held_agent_dropped_gates,
+    refuse_held_agent_run_settings,
+    require_review_gates,
     stale_stream_notices,
 )
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
@@ -28,6 +34,7 @@ from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.project_state import current_cancel_check
 
 if TYPE_CHECKING:
+    from podcast_mcp.pipeline.meta import WorkingSet
     from podcast_mcp.services.jobs import StepTiming
 
 
@@ -65,6 +72,52 @@ def _stale_notices(ws: ProjectWorkspace) -> list[str]:
     return stale_stream_notices(ws.project)
 
 
+def _run_configs(
+    ws: ProjectWorkspace,
+    working: WorkingSet | None,
+    *,
+    config: JsonObject | None,
+    unattended: bool | None,
+    from_step: str | None,
+    only_step: str | None,
+    skip_steps: list[str] | None,
+    force_transcribe: bool,
+    retime_words: bool,
+) -> tuple[Mapping[str, Any] | None, list[str] | None, Mapping[str, Any] | None]:
+    """The config to stage, the steps to skip and this run's config, within an agent's limits."""
+    from podcast_mcp.services.pipeline import (
+        merge_pipeline_config,
+        run_defaults_for,
+        skip_steps_from_enabled,
+        transcribe_run_config,
+    )
+
+    held = agent_is_held(ws.project)
+    if held:
+        refuse_held_agent_run_settings(unattended=unattended, skip_steps=skip_steps)
+
+    staged: Mapping[str, Any] | None = None
+    if config is not None:
+        staged = dict(
+            held_agent_config(config, run_defaults_for(ws.path))
+            if held
+            else merge_pipeline_config(config)
+        )
+    elif working is not None:
+        staged = working.config
+
+    if skip_steps is None and working is not None and working.enabled_steps is not None:
+        skip_steps = skip_steps_from_enabled(working.enabled_steps)
+
+    run_config = transcribe_run_config(staged, force=force_transcribe, retime_words=retime_words)
+    if held:
+        refuse_held_agent_debleed(from_step, only_step, skip_steps)
+        run_config = require_review_gates(
+            run_config if run_config is not None else run_defaults_for(ws.path)
+        )
+    return staged, skip_steps, run_config
+
+
 def pipeline_run(
     project_path: str,
     from_step: str | None = None,
@@ -92,6 +145,10 @@ def pipeline_run(
     ``forced_alignment.reason`` in ``transcript_timing.json`` says what a run resolved to.
     Replacing edited transcripts is refused when
     ``unattended``; run attended, or the user confirms with Studio Re-transcribe.
+    While the host's ``agent_review`` is ``required``, an assistant's run always stops at a
+    review gate that is not clear; ``unattended=true``, skipping a gate step, changing a gate
+    mode or ``analysis.speaker_id``'s speaker count, and a run that includes
+    ``debleed_tracks`` are refused (``actor_not_permitted``).
     Returns ``Completed through <step>``, then one ``  <status> <step>[: <summary>]`` line
     per step this run logged (an align summary carries notes such as an uncorrected clock
     drift); when this run exported, the next lines are the export QC verdict (same as CLI
@@ -100,29 +157,25 @@ def pipeline_run(
     ``transcript_overwrite_refused``), ``pipeline_failed`` for an uncoded failure or
     ``pipeline_cancelled``; a missing model or an unsupported override keeps its own error.
     """
-    from podcast_mcp.services.pipeline import (
-        config_store,
-        merge_pipeline_config,
-        skip_steps_from_enabled,
-        transcribe_run_config,
-    )
+    from podcast_mcp.services.pipeline import config_store
 
     ws = ProjectWorkspace.open(project_path)
     store = config_store()
     working = store.get(ws.path) if use_working_set else None
-
-    if config is not None:
-        config = dict(merge_pipeline_config(config))
-    elif working is not None:
-        config = working.config
-
-    if skip_steps is None and working is not None and working.enabled_steps is not None:
-        skip_steps = skip_steps_from_enabled(working.enabled_steps)
-
-    run_config = transcribe_run_config(config, force=force_transcribe, retime_words=retime_words)
+    staged, skip_steps, run_config = _run_configs(
+        ws,
+        working,
+        config=config,
+        unattended=unattended,
+        from_step=from_step,
+        only_step=only_step,
+        skip_steps=skip_steps,
+        force_transcribe=force_transcribe,
+        retime_words=retime_words,
+    )
 
     if use_working_set:
-        store.put(ws.path, config=config, unattended=unattended)
+        store.put(ws.path, config=staged, unattended=unattended)
     run_unattended = (
         bool(unattended)
         if unattended is not None
@@ -201,10 +254,28 @@ def pipeline_set_config_tool(
     unattended: bool | None = None,
     reset: bool = False,
 ) -> str:
-    """Update the shared GUI/agent pipeline working set (visible params)."""
-    from podcast_mcp.services.pipeline import build_config_payload, config_store
+    """Update the shared GUI/agent pipeline working set (visible params).
+
+    While the host's ``agent_review`` is ``required``, an assistant cannot set
+    ``unattended=true``, ``reset``, turn a review gate step off, or change a gate mode or the
+    speaker count.
+    """
+    from podcast_mcp.services.pipeline import (
+        build_config_payload,
+        config_store,
+        run_defaults_for,
+    )
 
     ws = ProjectWorkspace.open(project_path)
+    if agent_is_held(ws.project):
+        refuse_held_agent_run_settings(unattended=unattended, reset=reset)
+        current = run_defaults_for(ws.path)
+        if enabled_steps is not None:
+            staged = config_store().peek(ws.path)
+            previous = staged.enabled_steps if staged is not None else None
+            refuse_held_agent_dropped_gates(enabled_steps, previous, current)
+        if config is not None:
+            config = dict(held_agent_config(config, current))
     config_store().put(
         ws.path,
         config=config,

@@ -119,7 +119,7 @@ def align_input_key(project: EpisodeProject, defaults: EffectiveConfig) -> str |
         return None
     payload = {
         "algo": ALGO_VERSION,
-        "align": cfg,
+        "align": {k: v for k, v in cfg.items() if k != "accept"},
         **audio,
         "ingest_alignment": {
             k: v.model_dump(mode="json")

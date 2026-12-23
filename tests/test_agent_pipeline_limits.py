@@ -1,0 +1,222 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from mcp.client import Client
+from mcp.types import Implementation
+
+from podcast_mcp.mcp import server as mcp_server
+from podcast_mcp.mcp.tools import gui as gui_tools
+from podcast_mcp.models import load_project, save_project
+from podcast_mcp.models.actor import without_actor
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services import jobs as jobs_module
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.pipeline import config_store
+
+pytestmark = pytest.mark.refine_gate
+
+CLAUDE = Implementation(name="claude-code", version="1")
+GATES = ("require_transcript_refine", "require_align_accept")
+SIDECARS = ("transcript_refine_status.json", "align_accept_status.json")
+
+
+@pytest.fixture
+def project(minimal_project: Path) -> Path:
+    return Path(minimal_project)
+
+
+def _review(path: Path, review: str) -> None:
+    loaded = load_project(path)
+    loaded.meta.agent_review = review  # type: ignore[assignment]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(loaded)
+
+
+async def _agent(path: Path, tool: str, **arguments: Any) -> tuple[bool, str]:
+    with without_actor():
+        async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
+            reply = await client.call_tool(tool, {"project_path": str(path), **arguments})
+    return bool(reply.is_error), str(reply.content[0].text)
+
+
+async def _refused(path: Path, tool: str, **arguments: Any) -> str:
+    error, text = await _agent(path, tool, **arguments)
+    assert error, text
+    return text
+
+
+async def _ok(path: Path, tool: str, **arguments: Any) -> str:
+    error, text = await _agent(path, tool, **arguments)
+    assert not error, text
+    return text
+
+
+def _waivers(path: Path) -> list[str]:
+    artifacts = ProjectWorkspace.open(path).project.artifacts_dir()
+    return [name for name in SIDECARS if (artifacts / name).exists()]
+
+
+def _staged(path: Path) -> tuple[Any, ...]:
+    ws = config_store().get(path)
+    return (
+        ws.config["analysis"]["transcript_refine"]["mode"],
+        ws.config["align"]["accept"]["mode"],
+        ws.config["analysis"]["speaker_id"].get("expected_speaker_count"),
+        ws.config["analysis"]["speaker_id"].get("speaker_count_source"),
+        ws.unattended,
+        list(ws.enabled_steps or []),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("step", GATES)
+async def test_an_agent_run_stops_at_a_gate_the_default_batch_mode_would_waive(
+    project: Path, step: str
+) -> None:
+    await _refused(project, "pipeline_run", only_step=step)
+    assert _waivers(project) == []
+
+
+@pytest.mark.asyncio
+async def test_a_studio_job_an_agent_starts_stops_at_the_gate(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager = jobs_module.JobManager()
+    monkeypatch.setattr(jobs_module, "studio_job_manager", lambda: manager)
+    await _refused(project, "pipeline_run", only_step=GATES[0])
+    assert _waivers(project) == []
+
+
+_CHANGES: list[dict[str, Any]] = [
+    {"config": {"analysis": {"transcript_refine": {"mode": "off"}}}},
+    {"config": {"align": {"accept": {"mode": "off"}}}},
+    {"config": {"align": {"accept": None}}},
+    {"config": {"analysis": {"speaker_id": {"speaker_count_source": "user"}}}},
+    {"config": {"analysis": {"speaker_id": {"expected_speaker_count": 7}}}},
+    {"unattended": True},
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", _CHANGES)
+@pytest.mark.parametrize("tool", ["pipeline_run", "pipeline_set_config_tool"])
+async def test_an_agent_cannot_change_what_the_gates_and_speaker_count_read(
+    project: Path, tool: str, change: dict[str, Any]
+) -> None:
+    config_store().put(project, unattended=False)
+    before = _staged(project)
+    extra = {"only_step": GATES[1]} if tool == "pipeline_run" else {}
+    text = await _refused(project, tool, **change, **extra)
+    assert "host" in text
+    assert _staged(project) == before
+    assert _waivers(project) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ["pipeline_run", "pipeline_set_config_tool"])
+async def test_an_agent_config_keeps_the_hosts_stricter_gate_mode(project: Path, tool: str) -> None:
+    config_store().put(project, config={"align": {"accept": {"mode": "require"}}})
+    extra = {"only_step": "merge_transcript"} if tool == "pipeline_run" else {}
+    await _ok(project, tool, config={"align": {"max_offset_sec": 30}}, **extra)
+    staged = config_store().get(project).config["align"]
+    assert (staged["accept"]["mode"], staged["max_offset_sec"]) == ("require", 30)
+
+
+@pytest.mark.asyncio
+async def test_an_agent_may_send_back_the_config_it_read(project: Path) -> None:
+    read = json.loads(await _ok(project, "pipeline_get_config_tool"))
+    before = _staged(project)
+    await _ok(project, "pipeline_set_config_tool", config=read["config"])
+    assert _staged(project) == before
+
+
+@pytest.mark.asyncio
+async def test_an_agent_cannot_reset_the_working_set(project: Path) -> None:
+    config_store().put(project, unattended=False)
+    before = _staged(project)
+    await _refused(project, "pipeline_set_config_tool", reset=True)
+    assert _staged(project) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("step", GATES)
+async def test_an_agent_cannot_take_a_gate_out_of_the_steps(project: Path, step: str) -> None:
+    before = _staged(project)
+    await _refused(project, "pipeline_run", skip_steps=[step, "debleed_tracks"])
+    kept = [name for name in before[-1] if name != step]
+    await _refused(project, "pipeline_set_config_tool", enabled_steps=kept)
+    assert _staged(project) == before
+
+
+@pytest.mark.asyncio
+async def test_an_agent_run_passes_a_gate_the_host_cleared(project: Path) -> None:
+    mcp_server.pipeline_run(str(project), only_step=GATES[0])
+    assert "fingerprint ok" in await _ok(project, "pipeline_run", only_step=GATES[0])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "selection", [{"only_step": "debleed_tracks"}, {"from_step": "debleed_tracks"}, {}]
+)
+async def test_an_agent_run_that_would_debleed_is_refused(
+    project: Path, selection: dict[str, str]
+) -> None:
+    text = await _refused(project, "pipeline_run", **selection)
+    assert "debleed_tracks_tool" in text
+    assert ProjectWorkspace.open(project).project.pipeline_runs == []
+
+
+@pytest.mark.asyncio
+async def test_with_agent_review_off_an_agent_runs_as_before(project: Path) -> None:
+    _review(project, "off")
+    for step in GATES:
+        assert "waived (unattended)" in await _ok(project, "pipeline_run", only_step=step)
+    await _ok(project, "pipeline_run", only_step="debleed_tracks")
+    off = {"align": {"accept": {"mode": "off"}}}
+    await _ok(project, "pipeline_set_config_tool", config=off, unattended=True, reset=True)
+
+
+@pytest.mark.parametrize("step", GATES)
+def test_the_hosts_own_call_still_waives(project: Path, step: str) -> None:
+    assert "waived (unattended)" in mcp_server.pipeline_run(str(project), only_step=step)
+
+
+@pytest.fixture
+def launched(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    hosts: list[str] = []
+
+    class _Result:
+        def to_json(self) -> str:
+            return "{}"
+
+    def fake(_path: str, *, host: str, **_kwargs: Any) -> _Result:
+        hosts.append(host)
+        return _Result()
+
+    monkeypatch.setattr(gui_tools, "ensure_viewer", fake)
+    return hosts
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("review", ["required", "off"])
+@pytest.mark.parametrize("host", ["0.0.0.0", "", "::", "192.168.1.5"])
+async def test_an_agent_cannot_open_studio_off_loopback(
+    project: Path, launched: list[str], review: str, host: str
+) -> None:
+    _review(project, review)
+    await _refused(project, "open_gui_tool", host=host)
+    assert launched == []
+
+
+@pytest.mark.asyncio
+async def test_loopback_and_the_hosts_own_launch_still_work(
+    project: Path, launched: list[str]
+) -> None:
+    for host in ("127.0.0.1", "localhost"):
+        await _ok(project, "open_gui_tool", host=host)
+    gui_tools.open_gui_tool(str(project), host="0.0.0.0")
+    assert launched == ["127.0.0.1", "localhost", "0.0.0.0"]
