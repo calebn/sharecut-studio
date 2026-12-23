@@ -492,9 +492,9 @@ def test_downloader_verification_and_zip_bomb_guards(
         version=OPENH264_PINNED_VERSION,
         target_os="linux",
         target_arch="x86_64",
-        archive_name=f"libopenh264-{OPENH264_PINNED_VERSION}-linux64.7.so.bz2",
-        download_url=f"https://ciscobinary.openh264.org/libopenh264-{OPENH264_PINNED_VERSION}-linux64.7.so.bz2",
-        library_soname="libopenh264.so.7",
+        archive_name=f"libopenh264-{OPENH264_PINNED_VERSION}-linux64.8.so.bz2",
+        download_url=f"https://ciscobinary.openh264.org/libopenh264-{OPENH264_PINNED_VERSION}-linux64.8.so.bz2",
+        library_soname="libopenh264.so.8",
         binary_format="elf",
         max_archive_bytes=100_000,
         max_library_bytes=1_000,
@@ -586,7 +586,7 @@ def test_full_lifecycle_tampering_preload_and_platforms(
     assert en1.action == "activate_library"
     assert en1.downloaded_bytes == len(archive)
     assert len(seen_urls) == 1
-    lib_path = svc.cisco_lib_dir() / "libopenh264.so.7"
+    lib_path = svc.cisco_lib_dir() / "libopenh264.so.8"
     assert lib_path.is_file()
     assert en1.status.preload is not None and en1.status.preload.active is True
 
@@ -855,7 +855,7 @@ def test_cross_os_prefs_invalidation_whitespace_redirect_and_install_error(
                     "status": "enabled",
                     "user_acknowledged_cisco_notice": True,
                     "installed_version": "2.6.0",
-                    "installed_soname": "openh264-7.dll",
+                    "installed_soname": "openh264-8.dll",
                     "library_sha256": "a" * 64,
                     "last_error": None,
                 },

@@ -78,7 +78,7 @@ def _make_payload(
     )
 
 
-def _enabled_state(soname: str = "libopenh264.so.7") -> OpenH264InstallState:
+def _enabled_state(soname: str = "libopenh264.so.8") -> OpenH264InstallState:
     return OpenH264InstallState(
         status="enabled",
         user_acknowledged_cisco_notice=True,
@@ -91,7 +91,7 @@ def _enabled_state(soname: str = "libopenh264.so.7") -> OpenH264InstallState:
 def _disabled_state(
     *,
     ack: bool = True,
-    soname: str = "libopenh264.so.7",
+    soname: str = "libopenh264.so.8",
 ) -> OpenH264InstallState:
     return OpenH264InstallState(
         status="disabled",
@@ -107,7 +107,7 @@ def test_constants_and_catalog_entries() -> None:
     assert CISCO_OPENH264_ATTRIBUTION == "OpenH264 Video Codec provided by Cisco Systems, Inc."
     assert CISCO_OPENH264_LICENSE_URL == "https://www.openh264.org/BINARY_LICENSE.txt"
     assert OPENH264_PINNED_VERSION == "2.6.0"
-    assert OPENH264_SONAME_MAJOR == 7
+    assert OPENH264_SONAME_MAJOR == 8
     assert MAX_OPENH264_ARCHIVE_BYTES == 4 * 1024 * 1024
     assert MAX_OPENH264_LIBRARY_BYTES == 16 * 1024 * 1024
     assert MAX_BZIP2_EXPANSION_RATIO == 20.0
@@ -120,18 +120,18 @@ def test_constants_and_catalog_entries() -> None:
         ("windows", "x86_64"),
     }
     linux_x64 = OPENH264_CATALOG[("linux", "x86_64")]
-    assert linux_x64.archive_name == "libopenh264-2.6.0-linux64.7.so.bz2"
-    assert linux_x64.library_soname == "libopenh264.so.7"
+    assert linux_x64.archive_name == "libopenh264-2.6.0-linux64.8.so.bz2"
+    assert linux_x64.library_soname == "libopenh264.so.8"
     assert linux_x64.binary_format == "elf"
 
     linux_arm64 = OPENH264_CATALOG[("linux", "arm64")]
-    assert linux_arm64.archive_name == "libopenh264-2.6.0-linux-arm64.7.so.bz2"
-    assert linux_arm64.library_soname == "libopenh264.so.7"
+    assert linux_arm64.archive_name == "libopenh264-2.6.0-linux-arm64.8.so.bz2"
+    assert linux_arm64.library_soname == "libopenh264.so.8"
     assert linux_arm64.binary_format == "elf"
 
     win_x64 = OPENH264_CATALOG[("windows", "x86_64")]
     assert win_x64.archive_name == "openh264-2.6.0-win64.dll.bz2"
-    assert win_x64.library_soname == "openh264-7.dll"
+    assert win_x64.library_soname == "openh264-8.dll"
     assert win_x64.binary_format == "pe"
 
 
@@ -200,7 +200,7 @@ def test_artifact_spec_validation_fails_closed() -> None:
             target_arch="x86_64",
             archive_name=base.archive_name,
             download_url=base.download_url,
-            library_soname="libopenh264.so.7",
+            library_soname="libopenh264.so.8",
             binary_format="pe",
             max_archive_bytes=1024,
             max_library_bytes=4096,
@@ -213,7 +213,7 @@ def test_artifact_spec_validation_fails_closed() -> None:
             target_arch="x86_64",
             archive_name=base.archive_name,
             download_url=base.download_url,
-            library_soname="openh264-7.dll",
+            library_soname="openh264-8.dll",
             binary_format="elf",
             max_archive_bytes=1024,
             max_library_bytes=4096,
@@ -227,7 +227,7 @@ def test_artifact_spec_validation_fails_closed() -> None:
             target_arch="x86_64",
             archive_name=win.archive_name,
             download_url=win.download_url,
-            library_soname="openh264-7.dll",
+            library_soname="openh264-8.dll",
             binary_format="elf",
             max_archive_bytes=1024,
             max_library_bytes=4096,
@@ -240,7 +240,7 @@ def test_artifact_spec_validation_fails_closed() -> None:
             target_arch="x86_64",
             archive_name=win.archive_name,
             download_url=win.download_url,
-            library_soname="libopenh264.so.7",
+            library_soname="libopenh264.so.8",
             binary_format="pe",
             max_archive_bytes=1024,
             max_library_bytes=4096,
@@ -288,11 +288,11 @@ def test_artifact_spec_validation_fails_closed() -> None:
 
 
 def test_validate_cisco_download_url() -> None:
-    good = "https://ciscobinary.openh264.org/libopenh264-2.6.0-linux64.7.so.bz2"
+    good = "https://ciscobinary.openh264.org/libopenh264-2.6.0-linux64.8.so.bz2"
     assert validate_cisco_download_url(good) == good
     assert (
         validate_cisco_download_url(
-            good, expected_archive_name="libopenh264-2.6.0-linux64.7.so.bz2"
+            good, expected_archive_name="libopenh264-2.6.0-linux64.8.so.bz2"
         )
         == good
     )
@@ -313,11 +313,11 @@ def test_validate_cisco_download_url() -> None:
     assert exc.value.code == "invalid_arguments"
 
     untrusted_urls = [
-        "http://ciscobinary.openh264.org/libopenh264-2.6.0-linux64.7.so.bz2",
-        "https://CISCOBINARY.OPENH264.ORG/libopenh264-2.6.0-linux64.7.so.bz2",
-        "https://ciscobinary.openh264.org:443/libopenh264-2.6.0-linux64.7.so.bz2",
+        "http://ciscobinary.openh264.org/libopenh264-2.6.0-linux64.8.so.bz2",
+        "https://CISCOBINARY.OPENH264.ORG/libopenh264-2.6.0-linux64.8.so.bz2",
+        "https://ciscobinary.openh264.org:443/libopenh264-2.6.0-linux64.8.so.bz2",
         "https://ciscobinary.openh264.org@evil.example/foo.bz2",
-        "https://evil.example/libopenh264-2.6.0-linux64.7.so.bz2",
+        "https://evil.example/libopenh264-2.6.0-linux64.8.so.bz2",
         "https://ciscobinary.openh264.org/sub/file.bz2",
         "https://ciscobinary.openh264.org/a..b.bz2",
         "https://ciscobinary.openh264.org/.hidden.bz2",
@@ -328,7 +328,7 @@ def test_validate_cisco_download_url() -> None:
         "https://ciscobinary.openh264.org/foo bar.bz2",
         "https://ciscobinary.openh264.org/foo.bz2\n",
         "https://ciscobinary.openh264.org/caf\u00e9.bz2",
-        "https://ciscobinary.openh264.org/libopenh264.so.7",
+        "https://ciscobinary.openh264.org/libopenh264.so.8",
     ]
     for bad_url in untrusted_urls:
         with pytest.raises(CodedValueError) as exc:
@@ -575,7 +575,7 @@ def test_install_state_invariants() -> None:
 
     invalid_cases: list[dict[str, Any]] = [
         {"status": "not_installed", "installed_version": "2.6.0"},
-        {"status": "not_installed", "installed_soname": "libopenh264.so.7"},
+        {"status": "not_installed", "installed_soname": "libopenh264.so.8"},
         {"status": "not_installed", "library_sha256": _LIBRARY_HEX},
         {"status": "not_installed", "last_error": "oops"},
         {"status": "downloading", "user_acknowledged_cisco_notice": False},
@@ -584,21 +584,21 @@ def test_install_state_invariants() -> None:
             "status": "enabled",
             "user_acknowledged_cisco_notice": False,
             "installed_version": "2.6.0",
-            "installed_soname": "libopenh264.so.7",
+            "installed_soname": "libopenh264.so.8",
             "library_sha256": _LIBRARY_HEX,
         },
         {
             "status": "enabled",
             "user_acknowledged_cisco_notice": True,
             "installed_version": "2.6.0",
-            "installed_soname": "libopenh264.so.7",
+            "installed_soname": "libopenh264.so.8",
             "library_sha256": _LIBRARY_HEX,
             "last_error": "unexpected",
         },
         {
             "status": "disabled",
             "installed_version": None,
-            "installed_soname": "libopenh264.so.7",
+            "installed_soname": "libopenh264.so.8",
             "library_sha256": _LIBRARY_HEX,
         },
         {"status": "verification_failed", "last_error": None},
@@ -622,7 +622,7 @@ def test_transition_input_and_result_validation() -> None:
         state=OpenH264InstallState(status="downloading", user_acknowledged_cisco_notice=True),
         action="download_from_cisco",
         download_url=OPENH264_CATALOG[("linux", "x86_64")].download_url,
-        expected_soname="libopenh264.so.7",
+        expected_soname="libopenh264.so.8",
         reason="user_requested",
     )
     assert res.action == "download_from_cisco"
@@ -663,7 +663,7 @@ def test_state_machine_full_lifecycle_and_refusals() -> None:
     assert t_dl.state.status == "downloading"
     assert t_dl.action == "download_from_cisco"
     assert t_dl.download_url == OPENH264_CATALOG[("linux", "x86_64")].download_url
-    assert t_dl.expected_soname == "libopenh264.so.7"
+    assert t_dl.expected_soname == "libopenh264.so.8"
 
     # Idempotent enable while downloading
     t_dl_noop = plan_openh264_transition(
@@ -704,10 +704,10 @@ def test_state_machine_full_lifecycle_and_refusals() -> None:
     )
     assert t_ok.state.status == "enabled"
     assert t_ok.state.installed_version == OPENH264_PINNED_VERSION
-    assert t_ok.state.installed_soname == "libopenh264.so.7"
+    assert t_ok.state.installed_soname == "libopenh264.so.8"
     assert t_ok.state.library_sha256 == _LIBRARY_HEX
     assert t_ok.action == "activate_library"
-    assert t_ok.expected_soname == "libopenh264.so.7"
+    assert t_ok.expected_soname == "libopenh264.so.8"
 
     # Idempotent enable when already enabled
     assert (
@@ -724,7 +724,7 @@ def test_state_machine_full_lifecycle_and_refusals() -> None:
         t_ok.state, _LINUX_X64, OpenH264TransitionInput(event="request_disable")
     )
     assert t_dis.state.status == "disabled"
-    assert t_dis.state.installed_soname == "libopenh264.so.7"
+    assert t_dis.state.installed_soname == "libopenh264.so.8"
     assert t_dis.state.user_acknowledged_cisco_notice is True
     assert t_dis.action == "deactivate_library"
 
@@ -734,7 +734,7 @@ def test_state_machine_full_lifecycle_and_refusals() -> None:
     )
     assert t_reenable.state.status == "enabled"
     assert t_reenable.action == "verify_and_enable_cached"
-    assert t_reenable.expected_soname == "libopenh264.so.7"
+    assert t_reenable.expected_soname == "libopenh264.so.8"
 
     # Disabled without prior ack still requires consent
     with pytest.raises(CodedValueError) as exc:
@@ -910,7 +910,7 @@ def test_library_preload_plan_linux_and_windows_n() -> None:
 
     # Windows N enabled: PATH + dll_directory set, case-insensitive dedup
     win_on = plan_library_preload_env(
-        _enabled_state("openh264-7.dll"),
+        _enabled_state("openh264-8.dll"),
         _WIN_N_X64,
         r"C:\ProgramData\ShareCut\openh264",
         stub_lib_dir=r"C:\Program Files\ShareCut\stub",
@@ -932,7 +932,7 @@ def test_library_preload_plan_linux_and_windows_n() -> None:
 
     # Windows N drive root normalization check + disabled strips cisco_lib_dir
     win_off = plan_library_preload_env(
-        _disabled_state(soname="openh264-7.dll"),
+        _disabled_state(soname="openh264-8.dll"),
         _WIN_N_X64,
         "C:\\",
         existing_search_path=r"c:\;C:\Windows\System32",
@@ -963,7 +963,7 @@ def test_library_preload_validation_and_security_rejections() -> None:
         "/opt/sharecut/openh264",
     ):
         with pytest.raises(CodedValueError) as exc:
-            plan_library_preload_env(_enabled_state("openh264-7.dll"), _WIN_N_X64, bad_win)
+            plan_library_preload_env(_enabled_state("openh264-8.dll"), _WIN_N_X64, bad_win)
         assert exc.value.code == "invalid_arguments", bad_win
 
     # Same cisco_lib_dir and stub_lib_dir rejected after normalization
@@ -976,7 +976,7 @@ def test_library_preload_validation_and_security_rejections() -> None:
         )
     with pytest.raises(CodedValueError, match="distinct"):
         plan_library_preload_env(
-            _enabled_state("openh264-7.dll"),
+            _enabled_state("openh264-8.dll"),
             _WIN_N_X64,
             r"C:\ProgramData\ShareCut\openh264",
             stub_lib_dir=r"c:\programdata\sharecut\openh264\\",
@@ -1161,7 +1161,7 @@ def test_adversarial_hardenings() -> None:
         assert exc.value.code == "invalid_arguments"
 
     # 2. Cross-platform and stale-version mismatch guards
-    win_enabled = _enabled_state("openh264-7.dll")
+    win_enabled = _enabled_state("openh264-8.dll")
     with pytest.raises(CodedValueError) as exc:
         plan_openh264_transition(
             win_enabled,
@@ -1178,12 +1178,12 @@ def test_adversarial_hardenings() -> None:
         plan_library_preload_env(_enabled_state(), _WIN_N_X64, r"C:\ProgramData\ShareCut\openh264")
     assert exc.value.code == "openh264_platform_mismatch"
 
-    wrong_os_disabled = _disabled_state(ack=True, soname="openh264-7.dll")
+    wrong_os_disabled = _disabled_state(ack=True, soname="openh264-8.dll")
     stale_ver_disabled = OpenH264InstallState(
         status="disabled",
         user_acknowledged_cisco_notice=True,
         installed_version="2.5.0",
-        installed_soname="libopenh264.so.7",
+        installed_soname="libopenh264.so.8",
         library_sha256=_LIBRARY_HEX,
     )
     linux_elig = evaluate_openh264_eligibility(_LINUX_X64)
@@ -1226,7 +1226,7 @@ def test_adversarial_hardenings() -> None:
         )
 
     win_spoofed = plan_library_preload_env(
-        _disabled_state(soname="openh264-7.dll"),
+        _disabled_state(soname="openh264-8.dll"),
         _WIN_N_X64,
         r"C:\ProgramData\ShareCut\openh264",
         existing_search_path=r"c:/ProgramData//ShareCut/./openh264/;C:\Windows\System32",
