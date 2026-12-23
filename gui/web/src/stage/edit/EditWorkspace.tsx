@@ -20,6 +20,7 @@ import {
   editArrangement,
   readSideBySide,
   SIDE_BY_SIDE_MQ,
+  scriptColumnShown,
 } from "../../utils/editArrangement";
 import { requestAutoRun, takeAutoRun } from "../../utils/openIntent";
 import { isPipelineSlotBusy } from "../../utils/pipeline";
@@ -194,7 +195,7 @@ function EditWorkspaceAdapter({
   const setScriptClear = useDawStore((s) => s.setScriptHeaderClear);
   const scriptShown = phone
     ? editSurface === "text"
-    : !scriptCollapsed || scriptFocus;
+    : scriptColumnShown({ scriptCollapsed, scriptFocus });
   // Memoized: a new element would re-render the timeline it is slotted into.
   const headers = useMemo(
     () => (

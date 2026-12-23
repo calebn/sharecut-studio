@@ -1,7 +1,8 @@
 import { selectionSpan } from "../edit/editSelection";
 import { useDawStore } from "../state/dawStore";
+import { scriptColumnShown } from "../utils/editArrangement";
 import { toastCopy } from "../utils/toastCatalog";
-import { editPicture, pictureColumnShown } from "../video/editPicturePref";
+import { editPicture } from "../video/editPicturePref";
 import { dispatchProgram } from "../video/programDispatch";
 import {
   outOfRangeNotice,
@@ -140,9 +141,9 @@ function setShotAngle(args: Record<string, unknown>): Promise<ExecuteResult> {
 /** The picture sits above the Script, so showing it brings a hidden Script back. */
 function togglePicture(): ExecuteResult {
   const s = useDawStore.getState();
-  const show = !(editPicture.get() && pictureColumnShown(s));
+  const show = !(editPicture.get() && scriptColumnShown(s));
   editPicture.set(show);
-  if (!pictureColumnShown(s)) s.setScriptCollapsed(false);
+  if (!scriptColumnShown(s)) s.setScriptCollapsed(false);
   s.announceStatus(toastCopy("view.pictureVisibility", show));
   return { status: "ok" };
 }
