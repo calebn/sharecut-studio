@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   type CameraDeviceOption,
   type CameraPermissionStatus,
@@ -12,6 +12,7 @@ import {
   type UseVideoKeeperCaptureResult,
   useRecordLiveVideo,
   useRemoteLiveVideo,
+  useSfuVideoWants,
   type VideoKeeperStatus,
   type VideoKeeperStorageMode,
   type VideoPreflightReport,
@@ -25,6 +26,7 @@ import {
   ToggleButton,
 } from "../ui";
 import type { PillTone } from "../ui/pillClassName";
+import { readHandheld } from "../utils/handheldScreen";
 import { RecordLiveTileVideo } from "./RecordLiveTileVideo";
 
 export type RecordLiveCameraViewProps = {
@@ -147,6 +149,7 @@ export function RecordLiveVideoBody({
   browserKeeper = null,
   remoteVideo,
   localParticipantId,
+  mediaServer = false,
 }: {
   readonly model: RecordLiveVideoModel;
   readonly headingLevel?: 2 | 3;
@@ -155,8 +158,30 @@ export function RecordLiveVideoBody({
   /** Peers' live cameras by participant id. */
   readonly remoteVideo?: ReadonlyMap<string, MediaStream>;
   readonly localParticipantId?: string;
+  /** The room's live media goes through the host's media server. */
+  readonly mediaServer?: boolean;
 }) {
   const { roomPlan, tilePlan, preflight, preflightWarnings, backlog } = model;
+  // A phone, held either way: it decodes and downloads fewer cameras.
+  const [phone] = useState(readHandheld);
+  const remoteCameraTiles = (tilePlan?.videoTiles ?? [])
+    .filter((tile) => tile.id !== localParticipantId)
+    .map((tile) => ({ id: tile.id, speaking: tile.staticSpeakingBorder }));
+  const { shown: shownCameras, gridRef: cameraGridRef } = useSfuVideoWants({
+    enabled: mediaServer,
+    phone,
+    tiles: remoteCameraTiles,
+  });
+  // A phone past its camera limit shows the others by name until they speak.
+  const shownVideoTiles = (tilePlan?.videoTiles ?? []).filter(
+    (tile) =>
+      shownCameras === null ||
+      tile.id === localParticipantId ||
+      shownCameras.has(tile.id),
+  );
+  const waitingVideoTiles = (tilePlan?.videoTiles ?? []).filter(
+    (tile) => !shownVideoTiles.includes(tile),
+  );
   const cameraSelectId = useId();
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const effectiveMode = resolveEffectiveLocalMode(model);
@@ -501,12 +526,13 @@ export function RecordLiveVideoBody({
 
       {tilePlan ? (
         <div
+          ref={cameraGridRef}
           className="record-live-video-grid"
-          data-columns={liveVideoTileColumns(tilePlan.videoTileCount, false)}
+          data-columns={liveVideoTileColumns(shownVideoTiles.length, false)}
           role="region"
           aria-label="Room participant tiles"
         >
-          {tilePlan.videoTiles.map((tile) => {
+          {shownVideoTiles.map((tile) => {
             const peerStream =
               tile.id === localParticipantId
                 ? undefined
@@ -538,6 +564,21 @@ export function RecordLiveVideoBody({
               </article>
             );
           })}
+          {waitingVideoTiles.map((tile) => (
+            <article
+              key={tile.id}
+              className={[
+                "record-live-tile",
+                "record-live-tile--audio",
+                tile.staticSpeakingBorder ? "record-live-tile--speaking" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            >
+              <p className="record-live-tile-name">{tile.displayName}</p>
+              <Pill tone="neutral">Shown when they speak</Pill>
+            </article>
+          ))}
           {tilePlan.audioTiles.map((tile) => (
             <article
               key={tile.id}
@@ -634,6 +675,7 @@ export function RecordLiveVideoPanel({
       browserKeeper={browserKeeper}
       remoteVideo={remoteVideo}
       localParticipantId={options.localParticipantId}
+      mediaServer={options.topology === "sfu"}
     />
   );
 }

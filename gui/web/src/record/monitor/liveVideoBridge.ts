@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { type LiveVideoWant, sameVideoWants } from "../keeper/sfuReceivePolicy";
 import type { LocalLiveVideo } from "./meshVideo";
 
 /**
@@ -11,6 +12,9 @@ type Listener = () => void;
 
 let localVideo: LocalLiveVideo = null;
 const localListeners = new Set<Listener>();
+
+let videoWants: ReadonlyMap<string, LiveVideoWant> | null = null;
+const wantListeners = new Set<Listener>();
 
 let remoteVideo: ReadonlyMap<string, MediaStream> = new Map();
 const remoteListeners = new Set<Listener>();
@@ -34,6 +38,29 @@ export function subscribeLocalLiveVideo(listener: Listener): () => void {
   localListeners.add(listener);
   return () => {
     localListeners.delete(listener);
+  };
+}
+
+/**
+ * Which layer of each person's camera this screen shows through the media
+ * server (`null`: every camera, full size). The mesh ignores it.
+ */
+export function setLiveVideoWants(
+  next: ReadonlyMap<string, LiveVideoWant> | null,
+): void {
+  if (sameVideoWants(videoWants, next)) return;
+  videoWants = next;
+  notify(wantListeners);
+}
+
+export function getLiveVideoWants(): ReadonlyMap<string, LiveVideoWant> | null {
+  return videoWants;
+}
+
+export function subscribeLiveVideoWants(listener: Listener): () => void {
+  wantListeners.add(listener);
+  return () => {
+    wantListeners.delete(listener);
   };
 }
 
@@ -76,7 +103,9 @@ export function useRemoteLiveVideo(): ReadonlyMap<string, MediaStream> {
 /** Test reset: drops the camera offer and every peer's stream. */
 export function resetLiveVideoBridge(): void {
   localVideo = null;
+  videoWants = null;
   remoteVideo = new Map();
   notify(localListeners);
+  notify(wantListeners);
   notify(remoteListeners);
 }

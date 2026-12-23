@@ -13,10 +13,12 @@ import {
 } from "../record/keeper/videoCapabilities";
 import type { VideoSegmentReclaimInput } from "../record/keeper/videoReclaim";
 import {
+  getLiveVideoWants,
   resetLiveVideoBridge,
   setRemoteLiveVideo,
 } from "../record/monitor/liveVideoBridge";
 import { expectNoA11yViolations } from "../test/a11y";
+import { stubViewportShell } from "../test/viewportShell";
 import { RecordLiveVideoPanel } from "./RecordLiveVideoPanel";
 
 const SHA_A = "a".repeat(64);
@@ -72,6 +74,7 @@ describe("RecordLiveVideoPanel", () => {
   afterEach(() => {
     window.localStorage.clear();
     resetLiveVideoBridge();
+    vi.unstubAllGlobals();
   });
 
   it("shows a peer's live camera in their tile, never the local person's", async () => {
@@ -163,6 +166,48 @@ describe("RecordLiveVideoPanel", () => {
     const grid = screen.getByRole("region", { name: "Room participant tiles" });
     expect(grid.getAttribute("data-columns")).toBe("4");
     expect(screen.queryByText("Room video limit")).toBeNull();
+  });
+
+  it("a phone shows the last speakers' cameras, and the rest by name (#6557)", () => {
+    stubViewportShell("phone", { handheld: true });
+    render(
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        participants={makeParticipants(8)}
+        localParticipantId="peer-1"
+        topology="sfu"
+        preflightInput={null}
+        storageKeyScope="room-panel-sfu-phone"
+      />,
+    );
+    // Its own camera and the first four others, in grid order.
+    const grid = screen.getByRole("region", { name: "Room participant tiles" });
+    expect(screen.getAllByText("Shown when they speak")).toHaveLength(3);
+    expect(grid.getAttribute("data-columns")).toBe("3");
+    const wants = getLiveVideoWants();
+    expect(wants && Object.fromEntries(wants)).toEqual({
+      "peer-2": "full",
+      "peer-3": "full",
+      "peer-4": "full",
+      "peer-5": "full",
+      "peer-6": "off",
+      "peer-7": "off",
+      "peer-8": "off",
+    });
+  });
+
+  it("a mesh room asks nothing of the media server", () => {
+    render(
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        participants={makeParticipants(3)}
+        localParticipantId="peer-1"
+        preflightInput={null}
+      />,
+    );
+    expect(getLiveVideoWants()).toBeNull();
   });
 
   it("renders 4:3 tiles up to cap, preflight notices, keeper backlog, and passes axe", async () => {

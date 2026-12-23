@@ -90,9 +90,10 @@ either way: 9 videos in, about 3.5 Mbps at 360p.
   reopens; local recording carries on throughout. If the SFU is unreachable,
   the room shows that live video and audio are unavailable and recording
   continues; it does not fall back to the mesh mid-session.
-- **Phones decode fewer videos.** A phone subscribes to at most 4 videos at a
-  time (the active speakers and pinned tiles) and shows the rest as name tiles,
-  so it never decodes 9 streams at once.
+- **Phones decode fewer videos.** A phone (a touch screen whose short side is at
+  most 480 px, either way up) subscribes to at most 4 other cameras at a time,
+  the people who spoke last, and shows the rest as name tiles marked "Shown when
+  they speak", so it never decodes 9 streams at once.
 
 ## Privacy
 
@@ -231,10 +232,18 @@ enough (`liveVideoTileColumns`), 2 on an upright phone. The room's video storage
 limit is 64 GiB for every recorded seat (`video_session_bytes` in
 `services/record/video_upload_caps.py`): 256 GiB without a media server, 640 GiB with one.
 
-Still to come in slice 4: picking the small layer for small tiles and short downlinks (the
-layer is sent, but `RecordSfu.setLayer` is not called yet, so everyone pulls the full one),
-and phones taking at most 4 videos at a time, as above. Until then a phone in a room of 10
-decodes every camera at the full layer, about 4.5 Mbps down.
+Each screen takes only what it shows (`useSfuVideoWants`, `keeper/sfuReceivePolicy.ts`). The
+panel measures its tiles, and a 4:3 tile no taller than the small picture (180 CSS px, 240 wide)
+pulls the small layer; a bigger one pulls the full layer, switching with `layer` when the window
+changes. A phone takes the last 4 speakers' cameras: the cameras showing stay while nobody new
+speaks, someone who starts speaking takes the place of whoever spoke longest ago, and a camera
+that came in less than 3 seconds ago is not swapped out yet (`SPEAKER_SWAP_HOLD_MS`). A camera
+the screen does not show is never pulled, so a phone in a room of 10 takes at most 4 cameras,
+mostly at the small layer. The choice follows tile size only; a short downlink is not measured
+yet. A swap closes one camera and pulls another, so each takes an offer and answer round trip and
+may add a line to the connection's description; the 10-person test should include an hour of
+lively talk on a phone to check that this stays small. Pinning a camera on a phone is not built
+yet.
 
 ## The 10-person test
 

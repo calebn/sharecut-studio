@@ -5,6 +5,7 @@
  * the same way, so the audio graph, levels and camera tiles never know which.
  */
 
+import type { LiveVideoWant } from "../keeper/sfuReceivePolicy";
 import type { RecordRole } from "../types";
 import { subscribeRecordLive } from "./liveBus";
 import {
@@ -32,6 +33,8 @@ export type LiveTransport = {
   start(): void;
   setLocalStream(stream: MediaStream | null): void;
   setLocalVideo(video: LocalLiveVideo): void;
+  /** Media server only: which cameras this screen shows, at which layer. */
+  setVideoWants(wants: ReadonlyMap<string, LiveVideoWant> | null): void;
   setSendEnabled(enabled: boolean): void;
   /** Who else is connected, with each connection's generation. */
   syncPeers(peers: MeshPeerRef[], selfGen?: number): void;
@@ -94,6 +97,8 @@ function meshTransport(opts: LiveTransportOpts): LiveTransport {
     },
     setLocalStream: (stream) => mesh.setLocalStream(stream),
     setLocalVideo: (video) => mesh.setLocalVideo(video),
+    // Each mesh pair sends one picture sized for the room plan.
+    setVideoWants: () => undefined,
     setSendEnabled: (enabled) => mesh.setSendEnabled(enabled),
     syncPeers: (peers, selfGen) => mesh.syncPeers(peers, selfGen),
     updateIceServers: (servers, expiresAtMs) =>
@@ -146,6 +151,7 @@ function sfuTransport(
     },
     setLocalStream: (stream) => sfu.setLocalStream(stream),
     setLocalVideo: (video) => sfu.setLocalVideo(video),
+    setVideoWants: (wants) => sfu.setVideoWants(wants),
     setSendEnabled: (enabled) => sfu.setSendEnabled(enabled),
     syncPeers: (peers) => sfu.syncPeers(peers.map((peer) => peer.id)),
     // The media server connection keeps the servers it opened with.

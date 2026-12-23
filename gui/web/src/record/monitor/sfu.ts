@@ -13,9 +13,14 @@
  * answer, then `answer` so the server applies it. A `LiveTracks` event says
  * when someone's published tracks change, so their tracks are pulled or
  * dropped. All negotiation runs one step at a time.
+ *
+ * Receiving video follows what this screen shows (`setVideoWants`): a camera
+ * comes in on the layer its tile needs, small tiles take the small picture,
+ * and a camera the screen doesn't show is never pulled.
  */
 
 import { SFU_SMALL_LAYER_DIVISOR } from "../keeper/liveVideoPolicy";
+import type { LiveVideoWant } from "../keeper/sfuReceivePolicy";
 import type { RecordRole } from "../types";
 import {
   type LiveChannel,
@@ -78,6 +83,10 @@ export class RecordSfu {
   private roster: Set<string> | null = null;
   private readonly audioOf = new Set<string>();
   private readonly videoOf = new Set<string>();
+  /** Which cameras this screen shows, at which layer (`null`: all, full). */
+  private wants: ReadonlyMap<string, LiveVideoWant> | null = null;
+  /** The layer each received camera was last asked for, by person. */
+  private readonly layerOf = new Map<string, string>();
 
   constructor(opts: RecordSfuOpts) {
     this.localId = opts.localId;
@@ -150,15 +159,21 @@ export class RecordSfu {
     void this.enqueue(() => this.syncPeer(event.participant_id));
   }
 
+  /**
+   * Which cameras this screen shows and at which layer. Someone it leaves out
+   * is off: their camera is dropped, or never pulled. `null` takes every
+   * camera at full size.
+   */
+  setVideoWants(wants: ReadonlyMap<string, LiveVideoWant> | null): void {
+    this.wants = wants;
+    for (const peerId of this.offered.keys()) {
+      void this.enqueue(() => this.syncPeer(peerId));
+    }
+  }
+
   /** Switches a person's camera to the full or the small layer. */
   setLayer(peerId: string, rid: string): Promise<void> {
-    return this.enqueue(async () => {
-      for (const [mid, got] of this.received) {
-        if (got.peerId === peerId && got.name === CAMERA_TRACK) {
-          await this.channel.request("layer", { mid, rid });
-        }
-      }
-    });
+    return this.enqueue(() => this.applyLayer(peerId, rid));
   }
 
   dispose(): void {
@@ -169,6 +184,7 @@ export class RecordSfu {
     this.audioOf.clear();
     this.videoOf.clear();
     this.received.clear();
+    this.layerOf.clear();
     try {
       this.pc.close();
     } catch {
@@ -315,12 +331,38 @@ export class RecordSfu {
     if (mic) mic.enabled = enabled;
   }
 
+  /** The camera layer this screen wants of `peerId`, or `null` for none. */
+  private cameraRid(peerId: string): string | null {
+    if (this.wants === null) return LAYER_FULL;
+    const want = this.wants.get(peerId) ?? "off";
+    if (want === "off") return null;
+    return want === "small" ? LAYER_SMALL : LAYER_FULL;
+  }
+
+  private async applyLayer(peerId: string, rid: string): Promise<void> {
+    if (this.layerOf.get(peerId) === rid) return;
+    for (const [mid, got] of this.received) {
+      if (got.peerId === peerId && got.name === CAMERA_TRACK) {
+        try {
+          await this.channel.request("layer", { mid, rid });
+        } catch (err) {
+          // Their camera ended before the room said so: its LiveTracks drops it.
+          if (err instanceof LiveRequestError) return;
+          throw err;
+        }
+        this.layerOf.set(peerId, rid);
+      }
+    }
+  }
+
   /** Pulls what this person publishes and isn't received yet; drops what stopped. */
   private async syncPeer(peerId: string): Promise<void> {
     const inRoom = this.roster === null || this.roster.has(peerId);
-    const wanted = inRoom
-      ? (this.offered.get(peerId) ?? new Set<string>())
-      : new Set<string>();
+    const rid = this.cameraRid(peerId);
+    const wanted = new Set(
+      inRoom ? (this.offered.get(peerId) ?? new Set<string>()) : [],
+    );
+    if (rid === null) wanted.delete(CAMERA_TRACK);
     const have = new Map<string, string>(); // name -> mid
     for (const [mid, got] of this.received) {
       if (got.peerId === peerId) have.set(got.name, mid);
@@ -328,25 +370,52 @@ export class RecordSfu {
     const stopped = [...have].filter(([name]) => !wanted.has(name));
     if (stopped.length > 0) await this.stopReceiving(peerId, stopped);
     const missing = [...wanted].filter((name) => !have.has(name));
-    if (missing.length > 0) await this.receive(peerId, missing);
+    if (this.wants === null) {
+      // Nothing says which layer: everything in one pull, at the server's default.
+      if (missing.length > 0) await this.receive(peerId, missing);
+      // A camera a small tile took goes back to the full picture.
+      if (have.has(CAMERA_TRACK) && this.layerOf.has(peerId)) {
+        await this.applyLayer(peerId, LAYER_FULL);
+      }
+      return;
+    }
+    const sound = missing.filter((name) => name !== CAMERA_TRACK);
+    if (sound.length > 0) await this.receive(peerId, sound);
+    if (rid === null) return;
+    if (missing.includes(CAMERA_TRACK)) {
+      // The camera comes on its own, already on the layer its tile needs.
+      if (await this.receive(peerId, [CAMERA_TRACK], rid)) {
+        this.layerOf.set(peerId, rid);
+      }
+    } else if (have.has(CAMERA_TRACK)) {
+      await this.applyLayer(peerId, rid);
+    }
   }
 
-  private async receive(peerId: string, names: string[]): Promise<void> {
+  /** True once the server holds the pulled tracks for this browser. */
+  private async receive(
+    peerId: string,
+    names: string[],
+    rid?: string,
+  ): Promise<boolean> {
     let reply: LiveReply;
     try {
       reply = await this.channel.request("pull", {
         tracks: names.map((name) => ({ participant_id: peerId, name })),
+        ...(rid ? { rid } : {}),
       });
     } catch (err) {
       // They stopped between the room's word and this request: nothing to do.
-      if (err instanceof LiveRequestError && err.code === GONE_CODE) return;
+      if (err instanceof LiveRequestError && err.code === GONE_CODE) {
+        return false;
+      }
       throw err;
     }
     // Known before the offer lands, so each arriving track finds its person.
     const mids = (reply.tracks ?? []).map((track) =>
       this.noteReceived(track, peerId),
     );
-    if (reply.sdp_type !== "offer" || !reply.sdp) return;
+    if (reply.sdp_type !== "offer" || !reply.sdp) return mids.length > 0;
     try {
       await this.pc.setRemoteDescription({ type: "offer", sdp: reply.sdp });
       const answer = await this.pc.createAnswer();
@@ -366,6 +435,7 @@ export class RecordSfu {
       }
       throw err;
     }
+    return true;
   }
 
   private noteReceived(track: LiveTrack, peerId: string): string | null {
@@ -394,8 +464,9 @@ export class RecordSfu {
       if (name === MIC_TRACK && this.audioOf.delete(peerId)) {
         this.onRemoteGone(peerId);
       }
-      if (name === CAMERA_TRACK && this.videoOf.delete(peerId)) {
-        this.onRemoteVideo?.(peerId, null);
+      if (name === CAMERA_TRACK) {
+        this.layerOf.delete(peerId);
+        if (this.videoOf.delete(peerId)) this.onRemoteVideo?.(peerId, null);
       }
     }
     try {

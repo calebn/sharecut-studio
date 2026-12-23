@@ -459,6 +459,122 @@ describe("RecordSfu", () => {
     expect(calls.at(-1)).toEqual(["layer", { mid: "101", rid: LAYER_SMALL }]);
   });
 
+  it("takes each camera on the layer this screen wants, and none it hides (#6557)", async () => {
+    const { sfu, calls, video } = setup();
+    sfu.setVideoWants(
+      new Map([
+        ["p_bea", "small"],
+        ["p_cy", "off"],
+      ]),
+    );
+    for (const id of ["p_bea", "p_cy"]) {
+      sfu.handleLiveTracks({
+        type: "LiveTracks",
+        participant_id: id,
+        tracks: ["mic", "cam"],
+      });
+    }
+    await settle(sfu);
+    const pulls = calls.filter(([op]) => op === "pull").map(([, f]) => f);
+    expect(pulls).toEqual([
+      { tracks: [{ participant_id: "p_bea", name: "mic" }] },
+      { tracks: [{ participant_id: "p_bea", name: "cam" }], rid: LAYER_SMALL },
+      { tracks: [{ participant_id: "p_cy", name: "mic" }] },
+    ]);
+    expect(video).toHaveBeenCalledTimes(1);
+    expect(video).toHaveBeenCalledWith("p_bea", expect.anything());
+  });
+
+  it("a bigger tile switches the layer, and a hidden camera is let go (#6557)", async () => {
+    const { sfu, calls, video } = setup();
+    sfu.setVideoWants(new Map([["p_bea", "small"]]));
+    sfu.handleLiveTracks({
+      type: "LiveTracks",
+      participant_id: "p_bea",
+      tracks: ["mic", "cam"],
+    });
+    await settle(sfu);
+    const camMid = "102"; // the camera, pulled after the microphone
+    sfu.setVideoWants(new Map([["p_bea", "full"]]));
+    await settle(sfu);
+    expect(calls.at(-1)).toEqual(["layer", { mid: camMid, rid: LAYER_FULL }]);
+    const asked = calls.length;
+    sfu.setVideoWants(new Map([["p_bea", "full"]]));
+    await settle(sfu);
+    expect(calls).toHaveLength(asked); // the same layer is not asked again
+    sfu.setVideoWants(new Map([["p_bea", "off"]]));
+    await settle(sfu);
+    expect(calls.at(-1)).toEqual(["close", { mids: [camMid] }]);
+    expect(video).toHaveBeenLastCalledWith("p_bea", null);
+    sfu.setVideoWants(new Map([["p_bea", "small"]]));
+    await settle(sfu);
+    expect(calls.at(-2)).toEqual([
+      "pull",
+      { tracks: [{ participant_id: "p_bea", name: "cam" }], rid: LAYER_SMALL },
+    ]);
+    expect(calls.filter(([op]) => op === "pull")).toHaveLength(3);
+  });
+
+  it("without wants a camera goes back to the full picture, and a refused layer is quiet (#6557)", async () => {
+    let refuse = false;
+    const { sfu, calls, errors } = setup({
+      handler: (op) =>
+        op === "layer" && refuse
+          ? new LiveRequestError(
+              "That live track has stopped.",
+              "live_track_gone",
+            )
+          : (undefined as unknown as LiveReply),
+    });
+    sfu.setVideoWants(new Map([["p_bea", "small"]]));
+    sfu.handleLiveTracks({
+      type: "LiveTracks",
+      participant_id: "p_bea",
+      tracks: ["mic", "cam"],
+    });
+    await settle(sfu);
+    sfu.setVideoWants(null);
+    await settle(sfu);
+    expect(calls.at(-1)).toEqual(["layer", { mid: "102", rid: LAYER_FULL }]);
+    refuse = true;
+    sfu.setVideoWants(new Map([["p_bea", "small"]]));
+    await settle(sfu);
+    expect(errors).not.toHaveBeenCalled();
+    // Not taken as done: the next change asks again.
+    refuse = false;
+    sfu.setVideoWants(new Map([["p_bea", "small"]]));
+    await settle(sfu);
+    expect(calls.at(-1)).toEqual(["layer", { mid: "102", rid: LAYER_SMALL }]);
+  });
+
+  it("a camera pull that fails is pulled again on the next change (#6557)", async () => {
+    let failCamera = true;
+    const { sfu, calls, pc } = setup();
+    sfu.setVideoWants(new Map([["p_bea", "small"]]));
+    sfu.handleLiveTracks({
+      type: "LiveTracks",
+      participant_id: "p_bea",
+      tracks: ["cam"],
+    });
+    const real = pc().setRemoteDescription.bind(pc());
+    pc().setRemoteDescription = async (desc) => {
+      if (failCamera && desc.type === "offer") throw new Error("bad offer");
+      return real(desc);
+    };
+    await settle(sfu);
+    expect(calls.filter(([op]) => op === "pull")).toHaveLength(1);
+    failCamera = false;
+    sfu.setVideoWants(new Map([["p_bea", "small"]]));
+    await settle(sfu);
+    const pulls = calls.filter(([op]) => op === "pull");
+    expect(pulls).toHaveLength(2);
+    expect(pulls[1]?.[1]).toEqual({
+      tracks: [{ participant_id: "p_bea", name: "cam" }],
+      rid: LAYER_SMALL,
+    });
+    expect(calls.filter(([op]) => op === "layer")).toHaveLength(0);
+  });
+
   it("closing tells the room everyone's tracks ended and stops all work", async () => {
     const { sfu, gone, video, calls, pc } = setup();
     sfu.handleLiveTracks({
