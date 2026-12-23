@@ -269,6 +269,10 @@ test.describe("video workspace emptyFallback, reframe retry, and slot reload com
     await enableVideoCapabilityAndStubApi(page);
     const { stillUrls, allowSuccess } = await routeFailingStillOnce(page);
 
+    // Only the monitor may ask for stills here, not the picture in Edit.
+    await page.addInitScript(() =>
+      localStorage.setItem("sharecut:edit:picture", "off"),
+    );
     await openHostProject(page);
     await page.getByRole("button", { name: "Video", exact: true }).click();
 

@@ -145,7 +145,7 @@ test.describe("video studio cross-browser compatibility", () => {
     await expect(overlaysLayer).toBeVisible();
     await expect(
       overlaysLayer.locator(
-        '.video-monitor-overlay-layer--lower-third[data-overlay-kind="lower_third"]',
+        '.video-monitor-overlay-picture[data-overlay-kind="lower_third"]',
       ),
     ).toBeVisible();
 
@@ -207,7 +207,7 @@ test.describe("video studio cross-browser compatibility", () => {
       .click();
     await expect(cropBox).toHaveAttribute("style", /--crop-width:\s*31\.60%/);
 
-    const captionPreview = cropBox.locator(".video-reframe-caption-preview");
+    const captionPreview = cropBox.locator(".video-reframe-caption-picture");
     const captionsOnButton = reframeRegion.getByRole("button", {
       name: "Captions on",
       exact: true,
