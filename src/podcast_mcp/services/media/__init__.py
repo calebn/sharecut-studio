@@ -186,7 +186,6 @@ if TYPE_CHECKING:
         SPLIT_COMMAND,
         PlanKind,
         SpeakerPlanService,
-        SplitPreview,
         applied_report,
         preview_report,
     )
@@ -548,7 +547,6 @@ __all__ = [
     "SourceRestoringError",
     "SpeakerPlanService",
     "SpeakerService",
-    "SplitPreview",
     "StagedMediaItem",
     "StaleWaveformKeyError",
     "StillExtractResult",

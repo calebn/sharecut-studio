@@ -134,7 +134,6 @@ MODULE_BY_NAME: dict[str, str] = {
     "SPLIT_COMMAND": "speaker_plans",
     "PlanKind": "speaker_plans",
     "SpeakerPlanService": "speaker_plans",
-    "SplitPreview": "speaker_plans",
     "applied_report": "speaker_plans",
     "preview_report": "speaker_plans",
     "TranscriptContextBusyError": "transcript_precorrect",
