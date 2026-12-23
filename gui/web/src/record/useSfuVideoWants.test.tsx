@@ -44,10 +44,14 @@ describe("useSfuVideoWants (#6557)", () => {
     );
     expect(shownOf()).toEqual(["a", "b", "c", "d"]);
     // Speaking a second in: held back, then swapped when the hold runs out.
-    act(() => vi.advanceTimersByTime(1_000));
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
     rerender({ speaker: "f" });
     expect(shownOf()).toEqual(["a", "b", "c", "d"]);
-    act(() => vi.advanceTimersByTime(SPEAKER_SWAP_HOLD_MS));
+    act(() => {
+      vi.advanceTimersByTime(SPEAKER_SWAP_HOLD_MS);
+    });
     // Nobody shown has spoken: the last of them in the grid makes room.
     expect(shownOf()).toEqual(["a", "b", "c", "f"]);
   });

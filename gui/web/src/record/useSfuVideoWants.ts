@@ -64,21 +64,23 @@ export function useSfuVideoWants({
   const [shownSince, setShownSince] = useState<ReadonlyMap<string, number>>(
     () => new Map(),
   );
-  const [tick, setTick] = useState(0);
-  const key = tiles.map((t) => `${t.id}:${t.speaking ? 1 : 0}`).join(",");
-  const capped =
-    enabled && phone && tiles.length > PHONE_LIVE_VIDEO_RECEIVE_CAP;
+  /** When a held-back swap is due; the effect re-runs then. */
+  const [swapDueAt, setSwapDueAt] = useState(0);
+  // The tiles as plain strings, so a re-render with the same tiles is no change.
+  const idsKey = JSON.stringify(tiles.map((t) => t.id));
+  const speakingKey = JSON.stringify(
+    tiles.filter((t) => t.speaking).map((t) => t.id),
+  );
 
   // Tracked while everyone fits too, so the cameras already showing stay when
   // one more person joins a phone's room.
   useEffect(() => {
     if (!enabled) return;
-    const now = Date.now();
-    for (const tile of tiles) {
-      if (tile.speaking) spokeRef.current.set(tile.id, now);
-    }
+    // A timer may fire a moment early: a due swap counts as due.
+    const now = Math.max(Date.now(), swapDueAt);
+    for (const id of parseIds(speakingKey)) spokeRef.current.set(id, now);
     const picked = pickShownCameras({
-      ids: tiles.map((t) => t.id),
+      ids: parseIds(idsKey),
       cap: phone ? PHONE_LIVE_VIDEO_RECEIVE_CAP : Number.POSITIVE_INFINITY,
       lastSpokeAtMs: spokeRef.current,
       shown: shownSince,
@@ -92,22 +94,27 @@ export function useSfuVideoWants({
       [...next.keys()].every((id) => shownSince.has(id));
     if (!same) setShownSince(next);
     if (picked.retryAtMs === null) return;
+    const due = picked.retryAtMs;
     const timer = window.setTimeout(
-      () => setTick((n) => n + 1),
-      Math.max(0, picked.retryAtMs - now),
+      () => setSwapDueAt(due),
+      Math.max(0, due - now),
     );
     return () => window.clearTimeout(timer);
-    // `key` carries the tiles; `tick` re-runs a swap held back for a moment.
-    // biome-ignore lint/correctness/useExhaustiveDependencies: see above
-  }, [enabled, phone, key, shownSince, tick]);
+  }, [enabled, phone, idsKey, speakingKey, shownSince, swapDueAt]);
 
   const enabledRef = useRef(enabled);
   useEffect(() => {
     enabledRef.current = enabled;
   }, [enabled]);
-  const ids = tiles.map((t) => t.id);
-  const shown = capped ? new Set(ids.filter((id) => shownSince.has(id))) : null;
-  const shownKey = shown ? [...shown].join(",") : "*";
+  const capped =
+    enabled && phone && tiles.length > PHONE_LIVE_VIDEO_RECEIVE_CAP;
+  const shownIds = capped
+    ? tiles.map((t) => t.id).filter((id) => shownSince.has(id))
+    : null;
+  const shownKey = JSON.stringify(shownIds);
+  // A phone's first pick lands on the next render: until then it keeps what
+  // it takes now, never every camera off and then 4 back on.
+  const picking = capped && shownSince.size === 0;
   const layer = layerForTileWidth(tileWidth);
 
   useEffect(() => {
@@ -115,13 +122,11 @@ export function useSfuVideoWants({
       setLiveVideoWants(null);
       return;
     }
-    // A phone's first pick lands on the next render: until then it keeps
-    // what it takes now, never every camera off and then 4 back on.
-    if (capped && shownSince.size === 0) return;
-    setLiveVideoWants(sfuVideoWants(ids, shown ?? new Set(ids), layer));
-    // `shownKey` and the tile ids stand for `shown` and `ids`.
-    // biome-ignore lint/correctness/useExhaustiveDependencies: see above
-  }, [enabled, layer, shownKey, ids.join(",")]);
+    if (picking) return;
+    const ids = parseIds(idsKey);
+    const shownNow = JSON.parse(shownKey) as string[] | null;
+    setLiveVideoWants(sfuVideoWants(ids, new Set(shownNow ?? ids), layer));
+  }, [enabled, picking, idsKey, shownKey, layer]);
   // Once the tiles are gone nothing shows a camera, so none is taken (`null`
   // would take them all).
   useEffect(
@@ -131,8 +136,15 @@ export function useSfuVideoWants({
     [],
   );
   // More or fewer cameras change the columns, and so each tile's width.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure on each change of cameras
-  useEffect(() => measureRef.current(), [shownKey, ids.length]);
+  const cameraCount = shownIds?.length ?? tiles.length;
+  useEffect(() => {
+    if (cameraCount >= 0) measureRef.current();
+  }, [cameraCount]);
 
+  const shown = shownIds ? new Set(shownIds) : null;
   return { shown, gridRef };
+}
+
+function parseIds(key: string): string[] {
+  return JSON.parse(key) as string[];
 }
