@@ -13,8 +13,8 @@ transcripts exist (pass 2 before ``clean_audio`` / ``assemble_timeline`` or on d
 - Extracts contiguous attenuated source-clock spans (``depth_db >= 6 dB``) so the GUI
   inspector / overlay and ``restore_clip_bleed`` can inspect and selectively bypass
   de-bleed on any passage cleanly.
-- Keeps strict J1 gain invariance and deterministic caching via ``source_sha256`` +
-  ``config_hash`` + peer/transcript/room-tone digests.
+- Keeps strict J1 gain invariance and deterministic caching by ``config_hash``, over the
+  recordings, their offsets, the settings and the transcript and room-tone digests.
 """
 
 from __future__ import annotations
