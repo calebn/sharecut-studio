@@ -411,7 +411,7 @@ def test_a_failed_background_restore_is_answered_with_its_reason(
     assert "missing_remote" in reply.text
 
 
-def test_the_range_audio_route_answers_503_then_asks_for_a_new_selection(
+def test_the_range_audio_route_answers_503_then_200_for_the_same_selection(
     api: TestClient, freed: Freed, store: MemStore
 ) -> None:
     path = freed[0]
@@ -419,10 +419,9 @@ def test_the_range_audio_route_answers_503_then_asks_for_a_new_selection(
 
     first = api.post("/api/range-audio", params={"path": str(path)}, json=body)
     _settle()
-    stale = api.post("/api/range-audio", params={"path": str(path)}, json=body)
-    done = api.post("/api/range-audio", params={"path": str(path)}, json=_range_body(path))
+    done = api.post("/api/range-audio", params={"path": str(path)}, json=body)
 
-    assert (first.status_code, stale.status_code, done.status_code) == (503, 409, 200), done.text
+    assert (first.status_code, done.status_code) == (503, 200), done.text
     _restored(freed, store)
 
 

@@ -7,16 +7,30 @@ import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
+from fastapi.testclient import TestClient
 from mcp.types import CallToolResult, TextContent
 from tests.test_storage_restore import ALPHA, BRAVO, KEY_ID, SECRET, MemStore, _make
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.runtime import ObjectStoreConfig
+from podcast_mcp.edits import range_target
+from podcast_mcp.edits.range_target import (
+    RangeChangedError,
+    RangeInterval,
+    build_range_target,
+    range_is_current,
+    range_media_seal,
+    resolve_range,
+)
+from podcast_mcp.gui.server import create_app
+from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import storage as storage_tools
 from podcast_mcp.models import EpisodeProject, load_project, save_project
+from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, StorageTarget
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.models.video import MediaStorage, RemoteCopy, VideoStreamInfo
@@ -52,6 +66,7 @@ from podcast_mcp.services.media.storage_sync import (
     ledger_path,
     sync_project,
 )
+from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 runner = CliRunner()
 HYBRID = ProjectStorageMode.HYBRID
@@ -1345,3 +1360,148 @@ def test_release_refuses_a_project_copy_record_that_disagrees_with_the_ledger(
     assert _statuses(result) == {"raw/a.wav": "checksum_mismatch"}
     assert (_raw(synced) / "a.wav").read_bytes() == ALPHA
     assert _released_flags(synced)["a"] is False
+
+
+@pytest.fixture
+def range_project(
+    tmp_path: Path, sample_wav: Path, profiles: ByoProfileStore, store: MemStore
+) -> Path:
+    """A synced episode whose one dialogue clip plays the recorded source ``a``."""
+    path = Path(mcp_server.episode_create(str(tmp_path / "ws")))
+    mcp_server.track_add(str(path), "host", str(sample_wav), role="dialogue")
+    made = load_project(path)
+    (made.raw_dir() / "a.wav").write_bytes(sample_wav.read_bytes())
+    made.sources.append(SourceRecording(id="a", path="raw/a.wav"))
+    made.clips[0].source_id = "a"
+    made.storage = ProjectStorage(mode=HYBRID, target=StorageTarget.BYO, byo_profile="studio")
+    save_project(made)
+    _sync(path, profiles, store)
+    return path
+
+
+def _free(path: Path, profiles: ByoProfileStore, store: MemStore) -> None:
+    assert _release(path, profiles, store).wire()["released"] == 1
+
+
+def _bring_back(path: Path, profiles: ByoProfileStore, store: MemStore) -> None:
+    assert _statuses(_restore(path, profiles, store)) == {"raw/a.wav": "restored"}
+
+
+def _seal(path: Path) -> str:
+    return range_media_seal(load_project(path), "host")
+
+
+def _selection(path: Path) -> ExactRangeTarget:
+    return build_range_target(load_project(path), [RangeInterval(start=0.0, end=1.0)], ["host"])
+
+
+def _with_inverted_tail(data: bytes) -> bytes:
+    return data[:-64] + bytes(b ^ 0xFF for b in data[-64:])
+
+
+def test_a_selection_made_while_freed_stays_current_across_restore_and_release(
+    range_project: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    _free(range_project, profiles, store)
+    seal = _seal(range_project)
+    selection = _selection(range_project)
+
+    _bring_back(range_project, profiles, store)
+    assert _seal(range_project) == seal
+    assert range_is_current(load_project(range_project), selection)
+
+    _free(range_project, profiles, store)
+    assert _seal(range_project) == seal
+    _bring_back(range_project, profiles, store)
+    assert range_is_current(load_project(range_project), selection)
+
+
+def test_a_primary_track_original_keeps_its_seal_across_restore(
+    range_project: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    project = load_project(range_project)
+    media = project.tracks[0].media
+    assert media is not None
+    project.tracks[0].media = media.model_copy(update={"path": "raw/a.wav"})
+    project.clips[0].source_id = None
+    save_project(project)
+    _free(range_project, profiles, store)
+    seal = _seal(range_project)
+
+    _bring_back(range_project, profiles, store)
+
+    assert _seal(range_project) == seal
+
+
+def test_the_range_audio_route_plays_a_selection_made_while_freed_after_restore(
+    range_project: Path, host: ByoProfileStore, store: MemStore
+) -> None:
+    _free(range_project, host, store)
+    body = {"action": "play", "target": _selection(range_project).model_dump(mode="json")}
+
+    _bring_back(range_project, host, store)
+    reply = TestClient(create_app()).post(
+        "/api/range-audio", params={"path": str(range_project)}, json=body
+    )
+
+    assert reply.status_code == 200, reply.text
+
+
+@pytest.mark.parametrize("taken", ["freed", "restored"])
+def test_a_selection_over_an_original_with_other_audio_is_rejected(
+    taken: str, range_project: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    original = _raw(range_project) / "a.wav"
+    _free(range_project, profiles, store)
+    if taken == "restored":
+        _bring_back(range_project, profiles, store)
+    selection = _selection(range_project)
+    if taken == "freed":
+        _bring_back(range_project, profiles, store)
+    stamp = original.stat()
+
+    original.write_bytes(_with_inverted_tail(original.read_bytes()))
+    os.utime(original, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+
+    assert original.stat().st_size == stamp.st_size
+    with pytest.raises(RangeChangedError):
+        resolve_range(load_project(range_project), selection)
+
+
+def test_other_audio_put_where_an_original_was_freed_is_rejected(
+    range_project: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    original = _raw(range_project) / "a.wav"
+    data = original.read_bytes()
+    _free(range_project, profiles, store)
+    selection = _selection(range_project)
+
+    original.write_bytes(_with_inverted_tail(data))
+
+    assert not range_is_current(load_project(range_project), selection)
+
+
+def test_a_restored_original_that_goes_missing_is_rejected(
+    range_project: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    _free(range_project, profiles, store)
+    _bring_back(range_project, profiles, store)
+    selection = _selection(range_project)
+
+    (_raw(range_project) / "a.wav").unlink()
+
+    assert not range_is_current(load_project(range_project), selection)
+
+
+def test_a_recorded_original_resolves_once_however_many_clips_use_it(
+    range_project: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    _free(range_project, profiles, store)
+    project = load_project(range_project)
+    clip = project.clips[0]
+    project.clips = [clip.model_copy(update={"id": f"c{i}"}) for i in range(500)]
+
+    with patch.object(range_target, "resolve_under_workspace", wraps=resolve_under_workspace) as n:
+        range_media_seal(project, "host")
+
+    assert n.call_count == 1

@@ -10,11 +10,14 @@ from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
+    Track,
 )
 from podcast_mcp.models.editorial import ExactRangeTarget, RangeInterval
 from podcast_mcp.util.coded_error import CodedError
+from podcast_mcp.util.fingerprint import stamped_sha256
 from podcast_mcp.util.project_state import file_revision
 from podcast_mcp.util.tracks import track_audio_path
+from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 
 class RangeChangedError(CodedError, ValueError):
@@ -23,15 +26,49 @@ class RangeChangedError(CodedError, ValueError):
     code = "range_changed"
 
 
-def range_media_seal(project: EpisodeProject, track_id: str) -> str:
+def _bucket_identity(
+    project: EpisodeProject, track: Track, source_id: str | None
+) -> tuple[str, str] | None:
+    """``(path, sha256)`` for an original with a bucket copy, when it is freed or still holds
+    that copy's bytes: freeing and restoring it then keeps one seal. Otherwise ``None``, and
+    the file on disk identifies the media."""
+    records = [
+        (s.path, s.storage.remote)
+        for s in project.sources
+        if s.storage is not None and s.storage.remote is not None
+    ]
+    if source_id:
+        source = project.source_by_id(source_id)
+        stored = source.path if source else None
+    else:
+        stored = track.media.path if track.media else None
+    if not records or stored is None:
+        return None
+    try:
+        path = resolve_under_workspace(project, stored)
+        remote = next((r for p, r in records if p == stored), None) or next(
+            (r for p, r in records if resolve_under_workspace(project, p) == path), None
+        )
+        if remote is None:
+            return None
+        held = stamped_sha256(path) == remote.sha256 if path.is_file() else remote.released
+    except (ValueError, OSError):
+        return None
+    return (str(path), f"sha256:{remote.sha256}") if held else None
 
+
+def range_media_seal(project: EpisodeProject, track_id: str) -> str:
     track = project.track_by_id(track_id)
     if track is None:
         raise RangeChangedError("Selected tracks changed. Select the range again.")
     one_clip_per_source = {c.source_id: c for c in project.clips if c.track_id == track_id}
     clips: list[Clip | None] = list(one_clip_per_source.values())
-    identities = []
+    identities: list[tuple[str, object]] = []
     for clip in clips or [None]:
+        recorded = _bucket_identity(project, track, clip.source_id if clip else None)
+        if recorded is not None:
+            identities.append(recorded)
+            continue
         try:
             path = (
                 resolve_clip_audio_path(project, track, clip)
