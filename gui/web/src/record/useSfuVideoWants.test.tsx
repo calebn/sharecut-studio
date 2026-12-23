@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { SPEAKER_SWAP_HOLD_MS } from "./keeper/sfuReceivePolicy";
 import {
   getLiveVideoWants,
@@ -74,30 +75,23 @@ describe("useSfuVideoWants (#6557)", () => {
   });
 
   it("small tiles take the small picture, measured from the grid", () => {
+    stubResizeObserver({ reportOnObserve: true });
     let width = 400;
-    let resized = (): void => undefined;
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(cb: () => void) {
-          resized = cb;
-        }
-        observe() {}
-        disconnect() {}
-      },
-    );
     const grid = document.createElement("div");
     const tile = document.createElement("article");
     tile.className = "record-live-tile";
     tile.getBoundingClientRect = () => ({ width }) as DOMRect;
     grid.append(tile);
-    const { result } = renderHook(() =>
+    const { result, rerender } = renderHook(() =>
       useSfuVideoWants({ enabled: true, phone: false, tiles: tiles() }),
     );
     act(() => result.current.gridRef(grid));
+    rerender();
     expect(getLiveVideoWants()?.get("a")).toBe("full");
     width = 190;
-    act(() => resized());
+    act(() => {
+      FakeResizeObserver.of(tile).fire(tile);
+    });
     expect(getLiveVideoWants()?.get("a")).toBe("small");
     vi.unstubAllGlobals();
   });
