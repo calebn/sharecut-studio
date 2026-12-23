@@ -22,7 +22,7 @@ import type {
   ItemStatus,
   LinkRecord,
 } from "../../record/inbox/records";
-import { pastUploading, reduce } from "../../record/inbox/reduce";
+import { type Call, pastUploading, reduce } from "../../record/inbox/reduce";
 import { finalRefusal } from "../../record/inbox/renewal";
 import {
   fromHex,
@@ -185,7 +185,7 @@ export type Record_ = {
 
 type Node = Record_ & {
   broker: Broker;
-  /** What a call for this very upload was last refused for, until lifted. */
+  /** Why a call for this very upload was refused, while no answer undid it. */
   met: Refused | null;
 };
 
@@ -222,6 +222,7 @@ function first(): Node {
       checksum: "",
       last: null,
       ended: null,
+      refused: null,
       proven: false,
       terminalAtMs: null,
     },
@@ -237,7 +238,7 @@ function wire(envelope: Envelope | null): WireState | null {
 }
 
 /** One readable reply: the reducer keeps it, and `told` moves up to now. */
-function heard(node: Node, refused?: Refused): Node {
+function heard(node: Node, call: Call, refused?: Refused): Node {
   const next = answer(decide(node.broker, "fresh"));
   const snapshot = { attempt: "h", state: wire(node.broker.envelope), next };
   const attempt = reduce(node.attempt, {
@@ -245,6 +246,7 @@ function heard(node: Node, refused?: Refused): Node {
     reply: refused
       ? { kind: "refused", refused, snapshot }
       : { kind: "ok", snapshot },
+    call,
     linkSecret: LINK.linkSecret,
     atMs: NOW - DAY_MS,
   });
@@ -261,18 +263,6 @@ function heard(node: Node, refused?: Refused): Node {
   };
 }
 
-const without = (item: ItemStatus): ItemStatus => {
-  const { refused: _, ...rest } = item;
-  return rest;
-};
-
-/** What the sending page notes about a call, as `effects` does. */
-function noted(node: Node, refused: Refused | null): Node {
-  const kept = refused && REASON_CLASS[refused.reason] !== "ended";
-  const item = without(node.item);
-  return { ...node, item: kept ? { ...item, refused } : item };
-}
-
 function moved(node: Node, event: BrokerEvent, atMs = NOW): Node {
   const { envelope } = node.broker;
   if (!envelope) return node;
@@ -283,13 +273,11 @@ function moved(node: Node, event: BrokerEvent, atMs = NOW): Node {
 }
 
 function status(node: Node): Node {
-  const grants = decide(node.broker, "fresh").kind === "grant";
-  const lifts = (refused: Refused | null | undefined) =>
-    grants && refused && REASON_CLASS[refused.reason] === "paused";
-  const next = heard(lifts(node.met) ? { ...node, met: null } : node);
-  return lifts(next.item.refused)
-    ? { ...next, item: without(next.item) }
-    : next;
+  const { met } = node;
+  /* The rules are asked afresh. Only a presign's own refusal is not in them. */
+  const now = rules(node.broker, met);
+  const own = met && OF_THE_PRESIGN.includes(met.reason);
+  return heard({ ...node, met: now ?? (own ? met : null) }, "status");
 }
 
 /** The calls of an upload run. Each needs what `plan` and `send` need. */
@@ -305,18 +293,17 @@ function calls(node: Node): Node[] {
   if (!sends || pastUploading(wire(broker.envelope))) return out;
   /* `send` asks for status first, and goes by its answer. */
   const asked = status(node);
-  const paused = node.item.refused
-    ? REASON_CLASS[node.item.refused.reason] === "paused"
-    : false;
+  const paused =
+    attempt.refused && REASON_CLASS[attempt.refused.reason] === "paused";
   if (!broker.envelope || paused) {
     const said = decide(broker, "intent");
     if (said.kind === "grant") {
       const envelope = broker.envelope ?? startEnvelope(HEADER, NOW);
       const next = { ...asked, broker: { ...broker, envelope } };
-      out.push(noted(heard({ ...next, met: null }), null));
+      out.push(heard({ ...next, met: null }, "upload"));
     } else {
       const met = refusal(said.reason, said.revocation);
-      out.push(noted(heard({ ...asked, met }, met), met));
+      out.push(heard({ ...asked, met }, "upload", met));
     }
   }
   if (broker.envelope) out.push(...presigns(asked));
@@ -331,9 +318,9 @@ function presigns(node: Node): Node[] {
       said.reason === "part_conflict"
         ? moved(node, { type: "presign_conflicted" })
         : node;
-    return [noted(heard({ ...conflicted, met: refused }, refused), refused)];
+    return [heard({ ...conflicted, met: refused }, "upload", refused)];
   }
-  const granted = noted(heard({ ...node, met: null }), null);
+  const granted = heard({ ...node, met: null }, "upload");
   const part = moved(granted, {
     type: "part_arrived",
     seq: 0,
@@ -349,7 +336,7 @@ function presigns(node: Node): Node[] {
     }),
     { type: "completed" },
   );
-  return [granted, put, noted(heard(whole), null)];
+  return [granted, put, heard(whole, "upload")];
 }
 
 /** What the host, the clock and the broker's operator can do. */
@@ -488,12 +475,13 @@ const brokerKey = ({ trouble, envelope }: Broker): string =>
   JSON.stringify([trouble, envelope && stateView(envelope)]);
 
 function recordKey(record: Record_): string {
-  const { last, ended, proven, sealing } = record.attempt;
+  const { last, ended, refused, proven, sealing } = record.attempt;
   return JSON.stringify(
     [
       last?.state,
       last?.next,
       ended,
+      refused,
       proven,
       sealing !== null,
       record.item,
@@ -514,21 +502,42 @@ export type Verdict = {
 
 /** Named for a fresh header, these leave open what is already reserved. */
 const FRESH_ONLY: readonly RefusalReason[] = ["over_quota", "over_budget"];
+/** What only a presign is refused for. */
+const OF_THE_PRESIGN: readonly RefusalReason[] = [
+  "presign_unavailable",
+  "part_invalid",
+  "part_conflict",
+  "attempt_closed",
+];
 
-function verdict(
+/**
+ * What the rules refuse this upload for, or null when they let it go on. What
+ * it was refused for before does not count, except that want of room, which a
+ * status names for a new upload, is known to stop this one once it has.
+ */
+function rules(
   { trouble, envelope }: Broker,
   met: Refused | null,
-  next: NextAttempt,
-): Verdict {
+): Refused | null {
   const live = envelope?.kind === "uploading";
   const broker = { trouble: { ...trouble, presign: null }, envelope };
   const says = decide(broker, live ? "presign" : "intent");
-  const open =
-    says.kind === "grant" ||
-    REASON_CLASS[says.reason] === "temporary" ||
-    (live && FRESH_ONLY.includes(says.reason));
+  if (says.kind === "grant" || REASON_CLASS[says.reason] === "temporary") {
+    return null;
+  }
+  if (live && FRESH_ONLY.includes(says.reason)) {
+    if (met?.reason !== says.reason) return null;
+  }
+  return refusal(says.reason, says.revocation);
+}
+
+function verdict(
+  broker: Broker,
+  met: Refused | null,
+  next: NextAttempt,
+): Verdict {
   return {
-    upload: open ? met : says,
+    upload: rules(broker, met) ?? met,
     fresh: next.kind === "refused" ? next : null,
   };
 }
@@ -547,6 +556,7 @@ export function afterAsking({ attempt, told }: Record_): Attempt {
         next: told.fresh ?? { kind: "grant" },
       },
     },
+    call: "upload",
     linkSecret: LINK.linkSecret,
     atMs: NOW,
   });
@@ -642,6 +652,7 @@ export function recordOf(
       kind: "ok",
       snapshot: { attempt: "h", state, next: next ?? { kind: "grant" } },
     },
+    call: "status",
     linkSecret: LINK.linkSecret,
     atMs: heardAt,
   });

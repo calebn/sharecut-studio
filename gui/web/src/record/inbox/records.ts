@@ -51,6 +51,8 @@ export type Sealing = {
 export type Mutable = {
   last: Snapshot | null;
   ended: Refused | "source_changed" | null;
+  /** What the broker last said holds this upload up. Only a reply changes it. */
+  refused: Refused | null;
   /** The stored `saved` state carries a mac that verifies. */
   proven: boolean;
   terminalAtMs: number | null;
@@ -91,7 +93,6 @@ export type Unusable = {
 export type ItemStatus = {
   silentSince?: number;
   putFailingSince?: number;
-  refused?: Refused;
   /** Parts stored by the sending page that no snapshot has reported yet. */
   parts?: number[];
 };

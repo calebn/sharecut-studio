@@ -227,16 +227,17 @@ A refused presign or intent on a live attempt (`Uploading`, reservation held) ke
 2. A final revocation the broker named for this upload.
 3. This device cannot send it: its bytes changed, its key is gone, or no upload can be made of the file.
 4. Any other ending.
-5. A lasting refusal: the last answer first, then the one the sending page holds.
+5. A lasting refusal stands (`refused` in the record).
 6. No local copy.
 7. The broker has been silent for 10 seconds, or the browser is offline with nothing heard since.
 8. A temporary problem.
 9. Otherwise it is uploading.
 
-- What an answer says about the whole link or host counts for every file under that link, until a later answer goes past it. A final revocation of a take counts for every file of the take.
+- `heldUp` in `reduce.ts` is the one rule for `refused`, for this file's answers and for the last one about its link. An upload keeps the room it reserved, so `over_quota`, `capacity` and `over_budget` for a new upload do not pause it, and they end a pause that had another reason.
+- A final revocation of a take counts for every file of the take.
 - When a newer link is to take the file over, that link's last answer is read, not the old one's.
 - A pending Withdraw stops an unfinished upload, but hides neither a final ending nor what the host holds.
-- A reload or another tab taking over reads the same, because the silence, the lasting refusals, the stored parts and the unsendable files are stored.
+- A reload or another tab taking over reads the same.
 - While the host can be reached the direct route speaks for a file that is unfinished or free to go that way, so it has no row unless the copy is gone or its take is withdrawn. The other rows offer no Send again.
 - While the database cannot be read, the rows are the ones last read, without Send again.
 
@@ -277,7 +278,7 @@ The guest client reaches the broker through one port, `InboxBroker` in `gui/web/
 - **What is sent.** Finished keeper segments and room tone. An attempt's header, manifest and content key are stored before the broker hears of it. A part whose bytes no longer match the stored digest ends the attempt. A missing file is not a changed file. A file the direct route reclaimed before any Saved proof has no row. An unfinished upload whose file was reclaimed or replaced, or went before anything was reserved, loses its content key. A path that now holds other audio, as after room tone is recorded again, ends an unfinished attempt. Its row goes (for a withdrawn take, once the broker confirms), unless the host already holds the old audio; then it stays and offers no local copy.
 - **One attempt.** `status`, `intent` when the state is null or a paused upload asks again, each missing part (seal, `presign`, `put`), the manifest, then `complete`. A few parts are in flight, fewer while the guest is capturing. The stored record is read again before each object and before `complete`, so a withdrawal found there stops the run. No new part starts while the host can be reached, so the direct route runs. Losing the host again brings the next tries forward.
 - **Retries.** Temporary problems back off. A **paused** upload (link expired, no entitlement, quota, capacity, budget or scope) replays its intent on a slower backoff and resumes without the guest once it is granted. A **stuck** one (`part_invalid`, `unknown_suite`) has no retry timer: a new sender or Try now tries it again. A file that cannot be read backs off on its own.
-- **Unreachable.** While the broker is silent the client probes sparingly, and a withdrawal goes ahead of other calls. Coming back online, becoming visible and Try now bring the next try forward. A status that would grant lifts a pause, though not a stuck refusal.
+- **Unreachable.** While the broker is silent the client probes sparingly, and a withdrawal goes ahead of other calls. Coming back online, becoming visible and Try now bring the next try forward.
 - **After `Staged`** the client polls status while a tab of this guest is visible, backing off, in one call per link. A file's closed or ended attempt, and a `saved` whose mac does not verify, is still asked, less often, until a proven Saved or pruning.
 - **Renewal.** `mayReplace` decides whether a file with an attempt gets a new one. A lost record is replaced, and so is an attempt whose key was dropped before anything was reserved, once its file is back. A newly accepted link takes a file over when the broker answered without reserving or ending the attempt, when the attempt closed or ended as expired, abandoned, part conflict, key retired or link revoked, or when its unfinished upload would next be refused as expired, over budget or out of scope, or for good because of the old link or its keys. An upload paused for the host's plan or quota is not taken over. The old upload is dropped, not withdrawn, and the broker's time limits abandon what it left open 3 days after its last new part. Apart from the lost record and the dropped key, a new header on the same link takes Send again. A withdrawn take is not replaced. Nor, while its record can be read, is an upload the host holds (`Staged` onwards), a proven Saved, a refusal because the participant was removed, consent withdrawn or the take discarded or withdrawn, or a `refused` or `withdrawn` close by the host, except `refused` for a revoked link.
 - **Release.** The inbox deletes a local WAV only after a `saved` state whose mac verifies, through `reclaimKeeperWav`, which hashes the file again. It waits while the guest is capturing. Room tone is kept.

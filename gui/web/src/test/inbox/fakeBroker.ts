@@ -127,6 +127,11 @@ export class FakeBroker implements InboxBroker {
     );
   }
 
+  expire(capabilityId: Uint8Array): void {
+    const found = this.owner(capabilityId);
+    found.state = { ...found.state, notAfterMs: this.now() };
+  }
+
   setMaxBytes(capabilityId: Uint8Array, maxBytes: number): void {
     this.owner(capabilityId).cap.max_bytes = maxBytes;
   }

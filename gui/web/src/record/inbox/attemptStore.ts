@@ -15,7 +15,7 @@ import type {
   SendingStatus,
   Withdrawal,
 } from "./records";
-import { type AttemptEvent, linkAnswered, reduce } from "./reduce";
+import { type AttemptEvent, linkReplied, reduce } from "./reduce";
 import { mayReplace } from "./renewal";
 import { concatBytes, toHex } from "./wire";
 
@@ -287,6 +287,7 @@ export function createAttemptStore(
         checksum: "",
         last: null,
         ended: null,
+        refused: null,
         proven: false,
         terminalAtMs: null,
       });
@@ -396,7 +397,7 @@ export function createAttemptStore(
             const links = store("links");
             const { linkKey } = stored.frozen;
             each<LinkRecord | undefined>(links.get(linkKey), (link) => {
-              const next = link && linkAnswered(link, event.reply.snapshot);
+              const next = link && linkReplied(link, event);
               if (next !== link) links.put(next);
             });
           });

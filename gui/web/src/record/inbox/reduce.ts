@@ -13,6 +13,13 @@ import {
 import { savedProven } from "./receipt";
 import type { Attempt, LinkRecord } from "./records";
 
+/**
+ * What was asked. `status` hears only what a new upload would be told, `upload`
+ * hears of this very upload. `overtaken`: it went out before the same run was
+ * refused, so it is older than that refusal.
+ */
+export type Call = "status" | "upload" | "overtaken";
+
 export type ReplyEvent = {
   type: "reply";
   /** A readable reply: its snapshot, and the refusal when it is one. */
@@ -23,6 +30,7 @@ export type ReplyEvent = {
         refused: Exclude<Snapshot["next"], { kind: "grant" }>;
         snapshot: Snapshot;
       };
+  call: Call;
   linkSecret: Uint8Array;
   atMs: number;
 };
@@ -72,6 +80,58 @@ function union(held: WireState | null, next: WireState | null) {
   };
 }
 
+/** Only a presign is refused for these, so no `next` takes them back. */
+const NOT_IN_NEXT: ReadonlySet<RefusalReason> = new Set([
+  "part_invalid",
+  "presign_unavailable",
+]);
+
+/**
+ * What holds an upload up once the broker has said `next`, its answer for a new
+ * header. A reserved upload keeps its room, so it is refused for less.
+ */
+export function heldUp(
+  held: Refused | null,
+  next: Snapshot["next"],
+  reserved: boolean,
+): Refused | null {
+  const kept = held && NOT_IN_NEXT.has(held.reason) ? held : null;
+  if (next.kind === "grant") return kept;
+  if (!reserved) return next;
+  switch (next.reason) {
+    case "expired":
+    case "no_entitlement":
+    case "out_of_scope":
+    case "unknown_suite":
+      return next;
+    /* The plan could not be read, so whether it goes on is to be asked. */
+    case "entitlement_unavailable":
+      return held && REASON_CLASS[held.reason] === "paused" ? next : held;
+    /* For want of room, which this one has: any other reason is over. */
+    case "over_quota":
+    case "capacity":
+    case "over_budget":
+      return held?.reason === next.reason ? held : kept;
+    default:
+      return held;
+  }
+}
+
+function refusedNow(
+  { refused: held }: Attempt,
+  { reply, call }: ReplyEvent,
+  state: WireState | null,
+): Refused | null {
+  if (call === "overtaken") return held;
+  if (reply.kind === "refused") {
+    return REASON_CLASS[reply.refused.reason] === "ended"
+      ? null
+      : reply.refused;
+  }
+  const { next } = reply.snapshot;
+  return heldUp(call === "upload" ? null : held, next, state !== null);
+}
+
 function answered(attempt: Attempt, event: ReplyEvent): Attempt {
   const { reply, atMs } = event;
   if (reply.snapshot.attempt !== attempt.headerHash) return attempt;
@@ -101,6 +161,7 @@ function answered(attempt: Attempt, event: ReplyEvent): Attempt {
     ...attempt,
     last: { attempt: attempt.headerHash, state, next: reply.snapshot.next },
     ended,
+    refused: past || ended ? null : refusedNow(attempt, event, state),
     proven,
     sealing: past || ended ? null : attempt.sealing,
     terminalAtMs: attempt.terminalAtMs ?? (terminal ? atMs : null),
@@ -174,11 +235,25 @@ export function aboutLink(next: Snapshot["next"]): Refused | null {
  * that jumps cannot make an old one the newest. A take's own revocation is
  * named before anything else, so it says nothing of the link.
  */
-export function linkAnswered(link: LinkRecord, { next }: Snapshot): LinkRecord {
+export function linkAnswered(
+  link: LinkRecord,
+  { next }: Pick<Snapshot, "next">,
+): LinkRecord {
   const said = aboutLink(next);
   if (!said && next.kind === "refused" && next.revocation) return link;
   const { said: held } = link;
   const same =
     held?.reason === said?.reason && held?.revocation === said?.revocation;
   return same && held !== undefined ? link : { ...link, said };
+}
+
+/** The link after one reply. A refusal counts as much as what it names next. */
+export function linkReplied(
+  link: LinkRecord,
+  { reply, call }: ReplyEvent,
+): LinkRecord {
+  if (reply.kind === "refused" && aboutLink(reply.refused)) {
+    return linkAnswered(link, { next: reply.refused });
+  }
+  return call === "overtaken" ? link : linkAnswered(link, reply.snapshot);
 }

@@ -51,6 +51,7 @@ const fresh: Attempt = {
   checksum: "",
   last: null,
   ended: null,
+  refused: null,
   proven: false,
   terminalAtMs: null,
 };
@@ -62,6 +63,7 @@ function reply(state: WireState | null, attempt = "h"): ReplyEvent {
       kind: "ok",
       snapshot: { attempt, state, next: { kind: "grant" } },
     },
+    call: "status",
     linkSecret,
     atMs: 7,
   };
@@ -127,5 +129,30 @@ describe("reduce", () => {
       sealing: null,
       terminalAtMs: 3,
     });
+  });
+
+  it("keeps a refusal against calls that went out before it", () => {
+    const state = {
+      kind: "uploading",
+      parts: [],
+      manifestStaged: false,
+    } as const;
+    const next = { kind: "grant" } as const;
+    const refused = {
+      kind: "refused",
+      reason: "part_invalid",
+      revocation: null,
+    } as const;
+    const snapshot = { attempt: "h", state, next };
+    const told = reduce(fresh, {
+      ...reply(state),
+      reply: { kind: "refused", refused, snapshot },
+      call: "upload",
+    });
+    const heard = (call: ReplyEvent["call"]) =>
+      reduce(told, { ...reply(state), call }).refused;
+    expect(heard("overtaken")).toEqual(refused);
+    expect(heard("status")).toEqual(refused);
+    expect(heard("upload")).toBeNull();
   });
 });

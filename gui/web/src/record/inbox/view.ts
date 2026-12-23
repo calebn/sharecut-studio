@@ -11,7 +11,6 @@ import {
   type LocalCopy,
   type NextAttempt,
   REASON_CLASS,
-  type RefusalReason,
   type Refused,
 } from "./policy";
 import {
@@ -34,7 +33,7 @@ import type {
   SendingStatus,
   Withdrawal,
 } from "./records";
-import { aboutLink, pastUploading } from "./reduce";
+import { aboutLink, heldUp, pastUploading } from "./reduce";
 import { finalRefusal, mayReplace } from "./renewal";
 import { type FileFact, type FileProbe, localCopyOf } from "./source";
 import type { ManifestKind } from "./wire";
@@ -91,12 +90,6 @@ function retryingReceipt(localCopy: LocalCopy): GuestReceipt {
   return receiptFor("retrying", localCopy, refusedFor("presign_unavailable"));
 }
 
-/** Refusals in a stored answer that also stop an upload already reserved. */
-const STOPS_RESERVED: ReadonlySet<RefusalReason> = new Set([
-  "expired",
-  "no_entitlement",
-  "out_of_scope",
-]);
 const GRANT = { kind: "grant" } as const;
 
 function isFinal(answer: NextAttempt | null | undefined): answer is Refused {
@@ -125,26 +118,18 @@ function lastAnswer(
   return said === null && aboutLink(own) ? GRANT : own;
 }
 
-function isLasting(answer: NextAttempt | undefined): answer is Refused {
+/** What holds this upload up, once the last answer about its link is counted. */
+function heldUpNow(world: ViewWorld, attempt: Attempt): Refused | null {
+  const { refused, last, frozen } = attempt;
+  const said = world.links.find((link) => link.key === frozen.linkKey)?.said;
+  if (said) return heldUp(refused, said, Boolean(last?.state));
+  return said === null && refused && aboutLink(refused) ? null : refused;
+}
+
+function isLasting(answer: NextAttempt | null): answer is Refused {
   return (
     answer?.kind === "refused" && REASON_CLASS[answer.reason] !== "temporary"
   );
-}
-
-/**
- * The refusal that waiting for the broker will not lift. The last stored answer
- * is never older than the refusal the sending page holds, so it is read first.
- */
-function standingRefusal(
-  attempt: Attempt,
-  { item, next, replaced }: Facts,
-): Refused | null {
-  /* A new upload is refused for more than one already reserved is. */
-  const reserved = attempt.last?.state && !replaced;
-  if (isLasting(next) && (!reserved || STOPS_RESERVED.has(next.reason))) {
-    return next;
-  }
-  return isLasting(item.refused) ? item.refused : null;
 }
 
 /**
@@ -184,6 +169,8 @@ type Facts = {
   item: ItemStatus;
   /** What a new upload of this file would be told. */
   next: NextAttempt;
+  /** What holds up the upload that is to go on: this one, or a new one. */
+  refused: Refused | null;
   /** This attempt is still open and can still send. */
   sends: boolean;
   /** A new attempt is to take the file over, by itself or as asked. */
@@ -220,10 +207,13 @@ function factsOf(
         mayReplace({ ...attempt, last: told }, inForce, restart)));
   const sends =
     attempt.sealing !== null && !attempt.ended && !pastUploading(state);
+  const goesOn = sends && !replaced;
+  const asNew = fresh.kind === "refused" ? fresh : null;
   return {
     localCopy,
     item: world.status.items[headerHash] ?? {},
-    next: sends && !replaced ? own : fresh,
+    next: goesOn ? own : fresh,
+    refused: goesOn ? heldUpNow(world, attempt) : asNew,
     sends,
     replaced,
     unusable,
@@ -242,7 +232,7 @@ function receiptOf(
   link: LinkRecord,
   facts: Facts,
 ): GuestReceipt {
-  const { localCopy, item, next, sends, unusable } = facts;
+  const { localCopy, item, next, refused, sends, unusable } = facts;
   const { frozen, ended } = attempt;
   const state = attempt.last?.state ?? null;
   const quiet = unreachable(world, item);
@@ -254,7 +244,7 @@ function receiptOf(
   const changed = ended === "source_changed";
   const answers = [changed ? null : ended, next];
   const ending = answers.find(endsAttempt);
-  const standing = standingRefusal(attempt, facts);
+  const standing = isLasting(refused) ? refused : null;
   /* Its content key is gone, so nothing here can finish it. */
   const spent = state?.kind === "uploading" && !sends && !ending;
   const cannot =
@@ -290,10 +280,7 @@ function receiptOf(
   if (quiet) {
     return receiptFor("unreachable", localCopy, { kind: "unreachable" });
   }
-  const passing =
-    item.refused !== undefined ||
-    (!state && next.kind === "refused") ||
-    lasted(item.putFailingSince, world.nowMs);
+  const passing = refused !== null || lasted(item.putFailingSince, world.nowMs);
   if (passing) return retryingReceipt(localCopy);
   return receiptFor("uploading", localCopy, GRANT);
 }

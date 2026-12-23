@@ -80,6 +80,7 @@ function neverReserved(store: AttemptStore, hash: string) {
       kind: "ok",
       snapshot: { attempt: hash, state: null, next: { kind: "grant" } },
     },
+    call: "status",
     linkSecret: bytes(1),
     atMs: 100,
   });
@@ -110,6 +111,7 @@ describe("what was last said of a link", () => {
           kind: "ok",
           snapshot: { attempt: headerHash, state: null, next },
         },
+        call: "status",
         linkSecret: bytes(1),
         atMs,
       });
@@ -204,6 +206,7 @@ describe("freeze", () => {
           next: { kind: "grant" },
         },
       },
+      call: "status",
       linkSecret: bytes(1),
       atMs: 100,
     });
