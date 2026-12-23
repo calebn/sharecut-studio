@@ -97,8 +97,13 @@ export function useVideoSendQueue(params: {
 
   const scan = useCallback(async () => {
     const { signal } = abortRef.current;
-    const { scansDisk, opfsRoot, scopeKey: scope } = latest.current;
-    const { sessionId: session, participantId: person } = latest.current;
+    const {
+      scansDisk,
+      opfsRoot,
+      scopeKey: scope,
+      sessionId: session,
+      participantId: person,
+    } = latest.current;
     const queue = ensureQueue();
     if (!queue || session === null || person === null) return;
     try {
