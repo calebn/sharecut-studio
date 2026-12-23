@@ -22,7 +22,7 @@ from podcast_mcp.services.pipeline import (
     parse_export_target,
     stale_stream_notices,
 )
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.export_marker import export_in_progress
 from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.project_state import current_cancel_check
@@ -45,6 +45,11 @@ def _run_message(
     lines.extend(format_export_qc_lines(qc.get("export_qc"), qc.get("export_qc_path")))
     lines.extend(notices)
     return "\n".join(lines)
+
+
+class PipelineRunError(CodedError, RuntimeError):
+    """A Studio pipeline job that failed (``pipeline_failed``) or was cancelled
+    (``pipeline_cancelled``); coded so its message reaches the MCP client."""
 
 
 def _with_finished_steps(message: str, steps: Sequence[StepTiming]) -> str:
@@ -90,8 +95,9 @@ def pipeline_run(
     Returns ``Completed through <step>``, then one ``  <status> <step>[: <summary>]`` line
     per step this run logged (an align summary carries notes such as an uncorrected clock
     drift); when this run exported, the next lines are the export QC verdict (same as CLI
-    ``pipeline run``). When a Studio run fails or is cancelled, the error ends with the
-    steps it finished, each with its summary.
+    ``pipeline run``). When a Studio run fails (``pipeline_failed``) or is cancelled
+    (``pipeline_cancelled``), the error ends with the steps it finished, each with its
+    summary; a missing model or an unsupported override keeps its own error.
     """
     from podcast_mcp.services.pipeline import (
         config_store,
@@ -143,15 +149,18 @@ def pipeline_run(
             config=run_config,
         )
         jobs.wait(job)
-        if job.status == "error":
+        with job._lock:  # status is set before error and message in one locked step
+            status, error, message, steps = job.status, job.error, job.message, list(job.steps)
+        if status == "error":
             if job.error_model is not None:
                 raise ModelMissing(**job.error_model)
-            message = job.error or job.message or "Pipeline failed"
+            text = error or message or "Pipeline failed"
             if job.error_code == OnnxOverrideUnsupportedError.code:
-                raise OnnxOverrideUnsupportedError(message)
-            raise RuntimeError(_with_finished_steps(message, job.steps))
-        if job.status == "cancelled":
-            raise RuntimeError(_with_finished_steps(job.message or "Pipeline cancelled", job.steps))
+                raise OnnxOverrideUnsupportedError(text)
+            raise PipelineRunError(_with_finished_steps(text, steps), code="pipeline_failed")
+        if status == "cancelled":
+            text = _with_finished_steps(message or "Pipeline cancelled", steps)
+            raise PipelineRunError(text, code="pipeline_cancelled")
         return _run_message(job.result_step or "", job.result, _stale_notices(ws), job.result_steps)
 
     result = PipelineService(ws).run(
