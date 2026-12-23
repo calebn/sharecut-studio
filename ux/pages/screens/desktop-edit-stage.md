@@ -62,7 +62,7 @@ Insert segment: the host's Action bar has **Insert segment** with only the playh
 
 | Command | Key | Effect |
 |---------|-----|--------|
-| Show or hide Script (`view.toggleScript`) | `T` | Hides the Script pane for more lane width, or brings it back |
+| Show or hide Script (`view.toggleScript`) | `T` | Hides the Script pane for more lane width, or brings it back. In Script focus, closes focus |
 | Script focus (`view.scriptFocus`) | `Shift+T` | Grows the Script pane and replaces the timeline with a 32 px overview strip of the whole episode (a 44 px touch box on a touch screen): tap or drag it to seek, or use the arrows, Home and End when it is focused; when the Script is wide enough (about 55 rem) the words keep a 68-character line centred, with the speaker to its left |
 | Resize Script | Divider: drag, arrows, Home/End, Enter or double-click resets | Sets the pane width; saved as a browser preference |
 

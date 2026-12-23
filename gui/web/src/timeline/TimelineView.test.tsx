@@ -137,7 +137,6 @@ describe("TimelineView follow auto-fit", () => {
   });
 
   it("exposes the labeled loading timeline as a group", async () => {
-    useDawStore.setState({ project: null });
     const { container } = render(
       <DawProvider projectPath="/tmp/p.json" initialProject={null}>
         <TimelineView />
@@ -1240,6 +1239,21 @@ describe("TimelineView lane fit", () => {
 
     unmount();
     expect(useDawStore.getState().drawnLaneHeightPx).toBeNull();
+  });
+
+  it("drops the frame's header trim on unmount after mounting with no project", () => {
+    const view = (child: ReactNode) => (
+      <DawProvider projectPath="/tmp/p.json" initialProject={null}>
+        <div className="stage-frame">{child}</div>
+      </DawProvider>
+    );
+    const { container, rerender } = render(view(<TimelineView />));
+    act(() => useDawStore.setState({ project: twoTrackProject() }));
+    const frame = container.querySelector(".stage-frame") as HTMLElement;
+    frame.setAttribute("data-lanes-trim", "4");
+
+    rerender(view(null));
+    expect(frame).not.toHaveAttribute("data-lanes-trim");
   });
 
   it("renders the stage edges after the scroller, over the lane floor (#387)", () => {

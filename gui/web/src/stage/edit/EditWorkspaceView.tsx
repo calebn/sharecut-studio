@@ -15,6 +15,8 @@ export interface EditWorkspaceViewProps {
   scriptHidden: boolean;
   /** Shift+T gives the Script the whole stage. */
   scriptFocus: boolean;
+  /** The lanes took the Script's room (a short touch screen): the pane is not drawn. */
+  scriptYields?: boolean;
   scriptWidthRem: number;
   /** In and Out, the occurrence choice and the word handles, when the selection sheet does not carry them. */
   rangeFields?: ReactNode;
@@ -50,6 +52,7 @@ export function EditWorkspaceView({
   guest = false,
   scriptHidden,
   scriptFocus,
+  scriptYields = false,
   scriptWidthRem,
   rangeFields,
   actionBar,
@@ -104,6 +107,7 @@ export function EditWorkspaceView({
         guest ? "edit-workspace--guest" : "",
         scriptFocus ? "edit-workspace--script-focus" : "",
         scriptShown ? "" : "edit-workspace--script-hidden",
+        scriptYields ? "edit-workspace--script-yields" : "",
       ]
         .filter(Boolean)
         .join(" ")}

@@ -105,6 +105,8 @@ export type EnvelopeProps = {
   width: number;
   /** In px, held to 72 through 240: the lane's own height. */
   height?: number;
+  /** The lane's `floorPx`. */
+  floorPx?: number;
   /** In px from the top of the positioned parent. Inside a `Lane` it is 0. */
   top?: number;
   /** Episode length in seconds; points stay inside it. 0, the default, leaves the end open. */
@@ -282,6 +284,7 @@ export const Envelope = memo(function Envelope({
   pxPerSecond,
   width,
   height,
+  floorPx,
   top = 0,
   duration = 0,
   selected = null,
@@ -305,7 +308,7 @@ export const Envelope = memo(function Envelope({
   const [held, setHeld] = useState<Held | null>(null);
   const [status, setStatus] = useState("");
 
-  const lane = clampLaneHeight(height);
+  const lane = clampLaneHeight(height, floorPx);
   const sorted = useMemo(() => sortPoints(points), [points]);
   const drawn = useMemo(
     () =>

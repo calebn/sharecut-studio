@@ -140,6 +140,24 @@ describe("ScriptHost statuses", () => {
     expect(onTranscribe).toHaveBeenCalledOnce();
   });
 
+  it("shows a Script asked for from another stage at once when there are no words, not later", () => {
+    seedScript({ utterances: [] });
+    useDawStore.setState({
+      stage: "edit",
+      scriptFocus: false,
+      scriptYields: true,
+      pendingScriptShow: true,
+    });
+    render(<ScriptHost />);
+    expect(useDawStore.getState()).toMatchObject({
+      scriptFocus: true,
+      pendingScriptShow: false,
+    });
+    act(() => useDawStore.getState().setScriptFocus(false));
+    act(() => seedScript());
+    expect(useDawStore.getState().scriptFocus).toBe(false);
+  });
+
   it("shows Transcribing over the words while the run reports no percent", () => {
     useDawStore.setState({ pipelineJob: transcribeRun() });
     render(<ScriptHost />);

@@ -23,6 +23,8 @@ export type LaneProps = {
   colorIndex: number;
   /** In px, held to 72 through 240. The host passes at least 104 on touch. */
   height?: number;
+  /** The least `height` drawn, 72 by default. The timeline lowers it for its shrunk lanes. */
+  floorPx?: number;
   /** Seconds at the lane's left edge. The ruler and the marker lane take the same `start`, `pxPerSecond` and `width`. */
   start: number;
   pxPerSecond: number;
@@ -53,6 +55,7 @@ export function Lane({
   name,
   colorIndex,
   height,
+  floorPx,
   start,
   pxPerSecond,
   width,
@@ -79,7 +82,7 @@ export function Lane({
       style={
         {
           "--sys-lane-color": presenceColorVar(colorIndex),
-          "--sys-lane-height": px(clampLaneHeight(height)),
+          "--sys-lane-height": px(clampLaneHeight(height, floorPx)),
           "--sys-lane-width": px(width),
         } as CSSProperties
       }

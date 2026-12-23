@@ -69,6 +69,8 @@ export function requestInlineEdit(
   const word = findTranscriptWord(s.project!, trackId, wordIndex, sourceId);
   if (!word || wordSeekSec(word) == null)
     return { status: "disabled", reason: "Word is not timed" };
+  // The field opens inside the Script.
+  s.showScript();
   s.setTranscriptInlineEditRequest({
     projectPath: s.projectPath,
     trackId,

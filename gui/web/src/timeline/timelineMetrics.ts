@@ -22,6 +22,7 @@ import {
   MARKER_LANE_HEIGHT,
   MAX_FIT_LANE_HEIGHT,
   markerRowHeight,
+  SHRUNK_LANE_MIN_PX,
 } from "../utils/layout";
 import type { ClippingFlag } from "./clippingFlags";
 
@@ -126,14 +127,14 @@ export function fitLaneHeight(available: number, trackCount: number): number {
  * How lanes size for the input and screen. A mouse or pen gets the plain
  * floor; touch keeps 104 px lanes so the track details and clip-light targets
  * stay apart; a short touch screen (a phone held sideways, #1077) uses the
- * compact lane, `floorPx` ({@link shortTouchFloorPx}), so three or more fit.
+ * compact lane, `floorPx` ({@link shortTouchFit}), so three or more fit.
  * The compact lane ignores the stage height, so a sheet that opens or closes
- * never resizes the lanes under a finger.
+ * never resizes the lanes under a finger; only {@link shrunkShortLane} does.
  */
 export type LaneFit =
   | { kind: "pointer" }
   | { kind: "touch" }
-  | { kind: "touchShort"; floorPx: number };
+  | { kind: "touchShort"; floorPx: number; minPx: number };
 
 /** The 2.75rem identity chip plus its 0.5rem meter row, in rem. */
 const SHORT_TOUCH_FLOOR_REM = 3.25;
@@ -144,6 +145,41 @@ const SHORT_TOUCH_FLOOR_REM = 3.25;
  */
 export function shortTouchFloorPx(rootFontPx: number): number {
   return Math.max(LANE_HEIGHT, Math.ceil(rootFontPx * SHORT_TOUCH_FLOOR_REM));
+}
+
+/** The short touch {@link LaneFit}: its floor, and the least a lane shrinks to. */
+export function shortTouchFit(
+  rootFontPx: number,
+): Extract<LaneFit, { kind: "touchShort" }> {
+  return {
+    kind: "touchShort",
+    floorPx: shortTouchFloorPx(rootFontPx),
+    minPx: Math.max(
+      SHRUNK_LANE_MIN_PX,
+      Math.ceil(rootFontPx * SHORT_TOUCH_FLOOR_REM),
+    ),
+  };
+}
+
+/** Lanes under the floor, `minPx` at the least, when only that shows every track whole. */
+export function shrunkShortLane(input: {
+  spacePx: number;
+  headerSparePx: number;
+  trackCount: number;
+  floorPx: number;
+  minPx: number;
+}): { lanePx: number; headerTrimPx: number } | null {
+  const { spacePx, headerSparePx, trackCount, floorPx, minPx } = input;
+  // One track keeps the plain floor: the Script is not given up for it.
+  if (minPx >= floorPx || trackCount < 2) return null;
+  if (floorPx * trackCount <= spacePx) return null;
+  for (const headerTrimPx of [0, headerSparePx]) {
+    const each = Math.floor((spacePx + headerTrimPx) / trackCount);
+    if (each >= minPx) {
+      return { lanePx: Math.min(each, floorPx), headerTrimPx };
+    }
+  }
+  return null;
 }
 
 /**

@@ -71,6 +71,7 @@ export function ScriptHost({
   const projectEpoch = useDawStore((s) => s.projectEpoch);
   const stage = useDawStore((s) => s.stage);
   const pendingEditWordReveal = useDawStore((s) => s.pendingEditWordReveal);
+  const pendingScriptShow = useDawStore((s) => s.pendingScriptShow);
   const guestMode = useDawStore((s) => s.guestMode);
   const capabilities = useDawStore((s) => s.shareCapabilities);
   const frozenReview = useDawStore((s) => s.frozenReview);
@@ -121,10 +122,21 @@ export function ScriptHost({
     revealOwed,
   });
   const { scrollTo } = win;
+  // Asked for from another stage: the timeline has measured by now, so a
+  // yielding Script opens in Script focus before any reveal scrolls it. Only
+  // loading words defer it; an empty Script must not open itself much later.
+  useEffect(() => {
+    if (!pendingScriptShow || stage !== "edit" || derived.kind === "loading")
+      return;
+    const store = useDawStore.getState();
+    store.setPendingScriptShow(false);
+    store.showScript();
+  }, [pendingScriptShow, derived.kind, stage]);
   useEffect(() => {
     const request = pendingEditWordReveal;
     if (
       request === null ||
+      pendingScriptShow ||
       stage !== "edit" ||
       !ready ||
       loading === true ||
@@ -151,6 +163,7 @@ export function ScriptHost({
     loading,
     model,
     pendingEditWordReveal,
+    pendingScriptShow,
     projectEpoch,
     projectPath,
     ready,
