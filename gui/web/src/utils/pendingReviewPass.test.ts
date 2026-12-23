@@ -7,6 +7,7 @@ import {
 import { useDawStore } from "../state/dawStore";
 import { minimalProject, pendingEditView } from "../test/fixtures";
 import {
+  bulkReviewHeldMessage,
   capturePendingReview,
   finishPendingReview,
   heldReasonText,
@@ -158,5 +159,39 @@ describe("heldReasonText", () => {
       "It has a word we're not sure of. Check the word first, then cut.",
     );
     expect(heldReasonText("other")).toBe("other");
+  });
+});
+
+describe("a held de-bleed that started a job", () => {
+  const running = {
+    id: "cmd_1",
+    label: "Remove bleed",
+    reason: "Removing bleed in the background",
+    code: "running",
+  };
+  const started = "Removing bleed in the background. You can keep working.";
+
+  it("is not reported as held", () => {
+    expect(bulkReviewHeldMessage(0, [running])).toBe(started);
+    expect(bulkReviewHeldMessage(2, [running])).toBe(
+      `Applied 2 pending edits. ${started}`,
+    );
+    expect(
+      pendingReviewFeedback("approve", {
+        queued: false,
+        count: 0,
+        historyHead: null,
+        held: [running],
+      }),
+    ).toEqual({ message: started, undo: null });
+  });
+
+  it("is named after the cuts that stayed held", () => {
+    expect(
+      bulkReviewHeldMessage(1, [
+        { id: "e2", label: "Dani's cut", reason: "x" },
+        running,
+      ]),
+    ).toBe(`Applied 1, held 1. Dani's cut is held: x. ${started}`);
   });
 });

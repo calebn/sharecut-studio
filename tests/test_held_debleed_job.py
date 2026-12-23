@@ -206,6 +206,10 @@ def test_the_click_returns_at_once_and_the_job_lands_one_credited_step(
     assert (job.status, job.message) == ("ok", "Removed bleed")
     assert (_steps(svc), _pending(svc), _debled(svc)) == (steps + 1, [], True)
     assert svc.ws.project.history.entries[-1].author == "agent:claude-code"
+    assert job.result is not None
+    assert job.result["history_head_id"] == svc.ws.project.history.head_id()
+    changed = sum(t.debleed is not None for t in svc.ws.project.tracks)
+    assert job.result["debleed_tracks"] == changed
     rows = journal(svc, seq)
     (row,) = [r for r in rows if r["type"] == "DebleedTracks"]
     assert row["causation_id"] == "click"
@@ -562,6 +566,23 @@ def test_a_host_switch_during_the_run_wins_over_the_approved_one(
     assert (job.status, job.error_code) == ("error", "pending_edit_changed")
     assert _pending(svc) == [item]
     assert svc.ws.project.track_by_id("guest").debleed_disabled is asked
+
+
+def test_a_disable_is_named_as_turning_bleed_removal_off(
+    svc: DocumentSyncService, jobs: jobs_manager.JobManager, prepare: Prepare
+) -> None:
+    item = _hold(svc, "SetTrackDebleed", track_id="guest", enabled=False)
+
+    reply = host_reply(svc, "ApproveEdits", ids=[item], command_id="click")
+    assert [h["code"] for h in reply["review_result"]["held"]] == ["running"]
+    result = reply["command"]["payload"]["result"]
+
+    assert result["held"][0]["reason"] == "Turning off bleed removal in the background"
+    job = _finish(jobs, prepare)
+    assert (job.label, job.message) == (
+        "Turn off bleed removal",
+        "Turned off bleed removal",
+    )
 
 
 def test_one_click_applies_the_other_items_and_runs_one_debleed_at_a_time(

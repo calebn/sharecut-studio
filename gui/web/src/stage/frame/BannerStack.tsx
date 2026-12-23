@@ -1,4 +1,5 @@
 import { useDawStore } from "../../state/dawStore";
+import { DebleedJobAlert } from "./DebleedJobAlert";
 import { FrameAlertSlot } from "./FrameAlerts";
 import { HistoryPreviewBanner } from "./HistoryPreviewBanner";
 import { JobModelBanner } from "./JobModelBanner";
@@ -15,6 +16,7 @@ export function BannerStack({ guestShare = false }: { guestShare?: boolean }) {
       {guestShare || historyOpen ? null : <HistoryPreviewBanner />}
       <OfflineAttentionAnnouncer />
       <JobModelBanner guestShare={guestShare} />
+      {guestShare ? null : <DebleedJobAlert />}
       <KitOfferNotice guestShare={guestShare} />
       <SegmentDriftNotice guestShare={guestShare} />
     </>

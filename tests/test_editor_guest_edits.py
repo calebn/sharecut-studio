@@ -305,7 +305,7 @@ def test_editor_approve_reply_lists_the_ids_it_approved(world):
     assert approved.json()["review_result"] == {"count": 1, "held": [], "approved_ids": ids}
 
 
-def test_host_reply_has_the_same_review_result(world):
+def test_host_reply_has_the_same_review_result_and_keeps_the_hold_code(world):
     ids = _stage_cut_then_move_its_audio(world)
     approved = world.host("ApproveEdits", {"ids": ids, "hold_blocked": True})
     assert approved.status_code == 200, approved.text
@@ -316,6 +316,7 @@ def test_host_reply_has_the_same_review_result(world):
                 "id": ids[0],
                 "label": "reference's cut at 0:02.5",
                 "reason": "the selected audio no longer has one complete, continuous placement",
+                "code": "source_geometry",
             }
         ],
         "approved_ids": [],

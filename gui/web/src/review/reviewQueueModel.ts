@@ -41,6 +41,7 @@ export type ReviewItem = {
   pickup?: { kind: "insert" | "replace"; number: number };
   /** The server will not apply it yet. */
   blocked?: boolean;
+  running?: boolean;
   /** Only the host can settle it, so a guest sees it held with no verb. */
   hostOnly?: boolean;
   suggested?: "cut" | "shorten" | "lower" | "leave";
@@ -82,8 +83,8 @@ function agentBatches(items: readonly ReviewItem[]): ReviewGroup["byAgent"] {
     string,
     { slug: string; name: string; ids: string[] }
   >();
-  for (const { agent, id } of items) {
-    if (agent) {
+  for (const { agent, id, running } of items) {
+    if (agent && !running) {
       const batch = bySlug.get(agent.slug) ?? { ...agent, ids: [] };
       bySlug.set(agent.slug, { ...batch, ids: [...batch.ids, id] });
     }
@@ -162,6 +163,7 @@ function bulkEligible(item: ReviewItem): boolean {
     QUEUE_KIND[item.kind].bulk &&
     !item.unsure &&
     !item.blocked &&
+    !item.running &&
     itemVerb(item) !== "keep" &&
     itemVerb(item) !== "lower" &&
     !isDecided(item)
@@ -215,6 +217,7 @@ export function groupQueue(items: readonly ReviewItem[]): ReviewGroup[] {
               (i) =>
                 !eligible.includes(i) &&
                 !i.hostOnly &&
+                !i.running &&
                 itemVerb(i) !== "keep" &&
                 itemVerb(i) !== "lower",
             ).length

@@ -10,6 +10,7 @@ import type {
   PendingEditView,
   Selection,
 } from "../types/project";
+import { codedCopy, RUNNING_HELD_CODE, runningToast } from "./debleedCopy";
 import { PENDING_REVIEW_QUEUED_MESSAGE } from "./pendingEditLabels";
 
 export type BulkReviewAction = "approve" | "reject";
@@ -30,7 +31,12 @@ function bulkReviewDoneMessage(
 }
 
 /** A cut Approve all left pending, with the reason the list shows. */
-export type HeldCut = Readonly<{ id: string; label: string; reason: string }>;
+export type HeldCut = Readonly<{
+  id: string;
+  label: string;
+  reason: string;
+  code?: string;
+}>;
 
 export type ReviewOutcome = Readonly<
   | { queued: true; count: null; historyHead: null; held?: readonly HeldCut[] }
@@ -52,17 +58,25 @@ export const heldReasonText = (reason: string) =>
 /** "Applied 80, held 6" with the first two held cuts named; the rest stay in the list. */
 export function bulkReviewHeldMessage(
   count: number,
-  held: readonly HeldCut[],
+  all: readonly HeldCut[],
 ): string {
+  const running = all.find((h) => h.code === RUNNING_HELD_CODE);
+  const held = all.filter((h) => h.code !== RUNNING_HELD_CODE);
+  const started = running ? runningToast(running.reason) : "";
+  if (running && held.length === 0)
+    return count ? `Applied ${pendingEdits(count)}. ${started}` : started;
   const named = held
     .slice(0, 2)
     .map((h) =>
-      `${h.label} is held: ${heldReasonText(h.reason)}`.replace(/\.?$/, "."),
+      `${h.label} is held: ${codedCopy(h.code) ?? heldReasonText(h.reason)}`.replace(
+        /\.?$/,
+        ".",
+      ),
     )
     .join(" ");
   const more =
     held.length > 2 ? ` ${held.length - 2} more are held in the list.` : "";
-  return `Applied ${count}, held ${held.length}. ${named}${more}`;
+  return `Applied ${count}, held ${held.length}. ${named}${more}${started && ` ${started}`}`;
 }
 
 export type PendingReviewCapture = Readonly<{
@@ -142,6 +156,12 @@ export function pendingReviewFeedback(
 } | null {
   if (outcome.queued)
     return { message: PENDING_REVIEW_QUEUED_MESSAGE, undo: null };
+  const started = outcome.held?.some((h) => h.code === RUNNING_HELD_CODE);
+  if (action === "approve" && outcome.count === 0 && started)
+    return {
+      message: bulkReviewHeldMessage(0, outcome.held ?? []),
+      undo: null,
+    };
   return outcome.count === 0
     ? {
         message:

@@ -52,6 +52,7 @@ class _ReviewHeld(TypedDict):
     id: str
     label: str
     reason: str
+    code: NotRequired[str]
 
 
 class _ReviewResult(TypedDict):
@@ -85,7 +86,10 @@ def _review_reply_facts(command_type: str, result: object, audience: str) -> Rev
         if guest:
             reason = guest_hold_reason(str(row.get("code") or ""), reason)
             label = plain_label(label)
-        held.append({"id": str(row["id"]), "label": label, "reason": reason})
+        kept: _ReviewHeld = {"id": str(row["id"]), "label": label, "reason": reason}
+        if not guest and row.get("code"):
+            kept["code"] = str(row["code"])
+        held.append(kept)
     review: _ReviewResult = {"count": count, "held": held}
     if "approved_ids" in result:
         review["approved_ids"] = [str(i) for i in result["approved_ids"]]

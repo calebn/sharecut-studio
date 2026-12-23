@@ -89,6 +89,7 @@ export type DecisionCardProps = {
   thread?: ReactNode;
   /** A replace pickup with several takes: which one Accept places. */
   takes?: TakeSwitcherProps;
+  running?: boolean;
   /** Replaces the primary while a gate holds the verb back. */
   prompt?: ActionPromptProps;
   /** A guest sees the change, hears it and comments, and cannot decide it. */
@@ -280,6 +281,7 @@ export function DecisionCard(props: DecisionCardProps) {
     comment,
     thread,
     takes,
+    running = false,
     prompt,
     readOnly = false,
     canEdit,
@@ -310,7 +312,7 @@ export function DecisionCard(props: DecisionCardProps) {
   const holdVerb =
     unsure !== undefined && kind !== "unsure-word" && !unsure.resolved;
   const verbReason = holdVerb ? "Check the unsure word first." : verbDisabled;
-  const verbHeld = holdVerb || verbDisabled !== undefined;
+  const verbHeld = running || holdVerb || verbDisabled !== undefined;
   const openInEditDisabledReason =
     !readOnly && kind === "unsure-word"
       ? unavailableReason(unsure?.disabledReason)
@@ -542,7 +544,7 @@ export function DecisionCard(props: DecisionCardProps) {
           readOnly={readOnly}
           canEdit={canEdit}
           showOpenInEdit={!compact}
-          promptOpen={prompt !== undefined}
+          promptOpen={running || prompt !== undefined}
           keepLabel={keepLabel ?? meta.keepLabel}
           keepDisabledReason={keepDisabled}
           center={abInBar ? ab : undefined}

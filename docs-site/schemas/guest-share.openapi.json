@@ -5631,6 +5631,17 @@
       "DocumentReviewHeldResponse": {
         "description": "One held edit reported in ``ApproveEdits`` / ``RejectEdits`` replies.",
         "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
           "id": {
             "title": "Id",
             "type": "string"

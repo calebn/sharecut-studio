@@ -1,0 +1,255 @@
+import { act, render, renderHook, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { cancelPipelineRun } from "../../api";
+import { useAutoRefreshMix } from "../../hooks/useAutoRefreshMix";
+import { useDebleedJobFeedback } from "../../hooks/useDebleedJob";
+import { ReviewStage } from "../../review/ReviewStage";
+import { useDawStore } from "../../state/dawStore";
+import { holdMixForApproval, resetDebleedRuns } from "../../state/debleedRuns";
+import { resetFeedbackRepeatForTests } from "../../state/uiSlice";
+import {
+  minimalProject,
+  pendingEditView,
+  sampleTrack,
+} from "../../test/fixtures";
+import { stubViewportShell } from "../../test/viewportShell";
+import type { PipelineJobSnapshot } from "../../types/pipeline";
+import { useReviewQueue } from "./useReviewQueue";
+
+const wire = vi.hoisted(() => ({
+  approve: vi.fn(),
+  command: vi.fn(),
+  reject: vi.fn(),
+}));
+vi.mock("../../services/offlineQueue/offlineAttention", () => ({
+  useOfflineAttention: () => ({
+    pending: 0,
+    conflicts: [],
+    recoverySelection: null,
+    status: "ready",
+    loaded: true,
+    settling: false,
+  }),
+  dismissAllConflicts: vi.fn(),
+  refreshOfflineAttention: vi.fn(),
+}));
+vi.mock("../../api", async (original) => ({
+  ...(await original<typeof import("../../api")>()),
+  loadTranscriptCheck: vi.fn().mockRejectedValue(new Error("no check")),
+  approveEdits: wire.approve,
+  rejectEdits: wire.reject,
+  cancelPipelineRun: vi.fn().mockResolvedValue({}),
+}));
+vi.mock("../../commands/pointer", async (original) => ({
+  ...(await original<typeof import("../../commands/pointer")>()),
+  executePointerCommand: wire.command,
+}));
+
+const PATH = "/tmp/debleed.json";
+const SUMMARY = "Remove bleed from the dialogue tracks";
+
+const job = (over: Partial<PipelineJobSnapshot> = {}): PipelineJobSnapshot => ({
+  id: "job-1",
+  item_id: "cmd_1",
+  kind: "debleed",
+  label: "Remove bleed",
+  project_path: PATH,
+  from_step: null,
+  only_step: null,
+  status: "running",
+  current: 2,
+  total: 5,
+  message: "Removing bleed",
+  error: null,
+  elapsed_sec: 3,
+  steps: [],
+  ...over,
+});
+
+const item = pendingEditView({
+  id: "cmd_1",
+  type: "command",
+  kind: "proposal",
+  command_type: "DebleedTracks",
+  author: "agent:claude-code",
+  label: SUMMARY,
+  track_id: "",
+});
+
+function App() {
+  useDebleedJobFeedback();
+  const queue = useReviewQueue();
+  return <ReviewStage {...queue.stageProps} />;
+}
+
+const setJob = (next: PipelineJobSnapshot) =>
+  act(async () => useDawStore.getState().setActivityJob(next));
+const toast = () => useDawStore.getState().feedbackToast?.message;
+const card = () => screen.getByRole("article");
+const button = (name: string | RegExp) =>
+  screen.queryByRole("button", { name });
+
+async function open(refusal?: { code: string; reason: string }) {
+  wire.approve.mockResolvedValue({
+    queued: false,
+    count: 0,
+    historyHead: "h9",
+    held: [{ id: "cmd_1", label: SUMMARY, ...refusal }],
+  });
+  render(<App />);
+  await act(async () => {});
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  resetDebleedRuns();
+  resetFeedbackRepeatForTests();
+  stubViewportShell("desktop");
+  useDawStore.getState().hydrate(
+    PATH,
+    minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      pending_edits: [item],
+    }),
+  );
+  useDawStore.setState({ feedbackToast: null, activityJob: null });
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("says bleed removal runs in the background and keeps Approve usable", async () => {
+  await open({ code: "running", reason: "Removing bleed in the background" });
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(toast()).toBe(
+    "Removing bleed in the background. You can keep working.",
+  );
+  expect(useDawStore.getState().feedbackToast?.undo).toBeNull();
+  expect(card().textContent).not.toContain("in the background");
+  expect(button("Approve")).toBeEnabled();
+});
+
+it("shows progress and Stop on a running item and refuses Reject", async () => {
+  await open();
+  await setJob(job());
+  expect(card().textContent).toContain("Removing bleed");
+  expect(screen.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "40",
+  );
+  expect(button("Approve")).toBeNull();
+  expect(button(/^Approve/)).toBeNull();
+  expect(button("Reject")).toBeDisabled();
+  expect(button("Reject")).toHaveAttribute("title", "Stop it first");
+  await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+  expect(cancelPipelineRun).toHaveBeenCalledWith("job-1");
+});
+
+it.each([
+  ["cancelled", null, null, "Bleed removal stopped. Approve again to redo it."],
+  [
+    "error",
+    "debleed_stale",
+    "stale",
+    "The recordings or transcript changed while bleed was being removed. Approve again to redo it.",
+  ],
+  [
+    "error",
+    null,
+    "boom",
+    "Bleed removal failed. Nothing changed. Approve again to retry.",
+  ],
+] as const)(
+  "returns a %s job's card to normal with the reason",
+  async (status, error_code, error, reason) => {
+    await open();
+    await setJob(job());
+    await setJob(job({ status, error_code, error, message: error }));
+    expect(card().textContent).toContain(reason);
+    expect(button("Approve")).toBeEnabled();
+    expect(button("Stop")).toBeNull();
+    expect(toast()).toBe(reason);
+    await setJob(job({ id: "other", kind: "render_preview", item_id: "" }));
+    expect(card().textContent).toContain(reason);
+  },
+);
+
+it.each([
+  "job_slot_busy",
+  "project_busy",
+  "pending_edit_changed",
+  "debleed_stale",
+  "debleed_failed",
+  "replay_not_applied",
+  "approval_files_unreadable",
+])("shows copy for a %s refusal and leaves Approve enabled", async (code) => {
+  await open({ code, reason: "raw server words" });
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(card().textContent).not.toContain("raw server words");
+  expect(button("Approve")).toBeEnabled();
+});
+
+it("does not announce a job that had already finished when the page opened", async () => {
+  await open();
+  await setJob(job({ status: "error", error_code: "debleed_stale" }));
+  expect(card().textContent).toContain("Approve again to redo it");
+  expect(toast()).toBeUndefined();
+});
+
+it("holds the automatic mix rebuild while an approval is being sent", async () => {
+  wire.command.mockResolvedValue({ status: "ok" });
+  useDawStore.getState().hydrate(
+    PATH,
+    minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      meta: { workspace: "/tmp", hydration: {} },
+    } as never),
+  );
+  const release = holdMixForApproval();
+  renderHook(() => useAutoRefreshMix(true));
+  await act(async () => {});
+  const held = wire.command.mock.calls.length;
+  await act(async () => release());
+  expect(held).toBe(0);
+  expect(wire.command).toHaveBeenCalledWith("render.refreshMix", {
+    auto: true,
+  });
+});
+
+it.each([
+  ["Removed bleed", 2, "Bleed removed on 2 tracks"],
+  ["Removed bleed", 1, "Bleed removed on 1 track"],
+  ["Turned on bleed removal", 1, "Turned on bleed removal"],
+  ["Turned off bleed removal", 1, "Turned off bleed removal"],
+])("toasts a finished job (%s) with Undo", async (message, count, said) => {
+  await open();
+  await setJob(job());
+  await setJob(
+    job({
+      status: "ok",
+      message,
+      result: { debleed_tracks: count, history_head_id: "h2" },
+    }),
+  );
+  expect(toast()).toBe(said);
+  expect(useDawStore.getState().feedbackToast?.undo).toBe("h2");
+});
+
+it("names a running disable as turning bleed removal off", async () => {
+  await open();
+  await setJob(job({ label: "Turn off bleed removal" }));
+  expect(card().textContent).toContain("Turning off bleed removal");
+});
+
+it("ignores the reject key while the item runs", async () => {
+  wire.reject.mockResolvedValue({ queued: false, count: 1, historyHead: null });
+  await open();
+  await setJob(job());
+  await userEvent.click(screen.getByRole("button", { name: /Remove bleed/ }));
+  await userEvent.keyboard("x");
+  expect(wire.reject).not.toHaveBeenCalled();
+  await setJob(job({ status: "cancelled" }));
+  await userEvent.click(screen.getByRole("button", { name: /Remove bleed/ }));
+  await userEvent.keyboard("x");
+  expect(wire.reject).toHaveBeenCalledWith(PATH, ["cmd_1"]);
+});

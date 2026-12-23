@@ -5,6 +5,7 @@ import { hasPendingMixEdit, subscribeMixLanes } from "../commands/trackMix";
 import type { ExecuteResult } from "../commands/types";
 import { canRefreshMix } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import { useApprovalHeld } from "../state/debleedRuns";
 import { useDocumentBusy } from "../state/useDocumentBusy";
 import { isPipelineSlotBusy } from "../utils/pipeline";
 import { projectHasSourceAudio } from "../utils/projectMedia";
@@ -80,7 +81,8 @@ export function useAutoRefreshMix(enabled: boolean): void {
   );
   const documentBusy = useDocumentBusy(projectPath);
   const mixEditPending = useMixEditPending();
-  const gated = documentBusy || mixEditPending;
+  const approving = useApprovalHeld();
+  const gated = documentBusy || mixEditPending || approving;
   const cancelledJob = useDawStore((s) => s.renderPreviewCancelledJob);
   const paused = useAutoMixPaused();
   const [recheck, setRecheck] = useState(0);

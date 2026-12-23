@@ -246,6 +246,7 @@ export function ReviewStage({
       item !== undefined &&
       !item.result &&
       !item.blocked &&
+      !item.running &&
       !(
         item.kind === "unsure-word" &&
         isUnavailable(content(item).card.unsure?.disabledReason)
@@ -304,6 +305,7 @@ export function ReviewStage({
         (i) =>
           i.id === id &&
           !i.result &&
+          !i.running &&
           !i.transcript &&
           i.kind !== "unsure-word" &&
           i.kind !== "comment",

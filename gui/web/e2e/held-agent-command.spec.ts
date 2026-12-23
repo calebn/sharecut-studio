@@ -1,8 +1,11 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
+import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { createRelocatedE2eProject } from "./liveProject";
 import { withShareableProject } from "./shareableProject";
-import { openPanel, openProject } from "./stageNav";
+import { goToStage, openPanel, openProject } from "./stageNav";
 
 const CLIP = "clip_53f0f87f";
 const SUMMARY = "Move the reference clip to 5 s";
@@ -109,5 +112,113 @@ test("Reject drops a held agent command and changes nothing else", async ({
     },
     undefined,
     heldProject,
+  );
+});
+
+const DEBLEED = "Remove bleed from the dialogue tracks";
+
+function heldDebleed(prefix: string) {
+  const copy = heldProject(prefix);
+  const data = saved(copy.projectPath);
+  const item = data.editorial.edit_decisions[0];
+  item.reason = DEBLEED;
+  item.command_proposal = {
+    ...item.command_proposal,
+    command_type: "DebleedTracks",
+    payload: { force: false },
+    proposed_command_id: "held-debleed",
+    summary: DEBLEED,
+  };
+  fs.writeFileSync(copy.projectPath, `${JSON.stringify(data, null, 2)}\n`);
+  return copy;
+}
+
+const HOLD_LOCK =
+  "import fcntl,sys; f=open(sys.argv[1],'w'); fcntl.flock(f,fcntl.LOCK_EX); print('held',flush=True); sys.stdin.read()";
+
+async function holdRenderLock(projectPath: string) {
+  const artifacts = path.join(path.dirname(projectPath), "artifacts");
+  fs.mkdirSync(artifacts, { recursive: true });
+  const holder = spawn("python3", [
+    "-c",
+    HOLD_LOCK,
+    path.join(artifacts, "render.lock"),
+  ]);
+  await once(holder.stdout, "data");
+  return () => holder.stdin.end();
+}
+
+async function approveDebleed(page: Page, projectPath: string) {
+  await openQueue(page, projectPath);
+  await page.locator(".sys-queue-main", { hasText: DEBLEED }).click();
+  const stage = page.locator(".rv-stage");
+  await stage.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(stage.getByRole("button", { name: "Stop" })).toBeVisible();
+  return stage;
+}
+
+test("an approved de-bleed runs in the background and then leaves the queue", async ({
+  page,
+}) => {
+  await withShareableProject(
+    async (projectPath) => {
+      const release = await holdRenderLock(projectPath);
+      const stage = await approveDebleed(page, projectPath);
+      await expect(
+        page
+          .getByText("Removing bleed in the background. You can keep working.")
+          .first(),
+      ).toBeVisible();
+      await expect(
+        stage.getByRole("button", { name: /Reject/ }),
+      ).toBeDisabled();
+      await expect(
+        stage.getByRole("button", { name: /Reject/ }),
+      ).toHaveAttribute("title", "Stop it first");
+      await expect(
+        stage.getByRole("button", { name: "Approve", exact: true }),
+      ).toHaveCount(0);
+
+      await goToStage(page, "edit");
+      const indicator = page.getByRole("button", {
+        name: "Stop bleed removal",
+      });
+      await expect(indicator).toBeVisible();
+      release();
+      await expect(indicator).toHaveCount(0, { timeout: 60_000 });
+      await expect(page.getByText(/^Bleed removed/).first()).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Undo", exact: true }).first(),
+      ).toBeVisible();
+      await expect
+        .poll(() => saved(projectPath).editorial.edit_decisions)
+        .toEqual([]);
+    },
+    undefined,
+    heldDebleed,
+  );
+});
+
+test("Stop returns a running de-bleed to the queue with the reason", async ({
+  page,
+}) => {
+  await withShareableProject(
+    async (projectPath) => {
+      const release = await holdRenderLock(projectPath);
+      const stage = await approveDebleed(page, projectPath);
+      await stage.getByRole("button", { name: "Stop" }).click();
+      await expect(stage).toContainText(
+        "Bleed removal stopped. Approve again to redo it.",
+        { timeout: 60_000 },
+      );
+      await expect(
+        stage.getByRole("button", { name: "Approve", exact: true }),
+      ).toBeEnabled();
+      await expect(stage.getByRole("button", { name: /Reject/ })).toBeEnabled();
+      expect(saved(projectPath).editorial.edit_decisions).toHaveLength(1);
+      release();
+    },
+    undefined,
+    heldDebleed,
   );
 });

@@ -44,6 +44,7 @@ function heldOf(review: unknown): HeldCut[] {
               typeof row.reason === "string" && row.reason !== ""
                 ? row.reason
                 : UNDESCRIBED_HOLD,
+            ...(typeof row.code === "string" ? { code: row.code } : {}),
           },
         ]
       : [],
