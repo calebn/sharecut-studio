@@ -24,6 +24,7 @@ from podcast_mcp.services.media import (
     export_video_handoff,
     plan_project_social_clip,
     plan_project_video_export,
+    restore_freed,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.redact import mentions_host_path
@@ -336,6 +337,8 @@ def video_export_handoff(
 ) -> VideoHandoffExportResponse:
     ws = _require_video_workspace(request, path)
     workspace = ws.path.parent
+    if body.master_audio_path is None:
+        restore_freed(ws, wait=False)
     result = _call(
         lambda: export_video_handoff(
             ws,

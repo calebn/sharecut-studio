@@ -11,6 +11,8 @@ import pytest
 from fastapi.testclient import TestClient
 from tests.test_storage_release import _release, _remote, _sync
 from tests.test_storage_restore import KEY_ID, SECRET, MemStore
+from tests.test_video_export_master import _PROBE, _Muxed
+from tests.test_video_export_master import episode as episode  # the fixture
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
@@ -28,11 +30,14 @@ from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.services.media import (
+    SocialClipRequest,
     SourceRestoringError,
+    VideoExportRequest,
     restore_freed,
     storage_release,
     storage_restore,
     storage_sync,
+    video_render,
 )
 from podcast_mcp.services.media.storage_profiles import ByoCredentials, ByoProfile, ByoProfileStore
 from podcast_mcp.util.coded_error import CodedError
@@ -726,3 +731,56 @@ def test_a_request_behind_another_job_is_not_given_that_job_to_cancel(
     assert reply.status_code == 503, reply.text
     assert reply.headers["Retry-After"] == "2"
     assert JOB_HEADER not in reply.headers
+
+
+@pytest.fixture
+def freed_video(
+    episode: ProjectWorkspace,
+    host: ByoProfileStore,
+    store: MemStore,
+    profiles: ByoProfileStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Path:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    monkeypatch.setattr(video_render, "_default_runner", _Muxed(episode))
+    monkeypatch.setattr(video_render, "probe_video_encoder_tier", lambda _engine: _PROBE)
+    made = load_project(episode.path)
+    made.storage = ProjectStorage(
+        mode=ProjectStorageMode.HYBRID, target=StorageTarget.BYO, byo_profile="studio"
+    )
+    save_project(made, episode.path)
+    _sync(episode.path, profiles, store)
+    assert _release(episode.path, profiles, store).wire()["released"] == 1
+    return episode.path
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [VideoExportRequest(), VideoExportRequest(clip=SocialClipRequest("best", 1.0, 3.0))],
+    ids=["episode", "social clip"],
+)
+def test_a_video_export_job_restores_the_freed_original_first(
+    request_: VideoExportRequest, freed_video: Path, store: MemStore
+) -> None:
+    manager = shared_job_manager()
+
+    job = manager.start_video_export(freed_video, request_)
+    manager.wait(job, timeout=60)
+
+    assert job.status == "ok", job.message
+    assert len(store.downloads) == 1
+    assert (freed_video.parent / "raw" / "lead.wav").is_file()
+
+
+def test_the_video_handoff_route_restores_the_freed_original_first(
+    freed_video: Path, store: MemStore
+) -> None:
+    url = "/api/video/export/handoff"
+    with TestClient(create_app(served_project=freed_video)) as client:
+        first = client.post(url, json={"fmt": "otio"})
+        _settle()
+        done = client.post(url, json={"fmt": "otio"})
+
+    assert first.headers.get("X-Sharecut-Error-Code") == "source_restoring", first.text
+    assert done.status_code == 200, done.text
+    assert len(store.downloads) == 1
