@@ -549,3 +549,116 @@ describe("videoUploadPacer", () => {
     });
   });
 });
+
+describe("videoUploadPacer retry scheduling", () => {
+  const boom = async () => {
+    throw new Error("boom");
+  };
+
+  it("uses a delayMs number as is and falls back to the backoff on null", async () => {
+    const fake = createFakeClock();
+    const pacer = createVideoUploadPacer({ clock: fake.clock });
+    const answers: (number | null)[] = [300_000, null];
+    const task = pacer.enqueue({
+      lane: "video",
+      retry: {
+        maxAttempts: 3,
+        baseBackoffMs: 1000,
+        maxBackoffMs: 2000,
+        delayMs: () => answers.shift() ?? null,
+      },
+      run: boom,
+    });
+    const failed = expect(task.promise).rejects.toThrow("boom");
+    await flushMicrotasks();
+    expect(fake.delaysScheduled()).toEqual([300_000]);
+    await fake.advanceBy(300_000);
+    expect(fake.delaysScheduled()).toEqual([2000]);
+    await fake.advanceBy(2000);
+    await failed;
+  });
+
+  it("gives a task with a kept seq its old place without moving the counter", async () => {
+    const pacer = createVideoUploadPacer({ initialPaused: true });
+    const order: string[] = [];
+    const enqueue = (id: string, seq?: number) =>
+      pacer.enqueue({
+        lane: "video",
+        id,
+        seq,
+        run: async () => {
+          order.push(id);
+        },
+      });
+    const first = enqueue("first");
+    const later = enqueue("later");
+    const kept = enqueue("kept", first.seq);
+    const next = enqueue("next");
+    expect(kept.seq).toBe(first.seq);
+    expect(next.seq).toBe(later.seq + 1);
+    pacer.setPaused(false);
+    await pacer.drain();
+    expect(order).toEqual(["first", "kept", "later", "next"]);
+  });
+
+  it("wakes matching retries in seq order, drops their timers and waits while offline", async () => {
+    const fake = createFakeClock();
+    const pacer = createVideoUploadPacer({ clock: fake.clock });
+    const runs: string[] = [];
+    const enqueue = (id: string, tag: string) => {
+      let failed = false;
+      return pacer.enqueue({
+        lane: "video",
+        id,
+        tag,
+        retry: { maxAttempts: 2, delayMs: () => 1000 },
+        run: async () => {
+          runs.push(id);
+          if (!failed) {
+            failed = true;
+            throw new Error("boom");
+          }
+        },
+      });
+    };
+    pacer.setPaused(true);
+    const a = enqueue("a", "video-segment");
+    const b = enqueue("b", "video-segment");
+    const other = enqueue("other", "else");
+    pacer.setPaused(false);
+    await flushMicrotasks(30);
+    expect(runs).toEqual(["a", "b", "other"]);
+    expect(fake.pendingCount()).toBe(3);
+
+    pacer.setOnline(false);
+    expect(pacer.wakeRetries("video-segment")).toBe(2);
+    expect(fake.pendingCount()).toBe(1);
+    expect(pacer.snapshot().queued.video).toBe(2);
+    await flushMicrotasks();
+    expect(runs).toHaveLength(3);
+
+    pacer.setOnline(true);
+    await Promise.all([a.promise, b.promise]);
+    expect(runs).toEqual(["a", "b", "other", "a", "b"]);
+    await fake.advanceBy(1000);
+    await other.promise;
+    expect(runs).toEqual(["a", "b", "other", "a", "b", "other"]);
+  });
+
+  it("retries without limit when maxAttempts is Infinity", async () => {
+    const fake = createFakeClock();
+    const pacer = createVideoUploadPacer({ clock: fake.clock });
+    let attempts = 0;
+    const task = pacer.enqueue({
+      lane: "video",
+      retry: { maxAttempts: Number.POSITIVE_INFINITY, delayMs: () => 1 },
+      run: async () => {
+        attempts += 1;
+        if (attempts < 20) throw new Error("boom");
+      },
+    });
+    for (let i = 0; i < 25; i += 1) await fake.advanceBy(1);
+    await task.promise;
+    expect(attempts).toBe(20);
+  });
+});

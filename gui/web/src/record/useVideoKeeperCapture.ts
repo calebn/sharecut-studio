@@ -36,8 +36,9 @@ import {
   type OwnedOpfsWriter,
   openOwnedOpfsWriterEntry,
   retireOwnedVideoWriter,
+  type SegmentOutcomeRecord,
   type SegmentUploadJob,
-  scheduleSegmentUploadPart,
+  scheduleSegmentUploadStep,
   type VideoKeeperStorageMode,
   type VideoRecoveryDescriptor,
   type VideoSegmentUploadHandler,
@@ -328,13 +329,11 @@ export function useVideoKeeperCapture(
   const startUploadJob = useCallback(
     (job: SegmentUploadJob) => {
       const pacer = ensurePacer();
-      const handler = uploadSegmentRef.current;
-      if (!pacer || !handler) return;
+      if (!pacer) return;
       const uploadEpoch = uploadEpochRef.current;
-      scheduleSegmentUploadPart({
+      scheduleSegmentUploadStep({
         job,
         pacer,
-        handler,
         isActive: () =>
           mountedRef.current && uploadEpochRef.current === uploadEpoch,
         activeTasks: activeUploadTasksRef.current,
@@ -366,14 +365,18 @@ export function useVideoKeeperCapture(
       targetWriter: VideoWriterSink,
       inFlightReads: Set<Promise<unknown>> | null,
       signal: AbortSignal,
+      record: SegmentOutcomeRecord | null,
     ) => {
-      if (signal.aborted || !uploadSegmentRef.current) return;
+      const handler = uploadSegmentRef.current;
+      if (signal.aborted || !handler) return;
       startUploadJob(
         createSegmentUploadJob({
           segment,
           writer: targetWriter,
           inFlightReads,
           signal,
+          handler,
+          record,
         }),
       );
     },
@@ -691,17 +694,22 @@ export function useVideoKeeperCapture(
 
   const retryFailedUploads = useCallback(() => {
     if (!enabled || !mountedRef.current) return;
-    const entries = Array.from(failedUploadsRef.current.values());
-    if (entries.length === 0) return;
-    failedUploadsRef.current.clear();
-    setUploadStats((prev) => ({
-      ...prev,
-      failedCount: 0,
-      lastUploadError: null,
-    }));
-    for (const job of entries) {
-      startUploadJob(job);
+    const entries = Array.from(failedUploadsRef.current.values()).filter(
+      (job) => !job.stopped,
+    );
+    if (entries.length > 0) {
+      for (const job of entries) failedUploadsRef.current.delete(job.key);
+      const left = failedUploadsRef.current.size;
+      setUploadStats((prev) => ({
+        ...prev,
+        failedCount: left,
+        lastUploadError: left === 0 ? null : prev.lastUploadError,
+      }));
+      for (const job of entries) {
+        startUploadJob(job);
+      }
     }
+    pacerRef.current?.wakeRetries("video-segment");
   }, [enabled, startUploadJob]);
 
   const recoverSegments = useCallback(

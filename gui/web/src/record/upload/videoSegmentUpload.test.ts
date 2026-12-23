@@ -1,0 +1,682 @@
+import { md5 } from "@noble/hashes/legacy.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { VideoPresignResponse } from "../../types/api.generated";
+import { ApiError } from "../../utils/apiError";
+import {
+  createVideoUploadPacer,
+  VideoUploadCancelledError,
+} from "../keeper/videoUploadPacer";
+import {
+  VideoAuthMissingError,
+  type VideoCompleteBody,
+  VideoPartRefusedError,
+  type VideoPresignBody,
+  type VideoTransport,
+} from "./videoHttp";
+import {
+  classifyVideoUploadFault,
+  createGuestVideoUploader,
+  type SegmentUpload,
+  type UploadFault,
+  type UploadSource,
+  VIDEO_STEP_RETRY,
+  VideoUploadFaultError,
+} from "./videoSegmentUpload";
+
+const PART = 16 * 1024 * 1024;
+const HOLD_MS = 5 * 60_000;
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const refused = (code: string | null, status: number, retryAfter?: number) =>
+  new ApiError("server text", code, status, null, null, retryAfter ?? null);
+
+const retry: UploadFault = { kind: "retry" };
+const hold = (
+  scope: "segment" | "take" | "room",
+  reason: "no_bucket" | "other" = "other",
+): UploadFault => ({ kind: "hold", scope, reason });
+const stop = (code: string): UploadFault => ({ kind: "stop", code });
+
+describe("classifyVideoUploadFault", () => {
+  it.each<[string, unknown, number, UploadFault]>([
+    ["network", new ApiError("x", "network_error"), 0, retry],
+    ["timeout", new DOMException("x", "TimeoutError"), 0, retry],
+    ["408", refused(null, 408), 0, retry],
+    ["425", refused(null, 425), 0, retry],
+    ["429", refused("rate_limited", 429), 0, retry],
+    ["503", refused("video_store_error", 503), 0, retry],
+    ["html 502", refused(null, 502), 0, retry],
+    ["bad json", new SyntaxError("x"), 0, retry],
+    ["unknown throw", new Error("x"), 0, retry],
+    ["parts missing", refused("video_parts_missing", 409), 1, retry],
+    ["upload gone", refused("video_upload_gone", 409), 2, retry],
+    ["object rejected", refused("video_object_rejected", 409), 1, retry],
+    ["put refused", new VideoPartRefusedError(403), 2, retry],
+    [
+      "third parts missing",
+      refused("video_parts_missing", 409),
+      3,
+      hold("segment"),
+    ],
+    ["third put refusal", new VideoPartRefusedError(400), 3, hold("segment")],
+    ["404", refused("record_room_not_found", 404), 0, hold("room")],
+    ["video disabled", refused("video_disabled", 403), 0, hold("room")],
+    ["unknown 403", refused("something", 403), 0, hold("room")],
+    ["consent", refused("record_consent_required", 403), 0, hold("take")],
+    [
+      "take discarded",
+      refused("take_discarded", 409),
+      0,
+      stop("take_discarded"),
+    ],
+    [
+      "conflict",
+      refused("video_segment_conflict", 409),
+      0,
+      stop("video_segment_conflict"),
+    ],
+    [
+      "attempts",
+      refused("video_attempts_exceeded", 409),
+      0,
+      stop("video_attempts_exceeded"),
+    ],
+    [
+      "too large",
+      refused("video_segment_too_large", 413),
+      0,
+      stop("video_segment_too_large"),
+    ],
+    ["quota", refused("video_quota_exceeded", 413), 0, hold("segment")],
+    ["no lease", new VideoAuthMissingError(), 0, hold("segment")],
+    ["400", refused("record_upload_refused", 400), 0, hold("segment")],
+    ["401", refused(null, 401), 0, hold("segment")],
+    ["422", refused(null, 422), 0, hold("segment")],
+    ["413 without code", refused(null, 413), 0, hold("segment")],
+    ["418", refused(null, 418), 0, hold("segment")],
+    ["unknown 409", refused("video_new_thing", 409), 0, hold("segment")],
+  ])("%s", (_name, error, refusals, fault) => {
+    expect(classifyVideoUploadFault(error, refusals)).toEqual(fault);
+  });
+
+  it("returns a fault error's own fault", () => {
+    const fault = hold("room", "no_bucket");
+    expect(
+      classifyVideoUploadFault(new VideoUploadFaultError(fault, 1), 9),
+    ).toEqual(fault);
+  });
+
+  it("retries a retry or a hold without limit, never a stop or a plain throw", () => {
+    const wait = new VideoUploadFaultError(hold("room"), 1234);
+    expect(VIDEO_STEP_RETRY.maxAttempts).toBe(Number.POSITIVE_INFINITY);
+    expect(VIDEO_STEP_RETRY.isRetryable?.(wait, 1)).toBe(true);
+    expect(VIDEO_STEP_RETRY.delayMs?.(wait, 1)).toBe(1234);
+    expect(
+      VIDEO_STEP_RETRY.isRetryable?.(
+        new VideoUploadFaultError(stop("take_discarded"), null),
+        1,
+      ),
+    ).toBe(false);
+    expect(VIDEO_STEP_RETRY.isRetryable?.(new Error("bug"), 1)).toBe(false);
+  });
+});
+
+type Server = {
+  answer: (body: VideoPresignBody) => Partial<VideoPresignResponse>;
+  completeState: () => string;
+  put: (n: number) => void;
+  checksum: "sha256" | "md5";
+};
+
+function fakeTransport(overrides: Partial<Server> = {}) {
+  const stored = new Set<number>();
+  const presigns: VideoPresignBody[] = [];
+  const completes: VideoCompleteBody[] = [];
+  const puts: number[] = [];
+  const timeouts: number[] = [];
+  const server: Server = {
+    answer: () => ({}),
+    completeState: () => "uploaded",
+    put: () => undefined,
+    checksum: "sha256",
+    ...overrides,
+  };
+  const transport: VideoTransport = {
+    presign: async (body) => {
+      presigns.push(body);
+      const count = Math.ceil(body.declared_bytes / PART);
+      return {
+        mode: "direct",
+        state: "open",
+        checksum: server.checksum,
+        part_bytes: PART,
+        part_count: count,
+        uploaded: [...stored],
+        parts: body.parts
+          .filter((part) => !stored.has(part.n))
+          .map((part) => ({
+            n: part.n,
+            url: `https://bucket.example/p${String(part.n)}?secret=1`,
+            content_length: Math.min(
+              PART,
+              body.declared_bytes - (part.n - 1) * PART,
+            ),
+            headers: {},
+          })),
+        ...server.answer(body),
+      };
+    },
+    putPart: async (part, _bytes, timeoutMs) => {
+      puts.push(part.n);
+      timeouts.push(timeoutMs);
+      server.put(part.n);
+      stored.add(part.n);
+    },
+    complete: async (body) => {
+      completes.push(body);
+      return { state: server.completeState() };
+    },
+  };
+  return { transport, server, stored, presigns, completes, puts, timeouts };
+}
+
+function sourceOf(
+  bytes: number,
+  extra: { take?: number; segment?: number; read?: UploadSource["read"] } = {},
+) {
+  const data = new Uint8Array(bytes).fill(3);
+  const reads: [number, number][] = [];
+  const source: UploadSource = {
+    segment: {
+      v: 1,
+      take: extra.take ?? 0,
+      segment: extra.segment ?? 0,
+      rung: "1080p30",
+      startSec: 40,
+      bytes,
+      durationSec: 2,
+      sha256: "a".repeat(64),
+    },
+    read:
+      extra.read ??
+      (async (start, end) => {
+        reads.push([start, end]);
+        return data.subarray(start, end);
+      }),
+    durable: true,
+  };
+  return { source, reads };
+}
+
+const signal = () => new AbortController().signal;
+
+async function fault(upload: SegmentUpload) {
+  const error = await upload.step(signal()).then(
+    (value) => {
+      throw new Error(`step resolved ${value}`);
+    },
+    (err: unknown) => err,
+  );
+  expect(error).toBeInstanceOf(VideoUploadFaultError);
+  return error as VideoUploadFaultError;
+}
+
+async function run(upload: SegmentUpload) {
+  const steps: string[] = [];
+  for (let i = 0; i < 40; i += 1) {
+    const outcome = await upload.step(signal());
+    steps.push(outcome);
+    if (outcome === "done") break;
+  }
+  return steps;
+}
+
+const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+
+describe("guest video segment upload", () => {
+  const make = (
+    server: ReturnType<typeof fakeTransport>,
+    bytes = 8,
+    nowMs?: () => number,
+  ) =>
+    createGuestVideoUploader(server.transport, nowMs).handler(
+      sourceOf(bytes).source,
+    );
+
+  it("sends one missing part per step and completes on the step after", async () => {
+    const server = fakeTransport();
+    server.stored.add(2);
+    const { source, reads } = sourceOf(2 * PART + 5);
+    const upload = createGuestVideoUploader(server.transport).handler(source);
+
+    expect(await upload.step(signal())).toBe("more");
+    expect(server.puts).toEqual([1]);
+    expect(await run(upload)).toEqual(["more", "done"]);
+
+    expect(server.puts).toEqual([1, 3]);
+    expect(reads).toEqual([
+      [0, PART],
+      [2 * PART, 2 * PART + 5],
+    ]);
+    expect(server.presigns[0]).toEqual({
+      take_index: 0,
+      segment_index: 0,
+      sha256: "a".repeat(64),
+      declared_bytes: 2 * PART + 5,
+      start_session_sec: 40,
+      duration_sec: 2,
+      rung_id: "1080p30",
+      parts: [],
+    });
+    expect(server.presigns.map((p) => p.parts.map((part) => part.n))).toEqual([
+      [],
+      [1],
+      [3],
+    ]);
+    expect(server.completes).toEqual([
+      { take_index: 0, segment_index: 0, sha256: "a".repeat(64) },
+    ]);
+  });
+
+  it.each([
+    ["sha256", "WebCrypto", sha256],
+    ["sha256", "noble", sha256],
+    ["md5", "WebCrypto", md5],
+  ] as const)("digests a part as %s with %s", async (checksum, with_, hash) => {
+    if (with_ === "noble") vi.stubGlobal("crypto", {});
+    const server = fakeTransport({ checksum });
+    await run(make(server));
+    expect(server.presigns[1]?.parts).toEqual([
+      { n: 1, digest_b64: base64(hash(new Uint8Array(8).fill(3))) },
+    ]);
+  });
+
+  it("presigns again after a refused URL", async () => {
+    let calls = 0;
+    const server = fakeTransport({
+      put: () => {
+        calls += 1;
+        if (calls === 1) throw new VideoPartRefusedError(403);
+      },
+    });
+    const upload = make(server);
+    const error = await fault(upload);
+    expect(error.fault).toEqual(retry);
+    expect(error.waitMs).toBeNull();
+    expect(await run(upload)).toEqual(["more", "done"]);
+    expect(server.presigns.map((p) => p.parts.length)).toEqual([0, 1, 0, 1]);
+  });
+
+  it("resends only the part missing at complete and holds on the third round", async () => {
+    const server = fakeTransport();
+    let missing = 0;
+    server.server.completeState = () => {
+      missing += 1;
+      server.stored.delete(2);
+      throw refused("video_parts_missing", 409);
+    };
+    const upload = make(server, PART + 4);
+    const faults: UploadFault[] = [];
+    while (missing < 3) {
+      await upload.step(signal()).then(
+        () => undefined,
+        (err: VideoUploadFaultError) => faults.push(err.fault),
+      );
+    }
+    expect(server.puts).toEqual([1, 2, 2, 2]);
+    expect(faults).toEqual([retry, retry, hold("segment")]);
+  });
+
+  it("counts a later refusal from zero after a hold", async () => {
+    const server = fakeTransport({
+      put: () => {
+        throw new VideoPartRefusedError(400);
+      },
+    });
+    const upload = make(server);
+    const faults: UploadFault[] = [];
+    for (let i = 0; i < 4; i += 1) faults.push((await fault(upload)).fault);
+    expect(faults).toEqual([retry, retry, hold("segment"), retry]);
+  });
+
+  it("does not reset the refusal count on a good PUT", async () => {
+    let calls = 0;
+    const server = fakeTransport({
+      put: () => {
+        calls += 1;
+        if (calls !== 3) throw new VideoPartRefusedError(403);
+      },
+    });
+    const upload = make(server, PART + 4);
+    await fault(upload);
+    await fault(upload);
+    expect(await upload.step(signal())).toBe("more");
+    expect((await fault(upload)).fault).toEqual(hold("segment"));
+  });
+
+  it("is done once after a lost complete answer", async () => {
+    const server = fakeTransport();
+    let lost = true;
+    server.server.completeState = () => {
+      if (lost) {
+        lost = false;
+        server.server.answer = () => ({ state: "uploaded", parts: [] });
+        throw new ApiError("x", "network_error");
+      }
+      return "uploaded";
+    };
+    const upload = make(server);
+    expect(await upload.step(signal())).toBe("more");
+    expect((await fault(upload)).fault).toEqual(retry);
+    expect(await upload.step(signal())).toBe("done");
+    expect(server.completes).toHaveLength(1);
+    expect(server.puts).toEqual([1]);
+  });
+
+  it.each<[string, string, UploadFault | "done", UploadFault | "done"]>([
+    ["uploaded", "uploaded", "done", "done"],
+    ["staged", "staged", "done", "done"],
+    ["landed", "landed", "done", "done"],
+    ["land_failed", "land_failed", "done", "done"],
+    ["failed", "failed", retry, retry],
+    ["expired", "expired", retry, retry],
+    ["refused", "refused", stop("refused"), stop("refused")],
+    ["discarded", "discarded", stop("discarded"), stop("discarded")],
+    ["an unknown state", "vanished", hold("segment"), hold("segment")],
+  ])(
+    "reads %s from presign and complete",
+    async (_, state, presign, complete) => {
+      const outcome = async (upload: SegmentUpload) =>
+        upload.step(signal()).then(
+          (value) => value,
+          (err: VideoUploadFaultError) => err.fault,
+        );
+      const fromPresign = fakeTransport({
+        answer: () => ({ state, parts: [] }),
+      });
+      expect(await outcome(make(fromPresign))).toEqual(presign);
+      expect(fromPresign.completes).toEqual([]);
+
+      const fromComplete = fakeTransport({ completeState: () => state });
+      fromComplete.stored.add(1);
+      expect(await outcome(make(fromComplete))).toEqual(complete);
+      expect(fromComplete.completes).toHaveLength(1);
+    },
+  );
+
+  it("completes a completing segment and retries when it is still not over", async () => {
+    const done = fakeTransport({
+      answer: () => ({ state: "completing", parts: [] }),
+    });
+    expect(await make(done).step(signal())).toBe("done");
+    expect(done.completes).toHaveLength(1);
+
+    for (const state of ["completing", "open"]) {
+      const again = fakeTransport({ completeState: () => state });
+      again.stored.add(1);
+      expect((await fault(make(again))).fault).toEqual(retry);
+    }
+  });
+
+  it("holds a segment with no state, an unknown state or a shape it did not ask for", async () => {
+    for (const answer of [
+      { state: undefined },
+      { part_bytes: PART / 2 },
+      { part_count: 9 },
+      { checksum: null },
+    ]) {
+      const server = fakeTransport({ answer: () => answer });
+      expect((await fault(make(server))).fault).toEqual(hold("segment"));
+      expect(server.puts).toEqual([]);
+    }
+  });
+
+  it("retries a part with no URL and holds one with the wrong length", async () => {
+    const none = fakeTransport({
+      answer: (body) => (body.parts.length ? { parts: [] } : {}),
+    });
+    expect((await fault(make(none))).fault).toEqual(retry);
+
+    const wrong = fakeTransport({
+      answer: (body) =>
+        body.parts.length
+          ? {
+              parts: [
+                { n: 1, url: "https://b/x", content_length: 7, headers: {} },
+              ],
+            }
+          : {},
+    });
+    expect((await fault(make(wrong))).fault).toEqual(hold("segment"));
+    expect(wrong.puts).toEqual([]);
+  });
+
+  it("relearns the checksum mode after any failure", async () => {
+    const server = fakeTransport({ checksum: "sha256" });
+    let first = true;
+    server.server.put = () => {
+      if (first) {
+        first = false;
+        server.server.checksum = "md5";
+        throw refused("record_upload_refused", 400);
+      }
+    };
+    const upload = make(server);
+    await fault(upload);
+    await run(upload);
+    expect(server.presigns.at(-1)?.parts[0]?.digest_b64).toHaveLength(24);
+  });
+
+  it("sends nothing on a short or failed read", async () => {
+    for (const read of [
+      async () => new Uint8Array(3),
+      async () => {
+        throw new Error("disk gone");
+      },
+    ]) {
+      const server = fakeTransport();
+      const upload = createGuestVideoUploader(server.transport).handler(
+        sourceOf(8, { read }).source,
+      );
+      expect((await fault(upload)).fault).toEqual(hold("segment"));
+      expect(server.puts).toEqual([]);
+      expect(server.presigns).toHaveLength(1);
+    }
+  });
+
+  it("doubles the PUT timeout on each PUT timeout up to 12 minutes", async () => {
+    const server = fakeTransport({
+      put: () => {
+        throw new DOMException("x", "TimeoutError");
+      },
+    });
+    const upload = make(server);
+    for (let i = 0; i < 4; i += 1) {
+      expect((await fault(upload)).fault).toEqual(retry);
+    }
+    expect(server.timeouts).toEqual([180_000, 360_000, 720_000, 720_000]);
+  });
+
+  it("changes no counter and no gate on an abort or a cancel", async () => {
+    const controller = new AbortController();
+    const reason = new Error("preempted");
+    let mode: "abort" | "cancel" | "refuse" = "abort";
+    const server = fakeTransport({
+      put: () => {
+        if (mode === "abort") {
+          controller.abort(reason);
+          throw reason;
+        }
+        if (mode === "cancel") {
+          throw new VideoUploadCancelledError("t", "video");
+        }
+        throw new VideoPartRefusedError(403);
+      },
+    });
+    const upload = make(server);
+    await expect(upload.step(controller.signal)).rejects.toBe(reason);
+    mode = "cancel";
+    await expect(upload.step(signal())).rejects.toBeInstanceOf(
+      VideoUploadCancelledError,
+    );
+    mode = "refuse";
+    expect((await fault(upload)).fault).toEqual(retry);
+    expect((await fault(upload)).fault).toEqual(retry);
+    expect((await fault(upload)).fault).toEqual(hold("segment"));
+  });
+
+  it("caps a Retry-After at five minutes and keeps secrets out of the message", async () => {
+    const server = fakeTransport();
+    server.server.put = () => {
+      throw refused("rate_limited", 429, 900);
+    };
+    const error = await fault(make(server));
+    expect(error.waitMs).toBe(HOLD_MS);
+    expect(error.message).not.toMatch(/bucket|secret|server text/);
+    expect(error.cause).toBeUndefined();
+  });
+});
+
+describe("guest video upload gate", () => {
+  function fakeClock() {
+    let now = 0;
+    let next = 1;
+    const timers = new Map<number, { at: number; fn: () => void }>();
+    const settle = async () => {
+      for (let i = 0; i < 2000; i += 1) await Promise.resolve();
+    };
+    return {
+      clock: {
+        nowMs: () => now,
+        setTimer: (fn: () => void, ms: number) => {
+          timers.set(next, { at: now + ms, fn });
+          return next++;
+        },
+        clearTimer: (handle: unknown) => {
+          timers.delete(handle as number);
+        },
+      },
+      nowMs: () => now,
+      settle,
+      advanceBy: async (ms: number) => {
+        now += ms;
+        for (const [id, timer] of [...timers]) {
+          if (timer.at <= now) {
+            timers.delete(id);
+            timer.fn();
+          }
+        }
+        await settle();
+      },
+    };
+  }
+
+  function harness(server: ReturnType<typeof fakeTransport>) {
+    vi.stubGlobal("crypto", {});
+    const time = fakeClock();
+    const pacer = createVideoUploadPacer({ clock: time.clock });
+    const uploader = createGuestVideoUploader(server.transport, time.nowMs);
+    const done: string[] = [];
+    const add = (take: number, segment: number) => {
+      const upload = uploader.handler(sourceOf(8, { take, segment }).source);
+      let seq: number | undefined;
+      const next = () => {
+        const task = pacer.enqueue({
+          lane: "video",
+          tag: "video-segment",
+          seq,
+          retry: VIDEO_STEP_RETRY,
+          run: async (s) => {
+            if ((await upload.step(s)) === "more") next();
+            else done.push(`${String(take)}:${String(segment)}`);
+          },
+        });
+        seq ??= task.seq;
+      };
+      next();
+    };
+    return { time, pacer, uploader, add, done };
+  }
+
+  it("asks once for fifty segments while the bucket is off and recovers", async () => {
+    let off = true;
+    const server = fakeTransport({
+      answer: () => (off ? { mode: "unavailable" } : { state: "uploaded" }),
+    });
+    const h = harness(server);
+    for (let i = 0; i < 50; i += 1) h.add(0, i);
+    await h.time.settle();
+    expect(server.presigns).toHaveLength(1);
+
+    await h.time.advanceBy(HOLD_MS - 1);
+    expect(server.presigns).toHaveLength(1);
+    await h.time.advanceBy(1);
+    expect(server.presigns).toHaveLength(2);
+
+    h.uploader.retryNow();
+    h.pacer.wakeRetries("video-segment");
+    await h.time.settle();
+    expect(server.presigns).toHaveLength(3);
+
+    off = false;
+    await h.time.advanceBy(HOLD_MS);
+    expect(h.done).toHaveLength(50);
+    expect(server.presigns).toHaveLength(53);
+  });
+
+  it("leaves another take running during a consent hold", async () => {
+    const server = fakeTransport({
+      answer: (body) => {
+        if (body.take_index === 0) {
+          throw refused("record_consent_required", 403);
+        }
+        return { state: "uploaded" };
+      },
+    });
+    const h = harness(server);
+    h.add(0, 0);
+    h.add(0, 1);
+    h.add(1, 0);
+    await h.time.settle();
+    expect(h.done).toEqual(["1:0"]);
+    expect(server.presigns.map((p) => p.take_index)).toEqual([0, 1]);
+  });
+
+  it("lets a half-sent segment finish when a later one is over quota", async () => {
+    const server = fakeTransport({
+      answer: (body) => {
+        if (body.segment_index === 1) {
+          throw refused("video_quota_exceeded", 413);
+        }
+        return {};
+      },
+    });
+    const h = harness(server);
+    h.add(0, 1);
+    h.add(0, 0);
+    await h.time.settle();
+    expect(h.done).toEqual(["0:0"]);
+  });
+
+  it("closes no gate for a missing lease", async () => {
+    let lease = false;
+    const server = fakeTransport({
+      answer: () => {
+        if (!lease) {
+          lease = true;
+          throw new VideoAuthMissingError();
+        }
+        return { state: "uploaded" };
+      },
+    });
+    const h = harness(server);
+    h.add(0, 0);
+    h.add(0, 1);
+    await h.time.settle();
+    expect(h.done).toEqual(["0:1"]);
+  });
+});

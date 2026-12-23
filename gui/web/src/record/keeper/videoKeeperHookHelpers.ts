@@ -34,6 +34,7 @@ import {
   type OwnedOpfsWriter,
   resolveValidStoragePart,
   retireOwnedVideoWriter,
+  type SegmentOutcomeRecord,
   type VideoKeeperStorageMode,
   type VideoRecoveryDescriptor,
   type VideoSegmentUploadHandler,
@@ -503,6 +504,7 @@ export async function executeHookStartRecording(params: {
     targetWriter: VideoWriterSink,
     inFlightReads: Set<Promise<unknown>> | null,
     signal: AbortSignal,
+    record: SegmentOutcomeRecord | null,
   ) => void;
   readonly onNotice?: (notice: KeeperNotice) => void;
   readonly setPreflight: (report: VideoPreflightReport) => void;
@@ -571,7 +573,7 @@ export async function executeHookStartRecording(params: {
       onSegmentOpened: records?.opened,
       onStopped: records?.close,
       onSegmentSealed: (segment) => {
-        records?.sealed(segment);
+        const record = records?.sealed(segment) ?? null;
         const progress = takeProgressRef.current;
         if (progress.takeKey === takeKey) {
           takeProgressRef.current = {
@@ -585,6 +587,7 @@ export async function executeHookStartRecording(params: {
           resolvedWriter,
           ownedEntry?.inFlightReads ?? null,
           params.uploadSignal,
+          record,
         );
       },
       onNotice: params.onNotice,
