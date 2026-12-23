@@ -355,7 +355,8 @@ def test_pinned_response_fails_when_the_file_shrinks_under_it(
     response.chunk_size = 3
 
     async def send(event: dict) -> None:
-        if event.get("body"):
+        # Before the first read: without pread the buffered reader may already hold the file.
+        if event["type"] == "http.response.start":
             os.truncate(media, 2)
 
     with pytest.raises(OSError, match="pinned media changed"):
