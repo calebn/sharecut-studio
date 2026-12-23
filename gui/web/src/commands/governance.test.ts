@@ -164,8 +164,6 @@ const ON_KEY_DOWN_ALLOWLIST = new Set([
   "system/Clip.tsx",
   // Shift with Up or Down on a track header asks the host to move the track one place; the name button keeps its own Enter and Space.
   "system/TrackHeader.tsx",
-  // A selection grip is a slider: arrows, Home and End move its edge one place on or back, or to the first or last place.
-  "system/SelectionHandles.tsx",
   // The ruler is one slider on the playhead: Left and Right move it one tick (Shift ten), Home and End go to the ends, and Alt with Left or Right walks focus to the selection handles, which nudge their edge 10 ms (Shift 100 ms) with Left and Right.
   "system/Ruler.tsx",
   // A marker's button and a bracket's edge sliders: Left and Right on a selected chapter or bracket, or on an edge, nudge it 0.1 s (Shift 1 s), and Alt with Left or Right walks focus along a bracket's edges. Every other key goes to the keymap.
@@ -182,12 +180,29 @@ const ON_KEY_DOWN_ALLOWLIST = new Set([
   "stages/edit/FixTextField.tsx",
   // The Find bar: Enter and Down step to the next hit, Shift+Enter and Up to the previous one, Mod+Shift+Enter cuts them all, and Escape closes the bar from any control in it.
   "stages/edit/FindBar.tsx",
-  // Digit 1-9, Alt+1-9, W, G, and Escape inside focused Program director drive local live-switching/pin transitions via resolveProgramSwitchKey without grabbing global window keydown.
-  "panels/VideoProgramPanel.tsx",
   // Arrow keys (+Shift), +/-, and 0 inside the focused reframe crop preview region nudge/zoom/reset framing locally without grabbing global window keydown.
   "panels/VideoReframePanel.tsx",
-  "commands/governance.test.ts",
+  // Keys that scroll mark the scroll as the person's own, so follow lets go. Neither handles a key.
+  "hooks/useUserScrollIntent.ts",
+  "system/readingBodyHandlers.ts",
+  // One inline field for a name, title or comment: Enter commits (Shift+Enter adds a line in a multi-line one) and Escape puts the text back.
+  "system/InlineEdit.tsx",
+  // The overview is one slider on the playhead: arrows, Page Up and Page Down, Home and End seek.
+  "system/OverviewStrip.tsx",
+  // Escape on a clip handle cancels its live preview.
+  "timeline/useClipEdgeHandles.ts",
 ]);
+
+/** A handler given as a JSX prop or in an object of props; a type's `onKeyDown: (…) => void` is neither. */
+const ON_KEY_DOWN_HANDLER =
+  /\bonKeyDown\s*(?:=|:(?!\s*\([^()]*\)\s*=>\s*void\s*[;,}]))/;
+
+function onKeyDownFiles(): string[] {
+  return walkTsFiles(SRC_ROOT)
+    .filter((file) => !srcRelative(file).includes(".test."))
+    .filter((file) => ON_KEY_DOWN_HANDLER.test(readFileSync(file, "utf8")))
+    .map(srcRelative);
+}
 
 describe("command bus", () => {
   beforeEach(() => {
@@ -742,20 +757,23 @@ describe("command governance", () => {
   });
 
   it("limits onKeyDown handlers to allowlisted widgets", () => {
-    const files = walkTsFiles(SRC_ROOT);
-    const offenders: string[] = [];
-    const re = /\bonKeyDown\s*=/;
-    for (const file of files) {
-      const rel = srcRelative(file);
-      if (rel.includes(".test.")) {
-        continue;
-      }
-      const text = readFileSync(file, "utf8");
-      if (re.test(text) && !ON_KEY_DOWN_ALLOWLIST.has(rel)) {
-        offenders.push(rel);
-      }
-    }
-    expect(offenders).toEqual([]);
+    const files = onKeyDownFiles();
+    expect(files.filter((rel) => !ON_KEY_DOWN_ALLOWLIST.has(rel))).toEqual([]);
+    expect(
+      [...ON_KEY_DOWN_ALLOWLIST].filter((rel) => !files.includes(rel)),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ["<input onKeyDown={keys} />", true],
+    ["const props = { onKeyDown: keys };", true],
+    ["return { onKeyDown: (event) => { act(event); } };", true],
+    ["onKeyDown: (id: string, event: KeyboardEvent) => act(id, event),", true],
+    ["const props = { onKeyDown: (event) => void act(event) };", true],
+    ["type Props = { onKeyDown: (event: KeyboardEvent) => void };", false],
+    ["type Props = { onKeyDown?: (event: KeyboardEvent) => void };", false],
+  ])("reads %s as a handler: %s", (code, handler) => {
+    expect(ON_KEY_DOWN_HANDLER.test(code)).toBe(handler);
   });
 
   it("writes the playhead only through the shared seek path", () => {
