@@ -23,6 +23,7 @@ from podcast_mcp.util.wav import open_wav
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.ffmpeg.host import FFmpegSelf
+    from podcast_mcp.engines.ffmpeg.probe import AudioTrack
 
 # Raw float32 PCM decode (waveform pyramid builds and deep-zoom windows). The
 # timeouts are watchdogs armed only while waiting on ffmpeg for one chunk, so
@@ -237,10 +238,18 @@ class DecodeMixin:
         )
 
     def decode_window_f32(
-        self: FFmpegSelf, path: Path, start_frame: int, frames: int, sample_rate: int, channels: int
+        self: FFmpegSelf,
+        path: Path,
+        start_frame: int,
+        frames: int,
+        sample_rate: int,
+        channels: int,
+        *,
+        track: AudioTrack | None = None,
     ) -> np.ndarray:
         """Decode ``frames`` frames from ``start_frame`` as ``(n, channels)`` float32.
 
+        *track* picks another audio stream than the first, and counts from its first sample.
         ``n < frames`` only at end of media. Bounded by the ``PCM_WINDOW_TIMEOUT_SEC`` watchdog.
         """
         if start_frame < 0 or frames < 0 or sample_rate < 1 or channels < 1:
@@ -255,6 +264,7 @@ class DecodeMixin:
             channels,
             start_sec=start_frame / sample_rate,
             duration_sec=(frames + 64) / sample_rate,
+            track=track,
         )
         parts = list(
             self._read_pcm_f32(
@@ -277,6 +287,7 @@ class DecodeMixin:
         *,
         start_sec: float | None = None,
         duration_sec: float | None = None,
+        track: AudioTrack | None = None,
     ) -> list[str]:
         argv = [
             self.ffmpeg,
@@ -289,17 +300,22 @@ class DecodeMixin:
             "-threads",
             "1",
         ]
-        lead_sec = 0.0 if start_sec is None else self.audio_start_sec(path)
+        if track is not None:
+            lead_sec = track.start_sec
+        else:
+            lead_sec = 0.0 if start_sec is None else self.audio_start_sec(path)
         seek = MediaSeek.at(start_sec or 0.0, lead_sec=lead_sec)
         argv += [
             *seek.input_args(),
             "-i",
             str(path),
             "-map",
-            "0:a:0",
+            f"0:a:{track.index if track else 0}",
             *seek.output_args(duration_sec),
         ]
-        layout = ffmpeg_mono_mean_layout(path) if channels == 1 else ["-ac", str(channels)]
+        # The layout is read from the first stream.
+        mean = channels == 1 and track is None
+        layout = ffmpeg_mono_mean_layout(path) if mean else ["-ac", str(channels)]
         argv += ["-f", "f32le", *layout, "-ar", str(sample_rate), "pipe:1"]
         return argv
 

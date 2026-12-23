@@ -405,7 +405,9 @@ one undo step. Each file of a camera has its own place. A file whose sound does 
 the recording, or can't be read, keeps what it had, and a line names it: type a manual
 offset, then press its **Sync** button. The same goes when less than a quarter of the
 windows that have sound on both sides match, since then the two may share only the show's
-music. Only the first sound track of a file is heard. An offset typed in the form always
+music. A camera with several inputs can have its microphone on any of them: when the first
+sound track of a file does not match, the next ones are tried, up to eight, and each of those
+that has sound takes as long as the first. An offset typed in the form always
 wins over the sound (`POST /api/video/cameras/sync`), is used once, and stays when all
 cameras are synced later. The search is a `video_sync` job in the slot of the video exports,
 with progress and **Cancel**, and the panel's other camera actions wait for it.

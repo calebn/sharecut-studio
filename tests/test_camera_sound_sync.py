@@ -85,6 +85,21 @@ def ws(tmp_path: Path) -> ProjectWorkspace:
     return ProjectWorkspace.open(save_project(proj))
 
 
+def _inputs(path: Path, *tracks: np.ndarray, last_late: float = 0.0) -> Path:
+    """A camera file with a sound track for each of *tracks*."""
+    argv = [FFMPEG, "-v", "error", "-y", "-f", "lavfi"]
+    argv += ["-i", f"color=gray:s=64x48:r=10:d={tracks[0].size / RATE}"]
+    maps = ["-map", "0:v"]
+    for n, track in enumerate(tracks, 1):
+        late = last_late if n == len(tracks) else 0.0
+        wav = _wav(path.with_name(f"{path.stem}-{n}.wav"), track)
+        argv += ["-itsoffset", str(late), "-i", str(wav)]
+        maps += ["-map", f"{n}:a"]
+    argv += [*maps, "-c:v", "prores_ks", "-c:a", "pcm_s16le", str(path)]
+    subprocess.run(argv, check=True)
+    return path
+
+
 def _import(ws: ProjectWorkspace, path: Path | list[Path], label: str) -> str:
     paths = path if isinstance(path, list) else [path]
     return import_video_camera(
@@ -134,6 +149,36 @@ def test_a_camera_lines_up_by_its_own_sound(
     # The sound of 80 s into the recording is 30 s into the camera's sound, wherever its picture
     # starts. FFmpeg 6 fails here on MKV: it plays the 1024 samples that an AAC encoder adds.
     assert _file_second_at(ws, camera, 80.0) == pytest.approx(30.0, abs=0.005)
+
+
+@pytest.mark.parametrize("late", [0.0, 0.4])
+def test_the_microphone_can_be_on_any_sound_track(
+    ws: ProjectWorkspace, tmp_path: Path, late: float
+) -> None:
+    """The first input is not plugged in, and the second has another room's sound."""
+    sound = heard(lead_part(50.0, 110.0))
+    silence, other = np.zeros(sound.size), speech(60.0, seed=81)
+    path = _inputs(tmp_path / "in.mov", silence, other, sound[round(late * RATE) :], last_late=late)
+    camera = _import(ws, path, "Wide")
+    assert sync_cameras_from_sound(ws.path).synced == ("Wide",)
+    assert _file_second_at(ws, camera, 80.0) == pytest.approx(30.0, abs=0.005)
+
+
+def test_a_damaged_sound_track_does_not_stop_the_next(
+    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sound = heard(lead_part(50.0, 110.0))
+    path = _inputs(tmp_path / "in.mov", speech(60.0, seed=81), sound)
+    _import(ws, path, "Wide")
+    decode = FFmpegEngine.decode_window_f32
+
+    def broken(self: FFmpegEngine, file: Path, *args: Any, track: Any = None) -> Any:
+        if file == path and track is None:
+            raise PcmDecodeError("decode failed", returncode=69, cmd=["ffmpeg"])
+        return decode(self, file, *args, track=track)
+
+    monkeypatch.setattr(FFmpegEngine, "decode_window_f32", broken)
+    assert sync_cameras_from_sound(ws.path).synced == ("Wide",)
 
 
 def test_only_what_was_heard_is_saved_in_one_undo_step(
@@ -195,14 +240,16 @@ def test_a_damaged_file_does_not_stop_the_others(ws: ProjectWorkspace, tmp_path:
     _import(ws, path, "Bad")
     _import(ws, _camera(tmp_path / "good.mov", heard(lead_part(10.0, 60.0))), "Good")
 
-    def broken(file: Path, *args: Any) -> Any:
+    def broken(file: Path, *args: Any, **picked: Any) -> Any:
         if file == path:
             raise PcmDecodeError("decode failed", returncode=69, cmd=["ffmpeg"])
-        return decode(FFmpegEngine(), file, *args)
+        return decode(FFmpegEngine(), file, *args, **picked)
 
     decode = FFmpegEngine.decode_window_f32
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(FFmpegEngine, "decode_window_f32", lambda _self, *args: broken(*args))
+        patch.setattr(
+            FFmpegEngine, "decode_window_f32", lambda _self, *args, **kw: broken(*args, **kw)
+        )
         result = sync_cameras_from_sound(ws.path)
     assert (result.synced, result.not_heard) == (("Good",), ("Bad",))
 

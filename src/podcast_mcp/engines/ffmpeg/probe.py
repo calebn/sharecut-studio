@@ -57,6 +57,15 @@ _INVALID_DATA_TEXT = "Invalid data found when processing input"
 _VIDEO_SCAN_BYTES_PER_EXTRA_SEC = 10 * 1024**2
 
 
+@dataclass(frozen=True)
+class AudioTrack:
+    """One of the audio streams of a file, by its place among them."""
+
+    index: int
+    #: How far its first sample sits past the container start; 0.0 at or below codec priming.
+    start_sec: float
+
+
 @dataclass
 class AudioProbe:
     # Length of the first audio stream, counted from its first sample.
@@ -116,7 +125,7 @@ def _seconds(value: Any) -> float | None:
     return seconds if math.isfinite(seconds) else None
 
 
-def _rebases_audio_only_reads(probe_json: dict[str, Any]) -> bool:
+def _rebases_audio_only_reads(probe_json: Mapping[str, Any]) -> bool:
     """MPEG-TS and MPEG-PS: ffmpeg zeroes an audio-only read's clock while `-ss` keeps the container's."""
     names = str(probe_json.get("format", {}).get("format_name", "")).split(",")
     return "mpegts" in names or "mpeg" in names
@@ -248,6 +257,21 @@ class ProbeMixin:
         from podcast_mcp.engines.media_probe import audio_start_sec
 
         return audio_start_sec(path)
+
+    def audio_tracks(self: FFmpegSelf, path: Path) -> tuple[AudioTrack, ...]:
+        """The audio streams of *path* that a windowed read can place, by its headers."""
+        data = self.probe_video_json(path)
+        clock = _seconds(data.get("format", {}).get("start_time")) or 0.0
+        out: list[AudioTrack] = []
+        streams = [s for s in data.get("streams", []) if s.get("codec_type") == "audio"]
+        for index, stream in enumerate(streams):
+            begins = _seconds(stream.get("start_time"))
+            late = 0.0 if begins is None else begins - clock
+            if late <= _AUDIO_START_GAP_SEC:
+                out.append(AudioTrack(index, 0.0))
+            elif not _rebases_audio_only_reads(data):
+                out.append(AudioTrack(index, late))
+        return tuple(out)
 
     def probe_video_json(self: FFmpegSelf, path: Path) -> Mapping[str, Any]:
         """Run ffprobe on a local video file and return its parsed JSON object."""
