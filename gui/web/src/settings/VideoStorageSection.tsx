@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useId, useRef } from "react";
+import { type RefObject, useId, useLayoutEffect, useRef } from "react";
 import { cancelVideoPrepare } from "../api";
 import { useHostVideoProjectPath } from "../panels/useHostVideoProjectPath";
 import { Button, InlineError, Pill, type PillTone } from "../ui";
@@ -80,7 +80,7 @@ function useRestoreButtonFocus(
   fallback?: RefObject<HTMLButtonElement | null>,
 ) {
   const was = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const wasWorking = was.current;
     was.current = working;
     if (!wasWorking || working) return;

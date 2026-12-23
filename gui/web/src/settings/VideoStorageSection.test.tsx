@@ -456,6 +456,31 @@ describe("VideoStorageSection", () => {
     await expectNoA11yViolations(section);
   });
 
+  it("gives Refresh its focus back as soon as it works again", async () => {
+    const user = userEvent.setup();
+    setHostProject();
+    const pendingRefresh = deferred<ReturnType<typeof videoStorageStatus>>();
+    vi.mocked(fetchVideoStorage)
+      .mockResolvedValueOnce(videoStorageStatus())
+      .mockReturnValueOnce(pendingRefresh.promise);
+    vi.mocked(fetchActiveVideoQuickFps).mockResolvedValue([]);
+    renderSection(true);
+    const refresh = await screen.findByRole("button", { name: "Refresh" });
+    await user.click(refresh);
+    refresh.blur(); // a browser does this when the button is disabled; jsdom does not
+
+    // An observer runs right after the DOM changes, before anything React leaves for later.
+    const focused = new Promise<Element | null>((resolve) => {
+      new MutationObserver((_changes, observer) => {
+        if (refresh.hasAttribute("disabled")) return;
+        observer.disconnect();
+        resolve(document.activeElement);
+      }).observe(refresh, { attributes: true });
+    });
+    pendingRefresh.resolve(videoStorageStatus());
+    expect(await focused).toBe(refresh);
+  });
+
   it("refreshes loaded cache status, disables actions while loading, and updates usage cleanly", async () => {
     const user = userEvent.setup();
     setHostProject();
