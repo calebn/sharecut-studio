@@ -39,8 +39,7 @@ def transcribe_track(project_path: str, track_id: str | None = None) -> str:
     hand-edited transcript is refused (``actor_not_permitted``).
     """
     ws = ProjectWorkspace.open(project_path)
-    refuse_held_agent_retranscribe(ws.project, track_id)
-    ids = TranscriptService(ws).transcribe(track_id)
+    ids = TranscriptService(ws).transcribe(track_id, admit=refuse_held_agent_retranscribe)
     return to_json(ids)
 
 
