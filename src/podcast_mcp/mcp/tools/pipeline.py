@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from mcp.server import MCPServer
 
@@ -27,6 +27,9 @@ from podcast_mcp.util.export_marker import export_in_progress
 from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.project_state import current_cancel_check
 
+if TYPE_CHECKING:
+    from podcast_mcp.services.jobs.job import StepTiming
+
 
 def _run_message(
     last_step: str,
@@ -42,6 +45,15 @@ def _run_message(
     lines.extend(format_export_qc_lines(qc.get("export_qc"), qc.get("export_qc_path")))
     lines.extend(notices)
     return "\n".join(lines)
+
+
+def _with_finished_steps(message: str, steps: Sequence[StepTiming]) -> str:
+    """A failed or cancelled run's message, then the steps it finished with their summaries."""
+    done = [step for step in steps if step.status == "ok"]
+    if not done:
+        return message
+    lines = [f"  ok    {s.name}: {s.summary}" if s.summary else f"  ok    {s.name}" for s in done]
+    return "\n".join([message, "Finished before it stopped:", *lines])
 
 
 def _stale_notices(ws: ProjectWorkspace) -> list[str]:
@@ -78,7 +90,8 @@ def pipeline_run(
     Returns ``Completed through <step>``, then one ``  <status> <step>[: <summary>]`` line
     per step this run logged (an align summary carries notes such as an uncorrected clock
     drift); when this run exported, the next lines are the export QC verdict (same as CLI
-    ``pipeline run``).
+    ``pipeline run``). When a Studio run fails or is cancelled, the error ends with the
+    steps it finished, each with its summary.
     """
     from podcast_mcp.services.pipeline import (
         config_store,
@@ -136,9 +149,9 @@ def pipeline_run(
             message = job.error or job.message or "Pipeline failed"
             if job.error_code == OnnxOverrideUnsupportedError.code:
                 raise OnnxOverrideUnsupportedError(message)
-            raise RuntimeError(message)
+            raise RuntimeError(_with_finished_steps(message, job.steps))
         if job.status == "cancelled":
-            raise RuntimeError(job.message or "Pipeline cancelled")
+            raise RuntimeError(_with_finished_steps(job.message or "Pipeline cancelled", job.steps))
         return _run_message(job.result_step or "", job.result, _stale_notices(ws), job.result_steps)
 
     result = PipelineService(ws).run(

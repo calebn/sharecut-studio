@@ -668,6 +668,35 @@ def test_pipeline_run_studio_job_reports_each_step_summary(tmp_path, monkeypatch
     ]
 
 
+def test_pipeline_run_studio_job_error_lists_the_steps_it_finished(tmp_path, monkeypatch) -> None:
+    from podcast_mcp.mcp.tools import pipeline as mcp_pipeline
+
+    proj = tmp_path / "ep.json"
+    proj.write_text("{}")
+    _patch_fake_pipeline(monkeypatch, proj, None)
+    note = "offset 4.5 s; clock drift not corrected: guest (g.wav)"
+
+    class FailingSvc:
+        def run(self, *, progress, **_kwargs):
+            progress.message("pipeline", "Running align_tracks")
+            progress.update("pipeline", 1, total=2, message=f"Completed align_tracks: {note}")
+            progress.message("pipeline", "Running export_deliverables")
+            raise RuntimeError("encoder crashed")
+
+    monkeypatch.setattr(
+        "podcast_mcp.services.jobs.manager.PipelineService", lambda _ws: FailingSvc()
+    )
+    shared_job_manager(reset=True)
+    try:
+        with pytest.raises(RuntimeError) as raised:
+            mcp_pipeline.pipeline_run(str(proj), only_step="ingest_tracks", use_working_set=False)
+    finally:
+        shared_job_manager(reset=True)
+    lines = str(raised.value).splitlines()
+    assert "encoder crashed" in lines[0]
+    assert lines[1:] == ["Finished before it stopped:", f"  ok    align_tracks: {note}"]
+
+
 def test_pipeline_run_studio_job_appends_stale_notice(tmp_path, monkeypatch) -> None:
     from podcast_mcp.mcp.tools import pipeline as mcp_pipeline
 
