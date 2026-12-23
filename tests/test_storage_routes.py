@@ -73,9 +73,15 @@ def _wait(app: Any, job_id: str) -> Any:
 
 
 def test_a_new_user_connects_switches_copies_and_gets_originals_back(
-    app: Any, client: TestClient, project: Path, caplog: pytest.LogCaptureFixture
+    app: Any,
+    client: TestClient,
+    project: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.DEBUG)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
     seen: list[str] = []
 
     def keep(response: Any) -> Any:
