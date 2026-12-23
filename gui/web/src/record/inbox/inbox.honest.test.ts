@@ -6,7 +6,10 @@ import {
   seedKeeper,
   wavOf,
 } from "../../test/inbox/keeperRig";
+import { LINK } from "../../test/inbox/rig";
 import {
+  attempts,
+  calls,
   envelope,
   item,
   items,
@@ -329,6 +332,58 @@ describe("an upload paused by a lasting refusal", () => {
       expect(view(r)).toEqual({ kind: "staged" });
     },
   );
+});
+
+describe("a run that was refused while other parts were still out", () => {
+  it("stays paused when the older grants arrive after the refusal", async () => {
+    const r = rig();
+    await seedKeeper(r.sink, { pcmLength: PCM_PART_BYTES * 3 });
+    const presign = r.broker.presign.bind(r.broker);
+    const held: (() => void)[] = [];
+    r.broker.presign = async (...args) => {
+      /* The broker answers in order; only the third finds the link expired. */
+      if (held.length === 2) r.broker.expire(LINK.capabilityId);
+      const reply = await presign(...args);
+      await new Promise<void>((resolve) => held.push(resolve));
+      return reply;
+    };
+    const inbox = r.client();
+    await openAndAccept(inbox);
+    await inbox.start();
+    await r.pause();
+    expect(held).toHaveLength(3);
+
+    held[2]?.();
+    await r.pause();
+    expect(item(inbox).receipt.phase).toBe("paused");
+    held[0]?.();
+    held[1]?.();
+    await r.settle();
+    expect(item(inbox).receipt.phase).toBe("paused");
+    const [attempt] = await attempts(inbox);
+    expect(attempt?.refused?.reason).toBe("expired");
+  });
+});
+
+describe("the retry of a paused upload", () => {
+  it("replays the intent, and presigns nothing while that is refused", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    r.broker.presignRefusal = "over_quota";
+    await started(r);
+    r.broker.presignRefusal = null;
+    r.broker.expire(LINK.capabilityId);
+    const intents = calls(r, "intent");
+    const presigns = calls(r, "presign");
+
+    await r.run(MINUTE);
+    expect(calls(r, "intent")).toBe(intents + 1);
+    expect(calls(r, "presign")).toBe(presigns);
+
+    r.broker.renew(LINK.capabilityId);
+    await r.run(16 * MINUTE);
+    expect(view(r)).toEqual({ kind: "staged" });
+  });
 });
 
 describe("a newer link than the one that was refused", () => {
