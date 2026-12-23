@@ -8,11 +8,8 @@ written to ``storage``; what it gets (``effective_mode``) is computed and never 
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
-from functools import partial
-from pathlib import Path
 from typing import Any, NamedTuple
 
 from typing_extensions import TypedDict
@@ -30,7 +27,7 @@ from podcast_mcp.models.storage import (
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.bucket_setup import BucketSetupError, part_checksum_support
 from podcast_mcp.services.media.storage_profiles import SECRETS_FILENAME, ByoProfileStore
-from podcast_mcp.services.media.storage_record import freed_remotes
+from podcast_mcp.services.media.storage_record import freed_remotes, held_project
 from podcast_mcp.util.coded_error import CodedValueError
 
 log = logging.getLogger(__name__)
@@ -254,51 +251,56 @@ def _require_originals_here(project: EpisodeProject, proposed: ProjectStorage | 
         )
 
 
-def _blocker(name: str, path: str) -> str | None:
-    """Why the hold on ``path`` must stay, or None when the project is positively done with it."""
-    try:
-        os.stat(path)
-    except FileNotFoundError:
-        if Path(path).parent.is_dir():
-            return None
-        return f"{path} (not reachable)"
-    except OSError:
-        return f"{path} (not reachable)"
-    try:
-        project = ProjectWorkspace.open(path, adopt=False).project
-    except Exception:
-        log.warning("Could not read project %s during the byo remove guard", path, exc_info=True)
-        return f"{path} (could not be read)"
-    return path if any(r.profile == name for r in freed_remotes(project)) else None
-
-
-def remove_profile(name: str, *, profiles: ByoProfileStore | None = None) -> bool:
+def remove_profile(
+    name: str,
+    *,
+    profiles: ByoProfileStore | None = None,
+    forget_missing: bool = False,
+    on_forgotten: Callable[[str], None] = lambda _path: None,
+) -> bool:
     """Forget a profile, refusing while a project's freed originals live only in its bucket.
 
     The profile store holds the project files that freed originals to this profile. Each is read
-    again here under the holds lock. A hold is dropped only when the file is gone from a folder
-    that still exists or the project has none freed; a project that is unreachable, unreadable or
-    still has freed originals blocks the removal with its path.
+    again here under the holds lock. A hold is dropped when the file is gone from a folder that
+    still exists or the project has none freed; a project that is unreachable, unreadable or
+    still has freed originals blocks the removal with its path. ``forget_missing`` also drops
+    projects whose folder is gone, naming each to ``on_forgotten``, but only when nothing else
+    blocks the removal.
     """
     store = profiles or ByoProfileStore()
-    blocking: list[str] = []
-
-    def blocked(path: str) -> bool:
-        reason = _blocker(name, path)
-        if reason is not None:
-            blocking.append(reason)
-        return reason is not None
-
     with store.locked():
+        blocking: list[str] = []
+        forgotten: list[str] = []
+        missing = False
         for path in store.holds(name):
-            store.unhold(name, path, unless=partial(blocked, path))
+            held = held_project(name, path)
+            if held.missing and forget_missing:
+                forgotten.append(path)
+            elif held.problem is not None:
+                blocking.append(f"{path} ({held.problem})")
+                missing = missing or held.missing
+            elif held.copies:
+                blocking.append(path)
+            else:
+                store.unhold(name, path)
         if not blocking:
-            return store.remove(name)
+            removed = store.remove(name)
+            for path in forgotten:
+                store.unhold(name, path)
+                on_forgotten(path)
+            return removed
+    hint = (
+        " A project that is not reachable may be on a disk that is not connected, so connect it. "
+        "If it was deleted or moved for good, restore-local it wherever it is now, then run "
+        f"podcast storage byo remove {name} --forget-missing."
+        if missing
+        else ""
+    )
     raise _refusal(
         "storage_released_sources",
         f"Originals of {', '.join(blocking)} were freed from this computer and live only in "
         f"the bucket of profile {name}. Bring them back first: podcast storage restore-local, "
-        "then remove the profile.",
+        f"then remove the profile.{hint}",
     )
 
 

@@ -162,8 +162,19 @@ class ByoProfileStore:
         )
 
     def add(
-        self, profile: ByoProfile, credentials: ByoCredentials, *, replace: bool = False
+        self,
+        profile: ByoProfile,
+        credentials: ByoCredentials,
+        *,
+        replace: bool = False,
+        proven: Callable[[], bool] | None = None,
     ) -> None:
+        """Save a profile. ``add_profile`` is the caller that can pass ``proven``.
+
+        While originals are freed to this name, it may point somewhere else (or be saved again
+        after the profiles file was lost) only when ``proven()``, asked under the lock, says the
+        new place holds every one of them.
+        """
         if not _NAME.fullmatch(profile.name):
             raise ByoProfileError(
                 "A profile name uses lowercase letters, digits, - and _, and starts with a "
@@ -175,10 +186,15 @@ class ByoProfileStore:
         if not (credentials.access_key_id.strip() and credentials.secret_access_key.strip()):
             raise ByoProfileError("A profile needs an access key id and a secret access key.")
         with self.locked():
-            self._write_profile(profile, credentials, replace=replace)
+            self._write_profile(profile, credentials, replace=replace, proven=proven)
 
     def _write_profile(
-        self, profile: ByoProfile, credentials: ByoCredentials, *, replace: bool
+        self,
+        profile: ByoProfile,
+        credentials: ByoCredentials,
+        *,
+        replace: bool,
+        proven: Callable[[], bool] | None,
     ) -> None:
         current = self.get(profile.name)
         if not replace and current is not None:
@@ -186,14 +202,12 @@ class ByoProfileStore:
                 f"A profile named {profile.name} already exists. Remove it first.",
                 code="storage_profile_exists",
             )
-        if (
-            current is not None
-            and current.location != profile.location
-            and self.holds(profile.name)
-        ):
+        moved = current is None or current.location != profile.location
+        if moved and self.holds(profile.name) and not (proven is not None and proven()):
             raise ByoProfileError(
                 f"Some originals were freed from this computer and live only in the bucket of "
-                f"profile {profile.name}, so only its key can change. Bring them back first: "
+                f"profile {profile.name}, so it can point somewhere new only once they are all "
+                "found there (podcast storage byo add checks that). Or bring them back first: "
                 "podcast storage restore-local.",
                 code="storage_profile_in_use",
             )

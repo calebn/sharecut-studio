@@ -195,6 +195,7 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.media.storage_record import released_paths
     from podcast_mcp.services.media.storage_release import ReleaseResult, release_local
+    from podcast_mcp.services.media.storage_relocate import add_profile
     from podcast_mcp.services.media.storage_restore import (
         RestoreResult,
         announcing_restores,
@@ -567,6 +568,7 @@ __all__ = [
     "WordListPlanStaleError",
     "accepted_proxy_chunk_path",
     "active_features",
+    "add_profile",
     "admin_config_path",
     "announcing_restores",
     "applied_report",
