@@ -142,9 +142,10 @@ def storage_release_tool(
     A render (play, bounce, export) fetches freed originals back from the bucket first;
     other tools do not download and may fail or skip a freed source, and
     ``storage_restore_tool`` fetches them all. With ``apply=true`` it is refused with
-    ``storage_release_restoring`` while a restore is running. A file is recorded and deleted only
-    while no render runs; once one does, the files left are kept with
-    ``storage_release_render_busy``. Returns
+    ``storage_release_restoring`` while a restore is running and ``storage_sync_running`` while a
+    sync is. Once a stem, mix or master render (previews, bounce and video export are not held
+    off) or a project move starts, the files left are kept with ``storage_release_render_busy``.
+    Returns
     ``{profile, apply, would_release, released, already_released, skipped_reference, skipped_video, local_missing, not_synced,
     local_changed, missing_remote, checksum_mismatch, failed, failures, bytes_freed,
     bytes_to_free, warnings, items}``; each item is ``{path, status, key, bytes, error}``. The
