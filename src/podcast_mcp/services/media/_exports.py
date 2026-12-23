@@ -200,6 +200,7 @@ for _mod, _syms in (
     ),
     ("review_picture_plan", "PicturePlan plan_review_picture"),
     ("video_caption_pictures", "ProgramCaptionCue draw_caption_picture program_caption_timing"),
+    ("video_overlay_pictures", "draw_overlay_picture"),
     (
         "video_program",
         "ProgramEditOutcome ProgramMode apply_director_params apply_pin_edit apply_program_mode "

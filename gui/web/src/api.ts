@@ -612,6 +612,7 @@ export type {
   PlanVideoOverlayLayoutOptions,
 } from "./api/videoOverlays";
 export {
+  drawOverlayPicture,
   fetchVideoOverlays,
   planVideoOverlayLayout,
 } from "./api/videoOverlays";

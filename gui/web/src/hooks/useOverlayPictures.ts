@@ -1,0 +1,120 @@
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { drawOverlayPicture } from "../api";
+import { useDawStore } from "../state/dawStore";
+import type { AspectRatio } from "../video/compositorLayout";
+import {
+  createDrawnPictures,
+  type DrawnPictures,
+} from "../video/drawnPictures";
+import type { MonitorOverlayPreviewBundle } from "../video/monitorOverlays";
+import { pictureSec } from "../video/pictureClock";
+import type { VideoOverlay } from "../video/videoOverlaysModel";
+
+/** One overlay's picture: which, how it looks and, for a clip, the moment in it. */
+export type OverlayPictureItem = {
+  readonly id: string;
+  readonly look: string;
+  readonly atSec: number;
+};
+
+export type OverlayPictures = {
+  readonly pictures: DrawnPictures<OverlayPictureItem>;
+  /** The ones on screen now, by overlay. */
+  readonly onScreen: ReadonlyMap<string, OverlayPictureItem>;
+};
+
+/** The overlays on screen at *sec*, then the first one after it. */
+function overlaysAround(
+  overlays: readonly VideoOverlay[],
+  sec: number,
+): {
+  readonly now: readonly VideoOverlay[];
+  readonly next: VideoOverlay | null;
+} {
+  let next: VideoOverlay | null = null;
+  for (const overlay of overlays) {
+    if (
+      overlay.startSec > sec &&
+      overlay.startSec < (next?.startSec ?? Infinity)
+    ) {
+      next = overlay;
+    }
+  }
+  return {
+    now: overlays.filter(
+      ({ startSec, endSec }) => startSec <= sec && sec < endSec,
+    ),
+    next,
+  };
+}
+
+/**
+ * Asks the host for the overlays on screen as an export draws them, and for the next one
+ * before its time. While paused in a clip it follows the playhead; while playing the clip
+ * stays on its first frame.
+ */
+export function useOverlayPictures({
+  projectPath,
+  aspect,
+  bundle,
+  reloadEpoch,
+  playheadSec,
+}: {
+  readonly projectPath: string;
+  /** Asks for every picture again when it changes. */
+  readonly reloadEpoch: number;
+  readonly aspect: AspectRatio;
+  readonly bundle: MonitorOverlayPreviewBundle;
+  readonly playheadSec?: number;
+}): OverlayPictures {
+  const pictures = useMemo(
+    () =>
+      createDrawnPictures<OverlayPictureItem>({
+        draw: ({ id, atSec }, signal) =>
+          drawOverlayPicture(projectPath, id, aspect, atSec, signal),
+        keyOf: ({ id, look, atSec }) => JSON.stringify([id, look, atSec]),
+        groupOf: ({ id, look }) => JSON.stringify([id, look]),
+      }),
+    [aspect, projectPath],
+  );
+  useEffect(() => () => pictures.clear(), [pictures]);
+
+  // As text, so that playback only draws again when it changes.
+  const read = useCallback(() => {
+    const sec = playheadSec ?? pictureSec();
+    const paused = !useDawStore.getState().isPlaying;
+    const { now, next } = overlaysAround(bundle.overlays, sec);
+    const item = (
+      overlay: VideoOverlay,
+      atSec: number,
+    ): OverlayPictureItem => ({
+      id: overlay.overlayId,
+      look: `${reloadEpoch} ${bundle.looks[overlay.overlayId] ?? ""}`,
+      atSec:
+        overlay.kind === "broll" && paused
+          ? Math.round(atSec * 1000) / 1000
+          : 0,
+    });
+    return JSON.stringify({
+      now: now.map((overlay) => item(overlay, sec - overlay.startSec)),
+      next: next ? [item(next, 0)] : [],
+    });
+  }, [bundle, playheadSec, reloadEpoch]);
+  const around = useSyncExternalStore(useDawStore.subscribe, read);
+  const { now, next } = useMemo(
+    () =>
+      JSON.parse(around) as {
+        now: OverlayPictureItem[];
+        next: OverlayPictureItem[];
+      },
+    [around],
+  );
+  useEffect(() => {
+    pictures.want([...now, ...next]);
+  }, [next, now, pictures]);
+  const onScreen = useMemo(
+    () => new Map(now.map((item) => [item.id, item])),
+    [now],
+  );
+  return { pictures, onScreen };
+}

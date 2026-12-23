@@ -22,6 +22,8 @@ export type MonitorOverlayPreviewBundle = Readonly<{
   overlays: readonly VideoOverlay[];
   sourceDims: Readonly<Record<string, readonly [number, number]>>;
   mediaLabels: Readonly<Record<string, string>>;
+  /** By overlay, what its picture depends on besides the frame: it changes when they do. */
+  looks: Readonly<Record<string, string>>;
 }>;
 
 export type PlannedMonitorOverlays = Readonly<{
@@ -34,6 +36,7 @@ export const EMPTY_MONITOR_OVERLAY_BUNDLE: MonitorOverlayPreviewBundle = {
   overlays: [],
   sourceDims: {},
   mediaLabels: {},
+  looks: {},
 };
 
 export const DEFAULT_MONITOR_OVERLAY_CANVAS: Readonly<
@@ -256,6 +259,7 @@ export function buildMonitorOverlaysFromList(
   }
   const sourceMeta = extractSourceMetadata(sourcesRaw);
   const mediaLabels = Object.create(null) as Record<string, string>;
+  const looks = Object.create(null) as Record<string, string>;
   const overlays: VideoOverlay[] = [];
 
   for (const { raw, overlayId, kind, zOrder, startSec, endSec } of drafts) {
@@ -299,6 +303,7 @@ export function buildMonitorOverlaysFromList(
             fadeOutSec,
           }),
         );
+        looks[overlayId] = JSON.stringify([displayName, raw.framing ?? null]);
       } else {
         const assetId = sanitizeOverlayText(
           content?.assetId ?? raw.ref ?? raw.assetId,
@@ -343,6 +348,7 @@ export function buildMonitorOverlaysFromList(
             fadeOutSec,
           }),
         );
+        looks[overlayId] = JSON.stringify([assetId, raw.framing ?? null]);
         if (!ownStr(mediaLabels, assetId)) {
           const safeLabel =
             sanitizeOverlayText(raw.label) ||
@@ -359,7 +365,7 @@ export function buildMonitorOverlaysFromList(
 
   return overlays.length === 0
     ? EMPTY_MONITOR_OVERLAY_BUNDLE
-    : { overlays, sourceDims: sourceMeta.dims, mediaLabels };
+    : { overlays, sourceDims: sourceMeta.dims, mediaLabels, looks };
 }
 
 /**

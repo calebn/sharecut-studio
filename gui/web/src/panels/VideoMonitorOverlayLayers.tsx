@@ -1,13 +1,26 @@
-import { type CSSProperties, useCallback, useSyncExternalStore } from "react";
+import {
+  type ComponentProps,
+  type CSSProperties,
+  useCallback,
+  useSyncExternalStore,
+} from "react";
+import {
+  type OverlayPictureItem,
+  type OverlayPictures,
+  useOverlayPictures,
+} from "../hooks/useOverlayPictures";
 import { useDawStore } from "../state/dawStore";
 import { Pill } from "../ui";
 import type { AspectRatio } from "../video/compositorLayout";
+import type { DrawnPictures } from "../video/drawnPictures";
 import {
   type MonitorOverlayPreviewBundle,
   planActiveMonitorOverlays,
 } from "../video/monitorOverlays";
 import { pictureSec } from "../video/pictureClock";
 import type { ActiveOverlayLayer } from "../video/videoOverlaysModel";
+
+const FAILED = "failed";
 
 function overlayLayerStyle(
   layer: ActiveOverlayLayer,
@@ -35,12 +48,105 @@ function ownMediaLabel(
     : assetId;
 }
 
+/** What stands for an overlay whose picture the host can't draw. */
+function OverlayCard({
+  layer,
+  style,
+  mediaLabels,
+}: {
+  readonly layer: ActiveOverlayLayer;
+  readonly style: CSSProperties;
+  readonly mediaLabels: Readonly<Record<string, string>>;
+}) {
+  const { overlay } = layer;
+  if (overlay.content.kind === "lower_third") {
+    return (
+      <div
+        className="video-monitor-overlay-layer video-monitor-overlay-layer--lower-third"
+        data-overlay-id={overlay.overlayId}
+        data-overlay-kind="lower_third"
+        data-alignment={overlay.content.alignment}
+        style={style}
+      >
+        <div className="video-monitor-lower-third">
+          <span className="video-monitor-lower-third-name">
+            {overlay.content.displayName}
+          </span>
+          {overlay.content.subtitle ? (
+            <span className="video-monitor-lower-third-sub">
+              {overlay.content.subtitle}
+            </span>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div
+      className="video-monitor-overlay-layer video-monitor-overlay-layer--media"
+      data-overlay-id={overlay.overlayId}
+      data-overlay-kind={overlay.kind}
+      data-fit={overlay.content.fitMode}
+      style={style}
+    >
+      <div className="video-monitor-overlay-media-card">
+        <Pill tone="neutral">
+          {overlay.kind === "broll" ? "B-Roll" : "Still"}
+        </Pill>
+        <span className="video-monitor-overlay-media-label">
+          {ownMediaLabel(mediaLabels, overlay.content.assetId)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** An overlay as the host draws it for an export: the whole frame, see-through around it. */
+function DrawnOverlay({
+  layer,
+  style,
+  mediaLabels,
+  item,
+  pictures,
+}: ComponentProps<typeof OverlayCard> & {
+  readonly item: OverlayPictureItem;
+  readonly pictures: DrawnPictures<OverlayPictureItem>;
+}) {
+  const shown = useSyncExternalStore(
+    pictures.subscribe,
+    () => pictures.urlOf(item) ?? (pictures.failed(item) ? FAILED : null),
+  );
+  if (shown === null) return null;
+  if (shown === FAILED) {
+    return (
+      <OverlayCard layer={layer} style={style} mediaLabels={mediaLabels} />
+    );
+  }
+  const { overlayId, kind, content } = layer.overlay;
+  return (
+    <img
+      className="video-monitor-overlay-picture"
+      data-overlay-id={overlayId}
+      data-overlay-kind={kind}
+      style={style}
+      src={shown}
+      alt={
+        content.kind === "lower_third"
+          ? content.displayName
+          : ownMediaLabel(mediaLabels, content.assetId)
+      }
+    />
+  );
+}
+
 export type VideoMonitorOverlayLayersProps = {
   readonly bundle: MonitorOverlayPreviewBundle;
   readonly playheadSec: number;
   readonly aspectRatio: AspectRatio;
   readonly canvasWidth?: number;
   readonly canvasHeight?: number;
+  /** The overlays as an export draws them; without it, cards stand for them. */
+  readonly drawn?: OverlayPictures;
 };
 
 /** Renders active lower-third and media overlay layers over `.video-monitor-stage`. */
@@ -50,6 +156,7 @@ export function VideoMonitorOverlayLayers({
   aspectRatio,
   canvasWidth,
   canvasHeight,
+  drawn,
 }: VideoMonitorOverlayLayersProps) {
   const plan = planActiveMonitorOverlays({
     bundle,
@@ -69,60 +176,22 @@ export function VideoMonitorOverlayLayers({
       data-overlay-count={plan.layers.length}
     >
       {plan.layers.map((layer) => {
-        const { overlay } = layer;
-        const style = overlayLayerStyle(
+        const { overlayId } = layer.overlay;
+        const card = {
           layer,
-          plan.canvasWidth,
-          plan.canvasHeight,
-        );
-
-        if (overlay.content.kind === "lower_third") {
-          return (
-            <div
-              key={overlay.overlayId}
-              className="video-monitor-overlay-layer video-monitor-overlay-layer--lower-third"
-              data-overlay-id={overlay.overlayId}
-              data-overlay-kind="lower_third"
-              data-alignment={overlay.content.alignment}
-              style={style}
-            >
-              <div className="video-monitor-lower-third">
-                <span className="video-monitor-lower-third-name">
-                  {overlay.content.displayName}
-                </span>
-                {overlay.content.subtitle ? (
-                  <span className="video-monitor-lower-third-sub">
-                    {overlay.content.subtitle}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-          );
-        }
-
-        const kindLabel = overlay.kind === "broll" ? "B-Roll" : "Still";
-        const mediaLabel = ownMediaLabel(
-          bundle.mediaLabels,
-          overlay.content.assetId,
-        );
-
-        return (
-          <div
-            key={overlay.overlayId}
-            className="video-monitor-overlay-layer video-monitor-overlay-layer--media"
-            data-overlay-id={overlay.overlayId}
-            data-overlay-kind={overlay.kind}
-            data-fit={overlay.content.fitMode}
-            style={style}
-          >
-            <div className="video-monitor-overlay-media-card">
-              <Pill tone="neutral">{kindLabel}</Pill>
-              <span className="video-monitor-overlay-media-label">
-                {mediaLabel}
-              </span>
-            </div>
-          </div>
-        );
+          style: overlayLayerStyle(layer, plan.canvasWidth, plan.canvasHeight),
+          mediaLabels: bundle.mediaLabels,
+        };
+        if (!drawn) return <OverlayCard key={overlayId} {...card} />;
+        const item = drawn.onScreen.get(overlayId);
+        return item ? (
+          <DrawnOverlay
+            key={overlayId}
+            {...card}
+            item={item}
+            pictures={drawn.pictures}
+          />
+        ) : null;
       })}
     </div>
   );
@@ -186,15 +255,30 @@ function LivePlayheadOverlayLayers(
  * overlay layer so playhead ticks never re-render camera video slots or strip.
  */
 export function ConnectedVideoMonitorOverlayLayers({
+  projectPath,
+  reloadEpoch,
   explicitPlayheadSec,
   ...rest
-}: Omit<VideoMonitorOverlayLayersProps, "playheadSec"> & {
+}: Omit<VideoMonitorOverlayLayersProps, "playheadSec" | "drawn"> & {
+  readonly projectPath: string;
+  readonly reloadEpoch: number;
   readonly explicitPlayheadSec?: number;
 }) {
+  const drawn = useOverlayPictures({
+    projectPath,
+    reloadEpoch,
+    aspect: rest.aspectRatio,
+    bundle: rest.bundle,
+    playheadSec: explicitPlayheadSec,
+  });
   if (explicitPlayheadSec !== undefined) {
     return (
-      <VideoMonitorOverlayLayers {...rest} playheadSec={explicitPlayheadSec} />
+      <VideoMonitorOverlayLayers
+        {...rest}
+        drawn={drawn}
+        playheadSec={explicitPlayheadSec}
+      />
     );
   }
-  return <LivePlayheadOverlayLayers {...rest} />;
+  return <LivePlayheadOverlayLayers {...rest} drawn={drawn} />;
 }

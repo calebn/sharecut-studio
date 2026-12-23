@@ -284,6 +284,7 @@ if TYPE_CHECKING:
         evaluate_native_capture_session,
         inspect_native_capture_backend,
     )
+    from podcast_mcp.services.media.video_overlay_pictures import draw_overlay_picture
     from podcast_mcp.services.media.video_overlays import (
         BrandTemplate,
         OverlayEditOutcome,
@@ -578,6 +579,7 @@ __all__ = [
     "detect_openh264_platform",
     "download_object_to_file",
     "draw_caption_picture",
+    "draw_overlay_picture",
     "ensure_and_upload_all_proxies",
     "ensure_audio_in_workspace",
     "ensure_proxy_manifest",

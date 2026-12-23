@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from typing import Literal, TypeVar, cast
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
 from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
@@ -19,6 +19,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
     BrandTemplate,
     OverlayPlanOptions,
+    draw_overlay_picture,
     list_project_overlays,
     plan_project_overlay_layout,
 )
@@ -254,6 +255,26 @@ def video_overlays_list(
     return model.model_copy(
         update={"visible": True, "overlays": _scrub_entries(model.overlays, project_path.parent)}
     )
+
+
+@router.get(
+    "/api/video/overlays/{overlay_id}/picture",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {}}}},
+)
+def video_overlays_picture(
+    overlay_id: str,
+    request: Request,
+    path: str | None = Query(None),
+    aspect: CanvasAspect = Query("16:9"),
+    at_sec: float = Query(0.0, ge=0.0, allow_inf_nan=False),
+) -> Response:
+    """One overlay alone in the frame, as an export draws it, for the picture in the app."""
+    ws = _require_video_workspace(request, path)
+    png = _call(
+        lambda: draw_overlay_picture(ws.project, ws.path.parent, overlay_id, aspect, at_sec=at_sec)
+    )
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @router.post("/api/video/overlays/layout", response_model=OverlayLayoutPlanResponse)

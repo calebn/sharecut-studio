@@ -76,6 +76,7 @@ With **Captions on** saved in the same tab, the picture in Edit and the video mo
 | Method | Route | Gate | Purpose |
 |---|---|---|---|
 | `GET` | `/api/video/overlays` | `host_gate` | List configured `Overlay` items (`broll`, `still`, `lower_third`) |
+| `GET` | `/api/video/overlays/{overlay_id}/picture` | `host_gate` | Draw one overlay alone in the frame, as an export puts it there |
 | `POST` | `/api/video/overlays/layout` | `host_gate` | Plan which overlays show at a second, and where (writes nothing) |
 
 ### Export & social clips

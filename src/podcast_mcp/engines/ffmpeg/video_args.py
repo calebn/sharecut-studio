@@ -167,18 +167,87 @@ def build_sprite_sheet_args(
     return (*head, "-an", "-vf", vf, "-frames:v", "1", "-q:v", str(q), out)
 
 
-def build_caption_picture_args(
-    ass_path: str | Path, *, width: int, height: int, ffmpeg_bin: str = "ffmpeg"
+def build_ass_picture_args(
+    ass_path: str | Path,
+    output_path: str | Path,
+    *,
+    width: int,
+    height: int,
+    ffmpeg_bin: str = "ffmpeg",
 ) -> tuple[str, ...]:
-    """Build FFmpeg argv drawing the first frame of an ASS script on nothing, as a PNG to stdout."""
-    bin_cmd = validate_cli_path(ffmpeg_bin, "ffmpeg_bin", allow_in_process_bin=True)
+    """Build FFmpeg argv drawing the first frame of an ASS script on nothing, as a PNG."""
     w = _int(width, "width", minimum=2)
     h = _int(height, "height", minimum=2)
     canvas = f"color=c=black@0:s={w}x{h}:r=1,format=rgba"
-    vf = ass_filter(ass_path, see_through=True)
     source = ("-f", "lavfi", "-i", canvas)
-    output = ("-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1")
+    return _png_args(source, ass_filter(ass_path, see_through=True), output_path, ffmpeg_bin)
+
+
+def build_image_picture_args(
+    image_path: str | Path,
+    output_path: str | Path,
+    *,
+    crop: PixelCrop | None,
+    width: int,
+    height: int,
+    ffmpeg_bin: str = "ffmpeg",
+) -> tuple[str, ...]:
+    """Build FFmpeg argv fitting an image as :func:`_append_overlays_and_ass` does, as a PNG."""
+    w = _int(width, "width", minimum=2)
+    h = _int(height, "height", minimum=2)
+    source = ("-i", validate_cli_path(image_path, "image_path"))
+    return _png_args(source, _overlay_fit(crop, w, h), output_path, ffmpeg_bin)
+
+
+def _png_args(
+    source: tuple[str, ...], vf: str, output_path: str | Path, ffmpeg_bin: str
+) -> tuple[str, ...]:
+    bin_cmd = validate_cli_path(ffmpeg_bin, "ffmpeg_bin", allow_in_process_bin=True)
+    out = validate_cli_path(output_path, "output_path")
+    output = ("-frames:v", "1", "-c:v", "png", "-f", "image2pipe", out)
     return (bin_cmd, *_COMMON_HEAD, "-loglevel", "error", *source, "-vf", vf, *output)
+
+
+def _overlay_fit(crop: PixelCrop | None, width: int, height: int) -> str:
+    crop_step = f"{crop.ffmpeg_filter()}," if crop is not None else ""
+    return f"{crop_step}scale={width}:{height}:flags=lanczos"
+
+
+def _shown_frame(at_sec: float) -> tuple[MediaSeek, str]:
+    """How to reach the one frame on screen at *at_sec*: the seek and the filters after it."""
+    seek = MediaSeek.at(at_sec, lead_sec=0.0)
+    at = f"{seek.offset(at_sec)}/TB"
+    # The frame on screen can have started long ago, so nothing back to the keyframe is dropped.
+    # Every frame up to the moment lands on 0, where `fps` keeps the last one, and `tpad` holds
+    # the file's last frame for it.
+    return (
+        seek,
+        (
+            # A seek can land past the start of a long hold. Then there is no still, not a wrong one.
+            (f"select=lte(pts\\,{at})+gte(prev_selected_n\\,0)," if seek.seek_us else "")
+            # Finer than the milliseconds that some files count in.
+            + f"settb=AVTB,setpts=max(PTS-{at}\\,0),"
+            "tpad=stop_mode=clone:stop_duration=1,fps=fps=10000:start_time=0,trim=end_frame=1,"
+        ),
+    )
+
+
+def build_clip_picture_args(
+    clip_path: str | Path,
+    output_path: str | Path,
+    at_sec: float,
+    *,
+    crop: PixelCrop | None,
+    width: int,
+    height: int,
+    ffmpeg_bin: str = "ffmpeg",
+) -> tuple[str, ...]:
+    """:func:`build_image_picture_args` for the frame of a clip on screen at *at_sec*."""
+    w = _int(width, "width", minimum=2)
+    h = _int(height, "height", minimum=2)
+    seek, frame = _shown_frame(_flt(at_sec, "at_sec"))
+    source = ("-noaccurate_seek", *seek.input_args(), "-i", validate_cli_path(clip_path, "clip"))
+    return _png_args(source, frame + _overlay_fit(crop, w, h), output_path, ffmpeg_bin)
 
 
 def build_full_res_still_args(
@@ -199,18 +268,9 @@ def build_full_res_still_args(
     if crop is not None and not isinstance(crop, PixelCrop):
         raise _invalid("crop must be a PixelCrop or None")
     q = _int(quality, "quality", minimum=1, maximum=31)
-    at_sec = _flt(still.source_sec, "still.source_sec")
-    seek = MediaSeek.at(at_sec, lead_sec=0.0)
-    at = f"{seek.offset(at_sec)}/TB"
-    # The frame on screen can have started long ago, so nothing back to the keyframe is dropped.
-    # Every frame up to the moment lands on 0, where `fps` keeps the last one, and `tpad` holds
-    # the file's last frame for it.
+    seek, frame = _shown_frame(_flt(still.source_sec, "still.source_sec"))
     vf = (
-        # A seek can land past the start of a long hold. Then there is no still, not a wrong one.
-        (f"select=lte(pts\\,{at})+gte(prev_selected_n\\,0)," if seek.seek_us else "")
-        # Finer than the milliseconds that some files count in.
-        + f"settb=AVTB,setpts=max(PTS-{at}\\,0),"
-        "tpad=stop_mode=clone:stop_duration=1,fps=fps=10000:start_time=0,trim=end_frame=1,"
+        frame
         + (f"{crop.ffmpeg_filter()}," if crop is not None else "")
         # As shown: turned upright, with square pixels, and in the colours a JPEG stands for.
         + "scale=trunc(iw*sar/2)*2:trunc(ih/2)*2:out_color_matrix=bt601:out_range=full,setsar=1"
@@ -342,11 +402,8 @@ def _append_overlays_and_ass(
             )
             ov_trim = ""
         ov_lbl, next_lbl = f"ov{idx}", f"vc{idx}"
-        crop_step = f"{item.crop.ffmpeg_filter()}," if item.crop is not None else ""
-        chains.append(
-            f"[{idx}:v]{ov_trim}{crop_step}scale={item.rect.width}:{item.rect.height}:"
-            f"flags=lanczos[{ov_lbl}]"
-        )
+        fit = _overlay_fit(item.crop, item.rect.width, item.rect.height)
+        chains.append(f"[{idx}:v]{ov_trim}{fit}[{ov_lbl}]")
         chains.append(
             f"[{cur_label}][{ov_lbl}]overlay=x={item.rect.x}:y={item.rect.y}:"
             f"enable='between(t,{rel_s:.6f},{rel_e:.6f})'[{next_lbl}]"
@@ -627,10 +684,10 @@ __all__ = [
     "ChunkOverlayInput",
     "ChunkRenderOptions",
     "ChunkSourceMode",
-    "build_caption_picture_args",
     "build_chunk_render_args",
     "build_concat_video_args",
     "build_full_res_still_args",
+    "build_image_picture_args",
     "build_mux_master_args",
     "build_proxy_transcode_args",
     "build_sprite_sheet_args",

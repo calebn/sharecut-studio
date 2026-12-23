@@ -184,7 +184,7 @@ def test_a_picture_that_cannot_be_drawn_says_so(
     monkeypatch.setattr(process, "run", _fail)
     with pytest.raises(CodedValueError) as refused:
         draw_caption_picture(project, "16:9", ["Hello"], ffmpeg_bin="ffmpeg")
-    assert refused.value.code == "caption_picture_failed"
+    assert refused.value.code == "picture_failed"
 
 
 @pytest.mark.parametrize("lines", [[], [""], ["x"] * 9, ["x" * 401], ["   "]])
