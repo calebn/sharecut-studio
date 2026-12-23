@@ -64,6 +64,7 @@ def test_third_party_notices_covers_audited_components() -> None:
         "Opus 1.6.1",
         "LGPL",
         "IBM Plex",
+        "Inter Bold",
         "OFL-1.1",
         "PyAV",
         "GPL",

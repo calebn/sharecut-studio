@@ -27,6 +27,7 @@ from podcast_mcp.engines.ffmpeg._video_args_common import (
     _int,
     _invalid,
     _video_encoder_flags,
+    ass_filter,
 )
 from podcast_mcp.engines.ffmpeg._video_args_common import (
     escape_ffmpeg_filter_path as escape_ffmpeg_filter_path,
@@ -174,8 +175,7 @@ def build_caption_picture_args(
     w = _int(width, "width", minimum=2)
     h = _int(height, "height", minimum=2)
     canvas = f"color=c=black@0:s={w}x{h}:r=1,format=rgba"
-    # Without `alpha` the text would be drawn, but stay see-through.
-    vf = f"ass=filename={escape_ffmpeg_filter_path(ass_path)}:alpha=1"
+    vf = ass_filter(ass_path, see_through=True)
     source = ("-f", "lavfi", "-i", canvas)
     output = ("-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1")
     return (bin_cmd, *_COMMON_HEAD, "-loglevel", "error", *source, "-vf", vf, *output)
@@ -354,8 +354,7 @@ def _append_overlays_and_ass(
         cur_label = next_lbl
 
     if subtitles_ass_path is not None:
-        escaped_ass = escape_ffmpeg_filter_path(subtitles_ass_path)
-        chains.append(f"[{cur_label}]ass=filename={escaped_ass}[vout]")
+        chains.append(f"[{cur_label}]{ass_filter(subtitles_ass_path)}[vout]")
         cur_label = "vout"
     return input_args, f"[{cur_label}]"
 

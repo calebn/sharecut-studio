@@ -978,7 +978,9 @@ burns them in (`panels/MonitorCaptions.tsx`, #6037). `GET /api/video/captions/cu
 each one is up, with the times of the export's own script, and
 `POST /api/video/captions/picture` draws one as a see-through frame with the same libass and
 fonts (`services/media/video_caption_pictures.py`). So the text, its breaks, place and font
-match the export without a second text engine in the browser. The next caption is drawn before
+match the export without a second text engine in the browser. Both use the Inter font that comes with ShareCut (`podcast_mcp/fonts/video`,
+`ass_filter`), so captions and name titles look the same on every computer; other scripts, such
+as Japanese, still use the computer's own fonts. The next caption is drawn before
 its moment, one at a time, and one that a drag only passed is skipped. **Overlays** in the monitor hides captions too.
 
 On a computer, Edit shows the show's picture above the Script on a project with cameras

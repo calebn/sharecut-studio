@@ -167,6 +167,7 @@ PATH_RULES: tuple[tuple[Glob, Scope], ...] = tuple(
         ("src/podcast_mcp/effects/**", Scope.OTHER),
         ("src/podcast_mcp/engines/**", Scope.OTHER),
         ("src/podcast_mcp/export/**", Scope.OTHER),
+        ("src/podcast_mcp/fonts/**", Scope.OTHER),
         ("src/podcast_mcp/ingest/**", Scope.OTHER),
         ("src/podcast_mcp/pipeline/**", Scope.OTHER),
         ("src/podcast_mcp/segments/**", Scope.OTHER),

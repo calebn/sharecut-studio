@@ -83,6 +83,13 @@ Fonts (gui/web/)
   Declared in gui/web/package.json and gui/web/package-lock.json and imported
   from gui/web/src/styles/theme.css.
 
+Fonts (src/podcast_mcp/fonts/)
+
+  Inter Bold 4.0  https://github.com/rsms/inter  SIL Open Font License 1.1 (OFL-1.1)
+
+  Draws captions and name titles in videos. License text in
+  src/podcast_mcp/fonts/OFL.txt.
+
 GPL-compatible Python runtime dependencies
 
   PyAV (av 18.1.1 in uv.lock)
