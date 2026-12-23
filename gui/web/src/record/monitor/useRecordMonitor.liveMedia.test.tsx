@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { at } from "../../test/at";
 import type { RecordSnapshot } from "../types";
 import type { LiveChannel } from "./liveChannel";
+import { setLiveVideoWants } from "./liveVideoBridge";
 import type { RecordSfuOpts } from "./sfu";
 import { useRecordMonitor } from "./useRecordMonitor";
 
@@ -39,6 +40,9 @@ vi.mock("./sfu", () => ({
     }
     setLocalStream() {}
     setLocalVideo() {}
+    setVideoWants(wants: ReadonlyMap<string, string> | null) {
+      fixture.sfuCalls.push(["wants", wants && Object.fromEntries(wants)]);
+    }
     setSendEnabled(on: boolean) {
       fixture.sfuCalls.push(["send", on]);
     }
@@ -133,6 +137,12 @@ it("opens the room through the media server when the room has one", () => {
   expect(fixture.sfuCalls).toContainEqual(["start"]);
   expect(fixture.sfuCalls).toContainEqual(["peers", ["peer"]]);
   expect(fixture.sfuCalls).toContainEqual(["send", true]);
+  expect(fixture.sfuCalls).toContainEqual(["wants", null]);
+
+  // What the camera tiles show reaches the media server connection.
+  act(() => setLiveVideoWants(new Map([["peer", "small"]])));
+  expect(fixture.sfuCalls.at(-1)).toEqual(["wants", { peer: "small" }]);
+  act(() => setLiveVideoWants(null));
 
   // Requests go out on the sender the latest render committed.
   rerender({ liveMedia: "sfu", sendLive: second });

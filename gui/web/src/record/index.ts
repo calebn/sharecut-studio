@@ -252,6 +252,11 @@ export {
   useLookingInAnnouncer,
 } from "./useRosterAnnouncer";
 export {
+  type SfuCameraTile,
+  type SfuVideoWants,
+  useSfuVideoWants,
+} from "./useSfuVideoWants";
+export {
   type UseVideoKeeperCaptureOptions,
   type UseVideoKeeperCaptureResult,
   useVideoKeeperCapture,

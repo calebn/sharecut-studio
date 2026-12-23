@@ -11,8 +11,10 @@ import {
 } from "./liveTransport";
 import {
   clearRemoteLiveVideo,
+  getLiveVideoWants,
   getLocalLiveVideo,
   setRemoteLiveVideo,
+  subscribeLiveVideoWants,
   subscribeLocalLiveVideo,
 } from "./liveVideoBridge";
 import type { IceServerRefreshResult, MeshIceDiagnostics } from "./mesh";
@@ -333,12 +335,17 @@ class MonitorResources {
     const unsubVideo = subscribeLocalLiveVideo(() => {
       mesh.setLocalVideo(getLocalLiveVideo());
     });
+    mesh.setVideoWants(getLiveVideoWants());
+    const unsubWants = subscribeLiveVideoWants(() => {
+      mesh.setVideoWants(getLiveVideoWants());
+    });
     void ctx.resume().catch(() => undefined);
     mesh.start();
     this.syncRoster();
     return () => {
       cancelled = true;
       unsubVideo();
+      unsubWants();
       mesh.dispose();
       clearRemoteLiveVideo();
       this.mesh = null;
