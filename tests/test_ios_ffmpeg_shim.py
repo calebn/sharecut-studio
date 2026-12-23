@@ -716,7 +716,9 @@ def test_randomized_stray_writes_after_the_session_ended_never_touch_a_freed_fil
             thread.start()
         for _ in range(5):
             code, out, _ = shim.run(["ffmpeg", "echo"])
-            assert code == 0 and out.startswith(b"tool=0\n")
+            # A stray still writing lands in the running session's stream, before or after its lines.
+            own = out.replace(b"stray-out\n", b"")
+            assert code == 0 and own == b"tool=0\nffmpeg\n-nostdin\necho\n"
         for thread in strays:
             thread.join(BOUND_SEC)
             assert not thread.is_alive()
