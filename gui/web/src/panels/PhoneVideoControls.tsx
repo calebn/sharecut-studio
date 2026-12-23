@@ -115,9 +115,11 @@ function autoReframeSummary(result: AutoReframeResponse): string {
   return `Auto-framed (face detection · ${String(result.face_frames)}/${String(result.sampled_frames)} frames)`;
 }
 
-export function PhoneVideoControlsView({
+function PhoneVideoControlsView({
+  projectPath,
   model,
 }: {
+  readonly projectPath: string;
   readonly model: PhoneVideoControlsModel;
 }) {
   const switchesProgram = useDawStore(
@@ -238,8 +240,11 @@ export function PhoneVideoControlsView({
             >
               {model.showFrame ? (
                 <PhoneShowTiles
+                  projectPath={projectPath}
                   frame={model.showFrame}
+                  aspect={model.reframeState.aspectRatio}
                   loadingCameraIds={model.loadingCameraIds}
+                  prepare={model.prepare}
                   reloadEpoch={model.reloadEpoch}
                 />
               ) : (
@@ -410,7 +415,7 @@ function PhoneVideoControlsHost({
     }
     return emptyFallback ? <>{emptyFallback}</> : null;
   }
-  return <PhoneVideoControlsView model={model} />;
+  return <PhoneVideoControlsView projectPath={projectPath} model={model} />;
 }
 
 /**

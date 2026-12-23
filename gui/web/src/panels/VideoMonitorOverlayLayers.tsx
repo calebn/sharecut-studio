@@ -329,6 +329,7 @@ export function ConnectedVideoMonitorOverlayLayers({
   reloadEpoch,
   prepare,
   explicitPlayheadSec,
+  phone = false,
   ...rest
 }: Omit<VideoMonitorOverlayLayersProps, "playheadSec" | "drawn" | "playing"> & {
   readonly projectPath: string;
@@ -336,6 +337,8 @@ export function ConnectedVideoMonitorOverlayLayers({
   /** The monitor's build of previews, which makes those of b-roll too. */
   readonly prepare: VideoPrepareModel;
   readonly explicitPlayheadSec?: number;
+  /** Plays b-roll from the smallest files, as a phone does its cameras. */
+  readonly phone?: boolean;
 }) {
   const drawn = useOverlayPictures({
     projectPath,
@@ -350,6 +353,7 @@ export function ConnectedVideoMonitorOverlayLayers({
     reloadEpoch,
     prepare,
     clips: explicitPlayheadSec === undefined ? rest.bundle.clips : NO_CLIPS,
+    phone,
   });
   const playing = useMemo(
     () => ({ entries, reloadEpoch }),

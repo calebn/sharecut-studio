@@ -28,14 +28,22 @@ export function useClipPreviews({
   clips: latestClips,
   prepare: { askAgain, cameras: rows },
   reloadEpoch,
+  phone = false,
 }: {
   readonly projectPath: string;
   readonly clips: OverlayClips;
   readonly prepare: Pick<VideoPrepareModel, "askAgain" | "cameras">;
   /** Reads what the host has again when it changes. */
   readonly reloadEpoch: number;
+  /** Plays the smallest files, as a phone does its cameras. */
+  readonly phone?: boolean;
 }): ReadonlyMap<string, MonitorSlotMediaInput> {
   const fullHd = useFullHdPreviews();
+  const tier = phone
+    ? "proxy_360p"
+    : fullHd
+      ? "proxy_1080p_local"
+      : "proxy_540p";
   // As text, so that an edit elsewhere leaves the videos that play alone.
   const clipsText = JSON.stringify(latestClips);
   const clips = useMemo(
@@ -84,7 +92,6 @@ export function useClipPreviews({
         Object.entries(clips).flatMap(([id, { quickFp, timeline }]) => {
           const manifest = manifests[fileKey(projectPath, quickFp)];
           if (!manifest) return [];
-          const tier = fullHd ? "proxy_1080p_local" : "proxy_540p";
           const entry: MonitorSlotMediaInput = {
             quickFp,
             manifest,
@@ -95,7 +102,7 @@ export function useClipPreviews({
           return [[id, entry] as const];
         }),
       ),
-    [clips, fullHd, manifests, projectPath],
+    [clips, manifests, projectPath, tier],
   );
 }
 
