@@ -127,8 +127,44 @@ def test_a_name_title_stands_at_its_side_and_never_leaves_the_frame(episode: Pat
         assert placed[0] > 100 and placed[1] < W - 100
 
 
+@needs_text_ffmpeg
+@pytest.mark.parametrize("aspect", ["16:9", "9:16"])
+def test_name_titles_up_together_stand_one_above_the_other(episode: Path, aspect: Any) -> None:
+    project = load_project(episode)
+    size = (1920, 1080) if aspect == "16:9" else (1080, 1920)
+
+    def rows(overlay_id: str) -> tuple[int, int]:
+        picture = draw_overlay_picture(project, episode.parent, overlay_id, aspect)
+        drawn = np.flatnonzero(_pixels(picture, *size)[:, :, 3].any(axis=1))
+        return int(drawn.min()), int(drawn.max())
+
+    def titles(*others: Overlay) -> None:
+        first = Overlay(id="a", kind="lower_third", start=0.0, end=4.0, ref="host", name="Alice")
+        project.timeline.program.overlays = [first, *others]
+
+    def other(overlay_id: str, start: float, z: int, **text: Any) -> Overlay:
+        return Overlay(
+            id=overlay_id, kind="lower_third", start=start, end=start + 3, ref="host", z=z, **text
+        )
+
+    titles()
+    usual = rows("a")
+    titles(other("b", 1.0, 1, name="Bo", subtitle="Guest"), other("c", 2.0, 2, name="Cy"))
+    assert rows("a") == usual
+    b, c = rows("b"), rows("c")
+    assert c[1] < b[0] <= b[1] < usual[0]
+    # Bo's box is its full height there, and both keep clear by the same little gap.
+    assert usual[0] - b[1] == pytest.approx(b[0] - c[1], abs=2)
+    assert 0 < usual[0] - b[1] < size[1] // 50
+    # One that comes later, or stands at the other side, keeps its usual place.
+    titles(other("b", 4.0, 1, name="Bo"), other("c", 1.0, 2, name="Cy", align="right"))
+    assert rows("b") == rows("c") == usual
+
+
 def test_the_line_under_a_long_name_stays_smaller_than_the_name() -> None:
-    text = _title_text("Professor Alexandria Montgomery-Fitzgerald", "Host", height=1920, width=864)
+    text = _title_text(
+        "Professor Alexandria Montgomery-Fitzgerald", "Host", height=1920, width=864
+    ).text
     name, under = (int(size) for size in re.findall(r"\\fs(\d+)", text))
     assert under < name < 56
 
