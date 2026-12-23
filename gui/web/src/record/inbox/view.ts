@@ -395,20 +395,11 @@ export function itemsOf(world: ViewWorld): InboxItem[] {
   const sent = current
     .map((attempt) => attemptRow(world, attempt))
     .filter((row) => row !== null);
+  /* A new recording has its own row, beside one for the audio it replaced. */
   const unsent = world.files
     .filter((file) => !covered(file))
     .map((file) => fileRow(world, file))
-    .filter((row) => row !== null)
-    /* A withdrawn take reads once, though its file was recorded again. */
-    .filter(
-      (row) =>
-        !world.withdrawals.has(withdrawalKey(world.guest, row.takeIndex)) ||
-        !sent.some(
-          (other) =>
-            other.takeIndex === row.takeIndex &&
-            other.segmentIndex === row.segmentIndex,
-        ),
-    );
+    .filter((row) => row !== null);
   return [...sent, ...unsent].sort(
     (a, b) => a.takeIndex - b.takeIndex || a.segmentIndex - b.segmentIndex,
   );

@@ -232,7 +232,15 @@ function broken(c: Case, rows: InboxItem[]): string[] {
     record?.item?.refused ?? (c.record.endsWith("expired") && record?.next);
   if (!record && !onDisk(c.probe) && rows.length) out.push("row for no file");
   if (withdrawn && onDisk(c.probe) && !rows.length) out.push("vanished");
-  if (rows.length > 1 && withdrawn) out.push("two rows for one take");
+  /* A new recording reads for itself, beside the audio it replaced. */
+  const fresh = rows.filter((row) => row.attemptId === null);
+  const again = !!record && withdrawn && c.probe === "replaced";
+  if (again && fresh[0]?.receipt.text !== COPY_WITHDRAWN) {
+    out.push("new recording not Withdrawn");
+  }
+  if (rows.length > (again ? 2 : 1) && withdrawn) {
+    out.push("two rows for one take");
+  }
   if (!record && withdrawn && onDisk(c.probe)) {
     if (rows[0]?.receipt.text !== COPY_WITHDRAWN) out.push("not Withdrawn");
   }

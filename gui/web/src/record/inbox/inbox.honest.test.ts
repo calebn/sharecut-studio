@@ -21,7 +21,9 @@ import { roomToneWavPath } from "../keeper/store";
 import { digestWav } from "./digest.worker";
 import type { LeaseLocks } from "./ports";
 import {
+  COPY_SAVED,
   COPY_UPLOADING,
+  COPY_WAITING_PICKUP,
   COPY_WITHDRAWN,
   HINT_HOST_CANNOT_TAKE,
   HINT_NEW_LINK,
@@ -135,6 +137,62 @@ describe("a withdrawn take", () => {
       COPY_WITHDRAWN,
     ]);
     expect(r.broker.envelopes.size).toBe(1);
+  });
+});
+
+describe("room tone recorded again after Withdraw", () => {
+  const TONE = 2_147_483_647;
+  const path = roomToneWavPath(SESSION, PARTICIPANT);
+  const texts = (inbox: Awaited<ReturnType<typeof started>>) =>
+    items(inbox).map((row) => row.receipt.text);
+
+  async function recorded() {
+    const r = rig();
+    await r.sink.write(path, wavOf(2000, 7));
+    const inbox = await started(r);
+    const [made] = await inbox.store.all();
+    const again = async () => {
+      await r.sink.write(path, wavOf(2000, 9));
+      r.filesChanged();
+      await r.run(MINUTE);
+      const rows = items(inbox);
+      expect(rows.at(-1)).toMatchObject({
+        attemptId: null,
+        withdrawPending: false,
+        receipt: { text: COPY_WITHDRAWN, offersRetry: false },
+      });
+      expect(r.broker.envelopes.size).toBe(1);
+      return rows;
+    };
+    return { r, inbox, made, again };
+  }
+
+  it("reads Withdrawn before the broker answers", async () => {
+    const { r, inbox, again } = await recorded();
+    r.set({ online: false });
+    r.broker.offline = true;
+    await inbox.withdraw(TONE);
+    const rows = await again();
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      withdrawPending: true,
+      receipt: { text: COPY_WAITING_PICKUP, offersRetry: false },
+    });
+  });
+
+  it("reads Withdrawn alone once the staged audio is withdrawn", async () => {
+    const { inbox, again } = await recorded();
+    await inbox.withdraw(TONE);
+    expect(await again()).toHaveLength(1);
+  });
+
+  it("reads Withdrawn beside the audio the host saved", async () => {
+    const { r, inbox, made, again } = await recorded();
+    r.broker.land(envelope(r), made?.frozen.fileSha256 as Uint8Array);
+    await r.run(16 * MINUTE);
+    await inbox.withdraw(TONE);
+    await again();
+    expect(texts(inbox)).toEqual([COPY_SAVED, COPY_WITHDRAWN]);
   });
 });
 
