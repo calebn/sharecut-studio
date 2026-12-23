@@ -348,9 +348,13 @@ function revocationRefusal(
   cap: CapabilityState,
   header: InboxHeader,
 ): Refusal | null {
-  const first = [...cap.revocations]
+  const applying = [...cap.revocations]
     .sort((a, b) => a.at_ms - b.at_ms || a.seq - b.seq)
-    .find((revocation) => applies(revocation, header.takeRef));
+    .filter((revocation) => applies(revocation, header.takeRef));
+  /* One no new link can undo goes before an earlier one that it can. */
+  const first =
+    applying.find((r) => r.kind !== "link" && r.kind !== "key_retired") ??
+    applying[0];
   return first ? refused("revoked", first.kind) : null;
 }
 

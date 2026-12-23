@@ -93,8 +93,9 @@ const STOPS_RESERVED: ReadonlySet<Refused["reason"]> = new Set([
 ]);
 
 /**
- * The refusal that waiting for the broker will not lift: the one this upload
- * met, or else the last stored answer.
+ * The refusal that waiting for the broker will not lift. The last stored answer
+ * is never older than the refusal this page holds, so a lasting one it names is
+ * read first. Any other leaves the held one standing.
  */
 function standingRefusal(
   attempt: Attempt,
@@ -106,10 +107,11 @@ function standingRefusal(
     (!attempt.last?.state || STOPS_RESERVED.has(next.reason))
       ? next
       : undefined;
-  const refused = item.refused ?? stored;
-  if (!refused) return null;
-  const reason = REASON_CLASS[refused.reason];
-  return reason === "paused" || reason === "stuck" ? refused : null;
+  const lasting = [stored, item.refused].find((refused) => {
+    const reason = refused && REASON_CLASS[refused.reason];
+    return reason === "paused" || reason === "stuck";
+  });
+  return lasting ?? null;
 }
 
 /**
@@ -176,7 +178,9 @@ function receiptOf(
     nextAttempt: next ?? { kind: "grant" },
   };
   if (attempt.ended === "source_changed") {
-    return receiptFor("waiting_host", localCopy, refusedFor("part_invalid"));
+    const final = next?.kind === "refused" && finalRefusal(next);
+    const why = final ? next : refusedFor("part_invalid");
+    return receiptFor("waiting_host", localCopy, why);
   }
   const settled = pastUploading(state) || attempt.ended !== null;
   const out = settled ? facts.silent || facts.quiet : facts.quiet;

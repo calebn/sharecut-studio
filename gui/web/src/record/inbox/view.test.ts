@@ -551,3 +551,129 @@ describe("every stored answer against what its row promises", () => {
     expect(wrong).toEqual([]);
   });
 });
+
+/* Two endings, one after the other: the one that cannot be undone is read. */
+
+const FINAL = ["removed", "consent", "tombstone", "guest_withdrew"];
+/** An unfinished upload's own ending, then what a later status names. */
+const FIRST = ["source_changed", ...Object.keys(ENDINGS)];
+
+const answerOf = (name: string): Refused => {
+  const [reason, kind] = name.split(":");
+  return refused(
+    reason as Refused["reason"],
+    (kind ?? null) as Refused["revocation"],
+  );
+};
+
+/** 3: no new link lifts it. 2: a new link does. 1: Send again does. */
+function rank(name: string): number {
+  if (FINAL.includes(name.split(":")[1] ?? "")) return 3;
+  if (["revoked:link", "revoked:key_retired", "key_mismatch"].includes(name)) {
+    return 2;
+  }
+  return 1;
+}
+
+function twoEndings(
+  state: "unreserved" | "uploading",
+  first: string,
+  later: string,
+  otherLink: boolean,
+): string[] {
+  const snapshot = (next: Refused) => ({
+    attempt: "h",
+    state: STATES[state] ?? null,
+    next,
+  });
+  let attempt = attemptOf({ state: null });
+  if (first === "source_changed") {
+    attempt = reduce(attempt, { type: "source_changed", atMs: NOW });
+  } else {
+    const answer = answerOf(first);
+    attempt = reduce(attempt, {
+      type: "reply",
+      reply: { kind: "refused", refused: answer, snapshot: snapshot(answer) },
+      linkSecret: LINK.linkSecret,
+      atMs: NOW,
+    });
+  }
+  attempt = reduce(attempt, {
+    type: "reply",
+    reply: { kind: "ok", snapshot: snapshot(answerOf(later)) },
+    linkSecret: LINK.linkSecret,
+    atMs: NOW,
+  });
+  /* An old link's later answer counts only when it is final. */
+  const counts = !otherLink || rank(later) === 3;
+  /* A changed file is offered to no link, so only a final one says more. */
+  const own = first === "source_changed" ? 2 : rank(first);
+  const wins = counts && rank(later) > own;
+  const phase = wins
+    ? ENDINGS[later]
+    : first === "source_changed"
+      ? "free_path"
+      : ENDINGS[first];
+  const newer = { ...LINK, key: `${GUEST}/cap2/keys` };
+  const wrong: string[] = [];
+  for (const net of NETS) {
+    const base = worldOf({
+      hostReachable: false,
+      net,
+      probe: "present",
+      record: "uploading",
+      withdrawal: "none",
+      unusable: false,
+    });
+    const [row] = itemsOf({
+      ...base,
+      attempts: [attempt],
+      links: otherLink ? [LINK, newer] : [LINK],
+      linkInForce: otherLink ? newer : LINK,
+      status: { ...base.status, items: {} },
+    });
+    if (row?.receipt.phase !== phase) {
+      wrong.push(
+        `${state} ${first} then ${later}${otherLink ? " old link" : ""} ` +
+          `${net}: ${row?.receipt.phase} ${row?.receipt.text}`,
+      );
+    }
+  }
+  return wrong;
+}
+
+describe("two endings for one upload", () => {
+  const later = REVOCATION_KINDS.map((kind) => `revoked:${kind}`);
+
+  it("never hides the one that cannot be undone", () => {
+    const wrong: string[] = [];
+    for (const state of ["unreserved", "uploading"] as const)
+      for (const first of FIRST)
+        for (const second of later)
+          for (const otherLink of [false, true]) {
+            wrong.push(...twoEndings(state, first, second, otherLink));
+          }
+    expect(wrong).toEqual([]);
+  });
+
+  it("reads a final revocation over a closed retired key", () => {
+    for (const second of later) {
+      const attempt = attemptOf({
+        state: closed("key_retired"),
+        next: answerOf(second),
+      });
+      const base = worldOf({
+        hostReachable: false,
+        net: "heard",
+        probe: "present",
+        record: "key_retired",
+        withdrawal: "none",
+        unusable: false,
+      });
+      const [row] = itemsOf({ ...base, attempts: [attempt] });
+      expect(row?.receipt.phase).toBe(
+        rank(second) === 3 ? ENDINGS[second] : "free_path",
+      );
+    }
+  });
+});

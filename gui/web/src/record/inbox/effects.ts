@@ -63,6 +63,15 @@ export function createEffects(context: EffectContext) {
   const { clock, store } = deps;
   const tracker = createKeeperReclaimTracker();
 
+  /** A status that would grant is newer than any pause this page still holds. */
+  const lift = (mine: ItemMemory, reply: Reply<unknown>): void => {
+    if (reply.kind !== "ok" || reply.snapshot.next.kind !== "grant") return;
+    const { refused } = mine;
+    if (refused && REASON_CLASS[refused.reason] === "paused") {
+      mine.refused = null;
+    }
+  };
+
   /** Notes, for one item, whether each call was answered. */
   const noting = (mine: ItemMemory): InboxBroker => {
     /* A granted replay or presign: what refused this upload before is over. */
@@ -81,7 +90,11 @@ export function createEffects(context: EffectContext) {
       presign: async (...args) => granted(await deps.broker.presign(...args)),
       complete: async (...args) => note(await deps.broker.complete(...args)),
       withdraw: async (...args) => note(await deps.broker.withdraw(...args)),
-      status: async (...args) => (await deps.broker.status(...args)).map(note),
+      status: async (...args) =>
+        (await deps.broker.status(...args)).map((reply) => {
+          lift(mine, reply);
+          return note(reply);
+        }),
       put: async (...args) => {
         const result = await deps.broker.put(...args);
         if (result === "failed") mine.putFailingSince ??= clock.now();
@@ -219,6 +232,7 @@ export function createEffects(context: EffectContext) {
       }
       mine.silentSince = null;
       mine.step = 0;
+      lift(mine, reply);
       const before = attempt.last?.state?.kind;
       const next = await commit(link, attempt.headerHash, reply);
       if (next !== "lost" && next.last?.state?.kind !== before) {
