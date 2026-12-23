@@ -124,3 +124,17 @@ export function endpointHost(url: string): string {
     return url;
   }
 }
+
+/**
+ * The region an endpoint names, as AWS S3 and Backblaze B2 do. Else "auto",
+ * which Cloudflare R2 takes.
+ */
+export function regionFor(endpoint: string): string {
+  const host = endpointHost(endpoint.trim()).toLowerCase();
+  const named =
+    /(?:^|\.)s3[.-](?:dualstack\.)?([a-z]{2}(?:-[a-z]+)+-\d+)\.(?:amazonaws|backblazeb2)\.com$/.exec(
+      host,
+    );
+  if (named) return named[1]!;
+  return /(?:^|\.)s3\.amazonaws\.com$/.test(host) ? "us-east-1" : "auto";
+}
