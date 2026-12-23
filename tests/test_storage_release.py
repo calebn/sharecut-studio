@@ -48,6 +48,7 @@ from podcast_mcp.services.media import (
     storage_record,
     storage_release,
     storage_restore,
+    storage_summary,
     storage_sync,
 )
 from podcast_mcp.services.media.storage_modes import StorageModeError, remove_profile, set_mode
@@ -116,7 +117,7 @@ def profiles(tmp_path: Path) -> ByoProfileStore:
 def host(
     profiles: ByoProfileStore, store: MemStore, monkeypatch: pytest.MonkeyPatch
 ) -> ByoProfileStore:
-    for module in (storage_sync, storage_restore, storage_release, storage_modes):
+    for module in (storage_sync, storage_restore, storage_release, storage_modes, storage_summary):
         monkeypatch.setattr(module, "ByoProfileStore", lambda: profiles)
     for module in (storage_sync, storage_restore, storage_release):
         monkeypatch.setattr(module, "ObjectStoreClient", lambda _config: store)

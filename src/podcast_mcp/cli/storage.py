@@ -12,6 +12,7 @@ from podcast_mcp.services.media import (
     ByoCredentials,
     ByoProfile,
     ByoProfileStore,
+    StorageFiles,
     check_profile,
     collect_media,
     list_profiles,
@@ -38,7 +39,7 @@ def _json(payload: Any) -> str:
 
 @storage_app.command("status")
 def status_cmd(project: str = _PROJECT, as_json: bool = typer.Option(False, "--json")) -> None:
-    """Show what the project asks for and what it gets on this computer."""
+    """Show what the project asks for, what it gets on this computer, and where its originals are."""
     status = read_status(project)
     if as_json:
         typer.echo(_json(status.wire()))
@@ -48,8 +49,27 @@ def status_cmd(project: str = _PROJECT, as_json: bool = typer.Option(False, "--j
     )
     typer.echo(f"Stored mode: {status.stored_mode}{target}")
     typer.echo(f"Effective mode: {status.effective_mode}")
+    typer.echo(_originals_line(status.files))
     for warning in status.warnings:
         typer.echo(f"Warning: {warning}")
+
+
+def _originals_line(files: StorageFiles) -> str:
+    counts = (
+        (files["here"], "not copied"),
+        (files["copied"], "copied"),
+        (files["changed"], "changed since copied"),
+        (files["failed"], "failed to copy"),
+        (files["cloud_only"], "only in the bucket"),
+        (files["missing"], "missing"),
+        (files["outside"], "outside the project"),
+        (files["video"], "video, not copied"),
+    )
+    listed = ", ".join(f"{tally['count']} {label}" for tally, label in counts if tally["count"])
+    line = f"Originals: {listed or 'none'}."
+    if files["freeable_bytes"]:
+        line += f" {files['freeable_bytes']} bytes can be freed."
+    return line
 
 
 @storage_app.command("set-mode")

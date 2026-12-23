@@ -4,6 +4,8 @@ from __future__ import annotations
 
 MODULE_BY_NAME: dict[str, str] = {
     "StorageModeError": "storage_modes",
+    "StorageReport": "storage_summary",
+    "StorageFiles": "storage_summary",
     "StorageStatus": "storage_modes",
     "active_features": "storage_modes",
     "ceiling_for": "storage_modes",
@@ -12,7 +14,7 @@ MODULE_BY_NAME: dict[str, str] = {
     "parse_mode": "storage_modes",
     "parse_target": "storage_modes",
     "plan_storage": "storage_modes",
-    "read_status": "storage_modes",
+    "read_status": "storage_summary",
     "remove_profile": "storage_modes",
     "set_mode": "storage_modes",
     "status_of": "storage_modes",

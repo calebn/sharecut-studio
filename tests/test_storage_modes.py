@@ -16,7 +16,7 @@ from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import storage as storage_tools
 from podcast_mcp.models import EpisodeProject, load_project, save_project
 from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, StorageTarget
-from podcast_mcp.services.media import storage_modes
+from podcast_mcp.services.media import storage_modes, storage_summary
 from podcast_mcp.services.media.bucket_setup import BucketSetupError
 from podcast_mcp.services.media.storage_modes import (
     StorageModeError,
@@ -60,7 +60,8 @@ def profiles(tmp_path: Path) -> ByoProfileStore:
 
 @pytest.fixture
 def host_profiles(profiles: ByoProfileStore, monkeypatch: pytest.MonkeyPatch) -> ByoProfileStore:
-    monkeypatch.setattr(storage_modes, "ByoProfileStore", lambda: profiles)
+    for module in (storage_modes, storage_summary):
+        monkeypatch.setattr(module, "ByoProfileStore", lambda: profiles)
     return profiles
 
 
@@ -70,7 +71,7 @@ def _saved(project: Path) -> dict[str, Any]:
 
 def test_effective_mode_needs_a_ceiling_the_caller_resolves(profiles: ByoProfileStore) -> None:
     byo = ProjectStorage(mode=HYBRID, target=BYO, byo_profile="studio")
-    assert ceiling_for(byo, profiles=profiles, features=()) == (HYBRID, [])
+    assert ceiling_for(byo, profiles=profiles, features=()) == (HYBRID, None, [])
     assert ceiling_for(None, profiles=profiles, features=())[0] is VAULT
     assert status_of(byo, profiles=profiles, features=()).effective_mode == "hybrid"
 
@@ -186,7 +187,8 @@ def test_i4_local_mode_makes_no_network_call(
     empty = ByoProfileStore(tmp_path / "none")
     assert status_of(None, profiles=empty, features=()).effective_mode == "local"
     assert (
-        storage_modes.read_status(str(project), profiles=empty, features=()).stored_mode == "local"
+        storage_summary.read_status(str(project), profiles=empty, features=()).stored_mode
+        == "local"
     )
     assert set_mode(str(project), LOCAL, apply=True, profiles=empty)["changed"] is False
     assert json.loads(storage_tools.storage_status_tool(str(project)))["effective_mode"] == "local"
@@ -356,7 +358,7 @@ def _loosen(store_root: Path) -> None:
 def test_a_loose_secrets_file_downgrades_a_byo_project_instead_of_crashing(
     project: Path, tmp_path: Path, profiles: ByoProfileStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.services.media.storage_modes import read_status
+    from podcast_mcp.services.media.storage_summary import read_status
 
     made = load_project(project)
     made.storage = ProjectStorage(mode=HYBRID, target=BYO, byo_profile="studio")
@@ -366,7 +368,8 @@ def test_a_loose_secrets_file_downgrades_a_byo_project_instead_of_crashing(
     assert (status.stored_mode, status.effective_mode) == ("hybrid", "local")
     assert "storage_secrets_not_private" in status.warnings[0]
     assert SECRET not in json.dumps(status.wire())
-    monkeypatch.setattr(storage_modes, "ByoProfileStore", lambda: profiles)
+    for module in (storage_modes, storage_summary):
+        monkeypatch.setattr(module, "ByoProfileStore", lambda: profiles)
     tool = json.loads(storage_tools.storage_status_tool(str(project)))
     assert tool["effective_mode"] == "local"
     assert "storage_secrets_not_private" in tool["warnings"][0]

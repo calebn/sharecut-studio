@@ -34,7 +34,13 @@ def _outcome(wire: Any, failures: int) -> CallToolResult:
 def storage_status_tool(project_path: str) -> str:
     """Where this project's media lives, and what it gets on this computer. Read-only.
 
-    Returns ``{stored_mode, effective_mode, target, byo_profile, workspace_id, warnings}``.
+    Returns ``{stored_mode, effective_mode, target, byo_profile, workspace_id, warnings, reason,
+    files}``. ``reason`` is null, or why it works as less than it asks for:
+    ``storage_secrets_not_private``, ``storage_profile_missing`` or ``storage_hosted_unavailable``.
+    ``files`` puts each audio original in exactly one of ``here``, ``copied``, ``changed``,
+    ``failed``, ``cloud_only``, ``missing`` and ``outside``, counts ``video`` apart (each
+    ``{count, bytes}``), and gives ``freeable_bytes`` and ``last_checked_at``. It hashes no file
+    and calls no bucket, so a same-size edit of a copied file is not seen.
     ``stored_mode`` is what the project asks for (``local``, ``hybrid`` or ``vault``);
     ``effective_mode`` is the lesser of that and what this computer allows, computed and never
     saved. A project with no storage setting is ``local`` and its ``target`` is null. Errors:
@@ -89,7 +95,8 @@ def storage_sync_tool(project_path: str, verify_only: bool = False) -> CallToolR
     deletion looks the same, and ``storage_restore_tool`` brings the file back); otherwise it
     is ``missing_local``: it stays stored and is not a failure; bring it back with
     ``storage_restore_tool``. A failed file keeps its ``error`` code; run again to retry.
-    Errors: ``storage_sync_local``, ``storage_hosted_unavailable``, ``project_not_found``.
+    Errors: ``storage_sync_local``, ``storage_hosted_unavailable``, ``storage_sync_running``
+    (another sync of this project is running), ``project_not_found``.
     """
     wire = sync_project(project_path, verify_only=verify_only).wire()
     return _outcome(wire, wire["failed"])
@@ -135,7 +142,9 @@ def storage_release_tool(
     A render (play, bounce, export) fetches freed originals back from the bucket first;
     other tools do not download and may fail or skip a freed source, and
     ``storage_restore_tool`` fetches them all. With ``apply=true`` it is refused with
-    ``storage_release_restoring`` while a restore is running. Returns
+    ``storage_release_restoring`` while a restore is running. A file is recorded and deleted only
+    while no render runs; once one does, the files left are kept with
+    ``storage_release_render_busy``. Returns
     ``{profile, apply, would_release, released, already_released, skipped_reference, skipped_video, local_missing, not_synced,
     local_changed, missing_remote, checksum_mismatch, failed, failures, bytes_freed,
     bytes_to_free, warnings, items}``; each item is ``{path, status, key, bytes, error}``. The
@@ -147,6 +156,7 @@ def storage_release_tool(
     ``storage_release_linked``, ``storage_release_head_failed``,
     ``storage_release_profile_mismatch``, ``storage_release_source_outside_workspace``,
     ``storage_release_record_failed``, ``storage_release_unlink_failed``,
+    ``storage_release_render_busy``,
     ``storage_release_video_not_synced``.
     """
     if apply:

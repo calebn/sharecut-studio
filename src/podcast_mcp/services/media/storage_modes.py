@@ -13,7 +13,7 @@ from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from typing_extensions import TypedDict
 
@@ -44,38 +44,52 @@ def active_features() -> frozenset[str]:
     return frozenset(load_extensions().feature_ids())
 
 
+class Ceiling(NamedTuple):
+    mode: ProjectStorageMode
+    reason: str | None
+    warnings: list[str]
+
+
 def ceiling_for(
     storage: ProjectStorage | None,
     *,
     profiles: ByoProfileStore,
     features: Collection[str],
-) -> tuple[ProjectStorageMode, list[str]]:
+) -> Ceiling:
     """What this host allows the project, and why it falls short of what the project asks for."""
     if storage is None or storage.mode is LOCAL:
-        return VAULT, []
+        return Ceiling(VAULT, None, [])
     if storage.target is StorageTarget.BYO:
         name = storage.byo_profile or ""
         problem = profiles.secrets_problem()
         if problem is not None:
-            return LOCAL, [
-                f"storage_secrets_not_private: the bucket key file is readable by other users, "
+            return _as_local(
+                "storage_secrets_not_private",
+                "storage_secrets_not_private: the bucket key file is readable by other users, "
                 f"so this project works as Local here. Run: chmod 600 on {SECRETS_FILENAME} "
-                "in the config folder."
-            ]
+                "in the config folder.",
+            )
         if profiles.object_store_config(name) is None:
-            return LOCAL, [
+            return _as_local(
+                "storage_profile_missing",
                 f"The storage profile {name} is not set up on this computer, so this project "
-                "works as Local here. Add it with: podcast storage byo add"
-            ]
-        return storage.mode, []
+                "works as Local here. Add it with: podcast storage byo add",
+            )
+        return Ceiling(storage.mode, None, [])
     if FEATURE_ONLINE_ACCOUNT not in features:
-        return LOCAL, [
+        return _as_local(
+            "storage_hosted_unavailable",
             "This project asks for hosted storage, which needs a ShareCut account. "
-            "It works as Local here."
-        ]
-    return LOCAL, [
-        "This project asks for hosted storage, which is not available yet. It works as Local here."
-    ]
+            "It works as Local here.",
+        )
+    return _as_local(
+        "storage_hosted_unavailable",
+        "This project asks for hosted storage, which is not available yet. It works as Local here.",
+    )
+
+
+def _as_local(reason: str, warning: str) -> Ceiling:
+    return Ceiling(LOCAL, reason, [warning])
 
 
 class StorageStatusWire(TypedDict):
@@ -85,6 +99,7 @@ class StorageStatusWire(TypedDict):
     byo_profile: str | None
     workspace_id: str | None
     warnings: list[str]
+    reason: str | None
 
 
 # Functional form: "from" is a keyword. The stored blocks are Mappings (or None) because the
@@ -118,6 +133,7 @@ class StorageStatus:
     byo_profile: str | None
     workspace_id: str | None
     warnings: list[str] = field(default_factory=list)
+    reason: str | None = None
 
     def wire(self) -> StorageStatusWire:
         return {
@@ -127,17 +143,8 @@ class StorageStatus:
             "byo_profile": self.byo_profile,
             "workspace_id": self.workspace_id,
             "warnings": list(self.warnings),
+            "reason": self.reason,
         }
-
-
-def read_status(
-    project_path: str,
-    *,
-    profiles: ByoProfileStore | None = None,
-    features: Collection[str] | None = None,
-) -> StorageStatus:
-    storage = ProjectWorkspace.open(project_path, adopt=False).project.storage
-    return status_of(storage, profiles=profiles or ByoProfileStore(), features=features)
 
 
 def status_of(
@@ -146,7 +153,7 @@ def status_of(
     profiles: ByoProfileStore,
     features: Collection[str] | None = None,
 ) -> StorageStatus:
-    ceiling, warnings = ceiling_for(
+    ceiling, reason, warnings = ceiling_for(
         storage,
         profiles=profiles,
         features=active_features() if features is None else features,
@@ -158,6 +165,7 @@ def status_of(
         byo_profile=None if storage is None else storage.byo_profile,
         workspace_id=None if storage is None else storage.workspace_id,
         warnings=warnings,
+        reason=reason,
     )
 
 
@@ -383,6 +391,7 @@ def check_profile(
 
 
 __all__ = [
+    "Ceiling",
     "StorageModeError",
     "StorageStatus",
     "active_features",
@@ -392,7 +401,6 @@ __all__ = [
     "parse_mode",
     "parse_target",
     "plan_storage",
-    "read_status",
     "set_mode",
     "status_of",
 ]
