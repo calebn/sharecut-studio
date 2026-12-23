@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import errno
+import shutil
 import sqlite3
+from pathlib import Path
 
 from filelock import Timeout
 
@@ -17,6 +19,8 @@ _DISK_FULL_ERRNOS = {errno.ENOSPC, errno.EDQUOT}
 _DISK_FULL_WORDS = ("no space left on device", "quota exceeded")
 #: FFmpeg's exit code for ENOSPC, for when its log had no room either.
 _FFMPEG_NO_SPACE_EXIT = 228
+#: Less than this is no room: a save writes more.
+_NO_ROOM_BYTES = 1 << 20
 _NOT_WRITABLE_ERRNOS = {errno.EACCES, errno.EPERM, errno.EROFS}
 
 _DISK_FULL_TEXT = (
@@ -53,8 +57,18 @@ class ProjectWriteFailedError(CodedError):
         self.status = status
 
 
-def project_write_failed(exc: BaseException) -> ProjectWriteFailedError | None:
+def _has_no_room(folder: Path) -> bool:
+    try:
+        return shutil.disk_usage(folder).free < _NO_ROOM_BYTES
+    except OSError:
+        return False
+
+
+def project_write_failed(exc: BaseException, folder: Path) -> ProjectWriteFailedError | None:
     """The plain-words error for a disk-full, read-only, permission or I/O failure, else ``None``.
+
+    *folder* holds the project. SQLite calls a full disk a disk error when it can't grow its
+    index of recent writes, so a disk error on a disk without room is a full disk.
 
     A coded refusal and a lock timeout are never a write failure. The text names the cause and
     the fix and never the file path.
@@ -73,7 +87,7 @@ def project_write_failed(exc: BaseException) -> ProjectWriteFailedError | None:
         disk_error = exc.errno == errno.EIO
     else:
         return None
-    if full:
+    if full or (disk_error and _has_no_room(folder)):
         return ProjectWriteFailedError(_DISK_FULL_TEXT, status=507)
     if not_writable:
         return ProjectWriteFailedError(_NOT_WRITABLE_TEXT, status=500)

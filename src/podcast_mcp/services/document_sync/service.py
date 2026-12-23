@@ -743,7 +743,7 @@ class DocumentSyncService:
                     include_snapshot=include_snapshot,
                 )
         except (OSError, sqlite3.OperationalError) as exc:
-            if (failure := project_write_failed(exc)) is not None:
+            if (failure := project_write_failed(exc, self.ws.path.parent)) is not None:
                 raise failure from exc
             raise
 

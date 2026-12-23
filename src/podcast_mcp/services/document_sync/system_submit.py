@@ -364,7 +364,7 @@ def submit_system_for_service(
             except _NoOpSystemMutation as noop:
                 return cast(T, noop.result)
     except (OSError, sqlite3.OperationalError) as exc:
-        if (failure := project_write_failed(exc)) is not None:
+        if (failure := project_write_failed(exc, svc.ws.path.parent)) is not None:
             raise failure from exc
         raise
 
