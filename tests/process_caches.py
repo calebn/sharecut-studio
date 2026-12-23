@@ -109,8 +109,8 @@ ISOLATED: dict[str, str] = {
         "path inside one clock tick, so each test starts empty."
     ),
     "podcast_mcp.engines.utterance_runs:_MERGED_ROWS_CACHE": (
-        "Keyed by words revision, transcript identities, and track speakers; cleared between "
-        "tests so retained Transcript references do not leak across tests."
+        "Keyed by words revision, transcript identities, and track speakers; a test that patches "
+        "the merge must not read an earlier test's rows."
     ),
 }
 
