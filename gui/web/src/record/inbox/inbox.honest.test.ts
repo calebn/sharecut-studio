@@ -196,6 +196,26 @@ describe("room tone recorded again after Withdraw", () => {
   });
 });
 
+describe("a file that cannot be sent", () => {
+  it("still reads so while a new sender hashes it again", async () => {
+    const r = rig();
+    const path = roomToneWavPath(SESSION, PARTICIPANT);
+    const bytes = wavOf(2000, 7);
+    /* Not the header this app writes. */
+    bytes[8] = 0;
+    await r.sink.write(path, bytes);
+    const first = await started(r);
+    const shown = item(first).receipt;
+    expect(shown.phase).not.toBe("uploading");
+    first.stop();
+    const next = r.client({ digest: () => new Promise(() => {}) });
+    void next.start();
+    await r.pause();
+    expect(next.getSnapshot().leader).toBe(true);
+    expect(item(next).receipt).toEqual(shown);
+  });
+});
+
 describe("a database that cannot be read", () => {
   it("does not say the host is the problem", async () => {
     const r = rig();

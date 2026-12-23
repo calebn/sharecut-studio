@@ -302,11 +302,13 @@ export function createEffects(context: EffectContext) {
         source,
         replaces,
       );
+      memory.carried.delete(source.wavPath);
       if (made === "absent" || !made.won) retry();
       else mine.step = 0;
     } catch (error) {
       if (!(error instanceof UnusableSourceError)) throw error;
       mine.spent = true;
+      memory.carried.delete(source.wavPath);
       memory.unusable.set(version, {
         wavPath: source.wavPath,
         segmentKey: file.segmentKey,

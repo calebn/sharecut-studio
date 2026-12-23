@@ -40,6 +40,8 @@ export function createMemory(clock: Clock, jitter: () => number) {
   const items = new Map<string, ItemMemory>();
   /** By file version, so a changed file is tried again. */
   const unusable = new Map<string, Unusable & { wavPath: string }>();
+  /** What the last sender could not send, by path, until this one has tried. */
+  const carried = new Map<string, Unusable>();
   const broker = {
     silentSince: null as number | null,
     answeredAtMs: null as number | null,
@@ -82,6 +84,7 @@ export function createMemory(clock: Clock, jitter: () => number) {
     item,
     items,
     unusable,
+    carried,
     broker,
     later,
 
@@ -106,9 +109,14 @@ export function createMemory(clock: Clock, jitter: () => number) {
     /**
      * A new sender keeps the lasting refusals the last one stored: nothing has
      * lifted them, and without them a row would promise that the upload goes on.
-     * A paused one is asked about again with the intent.
+     * A paused one is asked about again with the intent. It also keeps the files
+     * that one could not send, which are stored without their version, so they
+     * are read as before until tried again.
      */
     adopt(status: SendingStatus | null): void {
+      for (const [wavPath, file] of Object.entries(status?.unusable ?? {})) {
+        carried.set(wavPath, file);
+      }
       for (const [hash, { refused }] of Object.entries(status?.items ?? {})) {
         if (!refused) continue;
         const reason = REASON_CLASS[refused.reason];
@@ -131,6 +139,7 @@ export function createMemory(clock: Clock, jitter: () => number) {
 
     filesChanged(): void {
       unusable.clear();
+      carried.clear();
       for (const [id, found] of items) {
         found.spent = false;
         if (id.startsWith("file:")) found.retryAt = null;
@@ -159,9 +168,12 @@ export function createMemory(clock: Clock, jitter: () => number) {
         silentSince: broker.silentSince,
         answeredAtMs: broker.answeredAtMs,
         items: facts,
-        unusable: Object.fromEntries(
-          [...unusable.values()].map(({ wavPath, ...rest }) => [wavPath, rest]),
-        ),
+        unusable: Object.fromEntries([
+          ...carried,
+          ...[...unusable.values()].map(
+            ({ wavPath, ...rest }) => [wavPath, rest] as const,
+          ),
+        ]),
       };
     },
   };
