@@ -27,8 +27,8 @@ from podcast_mcp.util.hashing import sha256_head_tail
 from podcast_mcp.util.project_state import file_revision_key
 
 _OVERLAY_EPS = 1e-9
-#: Changes with how a clip's frames are picked, so older pieces are drawn again.
-_BROLL_REV = "broll-2"
+#: Changes with which frames an overlay covers and shows, so older pieces are drawn again.
+_COVER_REV = 3
 _ASPECT_TOL = 1e-3
 _MEDIA_OVERLAY_KINDS = frozenset({"broll", "still"})
 
@@ -237,7 +237,7 @@ def chunk_overlay_cache_key(
         tokens.extend(
             (
                 ov.overlay_id,
-                _BROLL_REV if ov.kind == "broll" else ov.kind,
+                f"{ov.kind}-{_COVER_REV}",
                 str(ov.row),
                 f"{rel_s:.6f}",
                 f"{rel_e:.6f}",
