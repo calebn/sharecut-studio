@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import weakref
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from itertools import islice
 from typing import Any
 
@@ -83,10 +84,21 @@ class _MergedKey:
     revision: int
     transcripts: tuple[tuple[int, str, str | None], ...]
     tracks: tuple[tuple[str, str | None], ...]
-    held: tuple[Transcript, ...] = field(compare=False, repr=False)
 
 
-_MERGED_ROWS_CACHE: BoundedCache[_MergedKey, tuple[CombinedRow, ...]] = BoundedCache(16)
+@dataclass(frozen=True, slots=True)
+class _MergedRows:
+    rows: tuple[CombinedRow, ...]
+    transcripts: tuple[weakref.ref[Transcript], ...]
+    """The transcripts whose ids are in the key. Weak: every edit loads the project anew, and a
+    strong reference kept every word of the last 16 loads in memory (#4461)."""
+
+    def are_of(self, transcripts: Sequence[Transcript]) -> bool:
+        """False when an id in the key now names another transcript."""
+        return all(ref() is t for ref, t in zip(self.transcripts, transcripts, strict=True))
+
+
+_MERGED_ROWS_CACHE: BoundedCache[_MergedKey, _MergedRows] = BoundedCache(4)
 
 
 def _track_merged_spans(words: Sequence[TranscriptWord]) -> tuple[tuple[float, float, str], ...]:
@@ -131,7 +143,7 @@ def combined_transcript_rows(project: EpisodeProject) -> tuple[CombinedRow, ...]
     Reuses the cached tuple while the transcript objects, words revision, and track speaker
     labels are unchanged; falls back to fresh computation if any transcript holds a plain list.
     """
-    transcripts = project.transcripts
+    transcripts = tuple(project.transcripts)
     if not transcripts:
         return ()
     if not all(isinstance(t.words, TranscriptWords) for t in transcripts):
@@ -140,14 +152,13 @@ def combined_transcript_rows(project: EpisodeProject) -> tuple[CombinedRow, ...]
         revision=words_revision(),
         transcripts=tuple((id(t), t.track_id, t.source_id) for t in transcripts),
         tracks=tuple((tr.id, tr.speaker) for tr in project.tracks),
-        held=tuple(transcripts),
     )
     cached = _MERGED_ROWS_CACHE.get(key)
-    if cached is not None:
-        return cached
+    if cached is not None and cached.are_of(transcripts):
+        return cached.rows
     rows = _compute_combined_rows(project)
     if words_revision() == key.revision:
-        _MERGED_ROWS_CACHE.put(key, rows)
+        _MERGED_ROWS_CACHE.put(key, _MergedRows(rows, tuple(weakref.ref(t) for t in transcripts)))
     return rows
 
 

@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import gc
 import random
+import weakref
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.transcribe import TranscriptionEngine
 from podcast_mcp.engines.utterance_runs import (
+    _MERGED_ROWS_CACHE,
+    _MergedRows,
+    combined_transcript_rows,
     transcript_word_runs,
     utterance_runs,
     utterance_speaker,
@@ -345,3 +350,32 @@ def test_map_transcript_utterances_parity_multi_source_timing_flags_and_cuts(tmp
     u_after = next(u for u in mapped_after["utterances"] if u["text"] == "one skip two")
     assert "ignored_word_indices" not in u_after
     assert "text_without_ignored" not in u_after
+
+
+def _spoken(text: str) -> EpisodeProject:
+    p = _minimal()
+    p.transcripts = [
+        Transcript(track_id="host", words=[TranscriptWord(text=text, start=0.0, end=0.4)])
+    ]
+    return p
+
+
+def test_the_merged_rows_do_not_keep_a_replaced_project_in_memory() -> None:
+    project = _spoken("hello")
+    rows = combined_transcript_rows(project)
+    assert combined_transcript_rows(project) is rows
+    transcript = weakref.ref(project.transcripts[0])
+    del project
+    gc.collect()
+    assert transcript() is None
+
+
+def test_merged_rows_of_a_transcript_that_is_gone_are_not_served() -> None:
+    project, gone = _spoken("hello"), _spoken("stale")
+    rows = combined_transcript_rows(project)
+    (key,) = _MERGED_ROWS_CACHE
+    # An id is free for the next transcript once its own is gone.
+    stale = _MergedRows(combined_transcript_rows(gone), (weakref.ref(gone.transcripts[0]),))
+    _MERGED_ROWS_CACHE.put(key, stale)
+    assert combined_transcript_rows(project) == rows
+    assert [row[-1] for row in rows] == ["hello"]
