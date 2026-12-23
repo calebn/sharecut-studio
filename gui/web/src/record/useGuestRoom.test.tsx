@@ -256,6 +256,7 @@ describe("useGuestRoom", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -439,6 +440,43 @@ describe("useGuestRoom", () => {
       expect(requests[2]?.signal?.aborted).toBe(true);
     },
   );
+
+  it("keeps talkback up through a silent room socket and stops it when the socket closes", async () => {
+    vi.stubGlobal(
+      "RTCRtpSender",
+      class {
+        createEncodedStreams() {}
+      },
+    );
+    window.location.hash = `e2ee=${"A".repeat(43)}.${"A".repeat(43)}`;
+    stubFetch(guestBootstrap);
+    const enabled = () =>
+      vi.mocked(useRecordMonitor).mock.lastCall?.[0].enabled;
+    const { result, unmount } = renderHook(() => useGuestRoom("guest-tok"));
+    await waitFor(() => expect(enabled()).toBe(true));
+    vi.useFakeTimers();
+    const tick = (seconds: number) =>
+      act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
+    await act(async () => {
+      sockets[0]?.emit({ type: "Keepalive" });
+    });
+
+    await tick(11);
+    expect(result.current.connected).toBe(false);
+    expect(enabled()).toBe(true);
+
+    holdOpen = true;
+    await tick(21);
+    expect(sockets[0]?.closed).toBe(true);
+    expect(sockets).toHaveLength(2);
+    expect(enabled()).toBe(true);
+
+    await act(async () => {
+      sockets[1]?.onclose?.({ code: 1006 } as CloseEvent);
+    });
+    expect(enabled()).toBe(false);
+    unmount();
+  });
 
   it("reports a bootstrap failure", async () => {
     vi.stubGlobal(
