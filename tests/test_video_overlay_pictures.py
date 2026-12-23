@@ -302,7 +302,7 @@ def test_a_paused_clip_shows_the_frame_an_export_shows(tmp_path: Path) -> None:
     for frame in range(1, len(exported)):
         # The clip's own frame starts a little after the export's.
         picture = draw_picture(
-            lambda ffmpeg, _, out, at=frame / 30: build_clip_picture_args(  # type: ignore[misc]
+            lambda ffmpeg, out, at=frame / 30: build_clip_picture_args(  # type: ignore[misc]
                 clip, out, at, crop=None, width=64, height=36, ffmpeg_bin=ffmpeg
             )
         )
