@@ -207,6 +207,23 @@ for (const via of ["F2", "the Fix text button"] as const) {
   });
 }
 
+test("a docked selection bar does not decide whether the lanes shrink", async ({
+  page,
+}) => {
+  await openShort(page, { width: 844, height: 390 }, async () => {
+    const word = page.locator(".edit-script-body .sys-script-word").first();
+    await selectWord(page, word);
+    // Too short to shrink: the Script stays, with the selection bar docked.
+    await page.setViewportSize({ width: 844, height: 250 });
+    await expect(
+      page.locator(".edit-workspace[data-bar-form='dock']"),
+    ).toBeVisible();
+    await expectPlain(page);
+    await page.setViewportSize({ width: 844, height: 269 });
+    await expectShrunk(page);
+  });
+});
+
 test("T closes a Script focus once the screen has grown, storing nothing", async ({
   page,
 }) => {

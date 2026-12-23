@@ -28,6 +28,8 @@ export function clearShortLanes(scroller: HTMLElement | null): void {
  * workspace, whatever the content-sized column has now (hidden in Script focus
  * too); null when the Script must stay: an unfolded frame, or a field being
  * typed in under visible lanes (a software keyboard shrinks the frame).
+ * The margin the docked selection bar holds under the stage body counts as
+ * room: the bar goes with the Script, so it must not decide whether it yields.
  */
 function laneSpacePx(
   scroller: HTMLElement,
@@ -47,7 +49,9 @@ function laneSpacePx(
   const above =
     scroller.getBoundingClientRect().top -
     (column?.getBoundingClientRect().top ?? 0);
-  return stacked.clientHeight - above;
+  const body = stacked.closest<HTMLElement>(".stage-frame-body");
+  const dockRoom = Number.parseFloat(body?.style.marginBlockEnd ?? "") || 0;
+  return stacked.clientHeight + dockRoom - above;
 }
 
 function fitShortLanes(
