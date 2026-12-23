@@ -4,7 +4,7 @@
   "routes": [
     {
       "gate": "other",
-      "handler": "podcast_mcp.gui.server:create_app.<locals>.index",
+      "handler": "podcast_mcp.gui.server:_register_index_page.<locals>.index",
       "host_direct": true,
       "method": "GET",
       "path": "/",
@@ -300,7 +300,7 @@
     },
     {
       "gate": "public",
-      "handler": "podcast_mcp.gui.server:create_app.<locals>.api_features",
+      "handler": "podcast_mcp.gui.server:_install_extensions.<locals>.api_features",
       "method": "GET",
       "path": "/api/features",
       "reason": "extension manifest the SPA reads before it has a session"
@@ -2004,14 +2004,14 @@
     },
     {
       "gate": "public",
-      "handler": "podcast_mcp.gui.server:create_app.<locals>.favicon_ico",
+      "handler": "podcast_mcp.gui.server:_register_favicons.<locals>.favicon_ico",
       "method": "GET",
       "path": "/favicon.ico",
       "reason": "static bundle"
     },
     {
       "gate": "public",
-      "handler": "podcast_mcp.gui.server:create_app.<locals>.favicon_svg",
+      "handler": "podcast_mcp.gui.server:_register_favicons.<locals>.favicon_svg",
       "method": "GET",
       "path": "/favicon.svg",
       "reason": "static bundle"
@@ -2056,7 +2056,7 @@
     },
     {
       "gate": "public",
-      "handler": "podcast_mcp.gui.server:create_app.<locals>.review_spa",
+      "handler": "podcast_mcp.gui.server:_register_share_pages.<locals>.review_spa",
       "method": "GET",
       "path": "/r/{token}",
       "reason": "share SPA shell; the token only picks the page head"
@@ -2081,7 +2081,7 @@
     },
     {
       "gate": "public",
-      "handler": "podcast_mcp.gui.server:create_app.<locals>.record_spa",
+      "handler": "podcast_mcp.gui.server:_register_share_pages.<locals>.record_spa",
       "method": "GET",
       "path": "/rec/{token}",
       "reason": "record SPA shell; the token only picks the page head"
