@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
 
+from podcast_mcp.engines.camera_frame import CameraSpan
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject, Shot
+from podcast_mcp.services.media._video_export_paths import camera_source_path
+from podcast_mcp.util.coded_error import CodedValueError
 
 WINDOW_EPS = 1e-9
 Window = tuple[str, str | None, float, float]  # camera, fallback source, start, end
@@ -70,3 +75,49 @@ def shown_windows(project: EpisodeProject, timeline: SessionTimeline, end: float
         (project.timeline.cameras[0].id, None),
     )
     return picture_windows(timeline, planned, planned[0][2], planned[-1][3])
+
+
+@dataclass(frozen=True)
+class CameraFiles:
+    """The camera files of an episode, by source id."""
+
+    found: dict[str, Path] = field(default_factory=dict)
+    missing: dict[str, CodedValueError] = field(default_factory=dict)  # only those shown
+
+
+def _shown_sources(project: EpisodeProject, start: float, end: float) -> set[str]:
+    timeline = SessionTimeline(project, frozen=True)
+    cameras = {camera.id: camera for camera in project.timeline.cameras}
+    media = {row.id: row.source_id for camera in cameras.values() for row in camera.media}
+    return {
+        media[span.media_id]
+        for shown in timeline.picture_spans(start, end)
+        for camera_id in (shown.camera_id, *shown.also)
+        if camera_id in cameras
+        for span in timeline.camera_spans(cameras[camera_id], shown.start, shown.end)
+        if isinstance(span, CameraSpan)
+    }
+
+
+def find_camera_files(
+    project: EpisodeProject, ws_root: Path, start: float, end: float
+) -> CameraFiles:
+    """Every camera file that is there, and why one that *start* to *end* shows is not.
+
+    A camera on a disk that is not connected only matters where the show has its picture.
+    """
+    files = CameraFiles()
+    shown = _shown_sources(project, start, end)
+    for camera in project.timeline.cameras:
+        for source_id in dict.fromkeys(row.source_id for row in camera.media):
+            source = project.source_by_id(source_id)
+            try:
+                if source is None:
+                    raise CodedValueError(
+                        f"Camera source {source_id!r} is missing.", code="missing_media"
+                    )
+                files.found[source_id] = camera_source_path(ws_root, source, camera.id)
+            except CodedValueError as exc:
+                if source_id in shown:
+                    files.missing[source_id] = exc
+    return files
