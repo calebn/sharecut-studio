@@ -37,7 +37,7 @@ export function uncoveredPendingIds(
 
 function isUnnamed(name: string): boolean {
   const trimmed = name.trim();
-  return trimmed === "" || trimmed === "Guest";
+  return trimmed === "" || /^Guest( \((?:[2-9]|[1-9]\d)\))?$/.test(trimmed);
 }
 
 function joinWords(parts: string[]): string {

@@ -43,12 +43,12 @@ export function joinNameNote(
   const others = snapshot.participants.filter(
     (participant) => participant.participant_id !== me?.participant_id,
   );
-  const present = others.find(
-    (participant) =>
-      participant.connected &&
-      !participant.removed &&
-      nameKey(participant.display_name) === key,
+  const here = others.filter(
+    (participant) => participant.connected && !participant.removed,
   );
+  const present =
+    here.find((participant) => nameKey(participant.display_name) === key) ??
+    here.find((participant) => nameKey(participantName(participant)) === key);
   if (!present) {
     return null;
   }
@@ -65,7 +65,7 @@ export function joinNameNote(
   }
   return nameKey(label) === key
     ? null
-    : `${present.display_name} is already here. You'll show as ${label}.`;
+    : `${nameKey(present.display_name) === key ? present.display_name : participantName(present)} is already here. You'll show as ${label}.`;
 }
 
 export function joinSheetRoom(
