@@ -11,7 +11,9 @@ world, so the record names a bucket profile and an object key and never a creden
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable, Collection
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
@@ -163,6 +165,39 @@ def still_freed(project_file: str, profile: str) -> bool:
     return any(r.profile == profile for r in freed_remotes(project))
 
 
+@dataclass(frozen=True)
+class HeldProject:
+    """A project file with a hold, read now. ``problem`` is why its originals are unknown."""
+
+    path: str
+    copies: tuple[RemoteCopy, ...] = ()
+    problem: str | None = None
+    missing: bool = False
+
+
+def held_project(profile: str, path: str) -> HeldProject:
+    """What ``path`` still has freed to ``profile``.
+
+    A file gone from a folder that still exists has nothing freed. One whose folder is gone too
+    is ``missing``: deleted, moved, or on a disk that is not connected.
+    """
+    unreachable = HeldProject(path, problem="not reachable")
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        if Path(path).parent.is_dir():
+            return HeldProject(path)
+        return HeldProject(path, problem="not reachable", missing=True)
+    except OSError:
+        return unreachable
+    try:
+        project = ProjectWorkspace.open(path, adopt=False).project
+    except Exception:
+        log.warning("Could not read project %s to check its hold", path, exc_info=True)
+        return HeldProject(path, problem="could not be read")
+    return HeldProject(path, tuple(r for r in freed_remotes(project) if r.profile == profile))
+
+
 def _submit(ws: ProjectWorkspace, label: str, write: Callable[[EpisodeProject], None]) -> None:
     from podcast_mcp.services.document_sync import submit_system_mutation
 
@@ -171,9 +206,11 @@ def _submit(ws: ProjectWorkspace, label: str, write: Callable[[EpisodeProject], 
 
 __all__ = [
     "PROJECT_CHANGED",
+    "HeldProject",
     "StorageRecordError",
     "clear_released",
     "freed_remotes",
+    "held_project",
     "record_release",
     "released_paths",
     "still_freed",

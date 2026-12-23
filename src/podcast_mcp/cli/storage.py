@@ -13,6 +13,7 @@ from podcast_mcp.services.media import (
     ByoProfile,
     ByoProfileStore,
     StorageFiles,
+    add_profile,
     check_profile,
     collect_media,
     list_profiles,
@@ -31,6 +32,18 @@ byo_app = typer.Typer(help="Your own buckets. Keys are typed here, never in a to
 storage_app.add_typer(byo_app, name="byo")
 
 _PROJECT = typer.Argument(..., metavar="PROJECT", help="Path to the episode project")
+
+
+_FORGET_MISSING = typer.Option(
+    False,
+    "--forget-missing",
+    help="Stop guarding projects whose folder is gone. A disk that is only unplugged looks "
+    "the same, so connect it first. Their originals stay in the bucket.",
+)
+
+
+def _say_forgotten(path: str) -> None:
+    typer.echo(f"Forgot the missing project {path}. Its freed originals stay in the bucket.")
 
 
 def _json(payload: Any) -> str:
@@ -266,19 +279,26 @@ def byo_add_cmd(
         "PODCAST_STORAGE_SECRET_ACCESS_KEY or type it at the prompt.",
     ),
     replace: bool = typer.Option(False, "--replace", help="Overwrite a profile of this name"),
+    forget_missing: bool = _FORGET_MISSING,
 ) -> None:
     """Save a bucket profile. The key goes to a private file on this computer, not the project.
 
     The secret access key is never a command-line option, so it stays out of shell history and
     process lists: set PODCAST_STORAGE_SECRET_ACCESS_KEY, or type it at the prompt.
+
+    While originals are freed to this name, a new endpoint, region or bucket is accepted only
+    when every one of them is found there with the same size and sha256.
     """
     secret_access_key = settings.raw("PODCAST_STORAGE_SECRET_ACCESS_KEY") or typer.prompt(
         "Secret access key", hide_input=True
     )
-    ByoProfileStore().add(
+    add_profile(
         ByoProfile(name, endpoint_url, region, bucket),
         ByoCredentials(access_key_id, secret_access_key),
         replace=replace,
+        forget_missing=forget_missing,
+        on_forgotten=_say_forgotten,
+        profiles=ByoProfileStore(),
     )
     typer.echo(f"Saved profile {name}. Check it with: podcast storage byo check {name}")
 
@@ -300,13 +320,15 @@ def byo_check_cmd(
 
 
 @byo_app.command("remove")
-def byo_remove_cmd(name: str = typer.Argument(..., metavar="NAME")) -> None:
+def byo_remove_cmd(
+    name: str = typer.Argument(..., metavar="NAME"), forget_missing: bool = _FORGET_MISSING
+) -> None:
     """Forget a bucket profile and its key. Projects that name it open as Local.
 
     Refused while a project has originals freed to its bucket, or one that cannot be reached or
     read (restore them first).
     """
-    if not remove_profile(name):
+    if not remove_profile(name, forget_missing=forget_missing, on_forgotten=_say_forgotten):
         typer.echo(f"There is no profile named {name}.", err=True)
         raise typer.Exit(1)
     typer.echo(f"Removed profile {name}.")

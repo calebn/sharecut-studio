@@ -16,6 +16,7 @@ MODULE_BY_NAME: dict[str, str] = {
     "plan_storage": "storage_modes",
     "read_status": "storage_summary",
     "remove_profile": "storage_modes",
+    "add_profile": "storage_relocate",
     "set_mode": "storage_modes",
     "status_of": "storage_modes",
     "PROFILES_FILENAME": "storage_profiles",
