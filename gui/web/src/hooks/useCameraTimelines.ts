@@ -7,7 +7,11 @@ import {
 import { useDawStore } from "../state/dawStore";
 import type { ProgramView } from "../types/project.generated";
 import { errorMessage, isAbortError } from "../utils/apiError";
-import { type CameraTimelines, shownFileAt } from "../video/cameraTimeline";
+import {
+  type CameraTimelines,
+  nextFileAt,
+  shownFileAt,
+} from "../video/cameraTimeline";
 import { type ShownPicture, shownPictureAt } from "../video/shownPicture";
 
 const LOAD_FAILED =
@@ -114,24 +118,34 @@ export function useCameraTimelines(
   };
 }
 
+/** The file a camera shows, and the one that the show moves on to after it. */
+type ShownFile = {
+  readonly now: string | null;
+  readonly next: string | null;
+};
+
 /**
- * The file each camera shows at the playhead, by `camera_id`. Renders only when
- * one of them moves on to another file.
+ * The files of each camera at the playhead, by `camera_id`. Renders only when one of
+ * them moves on to another file.
  */
 export function useShownFiles(
   timelines: CameraTimelines | null,
   readShowSec: () => number,
-): Readonly<Record<string, string | null>> {
-  const key = useDawStore(() =>
-    JSON.stringify(
+): Readonly<Record<string, ShownFile>> {
+  const key = useDawStore(() => {
+    const showSec = readShowSec();
+    return JSON.stringify(
       Object.entries(timelines ?? {}).map(([cameraId, timeline]) => [
         cameraId,
-        shownFileAt(timeline, readShowSec()),
+        {
+          now: shownFileAt(timeline, showSec),
+          next: nextFileAt(timeline, showSec),
+        },
       ]),
-    ),
-  );
+    );
+  });
   return useMemo(() => {
-    const rows: readonly [string, string | null][] = JSON.parse(key);
+    const rows: readonly [string, ShownFile][] = JSON.parse(key);
     return Object.fromEntries(rows);
   }, [key]);
 }

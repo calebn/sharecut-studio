@@ -72,6 +72,20 @@ export function shownFileAt(
   return files[span ? span[2] : 0] ?? null;
 }
 
+/** The file that the show moves on to after the one at `showSec`. */
+export function nextFileAt(
+  timeline: CameraTimeline,
+  showSec: number,
+): string | null {
+  const { files, spans } = timeline;
+  if (files.length < 2) return null;
+  const shown = shownFileAt(timeline, showSec);
+  const next = spans
+    .slice(Math.max(0, spanIndexAt(spans, showSec)))
+    .find((span) => files[span[2]] !== shown);
+  return (next && files[next[2]]) ?? null;
+}
+
 const distance = (value: number, low: number, high: number): number =>
   Math.max(low - value, value - high, 0);
 

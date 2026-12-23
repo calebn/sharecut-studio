@@ -23,7 +23,8 @@ import {
 import type { VideoFrameSourceTier } from "./frameSourceTiers";
 import { clampFramingDraft } from "./videoReframeMath";
 
-export type MonitorSlotMediaInput = {
+/** One file of a camera, and what there is to show of it. */
+export type MonitorSlotFile = {
   readonly quickFp: string | null;
   readonly manifest: VideoManifestResponse | null;
   readonly still: VideoStillResponse | null;
@@ -31,6 +32,11 @@ export type MonitorSlotMediaInput = {
     readonly tier: VideoFrameSourceTier;
     readonly stillFallback?: VideoFrameSourceTier;
   };
+};
+
+export type MonitorSlotMediaInput = MonitorSlotFile & {
+  /** The file that the show moves on to, to have it ready. */
+  readonly nextFile?: MonitorSlotFile | null;
   /**
    * Where the show reads this camera's files. Null while the host has not said
    * yet. Left out for a file that runs with the show from its start.
@@ -317,7 +323,7 @@ const STILL_MATCH_MS = 1;
 
 /** The still closest to `targetVideoSec`, and whether it is the frame on screen there. */
 function resolveStillSurface(
-  entry: MonitorSlotMediaInput,
+  entry: MonitorSlotFile,
   entryQuickFp: string | null,
   targetVideoSec: number,
 ): { readonly surface: MonitorStillSurface; readonly exact: boolean } | null {
@@ -340,7 +346,7 @@ function resolveStillSurface(
 }
 
 function resolveProxySurface(
-  { manifest }: MonitorSlotMediaInput,
+  { manifest }: MonitorSlotFile,
   quickFp: string | null,
   tier: MonitorProxyTier,
   targetVideoSec: number,
@@ -368,7 +374,7 @@ function resolveProxySurface(
 
 /**
  * The layers a slot draws at `showSec`, after cuts, moves and camera sync. The entry
- * holds one file, so there are none while the show reads another.
+ * holds a file and the next one, so there are none while the show reads another.
  */
 export function resolveSlotLayersAt(
   entry: MonitorSlotMediaInput | undefined,
@@ -376,9 +382,11 @@ export function resolveSlotLayersAt(
   failedUrls?: readonly string[],
 ): MonitorSlotLayers {
   const file = slotFileTime(entry, showSec);
-  return file && file.quickFp === (entry?.quickFp ?? null)
-    ? resolveSlotLayers(entry, file.sec, failedUrls)
-    : NO_LAYERS;
+  if (!file) return NO_LAYERS;
+  const held = [entry, entry?.nextFile].find(
+    (item) => (item?.quickFp ?? null) === file.quickFp,
+  );
+  return resolveSlotLayers(held ?? undefined, file.sec, failedUrls);
 }
 
 /** The layer on top at `showSec`. */
@@ -418,7 +426,7 @@ function topSurface({
 
 /** The file of `tier` here, or where that is not built or did not load, of a smaller one. */
 function resolvePlaybackSurface(
-  entry: MonitorSlotMediaInput,
+  entry: MonitorSlotFile,
   quickFp: string | null,
   tier: MonitorProxyTier,
   targetVideoSec: number,
@@ -438,7 +446,7 @@ function resolvePlaybackSurface(
 
 /** What a slot draws at `targetVideoSec` of its file, from its tier and manifest. */
 function resolveSlotLayers(
-  entry: MonitorSlotMediaInput | undefined,
+  entry: MonitorSlotFile | undefined,
   targetVideoSec: number,
   /** Files that did not load: a still gives way to the playback file, that to a smaller one. */
   failedUrls: readonly string[] = [],

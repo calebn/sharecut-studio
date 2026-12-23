@@ -925,7 +925,7 @@ switches camera and grid, with the shot's own crop on the lead camera. It follow
 one it opens in until you choose another. The same request gives its `picture` rows: from
 when to when, the lead camera, and the cameras beside it. A row without a camera shows the
 "No camera assigned" slate. The cameras of the next row load and play out of sight, so
-they are ready at the cut. One whose file starts at the cut itself loads there. A live switch shows at once. **Capture frame**, **Reframe** and the filmstrip
+they are ready at the cut. A live switch shows at once. **Capture frame**, **Reframe** and the filmstrip
 act on the lead camera on screen, and a filmstrip drag that crosses a cut stays in the
 file it began in. A **Camera angle** button shows that camera alone
 until you press **Program** or open the monitor again, and so does **Open in Monitor** on a
@@ -982,10 +982,11 @@ and speakers have their own. It changes only what this browser shows while playi
 paused frame or the export.
 
 A playback file covers ten seconds. While the show plays, the one it comes to in the next
-three seconds, past the end of this one or past a cut, loads out of sight and stands at the
+three seconds, past the end of this one, past a cut or in the camera's next recording, loads out of sight and stands at the
 frame it comes in with (`video/slotBuffers.ts`, #6035). After a jump the last frame stays, for
 up to a second, until there is a new one. So a camera's picture does not go blank from one
-file to the next. It still can where the camera's recording changes.
+file to the next. It still can after a jump to another recording, or where the next one has
+not loaded in time.
 
 While paused, the monitor shows the playback file at the exact frame. Once the playhead has
 rested for 250 ms, the original's full-resolution frame takes its place, for up to four cameras
