@@ -41,7 +41,7 @@ from podcast_mcp.project.store import (
     write_grant,
 )
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import HistoryService, TimelineService
+from podcast_mcp.services.document import HistoryService, PlayService, TimelineService
 from podcast_mcp.services.document_sync import submit_host_history_command
 from podcast_mcp.services.media import (
     storage_modes,
@@ -65,6 +65,7 @@ from podcast_mcp.services.media.storage_sync import (
     ledger_path,
     sync_project,
 )
+from podcast_mcp.util.workspace_paths import SourceReleasedError
 
 runner = CliRunner()
 HYBRID = ProjectStorageMode.HYBRID
@@ -1549,3 +1550,21 @@ def test_a_selection_made_before_the_first_release_goes_stale(
     _free(range_project, profiles, store)
 
     assert not range_is_current(load_project(range_project), selection)
+
+
+@pytest.mark.parametrize("media", ["source", "track"])
+def test_a_range_render_without_a_restore_names_the_freed_original(
+    media: str, range_project: Path, host: ByoProfileStore, store: MemStore
+) -> None:
+    if media == "track":
+        project = load_project(range_project)
+        held = project.tracks[0].media
+        assert held is not None
+        project.tracks[0].media = held.model_copy(update={"path": "raw/a.wav"})
+        project.clips[0].source_id = None
+        save_project(project)
+    _free(range_project, host, store)
+    target = _selection(range_project)
+
+    with pytest.raises(SourceReleasedError, match="podcast storage restore-local"):
+        PlayService(ProjectWorkspace.open(range_project)).play_selected_range(target)
