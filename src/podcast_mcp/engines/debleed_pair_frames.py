@@ -6,6 +6,7 @@ in ``debleed_similarity``.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import numpy as np
@@ -90,6 +91,103 @@ def _band_amplitudes(
     return band_amp, mid_pow, hf_pow
 
 
+@dataclass(frozen=True)
+class FrameGrid:
+    """Hop and window of the per-frame curves."""
+
+    hop_sec: float
+    win_sec: float
+
+
+@dataclass(frozen=True)
+class TrackFrames:
+    """Sub-band amplitudes and mid and high band power of one track at one lag, whole block."""
+
+    band_amp: np.ndarray
+    mid_pow: np.ndarray
+    hf_pow: np.ndarray
+
+    def rows(self, lo: int, hi: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        return self.band_amp[lo:hi], self.mid_pow[lo:hi], self.hf_pow[lo:hi]
+
+
+@dataclass(frozen=True)
+class SharedFrames:
+    """The features of one pair that other pairs of the block also read."""
+
+    v_env: np.ndarray
+    p_env: np.ndarray
+    v_bands: TrackFrames
+    p_bands: TrackFrames
+
+
+def _lag_in_samples(lag_ms: float | None, sample_rate: int) -> int:
+    return round(((lag_ms or 0.0) / 1000.0) * sample_rate)
+
+
+class BlockFrames:
+    """Envelopes and bands of one block's tracks, each computed once however many pairs read it.
+
+    Envelopes are read unshifted, so they are per track. Bands are per track and lag in samples.
+    A block over ``FRAME_CHUNK`` frames is not held whole, and neither are tracks of unequal
+    length: ``pair`` then returns ``None`` and ``pair_frames`` computes the pair alone.
+    """
+
+    def __init__(
+        self,
+        tracks: Mapping[str, np.ndarray],
+        sample_rate: int,
+        profiles: Mapping[str, LevelProfile],
+        grid: FrameGrid,
+    ) -> None:
+        self._tracks = tracks
+        self._sample_rate = sample_rate
+        self._profiles = profiles
+        self._grid = grid
+        sizes = {samples.size for samples in tracks.values()}
+        hop = max(1, round(sample_rate * grid.hop_sec))
+        win = max(hop, round(sample_rate * grid.win_sec))
+        self._shares = len(sizes) == 1 and _frame_count(min(sizes), hop, win) <= FRAME_CHUNK
+        self._envelopes: dict[str, np.ndarray] = {}
+        self._bands: dict[tuple[str, int], TrackFrames] = {}
+
+    def pair(self, victim_id: str, peer_id: str, lag_ms: float | None) -> SharedFrames | None:
+        if not self._shares:
+            return None
+        return SharedFrames(
+            self._envelope(victim_id),
+            self._envelope(peer_id),
+            self._band_frames(victim_id, 0),
+            self._band_frames(peer_id, _lag_in_samples(lag_ms, self._sample_rate)),
+        )
+
+    def _envelope(self, track_id: str) -> np.ndarray:
+        if track_id not in self._envelopes:
+            self._envelopes[track_id], _ = normalized_frame_envelope(
+                self._tracks[track_id],
+                self._sample_rate,
+                self._profiles[track_id],
+                hop_sec=self._grid.hop_sec,
+                win_sec=self._grid.win_sec,
+            )
+        return self._envelopes[track_id]
+
+    def _band_frames(self, track_id: str, lag_samples: int) -> TrackFrames:
+        key = (track_id, lag_samples)
+        if key not in self._bands:
+            samples = self._tracks[track_id]
+            shifted = SampleView(samples, -lag_samples, samples.size) if lag_samples else samples
+            self._bands[key] = TrackFrames(
+                *_band_amplitudes(
+                    shifted,
+                    self._sample_rate,
+                    hop_sec=self._grid.hop_sec,
+                    win_sec=self._grid.win_sec,
+                )
+            )
+        return self._bands[key]
+
+
 def _correlation_window(window_frames: int, n_frames: int) -> int:
     return min(max(5, window_frames | 1), max(5, n_frames | 1))
 
@@ -150,40 +248,39 @@ def pair_frames(
     peer_profile: LevelProfile,
     *,
     lag_ms: float | None,
-    hop_sec: float,
-    win_sec: float,
+    grid: FrameGrid,
     keep_bands: bool,
     chunk_frames: int = FRAME_CHUNK,
+    shared: SharedFrames | None = None,
 ) -> PairFrames:
     """Frame curves for ``(victim, peer)``, computed ``chunk_frames`` frames at a time.
 
     The peer is read ``lag_ms`` late through a view, so no shifted copy exists. Sub-band
     amplitudes are only ever held for one chunk plus the correlation halo, unless
-    ``keep_bands`` asks for the whole matrices.
+    ``keep_bands`` asks for the whole matrices. ``shared`` holds this pair's envelopes and
+    bands, on the same ``grid`` and lag, already computed by ``BlockFrames``.
     """
     n = min(victim.size, peer.size)
     v_src = head(victim, n)
     p_src = head(peer, n)
-    lag_samples = round(((lag_ms or 0.0) / 1000.0) * sample_rate)
-    p_aligned = SampleView(p_src, -lag_samples, n)
+    p_aligned = SampleView(p_src, -_lag_in_samples(lag_ms, sample_rate), n)
+    hop_sec, win_sec = grid.hop_sec, grid.win_sec
     hop = max(1, round(sample_rate * hop_sec))
     win = max(hop, round(sample_rate * win_sec))
-    v_env, _ = normalized_frame_envelope(
-        v_src,
-        sample_rate,
-        victim_profile,
-        hop_sec=hop_sec,
-        win_sec=win_sec,
-        chunk_frames=chunk_frames,
-    )
-    p_env, _ = normalized_frame_envelope(
-        p_src,
-        sample_rate,
-        peer_profile,
-        hop_sec=hop_sec,
-        win_sec=win_sec,
-        chunk_frames=chunk_frames,
-    )
+    if shared is None:
+        v_env, p_env = (
+            normalized_frame_envelope(
+                src,
+                sample_rate,
+                profile,
+                hop_sec=hop_sec,
+                win_sec=win_sec,
+                chunk_frames=chunk_frames,
+            )[0]
+            for src, profile in ((v_src, victim_profile), (p_src, peer_profile))
+        )
+    else:
+        v_env, p_env = shared.v_env, shared.p_env
     n_f = min(_frame_count(n, hop, win), v_env.size, p_env.size)
     v_db = envelope_to_db(v_env[:n_f])
     lag_frames = round(((lag_ms or 0.0) / 1000.0) / max(hop_sec, NUM_GUARD))
@@ -201,22 +298,21 @@ def pair_frames(
     p_keep = np.empty((n_f, _N_SPEECH_BANDS)) if keep_bands else None
     for c_lo, c_hi in iter_spans(n_f, chunk_frames):
         e_lo, e_hi = max(0, c_lo - halo), min(n_f, c_hi + halo)
-        v_band, vm, vh = _band_amplitudes(
-            v_src,
-            sample_rate,
-            hop_sec=hop_sec,
-            win_sec=win_sec,
-            first_frame=e_lo,
-            end_frame=e_hi,
-        )
-        p_band, pm, ph = _band_amplitudes(
-            p_aligned,
-            sample_rate,
-            hop_sec=hop_sec,
-            win_sec=win_sec,
-            first_frame=e_lo,
-            end_frame=e_hi,
-        )
+        if shared is None:
+            (v_band, vm, vh), (p_band, pm, ph) = (
+                _band_amplitudes(
+                    src,
+                    sample_rate,
+                    hop_sec=hop_sec,
+                    win_sec=win_sec,
+                    first_frame=e_lo,
+                    end_frame=e_hi,
+                )
+                for src in (v_src, p_aligned)
+            )
+        else:
+            v_band, vm, vh = shared.v_bands.rows(e_lo, e_hi)
+            p_band, pm, ph = shared.p_bands.rows(e_lo, e_hi)
         keep = slice(c_lo - e_lo, c_hi - e_lo)
         v_mid[c_lo:c_hi], v_hf[c_lo:c_hi] = vm[keep], vh[keep]
         p_mid[c_lo:c_hi], p_hf[c_lo:c_hi] = pm[keep], ph[keep]

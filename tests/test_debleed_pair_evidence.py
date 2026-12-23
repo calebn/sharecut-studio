@@ -7,7 +7,7 @@ import dataclasses
 import numpy as np
 import pytest
 
-from podcast_mcp.engines import debleed_hybrid, debleed_similarity
+from podcast_mcp.engines import debleed_hybrid, debleed_pair_frames, debleed_similarity
 from podcast_mcp.engines.debleed_envelope import resolve_pair_couplings, resolve_profiles
 from podcast_mcp.engines.debleed_expander import apply_lag_compensated_expander
 from podcast_mcp.engines.debleed_hybrid import HybridDebleedConfig
@@ -150,3 +150,48 @@ def test_a_given_direction_skips_the_lag_search(monkeypatch: pytest.MonkeyPatch)
         np.testing.assert_array_equal(given[pair].sim_bleed_prob, ev.sim_bleed_prob)
         np.testing.assert_array_equal(given[pair].own_speech_prob, ev.own_speech_prob)
         np.testing.assert_array_equal(given[pair].uncorr_ratio, ev.uncorr_ratio)
+
+
+def test_evidence_equals_analysing_each_pair_alone_at_its_own_lag() -> None:
+    tracks = _scene()
+    tracks["c"] = 0.9 * np.roll(tracks["a"], 80)
+    profiles = resolve_profiles(tracks, SR)
+    lags = {("a", "b"): 11.0, ("b", "a"): 3.0, ("a", "c"): -5.0, ("c", "a"): 5.0}
+    lags |= {("b", "c"): -2.0, ("c", "b"): 3.0}
+    couplings = resolve_pair_couplings(tracks, SR, profiles, SECONDS * SR, pair_lags_ms=lags)
+    evidence = resolve_block_evidence(tracks, SR, profiles, couplings, None)
+    assert evidence
+    for (victim, peer), got in evidence.items():
+        alone = compute_pair_similarity(
+            tracks[victim],
+            tracks[peer],
+            SR,
+            profiles[victim],
+            profiles[peer],
+            lag_ms=lags[(victim, peer)],
+        )
+        assert got.direction == alone.direction
+        np.testing.assert_array_equal(got.sim_bleed_prob, alone.sim_bleed_prob)
+        np.testing.assert_array_equal(got.own_speech_prob, alone.own_speech_prob)
+        np.testing.assert_array_equal(got.uncorr_ratio, alone.uncorr_ratio)
+
+
+def test_bands_are_computed_once_per_track_and_lag(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+    real = debleed_pair_frames._band_amplitudes
+
+    def spy(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(debleed_pair_frames, "_band_amplitudes", spy)
+    tracks = _scene()
+    profiles = resolve_profiles(tracks, SR)
+    for lags, distinct in (
+        ({("a", "b"): 0.0, ("b", "a"): 0.0}, 2),
+        ({("a", "b"): 11.0, ("b", "a"): 3.0}, 4),
+    ):
+        calls.clear()
+        couplings = resolve_pair_couplings(tracks, SR, profiles, SECONDS * SR, pair_lags_ms=lags)
+        resolve_block_evidence(tracks, SR, profiles, couplings, None)
+        assert len(calls) == distinct

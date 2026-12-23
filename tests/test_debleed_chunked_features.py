@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from podcast_mcp.engines.debleed_envelope import PairBleedCoupling, normalized_frame_envelope
-from podcast_mcp.engines.debleed_pair_frames import _band_amplitudes, pair_frames
+from podcast_mcp.engines.debleed_pair_frames import FrameGrid, _band_amplitudes, pair_frames
 from podcast_mcp.engines.debleed_samples import SampleView
 from podcast_mcp.engines.debleed_similarity import (
     _direction,
@@ -103,8 +103,7 @@ def test_pair_frames_do_not_depend_on_chunk_size(
             vp,
             pp,
             lag_ms=lag_ms,
-            hop_sec=0.005,
-            win_sec=0.02,
+            grid=FrameGrid(0.005, 0.02),
             keep_bands=keep_bands,
             chunk_frames=chunk,
         )
