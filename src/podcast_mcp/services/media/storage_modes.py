@@ -25,7 +25,7 @@ from podcast_mcp.models.storage import (
     stored_mode,
 )
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media.bucket_setup import BucketSetupError, part_checksum_support
+from podcast_mcp.services.media.bucket_setup import BucketSetupError
 from podcast_mcp.services.media.storage_profiles import SECRETS_FILENAME, ByoProfileStore
 from podcast_mcp.services.media.storage_record import freed_remotes, held_project
 from podcast_mcp.util.coded_error import CodedValueError
@@ -370,9 +370,9 @@ def check_profile(
     name: str,
     *,
     profiles: ByoProfileStore | None = None,
-    probe: Callable[[ObjectStoreConfig], str] = part_checksum_support,
+    probe: Callable[[ObjectStoreConfig], str] | None = None,
 ) -> ProfileCheckResult:
-    """Reach the profile's bucket with its own key and report the part checksum it supports."""
+    """Reach the profile's bucket with its own key: write, read and delete one small file."""
     store = profiles or ByoProfileStore()
     config = store.object_store_config(name)
     if config is None:
@@ -380,15 +380,19 @@ def check_profile(
             "storage_profile_unknown",
             f"There is no storage profile named {name} on this computer.",
         )
+    if probe is None:
+        from podcast_mcp.services.media.storage_connect import probe_bucket
+
+        probe = probe_bucket
     try:
-        checksum = probe(config)
+        detail = probe(config)
     except BucketSetupError as exc:
         return {"name": name, "bucket": config.bucket, "reachable": False, "detail": str(exc)}
     return {
         "name": name,
         "bucket": config.bucket,
         "reachable": True,
-        "detail": f"Part checksum: {checksum}",
+        "detail": detail,
     }
 
 
