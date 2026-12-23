@@ -2095,6 +2095,7 @@ def share_proxy_manifest(
     ``connect-src 'self'`` policy, so it always gets the share's own chunk URLs.
     ``restore`` says the guest pressed Play: a live link then fetches freed originals back.
     """
+    from podcast_mcp.services.collaboration.share_page import object_store_cors_blocked
     from podcast_mcp.services.media import (
         ensure_proxy_manifest,
         presigned_proxy_urls,
@@ -2126,32 +2127,13 @@ def share_proxy_manifest(
     store_tracks = {
         tid: (generation.tracks[tid].hash, generation.tracks[tid].chunk_count) for tid in urls
     }
-    blocked = None if loopback_page else _object_store_cors_blocked(out["tracks"], store_tracks)
+    blocked = None if loopback_page else object_store_cors_blocked(out["tracks"], store_tracks)
     if loopback_page or blocked is not None:
         for tid, (proxy_hash, count) in store_tracks.items():
             out["tracks"][tid]["urls"] = [chunk_url(tid, proxy_hash, i) for i in range(count)]
     if blocked is not None:
         out["object_store_cors"] = {"status": "blocked", "origin": blocked.origin}
     return out
-
-
-def _object_store_cors_blocked(
-    tracks_out: dict[str, Any], store_tracks: dict[str, tuple[str, int]]
-) -> Any:
-    """The failed probe when the first object-store chunk is unreadable to guests, else None."""
-    from podcast_mcp.services.collaboration.share_page import share_public_origin
-    from podcast_mcp.services.media import cached_guest_cors
-
-    for tid in store_tracks:
-        urls = tracks_out[tid]["urls"]
-        if not urls:
-            continue
-        probe = cached_guest_cors(urls[0], share_public_origin())
-        if probe.blocked:
-            log.warning("Object store has no CORS rule for %s; guests use the share", probe.origin)
-            return probe
-        return None
-    return None
 
 
 def share_proxy_chunk_path(

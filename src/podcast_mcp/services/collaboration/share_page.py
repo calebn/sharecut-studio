@@ -53,6 +53,24 @@ def share_public_origin(request_base: str | None = None) -> str:
     return "http://127.0.0.1:8765"
 
 
+def object_store_cors_blocked(
+    tracks_out: dict[str, Any], store_tracks: dict[str, tuple[str, int]]
+) -> Any:
+    """The failed probe when the first object-store chunk is unreadable to guests, else None."""
+    from podcast_mcp.services.media import cached_guest_cors
+
+    for tid in store_tracks:
+        urls = tracks_out[tid]["urls"]
+        if not urls:
+            continue
+        probe = cached_guest_cors(urls[0], share_public_origin())
+        if probe.blocked:
+            log.warning("Object store has no CORS rule for %s; guests use the share", probe.origin)
+            return probe
+        return None
+    return None
+
+
 def _meta_property(prop: str, content: str) -> str:
     return (
         f'<meta property="{html.escape(prop, quote=True)}" '
