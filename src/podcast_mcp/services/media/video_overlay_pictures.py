@@ -6,7 +6,6 @@ from dataclasses import replace
 from pathlib import Path
 
 from podcast_mcp.engines.ffmpeg.video_args import (
-    build_ass_picture_args,
     build_clip_picture_args,
     build_image_picture_args,
 )
@@ -15,7 +14,7 @@ from podcast_mcp.engines.video_export_presets import ExportChunk
 from podcast_mcp.engines.video_reframe import AspectRatio
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.video import Overlay
-from podcast_mcp.services.media._drawn_picture import draw_picture
+from podcast_mcp.services.media._drawn_picture import draw_picture, draw_script
 from podcast_mcp.services.media._video_render_captions import (
     build_chunk_ass_text,
     lower_thirds_on_canvas,
@@ -57,14 +56,7 @@ def _draw_title(
     whole = replace(title, start_sec=0.0, end_sec=1.0, fade_ms=0)
     text = build_chunk_ass_text(None, [whole], None, _ONE_SECOND, geometry=canvas)
 
-    def _build(ffmpeg: str, folder: Path, picture: Path) -> tuple[str, ...]:
-        script = folder / "title.ass"
-        script.write_text(text or "", encoding="utf-8")
-        return build_ass_picture_args(
-            script, picture, width=canvas[0], height=canvas[1], ffmpeg_bin=ffmpeg
-        )
-
-    return draw_picture(_build, ffmpeg_bin=ffmpeg_bin)
+    return draw_script(text or "", width=canvas[0], height=canvas[1], ffmpeg_bin=ffmpeg_bin)
 
 
 def _draw_media(
@@ -78,7 +70,7 @@ def _draw_media(
     span = (overlay.start, overlay.end)
     item = resolve_overlay_media(project, ws_root, overlay, canvas, span).overlay_input
 
-    def _build(ffmpeg: str, _folder: Path, picture: Path) -> tuple[str, ...]:
+    def _build(ffmpeg: str, picture: Path) -> tuple[str, ...]:
         crop, width, height = item.crop, item.rect.width, item.rect.height
         if overlay.kind == "still":
             return build_image_picture_args(

@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
-from podcast_mcp.engines.ffmpeg.video_args import build_ass_picture_args
 from podcast_mcp.engines.video_captions import (
     CaptionCue,
     CaptionLine,
@@ -18,7 +16,7 @@ from podcast_mcp.engines.video_captions import (
 from podcast_mcp.engines.video_reframe import AspectRatio
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.video import CaptionSettings
-from podcast_mcp.services.media._drawn_picture import draw_picture
+from podcast_mcp.services.media._drawn_picture import draw_script
 from podcast_mcp.services.media._video_render_captions import lower_thirds_on_canvas
 from podcast_mcp.services.media.video_reframe import program_caption_cues, program_caption_style
 from podcast_mcp.util.coded_error import CodedValueError
@@ -76,11 +74,7 @@ def draw_caption_picture(
         1, 0.0, 1.0, tuple(CaptionLine((CaptionWord(line, 0.0, 1.0),)) for line in lines)
     )
 
-    def _build(ffmpeg: str, folder: Path, picture: Path) -> tuple[str, ...]:
-        script = folder / "caption.ass"
-        script.write_text(render_ass((cue,), style, margins=(margin_v,)), encoding="utf-8")
-        return build_ass_picture_args(
-            script, picture, width=style.play_res_x, height=style.play_res_y, ffmpeg_bin=ffmpeg
-        )
-
-    return draw_picture(_build, ffmpeg_bin=ffmpeg_bin)
+    script = render_ass((cue,), style, margins=(margin_v,))
+    return draw_script(
+        script, width=style.play_res_x, height=style.play_res_y, ffmpeg_bin=ffmpeg_bin
+    )
