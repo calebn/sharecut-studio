@@ -384,24 +384,27 @@ def update_listen_sidecar_version(workspace: Path, share_id: str, version_id: st
 
 
 def repair_listen_registry(
-    project: EpisodeProject,
+    workspace: Path,
     registry: ShareRegistryProtocol,
     active_rows: Iterable[ShareRegistryRow],
+    load: Callable[[], EpisodeProject],
 ) -> bool:
-    """Restore ``deliver_listen=1`` in SQLite when sidecar carries it on a Viewer mastered row."""
+    """Restore ``deliver_listen=1`` in SQLite when sidecar carries it on a Viewer mastered row.
+
+    ``load`` reads the project, only for a row that lost its mark: every edit runs this."""
     from podcast_mcp.services.collaboration.review_versions import get_version
     from podcast_mcp.services.collaboration.share_capabilities import CAP_PLAY, CAP_VIEW
 
     sidecar_tracked = {
         str(row["id"])
-        for row in _load(shares_path_for_workspace(project.workspace_path()))
+        for row in _load(shares_path_for_workspace(workspace))
         if row.get("id") and row.get("deliver_listen") and not row.get("revoked")
     }
     if not sidecar_tracked:
         return False
     changed = False
     viewer_caps = frozenset({CAP_VIEW, CAP_PLAY})
-    workspace = str(project.workspace_path().resolve())
+    project: EpisodeProject | None = None
     for reg_row in active_rows:
         sid = reg_row.get("id")
         if (
@@ -413,13 +416,16 @@ def repair_listen_registry(
             or not set(reg_row.get("capabilities") or ()) <= viewer_caps
         ):
             continue
+        project = project or load()
         try:
             ver = get_version(project, str(reg_row["review_version_id"]))
         except (KeyError, CodedValueError):
             continue
         if ver.source != "mastered":
             continue
-        if registry.mark_deliver_listen(str(reg_row["token"]), project_workspace=workspace):
+        if registry.mark_deliver_listen(
+            str(reg_row["token"]), project_workspace=str(workspace.resolve())
+        ):
             changed = True
     return changed
 
