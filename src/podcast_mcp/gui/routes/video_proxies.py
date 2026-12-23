@@ -7,11 +7,12 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TypeVar
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
 from podcast_mcp.gui.pinned_file_response import PinnedFileResponse
 from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
+from podcast_mcp.gui.routes.review_picture import SHOWN_FRAME_HEADERS
 from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ReviewService
@@ -21,6 +22,7 @@ from podcast_mcp.services.media import (
     VideoProxyService,
     camera_timelines,
     clear_pieces,
+    draw_shown_frame,
     picture_rows,
     piece_storage,
     preview_file_seconds,
@@ -34,7 +36,7 @@ from podcast_mcp.services.media import (
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.video_gate import video_enabled
-from podcast_mcp.util.workspace_admission import WorkspaceRef, project_ref
+from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 
 router = APIRouter()
 media_router = APIRouter()
@@ -456,6 +458,24 @@ def video_still(
     svc, source = _camera_context(request, path, quick_fp)
     still = _call(lambda: svc.extract_full_res_still(source, source_sec, keep=keep))
     return VideoStillResponse.model_validate(still)
+
+
+@media_router.get(
+    "/api/video/frame",
+    response_class=Response,
+    responses={200: {"content": {"image/jpeg": {}}}},
+)
+def video_frame(
+    request: Request,
+    at_sec: float = Query(ge=0.0, allow_inf_nan=False),
+    path: str | None = Query(None),
+) -> Response:
+    """A small picture of what the edited show has on screen at *at_sec*, for a comment there."""
+    _require_video_enabled()
+    project, project_path = _load_active_project(request, path)
+    with operation(project_ref(project)):
+        jpeg = _call(lambda: draw_shown_frame(project, project_path.parent, at_sec))
+    return Response(jpeg, media_type="image/jpeg", headers=SHOWN_FRAME_HEADERS)
 
 
 @media_router.head("/api/video/assets/{quick_fp}/{asset_path:path}", include_in_schema=False)

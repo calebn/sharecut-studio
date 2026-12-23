@@ -65,6 +65,15 @@ class HostLimiters(LimiterSet):
             3_500_000.0,
             5_000_000_000.0,
         ),
+        # The small pictures beside comments: each runs ffmpeg once, so not from the "read" bucket
+        # the page lives on, and only a few at a time.
+        RateSpec("review_frame", "host_review_frame", "PODCAST_REVIEW_FRAME", 300.0, 60.0),
+        GateSpec(
+            "review_frame_concurrent",
+            "host_review_frame_concurrent",
+            "PODCAST_REVIEW_FRAME_CONCURRENT",
+            4,
+        ),
         GateSpec(
             "audio_concurrent", "host_audio_concurrent", "PODCAST_RATE_LIMIT_AUDIO_CONCURRENT", 8
         ),
@@ -141,6 +150,8 @@ class HostLimiters(LimiterSet):
     read: KeyedLimiter
     review_picture_bytes: KeyedLimiter
     mutate: KeyedLimiter
+    review_frame: KeyedLimiter
+    review_frame_concurrent: ConcurrencyGate
     audio_concurrent: ConcurrencyGate
     guest_ws_concurrent: ConcurrencyGate
     guest_ws_presence: KeyedLimiter

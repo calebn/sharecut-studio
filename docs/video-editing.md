@@ -97,7 +97,7 @@ and the web app reads `host.video` through `useModels().video`. When disabled, r
 `GET /api/video/prepare` returns HTTP 200 with no cameras,
 `GET /api/video/openh264/status` returns HTTP 200 with `video_gate_enabled: false`
 and `view.visible: false` (until video has ever been used), while mutations and
-`/api/video/manifest/{quick_fp}`, `/api/video/still/{quick_fp}`, and
+`/api/video/frame`, `/api/video/manifest/{quick_fp}`, `/api/video/still/{quick_fp}`, and
 `/api/video/assets/{quick_fp}/{asset_path:path}` return HTTP 403 with
 `X-Sharecut-Error-Code: video_disabled`. Video UI controls remain hidden until
 `host.video` / `video_enabled` is true (and the gate is removed in `#6073`).
@@ -1164,6 +1164,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/export/handoff` | `host_gate` | `video_export:video_export_handoff` |
 | `POST` | `/api/video/export/social-clip` | `host_gate` | `video_export:video_export_social_clip` |
 | `POST` | `/api/video/export/social-clip/render` | `host_gate` | `video_export:video_export_social_clip_render` |
+| `GET` | `/api/video/frame` | `media_host_gate` | `video_proxies:video_frame` |
 | `GET` | `/api/video/manifest/{quick_fp}` | `host_gate` | `video_proxies:video_manifest` |
 | `GET` | `/api/video/prepare` | `host_gate` | `video_proxies:video_prepare_status` |
 | `POST` | `/api/video/prepare` | `host_gate` | `video_proxies:video_prepare_start` |
@@ -1195,6 +1196,16 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   still at most (`started` in `useReviewPicture.ts`), and a rewind keeps the video. **Off** in its picture control loads
   nothing at all, and the browser keeps that choice for the link. The panel never shows a
   file address.
+- **The picture beside a comment (#6044):** a comment card shows what the show has on screen at
+  the comment's start, for the host (`GET /api/video/frame?at_sec=`) and for a guest whose link
+  shows picture (`GET /api/review/{token}/frame?at_sec=`, the link's own published or paused
+  version). `services/media/shown_frame.py` finds the moment from the comment's time, so nothing
+  is stored with the comment and an old comment has a picture too, and draws a JPEG 180 pixels
+  high from the cached 360p preview, or the 540p one. A camera with no preview yet has no picture there, since
+  its original would take too long to read. The card leaves the picture out for a whole-episode
+  note, for removed audio, and for a guest who turned the picture off. Guests' pictures have
+  their own limits (`review_frame`, `review_frame_concurrent`), so they never use up what the
+  page reads with.
 - **Previews links still show (#6044):** a published or paused link can show a camera file the
   edit no longer has. `ReviewService.shared_picture_files` names those files (a link that was turned off counts while Undo is open), and the cache
   neither clears them, nor counts them as reclaimable, nor drops them to make room.

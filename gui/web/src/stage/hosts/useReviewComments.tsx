@@ -8,6 +8,7 @@ import {
 import { useOutbox } from "../../comments/useOutbox";
 import { withWaitingPosts } from "../../comments/waitingPosts";
 import { useShortLayoutViewport } from "../../hooks/useShortLayoutViewport";
+import { useCommentPicture } from "../../panels/useCommentPicture";
 import { stepUndecided } from "../../review/advance";
 import {
   commentEntriesOf,
@@ -66,6 +67,7 @@ export type CommentNav = {
  * and Undo.
  */
 export function useReviewComments(guest: boolean) {
+  const pictureAt = useCommentPicture();
   const { project, projectPath, guestMode, capabilities, shell, handheld } =
     useDaw((s) => ({
       project: s.project,
@@ -301,6 +303,7 @@ export function useReviewComments(guest: boolean) {
       <>
         <CommentCard
           comment={commentCardOf(c, resolved, duration, keptReplies)}
+          pictureUrl={pictureAt(c.timeline_start)}
           pending={
             kept
               ? {

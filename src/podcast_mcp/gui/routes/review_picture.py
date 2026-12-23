@@ -1,16 +1,20 @@
-"""Guest Review Picture asset resolution and descriptor-pinned streaming helpers."""
+"""What a guest sees of the video: the cached previews of a link, and one small frame of it."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import logging
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import Request
+from fastapi import APIRouter, Query, Request, Response
 
 from podcast_mcp.gui.audio import pinned_audio_response
 from podcast_mcp.gui.pinned_file_response import PinnedFileResponse
-from podcast_mcp.gui.routes.share_common import audio_slot
+from podcast_mcp.gui.routes.deps import coded_http_error
+from podcast_mcp.gui.routes.guest_errors import guest_boundary
+from podcast_mcp.gui.routes.share_common import audio_slot, check_share_token, rate_limit_share
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
     CAP_VIEW,
@@ -20,7 +24,9 @@ from podcast_mcp.services.collaboration import (
     open_resolved_share_workspace,
 )
 from podcast_mcp.services.media import (
+    PicturePlan,
     VideoProxyService,
+    draw_shown_frame,
     project_has_cameras,
     resolve_project_camera_source,
 )
@@ -33,7 +39,17 @@ from podcast_mcp.util.coded_error import (
 from podcast_mcp.util.proxy_paths import relay_video_spent
 from podcast_mcp.util.rate_limit import RateLimitDecision
 from podcast_mcp.util.rate_limit_http import rate_limited_error
+from podcast_mcp.util.video_gate import video_enabled
 
+log = logging.getLogger(__name__)
+
+router = APIRouter()
+
+# Not for long: an edit can put another picture at the same moment.
+SHOWN_FRAME_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "private, max-age=60",
+}
 _PICTURE_ASSET_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "private, max-age=300",
@@ -56,10 +72,8 @@ def _live_quick_fp(ws: ProjectWorkspace, quick_fp: str) -> str:
         raise
 
 
-def resolve_review_picture_target(
-    row: Mapping[str, Any], quick_fp: str, asset_path: str
-) -> tuple[Path, str]:
-    """Validate guest review access and resolve a guest-safe proxy/still ``(path, media_type)``."""
+def _guest_picture(row: Mapping[str, Any]) -> tuple[ProjectWorkspace, PicturePlan | None]:
+    """The project of a link that may show picture, and its frozen plan (None: the live edit)."""
     if row.get("deliver_listen"):
         raise CodedPermissionError(
             "This link does not include picture.", code="deliver_listen_forbidden"
@@ -69,7 +83,14 @@ def resolve_review_picture_target(
             "Share does not allow viewing.", code="share_capability_required"
         )
     resolved_row, ws = open_resolved_share_workspace(row)
-    plan = ReviewService(ws).stored_picture_plan(resolved_row)
+    return ws, ReviewService(ws).stored_picture_plan(resolved_row)
+
+
+def resolve_review_picture_target(
+    row: Mapping[str, Any], quick_fp: str, asset_path: str
+) -> tuple[Path, str]:
+    """Validate guest review access and resolve a guest-safe proxy/still ``(path, media_type)``."""
+    ws, plan = _guest_picture(row)
     if plan is None:
         fp = _live_quick_fp(ws, quick_fp)
     elif quick_fp in plan.quick_fps():
@@ -85,6 +106,64 @@ def resolve_review_picture_target(
             raise CodedPermissionError("Picture asset not available.", code="forbidden") from exc
         raise
     return asset.path, asset.media_type
+
+
+def _require_video() -> None:
+    if not video_enabled():
+        raise coded_http_error(403, "Video editing is disabled", code="video_disabled")
+
+
+@contextmanager
+def _frame_slot(token: str) -> Iterator[None]:
+    if not host_rate_limit_enabled():
+        yield
+        return
+    limiters = get_host_limiters()
+    left = limiters.review_frame.allow(token)
+    if left.allowed:
+        left = limiters.review_frame_concurrent.try_enter(token)
+    if not left.allowed:
+        raise rate_limited_error(left)
+    try:
+        yield
+    finally:
+        limiters.review_frame_concurrent.exit(token)
+
+
+@router.head("/api/review/{token}/picture/{quick_fp}/{asset_path:path}", include_in_schema=False)
+@router.get("/api/review/{token}/picture/{quick_fp}/{asset_path:path}")
+def get_review_picture(
+    token: str, quick_fp: str, asset_path: str, request: Request
+) -> PinnedFileResponse:
+    _require_video()
+    row = check_share_token(token)
+    rate_limit_share(token, "read")
+    with guest_boundary(log, "review picture"):
+        return serve_review_picture(token, row, quick_fp, asset_path, request=request)
+
+
+@router.get(
+    "/api/review/{token}/frame",
+    response_class=Response,
+    responses={200: {"content": {"image/jpeg": {}}}},
+)
+def get_review_frame(token: str, at_sec: float = Query(ge=0.0, allow_inf_nan=False)) -> Response:
+    """A small picture of what this link shows at *at_sec*, for a comment there."""
+    _require_video()
+    row = check_share_token(token)
+    with (
+        guest_boundary(log, "review frame"),
+        _frame_slot(token),
+        admitted_share_workspace(token),
+    ):
+        ws, plan = _guest_picture(row)
+        try:
+            jpeg = draw_shown_frame(plan or ws.project, ws.path.parent, at_sec)
+        except CodedValueError as exc:
+            if exc.code == "not_found":
+                raise CodedFileNotFoundError("There is no picture here.", code=exc.code) from exc
+            raise
+    return Response(jpeg, media_type="image/jpeg", headers=SHOWN_FRAME_HEADERS)
 
 
 def _video_allowance(token: str, request: Request) -> RateLimitDecision | None:

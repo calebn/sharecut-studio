@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { hasVerifiedTimeMentions } from "../comments/commentTimeMentions";
 import type { CommentTimeMention } from "../types/project";
 import { Avatar, Button } from "../ui";
@@ -54,6 +54,8 @@ export type ReplyComposerProps = Pick<
  */
 export type CommentCardProps = {
   comment: CommentCardData;
+  /** A small picture of the show at the comment's time. */
+  pictureUrl?: string;
   pending?: CommentPending;
   selected?: boolean;
   /** Jump the playhead to the comment's time. */
@@ -82,9 +84,29 @@ const SENDING_REASON = "It's on its way, so it can't be called back.";
 const repliesText = (count: number) =>
   count === 1 ? "1 reply" : `${count} replies`;
 
+/**
+ * What the show has on screen at the comment's time. The time beside it already says the moment,
+ * so it has no words of its own, and it is left out when there is no picture to load.
+ */
+function CommentPicture({ url }: { url: string }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  if (failedUrl === url) return null;
+  return (
+    <img
+      className="sys-comment-picture"
+      src={url}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailedUrl(url)}
+    />
+  );
+}
+
 /** A comment with its replies and action items. */
 export function CommentCard({
   comment: c,
+  pictureUrl,
   pending,
   selected = false,
   onSelect,
@@ -148,6 +170,9 @@ export function CommentCard({
           </span>
         )}
       </span>
+      {pictureUrl && c.at && !c.audioRemoved ? (
+        <CommentPicture url={pictureUrl} />
+      ) : null}
     </>
   );
   return (

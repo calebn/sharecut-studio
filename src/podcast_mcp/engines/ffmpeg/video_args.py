@@ -261,6 +261,26 @@ def build_clip_picture_args(
     return _png_args(source, frame + _overlay_fit(crop, w, h), output_path, ffmpeg_bin)
 
 
+def build_thumbnail_args(
+    clip_path: str | Path,
+    output_path: str | Path,
+    at_sec: float,
+    *,
+    height: int,
+    length_sec: float | None = None,
+    ffmpeg_bin: str = "ffmpeg",
+) -> tuple[str, ...]:
+    """Build FFmpeg argv for a small JPEG of the frame of a preview on screen at *at_sec*."""
+    h = _int(height, "height", minimum=2)
+    seek, frame = _shown_frame(_flt(at_sec, "at_sec") + _FRAME_SNAP_SEC, length_sec)
+    bin_cmd = validate_cli_path(ffmpeg_bin, "ffmpeg_bin", allow_in_process_bin=True)
+    source = ("-noaccurate_seek", *seek.input_args(), "-i", validate_cli_path(clip_path, "clip"))
+    vf = f"{frame}scale=-2:{h}:flags=lanczos:out_color_matrix=bt601:out_range=full"
+    output = ("-an", "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2pipe")
+    out = validate_cli_path(output_path, "output_path")
+    return (bin_cmd, *_COMMON_HEAD, "-loglevel", "error", *source, "-vf", vf, *output, out)
+
+
 def build_full_res_still_args(
     source_path: str | Path,
     output_path: str | Path,
@@ -730,6 +750,7 @@ __all__ = [
     "build_mux_master_args",
     "build_proxy_transcode_args",
     "build_sprite_sheet_args",
+    "build_thumbnail_args",
     "escape_ffmpeg_filter_path",
     "escape_ffmpeg_filter_text",
     "ffmpeg_args_digest",

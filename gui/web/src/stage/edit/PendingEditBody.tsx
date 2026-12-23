@@ -36,6 +36,7 @@ import {
   TranscriptRefineRecovery,
 } from "../../inspector/TranscriptRefineRecovery";
 import { useQueuedReviewNotice } from "../../inspector/useQueuedReviewNotice";
+import { useCommentPicture } from "../../panels/useCommentPicture";
 import { presenceAnchor, presenceAnchorProps } from "../../presence/anchors";
 import { decisionKindOf } from "../../review/reviewItems";
 import {
@@ -117,6 +118,7 @@ export function PendingEditBody({
   edit: PendingEditView;
   verbsOnBar?: boolean;
 }) {
+  const pictureAt = useCommentPicture();
   const {
     project,
     projectPath,
@@ -710,6 +712,7 @@ export function PendingEditBody({
                   thread.resolved,
                   project?.timeline_duration_sec ?? Number.NaN,
                 )}
+                pictureUrl={pictureAt(thread.timeline_start)}
                 onSelectTime={(sec) => void seekTransport(sec, null)}
                 onResolve={
                   canApply ? (next) => void resolve(thread, next) : undefined

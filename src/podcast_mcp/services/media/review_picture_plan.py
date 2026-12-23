@@ -27,6 +27,7 @@ from podcast_mcp.services.media.video_review_picture import (
 from podcast_mcp.util.coded_error import CodedValueError
 
 _SAME_SEC = 1e-6
+_AROUND_SEC = 0.05
 _MAX_STORED_SEC = 7 * 24 * 3600.0
 _CANONICAL_ASPECT_TARGETS: tuple[tuple[ReviewPictureAspectRatio, float], ...] = (
     ("16:9", 16.0 / 9.0),
@@ -143,6 +144,21 @@ def plan_review_picture(project: EpisodeProject) -> PicturePlan:
     return PicturePlan(files, aspects, tuple(_picture_pieces(project, files)))
 
 
+def frame_shown_at(shown: EpisodeProject | PicturePlan, at_sec: float) -> tuple[PlanFile, float]:
+    """The camera file on screen at *at_sec* and the second of it. No picture there is refused."""
+    if isinstance(shown, PicturePlan):
+        files, pieces = shown.files, list(shown.pieces)
+    else:
+        # Just around the moment: a long episode is not planned whole for one frame.
+        files = _camera_files(shown)
+        pieces = _picture_pieces(shown, files, max(0.0, at_sec - _AROUND_SEC), at_sec + _AROUND_SEC)
+    here = next((p for p in reversed(pieces) if p.start - _SAME_SEC <= at_sec), None)
+    if here is None or at_sec > here.end + _SAME_SEC:
+        raise CodedValueError("There is no picture at this moment.", code="not_found")
+    file = files[here.media_id]
+    return file, min(max(0.0, here.file_at(at_sec)), file.duration_sec)
+
+
 def _derive_camera_aspect_ratio(
     cam: Camera, video: VideoStreamInfo | None
 ) -> ReviewPictureAspectRatio | None:
@@ -177,7 +193,12 @@ def _camera_files(project: EpisodeProject) -> Mapping[str, PlanFile]:
     return files
 
 
-def _picture_pieces(project: EpisodeProject, files: Mapping[str, PlanFile]) -> list[PicturePiece]:
+def _picture_pieces(
+    project: EpisodeProject,
+    files: Mapping[str, PlanFile],
+    start: float = 0.0,
+    end: float = math.inf,
+) -> list[PicturePiece]:
     """What the edited program shows, in timeline order. Stretches with no picture are left out."""
     timeline = SessionTimeline(project, frozen=True)
     starts = {
@@ -187,7 +208,7 @@ def _picture_pieces(project: EpisodeProject, files: Mapping[str, PlanFile]) -> l
         if (src := project.source_by_id(media.source_id)) is not None and src.video is not None
     }
     pieces: list[PicturePiece] = []
-    for shown in timeline.picture_spans(0.0, timeline_duration_sec(project)):
+    for shown in timeline.picture_spans(start, min(end, timeline_duration_sec(project))):
         if shown.camera_id is None:
             continue
         for span in timeline.camera_spans(shown.camera_id, shown.start, shown.end):
