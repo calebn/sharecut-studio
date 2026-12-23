@@ -11,10 +11,9 @@ Layout (little-endian): a 64-byte header, ``level_count`` level entries of
 bin ``i`` covers frames ``[i*spp, min((i+1)*spp, total))``. Levels are added
 while the coarsest one has more than ``bins_per_tile`` bins.
 
-Build (``waveform_levels.spool_levels``) is pure numpy over float32
-``(frames, channels)`` chunks and spools each level beside the output; decode (``decode_media``) uses a stdlib WAV fast path and falls back to
-``FFmpegEngine.stream_pcm_f32``. Background builds run on a job pool (sized by cores)
-keyed by pyramid key (``schedule_pyramid_build``).
+``waveform_levels.spool_levels`` builds the levels beside the output.
+``decode_media`` reads WAV with the stdlib, else ``FFmpegEngine.stream_pcm_f32``.
+``schedule_pyramid_build`` runs builds on a job pool keyed by pyramid key.
 """
 
 from __future__ import annotations
@@ -46,6 +45,7 @@ from podcast_mcp.engines.waveform_levels import (
     BIN_DTYPE,
     INT16_FULL_SCALE,
     LevelSpool,
+    Stats,
     bin_counts,
     ceil_div,
     knobs,
@@ -139,7 +139,7 @@ def write_pyramid(out: Path, spool: LevelSpool, *, sample_rate: int) -> Path:
         fh.write(header)
         fh.write(bytes(table))
         for level in spool.levels:
-            shutil.copyfileobj(level.data, fh)
+            shutil.copyfileobj(level.quantized, fh)
 
     return atomic_write(out, _write)
 
@@ -635,7 +635,7 @@ def write_synthetic_pyramid(
     sumsq = (amp * 0.35) ** 2 * counts
     out.parent.mkdir(parents=True, exist_ok=True)
     with LevelSpool(1, spool_dir=out.parent) as spool:
-        spool.add((mn, mx, sumsq), total_frames)
+        spool.add(Stats(mn, mx, sumsq), total_frames)
         spool.finish()
         return write_pyramid(out, spool, sample_rate=sample_rate)
 

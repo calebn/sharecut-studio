@@ -139,7 +139,6 @@ LOCK = ".waveform.lock"
     ("frames", "channels", "base_spp"),
     [
         pytest.param(5_000, 2, 64, id="default-knobs"),
-        # Crosses FOLD_BINS and rolls level 0 over to disk.
         pytest.param(200_003, 1, 1, id="past-fold-batch-and-spool-ram"),
     ],
 )
@@ -199,7 +198,7 @@ def _disk_full(*_args: object) -> None:
 @pytest.mark.parametrize("stage", ["spooling", "copying"])
 def test_disk_full_publishes_nothing_and_a_retry_succeeds(tmp_path, monkeypatch, stage):
     peaks, out = _peaks(tmp_path)
-    out.write_bytes(b"earlier")  # unreadable, so the build replaces it
+    out.write_bytes(b"not a pyramid")
     monkeypatch.setattr(wl, "SPOOL_RAM_BYTES", 64)
     with monkeypatch.context() as full:
         if stage == "spooling":
@@ -209,7 +208,7 @@ def test_disk_full_publishes_nothing_and_a_retry_succeeds(tmp_path, monkeypatch,
         _fake_decode(full, _noise_chunks())
         with pytest.raises(OSError, match="No space left"):
             build_pyramid("track:host", KEY, tmp_path / "a.wav", out)
-    assert out.read_bytes() == b"earlier"
+    assert out.read_bytes() == b"not a pyramid"
     assert _names(peaks) == {out.name, LOCK}
     _fake_decode(monkeypatch, _noise_chunks())
     build_pyramid("track:host", KEY, tmp_path / "a.wav", out)

@@ -177,7 +177,6 @@ def _float_wav(tmp_path: Path, frames: int = 3000, ch: int = 2, sr: int = 8000) 
 
 
 def build_levels(chunks, *, sample_rate: int, channels: int, **knobs: int):
-    """``(total_frames, levels)`` read back from the file the build writes."""
     with tempfile.TemporaryDirectory() as tmp:
         with spool_levels(
             chunks, sample_rate=sample_rate, channels=channels, spool_dir=Path(tmp), **knobs
