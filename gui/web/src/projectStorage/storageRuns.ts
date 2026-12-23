@@ -150,6 +150,10 @@ export function watchStorage(projectPath: string): () => void {
   dropToast(projectPath);
   return () => {
     watched.delete(projectPath);
+    // The next opening reads the project afresh; an old ending would contradict it.
+    if (state.outcomes.has(projectPath)) {
+      update({ outcomes: withEntry(state.outcomes, projectPath, null) });
+    }
     const run = state.runs.get(projectPath);
     if (run) showRunning(run);
   };

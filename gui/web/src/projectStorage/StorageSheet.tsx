@@ -653,7 +653,9 @@ export function StorageSheet(props: StorageSheetProps) {
       onClose={props.onClose}
       title={STORAGE_TITLE}
       detent="full"
-      panelClassName="storage-sheet"
+      panelClassName={
+        props.phone ? "storage-sheet storage-sheet-phone" : "storage-sheet"
+      }
     >
       {props.open ? <StorageBody {...props} /> : null}
     </Sheet>

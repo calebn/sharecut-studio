@@ -4,7 +4,6 @@
   flex-direction: column;
   gap: var(--space-5);
   min-inline-size: 0;
-  container: storage-sheet / inline-size;
 }
 
 .storage-sheet-section,
@@ -88,10 +87,8 @@
   background: var(--color-accent);
 }
 
-/* A narrow sheet (the phone): one column of full-width buttons. */
-@container storage-sheet (max-width: 24rem) {
-  .storage-sheet-actions {
-    flex-direction: column;
-    align-items: stretch;
-  }
+/* The phone: one column of full-width buttons. */
+.storage-sheet-phone .storage-sheet-actions {
+  flex-direction: column;
+  align-items: stretch;
 }
