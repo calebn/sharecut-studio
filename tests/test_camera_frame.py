@@ -116,7 +116,17 @@ def test_no_lead_clip_before_the_first_clip() -> None:
     project = lane_project([lane_clip("c1", 10.0, 0.0, 20.0)])
     assert frame_at(project, 5.0) == Hole(CAMERA_ID, "no_lead_clip")
     empty = lane_project([])
+    empty.timeline.tracks[0].timeline_empty = True
     assert frame_at(empty, 1.0) == Hole(CAMERA_ID, "no_lead_clip")
+
+
+def test_a_lane_without_clips_plays_its_recording_from_the_start() -> None:
+    whole = lane_project([lane_clip("c1", 0.0, 0.0, 20.0)])
+    bare = lane_project([])
+    bare.timeline.tracks[0].media = whole.timeline.tracks[0].media
+    assert frame_at(bare, 5.0) == frame_at(whole, 5.0)
+    bare.timeline.tracks[0].media = None
+    assert frame_at(bare, 5.0) == Hole(CAMERA_ID, "no_lead_clip")
 
 
 def test_no_lead_source_when_the_clip_names_no_recording() -> None:

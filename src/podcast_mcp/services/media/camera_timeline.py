@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from podcast_mcp.edits.program_direct import duration_of
 from podcast_mcp.engines.camera_frame import CameraFrame, CameraSpan
 from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.video import Camera
 from podcast_mcp.services.media._video_export_paths import normalize_shot_cameras
@@ -42,10 +43,15 @@ def _files(project: EpisodeProject, camera: Camera) -> tuple[_File, ...]:
     return tuple(files)
 
 
+def _show_end(project: EpisodeProject) -> float:
+    """Where the show ends, also when no lane has clips yet."""
+    return duration_of(project) or timeline_duration_sec(project)
+
+
 def camera_timelines(project: EpisodeProject) -> tuple[CameraTimeline, ...]:
     """Every camera's file seconds across the whole show, after cuts, moves and sync."""
     timeline = SessionTimeline(project)
-    end = duration_of(project)
+    end = _show_end(project)
     out = []
     for camera in project.timeline.cameras:
         files = _files(project, camera)
@@ -70,7 +76,7 @@ def picture_rows(project: EpisodeProject) -> tuple[PictureRow, ...]:
     """The cameras on screen across the whole show."""
     rows: list[PictureRow] = []
     timeline = SessionTimeline(project, frozen=True)
-    for span in timeline.picture_spans(0.0, duration_of(project)):
+    for span in timeline.picture_spans(0.0, _show_end(project)):
         lead = span.camera_id
         also = normalize_shot_cameras(lead, span.also)[1:] if lead is not None else ()
         if rows and rows[-1][2:] == (lead, also):

@@ -17,6 +17,7 @@ from podcast_mcp.models import (
     Clip,
     EpisodeProject,
     FrameBox,
+    MediaAsset,
     Overlay,
     Shot,
     SourceRecording,
@@ -137,8 +138,20 @@ def _seed_multiseg_workspace(
         )
         project.timeline.tracks.extend(
             [
-                Track(id="t_host", label="Host", role=TrackRole.DIALOGUE, speaker="Host"),
-                Track(id="t_guest", label="Guest", role=TrackRole.DIALOGUE, speaker="Guest"),
+                Track(
+                    id="t_host",
+                    label="Host",
+                    role=TrackRole.DIALOGUE,
+                    speaker="Host",
+                    media=MediaAsset(path="raw/host.wav", duration_sec=30.0),
+                ),
+                Track(
+                    id="t_guest",
+                    label="Guest",
+                    role=TrackRole.DIALOGUE,
+                    speaker="Guest",
+                    media=MediaAsset(path="raw/host.wav", duration_sec=30.0),
+                ),
             ]
         )
         if with_clips:
