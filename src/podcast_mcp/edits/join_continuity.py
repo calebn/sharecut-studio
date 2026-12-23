@@ -59,6 +59,7 @@ from podcast_mcp.edits.join_splice_dsp import (
     score_open_wav_pair,
     score_pad_transition,
 )
+from podcast_mcp.edits.recording_slices import Samples, join_samples, once_per_recording
 from podcast_mcp.engines.align import read_open_wav_mono_window
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.level_profile import LevelProfile
@@ -452,7 +453,7 @@ def _verdict(
 def _apply_calibration(
     risk: float,
     reasons: list[str],
-    samples: np.ndarray,
+    samples: Samples,
     cfg: JoinContinuityConfig,
     *,
     natural_p95: float | None = None,
@@ -463,14 +464,12 @@ def _apply_calibration(
     )
 
 
-def _natural_baseline_p95(
-    samples: np.ndarray, sr: int, config: JoinContinuityConfig
-) -> float | None:
-    return compute_natural_baseline_p95(
-        samples,
-        sr,
-        config,
-        lambda s, r, mid, c: _worst_placement(s, r, mid, mid, c, inaudible=False).risk,
+def _natural_baseline_p95(samples: Samples, sr: int, config: JoinContinuityConfig) -> float | None:
+    def score_mid(s: Samples, r: int, mid: int, c: JoinContinuityConfig) -> float:
+        return _worst_placement(s, r, mid, mid, c, inaudible=False).risk
+
+    return once_per_recording(
+        samples, config, lambda: compute_natural_baseline_p95(samples, sr, config, score_mid)
     )
 
 
@@ -502,12 +501,12 @@ def _edge_shifts(cfg: JoinContinuityConfig, sr: int) -> tuple[int, ...]:
 
 
 def _sides(
-    samples: np.ndarray,
+    samples: Samples,
     left_i: int,
     right_i: int,
     side: int,
     *,
-    right_samples: np.ndarray | None = None,
+    right_samples: Samples | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     rs = samples if right_samples is None else right_samples
     left_i, right_i = max(0, left_i), max(0, right_i)
@@ -515,7 +514,7 @@ def _sides(
 
 
 def _worst_placement(
-    samples: np.ndarray,
+    samples: Samples,
     sr: int,
     left_i: int,
     right_i: int,
@@ -523,7 +522,7 @@ def _worst_placement(
     *,
     inaudible: bool = True,
     blend: JoinBlendSpec | None = None,
-    right_samples: np.ndarray | None = None,
+    right_samples: Samples | None = None,
 ) -> _Placement:
     rs = samples if right_samples is None else right_samples
     side = max(8, int(cfg.side_sec * sr))
@@ -831,7 +830,7 @@ def _finalize(
     timebase: str,
     risk: float,
     hits: list[DetectorHit],
-    samples: np.ndarray,
+    samples: Samples,
     cfg: JoinContinuityConfig,
     extra_reasons: list[str] | None = None,
     artifacts_dir: Path | None = None,
@@ -887,7 +886,7 @@ def _assess_existing_join(
     timebase: Literal["source", "timeline"],
     config: JoinContinuityConfig | None,
     defaults: EffectiveConfig,
-    samples: np.ndarray | None = None,
+    samples: Samples | None = None,
     natural_p95: float | None = None,
     baseline_ready: bool = False,
     timeline: SessionTimeline | None = None,
@@ -896,8 +895,9 @@ def _assess_existing_join(
 ) -> JoinContinuityReport:
     cfg = config or JoinContinuityConfig.from_defaults(defaults)
     if samples is None:
-        samples = _resolve_source_samples(project, track_id, cfg.sample_rate)
+        # First: an unmeasured profile decodes the recording, which join_samples then reuses.
         cfg = cfg.at_levels(track_level_profile(project, track_id))
+        samples = join_samples(project, track_id, cfg.sample_rate, _resolve_source_samples)
     info = resolved or resolve_join_at(
         project, track_id, join_sec, timebase=timebase, timeline=timeline
     )

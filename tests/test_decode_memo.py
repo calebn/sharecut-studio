@@ -1449,3 +1449,15 @@ def test_reader_joining_after_cancel_decision_retries_exact_build(
         == got.samples.tobytes()
     )
     assert len(decoder.calls) == 1
+
+
+def test_a_held_recording_is_known_without_a_decode(tmp_path: Path, decoder: Decoder) -> None:
+    path = _recording(tmp_path)
+    assert not decode_memo.decode_held(path, 8000)
+    TrackRmsCache.from_recording(path, sample_rate=8000)
+    assert decode_memo.decode_held(path, 8000)
+    assert not decode_memo.decode_held(path, 16000)
+    assert not decode_memo.decode_held(tmp_path / "gone.wav", 8000)
+    path.write_bytes(b"y" * 101)
+    assert not decode_memo.decode_held(path, 8000)
+    assert len(decoder.calls) == 1
