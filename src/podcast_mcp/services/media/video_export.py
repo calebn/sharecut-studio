@@ -44,7 +44,11 @@ from podcast_mcp.services.media._video_master import (
     planned_master,
 )
 from podcast_mcp.services.media._video_piece_cache import PIECE_DIR_REL, piece_bytes
-from podcast_mcp.services.media._video_shown_camera import find_camera_files
+from podcast_mcp.services.media._video_shown_camera import (
+    find_camera_files,
+    sync_refusal,
+    unsynced_cameras,
+)
 from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import sha256_file
@@ -85,8 +89,8 @@ class VideoExportReadinessResult(_DictResult):
     duration_sec: float
     fps: _vp.FrameRate
     camera_fps: _vp.FrameRate | None
-    #: The one of *blockers* about text in the episode. A clip can go without that text.
-    text_blocker: str | None = None
+    #: Those of *blockers* that a clip may not have: its own camera files, syncs and text count.
+    episode_blockers: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -154,16 +158,6 @@ def _resolve_probe(probe: EncoderProbeInput) -> _vt.VideoEncoderProbe:
     raise _invalid("probe must be a VideoEncoderProbe, callable returning one, or None.")
 
 
-def _count_unsynced_cameras(project: EpisodeProject) -> int:
-    shots = project.timeline.program.shots
-    active_ids = {s.cam for s in shots} | {c for s in shots for c in s.also}
-    return sum(
-        not cam.media or not all(any(r.usable for r in m.sync) for m in cam.media)
-        for cam in project.timeline.cameras
-        if not shots or cam.id in active_ids
-    )
-
-
 def text_blocker(
     project: EpisodeProject,
     probe: _vt.VideoEncoderProbe,
@@ -208,9 +202,8 @@ def check_video_export_readiness(
         else (planned_master(ws, master_audio_path) is not None)
     )
     dur = _episode_duration_sec(project)
-    unsynced = _count_unsynced_cameras(project)
+    unsynced = unsynced_cameras(project)
     files = find_camera_files(project, ws_root, 0.0, dur)
-    missing = len(files.missing) or int(not files.found)
     picture = math.ceil(dur * preset.video_bitrate_kbps * 1000 / 8) if dur > 0.0 else 0
     sound = math.ceil(dur * preset.audio_bitrate_kbps * 1000 / 8) if dur > 0.0 else 0
     # The picture is written twice: as pieces, which stay for the next export, and in the file.
@@ -219,8 +212,6 @@ def check_video_export_readiness(
     r = _vo.evaluate_video_deliver_readiness(
         master_audio_present=has_a,
         encoder_probe=p,
-        unsynced_cameras=unsynced,
-        missing_media_count=missing,
         available_disk_bytes=int(disk_usage(ws_root).free),
         estimated_output_bytes=picture + sound,
         estimated_cache_bytes=pieces,
@@ -233,8 +224,9 @@ def check_video_export_readiness(
     text = (
         text_blocker(project, p, captions=captions, span=(0.0, dur)) if p.tier != "none" else None
     )
-    if text is not None:
-        bl, st = (*bl, text), "blocked"
+    of_episode = tuple(filter(None, (files.refusal, sync_refusal(unsynced), text)))
+    if of_episode:
+        bl, st = (*bl, *of_episode), "blocked"
     warnings, fps, camera_fps = (
         r.warnings,
         _program_fps(project, preset),
@@ -242,7 +234,8 @@ def check_video_export_readiness(
     )
     if uneven := frame_rate_warning(camera_fps, fps):
         warnings, st = (*warnings, uneven), "warning" if st == "ready" else st
-    args = (preset.id, st, bl, warnings, has_a, unsynced, missing, r.estimated_output_bytes)
+    missing = len(files.missing) or int(not files.found)
+    args = (preset.id, st, bl, warnings, has_a, len(unsynced), missing, r.estimated_output_bytes)
     tail = (
         r.required_disk_bytes,
         r.available_disk_bytes,
@@ -251,7 +244,7 @@ def check_video_export_readiness(
         dur,
         fps,
         camera_fps,
-        text,
+        of_episode,
     )
     return VideoExportReadinessResult(*args, *tail)
 

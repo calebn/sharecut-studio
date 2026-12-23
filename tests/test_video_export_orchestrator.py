@@ -1030,8 +1030,6 @@ def test_evaluate_video_deliver_readiness_states_and_validation() -> None:
     ready = evaluate_video_deliver_readiness(
         master_audio_present=True,
         encoder_probe=hw_probe,
-        unsynced_cameras=0,
-        missing_media_count=0,
         available_disk_bytes=1200,
         estimated_output_bytes=800,
         estimated_cache_bytes=200,
@@ -1048,8 +1046,6 @@ def test_evaluate_video_deliver_readiness_states_and_validation() -> None:
     warn = evaluate_video_deliver_readiness(
         master_audio_present=True,
         encoder_probe=sw_probe,
-        unsynced_cameras=0,
-        missing_media_count=0,
         available_disk_bytes=1_100,
         estimated_output_bytes=1_000,
         disk_headroom_multiplier=1.2,
@@ -1063,8 +1059,6 @@ def test_evaluate_video_deliver_readiness_states_and_validation() -> None:
     exact = evaluate_video_deliver_readiness(
         master_audio_present=True,
         encoder_probe=hw_probe,
-        unsynced_cameras=0,
-        missing_media_count=0,
         available_disk_bytes=huge,
         estimated_output_bytes=huge,
         disk_headroom_multiplier=1.0,
@@ -1076,15 +1070,13 @@ def test_evaluate_video_deliver_readiness_states_and_validation() -> None:
     blocked = evaluate_video_deliver_readiness(
         master_audio_present=False,
         encoder_probe=none_probe,
-        unsynced_cameras=1,
-        missing_media_count=3,
         available_disk_bytes=500,
         estimated_output_bytes=1_000,
         estimated_cache_bytes=100,
         disk_headroom_multiplier=1.0,
     )
     assert blocked.status == "blocked"
-    assert len(blocked.blockers) == 5
+    assert len(blocked.blockers) == 3
     assert blocked.warnings == ()
     assert blocked.required_disk_bytes == 1100
 
@@ -1095,40 +1087,30 @@ def test_evaluate_video_deliver_readiness_states_and_validation() -> None:
         lambda: evaluate_video_deliver_readiness(
             master_audio_present=dyn_str,
             encoder_probe=hw_probe,
-            unsynced_cameras=0,
-            missing_media_count=0,
             available_disk_bytes=1000,
             estimated_output_bytes=100,
         ),
         lambda: evaluate_video_deliver_readiness(
             master_audio_present=True,
             encoder_probe=_probe(bad_tier, "h264_videotoolbox", ("h264_videotoolbox",)),
-            unsynced_cameras=0,
-            missing_media_count=0,
             available_disk_bytes=1000,
             estimated_output_bytes=100,
         ),
         lambda: evaluate_video_deliver_readiness(
             master_audio_present=True,
             encoder_probe=_probe("hw", "libx264", ("libx264",)),
-            unsynced_cameras=0,
-            missing_media_count=0,
             available_disk_bytes=1000,
             estimated_output_bytes=100,
         ),
         lambda: evaluate_video_deliver_readiness(
             master_audio_present=True,
             encoder_probe=hw_probe,
-            unsynced_cameras=-1,
-            missing_media_count=0,
-            available_disk_bytes=1000,
+            available_disk_bytes=-1,
             estimated_output_bytes=100,
         ),
         lambda: evaluate_video_deliver_readiness(
             master_audio_present=True,
             encoder_probe=hw_probe,
-            unsynced_cameras=0,
-            missing_media_count=0,
             available_disk_bytes=1000,
             estimated_output_bytes=100,
             disk_headroom_multiplier=0.9,
@@ -1136,8 +1118,6 @@ def test_evaluate_video_deliver_readiness_states_and_validation() -> None:
         lambda: evaluate_video_deliver_readiness(
             master_audio_present=True,
             encoder_probe=hw_probe,
-            unsynced_cameras=0,
-            missing_media_count=0,
             available_disk_bytes=1000,
             estimated_output_bytes=100,
             disk_headroom_multiplier=float("inf"),

@@ -81,7 +81,7 @@ describe("VideoExportPanel", () => {
         videoExportReadiness({
           status: "blocked",
           blockers: [text],
-          text_blocker: text,
+          episode_blockers: [text],
         }),
       )
       .mockResolvedValue(

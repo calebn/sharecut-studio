@@ -104,10 +104,8 @@ def resolve_camera_sources(
     """The camera files by ``source_id``. Refuses when one that the show or *window* shows is gone."""
     start, end = window or (0.0, _episode_duration_sec(ws.project))
     files = find_camera_files(ws.project, ws_root, start, end)
-    for refusal in files.missing.values():
-        raise refusal
-    if not files.found:
-        raise CodedValueError("No camera of this episode has a file.", code="missing_media")
+    if files.refusal is not None:
+        raise CodedValueError(files.refusal, code="missing_media")
     return files.found
 
 

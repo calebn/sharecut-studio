@@ -9,11 +9,12 @@ from tests.test_video_export_service import HW_PROBE, _disk, _make_workspace
 from tests.video_master_fixtures import trust_planted_master
 
 from podcast_mcp.engines.video_identity import compute_quick_fp
-from podcast_mcp.models.video import MediaStorage, Shot
+from podcast_mcp.models.video import CameraMedia, MediaStorage, Shot
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import check_video_export_readiness, export_video_handoff
 from podcast_mcp.services.media._video_export_paths import camera_source_path
 from podcast_mcp.services.media._video_render_sources import resolve_camera_sources
+from podcast_mcp.services.media.video_render import VideoRenderService
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -105,7 +106,7 @@ def test_only_files_that_the_show_shows_have_to_be_there(
     program = ws.project.timeline.program
     end = program.shots[-1].end
     original.rename(original.with_name("away.mp4"))
-    with pytest.raises(CodedValueError, match="not where it was imported from"):
+    with pytest.raises(CodedValueError, match=r"Files of .+ are missing"):
         resolve_camera_sources(ws, root)
 
     program.shots = [Shot(id="only", start=0.0, end=end, cam="cam2")]
@@ -121,3 +122,44 @@ def test_only_files_that_the_show_shows_have_to_be_there(
     assert "src_cam1" not in resolve_camera_sources(ws, root, (0.0, end / 2))
     with pytest.raises(CodedValueError):
         resolve_camera_sources(ws, root, (0.0, end))
+
+
+def test_a_clip_with_an_unsynced_camera_is_refused(
+    kept_in_place: tuple[ProjectWorkspace, Path],
+) -> None:
+    ws, _original = kept_in_place
+    guest = ws.project.timeline.cameras[1]
+    guest.media[0].sync.clear()
+    service = VideoRenderService(probe=HW_PROBE)
+    first, second = ws.project.timeline.program.shots
+    first.also, second.also = [], []
+    service.check_project_social_clip(ws, "c", first.start, first.end)
+    with pytest.raises(CodedValueError, match=f"First sync {guest.label} in Cameras"):
+        service.check_project_social_clip(ws, "c", first.start, second.start + 5.0)
+    service.check_project_social_clip(ws, "c", first.start, second.start + 0.02)
+    first.also = [guest.id]
+    with pytest.raises(CodedValueError, match="First sync"):
+        service.check_project_social_clip(ws, "c", first.start, first.end)
+    guest.media.clear()
+    with pytest.raises(CodedValueError, match=f"{guest.label} has no video"):
+        service.check_project_social_clip(ws, "c", first.start, first.end)
+
+    # A second recording without a sync doesn't matter where the first one has the picture.
+    first.also = []
+    host = ws.project.timeline.cameras[0]
+    host.media.append(CameraMedia(id="m_later", source_id="src_cam2"))
+    service.check_project_social_clip(ws, "c", first.start, first.end)
+
+
+def test_files_that_no_shot_can_use_are_still_named_when_all_are_away(
+    kept_in_place: tuple[ProjectWorkspace, Path],
+) -> None:
+    ws, original = kept_in_place
+    for camera in ws.project.timeline.cameras:
+        camera.media[0].sync.clear()
+    original.unlink()
+    assert _missing(ws) == 0
+    (ws.path.parent / "raw/video/cam2.mp4").unlink()
+    assert _missing(ws) == 2
+    with pytest.raises(CodedValueError, match="Relink them"):
+        resolve_camera_sources(ws, ws.path.parent)
