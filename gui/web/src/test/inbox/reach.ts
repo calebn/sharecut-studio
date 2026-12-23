@@ -45,6 +45,7 @@ import {
   startEnvelope,
   stateView,
 } from "./brokerRules";
+import { inTurn, tick } from "./stamps";
 
 export const NOW = 1_000 * DAY_MS;
 export const GUEST = "sess-1/p_0a1b2c3d";
@@ -238,7 +239,12 @@ function wire(envelope: Envelope | null): WireState | null {
 }
 
 /** One readable reply: the reducer keeps it, and `told` moves up to now. */
-function heard(node: Node, call: Call, refused?: Refused): Node {
+function heard(
+  node: Node,
+  call: Call,
+  refused?: Refused,
+  stamp = inTurn(),
+): Node {
   const next = answer(decide(node.broker, "fresh"));
   const snapshot = { attempt: "h", state: wire(node.broker.envelope), next };
   const attempt = reduce(node.attempt, {
@@ -247,6 +253,7 @@ function heard(node: Node, call: Call, refused?: Refused): Node {
       ? { kind: "refused", refused, snapshot }
       : { kind: "ok", snapshot },
     call,
+    ...stamp,
     linkSecret: LINK.linkSecret,
     atMs: NOW - DAY_MS,
   });
@@ -310,35 +317,58 @@ function calls(node: Node): Node[] {
   return out;
 }
 
+/** What can come to be wrong while the parts of one run are being asked for. */
+const MEANWHILE: readonly Partial<Trouble>[] = [
+  { expired: true },
+  { entitlement: "not_paid" },
+  { narrowed: true },
+  { revoked: ["consent"] },
+  { revoked: ["link"] },
+];
+
 /**
- * After a refused presign, the replies of parts that went out with it may still
- * arrive, as the broker was before. They tell the client nothing newer, so
- * `told` stays.
+ * After a refused presign, the reply to a part that went out with it, at `sent`,
+ * may still arrive. A grant or a hiccup is weaker than what was heard, or as
+ * strong, so `told` stays. After a hiccup it may also be a lasting refusal, and
+ * then that is what the client was told.
  */
-function overtaken(node: Node): Node[] {
+function together(node: Node, sent: number, first: Refused): Node[] {
   const snapshot = {
     attempt: "h",
     state: wire(node.broker.envelope),
     next: { kind: "grant" } as const,
   };
-  const late = [
+  const weaker = [
     { kind: "ok" as const, snapshot },
     {
       kind: "refused" as const,
       refused: refusal("presign_unavailable"),
       snapshot,
     },
-  ];
-  return late.map((reply) => ({
+  ].map((reply) => ({
     ...node,
     attempt: reduce(node.attempt, {
       type: "reply",
       reply,
-      call: "overtaken",
+      call: "upload",
+      sent,
+      heard: tick(),
       linkSecret: LINK.linkSecret,
       atMs: NOW - DAY_MS,
     }),
   }));
+  if (REASON_CLASS[first.reason] !== "temporary") return weaker;
+  const stronger = MEANWHILE.flatMap((change) => {
+    const trouble = { ...node.broker.trouble, presign: null, ...change };
+    const broker = { ...node.broker, trouble };
+    const said = decide(broker, "presign");
+    if (said.kind === "grant") return [];
+    const met = refusal(said.reason, said.revocation);
+    return [
+      heard({ ...node, broker, met }, "upload", met, { sent, heard: tick() }),
+    ];
+  });
+  return [...weaker, ...stronger];
 }
 
 function presigns(node: Node): Node[] {
@@ -349,8 +379,10 @@ function presigns(node: Node): Node[] {
       said.reason === "part_conflict"
         ? moved(node, { type: "presign_conflicted" })
         : node;
+    /* Sent with it, first or last: of unequal answers it makes no difference. */
+    const sent = tick();
     const told = heard({ ...conflicted, met: refused }, "upload", refused);
-    return [told, ...overtaken(told)];
+    return [told, ...together(told, sent, refused)];
   }
   const granted = heard({ ...node, met: null }, "upload");
   const part = moved(granted, {
@@ -410,6 +442,7 @@ function elsewhere(node: Node, pauses: boolean): Node[] {
     "link",
     "removed",
     "consent",
+    "tombstone",
     "guest_withdrew",
     "key_retired",
   ] as const) {
@@ -589,6 +622,7 @@ export function afterAsking({ attempt, told }: Record_): Attempt {
       },
     },
     call: "upload",
+    ...inTurn(),
     linkSecret: LINK.linkSecret,
     atMs: NOW,
   });
@@ -606,7 +640,11 @@ function walk(
     if (troubles(node) > atOnce) continue;
     const { broker, met, ...record } = node;
     const kept = recordKey(node);
-    const key = `${kept}|${brokerKey(broker)}|${met?.reason}`;
+    /* A weaker refusal still standing shows once the stronger is taken back. */
+    const under = node.attempt.order?.refused.map(
+      (told) => told.refused.reason,
+    );
+    const key = `${kept}|${under}|${brokerKey(broker)}|${met?.reason}`;
     if (seen.has(key)) continue;
     seen.add(key);
     if (!records.has(kept)) records.set(kept, record);
@@ -618,7 +656,6 @@ function walk(
 const ALIKE: readonly (readonly [string, string])[] = [
   ["staged", "picked_up"],
   ["staged", "needs_review"],
-  ["removed", "tombstone"],
   ["scope_mismatch", "participant_removed"],
   ["scope_mismatch", "take_discarded"],
 ];
@@ -685,6 +722,7 @@ export function recordOf(
       snapshot: { attempt: "h", state, next: next ?? { kind: "grant" } },
     },
     call: "status",
+    ...inTurn(),
     linkSecret: LINK.linkSecret,
     atMs: heardAt,
   });

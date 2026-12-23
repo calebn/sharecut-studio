@@ -1,6 +1,7 @@
 /** The durable records of the guest inbox database. Types only. */
 
 import type { Snapshot } from "./broker";
+import type { Told } from "./order";
 import type { Refused } from "./policy";
 import type { ManifestKind } from "./wire";
 
@@ -21,6 +22,10 @@ export type LinkRecord = {
    * an answer went past it, unset before the first.
    */
   said?: Refused | null;
+  /** What `said` is read from. See `order.ts`. */
+  told?: Told[];
+  /** Counts the calls sent under it and the replies stored. Only goes up. */
+  calls?: number;
 };
 
 export type Frozen = {
@@ -56,6 +61,15 @@ export type Mutable = {
   /** The stored `saved` state carries a mac that verifies. */
   proven: boolean;
   terminalAtMs: number | null;
+  /** What orders the next reply against those above. Unset before the first. */
+  order?: {
+    /** When the calls that gave the state and the ending were sent. */
+    stateSent: number;
+    endedSent: number;
+    /** What `last.next` and `refused` are read from. */
+    next: Told[];
+    refused: Told[];
+  };
 };
 
 export type Attempt = Mutable & {

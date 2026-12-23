@@ -21,6 +21,7 @@ import {
   reachable,
   SEGMENT,
 } from "../../test/inbox/reach";
+import { linkAfter } from "../../test/inbox/stamps";
 import { createMemory } from "./memory";
 import { REASON_CLASS, type Refused } from "./policy";
 import {
@@ -37,7 +38,7 @@ import {
   HINT_STUCK_ASK,
 } from "./receipt";
 import type { Attempt, ItemStatus, SendingStatus, Withdrawal } from "./records";
-import { linkAnswered, pastUploading } from "./reduce";
+import { pastUploading } from "./reduce";
 import { mayReplace } from "./renewal";
 import { type FileFact, type FileProbe, localCopyOf } from "./source";
 import { blockedItems, type InboxItem, itemsOf, type ViewWorld } from "./view";
@@ -128,7 +129,7 @@ function fileOf(probe: FileProbe): FileFact {
 
 /** The link as the answers to this upload left it. */
 const heardOf = ({ record: { attempt } }: Case) =>
-  attempt.last ? linkAnswered(LINK, attempt.last) : LINK;
+  attempt.last ? linkAfter(LINK, attempt.last) : LINK;
 
 function worldOf(c: Case, net: (typeof NETS)[number]): ViewWorld {
   const { attempt, item, withdrawal } = c.record;
@@ -362,8 +363,12 @@ describe("every row an upload can have", () => {
   }, 60_000);
 
   it("is walked in full", () => {
-    /* A walk that lost a branch would pass everything else. */
-    expect(all.length).toBeGreaterThan(40_000);
+    /*
+     * A walk that lost a branch would pass everything else. An ending that
+     * bars nothing is not kept beside a state past `uploading`, so there are
+     * fewer records than when it was.
+     */
+    expect(all.length).toBeGreaterThan(36_000);
   });
 
   it("claims only what the client was told, whatever the connection does", () => {

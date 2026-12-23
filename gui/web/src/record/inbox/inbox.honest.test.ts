@@ -30,6 +30,7 @@ import {
   COPY_WITHDRAWN,
   HINT_HOST_CANNOT_TAKE,
   HINT_NEW_LINK,
+  HINT_RENEW_LINK,
   HINT_UNREACHABLE,
   HINT_WILL_RETRY,
 } from "./receipt";
@@ -440,6 +441,119 @@ describe("a run that was refused while other parts were still out", () => {
     const [attempt] = await attempts(inbox);
     expect(attempt?.refused?.reason).toBe("expired");
     expect(attempt?.last?.next).toMatchObject({ reason: "expired" });
+  });
+});
+
+describe("two refusals of calls that were out together", () => {
+  /** What the row reads now, and once the broker is lost and the page reloaded. */
+  const readsExpired = async (r: Rig, inbox: ReturnType<Rig["client"]>) => {
+    const paused = { phase: "paused", hint: HINT_RENEW_LINK };
+    const last = (rows: ReturnType<typeof items>) => rows.at(-1)?.receipt;
+    expect(last(items(inbox))).toMatchObject(paused);
+    r.set({ online: false });
+    r.broker.offline = true;
+    await r.run(11_000);
+    expect(last(items(inbox))).toMatchObject(paused);
+    inbox.stop();
+    const next = r.client();
+    await next.start();
+    await r.run(MINUTE);
+    expect(last(items(next))).toMatchObject(paused);
+  };
+
+  it.each([[[1, 2, 0]], [[2, 1, 0]], [[0, 1, 2]], [[2, 0, 1]]])(
+    "reads the lasting one when the replies arrive as %j",
+    async (arrivals) => {
+      const r = rig();
+      await seedKeeper(r.sink, { pcmLength: PCM_PART_BYTES * 3 });
+      const presign = r.broker.presign.bind(r.broker);
+      const held: (() => void)[] = [];
+      r.broker.presign = async (...args) => {
+        /* The first is granted, the second met a hiccup, then the link expires. */
+        r.broker.presignRefusal =
+          held.length === 1 ? "presign_unavailable" : null;
+        if (held.length === 2) r.broker.expire(LINK.capabilityId);
+        const reply = await presign(...args);
+        await new Promise<void>((resolve) => held.push(resolve));
+        return reply;
+      };
+      const inbox = r.client();
+      await openAndAccept(inbox);
+      await inbox.start();
+      await r.pause();
+      expect(held).toHaveLength(3);
+      for (const at of arrivals) {
+        held[at]?.();
+        await r.pause();
+      }
+      await r.settle();
+      await readsExpired(r, inbox);
+    },
+  );
+
+  it("reads the lasting one of a part that asked again after the first", async () => {
+    const r = rig();
+    await seedKeeper(r.sink, { pcmLength: PCM_PART_BYTES * 2 });
+    const presign = r.broker.presign.bind(r.broker);
+    let asked = 0;
+    r.broker.presign = async (...args) => {
+      asked += 1;
+      r.broker.presignRefusal = asked === 2 ? "presign_unavailable" : null;
+      return presign(...args);
+    };
+    let letGo = () => {};
+    r.broker.put = async () => {
+      await new Promise<void>((resolve) => {
+        letGo = resolve;
+      });
+      return "expired";
+    };
+    const inbox = r.client();
+    await openAndAccept(inbox);
+    await inbox.start();
+    await r.pause();
+    expect(asked).toBe(2);
+    r.broker.expire(LINK.capabilityId);
+    letGo();
+    await r.settle();
+    expect(asked).toBe(3);
+    await readsExpired(r, inbox);
+  });
+
+  it("keeps a refusal against an older status of the file beside it", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    const inbox = await started(r);
+    expect(view(r)).toEqual({ kind: "staged" });
+    const status = r.broker.status.bind(r.broker);
+    let letGo = () => {};
+    let holding = true;
+    r.broker.status = async (...args) => {
+      const replies = await status(...args);
+      if (holding) {
+        holding = false;
+        await new Promise<void>((resolve) => {
+          letGo = resolve;
+        });
+      }
+      return replies;
+    };
+    /* The poll of the first is answered, and its reply is slow. */
+    r.clock.advance(16 * MINUTE);
+    await r.pause();
+    expect(holding).toBe(false);
+    const presign = r.broker.presign.bind(r.broker);
+    r.broker.presign = async (...args) => {
+      r.broker.expire(LINK.capabilityId);
+      return presign(...args);
+    };
+    await seedKeeper(r.sink, { segmentIndex: 1, seed: 1 });
+    r.filesChanged();
+    await r.pause();
+    expect(item(inbox, 1).receipt.hint).toBe(HINT_RENEW_LINK);
+    letGo();
+    await r.settle();
+    await readsExpired(r, inbox);
   });
 });
 
