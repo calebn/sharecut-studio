@@ -163,6 +163,8 @@ function Feeder({
     inflight.current = controller;
     void receive(head, bundle.choose, pending.current, controller.signal).then(
       (done) => {
+        // A file handed over just before an unmount must not be offered to the next mount.
+        if (done) finishOpenBundle(head.id);
         if (controller.signal.aborted) return;
         working.current = false;
         if (done) onTaken(head.id);

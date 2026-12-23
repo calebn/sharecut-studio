@@ -476,6 +476,32 @@ describe("OpenBundleHost", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("does not offer a file again after a remount once its sheet has opened", async () => {
+    push();
+    render(<OpenBundleHost />);
+    await sheet();
+    act(() => useDawStore.setState({ guestMode: "review" } as never));
+    act(() => useDawStore.setState({ guestMode: null }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(fetchInbox).toHaveBeenCalledTimes(1);
+    expect(previewSegment).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not offer a refused file again after a remount", async () => {
+    push(ID, NAME, MAX_RECEIVED_BYTES + 1);
+    const view = render(<OpenBundleHost />);
+    await waitFor(() => expect(said()).toBe(OPEN_FILE_TOO_LARGE));
+    view.unmount();
+    render(<OpenBundleHost />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(fetchInbox).not.toHaveBeenCalled();
+    expect(dropInbox).toHaveBeenCalledExactlyOnceWith(ID);
+  });
+
   it("aborts the fetch on unmount and does not open or drop anything", async () => {
     let seen: AbortSignal | undefined;
     fetchInbox.mockReset().mockImplementation((_id, _name, signal) => {
