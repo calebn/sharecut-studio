@@ -162,6 +162,8 @@ POST_MAY_RENDER = frozenset(
         "/api/review/{token}/daw/pipeline/run",
     }
 )
+# The person asked for every original back (the Storage sheet's "Get originals back").
+POST_FETCHES = frozenset({"/api/project/storage/fetch"})
 POST_NOT_RUN = frozenset(
     {
         "/api/bootstrap/run",
@@ -592,6 +594,8 @@ def test_no_post_route_but_a_render_fetches_a_freed_original(
         _settle()
     if route in POST_RENDERS:
         assert len(store.downloads) == 1
+    elif route in POST_FETCHES:
+        assert store.downloads
     elif route not in POST_MAY_RENDER:
         _untouched(swept, store)
 

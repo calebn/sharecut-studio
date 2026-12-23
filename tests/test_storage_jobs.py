@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import threading
-import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -29,6 +28,7 @@ class SlowStore(MemStore):
     def __init__(self) -> None:
         super().__init__()
         self.hold = threading.Event()
+        self.tick = threading.Event()
         self.started = threading.Event()
         self.on_chunk: Callable[[], None] = lambda: None
 
@@ -48,11 +48,11 @@ class SlowStore(MemStore):
             self.started.set()
             self.on_chunk()
             if self.hold.is_set():
-                time.sleep(0.01)
+                self.tick.wait(0.01)
         while self.hold.is_set():
             if on_bytes is not None:
                 on_bytes(0)
-            time.sleep(0.01)
+            self.tick.wait(0.01)
         self.objects[object_key] = (data, dict(metadata or {}))
 
 
