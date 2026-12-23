@@ -16,6 +16,11 @@ export type LinkRecord = {
   participantId: string;
   accepted: { textSha256: string; atMs: number } | null;
   openedAtMs: number;
+  /**
+   * The last refusal of any file under it that holds for all of them. Null once
+   * an answer went past it, unset before the first.
+   */
+  said?: Refused | null;
 };
 
 export type Frozen = {

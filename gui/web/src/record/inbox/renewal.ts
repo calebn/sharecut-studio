@@ -1,10 +1,11 @@
 /** The one rule for whether a file may get a new attempt. Pure. */
 
-import type {
-  CloseCause,
-  RefusalReason,
-  Refused,
-  RevocationKind,
+import {
+  type CloseCause,
+  endsAttempt,
+  type RefusalReason,
+  type Refused,
+  type RevocationKind,
 } from "./policy";
 import type { Attempt } from "./records";
 
@@ -27,6 +28,12 @@ const LINK_REFUSALS: ReadonlySet<RefusalReason> = new Set([
   "expired",
   "over_budget",
   "out_of_scope",
+]);
+/** Endings of the old link or its keys; a final revocation is asked for first. */
+const LINK_ENDINGS: ReadonlySet<RefusalReason> = new Set([
+  "key_mismatch",
+  "part_conflict",
+  "revoked",
 ]);
 const RESTARTABLE: ReadonlySet<CloseCause> = new Set([
   "damaged",
@@ -71,17 +78,14 @@ function leftBehind(attempt: Attempt): boolean {
       (state.cause === "refused" && state.detail === "link_revoked")
     );
   }
-  if (ended && ended !== "source_changed") {
-    return (
-      ended.reason === "key_mismatch" ||
-      ended.reason === "part_conflict" ||
-      (ended.reason === "revoked" &&
-        (ended.revocation === "link" || ended.revocation === "key_retired"))
-    );
-  }
-  if (ended) return false;
+  if (ended)
+    return ended !== "source_changed" && LINK_ENDINGS.has(ended.reason);
   if (state === null) return true;
-  return next.kind === "refused" && LINK_REFUSALS.has(next.reason);
+  /* The next call for it would be refused the same way. */
+  return (
+    next.kind === "refused" &&
+    (LINK_REFUSALS.has(next.reason) || endsAttempt(next))
+  );
 }
 
 export function mayReplace(

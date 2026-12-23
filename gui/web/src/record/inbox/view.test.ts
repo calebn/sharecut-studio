@@ -98,6 +98,8 @@ const RECORDS: { readonly [name: string]: Record | null } = {
 };
 
 function attemptOf(record: Record): Attempt {
+  /* The reducer drops the key once nothing more can be sent. */
+  const open = record.state === null || record.state.kind === "uploading";
   return {
     headerHash: "h",
     frozen: {
@@ -115,7 +117,10 @@ function attemptOf(record: Record): Attempt {
       wavByteLength: 644,
       header: new Uint8Array(0),
     },
-    sealing: null,
+    sealing:
+      open && !record.ended
+        ? { ck: ENVELOPE, manifest: ENVELOPE, partSha256: [] }
+        : null,
     checksum: "",
     last:
       record.state === null && !record.next && !record.ended
@@ -447,7 +452,11 @@ function promised(c: Promise_): ReceiptPhase | null {
   }
   if (arrival === "after_pause") return paused(state);
   if (reason === "temporary") return null;
-  if (arrival === "named" && otherLink) return null;
+  if (arrival === "named" && otherLink) {
+    /* The newer link takes over no upload the host's plan has stopped. */
+    const stays = state === "uploading" && answer.reason === "no_entitlement";
+    return stays ? "paused" : null;
+  }
   if (state === "unreserved") return "free_path";
   if (arrival === "named" && !ALSO_RESERVED.includes(answer.reason)) {
     return null;

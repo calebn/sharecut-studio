@@ -7,6 +7,8 @@ import {
   PRUNE_AFTER_MS,
   StoreBlockedError,
 } from "./attemptStore";
+import type { Snapshot } from "./broker";
+import type { RefusalReason, RevocationKind } from "./policy";
 import type { Frozen, Sealing } from "./records";
 import { toHex } from "./wire";
 
@@ -95,6 +97,51 @@ function two(): [AttemptStore, AttemptStore] {
   const factory = new IDBFactory();
   return [createAttemptStore(factory), createAttemptStore(factory)];
 }
+
+describe("what was last said of a link", () => {
+  it("is the last answer stored that holds for the whole link", async () => {
+    const [store, other] = two();
+    const { headerHash } = await made(store);
+    const said = async () => (await other.links())[0]?.said;
+    const answer = (next: Snapshot["next"], atMs: number) =>
+      store.commit(headerHash, {
+        type: "reply",
+        reply: {
+          kind: "ok",
+          snapshot: { attempt: headerHash, state: null, next },
+        },
+        linkSecret: bytes(1),
+        atMs,
+      });
+    const refused = (
+      reason: RefusalReason,
+      kind: RevocationKind | null = null,
+    ) => ({ kind: "refused", reason, revocation: kind }) as const;
+    expect(await said()).toBeUndefined();
+    await answer(refused("expired"), 900);
+    expect(await said()).toEqual(refused("expired"));
+    /* Of one take, and named before the link is looked at. */
+    await answer(refused("revoked", "consent"), 901);
+    expect(await said()).toEqual(refused("expired"));
+    /* The clock went back in between: what was stored last still counts. */
+    await answer({ kind: "grant" }, 5);
+    expect(await said()).toBeNull();
+    await answer(refused("revoked", "link"), 6);
+    expect(await said()).toEqual(refused("revoked", "link"));
+    /* Opening the link again takes nothing back. */
+    await store.openLink({
+      key: "s/p/c1/k1",
+      capabilityId: "c1",
+      linkSecret: bytes(1),
+      inboxPk: bytes(2),
+      recoveryPk: bytes(3),
+      sessionId: "s",
+      participantId: "p",
+      openedAtMs: 9,
+    });
+    expect(await said()).toEqual(refused("revoked", "link"));
+  });
+});
 
 describe("freeze", () => {
   it("claims one attempt per segment across two connections", async () => {

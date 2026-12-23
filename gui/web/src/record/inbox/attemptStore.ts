@@ -15,7 +15,7 @@ import type {
   SendingStatus,
   Withdrawal,
 } from "./records";
-import { type AttemptEvent, reduce } from "./reduce";
+import { type AttemptEvent, linkAnswered, reduce } from "./reduce";
 import { mayReplace } from "./renewal";
 import { concatBytes, toHex } from "./wire";
 
@@ -381,12 +381,27 @@ export function createAttemptStore(
       return found.filter(intact);
     },
     commit: (headerHash, event) =>
-      run<Attempt | "lost">("readwrite", ["attempts"], (store, done) => {
-        const attempts = store("attempts");
-        each<unknown>(attempts.get(headerHash), (stored) => {
-          done(intact(stored) ? apply(attempts, stored, event) : "lost");
-        });
-      }),
+      run<Attempt | "lost">(
+        "readwrite",
+        ["links", "attempts"],
+        (store, done) => {
+          const attempts = store("attempts");
+          each<unknown>(attempts.get(headerHash), (stored) => {
+            if (!intact(stored)) {
+              done("lost");
+              return;
+            }
+            done(apply(attempts, stored, event));
+            if (event.type !== "reply") return;
+            const links = store("links");
+            const { linkKey } = stored.frozen;
+            each<LinkRecord | undefined>(links.get(linkKey), (link) => {
+              const next = link && linkAnswered(link, event.reply.snapshot);
+              if (next !== link) links.put(next);
+            });
+          });
+        },
+      ),
     withdraw: (guest, takeIndex, nowMs) =>
       run<void>(
         "readwrite",
