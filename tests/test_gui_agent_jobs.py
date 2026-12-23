@@ -727,7 +727,7 @@ def test_pipeline_run_studio_job_error_lists_the_steps_it_finished(
     ("stop", "code", "first"),
     [
         (
-            RuntimeError('Traceback (most recent call last):\n  File "/Users/x/secret.py"'),
+            RuntimeError('Traceback (most recent call last):\n  File "/opt/host/secret.py"'),
             "pipeline_failed",
             "Pipeline failed",
         ),
