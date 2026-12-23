@@ -23,6 +23,8 @@ const HOLD_MS = 5 * 60_000;
 const FIRST_PUT_TIMEOUT_MS = 3 * 60_000;
 const MAX_PUT_TIMEOUT_MS = 12 * 60_000;
 const MAX_REFUSALS = 3;
+const FIRST_BUSY_MS = 1000;
+const MAX_BUSY_MS = 60_000;
 
 const STOP_CODES: ReadonlySet<string> = new Set([
   "take_discarded",
@@ -180,9 +182,18 @@ type Known = {
 export function createGuestVideoUploader(
   transport: VideoTransport,
   nowMs: () => number = () => performance.now(),
+  random: () => number = Math.random,
 ): { handler: VideoSegmentUploadHandler; retryNow(): void } {
   const closed = new Map<"room" | number, Gate>();
   let putTimeoutMs = FIRST_PUT_TIMEOUT_MS;
+  let busyMs = FIRST_BUSY_MS;
+  let generation = 0;
+
+  const busyWaitMs = (afterSec: number | null): number => {
+    const base = Math.max((afterSec ?? 0) * 1000, busyMs);
+    busyMs = Math.min(MAX_BUSY_MS, busyMs * 2);
+    return Math.min(HOLD_MS, Math.round(base * (1 + random())));
+  };
 
   const handler: VideoSegmentUploadHandler = ({ segment, read }) => {
     const partCount = Math.ceil(segment.bytes / VIDEO_UPLOAD_PART_BYTES);
@@ -209,6 +220,7 @@ export function createGuestVideoUploader(
         },
         signal,
       );
+      busyMs = FIRST_BUSY_MS;
       if (answer.mode === "unavailable") {
         throw new VideoUploadFaultError(hold("room", "no_bucket"), HOLD_MS);
       }
@@ -229,6 +241,7 @@ export function createGuestVideoUploader(
 
     const finish = async (signal: AbortSignal): Promise<"done"> => {
       const { state } = await transport.complete(id, signal);
+      busyMs = FIRST_BUSY_MS;
       const verdict = verdictOf(state);
       if (verdict === "done") return "done";
       throw faultOfState(verdict, state);
@@ -286,14 +299,6 @@ export function createGuestVideoUploader(
       return "more";
     };
 
-    const waitMs = (fault: UploadFault, error: unknown): number | null => {
-      if (fault.kind === "hold") return HOLD_MS;
-      const after = error instanceof ApiError ? error.retryAfterSec : null;
-      return fault.kind === "retry" && after !== null
-        ? Math.min(HOLD_MS, after * 1000)
-        : null;
-    };
-
     return {
       async step(signal) {
         for (const key of ["room", segment.take] as const) {
@@ -303,27 +308,47 @@ export function createGuestVideoUploader(
             throw new VideoUploadFaultError(gate.fault, leftMs);
           }
         }
+        const startedIn = generation;
         try {
           return await advance(signal);
         } catch (error) {
-          known = null;
+          const limited = error instanceof ApiError && error.status === 429;
+          if (!limited) known = null;
           if (signal.aborted || error instanceof VideoUploadCancelledError) {
             throw error;
           }
           if (isRefusal(error)) refusals += 1;
           const fault = classifyVideoUploadFault(error, refusals);
           if (refusals >= MAX_REFUSALS) refusals = 0;
-          if (fault.kind === "hold" && fault.scope !== "segment") {
+          if (
+            error instanceof ApiError &&
+            fault.kind === "retry" &&
+            (limited || error.retryAfterSec !== null)
+          ) {
+            const waitMs = busyWaitMs(error.retryAfterSec);
+            closed.set("room", { untilMs: nowMs() + waitMs, fault });
+            throw new VideoUploadFaultError(fault, waitMs);
+          }
+          if (fault.kind !== "hold" || startedIn !== generation) {
+            throw new VideoUploadFaultError(fault, null);
+          }
+          if (fault.scope !== "segment") {
             closed.set(fault.scope === "room" ? "room" : segment.take, {
               untilMs: nowMs() + HOLD_MS,
               fault,
             });
           }
-          throw new VideoUploadFaultError(fault, waitMs(fault, error));
+          throw new VideoUploadFaultError(fault, HOLD_MS);
         }
       },
     };
   };
 
-  return { handler, retryNow: () => closed.clear() };
+  return {
+    handler,
+    retryNow: () => {
+      generation += 1;
+      closed.clear();
+    },
+  };
 }
