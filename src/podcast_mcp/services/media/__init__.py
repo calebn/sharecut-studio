@@ -42,6 +42,15 @@ if TYPE_CHECKING:
         setup_bucket_cors,
         setup_bucket_lifecycle,
     )
+    from podcast_mcp.services.media.camera_sound_sync import (
+        CameraSoundSyncResult,
+        sync_cameras_from_sound,
+    )
+    from podcast_mcp.services.media.camera_sync import (
+        SyncCameraResult,
+        SyncEvidence,
+        sync_camera_to_track,
+    )
     from podcast_mcp.services.media.camera_timeline import (
         CameraTimeline,
         camera_file_seconds,
@@ -267,12 +276,9 @@ if TYPE_CHECKING:
         ImportedCameraMediaResult,
         ImportVideoCameraResult,
         RelinkVideoMediaResult,
-        SyncCameraResult,
-        SyncEvidence,
         VideoImportOptions,
         import_video_camera,
         relink_camera_media,
-        sync_camera_to_track,
     )
     from podcast_mcp.services.media.video_multipart import (
         BucketEvaluationRequest,
@@ -434,6 +440,7 @@ __all__ = [
     "CameraContinuityAuditResult",
     "CameraImportPlan",
     "CameraPrepareStatus",
+    "CameraSoundSyncResult",
     "CameraTimeline",
     "CameraVideoSource",
     "ClipFile",
@@ -703,6 +710,7 @@ __all__ = [
     "suggest_alignment_for_manifest",
     "suggest_result_to_dict",
     "sync_camera_to_track",
+    "sync_cameras_from_sound",
     "sync_project",
     "tile_bytes",
     "unique_raw_path",

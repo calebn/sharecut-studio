@@ -26,7 +26,7 @@ export function pipelineProgressPercent(
   return Math.min(100, Math.round((job.current! / job.total!) * 100));
 }
 
-/** Units companion like "1/2 steps"; omit when total is unknown. */
+/** Units companion like "1/2 steps", or "40%" for the unit "%"; omit when total is unknown. */
 export function pipelineUnitsLabel(
   job: Pick<PipelineJobSnapshot, "current" | "total"> | null | undefined,
   unit = "steps",
@@ -34,10 +34,11 @@ export function pipelineUnitsLabel(
   if (!hasDeterminateProgress(job) || job == null) {
     return null;
   }
+  if (unit === "%") return `${pipelineProgressPercent(job)}%`;
   return `${job.current}/${job.total} ${unit}`;
 }
 
-/** Unit noun for a job's `current/total`: Analyze counts dialogue tracks, Split speakers embedded windows, Collect media megabytes, everything else steps. */
+/** Unit noun for a job's `current/total`: Analyze counts dialogue tracks, Split speakers embedded windows, Collect media megabytes, a camera sync percent, everything else steps. */
 export function pipelineUnitNoun(
   kind: PipelineJobSnapshot["kind"] | undefined,
 ): string {
@@ -45,6 +46,7 @@ export function pipelineUnitNoun(
     return "windows";
   }
   if (kind === "video_collect") return "MB";
+  if (kind === "video_sync") return "%";
   return isAnalyzeJob({ kind }) ? "tracks" : "steps";
 }
 

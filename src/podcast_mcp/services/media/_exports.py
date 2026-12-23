@@ -179,9 +179,10 @@ for _mod, _syms in (
     (
         "video_ingest",
         "ImportedCameraMediaResult ImportVideoCameraResult RelinkVideoMediaResult "
-        "SyncCameraResult SyncEvidence VideoImportOptions import_video_camera "
-        "relink_camera_media sync_camera_to_track",
+        "VideoImportOptions import_video_camera relink_camera_media",
     ),
+    ("camera_sync", "SyncCameraResult SyncEvidence sync_camera_to_track"),
+    ("camera_sound_sync", "CameraSoundSyncResult sync_cameras_from_sound"),
     ("_video_import_plan", "CameraImportPlan PlannedCameraFile plan_camera_import"),
     ("_video_piece_cache", "clear_pieces piece_storage"),
     (

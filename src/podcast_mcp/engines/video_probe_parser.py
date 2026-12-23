@@ -147,6 +147,8 @@ class VideoProbeMetadata:
     rotation_deg: RotationDegrees
     duration_sec: float | None
     start_time_sec: float | None
+    #: Where the file's clock starts, which is what FFmpeg counts a seek from.
+    container_start_sec: float
     frame_rate: FrameRateClassification
     color: ColorProfile
     timecode: ProbeTimecode | None
@@ -615,6 +617,13 @@ def parse_video_probe_payload(payload: Mapping[str, Any]) -> VideoProbeMetadata:
     start_time_sec = _parse_optional_finite_float(
         _stream_or_format(video_stream, fmt, "start_time"), "start_time", require_positive=False
     )
+    container_start_sec = _parse_optional_finite_float(
+        (fmt or {}).get("start_time", start_time_sec), "format start_time", require_positive=False
+    )
+    file_sec = duration_sec
+    if file_sec is not None and video_stream.get("duration") is not None:
+        # That is the picture's own length. The file's seconds also count the sound before it.
+        file_sec += max(0.0, (start_time_sec or 0.0) - (container_start_sec or 0.0))
     has_sync_audio = any(
         a.sample_rate is not None
         and a.channels is not None
@@ -632,8 +641,9 @@ def parse_video_probe_payload(payload: Mapping[str, Any]) -> VideoProbeMetadata:
         display_width=display_width,
         display_height=display_height,
         rotation_deg=rotation_deg,
-        duration_sec=duration_sec,
+        duration_sec=file_sec,
         start_time_sec=start_time_sec,
+        container_start_sec=container_start_sec or 0.0,
         frame_rate=classify_frame_rate(
             r_frame_rate=video_stream.get("r_frame_rate"),
             avg_frame_rate=video_stream.get("avg_frame_rate"),
@@ -681,7 +691,7 @@ def video_stream_info_from_probe(meta: VideoProbeMetadata) -> VideoStreamInfo:
         vfr=meta.frame_rate.is_vfr,
         rotation=meta.rotation_deg,
         duration_sec=meta.duration_sec or 0.0,
-        start_pts_sec=meta.start_time_sec or 0.0,
+        start_pts_sec=meta.container_start_sec,
         pix_fmt=meta.color.pix_fmt,
         hdr=_HDR_WIRE.get(meta.color.hdr_kind),
         color=color or None,

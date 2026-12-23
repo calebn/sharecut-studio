@@ -19,7 +19,6 @@ from podcast_mcp.models.video import Camera, CameraMedia, MediaStorage, VideoStr
 from podcast_mcp.services.media import (
     ImportVideoCameraResult,
     SyncCameraResult,
-    SyncEvidence,
     VideoImportOptions,
 )
 from podcast_mcp.util import host_platform
@@ -178,7 +177,8 @@ def test_video_gate_disabled_hides_cameras_and_refuses_mutations(
             "/api/video/cameras/cam1/relink",
             {"media_id": "cam1_m1", "search_roots": ["raw"]},
         ),
-        ("/api/video/cameras/sync", {}),
+        ("/api/video/cameras/sync", {"manual_offset_sec": 0.5}),
+        ("/api/video/cameras/sync/run", {}),
     ):
         res = client.post(url, json=payload)
         assert res.status_code == 403, url
@@ -208,7 +208,8 @@ def test_no_open_project_hides_cameras_and_refuses_mutations(
             "/api/video/cameras/cam1/relink",
             {"media_id": "cam1_m1", "search_roots": ["raw"]},
         ),
-        ("/api/video/cameras/sync", {}),
+        ("/api/video/cameras/sync", {"manual_offset_sec": 0.5}),
+        ("/api/video/cameras/sync/run", {}),
     ):
         res = client.post(url, json=payload)
         assert res.status_code == 400, url
@@ -229,7 +230,8 @@ def test_audio_only_project_hides_cameras_and_refuses_relink_and_sync(
 
     for url, payload in (
         ("/api/video/cameras/cam1/relink", {"media_id": "cam1_m1", "search_roots": ["raw"]}),
-        ("/api/video/cameras/sync", {}),
+        ("/api/video/cameras/sync", {"manual_offset_sec": 0.5}),
+        ("/api/video/cameras/sync/run", {}),
     ):
         res = client.post(url, json=payload)
         assert res.status_code == 409, url
@@ -393,48 +395,6 @@ def test_full_import_list_relink_and_sync_lifecycle(
     assert all(r["synced"] is True for r in s3)
 
 
-def test_sync_evidence_seams_static_callable_and_default_options(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("PODCAST_VIDEO", "1")
-    proj_path = _save_video_project(tmp_path / "ep_ev")
-
-    # Default (no video_ingest_options injected) -> honest unsynced row.
-    client_default, _ = _make_client(served_project=proj_path)
-    res_unsynced = client_default.post("/api/video/cameras/sync", json={})
-    assert res_unsynced.status_code == 200
-    assert res_unsynced.json()["results"][0]["synced"] is False
-
-    # Static SyncEvidence injected via app.state.video_ingest_options, merged with lip_offset_ms.
-    client_static, _ = _make_client(
-        served_project=proj_path,
-        options=VideoImportOptions(sync_evidence=SyncEvidence(manual_offset_sec=1.25)),
-    )
-    res_static = client_static.post("/api/video/cameras/sync", json={"lip_offset_ms": 8.0})
-    assert res_static.status_code == 200
-    assert res_static.json()["results"][0]["synced"] is True
-    assert res_static.json()["results"][0]["offset_sec"] == pytest.approx(-1.25)
-
-    # Callable SyncEvidence loader injected via app.state.video_ingest_options.
-    calls: list[str] = []
-
-    def _loader(
-        _proj: EpisodeProject, _lead: SourceRecording, cam: SourceRecording
-    ) -> SyncEvidence:
-        calls.append(cam.id)
-        return SyncEvidence(manual_offset_sec=3.0)
-
-    client_callable, _ = _make_client(
-        served_project=proj_path,
-        options=VideoImportOptions(sync_evidence=_loader),
-    )
-    res_call = client_callable.post("/api/video/cameras/sync", json={"lip_offset_ms": 4.0})
-    assert res_call.status_code == 200
-    assert calls == ["cam1_src1"]
-    assert res_call.json()["results"][0]["synced"] is True
-    assert res_call.json()["results"][0]["offset_sec"] == pytest.approx(-3.0)
-
-
 # --- error status mapping, scrubbing, and edge cases -------------------------------------------
 
 
@@ -524,18 +484,20 @@ def test_sync_validation_errors_and_empty_camera_media(
         {"camera_id": "cam1", "media_id": "   "},
         {"camera_id": "unknown_cam"},
     ):
-        res = client.post("/api/video/cameras/sync", json=payload)
+        res = client.post("/api/video/cameras/sync", json={"manual_offset_sec": 1.0, **payload})
         assert res.status_code == 400, payload
         assert res.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
 
     empty_proj = _save_video_project(tmp_path / "ep_empty_media", empty_media=True)
     empty_client, _ = _make_client(served_project=empty_proj)
 
-    by_cam = empty_client.post("/api/video/cameras/sync", json={"camera_id": "cam1"})
+    by_cam = empty_client.post(
+        "/api/video/cameras/sync", json={"camera_id": "cam1", "manual_offset_sec": 1.0}
+    )
     assert by_cam.status_code == 400
     assert by_cam.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
 
-    all_cams = empty_client.post("/api/video/cameras/sync", json={})
+    all_cams = empty_client.post("/api/video/cameras/sync", json={"manual_offset_sec": 1.0})
     assert all_cams.status_code == 409
     assert all_cams.headers["X-Sharecut-Error-Code"] == "no_video"
 
@@ -615,7 +577,7 @@ def test_path_scrubbing_for_errors_warnings_details_and_display_paths(
         )
 
     monkeypatch.setattr(vi_routes, "sync_camera_to_track", _leaking_sync)
-    sync_res = client.post("/api/video/cameras/sync", json={})
+    sync_res = client.post("/api/video/cameras/sync", json={"manual_offset_sec": 1.0})
     assert sync_res.status_code == 200
     assert sync_res.json()["results"][0]["detail"] == "Sync updated"
     assert str(tmp_path) not in sync_res.text
@@ -760,11 +722,15 @@ def test_path_traversal_control_chars_and_symlinks_rejected(
             "/api/video/cameras/cam1/relink",
             json.dumps({"media_id": "cam1_m1", "search_roots": [True]}),
         ),
-        ("/api/video/cameras/sync", json.dumps({"camera_id": 123})),
-        ("/api/video/cameras/sync", json.dumps({"media_id": True})),
+        ("/api/video/cameras/sync", json.dumps({"camera_id": 123, "manual_offset_sec": 1})),
+        ("/api/video/cameras/sync", json.dumps({"media_id": True, "manual_offset_sec": 1})),
+        ("/api/video/cameras/sync", json.dumps({"camera_id": "cam1"})),
         ("/api/video/cameras/sync", json.dumps({"manual_offset_sec": True})),
         ("/api/video/cameras/sync", '{"manual_offset_sec": NaN}'),
-        ("/api/video/cameras/sync", json.dumps({"lip_offset_ms": False})),
+        ("/api/video/cameras/sync", json.dumps({"lip_offset_ms": False, "manual_offset_sec": 1})),
+        ("/api/video/cameras/sync/run", json.dumps({"camera_id": ""})),
+        ("/api/video/cameras/sync/run", json.dumps({"lip_offset_ms": True})),
+        ("/api/video/cameras/sync/run", json.dumps({"manual_offset_sec": 1.0})),
         ("/api/video/cameras/discover-folder", json.dumps({"folder_path": ""})),
         ("/api/video/cameras/discover-folder", json.dumps({"folder_path": 123})),
         (
@@ -816,6 +782,7 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
             {"media_id": "cam1_m1", "search_roots": ["raw"]},
         ),
         ("POST", "/api/video/cameras/sync", {}),
+        ("POST", "/api/video/cameras/sync/run", {}),
     ):
         evil_origin = client.request(
             method, url, json=payload, headers={"Origin": "https://evil.example"}

@@ -1614,6 +1614,12 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_ingest:video_cameras_sync_run",
+      "method": "POST",
+      "path": "/api/video/cameras/sync/run"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_reframe:video_camera_auto_reframe",
       "method": "POST",
       "path": "/api/video/cameras/{camera_id}/auto-reframe"

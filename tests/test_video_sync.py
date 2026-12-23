@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import math
-
 import numpy as np
 import pytest
 
@@ -12,7 +10,6 @@ from podcast_mcp.engines.video_sync import (
     DEFAULT_STEP_THRESHOLD_SEC,
     MAX_LINEAR_DRIFT_PPM,
     SYNC_CONFIDENCE_GATE,
-    AudioSyncEvidence,
     CameraSyncMeasurement,
     ClapFlashEvidence,
     LedgerAnchor,
@@ -21,66 +18,15 @@ from podcast_mcp.engines.video_sync import (
     confirm_manual_sync,
     detect_audio_clap_peaks,
     detect_brightness_flash_peaks,
-    estimate_drift_and_steps,
     map_media_to_lead_sec,
     measure_camera_sync,
     parse_smpte_timecode,
-    sync_from_audio_gcc_phat,
+    sound_measurement,
     sync_from_clap_or_flash,
     sync_from_ledger,
     sync_from_timecode,
 )
 from podcast_mcp.util.coded_error import CodedValueError
-
-
-def _speech_like_signal(n_samples: int, sample_rate: int, seed: int) -> np.ndarray:
-    """Generate deterministic bandlimited (100-4000 Hz) speech-like broadband audio."""
-    rng = np.random.default_rng(seed)
-    raw = rng.standard_normal(n_samples)
-    spec = np.fft.rfft(raw)
-    freqs = np.fft.rfftfreq(n_samples, 1.0 / sample_rate)
-    spec[(freqs < 100.0) | (freqs > 4000.0)] *= 0.05
-    return np.fft.irfft(spec, n=n_samples)
-
-
-def _pink_noise(n_samples: int, sample_rate: int, seed: int) -> np.ndarray:
-    rng = np.random.default_rng(seed)
-    raw = rng.standard_normal(n_samples)
-    freqs = np.maximum(np.fft.rfftfreq(n_samples, 1.0 / sample_rate), 20.0)
-    return np.fft.irfft(np.fft.rfft(raw) / np.sqrt(freqs), n=n_samples)
-
-
-def _sample_at(signal: np.ndarray, times_sec: np.ndarray, sample_rate: int) -> np.ndarray:
-    return np.interp(times_sec * sample_rate, np.arange(signal.size, dtype=np.float64), signal)
-
-
-def _make_shifted_pair(
-    offset_sec: float,
-    *,
-    duration_sec: float = 10.0,
-    sample_rate: int = 16000,
-    snr_db: float | None = None,
-    seed: int = 42,
-    drift_ppm: float = 0.0,
-    step: SyncStep | None = None,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Synthesize ``(lead_pcm, cam_pcm)`` obeying the VID-06 sign convention."""
-    n = round(duration_sec * sample_rate)
-    margin_sec = abs(offset_sec) + 3.0
-    base = _speech_like_signal(n + round(2.0 * margin_sec * sample_rate), sample_rate, seed)
-    t = np.arange(n, dtype=np.float64) / sample_rate
-    lead_t = t + margin_sec
-    cam_lead_t = t + offset_sec + (drift_ppm * 1e-6) * t
-    if step is not None:
-        cam_lead_t = cam_lead_t + np.where(t >= step.at_sec, step.delta_sec, 0.0)
-    lead = _sample_at(base, lead_t, sample_rate)
-    cam = _sample_at(base, cam_lead_t + margin_sec, sample_rate)
-    if snr_db is not None:
-        rng = np.random.default_rng(seed + 999)
-        sig_scale = float(np.sqrt(np.mean(cam * cam)))
-        noise_scale = sig_scale * (10.0 ** (-snr_db / 20.0))
-        cam = cam + rng.standard_normal(n) * noise_scale
-    return lead, cam
 
 
 def test_sign_convention_map_and_serialization() -> None:
@@ -219,281 +165,6 @@ def test_sync_from_ledger_single_drift_step_and_noisy_rejection() -> None:
         assert bad_end is not None
         assert bad_end.steps == ()
         assert bad_end.status == "unsynced"
-
-
-@pytest.mark.parametrize("true_offset", [1.2345, -0.7891])
-@pytest.mark.parametrize("snr_db", [0.0, -12.0, -24.0])
-def test_audio_gcc_phat_subsample_accuracy_and_snr(true_offset: float, snr_db: float) -> None:
-    lead, cam = _make_shifted_pair(true_offset, duration_sec=10.0, sample_rate=16000, snr_db=snr_db)
-    result = sync_from_audio_gcc_phat(
-        lead,
-        cam,
-        16000,
-        media_id="cam_a",
-        lead_source_id="lead_1",
-        max_offset_sec=5.0,
-        lip_offset_ms=-4.0,
-    )
-    assert result.method == "audio"
-    assert result.status == "synced"
-    assert result.director_eligible is True
-    assert result.confidence >= SYNC_CONFIDENCE_GATE
-    assert result.lip_offset_ms == -4.0
-    assert abs(result.offset_sec - true_offset) < 0.0005
-    assert map_media_to_lead_sec(0.0, result) == pytest.approx(true_offset, abs=0.0005)
-
-
-def test_audio_gcc_phat_gain_and_polarity_invariance() -> None:
-    lead, cam = _make_shifted_pair(0.4567, duration_sec=6.0, sample_rate=16000, snr_db=-6.0)
-    base = sync_from_audio_gcc_phat(
-        lead, cam, 16000, media_id="c", lead_source_id="l", max_offset_sec=3.0
-    )
-    for scale in (1e-4, 1e3, -1.0):
-        scaled = sync_from_audio_gcc_phat(
-            lead, cam * scale, 16000, media_id="c", lead_source_id="l", max_offset_sec=3.0
-        )
-        assert scaled.status == "synced"
-        assert scaled.offset_sec == pytest.approx(base.offset_sec, abs=1e-4)
-        assert scaled.confidence == pytest.approx(base.confidence, rel=1e-4)
-
-    # Unequal-length clip (10s lead, 4s b-cam at +6.5s) with default 30s max_offset -> zero wrap aliasing
-    sr = 16000
-    long_lead = _speech_like_signal(sr * 10, sr, seed=31)
-    short_cam = long_lead[round(6.5 * sr) : round(9.5 * sr)].copy()
-    unequal = sync_from_audio_gcc_phat(
-        long_lead, short_cam, sr, media_id="bcam", lead_source_id="lead"
-    )
-    assert unequal.status == "synced"
-    assert unequal.confidence >= SYNC_CONFIDENCE_GATE
-    assert unequal.offset_sec == pytest.approx(6.5, abs=0.0005)
-
-
-def test_audio_gcc_phat_rejects_uncorrelated_white_pink_silent_and_pure_tone() -> None:
-    sr = 16000
-    n = sr * 5
-    for seed in range(20):
-        rng = np.random.default_rng(seed)
-        w_lead = rng.standard_normal(n)
-        w_cam = rng.standard_normal(n)
-        res_w = sync_from_audio_gcc_phat(
-            w_lead, w_cam, sr, media_id="c", lead_source_id="l", max_offset_sec=3.0
-        )
-        assert res_w.confidence < SYNC_CONFIDENCE_GATE
-        assert res_w.status == "unsynced"
-        assert res_w.director_eligible is False
-
-        p_lead = _pink_noise(n, sr, seed=100 + seed)
-        p_cam = _pink_noise(n, sr, seed=200 + seed)
-        res_p = sync_from_audio_gcc_phat(
-            p_lead, p_cam, sr, media_id="c", lead_source_id="l", max_offset_sec=3.0
-        )
-        assert res_p.confidence < SYNC_CONFIDENCE_GATE
-        assert res_p.status == "unsynced"
-
-    # Silent / constant DC / sub-50ms short clips (incl. 4..16 sample noise) -> unsynced
-    rng_short = np.random.default_rng(1)
-    for bad_cam in (np.zeros(sr), np.full(sr, 0.25), np.array([1.0])):
-        res = sync_from_audio_gcc_phat(
-            rng_short.standard_normal(sr), bad_cam, sr, media_id="c", lead_source_id="l"
-        )
-        assert res.status == "unsynced"
-        assert res.confidence == 0.0
-    for n_short in (4, 10, 16, 400):
-        for seed in range(25):
-            r_s = np.random.default_rng(1000 + n_short * 31 + seed)
-            short_res = sync_from_audio_gcc_phat(
-                r_s.standard_normal(n_short),
-                r_s.standard_normal(n_short),
-                sr,
-                media_id="c",
-                lead_source_id="l",
-            )
-            assert short_res.status == "unsynced"
-            assert short_res.confidence == 0.0
-
-    # Tapered & untapered periodic tones, disjoint-frequency tones, and >4.5 kHz noise -> unsynced
-    t = np.arange(sr * 3, dtype=np.float64) / sr
-    taper = np.hanning(sr * 3)
-    tone_lead = np.sin(2.0 * math.pi * 440.0 * t) * taper
-    tone_cam = np.sin(2.0 * math.pi * 440.0 * (t + 0.123)) * taper
-    res_tone = sync_from_audio_gcc_phat(
-        tone_lead, tone_cam, sr, media_id="c", lead_source_id="l", max_offset_sec=1.0
-    )
-    assert res_tone.status == "unsynced"
-    assert res_tone.confidence < SYNC_CONFIDENCE_GATE
-
-    disjoint_res = sync_from_audio_gcc_phat(
-        np.sin(2.0 * math.pi * 440.0 * t),
-        np.sin(2.0 * math.pi * 1000.0 * t),
-        sr,
-        media_id="c",
-        lead_source_id="l",
-        max_offset_sec=1.0,
-    )
-    assert disjoint_res.status == "unsynced"
-    assert disjoint_res.confidence < SYNC_CONFIDENCE_GATE
-
-    # High-frequency-only uncorrelated hiss (>4.5 kHz) and 6 kHz tone -> unsynced
-    hf_rng = np.random.default_rng(91)
-    freqs_hf = np.fft.rfftfreq(sr * 3, 1.0 / sr)
-    hf_a = np.fft.irfft(
-        np.where(freqs_hf >= 4500.0, np.fft.rfft(hf_rng.standard_normal(sr * 3)), 0.0)
-    )
-    hf_b = np.fft.irfft(
-        np.where(freqs_hf >= 4500.0, np.fft.rfft(hf_rng.standard_normal(sr * 3)), 0.0)
-    )
-    res_hf = sync_from_audio_gcc_phat(
-        hf_a, hf_b, sr, media_id="c", lead_source_id="l", max_offset_sec=1.0
-    )
-    assert res_hf.status == "unsynced"
-    assert res_hf.confidence < SYNC_CONFIDENCE_GATE
-    res_6k = sync_from_audio_gcc_phat(
-        np.sin(2.0 * math.pi * 6000.0 * t),
-        np.sin(2.0 * math.pi * 6000.0 * (t + 0.05)),
-        sr,
-        media_id="c",
-        lead_source_id="l",
-        max_offset_sec=1.0,
-    )
-    assert res_6k.status == "unsynced"
-    assert res_6k.confidence < SYNC_CONFIDENCE_GATE
-
-
-def test_audio_drift_and_step_estimation() -> None:
-    sr = 16000
-    # 1. Linear drift (+75 ppm over 60 s)
-    lead_d, cam_d = _make_shifted_pair(
-        0.65, duration_sec=60.0, sample_rate=sr, drift_ppm=75.0, seed=11
-    )
-    res_d = sync_from_audio_gcc_phat(
-        lead_d,
-        cam_d,
-        sr,
-        media_id="cam_drift",
-        lead_source_id="lead_1",
-        max_offset_sec=5.0,
-        estimate_drift=True,
-    )
-    assert res_d.status == "synced"
-    assert res_d.steps == ()
-    assert abs(res_d.offset_sec - 0.65) < 0.001
-    assert abs(res_d.drift_ppm - 75.0) < 6.0
-
-    # 2. Negative drift (-120 ppm over 60 s)
-    lead_n, cam_n = _make_shifted_pair(
-        -0.40, duration_sec=60.0, sample_rate=sr, drift_ppm=-120.0, seed=12
-    )
-    off_n, ppm_n, steps_n = estimate_drift_and_steps(lead_n, cam_n, sr, initial_offset_sec=-0.40)
-    assert steps_n == ()
-    assert abs(off_n - (-0.40)) < 0.001
-    assert abs(ppm_n - (-120.0)) < 6.0
-
-    # 3. Mid-clip step jump (+65 ms at t=30 s) recovered end-to-end
-    lead_s, cam_s = _make_shifted_pair(
-        0.65,
-        duration_sec=60.0,
-        sample_rate=sr,
-        step=SyncStep(at_sec=30.0, delta_sec=0.065),
-        seed=13,
-    )
-    res_s = sync_from_audio_gcc_phat(
-        lead_s,
-        cam_s,
-        sr,
-        media_id="cam_step",
-        lead_source_id="lead_1",
-        max_offset_sec=5.0,
-        estimate_drift=True,
-    )
-    assert res_s.status == "synced"
-    assert abs(res_s.offset_sec - 0.65) < 0.001
-    assert abs(res_s.drift_ppm) < 5.0
-    assert len(res_s.steps) == 1
-    assert res_s.steps[0].at_sec == pytest.approx(30.0, abs=0.5)
-    assert res_s.steps[0].delta_sec == pytest.approx(0.065, abs=0.001)
-
-    # 4. High drift (±200 ppm) at 48 kHz (bandlimited PHAT avoids HF phase cancellation)
-    for drift_48 in (200.0, -200.0):
-        l48, c48 = _make_shifted_pair(
-            0.65, duration_sec=60.0, sample_rate=48000, drift_ppm=drift_48, seed=19
-        )
-        res_48 = sync_from_audio_gcc_phat(
-            l48,
-            c48,
-            48000,
-            media_id="cam_48k",
-            lead_source_id="lead_1",
-            max_offset_sec=5.0,
-            estimate_drift=True,
-        )
-        assert res_48.status == "synced"
-        assert res_48.steps == ()
-        assert abs(res_48.offset_sec - 0.65) < 0.002
-        assert abs(res_48.drift_ppm - drift_48) < 10.0
-
-    # 5. Negative-offset (-22s) mid-overlap step (+65ms at t=41s) & ±15s step stability
-    l_neg, c_neg = _make_shifted_pair(
-        -22.0, duration_sec=60.0, sample_rate=sr, step=SyncStep(41.0, 0.065), seed=29
-    )
-    res_neg = sync_from_audio_gcc_phat(
-        l_neg,
-        c_neg,
-        sr,
-        media_id="cam_neg",
-        lead_source_id="lead_1",
-        max_offset_sec=30.0,
-        estimate_drift=True,
-    )
-    assert res_neg.status == "synced"
-    assert abs(res_neg.offset_sec - (-22.0)) < 0.002
-    assert abs(res_neg.drift_ppm) < 10.0
-    assert len(res_neg.steps) == 1
-    assert res_neg.steps[0].delta_sec == pytest.approx(0.065, abs=0.002)
-
-    # 6. Unequal-length cam >> lead (120s cam vs 30s lead at offset=-20s) with +200ppm drift & step
-    l_long, c_long = _make_shifted_pair(
-        -20.0, duration_sec=120.0, sample_rate=sr, drift_ppm=200.0, seed=41
-    )
-    res_unequal_d = sync_from_audio_gcc_phat(
-        l_long[: sr * 30],
-        c_long,
-        sr,
-        media_id="cam_long",
-        lead_source_id="lead_short",
-        max_offset_sec=30.0,
-        estimate_drift=True,
-    )
-    assert res_unequal_d.status == "synced"
-    assert abs(res_unequal_d.offset_sec - (-20.0)) < 0.002
-    assert abs(res_unequal_d.drift_ppm - 200.0) < 12.0
-
-    l_step_l, c_step_l = _make_shifted_pair(
-        -20.0, duration_sec=120.0, sample_rate=sr, step=SyncStep(35.0, 0.065), seed=43
-    )
-    res_unequal_s = sync_from_audio_gcc_phat(
-        l_step_l[: sr * 30],
-        c_step_l,
-        sr,
-        media_id="cam_long_step",
-        lead_source_id="lead_short",
-        max_offset_sec=30.0,
-        estimate_drift=True,
-    )
-    assert res_unequal_s.status == "synced"
-    assert abs(res_unequal_s.offset_sec - (-20.0)) < 0.002
-    assert len(res_unequal_s.steps) == 1
-    assert res_unequal_s.steps[0].delta_sec == pytest.approx(0.065, abs=0.002)
-
-    # 7. Short overlap (< 2 * window_sec) and uncorrelated windows return initial offset cleanly
-    short_l, short_c = _make_shifted_pair(0.5, duration_sec=12.0, sample_rate=sr, seed=14)
-    assert estimate_drift_and_steps(short_l, short_c, sr, initial_offset_sec=0.5) == (0.5, 0.0, ())
-    noise_rng = np.random.default_rng(77)
-    assert estimate_drift_and_steps(
-        noise_rng.standard_normal(sr * 25),
-        noise_rng.standard_normal(sr * 25),
-        sr,
-        initial_offset_sec=0.0,
-    ) == (0.0, 0.0, ())
 
 
 def test_clap_and_flash_peak_detectors_and_silent_bcam_sync() -> None:
@@ -696,15 +367,8 @@ def test_manual_confirmation_and_waterfall_precedence() -> None:
     assert manual.lip_offset_ms == -10.0
 
     # Prepare fixtures for waterfall precedence: ledger > audio > clap > timecode > manual
-    lead_pcm, cam_pcm = _make_shifted_pair(0.85, duration_sec=6.0, sample_rate=16000)
-    rng = np.random.default_rng(55)
-    noise_audio = AudioSyncEvidence(
-        lead_pcm=rng.standard_normal(16000 * 4),
-        cam_pcm=rng.standard_normal(16000 * 4),
-        sample_rate=16000,
-        estimate_drift=False,
-    )
-    good_audio = AudioSyncEvidence(lead_pcm, cam_pcm, 16000, estimate_drift=False)
+    good_sound = sound_measurement("c1", "l1", 0.0, 0.85, 8.0, "heard", 0.0, ())
+    no_sound = sound_measurement("c1", "l1", 7.0, 0.0, 0.5, "not heard", 0.0, ())
     noisy_ledger = [
         LedgerAnchor(0.0, 1.0),
         LedgerAnchor(10.0, 11.08),
@@ -721,7 +385,7 @@ def test_manual_confirmation_and_waterfall_precedence() -> None:
         media_id="c1",
         lead_source_id="l1",
         ledger_anchors=good_ledger,
-        audio=good_audio,
+        sound=good_sound,
         clap_evidence=good_clap,
         timecode=good_tc,
         manual_offset_sec=9.0,
@@ -729,32 +393,32 @@ def test_manual_confirmation_and_waterfall_precedence() -> None:
     )
     assert r1.method == "ledger" and r1.offset_sec == pytest.approx(3.0) and r1.lip_offset_ms == 6.0
 
-    # 2. Failed ledger falls through to synced audio
+    # 2. Failed ledger falls through to a synced sound
     r2 = measure_camera_sync(
         media_id="c1",
         lead_source_id="l1",
         ledger_anchors=noisy_ledger,
-        audio=good_audio,
+        sound=good_sound,
         clap_evidence=good_clap,
         timecode=good_tc,
     )
     assert r2.method == "audio" and r2.offset_sec == pytest.approx(0.85, abs=0.001)
 
-    # 3. Failed audio falls through to synced clap/flash
+    # 3. Failed sound falls through to synced clap/flash
     r3 = measure_camera_sync(
         media_id="c1",
         lead_source_id="l1",
-        audio=noise_audio,
+        sound=no_sound,
         clap_evidence=good_clap,
         timecode=good_tc,
     )
     assert r3.method == "clap" and r3.offset_sec == pytest.approx(1.5)
 
-    # 4. Failed audio + ambiguous clap falls through to timecode
+    # 4. Failed sound + ambiguous clap falls through to timecode
     r4 = measure_camera_sync(
         media_id="c1",
         lead_source_id="l1",
-        audio=noise_audio,
+        sound=no_sound,
         clap_evidence=bad_clap,
         timecode=good_tc,
     )
@@ -764,7 +428,7 @@ def test_manual_confirmation_and_waterfall_precedence() -> None:
     r5 = measure_camera_sync(
         media_id="c1",
         lead_source_id="l1",
-        audio=noise_audio,
+        sound=no_sound,
         clap_evidence=bad_clap,
         timecode=good_tc,
         manual_offset_sec=-2.25,
@@ -779,7 +443,7 @@ def test_manual_confirmation_and_waterfall_precedence() -> None:
         media_id="c1",
         lead_source_id="l1",
         ledger_anchors=noisy_ledger,
-        audio=noise_audio,
+        sound=no_sound,
         clap_evidence=bad_clap,
         lip_offset_ms=7.0,
     )
@@ -802,40 +466,38 @@ def test_validation_rejects_bad_inputs_with_coded_error() -> None:
     assert e2.value.code == "invalid_arguments"
 
     with pytest.raises(CodedValueError) as e3:
-        sync_from_audio_gcc_phat(
-            np.zeros((2, 10)), np.zeros(10), 16000, media_id="c1", lead_source_id="l1"
-        )
-    assert e3.value.code == "invalid_arguments"
-
-    with pytest.raises(CodedValueError) as e4:
-        sync_from_audio_gcc_phat(
-            [0.0, float("inf")], [0.0, 1.0], 16000, media_id="c1", lead_source_id="l1"
-        )
-    assert e4.value.code == "invalid_arguments"
-
-    with pytest.raises(CodedValueError) as e5:
-        sync_from_audio_gcc_phat([0.0, 1.0], [0.0, 1.0], 0, media_id="c1", lead_source_id="l1")
-    assert e5.value.code == "invalid_arguments"
-
-    with pytest.raises(CodedValueError) as e6:
-        sync_from_audio_gcc_phat(
-            [0.0, 1.0], [0.0, 1.0], 16000, media_id="c1", lead_source_id="l1", max_offset_sec=-1.0
-        )
-    assert e6.value.code == "invalid_arguments"
-
-    with pytest.raises(CodedValueError) as e7:
         sync_from_timecode(
             TimecodeInfo("00:00:00:00", "00:00:01:00", 30.0),
             media_id="c1",
             lead_source_id="l1",
             confidence=-0.5,
         )
-    assert e7.value.code == "invalid_arguments"
+    assert e3.value.code == "invalid_arguments"
 
-    with pytest.raises(CodedValueError) as e8:
+    with pytest.raises(CodedValueError) as e4:
         detect_audio_clap_peaks([0.0, 1.0], True)
-    assert e8.value.code == "invalid_arguments"
+    assert e4.value.code == "invalid_arguments"
 
-    with pytest.raises(CodedValueError) as e9:
+    with pytest.raises(CodedValueError) as e5:
         sync_from_ledger([], media_id="c1", lead_source_id="l1", lip_offset_ms=True)
-    assert e9.value.code == "invalid_arguments"
+    assert e5.value.code == "invalid_arguments"
+
+
+def test_waterfall_skips_methods_without_evidence_and_falls_to_timecode() -> None:
+    res = measure_camera_sync(
+        media_id="cam",
+        lead_source_id="lead",
+        ledger_anchors=[],
+        timecode=TimecodeInfo(lead_tc="01:00:00:00", cam_tc="01:00:02:12", fps=24.0),
+    )
+    assert res.method == "timecode"
+    assert res.offset_sec == pytest.approx(2.5)
+    assert res.status == "synced"
+
+    anchored = measure_camera_sync(
+        media_id="cam",
+        lead_source_id="lead",
+        ledger_anchors=[LedgerAnchor(media_pts_sec=1.0, lead_sec=3.0)],
+    )
+    assert anchored.method == "ledger"
+    assert anchored.offset_sec == pytest.approx(2.0)

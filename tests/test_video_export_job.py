@@ -87,7 +87,7 @@ def test_the_mix_can_be_refreshed_while_a_video_renders(
     assert status["job"] is not None
     assert status["job"]["id"] == video.id
     assert {job["id"] for job in status["jobs"]} == {video.id, refresh.id}
-    with pytest.raises(JobSlotBusyError, match="video export or Collect media is still running"):
+    with pytest.raises(JobSlotBusyError, match="camera sync is still running"):
         manager.start_video_export(episode.path, VideoExportRequest())
     _cancel(manager, video)
     assert manager.status(str(episode.path))["running"] is False

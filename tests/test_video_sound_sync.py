@@ -1,0 +1,189 @@
+"""Finding a camera's place in the recording it follows, from both sounds (#6033)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import pytest
+
+from podcast_mcp.engines import video_sound_sync
+from podcast_mcp.engines.video_sound_sync import sync_from_sound
+from podcast_mcp.engines.video_sync import CameraSyncMeasurement, FloatArray
+
+RATE = 16_000
+
+
+@dataclass(frozen=True)
+class ArraySound:
+    pcm: FloatArray
+
+    @property
+    def duration_sec(self) -> float:
+        return self.pcm.size / RATE
+
+    def read(self, start_sec: float, duration_sec: float, sample_rate: int) -> FloatArray:
+        every = RATE // sample_rate
+        frames = round(duration_sec * sample_rate)
+        first = round(start_sec * sample_rate) * every
+        out = np.zeros(frames * every)
+        low, high = max(0, first), min(self.pcm.size, first + out.size)
+        if high > low:
+            out[low - first : high - first] = self.pcm[low:high]
+        return out.reshape(frames, every).mean(axis=1)
+
+
+def speech(seconds: float, seed: int) -> FloatArray:
+    """Noise in the band of a voice, in syllables of uneven loudness."""
+    rng = np.random.default_rng(seed)
+    size = round(seconds * RATE)
+    spectrum = np.fft.rfft(rng.standard_normal(size))
+    hz = np.fft.rfftfreq(size, 1.0 / RATE)
+    spectrum[(hz < 120.0) | (hz > 3500.0)] = 0.0
+    changes = np.cumsum(rng.uniform(0.05, 0.4, round(seconds * 10)))
+    loud = np.interp(np.arange(size) / RATE, changes, rng.uniform(0.0, 1.0, changes.size))
+    return np.fft.irfft(spectrum, size) * loud
+
+
+def heard(pcm: FloatArray, seed: int = 5) -> FloatArray:
+    """The same voice from across the room, quieter, with a room's echo and its own noise."""
+    rng = np.random.default_rng(seed)
+    echo = pcm.copy()
+    for delay, share in ((0.011, 0.5), (0.023, 0.4), (0.047, 0.3)):
+        n = round(delay * RATE)
+        echo[n:] += share * pcm[:-n]
+    return 0.1 * echo + rng.standard_normal(pcm.size) * 0.03 * float(np.std(echo))
+
+
+def sync(lead: FloatArray, camera: FloatArray, **kw: float) -> CameraSyncMeasurement:
+    return sync_from_sound(
+        ArraySound(lead), ArraySound(camera), media_id="cam", lead_source_id="lead", **kw
+    )
+
+
+LEAD = speech(300.0, seed=1)
+
+
+def lead_part(start: float, end: float) -> FloatArray:
+    return LEAD[round(start * RATE) : round(end * RATE)]
+
+
+@pytest.mark.parametrize(
+    ("camera", "offset"),
+    [
+        pytest.param(lambda: heard(lead_part(70.3, 200.0)), 70.3, id="started later"),
+        pytest.param(
+            lambda: np.concatenate([speech(45.0, 8) * 0.1, heard(lead_part(0.0, 90.0))]),
+            -45.0,
+            id="started earlier",
+        ),
+        pytest.param(lambda: -heard(lead_part(120.0, 128.0)), 120.0, id="short, upside down"),
+    ],
+)
+def test_the_camera_is_found_in_the_recording(camera, offset: float) -> None:
+    found = sync(LEAD, camera(), lip_offset_ms=12.0)
+    assert found.status == "synced" and found.method == "audio"
+    assert found.offset_sec == pytest.approx(offset, abs=0.001)
+    assert abs(found.drift_ppm) < 5.0 or found.drift_ppm == 0.0
+    assert found.steps == () and found.lip_offset_ms == 12.0
+
+
+def test_a_clock_that_runs_fast_is_measured() -> None:
+    ppm = 90.0
+    at = np.arange(round(200.0 * RATE)) * (1.0 + ppm * 1e-6) + 20.0 * RATE
+    found = sync(LEAD, heard(np.interp(at, np.arange(LEAD.size), LEAD)))
+    assert found.status == "synced"
+    assert found.offset_sec == pytest.approx(20.0, abs=0.002)
+    assert found.drift_ppm == pytest.approx(ppm, abs=10.0)
+
+
+@pytest.mark.parametrize("lost", [0.05, 0.2, 0.3, 0.5, 5.0, 60.0])
+def test_a_camera_that_was_paused_gets_a_step(lost: float) -> None:
+    camera = heard(np.concatenate([lead_part(10.0, 110.0), lead_part(110.0 + lost, 230.0)]))
+    found = sync(LEAD, camera)
+    assert found.status == "synced"
+    assert found.offset_sec == pytest.approx(10.0, abs=0.002)
+    (step,) = found.steps
+    assert step.delta_sec == pytest.approx(lost, abs=0.002)
+    assert step.at_sec == pytest.approx(100.0, abs=2.5)
+
+
+@pytest.mark.parametrize(
+    "pauses",
+    [
+        pytest.param([(50.0, 1.0), (129.0, 30.0)], id="long parts"),
+        pytest.param([(300.0, 2.0), (330.0, 60.0)], id="a short part between"),
+        pytest.param([(20.0, 3.0), (560.0, 1.0)], id="near both ends"),
+        pytest.param([(at, 0.5) for at in (100.0, 200.0, 300.0, 400.0)], id="often"),
+        pytest.param([(300.0, 0.12), (325.0, 0.12)], id="two small ones close together"),
+    ],
+)
+def test_a_camera_that_was_paused_more_than_once(pauses: list[tuple[float, float]]) -> None:
+    lead = speech(720.0, seed=4)
+    parts, begin, at = [], 10.0, 0.0
+    for pause_at, lost in [*pauses, (600.0, 0.0)]:
+        end = begin + pause_at - at
+        parts.append(lead[round(begin * RATE) : round(end * RATE)])
+        begin, at = end + lost, pause_at
+    found = sync(lead, heard(np.concatenate(parts)))
+    assert found.status == "synced" and found.offset_sec == pytest.approx(10.0, abs=0.002)
+    assert [step.delta_sec for step in found.steps] == pytest.approx(
+        [lost for _at, lost in pauses], abs=0.002
+    )
+    assert [step.at_sec for step in found.steps] == pytest.approx(
+        [at for at, _lost in pauses], abs=2.5
+    )
+
+
+def test_a_camera_with_more_pauses_than_are_looked_for_is_not_called_synced(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(video_sound_sync, "_MAX_JUMP_SEARCHES", 0)
+    camera = heard(np.concatenate([lead_part(10.0, 110.0), lead_part(150.0, 280.0)]))
+    assert sync(LEAD, camera).status == "unsynced"
+
+
+def test_a_track_that_is_silent_for_long_still_syncs() -> None:
+    """The camera hears everyone, the track only its own speaker."""
+    guest = speech(300.0, seed=9)
+    host = LEAD.copy()
+    host[round(60 * RATE) : round(210 * RATE)] *= 0.01
+    found = sync(host, heard((host + guest)[20 * RATE : 280 * RATE]))
+    assert found.status == "synced" and found.steps == ()
+    assert found.offset_sec == pytest.approx(20.0, abs=0.002)
+
+
+@pytest.mark.parametrize(
+    "camera",
+    [
+        pytest.param(lambda: speech(120.0, seed=77), id="another conversation"),
+        pytest.param(
+            lambda: np.concatenate([heard(lead_part(0.0, 25.0)), 0.1 * speech(200.0, seed=78)]),
+            id="another conversation after the same music",
+        ),
+        pytest.param(lambda: np.zeros(60 * RATE), id="silence"),
+        pytest.param(
+            lambda: np.random.default_rng(5).integers(-1, 2, 60 * RATE) / 32768,
+            id="the rounding noise of 16 bits",
+        ),
+        pytest.param(lambda: np.sin(np.arange(60 * RATE) * 0.1), id="a tone"),
+        pytest.param(lambda: heard(lead_part(5.0, 6.0)), id="one second"),
+    ],
+)
+def test_a_camera_that_did_not_hear_the_recording_is_not_synced(camera) -> None:
+    found = sync(LEAD, camera())
+    assert found.status == "unsynced" and not found.director_eligible
+
+
+def test_progress_goes_up_and_can_stop_the_search() -> None:
+    shares: list[float] = []
+    sound = ArraySound(heard(lead_part(70.0, 200.0)))
+    ids = {"media_id": "cam", "lead_source_id": "lead"}
+    sync_from_sound(ArraySound(LEAD), sound, on_progress=shares.append, **ids)
+    assert shares == sorted(shares) and shares[-1] == 1.0 and len(shares) > 5
+
+    def stop(_share: float) -> None:
+        raise InterruptedError
+
+    with pytest.raises(InterruptedError):
+        sync_from_sound(ArraySound(LEAD), sound, on_progress=stop, **ids)

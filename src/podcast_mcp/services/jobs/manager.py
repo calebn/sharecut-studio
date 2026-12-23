@@ -302,6 +302,10 @@ class JobManager:
         """Copy the files kept in place into the project, if ``expect_*`` of *plan* still hold."""
         return self._spawn(project_path, kind="video_collect", label="Collect media", config=plan)
 
+    def start_video_sync(self, project_path: Path, cfg: dict[str, Any]) -> Job:
+        """Line cameras up with the sound they follow; *cfg* is for ``sync_cameras_from_sound``."""
+        return self._spawn(project_path, kind="video_sync", label="Sync cameras", config=cfg)
+
     def start_held_run(self, project_path: Path, cfg: HeldRunConfig) -> Job:
         return self._spawn(project_path, kind="debleed", label=cfg.label, config=asdict(cfg))
 

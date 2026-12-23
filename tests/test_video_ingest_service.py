@@ -13,7 +13,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import numpy as np
 import pytest
 
 from podcast_mcp.engines.camera_frame import CameraFrame
@@ -24,11 +23,12 @@ from podcast_mcp.engines.video_ingest_plan import (
     estimate_preview_disk_bytes,
 )
 from podcast_mcp.engines.video_sync import (
-    AudioSyncEvidence,
+    CameraSyncMeasurement,
     ClapFlashEvidence,
     LedgerAnchor,
     SyncStep,
     TimecodeInfo,
+    sound_measurement,
 )
 from podcast_mcp.models import Clip, EpisodeProject, SourceRecording, Track
 from podcast_mcp.models.project_format import SUPPORTED_PROJECT_VERSION
@@ -39,13 +39,17 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_system_mutation
 from podcast_mcp.services.media import video_ingest as vi
-from podcast_mcp.services.media.video_ingest import (
+from podcast_mcp.services.media.camera_sync import (
+    SyncCameraResult,
     SyncEvidence,
+    sync_camera_to_track,
+    sync_row,
+)
+from podcast_mcp.services.media.video_ingest import (
     VideoImportOptions,
     clone_into_project,
     import_video_camera,
     relink_camera_media,
-    sync_camera_to_track,
 )
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedValueError
@@ -490,23 +494,17 @@ def test_a_failed_chapter_copy_removes_the_earlier_copies_and_the_edit(tmp_path:
     assert ws.project.timeline.cameras == [] and [s.id for s in ws.project.sources] == ["lead"]
 
 
-def test_import_measures_the_evidence_loader_per_file(tmp_path: Path) -> None:
+def test_import_saves_a_typed_offset(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
-    seen: list[tuple[str, str]] = []
-
-    def loader(_p: EpisodeProject, lead: SourceRecording, cam: SourceRecording) -> SyncEvidence:
-        seen.append((lead.id, cam.id))
-        return SyncEvidence(manual_offset_sec=0.25, lip_offset_ms=12.0)
-
+    typed = SyncEvidence(manual_offset_sec=0.25, lip_offset_ms=12.0)
     path = _fake_file(tmp_path / "card", "a.mp4")
     result = _import(
         ws,
         [path],
         storage_mode="reference",
-        options=_opts(sync_evidence=loader, volume_probe=_volume),
+        options=_opts(sync_evidence=typed, volume_probe=_volume),
     )
     media = result.media[0]
-    assert seen == [("lead", media.source_id)]
     assert media.synced and media.sync_method == "manual"
     row = ws.project.timeline.cameras[0].media[0].sync[0]
     assert (row.offset_sec, row.lip_offset_ms, row.confirmed) == (-0.25, 12.0, True)
@@ -762,22 +760,9 @@ def test_a_match_must_be_a_plain_file_inside_the_roots_with_the_same_fingerprint
 # ---------------------------------------------------------------- the sync waterfall
 
 
-def _noise_pair(delay_sec: float) -> AudioSyncEvidence:
-    rate = 8000
-    rng = np.random.default_rng(7)
-    lead = rng.standard_normal(rate * 4)
-    cam = np.concatenate([np.zeros(int(delay_sec * rate)), lead])[: rate * 4]
-    return AudioSyncEvidence(lead_pcm=lead, cam_pcm=cam, sample_rate=rate, estimate_drift=False)
-
-
-def _unrelated_pair() -> AudioSyncEvidence:
-    rng = np.random.default_rng(1)
-    other = np.random.default_rng(2)
-    return AudioSyncEvidence(
-        lead_pcm=rng.standard_normal(32000),
-        cam_pcm=other.standard_normal(32000),
-        sample_rate=8000,
-        estimate_drift=False,
+def _heard(offset_sec: float, confidence: float = 8.0) -> SyncEvidence:
+    return SyncEvidence(
+        sound=sound_measurement("cam1_m1", "lead", 0.0, offset_sec, confidence, "heard", 0.0, ())
     )
 
 
@@ -788,14 +773,14 @@ def imported(tmp_path: Path) -> ProjectWorkspace:
     return ws
 
 
-def _sync(ws: ProjectWorkspace, evidence: Any) -> vi.SyncCameraResult:
+def _sync(ws: ProjectWorkspace, evidence: Any) -> SyncCameraResult:
     return sync_camera_to_track(ws, camera_id="cam1", media_id="cam1_m1", evidence=evidence)
 
 
-def test_audio_evidence_syncs_and_undo_restores_the_unsynced_row(
+def test_a_heard_sound_syncs_and_undo_restores_the_unsynced_row(
     imported: ProjectWorkspace,
 ) -> None:
-    done = _sync(imported, SyncEvidence(audio=_noise_pair(0.5)))
+    done = _sync(imported, _heard(-0.5))
     assert done.synced and done.method == "audio" and done.confidence >= 3.0
     assert abs(done.offset_sec - 0.5) < 0.01
     rows = imported.project.timeline.cameras[0].media[0].sync
@@ -867,15 +852,8 @@ def test_every_waterfall_method_reaches_the_project(
     assert isinstance(frame, CameraFrame) and abs(frame.pts_sec - expected_pts) < 1e-3
 
 
-def test_weak_evidence_stays_unsynced_and_a_loader_is_called(imported: ProjectWorkspace) -> None:
-    calls: list[str] = []
-
-    def loader(_p: EpisodeProject, lead: SourceRecording, cam: SourceRecording) -> SyncEvidence:
-        calls.append(f"{lead.id}->{cam.id}")
-        return SyncEvidence(audio=_unrelated_pair())
-
-    done = _sync(imported, loader)
-    assert calls == ["lead->cam1_src1"]
+def test_weak_evidence_stays_unsynced(imported: ProjectWorkspace) -> None:
+    done = _sync(imported, _heard(0.0, confidence=1.0))
     assert not done.synced and done.confidence < 3.0
     assert imported.project.timeline.cameras[0].media[0].sync[0].unsynced
 
@@ -884,10 +862,6 @@ def test_no_evidence_is_an_honest_unsynced_row(imported: ProjectWorkspace) -> No
     done = _sync(imported, None)
     assert not done.synced and done.confidence == 0.0 and done.detail
     assert len(imported.project.timeline.cameras[0].media[0].sync) == 1
-
-
-def test_a_loader_may_return_nothing(imported: ProjectWorkspace) -> None:
-    assert not _sync(imported, lambda *_: None).synced
 
 
 def test_a_new_lead_adds_a_second_sync_row(imported: ProjectWorkspace) -> None:
@@ -1021,8 +995,8 @@ def test_lead_resolution_handles_track_media_pad_clips_and_undo(tmp_path: Path) 
 def test_sync_inversion_handles_steps_drift_and_post_callback_rollback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    row = vi._sync_row(
-        vi.CameraSyncMeasurement(
+    row = sync_row(
+        CameraSyncMeasurement(
             media_id="m",
             lead_source_id="lead",
             offset_sec=2.0,
@@ -1036,23 +1010,21 @@ def test_sync_inversion_handles_steps_drift_and_post_callback_rollback(
     )
     assert row.drift_ppm == 1000.0 and len(row.steps) == 1
     with pytest.raises(CodedValueError):
-        vi._sync_row(
-            vi.CameraSyncMeasurement(
-                media_id="m", lead_source_id="l", offset_sec=0.0, drift_ppm=-2e6
-            ),
+        sync_row(
+            CameraSyncMeasurement(media_id="m", lead_source_id="l", offset_sec=0.0, drift_ppm=-2e6),
             "r",
         )
     with pytest.raises(CodedValueError):
         many = tuple(SyncStep(float(i), 0.1) for i in range(1, MAX_SYNC_STEPS + 2))
-        vi._sync_row(
-            vi.CameraSyncMeasurement(media_id="m", lead_source_id="l", offset_sec=0.0, steps=many),
+        sync_row(
+            CameraSyncMeasurement(media_id="m", lead_source_id="l", offset_sec=0.0, steps=many),
             "r",
         )
 
     ws = _workspace(tmp_path)
     monkeypatch.setattr(
         vi,
-        "_submit_mutation",
+        "submit_camera_mutation",
         lambda w, _b, _a, fn, **_k: (
             fn(w.project),
             (_ for _ in ()).throw(CodedValueError("err", code="io_failed")),

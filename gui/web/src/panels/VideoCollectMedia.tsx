@@ -8,12 +8,11 @@ import {
 import { JobProgressRow } from "../feedback/JobProgressRow";
 import { useProjectMutation } from "../hooks/useProjectMutation";
 import { formatBytes } from "../models";
-import { useDaw } from "../state/useDaw";
 import { Button, InlineError } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
-import { isPipelineRunning } from "../utils/pipeline";
 import { useStableCallback } from "../utils/useStableCallback";
-import { runVideoCollect } from "../video/runVideoCollect";
+import { runVideoCollect } from "../video/runVideoFilesJob";
+import { useRunningVideoJob } from "../video/useRunningVideoJob";
 
 function filesLabel(count: number): string {
   return count === 1 ? "1 file" : `${count} files`;
@@ -107,34 +106,25 @@ export function VideoCollectMedia({
   const abortRef = useRef<AbortController | null>(null);
   const shownPlan =
     plan !== null && plan.basis === basis ? plan.response : null;
-  const videoJob = useDaw((state) => state.videoJob);
-  const job =
-    videoJob?.kind === "video_collect" &&
-    videoJob.project_path === projectPath &&
-    isPipelineRunning(videoJob)
-      ? videoJob
-      : null;
+  const reloadCameras = useStableCallback(onCollected);
+  // Once its files are in the project the cameras read differently.
+  const job = useRunningVideoJob(
+    "video_collect",
+    projectPath,
+    () => void reloadCameras(),
+  );
   const working = asking || job !== null;
 
   // The parent keys this component on the project, so a new project starts clean.
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const tellWorking = useStableCallback(onWorkingChange);
-  const reloadCameras = useStableCallback(onCollected);
   // The panel's other actions wait, also for a copy that an earlier visit started.
   useEffect(() => {
     if (!working) return undefined;
     tellWorking(true);
     return () => tellWorking(false);
   }, [tellWorking, working]);
-
-  // Once its files are in the project the cameras read differently.
-  const copying = job !== null;
-  const wasCopying = useRef(false);
-  useEffect(() => {
-    if (wasCopying.current && !copying) void reloadCameras();
-    wasCopying.current = copying;
-  }, [copying, reloadCameras]);
 
   const look = async () => {
     const controller = new AbortController();

@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { VideoCameraResponse } from "../api";
 import { useDawStore } from "../state/dawStore";
+import { videoCameraMedia } from "../test/videoMonitorFixtures";
 import type { ProjectView } from "../types/project";
 import {
   CAMERA_LIST_SETTLE_MS,
@@ -10,13 +11,22 @@ import {
 
 const PATH = "/ep";
 
-function camera(camera_id: string, label = camera_id): VideoCameraResponse {
-  return { camera_id, label, follows_track_id: "t1", wide: false, media: [] };
+function camera(
+  camera_id: string,
+  label = camera_id,
+  synced = false,
+): VideoCameraResponse {
+  const media = [videoCameraMedia({ synced })];
+  return { camera_id, label, follows_track_id: "t1", wide: false, media };
 }
 
 /** What every tab gets after an edit of anyone. */
 function projectLists(...cameras: VideoCameraResponse[]) {
-  const rows = cameras.map(({ camera_id: id, ...rest }) => ({ id, ...rest }));
+  const rows = cameras.map(({ camera_id: id, media, ...rest }) => ({
+    id,
+    ...rest,
+    synced: media.some((file) => file.synced),
+  }));
   act(() =>
     useDawStore.setState({
       projectPath: PATH,
@@ -47,7 +57,7 @@ describe("useCameraListRefresh", () => {
     useDawStore.setState({ project: null, projectPath: "" });
   });
 
-  it("reads again once when another tab adds, renames or removes a camera", () => {
+  it("reads again once when another tab adds, renames, syncs or removes a camera", () => {
     const { rerender } = show([camera("a")]);
     settle();
     expect(refresh).not.toHaveBeenCalled();
@@ -62,9 +72,14 @@ describe("useCameraListRefresh", () => {
     expect(refresh).toHaveBeenCalledTimes(2);
     rerender({ rows: [camera("a", "Host"), camera("b")] });
 
-    projectLists();
+    projectLists(camera("a", "Host", true), camera("b"));
     settle();
     expect(refresh).toHaveBeenCalledTimes(3);
+    rerender({ rows: [camera("a", "Host", true), camera("b")] });
+
+    projectLists();
+    settle();
+    expect(refresh).toHaveBeenCalledTimes(4);
   });
 
   it("leaves it to this tab's own answer, and asks once where the host disagrees", () => {

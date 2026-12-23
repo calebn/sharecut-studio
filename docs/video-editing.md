@@ -368,8 +368,8 @@ positive `delta_sec` means the camera clock gained that much after `at_sec`.
 `lip_offset_ms` greater than 0 means the picture trails the sound in the file, so
 the mapped PTS moves later by that amount.
 `method` is `ledger`, `audio`, `clap`, `timecode` or `manual`, tried in that
-order: the capture clock ledger, GCC-PHAT on the audio inside the video file,
-clap or flash detection, timecode, then a manual nudge.
+order: the capture clock ledger, the audio inside the video file, clap or flash
+detection, timecode, then a manual nudge.
 
 A camera media with confidence under 3 (peak ratio), or with no method that
 worked, is **Unsynced**. The monitor shows it with a "Check sync" chip. The
@@ -378,8 +378,40 @@ usable when its confidence is at least 3, when `confirmed` is true (the field th
 user's confirmation sets), or when its method is `manual`. An unusable row never
 answers with a frame: `camera_frame_at` returns the `unsynced` hole.
 
+A file's time runs from the start of the file, on the clock inside it
+(`VideoStreamInfo.start_pts_sec` is where that clock starts). A picture that starts
+after the file's sound counts from the same start, so the two stay together.
+
 Edits cannot move picture and sound apart, but the first sync is a measurement,
 and a measurement can be wrong.
+
+### Syncing a camera by its sound
+
+After an import, the Cameras tab lines the new camera up by itself. **Sync all cameras**
+does the same for the files that still need it, and **Sync** on a camera, or on one file of
+a camera with several, measures again (`POST /api/video/cameras/sync/run`,
+`services/media/camera_sound_sync.py`). The camera's own microphone hears the words of the
+track the camera follows. A few stretches of it are looked for in the whole recording, then
+up to 48 short windows are matched closely (`engines/video_sound_sync.py`). That gives the
+offset, the drift between the two clocks and each jump of a frame or more. Where a stretch
+of the camera matches no place next to it, as after a paused recorder, that stretch is
+looked for in the part of the recording that is left for it. A part of less than about 15
+seconds between two pauses, or 25 seconds next to sound that the recording does not have,
+can be missed. Only those windows are read, so a camera file of many gigabytes takes seconds
+to a few minutes, not a full read.
+
+The files are read before anything is saved, and all cameras that were found are saved in
+one undo step. Each file of a camera has its own place. A file whose sound does not match
+the recording, or can't be read, keeps what it had, and a line names it: type a manual
+offset, then press its **Sync** button. The same goes when less than a quarter of the
+windows that have sound on both sides match, since then the two may share only the show's
+music. Only the first sound track of a file is heard. An offset typed in the form always
+wins over the sound (`POST /api/video/cameras/sync`), is used once, and stays when all
+cameras are synced later. The search is a `video_sync` job in the slot of the video exports,
+with progress and **Cancel**, and the panel's other camera actions wait for it.
+
+Sound takes 3 milliseconds for each meter, so a camera ten meters away shows the picture 30
+milliseconds early. **Lip-sync offset** corrects that.
 
 ### Checking an import
 
@@ -867,7 +899,7 @@ Video follows the `models/` → `engines/` → `services/` → adapters (`cli/`,
 | Models | `src/podcast_mcp/models/video.py` | `FrameBox`, `VideoStreamInfo`, `RemoteCopy`, `MediaStorage`, `SyncStep`, `CameraSync`, `CameraMedia`, `Camera`, `Shot`, `Overlay`, `Director`, `CaptionSettings`, `ProgramOutput`, `Program` |
 | Feature gate | `src/podcast_mcp/settings.py`, `src/podcast_mcp/util/video_gate.py` | `PODCAST_VIDEO` env flag via `video_enabled()` |
 | Engines | `src/podcast_mcp/engines/camera_frame.py`, `media_seek.py`, `video_*.py`, `engines/ffmpeg/video_args.py`, `video_composite_args.py`, `_video_args_common.py` | Frame geometry (`HoleSpan`), `MediaSeek`, proxy/sprite planning, Yunet face detection (`video_face_yunet`), director, captions, overlays, OpenH264 & encoder-tier probing, non-GPL FFmpeg args |
-| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_multipart.py`, `video_native_capture.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
+| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_multipart.py`, `video_native_capture.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
 | Services (sync / record) | `services/document/video_probe.py`, `services/document_sync/payloads_video.py`, `handlers/video.py`, `registry_video.py`, `services/record/video_upload_caps.py` | Typed `SetProgramMode` / `SetDirectorParams` / `PinShot` / `UnpinShots` / `SetShotAngle` / `MarkShotsReviewed`, `AddOverlay` / `MoveOverlay` / `TrimOverlay` / `UpdateOverlay` / `RemoveOverlay` and `SetShotFraming` / `SetCameraFraming` / `SetCaptions` / `SetOutputs` commands and record upload caps |
 | Adapters | `src/podcast_mcp/cli/video.py`, `src/podcast_mcp/mcp/tools/video.py`, `src/podcast_mcp/gui/routes/video_*.py` | `podcast video` CLI, `camera_frame_tool` / `video_program_tool` / `video_overlay_tool` / `video_picture_tool` MCP tools, `/api/video/*` FastAPI routers |
 | Web UI | `gui/web/src/panels/`, `gui/web/src/video/`, `gui/web/src/hooks/useVideoWorkspace.ts`, `gui/web/src/record/keeper/videoCapabilities.ts` | Studio workspace, audio-clock sync, Phone Edit controls, Record room live video, Guest Review with Picture |
@@ -924,9 +956,9 @@ filmstrip do too, and the monitor says "No picture here" where the show has none
 that camera. Clicking the filmstrip on a part that was cut out goes to the closest second
 the show still has. A camera that is not synced yet runs from the start of the show.
 
-When someone adds or removes a camera in another tab or through an agent, the open
+When someone adds, removes or syncs a camera in another tab or through an agent, the open
 monitor, phone preview, Reframe tab and Cameras tab read the cameras again by themselves
-(`hooks/useCameraListRefresh.ts`). A new file or a new sync for a camera they already show still needs **Refresh**.
+(`hooks/useCameraListRefresh.ts`). A new file, or another offset, for a camera they already show still needs **Refresh**.
 
 On a project that shows a Program, the monitor plays the edited show: at every cut it
 switches camera and grid, with the shot's own crop on the lead camera. It follows
@@ -1185,6 +1217,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/cameras/preflight` | `host_gate` | `video_ingest:video_cameras_preflight` |
 | `POST` | `/api/video/cameras/import` | `host_gate` | `video_ingest:video_cameras_import` |
 | `POST` | `/api/video/cameras/sync` | `host_gate` | `video_ingest:video_cameras_sync` |
+| `POST` | `/api/video/cameras/sync/run` | `host_gate` | `video_ingest:video_cameras_sync_run` |
 | `POST` | `/api/video/cameras/collect` | `host_gate` | `video_ingest:video_cameras_collect` |
 | `POST` | `/api/video/cameras/collect/run` | `host_gate` | `video_ingest:video_cameras_collect_run` |
 | `POST` | `/api/video/cameras/{camera_id}/relink` | `host_gate` | `video_ingest:video_camera_relink` |

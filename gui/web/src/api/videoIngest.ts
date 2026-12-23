@@ -68,9 +68,27 @@ export type SyncVideoCamerasOptions = {
   readonly projectPath: string;
   readonly cameraId?: string | null;
   readonly mediaId?: string | null;
-  readonly manualOffsetSec?: number | null;
+  readonly manualOffsetSec: number;
   readonly lipOffsetMs?: number;
   readonly signal?: AbortSignal;
+};
+
+export type StartVideoSyncOptions = {
+  readonly projectPath: string;
+  /** Leave both out for every camera. */
+  readonly cameraId?: string | null;
+  readonly mediaId?: string | null;
+  /** Also measure files that are in sync; without it they are left as they are. */
+  readonly remeasure?: boolean;
+  readonly lipOffsetMs?: number;
+  readonly signal?: AbortSignal;
+};
+
+/** The names of the cameras, or of files of one with several, by what came of them. */
+export type CameraSoundSyncResult = {
+  readonly synced: readonly string[];
+  readonly not_heard: readonly string[];
+  readonly missing: readonly string[];
 };
 
 const DISCOVER_FOLDER_PATH = "/api/video/cameras/discover-folder";
@@ -78,6 +96,7 @@ const IMPORT_PATH = "/api/video/cameras/import";
 const PREFLIGHT_PATH = "/api/video/cameras/preflight";
 const CAMERAS_BASE = "/api/video/cameras";
 const SYNC_PATH = "/api/video/cameras/sync";
+const SYNC_RUN_PATH = "/api/video/cameras/sync/run";
 const COLLECT_PATH = "/api/video/cameras/collect";
 const COLLECT_RUN_PATH = "/api/video/cameras/collect/run";
 
@@ -455,15 +474,53 @@ export async function relinkVideoCamera(
   return body;
 }
 
-/** Sync all cameras or one camera/media target (`POST /api/video/cameras/sync`). */
+/** What the job that listens to the cameras found. */
+export function parseCameraSoundSync(body: unknown): CameraSoundSyncResult {
+  if (
+    !isRecord(body) ||
+    !isStringArray(body.synced) ||
+    !isStringArray(body.not_heard) ||
+    !isStringArray(body.missing)
+  ) {
+    throw new Error("The camera sync response was unreadable.");
+  }
+  return {
+    synced: body.synced,
+    not_heard: body.not_heard,
+    missing: body.missing,
+  };
+}
+
+/**
+ * Lines cameras up with the sound they follow by listening to their files, as a job
+ * (`POST /api/video/cameras/sync/run`).
+ */
+export async function startVideoSync(
+  options: StartVideoSyncOptions,
+): Promise<PipelineJobSnapshot> {
+  const res = await apiFetch(
+    options.projectPath,
+    { host: withProjectPath(SYNC_RUN_PATH, options.projectPath) },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        camera_id: options.cameraId ?? null,
+        media_id: options.mediaId ?? null,
+        remeasure: options.remeasure ?? false,
+        lip_offset_ms: options.lipOffsetMs ?? 0,
+      }),
+      signal: options.signal,
+    },
+  );
+  return parseStartedJob(await res.json(), "video_sync");
+}
+
+/** Puts all cameras, or one, at an offset that was typed (`POST /api/video/cameras/sync`). */
 export async function syncVideoCameras(
   options: SyncVideoCamerasOptions,
 ): Promise<VideoCameraSyncResponse> {
-  if (
-    options.manualOffsetSec !== undefined &&
-    options.manualOffsetSec !== null &&
-    !isFiniteNum(options.manualOffsetSec)
-  ) {
+  if (!isFiniteNum(options.manualOffsetSec)) {
     throw new Error("Manual offset seconds must be a finite number.");
   }
   const lipOffsetMs = options.lipOffsetMs ?? 0;
@@ -473,6 +530,7 @@ export async function syncVideoCameras(
 
   const payload: Record<string, unknown> = {
     lip_offset_ms: lipOffsetMs,
+    manual_offset_sec: options.manualOffsetSec,
   };
   if (options.cameraId !== undefined) {
     payload.camera_id =
@@ -481,9 +539,6 @@ export async function syncVideoCameras(
   if (options.mediaId !== undefined) {
     payload.media_id =
       options.mediaId === null ? null : options.mediaId.trim() || null;
-  }
-  if (options.manualOffsetSec !== undefined) {
-    payload.manual_offset_sec = options.manualOffsetSec;
   }
 
   const res = await apiFetch(

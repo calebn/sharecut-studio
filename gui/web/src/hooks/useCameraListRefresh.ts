@@ -8,7 +8,7 @@ export const CAMERA_LIST_SETTLE_MS = 500;
 type ListedCamera = Pick<
   VideoCameraResponse,
   "label" | "follows_track_id" | "wide"
->;
+> & { readonly synced: boolean };
 
 function listKey(rows: readonly (readonly [string, ListedCamera])[]): string {
   return JSON.stringify(
@@ -18,6 +18,7 @@ function listKey(rows: readonly (readonly [string, ListedCamera])[]): string {
         camera.label,
         camera.follows_track_id,
         camera.wide,
+        camera.synced,
       ])
       .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)),
   );
@@ -37,7 +38,14 @@ export function useCameraListRefresh(
       ? listKey((project.video?.cameras ?? []).map((row) => [row.id, row]))
       : null,
   );
-  const loaded = cameras && listKey(cameras.map((row) => [row.camera_id, row]));
+  const loaded =
+    cameras &&
+    listKey(
+      cameras.map((row) => [
+        row.camera_id,
+        { ...row, synced: row.media.some((media) => media.synced) },
+      ]),
+    );
   const refreshRef = useRef(refresh);
   /** Asked once for each list, so one the host answers otherwise is no endless loop. */
   const askedRef = useRef<string | null>(null);

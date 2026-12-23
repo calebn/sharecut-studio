@@ -6,16 +6,16 @@ import re
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal, TypeVar
+from typing import Literal, TypeVar
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
 from podcast_mcp.gui.response_schemas_media import ExportJobStartedResponse
 from podcast_mcp.gui.routes.deps import coded_exception_error, coded_http_error, resolve_project
 from podcast_mcp.models import Camera, CameraMedia, EpisodeProject, SourceRecording, load_project
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.jobs import JobManager, JobSlotBusyError
+from podcast_mcp.services.jobs import Job, JobManager, JobSlotBusyError
 from podcast_mcp.services.media import (
     SyncEvidence,
     VideoImportOptions,
@@ -70,7 +70,16 @@ class VideoCameraRelinkRequest(BaseModel):
 class VideoCameraSyncRequest(BaseModel):
     camera_id: StrictStr | None = None
     media_id: StrictStr | None = None
-    manual_offset_sec: StrictFloat | StrictInt | None = Field(default=None, allow_inf_nan=False)
+    manual_offset_sec: StrictFloat | StrictInt = Field(..., allow_inf_nan=False)
+    lip_offset_ms: StrictFloat | StrictInt = Field(default=0.0, allow_inf_nan=False)
+
+
+class VideoCameraSyncRunRequest(_StrictInput):
+    #: Leave both out for every camera.
+    camera_id: StrictStr | None = Field(default=None, min_length=1)
+    media_id: StrictStr | None = Field(default=None, min_length=1)
+    #: Also measure files that are in sync; without it they are left as they are.
+    remeasure: StrictBool = False
     lip_offset_ms: StrictFloat | StrictInt = Field(default=0.0, allow_inf_nan=False)
 
 
@@ -262,6 +271,14 @@ def _call(fn: Callable[[], _T]) -> _T:
         raise _coded_error(exc) from exc
 
 
+def _started(start: Callable[[], Job]) -> ExportJobStartedResponse:
+    try:
+        job = _call(start)
+    except JobSlotBusyError as exc:
+        raise coded_exception_error(409, exc, code="export_job_conflict") from exc
+    return ExportJobStartedResponse.model_validate({"job_id": job.id, "job": job.snapshot()})
+
+
 def _active_project_path(request: Request, path: str | None) -> Path | None:
     if path is not None:
         return resolve_project(path, request)
@@ -333,44 +350,6 @@ def _resolve_input_paths(raw_paths: list[str], workspace: Path, *, field_name: s
 def _base_options(request: Request) -> VideoImportOptions:
     opts = getattr(request.app.state, "video_ingest_options", None)
     return opts if isinstance(opts, VideoImportOptions) else VideoImportOptions()
-
-
-def _apply_sync_overrides(
-    base: SyncEvidence | None,
-    manual_offset_sec: float | None,
-    lip_offset_ms: float,
-) -> SyncEvidence:
-    if base is None:
-        return SyncEvidence(manual_offset_sec=manual_offset_sec, lip_offset_ms=lip_offset_ms)
-    offset = manual_offset_sec if manual_offset_sec is not None else base.manual_offset_sec
-    lip = lip_offset_ms if lip_offset_ms != 0.0 else base.lip_offset_ms
-    return replace(base, manual_offset_sec=offset, lip_offset_ms=lip)
-
-
-def _merged_sync_evidence(
-    base_evidence: Any,
-    manual_offset_sec: float | None,
-    lip_offset_ms: float,
-) -> Any:
-    if manual_offset_sec is None and lip_offset_ms == 0.0:
-        return base_evidence
-    if callable(base_evidence):
-        return lambda proj, lead, cam: _apply_sync_overrides(
-            base_evidence(proj, lead, cam), manual_offset_sec, lip_offset_ms
-        )
-    return _apply_sync_overrides(base_evidence, manual_offset_sec, lip_offset_ms)
-
-
-def _import_options(
-    request: Request,
-    manual_offset_sec: float | None,
-    lip_offset_ms: float,
-) -> VideoImportOptions:
-    opts = _base_options(request)
-    evidence = _merged_sync_evidence(opts.sync_evidence, manual_offset_sec, lip_offset_ms)
-    if evidence is opts.sync_evidence:
-        return opts
-    return replace(opts, sync_evidence=evidence)
 
 
 def _file_state(
@@ -474,6 +453,13 @@ def _camera_view(project: EpisodeProject, camera: Camera, workspace: Path) -> Vi
     )
 
 
+def _video_project(project_path: Path) -> EpisodeProject:
+    project = load_project(project_path)
+    if not project.timeline.cameras:
+        raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
+    return project
+
+
 def _sync_targets(
     project: EpisodeProject, camera_id: str | None, media_id: str | None
 ) -> list[tuple[str, str]]:
@@ -534,13 +520,13 @@ def video_cameras_import(
         lambda: _resolve_input_paths(body.source_paths, workspace, field_name="source_paths")
     )
     manual_offset = float(body.manual_offset_sec) if body.manual_offset_sec is not None else None
-    options = _import_options(request, manual_offset, float(body.lip_offset_ms))
+    typed = SyncEvidence(manual_offset_sec=manual_offset, lip_offset_ms=float(body.lip_offset_ms))
     result = _call(
         lambda: import_video_camera(
             ProjectWorkspace.open(project_path),
             source_paths=resolved_paths,
             follows_track_id=body.follows_track_id,
-            options=options,
+            options=replace(_base_options(request), sync_evidence=typed),
             label=body.label,
             storage_mode=body.storage_mode,
         )
@@ -614,9 +600,7 @@ def video_camera_relink(
 ) -> VideoCameraRelinkResponse:
     _require_video_enabled()
     project_path = _require_active_project_path(request, path)
-    project = load_project(project_path)
-    if not project.timeline.cameras:
-        raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
+    _video_project(project_path)
     workspace = project_path.parent
     roots = _call(
         lambda: _resolve_input_paths(body.search_roots, workspace, field_name="search_roots")
@@ -645,22 +629,20 @@ def video_cameras_sync(
     request: Request,
     path: str | None = Query(None),
 ) -> VideoCameraSyncResponse:
+    """Put cameras at an offset that the host typed."""
     _require_video_enabled()
     project_path = _require_active_project_path(request, path)
-    project = load_project(project_path)
-    if not project.timeline.cameras:
-        raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
+    project = _video_project(project_path)
     targets = _call(lambda: _sync_targets(project, body.camera_id, body.media_id))
-    manual_offset = float(body.manual_offset_sec) if body.manual_offset_sec is not None else None
-    evidence = _merged_sync_evidence(
-        _base_options(request).sync_evidence, manual_offset, float(body.lip_offset_ms)
+    typed = SyncEvidence(
+        manual_offset_sec=float(body.manual_offset_sec), lip_offset_ms=float(body.lip_offset_ms)
     )
 
     def _run_sync() -> list[VideoCameraSyncItemResponse]:
         ws = ProjectWorkspace.open(project_path)
         items: list[VideoCameraSyncItemResponse] = []
         for cam_id, med_id in targets:
-            row = sync_camera_to_track(ws, camera_id=cam_id, media_id=med_id, evidence=evidence)
+            row = sync_camera_to_track(ws, camera_id=cam_id, media_id=med_id, evidence=typed)
             detail = "Sync updated" if mentions_host_path(row.detail) else row.detail
             items.append(
                 VideoCameraSyncItemResponse.model_validate(row).model_copy(
@@ -670,6 +652,19 @@ def video_cameras_sync(
         return items
 
     return VideoCameraSyncResponse(results=_call(_run_sync))
+
+
+@router.post("/api/video/cameras/sync/run", response_model=ExportJobStartedResponse)
+def video_cameras_sync_run(
+    body: VideoCameraSyncRunRequest, request: Request, path: str | None = Query(None)
+) -> ExportJobStartedResponse:
+    """Line cameras up with the sound they follow, by listening, as a job with a Cancel."""
+    _require_video_enabled()
+    project_path = _require_active_project_path(request, path)
+    project = _video_project(project_path)
+    _call(lambda: _sync_targets(project, body.camera_id, body.media_id))
+    jobs: JobManager = request.app.state.jobs
+    return _started(lambda: jobs.start_video_sync(project_path, body.model_dump()))
 
 
 @router.post("/api/video/cameras/discover-folder", response_model=VideoFolderDiscoveryResponse)
@@ -734,12 +729,8 @@ def video_cameras_collect_run(
     _require_video_enabled()
     project_path = _require_active_project_path(request, path)
     jobs: JobManager = request.app.state.jobs
-    try:
-        job = _call(
-            lambda: jobs.start_video_collect(
-                project_path, expect_files=body.expect_files, expect_bytes=body.expect_bytes
-            )
+    return _started(
+        lambda: jobs.start_video_collect(
+            project_path, expect_files=body.expect_files, expect_bytes=body.expect_bytes
         )
-    except JobSlotBusyError as exc:
-        raise coded_exception_error(409, exc, code="export_job_conflict") from exc
-    return ExportJobStartedResponse.model_validate({"job_id": job.id, "job": job.snapshot()})
+    )
