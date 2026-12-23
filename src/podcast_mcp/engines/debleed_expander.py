@@ -41,8 +41,9 @@ from podcast_mcp.engines.debleed_envelope import (
 )
 from podcast_mcp.engines.debleed_similarity import (
     PairDirectionAssessment,
-    compute_pair_similarity,
+    PairEvidence,
     resample_frame_curve,
+    resolve_block_evidence,
     resolve_pair_directions,
 )
 from podcast_mcp.engines.level_profile import LevelProfile
@@ -70,7 +71,6 @@ class LagExpanderConfig:
     preserve_room_floor: bool = True
     block_sec: float = 24.0
     max_lag_sec: float = DEBLEED_MAX_LAG_SEC
-    require_coherent_coupling: bool = True
     use_similarity_own_protect: bool = True
     sim_agc_boost_db: float = 8.0
     double_talk: DoubleTalkConfig = field(default_factory=DoubleTalkConfig)
@@ -357,7 +357,7 @@ class _ExpanderBlockContext:
     apply_raw_db: Mapping[str, np.ndarray]
     prof_map: Mapping[str, LevelProfile]
     resolved_couplings: Mapping[tuple[str, str], PairBleedCoupling]
-    pair_directions: Mapping[tuple[str, str], PairDirectionAssessment] | None
+    evidence: Mapping[tuple[str, str], PairEvidence]
     retention_pairs: Collection[tuple[str, str]] | None
     n_frames: int
     total_samples: int
@@ -379,7 +379,7 @@ def _combine_victim_peer_curves(
         if peer_id == victim_id or not ctx.prof_map[peer_id].live:
             continue
         coupling = ctx.resolved_couplings[(victim_id, peer_id)]
-        if cfg.require_coherent_coupling and not coupling.coherent:
+        if not coupling.coherent:
             continue
         lag_ms = coupling.lag_ms if coupling.lag_ms is not None else 0.0
         sim_prob: np.ndarray | None = None
@@ -387,26 +387,13 @@ def _combine_victim_peer_curves(
         uncorr_ratio: np.ndarray | None = None
         direction: PairDirectionAssessment | None = None
         if cfg.use_similarity_own_protect:
-            sim = compute_pair_similarity(
-                ctx.detect_src[victim_id][: ctx.total_samples],
-                ctx.detect_src[peer_id][: ctx.total_samples],
-                ctx.sample_rate,
-                ctx.prof_map[victim_id],
-                ctx.prof_map[peer_id],
-                lag_ms=lag_ms,
-                hop_sec=cfg.hop_sec,
-                win_sec=cfg.win_sec,
-            )
-            direction = (
-                ctx.pair_directions[(victim_id, peer_id)]
-                if ctx.pair_directions is not None and (victim_id, peer_id) in ctx.pair_directions
-                else sim.direction
-            )
-            if not direction.allow_bleed:
+            pair_evidence = ctx.evidence.get((victim_id, peer_id))
+            if pair_evidence is None:
                 continue
-            sim_prob = resample_frame_curve(sim.sim_bleed_prob, n_frames)
-            own_prob = resample_frame_curve(sim.own_speech_prob, n_frames)
-            uncorr_ratio = resample_frame_curve(sim.uncorr_ratio, n_frames)
+            direction = pair_evidence.direction
+            sim_prob = resample_frame_curve(pair_evidence.sim_bleed_prob, n_frames)
+            own_prob = resample_frame_curve(pair_evidence.own_speech_prob, n_frames)
+            uncorr_ratio = resample_frame_curve(pair_evidence.uncorr_ratio, n_frames)
         lag_frames = round((lag_ms / 1000.0) / cfg.hop_sec)
         p_raw = ctx.det_env_db[peer_id][:n_frames]
         edge_fill = float(p_raw[-1]) if lag_frames < 0 else float(p_raw[0])
@@ -456,6 +443,7 @@ def _apply_expander_block(
     couplings: Mapping[tuple[str, str], PairBleedCoupling] | None = None,
     pair_directions: Mapping[tuple[str, str], PairDirectionAssessment] | None = None,
     retention_pairs: Collection[tuple[str, str]] | None = None,
+    evidence: Mapping[tuple[str, str], PairEvidence] | None = None,
 ) -> LagExpanderResult:
     """Run one single-pass lag-compensated expander block using global ``LevelProfile``s."""
     track_ids = list(tracks.keys())
@@ -478,6 +466,20 @@ def _apply_expander_block(
         couplings=couplings,
         max_lag_sec=cfg.max_lag_sec,
     )
+    if evidence is None:
+        evidence = (
+            resolve_block_evidence(
+                {tid: detect_src[tid][:total_samples] for tid in track_ids},
+                sample_rate,
+                prof_map,
+                resolved_couplings,
+                pair_directions,
+                hop_sec=cfg.hop_sec,
+                win_sec=cfg.win_sec,
+            )
+            if cfg.use_similarity_own_protect
+            else {}
+        )
     ctx = _ExpanderBlockContext(
         track_ids=track_ids,
         tracks=tracks,
@@ -488,7 +490,7 @@ def _apply_expander_block(
         apply_raw_db=apply_raw_db,
         prof_map=prof_map,
         resolved_couplings=resolved_couplings,
-        pair_directions=pair_directions,
+        evidence=evidence,
         retention_pairs=retention_pairs,
         n_frames=n_frames,
         total_samples=total_samples,
@@ -527,11 +529,14 @@ def apply_lag_compensated_expander(
     pair_directions: Mapping[tuple[str, str], PairDirectionAssessment] | None = None,
     config: LagExpanderConfig | None = None,
     retention_pairs: Collection[tuple[str, str]] | None = None,
+    evidence: Mapping[tuple[str, str], PairEvidence] | None = None,
 ) -> LagExpanderResult:
     """Apply lag-compensated cross-track downward expansion across dialogue ``tracks``.
 
     ``retention_pairs`` names the ``(victim, peer)`` pairs Stage 1 actually cut; only those
     may use Stage 1 retention as double-talk evidence. ``None`` allows every pair.
+    ``evidence`` is ``resolve_block_evidence`` of the detection tracks and ``couplings``; with it
+    the tracks run as one block. ``None`` resolves it here.
     """
     cfg = config or LagExpanderConfig()
     track_ids = list(tracks.keys())
@@ -559,6 +564,7 @@ def apply_lag_compensated_expander(
         or total_samples <= round(block_len * 1.25)
         or sidechain_tracks is not None
         or couplings is not None
+        or evidence is not None
     ):
         return _apply_expander_block(
             tracks,
@@ -570,6 +576,7 @@ def apply_lag_compensated_expander(
             couplings=couplings,
             pair_directions=pair_directions,
             retention_pairs=retention_pairs,
+            evidence=evidence,
         )
 
     global_dirs = pair_directions
