@@ -59,7 +59,6 @@ export function useStoragePanel(enabled: boolean, projectPath: string) {
 
   useEffect(() => {
     void reload();
-    // A job that ended changed what there is to read.
     let seen = storageRunsState().finished;
     return subscribeStorageRuns(() => {
       const { finished } = storageRunsState();
