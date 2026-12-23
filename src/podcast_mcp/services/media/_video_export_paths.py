@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.engines.video_plan_layers import MAX_SHOT_CAMERAS
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.video import Aspect, FrameBox
@@ -90,8 +91,8 @@ def _episode_duration_sec(project: EpisodeProject) -> float:
         return float(declared)
     if project.timeline.program.shots:
         return float(max(s.end for s in project.timeline.program.shots))
-    if project.timeline.clips:
-        return float(max(c.timeline_end for c in project.timeline.clips))
+    if (heard := timeline_duration_sec(project)) > 0.0:
+        return heard
     durs = [
         float(d)
         for cam in project.timeline.cameras

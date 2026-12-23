@@ -167,7 +167,8 @@ enforced-by:
 Cameras live in `timeline.cameras[]`, not in
 `TrackRole`. A `Camera` has `id`, `label`, `follows_track_id`, `media` (a list
 of `CameraMedia`), `framing_default` and `wide` (the angle the director falls
-back to). A camera holds no clips. The picture
+back to). A camera holds no clips. A lane with a recording and no clips plays it whole from the
+start, in the sound and in the picture alike. The picture
 at time `t` comes from `SessionTimeline.camera_frame_at(project, camera, t)`,
 which returns a camera media and a PTS, or a hole. It reuses the clip mapping of
 the followed track. `timeline.program` holds the director, shots, overlays,

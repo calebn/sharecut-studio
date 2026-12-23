@@ -230,6 +230,16 @@ def _media_ranges(project: EpisodeProject, camera: Camera) -> dict[str, tuple[fl
     return ranges
 
 
+def _whole_recording(project: EpisodeProject, track_id: str) -> list[_Piece]:
+    """What a lane without clips plays, as a render has it: its whole recording from 0."""
+    track = project.track_by_id(track_id)
+    if track is None or track.timeline_empty or track.media is None:
+        return []
+    source = next((s for s in project.sources if s.path == track.media.path), None)
+    end = track.media.duration_sec or (source.duration_sec if source is not None else None)
+    return [_Piece(0.0, end, source.id if source is not None else None, 0.0, 1.0, 0)] if end else []
+
+
 def _build_lane(
     project: EpisodeProject, camera: Camera, spans: Sequence[TimelineClipSpan]
 ) -> _Lane:
@@ -251,6 +261,8 @@ def _build_lane(
                 index,
             )
         )
+    if not spans:
+        pieces = _whole_recording(project, camera.follows_track_id)
     disjoint = _disjoint(pieces)
     return _Lane(
         camera,

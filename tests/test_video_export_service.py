@@ -24,6 +24,7 @@ from podcast_mcp.models import (
     Clip,
     EpisodeProject,
     FrameBox,
+    MediaAsset,
     MediaStorage,
     Overlay,
     ProgramOutput,
@@ -39,6 +40,7 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_system_mutation
 from podcast_mcp.services.media import video_export as ve
+from podcast_mcp.services.media._video_export_paths import _episode_duration_sec
 from podcast_mcp.services.media.video_export import (
     ProjectChunkExportPlanResult,
     SocialVideoClipPlanResult,
@@ -127,10 +129,22 @@ def _make_workspace(
             )
         )
         project.timeline.tracks.append(
-            Track(id="t_host", label="Host", role=TrackRole.DIALOGUE, speaker="Host")
+            Track(
+                id="t_host",
+                label="Host",
+                role=TrackRole.DIALOGUE,
+                speaker="Host",
+                media=MediaAsset(path="raw/host.wav", duration_sec=135.0),
+            )
         )
         project.timeline.tracks.append(
-            Track(id="t_guest", label="Guest", role=TrackRole.DIALOGUE, speaker="Guest")
+            Track(
+                id="t_guest",
+                label="Guest",
+                role=TrackRole.DIALOGUE,
+                speaker="Guest",
+                media=MediaAsset(path="raw/host.wav", duration_sec=135.0),
+            )
         )
         if not with_video:
             return
@@ -453,6 +467,7 @@ class TestCheckVideoExportReadiness:
         )
 
         ws.project.sources = []
+        ws.project.timeline.tracks = []
         r_zero = check_video_export_readiness(ws, probe=HW_PROBE, disk_usage=_disk(10**11))
         assert r_zero.duration_sec == 0.0
         assert r_zero.estimated_output_bytes == 0
@@ -630,6 +645,7 @@ class TestExportVideoHandoff:
 
         ws_zero = _make_workspace(tmp_path / "zero", duration_sec=None, with_shots=False)
         ws_zero.project.sources = []
+        ws_zero.project.timeline.tracks = []
         with pytest.raises(CodedValueError):
             export_video_handoff(ws_zero)
 
@@ -950,6 +966,7 @@ class TestPlanProjectVideoExport:
 
         ws_zero = _make_workspace(tmp_path / "z", duration_sec=None, with_shots=False)
         ws_zero.project.sources = []
+        ws_zero.project.timeline.tracks = []
         with pytest.raises(CodedValueError):
             plan_project_video_export(ws_zero, probe=HW_PROBE)
 
@@ -1257,3 +1274,13 @@ def test_plan_subplan_hash_tracks_co_camera_framing_default_and_single_invarianc
     span_p = portrait.chunks[0].shot_spans[0]
     assert span_p.layout == "split:cam_ghost"
     assert span_p.crop_key == "9:16:0.3000:0.4000:1.2000;cam_ghost=slate"
+
+
+def test_the_show_is_as_long_as_its_lanes_when_nothing_has_clips(tmp_path: Path) -> None:
+    ws = _make_workspace(tmp_path, duration_sec=None, with_shots=False)
+    project = ws.project
+    assert project.timeline.clips == [] and project.timeline.program.shots == []
+    for source in project.sources:
+        if source.video is not None:
+            source.duration_sec = 700.0
+    assert _episode_duration_sec(project) == 135.0
