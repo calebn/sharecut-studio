@@ -15,8 +15,8 @@ nothing to push or the run is not green.
 the storybook deploy. When S equals M it only dispatches the deploy. `--no-push` prints both
 instead. It is a separate step because CI can outlast the one-hour life of an installation
 token, so the workflow mints a new one between the two.
-Both refuse to start from a ref other than the release branch when GITHUB_REF is set, and a
-`--target` that is neither the release branch nor starts with `promote-canary`.
+When GITHUB_REF is set, both refuse to start from a ref other than the release branch. Both also
+refuse a `--target` that is not the release branch and does not start with `promote-canary`.
 While the base branch is the release branch, `validate` is the nightly: the same dispatch, wait
 and required-job checks on the branch tip, with nothing to push.
 `cleanup` deletes this run's temporary branch and sweeps any created over a day ago, by the epoch in its name.
@@ -589,16 +589,15 @@ def hand_over(validated: Validated) -> None:
 def main(argv: Sequence[str] | None = None, *, git: Git | None = None, gh: Gh | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     git = git or Git()
-    if args.command != "cleanup":
-        ref = os.environ.get("GITHUB_REF")
-        if ref and ref != f"refs/heads/{branches.release()}":
-            print(f"refusing to promote from {ref}: run from {branches.release()}")
-            return 1
     if args.command == "cleanup":
         repo = os.environ.get("GITHUB_REPOSITORY")
         gh = gh or (GhCli(repo) if repo else None)
         cleanup(git, run_id=args.run_id, attempt=args.attempt, now=time.time(), gh=gh)
         return 0
+    ref = os.environ.get("GITHUB_REF")
+    if ref and ref != f"refs/heads/{branches.release()}":
+        print(f"refusing to promote from {ref}: run from {branches.release()}")
+        return 1
     gh = gh or GhCli(os.environ["GITHUB_REPOSITORY"])
     if args.command == "push":
         validated = Validated(args.sha, args.target_sha)

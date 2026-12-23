@@ -166,23 +166,23 @@ def go(repo: Repo, gh: FakeGh, *, no_push: bool = False, target: str = "main", t
     return run_steps(promote.Git(repo.clone), gh, no_push=no_push, target=target, timeout=timeout)
 
 
-def validate(git, gh: FakeGh, *, target: str = "main", timeout=600, run_id="77", attempt="2"):
+def validate(git, gh: FakeGh, *, target: str = "main", timeout=600):
     clock = FakeClock()
     return promote.validate(
         git,
         gh,
         target=target,
-        run_id=run_id,
-        attempt=attempt,
+        run_id="77",
+        attempt="2",
         timeout=timeout,
         interval=60,
         clock=promote.Clock(sleep=clock.sleep, now=clock.now, epoch=lambda: EPOCH),
     )
 
 
-def run_steps(git, gh: FakeGh, *, no_push: bool = False, target: str = "main", **kwargs) -> int:
+def run_steps(git, gh: FakeGh, *, no_push: bool = False, target: str = "main", timeout=600) -> int:
     """The workflow's two steps: validate, then push when validate asked for it."""
-    code, validated = validate(git, gh, target=target, **kwargs)
+    code, validated = validate(git, gh, target=target, timeout=timeout)
     if validated is None:
         return code
     return promote.push(git, gh, validated, target=target, no_push=no_push)
@@ -288,7 +288,7 @@ def test_job_conclusions_are_keyed_by_workflow_and_name() -> None:
     ]
 
 
-def test_run_refuses_to_start_from_a_ref_other_than_the_release_branch(
+def test_validate_and_push_refuse_to_start_from_a_ref_other_than_the_release_branch(
     repo: Repo, monkeypatch
 ) -> None:
     gh = FakeGh()
@@ -304,7 +304,7 @@ def test_run_refuses_to_start_from_a_ref_other_than_the_release_branch(
     assert gh.dispatched == []
 
 
-def test_run_starts_from_the_release_branch_ref(repo: Repo, monkeypatch) -> None:
+def test_validate_starts_from_the_release_branch_ref(repo: Repo, monkeypatch) -> None:
     monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
     monkeypatch.setattr(promote.time, "sleep", lambda _: None)
 
