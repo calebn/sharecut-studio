@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import re
 import shutil
+import struct
 import subprocess
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -15,13 +17,19 @@ from tests.text_ffmpeg import needs_text_ffmpeg
 
 from podcast_mcp.engines.ffmpeg.video_args import (
     ChunkOverlayInput,
+    OverlayCrop,
     _append_overlays_and_ass,
     build_clip_picture_args,
 )
 from podcast_mcp.engines.video_export_presets import ExportChunk, FrameRate
-from podcast_mcp.engines.video_overlays import MediaOverlayContent, OverlayRect, VideoOverlay
+from podcast_mcp.engines.video_overlays import (
+    MediaOverlayContent,
+    OverlayKind,
+    OverlayRect,
+    VideoOverlay,
+)
 from podcast_mcp.models import EpisodeProject, Overlay, SourceRecording, load_project, save_project
-from podcast_mcp.models.video import FrameBox
+from podcast_mcp.models.video import FrameBox, VideoStreamInfo
 from podcast_mcp.services.media import draw_overlay_picture
 from podcast_mcp.services.media._drawn_picture import draw_picture
 from podcast_mcp.services.media._video_render_captions import _title_text
@@ -139,6 +147,72 @@ def test_a_still_keeps_its_see_through_part_and_its_crop(
     assert close[540, 1500, 3] == 255
 
 
+def _lying(photo: Path, *, cut_off: bool = False) -> None:
+    """Mark *photo* as lying on its side, as a phone saves a portrait."""
+    lies = (0x0112, 3, 1, 6, 0)
+    # FFmpeg reads no note at all when an entry points past its end.
+    other = (0x010F, 2, 999, 38) if cut_off else (0x010F, 2, 1, 0)
+    note = struct.pack(">2sHIHHHIHHHHIII", b"MM", 42, 8, 2, *lies, *other, 0)
+    data = photo.read_bytes()
+    if photo.suffix == ".png":
+        chunk = b"eXIf" + note
+        added = struct.pack(">I", len(note)) + chunk + struct.pack(">I", zlib.crc32(chunk))
+        photo.write_bytes(data[:33] + added + data[33:])
+    else:
+        added = b"Exif\x00\x00" + note
+        photo.write_bytes(
+            data[:2] + b"\xff\xe1" + struct.pack(">H", 2 + len(added)) + added + data[2:]
+        )
+
+
+_LEFT_RED_RIGHT_BLUE = "color=red:s=180x200[a];color=blue:s=180x200[b];[a][b]hstack"
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("saved", [False, True])
+@pytest.mark.parametrize(("aspect", "size"), [("16:9", (W, H)), ("9:16", (H, W))])
+def test_a_phone_photo_stands_upright_in_the_picture(
+    media: EpisodeProject, episode: Path, aspect: Any, size: tuple[int, int], saved: bool
+) -> None:
+    photo = episode.parent / "raw" / "photo.jpg"
+    _ffmpeg("-f", "lavfi", "-i", _LEFT_RED_RIGHT_BLUE, "-frames:v", "1", str(photo))
+    _lying(photo)
+    logo = next(source for source in media.sources if source.id == "logo")
+    logo.path = "raw/photo.jpg"
+    if saved:  # The project knows the size on its side.
+        logo.video = VideoStreamInfo(
+            codec="jpeg", width=360, height=200, fps_num=1, fps_den=1, duration_sec=0.0
+        )
+    width, height = size
+    pixels = _pixels(draw_overlay_picture(media, episode.parent, "logo", aspect), width, height)
+    top, bottom = pixels[height // 5, width // 2], pixels[height * 4 // 5, width // 2]
+    assert top[0] > 200 and top[2] < 60
+    assert bottom[2] > 200 and bottom[0] < 60
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("aspect", ["16:9", "9:16", "1:1", "4:5"])
+@pytest.mark.parametrize(
+    "name", ["a.jpg", "lying.jpg", "cut_off.jpg", "a.png", "lying.png", "a.gif"]
+)
+def test_an_export_shows_any_still_for_exactly_its_own_frames(
+    tmp_path: Path, name: str, aspect: Any
+) -> None:
+    still = tmp_path / name
+    red_then_white = (
+        "color=red:s=360x200:r=5:d=0.2[a];color=white:s=360x200:r=5:d=1[b];[a][b]concat"
+    )
+    count = "3" if name == "a.gif" else "1"  # An animated one stands still on its first picture.
+    _ffmpeg("-f", "lavfi", "-i", red_then_white, "-frames:v", count, str(still))
+    if not name.startswith("a."):
+        _lying(still, cut_off=name.startswith("cut_off"))
+    crop = OverlayCrop(aspect, 0.9, 0.1, 2.0)
+    frames = _over_white(still, 0.0, (0.5, 1.2), 10, kind="still", crop=crop)
+    assert len(frames) == 15
+    shown = np.flatnonzero((frames[:, :, :, 2] < 60).all(axis=(1, 2)))
+    assert shown.tolist() == list(range(5, 12))
+
+
 @needs_ffmpeg
 @pytest.mark.parametrize(("at_sec", "colour"), [(0.2, 0), (1.5, 2), (2.9, 2)])
 def test_b_roll_shows_the_moment_and_holds_its_last_frame(
@@ -233,12 +307,15 @@ def _over_white(
     *,
     length: float | None = None,
     chunk_sec: float = 1.5,
+    kind: OverlayKind = "broll",
+    crop: OverlayCrop | None = None,
 ) -> np.ndarray:
     """The frames of a white slice with *clip* over it for *span*, as an export makes them."""
     item = ChunkOverlayInput(
-        VideoOverlay("o", "broll", 0, *span, MediaOverlayContent("cutaway", start)),
+        VideoOverlay("o", kind, 0, *span, MediaOverlayContent("cutaway", start)),
         clip,
         OverlayRect(0, 0, 64, 36),
+        crop=crop,
         media_length_sec=length,
     )
     count = round(chunk_sec * fps)

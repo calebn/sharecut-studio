@@ -1100,8 +1100,10 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   that part is a guess. A disk that fills up during a render, a hand-off or their mix stops
   it with `disk_full`; no other encoder is tried, since it would fill the disk too.
 - **Overlays & ASS captions:** `_video_render_overlays.py`
-  (`_probe_image_dimensions`) supports `PNG`, `JPEG`, `GIF`, `BMP`, and `WebP`
-  alongside `broll` clips via `_append_overlays_and_ass`;
+  supports `PNG`, `JPEG`, `GIF`, `BMP`, and `WebP`, the first picture of an animated one,
+  alongside `broll` clips via `_append_overlays_and_ass`. FFmpeg works out each crop from the
+  picture it decoded (`OverlayCrop`), so a phone photo that lies on its side in the file fits
+  once it is turned upright;
   `_video_render_captions.py` (`resolve_project_lower_thirds`,
   `build_chunk_ass_text`) formats ASS `lower_third` subtitles escaped with
   `escape_ffmpeg_filter_path`.

@@ -9,14 +9,7 @@ from pathlib import Path
 
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines import video_overlays as _vo
-from podcast_mcp.engines.ffmpeg.video_args import ChunkOverlayInput
-from podcast_mcp.engines.video_image_probe import probe_image_file
-from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
-from podcast_mcp.engines.video_reframe import (
-    NormalizedRect,
-    PixelCrop,
-    crop_dimensions_for_aspect,
-)
+from podcast_mcp.engines.ffmpeg.video_args import ChunkOverlayInput, OverlayCrop
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.video import Overlay
 from podcast_mcp.services.app import ProjectWorkspace
@@ -29,7 +22,6 @@ from podcast_mcp.util.project_state import file_revision_key
 _OVERLAY_EPS = 1e-9
 #: Changes with which frames an overlay covers and shows, so older pieces are drawn again.
 _COVER_REV = 3
-_ASPECT_TOL = 1e-3
 _MEDIA_OVERLAY_KINDS = frozenset({"broll", "still"})
 
 #: Width, height and aspect of the frame to draw into.
@@ -42,43 +34,6 @@ class ResolvedRenderOverlay:
 
     overlay_input: ChunkOverlayInput
     media_fingerprint: str
-    framing_sig: str
-
-
-def _probe_image_dimensions(path: Path) -> tuple[int, int] | None:
-    """Inspect raster image header dimensions via the shared bounded prober."""
-    info = probe_image_file(path)
-    return (info.width, info.height) if info is not None else None
-
-
-def _resolve_overlay_crop(
-    ov: Overlay,
-    aspect: _vp.AspectRatio,
-    rect: _vo.OverlayRect,
-    source_dims: tuple[int, int] | None,
-) -> tuple[PixelCrop | None, str]:
-    frame_box = ov.framing.get(aspect) if ov.framing and aspect in ("16:9", "9:16", "1:1") else None
-    framing_sig = (
-        ""
-        if frame_box is None
-        else f"{frame_box.aspect}:{frame_box.cx:.6f}:{frame_box.cy:.6f}:{frame_box.zoom:.6f}"
-    )
-    eff_w, eff_h = source_dims if source_dims is not None else (rect.width, rect.height)
-    if eff_w < 2 or eff_h < 2:
-        return None, framing_sig
-    needs_crop = frame_box is not None or (
-        source_dims is not None and abs((eff_w / eff_h) - (rect.width / rect.height)) > _ASPECT_TOL
-    )
-    if not needs_crop:
-        return None, framing_sig
-    zoom = frame_box.zoom if frame_box is not None else 1.0
-    cx = frame_box.cx if frame_box is not None else 0.5
-    cy = frame_box.cy if frame_box is not None else 0.5
-    norm_w, norm_h = crop_dimensions_for_aspect(eff_w, eff_h, aspect, zoom=zoom)
-    origin_x = max(0.0, min(1.0 - norm_w, cx - 0.5 * norm_w))
-    origin_y = max(0.0, min(1.0 - norm_h, cy - 0.5 * norm_h))
-    crop = NormalizedRect(origin_x, origin_y, norm_w, norm_h).to_pixel_crop(eff_w, eff_h, align=2)
-    return crop, framing_sig
 
 
 def resolve_overlay_media(
@@ -99,22 +54,11 @@ def resolve_overlay_media(
             f"Overlay {ov.id!r} media file is absent on disk.",
             code="missing_media",
         )
-    source_dims = (
-        effective_display_dimensions(src.video.width, src.video.height, src.video.rotation)
-        if src.video is not None
-        else _probe_image_dimensions(media_path)
-    )
-    sw, sh = source_dims if source_dims is not None else (None, None)
     rect = _vo.resolve_overlay_rect(
-        ov.kind,
-        aspect=aspect,
-        canvas_width=width,
-        canvas_height=height,
-        fit_mode="cover",
-        source_width=sw,
-        source_height=sh,
+        ov.kind, aspect=aspect, canvas_width=width, canvas_height=height, fit_mode="cover"
     )
-    crop, framing_sig = _resolve_overlay_crop(ov, aspect, rect, source_dims)
+    box = ov.framing.get(aspect) if ov.framing and aspect in ("16:9", "9:16", "1:1") else None
+    crop = OverlayCrop(aspect, box.cx, box.cy, box.zoom) if box is not None else OverlayCrop(aspect)
     source_start_sec = ov.source_start + max(0.0, s0 - ov.start) if ov.kind == "broll" else 0.0
     eng_ov = _vo.VideoOverlay(
         overlay_id=ov.id,
@@ -138,7 +82,6 @@ def resolve_overlay_media(
             media_length_sec=src.duration_sec if ov.kind == "broll" else None,
         ),
         media_fingerprint=fingerprint,
-        framing_sig=framing_sig,
     )
 
 
@@ -231,7 +174,6 @@ def chunk_overlay_cache_key(
         )
         rect = item.overlay_input.rect
         crop = item.overlay_input.crop
-        crop_tok = "" if crop is None else f"{crop.x},{crop.y},{crop.width},{crop.height}"
         rel_s = round(ov.start_sec - piece_start_sec, 6)
         rel_e = round(ov.end_sec - piece_start_sec, 6)
         tokens.extend(
@@ -243,10 +185,9 @@ def chunk_overlay_cache_key(
                 f"{rel_e:.6f}",
                 f"{src_start:.6f}",
                 f"{rect.x},{rect.y},{rect.width},{rect.height}",
-                crop_tok,
+                crop.ffmpeg_filter() if crop is not None else "",
                 str(item.overlay_input.media_path),
                 item.media_fingerprint,
-                item.framing_sig,
             )
         )
     return hashlib.sha256("\0".join(tokens).encode("utf-8")).hexdigest()

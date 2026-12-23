@@ -9,6 +9,7 @@ import pytest
 from podcast_mcp.engines.ffmpeg.video_args import (
     ChunkOverlayInput,
     ChunkRenderOptions,
+    OverlayCrop,
     build_chunk_render_args,
     build_concat_video_args,
     build_full_res_still_args,
@@ -579,7 +580,7 @@ class TestChunkRenderMuxAndDigest:
                         ov,
                         "media/broll.mov",
                         OverlayRect(0, 0, 1080, 1920),
-                        crop=PixelCrop(656, 0, 608, 1080),
+                        crop=OverlayCrop("9:16"),
                     ),
                 ),
             ),
@@ -588,7 +589,8 @@ class TestChunkRenderMuxAndDigest:
             "trim=end=0.500000,settb=AVTB,setpts=max(PTS-(0.000000+0.002)/TB\\,0),"
             "tpad=stop_mode=clone:stop_duration=2.500000,fps=fps=30:start_time=0:round=up,"
             "trim=end_frame=15,setpts=PTS+0,"
-            "crop=608:1080:656:0,scale=1080:1920:flags=lanczos[ov1]"
+            "crop=w=min(iw\\,ih*9/16)/1.000000:h=min(ih\\,iw*16/9)/1.000000"
+            ":x=iw*0.500000-ow/2:y=ih*0.500000-oh/2,scale=1080:1920:flags=lanczos[ov1]"
         ) in cropped_ov_argv[cropped_ov_argv.index("-filter_complex") + 1]
         bad_crop: Any = "not-a-crop"
         with pytest.raises(CodedValueError):
