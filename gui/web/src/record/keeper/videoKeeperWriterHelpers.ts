@@ -2,6 +2,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import {
   type SegmentUpload,
+  type UploadSource,
   VIDEO_STEP_RETRY,
   type VideoSegmentUploadHandler,
   VideoUploadFaultError,
@@ -18,7 +19,11 @@ import {
   type VideoOpfsWriter,
   type VideoSegmentStorageBackend,
 } from "./videoOpfsWriter";
-import { createSegmentRecorder } from "./videoSegmentRecord";
+import {
+  createSegmentRecorder,
+  type SegmentFacts,
+  type SegmentIdentity,
+} from "./videoSegmentRecord";
 import {
   type UploadTaskHandle,
   VIDEO_UPLOAD_PART_BYTES,
@@ -29,12 +34,6 @@ import {
 export type { VideoSegmentUploadHandler };
 
 export type VideoKeeperStorageMode = "opfs" | "memory" | "custom";
-
-export type VideoSegmentUploadStats = {
-  readonly uploadedCount: number;
-  readonly failedCount: number;
-  readonly lastUploadError: string | null;
-};
 
 export type VideoRecoveryDescriptor = {
   readonly segmentIndex: number;
@@ -57,7 +56,11 @@ export type OwnedOpfsWriter = {
 export type SegmentOutcomeRecord = {
   sent(): Promise<void>;
   stopped(code: string): Promise<void>;
+  sealed(): Promise<void>;
+  reopen(signal: AbortSignal): Promise<UploadSource | null>;
 };
+
+export type SegmentStep = "more" | VideoUploadFaultError;
 
 export type SegmentUploadJob = {
   readonly key: string;
@@ -69,12 +72,6 @@ export type SegmentUploadJob = {
   seq?: number;
   steps: number;
   stopped: boolean;
-};
-
-export const EMPTY_UPLOAD_STATS: VideoSegmentUploadStats = {
-  uploadedCount: 0,
-  failedCount: 0,
-  lastUploadError: null,
 };
 
 export function errorMessage(err: unknown): string {
@@ -232,7 +229,12 @@ export async function openOwnedOpfsWriterEntry(params: {
           true,
         ),
       lockName: (segmentIndex) =>
-        `sharecut-video:${validSessionId}:${String(takeIndex)}:${validParticipantId}:${String(segmentIndex)}`,
+        videoSegmentLockName(
+          validSessionId,
+          takeIndex,
+          validParticipantId,
+          segmentIndex,
+        ),
     };
   }
   return {
@@ -241,6 +243,73 @@ export async function openOwnedOpfsWriterEntry(params: {
     takeIndex,
     inFlightReads: new Set(),
     records,
+  };
+}
+
+export function videoSegmentLockName(
+  sessionId: string,
+  takeIndex: number,
+  participantId: string,
+  segmentIndex: number,
+): string {
+  return `sharecut-video:${sessionId}:${String(takeIndex)}:${participantId}:${String(segmentIndex)}`;
+}
+
+export function videoSegmentFileName(segment: number): string {
+  return `video-${String(segment)}.mp4`;
+}
+
+export async function openSegmentFileSource(
+  openDir: SegmentRecordStore["openDir"],
+  segment: SegmentIdentity & SegmentFacts,
+  signal: AbortSignal,
+): Promise<UploadSource | null> {
+  const fileNow = async () => {
+    const dir = await openDir();
+    const handle = await dir.getFileHandle(
+      videoSegmentFileName(segment.segment),
+    );
+    return handle.getFile();
+  };
+  const size = await fileNow().then(
+    (file) => file.size,
+    () => 0,
+  );
+  if (size < segment.bytes) return null;
+  return {
+    segment,
+    durable: true,
+    read: async (start, end) => {
+      if (signal.aborted) {
+        throw new VideoUploadCancelledError(
+          `video-segment-${String(segment.take)}:${String(segment.segment)}`,
+          "video",
+          "retired",
+        );
+      }
+      const file = await fileNow();
+      const slice = file.slice(start, Math.min(end, segment.bytes));
+      return new Uint8Array(await slice.arrayBuffer());
+    },
+  };
+}
+
+export function createSegmentOutcomeRecord(params: {
+  readonly recorder: () => ReturnType<typeof createSegmentRecorder>;
+  readonly openDir: SegmentRecordStore["openDir"];
+  readonly identity: SegmentIdentity;
+  readonly facts: SegmentFacts;
+  readonly written?: Promise<void>;
+}): SegmentOutcomeRecord {
+  const { recorder, openDir, identity, facts } = params;
+  const written = params.written ?? Promise.resolve();
+  return {
+    sent: () => written.then(() => recorder().sent(identity, facts)),
+    stopped: (code) =>
+      written.then(() => recorder().stopped(identity, facts, code)),
+    sealed: () => written.then(() => recorder().sealed(identity, facts)),
+    reopen: (signal) =>
+      openSegmentFileSource(openDir, { ...identity, ...facts }, signal),
   };
 }
 
@@ -314,11 +383,13 @@ export function createSegmentRecordKeeper(
         Promise.resolve()
       ).then(() => ensureRecorder().sealed(identity, facts));
       void written.then(() => (open ?? lock)?.release());
-      return {
-        sent: () => written.then(() => ensureRecorder().sent(identity, facts)),
-        stopped: (code) =>
-          written.then(() => ensureRecorder().stopped(identity, facts, code)),
-      };
+      return createSegmentOutcomeRecord({
+        recorder: ensureRecorder,
+        openDir: store.openDir,
+        identity,
+        facts,
+        written,
+      });
     },
     close: (): void => {
       for (const lock of unsealed.values()) {
@@ -329,23 +400,20 @@ export function createSegmentRecordKeeper(
   };
 }
 
-export function createSegmentUploadJob(params: {
+export function createSegmentSource(params: {
   readonly segment: SealedSegmentDescriptor;
   readonly writer: VideoWriterSink;
   readonly inFlightReads: Set<Promise<unknown>> | null;
   readonly signal: AbortSignal;
-  readonly handler: VideoSegmentUploadHandler;
-  readonly record: SegmentOutcomeRecord | null;
-}): SegmentUploadJob {
-  const { segment, writer, inFlightReads, signal, handler, record } = params;
-  const key = `${String(segment.takeIndex)}:${String(segment.segmentIndex)}`;
+}): UploadSource {
+  const { segment, writer, inFlightReads, signal } = params;
   const read = async (
     startBytes: number,
     endBytes: number,
   ): Promise<Uint8Array> => {
     if (signal.aborted) {
       throw new VideoUploadCancelledError(
-        `video-segment-${key}`,
+        `video-segment-${String(segment.takeIndex)}:${String(segment.segmentIndex)}`,
         "video",
         "retired",
       );
@@ -361,7 +429,7 @@ export function createSegmentUploadJob(params: {
       inFlightReads?.delete(readPromise);
     }
   };
-  const upload = handler({
+  return {
     segment: {
       v: 1,
       take: segment.takeIndex,
@@ -374,7 +442,19 @@ export function createSegmentUploadJob(params: {
     },
     read,
     durable: writer.durable !== false,
-  });
+  };
+}
+
+export function createSegmentUploadJob(params: {
+  readonly source: UploadSource;
+  readonly inFlightReads: Set<Promise<unknown>> | null;
+  readonly signal: AbortSignal;
+  readonly handler: VideoSegmentUploadHandler;
+  readonly record: SegmentOutcomeRecord | null;
+}): SegmentUploadJob {
+  const { source, inFlightReads, signal, handler, record } = params;
+  const key = `${String(source.segment.take)}:${String(source.segment.segment)}`;
+  const upload = handler(source);
   let release: () => void = () => undefined;
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -387,7 +467,7 @@ export function createSegmentUploadJob(params: {
     upload,
     record,
     abortSignal: signal,
-    byteLength: segment.durableLenBytes,
+    byteLength: source.segment.bytes,
     release,
     steps: 0,
     stopped: false,
@@ -399,10 +479,12 @@ export function scheduleSegmentUploadStep(params: {
   readonly pacer: VideoUploadPacer;
   readonly isActive: () => boolean;
   readonly activeTasks: Set<UploadTaskHandle<void>>;
+  readonly onStep?: (job: SegmentUploadJob, step: SegmentStep) => void;
   readonly onSuccess: (key: string) => void;
   readonly onFailure: (job: SegmentUploadJob, err: unknown) => void;
 }): void {
-  const { job, pacer, isActive, activeTasks, onSuccess, onFailure } = params;
+  const { job, pacer, isActive, activeTasks, onStep, onSuccess, onFailure } =
+    params;
   const { key, abortSignal } = job;
   if (!isActive() || abortSignal.aborted) {
     return;
@@ -426,6 +508,9 @@ export function scheduleSegmentUploadStep(params: {
       try {
         outcome = await job.upload.step(signal);
       } catch (error) {
+        if (error instanceof VideoUploadFaultError && !signal.aborted) {
+          onStep?.(job, error);
+        }
         if (
           error instanceof VideoUploadFaultError &&
           error.fault.kind === "stop"
@@ -435,6 +520,7 @@ export function scheduleSegmentUploadStep(params: {
         }
         throw error;
       }
+      if (!signal.aborted) onStep?.(job, "more");
       if (outcome === "done") {
         written = job.record?.sent();
       } else {

@@ -3,6 +3,7 @@ import type {
   VideoCompleteResponse,
   VideoPartUrl,
   VideoPresignResponse,
+  VideoStatusResponse,
 } from "../../types/api.generated";
 import { withAbortTimeout } from "../../utils/abortTimeout";
 import type { ActiveVideoRungId } from "../keeper/videoKeeperJournal";
@@ -64,6 +65,7 @@ export type VideoTransport = {
     body: VideoCompleteBody,
     signal: AbortSignal,
   ): Promise<VideoCompleteResponse>;
+  status(signal: AbortSignal): Promise<VideoStatusResponse>;
 };
 
 export function guestVideoTransport(
@@ -74,28 +76,30 @@ export function guestVideoTransport(
 
   const control = async <T>(
     path: string,
-    body: VideoPresignBody | VideoCompleteBody,
+    body: VideoPresignBody | VideoCompleteBody | null,
     signal: AbortSignal,
   ): Promise<T> => {
     const auth = readAuth();
     if (!auth) throw new VideoAuthMissingError();
+    const headers = {
+      "X-Record-Participant": auth.participantId,
+      "X-Record-Lease": auth.lease,
+    };
     return withAbortTimeout(
       CONTROL_TIMEOUT_MS,
       "The host didn't answer the video upload.",
       async (timed) => {
         const res = await apiFetch(
           key,
-          { guest: `/video/segments/${path}` },
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "X-Record-Participant": auth.participantId,
-              "X-Record-Lease": auth.lease,
-            },
-            body: JSON.stringify(body),
-            signal: timed,
-          },
+          { guest: `/video/segments${path}` },
+          body
+            ? {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...headers },
+                body: JSON.stringify(body),
+                signal: timed,
+              }
+            : { headers, signal: timed },
         );
         return (await res.json()) as T;
       },
@@ -105,9 +109,10 @@ export function guestVideoTransport(
 
   return {
     presign: (body, signal) =>
-      control<VideoPresignResponse>("presign", body, signal),
+      control<VideoPresignResponse>("/presign", body, signal),
+    status: (signal) => control<VideoStatusResponse>("", null, signal),
     complete: (body, signal) =>
-      control<VideoCompleteResponse>("complete", body, signal),
+      control<VideoCompleteResponse>("/complete", body, signal),
     putPart: (part, bytes, timeoutMs, signal) =>
       withAbortTimeout(
         timeoutMs,

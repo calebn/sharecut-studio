@@ -97,6 +97,34 @@ describe("guestVideoTransport", () => {
     );
   });
 
+  it("gets the status with the lease headers and times out at 30 seconds", async () => {
+    const calls = stubFetch(() => json({ segments: [] }));
+    const transport = guestVideoTransport(TOKEN, auth);
+    expect(await transport.status(live())).toEqual({ segments: [] });
+    expect(calls.map((c) => [c.url, c.init.method ?? "GET"])).toEqual([
+      [`/api/rec/${TOKEN}/video/segments`, "GET"],
+    ]);
+    expect(calls[0]!.init.body).toBeUndefined();
+    expect(Object.fromEntries(new Headers(calls[0]!.init.headers))).toEqual({
+      "x-record-participant": "p_1",
+      "x-record-lease": "lease-hidden",
+    });
+    await expect(
+      guestVideoTransport(TOKEN, () => null).status(live()),
+    ).rejects.toBeInstanceOf(VideoAuthMissingError);
+
+    vi.useFakeTimers();
+    stubFetch(hang);
+    const settled: string[] = [];
+    void transport.status(live()).catch((err: Error) => {
+      settled.push(err.name);
+    });
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(settled).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toEqual(["TimeoutError"]);
+  });
+
   it("makes no request without a lease", async () => {
     const calls = stubFetch(() => json({}));
     const transport = guestVideoTransport(TOKEN, () => null);

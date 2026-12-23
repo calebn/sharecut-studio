@@ -1,3 +1,5 @@
+import type { GuestVideoUploader } from "../upload/videoSegmentUpload";
+import type { TrackedSegments } from "../useVideoSendQueue";
 import {
   acquireScreenWakeLock,
   defaultBrowserVideoAdapter,
@@ -5,6 +7,7 @@ import {
   type VideoPreflightBrowserAdapter,
   type VideoPreflightReport,
 } from "../videoPreflight";
+import type { VideoSendView } from "../videoSendStatus";
 import {
   type BrowserVideoCaptureFactories,
   type BrowserVideoCaptureSession,
@@ -37,8 +40,6 @@ import {
   type SegmentOutcomeRecord,
   type VideoKeeperStorageMode,
   type VideoRecoveryDescriptor,
-  type VideoSegmentUploadHandler,
-  type VideoSegmentUploadStats,
 } from "./videoKeeperWriterHelpers";
 import type {
   VideoSegmentRecoveryReport,
@@ -76,7 +77,8 @@ export type UseVideoKeeperCaptureOptions = {
   readonly writer?: VideoWriterSink;
   readonly opfsRoot?: FileSystemDirectoryHandle;
   readonly storageBackend?: VideoSegmentStorageBackend;
-  readonly uploadSegment?: VideoSegmentUploadHandler;
+  readonly uploader?: GuestVideoUploader;
+  readonly roomStopped?: boolean;
   readonly digestSha256?: VideoKeeperRuntimeDeps["digestSha256"];
   readonly audioClockSec?: () => number;
   readonly takeClockSec?: () => number;
@@ -99,7 +101,7 @@ export type UseVideoKeeperCaptureResult = {
   readonly status: VideoKeeperStatus | null;
   readonly storageMode: VideoKeeperStorageMode;
   readonly pacerSnapshot: UploadPacerSnapshot | null;
-  readonly uploadStats: VideoSegmentUploadStats;
+  readonly send: VideoSendView | null;
   readonly audioUploadActive: boolean;
   readonly error: string | null;
   readonly runPreflight: () => Promise<VideoPreflightReport | null>;
@@ -488,6 +490,10 @@ export async function executeHookStartRecording(params: {
   readonly mediaStream: MediaStreamLike | null;
   readonly captureFactories?: BrowserVideoCaptureFactories;
   readonly uploadSignal: AbortSignal;
+  readonly trackSegments: (
+    takeIndex: number,
+    durable: boolean,
+  ) => TrackedSegments;
   readonly isCurrentStart: () => boolean;
   readonly ensureOwnedOpfsWriter: () => Promise<OwnedOpfsWriter | null>;
   readonly getOrCreateFallbackWriter: () => VideoWriterSink;
@@ -552,6 +558,10 @@ export async function executeHookStartRecording(params: {
         ? createSegmentRecordKeeper(ownedEntry.records, takeIndex)
         : null;
 
+    const tracked = params.trackSegments(
+      takeIndex,
+      resolvedWriter.durable !== false,
+    );
     const activeRuntime = createConfiguredKeeperRuntime({
       cameraId: params.cameraId,
       takeIndex,
@@ -570,8 +580,14 @@ export async function executeHookStartRecording(params: {
       pacer: params.pacer,
       peer: params.peer,
       channel: params.channel,
-      onSegmentOpened: records?.opened,
-      onStopped: records?.close,
+      onSegmentOpened: (segment) => {
+        records?.opened(segment);
+        tracked.opened(segment.segmentIndex);
+      },
+      onStopped: () => {
+        records?.close();
+        tracked.stopped();
+      },
       onSegmentSealed: (segment) => {
         const record = records?.sealed(segment) ?? null;
         const progress = takeProgressRef.current;

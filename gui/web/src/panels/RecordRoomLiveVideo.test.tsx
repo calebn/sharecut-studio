@@ -19,6 +19,7 @@ import {
 import { expectNoA11yViolations } from "../test/a11y";
 import { createFakeSyncOpfs } from "../test/fakeSyncOpfs";
 import { fmp4Fragment, fmp4Init } from "../test/fmp4Boxes";
+import { testUploader } from "../test/videoSend";
 import { RecordRoomLiveVideo } from "./RecordRoomLiveVideo";
 
 const recordingBytes = concatBytes(
@@ -342,7 +343,9 @@ describe("RecordRoomLiveVideo", () => {
     const back1 = concatBytes(header, backHead);
     const segment1 = concatBytes(back1, backTail);
     const saved = (bytes: number, sealed: number, verb = "Capturing") =>
-      new RegExp(`${verb} 1080p30 · ${bytes} B saved · ${sealed} sealed`);
+      new RegExp(
+        `${verb} 1080p30 · ${bytes} B on this device · ${sealed} sealed`,
+      );
 
     const captureFactories: BrowserVideoCaptureFactories = {
       isMediaRecorderTypeSupported: (mime) => mime === "video/mp4",
@@ -399,7 +402,9 @@ describe("RecordRoomLiveVideo", () => {
     await waitFor(() => expect(startedStreams).toEqual([front.stream]));
     expect(await screen.findByText("Audio upload priority")).toBeTruthy();
     expect(
-      await screen.findByText(/Capturing 1080p30 · 0 B saved · 0 sealed/),
+      await screen.findByText(
+        /Capturing 1080p30 · 0 B on this device · 0 sealed/,
+      ),
     ).toBeTruthy();
 
     // Emit a live 2s K3 fragment on front camera before switching mid-take.
@@ -590,6 +595,7 @@ describe("RecordRoomLiveVideo", () => {
     });
 
     const uploadSegment: VideoSegmentUploadHandler = ({ segment, read }) => ({
+      storedBytes: () => 0,
       step: async () => {
         startsSec.push(segment.startSec);
         const bytes = await read(0, recordingBytes.length);
@@ -611,7 +617,7 @@ describe("RecordRoomLiveVideo", () => {
         preflightAdapter={adapter}
         captureFactories={captureFactories}
         storageBackend={storage}
-        uploadSegment={uploadSegment}
+        uploader={testUploader(uploadSegment, { wakeKey: "lease" })}
       />,
     );
 
@@ -632,12 +638,12 @@ describe("RecordRoomLiveVideo", () => {
         preflightAdapter={adapter}
         captureFactories={captureFactories}
         storageBackend={storage}
-        uploadSegment={uploadSegment}
+        uploader={testUploader(uploadSegment, { wakeKey: "lease" })}
       />,
     );
 
     expect(
-      await screen.findByText(/Video uploads: 0 uploaded · 1 queued/),
+      await screen.findByText("Your video sends after your audio."),
     ).toBeTruthy();
     expect(uploadedBytes).toHaveLength(0);
 
@@ -652,25 +658,23 @@ describe("RecordRoomLiveVideo", () => {
         preflightAdapter={adapter}
         captureFactories={captureFactories}
         storageBackend={storage}
-        uploadSegment={uploadSegment}
+        uploader={testUploader(uploadSegment, { wakeKey: "lease" })}
       />,
     );
 
     expect(
       await screen.findByRole(
         "button",
-        { name: "Retry video uploads" },
+        { name: "Try again" },
         { timeout: 5000 },
       ),
     ).toBeTruthy();
-    expect(await screen.findByText("Segment upload error")).toBeTruthy();
+    expect(screen.queryByText("Segment upload error")).toBeNull();
 
     failUpload = false;
-    await user.click(
-      screen.getByRole("button", { name: "Retry video uploads" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Try again" }));
 
-    expect(await screen.findByText(/Video uploads: 1 uploaded/)).toBeTruthy();
+    expect(await screen.findByText("Your video has been sent.")).toBeTruthy();
     expect(uploadedBytes).toEqual([recordingBytes]);
     expect(Math.min(...startsSec)).toBeGreaterThanOrEqual(30);
     expect(Math.max(...startsSec)).toBeLessThan(60);
@@ -1037,12 +1041,13 @@ describe("RecordRoomLiveVideo", () => {
         })}
         captureFactories={captureFactories}
         storageBackend={createCrashableVideoStorage()}
-        uploadSegment={({ segment }) => ({
+        uploader={testUploader(({ segment }) => ({
+          storedBytes: () => 0,
           step: async () => {
             startsSec.push(segment.startSec);
             return "done";
           },
-        })}
+        }))}
       />
     );
     const { rerender, unmount } = render(view("recording"));
@@ -1106,12 +1111,13 @@ describe("RecordRoomLiveVideo", () => {
         preflightAdapter={preflightAdapter}
         captureFactories={captureFactories}
         storageBackend={storage}
-        uploadSegment={() => ({
+        uploader={testUploader(() => ({
+          storedBytes: () => 0,
           step: (signal) => {
             signals.push(signal);
             return new Promise<never>(() => undefined);
           },
-        })}
+        }))}
       />
     );
     const { rerender, unmount } = render(view("recording", "p_g1"));
@@ -1177,7 +1183,7 @@ describe("RecordRoomLiveVideo", () => {
         captureFactories={captureFactories}
         opfsRoot={fs.root}
         keepSegmentRecords={keep}
-        uploadSegment={() => ({ step: sealed })}
+        uploader={testUploader(() => ({ step: sealed, storedBytes: () => 0 }))}
       />
     );
     const { rerender, unmount } = render(view("recording"));

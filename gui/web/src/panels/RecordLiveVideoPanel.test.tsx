@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { VideoPreflightReport } from "../record";
+import { NO_VIDEO_SEND, type VideoPreflightReport } from "../record";
 import type {
   GuestVideoPreflightInput,
   LiveVideoParticipantInput,
@@ -240,7 +240,7 @@ describe("RecordLiveVideoPanel", () => {
         "Device video codec is unsupported; audio recording continues unaffected.",
       ),
     ).toBeTruthy();
-    expect(screen.getByText("Saved on this device")).toBeTruthy();
+    expect(screen.getByText("On this device")).toBeTruthy();
     expect(
       screen.getByText(
         /3\.0 MiB on device · 2\.0 MiB pending upload · 1 landed · 1 reclaimable/,
@@ -394,7 +394,7 @@ describe("RecordLiveVideoPanel", () => {
     expect(screen.getByText("Screen awake")).toBeTruthy();
     expect(screen.getByText("Audio upload priority")).toBeTruthy();
     expect(
-      screen.getByText("Capturing 1080p30 · 0 B saved · 0 sealed"),
+      screen.getByText("Capturing 1080p30 · 0 B on this device · 0 sealed"),
     ).toBeTruthy();
     expect(
       screen.getByText("Browser video recovery is reduced to ~4s segments."),
@@ -447,7 +447,7 @@ describe("RecordLiveVideoPanel", () => {
     );
 
     expect(screen.getByText(/2\.0 MiB/)).toBeTruthy();
-    expect(screen.queryByText(/MiB saved/)).toBeNull();
+    expect(screen.queryByText(/MiB on this device/)).toBeNull();
   });
 
   it("does not title a memory-held backlog as saved on this device", () => {
@@ -463,7 +463,21 @@ describe("RecordLiveVideoPanel", () => {
           tier: "K2",
           badge: null,
           storageMode: "memory",
-          status: null,
+          status: {
+            phase: "stopped",
+            tier: "K2",
+            rung: "1080p30",
+            reducedRecoveryBadge: false,
+            videoStopped: false,
+            segmentIndex: 1,
+            durableLenBytes: 0,
+            totalDurableBytes: 1_048_576,
+            pendingBytes: 0,
+            pausedReason: null,
+            wakeLockHeld: false,
+            storagePersisted: false,
+            notices: [],
+          },
           pacerSnapshot: null,
           audioUploadActive: false,
           error: null,
@@ -474,7 +488,7 @@ describe("RecordLiveVideoPanel", () => {
     expect(
       screen.getByRole("region", { name: "Held on this page only" }),
     ).toBeTruthy();
-    expect(screen.queryByText("Saved on this device")).toBeNull();
+    expect(screen.queryByText("On this device")).toBeNull();
     expect(screen.queryByText(/on device/)).toBeNull();
   });
 
@@ -512,7 +526,7 @@ describe("RecordLiveVideoPanel", () => {
     );
 
     expect(
-      screen.getByText("Capturing 4k30 · 2.0 MiB saved · 1 sealed"),
+      screen.getByText("Capturing 4k30 · 2.0 MiB on this device · 1 sealed"),
     ).toBeTruthy();
     await expectNoA11yViolations(container);
 
@@ -549,7 +563,7 @@ describe("RecordLiveVideoPanel", () => {
     );
 
     expect(
-      screen.getByText("Captured 720p30 · 1.5 MiB saved · 2 sealed"),
+      screen.getByText("Captured 720p30 · 1.5 MiB on this device · 2 sealed"),
     ).toBeTruthy();
     await expectNoA11yViolations(container);
 
@@ -588,7 +602,7 @@ describe("RecordLiveVideoPanel", () => {
     expect(screen.queryByText(/Capturing audio-only/i)).toBeNull();
   });
 
-  it("renders durable backup pill, video upload stats, and accessible retry action", async () => {
+  it("renders durable backup pill, held video, and an accessible retry action", async () => {
     const user = userEvent.setup();
     const onRetryUploads = vi.fn();
 
@@ -619,10 +633,11 @@ describe("RecordLiveVideoPanel", () => {
           },
           storageMode: "opfs",
           pacerSnapshot: null,
-          uploadStats: {
-            uploadedCount: 1,
-            failedCount: 1,
-            lastUploadError: "Network timeout",
+          sendSummary: {
+            ...NO_VIDEO_SEND,
+            phase: "held",
+            reason: "other",
+            unsentCount: 1,
           },
           audioUploadActive: false,
           error: null,
@@ -632,14 +647,9 @@ describe("RecordLiveVideoPanel", () => {
     );
 
     expect(screen.getByText("Durable backup")).toBeTruthy();
-    expect(
-      screen.getByText("Video uploads: 1 uploaded · 1 failed"),
-    ).toBeTruthy();
-    expect(screen.getByText("Network timeout")).toBeTruthy();
+    expect(screen.getByText(/Some video hasn't been sent yet/)).toBeTruthy();
 
-    await user.click(
-      screen.getByRole("button", { name: "Retry video uploads" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetryUploads).toHaveBeenCalledTimes(1);
     await expectNoA11yViolations(container);
   });

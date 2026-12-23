@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useModels } from "../models";
 import {
   type BrowserVideoCaptureFactories,
@@ -6,9 +12,11 @@ import {
   cameraGrantFailed,
   canRecordLocalRoomVideo,
   defaultBrowserVideoAdapter,
+  type GuestVideoUploader,
   type LiveVideoSendCaps,
   type LocalLiveVideoMode,
   mapRoomToLiveVideo,
+  parkedVideoSend,
   prefersReducedMotionNow,
   type RecordSnapshot,
   recordingClockMs,
@@ -19,8 +27,9 @@ import {
   type VideoPreflightBrowserAdapter,
   type VideoPreflightReport,
   type VideoSegmentStorageBackend,
-  type VideoSegmentUploadHandler,
+  type VideoSendSummary,
   type VideoWriterSink,
+  videoSendSummary,
 } from "../record";
 import type { ViewerWidth } from "../system/roomViewModel";
 import { RecordLiveVideoPanel } from "./RecordLiveVideoPanel";
@@ -49,8 +58,11 @@ export type RecordRoomLiveVideoProps = {
   readonly videoWriter?: VideoWriterSink;
   readonly opfsRoot?: FileSystemDirectoryHandle;
   readonly storageBackend?: VideoSegmentStorageBackend;
-  readonly uploadSegment?: VideoSegmentUploadHandler;
+  readonly uploader?: GuestVideoUploader;
+  readonly onSendSummary?: (summary: VideoSendSummary) => void;
 };
+
+const PACER_OPTIONS = { preemptActiveVideo: true } as const;
 
 type RecordRoomLiveVideoActiveProps = RecordRoomLiveVideoProps & {
   readonly snapshot: RecordSnapshot;
@@ -76,7 +88,8 @@ function RecordRoomLiveVideoActive({
   videoWriter,
   opfsRoot,
   storageBackend,
-  uploadSegment,
+  uploader = null,
+  onSendSummary,
   keepSegmentRecords = false,
 }: RecordRoomLiveVideoActiveProps) {
   const [preferredDeviceId, setPreferredDeviceId] = useState("");
@@ -142,11 +155,34 @@ function RecordRoomLiveVideoActive({
     writer: videoWriter,
     opfsRoot,
     storageBackend,
-    uploadSegment,
+    uploader,
+    roomStopped: snapshot.state === "stopped",
+    pacerOptions: PACER_OPTIONS,
     mediaStream: cameraStream,
     captureFactories,
     takeClockSec,
   });
+
+  const sendSummary = videoSendSummary(
+    keeper.send,
+    keeper.pacerSnapshot?.videoPausedReason ?? null,
+  );
+  const sendReportRef = useRef({ summary: sendSummary, onSendSummary });
+  const { phase, reason, sentBytes, totalBytes, unsentCount, pageOnly } =
+    sendSummary;
+  useLayoutEffect(() => {
+    sendReportRef.current = { summary: sendSummary, onSendSummary };
+  });
+  useLayoutEffect(() => {
+    sendReportRef.current.onSendSummary?.(sendReportRef.current.summary);
+  }, [phase, reason, sentBytes, totalBytes, unsentCount, pageOnly]);
+  useLayoutEffect(
+    () => () => {
+      const { summary, onSendSummary: report } = sendReportRef.current;
+      report?.(parkedVideoSend(summary));
+    },
+    [],
+  );
 
   const mountedRef = useRef(true);
   const adapterRef = useRef(preflightAdapter);
@@ -361,7 +397,7 @@ function RecordRoomLiveVideoActive({
         status: keeper.status,
         storageMode: keeper.storageMode,
         pacerSnapshot: keeper.pacerSnapshot,
-        uploadStats: keeper.uploadStats,
+        sendSummary,
         audioUploadActive: keeper.audioUploadActive,
         error: keeper.error ?? lifecycleError,
         onRequestPersist: handleRequestPersist,

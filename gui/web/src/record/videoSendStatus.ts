@@ -1,0 +1,175 @@
+import type { RoomPhase } from "../system/roomPhase";
+import type { SendEntry } from "./keeper/videoSendQueue";
+import type { VideoPausedReason } from "./keeper/videoUploadPacer";
+
+export type VideoSendPhase =
+  | "none"
+  | "checking"
+  | "waiting"
+  | "sending"
+  | "held"
+  | "stopped"
+  | "sent";
+
+export type VideoSendSummary = {
+  readonly phase: VideoSendPhase;
+  readonly reason:
+    | "audio"
+    | "offline"
+    | "no_bucket"
+    | "other"
+    | "discarded"
+    | "gone"
+    | null;
+  readonly totalBytes: number;
+  readonly sentBytes: number;
+  readonly percent: number;
+  readonly unsentCount: number;
+  readonly pageOnly: boolean;
+};
+
+export type VideoSendView = {
+  readonly entries: readonly SendEntry[];
+  readonly checking: boolean;
+};
+
+export const NO_VIDEO_SEND: VideoSendSummary = {
+  phase: "none",
+  reason: null,
+  totalBytes: 0,
+  sentBytes: 0,
+  percent: 0,
+  unsentCount: 0,
+  pageOnly: false,
+};
+
+const isDiscarded = (entry: SendEntry): boolean =>
+  entry.state === "stopped" &&
+  (entry.code === "discarded" || entry.code === "take_discarded");
+
+function phaseOf(
+  { entries, checking }: VideoSendView,
+  paused: VideoPausedReason | null,
+): Pick<VideoSendSummary, "phase" | "reason"> {
+  const has = (state: SendEntry["state"]) =>
+    entries.some((entry) => entry.state === state);
+  if (checking) return { phase: "checking", reason: null };
+  if (has("queued")) {
+    if (paused === "offline") return { phase: "waiting", reason: "offline" };
+    if (paused === "high_priority_active") {
+      return { phase: "waiting", reason: "audio" };
+    }
+  }
+  if (has("queued") || has("open")) return { phase: "sending", reason: null };
+  if (has("held")) {
+    const noBucket = entries.some(
+      (entry) => entry.state === "held" && entry.reason === "no_bucket",
+    );
+    return { phase: "held", reason: noBucket ? "no_bucket" : "other" };
+  }
+  if (has("stopped")) {
+    const discarded = entries.every(
+      (entry) => entry.state !== "stopped" || isDiscarded(entry),
+    );
+    return { phase: "stopped", reason: discarded ? "discarded" : null };
+  }
+  return { phase: has("sent") ? "sent" : "none", reason: null };
+}
+
+export function videoSendSummary(
+  view: VideoSendView | null,
+  paused: VideoPausedReason | null,
+): VideoSendSummary {
+  if (!view) return NO_VIDEO_SEND;
+  let totalBytes = 0;
+  let sentBytes = 0;
+  let unsentCount = 0;
+  let pageOnly = false;
+  for (const entry of view.entries) {
+    if (entry.state === "sent") {
+      totalBytes += entry.bytes;
+      sentBytes += entry.bytes;
+      continue;
+    }
+    if (entry.state === "queued" || entry.state === "held") {
+      totalBytes += entry.bytes;
+      sentBytes += entry.storedBytes;
+    }
+    if (isDiscarded(entry)) continue;
+    unsentCount += 1;
+    pageOnly ||= !entry.durable;
+  }
+  const percent =
+    totalBytes > 0
+      ? Math.min(99, Math.floor((sentBytes * 100) / totalBytes))
+      : 0;
+  return {
+    ...phaseOf(view, paused),
+    totalBytes,
+    sentBytes,
+    percent,
+    unsentCount,
+    pageOnly,
+  };
+}
+
+export function parkedVideoSend(summary: VideoSendSummary): VideoSendSummary {
+  if (summary.phase === "checking") return summary;
+  if (summary.pageOnly) return { ...summary, phase: "held", reason: "gone" };
+  if (summary.phase === "waiting" || summary.phase === "sending") {
+    return { ...summary, phase: "held", reason: null };
+  }
+  return summary;
+}
+
+export function videoAllowsClose({ phase, reason }: VideoSendSummary): boolean {
+  return (
+    phase === "none" ||
+    phase === "sent" ||
+    (phase === "stopped" && reason === "discarded")
+  );
+}
+
+export function videoRoomPhase(
+  phase: RoomPhase,
+  summary: VideoSendSummary,
+): RoomPhase {
+  if (phase.kind !== "saved" || videoAllowsClose(summary)) return phase;
+  if (summary.phase === "sending" || summary.phase === "waiting") {
+    return {
+      kind: "saving",
+      savedPeople: 0,
+      totalPeople: 1,
+      percent: summary.percent,
+    };
+  }
+  return { kind: "recording-ended" };
+}
+
+export function asksBeforeLeave(summary: VideoSendSummary): boolean {
+  if (summary.reason === "gone") return false;
+  return (
+    summary.phase === "sending" ||
+    summary.phase === "waiting" ||
+    summary.pageOnly
+  );
+}
+
+const CLOSE_PAGE = "You can close this page.";
+
+export function videoCover<T extends { readonly children?: unknown }>(
+  cover: T,
+  summary: VideoSendSummary,
+  host: string,
+  audioSaved: boolean,
+): T {
+  if (videoAllowsClose(summary)) return cover;
+  const text = typeof cover.children === "string" ? cover.children : "";
+  const rest = text.replace(CLOSE_PAGE, "").trim();
+  if (summary.unsentCount === 0) return { ...cover, children: rest };
+  const video = summary.pageOnly
+    ? "Some of your video wasn't sent and is gone."
+    : "Some of your video is still on this device and hasn't been sent.";
+  const lead = audioSaved ? `Your audio is saved to ${host}'s project.` : rest;
+  return { ...cover, children: lead ? `${lead} ${video}` : video };
+}
