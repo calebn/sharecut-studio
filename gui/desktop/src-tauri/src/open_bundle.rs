@@ -269,10 +269,13 @@ window.dispatchEvent(new CustomEvent('{OPEN_BUNDLE_EVENT}',{{detail:i}}))}})\
     )
 }
 
-/// Received files between the OS and the engine page, each taken once.
+/// Received files between the OS and the engine page. A file the page was given is offered
+/// again after the page loads anew (a reload, an engine restart) until its inbox copy is gone:
+/// the page deletes that copy once it hands the file to an import sheet or refuses it for good.
 #[derive(Debug, Default)]
 pub struct BundleSlot {
     pending: Vec<InboxItem>,
+    delivered: Vec<InboxItem>,
     page_ready: bool,
 }
 
@@ -280,25 +283,48 @@ impl BundleSlot {
     /// True when the page is loaded and the caller should push `item` now; otherwise it is kept.
     pub fn offer(&mut self, item: InboxItem) -> bool {
         if self.page_ready {
+            keep_bounded(&mut self.delivered, item);
             return true;
         }
-        if self.pending.len() == MAX_PENDING {
-            self.pending.remove(0);
-        }
-        self.pending.push(item);
+        keep_bounded(&mut self.pending, item);
         false
     }
 
-    /// The engine page just loaded: hands over what waited, oldest first, and marks the page ready.
-    pub fn take_for_navigation(&mut self) -> Vec<InboxItem> {
+    /// The engine page just loaded: hands over, oldest first, the files an earlier page was given
+    /// whose inbox copy `in_inbox` still finds, then what waited, and marks the page ready. A
+    /// second call for the same load hands over nothing.
+    pub fn take_for_navigation(&mut self, in_inbox: impl Fn(&InboxItem) -> bool) -> Vec<InboxItem> {
+        if self.page_ready {
+            return Vec::new();
+        }
         self.page_ready = true;
-        std::mem::take(&mut self.pending)
+        let mut items: Vec<InboxItem> = std::mem::take(&mut self.delivered)
+            .into_iter()
+            .filter(|item| in_inbox(item))
+            .collect();
+        for item in std::mem::take(&mut self.pending) {
+            keep_bounded(&mut items, item);
+        }
+        self.delivered = items.clone();
+        items
     }
 
     /// The engine page is going away (a new load or an engine restart); later offers wait again.
     pub fn reset(&mut self) {
         self.page_ready = false;
     }
+}
+
+fn keep_bounded(items: &mut Vec<InboxItem>, item: InboxItem) {
+    if items.len() == MAX_PENDING {
+        items.remove(0);
+    }
+    items.push(item);
+}
+
+/// Whether the inbox copy of `item` is still there: its id folder, not a symlink.
+pub fn in_inbox(inbox_dir: &Path, item: &InboxItem) -> bool {
+    fs::symlink_metadata(inbox_dir.join(&item.id)).is_ok_and(|meta| meta.is_dir())
 }
 
 #[cfg(test)]
@@ -687,23 +713,23 @@ mod tests {
         assert!(!slot.offer(item("a.zip")));
         assert!(!slot.offer(item("b.zip")));
         let names: Vec<_> = slot
-            .take_for_navigation()
+            .take_for_navigation(|_| true)
             .into_iter()
             .map(|i| i.name)
             .collect();
         assert_eq!(names, ["a.zip", "b.zip"]);
-        assert!(slot.take_for_navigation().is_empty());
+        assert!(slot.take_for_navigation(|_| true).is_empty());
     }
 
     #[test]
     fn slot_pushes_directly_while_the_page_is_ready_and_waits_again_after_reset() {
         let mut slot = BundleSlot::default();
-        slot.take_for_navigation();
+        slot.take_for_navigation(|_| false);
         assert!(slot.offer(item("a.zip")));
-        assert!(slot.take_for_navigation().is_empty());
+        assert!(slot.take_for_navigation(|_| false).is_empty());
         slot.reset();
         assert!(!slot.offer(item("c.zip")));
-        assert_eq!(slot.take_for_navigation(), vec![item("c.zip")]);
+        assert_eq!(slot.take_for_navigation(|_| false), vec![item("c.zip")]);
     }
 
     #[test]
@@ -713,11 +739,62 @@ mod tests {
             slot.offer(item(&format!("{index}.zip")));
         }
         let names: Vec<_> = slot
-            .take_for_navigation()
+            .take_for_navigation(|_| true)
             .into_iter()
             .map(|i| i.name)
             .collect();
         assert_eq!(names.len(), MAX_PENDING);
         assert_eq!(names[0], "2.zip");
+    }
+
+    #[test]
+    fn a_reload_offers_again_a_delivered_file_whose_inbox_copy_is_still_there() {
+        let mut slot = BundleSlot::default();
+        assert!(!slot.offer(item("held.zip")));
+        assert_eq!(slot.take_for_navigation(|_| true), vec![item("held.zip")]);
+        assert!(slot.offer(item("live.zip")));
+        slot.reset();
+        assert!(!slot.offer(item("late.zip")));
+        let kept = |i: &InboxItem| i.name != "live.zip";
+        let names: Vec<_> = slot
+            .take_for_navigation(kept)
+            .into_iter()
+            .map(|i| i.name)
+            .collect();
+        assert_eq!(names, ["held.zip", "late.zip"]);
+        slot.reset();
+        assert_eq!(
+            slot.take_for_navigation(|i| i.name == "late.zip"),
+            vec![item("late.zip")]
+        );
+        slot.reset();
+        assert!(slot.take_for_navigation(|_| false).is_empty());
+    }
+
+    #[test]
+    fn the_delivered_list_keeps_only_the_newest_bounded_number() {
+        let mut slot = BundleSlot::default();
+        slot.take_for_navigation(|_| true);
+        for index in 0..MAX_PENDING + 2 {
+            assert!(slot.offer(item(&format!("{index}.zip"))));
+        }
+        slot.reset();
+        let names: Vec<_> = slot
+            .take_for_navigation(|_| true)
+            .into_iter()
+            .map(|i| i.name)
+            .collect();
+        assert_eq!(names.len(), MAX_PENDING);
+        assert_eq!(names[0], "2.zip");
+    }
+
+    #[test]
+    fn in_inbox_finds_the_id_folder_and_not_a_missing_one() {
+        let dir = Dir::new("in-inbox");
+        let src = dir.file("in/a.zip", b"x");
+        let copied = copy_to_inbox(&src, &dir.inbox(), 1024).unwrap();
+        assert!(in_inbox(&dir.inbox(), &copied));
+        fs::remove_dir_all(dir.inbox().join(&copied.id)).unwrap();
+        assert!(!in_inbox(&dir.inbox(), &copied));
     }
 }
