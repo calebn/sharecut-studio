@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -21,6 +22,15 @@ MsgType = Literal[
     "error",
     "limit",
 ]
+
+
+class VideoBudget(StrEnum):
+    """How much of the month review video has left, in the ``video`` field of the relay's
+    ``register`` ack and ``limit`` frame. Absent or empty means enough.
+    """
+
+    LOW = "low"
+    SPENT = "spent"
 
 
 def new_id() -> str:

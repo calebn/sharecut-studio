@@ -9,7 +9,9 @@ import stat
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 
 import httpx
 import pytest
@@ -31,6 +33,7 @@ from podcast_mcp.services.collaboration.tunnel_failure import (
     TunnelFailure,
 )
 from podcast_mcp.services.collaboration.tunnel_status import TunnelPhase
+from podcast_mcp.util.proxy_paths import VIDEO_SPENT_HEADER
 from podcast_mcp.util.relay_protocol.enroll import MAX_POW_BITS, EnrollProof
 from podcast_mcp.util.relay_protocol.lease import peek_lease, public_key_bytes
 from podcast_relay import policy as policy_module
@@ -877,7 +880,7 @@ def test_a_host_over_the_share_cap_stays_connected_and_reads_limited(
     async def scenario() -> dict:
         task = asyncio.create_task(client.run())
         try:
-            await until(lambda: client._tracker.status.limit == "shares")
+            await until(lambda: client._tracker.status.limits.kind == "shares")
             held = capped_relay.app.state.relay.tunnels[INSTALL].share_tokens
             assert len(held) == 1
             return client._tracker.status.to_record()
@@ -889,6 +892,85 @@ def test_a_host_over_the_share_cap_stays_connected_and_reads_limited(
 
     assert (record["state"], record["limit"], record["share_count"]) == ("limited", "shares", 1)
     assert record["reason"] is None
+
+
+class _EchoVideoMark(BaseHTTPRequestHandler):
+    """A stand-in for the app that answers with the mark it was sent."""
+
+    def do_GET(self) -> None:
+        body = (self.headers.get(VIDEO_SPENT_HEADER) or "none").encode()
+        self.send_response(200)
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+def test_guest_requests_are_marked_while_the_month_of_video_is_spent(relay, project, store) -> None:
+    token = mint_record_link(project)
+    state = relay.app.state.relay
+    app = ThreadingHTTPServer(("127.0.0.1", 0), _EchoVideoMark)
+    Thread(target=app.serve_forever, daemon=True).start()
+    client = _client(relay, project, store)
+    client._cfg = replace(client._cfg, local_gui_url=f"http://127.0.0.1:{app.server_port}")
+    url = f"{relay.ws_base.replace('ws://', 'http://')}/rec/{token}/x"
+
+    async def scenario() -> list[str]:
+        task = asyncio.create_task(client.run())
+        seen = []
+        try:
+            await until(lambda: state.tunnel_for_token(token) is not None)
+            async with httpx.AsyncClient() as guest:
+
+                async def mark() -> str:
+                    return (await guest.get(url, headers={VIDEO_SPENT_HEADER: "guest"})).text
+
+                seen.append(await mark())
+                state.meter.ledger.add(f"install:{INSTALL}", 11 * 10**9)
+                await mark()
+                await until(lambda: client._tracker.status.limits.video == "spent")
+                seen.append(await mark())
+                state.meter.ledger.clock = lambda: 4_000_000_000.0
+                await mark()
+                await until(lambda: client._tracker.status.limits.video is None)
+                seen.append(await mark())
+            return seen
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    try:
+        assert asyncio.run(scenario()) == ["none", "1", "none"]
+    finally:
+        app.shutdown()
+        app.server_close()
+
+
+def test_the_host_hears_about_the_month_of_video_and_again_after_a_restart(
+    relay, project, store
+) -> None:
+    mint_record_link(project)
+    ledger = relay.app.state.relay.meter.ledger
+
+    async def budget_after(used: int) -> tuple[str, str | None]:
+        """What a host that starts now is told, once the month stands at ``used`` bytes."""
+        ledger.add(f"install:{INSTALL}", used - ledger.used(f"install:{INSTALL}"))
+        client = _client(relay, project, store)
+        task = asyncio.create_task(client.run())
+        try:
+            await until(lambda: client._tracker.status.phase.value == "connected")
+            status = client._tracker.status
+            return status.state.value, status.limits.video
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    async def scenario() -> list[tuple[str, str | None]]:
+        return [await budget_after(gb * 10**9) for gb in (7, 9, 11)]
+
+    assert asyncio.run(scenario()) == [("online", None), ("online", "low"), ("online", "spent")]
 
 
 def test_the_host_reads_limited_when_the_month_runs_out_and_clears_with_it(
@@ -907,12 +989,12 @@ def test_the_host_reads_limited_when_the_month_runs_out_and_clears_with_it(
             session = state.tunnels[INSTALL]
             state.meter.ledger.add(f"install:{INSTALL}", 10**12)
             await state.notify_limit(session)
-            await until(lambda: client._tracker.status.limit == "bandwidth")
-            seen.append(client._tracker.status.limit)
+            await until(lambda: client._tracker.status.limits.kind == "bandwidth")
+            seen.append(client._tracker.status.limits.kind)
             state.meter.ledger.clock = lambda: 4_000_000_000.0
             await state.notify_limit(session)
-            await until(lambda: client._tracker.status.limit is None)
-            seen.append(client._tracker.status.limit)
+            await until(lambda: client._tracker.status.limits.kind is None)
+            seen.append(client._tracker.status.limits.kind)
             return seen
         finally:
             task.cancel()

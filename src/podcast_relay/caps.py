@@ -11,6 +11,10 @@ Bytes are counted in both directions as they cross the tunnel (guest request bod
 text going to the host, response chunks and websocket text coming back). A ``ByteBucket`` per
 host connection and one for the whole relay pace the responses, so a farm of identities shares
 the relay's ceiling instead of taking all of it.
+
+Review video shares the monthly bytes with sound and could use them all, so the relay tells the
+host when to stop sending it (``SessionMeter.video_budget``): the last half of the month is kept
+for sound and everything else.
 """
 
 from __future__ import annotations
@@ -23,9 +27,12 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from podcast_mcp import settings
+from podcast_mcp.util.relay_protocol.protocol import VideoBudget
 from podcast_relay.usage import UsageLedger
 
 MIN_BURST_BYTES = 256 * 1024
+# The host is warned once this much of video's part of the month is used.
+VIDEO_LOW_AT = 0.8
 
 
 class Tier(StrEnum):
@@ -49,6 +56,8 @@ class CapsConfig:
     session_bytes_per_sec: int
     global_bytes_per_sec: int
     idle_sec: float
+    # The part of each monthly allowance video may not use; 0 lets video use all of it.
+    sound_reserve: float
 
 
 def _count(name: str, default: int) -> int:
@@ -71,6 +80,7 @@ def load_caps_config() -> CapsConfig:
         session_bytes_per_sec=_count("PODCAST_RELAY_SESSION_BYTES_PER_SEC", 4 * 1024 * 1024),
         global_bytes_per_sec=_count("PODCAST_RELAY_GLOBAL_BYTES_PER_SEC", 64 * 1024 * 1024),
         idle_sec=max(0.0, settings.number("PODCAST_RELAY_IDLE_SEC", 120)),
+        sound_reserve=min(100, _count("PODCAST_RELAY_SOUND_RESERVE_PERCENT", 50)) / 100,
     )
 
 
@@ -106,10 +116,31 @@ class SessionMeter:
     session_bucket: ByteBucket | None
     global_bucket: ByteBucket | None
     idle_sec: float
+    sound_reserve: float = 0.0
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 
     def exhausted(self) -> bool:
         return any(cap > 0 and self.ledger.used(key) >= cap for key, cap in self.budgets)
+
+    def video_budget(self) -> VideoBudget | None:
+        """How near this host is to the point where its review video pauses, by all bytes used.
+
+        Counting every byte, not only video, is what keeps the reserve whole: sound already sent
+        leaves video less, never the other way round.
+        """
+        if not self.sound_reserve:
+            return None
+        used = max(
+            (
+                self.ledger.used(key) / (cap * (1 - self.sound_reserve) or 1)
+                for key, cap in self.budgets
+                if cap > 0
+            ),
+            default=0.0,
+        )
+        if used >= 1:
+            return VideoBudget.SPENT
+        return VideoBudget.LOW if used >= VIDEO_LOW_AT else None
 
     def charge(self, nbytes: int) -> None:
         for key, _cap in self.budgets:
@@ -163,4 +194,5 @@ class RelayMeter:
             session_bucket=ByteBucket(rate) if rate else None,
             global_bucket=self._global_bucket,
             idle_sec=cfg.idle_sec,
+            sound_reserve=cfg.sound_reserve,
         )

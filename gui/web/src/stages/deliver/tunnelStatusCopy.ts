@@ -1,4 +1,8 @@
-import type { TunnelLimit, TunnelStatus } from "../../types/tunnel";
+import type {
+  TunnelLimit,
+  TunnelStatus,
+  VideoBudget,
+} from "../../types/tunnel";
 
 export const ONLINE_SHARING_GUIDE_URL =
   "https://github.com/calebn/sharecut-studio/blob/main/docs/host-online-relay.md#tunnel-status";
@@ -37,13 +41,52 @@ const LIMITED_FIX: Record<TunnelLimit, string> = {
     "Your links have used this month's online sharing allowance. Guests can open them again next month.",
 };
 
+const VIDEO_BUDGET_BODY: Record<VideoBudget, string> = {
+  low: "Your links have used most of this month's video allowance. When it runs out, video pauses for guests until next month. They can still listen and comment.",
+  spent:
+    "Your links have used this month's video allowance. The rest is kept for sound, so guests can still listen and comment.",
+};
+
+const VIDEO_BUDGET_COPY: Record<VideoBudget, TunnelStatusCopy> = {
+  low: {
+    tone: "caution",
+    headline: "Guests can open your links, but video will soon pause",
+    fix: {
+      summary: "What you can do",
+      body: `${VIDEO_BUDGET_BODY.low} To make it last, turn off links you no longer need.`,
+    },
+  },
+  spent: {
+    tone: "caution",
+    headline: "Video is paused for guests until next month",
+    fix: { summary: "Why this happens", body: VIDEO_BUDGET_BODY.spent },
+  },
+};
+
+/** The one-time notice when the month's video runs low or out. */
+export const VIDEO_BUDGET_NOTICE: Record<VideoBudget, string> = {
+  low: "Video in your links will soon pause for guests until next month",
+  spent: "Video is paused for guests until next month. Sound still plays",
+};
+
+/** The month's video, when it is news to the host: links that do not open at all come first. */
+export function videoBudgetOf(status: TunnelStatus | null): VideoBudget | null {
+  const opens =
+    status?.state === "online" ||
+    (status?.state === "limited" && status.limit === "shares");
+  return opens ? (status.video_budget ?? null) : null;
+}
+
 /** Host-facing words for online sharing: what guests experience, with the fix tucked away. */
 export function tunnelStatusCopy(
   status: TunnelStatus,
 ): TunnelStatusCopy | null {
+  const video = videoBudgetOf(status);
   switch (status.state) {
     case "online":
-      return { tone: "ok", headline: "Guests can open your links" };
+      return video
+        ? VIDEO_BUDGET_COPY[video]
+        : { tone: "ok", headline: "Guests can open your links" };
     case "limited":
       return {
         tone: "caution",
@@ -51,7 +94,10 @@ export function tunnelStatusCopy(
           "Online sharing is limited: some links may not open for guests",
         fix: {
           summary: "How to fix",
-          body: LIMITED_FIX[status.limit ?? "shares"],
+          body: [
+            LIMITED_FIX[status.limit ?? "shares"],
+            ...(video ? [VIDEO_BUDGET_BODY[video]] : []),
+          ].join(" "),
         },
       };
     case "connecting":

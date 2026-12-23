@@ -12,6 +12,7 @@ from podcast_mcp.services.collaboration.tunnel_failure import (
     TunnelFailure,
     relay_rejection,
 )
+from podcast_mcp.services.collaboration.tunnel_http import RelayLimits, relayed_headers
 from podcast_mcp.services.collaboration.tunnel_status import (
     TunnelPhase,
     TunnelState,
@@ -67,7 +68,7 @@ def test_the_ended_legacy_tier_tells_the_host_to_drop_the_access_key() -> None:
 
 def test_a_limited_connection_is_its_own_state_with_no_failure() -> None:
     tracker = _tracker()
-    tracker.connected(share_count=1, limit="bandwidth")
+    tracker.connected(share_count=1, limits=RelayLimits("bandwidth"))
 
     status = tracker.status
     record = status.to_record()
@@ -85,18 +86,52 @@ def test_a_limited_connection_is_its_own_state_with_no_failure() -> None:
 
 def test_clearing_the_limit_reads_online_again() -> None:
     tracker = _tracker()
-    tracker.connected(share_count=1, limit="shares")
+    tracker.connected(share_count=1, limits=RelayLimits("shares"))
     tracker.connected(share_count=1)
 
     assert tracker.status.state is TunnelState.ONLINE
     assert tracker.status.to_record()["limit"] is None
 
 
+@pytest.mark.parametrize(
+    ("frame", "limits"),
+    [
+        ({"type": "register", "ok": True}, RelayLimits()),
+        ({"type": "register", "limited": "shares", "video": "low"}, RelayLimits("shares", "low")),
+        ({"type": "limit", "kind": "", "video": "spent"}, RelayLimits(None, "spent")),
+        ({"type": "limit", "kind": "bandwidth"}, RelayLimits("bandwidth")),
+    ],
+)
+def test_the_register_ack_and_the_limit_frame_say_the_same_things(
+    frame: dict[str, object], limits: RelayLimits
+) -> None:
+    assert RelayLimits.of(frame) == limits
+
+
+def test_running_low_on_video_keeps_the_links_online() -> None:
+    tracker = _tracker()
+    tracker.connected(share_count=1, limits=RelayLimits(video="low"))
+
+    record = tracker.status.to_record()
+
+    assert (record["state"], record["limit"], record["video_budget"]) == ("online", None, "low")
+    assert tracker.status.line() == "Tunnel connected: https://s.test (1 share, video budget: low)"
+
+
+def test_only_this_computer_marks_a_guest_request() -> None:
+    guest = {"X-Sharecut-Video-Spent": "1", "X-Sharecut-Relayed": "0", "Range": "bytes=0-1"}
+
+    plain = relayed_headers(guest, video_spent=False)
+
+    assert plain == {"Range": "bytes=0-1", "x-sharecut-relayed": "1"}
+    assert relayed_headers(guest, video_spent=True) == {**plain, "x-sharecut-video-spent": "1"}
+
+
 def test_the_gui_reads_the_recorded_limited_state_and_ranks_it_below_online(
     tmp_path: Path,
 ) -> None:
     limited = _tracker()
-    limited.connected(share_count=2, limit="shares")
+    limited.connected(share_count=2, limits=RelayLimits("shares"))
     online = _tracker()
     online.connected(share_count=1)
     now = limited.status.updated_at

@@ -43,6 +43,7 @@ class TunnelStatusResponse(BaseModel):
     reason_kind: FailureKind | None = None
     reason_code: str | None = None
     limit: str | None = None
+    video_budget: str | None = None
     retry_at: float | None = None
     since: float | None = None
     updated_at: float | None = None

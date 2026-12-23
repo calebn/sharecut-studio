@@ -82,6 +82,7 @@ class TunnelSession:
     # Shares the last register asked for beyond the cap, and the limit last told to the host.
     refused_shares: int = 0
     limit_kind: str = ""
+    video_budget: str = ""
     share_tokens: set[str] = field(default_factory=set)
     capabilities: dict[str, list[str]] = field(default_factory=dict)
     pending: dict[str, PendingHttp] = field(default_factory=dict)
@@ -183,11 +184,14 @@ class RelayState:
     @staticmethod
     def limit_kind(session: TunnelSession) -> str:
         """Why this host is limited now: ``shares``, ``bandwidth`` or empty."""
-        if session.refused_shares:
-            return "shares"
         if session.meter is not None and session.meter.exhausted():
-            return "bandwidth"
-        return ""
+            return "bandwidth"  # No link opens, which outranks the ones past the share cap.
+        return "shares" if session.refused_shares else ""
+
+    @staticmethod
+    def video_budget(session: TunnelSession) -> str:
+        """``low`` or ``spent`` when review video should stop soon or now, else empty."""
+        return (session.meter.video_budget() or "") if session.meter is not None else ""
 
     @staticmethod
     def unverified(session: TunnelSession) -> bool:
@@ -195,13 +199,13 @@ class RelayState:
         return session.meter is not None and session.meter.tier is Tier.LEGACY
 
     async def notify_limit(self, session: TunnelSession) -> None:
-        """Tell the host once each time its limit changes, so its status can say so."""
-        kind = self.limit_kind(session)
-        if kind == session.limit_kind:
+        """Tell the host once each time a limit changes, so its status and its video follow."""
+        kind, video = self.limit_kind(session), self.video_budget(session)
+        if (kind, video) == (session.limit_kind, session.video_budget):
             return
-        session.limit_kind = kind
+        session.limit_kind, session.video_budget = kind, video
         with contextlib.suppress(Exception):
-            await session.enqueue_to_host(msg("limit", kind=kind))
+            await session.enqueue_to_host(msg("limit", kind=kind, video=video))
 
     def legacy_tunnels_full(self, session: TunnelSession) -> bool:
         """True when *session* would be a legacy tunnel past its host token's concurrent limit."""

@@ -28,6 +28,9 @@ export type TunnelReasonCode = "relay_older";
 /** What the sharing service holds back while online sharing is connected. */
 export type TunnelLimit = "shares" | "bandwidth";
 
+/** How much of the month guest review video has left: `low` soon pauses it, `spent` has. */
+export type VideoBudget = "low" | "spent";
+
 export type TunnelStatus = {
   state: TunnelState;
   reason: string | null;
@@ -35,6 +38,8 @@ export type TunnelStatus = {
   reason_code?: TunnelReasonCode | null;
   /** Set while `state` is `limited`. */
   limit?: TunnelLimit | null;
+  /** Null while there is enough, and on a computer without video. Links open either way. */
+  video_budget?: VideoBudget | null;
   /** Where to report a problem; the Help dialog's link. */
   support_url?: string;
   relay_host: string | null;

@@ -35,11 +35,13 @@ from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import CAP_PLAY
 from podcast_mcp.services.collaboration.share_pause import set_share_paused
 from podcast_mcp.services.collaboration.share_registry import get_share_registry
+from podcast_mcp.services.collaboration.tunnel_http import relayed_headers
 from podcast_mcp.services.media import VideoProxyService
 from podcast_mcp.services.remote_mcp.limits import (
     get_host_limiters,
     reset_host_limiters_for_tests,
 )
+from podcast_mcp.util.proxy_paths import VIDEO_SPENT_HEADER
 
 FP_A = "aaaa1111bbbb2222"
 FP_OTHER = "cccc3333dddd4444"
@@ -627,6 +629,42 @@ def test_a_camera_added_later_stays_off_links_published_without_one(
     for token in (pinned, paused):
         assert _pictures(client, token) is None
         assert client.get(f"/api/review/{token}/{asset}").status_code == 404
+
+
+def test_every_link_stops_video_once_only_sounds_part_of_the_month_is_left(
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    monkeypatch.setenv("PODCAST_RATE_LIMIT", "0")
+    ws = _seed_camera_episode(minimal_project, sample_wav, with_camera=True)
+    _populate_cache(ws)
+    ver = ReviewService(ws).publish(label="Guest v1")
+    token = ShareService(ws).create(review_version_id=ver["id"])["token"]
+    client = TestClient(create_app(static_dir=_dist(tmp_path)))
+    base = f"/api/review/{token}"
+    video = f"{base}/picture/{FP_A}/proxies/360p/seg_00000.mp4"
+    spent = relayed_headers({}, video_spent=True)
+
+    refused = client.get(video, headers=spent)
+    assert (refused.status_code, refused.headers["retry-after"]) == (429, "3600")
+    picture = client.get(f"{base}/project", headers=spent).json()["review_picture"]
+    assert picture["egressExhausted"] is True
+    still = f"{base}/picture/{FP_A}/stills/still_0000001000.jpg"
+    assert client.get(still, headers=spent).status_code == 200
+    assert client.get(f"{base}/audio", headers=spent).status_code == 200
+
+    # The month is the relay's: a guest who comes straight to this computer uses none of it.
+    for headers in (relayed_headers({}, video_spent=False), {VIDEO_SPENT_HEADER: "1"}):
+        assert client.get(video, headers=headers).status_code == 200
+        assert (
+            not client.get(f"{base}/project", headers=headers)
+            .json()["review_picture"]
+            .get("egressExhausted")
+        )
 
 
 def test_a_link_that_sent_its_share_of_video_keeps_stills_and_sound(

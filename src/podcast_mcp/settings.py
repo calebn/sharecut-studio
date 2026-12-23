@@ -388,6 +388,12 @@ VARIABLES: tuple[Variable, ...] = (
             "20000000000",
         ),
         (
+            "PODCAST_RELAY_SOUND_RESERVE_PERCENT",
+            "Part of each monthly allowance kept for everything but review video: past the rest,"
+            " video pauses for guests and sound plays on; 0 lets video use it all (relay process).",
+            "50",
+        ),
+        (
             "PODCAST_RELAY_SESSION_BYTES_PER_SEC",
             "Byte rate one host connection may sustain toward guests; 0 is no cap (relay process).",
             "4194304",
