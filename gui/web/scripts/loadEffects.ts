@@ -14,6 +14,7 @@ export const LOAD_EFFECTS = [
   "edit/clipPlacement.ts",
   "hooks/useGuestSync.ts",
   "main.tsx",
+  "record/inbox/digest.worker.ts",
   "record/keeper/syncWriter.worker.ts",
   "record/micDiagnostics.ts",
   "services/restoreWait.ts",
