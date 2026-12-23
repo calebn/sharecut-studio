@@ -130,7 +130,8 @@ describe("ReframeCaptionPicture", () => {
     expect(screen.queryByRole("img")).toBeNull();
     rerender(picture(0));
     await screen.findByRole("img", { name: "Hello" });
-    expect(onMissed).toHaveBeenLastCalledWith(false);
+    // The report follows the picture in an effect, which a slow run lands later.
+    await waitFor(() => expect(onMissed).toHaveBeenLastCalledWith(false));
   });
 
   it("says when the captions can't be read", async () => {
