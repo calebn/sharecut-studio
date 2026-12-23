@@ -11,7 +11,11 @@ from podcast_mcp.engines import debleed_hybrid, debleed_pair_frames, debleed_sim
 from podcast_mcp.engines.debleed_envelope import resolve_pair_couplings, resolve_profiles
 from podcast_mcp.engines.debleed_expander import apply_lag_compensated_expander
 from podcast_mcp.engines.debleed_hybrid import HybridBlockContext, HybridDebleedConfig
-from podcast_mcp.engines.debleed_similarity import compute_pair_similarity, resolve_block_evidence
+from podcast_mcp.engines.debleed_similarity import (
+    PairDirectionAssessment,
+    compute_pair_similarity,
+    resolve_block_evidence,
+)
 from podcast_mcp.engines.debleed_spectral import apply_spectral_debleed
 
 SR = 16000
@@ -98,6 +102,41 @@ def test_expander_on_another_frame_grid_resolves_its_own_evidence() -> None:
     result = _run_block(tracks, cfg)
     for tid in tracks:
         np.testing.assert_array_equal(result.tracks[tid], expected[tid])
+
+
+def _directions_blocking_bleed_into_a(
+    tracks: dict[str, np.ndarray],
+) -> dict[tuple[str, str], PairDirectionAssessment]:
+    profiles = resolve_profiles(tracks, SR)
+    couplings = resolve_pair_couplings(tracks, SR, profiles, SECONDS * SR)
+    own = resolve_block_evidence(tracks, SR, profiles, couplings, None)
+    directions = {pair: ev.direction for pair, ev in own.items()}
+    directions[("a", "b")] = dataclasses.replace(directions[("a", "b")], allow_bleed=False)
+    return directions
+
+
+@pytest.mark.parametrize("regime", ["spectral_plus_residual_expander", "remote_lag_expander"])
+def test_a_block_obeys_the_episode_direction_over_its_own(regime: str) -> None:
+    tracks = _two_speakers_bleeding()
+    profiles = resolve_profiles(tracks, SR)
+    directions = _directions_blocking_bleed_into_a(tracks)
+    ctx = HybridBlockContext(SR, profiles, _config(regime), None, directions)
+    result = debleed_hybrid.run_hybrid_block(ctx, tracks)
+    assert result.stage2_regime == regime
+    np.testing.assert_array_equal(result.tracks["a"], tracks["a"])
+    assert not np.array_equal(result.tracks["b"], tracks["b"])
+
+
+def test_the_expander_obeys_a_given_direction_over_its_own() -> None:
+    tracks = _two_speakers_bleeding()
+    result = apply_lag_compensated_expander(
+        tracks,
+        SR,
+        pair_directions=_directions_blocking_bleed_into_a(tracks),
+        config=HybridDebleedConfig().remote_expander,
+    )
+    np.testing.assert_array_equal(result.tracks["a"], tracks["a"])
+    assert not np.array_equal(result.tracks["b"], tracks["b"])
 
 
 def test_a_block_analyses_each_pair_once(monkeypatch: pytest.MonkeyPatch) -> None:

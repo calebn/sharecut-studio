@@ -1,5 +1,3 @@
-"""A small two-speaker project whose de-bleed runs over several blocks."""
-
 from __future__ import annotations
 
 import wave
@@ -16,7 +14,6 @@ BLOCKS = 4
 
 
 def bleeding_voices(seconds: int = SECONDS, rate: int = RATE) -> dict[str, np.ndarray]:
-    """Bursty noise on two tracks, each with 15% of the other 5 ms late."""
     rng = np.random.default_rng(3)
     size, delay = seconds * rate, rate // 200
     voice = {}
@@ -32,7 +29,6 @@ def bleeding_voices(seconds: int = SECONDS, rate: int = RATE) -> dict[str, np.nd
 
 
 def block_project(root: Path) -> Path:
-    """Write :func:`bleeding_voices` as a project and return its file."""
     (root / "raw").mkdir(parents=True)
     project = EpisodeProject.create("ep", str(root))
     for tid, samples in bleeding_voices().items():

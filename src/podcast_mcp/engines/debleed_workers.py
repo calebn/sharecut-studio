@@ -80,9 +80,7 @@ class DebleedWorkerError(RuntimeError):
     """A block raised inside a child; the message is the child's traceback."""
 
 
-class _WireReader(pickle.Unpickler):
-    """Builds only the types a block, its context and its result are made of."""
-
+class _AllowlistUnpickler(pickle.Unpickler):
     def find_class(self, module: str, name: str) -> Any:
         if name not in _WIRE_GLOBALS.get(module, ()):
             raise pickle.UnpicklingError(f"{module}.{name} is not a de-bleed wire type")
@@ -95,7 +93,7 @@ def _send(stream: IO[bytes], message: object) -> None:
 
 
 def _receive(stream: IO[bytes]) -> Any:
-    return _WireReader(stream).load()
+    return _AllowlistUnpickler(stream).load()
 
 
 def debleed_worker_count(n_blocks: int) -> int:
@@ -116,8 +114,6 @@ def _stderr_file() -> Iterator[IO[bytes]]:
 
 
 class _Child:
-    """One worker process, its pipes and the file its stderr goes to."""
-
     def __init__(self, log: IO[bytes]) -> None:
         env = {**settings.environ(), **dict.fromkeys(_ONE_THREAD_EACH, "1")}
         self._log = log
@@ -160,8 +156,6 @@ class _Child:
 
 
 class _Children:
-    """The worker processes of one run and the threads that talk to them."""
-
     def __init__(self) -> None:
         self._all: list[_Child] = []
         self._logs = contextlib.ExitStack()
@@ -171,8 +165,7 @@ class _Children:
         self._closing = False
         self._threads: ThreadPoolExecutor | None = None
 
-    def start(self, workers: int) -> bool:
-        """Start up to ``workers`` children; False when not even one would start."""
+    def start_any(self, workers: int) -> bool:
         for _ in range(workers):
             try:
                 child = _Child(self._logs.enter_context(_stderr_file()))
@@ -188,10 +181,11 @@ class _Children:
 
     def submit(self, ctx: HybridBlockContext, block: Block) -> Future[tuple[str, Any] | None]:
         assert self._threads is not None
-        return self._threads.submit(self._exchange, ctx, block)
+        return self._threads.submit(self._exchange_on_pipe_thread, ctx, block)
 
-    def _exchange(self, ctx: HybridBlockContext, block: Block) -> tuple[str, Any] | None:
-        """The child's reply, or None when no child could answer. Runs on a pipe thread."""
+    def _exchange_on_pipe_thread(
+        self, ctx: HybridBlockContext, block: Block
+    ) -> tuple[str, Any] | None:
         child = self._idle.get()
         if child is None:
             self._idle.put(None)
@@ -223,7 +217,6 @@ class _Children:
             self._idle.put(None)
 
     def close(self) -> None:
-        """Kill and reap every child, then join the pipe threads."""
         self._closing = True
         for child in self._all:
             child.kill()
@@ -245,7 +238,7 @@ def _pooled_blocks(
 ) -> Iterator[HybridDebleedResult]:
     from podcast_mcp.engines.debleed_hybrid import run_hybrid_block, serial_blocks
 
-    if not children.start(workers):
+    if not children.start_any(workers):
         yield from serial_blocks(ctx, blocks, poll=poll)
         return
     pending: deque[tuple[Block, Future[tuple[str, Any] | None]]] = deque()
