@@ -217,6 +217,7 @@ Available via toolbar / `execute`; some also appear in Commands and shortcuts (`
 | Guides | `help.guides` | Always (when not typing in a field or on a focused Scrub field) | Opens the documentation site in a new tab |
 | Manage models… | `models.open` | Host project management | Host-only sheet listing every model by what it does, with its state, size and a Get |
 | Segment library | `segment.library` | Host project management | Opens the existing Segment library sheet from Home or a project |
+| Storage | `storage.open` | Host project management | Host-only sheet for the open episode, from Settings: where originals are kept, Copy now, Get originals back, and this computer's buckets |
 | Settings… | `settings.open` | Host project management | Host-only sheet from the app menu: Appearance, Saved in, Longest automatic join fade, Show other people's pointers, Models, and Commands and shortcuts; desktop app: Cmd+, (macOS), Ctrl+, (Linux) |
 | Open project… | `project.open` | Host project management | No key (Mod+O is project.home); OS dialog via local engine; Home's Open other… path field when there is none. Args: { path?: string } opens that episode without the picker (the Projects group in Commands and shortcuts) |
 | Split speakers… | `track.splitSpeakers` | editStageSplitSpeakers | Opens Prepare in the Split speakers panel for the inspector track (args { trackId? }); supports voice count (2 to 8), optional names and samples, Find voices preview, and 1-undo Apply split |

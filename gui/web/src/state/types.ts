@@ -87,6 +87,7 @@ export interface ChromeFlags {
   /** Models sheet: every model, its state and download. */
   modelsSheetOpen: boolean;
   segmentLibraryOpen: boolean;
+  storageSheetOpen: boolean;
   saveSegmentOpen: boolean;
   insertSegmentOpen: boolean;
   /** Settings sheet: Appearance, Saved in, Longest automatic join fade, Show other people's pointers, Models, and Commands and shortcuts. */
@@ -712,6 +713,7 @@ export interface DawState extends HistoryPreviewSliceState {
   setHelpDialogOpen: (on: boolean, step?: HelpStep) => void;
   setModelsSheetOpen: (on: boolean) => void;
   setSegmentLibraryOpen: (on: boolean) => void;
+  setStorageSheetOpen: (on: boolean) => void;
   setSaveSegmentOpen: (on: boolean) => void;
   setInsertSegmentOpen: (on: boolean) => void;
   setSettingsSheetOpen: (on: boolean) => void;

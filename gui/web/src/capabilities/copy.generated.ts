@@ -384,6 +384,10 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip:
       "Switch whether connected assistants apply edits right away or wait in the Review Queue until you approve them",
   },
+  "daw.storage.open": {
+    label: "Storage",
+    tooltip: "Where this episode's originals are kept",
+  },
   "daw.settings.open": {
     label: "Settings…",
     tooltip:
@@ -798,6 +802,8 @@ export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
   ModelsSheet: "daw.models.open",
   SettingsSheet: "daw.settings.open",
   SegmentLibrarySheet: "daw.segment.library",
+  "settings.storage": "daw.storage.open",
+  StorageSheet: "daw.storage.open",
   deliverStage: "daw.export.deliverables",
   deliverTranscript: "daw.export.transcript",
   projectMenu: "daw.project.home",

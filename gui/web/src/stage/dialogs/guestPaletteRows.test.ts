@@ -124,6 +124,7 @@ const HOST_ONLY_AND_RECORD = [
   "stage.handoff",
   "stage.prepare",
   "stage.record",
+  "storage.open",
   "track.duckUnderSpeech",
   "track.extractBleed",
   "track.splitSpeakers",

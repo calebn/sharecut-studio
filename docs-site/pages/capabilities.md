@@ -129,6 +129,7 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Guides | view | `help.guides` | — (the Help group in Commands and shortcuts) | — | — | — | — | — | — | none · none |
 | Manage models… | view | `models.open` | — (sheet from Home or Commands and shortcuts) | — | `home.models`, `ModelsSheet`, `SettingsSheet` | `model_download`, `model_download_status` | `podcast setup` | — | yes | none · none |
 | Segment library | view | `segment.library` | — (sheet from Home, from Commands and shortcuts in a project, and from Settings) | — | `SettingsSheet`, `SegmentLibrarySheet` | — | — | — | yes | none · none |
+| Storage | view | `storage.open` | — (sheet from Settings or Commands and shortcuts) | — | `settings.storage`, `StorageSheet` | — | `podcast storage` | — | yes | none · none |
 | Settings… | view | `settings.open` | — (sheet from the app menu; native Cmd+, (macOS) / Ctrl+, (Linux) in the desktop app menu) | — | `SettingsSheet` | — | — | — | yes | none · none |
 | Export deliverables… | project | `export.deliverables` | `Mod+E` | — | `deliverStage` | `export_audio_tool`, `bounce_audio_tool`, `cancel_export_tool` | `podcast pipeline export-audio` | `podcast-master-export` | — | none · none |
 | Export transcript… | project | `export.transcript` | — (Deliver page action (deliver/episode/transcript), reached from Commands and shortcuts) | — | `deliverTranscript` | `export_transcript`, `list_exported_transcripts` | `podcast transcript export` | `podcast-transcript-workflow` | yes | none · none |

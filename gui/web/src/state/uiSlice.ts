@@ -214,6 +214,7 @@ type UiSlice = Pick<
   | "setHelpDialogOpen"
   | "setModelsSheetOpen"
   | "setSegmentLibraryOpen"
+  | "setStorageSheetOpen"
   | "setSaveSegmentOpen"
   | "setInsertSegmentOpen"
   | "setSettingsSheetOpen"
@@ -770,6 +771,7 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
       setChrome({ helpDialogOpen: on, helpDialogStep: step }),
     setModelsSheetOpen: (on) => setChrome({ modelsSheetOpen: on }),
     setSegmentLibraryOpen: (on) => setChrome({ segmentLibraryOpen: on }),
+    setStorageSheetOpen: (on) => setChrome({ storageSheetOpen: on }),
     setSaveSegmentOpen: (on) => setChrome({ saveSegmentOpen: on }),
     setInsertSegmentOpen: (on) => setChrome({ insertSegmentOpen: on }),
     setSettingsSheetOpen: (on) => setChrome({ settingsSheetOpen: on }),
