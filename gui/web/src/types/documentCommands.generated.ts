@@ -114,6 +114,7 @@ export type DocumentCommandType =
   | "SetTranscriptWordSuppressed"
   | "SetTranscriptWordTiming"
   | "SetTranscriptWordsIgnored"
+  | "SetVideoColors"
   | "ShortenWordGaps"
   | "SkipSessionSuggestion"
   | "SplitAtTime"
@@ -255,6 +256,7 @@ export const DocumentCommand = {
   SetTranscriptWordSuppressed: "SetTranscriptWordSuppressed",
   SetTranscriptWordTiming: "SetTranscriptWordTiming",
   SetTranscriptWordsIgnored: "SetTranscriptWordsIgnored",
+  SetVideoColors: "SetVideoColors",
   ShortenWordGaps: "ShortenWordGaps",
   SkipSessionSuggestion: "SkipSessionSuggestion",
   SplitAtTime: "SplitAtTime",
@@ -1348,6 +1350,17 @@ export interface SetTranscriptWordsIgnoredPayload {
   expected_text?: string | null;
 }
 
+export interface SetVideoColorsPayload {
+  /** Name titles and captions, as #RRGGBB. The rest keep theirs. */
+  text?: string | null;
+  /** The box behind name titles and Clean captions. */
+  box?: string | null;
+  /** The word being said, in captions that mark it. */
+  highlight?: string | null;
+  /** Instead of colors: the usual ones again. */
+  clear?: boolean;
+}
+
 export interface ShortenWordGapsPayload {
   max_gap_sec?: number;
   use_inaudible_opt?: boolean | null;
@@ -1708,6 +1721,7 @@ export type DocumentCommandPayloads = {
   SetTranscriptWordSuppressed: SetTranscriptWordSuppressedPayload;
   SetTranscriptWordTiming: SetTranscriptWordTimingPayload;
   SetTranscriptWordsIgnored: SetTranscriptWordsIgnoredPayload;
+  SetVideoColors: SetVideoColorsPayload;
   ShortenWordGaps: ShortenWordGapsPayload;
   SkipSessionSuggestion: SkipSessionSuggestionPayload;
   SplitAtTime: SplitAtTimePayload;

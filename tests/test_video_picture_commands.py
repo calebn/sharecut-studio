@@ -15,7 +15,7 @@ from podcast_mcp.cli.main import app
 from podcast_mcp.engines.video_export_presets import get_export_preset
 from podcast_mcp.mcp.tools.video import video_picture_tool, video_program_tool
 from podcast_mcp.models import EpisodeProject, FrameBox, Shot, load_project, save_project
-from podcast_mcp.models.video import ProgramOutput
+from podcast_mcp.models.video import ProgramOutput, VideoColors
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
@@ -30,6 +30,7 @@ EDITS: list[tuple[str, dict[str, Any], str]] = [
     ("SetCameraFraming", {"camera_id": "camA", "framing": BOX}, "camera framing"),
     ("SetCaptions", {"enabled": True, "style_id": "bold", "max_lines": 3}, "captions"),
     ("SetOutputs", {"outputs": RATES}, "outputs"),
+    ("SetVideoColors", {"text": "#FFEE00", "highlight": "#00FF88"}, "video colors"),
 ]
 COMMANDS = [(command, payload) for command, payload, _ in EDITS]
 
@@ -152,6 +153,22 @@ def test_captions_change_only_what_is_named(tmp_path: Path) -> None:
     assert (captions.enabled, captions.style_id, captions.max_lines) == (True, "bold", 3)
 
 
+def test_colors_change_only_what_is_named_and_clear_brings_the_usual_ones_back(
+    tmp_path: Path,
+) -> None:
+    path = _episode(tmp_path)
+    usual = VideoColors()
+    _send(path, "SetVideoColors", {"box": "#102030"})
+    _send(path, "SetVideoColors", {"text": "#ffee00"})
+    assert load_project(path).timeline.program.colors == VideoColors(text="#FFEE00", box="#102030")
+    assert not _send(path, "SetVideoColors", {"text": "#FFEE00"})["changed"]
+    _send(path, "SetVideoColors", {"clear": True})
+    assert load_project(path).timeline.program.colors == usual
+    assert "colors" not in json.loads(path.read_text(encoding="utf-8"))["timeline"].get(
+        "program", {}
+    )
+
+
 def test_outputs_set_the_rates_they_name_and_clear_goes_back_to_the_presets(
     tmp_path: Path,
 ) -> None:
@@ -221,6 +238,10 @@ def _box(**changes: Any) -> dict[str, Any]:
         ("SetCaptions", {}, "invalid_payload"),
         ("SetCaptions", {"max_lines": 0}, "invalid_payload"),
         ("SetCaptions", {"style_id": "gold"}, "invalid_payload"),
+        ("SetVideoColors", {}, "invalid_payload"),
+        ("SetVideoColors", {"text": "red"}, "invalid_payload"),
+        ("SetVideoColors", {"text": "#FFF"}, "invalid_payload"),
+        ("SetVideoColors", {"text": "#FFFFFF", "clear": True}, "invalid_payload"),
         ("SetOutputs", {}, "invalid_payload"),
         ("SetOutputs", {"outputs": []}, "invalid_payload"),
         ("SetOutputs", {"outputs": RATES, "clear": True}, "invalid_payload"),
@@ -260,6 +281,7 @@ def test_an_audio_only_project_is_refused(
         ("SetCameraFraming", COMMANDS[1][1], "Frame camera camA at 9:16"),
         (*COMMANDS[2], "Set captions (enabled True, style_id bold, max_lines 3)"),
         (*COMMANDS[3], "Export 9:16 at 29.97 fps, 16:9 at 25 fps"),
+        (*COMMANDS[4], "Set the video colors: text #FFEE00, highlight #00FF88"),
     ],
 )
 def test_an_agent_edit_says_what_it_does_and_waits_for_the_host(
@@ -313,7 +335,8 @@ def test_the_mcp_tools_change_and_show_the_picture(tmp_path: Path) -> None:
     path = _episode(tmp_path)
     _tool(path, "frame_shot", shot_id="s1", framing=BOX)
     _tool(path, "frame_camera", camera_id="camB", framing={"aspect": "16:9", "zoom": 2})
-    _tool(path, "captions", enabled=True)
+    _tool(path, "captions", look={"enabled": True})
+    _tool(path, "colors", look={"box": "#102030"})
     _tool(path, "outputs", outputs=RATES)
 
     shown = json.loads(video_program_tool(str(path), "show"))
@@ -326,6 +349,7 @@ def test_the_mcp_tools_change_and_show_the_picture(tmp_path: Path) -> None:
         {"aspect": "16:9", "cx": 0.5, "cy": 0.5, "zoom": 2.0},
     ]
     assert shown["captions"] == {"enabled": True, "style_id": None, "max_lines": 2}
+    assert shown["colors"] == {"text": "#FFFFFF", "box": "#102030", "highlight": "#FFD400"}
     assert shown["outputs"] == [RATES[0], {**RATES[1], "fps_den": 1}]
 
     _tool(path, "frame_shot", shot_id="s1", clear="9:16")
@@ -337,7 +361,7 @@ def test_the_mcp_tools_change_and_show_the_picture(tmp_path: Path) -> None:
 def test_the_mcp_tool_refuses_a_field_the_action_does_not_take(tmp_path: Path) -> None:
     path = _episode(tmp_path)
     with pytest.raises(CodedValueError) as extra:
-        _tool(path, "captions", enabled=True, shot_id="s1")
+        _tool(path, "captions", look={"enabled": True}, shot_id="s1")
     assert extra.value.code == "invalid_payload"
     with pytest.raises(CodedValueError) as unknown:
         _tool(path, "crop")
@@ -362,6 +386,10 @@ def test_the_cli_changes_the_picture(tmp_path: Path) -> None:
     assert _cli(path, "framing", "camera", "camA", "--clear") == "cleared camA\n"
     assert _cli(path, "captions", "--on", "--style", "bold") == "captions changed\n"
     assert load_project(path).timeline.program.captions.style_id == "bold"
+    assert _cli(path, "colors", "--box", "102030", "--text", "#ffee00") == "colors changed\n"
+    assert load_project(path).timeline.program.colors == VideoColors(text="#FFEE00", box="#102030")
+    assert _cli(path, "colors", "--clear") == "colors changed\n"
+    assert _cli(path, "colors", "--clear") == "unchanged\n"
     reply = json.loads(_cli(path, "outputs", "16:9=25", "9:16=30000/1001", "--json"))
     assert reply["changed"] is True
     outputs = load_project(path).timeline.program.outputs

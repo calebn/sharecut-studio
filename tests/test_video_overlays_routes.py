@@ -114,7 +114,6 @@ def test_video_disabled_list_hidden_and_layout_403(
     body = listed.json()
     assert body["visible"] is False
     assert body["overlays"] == []
-    assert body["brand_template"] is None
 
     for method, url, payload in _ALL_ROUTE_SPECS[1:]:
         resp = client.request(method, url, json=payload)
@@ -151,7 +150,6 @@ def test_audio_only_project_list_hidden_and_layout_409(
     body = listed.json()
     assert body["visible"] is False
     assert body["overlays"] == []
-    assert body["brand_template"] is None
 
     for method, url, payload in _ALL_ROUTE_SPECS[1:]:
         resp = client.request(method, url, json=payload)
@@ -198,7 +196,6 @@ def test_list_and_layout_read_the_stored_overlays(
     assert list_data["counts_by_kind"] == {"broll": 1, "still": 1, "lower_third": 1}
     assert list_data["aspect"] == "9:16"
     assert list_data["width"] == 1080
-    assert list_data["brand_template"]["name"] == "Default Brand"
     assert [o["media_path"] for o in list_data["overlays"]] == [
         None,
         "raw/overlays/broll_clip.mp4",

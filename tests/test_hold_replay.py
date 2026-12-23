@@ -417,6 +417,7 @@ _NOT_REPLAYABLE_ON_THE_FIXTURE = {
     "SetCameraFraming": "the fixture has no video",
     "SetCaptions": "the fixture has no video",
     "SetDirectorParams": "the fixture has no video",
+    "SetVideoColors": "the fixture has no video",
     "SetOutputs": "the fixture has no video",
     "SetRecordSessionName": "no session",
     "SetShotAngle": "the fixture has no video",

@@ -214,9 +214,6 @@ describe("VideoOverlaysPanel", () => {
     expect(
       screen.getByText("No video overlays on this timeline yet."),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Brand template: Studio Brand · Inter/),
-    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("radio", { name: "B-Roll" }));
     const mediaInput = screen.getByLabelText("Media ID");
@@ -307,7 +304,7 @@ describe("VideoOverlaysPanel", () => {
     await user.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => {
       expect(
-        screen.getByText(/Brand template: Studio Brand/),
+        screen.getByRole("list", { name: "Overlay timeline items" }),
       ).toBeInTheDocument();
     });
   });
@@ -384,7 +381,7 @@ describe("VideoOverlaysPanel", () => {
     ).toBeNull();
     await user.click(screen.getByRole("radio", { name: "Lower third" }));
 
-    // Use playhead fills Start & End from store playhead + brandTemplate lower_third_duration_sec (4.0s)
+    // Use playhead fills Start & End from the playhead, 4 seconds long
     await user.click(screen.getByRole("button", { name: "Use playhead" }));
     expect(screen.getByLabelText("Start (s)")).toHaveValue(12.3);
     expect(screen.getByLabelText("End (s)")).toHaveValue(16.3);

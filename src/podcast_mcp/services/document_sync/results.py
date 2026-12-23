@@ -117,6 +117,7 @@ DocumentCommandType = Literal[
     "SetShotFraming",
     "SetCameraFraming",
     "SetCaptions",
+    "SetVideoColors",
     "SetOutputs",
     "ProposeCommand",
     "ApplyAutoEdits",

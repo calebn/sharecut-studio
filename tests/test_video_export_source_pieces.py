@@ -13,7 +13,6 @@ from podcast_mcp.engines import video_export_orchestrator as _veo
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
-from podcast_mcp.engines.video_overlays import BrandTemplate
 from podcast_mcp.models import (
     Camera,
     CameraMedia,
@@ -31,6 +30,7 @@ from podcast_mcp.models import (
     VideoStreamInfo,
     save_project,
 )
+from podcast_mcp.models.video import VideoColors
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_export_pieces import partition_export_pieces
 from podcast_mcp.services.media._video_render_captions import (
@@ -395,21 +395,23 @@ def test_piece_relative_sync_overlay_and_lower_third_key_helpers(tmp_path: Path)
     k3_pre = chunk_lower_third_cache_key(
         chunk_sync_cache_key(h3, sl3_pre),
         lower_thirds_for_slices(lt_pre, sl3_pre),
+        VideoColors(),
         piece_start_sec=plan_pre.chunks[3].start_sec,
     )
     k3_post = chunk_lower_third_cache_key(
         chunk_sync_cache_key(h3, sl3_post),
         lower_thirds_for_slices(lt_post, sl3_post),
+        VideoColors(),
         piece_start_sec=plan_post.chunks[3].start_sec,
     )
     assert k3_pre == k3_post
-    k3_rebranded = chunk_lower_third_cache_key(
+    k3_recolored = chunk_lower_third_cache_key(
         chunk_sync_cache_key(h3, sl3_post),
         lower_thirds_for_slices(lt_post, sl3_post),
-        brand_template=BrandTemplate(primary_color="#EF4444"),
+        VideoColors(box="#EF4444"),
         piece_start_sec=plan_post.chunks[3].start_sec,
     )
-    assert k3_rebranded != k3_post
+    assert k3_recolored != k3_post
 
 
 def test_track_local_gap_and_backward_jump_preserve_60s_cap_and_shots(tmp_path: Path) -> None:

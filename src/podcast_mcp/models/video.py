@@ -10,6 +10,7 @@ from pydantic import (
     ConfigDict,
     Field,
     SerializerFunctionWrapHandler,
+    StringConstraints,
     field_validator,
     model_serializer,
     model_validator,
@@ -272,6 +273,19 @@ class CaptionSettings(SparseModel):
     max_lines: int = Field(default=2, ge=1)
 
 
+HexColor = Annotated[str, StringConstraints(to_upper=True, pattern=r"^#[0-9A-Fa-f]{6}$")]
+
+
+class VideoColors(SparseModel):
+    """The show's own colors for name titles and captions."""
+
+    text: HexColor = "#FFFFFF"
+    #: Behind name titles and Clean captions.
+    box: HexColor = "#0F172A"
+    #: The word being said, in captions that mark it.
+    highlight: HexColor = "#FFD400"
+
+
 class ProgramOutput(SparseModel):
     id: EntityId
     aspect: Aspect
@@ -293,6 +307,7 @@ class Program(SparseModel):
     shots: list[Shot] = Field(default_factory=list)
     overlays: list[Overlay] = Field(default_factory=list)
     captions: CaptionSettings = Field(default_factory=CaptionSettings)
+    colors: VideoColors = Field(default_factory=VideoColors)
     outputs: list[ProgramOutput] = Field(default_factory=list)
 
     _serialize_wire = model_serializer(mode="wrap")(

@@ -25,6 +25,7 @@
 @import "./partials/video-reframe.css";
 @import "./partials/video-export.css";
 @import "./partials/video-overlays.css";
+@import "./partials/video-colors.css";
 @import "./partials/video-segment-landing.css";
 @import "./partials/video-multipart.css";
 @import "./partials/video-native-capture.css";

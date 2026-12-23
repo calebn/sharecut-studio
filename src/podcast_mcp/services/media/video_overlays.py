@@ -17,7 +17,6 @@ from typing import Any
 from podcast_mcp.engines import video_overlays as _vo
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.video_image_probe import probe_image_file
-from podcast_mcp.engines.video_overlays import BrandTemplate
 from podcast_mcp.engines.video_probe_parser import (
     effective_display_dimensions,
     parse_video_probe_payload,
@@ -56,7 +55,6 @@ class OverlayPlanOptions:
     phone_single_row: bool = False
     drop_phone_conflicts: bool = False
     fit_mode: _vo.ImageFitMode = "cover"
-    template: BrandTemplate | None = None
 
 
 @dataclass(frozen=True)
@@ -85,7 +83,6 @@ class OverlayListResult(_DictResult):
     width: int
     height: int
     overlays_digest: str
-    brand_template: Mapping[str, Any]
 
 
 @dataclass(frozen=True)
@@ -122,7 +119,6 @@ class OverlayLayoutPlanResult(_DictResult):
     active_count: int
     items: tuple[OverlayLayoutItemView, ...]
     overlays_digest: str
-    brand_template: Mapping[str, Any]
 
 
 def _err(msg: str, code: str = "invalid_arguments") -> CodedValueError:
@@ -148,14 +144,10 @@ def _finite_sec(value: object, name: str) -> float:
     return 0.0 if out == 0.0 else out
 
 
-def _tpl_aspect(
-    template: BrandTemplate | None, aspect: object
-) -> tuple[BrandTemplate, AspectRatio]:
-    if template is not None and not isinstance(template, BrandTemplate):
-        raise _err("template must be a BrandTemplate or None.")
+def _checked_aspect(aspect: object) -> AspectRatio:
     if not isinstance(aspect, str):
         raise _err("aspect must be a string.", "invalid_aspect_ratio")
-    return (template if template is not None else BrandTemplate()), parse_aspect_ratio(aspect)
+    return parse_aspect_ratio(aspect)
 
 
 def _probe_overlay_source_video(kind: OverlayKind, media_file: Path) -> VideoStreamInfo | None:
@@ -279,16 +271,15 @@ def list_project_overlays(
     aspect: Aspect = "16:9",
     width: int = 1920,
     height: int = 1080,
-    template: BrandTemplate | None = None,
 ) -> OverlayListResult:
-    """List ``program.overlays`` deterministically with counts, brand summary, and digest."""
+    """List ``program.overlays`` deterministically with counts and digest."""
     _require_video(ws.project)
-    tpl, asp = _tpl_aspect(template, aspect)
+    asp = _checked_aspect(aspect)
     ordered = sorted(ws.project.timeline.program.overlays, key=_sort_key)
-    dig = _vo.overlays_digest(_to_engine(ws.project, ordered), tpl, asp, width, height)
+    dig = _vo.overlays_digest(_to_engine(ws.project, ordered), asp, width, height)
     views = tuple(_entry_view(ws.project, ov) for ov in ordered)
     counts = {k: sum(1 for o in ordered if o.kind == k) for k in ("broll", "still", "lower_third")}
-    return OverlayListResult(views, len(views), counts, asp, width, height, dig, asdict(tpl))
+    return OverlayListResult(views, len(views), counts, asp, width, height, dig)
 
 
 def _unique_id(base: str, used: frozenset[str]) -> str:
@@ -493,7 +484,7 @@ def plan_project_overlay_layout(
     o = options if options is not None else OverlayPlanOptions()
     if not isinstance(o.phone_single_row, bool) or not isinstance(o.drop_phone_conflicts, bool):
         raise _err("phone_single_row and drop_phone_conflicts must be bools.")
-    tpl, asp = _tpl_aspect(o.template, aspect)
+    asp = _checked_aspect(aspect)
     ct = _finite_sec(t_sec, "t_sec")
     eng = _to_engine(ws.project, ws.project.timeline.program.overlays, o)
     if o.phone_single_row:
@@ -502,7 +493,7 @@ def plan_project_overlay_layout(
     renders = _vo.plan_overlay_frame(
         eng, ct, aspect=asp, canvas_width=width, canvas_height=height, source_dims=sdims
     )
-    dig = _vo.overlays_digest(eng, tpl, asp, width, height)
+    dig = _vo.overlays_digest(eng, asp, width, height)
     items: list[OverlayLayoutItemView] = []
     for r in renders:
         ov, c = r.overlay, r.overlay.content
@@ -513,5 +504,5 @@ def plan_project_overlay_layout(
         head = (ov.overlay_id, ov.kind, ref, ov.row, ov.start_sec, ov.end_sec, r.z_index)
         items.append(OverlayLayoutItemView(*head, r.alpha, r.rect, dn, sub))
     return OverlayLayoutPlanResult(
-        ct, asp, width, height, o.phone_single_row, len(items), tuple(items), dig, asdict(tpl)
+        ct, asp, width, height, o.phone_single_row, len(items), tuple(items), dig
     )

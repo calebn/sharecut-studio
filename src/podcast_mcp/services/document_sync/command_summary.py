@@ -240,6 +240,14 @@ def describe_framing(payload: Mapping[str, Any]) -> Summary:
     return Summary(_clip(f"Frame {target} at {box.aspect}: {crop}"), None, ())
 
 
+def describe_set_video_colors(payload: Mapping[str, Any]) -> Summary:
+    named = [
+        f"{part} {payload[part]}" for part in ("text", "box", "highlight") if payload.get(part)
+    ]
+    line = f"Set the video colors: {', '.join(named)}" if named else "Use the usual video colors"
+    return Summary(line, None, ())
+
+
 def describe_set_outputs(payload: Mapping[str, Any]) -> Summary:
     rates = [
         f"{row['aspect']} at {row['fps_num'] / row.get('fps_den', 1):.6g} fps"

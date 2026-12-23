@@ -1,5 +1,5 @@
 /**
- * Pure TypeScript video overlays, lower-third preview, brand template,
+ * Pure TypeScript video overlays, lower-third preview,
  * aspect-aware layout, and phone single-row state engine (`#6137`, VID-18).
  * Zero DOM/window/storage dependencies.
  */
@@ -40,18 +40,6 @@ type FrameCtx = {
   ch: number;
   dims?: Record<string, DimPair>;
 };
-export type BrandTemplate = Readonly<{
-  name: string;
-  fontFamily: string;
-  primaryColor: string;
-  secondaryColor: string;
-  textColor: string;
-  backgroundColor: string;
-  backgroundOpacity: number;
-  captionStylePreset: string;
-  cornerRadiusPx: number;
-  lowerThirdDurationSec: number;
-}>;
 export type LowerThirdContent = Fades &
   Readonly<{
     kind: "lower_third";
@@ -91,11 +79,9 @@ export type OverlayEditorState = Readonly<{
   canAddOverlay: boolean;
   overlays: readonly VideoOverlay[];
   activeLayers: readonly ActiveOverlayLayer[];
-  template: BrandTemplate;
 }>;
 
 const EPS = 1e-9;
-const HEX_RE = /^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
 const ID_RE = /[^A-Za-z0-9._-]+/g;
 const PROTO = new Set([
   "__proto__",
@@ -150,10 +136,6 @@ const str = (v: unknown, k: string, empty = false, noProto = false): string => {
   return s;
 };
 const id = (v: unknown, k = "id") => str(v, k, false, true);
-const hex = (v: unknown, k: string): string => {
-  if (typeof v !== "string" || !HEX_RE.test(v)) throw new RangeError(k);
-  return v.toUpperCase();
-};
 const asp = (v: unknown): AspectRatio => {
   if (typeof v !== "string" || PROTO.has(v) || !Object.hasOwn(ASPECT_RATIOS, v))
     throw new RangeError("aspectRatio");
@@ -263,25 +245,7 @@ function findList(
   return [list, idx];
 }
 
-/** Creates and validates a show-level brand template with canonical defaults. */
-export function createBrandTemplate(p?: Partial<BrandTemplate>): BrandTemplate {
-  const o = p === undefined ? {} : obj(p, "template");
-  const g = (k: keyof BrandTemplate, d: unknown) => def(o[k], d);
-  return {
-    name: str(g("name", "Default Brand"), "name"),
-    fontFamily: str(g("fontFamily", "Inter"), "fontFamily"),
-    primaryColor: hex(g("primaryColor", "#1D4ED8"), "primaryColor"),
-    secondaryColor: hex(g("secondaryColor", "#0F172A"), "secondaryColor"),
-    textColor: hex(g("textColor", "#FFFFFF"), "textColor"),
-    backgroundColor: hex(g("backgroundColor", "#0F172AE6"), "backgroundColor"),
-    backgroundOpacity: num(g("backgroundOpacity", 0.9), "op", false, 1),
-    captionStylePreset: str(g("captionStylePreset", "clean"), "preset"),
-    cornerRadiusPx: int(g("cornerRadiusPx", 12), "radius", 0),
-    lowerThirdDurationSec: num(g("lowerThirdDurationSec", 4), "ltDur", true),
-  };
-}
-
-/** Builds a validated speaker lower-third overlay from speaker identity and template. */
+/** Builds a validated speaker lower-third overlay from speaker identity. */
 export function createSpeakerLowerThird(
   input: OptMeta &
     Readonly<{
@@ -290,16 +254,18 @@ export function createSpeakerLowerThird(
       displayName: string;
       subtitle?: string;
       startSec: number;
-      template?: BrandTemplate;
       alignment?: LowerThirdAlignment;
       durationSec?: number;
     }>,
 ): VideoOverlay {
   const o = obj(input, "input");
-  const tpl = createBrandTemplate(o.template as Partial<BrandTemplate>);
   const c = lt(o, false);
   const s = num(o.startSec, "startSec");
-  const dur = num(def(o.durationSec, tpl.lowerThirdDurationSec), "dur", true);
+  const dur = num(
+    def(o.durationSec, DEFAULT_LOWER_THIRD_DURATION_SEC),
+    "dur",
+    true,
+  );
   const raw = c.speakerId.replace(ID_RE, "-").replace(/^-+|-+$/g, "");
   const dflt = `lt-${raw || "speaker"}-${Math.round(s * 1000)}`;
   return ovRec(id(def(o.overlayId, dflt)), "lower_third", o, c, s + dur);
@@ -520,7 +486,6 @@ export function buildOverlayEditorState(
     Readonly<{
       hasVideo: boolean;
       overlays: readonly VideoOverlay[];
-      template?: BrandTemplate;
       isPhone?: boolean;
       tSec?: number;
     }>,
@@ -529,7 +494,6 @@ export function buildOverlayEditorState(
   const hasVideo = bool(o.hasVideo, "hasVideo");
   const isPhone = bool(o.isPhone, "isPhone", false);
   const maxRows = isPhone ? PHONE_MAX_OVERLAY_ROWS : null;
-  const template = createBrandTemplate(o.template as Partial<BrandTemplate>);
   const parsed = parseList(o.overlays);
   const tSec = o.tSec === undefined ? undefined : num(o.tSec, "tSec");
   const frame = parseFrame(o, isPhone ? "9:16" : "16:9");
@@ -543,6 +507,5 @@ export function buildOverlayEditorState(
     canAddOverlay: hasVideo,
     overlays,
     activeLayers: active,
-    template,
   };
 }

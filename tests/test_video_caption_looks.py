@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
 from tests.test_video_reframe_routes import _make_client
-from tests.test_video_render_service import _setup_video_ws
+from tests.test_video_render_service import _HW_PROBE, _setup_video_ws
 from tests.text_ffmpeg import needs_text_ffmpeg
 
-from podcast_mcp.engines.video_caption_looks import with_caption_look
+from podcast_mcp.engines.video_caption_looks import with_caption_colors, with_caption_look
 from podcast_mcp.engines.video_captions import (
     CaptionCue,
     CaptionLine,
@@ -25,7 +26,9 @@ from podcast_mcp.engines.video_captions import (
 )
 from podcast_mcp.engines.video_reframe import AspectRatio
 from podcast_mcp.models import CaptionSettings, load_project, save_project
+from podcast_mcp.models.video import VideoColors
 from podcast_mcp.services.media.video_caption_pictures import draw_caption_picture
+from podcast_mcp.services.media.video_export import plan_project_video_export
 from podcast_mcp.services.media.video_reframe import render_project_captions
 
 
@@ -35,14 +38,14 @@ def _cue(*lines: str) -> CaptionCue:
     )
 
 
-def _alpha(png: bytes) -> np.ndarray:
+def _rgba(png: bytes) -> np.ndarray:
     raw = subprocess.run(
         ["ffmpeg", "-loglevel", "error", "-i", "-", "-pix_fmt", "rgba", "-f", "rawvideo", "-"],
         input=png,
         capture_output=True,
         check=True,
     ).stdout
-    return np.frombuffer(raw, np.uint8).reshape(1920, 1080, 4)[:, :, 3]
+    return np.frombuffer(raw, np.uint8).reshape(1920, 1080, 4)
 
 
 def test_bold_is_in_capitals_only_in_the_picture() -> None:
@@ -67,7 +70,7 @@ def test_a_long_word_stays_inside_the_margins(tmp_path: Path, look: str) -> None
         ["We put it on", "www.example.com/internationalization"],
         settings=CaptionSettings(enabled=True, style_id=look),
     )
-    alpha = _alpha(png)
+    alpha = _rgba(png)[..., 3]
     across = np.flatnonzero(alpha.any(axis=0))
     assert 108 <= across.min() < across.max() < 1080 - 108
     # Clean has a see-through box over the whole width, the others only have letters.
@@ -130,3 +133,57 @@ def test_an_export_burns_the_saved_look_in(tmp_path: Path) -> None:
     words = script.partition("[Events]")[2].splitlines()[2:]
     assert words
     assert all(line.split(",", 9)[9].isupper() for line in words)
+
+
+@needs_text_ffmpeg
+def test_every_look_is_drawn_in_its_size_and_color(tmp_path: Path) -> None:
+    ws = _setup_video_ws(tmp_path / "ep")
+    ws.project.timeline.program.colors = VideoColors(text="#FF0000", box="#0000FF")
+    high, drawn = {}, {}
+    for look in (None, "default", "bold", "clean"):
+        cfg = CaptionSettings(enabled=True, style_id=look)
+        drawn[look] = draw_caption_picture(ws.project, "9:16", ["HELLO"], settings=cfg)
+        px = _rgba(drawn[look]).astype(int)
+        red = (px[..., 3] > 200) & (px[..., 0] > 200) & (px[..., 1] < 60) & (px[..., 2] < 60)
+        rows = np.flatnonzero(red.any(axis=1))
+        high[look] = rows.max() - rows.min()
+    assert drawn[None] == drawn["default"]
+    assert high["clean"] < high["default"] < high["bold"]
+
+
+@pytest.mark.parametrize("look", ["default", "bold", "clean"])
+def test_captions_use_the_colors_of_the_show(tmp_path: Path, look: str) -> None:
+    ws = _setup_video_ws(tmp_path / "ep")
+    program = ws.project.timeline.program
+    program.captions = CaptionSettings(enabled=True, style_id=look)
+    program.colors = VideoColors(text="#102030", box="#FFEEDD", highlight="#00FF00")
+    plain = render_project_captions(ws).text
+    # Dark letters get a light outline.
+    assert "&H00302010,&H00302010,&H00FFFFFF" in plain
+    assert ("&H59DDEEFF" in plain) == (look == "clean")
+    assert "&H0000FF00,&H00302010" in render_project_captions(ws, highlight_active_word=True).text
+
+
+def test_only_a_color_that_its_captions_show_makes_a_piece_again(tmp_path: Path) -> None:
+    ws = _setup_video_ws(tmp_path / "ep")
+    program = ws.project.timeline.program
+
+    def digests(look: str, **colors: str) -> list[str]:
+        program.captions = CaptionSettings(enabled=True, style_id=look)
+        program.colors = VideoColors(**colors)
+        plan = plan_project_video_export(ws, probe=_HW_PROBE)
+        return [chunk.captions_digest for chunk in plan.chunks]
+
+    for look in ("default", "bold", "clean"):
+        usual = digests(look)
+        assert any(usual)
+        assert digests(look, highlight="#00FF00") == usual
+        assert digests(look, text="#FFEE00") != usual
+        assert (digests(look, box="#FF0000") != usual) == (look == "clean")
+
+
+def test_a_show_without_its_own_colors_looks_as_before() -> None:
+    usual = VideoColors()
+    style = default_caption_style("16:9")
+    colored = with_caption_colors(style, text=usual.text, box=usual.box, highlight=usual.highlight)
+    assert replace(colored, secondary_color=style.secondary_color) == style

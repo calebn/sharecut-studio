@@ -33,6 +33,7 @@ import {
 import { ClipStartField } from "./ClipStartField";
 import { LowerThirdTextFields } from "./LowerThirdTextFields";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
+import { VideoColorsField } from "./VideoColorsField";
 
 const SECTION_LABEL = "Video overlays";
 
@@ -265,7 +266,7 @@ export function VideoOverlaysPanelView({
   const layoutTimeInputId = useId();
   const layoutAspectSelectId = useId();
 
-  const { draft, brandTemplate } = model;
+  const { draft } = model;
   const isLowerThird = draft.kind === "lower_third";
   const addDisabledReason = model.busy
     ? BUSY_REASON
@@ -296,11 +297,7 @@ export function VideoOverlaysPanelView({
         </Button>
       </div>
 
-      {brandTemplate ? (
-        <p className="video-overlays-meta">
-          {`Brand template: ${brandTemplate.name} · ${brandTemplate.font_family} · ${brandTemplate.lower_third_duration_sec.toFixed(1)}s lower third`}
-        </p>
-      ) : null}
+      <VideoColorsField />
 
       {model.overlays.length > 0 ? (
         <ul className="video-overlays-list" aria-label="Overlay timeline items">
@@ -458,10 +455,7 @@ export function VideoOverlaysPanelView({
             <Button
               type="button"
               onClick={() => {
-                const range = formatPlayheadRange(
-                  getPlayheadSec(),
-                  brandTemplate?.lower_third_duration_sec,
-                );
+                const range = formatPlayheadRange(getPlayheadSec());
                 model.setStartText(range.startText);
                 model.setEndText(range.endText);
               }}

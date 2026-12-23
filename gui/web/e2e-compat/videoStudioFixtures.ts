@@ -137,6 +137,7 @@ export const DEFAULT_STUDIO_PROGRAM: ProgramView = {
   ],
   unreviewed_ids: ["shot-1"],
   captions: { enabled: true, style_id: "default", max_lines: 2 },
+  colors: { text: "#FFFFFF", box: "#0F172A", highlight: "#FFD400" },
   outputs: [],
 };
 
@@ -764,18 +765,6 @@ export async function enableVideoCapabilityAndStubApi(
           width: 1920,
           height: 1080,
           overlays_digest: `digest-${state.overlayCommandCalls.length}`,
-          brand_template: {
-            name: "Default",
-            font_family: "IBM Plex Sans",
-            primary_color: "#ff6d48",
-            secondary_color: "#1e1c1a",
-            text_color: "#f1efe8",
-            background_color: "#181614",
-            background_opacity: 0.85,
-            corner_radius_px: 8,
-            lower_third_duration_sec: 4,
-            caption_style_preset: "default",
-          },
         }),
       });
       return;

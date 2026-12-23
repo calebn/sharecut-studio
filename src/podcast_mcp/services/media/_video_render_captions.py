@@ -15,6 +15,7 @@ from typing import Any, Literal
 from podcast_mcp.engines import video_export_orchestrator as _vo
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines import video_overlays as _vol
+from podcast_mcp.engines.video_caption_looks import hex_to_ass_color
 from podcast_mcp.engines.video_captions import (
     KeepClear,
     escape_ass_text,
@@ -22,18 +23,19 @@ from podcast_mcp.engines.video_captions import (
     text_width,
 )
 from podcast_mcp.models.episode import EpisodeProject
+from podcast_mcp.models.video import VideoColors
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._lower_third_name import lower_third_name
 from podcast_mcp.services.media._video_render_sources import ResolvedSlice
 from podcast_mcp.services.media.video_reframe import render_project_captions
-from podcast_mcp.util.coded_error import CodedValueError
 
 _ASS_TIME_RE = re.compile(r"\A(\d+):(\d{2}):(\d{2})\.(\d{2})\Z")
 _ASS_BRACE_RE = re.compile(r"\{[^}]*\}")
 _KARAOKE_TAG_RE = re.compile(r"(\\(?:kf|ko|k))(\d+)", re.IGNORECASE)
-_HEX_RE = re.compile(r"\A#([0-9A-Fa-f]{6})([0-9A-Fa-f]{2})?\Z")
 _CTL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _LT_EPS = 1e-9
+_LT_FONT = "Inter"
+_LT_BOX_OPACITY = 0.9
 _ALIGN_NUM = {"left": 1, "center": 2, "right": 3}
 _DEFAULT_FADE_MS = 250
 #: Raise this with the files in ``podcast_mcp/fonts/video``, so that pieces with text are made again.
@@ -197,29 +199,6 @@ def sync_social_sidecar(
     return out
 
 
-def hex_to_ass_color(hex_color: str, *, opacity: float | None = None) -> str:
-    """Convert ``#RRGGBB`` or ``#RRGGBBAA`` CSS hex into uppercase ASS ``&HAABBGGRR``."""
-    if not isinstance(hex_color, str):
-        raise CodedValueError("hex_color must be a string", code="invalid_arguments")
-    match = _HEX_RE.fullmatch(hex_color.strip())
-    if match is None:
-        raise CodedValueError(f"invalid hex color {hex_color!r}", code="invalid_arguments")
-    rgb, aa = match.group(1), match.group(2)
-    r, g, b = int(rgb[0:2], 16), int(rgb[2:4], 16), int(rgb[4:6], 16)
-    hex_alpha = 1.0 if aa is None else int(aa, 16) / 255.0
-    if opacity is None:
-        eff_opacity = hex_alpha
-    else:
-        if isinstance(opacity, bool) or not isinstance(opacity, (int, float)):
-            raise CodedValueError("opacity must be a number", code="invalid_arguments")
-        if not math.isfinite(float(opacity)):
-            raise CodedValueError("opacity must be finite", code="invalid_arguments")
-        clamped = max(0.0, min(1.0, float(opacity)))
-        eff_opacity = clamped if aa is None else min(hex_alpha, clamped)
-    ass_alpha = max(0, min(255, 255 - round(eff_opacity * 255.0)))
-    return f"&H{ass_alpha:02X}{b:02X}{g:02X}{r:02X}"
-
-
 def _clean_ass_field(value: str, fallback: str) -> str:
     cleaned = _CTL_RE.sub("", value).replace(",", " ").replace("{", "").replace("}", "")
     return " ".join(cleaned.split()) or fallback
@@ -340,24 +319,18 @@ def lower_thirds_for_slices(
 def chunk_lower_third_cache_key(
     base_key: str,
     active_lower_thirds: Sequence[ResolvedLowerThird],
-    brand_template: _vol.BrandTemplate | None = None,
+    colors: VideoColors,
     *,
     piece_start_sec: float = 0.0,
 ) -> str:
-    """Fold active lower thirds (piece-relative) and ``BrandTemplate`` styling into cache key."""
+    """Fold active lower thirds (piece-relative) and their colors into the cache key."""
     if not active_lower_thirds:
         return base_key
-    tpl = brand_template if brand_template is not None else _vol.BrandTemplate()
     tokens: list[str] = [
         base_key,
         _FONTS_REV,
-        tpl.font_family,
-        tpl.primary_color,
-        tpl.secondary_color,
-        tpl.text_color,
-        tpl.background_color,
-        f"{tpl.background_opacity:.6f}",
-        str(tpl.corner_radius_px),
+        colors.text,
+        colors.box,
     ]
     for lt in active_lower_thirds:
         rel_s = round(lt.start_sec - piece_start_sec, 6)
@@ -399,7 +372,7 @@ def chunk_caption_cache_key(
 
 
 def _format_lower_third_style_line(
-    tpl: _vol.BrandTemplate,
+    colors: VideoColors,
     *,
     width: int,
     height: int,
@@ -414,16 +387,13 @@ def _format_lower_third_style_line(
     )
     font_size = _title_font_size(height)
     padding_px = max(6, round(font_size * 0.28))
-    font_name = _clean_ass_field(tpl.font_family, "Inter")
-    primary = hex_to_ass_color(tpl.text_color)
-    secondary = hex_to_ass_color(tpl.primary_color)
-    outline_col = hex_to_ass_color(tpl.secondary_color, opacity=tpl.background_opacity)
-    back_col = hex_to_ass_color(tpl.background_color, opacity=tpl.background_opacity)
+    text = hex_to_ass_color(colors.text)
+    box = hex_to_ass_color(colors.box, opacity=_LT_BOX_OPACITY)
     ml = rect.x
     mr = max(0, width - rect.x - rect.width)
     mv = max(0, height - rect.y - rect.height)
     return (
-        f"Style: LowerThird,{font_name},{font_size},{primary},{secondary},{outline_col},{back_col},"
+        f"Style: LowerThird,{_LT_FONT},{font_size},{text},{text},{box},{box},"
         # Style 4 draws one box around all of the text, with the shadow as its padding.
         f"-1,0,0,0,100,100,0,0,4,0,{padding_px},1,{ml},{mr},{mv},1"
     )
@@ -467,7 +437,7 @@ def _format_lower_third_events(
 def build_chunk_ass_text(
     base_caption_ass: str | None,
     lower_thirds: Sequence[ResolvedLowerThird],
-    brand_template: _vol.BrandTemplate | None,
+    colors: VideoColors,
     chunk: _vp.ExportChunk,
     *,
     geometry: tuple[int, int, _vp.AspectRatio | str],
@@ -478,9 +448,8 @@ def build_chunk_ass_text(
     )
     if base_caption_ass is None and not events:
         return None
-    tpl = brand_template if brand_template is not None else _vol.BrandTemplate()
     width, height, aspect = geometry
-    style_line = _format_lower_third_style_line(tpl, width=width, height=height, aspect=aspect)
+    style_line = _format_lower_third_style_line(colors, width=width, height=height, aspect=aspect)
     if base_caption_ass is None:
         doc_lines = [
             "[Script Info]\nTitle: ShareCut Overlays",
@@ -514,7 +483,7 @@ def build_chunk_ass_text(
 def write_chunk_ass_text(
     base_caption_ass: str | None,
     lower_thirds: Sequence[ResolvedLowerThird],
-    brand_template: _vol.BrandTemplate | None,
+    colors: VideoColors,
     chunk: _vp.ExportChunk,
     *,
     dest_dir: Path,
@@ -524,7 +493,7 @@ def write_chunk_ass_text(
     ass_doc = build_chunk_ass_text(
         base_caption_ass,
         lower_thirds,
-        brand_template,
+        colors,
         chunk,
         geometry=geometry,
     )

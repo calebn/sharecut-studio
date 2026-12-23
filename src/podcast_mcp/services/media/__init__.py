@@ -286,7 +286,6 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.media.video_overlay_pictures import draw_overlay_picture
     from podcast_mcp.services.media.video_overlays import (
-        BrandTemplate,
         OverlayEditOutcome,
         OverlayEntryView,
         OverlayLayoutItemView,
@@ -337,6 +336,7 @@ if TYPE_CHECKING:
         SampledFrameDetections,
         apply_camera_framing,
         apply_captions,
+        apply_colors,
         apply_outputs,
         auto_reframe_camera,
         render_project_captions,
@@ -394,7 +394,6 @@ __all__ = [
     "BackgroundUploadStepResult",
     "BounceRequest",
     "BounceService",
-    "BrandTemplate",
     "BucketCorsResult",
     "BucketEvaluationRequest",
     "BucketLifecycleResult",
@@ -545,6 +544,7 @@ __all__ = [
     "apply_add_overlay",
     "apply_camera_framing",
     "apply_captions",
+    "apply_colors",
     "apply_director_params",
     "apply_move_overlay",
     "apply_outputs",

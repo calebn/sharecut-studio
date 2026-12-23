@@ -7,11 +7,10 @@ import hashlib
 import stat
 import tempfile
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from podcast_mcp.engines import video_export_presets as _vp
-from podcast_mcp.engines import video_overlays as _vo
 from podcast_mcp.engines.ffmpeg.video_args import (
     ChunkRenderOptions,
     build_chunk_render_args,
@@ -24,6 +23,7 @@ from podcast_mcp.engines.ffmpeg.video_composite_args import (
     build_composite_chunk_render_args,
 )
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
+from podcast_mcp.models.video import VideoColors
 from podcast_mcp.services.media._video_ffmpeg_run import run_video_ffmpeg
 from podcast_mcp.services.media._video_render_captions import (
     ResolvedLowerThird,
@@ -82,7 +82,7 @@ class RenderTarget:
     allow_hevc: bool
     overlays: tuple[ResolvedRenderOverlay, ...] = ()
     lower_thirds: tuple[ResolvedLowerThird, ...] = ()
-    brand_template: _vo.BrandTemplate | None = None
+    colors: VideoColors = field(default_factory=VideoColors)
     #: The captions to burn in, on the program's clock; ``None`` burns none.
     captions_ass: str | None = None
 
@@ -93,18 +93,11 @@ class RenderTarget:
         return lambda ch: write_chunk_ass_text(
             self.captions_ass,
             self.lower_thirds,
-            self.brand_template,
+            self.colors,
             ch,
             dest_dir=dest_dir,
             geometry=geom,
         )
-
-
-def validate_brand_template(tpl: _vo.BrandTemplate | None) -> _vo.BrandTemplate | None:
-    """Validate optional BrandTemplate argument."""
-    if tpl is not None and not isinstance(tpl, _vo.BrandTemplate):
-        raise _err("brand_template must be a BrandTemplate or None.")
-    return tpl
 
 
 def _run_ffmpeg_to_path(

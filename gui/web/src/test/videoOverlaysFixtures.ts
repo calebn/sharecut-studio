@@ -1,27 +1,8 @@
 import type {
-  BrandTemplateResponse,
   OverlayEntryResponse,
   OverlayLayoutPlanResponse,
   OverlayListResponse,
 } from "../api";
-
-export function brandTemplateResponse(
-  overrides: Partial<BrandTemplateResponse> = {},
-): BrandTemplateResponse {
-  return {
-    name: "Studio Brand",
-    font_family: "Inter",
-    primary_color: "var(--color-accent)",
-    secondary_color: "var(--color-bg-surface)",
-    text_color: "var(--color-text-primary)",
-    background_color: "var(--color-bg-elevated)",
-    background_opacity: 0.9,
-    caption_style_preset: "clean",
-    corner_radius_px: 12,
-    lower_third_duration_sec: 4.0,
-    ...overrides,
-  };
-}
 
 export function overlayEntry(
   overrides: Partial<OverlayEntryResponse> = {},
@@ -53,7 +34,6 @@ export function overlayListResponse(
     width: 1920,
     height: 1080,
     overlays_digest: "digest-overlays-1",
-    brand_template: brandTemplateResponse(),
     ...overrides,
   };
 }
@@ -95,7 +75,6 @@ export function overlayLayoutPlanResponse(
       },
     ],
     overlays_digest: "digest-overlays-1",
-    brand_template: brandTemplateResponse(),
     ...overrides,
   };
 }

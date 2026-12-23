@@ -11,6 +11,7 @@ from podcast_mcp.models.video import (
     Aspect,
     CaptionLook,
     FrameBox,
+    HexColor,
     LowerThirdAlign,
     OverlayKind,
 )
@@ -367,6 +368,27 @@ class SetOutputsPayload(BaseModel):
         return self
 
 
+class SetVideoColorsPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: HexColor | None = Field(
+        default=None, description="Name titles and captions, as #RRGGBB. The rest keep theirs."
+    )
+    box: HexColor | None = Field(
+        default=None, description="The box behind name titles and Clean captions."
+    )
+    highlight: HexColor | None = Field(
+        default=None, description="The word being said, in captions that mark it."
+    )
+    clear: bool = Field(default=False, description="Instead of colors: the usual ones again.")
+
+    @model_validator(mode="after")
+    def _one_change(self) -> SetVideoColorsPayload:
+        if self.clear == any((self.text, self.box, self.highlight)):
+            raise ValueError("give a color or clear, not both or neither")
+        return self
+
+
 class SetProgramModeCommand(DocumentCommandEnvelope):
     type: Literal["SetProgramMode"] = "SetProgramMode"
     payload: SetProgramModePayload
@@ -437,6 +459,11 @@ class SetCaptionsCommand(DocumentCommandEnvelope):
     payload: SetCaptionsPayload
 
 
+class SetVideoColorsCommand(DocumentCommandEnvelope):
+    type: Literal["SetVideoColors"] = "SetVideoColors"
+    payload: SetVideoColorsPayload
+
+
 class SetOutputsCommand(DocumentCommandEnvelope):
     type: Literal["SetOutputs"] = "SetOutputs"
     payload: SetOutputsPayload
@@ -457,5 +484,6 @@ VideoCommand = (
     | SetShotFramingCommand
     | SetCameraFramingCommand
     | SetCaptionsCommand
+    | SetVideoColorsCommand
     | SetOutputsCommand
 )

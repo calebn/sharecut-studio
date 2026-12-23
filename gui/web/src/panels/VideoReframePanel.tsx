@@ -42,6 +42,7 @@ import {
 } from "../video/videoReframeMath";
 import { ReframeCaptionPicture } from "./ReframeCaptionPicture";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
+import { VideoColorsField } from "./VideoColorsField";
 import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 
 const SECTION_LABEL = "Video reframe and captions";
@@ -637,6 +638,8 @@ export function VideoReframePanelView({
             Render captions
           </Button>
         </div>
+
+        <VideoColorsField />
 
         {captionMissed ? (
           <p className="video-reframe-readout" role="status">

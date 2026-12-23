@@ -607,7 +607,7 @@ replaces unlocked shots, so without the pin the director could drop a crop someo
 Clearing a crop leaves the pin, and an unpin hands the shot back to the director.
 `SetCameraFraming` sets the one crop that a camera's shots without their own use, and pins
 nothing. `SetCaptions` changes any of `enabled`, `style_id` and `max_lines` and keeps the
-rest. `SetOutputs` sets the frame rate of the aspects it names and keeps the others, or clears
+rest. `SetVideoColors` does the same for `program.colors`. `SetOutputs` sets the frame rate of the aspects it names and keeps the others, or clears
 them all; an export takes
 the rate of its preset's aspect, and an aspect not listed uses the preset's own rate.
 **Frame rate** in the Export panel saves it for the aspect of the preset beside it, and marks
@@ -1078,9 +1078,14 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 - **Caption looks (#6037):** `captions.style_id` picks one of three
   (`engines/video_caption_looks.py`). `default` is bold white with an outline. `bold` is a
   little larger and in capitals; the words in caption files keep their case. `clean` is
-  smaller, on one see-through dark box. Any other name, from an older project, looks like
+  smaller, on one see-through box. Any other name, from an older project, looks like
   `default`, and `SetCaptions` refuses it. A word longer than a full line is drawn smaller,
   so that it stays inside the margins.
+- **The show's colors (#6045):** `program.colors` holds `text` and `box` for name titles and
+  captions, and `highlight` for the word being said in a social clip. The box is see-through:
+  10% in a title, 35% in `clean` captions. Letters outside a box get a dark outline, or a
+  white one when the text itself is dark (`with_caption_colors`). A color is part of the key
+  of each piece with a title or caption, so a change makes only those again.
 - **Captions (#6037):** an episode export burns them in while `captions.enabled` is on, and a
   social clip when its own **Burn captions** is. A piece without words keeps its key, so
   turning captions on makes only the pieces with words again
