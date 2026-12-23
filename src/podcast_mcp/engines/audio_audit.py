@@ -769,7 +769,7 @@ def _measure_word_audibility(
     caches: TrackRmsCacheSet,
     defaults: EffectiveConfig,
 ) -> list[dict[str, Any]]:
-    st = SessionTimeline(project)
+    st = SessionTimeline(project, frozen=True)
     out: list[dict[str, Any]] = []
     all_tracks = dialogue_track_ids(project)
     targets = [track_id] if track_id else all_tracks
@@ -1037,7 +1037,7 @@ def list_low_audibility_words(
     """Flag transcript words whose timeline windows are under their track's voice floor."""
 
     caches = caches if caches is not None else build_track_rms_caches(project, defaults=defaults)
-    st = SessionTimeline(project)
+    st = SessionTimeline(project, frozen=True)
     out: list[dict[str, Any]] = []
     tracks = [track_id] if track_id else dialogue_track_ids(project)
     lanes = lanes_transcripts(project, tracks)
@@ -1180,7 +1180,7 @@ def _noise_gate_overreach(
         }
 
     issues: list[dict[str, Any]] = []
-    st = SessionTimeline(project)
+    st = SessionTimeline(project, frozen=True)
     proc = _processed_track_path(project, track_id)
     proc_cache = None
     if proc is not None:

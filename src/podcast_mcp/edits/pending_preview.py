@@ -96,7 +96,9 @@ class PendingPreviewWindow:
     pad_sec: float = DEFAULT_PAD_SEC
 
 
-def _timeline_span(project: EpisodeProject, edit: EditDecision) -> tuple[float, float, bool]:
+def _timeline_span(
+    project: EpisodeProject, edit: EditDecision, timeline: SessionTimeline
+) -> tuple[float, float, bool]:
     if edit.exact_range is not None:
         from podcast_mcp.edits.range_target import range_is_current
 
@@ -116,12 +118,11 @@ def _timeline_span(project: EpisodeProject, edit: EditDecision) -> tuple[float, 
         and edit.timebase == "source"
         and (edit.source_id is not None or edit.source_timeline_span is not None)
     ):
-        spans = source_remove_timeline_spans(project, edit)
+        spans = source_remove_timeline_spans(project, edit, timeline)
         if spans is None:
             return 0.0, 0.0, False
         return spans[0]["start"], spans[-1]["end"], True
     if decision_track_id := edit.track_id:
-        timeline = SessionTimeline(project)
         mappable, _spans, mapped_start, mapped_end = map_source_span_fields(
             timeline, decision_track_id, edit.start, edit.end
         )
@@ -151,12 +152,7 @@ def preview_window_for_edit(
     pad_sec: float = DEFAULT_PAD_SEC,
 ) -> PendingPreviewWindow:
     pad_sec = validate_pad_sec(pad_sec)
-    tl_start, tl_end, mappable = _timeline_span(project, edit)
-    type_val = edit.type.value if hasattr(edit.type, "value") else str(edit.type)
-    if edit.exact_range is not None:
-        suggest_reason = None if mappable else SUGGEST_REASON_STALE_RANGE
-    else:
-        suggest_reason = _suggest_reason(type_val, mappable)
+    tl_start, tl_end, mappable = _timeline_span(project, edit, SessionTimeline(project))
     # Whole milliseconds: a whole number of samples at any common rate, which every reader of
     # the timeline (ffmpeg -ss, atrim, the premix) maps to the same first sample.
     play_start = max(0.0, math.floor((tl_start - pad_sec) * 1000 + 1e-6) / 1000)
@@ -172,12 +168,22 @@ def preview_window_for_edit(
         timeline_end=tl_end,
         play_start=play_start,
         play_end=play_end,
-        suggest_reason=suggest_reason,
+        suggest_reason=_suggest_reason(edit, mappable),
         pad_sec=pad_sec,
     )
 
 
-def _suggest_reason(type_val: str, mappable: bool) -> str | None:
+def pending_suggest_reason(
+    project: EpisodeProject, edit: EditDecision, timeline: SessionTimeline
+) -> str | None:
+    """Why ``edit``'s Suggested side cannot render, without working out its preview window."""
+    return _suggest_reason(edit, _timeline_span(project, edit, timeline)[2])
+
+
+def _suggest_reason(edit: EditDecision, mappable: bool) -> str | None:
+    if edit.exact_range is not None:
+        return None if mappable else SUGGEST_REASON_STALE_RANGE
+    type_val = edit.type.value if hasattr(edit.type, "value") else str(edit.type)
     if type_val == EditDecisionType.SPLIT.value:
         return SUGGEST_REASON_SPLIT
     if type_val == EditDecisionType.ADD_CHAPTER.value:

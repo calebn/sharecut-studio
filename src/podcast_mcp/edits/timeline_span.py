@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from podcast_mcp.edits.cut_placement import CutScopeHold, inspect_source_remove_placement
-from podcast_mcp.engines.session_timeline import SessionTimeline, clip_plays_lane
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EditDecision, EditDecisionType, EpisodeProject
 from podcast_mcp.util.timebase import SourceSec, TimelineSec, timeline_span_dicts
 
@@ -36,7 +36,7 @@ def map_source_span_fields(
 
 
 def validated_source_edit_span(
-    project: EpisodeProject, edit: EditDecision
+    project: EpisodeProject, edit: EditDecision, timeline: SessionTimeline | None = None
 ) -> tuple[TimelineSec, TimelineSec] | None:
     """Project one current source remove or mute placement without exposing the guard."""
     if (
@@ -45,7 +45,7 @@ def validated_source_edit_span(
         or edit.exact_range is not None
     ):
         return None
-    placement = inspect_source_remove_placement(project, edit)
+    placement = inspect_source_remove_placement(project, edit, timeline=timeline)
     return None if isinstance(placement, CutScopeHold) else placement
 
 
@@ -59,22 +59,20 @@ def source_remove_matches_approval_placement(
 
 
 def source_remove_timeline_spans(
-    project: EpisodeProject, edit: EditDecision
+    project: EpisodeProject, edit: EditDecision, timeline: SessionTimeline | None = None
 ) -> list[dict[str, float]] | None:
-
     if edit.type != EditDecisionType.REMOVE or edit.timebase != "source" or edit.track_id is None:
         return None
     if edit.source_timeline_span is not None:
-        placement = validated_source_edit_span(project, edit)
+        placement = validated_source_edit_span(project, edit, timeline)
         return timeline_span_dicts([placement]) if placement is not None else None
-    timeline = SessionTimeline(project)
-    lane_clips = [c for c in project.clips if clip_plays_lane(project, c, edit.track_id)]
-    if lane_clips:
-        placements = project.equivalent_source_ids(edit.track_id, edit.source_id)
+    timeline = timeline or SessionTimeline(project)
+    source_ids = timeline.equivalent_source_ids(edit.track_id, edit.source_id)
+    if timeline.lane_clips(edit.track_id):
         spans = timeline.map_placements_source_span(
-            edit.track_id, placements, SourceSec(edit.start), SourceSec(edit.end)
+            edit.track_id, source_ids, SourceSec(edit.start), SourceSec(edit.end)
         )
-    elif None in project.equivalent_source_ids(edit.track_id, edit.source_id):
+    elif None in source_ids:
         spans = timeline.map_source_span(edit.track_id, SourceSec(edit.start), SourceSec(edit.end))
     else:
         spans = []

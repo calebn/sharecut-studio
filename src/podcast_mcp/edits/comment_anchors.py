@@ -130,7 +130,7 @@ def sync_comment_anchors(project: EpisodeProject) -> None:
     """Recompute stored comment timeline positions from source anchors in place."""
     if not project.review.comments:
         return
-    tl = SessionTimeline(project)
+    tl = SessionTimeline(project, frozen=True)
     project.review.comments = [
         resolve_comment_from_anchors(project, comment, timeline=tl)
         for comment in project.review.comments
@@ -141,7 +141,7 @@ def sync_comments_after_punch(project: EpisodeProject, punch_start: float) -> No
     """Sync anchored comments after a single-track punch and pin removed ones at ``punch_start``."""
     if not project.review.comments:
         return
-    tl = SessionTimeline(project)
+    tl = SessionTimeline(project, frozen=True)
     pin = max(0.0, punch_start)
     updated: list[TimelineComment] = []
     for comment in project.review.comments:
@@ -179,7 +179,7 @@ def reanchor_comments_for_replace(
     if not project.review.comments or (not touched_ids and not mention_comment_ids):
         return
 
-    tl = SessionTimeline(project)
+    tl = SessionTimeline(project, frozen=True)
     revision = current_project_revision(project)
     updated: list[TimelineComment] = []
     for comment in project.review.comments:
@@ -230,7 +230,7 @@ def comments_with_resolved_anchors(project: EpisodeProject) -> list[TimelineComm
     """Return non-mutated comment copies projected to current live timeline positions."""
     if not project.review.comments:
         return []
-    tl = SessionTimeline(project)
+    tl = SessionTimeline(project, frozen=True)
     return sorted(
         (
             resolve_comment_from_anchors(project, comment, timeline=tl)

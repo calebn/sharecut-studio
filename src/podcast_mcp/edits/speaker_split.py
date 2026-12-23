@@ -472,7 +472,7 @@ def split_track_by_speaker(
     record_invalidation(project, track_ids=[*lanes, *([crosstalk_lane] if crosstalk_lane else [])])
     crosstalk = split.crosstalk_spans()
     unsure = unsure_spans(split)
-    timeline = SessionTimeline(project)
+    timeline = SessionTimeline(project, frozen=True)
     return {
         "split_id": split.id,
         "lanes": [

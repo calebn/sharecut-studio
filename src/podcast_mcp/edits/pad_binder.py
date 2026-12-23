@@ -85,7 +85,7 @@ def bind_pending_pad_picks(project: EpisodeProject, *, defaults: EffectiveConfig
 def _timeline_ranges(
     project: EpisodeProject, pending: Sequence[EditDecision]
 ) -> dict[str, Span | None]:
-    timeline = SessionTimeline(project)
+    timeline = SessionTimeline(project, frozen=True)
     return {e.id: edit_timeline_range(project, e, timeline) for e in pending}
 
 

@@ -15,6 +15,7 @@ from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.transcript_cuts import cut_text_match, cut_words
 from podcast_mcp.edits.transcript_search import search_transcript
 from podcast_mcp.engines.level_profile import LevelProfile
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.export.transcript import combined_transcript_markdown
 from podcast_mcp.gui.mapper import map_pending_edits_to_timeline
 from podcast_mcp.models import (
@@ -130,14 +131,14 @@ def test_pending_cut_projection_uses_selected_placement_and_marks_stale(tmp_path
     assert row["mappable"] is True
     assert row["timeline_spans"] == [{"start": 10.1, "end": 10.4}]
     assert row["source_start_timeline"] == pytest.approx(10.1)
-    assert _timeline_span(project, decision) == (10.1, 10.4, True)
+    assert _timeline_span(project, decision, SessionTimeline(project)) == (10.1, 10.4, True)
 
     project.clips[1].timeline_start = 11.0
     stale = map_pending_edits_to_timeline(project, [decision])[0]
 
     assert stale["mappable"] is False
     assert stale["timeline_spans"] == []
-    assert _timeline_span(project, decision) == (0.0, 0.0, False)
+    assert _timeline_span(project, decision, SessionTimeline(project)) == (0.0, 0.0, False)
 
 
 def test_pending_source_remove_resizes_on_the_same_unique_placement(tmp_path) -> None:
@@ -366,7 +367,7 @@ def test_source_witness_foreign_overlap_is_stale_in_preview_and_update(tmp_path:
     path = save_project(project, tmp_path / "episode.sharecut")
     before = path.read_bytes()
 
-    assert _timeline_span(project, decision) == (0.0, 0.0, False)
+    assert _timeline_span(project, decision, SessionTimeline(project)) == (0.0, 0.0, False)
     with pytest.raises(ScopeChangedAtApproval):
         EditService(ProjectWorkspace.open(path)).update_pending(
             decision.id, start=0.1, end=0.4, snap=False
@@ -522,7 +523,7 @@ def test_source_witness_rejects_identical_overlapping_selected_clip(tmp_path) ->
     project, decision = _source_overlap_project(tmp_path, overlap=False)
     project.clips.append(project.clips[0].model_copy(update={"id": "a-duplicate"}))
 
-    assert _timeline_span(project, decision) == (0.0, 0.0, False)
+    assert _timeline_span(project, decision, SessionTimeline(project)) == (0.0, 0.0, False)
     with pytest.raises(ScopeChangedAtApproval) as held:
         approve_edits(project, [decision.id], defaults=load_defaults())
 
@@ -969,7 +970,7 @@ def test_combined_only_primary_alias_maps_pending_preview_and_markdown(tmp_path)
 
     assert row["mappable"] is True
     assert row["timeline_spans"] == [{"start": 6.0, "end": 6.4}]
-    assert _timeline_span(project, decision) == (6.0, 6.4, True)
+    assert _timeline_span(project, decision, SessionTimeline(project)) == (6.0, 6.4, True)
     approval_project = project.model_copy(deep=True)
     assert approve_edits(approval_project, [decision.id], defaults=load_defaults()) == 1
     assert combined_transcript_markdown(project, defaults=load_defaults()) == (
@@ -987,7 +988,7 @@ def test_combined_only_literal_primary_clip_maps_pending_preview_and_markdown(tm
 
     assert row["mappable"] is True
     assert row["timeline_spans"] == [{"start": 6.0, "end": 6.4}]
-    assert _timeline_span(project, decision) == (6.0, 6.4, True)
+    assert _timeline_span(project, decision, SessionTimeline(project)) == (6.0, 6.4, True)
     assert combined_transcript_markdown(project, defaults=load_defaults()) == (
         "# primary-alias\n\n**Host** [0:06]: hello\n"
     )
@@ -1015,7 +1016,7 @@ def test_explicit_primary_alias_without_clips_uses_primary_media(tmp_path) -> No
     assert decision.source_timeline_span is not None
     assert decision.source_timeline_span.model_dump() == {"start": 1.0, "end": 1.4}
     assert row["mappable"] is True
-    assert _timeline_span(project, decision) == (1.0, 1.4, True)
+    assert _timeline_span(project, decision, SessionTimeline(project)) == (1.0, 1.4, True)
     assert (
         approve_edits(project.model_copy(deep=True), [decision.id], defaults=load_defaults()) == 1
     )

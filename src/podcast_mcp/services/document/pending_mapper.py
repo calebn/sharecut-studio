@@ -10,7 +10,7 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.edits.command_proposals import changes_since
 from podcast_mcp.edits.cut_policy import review_fields
-from podcast_mcp.edits.pending_preview import preview_window_for_edit
+from podcast_mcp.edits.pending_preview import pending_suggest_reason
 from podcast_mcp.edits.range_target import range_is_current
 from podcast_mcp.edits.tighten_hits import (
     is_harsh_tighten_hit,
@@ -241,7 +241,7 @@ def _map_source_track_spans(
     tl_start: float | None
     tl_end: float | None
     if source_scoped:
-        projected = source_remove_timeline_spans(project, decision)
+        projected = source_remove_timeline_spans(project, decision, timeline)
         spans = projected or []
         mappable = projected is not None
         tl_start = spans[0]["start"] if spans else None
@@ -330,7 +330,6 @@ def _map_one_decision(
     type_val = decision.type.value if hasattr(decision.type, "value") else str(decision.type)
     span = _map_decision_spans(project, timeline, decision, type_val)
     track_id, track_ids = _resolve_track_ids(decision, span.exact_range_track_ids)
-    preview = preview_window_for_edit(project, decision)
     row: PendingEditTimelineRow = {
         "exact_range": decision.exact_range.model_dump(mode="json")
         if decision.exact_range
@@ -349,7 +348,7 @@ def _map_one_decision(
         "source_end_timeline": span.source_end_timeline,
         "timeline_spans": span.timeline_spans,
         "mappable": span.mappable,
-        "suggest_reason": preview.suggest_reason,
+        "suggest_reason": pending_suggest_reason(project, decision, timeline),
         "crossfade_ms": decision.crossfade_ms,
         "boundary_mode": decision.boundary_mode,
         "cut_confidence": decision.cut_confidence,
@@ -379,7 +378,7 @@ def map_pending_edits_to_timeline(
     document layer decides which; ``TranscriptService.unsure_words_for``). With it, each row
     carries ``unsure_words`` and ``unsure_count``; without it, rows omit both.
     """
-    timeline = SessionTimeline(project)
+    timeline = SessionTimeline(project, frozen=True)
     speaker_names = {t.id: t.speaker for t in project.tracks}
     return [
         dict(_map_one_decision(project, timeline, speaker_names, decision, unsure_words))

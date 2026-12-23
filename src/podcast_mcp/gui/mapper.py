@@ -783,7 +783,7 @@ def map_applied_edits_to_timeline(
     """
     records_in = applied.get("records", []) if isinstance(applied, dict) else list(applied)
 
-    timeline = SessionTimeline(project)
+    timeline = SessionTimeline(project, frozen=True)
     records: list[dict[str, Any]] = []
     for raw in records_in:
         if isinstance(raw, AppliedEditRecord):
