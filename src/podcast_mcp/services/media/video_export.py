@@ -349,12 +349,14 @@ def _build_window_chunk(
             eff_crop = f"{fk}|gap" if is_gap else fk
             spans.append(_vo.ChunkShotSpan(sid, src_a, src_b, first.id, "single", eff_crop))
     ovs = []
+    colors = project.timeline.program.colors
     for ov in sorted(project.timeline.program.overlays, key=lambda o: (o.z, o.start, o.id)):
         if ov.end <= s0 + 1e-9 or ov.start >= s1 - 1e-9:
             continue
         fk = _framing_key(ov.framing, preset.aspect)
         look = (ov.id, ov.kind, ov.ref, ov.z, fk, ov.source_start, ov.name, ov.subtitle, ov.align)
-        od = hashlib.sha256("\0".join(map(str, look)).encode()).hexdigest()
+        own = (colors.text, colors.box) if ov.kind == "lower_third" else ()
+        od = hashlib.sha256("\0".join(map(str, (*look, *own))).encode()).hexdigest()
         ovs.append(
             _vo.ChunkOverlaySpec(
                 ov.id, ov.kind, max(0.0, ov.start - s0), min(s1 - s0, ov.end - s0), od
@@ -363,7 +365,13 @@ def _build_window_chunk(
     cap, cdig = project.timeline.program.captions, ""
     # A piece without words looks the same with captions on, so its key stays the same too.
     if cap.enabled and (words := piece_relative_words(tl, project, s0, s1)):
-        pl = {"style_id": cap.style_id, "max_lines": cap.max_lines, "words": words}
+        pl = {
+            "style_id": cap.style_id,
+            "max_lines": cap.max_lines,
+            # Only this look draws the box, and an episode marks no word.
+            "colors": (colors.text, colors.box) if cap.style_id == "clean" else colors.text,
+            "words": words,
+        }
         raw_cap = json.dumps(pl, sort_keys=True, separators=(",", ":")).encode()
         cdig = hashlib.sha256(raw_cap).hexdigest()
     tail = (cdig, preset.id, preset.width, preset.height, fps)

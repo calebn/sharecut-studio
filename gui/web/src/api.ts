@@ -599,7 +599,6 @@ export {
   fetchNativeCaptureBackend,
 } from "./api/videoNativeCapture";
 export type {
-  BrandTemplateResponse,
   FetchVideoOverlaysOptions,
   LowerThirdAlignWire,
   OverlayCanvasAspect,

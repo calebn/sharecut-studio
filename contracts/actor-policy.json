@@ -2226,6 +2226,25 @@
         "host_person": "allow"
       }
     },
+    "SetVideoColors": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
     "ShortenWordGaps": {
       "agent": {
         "rule": "hold"

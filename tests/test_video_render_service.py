@@ -33,7 +33,7 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.timeline import TrackRole
-from podcast_mcp.models.video import FrameBox, Overlay, ProgramOutput, SyncStep
+from podcast_mcp.models.video import FrameBox, Overlay, ProgramOutput, SyncStep, VideoColors
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import _video_render_captions as vcap
 from podcast_mcp.services.media import _video_render_overlays as vov
@@ -2972,7 +2972,6 @@ def test_real_ffmpeg_2up_split_screen_shot_also(tmp_path: Path) -> None:
 def test_video_render_lower_third_ass_overlays_and_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.engines.video_overlays import BrandTemplate
 
     monkeypatch.setattr(ve, "probe_video_encoder_tier", lambda *_a: _HW_PROBE)
     monkeypatch.setattr(svc, "probe_video_encoder_tier", lambda *_a: _HW_PROBE)
@@ -3037,15 +3036,15 @@ def test_video_render_lower_third_ass_overlays_and_cache(
     c0 = _vp.ExportChunk(0, 0, 24, 24, 0.0, 0.8, 0.8, "a" * 64)
     c1 = _vp.ExportChunk(1, 24, 60, 36, 0.8, 2.0, 1.2, "a" * 64)
     ass0 = vcap.build_chunk_ass_text(
-        None, (lts_169[1],), BrandTemplate(), c0, geometry=(1920, 1080, "16:9")
+        None, (lts_169[1],), VideoColors(), c0, geometry=(1920, 1080, "16:9")
     )
     ass1 = vcap.build_chunk_ass_text(
-        None, (lts_169[1],), BrandTemplate(), c1, geometry=(1920, 1080, "16:9")
+        None, (lts_169[1],), VideoColors(), c1, geometry=(1920, 1080, "16:9")
     )
     assert ass0 is not None and "\\fad(250,0)" in ass0
     assert ass1 is not None and "\\fad(0,250)" in ass1
     assert (
-        vcap.build_chunk_ass_text(None, (), BrandTemplate(), c0, geometry=(1920, 1080, "16:9"))
+        vcap.build_chunk_ass_text(None, (), VideoColors(), c0, geometry=(1920, 1080, "16:9"))
         is None
     )
 
@@ -3061,36 +3060,26 @@ def test_video_render_lower_third_ass_overlays_and_cache(
                 captured_ass.append(Path(unescaped).read_text(encoding="utf-8"))
         Path(argv[-1]).write_bytes(b"rendered-bytes")
 
-    custom_tpl = BrandTemplate(
-        font_family="Space Grotesk, Sans",
-        primary_color="#EF4444",
-        secondary_color="#111827",
-        text_color="#F9FAFB",
-        background_color="#1E293B",
-        background_opacity=0.85,
-    )
+    ws.project.timeline.program.colors = VideoColors(text="#F9FAFB", box="#1E293B")
+    save_project(ws.project, ws.path)
     r1 = svc.render_project_video(
         ws,
-        options=svc.VideoRenderOptions(brand_template=custom_tpl),
         probe=_HW_PROBE,
         runner=_capture_runner,
         ffmpeg_bin="ffmpeg",
     )
     assert r1.chunks_rendered == 1 and r1.cache_hits == 0
     assert len(captured_ass) == 1
-    assert "Style: LowerThird,Space Grotesk Sans," in captured_ass[0]
-    assert (
-        "&H00FAFAF9" in captured_ass[0]
-        or "&H00F9FAF9" in captured_ass[0]
-        or "&H00FBFAF9" in captured_ass[0]
-    )
+    assert "Style: LowerThird,Inter," in captured_ass[0]
+    # The show's own text and box, as &HAABBGGRR.
+    assert "&H00FBFAF9" in captured_ass[0]
+    assert "3B291E" in captured_ass[0]
     assert not list((ws_dir / "cache" / "video_chunks").glob(".captions-*.ass"))
 
-    # Second run hits cache, then renaming speaker OR changing BrandTemplate invalidates cache
-    assert vcap.chunk_lower_third_cache_key("base123", ()) == "base123"
+    # Second run hits cache, then renaming the speaker or changing the colors makes it again
+    assert vcap.chunk_lower_third_cache_key("base123", (), VideoColors()) == "base123"
     r2 = svc.render_project_video(
         ws,
-        options=svc.VideoRenderOptions(brand_template=custom_tpl),
         probe=_HW_PROBE,
         runner=_capture_runner,
         ffmpeg_bin="ffmpeg",
@@ -3101,17 +3090,16 @@ def test_video_render_lower_third_ass_overlays_and_cache(
     save_project(ws.project, ws.path)
     r3 = svc.render_project_video(
         ws,
-        options=svc.VideoRenderOptions(brand_template=custom_tpl),
         probe=_HW_PROBE,
         runner=_capture_runner,
         ffmpeg_bin="ffmpeg",
     )
     assert r3.chunks_rendered == 1 and r3.cache_hits == 0
 
-    alt_tpl = replace(custom_tpl, background_opacity=0.4)
+    ws.project.timeline.program.colors = VideoColors(text="#F9FAFB", box="#334455")
+    save_project(ws.project, ws.path)
     r4 = svc.render_project_video(
         ws,
-        options=svc.VideoRenderOptions(brand_template=alt_tpl),
         probe=_HW_PROBE,
         runner=_capture_runner,
         ffmpeg_bin="ffmpeg",
@@ -3137,7 +3125,6 @@ def test_video_render_lower_third_ass_overlays_and_cache(
             options=svc.SocialClipRenderOptions(
                 preset_id="social_vertical",
                 burn_captions=burn_flag,
-                brand_template=custom_tpl,
             ),
             probe=_HW_PROBE,
             runner=_capture_runner,
@@ -3148,21 +3135,12 @@ def test_video_render_lower_third_ass_overlays_and_cache(
         assert "Style: LowerThird," in captured_ass[0]
         assert "Dr. Priya Patel Renamed" in captured_ass[0]
         if burn_flag:
-            assert "Style: Default," in captured_ass[0]
+            assert "Style: Default,Inter," in captured_ass[0]
+            assert captured_ass[0].count("&H00FBFAF9") >= 2
             assert "Dialogue: 0," in captured_ass[0]
             assert "Dialogue: 2," in captured_ass[0] or "Dialogue: 3," in captured_ass[0]
         else:
             assert "Dialogue: 0," not in captured_ass[0]
-
-    bad_tpl: object = "not-a-brand-template"
-    with pytest.raises(CodedValueError):
-        svc.render_project_video(
-            ws,
-            options=svc.VideoRenderOptions(brand_template=bad_tpl),  # type: ignore[arg-type]
-            probe=_HW_PROBE,
-            runner=_capture_runner,
-            ffmpeg_bin="ffmpeg",
-        )
 
 
 def test_real_ffmpeg_lower_third_ass_render(tmp_path: Path) -> None:

@@ -285,19 +285,6 @@ export interface BoundaryPosition {
   timeline_sec: number;
 }
 
-export interface BrandTemplateResponse {
-  name: string;
-  font_family: string;
-  primary_color: string;
-  secondary_color: string;
-  text_color: string;
-  background_color: string;
-  background_opacity: number;
-  caption_style_preset: string;
-  corner_radius_px: number;
-  lower_third_duration_sec: number;
-}
-
 export interface BucketLifecycleRuleSummaryResponse {
   rule_id: string;
   status: string;
@@ -2274,7 +2261,6 @@ export interface OverlayLayoutPlanResponse {
   active_count: number;
   items: Array<OverlayLayoutItemResponse>;
   overlays_digest: string;
-  brand_template: BrandTemplateResponse;
 }
 
 export interface OverlayListResponse {
@@ -2286,7 +2272,6 @@ export interface OverlayListResponse {
   width?: number;
   height?: number;
   overlays_digest?: string;
-  brand_template?: BrandTemplateResponse | null;
 }
 
 export interface OverlayRectResponse {
@@ -2567,6 +2552,12 @@ export interface ProgramCaptionsView {
   max_lines: number;
 }
 
+export interface ProgramColorsView {
+  text: string;
+  box: string;
+  highlight: string;
+}
+
 export interface ProgramFramingView {
   aspect: "16:9" | "9:16" | "1:1";
   cx: number;
@@ -2604,6 +2595,7 @@ export interface ProgramView {
   shots: Array<ProgramShotView>;
   unreviewed_ids: Array<string>;
   captions: ProgramCaptionsView;
+  colors: ProgramColorsView;
   outputs: Array<ProgramOutputView>;
 }
 

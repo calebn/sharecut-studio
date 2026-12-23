@@ -11,13 +11,12 @@ from pathlib import Path, PurePosixPath
 from typing import Literal, TypeVar, cast
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt
 
 from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
 from podcast_mcp.models import load_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
-    BrandTemplate,
     OverlayPlanOptions,
     draw_overlay_picture,
     list_project_overlays,
@@ -47,19 +46,6 @@ class _StrictInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class BrandTemplatePayload(_StrictInput):
-    name: StrictStr = "Default Brand"
-    font_family: StrictStr = "Inter"
-    primary_color: StrictStr = "#1D4ED8"
-    secondary_color: StrictStr = "#0F172A"
-    text_color: StrictStr = "#FFFFFF"
-    background_color: StrictStr = "#0F172AE6"
-    background_opacity: StrictFloat | StrictInt = Field(default=0.9, allow_inf_nan=False)
-    caption_style_preset: StrictStr = "clean"
-    corner_radius_px: StrictInt = 12
-    lower_third_duration_sec: StrictFloat | StrictInt = Field(default=4.0, allow_inf_nan=False)
-
-
 class OverlayLayoutRequest(_StrictInput):
     t_sec: StrictFloat | StrictInt = Field(default=0.0, allow_inf_nan=False)
     aspect: CanvasAspect = "16:9"
@@ -68,7 +54,6 @@ class OverlayLayoutRequest(_StrictInput):
     phone_single_row: StrictBool = False
     drop_phone_conflicts: StrictBool = False
     fit_mode: ImageFitMode = "cover"
-    template: BrandTemplatePayload | None = None
 
 
 class OverlayFrameBoxResponse(BaseModel):
@@ -94,19 +79,6 @@ class OverlayEntryResponse(_FromAttr):
     source_start: float = 0.0
 
 
-class BrandTemplateResponse(BaseModel):
-    name: str
-    font_family: str
-    primary_color: str
-    secondary_color: str
-    text_color: str
-    background_color: str
-    background_opacity: float
-    caption_style_preset: str
-    corner_radius_px: int
-    lower_third_duration_sec: float
-
-
 class OverlayListResponse(_FromAttr):
     visible: bool = False
     overlays: list[OverlayEntryResponse] = Field(default_factory=list)
@@ -116,7 +88,6 @@ class OverlayListResponse(_FromAttr):
     width: int = 1920
     height: int = 1080
     overlays_digest: str = ""
-    brand_template: BrandTemplateResponse | None = None
 
 
 class OverlayRectResponse(_FromAttr):
@@ -149,7 +120,6 @@ class OverlayLayoutPlanResponse(_FromAttr):
     active_count: int
     items: list[OverlayLayoutItemResponse]
     overlays_digest: str
-    brand_template: BrandTemplateResponse
 
 
 def _coded_error(exc: CodedValueError) -> HTTPException:
@@ -213,23 +183,6 @@ def _scrub_entries(
     return [_scrub_entry(item, workspace) for item in entries]
 
 
-def _to_brand_template(payload: BrandTemplatePayload | None) -> BrandTemplate | None:
-    if payload is None:
-        return None
-    return BrandTemplate(
-        name=payload.name,
-        font_family=payload.font_family,
-        primary_color=payload.primary_color,
-        secondary_color=payload.secondary_color,
-        text_color=payload.text_color,
-        background_color=payload.background_color,
-        background_opacity=float(payload.background_opacity),
-        caption_style_preset=payload.caption_style_preset,
-        corner_radius_px=int(payload.corner_radius_px),
-        lower_third_duration_sec=float(payload.lower_third_duration_sec),
-    )
-
-
 @router.get("/api/video/overlays", response_model=OverlayListResponse)
 def video_overlays_list(
     request: Request,
@@ -291,7 +244,6 @@ def video_overlays_layout(
             phone_single_row=body.phone_single_row,
             drop_phone_conflicts=body.drop_phone_conflicts,
             fit_mode=body.fit_mode,
-            template=_to_brand_template(body.template),
         )
         res = plan_project_overlay_layout(
             ws,

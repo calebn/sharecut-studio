@@ -38,7 +38,13 @@ export function MonitorCaptions({
   playheadSec,
 }: MonitorCaptionsProps) {
   const cues = useCaptionCues(projectPath, aspect)?.cues ?? NO_CUES;
-  const styleId = useDawStore((s) => s.project?.video?.captions.style_id);
+  // What changes how they look without changing the cues.
+  const look = useDawStore((s) =>
+    JSON.stringify([
+      s.project?.video?.captions.style_id,
+      s.project?.video?.colors,
+    ]),
+  );
   const moment = useCaptionMoment(cues, playheadSec);
   const pictures = useMemo(
     () =>
@@ -46,9 +52,9 @@ export function MonitorCaptions({
         draw: (caption, signal) =>
           drawCaptionPicture(projectPath, aspect, caption, signal),
         keyOf: ({ lines, margin_v }) =>
-          JSON.stringify([styleId, margin_v, ...lines]),
+          JSON.stringify([look, margin_v, ...lines]),
       }),
-    [aspect, projectPath, styleId],
+    [aspect, look, projectPath],
   );
   useEffect(() => () => pictures.clear(), [pictures]);
 

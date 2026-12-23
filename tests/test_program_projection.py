@@ -164,6 +164,7 @@ def test_framing_captions_and_outputs_reach_the_program_view(tmp_path: Path) -> 
         ("SetShotFraming", {"shot_id": shot_id, "framing": box}),
         ("SetCameraFraming", {"camera_id": "camA", "framing": box}),
         ("SetCaptions", {"enabled": True}),
+        ("SetVideoColors", {"text": "#FFEE00"}),
         ("SetOutputs", {"outputs": [{"aspect": "9:16", "fps_num": 25}]}),
     ]
     for seq, (kind, payload) in enumerate(steps, start=1):
@@ -175,6 +176,7 @@ def test_framing_captions_and_outputs_reach_the_program_view(tmp_path: Path) -> 
     assert video["shots"][0]["framing"] == [box]
     assert video["cameras"][0]["framing_default"] == box
     assert video["captions"]["enabled"] is True
+    assert video["colors"]["text"] == "#FFEE00"
     assert video["outputs"] == [{"aspect": "9:16", "fps_num": 25, "fps_den": 1}]
 
 

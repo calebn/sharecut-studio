@@ -1,4 +1,4 @@
-"""Pure video overlays, lower thirds and brand template engine (VID-18, #6045).
+"""Pure video overlays and lower thirds engine (VID-18, #6045).
 
 Composes with :mod:`podcast_mcp.engines.video_reframe` for ``broll``, ``still``, and
 ``lower_third`` overlays: aspect-aware even-aligned layout, deterministic z-order and
@@ -27,7 +27,6 @@ DEFAULT_MIN_OVERLAY_DURATION_SEC = 0.05
 PHONE_MAX_OVERLAY_ROWS = 1
 
 _EPS = 1e-9
-_HEX_COLOR_RE = re.compile(r"^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$")
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
 _ID_SAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -79,12 +78,6 @@ def _txt(value: str, name: str, *, allow_empty: bool = False) -> str:
     if not allow_empty and not cleaned:
         raise _invalid(f"{name} must be non-empty")
     return cleaned
-
-
-def _hex(value: str, name: str) -> str:
-    if not isinstance(value, str) or not _HEX_COLOR_RE.match(value):
-        raise _invalid(f"{name} must be a #RRGGBB or #RRGGBBAA hex color, got {value!r}")
-    return value.upper()
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,32 +170,6 @@ class VideoOverlay:
 
 
 @dataclass(frozen=True, slots=True)
-class BrandTemplate:
-    """Show-level visual branding for lower thirds and caption styling."""
-
-    name: str = "Default Brand"
-    font_family: str = "Inter"
-    primary_color: str = "#1D4ED8"
-    secondary_color: str = "#0F172A"
-    text_color: str = "#FFFFFF"
-    background_color: str = "#0F172AE6"
-    background_opacity: float = 0.9
-    caption_style_preset: str = "clean"
-    corner_radius_px: int = 12
-    lower_third_duration_sec: float = DEFAULT_LOWER_THIRD_DURATION_SEC
-
-    def __post_init__(self) -> None:
-        _int(self.corner_radius_px, "corner_radius_px", minimum=0)
-        for a in ("name", "font_family", "caption_style_preset"):
-            object.__setattr__(self, a, _txt(getattr(self, a), a))
-        for a in ("primary_color", "secondary_color", "text_color", "background_color"):
-            object.__setattr__(self, a, _hex(getattr(self, a), a))
-        bg = _flt(self.background_opacity, "background_opacity", max_val=1.0)
-        dur = _flt(self.lower_third_duration_sec, "lower_third_duration_sec", positive=True)
-        _set_attrs(self, background_opacity=bg, lower_third_duration_sec=dur)
-
-
-@dataclass(frozen=True, slots=True)
 class OverlayRect:
     """Even-aligned pixel rectangle strictly inside a target output canvas."""
 
@@ -228,21 +195,15 @@ def build_speaker_lower_third(
     subtitle: str = "",
     *,
     start_sec: float,
-    template: BrandTemplate | None = None,
-    duration_sec: float | None = None,
+    duration_sec: float = DEFAULT_LOWER_THIRD_DURATION_SEC,
     overlay_id: str | None = None,
     row: int = 0,
     alignment: LowerThirdAlign = "left",
     fade_sec: float = 0.25,
 ) -> VideoOverlay:
-    """Build a validated speaker lower-third overlay from speaker identity and template."""
-    tpl = template if template is not None else BrandTemplate()
+    """Build a validated speaker lower-third overlay from speaker identity."""
     start = _flt(start_sec, "start_sec")
-    dur = (
-        tpl.lower_third_duration_sec
-        if duration_sec is None
-        else _flt(duration_sec, "duration_sec", positive=True)
-    )
+    dur = _flt(duration_sec, "duration_sec", positive=True)
     clean_sp = _txt(speaker_id, "speaker_id")
     slug = _ID_SAFE_RE.sub("-", clean_sp).strip("-") or "speaker"
     oid = (
@@ -466,7 +427,6 @@ def enforce_phone_single_row(
 
 def overlays_digest(
     overlays: Sequence[VideoOverlay],
-    template: BrandTemplate | None,
     aspect_ratio: AspectRatio | str,
     width: int,
     height: int,
@@ -474,7 +434,6 @@ def overlays_digest(
     """Return a deterministic SHA-256 hex digest for ``VID-04`` render-plan invalidation."""
     parsed = parse_aspect_ratio(aspect_ratio)
     cw, ch = _int(width, "width", minimum=2), _int(height, "height", minimum=2)
-    tpl = template if template is not None else BrandTemplate()
     rows = [
         {
             **asdict(ov),
@@ -483,7 +442,7 @@ def overlays_digest(
         }
         for ov in _validate_overlays(overlays)
     ]
-    envelope = {"aspect": parsed, "canvas": [cw, ch], "template": asdict(tpl), "overlays": rows}
+    envelope = {"aspect": parsed, "canvas": [cw, ch], "overlays": rows}
     raw = json.dumps(envelope, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -493,7 +452,6 @@ __all__ = [
     "DEFAULT_MIN_OVERLAY_DURATION_SEC",
     "PHONE_MAX_OVERLAY_ROWS",
     "ActiveOverlayRender",
-    "BrandTemplate",
     "ImageFitMode",
     "LowerThirdAlign",
     "LowerThirdContent",

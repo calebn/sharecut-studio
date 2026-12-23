@@ -5,9 +5,16 @@ import {
   type TriedCaptions,
 } from "../api";
 import { useCaptionCues } from "../hooks/useCaptionCues";
+import { useDawStore } from "../state/dawStore";
 import { type CaptionsDraft, captionToShow } from "../video/captionPreview";
 import type { AspectRatio } from "../video/compositorLayout";
 import { createDrawnPictures } from "../video/drawnPictures";
+
+/** A caption, and the saved colors that it is drawn in. */
+type ColoredCaption = {
+  readonly caption: CaptionPicture;
+  readonly colors: string;
+};
 
 export type ReframeCaptionPictureProps = {
   readonly projectPath: string;
@@ -32,12 +39,13 @@ export function ReframeCaptionPicture({
     [maxLines, styleId],
   );
   const read = useCaptionCues(projectPath, aspect, tried);
+  const colors = useDawStore((s) => JSON.stringify(s.project?.video?.colors));
   const pictures = useMemo(
     () =>
-      createDrawnPictures<CaptionPicture>({
-        draw: (caption, signal) =>
+      createDrawnPictures<ColoredCaption>({
+        draw: ({ caption }, signal) =>
           drawCaptionPicture(projectPath, aspect, caption, signal),
-        keyOf: (caption) => JSON.stringify(caption),
+        keyOf: (colored) => JSON.stringify(colored),
         // The last picture stays until the next one is drawn.
         groupOf: () => "caption",
       }),
@@ -45,12 +53,12 @@ export function ReframeCaptionPicture({
   );
   useEffect(() => () => pictures.clear(), [pictures]);
 
-  const shown = useMemo<CaptionPicture | null>(() => {
+  const shown = useMemo<ColoredCaption | null>(() => {
     if (!read?.cues || read.tried === null) return null;
     const { style_id, max_lines } = read.tried;
     const { lines, margin_v } = captionToShow(read.cues, fromSec, max_lines);
-    return { lines, margin_v, style_id };
-  }, [fromSec, read]);
+    return { caption: { lines, margin_v, style_id }, colors };
+  }, [colors, fromSec, read]);
   useEffect(() => {
     if (shown !== null) pictures.want([shown]);
   }, [pictures, shown]);
@@ -72,7 +80,7 @@ export function ReframeCaptionPicture({
     <img
       className="video-reframe-caption-picture"
       src={url}
-      alt={shown.lines.join(" ")}
+      alt={shown.caption.lines.join(" ")}
     />
   );
 }

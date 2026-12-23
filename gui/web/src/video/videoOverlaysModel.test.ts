@@ -4,7 +4,6 @@ import {
   addOverlay,
   buildOverlayEditorState,
   computeOverlayAlpha,
-  createBrandTemplate,
   createMediaOverlay,
   createSpeakerLowerThird,
   DEFAULT_LOWER_THIRD_DURATION_SEC,
@@ -59,74 +58,23 @@ function makeStill(
 }
 
 describe("videoOverlaysModel", () => {
-  describe("constants and BrandTemplate validation", () => {
-    it("exports canonical constants and creates default BrandTemplate", () => {
+  describe("constants", () => {
+    it("exports the canonical values", () => {
       expect(PHONE_MAX_OVERLAY_ROWS).toBe(1);
       expect(DEFAULT_LOWER_THIRD_DURATION_SEC).toBe(4.0);
       expect(DEFAULT_MIN_OVERLAY_DURATION_SEC).toBe(0.05);
       expect(PORTRAIT_BOTTOM_SAFE_MARGIN_FRAC).toBeGreaterThanOrEqual(0.28);
-
-      const bgHex = "#0f172ae6";
-      const tpl = createBrandTemplate({
-        name: " Morning Show ",
-        fontFamily: "Plus Jakarta Sans",
-        primaryColor: "#ff5500",
-        backgroundColor: bgHex,
-        backgroundOpacity: 0,
-        cornerRadiusPx: 0,
-        lowerThirdDurationSec: 5.5,
-      });
-      expect(tpl.name).toBe("Morning Show");
-      expect(tpl.primaryColor).toBe("#FF5500");
-      expect(tpl.backgroundColor).toBe("#0F172AE6");
-      expect(tpl.backgroundOpacity).toBe(0);
-      expect(tpl.cornerRadiusPx).toBe(0);
-      expect(tpl.lowerThirdDurationSec).toBe(5.5);
-    });
-
-    it("rejects invalid hex colors, control chars, and out-of-range template fields", () => {
-      const badBgHex = "#FFFFFF\x00";
-      const badTemplates: unknown[] = [
-        { primaryColor: "red" },
-        { primaryColor: "#123" },
-        { primaryColor: "#1D4ED8\n" },
-        { secondaryColor: " #0F172A" },
-        { textColor: "#GGGGGG" },
-        { backgroundColor: badBgHex },
-        { name: "Show\x7f" },
-        { name: "Show\x9f" },
-        { name: "   " },
-        { fontFamily: "Inter\nEvil" },
-        { captionStylePreset: "" },
-        { backgroundOpacity: -0.01 },
-        { backgroundOpacity: 1.01 },
-        { backgroundOpacity: Number.NaN },
-        { backgroundOpacity: Number.POSITIVE_INFINITY },
-        { cornerRadiusPx: -1 },
-        { cornerRadiusPx: 1.5 },
-        { cornerRadiusPx: Number.MAX_SAFE_INTEGER + 1 },
-        { lowerThirdDurationSec: 0 },
-        { lowerThirdDurationSec: -2 },
-      ];
-      for (const item of badTemplates) {
-        expect(() =>
-          createBrandTemplate(
-            item as Parameters<typeof createBrandTemplate>[0],
-          ),
-        ).toThrow(RangeError);
-      }
     });
   });
 
   describe("builders: lower thirds and media overlays", () => {
-    it("creates speaker lower third with slugified ID and template duration", () => {
-      const tpl = createBrandTemplate({ lowerThirdDurationSec: 5.0 });
+    it("creates speaker lower third with slugified ID and its own duration", () => {
       const lt = createSpeakerLowerThird({
         speakerId: "host/alice",
         displayName: "Alice Rivera",
         subtitle: "Host",
         startSec: 12.5,
-        template: tpl,
+        durationSec: 5,
         alignment: "center",
         pinned: true,
       });
@@ -502,26 +450,13 @@ describe("videoOverlaysModel", () => {
       const protoPolluted = JSON.parse('{"__proto__":{"x":1}}') as unknown;
       const badConstructor = { constructor: "x" } as unknown;
 
-      expect(() =>
-        createBrandTemplate(
-          protoPolluted as Parameters<typeof createBrandTemplate>[0],
-        ),
-      ).toThrow(RangeError);
-      expect(() =>
-        createBrandTemplate(
-          badConstructor as Parameters<typeof createBrandTemplate>[0],
-        ),
-      ).toThrow(RangeError);
-      expect(() =>
-        createBrandTemplate(
-          new Map() as unknown as Parameters<typeof createBrandTemplate>[0],
-        ),
-      ).toThrow(RangeError);
-      expect(() =>
-        createBrandTemplate(
-          [] as unknown as Parameters<typeof createBrandTemplate>[0],
-        ),
-      ).toThrow(RangeError);
+      for (const input of [protoPolluted, badConstructor, new Map(), []]) {
+        expect(() =>
+          createSpeakerLowerThird(
+            input as Parameters<typeof createSpeakerLowerThird>[0],
+          ),
+        ).toThrow(RangeError);
+      }
 
       expect(() =>
         addOverlay(

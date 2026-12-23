@@ -290,6 +290,12 @@ export interface ProgramCaptionsView {
   max_lines: number;
 }
 
+export interface ProgramColorsView {
+  text: string;
+  box: string;
+  highlight: string;
+}
+
 export interface ProgramFramingView {
   aspect: "16:9" | "9:16" | "1:1";
   cx: number;
@@ -327,6 +333,7 @@ export interface ProgramView {
   shots: Array<ProgramShotView>;
   unreviewed_ids: Array<string>;
   captions: ProgramCaptionsView;
+  colors: ProgramColorsView;
   outputs: Array<ProgramOutputView>;
 }
 

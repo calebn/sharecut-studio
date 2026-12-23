@@ -5,7 +5,7 @@ from typing import Literal
 from mcp.server import MCPServer
 
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.models.video import Aspect, CaptionLook, OverlayKind
+from podcast_mcp.models.video import Aspect, OverlayKind
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import camera_frame_probe, program_show
 from podcast_mcp.services.document_sync import DocumentCommandType, submit_host_command_result
@@ -24,6 +24,7 @@ _PICTURE_COMMANDS: dict[str, DocumentCommandType] = {
     "frame_shot": "SetShotFraming",
     "frame_camera": "SetCameraFraming",
     "captions": "SetCaptions",
+    "colors": "SetVideoColors",
     "outputs": "SetOutputs",
 }
 
@@ -125,14 +126,12 @@ def video_overlay_tool(
 
 def video_picture_tool(
     project_path: str,
-    action: Literal["frame_shot", "frame_camera", "captions", "outputs"],
+    action: Literal["frame_shot", "frame_camera", "captions", "colors", "outputs"],
     shot_id: str | None = None,
     camera_id: str | None = None,
     framing: dict[str, object] | None = None,
     clear: Aspect | bool | None = None,
-    enabled: bool | None = None,
-    style_id: CaptionLook | None = None,
-    max_lines: int | None = None,
+    look: dict[str, object] | None = None,
     outputs: list[dict[str, object]] | None = None,
 ) -> str:
     if action not in _PICTURE_COMMANDS:
@@ -142,10 +141,8 @@ def video_picture_tool(
         "camera_id": camera_id,
         "framing": framing,
         "clear": clear,
-        "enabled": enabled,
-        "style_id": style_id,
-        "max_lines": max_lines,
         "outputs": outputs,
+        **(look or {}),
     }
     payload = {k: v for k, v in given.items() if v is not None}
     return to_json(submit_host_command_result(project_path, _PICTURE_COMMANDS[action], payload))
@@ -213,17 +210,20 @@ def register(mcp: MCPServer) -> None:
     mcp.tool(
         description=(
             "Change how the finished picture looks: the crop of a shot or a camera, the "
-            "captions and the export frame rates. Read them with video_program_tool action "
+            "captions, their colors and the export frame rates. Read them with video_program_tool action "
             "show. framing is one crop box: aspect (16:9, 9:16 or 1:1), cx and cy (the center, "
             "0 to 1 across and down, default 0.5) and zoom (1 or more, default 1). action "
             "frame_shot: shot_id and framing, or clear with the aspect whose crop to remove; a "
             "shot keeps one crop per aspect, and a crop pins the shot so the director keeps it. "
             "Clearing leaves the pin. action frame_camera: camera_id and framing, or clear "
-            "true; its shots with no crop of their own use it. action captions: any of enabled, "
-            "style_id (default, bold in capitals, or clean on a dark box) and max_lines; the rest "
-            "stay. action outputs: outputs, a list of "
-            "{aspect, fps_num, fps_den} to export at (30000 over 1001 is 29.97); the aspects left "
-            "out keep theirs, or clear true for the presets' own rates again. Host-only; an "
+            "true; its shots with no crop of their own use it. action captions: look, an object "
+            "with any of enabled, style_id (default, bold in capitals, or clean on a see-through box) "
+            "and max_lines; the rest stay. action colors: look, an object with any of text (name "
+            "titles and captions), box (behind them) and highlight (the word being said, where "
+            "captions mark it), each #RRGGBB, or clear true for the usual ones. action outputs: "
+            "outputs, a list of {aspect, fps_num, fps_den} to export at (30000 over 1001 is "
+            "29.97); the aspects left out keep theirs, or clear true for the presets' own rates "
+            "again. Host-only; an "
             "agent's change waits for the host; each change is one undo step. Codes: "
             "project_has_no_video, shot_not_found, camera_not_found, invalid_payload (a "
             "missing, extra or out-of-range field)."

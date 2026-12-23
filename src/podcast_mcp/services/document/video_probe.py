@@ -76,6 +76,14 @@ class ProgramCaptionsView(BaseModel):
     max_lines: int
 
 
+class ProgramColorsView(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    text: str
+    box: str
+    highlight: str
+
+
 class ProgramOutputView(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -95,6 +103,7 @@ class ProgramView(BaseModel):
     shots: list[ProgramShotView]
     unreviewed_ids: list[str]
     captions: ProgramCaptionsView
+    colors: ProgramColorsView
     outputs: list[ProgramOutputView]
 
 
@@ -172,6 +181,11 @@ def program_view(project: EpisodeProject) -> ProgramView:
             enabled=program.captions.enabled,
             style_id=program.captions.style_id,
             max_lines=program.captions.max_lines,
+        ),
+        colors=ProgramColorsView(
+            text=program.colors.text,
+            box=program.colors.box,
+            highlight=program.colors.highlight,
         ),
         outputs=[
             ProgramOutputView(aspect=o.aspect, fps_num=o.fps_num, fps_den=o.fps_den)

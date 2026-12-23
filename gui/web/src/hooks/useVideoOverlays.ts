@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  type BrandTemplateResponse,
   fetchVideoOverlays,
   type OverlayCanvasAspect,
   type OverlayEntryResponse,
@@ -42,7 +41,6 @@ type OverlaysSnapshot = {
   readonly projectPath: string;
   readonly visible: boolean;
   readonly overlays: readonly OverlayEntryResponse[];
-  readonly brandTemplate: BrandTemplateResponse | null;
   readonly overlaysDigest: string;
   readonly lastLayout: OverlayLayoutPlanResponse | null;
 };
@@ -75,7 +73,6 @@ export type VideoOverlaysModel = {
   readonly busy: boolean;
   readonly error: string | null;
   readonly overlays: readonly OverlayEntryResponse[];
-  readonly brandTemplate: BrandTemplateResponse | null;
   readonly draft: VideoOverlayDraft;
   readonly addValidationError: string | null;
   readonly layoutValidationError: string | null;
@@ -289,7 +286,6 @@ export function useVideoOverlays(
             overlays: visible
               ? sortOverlays(listResp.overlays ?? EMPTY_OVERLAYS)
               : EMPTY_OVERLAYS,
-            brandTemplate: visible ? (listResp.brand_template ?? null) : null,
             overlaysDigest: listResp.overlays_digest ?? "",
             lastLayout:
               prev?.projectPath === projectPath ? prev.lastLayout : null,
@@ -352,7 +348,6 @@ export function useVideoOverlays(
         overlays: visible
           ? sortOverlays(listResp.overlays ?? EMPTY_OVERLAYS)
           : EMPTY_OVERLAYS,
-        brandTemplate: visible ? (listResp.brand_template ?? null) : null,
         overlaysDigest: listResp.overlays_digest ?? "",
         lastLayout: prev?.projectPath === targetPath ? prev.lastLayout : null,
       }));
@@ -697,7 +692,6 @@ export function useVideoOverlays(
           visible: prev?.projectPath === targetPath ? prev.visible : true,
           overlays:
             prev?.projectPath === targetPath ? prev.overlays : EMPTY_OVERLAYS,
-          brandTemplate: layoutResp.brand_template,
           overlaysDigest: layoutResp.overlays_digest,
           lastLayout: layoutResp,
         }));
@@ -725,7 +719,6 @@ export function useVideoOverlays(
     busy,
     error: visibleError,
     overlays,
-    brandTemplate: visible ? (snapshot?.brandTemplate ?? null) : null,
     draft,
     addValidationError: addValidation.ok ? null : addValidation.reason,
     layoutValidationError: layoutValidation.ok ? null : layoutValidation.reason,

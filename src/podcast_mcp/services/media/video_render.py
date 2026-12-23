@@ -11,7 +11,6 @@ from typing import Any
 
 from podcast_mcp.engines import video_export_orchestrator as _veo
 from podcast_mcp.engines import video_export_presets as _vp
-from podcast_mcp.engines import video_overlays as _vo
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
@@ -32,7 +31,6 @@ from podcast_mcp.services.media._video_render_chunks import (
     Runner,
     _default_runner,
     mux_chunks_to_dest,
-    validate_brand_template,
 )
 from podcast_mcp.services.media._video_render_chunks import (
     _run_ffmpeg_to_path as _run_ffmpeg_to_path,
@@ -105,7 +103,6 @@ class VideoRenderOptions:
     cache_dir_rel: str = PIECE_DIR_REL
     allow_hevc_hardware: bool = False
     require_master_audio: bool = True
-    brand_template: _vo.BrandTemplate | None = None
 
 
 @dataclass(frozen=True)
@@ -118,7 +115,6 @@ class SocialClipRenderOptions:
     write_sidecar: bool = True
     require_master_audio: bool = True
     allow_hevc_hardware: bool = False
-    brand_template: _vo.BrandTemplate | None = None
     master_audio_path: Path | str | None = None
 
 
@@ -161,7 +157,6 @@ class _ProgramRender:
 
     opts: VideoRenderOptions
     preset: _vp.VideoExportPreset
-    template: _vo.BrandTemplate | None
     out_dest: Path
     cache_dir: Path
 
@@ -171,7 +166,6 @@ class _ClipRender:
     """A checked clip render; ``plan`` plans it from the edit as it is when called."""
 
     opts: SocialClipRenderOptions
-    template: _vo.BrandTemplate | None
     plan: Callable[[Path | str | None], SocialVideoClipPlanResult]
 
 
@@ -291,7 +285,7 @@ class VideoRenderService:
         key = chunk_lower_third_cache_key(
             key,
             lower_thirds_for_slices(target.lower_thirds, slices),
-            target.brand_template,
+            target.colors,
             piece_start_sec=spec.start_sec,
         )
         return slices, chunk_caption_cache_key(key, target.captions_ass, slices)
@@ -305,7 +299,6 @@ class VideoRenderService:
         opts = options if options is not None else VideoRenderOptions()
         if not isinstance(opts, VideoRenderOptions):
             raise _err("options must be a VideoRenderOptions or None.")
-        tpl = validate_brand_template(opts.brand_template)
         _require_video(ws)
         preset = _resolve_preset(opts.preset_id)
         ws_root = ws.path.parent.expanduser().resolve()
@@ -320,7 +313,7 @@ class VideoRenderService:
         fps = _program_fps(ws.project, preset)
         self._availability(preset, self._probe(), allow_hevc=opts.allow_hevc_hardware, fps=fps)
         check_master(ws, opts.master_audio_path, required=opts.require_master_audio)
-        return _ProgramRender(opts, preset, tpl, out_dest, cache_dir)
+        return _ProgramRender(opts, preset, out_dest, cache_dir)
 
     def render_project_video(
         self,
@@ -358,7 +351,7 @@ class VideoRenderService:
         progress: ProgressReporter | None,
         cancel_cb: Callable[[], bool] | None,
     ) -> VideoRenderResult:
-        opts, preset, tpl, out_dest = choice.opts, choice.preset, choice.template, choice.out_dest
+        opts, preset, out_dest = choice.opts, choice.preset, choice.out_dest
         probe = self._probe()
         ws_root = ws.path.parent.expanduser().resolve()
         cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
@@ -371,7 +364,14 @@ class VideoRenderService:
         overlays = resolve_project_render_overlays(ws, ws_root, preset=preset, availability=avail)
         lower_thirds = resolve_project_lower_thirds(ws, preset=preset, availability=avail)
         target = RenderTarget(
-            preset, avail, fps, probe, opts.allow_hevc_hardware, overlays, lower_thirds, tpl
+            preset,
+            avail,
+            fps,
+            probe,
+            opts.allow_hevc_hardware,
+            overlays,
+            lower_thirds,
+            ws.project.timeline.program.colors,
         )
         if ws.project.timeline.program.captions.enabled:
             captions = render_burned_captions(ws, preset, avail, lower_thirds=lower_thirds)
@@ -436,7 +436,6 @@ class VideoRenderService:
         ws: ProjectWorkspace,
         clip_plan: Any,
         opts: SocialClipRenderOptions,
-        tpl: _vo.BrandTemplate | None,
     ) -> tuple[
         RenderTarget,
         tuple[ResolvedSlice, ...],
@@ -471,7 +470,7 @@ class VideoRenderService:
             opts.allow_hevc_hardware,
             overlays,
             lower_thirds,
-            tpl,
+            ws.project.timeline.program.colors,
         )
         ladder = build_render_ladder(
             probe, preset, avail, allow_hevc_hardware=opts.allow_hevc_hardware
@@ -496,7 +495,6 @@ class VideoRenderService:
             raise _err("burn_captions must be a bool.")
         if not isinstance(opts.allow_hevc_hardware, bool):
             raise _err("allow_hevc_hardware must be a bool.")
-        tpl = validate_brand_template(opts.brand_template)
 
         def plan(master_audio_path: Path | str | None) -> SocialVideoClipPlanResult:
             return plan_project_social_clip(
@@ -522,7 +520,7 @@ class VideoRenderService:
             raise _err("No synced camera recorded this part of the episode.", "missing_media")
         _refuse_undrawn_clip_text(ws, self._probe(), opts, (start_sec, end_sec))
         check_master(ws, opts.master_audio_path, required=opts.require_master_audio)
-        return _ClipRender(opts, tpl, plan)
+        return _ClipRender(opts, plan)
 
     def render_project_social_clip(
         self,
@@ -552,18 +550,18 @@ class VideoRenderService:
         ):
             # Mixing adopts an edit saved meanwhile, so check that one too.
             _refuse_undrawn_clip_text(ws, self._probe(), opts, (start_sec, end_sec))
-            clip = (opts, choice.template, choice.plan(master_audio))
+            clip = (opts, choice.plan(master_audio))
             return self._render_clip(ws, clip, master_audio, progress, cancel_cb)
 
     def _render_clip(
         self,
         ws: ProjectWorkspace,
-        choice: tuple[SocialClipRenderOptions, _vo.BrandTemplate | None, SocialVideoClipPlanResult],
+        choice: tuple[SocialClipRenderOptions, SocialVideoClipPlanResult],
         master_audio: Path | None,
         progress: ProgressReporter | None,
         cancel_cb: Callable[[], bool] | None,
     ) -> SocialClipRenderResult:
-        opts, tpl, clip_plan = choice
+        opts, clip_plan = choice
         ws_root = ws.path.parent.expanduser().resolve()
         sc_dest: Path | None = None
         if opts.write_sidecar:
@@ -574,7 +572,7 @@ class VideoRenderService:
                 label="sidecar",
             )
         out_dest = _resolve_contained_path(ws_root, clip_plan.video_relpath, label="output_path")
-        target, slices, ladder = self._social_clip_setup(ws, clip_plan, opts, tpl)
+        target, slices, ladder = self._social_clip_setup(ws, clip_plan, opts)
         if opts.burn_captions:
             captions = render_burned_captions(
                 ws,

@@ -54,7 +54,9 @@ def _draw_title(
     title = next(t for t in lower_thirds_on_canvas(project, canvas) if t.overlay_id == overlay.id)
     # The app fades it itself.
     whole = replace(title, start_sec=0.0, end_sec=1.0, fade_ms=0)
-    text = build_chunk_ass_text(None, [whole], None, _ONE_SECOND, geometry=canvas)
+    text = build_chunk_ass_text(
+        None, [whole], project.timeline.program.colors, _ONE_SECOND, geometry=canvas
+    )
 
     return draw_script(text or "", width=canvas[0], height=canvas[1], ffmpeg_bin=ffmpeg_bin)
 

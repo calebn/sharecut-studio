@@ -187,7 +187,7 @@ for _mod, _syms in (
     ),
     (
         "video_overlays",
-        "BrandTemplate OverlayEditOutcome OverlayPlanOptions OverlayEntryView OverlayListResult "
+        "OverlayEditOutcome OverlayPlanOptions OverlayEntryView OverlayListResult "
         "OverlayLayoutItemView OverlayLayoutPlanResult apply_add_overlay apply_move_overlay "
         "apply_remove_overlay apply_update_overlay list_project_overlays "
         "plan_project_overlay_layout",
@@ -215,7 +215,7 @@ for _mod, _syms in (
         "video_reframe",
         "AutoReframeResult FaceDetection FaceLandmarks Point2D ReframeConfig "
         "RenderedCaptionsResult SampledFrameDetections apply_camera_framing apply_captions "
-        "apply_outputs auto_reframe_camera render_project_captions",
+        "apply_colors apply_outputs auto_reframe_camera render_project_captions",
     ),
     (
         "video_render",

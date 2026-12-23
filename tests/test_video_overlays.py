@@ -1,4 +1,4 @@
-"""Tests for pure video overlays, lower thirds, brand template & ripple engine (VID-18, #6092)."""
+"""Tests for pure video overlays, lower thirds & ripple engine (VID-18, #6092)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 
 from podcast_mcp.engines.video_overlays import (
-    BrandTemplate,
     LowerThirdContent,
     MediaOverlayContent,
     VideoOverlay,
@@ -61,21 +60,14 @@ def _still(
     )
 
 
-class TestModelsAndBrandTemplate:
-    def test_build_speaker_lower_third_uses_template_and_sanitizes_id(self) -> None:
-        tpl = BrandTemplate(
-            name="Morning Show",
-            font_family="Plus Jakarta Sans",
-            primary_color="#ff5500",
-            lower_third_duration_sec=5.0,
-        )
-        assert tpl.primary_color == "#FF5500"
+class TestModels:
+    def test_build_speaker_lower_third_sanitizes_id(self) -> None:
         lt = build_speaker_lower_third(
             "host/alice",
             "Alice Rivera",
             "Host",
             start_sec=12.5,
-            template=tpl,
+            duration_sec=5.0,
         )
         assert lt.kind == "lower_third"
         assert lt.overlay_id == "lt-host-alice-12500"
@@ -104,10 +96,6 @@ class TestModelsAndBrandTemplate:
     @pytest.mark.parametrize(
         "factory",
         [
-            lambda: BrandTemplate(primary_color="red"),
-            lambda: BrandTemplate(font_family="Inter\nEvil"),
-            lambda: BrandTemplate(name="Title\x00Null"),
-            lambda: BrandTemplate(background_opacity=1.2),
             lambda: LowerThirdContent("sp", "Name\r\nBad"),
             lambda: MediaOverlayContent("a", opacity=0.0),
             lambda: MediaOverlayContent("a", opacity=math.nan),
@@ -237,15 +225,12 @@ class TestCrudAndPhoneSingleRow:
 
 class TestDigest:
     def test_overlays_digest_is_deterministic_and_sensitive(self) -> None:
-        tpl1 = BrandTemplate(primary_color="#1D4ED8")
-        tpl2 = BrandTemplate(primary_color="#10B981")
         o1 = _broll("o1", 1.0, 4.0)
-        o2 = build_speaker_lower_third("alice", "Alice", start_sec=5.0, template=tpl1)
+        o2 = build_speaker_lower_third("alice", "Alice", start_sec=5.0)
 
-        d1 = overlays_digest((o1, o2), tpl1, "16:9", 1920, 1080)
-        d2 = overlays_digest((o2, o1), tpl1, "16:9", 1920, 1080)  # order-independent
+        d1 = overlays_digest((o1, o2), "16:9", 1920, 1080)
+        d2 = overlays_digest((o2, o1), "16:9", 1920, 1080)  # order-independent
         assert d1 == d2
         assert len(d1) == 64
-        assert d1 != overlays_digest((o1, o2), tpl2, "16:9", 1920, 1080)
-        assert d1 != overlays_digest((o1, o2), tpl1, "9:16", 1080, 1920)
-        assert d1 != overlays_digest((o1,), tpl1, "16:9", 1920, 1080)
+        assert d1 != overlays_digest((o1, o2), "9:16", 1080, 1920)
+        assert d1 != overlays_digest((o1,), "16:9", 1920, 1080)

@@ -115,8 +115,8 @@ With **Captions on** saved in the same tab, the picture in Edit and the video mo
 
 ## Document commands, CLI & MCP
 
-- **Document commands ([#/document-commands](#/document-commands)):** `SetProgramMode` (`auto` | `manual`) and `SetDirectorParams` (`min_shot_sec`, `max_shot_sec`, `interjection_sec`, `lead_in_sec`, `recut_window_sec`) mutate `Program` through the typed document command pipeline. `AddOverlay`, `MoveOverlay`, `TrimOverlay`, `UpdateOverlay` and `RemoveOverlay` change its overlays, and `SetShotFraming`, `SetCameraFraming`, `SetCaptions` and `SetOutputs` its crops, captions and export frame rates, each in one undo step.
-- **CLI (`podcast video …`, `cli/video.py`):** `podcast video frame`, `podcast video program show`, `podcast video program mode`, `podcast video program params`, `podcast video overlay list|add|move|trim|update|remove`, `podcast video framing shot|camera`, `podcast video captions`, `podcast video outputs`.
+- **Document commands ([#/document-commands](#/document-commands)):** `SetProgramMode` (`auto` | `manual`) and `SetDirectorParams` (`min_shot_sec`, `max_shot_sec`, `interjection_sec`, `lead_in_sec`, `recut_window_sec`) mutate `Program` through the typed document command pipeline. `AddOverlay`, `MoveOverlay`, `TrimOverlay`, `UpdateOverlay` and `RemoveOverlay` change its overlays, and `SetShotFraming`, `SetCameraFraming`, `SetCaptions`, `SetVideoColors` and `SetOutputs` its crops, captions, title and caption colors, and export frame rates, each in one undo step.
+- **CLI (`podcast video …`, `cli/video.py`):** `podcast video frame`, `podcast video program show`, `podcast video program mode`, `podcast video program params`, `podcast video overlay list|add|move|trim|update|remove`, `podcast video framing shot|camera`, `podcast video captions`, `podcast video colors`, `podcast video outputs`.
 - **MCP (`mcp/tools/video.py`):** `camera_frame_tool`, `video_program_tool`, `video_overlay_tool`, `video_picture_tool`.
 
 ## Render & encoder invariants

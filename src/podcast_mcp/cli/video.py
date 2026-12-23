@@ -370,7 +370,7 @@ def video_captions_cmd(
     project: Path = typer.Option(..., "--project"),
     enabled: bool | None = typer.Option(None, "--on/--off", help="Burn captions in"),
     style: str | None = typer.Option(
-        None, "--style", help="default, bold (in capitals) or clean (on a dark box)"
+        None, "--style", help="default, bold (in capitals) or clean (on a see-through box)"
     ),
     max_lines: int | None = typer.Option(None, "--max-lines", help="Most lines at once"),
     json_out: bool = typer.Option(False, "--json"),
@@ -378,6 +378,26 @@ def video_captions_cmd(
     """Change the burned-in captions; what you leave out stays."""
     payload = {"enabled": enabled, "style_id": style, "max_lines": max_lines}
     _picture_edit(project, "SetCaptions", "captions changed", json_out, payload)
+
+
+@video_app.command("colors")
+def video_colors_cmd(
+    project: Path = typer.Option(..., "--project"),
+    text: str | None = typer.Option(None, "--text", help="Name titles and captions, like FFFFFF"),
+    box: str | None = typer.Option(None, "--box", help="The box behind them, like 0F172A"),
+    highlight: str | None = typer.Option(
+        None, "--highlight", help="The word being said, in captions that mark it, like FFD400"
+    ),
+    clear: bool = typer.Option(False, "--clear", help="Go back to the usual colors"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Change the show's colors in its video; what you leave out stays."""
+    colors = {"text": text, "box": box, "highlight": highlight}
+    # An unquoted # starts a comment in a shell, so a color works without it.
+    payload = {k: v and f"#{v.removeprefix('#')}" for k, v in colors.items()}
+    _picture_edit(
+        project, "SetVideoColors", "colors changed", json_out, {**payload, "clear": clear or None}
+    )
 
 
 def _output_rate(text: str) -> dict[str, object]:

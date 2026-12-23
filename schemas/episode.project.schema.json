@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.28" },
+    "version": { "const": "2.29" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -302,7 +302,17 @@
         "shots": { "type": "array", "items": { "$ref": "#/$defs/Shot" } },
         "overlays": { "type": "array", "items": { "$ref": "#/$defs/Overlay" } },
         "captions": { "$ref": "#/$defs/CaptionSettings" },
+        "colors": { "$ref": "#/$defs/VideoColors" },
         "outputs": { "type": "array", "items": { "$ref": "#/$defs/ProgramOutput" } }
+      }
+    },
+    "VideoColors": {
+      "type": "object",
+      "description": "The show's own colors for name titles and captions, as #RRGGBB (format 2.29).",
+      "properties": {
+        "text": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "box": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "highlight": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }
       }
     },
     "TrackProxy": {

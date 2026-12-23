@@ -15,6 +15,7 @@ from podcast_mcp.services.media import (
     apply_add_overlay,
     apply_camera_framing,
     apply_captions,
+    apply_colors,
     apply_director_params,
     apply_move_overlay,
     apply_outputs,
@@ -217,6 +218,11 @@ def set_camera_framing(ws: ProjectWorkspace, p: dict[str, Any]) -> PictureEditRe
 def set_captions(ws: ProjectWorkspace, p: dict[str, Any]) -> PictureEditReply:
     changes = {k: v for k, v in p.items() if v is not None}
     return _edit_picture(ws, "captions", lambda project: apply_captions(project, changes), p)
+
+
+def set_video_colors(ws: ProjectWorkspace, p: dict[str, Any]) -> PictureEditReply:
+    changes = {k: v for k, v in p.items() if k != "clear" and v is not None}
+    return _edit_picture(ws, "video colors", lambda project: apply_colors(project, changes), p)
 
 
 def set_outputs(ws: ProjectWorkspace, p: dict[str, Any]) -> PictureEditReply:

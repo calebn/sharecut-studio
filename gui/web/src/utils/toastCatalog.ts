@@ -229,6 +229,8 @@ export const TOAST_COPY = {
   "models.removeFailed": (name: string, detail: string) =>
     `Couldn't remove ${name}. ${detail}`,
   "models.removed": (name: string) => `${name} removed.`,
+  "videoColors.queued": "Color change queued. Reconnect to send it.",
+  "videoColors.saved": "Saved the colors",
   "frameRate.queued": "Frame rate change queued. Reconnect to send it.",
   "frameRate.saved": (rate: string) => `Exports now run at ${rate}`,
   "overlay.added": "Added overlay",

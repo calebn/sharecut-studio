@@ -7,12 +7,14 @@ import type {
   SetCameraFramingPayload,
   SetCaptionsPayload,
   SetShotFramingPayload,
+  SetVideoColorsPayload,
 } from "../types/documentCommands.generated";
 import { parseHistoryEntryId } from "../types/project";
 import type {
   ProgramFramingView,
   ProgramView,
 } from "../types/project.generated";
+import { USUAL_VIDEO_COLORS } from "../video/videoColors";
 import { minimalProject } from "./fixtures";
 import { programCamera, programShot, programView } from "./programFixtures";
 
@@ -133,6 +135,17 @@ function applied(type: string, payload: unknown): Partial<ProgramView> {
             }
           : shot,
       ),
+    };
+  }
+  if (type === "SetVideoColors") {
+    const { clear, ...edit } = payload as SetVideoColorsPayload;
+    const { text, box, highlight } = clear ? USUAL_VIDEO_COLORS : video.colors;
+    return {
+      colors: {
+        text: edit.text ?? text,
+        box: edit.box ?? box,
+        highlight: edit.highlight ?? highlight,
+      },
     };
   }
   const edit = payload as SetCaptionsPayload;

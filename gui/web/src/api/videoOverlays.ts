@@ -1,5 +1,4 @@
 import type {
-  BrandTemplateResponse,
   OverlayEntryResponse,
   OverlayFrameBoxResponse,
   OverlayLayoutItemResponse,
@@ -10,7 +9,6 @@ import type {
 import { apiFetch } from "./http";
 
 export type {
-  BrandTemplateResponse,
   OverlayEntryResponse,
   OverlayFrameBoxResponse,
   OverlayLayoutItemResponse,
@@ -164,22 +162,6 @@ function isValidOverlayEntry(value: unknown): value is OverlayEntryResponse {
   return true;
 }
 
-function isValidBrandTemplate(value: unknown): value is BrandTemplateResponse {
-  return (
-    isRecord(value) &&
-    typeof value.name === "string" &&
-    typeof value.font_family === "string" &&
-    typeof value.primary_color === "string" &&
-    typeof value.secondary_color === "string" &&
-    typeof value.text_color === "string" &&
-    typeof value.background_color === "string" &&
-    isFiniteNum(value.background_opacity) &&
-    typeof value.caption_style_preset === "string" &&
-    isFiniteNum(value.corner_radius_px) &&
-    isFiniteNum(value.lower_third_duration_sec)
-  );
-}
-
 function isValidOverlayRect(value: unknown): value is OverlayRectResponse {
   return (
     isRecord(value) &&
@@ -229,10 +211,7 @@ function parseOverlayListResponse(body: unknown): OverlayListResponse {
     (body.width !== undefined && !isFiniteNum(body.width)) ||
     (body.height !== undefined && !isFiniteNum(body.height)) ||
     (body.overlays_digest !== undefined &&
-      typeof body.overlays_digest !== "string") ||
-    (body.brand_template !== undefined &&
-      body.brand_template !== null &&
-      !isValidBrandTemplate(body.brand_template));
+      typeof body.overlays_digest !== "string");
   if (optionalBad) {
     throw new Error("Invalid video overlays response.");
   }
@@ -246,7 +225,6 @@ function parseOverlayListResponse(body: unknown): OverlayListResponse {
       width: (body.width as number | undefined) ?? 1920,
       height: (body.height as number | undefined) ?? 1080,
       overlays_digest: (body.overlays_digest as string | undefined) ?? "",
-      brand_template: null,
     };
   }
   if (
@@ -277,8 +255,7 @@ function parseOverlayLayoutPlanResponse(
     !isFiniteNum(body.active_count) ||
     !Array.isArray(body.items) ||
     !body.items.every(isValidLayoutItem) ||
-    typeof body.overlays_digest !== "string" ||
-    !isValidBrandTemplate(body.brand_template)
+    typeof body.overlays_digest !== "string"
   ) {
     throw new Error("Invalid video overlay layout response.");
   }
@@ -286,7 +263,7 @@ function parseOverlayLayoutPlanResponse(
 }
 
 /**
- * Fetch host-only video overlays and brand template settings for an episode.
+ * Fetch host-only video overlays for an episode.
  */
 export async function fetchVideoOverlays(
   options: FetchVideoOverlaysOptions,

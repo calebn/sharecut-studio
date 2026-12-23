@@ -82,14 +82,20 @@ export function useOverlayPictures({
   // As text, so that playback only draws again when it changes.
   const read = useCallback(() => {
     const sec = playheadSec ?? pictureSec();
-    const paused = !useDawStore.getState().isPlaying;
+    const { isPlaying, project } = useDawStore.getState();
+    const paused = !isPlaying;
+    const colors = JSON.stringify(project?.video?.colors);
     const { now, next } = overlaysAround(bundle.overlays, sec);
     const item = (
       overlay: VideoOverlay,
       atSec: number,
     ): OverlayPictureItem => ({
       id: overlay.overlayId,
-      look: `${reloadEpoch} ${bundle.looks[overlay.overlayId] ?? ""}`,
+      look: [
+        reloadEpoch,
+        overlay.kind === "lower_third" ? colors : "",
+        bundle.looks[overlay.overlayId] ?? "",
+      ].join(" "),
       atSec:
         overlay.kind === "broll" && paused
           ? Math.round(atSec * 1000) / 1000

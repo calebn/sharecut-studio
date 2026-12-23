@@ -3,6 +3,7 @@ import type {
   ProgramShotView,
   ProgramView,
 } from "../types/project.generated";
+import { USUAL_VIDEO_COLORS } from "../video/videoColors";
 
 export function programCamera(
   id: string,
@@ -56,6 +57,7 @@ export function programView(overrides: Partial<ProgramView> = {}): ProgramView {
       .filter((s) => s.source === "auto" && !s.reviewed)
       .map((s) => s.id),
     captions: { enabled: false, style_id: null, max_lines: 2 },
+    colors: USUAL_VIDEO_COLORS,
     outputs: [],
     ...overrides,
   };

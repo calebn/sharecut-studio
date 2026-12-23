@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.video_overlays import BrandTemplate
 from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.models import (
     Camera,
@@ -212,17 +211,10 @@ def test_list_project_overlays_empty_sorting_counts_and_digest(tmp_path: Path) -
     assert res.overlays[1].media_path == "raw/broll/city.mp4"
     assert res.overlays[2].media_path == "raw/stills/slide1.png"
 
-    custom_tpl = BrandTemplate(name="Show Brand", primary_color="#FF5500")
-    res_916 = list_project_overlays(ws, aspect="9:16", width=1080, height=1920, template=custom_tpl)
+    res_916 = list_project_overlays(ws, aspect="9:16", width=1080, height=1920)
     assert res_916.overlays_digest != res.overlays_digest
-    assert res_916.brand_template["name"] == "Show Brand"
-    assert res_916.brand_template["primary_color"] == "#FF5500"
     assert json.loads(json.dumps(res_916.to_dict()))["aspect"] == "9:16"
 
-    bad_tpl_arg: Any = "not-a-template"
-    with pytest.raises(CodedValueError) as bad_tpl:
-        list_project_overlays(ws, template=bad_tpl_arg)
-    assert bad_tpl.value.code == "invalid_arguments"
     bad_asp_arg: Any = 123
     with pytest.raises(CodedValueError) as bad_asp:
         list_project_overlays(ws, aspect=bad_asp_arg)

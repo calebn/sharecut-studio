@@ -11,6 +11,7 @@ import { replyNotice, switchStateOf } from "../video/programEpisodeState";
 import { activeShotAt, shownCameraAt } from "../video/programPayloads";
 import { sendProgram } from "../video/programSend";
 import type { ProgramSwitchState } from "../video/programSwitchState";
+import { USUAL_VIDEO_COLORS } from "../video/videoColors";
 import {
   type AngleStripItem,
   buildAngleStripItems,
@@ -43,6 +44,7 @@ const NO_PROGRAM: ProgramView = {
   shots: [],
   unreviewed_ids: [],
   captions: { enabled: false, style_id: null, max_lines: 2 },
+  colors: USUAL_VIDEO_COLORS,
   outputs: [],
 };
 

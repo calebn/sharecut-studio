@@ -1185,6 +1185,7 @@ CASES: dict[str, Case] = {
         build=_open_video_workspace,
     ),
     "SetCaptions": _once(lambda r, t: {"enabled": True}, build=_open_video_workspace),
+    "SetVideoColors": _once(lambda r, t: {"text": "#112233"}, build=_open_video_workspace),
     "SetOutputs": _once(
         lambda r, t: {"outputs": [{"aspect": "16:9", "fps_num": 25}]}, build=_open_video_workspace
     ),
@@ -1344,6 +1345,7 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "SetShotFraming": Cannot(PICTURE),
     "SetCameraFraming": Cannot(PICTURE),
     "SetCaptions": Cannot(PICTURE),
+    "SetVideoColors": Cannot(PICTURE),
     "SetOutputs": Cannot(PICTURE),
 }
 

@@ -2,7 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { drawCaptionPicture, fetchCaptionCues } from "../api";
 import { useDawStore } from "../state/dawStore";
-import { showEpisode } from "../test/videoReframeFixtures";
+import { moveProgram, showEpisode } from "../test/videoReframeFixtures";
 import type { CaptionsDraft } from "../video/captionPreview";
 import { ReframeCaptionPicture } from "./ReframeCaptionPicture";
 
@@ -78,6 +78,20 @@ describe("ReframeCaptionPicture", () => {
     expect(screen.getByRole("img")).toHaveAttribute("src", "blob:1");
     await act(async () => done(new Blob(["png"])));
     expect(screen.getByRole("img")).toHaveAttribute("src", "blob:2");
+  });
+
+  it("is drawn again in new colors, and stays through any other change", async () => {
+    const own = { text: "#112233", box: "#445566", highlight: "#778899" };
+    await act(async () => moveProgram({ colors: own }));
+    render(picture(5));
+    expect(await screen.findByRole("img")).toHaveAttribute("src", "blob:1");
+    await act(async () => moveProgram({ colors: { ...own } }));
+    expect(screen.getByRole("img")).toHaveAttribute("src", "blob:1");
+    await act(async () => moveProgram({ colors: { ...own, text: "#FF0000" } }));
+    await waitFor(() =>
+      expect(screen.getByRole("img")).toHaveAttribute("src", "blob:2"),
+    );
+    expect(drawCaptionPicture).toHaveBeenCalledTimes(2);
   });
 
   it("draws a style only with the lines it has in that style", async () => {

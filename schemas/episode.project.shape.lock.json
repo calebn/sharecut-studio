@@ -1,5 +1,5 @@
 {
-  "project_version": "2.28",
+  "project_version": "2.29",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -2184,7 +2184,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.28",
+              "default": "2.29",
               "type": "string"
             }
           },
@@ -2971,6 +2971,9 @@
           "properties": {
             "captions": {
               "$ref": "#/$defs/CaptionSettings"
+            },
+            "colors": {
+              "$ref": "#/$defs/VideoColors"
             },
             "director": {
               "$ref": "#/$defs/Director"
@@ -5882,6 +5885,26 @@
           ],
           "type": "object"
         },
+        "VideoColors": {
+          "properties": {
+            "box": {
+              "default": "#0F172A",
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            },
+            "highlight": {
+              "default": "#FFD400",
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            },
+            "text": {
+              "default": "#FFFFFF",
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
         "VideoStreamInfo": {
           "properties": {
             "codec": {
@@ -8206,7 +8229,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.28",
+              "default": "2.29",
               "type": "string"
             }
           },
@@ -8993,6 +9016,9 @@
           "properties": {
             "captions": {
               "$ref": "#/$defs/CaptionSettings"
+            },
+            "colors": {
+              "$ref": "#/$defs/VideoColors"
             },
             "director": {
               "$ref": "#/$defs/Director"
@@ -12000,6 +12026,26 @@
           ],
           "type": "object"
         },
+        "VideoColors": {
+          "properties": {
+            "box": {
+              "default": "#0F172A",
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            },
+            "highlight": {
+              "default": "#FFD400",
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            },
+            "text": {
+              "default": "#FFFFFF",
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
         "VideoStreamInfo": {
           "properties": {
             "codec": {
@@ -12263,6 +12309,7 @@
     "TranscriptsSection": "ignore",
     "UnmuteSource": "ignore",
     "UnmuteSpan": "ignore",
+    "VideoColors": "ignore",
     "VideoStreamInfo": "ignore"
   }
 }

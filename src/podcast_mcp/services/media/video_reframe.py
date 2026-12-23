@@ -17,7 +17,7 @@ import numpy as np
 
 from podcast_mcp.engines.session_timeline import SessionTimeline, clip_plays_lane
 from podcast_mcp.engines.utterance_runs import transcript_word_runs
-from podcast_mcp.engines.video_caption_looks import with_caption_look
+from podcast_mcp.engines.video_caption_looks import with_caption_colors, with_caption_look
 from podcast_mcp.engines.video_captions import (
     CaptionChunkConfig,
     CaptionCue,
@@ -44,7 +44,7 @@ from podcast_mcp.engines.video_reframe import (
     plan_shot_reframe,
 )
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.video import Camera, CaptionSettings, FrameBox, ProgramOutput
+from podcast_mcp.models.video import Camera, CaptionSettings, FrameBox, ProgramOutput, VideoColors
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_reframe_sample import (
     FaceDetector,
@@ -67,6 +67,7 @@ __all__ = [
     "SampledFrameDetections",
     "apply_camera_framing",
     "apply_captions",
+    "apply_colors",
     "apply_outputs",
     "auto_reframe_camera",
     "render_project_captions",
@@ -161,6 +162,17 @@ def apply_captions(project: EpisodeProject, changes: Mapping[str, Any]) -> bool:
     wanted = CaptionSettings.model_validate({**program.captions.model_dump(), **changes})
     changed = program.captions != wanted
     program.captions = wanted
+    return changed
+
+
+def apply_colors(project: EpisodeProject, changes: Mapping[str, Any]) -> bool:
+    """Change the show's colors that ``changes`` names and keep the rest; none resets them all."""
+    _require_video(project)
+    program = project.timeline.program
+    kept = program.colors.model_dump() if changes else {}
+    wanted = VideoColors.model_validate({**kept, **changes})
+    changed = program.colors != wanted
+    program.colors = wanted
     return changed
 
 
@@ -352,8 +364,15 @@ def program_caption_style(
     style = default_caption_style(
         aspect, width, height, highlight_active_word=highlight_active_word
     )
-    named = replace(style, name=cfg.style_id or style.name, max_lines=cfg.max_lines)
-    return with_caption_look(named, cfg.style_id)
+    # Its name in the script stays: FFmpeg draws a style named "default" as its own.
+    style = replace(style, max_lines=cfg.max_lines)
+    colors = project.timeline.program.colors
+    return with_caption_colors(
+        with_caption_look(style, cfg.style_id),
+        text=colors.text,
+        box=colors.box,
+        highlight=colors.highlight,
+    )
 
 
 def _styled_cues(words: Sequence[CaptionWord], style: CaptionStyle) -> tuple[CaptionCue, ...]:
