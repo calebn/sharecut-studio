@@ -3,6 +3,7 @@ import { useTriggerLayoutEffect } from "../../hooks/useTriggerEffect";
 import { useDawStore } from "../../state/dawStore";
 import { tokenHeightPx } from "../../ui/tokenHeight";
 import { useResizeObserver } from "../../ui/useResizeObserver";
+import { useOpenStageLoaded } from "../hosts/stageCode";
 import { useRafSchedule } from "./useRafSchedule";
 
 /** The natural (unfolded) sizes the frame must fit, in px. */
@@ -192,6 +193,8 @@ export function useShortFrame(frame: RefObject<HTMLElement | null>): boolean {
   // What a stage shows changes the fit (the Edit rows exist only on Edit) with
   // no resize of the frame, the header or the Player to report it.
   const shown = useDawStore((s) => `${s.stage}:${s.editSurface}`);
+  // So does the stage's own code arriving after the frame has drawn.
+  const stageLoaded = useOpenStageLoaded();
   const update = () => {
     const el = frame.current;
     if (!el) return;
@@ -204,7 +207,7 @@ export function useShortFrame(frame: RefObject<HTMLElement | null>): boolean {
   useTriggerLayoutEffect(() => {
     cancel();
     update();
-  }, [frame, shown]);
+  }, [frame, shown, stageLoaded]);
   useEffect(
     () => () => {
       cancel();

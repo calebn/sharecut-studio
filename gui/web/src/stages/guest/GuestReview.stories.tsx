@@ -14,6 +14,7 @@ import {
 } from "../../review/reviewQueueModel";
 import { StageFrame } from "../../stage/frame/StageFrame";
 import { StageHost } from "../../stage/hosts/StageHost";
+import { loadAllStages } from "../../stage/hosts/stageCode";
 import { reviewContent } from "../../storybook/reviewContent";
 import {
   studioViewports,
@@ -141,6 +142,7 @@ const conflictRows = () =>
   );
 
 const meta: Meta<GuestReviewProps> = {
+  loaders: [loadAllStages],
   title: "Stages/Review/Guest",
   render: (props) => <GuestReview {...props} />,
   args: {

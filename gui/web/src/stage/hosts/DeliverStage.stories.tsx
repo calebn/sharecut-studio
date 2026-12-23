@@ -13,6 +13,7 @@ import { StageFrame } from "../frame/StageFrame";
 import { ExportFlowProvider } from "./exportFlow";
 import { StageHost, type StageHostProps } from "./StageHost";
 import { ShareFlowProvider } from "./shareFlow";
+import { loadAllStages } from "./stageCode";
 
 const PIPELINE = {
   export_presets: EXPORT_PRESETS,
@@ -26,6 +27,7 @@ const PIPELINE = {
 };
 
 const meta: Meta<StageHostProps> = {
+  loaders: [loadAllStages],
   title: "Stages/Deliver/Host",
   component: StageHost,
   beforeEach: episodeBeforeEach,

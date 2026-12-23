@@ -14,6 +14,7 @@ import { first } from "../../test/at";
 import { COMMENTER_CAPABILITIES, minimalProject } from "../../test/fixtures";
 import type { CombinedUtterance } from "../../types/project";
 import { ReviewHost } from "./ReviewHost";
+import "../../test/allStages";
 import { StageHost } from "./StageHost";
 
 let wordSpacing = 1000;

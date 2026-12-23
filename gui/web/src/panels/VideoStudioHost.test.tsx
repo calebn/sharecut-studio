@@ -8,6 +8,9 @@ import { minimalProject, sampleTrack } from "../test/fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import { VideoStudioHost } from "./VideoStudioHost";
 
+// Read before the tests, so none of them waits for its first import.
+await import("./VideoStudio");
+
 const PROJECT_PATH = "/episodes/ep-19/episode.sharecut";
 
 function models(video: boolean): ModelsApi {
@@ -105,7 +108,7 @@ describe("VideoStudioHost", () => {
     );
     expect(chrome).not.toBeNull();
 
-    const trigger = screen.getByRole("button", { name: "Video" });
+    const trigger = await screen.findByRole("button", { name: "Video" });
     expect(chrome?.contains(trigger)).toBe(true);
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -156,7 +159,9 @@ describe("VideoStudioHost", () => {
       setHostProject();
       renderHost(true);
 
-      await userEvent.click(screen.getByRole("button", { name: "Video" }));
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Video" }),
+      );
       await waitFor(() => {
         expect(
           screen.getByRole("radio", { name: "Controls" }),

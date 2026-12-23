@@ -63,6 +63,7 @@ import {
 import { stubViewportShell } from "../../test/viewportShell";
 import type { TimelineComment } from "../../types/project";
 import { ApiError } from "../../utils/apiError";
+import "../../test/allStages";
 import { StageHost } from "./StageHost";
 
 let runs = 0;

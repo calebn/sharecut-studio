@@ -1,4 +1,4 @@
-import { act, render } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../../state/dawStore";
@@ -14,6 +14,8 @@ import { useShortFrame } from "./useShortFrame";
  * ResizeObserver never fires, so a re-measure that happens here is one the
  * hook asked for itself.
  */
+
+vi.mock("../hosts/ReviewHost", () => ({ ReviewHost: () => null }));
 
 let FRAME = 380;
 
@@ -384,5 +386,35 @@ describe("useShortFrame dock height", () => {
     const frame = container.firstElementChild as HTMLElement;
     // 60 header + 80 player + 68 dv-dock + 320 list floor = 528 > 500 -> folds
     expect(frame.dataset.folded).toBe("yes");
+  });
+
+  it("measures again when the open stage's code arrives after the frame has drawn", async () => {
+    vi.resetModules();
+    const { useShortFrame: fresh } = await import("./useShortFrame");
+    const { useDawStore: store } = await import("../../state/dawStore");
+    const { useStageCode } = await import("../hosts/stageCode");
+    store.setState({ stage: "review", guestMode: null });
+    function Late() {
+      const { Stage } = useStageCode("review");
+      return Stage ? <div className="phone-edit-bar" /> : null;
+    }
+    function LateFrame() {
+      const ref = useRef<HTMLDivElement>(null);
+      const folded = fresh(ref);
+      return (
+        <div ref={ref} data-folded={folded ? "yes" : "no"}>
+          <div className="stage-frame-header" />
+          <div className="stage-frame-player" />
+          <Late />
+        </div>
+      );
+    }
+    FRAME = 380;
+    const { container } = render(<LateFrame />);
+    expect(container.firstElementChild).toHaveAttribute("data-folded", "no");
+    await waitFor(() =>
+      expect(container.querySelector(".phone-edit-bar")).not.toBeNull(),
+    );
+    expect(container.firstElementChild).toHaveAttribute("data-folded", "yes");
   });
 });

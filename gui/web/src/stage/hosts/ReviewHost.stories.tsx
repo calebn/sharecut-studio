@@ -18,8 +18,10 @@ import { pipelineJobSnapshot } from "../../test/fixtures";
 import { episodeBeforeEach, withEpisode } from "../../test/withEpisode";
 import { StageFrame } from "../frame/StageFrame";
 import { StageHost, type StageHostProps } from "./StageHost";
+import { loadAllStages } from "./stageCode";
 
 const meta: Meta<StageHostProps> = {
+  loaders: [loadAllStages],
   title: "Stages/Review/Host",
   component: StageHost,
   beforeEach: episodeBeforeEach,

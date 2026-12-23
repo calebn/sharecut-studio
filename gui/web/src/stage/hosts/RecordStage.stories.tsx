@@ -13,6 +13,7 @@ import { recordParticipant, recordSnapshot } from "../../test/fixtures";
 import { episodeBeforeEach, withEpisode } from "../../test/withEpisode";
 import { StageFrame } from "../frame/StageFrame";
 import { StageHost, type StageHostProps } from "./StageHost";
+import { loadAllStages } from "./stageCode";
 
 function HostRoom({ children }: { children: ReactNode }) {
   const room = useHostRoom({}, { hydrate: true });
@@ -20,6 +21,7 @@ function HostRoom({ children }: { children: ReactNode }) {
 }
 
 const meta: Meta<StageHostProps> = {
+  loaders: [loadAllStages],
   title: "Stages/Record/Host",
   component: StageHost,
   beforeEach: episodeBeforeEach,

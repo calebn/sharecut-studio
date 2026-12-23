@@ -61,6 +61,7 @@ import {
 import { stubViewportShell } from "../../test/viewportShell";
 import { ApiError } from "../../utils/apiError";
 import { StageFrame } from "../frame/StageFrame";
+import "../../test/allStages";
 import { StageHost } from "../hosts/StageHost";
 import { EditComposer } from "./EditComposer";
 import { EDIT_SHEETS } from "./editSheets";

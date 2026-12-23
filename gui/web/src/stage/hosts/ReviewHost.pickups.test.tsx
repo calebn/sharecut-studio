@@ -74,6 +74,7 @@ import type {
   SessionSuggestionView,
 } from "../../types/project";
 import { ApiError } from "../../utils/apiError";
+import "../../test/allStages";
 import { StageHost } from "./StageHost";
 
 let runs = 0;

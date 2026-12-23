@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useEffect } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { runPointerCommand } from "../../commands/pointer";
 import { useViewportClass } from "../../hooks/useViewportClass";
@@ -7,20 +7,27 @@ import { stageRoleOf, stagesForRole } from "../../state/stageRoutes";
 import { Cover } from "../../system/Cover";
 import { stageLabel } from "../../system/verbs";
 import { isHostRole } from "../../utils/can";
-import { EditWorkspace } from "../edit/EditWorkspace";
-import type { ViewAnchorAvailability } from "../edit/useViewAnchor";
-import { DeliverStage } from "./DeliverStage";
-import { GuestDeliver } from "./GuestDeliver";
+import { entryOf } from "../../utils/studioPrefetch";
 import { HostBody } from "./HostBody";
-import { type LoadFailure, stageAvailable } from "./hostModels";
-import { PrepareStage } from "./PrepareStage";
-import { RecordStage } from "./RecordStage";
-import { ReviewHost } from "./ReviewHost";
+import { stageAvailable } from "./hostModels";
+import { StageCodeCover } from "./StageCodeCover";
+import {
+  prefetchStage,
+  prefetchStagesFor,
+  type StageProps,
+  stageViewOf,
+  useStageCode,
+} from "./stageCode";
 
-export type StageHostProps = {
-  viewAnchor?: ViewAnchorAvailability;
-  guestShare?: boolean;
-  loadFailure?: LoadFailure | null;
+/** How long the open stage has the connection to itself before the others follow. */
+const OTHER_STAGES_AFTER_MS = 2000;
+
+// The stage a page most likely opens on, asked for while the link or the episode is read.
+const entry = entryOf(window.location);
+if (entry === "review") prefetchStage("review");
+if (entry === "project") prefetchStage("edit");
+
+export type StageHostProps = StageProps & {
   /** The 4 s Retry of the loading skeleton: the same bootstrap retry as Try again. */
   onRetryLoad?: () => void;
 };
@@ -42,23 +49,26 @@ function StageHostAdapter({
   );
   const shell = useViewportClass();
   const role = stageRoleOf(guestMode);
-  if (!loaded && (guestShare || guestMode != null)) {
-    // A link's role is known only with the project, so nothing is judged yet.
-    return (
-      <HostBody
-        stage={stage}
-        shell={shell}
-        state={loadFailure ? "error" : "loading"}
-        failure={loadFailure}
-        onRetry={onRetryLoad}
-      >
-        {null}
-      </HostBody>
+  // A link's role is known only with the project, so nothing is judged before then.
+  const judged = loaded || (!guestShare && guestMode == null);
+  const available = stageAvailable(stage, role);
+  const first = stagesForRole(role)[0] ?? "review";
+  const view =
+    !judged && guestMode == null
+      ? "review" // Every link opens it.
+      : stageViewOf(available ? stage : first, role);
+  const { Stage, failed } = useStageCode(view);
+  const settled = judged && loaded && Stage !== undefined;
+  useEffect(() => {
+    if (!settled) return;
+    const timer = window.setTimeout(
+      () => prefetchStagesFor(role),
+      OTHER_STAGES_AFTER_MS,
     );
-  }
-  if (!stageAvailable(stage, role)) {
+    return () => window.clearTimeout(timer);
+  }, [settled, role]);
+  if (judged && !available) {
     // A deep link or a stale stage names something this link cannot open.
-    const first = stagesForRole(role)[0] ?? "review";
     return (
       <Cover
         size="region"
@@ -73,34 +83,31 @@ function StageHostAdapter({
       </Cover>
     );
   }
-  switch (stage) {
-    case "record":
-      return <RecordStage loadFailure={loadFailure} />;
-    case "prepare":
-      return <PrepareStage loadFailure={loadFailure} />;
-    case "edit":
-      return (
-        <EditWorkspace
-          viewAnchor={viewAnchor}
-          guestShare={guestShare}
-          loadFailure={loadFailure}
-        />
-      );
-    case "review":
-      return (
-        <ReviewHost
-          key={`${projectPath}:${projectEpoch}`}
-          guestShare={guestShare}
-          loadFailure={loadFailure}
-        />
-      );
-    case "deliver":
-      return isHostRole(role) ? (
-        <DeliverStage loadFailure={loadFailure} />
-      ) : (
-        <GuestDeliver loadFailure={loadFailure} />
-      );
+  if (judged && !Stage && !loadFailure && failed) {
+    return <StageCodeCover stage={stage} guest={!isHostRole(role)} />;
   }
+  if (!judged || !Stage) {
+    return (
+      <HostBody
+        stage={stage}
+        shell={shell}
+        state={loadFailure ? "error" : "loading"}
+        failure={loadFailure}
+        // Retry reads the project again, which does nothing for a slow stage file.
+        onRetry={loaded ? undefined : onRetryLoad}
+      >
+        {null}
+      </HostBody>
+    );
+  }
+  return (
+    <Stage
+      key={view === "review" ? `${projectPath}:${projectEpoch}` : view}
+      viewAnchor={view === "edit" ? viewAnchor : undefined}
+      guestShare={guestShare}
+      loadFailure={loadFailure}
+    />
+  );
 }
 
 /**
