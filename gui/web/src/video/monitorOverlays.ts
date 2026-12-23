@@ -264,6 +264,43 @@ function parseDraftEntry(raw: unknown): DraftParsedEntry | null {
   };
 }
 
+/** As the host has it (`_lower_third_stack.py`): titles meet only for longer than this. */
+const TITLES_MEET_SEC = 0.001;
+
+/**
+ * Titles that are up together stand one above the other, so the picture of each depends on
+ * the others too.
+ */
+function addTitlesUpTogether(
+  titles: readonly VideoOverlay[],
+  looks: Record<string, string>,
+): void {
+  const groups: { endSec: number; titles: VideoOverlay[] }[] = [];
+  for (const title of [...titles].sort((a, b) => a.startSec - b.startSec)) {
+    const last = groups.at(-1);
+    if (last && title.startSec < last.endSec - TITLES_MEET_SEC) {
+      last.titles.push(title);
+      last.endSec = Math.max(last.endSec, title.endSec);
+    } else {
+      groups.push({ endSec: title.endSec, titles: [title] });
+    }
+  }
+  for (const group of groups) {
+    const [first] = group.titles;
+    if (!first || group.titles.length < 2) continue;
+    const together = JSON.stringify(
+      group.titles.map(({ overlayId, row, startSec, endSec }) => [
+        overlayId,
+        row,
+        Math.round((startSec - first.startSec) * 1000),
+        Math.round((endSec - first.startSec) * 1000),
+        looks[overlayId],
+      ]),
+    );
+    for (const { overlayId } of group.titles) looks[overlayId] = together;
+  }
+}
+
 /**
  * Converts a list of project/API overlay entries plus optional tracks & sources
  * into validated `VideoOverlay[]`, `sourceDims`, and sanitized `mediaLabels`.
@@ -417,6 +454,10 @@ export function buildMonitorOverlaysFromList(
     }
   }
 
+  addTitlesUpTogether(
+    overlays.filter(({ kind }) => kind === "lower_third"),
+    looks,
+  );
   return overlays.length === 0
     ? EMPTY_MONITOR_OVERLAY_BUNDLE
     : { overlays, sourceDims: sourceMeta.dims, mediaLabels, looks, clips };

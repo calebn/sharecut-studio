@@ -144,6 +144,34 @@ describe("monitorOverlays pure adapter", () => {
     expect(new Set(looks).size).toBe(4);
   });
 
+  it("draws a title again when another one is up with it", () => {
+    const title = (id: string, start: number, end: number, name = id) => ({
+      id,
+      kind: "lower_third",
+      start,
+      end,
+      ref: "t1",
+      name,
+      z: id === "a" ? 0 : 1,
+    });
+    const onRow = (z: number) => [{ ...title("b", 2, 4), z }];
+    const lookOfA = (...others: ReturnType<typeof title>[]) =>
+      buildMonitorOverlaysFromList([title("a", 1, 3), ...others]).looks.a;
+    const alone = lookOfA();
+    expect(lookOfA(title("b", 3, 5), title("c", 0, 1))).toBe(alone);
+    expect(lookOfA(title("b", 2.9999999999999996, 5))).toBe(alone);
+    const looks = [
+      alone,
+      lookOfA(title("b", 2, 4)),
+      lookOfA(...onRow(2)),
+      lookOfA(title("b", 0, 4)),
+      lookOfA(title("b", 2, 4, "A longer name")),
+      // Over b, which stands over a.
+      lookOfA(title("b", 2, 5), title("c", 4, 6)),
+    ];
+    expect(new Set(looks).size).toBe(looks.length);
+  });
+
   it("plans aspect-aware rects, fade alpha, half-open windows, and z-order across ratios", () => {
     const bundle = buildMonitorOverlaysFromList(
       [

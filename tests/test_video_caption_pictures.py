@@ -284,6 +284,28 @@ def test_captions_make_room_for_a_name_title(tmp_path: Path) -> None:
     assert [cue.margin_v for cue in program_caption_timing(ws.project, "9:16")] == [0, 0]
 
 
+def test_captions_make_room_for_two_name_titles_at_once(tmp_path: Path) -> None:
+    ws = _setup_video_ws(tmp_path / "ep", duration_sec=10.0)
+    ws.project.transcript_data.per_track[0].words = [
+        TranscriptWord(text="Under", start=1.0, end=2.0)
+    ]
+    program = ws.project.timeline.program
+    program.captions.enabled = True
+    program.overlays = [
+        Overlay(id=name, kind="lower_third", start=0.5, end=3.0, ref="t1", z=z)
+        for z, name in enumerate(("first", "second"))
+    ]
+    canvas = (1920, 1080, "16:9")
+    first, second = captions.lower_thirds_on_canvas(ws.project, canvas)
+    assert second.keep_clear.bottom < first.keep_clear.bottom
+    [cue] = program_caption_timing(ws.project, "16:9")
+    assert 1080 - cue.margin_v < second.keep_clear.top
+    # A piece of an export that holds only the later title draws it at the same place.
+    program.overlays[1].start, program.overlays[1].end = 2.0, 5.0
+    [late] = captions.lower_thirds_on_canvas(ws.project, canvas, window=(3.5, 4.0))
+    assert late.overlay_id == "second" and late.margin_v == second.margin_v
+
+
 def test_captions_of_one_and_two_lines_stay_at_one_height_over_a_title() -> None:
     style = default_caption_style("4:5")
     long = [CaptionWord(f"word{i}", 4.0 + i * 0.2, 4.2 + i * 0.2) for i in range(6)]

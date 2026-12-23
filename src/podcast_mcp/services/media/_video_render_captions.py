@@ -7,7 +7,7 @@ import math
 import re
 import tempfile
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -23,9 +23,10 @@ from podcast_mcp.engines.video_captions import (
     text_width,
 )
 from podcast_mcp.models.episode import EpisodeProject
-from podcast_mcp.models.video import VideoColors
+from podcast_mcp.models.video import Overlay, VideoColors
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._lower_third_name import lower_third_name
+from podcast_mcp.services.media._lower_third_stack import TitleBox, stacked_lifts
 from podcast_mcp.services.media._video_render_sources import ResolvedSlice
 from podcast_mcp.services.media.video_reframe import render_project_captions
 
@@ -208,16 +209,32 @@ def _title_font_size(height: int) -> int:
     return max(18, min(56, round(height * 0.036)))
 
 
-def _title_text(name: str, subtitle: str | None, *, height: int, width: int) -> str:
+def _title_padding(height: int) -> int:
+    return max(6, round(_title_font_size(height) * 0.28))
+
+
+@dataclass(frozen=True, slots=True)
+class _TitleText:
+    """A title as ASS text, with the size of the box that is drawn around it."""
+
+    text: str
+    width: int
+    height: int
+
+
+def _title_text(name: str, subtitle: str | None, *, height: int, width: int) -> _TitleText:
     """The name with a smaller line under it, each made small enough to fit in *width*."""
     full = _title_font_size(height)
     size = min(full, int(width / text_width(name)))
     tag = "" if size == full else f"{{\\fs{size}}}"
     text = tag + escape_ass_text(name)
+    wide, tall = size * text_width(name), size
     if subtitle:
         under = min(round(size * 0.72), int(width / text_width(subtitle)))
         text += f"\\N{{\\fs{under}}}{escape_ass_text(subtitle)}"
-    return text
+        wide, tall = max(wide, under * text_width(subtitle)), tall + under
+    around = 2 * _title_padding(height)
+    return _TitleText(text, math.ceil(wide) + around, tall + around)
 
 
 def resolve_project_lower_thirds(
@@ -238,66 +255,97 @@ def lower_thirds_on_canvas(
     *,
     window: tuple[float, float] | None = None,
 ) -> tuple[ResolvedLowerThird, ...]:
-    """:func:`resolve_project_lower_thirds` for a frame of *canvas* width, height and aspect."""
-    cw, ch, aspect = canvas
-    win_start, win_end = window if window is not None else (None, None)
+    """:func:`resolve_project_lower_thirds` for a frame of *canvas* width, height and aspect.
+
+    Titles that would cover each other stand one above the other.
+    """
     raw = sorted(
         (ov for ov in project.timeline.program.overlays if ov.kind == "lower_third"),
         key=lambda o: (o.z, o.start, o.end, o.id),
     )
-    side = _vol.resolve_overlay_rect(
-        "lower_third", aspect=aspect, canvas_width=cw, canvas_height=ch, alignment="left"
-    ).x
-    resolved: list[ResolvedLowerThird] = []
-    for ov in raw:
-        s0 = ov.start if win_start is None else max(win_start, ov.start)
-        s1 = ov.end if win_end is None else min(win_end, ov.end)
-        if s1 <= s0 + _LT_EPS:
-            continue
-        base_rect = _vol.resolve_overlay_rect(
-            "lower_third",
-            aspect=aspect,
-            canvas_width=cw,
-            canvas_height=ch,
-            alignment=ov.align,
+    titles = _stacked([_title_alone(project, ov, canvas) for ov in raw], canvas[1])
+    if window is None:
+        return titles
+    clipped = (
+        replace(lt, start_sec=max(window[0], lt.start_sec), end_sec=min(window[1], lt.end_sec))
+        for lt in titles
+    )
+    return tuple(lt for lt in clipped if lt.end_sec > lt.start_sec + _LT_EPS)
+
+
+def _title_alone(
+    project: EpisodeProject, ov: Overlay, canvas: tuple[int, int, _vp.AspectRatio]
+) -> tuple[ResolvedLowerThird, TitleBox | None]:
+    """A title at its usual place with the box around it, None when a crop box places it."""
+    cw, ch, aspect = canvas
+    left, rect = (
+        _vol.resolve_overlay_rect(
+            "lower_third", aspect=aspect, canvas_width=cw, canvas_height=ch, alignment=align
         )
-        margin_l = base_rect.x
-        margin_r = max(0, cw - base_rect.x - base_rect.width)
-        margin_v = max(0, ch - base_rect.y - base_rect.height)
-        box = ov.framing.get(aspect) if ov.framing and aspect in ("16:9", "9:16", "1:1") else None
-        if box is not None:
-            safe_x = side
-            safe_top = max(8, round(ch * 0.06))
-            safe_bot = max(safe_top + base_rect.height, ch - max(8, round(ch * 0.06)))
-            half_w = min(base_rect.width // 2, max(0, cw // 2 - safe_x))
-            pos_x: int | None = max(safe_x + half_w, min(cw - safe_x - half_w, round(cw * box.cx)))
-            pos_y: int | None = max(
-                safe_top + base_rect.height // 2, min(safe_bot, round(ch * box.cy))
-            )
-            align = 2
-        else:
-            pos_x, pos_y, align = None, None, _ALIGN_NUM[ov.align]
-        room = cw - 2 * side if pos_x is None else 2 * (min(pos_x, cw - pos_x) - side)
-        resolved.append(
-            ResolvedLowerThird(
-                overlay_id=ov.id,
-                speaker_ref=ov.ref,
-                display_text=_title_text(
-                    lower_third_name(project, ov), ov.subtitle, height=ch, width=room
-                ),
-                row=ov.z,
-                start_sec=s0,
-                end_sec=s1,
-                rect=base_rect,
-                alignment_num=align,
-                margin_l=margin_l,
-                margin_r=margin_r,
-                margin_v=margin_v,
-                pos_x=pos_x,
-                pos_y=pos_y,
-            )
-        )
-    return tuple(resolved)
+        for align in ("left", ov.align)
+    )
+    side = left.x
+    margin_r = max(0, cw - rect.x - rect.width)
+    pos_x: int | None = None
+    pos_y: int | None = None
+    align = _ALIGN_NUM[ov.align]
+    box = ov.framing.get(aspect) if ov.framing and aspect in ("16:9", "9:16", "1:1") else None
+    if box is not None:
+        safe_top = max(8, round(ch * 0.06))
+        safe_bot = max(safe_top + rect.height, ch - max(8, round(ch * 0.06)))
+        half_w = min(rect.width // 2, max(0, cw // 2 - side))
+        pos_x = max(side + half_w, min(cw - side - half_w, round(cw * box.cx)))
+        pos_y = max(safe_top + rect.height // 2, min(safe_bot, round(ch * box.cy)))
+        align = 2
+    room = cw - 2 * side if pos_x is None else 2 * (min(pos_x, cw - pos_x) - side)
+    drawn = _title_text(lower_third_name(project, ov), ov.subtitle, height=ch, width=room)
+    title = ResolvedLowerThird(
+        overlay_id=ov.id,
+        speaker_ref=ov.ref,
+        display_text=drawn.text,
+        row=ov.z,
+        start_sec=ov.start,
+        end_sec=ov.end,
+        rect=rect,
+        alignment_num=align,
+        margin_l=rect.x,
+        margin_r=margin_r,
+        margin_v=max(0, ch - rect.y - rect.height),
+        pos_x=pos_x,
+        pos_y=pos_y,
+    )
+    if box is not None:
+        return title, None
+    pad = _title_padding(ch)
+    x = {
+        "left": rect.x - pad,
+        "center": rect.x + (rect.width - drawn.width) // 2,
+        "right": cw - margin_r + pad - drawn.width,
+    }[ov.align]
+    bottom = rect.y + rect.height + pad
+    around = TitleBox(ov.start, ov.end, x, x + drawn.width, bottom - drawn.height, bottom)
+    return title, around
+
+
+def _stacked(
+    titles: Sequence[tuple[ResolvedLowerThird, TitleBox | None]], height: int
+) -> tuple[ResolvedLowerThird, ...]:
+    """The titles, each lifted over those that are up with it at the same place.
+
+    Placed here and not by libass, which keeps titles apart only within one row, and starts
+    over at each piece of an export.
+    """
+    boxes = [box for _title, box in titles if box is not None]
+    ceiling = max(8, round(height * 0.06))
+    lifts = iter(stacked_lifts(boxes, gap=_title_padding(height), ceiling=ceiling))
+    out: list[ResolvedLowerThird] = []
+    for title, box in titles:
+        lift = next(lifts) if box is not None else 0
+        if lift:
+            rect = replace(title.rect, y=title.rect.y - lift)
+            title = replace(title, rect=rect, margin_v=title.margin_v + lift)
+        out.append(title)
+    return tuple(out)
 
 
 def lower_thirds_for_slices(
@@ -386,7 +434,7 @@ def _format_lower_third_style_line(
         alignment="left",
     )
     font_size = _title_font_size(height)
-    padding_px = max(6, round(font_size * 0.28))
+    padding_px = _title_padding(height)
     text = hex_to_ass_color(colors.text)
     box = hex_to_ass_color(colors.box, opacity=_LT_BOX_OPACITY)
     ml = rect.x
