@@ -81,14 +81,14 @@ def test_a_failed_segment_leaves_nothing_and_never_mixes(
     monkeypatch.setattr(FFmpegEngine, "mix_tracks", lambda *args, **kw: mixed.append(args))
     out_dir = tmp_path / "windows"
     out_dir.mkdir()
-    threads = threading.active_count()
+    before = set(threading.enumerate())
 
     with pytest.raises(OSError, match="render failed"):
         _mix(_play(ws, 4), ws.project, out_dir / "window.wav")
 
     assert list(out_dir.iterdir()) == []
     assert mixed == []
-    assert threading.active_count() == threads
+    assert not set(threading.enumerate()) - before
 
 
 def test_a_worker_never_takes_the_render_lock(minimal_project, monkeypatch, tmp_path) -> None:
