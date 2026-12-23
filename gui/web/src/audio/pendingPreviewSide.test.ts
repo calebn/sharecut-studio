@@ -58,6 +58,25 @@ describe("a preview whose render is in flight when the side flips", () => {
     expect(begin).not.toHaveBeenCalled();
   });
 
+  it("says where the file sits in the show, for the picture", async () => {
+    const response = wavResponse(1);
+    for (const [name, value] of [
+      ["Mode", "current"],
+      ["Start-Sec", "4.000"],
+      ["End-Sec", "5.000"],
+      ["Edit-Start-Sec", "4.200"],
+      ["Edit-End-Sec", "4.500"],
+      ["Suggested-At-Sec", "1.000"],
+      ["Shift-Sec", "0.000"],
+    ] as const)
+      response.headers.set(`X-Preview-${name}`, value);
+    vi.mocked(hostFetch).mockResolvedValueOnce(response);
+    await playPendingPreview(PATH, "cut", "current");
+    expect(begin).toHaveBeenCalledWith(
+      expect.objectContaining({ places: [{ atSec: 0, showSec: 4 }] }),
+    );
+  });
+
   it("does the same for a pickup preview", async () => {
     const render = deferred<Response>();
     vi.mocked(hostFetch).mockReturnValueOnce(render.promise);

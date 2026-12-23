@@ -266,6 +266,7 @@ def _assert_same_audio(preview, approved) -> None:
 def test_suggested_remove_preview_matches_the_approved_mix(
     minimal_project, pad: float, approved_window: tuple[float, float]
 ) -> None:
+    from podcast_mcp.edits.pending_preview import DEFAULT_AB_GAP_SEC
     from podcast_mcp.services.document import PlayService
 
     ws = _rendered_project(minimal_project, _session_cut("cut", 2.0, 2.6))
@@ -281,6 +282,13 @@ def test_suggested_remove_preview_matches_the_approved_mix(
     span = play.pending_preview_span("cut", preview, mode="suggested", pad_sec=pad)
     assert (span.start_sec, span.end_sec) == pytest.approx(approved_window, abs=1e-6)
     assert (span.edit_start_sec, span.edit_end_sec) == pytest.approx((2.0, 2.6))
+    # The 0.9 s paced pad stands for the 0.6 s cut, so the rest plays 0.3 s later.
+    assert (span.suggested_at_sec, span.shift_sec) == pytest.approx((0.0, 0.3), abs=1e-6)
+    both = play.play_pending_preview("cut", mode="ab", pad_sec=pad, dry_run=True).wav_path
+    span = play.pending_preview_span("cut", both, mode="ab", pad_sec=pad)
+    current = 2.6 + pad - approved_window[0]
+    assert span.suggested_at_sec == pytest.approx(current + DEFAULT_AB_GAP_SEC, abs=1e-3)
+    assert span.shift_sec == pytest.approx(0.3, abs=1e-3)
 
 
 def test_suggested_mute_preview_matches_the_approved_mix(minimal_project) -> None:
@@ -974,7 +982,7 @@ def test_a_cross_origin_page_may_read_the_placement_headers(minimal_project, mon
         n.strip().lower() for n in response.headers["access-control-expose-headers"].split(",")
     }
     assert {n.lower() for n in PENDING_PREVIEW_HEADER_NAMES} <= exposed
-    assert len(PENDING_PREVIEW_HEADER_NAMES) == 7
+    assert len(PENDING_PREVIEW_HEADER_NAMES) == 9
     assert all(name in response.headers for name in PENDING_PREVIEW_HEADER_NAMES)
 
 

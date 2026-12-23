@@ -9,6 +9,7 @@ import type { DawStore } from "../state/types";
 import type { PendingEditView, ProjectView } from "../types/project";
 import { ApiError, errorMessage, readApiFailure } from "../utils/apiError";
 import type { PreviewMode } from "../utils/playRange";
+import { previewPlaces } from "./previewPicture";
 import { parseWavHeader, wavDurationSec } from "./wavHeader";
 
 export const PENDING_PREVIEW_STALE_REASON =
@@ -284,6 +285,7 @@ export async function playPendingPreview(
       media: { kind: "rendered", url: request.url },
       startSec: 0,
       endSec: durationSec,
+      places: previewPlaces(response.headers),
     });
     return { status: "ok" };
   } catch (error) {

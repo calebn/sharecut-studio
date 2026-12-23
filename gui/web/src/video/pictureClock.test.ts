@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { bindPlaybackClock } from "../audio/playbackClock";
-import { pictureMomentAt } from "./pictureClock";
+import { previewPlaces } from "../audio/previewPicture";
+import { pictureMomentAt, pictureRuns } from "./pictureClock";
 import { setPictureNudgeMs } from "./pictureNudge";
 
 const HEADPHONES = { baseLatency: 0.05, outputLatency: 0.25 } as AudioContext;
@@ -94,5 +95,107 @@ describe("pictureMomentAt", () => {
     unbind();
     at(10);
     expect(at(11)).toBe(11);
+  });
+});
+
+describe("the picture of a suggestion's before and after", () => {
+  /** 2 to 2.6 s is cut, heard from 1.5 s, in a file as the server describes it. */
+  const file = (over: Record<string, string>) => {
+    const values: Record<string, string> = {
+      Mode: "suggested",
+      "Start-Sec": "1.500",
+      "End-Sec": "3.400",
+      "Edit-Start-Sec": "2.000",
+      "Edit-End-Sec": "2.600",
+      "Suggested-At-Sec": "0.000",
+      "Shift-Sec": "-0.600",
+      ...over,
+    };
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(values))
+      headers.set(`X-Preview-${name}`, value);
+    return previewPlaces(headers);
+  };
+  const hear = (
+    places: ReturnType<typeof file>,
+    sec: number,
+    over: Partial<Parameters<typeof pictureMomentAt>[0]> = {},
+  ) =>
+    pictureMomentAt({
+      playheadSec: 90,
+      isPlaying: false,
+      playbackRate: 2,
+      playheadSeekRevision: 0,
+      project: null,
+      sourcePreviewPositionSec: sec,
+      sourcePreview: {
+        ownerId: "pending:cut",
+        media: { kind: "rendered", url: "blob:x" },
+        projectEpoch: 0,
+        startSec: 0,
+        endSec: 9,
+        generation: 1,
+        playing: true,
+        places,
+      },
+      ...over,
+    });
+  const secs = (places: ReturnType<typeof file>, at: number[]) =>
+    at.map((sec) => Number(hear(places, sec).sec.toFixed(3)));
+
+  beforeEach(() => localStorage.clear());
+
+  it("plays before straight through, at its own speed", () => {
+    const before = file({ Mode: "current", "End-Sec": "3.100" });
+    expect(secs(before, [0, 0.5, 1.6])).toEqual([1.5, 2, 3.1]);
+  });
+
+  it("skips what the cut takes out after it", () => {
+    expect(secs(file({}), [0, 0.499, 0.5, 1])).toEqual([1.5, 1.999, 2.6, 3.1]);
+  });
+
+  it("stands still for the pause a cut puts in", () => {
+    const paced = file({ "Shift-Sec": "0.300" });
+    expect(secs(paced, [0.499, 0.5, 1.3, 1.4, 1.9])).toEqual([
+      1.999, 2, 2, 2.6, 3.1,
+    ]);
+    expect(hear(paced, 1).waits).toBe(true);
+    expect(hear(paced, 1.5).waits).toBe(false);
+  });
+
+  it("goes straight through an edit that moves nothing", () => {
+    expect(secs(file({ "Shift-Sec": "0.001" }), [0, 0.8, 1.6])).toEqual([
+      1.5, 2.3, 3.1,
+    ]);
+  });
+
+  it("plays both sides of an A/B file, still in the gap between them", () => {
+    const both = file({
+      Mode: "ab",
+      "End-Sec": "3.100",
+      "Suggested-At-Sec": "2.000",
+    });
+    expect(secs(both, [0, 1.5, 1.7, 1.99, 2, 2.5, 3])).toEqual([
+      1.5, 3, 3.1, 3.1, 1.5, 2.6, 3.1,
+    ]);
+  });
+
+  it("follows the sound out of the speakers across the join", () => {
+    const unbind = bindPlaybackClock(
+      () => null,
+      () => HEADPHONES,
+    );
+    expect(hear(file({}), 0.1)).toEqual({ sec: 1.5, waits: true });
+    expect(hear(file({}), 0.7).sec).toBeCloseTo(1.9, 6);
+    expect(hear(file({}), 0.9).sec).toBeCloseTo(2.7, 6);
+    unbind();
+  });
+
+  it("stays at the playhead without a place, and once the preview stops", () => {
+    expect(hear(undefined, 1).sec).toBe(90);
+    expect(hear(file({ "Shift-Sec": "" }), 1).sec).toBe(90);
+    const stopped = { sourcePreview: null };
+    expect(hear(file({}), 1, stopped).sec).toBe(90);
+    expect(pictureRuns({ isPlaying: false, ...stopped })).toBe(false);
   });
 });

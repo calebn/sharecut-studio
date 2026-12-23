@@ -1,15 +1,18 @@
 import { playbackDelaySec } from "../audio/playbackClock";
+import { placeAt } from "../audio/previewPicture";
 import { useDawStore } from "../state/dawStore";
+import type { DawStore } from "../state/types";
 import { pictureNudgeMs } from "./pictureNudge";
 
 type Transport = Pick<
-  ReturnType<typeof useDawStore.getState>,
+  DawStore,
   | "playheadSec"
   | "isPlaying"
   | "playbackRate"
   | "playheadSeekRevision"
   | "project"
->;
+> &
+  Partial<Pick<DawStore, "sourcePreview" | "sourcePreviewPositionSec">>;
 
 export type PictureMoment = {
   /** The show second to draw. */
@@ -59,6 +62,56 @@ function runStart(transport: Transport): number {
   return run?.fromSec ?? sec;
 }
 
+type Preview = Pick<Transport, "sourcePreview">;
+
+/** The preview playing now, such as a suggestion's before or after, if it has a picture. */
+function playingPreview({ sourcePreview }: Preview) {
+  return sourcePreview?.playing && sourcePreview.places?.length
+    ? { startSec: sourcePreview.startSec, places: sourcePreview.places }
+    : null;
+}
+
+/**
+ * Whether the picture moves: the show plays, or a preview of a part of it. A preview takes the
+ * sound over from a show that played, which then stands still until Play.
+ */
+export function pictureRuns(
+  transport: Pick<Transport, "isPlaying"> & Preview,
+): boolean {
+  return transport.sourcePreview
+    ? playingPreview(transport) !== null
+    : transport.isPlaying;
+}
+
+/** How fast the picture's sound plays. A preview always plays at its own speed. */
+export function pictureRate(
+  transport: Pick<Transport, "playbackRate"> & Preview,
+): number {
+  return playingPreview(transport) ? 1 : transport.playbackRate;
+}
+
+function previewMoment(transport: Transport): PictureMoment | null {
+  const preview = playingPreview(transport);
+  if (!preview) return null;
+  // The next run of the show starts afresh.
+  startRun(transport);
+  const { startSec, places } = preview;
+  const atSec =
+    (transport.sourcePreviewPositionSec ?? startSec) +
+    pictureNudgeMs() / 1000 -
+    playbackDelaySec();
+  const heardSec = Math.max(startSec, atSec);
+  const place = placeAt(places, heardSec);
+  if (!place) return null;
+  return {
+    sec: Math.max(
+      0,
+      place.showSec + (place.holds ? 0 : heardSec - place.atSec),
+    ),
+    waits: place.holds === true || startSec - atSec > SHORT_WAIT_SEC,
+  };
+}
+
 /**
  * The show second whose picture belongs to the sound the listener hears now. The
  * playhead is ahead of the speakers, by a third of a second on some Bluetooth
@@ -66,8 +119,10 @@ function runStart(transport: Transport): number {
  * start of a run rather than step back to before it. Paused, it is the playhead.
  */
 export function pictureMomentAt(transport: Transport): PictureMoment {
-  const { isPlaying, playheadSec, playbackRate, project } = transport;
-  if (!isPlaying) {
+  const preview = previewMoment(transport);
+  if (preview) return preview;
+  const { playheadSec, playbackRate, project } = transport;
+  if (!pictureRuns(transport)) {
     // Play goes on from here, though its first tick may already be further.
     startRun(transport);
     return { sec: Math.max(0, playheadSec), waits: false };

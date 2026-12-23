@@ -150,6 +150,14 @@ export interface CommentDraft {
   intervals?: { start: number; end: number }[];
 }
 
+/** From `atSec` into a preview's file, the show's picture runs on from `showSec`. */
+export type PreviewPlace = {
+  readonly atSec: number;
+  readonly showSec: number;
+  /** The sound here has no moment of the show, so its picture stands still. */
+  readonly holds?: boolean;
+};
+
 type SourcePreviewBase = {
   ownerId: string;
   projectEpoch: number;
@@ -157,6 +165,8 @@ type SourcePreviewBase = {
   endSec: number;
   generation: number;
   playing: boolean;
+  /** Where its sound sits in the show, for the picture. Absent: the picture stays put. */
+  places?: readonly PreviewPlace[];
 };
 
 export type SourcePreviewRequest = SourcePreviewBase &

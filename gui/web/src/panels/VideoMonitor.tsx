@@ -32,7 +32,7 @@ import {
   slotBadgeAt,
   slotFileTime,
 } from "../video/monitorSlotMedia";
-import { pictureSec } from "../video/pictureClock";
+import { pictureRuns, pictureSec } from "../video/pictureClock";
 import { gridLabel, gridsFor } from "../video/programGrids";
 import { MonitorStage } from "./MonitorStage";
 import { PictureSyncControls } from "./PictureSyncControls";
@@ -420,7 +420,7 @@ function VideoMonitorHost({
   onSelectCamera,
   onOpenReframe,
 }: VideoMonitorProps & { readonly projectPath: string }) {
-  const isPlaying = useDaw((s) => s.isPlaying);
+  const isPlaying = useDaw(pictureRuns);
   const project = useDaw((s) => s.project);
   const readPlayheadSec = useCallback(
     () => useDawStore.getState().playheadSec,

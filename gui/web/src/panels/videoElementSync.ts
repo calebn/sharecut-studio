@@ -1,7 +1,11 @@
 import { subscribeOutputRoute } from "../audio/outputRoute";
 import { useDawStore } from "../state/dawStore";
 import { computeMonitorVideoSyncAction } from "../video/monitorSlotMedia";
-import { pictureMomentAt } from "../video/pictureClock";
+import {
+  pictureMomentAt,
+  pictureRate,
+  pictureRuns,
+} from "../video/pictureClock";
 import { REVIEW_SEGMENT_DURATION_SEC } from "../video/reviewPicture";
 
 export type VideoClockSyncOptions = {
@@ -98,8 +102,8 @@ export function syncVideoElementToAudioClock(
   }
   // At rate 0 the show holds one frame of the file while the audio plays. A
   // `<video>` can't run backward, so in reverse it steps from seek to seek.
-  const rate = file.rate * storeState.playbackRate;
-  const runs = storeState.isPlaying && rate > 0 && !waits;
+  const rate = file.rate * pictureRate(storeState);
+  const runs = pictureRuns(storeState) && rate > 0 && !waits;
   const sync = computeMonitorVideoSyncAction({
     audioSec: file.sec,
     segmentStartSec,
@@ -147,7 +151,8 @@ export function attachVideoElementClockSync(
 ): () => void {
   const initial = useDawStore.getState();
   let lastPlayheadSec = initial.playheadSec;
-  let lastIsPlaying = initial.isPlaying;
+  let lastRuns = pictureRuns(initial);
+  let lastPreviewSec = initial.sourcePreviewPositionSec;
 
   const syncNow = (storeState: TransportClockSnapshot) => {
     syncVideoElementToAudioClock(video, options, storeState);
@@ -165,12 +170,14 @@ export function attachVideoElementClockSync(
   const unsubscribe = useDawStore.subscribe((storeState) => {
     if (
       storeState.playheadSec === lastPlayheadSec &&
-      storeState.isPlaying === lastIsPlaying
+      storeState.sourcePreviewPositionSec === lastPreviewSec &&
+      pictureRuns(storeState) === lastRuns
     ) {
       return;
     }
     lastPlayheadSec = storeState.playheadSec;
-    lastIsPlaying = storeState.isPlaying;
+    lastPreviewSec = storeState.sourcePreviewPositionSec;
+    lastRuns = pictureRuns(storeState);
     syncNow(storeState);
   });
 

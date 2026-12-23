@@ -69,6 +69,8 @@ PENDING_PREVIEW_HEADER_NAMES = (
     "X-Preview-End-Sec",
     "X-Preview-Edit-Start-Sec",
     "X-Preview-Edit-End-Sec",
+    "X-Preview-Suggested-At-Sec",
+    "X-Preview-Shift-Sec",
 )
 
 
@@ -76,7 +78,8 @@ def pending_preview_headers(span: PendingPreviewSpan) -> dict[str, str]:
     """Where a pending-preview file sits (seconds), so the page can place A / B playheads.
 
     ``Start`` / ``End`` bound the file on its own timeline; ``Edit-Start`` / ``Edit-End``
-    are the edit on the current timeline.
+    are the edit on the current timeline. The Suggested side starts ``Suggested-At`` into
+    the file and plays what follows the edit ``Shift`` later than now (less than 0: earlier).
     """
     return {
         "X-Preview-Edit-Id": span.edit_id,
@@ -86,6 +89,8 @@ def pending_preview_headers(span: PendingPreviewSpan) -> dict[str, str]:
         "X-Preview-End-Sec": f"{span.end_sec:.3f}",
         "X-Preview-Edit-Start-Sec": f"{span.edit_start_sec:.3f}",
         "X-Preview-Edit-End-Sec": f"{span.edit_end_sec:.3f}",
+        "X-Preview-Suggested-At-Sec": f"{span.suggested_at_sec:.3f}",
+        "X-Preview-Shift-Sec": f"{span.shift_sec:.3f}",
     }
 
 
