@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   _resetOpenBundleQueueForTests,
   drainOpenBundleQueue,
+  finishOpenBundle,
   OPEN_BUNDLE_QUEUE_KEY,
+  waitingOpenBundles,
 } from "./openBundleQueue";
 
 const A = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -52,5 +54,38 @@ describe("drainOpenBundleQueue", () => {
     expect(drainOpenBundleQueue()).toHaveLength(1);
     seed({ id: A, name: "a.zip", size: 1 });
     expect(drainOpenBundleQueue()).toEqual([]);
+  });
+});
+
+describe("waitingOpenBundles", () => {
+  it("keeps every taken item until it is finished, oldest first", () => {
+    expect(waitingOpenBundles()).toEqual([]);
+    seed({ id: A, name: "a.zip", size: 1 });
+    drainOpenBundleQueue();
+    seed({ id: B, name: "b.zip", size: 2 });
+    drainOpenBundleQueue();
+    expect(waitingOpenBundles().map((item) => item.id)).toEqual([A, B]);
+    finishOpenBundle(A);
+    expect(waitingOpenBundles().map((item) => item.id)).toEqual([B]);
+    finishOpenBundle(A);
+    finishOpenBundle(B);
+    expect(waitingOpenBundles()).toEqual([]);
+  });
+
+  it("does not keep malformed or repeated items", () => {
+    seed(
+      null,
+      { id: A, name: "a.zip", size: 1 },
+      { id: A, name: "a.zip", size: 1 },
+    );
+    drainOpenBundleQueue();
+    expect(waitingOpenBundles()).toHaveLength(1);
+  });
+
+  it("returns a copy the caller cannot change", () => {
+    seed({ id: A, name: "a.zip", size: 1 });
+    drainOpenBundleQueue();
+    waitingOpenBundles().length = 0;
+    expect(waitingOpenBundles()).toHaveLength(1);
   });
 });
