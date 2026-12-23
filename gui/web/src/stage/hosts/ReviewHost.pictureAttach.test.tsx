@@ -113,6 +113,8 @@ describe("ReviewHost default picture-frame attachment", () => {
       ],
       playheadSec: 0,
       frozenReview: false,
+      sourcePreview: null,
+      sourcePreviewPositionSec: 0,
     });
   });
 
@@ -176,6 +178,32 @@ describe("ReviewHost default picture-frame attachment", () => {
         screen.queryByText("Picture frame @ 0:24"),
       ).not.toBeInTheDocument();
     });
+  });
+
+  it("attaches the frame on screen while a suggestion's before or after plays", async () => {
+    const user = userEvent.setup();
+    setupGuestReview({
+      guestMode: "comment",
+      shareCapabilities: ["view", "comment", "reply"],
+      playheadSec: 80,
+    });
+    useDawStore.setState({
+      sourcePreview: {
+        startSec: 0,
+        endSec: 4,
+        playing: true,
+        places: [{ atSec: 0, showSec: 23 }],
+      } as never,
+      sourcePreviewPositionSec: 2,
+    });
+    render(
+      <ReviewHost guestShare videoEnabled reviewPicture={PICTURE_PAYLOAD} />,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Attach frame to comment" }),
+    );
+    expect(screen.getByText("Picture frame @ 0:25")).toBeInTheDocument();
+    expect(useDawStore.getState().commentDraft?.startSec).toBeCloseTo(25, 1);
   });
 
   it("clears attached frame when project switches and hides attach button for Viewer", async () => {

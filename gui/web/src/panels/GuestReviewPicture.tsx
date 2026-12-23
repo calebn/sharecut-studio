@@ -17,14 +17,19 @@ import {
   readNavigatorConnectionSignals,
   reviewPictureEdges,
 } from "../video/mapReviewShareToPicture";
+import { pictureRuns, pictureSec } from "../video/pictureClock";
 import type { CommentFrameAttachment } from "../video/reviewPicture";
 import {
   type ReviewPictureAspect,
   ReviewPictureView,
 } from "./ReviewPictureView";
 
-function readLivePlayheadSec(): number {
-  return useDawStore.getState().playheadSec;
+/** The picture is the one on screen, which a suggestion's before or after moves too. */
+function readFrameSec(): number {
+  const transport = useDawStore.getState();
+  return transport.sourcePreview && pictureRuns(transport)
+    ? pictureSec()
+    : transport.playheadSec;
 }
 
 /** A video the host no longer sends: the link's view says why, such as its traffic limit. */
@@ -158,7 +163,7 @@ export function GuestReviewPicture({
       aspectRatio={aspectRatio ?? payload.aspectRatio}
       currentTimeSec={currentTimeSec}
       getCurrentTimeSec={
-        currentTimeSec === undefined ? readLivePlayheadSec : undefined
+        currentTimeSec === undefined ? readFrameSec : undefined
       }
       canAttachFrame={allowAttachFrame}
       onAttachFrame={onAttachFrame}
