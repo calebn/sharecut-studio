@@ -16,6 +16,7 @@ from tests.test_video_export_master import episode as episode  # the fixture
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
+from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.range_target import RangeInterval, build_range_target
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
@@ -28,6 +29,11 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.document.boundary import (
+    TrimBoundaryEdit,
+    TrimBoundaryTarget,
+    boundary_context,
+)
 from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.services.media import (
     SocialClipRequest,
@@ -423,6 +429,55 @@ def test_the_range_audio_route_answers_503_then_200_for_the_same_selection(
 
     assert (first.status_code, done.status_code) == (503, 200), done.text
     _restored(freed, store)
+
+
+def test_a_boundary_token_from_freed_originals_needs_one_reload(
+    api: TestClient, freed: Freed, store: MemStore
+) -> None:
+    path = freed[0]
+    project = load_project(path)
+    target = TrimBoundaryTarget(clip_id=project.clips[0].id, edge="out")
+    geometry = boundary_context(project, target, defaults=load_defaults()).geometry
+    load = {
+        "path": str(path),
+        "target": target.model_dump(),
+        "expected_geometry": [item.model_dump() for item in geometry],
+    }
+
+    def audition(token: str) -> Any:
+        edit = TrimBoundaryEdit(**target.model_dump(), source_sec=1.5)
+        body = {
+            "path": str(path),
+            "target": target.model_dump(),
+            "edit": edit.model_dump(),
+            "expected_token": token,
+        }
+        return api.post("/api/boundary/audition", json=body)
+
+    freed_token = api.post("/api/boundary/context", json=load).json()["token"]
+    first = audition(freed_token)
+    _settle()
+    stale = audition(freed_token)
+    reloaded = api.post("/api/boundary/context", json=load)
+    done = audition(reloaded.json()["token"])
+
+    assert (first.status_code, stale.status_code, done.status_code) == (503, 409, 200), done.text
+    assert stale.headers["X-Sharecut-Error-Code"] == "document_conflict"
+    _restored(freed, store)
+
+
+def _share_token(path: Path, sample: Path) -> str:
+    ws = ProjectWorkspace.open(path)
+    premix = ws.project.artifacts_dir() / "premix.wav"
+    premix.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(sample, premix)
+    version = ReviewService(ws).publish(label="v")
+    share = ShareService(ws).create(
+        review_version_id=version["id"],
+        capabilities=["play", "view", "edit"],
+        follow_latest=True,
+    )
+    return str(share["token"])
 
 
 def _share_token(path: Path, sample: Path) -> str:

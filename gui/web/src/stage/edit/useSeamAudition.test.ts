@@ -360,10 +360,39 @@ describe("useSeamAudition", () => {
     await waitFor(() => expect(api.auditionBoundary).toHaveBeenCalledTimes(2));
   });
 
-  it("says a stale audition in the roll conflict words", async () => {
-    vi.mocked(api.auditionBoundary).mockRejectedValueOnce(
-      new ApiError("boundary preview is stale", "document_conflict", 409),
+  const stale = () =>
+    new ApiError("boundary preview is stale", "document_conflict", 409);
+  const context = (token: string) =>
+    ({ token }) as Awaited<ReturnType<typeof api.loadBoundaryContext>>;
+
+  it("reloads the context once when the audition is stale, then plays (restored originals change the token)", async () => {
+    vi.mocked(api.loadBoundaryContext)
+      .mockResolvedValueOnce(context("freed-token"))
+      .mockResolvedValueOnce(context("restored-token"));
+    vi.mocked(api.auditionBoundary).mockRejectedValueOnce(stale());
+    const seam = load(10.0123);
+    const { result } = renderHook(() => useSeamAudition(seam, 10));
+    act(() => result.current.play("A"));
+    await waitFor(() =>
+      expect(useDawStore.getState().sourcePreview?.ownerId).toBe(
+        "seam-ab:eb:L:R",
+      ),
     );
+    const loads = vi.mocked(api.loadBoundaryContext).mock.calls;
+    expect(loads).toHaveLength(2);
+    expect(loads[1]?.[2]).toEqual(loads[0]?.[2]);
+    expect(
+      vi.mocked(api.auditionBoundary).mock.calls.map((call) => call[3]),
+    ).toEqual(["freed-token", "restored-token"]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.pending).toBe(false);
+  });
+
+  it("reports a seam that moved when the reload refuses its geometry", async () => {
+    vi.mocked(api.loadBoundaryContext)
+      .mockResolvedValueOnce(context("ctx-token"))
+      .mockRejectedValueOnce(stale());
+    vi.mocked(api.auditionBoundary).mockRejectedValueOnce(stale());
     const seam = load(10.0123);
     const { result } = renderHook(() => useSeamAudition(seam, 10));
     act(() => result.current.play("A"));
@@ -372,5 +401,22 @@ describe("useSeamAudition", () => {
         "The seam moved before the roll saved. Nothing changed.",
       ),
     );
+    expect(api.auditionBoundary).toHaveBeenCalledTimes(1);
+    expect(useDawStore.getState().sourcePreview).toBeNull();
+  });
+
+  it("says a twice stale audition in the roll conflict words", async () => {
+    vi.mocked(api.auditionBoundary)
+      .mockRejectedValueOnce(stale())
+      .mockRejectedValueOnce(stale());
+    const seam = load(10.0123);
+    const { result } = renderHook(() => useSeamAudition(seam, 10));
+    act(() => result.current.play("A"));
+    await waitFor(() =>
+      expect(result.current.error).toBe(
+        "The seam moved before the roll saved. Nothing changed.",
+      ),
+    );
+    expect(api.auditionBoundary).toHaveBeenCalledTimes(2);
   });
 });

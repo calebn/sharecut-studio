@@ -62,8 +62,12 @@ export const ROLL_CONFLICT_MESSAGE =
   "The seam moved before the roll saved. Nothing changed.";
 const MIN_ROLL_MS = 0.05;
 
+export function isDocumentConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "document_conflict";
+}
+
 export function rollFailure(error: unknown): string {
-  return error instanceof ApiError && error.code === "document_conflict"
+  return isDocumentConflict(error)
     ? ROLL_CONFLICT_MESSAGE
     : errorMessage(error);
 }

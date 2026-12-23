@@ -4,7 +4,11 @@ import {
   fetchBoundaryAudio,
   loadBoundaryContext,
 } from "../../api";
-import { rollFailure, seamGeometry } from "../../commands/seamCommands";
+import {
+  isDocumentConflict,
+  rollFailure,
+  seamGeometry,
+} from "../../commands/seamCommands";
 import type { Seam } from "../../edit/seam";
 import { useDawStore } from "../../state/dawStore";
 import type { AuditionSide } from "../../system/auditionWindow";
@@ -100,20 +104,29 @@ export function useSeamAudition(seam: Seam | null, originEnd: number | null) {
       } as const;
       void (async () => {
         try {
-          const context = await loadBoundaryContext(
-            projectPath,
-            target,
-            seamGeometry(seam),
-            controller.signal,
-            "The server didn't answer. Try again.",
-          );
-          const audition = await auditionBoundary(
-            projectPath,
-            target,
-            { ...target, delta_sec: reverseSec },
-            context.token,
-            controller.signal,
-            PAD_SEC,
+          const geometry = seamGeometry(seam);
+          const auditionFromFreshContext = async () => {
+            const context = await loadBoundaryContext(
+              projectPath,
+              target,
+              geometry,
+              controller.signal,
+              "The server didn't answer. Try again.",
+            );
+            return auditionBoundary(
+              projectPath,
+              target,
+              { ...target, delta_sec: reverseSec },
+              context.token,
+              controller.signal,
+              PAD_SEC,
+            );
+          };
+          const audition = await auditionFromFreshContext().catch(
+            (thrown: unknown) => {
+              if (!isDocumentConflict(thrown)) throw thrown;
+              return auditionFromFreshContext();
+            },
           );
           const actual = audition.actual_edit;
           if (
