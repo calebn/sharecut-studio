@@ -199,7 +199,9 @@ function clashes(names: string[], index: number): boolean {
 function withInitial(name: string): string {
   const [first = "", ...rest] = name.trim().split(/\s+/);
   const last = rest.at(-1);
-  return last ? `${first} ${last.charAt(0).toUpperCase()}.` : first;
+  if (!last) return first;
+  const initial = last.match(/^\p{L}/u)?.[0];
+  return initial ? `${first} ${initial.toUpperCase()}.` : name.trim();
 }
 
 function shortNames(here: HereName[]): string[] {

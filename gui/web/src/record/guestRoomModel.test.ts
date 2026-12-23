@@ -1689,6 +1689,17 @@ describe("joinNameNote", () => {
     );
   });
 
+  it("warns when the typed name is someone's numbered label", () => {
+    const second = recordParticipant({
+      participant_id: "b",
+      display_name: "Ava",
+      display_label: "Ava (2)",
+    });
+    expect(joinNameNote(room(ava, second, mine), mine, "ava (2)")).toBe(
+      "Ava (2) is already here. You'll show as ava (2) (2).",
+    );
+  });
+
   it("is silent when the name is free, gone, empty or already yours", () => {
     const left = { ...ava, connected: false };
     const first = { ...mine, display_name: "Ava" };

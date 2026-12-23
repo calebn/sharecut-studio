@@ -595,4 +595,13 @@ describe("joinHeadline with shared first names", () => {
       joinHeadline([here("Ava Smith"), here("Ava Smith", "Ava Smith (2)")]),
     ).toBe("Ava Smith and Ava Smith (2) are here");
   });
+
+  it.each(["Ava (2)", "Ava (1990)"])(
+    "keeps %s whole beside another Ava",
+    (other) => {
+      expect(joinHeadline([here(other), here("Ava")])).toBe(
+        `${other} and Ava are here`,
+      );
+    },
+  );
 });

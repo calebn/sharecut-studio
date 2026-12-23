@@ -49,6 +49,11 @@ describe("startPromptFor", () => {
       "Start without them",
     ],
     [
+      [pending("p_1", "Guest (2)"), pending("p_2", "")],
+      "2 guests haven't joined and won't be recorded.",
+      "Start without them",
+    ],
+    [
       [pending("p_1", "Ben"), pending("p_2", "")],
       "Ben and a guest haven't joined and won't be recorded.",
       "Start without them",
