@@ -12,7 +12,11 @@ import {
   saveRecordParticipant,
 } from "../services/offlineQueue/offlineStore";
 import type { WsSender } from "../session/wsSend";
-import { openPlaneSocket, type PlaneSocketContext } from "../sync/planeSocket";
+import {
+  openPlaneSocket,
+  type PlaneSocketContext,
+  SILENT_CLOSE_CODE,
+} from "../sync/planeSocket";
 import { documentClientId } from "../utils/documentClient";
 import { nextSeq } from "../utils/monotonicSeq";
 import { useStableCallback } from "../utils/useStableCallback";
@@ -140,6 +144,7 @@ export function useRecordSync(
   const [failure, setFailure] = useState<RecordFailure | null>(null);
   const error = failure?.code ?? null;
   const [connected, setConnected] = useState(false);
+  const [linked, setLinked] = useState(false);
   const [echoed, setEchoed] = useState(false);
   const [meId, setMeId] = useState<string | null>(null);
   const [lease, setLease] = useState<string | null>(null);
@@ -279,6 +284,7 @@ export function useRecordSync(
       onOpen: (ctx) => {
         sendRef.current = ctx.send;
         phaseRef.current = "open";
+        setLinked(true);
         joinSentRef.current = false;
         setEchoed(false);
         if (keepErrorOnOpenRef.current) {
@@ -388,6 +394,9 @@ export function useRecordSync(
       },
       onClose: (event, ctx) => {
         phaseRef.current = "backoff";
+        if (event.code !== SILENT_CLOSE_CODE) {
+          setLinked(false);
+        }
         setCounted(false);
         setConnected(false);
         setEchoed(false);
@@ -421,6 +430,7 @@ export function useRecordSync(
       phaseRef.current = "idle";
       setCounted(false);
       setConnected(false);
+      setLinked(false);
       setEchoed(false);
       sendRef.current = null;
       if (!joined && modeRef.current === "off") {
@@ -461,6 +471,7 @@ export function useRecordSync(
     failure,
     clearError,
     connected,
+    linked,
     echoed,
     lease,
     counted,

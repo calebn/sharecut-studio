@@ -135,6 +135,7 @@ function fakeRoom(over: Overrides = {}) {
     me: self,
     send: vi.fn(() => true),
     connected: over.connected ?? true,
+    linked: over.connected ?? true,
     consented: self.consented ?? null,
     declineHere: vi.fn(),
     clearDecline: vi.fn(),
