@@ -212,9 +212,9 @@
 }
 
 :where(.sys-stage-bar--bar) .sys-stage-tab[aria-selected="true"] {
-  background: var(--color-accent-subtle);
+  background: var(--color-bg-raised);
   color: var(--color-text-primary);
-  box-shadow: inset 0 0 0 1px var(--color-accent);
+  box-shadow: var(--shadow-raised);
 }
 
 .sys-stage-badge {
