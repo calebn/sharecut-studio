@@ -400,6 +400,9 @@ export function SettingsHost() {
       }
       openH264={<OpenH264Section />}
       videoStorage={<VideoStorageSection />}
+      onOpenStorage={
+        inProject ? () => runPointerCommand("storage.open") : undefined
+      }
       onOpenModels={() => {
         setSettingsSheetOpen(false);
         setModelsSheetOpen(true);

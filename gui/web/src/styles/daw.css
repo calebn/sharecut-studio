@@ -20,6 +20,7 @@
 @import "./partials/ingest.css";
 @import "./partials/models.css";
 @import "./partials/settings.css";
+@import "./partials/storage-sheet.css";
 @import "./partials/video-monitor.css";
 @import "./partials/video-ingest.css";
 @import "./partials/video-reframe.css";

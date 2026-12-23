@@ -1,0 +1,225 @@
+/**
+ * Follows a copy or get-back job for one project, apart from the sheet: closing
+ * the sheet keeps the progress toast, and the job's own snapshot drives it, so a
+ * render in the activity pill never takes its place.
+ */
+import { useSyncExternalStore } from "react";
+import { cancelPipelineRun, waitForPipelineJob } from "../api";
+import { runPointerCommand } from "../commands/pointer";
+import { useDawStore } from "../state/dawStore";
+import type { PipelineJobSnapshot } from "../types/pipeline";
+import { toastCopy } from "../utils/toastCatalog";
+import { storageCodeCopy } from "./storageCopy";
+
+const DWELL_MS = 24 * 60 * 60_000;
+
+export type StorageJobKind = "storage_sync" | "storage_restore";
+
+export type StorageRun = {
+  projectPath: string;
+  jobId: string;
+  kind: StorageJobKind;
+  bucket: string;
+  job: PipelineJobSnapshot | null;
+};
+
+export type StorageOutcome = {
+  text: string;
+  failed: boolean;
+  /** Some files were left out, so the toast offers the sheet. */
+  partial: boolean;
+};
+
+type State = {
+  runs: ReadonlyMap<string, StorageRun>;
+  outcomes: ReadonlyMap<string, StorageOutcome>;
+  finished: number;
+};
+
+let state: State = { runs: new Map(), outcomes: new Map(), finished: 0 };
+const listeners = new Set<() => void>();
+const watched = new Set<string>();
+const toasts = new Map<string, number>();
+
+function update(change: Partial<State>): void {
+  state = { ...state, ...change };
+  for (const listener of listeners) listener();
+}
+
+function withEntry<V>(
+  map: ReadonlyMap<string, V>,
+  key: string,
+  value: V | null,
+): ReadonlyMap<string, V> {
+  const next = new Map(map);
+  if (value === null) next.delete(key);
+  else next.set(key, value);
+  return next;
+}
+
+export function subscribeStorageRuns(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function storageRunsState(): State {
+  return state;
+}
+
+export function useStorageRuns(): State {
+  return useSyncExternalStore(subscribeStorageRuns, storageRunsState);
+}
+
+export function storageOutcome(
+  run: Pick<StorageRun, "kind" | "bucket">,
+  job: PipelineJobSnapshot,
+): StorageOutcome {
+  const sync = run.kind === "storage_sync";
+  const plain = (text: string, failed = false, partial = false) => ({
+    text,
+    failed,
+    partial,
+  });
+  if (job.status === "cancelled") {
+    return plain(toastCopy(sync ? "storage.stopped" : "restore.stopped"));
+  }
+  if (job.status !== "ok") {
+    return plain(
+      storageCodeCopy(job.error_code, { bucket: run.bucket }),
+      true,
+      true,
+    );
+  }
+  if (!sync) return plain(toastCopy("storage.gotBack"));
+  const result = (job.result ?? {}) as {
+    total?: number;
+    stored?: number;
+    stopped_for_recording?: boolean;
+  };
+  if (result.stopped_for_recording) {
+    return plain(toastCopy("storage.stoppedForRecording"));
+  }
+  const total = result.total ?? 0;
+  const stored = result.stored ?? 0;
+  return stored < total
+    ? plain(toastCopy("storage.copiedSome", stored, total), false, true)
+    : plain(toastCopy("storage.copied", total, run.bucket));
+}
+
+function dropToast(projectPath: string): void {
+  const id = toasts.get(projectPath);
+  if (id === undefined) return;
+  toasts.delete(projectPath);
+  useDawStore.getState().dismissFeedbackToast(id);
+}
+
+export async function stopStorageRun(jobId: string): Promise<void> {
+  try {
+    await cancelPipelineRun(jobId);
+  } catch {
+    useDawStore
+      .getState()
+      .announceStatus(toastCopy("storage.stopFailed"), { tone: "error" });
+  }
+}
+
+/** The progress toast, for a job whose sheet is closed. */
+function showRunning(run: StorageRun): void {
+  const daw = useDawStore.getState();
+  daw.announceStatus(
+    toastCopy(
+      run.kind === "storage_sync" ? "storage.copying" : "storage.gettingBack",
+    ),
+    {
+      action: { label: "Stop", run: () => stopStorageRun(run.jobId) },
+      dwellMs: DWELL_MS,
+      progressJob: {
+        id: run.jobId,
+        projectPath: run.projectPath,
+        projectEpoch: daw.projectEpoch,
+      },
+    },
+  );
+  const id = useDawStore.getState().feedbackToast?.id;
+  if (id !== undefined) toasts.set(run.projectPath, id);
+}
+
+/** The sheet is open: it shows the state itself, so no job toast. */
+export function watchStorage(projectPath: string): () => void {
+  watched.add(projectPath);
+  dropToast(projectPath);
+  return () => {
+    watched.delete(projectPath);
+    const run = state.runs.get(projectPath);
+    if (run) showRunning(run);
+  };
+}
+
+function finish(run: StorageRun, job: PipelineJobSnapshot | null): void {
+  dropToast(run.projectPath);
+  const outcome = job ? storageOutcome(run, job) : null;
+  update({
+    runs: withEntry(state.runs, run.projectPath, null),
+    outcomes: withEntry(state.outcomes, run.projectPath, outcome),
+    finished: state.finished + 1,
+  });
+  if (
+    !outcome ||
+    watched.has(run.projectPath) ||
+    useDawStore.getState().projectPath !== run.projectPath
+  ) {
+    return;
+  }
+  useDawStore.getState().announceStatus(outcome.text, {
+    ...(outcome.failed ? { tone: "error" as const } : {}),
+    ...(outcome.partial
+      ? {
+          action: {
+            label: "Open Storage",
+            run: () => runPointerCommand("storage.open"),
+          },
+        }
+      : {}),
+  });
+}
+
+export function followStorageRun(
+  projectPath: string,
+  jobId: string,
+  kind: StorageJobKind,
+  bucket: string,
+): void {
+  if (state.runs.get(projectPath)?.jobId === jobId) return;
+  const run: StorageRun = { projectPath, jobId, kind, bucket, job: null };
+  update({
+    runs: withEntry(state.runs, projectPath, run),
+    outcomes: withEntry(state.outcomes, projectPath, null),
+  });
+  // The sheet and the toast say how it ended, so the activity chip adds no line of its own.
+  useDawStore.getState().expectJobResult(jobId);
+  if (!watched.has(projectPath)) showRunning(run);
+  const current = () => state.runs.get(projectPath)?.jobId === jobId;
+  waitForPipelineJob(jobId, {
+    timeoutMs: DWELL_MS,
+    onJob: (job) => {
+      if (current()) {
+        update({
+          runs: withEntry(state.runs, projectPath, { ...run, job }),
+        });
+      }
+    },
+  }).then(
+    (job) => {
+      if (current()) finish(run, job);
+    },
+    () => {
+      if (current()) finish(run, null);
+    },
+  );
+}
+
+export function resetStorageRunsForTests(): void {
+  watched.clear();
+  toasts.clear();
+  state = { runs: new Map(), outcomes: new Map(), finished: 0 };
+}

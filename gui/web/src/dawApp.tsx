@@ -25,6 +25,7 @@ import { useProjectBootstrap } from "./hooks/useProjectBootstrap";
 import { useDawKeymapListener } from "./keymap/listener";
 import { ModelsSheet } from "./models";
 import { VideoStudioHost } from "./panels/VideoStudioHost";
+import { StorageHost } from "./projectStorage/StorageHost";
 import {
   isHostRecordBusy,
   isHostRecordBusyNow,
@@ -314,6 +315,7 @@ export function DawApp({
               />
               <HelpHost />
               <SettingsHost />
+              <StorageHost />
               <SaveSegmentHost />
               <InsertSegmentHost />
               {syncEnabled ? (

@@ -351,6 +351,20 @@ export {
   reviewVersionAtBootstrap,
   uploadMediaFile,
 } from "./api/project";
+export type {
+  BucketInput,
+  StorageBucketResponse,
+  StoragePanelResponse,
+} from "./api/projectStorage";
+export {
+  checkStorageBucket,
+  fetchProjectStorage,
+  removeStorageBucket,
+  saveStorageBucket,
+  setProjectStorageMode,
+  startStorageCopy,
+  startStorageFetch,
+} from "./api/projectStorage";
 export {
   cachedReviewPeaks,
   clearReviewPeaksCache,

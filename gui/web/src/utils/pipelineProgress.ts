@@ -169,7 +169,7 @@ export function pipelineChromeLabel(
     parts.push(headline);
   }
   const units =
-    job.kind === "storage_restore"
+    job.kind === "storage_restore" || job.kind === "storage_sync"
       ? null
       : pipelineUnitsLabel(job, pipelineUnitNoun(job.kind));
   if (units) {

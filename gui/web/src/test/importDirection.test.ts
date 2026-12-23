@@ -96,6 +96,7 @@ const LAYER_TABLE: readonly {
       "inspector",
       "models",
       "panels",
+      "projectStorage",
       "record",
       "review",
       "kits",

@@ -428,6 +428,16 @@ export const TOAST_COPY = {
   "share.recordLinksNotCreated": "Record links were not created",
   "speaker.movedRange": (label: string) =>
     `Moved the range to ${label}. Use Undo to restore it.`,
+  "storage.copied": (count: number, bucket: string) =>
+    `Copied ${count} ${plural(count, "original")} to ${bucket}.`,
+  "storage.copiedSome": (stored: number, total: number) =>
+    `Copied ${stored} of ${total} ${plural(total, "original")}.`,
+  "storage.copying": "Copying originals",
+  "storage.gettingBack": "Getting originals back",
+  "storage.gotBack": "Originals are back on this computer.",
+  "storage.stopFailed": "Couldn't stop. Try again.",
+  "storage.stopped": "Stopped copying. Finished copies are kept.",
+  "storage.stoppedForRecording": "Stopped copying while you record.",
   "timeline.chooseTrack": "Choose at least one track",
   "timeline.edgeSaved": (noun: string) => `${noun} saved`,
   "timeline.rangeSelected": (startSec: number, endSec: number) =>
