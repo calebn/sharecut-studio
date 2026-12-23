@@ -49,7 +49,7 @@ def add_word_text_source(data: dict[str, Any]) -> None:
 
 
 def transcripts_to_objects(data: dict[str, Any]) -> None:
-    """2.27 to 2.28: inline words, archived words and combined utterances become object refs (#6495)."""
+    """2.28 to 2.29: inline words, archived words and combined utterances become object refs (#6495)."""
     from podcast_mcp.project.transcript_objects import pack_raw_document
 
     pack_raw_document(data)

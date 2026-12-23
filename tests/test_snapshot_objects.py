@@ -1,4 +1,4 @@
-"""History and saved snapshots by reference at 2.28 (#6496)."""
+"""History and saved snapshots by reference at 2.29 (#6496)."""
 
 from __future__ import annotations
 
@@ -37,6 +37,7 @@ pytestmark = pytest.mark.unscoped_ok
 ROOT = Path(__file__).resolve().parents[1]
 RELEASED = ROOT / "tests/fixtures/project_compat/released"
 PROJECT = EPISODE_PROJECT_FILENAME
+PRE_OBJECTS = pytest.mark.parametrize("release", ["develop-2-27", "develop-2-28"])
 
 
 def _word_texts(project) -> list[list[str]]:
@@ -59,7 +60,7 @@ def test_a_snapshot_file_is_stamped_compact_and_holds_references(tmp_path: Path)
     ws.record_snapshot("first", force=True)
     entry = ws.project.history.entries[-1]
     raw = (ws.path.parent / entry.snapshot_file).read_bytes()
-    assert raw.startswith(b'{"version":"2.28",') and b"\n" not in raw
+    assert raw.startswith(b'{"version":"2.29",') and b"\n" not in raw
     document = json.loads(raw)
     assert next(iter(document)) == "version"
     host = document["transcripts"]["per_track"][0]
@@ -141,16 +142,18 @@ def test_snapshot_json_chunks_is_pure_and_needs_only_the_references(tmp_path: Pa
     assert json.loads(b"".join(chunks))["transcripts"] == snapshot.transcripts
 
 
+@PRE_OBJECTS
 def test_an_old_snapshot_is_read_in_memory_and_its_file_is_never_rewritten(
+    release: str,
     tmp_path: Path,
 ) -> None:
-    workspace = _copy("develop-2-27", tmp_path)
+    workspace = _copy(release, tmp_path)
     project = load_project(workspace / PROJECT)
     before = {p: p.read_bytes() for p in workspace.rglob("*") if p.is_file()}
     seen: list[list[list[str]]] = []
     for entry in project.history.entries:
         snapshot = read_history_snapshot(project, entry)
-        assert snapshot.version == "2.28"
+        assert snapshot.version == "2.29"
         seen.append(_snapshot_texts(snapshot))
     after = {p: p.read_bytes() for p in workspace.rglob("*") if p.is_file()}
     assert after == before
@@ -158,15 +161,16 @@ def test_an_old_snapshot_is_read_in_memory_and_its_file_is_never_rewritten(
     assert not (workspace / OBJECTS_DIRNAME).exists()
 
 
-def test_undo_redo_and_goto_cross_the_2_27_to_2_28_boundary(tmp_path: Path) -> None:
-    workspace = _copy("develop-2-27", tmp_path)
+@PRE_OBJECTS
+def test_undo_redo_and_goto_cross_the_objects_step(release: str, tmp_path: Path) -> None:
+    workspace = _copy(release, tmp_path)
     ws = ProjectWorkspace.open(workspace / PROJECT)
     old_texts = _word_texts(ws.project)
     ws.mutate("before edit", "after edit", lambda p: setattr(p.meta, "name", "Edited"))
     assert (workspace / OBJECTS_DIRNAME).is_dir()
     stamped = ws.project.history.entries[-1]
     raw = json.loads((workspace / stamped.snapshot_file).read_text(encoding="utf-8"))
-    assert raw["version"] == "2.28"
+    assert raw["version"] == "2.29"
     total = len(ws.project.history.entries)
     for _ in range(total - 1):
         ws.undo()
@@ -191,7 +195,7 @@ def test_saving_an_old_entry_as_a_named_snapshot_publishes_its_objects(tmp_path:
     assert not (workspace / OBJECTS_DIRNAME).exists()
     saved, _ = manager.save_snapshot(ws.project, "Old state", old, entry_id=entry.id)
     path = workspace / saved.snapshot_file
-    assert json.loads(path.read_text(encoding="utf-8"))["version"] == "2.28"
+    assert json.loads(path.read_text(encoding="utf-8"))["version"] == "2.29"
     again = read_snapshot_file(path, workspace, saved.name)
     assert _snapshot_texts(again) == texts
     assert snapshots_equal(again, old)
@@ -215,10 +219,12 @@ def test_a_missing_blob_refuses_the_restore_and_leaves_the_project_alone(tmp_pat
     assert ws.project.model_dump() == before
 
 
+@PRE_OBJECTS
 def test_upgrade_migrates_history_and_saved_snapshots_and_carries_their_blobs(
+    release: str,
     tmp_path: Path,
 ) -> None:
-    source = _copy("develop-2-27", tmp_path)
+    source = _copy(release, tmp_path)
     output = tmp_path / "upgraded"
     result = CliRunner().invoke(
         app,
@@ -237,7 +243,7 @@ def test_upgrade_migrates_history_and_saved_snapshots_and_carries_their_blobs(
         files = sorted((output / "history" / folder).glob("*.json"))
         assert files
         for file in files:
-            assert json.loads(file.read_text(encoding="utf-8"))["version"] == "2.28"
+            assert json.loads(file.read_text(encoding="utf-8"))["version"] == "2.29"
             snapshot = read_snapshot_file(file, output, file.name)
             old = read_snapshot_file(source / "history" / folder / file.name, source, file.name)
             assert _snapshot_texts(snapshot) == _snapshot_texts(old)
@@ -245,3 +251,30 @@ def test_upgrade_migrates_history_and_saved_snapshots_and_carries_their_blobs(
     assert "version" not in json.loads(
         next((source / "history" / "snapshots").glob("*.json")).read_text(encoding="utf-8")
     )
+
+
+def test_a_2_28_project_keeps_its_overlay_text_and_broll_start_through_the_upgrade(
+    tmp_path: Path,
+) -> None:
+    workspace = _copy("develop-2-28", tmp_path)
+    before = json.loads((workspace / PROJECT).read_bytes())
+    assert before["version"] == "2.28"
+    overlays = before["timeline"]["program"]["overlays"]
+    assert [o.get("source_start") for o in overlays] == [None, 3.5]
+    assert (overlays[0]["name"], overlays[0]["subtitle"], overlays[0]["align"]) == (
+        "Sam Host",
+        "Producer",
+        "center",
+    )
+
+    ws = ProjectWorkspace.open(workspace / PROJECT)
+    ws.save()
+    after = json.loads((workspace / PROJECT).read_bytes())
+    assert after["version"] == "2.29"
+    assert after["timeline"] == before["timeline"]
+    assert _word_texts(load_project(ws.path)) == [
+        [w["text"] for w in t["words"]] for t in before["transcripts"]["per_track"]
+    ]
+    ws.undo()
+    ws.redo()
+    assert json.loads((workspace / PROJECT).read_bytes())["timeline"] == before["timeline"]

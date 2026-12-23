@@ -171,6 +171,31 @@
       "id": "develop-2-27",
       "project_version": "2.27",
       "source_commit": "a14d74a74b72c378c736ca13354fc0a6bd4697af"
+    },
+    {
+      "build": "develop checkout b245c4723, format 2.28, not a product release",
+      "captured_at": "2026-12-23T07:32:43Z",
+      "files": {
+        "episode.sharecut": "82af4c689283390e4df50b6379b608bfa9c0094e957b01184eab4711811bbc59",
+        "history/index.json": "d3b8190f32101e5a28103ebc60fe3b11b0dea0fc3f6e725662a16038422ab46e",
+        "history/saved/ff3541f9edd7.json": "a10f20b6fd16fd97f898c2c4d498983378b276e2ac65fc1faa300ca8d8458b1e",
+        "history/snapshots/0e62ebb18529.json": "ae9c13bbcabed508a866d3b4d1b8f410034cc625a8a44f5a150073e6953a1ad6",
+        "history/snapshots/14420348be69.json": "3d474ee9e1fca2140f876ae62a134673879ffc3e1548762f7751e516ec14eb5f",
+        "history/snapshots/67f65812b9c6.json": "c8d30663be199ea67b45a5295723a94a9307bcf5cab88c15862bbf820376c0b7",
+        "history/snapshots/aa24c4fb1325.json": "e3f9f2c9bb691c3122e38278800badbdf70f7e919a39329b0d871dbe78b96046",
+        "history/snapshots/c10577465a10.json": "8040e46495ff5a6ba6e2e2bfe9a78bf264982a543ee3681c3b4aad704eb309ba",
+        "history/snapshots/d9a719b351bf.json": "c1ba47c933601c99448bec289722ec7901f5122f2eade0f6ecfc613c2c8f32cc",
+        "history/snapshots/f37cd45fd37b.json": "a10f20b6fd16fd97f898c2c4d498983378b276e2ac65fc1faa300ca8d8458b1e",
+        "raw/broll.mp4": "4595f47d463e68e5b3bc23a55d5b0beed497dfd520eca424753d1b4e491b453b",
+        "raw/cam-host.mp4": "4595f47d463e68e5b3bc23a55d5b0beed497dfd520eca424753d1b4e491b453b",
+        "raw/guest.wav": "cc6b659211639f2ebad187bddf44141407b490f75ada78998e4af7a5336980c6",
+        "raw/host-take2.wav": "cc6b659211639f2ebad187bddf44141407b490f75ada78998e4af7a5336980c6",
+        "raw/host.wav": "cc6b659211639f2ebad187bddf44141407b490f75ada78998e4af7a5336980c6",
+        "shape.lock.json": "00e734fa4dd16601630add1dacc00f6f23a1fa25062f6d2d30f0c73df801fc3c"
+      },
+      "id": "develop-2-28",
+      "project_version": "2.28",
+      "source_commit": "b245c4723dee55f0a91e2bb6de31fdae6f7c4d20"
     }
   ]
 }

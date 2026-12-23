@@ -1,7 +1,7 @@
 """History and saved snapshots by reference: read, migrate in memory, and publish.
 
 A snapshot file names its transcript words by reference, like the project file. The one
-reader here turns any snapshot file (stamped or from before 2.28) into a
+reader here turns any snapshot file (stamped or from before 2.29) into a
 ``ProjectStateSnapshot`` holding the stored form and a reader for its blobs. Reading never
 writes. A blob a migration had to build stays in memory until the snapshot is published,
 blobs first, then the file that names them.
