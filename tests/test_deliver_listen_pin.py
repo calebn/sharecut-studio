@@ -27,7 +27,7 @@ from podcast_mcp.export.render_record import (
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools.pipeline import cancel_export_tool, export_audio_tool
 from podcast_mcp.mcp.tools.review import create_review_share_tool, update_listen_link_tool
-from podcast_mcp.models import Clip, Track, TrackRole, save_project
+from podcast_mcp.models import Clip, Track, TrackRole, load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
     ListenConflictsError,
@@ -320,6 +320,31 @@ def test_listen_snapshot_unavailable_refusal(minimal_project: Path, sample_wav: 
             ShareService(ws).create_for_host(listen=True)
         assert exc_info.value.code == "frozen_review_view_unavailable"
     assert not any(r.get("deliver_listen") for r in list_shares(ws.project))
+
+
+def test_listing_links_reads_the_project_file_only_to_repair_one(
+    minimal_project: Path, sample_wav: Path
+) -> None:
+    ws = ProjectWorkspace.open(minimal_project)
+    _seed_dialogue(ws, sample_wav)
+    _record_current_export(ws, sample_wav, export_id="exp-1", finished_at="10:40")
+    share = ShareService(ws)
+    with patch(
+        "podcast_mcp.services.collaboration.share_pending.load_project", side_effect=load_project
+    ) as reads:
+        # Every edit lists the links, so a project without one, or with a sound one, must not reload.
+        assert share.list_presented() == []
+        reads.assert_not_called()
+        token = json.loads(create_review_share_tool(str(ws.path), listen=True))["token"]
+        reads.reset_mock()
+        assert [r["token"] for r in share.list_presented(tracked=True)] == [token]
+        reads.assert_not_called()
+
+        with sqlite3.connect(default_share_registry_db_path()) as conn:
+            conn.execute("UPDATE active_shares SET deliver_listen = 0 WHERE token = ?", (token,))
+            conn.commit()
+        assert [r["token"] for r in share.list_presented(tracked=True)] == [token]
+        reads.assert_called_once()
 
 
 def test_listen_stop_undo_repair_and_twins(

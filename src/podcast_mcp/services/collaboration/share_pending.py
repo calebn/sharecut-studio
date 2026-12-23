@@ -197,8 +197,12 @@ def reconcile(ws: ProjectWorkspace, *, now: datetime) -> None:
     registry = get_share_registry()
     workspace = ws.project.workspace_path()
     active_rows = registry.list_active_for_workspace(key)
-    project = load_project(ws.path) if ws.path.is_file() else ws.project
-    if repair_listen_registry(project, registry, active_rows):
+    if repair_listen_registry(
+        workspace,
+        registry,
+        active_rows,
+        load=lambda: load_project(ws.path) if ws.path.is_file() else ws.project,
+    ):
         active_rows = registry.list_active_for_workspace(key)
     repair_listen_sidecar(workspace, active_rows)
     sidecar = {str(row.get("id")): row for row in list_shares(ws.project)}
