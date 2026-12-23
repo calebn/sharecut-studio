@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -134,7 +135,14 @@ async def test_start_accepts_and_rechecks(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_busy_project_leaves_the_guest_in_and_a_later_end_still_closes(monkeypatch):
+@pytest.mark.parametrize(
+    "failure",
+    [WorkspaceBusyError(), sqlite3.OperationalError("disk I/O error")],
+    ids=["busy", "registry"],
+)
+async def test_a_failed_recheck_leaves_the_guest_in_and_a_later_end_still_closes(
+    monkeypatch, failure
+):
     monkeypatch.setattr(gwc, "host_rate_limit_enabled", lambda: False)
     monkeypatch.setattr(gwc, "GUEST_SHARE_RECHECK_S", 0.01)
     ws = _Ws()
@@ -152,7 +160,7 @@ async def test_a_busy_project_leaves_the_guest_in_and_a_later_end_still_closes(m
             loop.call_soon_threadsafe(asked_again.set)
         if ended:
             return False
-        raise WorkspaceBusyError
+        raise failure
 
     await conn.start(still_valid)
     try:
@@ -161,6 +169,27 @@ async def test_a_busy_project_leaves_the_guest_in_and_a_later_end_still_closes(m
         ended = True
         await asyncio.wait_for(ws.close_event.wait(), timeout=2)
         assert (4403, "share revoked or expired") in ws.closed
+    finally:
+        await conn.stop_tasks()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure", [sqlite3.OperationalError("disk I/O error"), FileNotFoundError("moved")]
+)
+async def test_a_guest_who_sends_something_is_turned_away_by_a_failed_check(monkeypatch, failure):
+    monkeypatch.setattr(gwc, "host_rate_limit_enabled", lambda: False)
+    monkeypatch.setattr(gwc, "GUEST_SHARE_RECHECK_ON_FRAME_S", 0.0)
+    conn = await admit_guest_ws(_Ws(), "tok", share_id="a1b2c3d4e5f6", log_label="test")
+    assert conn is not None
+
+    def still_valid() -> bool:
+        raise failure
+
+    guard = await conn.start(still_valid)
+    try:
+        with pytest.raises(type(failure)):
+            await guard.share_ok_on_frame()
     finally:
         await conn.stop_tasks()
 

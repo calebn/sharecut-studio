@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sqlite3
 import time
 from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass
@@ -108,7 +109,14 @@ class GuestWsGuard:
     async def recheck_loop(self) -> None:
         while True:
             await asyncio.sleep(self.interval)
-            if not await self._validate(force=True):
+            try:
+                valid = await self._validate(force=True)
+            except sqlite3.Error:
+                # Ending here would leave a silent guest on a link that ends later. A guest who
+                # sends something is still turned away by the same error.
+                log.warning("could not recheck a link; asking again", exc_info=True)
+                continue
+            if not valid:
                 await self.close_invalid(self._revoked_reason)
                 return
 
