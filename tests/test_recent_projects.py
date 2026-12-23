@@ -86,6 +86,23 @@ def test_corrupt_file_reads_as_empty_and_heals_on_next_record(tmp_path, content)
     assert [e.path for e in recent.read_recent()] == [str(project.resolve())]
 
 
+def test_a_list_that_refuses_to_open_keeps_its_projects(tmp_path, monkeypatch):
+    kept = [_make(tmp_path, name) for name in ("one", "two")]
+    for project in kept:
+        recent.record_recent(project)
+    before = recent.recent_projects_path().read_bytes()
+    with monkeypatch.context() as patch:
+        patch.setattr(recent, "read_text_shared", _refuse)
+        assert recent.read_recent() == []
+        recent.record_recent(_make(tmp_path, "three"))
+        assert recent.forget_recent(kept[0]) is False
+    assert recent.recent_projects_path().read_bytes() == before
+
+
+def _refuse(path):
+    raise PermissionError(13, "Permission denied", str(path))
+
+
 def test_hand_edited_duplicates_and_overflow_are_trimmed(tmp_path):
     target = recent.recent_projects_path()
     target.parent.mkdir(parents=True)

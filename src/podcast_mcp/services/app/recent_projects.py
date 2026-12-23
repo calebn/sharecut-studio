@@ -57,7 +57,7 @@ from podcast_mcp.services.app.recent_cards_results import RecentCard, RecentCard
 from podcast_mcp.services.app.workspace import resolve_workspace_dir
 from podcast_mcp.services.media import video_prepare_queue
 from podcast_mcp.util import host_platform
-from podcast_mcp.util.atomic_file import atomic_write
+from podcast_mcp.util.atomic_file import atomic_write, read_text_shared
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.workspace_admission import WorkspaceRef, reserve_workspace_directory
@@ -149,13 +149,25 @@ def _adopted(entries: list[RecentEntry]) -> list[RecentEntry]:
     return list(merged.values())
 
 
-def read_recent() -> list[RecentEntry]:
-    """The saved list, newest first. Empty when the file is missing or corrupt."""
+def _read_for_write() -> list[RecentEntry]:
+    """The saved list, newest first. Empty when the file is missing or corrupt.
+
+    A file that is there but refuses to open raises ``OSError``, so the next save does not
+    drop every other project.
+    """
     try:
-        raw = json.loads(recent_projects_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        raw = json.loads(read_text_shared(recent_projects_path()))
+    except (FileNotFoundError, ValueError):
         return []
     return _adopted(_parse(raw))
+
+
+def read_recent() -> list[RecentEntry]:
+    """The saved list for showing it: empty as well while the file refuses to open."""
+    try:
+        return _read_for_write()
+    except OSError:
+        return []
 
 
 def _write(entries: list[RecentEntry]) -> None:
@@ -180,7 +192,7 @@ def record_recent(project_path: Path | str, *, now: datetime | None = None) -> N
         stamp = (now or datetime.now(UTC)).isoformat(timespec="seconds")
         retired = str(Path(resolved).with_name(RETIRED_PROJECT_FILENAME))
         with _LOCK:
-            kept = [e for e in read_recent() if e.path not in (resolved, retired)]
+            kept = [e for e in _read_for_write() if e.path not in (resolved, retired)]
             _write([RecentEntry(resolved, stamp), *kept][:RECENT_LIMIT])
     except (OSError, ValueError) as exc:
         log.warning("Cannot save the recent projects list at %s: %s", recent_projects_path(), exc)
@@ -191,7 +203,7 @@ def forget_recent(project_path: Path | str) -> bool:
     try:
         resolved = str(Path(project_path).expanduser().resolve())
         with _LOCK:
-            entries = read_recent()
+            entries = _read_for_write()
             kept = [e for e in entries if e.path != resolved]
             if len(kept) == len(entries):
                 return False

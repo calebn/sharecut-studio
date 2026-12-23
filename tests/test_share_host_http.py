@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import quote, unquote
 
@@ -553,7 +554,7 @@ def test_a_failed_room_revoke_and_a_failed_touch_name_the_share_id(
         raise OSError("disk gone")
 
     monkeypatch.setattr(service, "revoke", fail)
-    with pytest.raises(KeyError):
+    with pytest.raises(OSError, match="disk gone"):
         service._revoke_room_tokens(room["session_id"])
     monkeypatch.setattr(share_module, "touch_share_last_used_for_workspace", fail)
     share_module.lookup_share(token)
@@ -579,8 +580,13 @@ def test_a_row_without_an_id_does_not_stop_the_room_rollback_or_revoke(
     served: Served, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     rows = [
-        {"id": None, "token": "first-quokka-umbra", "session_id": "room-1"},
-        {"id": "a1b2c3d4e5f6", "token": "second-quokka-umbra", "session_id": "room-1"},
+        {"id": None, "token": "first-quokka-umbra", "session_id": "room-1", "role": "guest"},
+        {
+            "id": "a1b2c3d4e5f6",
+            "token": "second-quokka-umbra",
+            "session_id": "room-1",
+            "role": "guest",
+        },
     ]
     dropped: list[str] = []
 
@@ -590,12 +596,15 @@ def test_a_row_without_an_id_does_not_stop_the_room_rollback_or_revoke(
 
     service = ShareService(served.ws)
     monkeypatch.setattr(share_module, "list_room_shares", lambda *_a: rows)
+    held = SimpleNamespace(list_active_for_workspace=lambda _key: rows)
+    monkeypatch.setattr(share_module, "get_share_registry", lambda: held)
+    monkeypatch.setattr(service, "_registry_only_record_links", list)
     monkeypatch.setattr(share_module, "drop_share", refuse)
     monkeypatch.setattr(service, "revoke", lambda token: refuse(None, token))
     caplog.set_level(logging.DEBUG, logger="podcast_mcp.services.collaboration.share")
 
     service._rollback_room("room-1")
-    with pytest.raises(KeyError):
+    with pytest.raises(OSError, match="disk gone"):
         service._revoke_room_tokens("room-1")
 
     assert dropped == ["first-quokka-umbra", "second-quokka-umbra"] * 2

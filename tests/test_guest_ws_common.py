@@ -23,6 +23,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.remote_mcp.limits import reset_host_limiters_for_tests
+from podcast_mcp.util.workspace_admission import WorkspaceBusyError
 
 
 def _seed_premix(minimal_project, sample_wav):
@@ -130,6 +131,38 @@ async def test_start_accepts_and_rechecks(monkeypatch):
     assert (4403, "share revoked or expired") in ws.closed
     assert guard.closed is True
     await conn.stop_tasks()
+
+
+@pytest.mark.asyncio
+async def test_a_busy_project_leaves_the_guest_in_and_a_later_end_still_closes(monkeypatch):
+    monkeypatch.setattr(gwc, "host_rate_limit_enabled", lambda: False)
+    monkeypatch.setattr(gwc, "GUEST_SHARE_RECHECK_S", 0.01)
+    ws = _Ws()
+    conn = await admit_guest_ws(ws, "tok", share_id="a1b2c3d4e5f6", log_label="test")
+    assert conn is not None
+    loop = asyncio.get_running_loop()
+    asked_again = asyncio.Event()
+    asked = 0
+    ended = False
+
+    def still_valid() -> bool:
+        nonlocal asked
+        asked += 1
+        if asked == 3:
+            loop.call_soon_threadsafe(asked_again.set)
+        if ended:
+            return False
+        raise WorkspaceBusyError
+
+    await conn.start(still_valid)
+    try:
+        await asyncio.wait_for(asked_again.wait(), timeout=2)
+        assert ws.closed == []
+        ended = True
+        await asyncio.wait_for(ws.close_event.wait(), timeout=2)
+        assert (4403, "share revoked or expired") in ws.closed
+    finally:
+        await conn.stop_tasks()
 
 
 @pytest.mark.asyncio

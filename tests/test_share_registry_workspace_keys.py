@@ -22,8 +22,6 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.app.move_project import MoveRefused, move_episode_folder
 from podcast_mcp.services.collaboration import share_pending
 from podcast_mcp.services.collaboration.review_shares import (
-    _load,
-    _save,
     create_share,
     list_shares,
     shares_path,
@@ -41,6 +39,7 @@ from podcast_mcp.services.collaboration.share_registry import (
     get_share_registry,
     reset_share_registry_for_tests,
 )
+from podcast_mcp.services.collaboration.share_rows import read_rows, save_rows
 from podcast_mcp.util import host_platform
 
 T0 = datetime(2030, 1, 1, tzinfo=UTC)
@@ -113,7 +112,7 @@ def _seed_review(folder: Path, token: str, **sidecar_only: object) -> dict:
     get_share_registry().claim_active(row)
     path = shares_path(ProjectWorkspace.open(folder / "episode.sharecut").project)
     path.parent.mkdir(parents=True, exist_ok=True)
-    _save(path, [*_load(path), row])
+    save_rows(path, [*read_rows(path), row])
     return row
 
 
@@ -282,7 +281,7 @@ def test_a_new_sidecar_row_names_no_workspace_and_no_token(tmp_path: Path) -> No
     project_file = _project(tmp_path / "real")
     row = _mint_record(project_file)
 
-    (stored,) = _load(shares_path(ProjectWorkspace.open(project_file).project))
+    (stored,) = read_rows(shares_path(ProjectWorkspace.open(project_file).project))
 
     assert stored["id"] == row["id"]
     assert not {"project_workspace", "token"} & stored.keys()

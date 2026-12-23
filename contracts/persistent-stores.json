@@ -298,7 +298,7 @@
       "paths": [
         "artifacts/review/shares.json"
       ],
-      "owner": "src/podcast_mcp/services/collaboration/review_shares.py",
+      "owner": "src/podcast_mcp/services/collaboration/share_rows.py",
       "role": "authoritative",
       "deletable": false,
       "copied_on_duplicate": false,

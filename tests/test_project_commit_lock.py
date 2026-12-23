@@ -65,12 +65,6 @@ from podcast_mcp.services.app.move_project import MoveRefused
 from podcast_mcp.services.collaboration import review_versions
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.review_shares import (
-    _load as _load_shares,
-)
-from podcast_mcp.services.collaboration.review_shares import (
-    _save as _save_shares,
-)
-from podcast_mcp.services.collaboration.review_shares import (
     shares_path,
 )
 from podcast_mcp.services.collaboration.share import ShareService, workspace_from_share_row
@@ -78,6 +72,7 @@ from podcast_mcp.services.collaboration.share_registry import (
     SqliteShareRegistry,
     get_share_registry,
 )
+from podcast_mcp.services.collaboration.share_rows import read_rows, save_rows
 from podcast_mcp.services.document import (
     CommentService,
     cross_process_bridge,
@@ -1651,7 +1646,7 @@ def _seed_ntfs_share(project: EpisodeProject, token: str) -> dict[str, Any]:
     get_share_registry().claim_active(row)
     path = shares_path(project)
     path.parent.mkdir(parents=True, exist_ok=True)
-    _save_shares(path, [*_load_shares(path), row])
+    save_rows(path, [*read_rows(path), row])
     return row
 
 

@@ -5,10 +5,11 @@ import logging
 import os
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
-from podcast_mcp.models import EpisodeProject, save_project
+from podcast_mcp.models import EpisodeProject, load_project, save_project
 from podcast_mcp.project.io import (
     RETIRED_PROJECT_FILENAME,
     adopt_retired_entry_file,
@@ -18,8 +19,9 @@ from podcast_mcp.project.io import (
     resolve_project_path,
     rewrite_workspace_dir,
 )
-from podcast_mcp.project.store import ProjectStore
+from podcast_mcp.project.store import ProjectStore, _load_history_snapshot_validated
 from podcast_mcp.services.app.workspace import ProjectWorkspace
+from podcast_mcp.util.host_platform import WINDOWS, using
 
 
 def test_resolve_project_path_dir(tmp_path):
@@ -673,3 +675,31 @@ def test_transcript_serialization_cache_invalidates_on_word_scalar_and_archive_e
     assert assert_matches_pydantic()["transcripts"]["per_track"][0]["words"][0]["text"] == "uno"
     untracked.words[0].text = "dos"
     assert assert_matches_pydantic()["transcripts"]["per_track"][0]["words"][0]["text"] == "dos"
+
+
+@pytest.mark.parametrize("reader", ["project", "snapshot", "scratch"])
+def test_a_project_file_being_replaced_on_windows_is_read_a_moment_later(
+    minimal_project: Path, monkeypatch: pytest.MonkeyPatch, reader: str
+) -> None:
+    ws = ProjectWorkspace.open(minimal_project)
+    ws.history().record(ws.project, "start")
+    snapshot = next((minimal_project.parent / "history" / "snapshots").glob("*.json"))
+    held = snapshot if reader == "snapshot" else minimal_project
+    read = {
+        "project": lambda: load_project(held),
+        "snapshot": lambda: _load_history_snapshot_validated(held, held.name),
+        "scratch": lambda: rewrite_workspace_dir(held),
+    }[reader]
+    real_read = Path.read_text
+    refusals = [PermissionError(13, "Permission denied", str(held))] * 3
+
+    def read_text(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == held and refusals:
+            raise refusals.pop()
+        return real_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    monkeypatch.setattr("podcast_mcp.util.atomic_file.time.sleep", lambda _s: None)
+    with using(WINDOWS, real_syscalls=False):
+        read()
+    assert refusals == []

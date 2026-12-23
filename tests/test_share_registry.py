@@ -569,7 +569,7 @@ def test_create_share_save_failure_releases(
     def _boom(*_a, **_k):
         raise OSError("disk full")
 
-    monkeypatch.setattr(rs, "_save", _boom)
+    monkeypatch.setattr(rs, "save_rows", _boom)
     with pytest.raises(OSError, match="disk full"):
         create_share(ws.project, review_version_id=ver["id"])
     assert claimed
