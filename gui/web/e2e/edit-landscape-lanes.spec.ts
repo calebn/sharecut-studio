@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
@@ -74,122 +75,193 @@ for (const [label, px] of [
   });
 }
 
-async function expectNothingBehindPlayer(page: Page) {
-  const player = await page.locator(".stage-frame-player").boundingBox();
-  expect(player).not.toBeNull();
-  for (const selector of [".edit-timeline-col", ".edit-script"]) {
-    const box = await page.locator(selector).boundingBox();
-    if (box) {
-      expect(box.y + box.height, selector).toBeLessThanOrEqual(player!.y + 0.5);
+/** Keeps the first track only, or adds copies of the second up to `count`. */
+function setTrackCount(projectPath: string, count: number) {
+  const project = JSON.parse(fs.readFileSync(projectPath, "utf8"));
+  const { timeline } = project;
+  const extra = timeline.tracks[1];
+  timeline.tracks = timeline.tracks.slice(0, count);
+  const kept = new Set(timeline.tracks.map((t: { id: string }) => t.id));
+  timeline.clips = timeline.clips.filter((c: { track_id: string }) =>
+    kept.has(c.track_id),
+  );
+  for (let i = timeline.tracks.length; i < count; i += 1) {
+    const id = `${extra.id}-${i}`;
+    timeline.tracks.push({ ...extra, id, label: `Guest ${i}` });
+    for (const clip of timeline.clips.filter(
+      (c: { track_id: string }) => c.track_id === extra.id,
+    )) {
+      timeline.clips.push({ ...clip, id: `${clip.id}-${i}`, track_id: id });
     }
   }
+  fs.writeFileSync(projectPath, JSON.stringify(project));
 }
 
 async function openShort(
   page: Page,
   size: { width: number; height: number },
-  px: number,
   check: () => Promise<void>,
+  { px = 16, tracks = 2 } = {},
 ) {
   await page.setViewportSize(size);
   await withShareableProject(async (projectPath) => {
+    if (tracks !== 2) setTrackCount(projectPath, tracks);
     await openProject(page, projectPath);
     await setRootFontSize(page, px);
     await expect(page.locator("html")).toHaveAttribute("data-frame-short", "");
+    await expect(page.locator(".lane-row")).toHaveCount(tracks);
     await check();
   });
 }
 
+const laneHeight = async (page: Page) =>
+  (await page.locator(".lane-row").first().boundingBox())!.height;
+
+const script = (page: Page) => page.locator(".edit-script");
+const focusedWorkspace = (page: Page) =>
+  page.locator(".edit-workspace--script-focus");
+
+async function expectShrunk(page: Page) {
+  await expect.poll(() => laneHeight(page)).toBeLessThan(72);
+  expect(await laneHeight(page)).toBeGreaterThanOrEqual(64);
+  await expect(script(page)).toBeHidden();
+}
+
+/** As on a taller or a too-short frame: 72 px lanes over a whole Script pane. */
+async function expectPlain(page: Page) {
+  await expect.poll(() => laneHeight(page)).toBe(72);
+  await expect(script(page)).toBeVisible();
+  await expect
+    .poll(async () => (await script(page).boundingBox())?.height ?? 0)
+    .toBeGreaterThanOrEqual(68);
+}
+
+const storedCollapsed = (page: Page) =>
+  page.evaluate(() => localStorage.getItem("sharecut.scriptCollapsed"));
+
 test("852x269 shrinks the lanes so both are whole, with 44 px clips", async ({
   page,
 }) => {
-  await openShort(page, { width: 852, height: 269 }, 16, async () => {
+  await openShort(page, { width: 852, height: 269 }, async () => {
+    await expectShrunk(page);
     await expectEveryLaneWhole(page);
-    const rowHeight = (await page.locator(".lane-row").first().boundingBox())!
-      .height;
-    expect(rowHeight).toBeLessThan(72);
-    await expect(page.locator(".lane-row .sys-lane")).toHaveCount(2);
-    for (const lane of await page.locator(".lane-row .sys-lane").all()) {
-      expect((await lane.boundingBox())!.height).toBe(rowHeight);
-    }
     for (const clip of await page.locator(".lane-row .clip-block").all()) {
       expect((await clip.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
-    await expectNothingBehindPlayer(page);
-    await expect(page.locator(".edit-script")).toBeHidden();
+    const lanes = (await page.locator(".edit-timeline-col").boundingBox())!;
+    const player = (await page.locator(".stage-frame-player").boundingBox())!;
+    expect(lanes.y + lanes.height).toBeLessThanOrEqual(player.y + 0.5);
     await page.screenshot({ path: test.info().outputPath("852x269.png") });
     await page.setViewportSize({ width: 844, height: 390 });
-    await expect(page.locator(".edit-script-body")).toBeVisible();
+    await expectPlain(page);
     await page.setViewportSize({ width: 852, height: 269 });
-    await expect(page.locator(".edit-script")).toBeHidden();
-    await expectEveryLaneWhole(page);
-    await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: /^Tools/ }).click();
-    await page.getByRole("button", { name: /Script focus/ }).click();
-    await page.keyboard.press("Escape");
+    await expectShrunk(page);
+  });
+});
+
+test("at 852x269 T and the Tools toggle open Script focus", async ({
+  page,
+}) => {
+  await openShort(page, { width: 852, height: 269 }, async () => {
+    await expectShrunk(page);
+    const before = await storedCollapsed(page);
+    await page.keyboard.press("t");
+    await expect(focusedWorkspace(page)).toBeVisible();
     await expect(page.locator(".edit-script-body")).toBeVisible();
-    await expectNothingBehindPlayer(page);
-  });
-});
-
-test("852x269 at 150% text keeps the floor, and the lanes scroll", async ({
-  page,
-}) => {
-  await openShort(page, { width: 852, height: 269 }, 24, async () => {
-    await expect
-      .poll(
-        async () =>
-          (await page.locator(".lane-row").first().boundingBox())!.height,
-      )
-      .toBe(78);
-    await expectNothingBehindPlayer(page);
-  });
-});
-
-for (const px of [16, 24]) {
-  test(`914x331 keeps every lane whole at a ${px} px root`, async ({
-    page,
-  }) => {
-    await openShort(page, { width: 914, height: 331 }, px, async () => {
-      await expectEveryLaneWhole(page);
-      await expectNothingBehindPlayer(page);
-    });
-  });
-}
-
-test("914x331 gives the Script the room left under the whole lanes", async ({
-  page,
-}) => {
-  await openShort(page, { width: 914, height: 331 }, 16, async () => {
-    await expectEveryLaneWhole(page);
-    await expect(page.locator(".edit-script")).toBeVisible();
-    await expect
-      .poll(async () =>
-        Math.round(
-          (await page.locator(".edit-script").boundingBox())?.height ?? 0,
-        ),
-      )
-      .toBeGreaterThanOrEqual(44);
-    await expectNothingBehindPlayer(page);
-    await page.keyboard.press("Escape");
-    const tools = page.getByRole("button", { name: /^Tools/ });
+    await page.keyboard.press("t");
+    await expect(focusedWorkspace(page)).toHaveCount(0);
+    await expectShrunk(page);
+    await page.getByRole("button", { name: /^Tools/ }).click();
     const toggle = page.getByRole("button", { name: "Show or hide Script" });
-    await tools.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await toggle.click();
-    await expect(page.locator(".edit-script")).toBeHidden();
-    await toggle.click();
-    await expect(page.locator(".edit-script")).toBeVisible();
+    await expect(focusedWorkspace(page)).toBeVisible();
+    await expect(page.locator(".edit-script-body")).toBeVisible();
+    expect(await storedCollapsed(page)).toBe(before);
   });
 });
 
-for (const height of [288, 300]) {
-  test(`914x${height} has no room for the Script toolbar, so it is hidden`, async ({
+test("at 852x269 Find opens in Script focus", async ({ page }) => {
+  await openShort(page, { width: 852, height: 269 }, async () => {
+    await expectShrunk(page);
+    await page.keyboard.press("ControlOrMeta+f");
+    await expect(focusedWorkspace(page)).toBeVisible();
+    await expect(
+      page.getByRole("searchbox").or(page.getByRole("textbox")).first(),
+    ).toBeVisible();
+  });
+});
+
+test("a tapped word does not hold the Script on screen", async ({ page }) => {
+  await openShort(page, { width: 844, height: 390 }, async () => {
+    const word = page.locator(".edit-script-body .sys-script-word").first();
+    await word.tap();
+    await expect(page.locator(".edit-script :focus")).toHaveCount(1);
+    await page.setViewportSize({ width: 844, height: 269 });
+    await expectShrunk(page);
+    await expect(page.locator(".edit-script :focus")).toHaveCount(0);
+  });
+});
+
+test("a focused text field keeps the Script until it loses focus", async ({
+  page,
+}) => {
+  await openShort(page, { width: 844, height: 390 }, async () => {
+    await page.keyboard.press("ControlOrMeta+f");
+    const field = page.locator(".edit-script input").first();
+    await expect(field).toBeFocused();
+    await page.setViewportSize({ width: 844, height: 269 });
+    await expect(script(page)).toBeVisible();
+    expect(await laneHeight(page)).toBe(72);
+    await field.blur();
+    // Find is still open, so it moves with the Script into Script focus.
+    await expect(focusedWorkspace(page)).toBeVisible();
+    await expect(field).toBeVisible();
+  });
+});
+
+test("three tracks shrink, then return to 72 px when the frame grows", async ({
+  page,
+}) => {
+  await openShort(
     page,
-  }) => {
-    await openShort(page, { width: 914, height }, 16, async () => {
+    { width: 844, height: 340 },
+    async () => {
+      await expectShrunk(page);
       await expectEveryLaneWhole(page);
-      await expect(page.locator(".edit-script")).toBeHidden();
-      await expectNothingBehindPlayer(page);
-    });
+      await page.setViewportSize({ width: 844, height: 390 });
+      await expectPlain(page);
+    },
+    { tracks: 3 },
+  );
+});
+
+for (const [name, size, opts] of [
+  ["one track at 844x300", { width: 844, height: 300 }, { tracks: 1 }],
+  ["one track at 852x269", { width: 852, height: 269 }, { tracks: 1 }],
+  ["two tracks at 844x300", { width: 844, height: 300 }, {}],
+  ["two tracks at 914x331", { width: 914, height: 331 }, {}],
+  [
+    "two tracks at 844x250, too short to shrink",
+    { width: 844, height: 250 },
+    {},
+  ],
+] as const) {
+  test(`${name} keeps 72 px lanes and the Script`, async ({ page }) => {
+    await openShort(page, size, () => expectPlain(page), opts);
   });
 }
+
+test("852x269 at 150% text keeps the floor and the Script", async ({
+  page,
+}) => {
+  await openShort(
+    page,
+    { width: 852, height: 269 },
+    async () => {
+      await expect.poll(() => laneHeight(page)).toBe(78);
+      await expect(script(page)).toBeVisible();
+    },
+    { px: 24 },
+  );
+});
