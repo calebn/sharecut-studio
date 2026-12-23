@@ -1,7 +1,7 @@
 """Pure burned-in captions and subtitle engine for ASS, SRT, and WebVTT (VID-10, #6037).
 
-Composes with :mod:`podcast_mcp.engines.video_reframe` so preview (``libass-wasm``),
-burned-in export (``libass``), and sidecar SRT/WebVTT deliverables share one deterministic
+Composes with :mod:`podcast_mcp.engines.video_reframe` so the picture in the app and the
+burned-in export (both ``libass``), and sidecar SRT/WebVTT deliverables share one deterministic
 word-to-cue chunker, aspect-aware safe-area geometry, injection-safe escaping,
 overflow-safe timestamp formatters, and a content digest for ``VID-04`` hashed render plans.
 """
@@ -24,6 +24,8 @@ _T = TypeVar("_T")
 
 DEFAULT_MAX_CHARS_PER_LINE = 36
 DEFAULT_MAX_LINES = 2
+#: What a line of text takes, in font sizes.
+_LINE_HEIGHT = 1.25
 DEFAULT_MAX_CUE_DURATION_SEC = 4.5
 DEFAULT_PAUSE_SPLIT_SEC = 0.65
 DEFAULT_MIN_CUE_DURATION_SEC = 0.25
@@ -510,13 +512,70 @@ def _format_ass_highlight_payload(cue: CaptionCue, *, start_cs: int, end_cs: int
     return prefix + "\\N".join(rendered_lines)
 
 
+@dataclass(frozen=True, slots=True)
+class KeepClear:
+    """Rows of the frame that captions leave free from *start_sec* until *end_sec*."""
+
+    start_sec: float
+    end_sec: float
+    top: int
+    bottom: int
+
+
+def raised_margins(
+    cues: Sequence[CaptionCue], style: CaptionStyle, keep_clear: Sequence[KeepClear]
+) -> tuple[int, ...]:
+    """The bottom margin that lifts each cue over *keep_clear*, 0 where it can stay.
+
+    A cue is lifted for all of its time, so it never jumps while someone reads it. One that
+    would leave the frame stays where it is.
+    """
+    if style.alignment > 3 or not keep_clear:
+        return (0,) * len(cues)
+    # The lowest first, so that a caption lifted over one also clears the next.
+    areas = sorted(keep_clear, key=lambda area: -area.bottom)
+    # Whether a cue moves goes by the most lines any of them has, so that short and long ones
+    # take turns at one height while a title is up.
+    lines = max((len(cue.lines) for cue in cues), default=0)
+    height = math.ceil(lines * style.font_size * _LINE_HEIGHT + style.outline_px)
+    return tuple(_raised_margin(cue, style, areas, height) for cue in cues)
+
+
+def _raised_margin(
+    cue: CaptionCue, style: CaptionStyle, areas: Sequence[KeepClear], height: int
+) -> int:
+    margin = style.margin_v
+    for area in areas:
+        bottom = style.play_res_y - margin
+        meets = area.start_sec < cue.end_sec and area.end_sec > cue.start_sec
+        if meets and area.top < bottom and area.bottom > bottom - height:
+            margin = style.play_res_y - area.top + style.font_size // 4
+    if margin == style.margin_v or margin + height > style.play_res_y:
+        return 0
+    return margin
+
+
+def iter_ass_cues(cues: Sequence[CaptionCue]) -> Iterator[tuple[CaptionCue, int, int]]:
+    """Each cue with the centiseconds an ASS script shows it for, one after the other."""
+    prev_end_cs = 0
+    for cue in cues:
+        start_cs = max(prev_end_cs, _to_ticks(cue.start_sec, 100))
+        end_cs = max(start_cs + 1, _to_ticks(cue.end_sec, 100))
+        prev_end_cs = end_cs
+        yield cue, start_cs, end_cs
+
+
 def render_ass(
     cues: Sequence[CaptionCue],
     style: CaptionStyle | None = None,
     *,
     title: str = "ShareCut Captions",
+    margins: Sequence[int] | None = None,
 ) -> str:
-    """Render cues into a deterministic ASS v4+ script for ``libass`` / ``libass-wasm``."""
+    """Render cues into a deterministic ASS v4+ script for ``libass``.
+
+    *margins* holds the bottom margin of each cue that leaves its usual place, 0 for the others.
+    """
     st = style if style is not None else default_caption_style()
     safe_title = _normalize_word_text(title) or "ShareCut Captions"
     primary_col = st.highlight_color if st.highlight_active_word else st.primary_color
@@ -537,11 +596,8 @@ def render_ass(
         "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
 
-    prev_end_cs = 0
-    for cue in cues:
-        start_cs = max(prev_end_cs, _to_ticks(cue.start_sec, 100))
-        end_cs = max(start_cs + 1, _to_ticks(cue.end_sec, 100))
-        prev_end_cs = end_cs
+    raised = margins if margins is not None else (0,) * len(cues)
+    for (cue, start_cs, end_cs), margin in zip(iter_ass_cues(cues), raised, strict=True):
         speaker = _normalize_word_text(cue.speaker_id.replace(",", " ")) if cue.speaker_id else ""
         if st.highlight_active_word:
             payload = _format_ass_highlight_payload(cue, start_cs=start_cs, end_cs=end_cs)
@@ -551,7 +607,7 @@ def render_ass(
             )
         start_s = format_ass_timestamp(start_cs / 100.0)
         end_s = format_ass_timestamp(end_cs / 100.0)
-        lines.append(f"Dialogue: 0,{start_s},{end_s},{st.name},{speaker},0,0,0,,{payload}")
+        lines.append(f"Dialogue: 0,{start_s},{end_s},{st.name},{speaker},0,0,{margin},,{payload}")
     return "\n".join(lines) + "\n"
 
 

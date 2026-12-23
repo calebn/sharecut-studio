@@ -19,11 +19,15 @@ from podcast_mcp.engines.session_timeline import SessionTimeline, clip_plays_lan
 from podcast_mcp.engines.utterance_runs import transcript_word_runs
 from podcast_mcp.engines.video_captions import (
     CaptionChunkConfig,
+    CaptionCue,
     CaptionFormat,
+    CaptionStyle,
     CaptionWord,
+    KeepClear,
     build_caption_cues,
     captions_digest,
     default_caption_style,
+    raised_margins,
     render_ass,
     render_srt,
     render_vtt,
@@ -333,6 +337,36 @@ def _timeline_caption_words(project: EpisodeProject) -> tuple[CaptionWord, ...]:
     return tuple(words)
 
 
+def program_caption_style(
+    project: EpisodeProject,
+    aspect: AspectRatio,
+    width: int | None = None,
+    height: int | None = None,
+    *,
+    highlight_active_word: bool = False,
+) -> CaptionStyle:
+    """How the program's captions look at *aspect*."""
+    cfg = project.timeline.program.captions
+    style = default_caption_style(
+        aspect, width, height, highlight_active_word=highlight_active_word
+    )
+    return replace(style, name=cfg.style_id or style.name, max_lines=cfg.max_lines)
+
+
+def _styled_cues(words: Sequence[CaptionWord], style: CaptionStyle) -> tuple[CaptionCue, ...]:
+    return build_caption_cues(
+        words,
+        config=CaptionChunkConfig(
+            max_chars_per_line=style.max_chars_per_line, max_lines=style.max_lines
+        ),
+    )
+
+
+def program_caption_cues(project: EpisodeProject, style: CaptionStyle) -> tuple[CaptionCue, ...]:
+    """The cues an export of the program burns in with *style*."""
+    return _styled_cues(_timeline_caption_words(project), style)
+
+
 def render_project_captions(
     ws: ProjectWorkspace,
     *,
@@ -341,8 +375,12 @@ def render_project_captions(
     width: int | None = None,
     height: int | None = None,
     highlight_active_word: bool = False,
+    keep_clear: Sequence[KeepClear] = (),
 ) -> RenderedCaptionsResult:
-    """Render kept transcript words through the episode timeline into ASS, SRT, or WebVTT."""
+    """Render kept transcript words through the episode timeline into ASS, SRT, or WebVTT.
+
+    An ASS script lifts the captions over the rows in *keep_clear*.
+    """
     _require_video(ws.project)
     if fmt not in ("ass", "srt", "vtt"):
         raise _refuse(f"unsupported caption format {fmt!r}; expected 'ass', 'srt', or 'vtt'")
@@ -350,22 +388,13 @@ def render_project_captions(
         raise _refuse("aspect must be a string.", code="invalid_aspect_ratio")
     if not isinstance(highlight_active_word, bool):
         raise _refuse("highlight_active_word must be a bool.")
-    style = default_caption_style(
-        aspect, width, height, highlight_active_word=highlight_active_word
+    style = program_caption_style(
+        ws.project, aspect, width, height, highlight_active_word=highlight_active_word
     )
-    cfg = ws.project.timeline.program.captions
-    if cfg.style_id:
-        style = replace(style, name=cfg.style_id)
-    style = replace(style, max_lines=cfg.max_lines)
     words = _timeline_caption_words(ws.project)
-    cues = build_caption_cues(
-        words,
-        config=CaptionChunkConfig(
-            max_chars_per_line=style.max_chars_per_line, max_lines=cfg.max_lines
-        ),
-    )
+    cues = _styled_cues(words, style)
     if fmt == "ass":
-        text = render_ass(cues, style)
+        text = render_ass(cues, style, margins=raised_margins(cues, style, keep_clear))
     elif fmt == "srt":
         text = render_srt(cues)
     else:

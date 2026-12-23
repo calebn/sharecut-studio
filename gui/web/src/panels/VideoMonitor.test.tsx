@@ -42,6 +42,10 @@ vi.mock("../api", async (importOriginal) => ({
   fetchVideoCameras: vi.fn(),
   fetchCameraTimelines: async () => ({ cameras: {}, picture: [] }),
   fetchVideoManifest: vi.fn(),
+  drawCaptionPicture: async () => new Blob(["png"]),
+  fetchCaptionCues: async () => [
+    { start_sec: 0, end_sec: 9, lines: ["Hello there"], margin_v: 0 },
+  ],
   fetchVideoOverlays: vi.fn(),
   fetchVideoStill: vi.fn(),
 }));
@@ -678,5 +682,27 @@ describe("VideoMonitor", () => {
     );
 
     await expectNoA11yViolations(container);
+  });
+
+  it("shows the show's captions and hides them with the overlays", async () => {
+    URL.createObjectURL = () => "blob:caption";
+    URL.revokeObjectURL = () => undefined;
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [videoCamera()],
+    });
+    vi.mocked(fetchVideoManifest).mockResolvedValue(videoManifest());
+    vi.mocked(fetchVideoOverlays).mockResolvedValue({
+      visible: true,
+      overlays: [],
+    });
+    showEpisode(PROJECT_PATH, {
+      captions: { enabled: true, style_id: null, max_lines: 2 },
+    });
+    const user = userEvent.setup();
+    renderMonitor(true);
+    await screen.findByRole("img", { name: "Hello there" });
+    await user.click(screen.getByRole("button", { name: "Overlays" }));
+    expect(screen.queryByRole("img", { name: "Hello there" })).toBeNull();
   });
 });

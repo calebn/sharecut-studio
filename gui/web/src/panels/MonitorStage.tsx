@@ -5,6 +5,7 @@ import type { CompositorSlotPlan } from "../video/compositorLayout";
 import { slotPlaceVars } from "../video/monitorFrame";
 import type { MonitorOverlayPreviewBundle } from "../video/monitorOverlays";
 import { MonitorCameraSlots } from "./MonitorCameraSlots";
+import { MonitorCaptions } from "./MonitorCaptions";
 import { ConnectedVideoMonitorOverlayLayers } from "./VideoMonitorOverlayLayers";
 
 const SLATE_LABELS: Record<string, string> = {
@@ -44,12 +45,15 @@ function SlateSlot({
 export function MonitorStage({
   model,
   overlays,
+  captionsPath,
   playheadSec,
   children,
 }: {
   readonly model: VideoMonitorModel;
   readonly overlays: MonitorOverlayPreviewBundle | null;
-  /** Fixes the overlays to one moment, where the playhead does not lead. */
+  /** The episode whose captions to show, `null` for none. */
+  readonly captionsPath: string | null;
+  /** Fixes the overlays and captions to one moment, where the playhead does not lead. */
   readonly playheadSec?: number;
   /** What to write over each camera. */
   readonly children: ComponentProps<typeof MonitorCameraSlots>["children"];
@@ -80,6 +84,13 @@ export function MonitorStage({
             bundle={overlays}
             aspectRatio={model.aspectRatio}
             explicitPlayheadSec={playheadSec}
+          />
+        ) : null}
+        {captionsPath !== null ? (
+          <MonitorCaptions
+            projectPath={captionsPath}
+            aspect={model.aspectRatio}
+            playheadSec={playheadSec}
           />
         ) : null}
       </div>

@@ -62,7 +62,11 @@ function EditPictureHost({ projectPath }: { readonly projectPath: string }) {
   return (
     <section className="edit-picture" aria-label="Picture">
       {visible ? (
-        <MonitorStage model={model} overlays={overlays}>
+        <MonitorStage
+          model={model}
+          overlays={overlays}
+          captionsPath={project?.video?.captions.enabled ? projectPath : null}
+        >
           {noLabels}
         </MonitorStage>
       ) : null}
