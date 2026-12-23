@@ -1,7 +1,11 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { RecordIceServersPayload } from "../api/sharesRecord";
-import { HOST_ICE_RETRY_MS, useHostRoomIce } from "./useHostRoomIce";
+import {
+  HOST_ICE_RETRIES,
+  HOST_ICE_RETRY_MS,
+  useHostRoomIce,
+} from "./useHostRoomIce";
 
 const load = vi.hoisted(() =>
   vi.fn<
@@ -95,4 +99,28 @@ it("needs nothing without an open room, and forgets the last room's answer", asy
   load.mockReturnValueOnce(new Promise(() => undefined));
   rerender({ session: "room2" });
   expect(result.current).toMatchObject({ ready: false, liveMedia: "mesh" });
+});
+
+it("counts its retries afresh when the room opens again", async () => {
+  load.mockResolvedValue(answer(null, false));
+  const { rerender } = renderHook(
+    ({ session }: { session: string | null }) =>
+      useHostRoomIce("/ep.sharecut", session),
+    { initialProps: { session: "room" as string | null } },
+  );
+  for (let i = 0; i < 20; i += 1) {
+    await settle();
+    await act(async () => {
+      vi.advanceTimersByTime(HOST_ICE_RETRY_MS);
+    });
+  }
+  expect(load).toHaveBeenCalledTimes(HOST_ICE_RETRIES + 1);
+  rerender({ session: null });
+  rerender({ session: "room" });
+  await settle();
+  await act(async () => {
+    vi.advanceTimersByTime(HOST_ICE_RETRY_MS);
+  });
+  await settle();
+  expect(load).toHaveBeenCalledTimes(HOST_ICE_RETRIES + 3);
 });
