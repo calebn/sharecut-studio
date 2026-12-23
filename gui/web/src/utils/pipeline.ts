@@ -19,7 +19,6 @@ export function isPipelineKindJob(
   return (job?.kind ?? "pipeline") === "pipeline";
 }
 
-/** Single-flight slot jobs (pipeline / bounce / export / render_preview / analyze / split_speakers / debleed). */
 export function isPipelineSlotJob(
   job: Pick<PipelineJobSnapshot, "kind"> | null | undefined,
 ): boolean {

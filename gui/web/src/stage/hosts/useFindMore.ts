@@ -38,14 +38,21 @@ import {
 
 /** Find more: reruns suggestion finding with the saved How tight, and reports the job. */
 export function useFindMore(enabled: boolean) {
-  const { project, projectPath, pipelineJob, activityJob, setPipelineJob } =
-    useDaw((s) => ({
-      project: s.project,
-      projectPath: s.projectPath,
-      pipelineJob: s.pipelineJob,
-      activityJob: s.activityJob,
-      setPipelineJob: s.setPipelineJob,
-    }));
+  const {
+    project,
+    projectPath,
+    pipelineJob,
+    activityJob,
+    debleedJob,
+    setPipelineJob,
+  } = useDaw((s) => ({
+    project: s.project,
+    projectPath: s.projectPath,
+    pipelineJob: s.pipelineJob,
+    activityJob: s.activityJob,
+    debleedJob: s.debleedJob,
+    setPipelineJob: s.setPipelineJob,
+  }));
   const { run, setRun, needs, stopFor, fresh } = useFindMoreFlow();
   const { cfg, loadError, fetchFresh } = usePipelineWorkingSet(
     projectPath,
@@ -126,7 +133,9 @@ export function useFindMore(enabled: boolean) {
     }
   };
 
-  const holder = [activityJob, pipelineJob].find(isPipelineSlotBusy);
+  const holder = [activityJob, pipelineJob, debleedJob].find(
+    isPipelineSlotBusy,
+  );
   const mine = run?.path === projectPath ? run : null;
   const error =
     mine?.error ??

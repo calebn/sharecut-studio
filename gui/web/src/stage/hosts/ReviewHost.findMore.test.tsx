@@ -95,6 +95,7 @@ function mount(pending = [hit], guestMode: string | null = null) {
     guestMode,
     pipelineJob: null,
     activityJob: null,
+    debleedJob: null,
   });
   return renderWithLanding(
     <FindMoreFlowProvider>
@@ -219,6 +220,19 @@ describe("Find more in the Review host", () => {
       ).toBeNull();
     },
   );
+
+  it("stays off while the bleed removal runs behind another job", async () => {
+    mount([]);
+    await waitFor(async () => expect(await button()).toBeEnabled());
+    act(() => {
+      const store = useDawStore.getState();
+      store.setActivityJob(job({ id: "a1", kind: "agent" }));
+      store.setDebleedJob(job({ id: "d", kind: "debleed" }));
+    });
+    expect(await button()).toHaveAccessibleDescription(
+      "Find more is off until the bleed removal job ends.",
+    );
+  });
 
   it("shows another running pipeline job as the top Job row with its percent", async () => {
     mount([]);

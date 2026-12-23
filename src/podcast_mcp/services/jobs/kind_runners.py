@@ -1,5 +1,3 @@
-"""Job kinds that open their own project, dispatched before the manager opens one."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping

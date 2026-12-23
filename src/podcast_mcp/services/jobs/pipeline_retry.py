@@ -1,5 +1,3 @@
-"""Whether a run that stopped for a model can still resume when its retry is admitted."""
-
 from __future__ import annotations
 
 from pathlib import Path

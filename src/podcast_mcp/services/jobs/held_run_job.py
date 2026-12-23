@@ -1,5 +1,3 @@
-"""The Studio job for an approved held de-bleed: prepare unlocked, then replay the approval."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -81,7 +79,6 @@ def run_held_job(job: Job, reporter: JobProgressReporter) -> tuple[str, dict[str
 def _prepare_and_commit(
     job: Job, reporter: JobProgressReporter
 ) -> tuple[str, dict[str, Any] | None]:
-    """Prepare with no lock held, then commit; prepare once more if only reconcile moved."""
     from podcast_mcp.services.document_sync import (
         DocumentSyncService,
         nothing_to_run_reason,
@@ -127,7 +124,6 @@ def _prepare_and_commit(
 
 
 def _done_message(svc: DocumentSyncService, cfg: HeldRunConfig) -> str:
-    """What the job reports, without claiming removed bleed when only a switch changed."""
     if not cfg.payload.get("enabled", True):
         return "Turned off bleed removal"
     command_type = cast(DebleedCommand, cfg.command_type)
@@ -139,7 +135,6 @@ def _done_message(svc: DocumentSyncService, cfg: HeldRunConfig) -> str:
 def _approve(
     svc: DocumentSyncService, cfg: HeldRunConfig, attempt: str, cancel_check: Callable[[], bool]
 ) -> Mapping[str, Any]:
-    """Replay the approval, with every last check made under the locks the commit holds."""
     from podcast_mcp.services.document_sync import (
         DocumentCommand,
         command_context_for_role,

@@ -393,11 +393,6 @@ it("says a slot-busy refusal in words that stay true after the other job ends", 
   expect(card().textContent).toContain(
     "This did not start because a job was still running. Approve again when that job ends.",
   );
-});
-
-it("says a single refused Approve as its reason alone", async () => {
-  await open({ code: "job_slot_busy", reason: "raw server words" });
-  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
   expect(toast()).toBe(
     "This did not start because a job was still running. Approve again when that job ends.",
   );
