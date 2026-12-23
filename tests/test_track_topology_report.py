@@ -316,7 +316,7 @@ def test_reports_run_one_at_a_time_and_share_the_answer(
         nonlocal running, most
         running += 1
         most = max(most, running)
-        time.sleep(0.02)  # room for another report to overlap
+        time.sleep(0.02)
         try:
             return real(*args, **kwargs)
         finally:
