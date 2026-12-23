@@ -10,12 +10,12 @@ export function useScrolls(
   const measure = () => {
     const element = ref.current;
     if (!element) return;
-    // A focused box keeps its stop until focus leaves, so Tab still runs through a modal trap.
-    setScrolls(
+    const overflows =
       element.scrollHeight > element.clientHeight + 1 ||
-        element.scrollWidth > element.clientWidth + 1 ||
-        element === element.ownerDocument.activeElement,
-    );
+      element.scrollWidth > element.clientWidth + 1;
+    const keepsStopWhileFocused =
+      element === element.ownerDocument.activeElement;
+    setScrolls(overflows || keepsStopWhileFocused);
   };
   useLayoutEffect(() => {
     if (active) measure();
