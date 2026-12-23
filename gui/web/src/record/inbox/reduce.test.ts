@@ -158,6 +158,15 @@ describe("reduce", () => {
     const told = { ...reply(uploading()), reply: presigned(ending) };
     expect(reduce(changed, told).ended).toEqual(ending);
   });
+
+  it("keeps a changed file marked when a later state drops the ending", () => {
+    const changed = reduce(fresh, { type: "source_changed", atMs: 1 });
+    const told = {
+      ...reply({ kind: "staged" }),
+      reply: presigned(no("revoked", "link"), { kind: "staged" }),
+    };
+    expect(reduce(changed, told).ended).toBe("source_changed");
+  });
 });
 
 function no(

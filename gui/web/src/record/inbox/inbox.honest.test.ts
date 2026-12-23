@@ -444,6 +444,44 @@ describe("a run that was refused while other parts were still out", () => {
   });
 });
 
+describe("a stuck refusal that arrives before a lasting one", () => {
+  it("still resumes by itself once the link is renewed", async () => {
+    const r = rig();
+    await seedKeeper(r.sink, { pcmLength: PCM_PART_BYTES * 3 });
+    const presign = r.broker.presign.bind(r.broker);
+    const held: (() => void)[] = [];
+    let holding = true;
+    r.broker.presign = async (...args) => {
+      if (holding && held.length === 1) {
+        r.broker.presignRefusal = "part_invalid";
+      }
+      if (holding && held.length === 2) {
+        r.broker.presignRefusal = null;
+        r.broker.expire(LINK.capabilityId);
+      }
+      const reply = await presign(...args);
+      if (holding) await new Promise<void>((resolve) => held.push(resolve));
+      return reply;
+    };
+    const inbox = r.client();
+    await openAndAccept(inbox);
+    await inbox.start();
+    await r.pause();
+    expect(held).toHaveLength(3);
+    holding = false;
+    for (const at of [1, 2, 0]) {
+      held[at]?.();
+      await r.pause();
+    }
+    await r.settle();
+    expect(item(inbox).receipt.hint).toBe(HINT_RENEW_LINK);
+
+    r.broker.renew(LINK.capabilityId);
+    await r.run(60 * MINUTE);
+    expect(view(r)).toEqual({ kind: "staged" });
+  });
+});
+
 describe("two refusals of calls that were out together", () => {
   /** What the row reads now, and once the broker is lost and the page reloaded. */
   const readsExpired = async (r: Rig, inbox: ReturnType<Rig["client"]>) => {
