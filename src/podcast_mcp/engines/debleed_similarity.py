@@ -28,7 +28,14 @@ from podcast_mcp.engines.debleed_envelope import (
     PairBleedCoupling,
     smooth_attack_release,
 )
-from podcast_mcp.engines.debleed_pair_frames import NUM_GUARD, PairFrames, pair_frames
+from podcast_mcp.engines.debleed_pair_frames import (
+    NUM_GUARD,
+    BlockFrames,
+    FrameGrid,
+    PairFrames,
+    SharedFrames,
+    pair_frames,
+)
 from podcast_mcp.engines.debleed_samples import (
     FRAME_CHUNK,
     Samples,
@@ -512,6 +519,7 @@ def compute_pair_similarity(
     hop_sec: float = DEFAULT_HOP_SEC,
     win_sec: float = DEFAULT_WIN_SEC,
     direction: PairDirectionAssessment | None = None,
+    shared: SharedFrames | None = None,
 ) -> PairSimilarityProfile:
     """Compute gain-invariant sub-band similarity and directionality for ``(victim, peer)``.
 
@@ -524,9 +532,9 @@ def compute_pair_similarity(
         victim_profile,
         peer_profile,
         lag_ms=lag_ms,
-        hop_sec=hop_sec,
-        win_sec=win_sec,
+        grid=FrameGrid(hop_sec, win_sec),
         keep_bands=True,
+        shared=shared,
     )
     v_band, p_band = frames.v_band, frames.p_band
     assert v_band is not None and p_band is not None
@@ -596,6 +604,7 @@ def resolve_block_evidence(
     absent from the result must not be attenuated.
     """
     out: dict[Pair, PairEvidence] = {}
+    frames = BlockFrames(tracks, sample_rate, profiles, FrameGrid(hop_sec, win_sec))
     for victim_id in tracks:
         for peer_id in tracks:
             if victim_id == peer_id:
@@ -609,16 +618,18 @@ def resolve_block_evidence(
             given = directions.get(pair) if directions is not None else None
             if given is not None and not given.allow_bleed:
                 continue
+            lag_ms = coupling.lag_ms if coupling.lag_ms is not None else 0.0
             sim = compute_pair_similarity(
                 tracks[victim_id],
                 tracks[peer_id],
                 sample_rate,
                 profiles[victim_id],
                 profiles[peer_id],
-                lag_ms=coupling.lag_ms if coupling.lag_ms is not None else 0.0,
+                lag_ms=lag_ms,
                 hop_sec=hop_sec,
                 win_sec=win_sec,
                 direction=given,
+                shared=frames.pair(victim_id, peer_id, lag_ms),
             )
             if sim.direction.allow_bleed:
                 out[pair] = PairEvidence(
@@ -666,8 +677,7 @@ def resolve_pair_directions(
                 profiles[victim_id],
                 profiles[peer_id],
                 lag_ms=lag_ms,
-                hop_sec=DEFAULT_HOP_SEC,
-                win_sec=DEFAULT_WIN_SEC,
+                grid=FrameGrid(DEFAULT_HOP_SEC, DEFAULT_WIN_SEC),
                 keep_bands=False,
             )
             out[(victim_id, peer_id)] = _direction(
