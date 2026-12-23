@@ -181,7 +181,6 @@ if TYPE_CHECKING:
         parse_mode,
         parse_target,
         plan_storage,
-        read_status,
         remove_profile,
         set_mode,
         status_of,
@@ -200,6 +199,11 @@ if TYPE_CHECKING:
         RestoreResult,
         announcing_restores,
         restore_local,
+    )
+    from podcast_mcp.services.media.storage_summary import (
+        StorageFiles,
+        StorageReport,
+        read_status,
     )
     from podcast_mcp.services.media.storage_sync import (
         StorageSyncError,
@@ -520,7 +524,9 @@ __all__ = [
     "StagedMediaItem",
     "StaleWaveformKeyError",
     "StillExtractResult",
+    "StorageFiles",
     "StorageModeError",
+    "StorageReport",
     "StorageStatus",
     "StorageSyncError",
     "StreamedDownloadServiceResult",

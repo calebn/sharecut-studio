@@ -1,0 +1,245 @@
+"""What a project's originals are doing: ``podcast storage status`` and ``storage_status_tool``.
+
+Built from the project file, the sync ledger and one ``stat`` per file. Nothing is hashed and no
+bucket is called, so a same-size edit of a copied file is not seen here; ``sync`` and
+``release-local`` both hash, so they catch it.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+
+from typing_extensions import TypedDict
+
+from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, StorageTarget
+from podcast_mcp.models.timeline import SourceRecording
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.storage_modes import StorageStatus, StorageStatusWire, status_of
+from podcast_mcp.services.media.storage_profiles import ByoProfileStore
+from podcast_mcp.services.media.storage_record import released_paths
+from podcast_mcp.services.media.storage_release import linked_in_place
+from podcast_mcp.services.media.storage_sync import (
+    LedgerEntry,
+    SyncState,
+    ledger_path,
+    read_ledger,
+)
+from podcast_mcp.util.workspace_paths import resolve_under_workspace
+
+
+class FileState(StrEnum):
+    """Where one audio original stands. Each original has exactly one."""
+
+    HERE = "here"
+    COPIED = "copied"
+    CHANGED = "changed"
+    FAILED = "failed"
+    CLOUD_ONLY = "cloud_only"
+    MISSING = "missing"
+    OUTSIDE = "outside"
+
+
+class FileTally(TypedDict):
+    count: int
+    bytes: int
+
+
+class StorageFiles(TypedDict):
+    here: FileTally
+    copied: FileTally
+    changed: FileTally
+    failed: FileTally
+    cloud_only: FileTally
+    missing: FileTally
+    outside: FileTally
+    video: FileTally
+    freeable_bytes: int
+    last_checked_at: str | None
+
+
+class StorageReportWire(StorageStatusWire):
+    files: StorageFiles
+
+
+@dataclass(frozen=True, kw_only=True)
+class StorageReport(StorageStatus):
+    files: StorageFiles
+
+    def wire(self) -> StorageReportWire:
+        return {**super().wire(), "files": self.files}
+
+
+@dataclass(frozen=True)
+class _Bucket:
+    profile: str | None
+    bucket_id: str | None
+
+
+@dataclass(frozen=True)
+class _Original:
+    state: FileState
+    size: int
+    freeable: bool = False
+    checked_at: str | None = None
+
+
+def _bucket_of(storage: ProjectStorage | None, profiles: ByoProfileStore) -> _Bucket:
+    if (
+        storage is None
+        or storage.mode is ProjectStorageMode.LOCAL
+        or storage.target is not StorageTarget.BYO
+    ):
+        return _Bucket(None, None)
+    profile = profiles.get(storage.byo_profile or "")
+    return _Bucket(storage.byo_profile, None if profile is None else profile.location.bucket_id())
+
+
+def _size_of(path: Path) -> int | None:
+    try:
+        return os.stat(path).st_size
+    except OSError:
+        return None
+
+
+def _recorded_size(sources: Sequence[SourceRecording], entry: LedgerEntry | None) -> int:
+    for source in sources:
+        storage = source.storage
+        if storage is None:
+            continue
+        if storage.remote is not None:
+            return storage.remote.size_bytes
+        if storage.size_bytes is not None:
+            return storage.size_bytes
+    return (entry.size_bytes if entry is not None else None) or 0
+
+
+def _absent(
+    sources: Sequence[SourceRecording], entry: LedgerEntry | None, freed: bool, bucket: _Bucket
+) -> _Original:
+    stored = (
+        entry is not None
+        and entry.state is SyncState.STORED
+        and (bucket.profile is None or entry.profile == bucket.profile)
+        and (bucket.bucket_id is None or entry.bucket_id in (None, bucket.bucket_id))
+    )
+    state = FileState.CLOUD_ONLY if freed or stored else FileState.MISSING
+    return _Original(state, _recorded_size(sources, entry))
+
+
+def _present(
+    size: int, entry: LedgerEntry | None, bucket: _Bucket, *, deletable: bool
+) -> _Original:
+    if (
+        entry is None
+        or bucket.bucket_id is None
+        or (entry.profile, entry.bucket_id) != (bucket.profile, bucket.bucket_id)
+    ):
+        return _Original(FileState.HERE, size)
+    if entry.state is SyncState.FAILED:
+        return _Original(FileState.FAILED, size)
+    if entry.state is not SyncState.STORED:
+        return _Original(FileState.HERE, size)
+    if entry.size_bytes != size:
+        return _Original(FileState.CHANGED, size)
+    return _Original(FileState.COPIED, size, freeable=deletable, checked_at=entry.verified_at)
+
+
+def _original(
+    project: EpisodeProject,
+    path: str,
+    sources: Sequence[SourceRecording],
+    entry: LedgerEntry | None,
+    freed: bool,
+    bucket: _Bucket,
+) -> _Original:
+    try:
+        local = resolve_under_workspace(project, path)
+    except ValueError:
+        return _Original(FileState.OUTSIDE, _size_of(project.workspace_path() / path) or 0)
+    size = _size_of(local)
+    if size is None:
+        return _absent(sources, entry, freed, bucket)
+    kept_in_place = any(s.storage is not None and s.storage.mode == "reference" for s in sources)
+    deletable = not kept_in_place and not linked_in_place(project.workspace_path(), path, local)
+    return _present(size, entry, bucket, deletable=deletable)
+
+
+def summarize_files(
+    project: EpisodeProject, profiles: ByoProfileStore, *, can_free: bool
+) -> tuple[StorageFiles, list[str]]:
+    """Every audio original in one state, video counted apart, and the ledger's warnings."""
+    entries, warnings = read_ledger(ledger_path(project))
+    bucket = _bucket_of(project.storage, profiles)
+    freed = released_paths(project)
+    grouped: dict[str, list[SourceRecording]] = {}
+    for source in project.sources:
+        grouped.setdefault(source.path, []).append(source)
+    originals: list[_Original] = []
+    video: list[int] = []
+    for path, sources in grouped.items():
+        if any(s.video is not None for s in sources):
+            video.append(_size_of(project.workspace_path() / path) or 0)
+            continue
+        originals.append(
+            _original(project, path, sources, entries.get(path), path in freed, bucket)
+        )
+
+    def tally(state: FileState) -> FileTally:
+        sizes = [o.size for o in originals if o.state is state]
+        return {"count": len(sizes), "bytes": sum(sizes)}
+
+    files: StorageFiles = {
+        "here": tally(FileState.HERE),
+        "copied": tally(FileState.COPIED),
+        "changed": tally(FileState.CHANGED),
+        "failed": tally(FileState.FAILED),
+        "cloud_only": tally(FileState.CLOUD_ONLY),
+        "missing": tally(FileState.MISSING),
+        "outside": tally(FileState.OUTSIDE),
+        "video": {"count": len(video), "bytes": sum(video)},
+        "freeable_bytes": sum(o.size for o in originals if o.freeable) if can_free else 0,
+        "last_checked_at": max((o.checked_at for o in originals if o.checked_at), default=None),
+    }
+    return files, warnings
+
+
+def read_status(
+    project_path: str,
+    *,
+    profiles: ByoProfileStore | None = None,
+    features: Collection[str] | None = None,
+) -> StorageReport:
+    store = profiles or ByoProfileStore()
+    project = ProjectWorkspace.open(project_path, adopt=False).project
+    status = status_of(project.storage, profiles=store, features=features)
+    files, warnings = summarize_files(
+        project,
+        store,
+        can_free=status.effective_mode != ProjectStorageMode.LOCAL.value,
+    )
+    return StorageReport(
+        stored_mode=status.stored_mode,
+        effective_mode=status.effective_mode,
+        target=status.target,
+        byo_profile=status.byo_profile,
+        workspace_id=status.workspace_id,
+        warnings=[*status.warnings, *warnings],
+        reason=status.reason,
+        files=files,
+    )
+
+
+__all__ = [
+    "FileState",
+    "FileTally",
+    "StorageFiles",
+    "StorageReport",
+    "StorageReportWire",
+    "read_status",
+    "summarize_files",
+]
