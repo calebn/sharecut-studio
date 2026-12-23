@@ -277,6 +277,53 @@ describe("refusals", () => {
     expect(item(inbox).receipt.text).toBe(COPY_WAITING_PICKUP);
   });
 
+  it("starts a pause at one minute, however long the outage before it", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    r.broker.entitlement = { reason: "not_paid", capacity_bytes: 0 };
+    r.broker.offline = true;
+    await started(r);
+    await r.run(20 * 60_000);
+    r.broker.offline = false;
+    const before = calls(r, "intent");
+    /* Until the first intent is refused, which an outage delays by a minute. */
+    for (let s = 0; s < 120 && calls(r, "intent") === before; s += 1) {
+      await r.run(1000);
+    }
+    expect(calls(r, "intent")).toBe(before + 1);
+    for (const wait of [60_000, 120_000, 240_000]) {
+      const sent = calls(r, "intent");
+      await r.run(wait - 2000);
+      expect(calls(r, "intent")).toBe(sent);
+      await r.run(2000);
+      expect(calls(r, "intent")).toBe(sent + 1);
+    }
+  });
+
+  it("does not complete a take withdrawn while its manifest was on the way", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    const inbox = r.client();
+    const put = r.broker.put.bind(r.broker);
+    r.broker.put = async (url, body) => {
+      const result = await put(url, body);
+      /* Written only, as by a tab this one has not heard from yet. */
+      if (calls(r, "put") === 2) {
+        await inbox.store.withdraw(
+          `${SESSION}/${PARTICIPANT}`,
+          0,
+          r.clock.now(),
+        );
+      }
+      return result;
+    };
+    await openAndAccept(inbox);
+    await inbox.start();
+    await r.settle();
+    expect(calls(r, "put")).toBe(2);
+    expect(calls(r, "complete")).toBe(0);
+  });
+
   it("sends a stuck upload again only when asked", async () => {
     const r = rig();
     await seedKeeper(r.sink);

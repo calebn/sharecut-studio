@@ -227,10 +227,12 @@ export function receiptFor(
   const present = localCopy === "present";
   const offersRetry =
     RETRIABLE.has(shown) && present && nextAttempt.kind === "grant";
+  /* Held back only by the silence: the upload is still closed, not waiting. */
+  const keptForLater = present && nextAttempt.kind === "unreachable";
   let text = words;
   if (shown === "expired" && !present) text = COPY_EXPIRED;
   else if (localCopy === "absent") text = ABSENT_TEXT[shown] ?? words;
-  if (offersRetry && NOT_DELIVERED_ON_RETRY.has(shown)) {
+  if ((offersRetry || keptForLater) && NOT_DELIVERED_ON_RETRY.has(shown)) {
     text = COPY_NOT_DELIVERED;
   }
   return {

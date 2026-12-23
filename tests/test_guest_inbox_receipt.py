@@ -582,7 +582,8 @@ def test_an_unreachable_broker_never_hides_a_state_past_uploading(local: LocalCo
 @pytest.mark.parametrize("state", [Closed("abandoned"), Closed("damaged", "bad_digest")])
 def test_an_unreachable_broker_offers_no_send_again(state: InboxState) -> None:
     shown = _shown(Unreachable(), "present", _next(), state)
-    assert shown.text == _own(state, "present", Refused("capacity")).text
+    assert shown.text == _own(state, "present", _next()).text
+    assert shown.text != COPY_WAITING_HOST
     assert not shown.offers_retry
     assert shown.hint == HINT_UNREACHABLE_KEEP
 
@@ -598,6 +599,9 @@ def test_an_offered_retry_never_blames_the_host_being_offline(cause: ReceiptCaus
     offered = receipt_for(cause, "present", _next())
     assert offered.text == COPY_NOT_DELIVERED
     assert offered.hint == HINT_SEND_AGAIN
+    silent = receipt_for(cause, "present", Unreachable())
+    assert silent.text == COPY_NOT_DELIVERED
+    assert silent.hint == HINT_UNREACHABLE_KEEP
     held = receipt_for(cause, "present", Refused("capacity"))
     assert held.text == COPY_WAITING_HOST
 
