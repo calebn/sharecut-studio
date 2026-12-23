@@ -3,6 +3,7 @@ import { loadProjectTopology, type TrackTopologyReport } from "../../api";
 import { isShareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import type { TrackView } from "../../types/project";
+import { withAbortTimeout } from "../../utils/abortTimeout";
 import { listenerSet } from "../../waveform/listenerSet";
 import { buildTopologyCards, type TopologyCardModel } from "./topologyModel";
 
@@ -17,38 +18,62 @@ function dialogueMediaKey(tracks: readonly TrackView[]): string {
     .join("|");
 }
 
+type DawState = ReturnType<typeof useDawStore.getState>;
+
+function topologyKey({ projectPath, project, pipelineJob }: DawState): string {
+  const tracks = project?.tracks ?? [];
+  const dialogueCount = tracks.filter(
+    (track) => (track.role ?? "dialogue") === "dialogue",
+  ).length;
+  if (!projectPath || isShareProjectKey(projectPath) || dialogueCount < 2)
+    return "";
+  const done =
+    pipelineJob?.status === "ok" || pipelineJob?.status === "error"
+      ? `${pipelineJob.id}:${pipelineJob.status}`
+      : "";
+  return `${projectPath}#${dialogueMediaKey(tracks)}#${project?.history?.head_id ?? ""}#${done}`;
+}
+
 // The last report, kept while Prepare is closed. The server cannot stop a report it has
-// started, so this page has one request out at a time and never aborts it: a change that
-// arrives meanwhile is asked for once, after the answer (#6632).
-type Ask = { projectPath: string; key: string };
-type Entry = Ask & { report: TrackTopologyReport | null };
-let entry: Entry = { projectPath: "", key: "", report: null };
-let wanted: Ask | null = null;
+// started, so this page has one request out at a time: a change that arrives meanwhile is
+// asked for after the answer, while Prepare is open (#6632).
+type Held = {
+  projectPath: string;
+  key: string;
+  report: TrackTopologyReport | null;
+};
+let held: Held = { projectPath: "", key: "", report: null };
+let prepareOpen = false;
 let asking = false;
 const changes = listenerSet();
+const getHeld = () => held;
 
-function commit(next: Entry): void {
-  entry = next;
-  changes.emit();
-}
-
-function answers(held: Entry, ask: Ask): boolean {
-  return held.projectPath === ask.projectPath && held.key === ask.key;
-}
+const REPORT_TIMEOUT_MS = 600_000;
 
 async function askUntilCurrent(): Promise<void> {
   if (asking) return;
   asking = true;
-  while (wanted && !answers(entry, wanted)) {
-    const ask = wanted;
-    const report = await loadProjectTopology(ask.projectPath).catch(() => null);
-    if (!report && wanted === ask) wanted = null;
-    commit({ ...ask, key: report ? ask.key : "", report });
+  while (prepareOpen) {
+    const state = useDawStore.getState();
+    const projectPath = state.projectPath;
+    const key = topologyKey(state);
+    if (!key || key === held.key) break;
+    let changed = false;
+    const unsubscribe = useDawStore.subscribe((now) => {
+      changed ||= topologyKey(now) !== key;
+    });
+    const report = await withAbortTimeout(
+      REPORT_TIMEOUT_MS,
+      "The server didn't answer.",
+      (signal) => loadProjectTopology(projectPath, { signal }),
+    ).catch(() => null);
+    unsubscribe();
+    held = { projectPath, key: report && !changed ? key : "", report };
+    changes.emit();
+    if (!report && !changed) break;
   }
   asking = false;
 }
-
-const getSnapshot = () => entry;
 
 /**
  * Host-only: load dialogue track topology for Prepare when at least two
@@ -57,37 +82,23 @@ const getSnapshot = () => entry;
  */
 export function useProjectTopology(): readonly TopologyCardModel[] {
   const projectPath = useDawStore((s) => s.projectPath);
-  const project = useDawStore((s) => s.project);
-  const job = useDawStore((s) => s.pipelineJob);
-  const tracks = project?.tracks ?? [];
-  const dialogueCount = tracks.filter(
-    (track) => (track.role ?? "dialogue") === "dialogue",
-  ).length;
-  const mediaKey = dialogueMediaKey(tracks);
-  const historyHead = project?.history?.head_id ?? "";
-  const jobDoneKey =
-    job && (job.status === "ok" || job.status === "error")
-      ? `${job.id}:${job.status}`
-      : "";
-
-  const active =
-    Boolean(projectPath) &&
-    !isShareProjectKey(projectPath) &&
-    dialogueCount >= 2;
-  const key = `${mediaKey}#${historyHead}#${jobDoneKey}`;
+  const tracks = useDawStore((s) => s.project?.tracks);
+  const key = useDawStore(topologyKey);
 
   useEffect(() => {
-    if (!active) return;
-    wanted = { projectPath, key };
+    if (!key) return;
+    prepareOpen = true;
     void askUntilCurrent();
-  }, [active, projectPath, key]);
+    return () => {
+      prepareOpen = false;
+    };
+  }, [key]);
 
-  const held = useSyncExternalStore(changes.subscribe, getSnapshot);
-  const report =
-    active && held.projectPath === projectPath ? held.report : null;
+  const last = useSyncExternalStore(changes.subscribe, getHeld);
+  const report = key && last.projectPath === projectPath ? last.report : null;
 
   return useMemo(
-    () => buildTopologyCards(report, project?.tracks ?? []),
-    [report, project?.tracks],
+    () => buildTopologyCards(report, tracks ?? []),
+    [report, tracks],
   );
 }
