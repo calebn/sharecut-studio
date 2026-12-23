@@ -18,18 +18,20 @@ export function JobProgressRow({
   cancellingCopy,
   onCancelFailed,
   stopLabel = "Cancel",
+  startingCopy = "Starting export…",
 }: {
   readonly title: string;
   readonly job: PipelineJobSnapshot | null;
   readonly cancellingCopy: string;
   readonly onCancelFailed: (message: string) => void;
   readonly stopLabel?: string;
+  readonly startingCopy?: string;
 }) {
   const [stopping, setStopping] = useState<string>();
   const now = useNowSec(true);
   const cancelling = job !== null && stopping === job.id;
   const detail = [
-    cancelling ? cancellingCopy : (job?.message ?? "Starting export…"),
+    cancelling ? cancellingCopy : (job?.message ?? startingCopy),
     pipelineUnitsLabel(job),
     job && `Elapsed ${formatTimeShort(job.elapsed_sec)}`,
     staleUpdateLabel(job?.last_progress_at, now),

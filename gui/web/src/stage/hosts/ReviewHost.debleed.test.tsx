@@ -164,6 +164,16 @@ it("shows progress and Stop on a running item and refuses Reject", async () => {
   expect(button("Stop")).toHaveAccessibleDescription("Already stopping.");
 });
 
+it.each(["Remove bleed", "Turn off bleed removal"])(
+  "never calls a running %s job an export before its first message",
+  async (label) => {
+    await open();
+    await setJob(job({ label, message: null }));
+    expect(card().textContent).toContain("Elapsed");
+    expect(card().textContent).not.toMatch(/export/i);
+  },
+);
+
 it.each([
   ["cancelled", null, null, "Bleed removal stopped. Approve again to redo it."],
   [
