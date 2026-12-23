@@ -137,12 +137,41 @@ The owner chose Cloudflare (#6557, 2026-12-23). The host turns it on with
 `PODCAST_CLOUDFLARE_SFU_APP_SECRET`, or the same keys under `live_media:` in the
 relay config (`config/live_media.py`). A provider that is set but missing its id
 or secret stops the host at start-up rather than quietly falling back to the
-mesh. The secret stays on the host: `services/collaboration/sfu_cloudflare.py`
+mesh. The secret stays on the host: `services/record/sfu_cloudflare.py`
 makes every session, publish, pull, renegotiate, layer and close call, and
 refuses redirects so the secret never follows one. A failed call is
 `live_media_unavailable` (no connection, a bad secret, a server error) or
 `live_media_refused` (the media server turned the request down); guests are told
 their own recording carries on.
+
+### The `Live` command
+
+With Cloudflare, each person's browser asks the host to make its media server calls with a
+`Live` command on the record socket (`{"type": "Record", "command_type": "Live",
+"payload": {...}}`), checked like a `Signal` (on the roster, not removed, the current
+connection, `monitor` capability for guests) and sharing its bigger frame size and rate limit
+(`services/record/live_media.py`). The host answers with an `Echo` whose `command_type` is
+`Live`. The payload's `op` is one of:
+
+- `publish`: `offer` (the browser's SDP) and `tracks` (`mid` and a short `name` such as `mic`
+  or `cam`, up to 8). The host opens the person's media server session on first use and
+  returns the SFU's `sdp`. Producers watch and listen only, so their `publish` is `forbidden`.
+- `pull`: `tracks` (whose `participant_id` and which `name`) and an optional simulcast `rid`.
+  Returns the SFU's offer, `renegotiate`, and each received track's `mid`.
+- `answer`: the browser's `answer` to that offer.
+- `layer`: `mid` and `rid`, to switch a received camera between layers.
+- `close`: `mids` the person publishes or receives.
+- `list`: `published`, every person's published track names.
+
+When someone's published tracks change, the room gets a `LiveTracks` event
+(`participant_id`, `tracks`), so the others pull or drop them. A person who leaves for good is
+forgotten, the room hears an empty `LiveTracks`, and their tracks close on the media server in
+the background. Nobody is sent a media server session id: a pull names a person and a track,
+and the host looks the session up. Refusals are coded: `live_media_off` (no media server, the
+room stays browser to browser), `live_track_gone` (that person's track stopped),
+`live_media_unavailable` and `live_media_refused`. The bootstrap's `room.live_media` says
+which way the room's live media travels (`mesh` or `sfu`); the caps stay at 4 until the
+browser side is in.
 
 ## Caps
 

@@ -14,7 +14,12 @@ export type RecordLiveBootstrap = {
   session_id: string | null;
   capabilities: string[];
   episode: { name: string };
-  room: { recorded_cap: number; producer_cap: number };
+  // Older hosts send no live_media: their rooms are always browser to browser ("mesh").
+  room: {
+    recorded_cap: number;
+    producer_cap: number;
+    live_media?: "mesh" | "sfu";
+  };
   build: { capture: boolean; monitor: boolean; upload: boolean };
   expires_at: string | null;
   ice_servers?: RTCIceServer[];

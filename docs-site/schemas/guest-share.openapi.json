@@ -15140,6 +15140,14 @@
       "RecordBootstrapRoomCapsResponse": {
         "description": "Room participant capacity limits.",
         "properties": {
+          "live_media": {
+            "enum": [
+              "mesh",
+              "sfu"
+            ],
+            "title": "Live Media",
+            "type": "string"
+          },
           "producer_cap": {
             "title": "Producer Cap",
             "type": "integer"
@@ -15151,7 +15159,8 @@
         },
         "required": [
           "recorded_cap",
-          "producer_cap"
+          "producer_cap",
+          "live_media"
         ],
         "title": "RecordBootstrapRoomCapsResponse",
         "type": "object"

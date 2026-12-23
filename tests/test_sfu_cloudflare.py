@@ -14,8 +14,8 @@ import pytest
 
 from podcast_mcp.config.live_media import LiveMediaConfig
 from podcast_mcp.config.runtime import configured_secrets
-from podcast_mcp.services.collaboration import sfu_cloudflare
-from podcast_mcp.services.collaboration.sfu_cloudflare import (
+from podcast_mcp.services.record import sfu_cloudflare
+from podcast_mcp.services.record.sfu_cloudflare import (
     CLOUDFLARE_SFU_BASE,
     MAX_TRACKS_PER_REQUEST,
     REFUSED_CODE,

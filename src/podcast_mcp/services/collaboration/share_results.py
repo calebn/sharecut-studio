@@ -78,6 +78,8 @@ class RecordBootstrapEpisode(TypedDict):
 class RecordBootstrapRoomCaps(TypedDict):
     recorded_cap: int
     producer_cap: int
+    # "sfu": live audio and video go through the host's media server (#6557).
+    live_media: Literal["mesh", "sfu"]
 
 
 class RecordBootstrapBuild(TypedDict):

@@ -982,6 +982,7 @@ def test_each_live_socket_route_has_a_post_admission_probe() -> None:
 
 RECORD_WS_COMMAND_PAYLOADS: dict[str, dict[str, object]] = {
     "Signal": {},
+    "Live": {"op": "list"},
     "Join": {"display_name": "Guest"},
     "Leave": {},
     "Consent": {"accepted": True},
@@ -1007,7 +1008,7 @@ RECORD_WS_COMMAND_PAYLOADS: dict[str, dict[str, object]] = {
 
 def test_record_guest_wire_contract_tracks_the_live_command_catalog() -> None:
     assert set(RECORD_WS_COMMAND_PAYLOADS) == set(record_service.RECORD_WS_COMMAND_TYPES)
-    assert record_service.RECORD_WS_COMMAND_TYPES - {"Signal"} == COMMAND_TYPES
+    assert record_service.RECORD_WS_COMMAND_TYPES - {"Signal", "Live"} == COMMAND_TYPES
     for command_type in sorted(COMMAND_TYPES):
         RecordCommand.parse(
             command_type=command_type,
