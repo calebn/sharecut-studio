@@ -708,3 +708,21 @@ def test_the_proxy_manifest_fetches_only_when_the_person_asks_to_play(
     assert (asked.status_code, done.status_code) == (503, 200), done.text
     _settle()
     assert len(store.downloads) == 1
+
+
+def test_a_request_behind_another_job_is_not_given_that_job_to_cancel(
+    api: TestClient, freed: Freed, store: MemStore
+) -> None:
+    path = freed[0]
+    gate = _Gate(store)
+
+    job = api.post("/api/export/bounce", json={"path": str(path), "formats": ["wav"]})
+    assert job.status_code == 200, job.text
+    assert gate.reached.wait(30)
+    reply = api.get("/api/audio", params=_raw_query(path))
+    gate.open.set()
+    _settle()
+
+    assert reply.status_code == 503, reply.text
+    assert reply.headers["Retry-After"] == "2"
+    assert JOB_HEADER not in reply.headers
