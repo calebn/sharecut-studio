@@ -133,7 +133,7 @@ class _Direction:
 def _frame_db(samples: np.ndarray, sample_rate: int) -> np.ndarray:
     ds, ds_sr = downsample_for_coupling(samples, sample_rate)
     frame = max(1, round(FRAME_SEC * ds_sr))
-    return frame_rms_db(ds.astype(np.float64), frame, frame)
+    return frame_rms_db(ds, frame, frame)
 
 
 def _voice_level_db(frames_db: np.ndarray, profile: LevelProfile, solo: np.ndarray | None) -> float:
