@@ -2,17 +2,23 @@
 """Promote the base branch to the release branch once its full CI is green.
 
 Usage:
-  python3 scripts/promote.py run [--no-push] [--target main]
+  python3 scripts/promote.py validate [--target main]
+  python3 scripts/promote.py push --sha S --target-sha M [--no-push] [--target main]
   python3 scripts/promote.py cleanup
 
-`run` freezes the base tip S and the target tip M, pushes S to a temporary
-`promote/<S12>-<epoch>-<run_id>-<attempt>` branch, dispatches the full CI there, waits for every run and
-every required job to succeed, then fast-forwards the target to S with a plain push and
-dispatches the storybook deploy. `--no-push` does everything up to the push and prints it.
-`run` refuses to start from a ref other than the release branch when GITHUB_REF is set.
-While the base branch is the release branch, `run` is the nightly: the same dispatch, wait and
-required-job checks on the branch tip, with nothing pushed and no storybook dispatch.
-`--target` must be the release branch or start with `promote-canary`.
+`validate` freezes the base tip S and the target tip M, pushes S to a temporary
+`promote/<S12>-<epoch>-<run_id>-<attempt>` branch, dispatches the full CI there and waits for
+every run and every required job to succeed. It then hands S and M to `push` as `sha=` and
+`target-sha=` lines, on stdout and in `GITHUB_OUTPUT`. It hands over nothing when there is
+nothing to push or the run is not green.
+`push` checks that the target is still M, fast-forwards it to S with a plain push and dispatches
+the storybook deploy. When S equals M it only dispatches the deploy. `--no-push` prints both
+instead. It is a separate step because CI can outlast the one-hour life of an installation
+token, so the workflow mints a new one between the two.
+Both refuse to start from a ref other than the release branch when GITHUB_REF is set, and a
+`--target` that is neither the release branch nor starts with `promote-canary`.
+While the base branch is the release branch, `validate` is the nightly: the same dispatch, wait
+and required-job checks on the branch tip, with nothing to push.
 `cleanup` deletes this run's temporary branch and sweeps any created over a day ago, by the epoch in its name.
 Needs `GITHUB_REPOSITORY` and a `GITHUB_TOKEN` (or `GH_TOKEN`) the `gh` CLI can use.
 `GITHUB_TOKEN` cannot push changes to `.github/workflows/*`. When the fast-forward range touches them
@@ -77,6 +83,14 @@ class Job:
 
 class PromoteError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class Validated:
+    """What `validate` hands to `push`: the commit to promote and the target tip it replaces."""
+
+    sha: str
+    target_sha: str
 
 
 class Gh(Protocol):
@@ -391,44 +405,62 @@ def push_reported(git: Git, sha: str, branch: str, token: str | None) -> bool:
     return True
 
 
-def promote(
+def refused_target(target: str, release: str) -> bool:
+    if valid_target(target, release):
+        return False
+    print(f"refusing target {target}: use {release} or a {CANARY_PREFIX}* branch")
+    return True
+
+
+def push_token(git: Git, old: str, new: str) -> str | None:
+    """`PROMOTE_TOKEN` when the range needs it, else None to keep the checkout's credential."""
+    token = os.environ.get(PROMOTE_TOKEN_ENV) or None
+    return token if token and git.touches_workflows(old, new) else None
+
+
+def moved(git: Git, target: str, target_sha: str) -> bool:
+    git.fetch()
+    if git.rev_parse(target) == target_sha:
+        return False
+    print(f"{target} moved during the run; not promoting")
+    return True
+
+
+def validate(
     git: Git,
     gh: Gh,
     *,
     target: str,
-    no_push: bool,
     run_id: str,
     attempt: str,
     timeout: float,
     interval: float = 60,
     clock: Clock | None = None,
-) -> int:
+) -> tuple[int, Validated | None]:
+    """Run the CI on the base tip. Returns the exit code and what `push` should promote."""
     clock = clock or Clock()
     cfg = branches.load()
     base = branches.base()
-    if not valid_target(target, cfg.release):
-        print(f"refusing target {target}: use {cfg.release} or a {CANARY_PREFIX}* branch")
-        return 1
+    if refused_target(target, cfg.release):
+        return 1, None
     git.fetch()
     try:
         source_sha = git.rev_parse(base)
     except subprocess.CalledProcessError:
         print(f"{base} does not exist on origin: create it from {cfg.release} before promoting")
-        return 1
+        return 1, None
     target_sha = git.rev_parse(target)
     print(f"{base} {source_sha[:12]} -> {target} {target_sha[:12]}")
     nightly = base == cfg.release and target == cfg.release
     if source_sha == target_sha and not nightly:
         print(f"{target} is already at {base}; dispatching only {STORYBOOK_WORKFLOW}")
-        return dispatch_storybook(gh, target, no_push)
+        return 0, Validated(source_sha, target_sha)
     if not git.is_ancestor(target_sha, source_sha):
         print(f"{target} is not an ancestor of {base}: merge {target} into {base}")
-        return 1
-    token = os.environ.get(PROMOTE_TOKEN_ENV) or None
-    use_token = token is not None and git.touches_workflows(target_sha, source_sha)
+        return 1, None
     branch = temp_branch(source_sha, int(clock.epoch()), run_id, attempt)
-    if not push_reported(git, source_sha, branch, token if use_token else None):
-        return 1
+    if not push_reported(git, source_sha, branch, push_token(git, target_sha, source_sha)):
+        return 1, None
     dispatched: list[str] = []
     for workflow in CI_WORKFLOWS:
         inputs = (
@@ -451,7 +483,7 @@ def promote(
                 ),
             )
             print(f"dispatching {workflow} on {branch} failed; leaving {branch} for cleanup")
-            return 1
+            return 1, None
     problems = wait_for_runs(
         gh,
         branch,
@@ -463,21 +495,33 @@ def promote(
     )
     if problems:
         print("not promoting:\n  " + "\n  ".join(problems))
-        return 1
-    git.fetch()
-    if git.rev_parse(target) != target_sha:
-        print(f"{target} moved during the run; not promoting")
-        return 1
+        return 1, None
+    if moved(git, target, target_sha):
+        return 1, None
     if nightly:
         print(f"{base} {source_sha[:12]} is green; nothing to promote")
-        return 0
-    if no_push:
-        how = f" with {PROMOTE_TOKEN_ENV}" if use_token else ""
-        print(f"dry run: would push {source_sha}:refs/heads/{target}{how}")
-    else:
-        if not push_reported(git, source_sha, target, token if use_token else None):
+        return 0, None
+    return 0, Validated(source_sha, target_sha)
+
+
+def push(git: Git, gh: Gh, validated: Validated, *, target: str, no_push: bool) -> int:
+    """Fast-forward the target to the validated commit and dispatch the storybook deploy."""
+    release = branches.release()
+    sha, target_sha = validated.sha, validated.target_sha
+    if refused_target(target, release) or moved(git, target, target_sha):
+        return 1
+    if sha != target_sha:
+        if not git.is_ancestor(target_sha, sha):
+            print(f"{target} is not an ancestor of {sha[:12]}; not promoting")
             return 1
-        print(f"fast-forwarded {target} to {source_sha[:12]}")
+        token = push_token(git, target_sha, sha)
+        if no_push:
+            how = f" with {PROMOTE_TOKEN_ENV}" if token else ""
+            print(f"dry run: would push {sha}:refs/heads/{target}{how}")
+        elif not push_reported(git, sha, target, token):
+            return 1
+        else:
+            print(f"fast-forwarded {target} to {sha[:12]}")
     return dispatch_storybook(gh, target, no_push)
 
 
@@ -521,21 +565,31 @@ def cleanup(git: Git, *, run_id: str, attempt: str, now: float, gh: Gh | None = 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("run", "cleanup"):
-        cmd = sub.add_parser(name)
-        cmd.add_argument("--run-id", default=os.environ.get("GITHUB_RUN_ID", "0"))
-        cmd.add_argument("--attempt", default=os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
-        if name == "run":
-            cmd.add_argument("--no-push", action="store_true")
-            cmd.add_argument("--target", default=branches.release())
-            cmd.add_argument("--timeout-minutes", type=float, default=320)
+    commands = {name: sub.add_parser(name) for name in ("validate", "push", "cleanup")}
+    for name in ("validate", "cleanup"):
+        commands[name].add_argument("--run-id", default=os.environ.get("GITHUB_RUN_ID", "0"))
+        commands[name].add_argument("--attempt", default=os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
+    for name in ("validate", "push"):
+        commands[name].add_argument("--target", default=branches.release())
+    commands["validate"].add_argument("--timeout-minutes", type=float, default=320)
+    commands["push"].add_argument("--sha", required=True)
+    commands["push"].add_argument("--target-sha", required=True)
+    commands["push"].add_argument("--no-push", action="store_true")
     return parser.parse_args(argv)
+
+
+def hand_over(validated: Validated) -> None:
+    lines = f"sha={validated.sha}\ntarget-sha={validated.target_sha}\n"
+    print(lines, end="")
+    if path := os.environ.get("GITHUB_OUTPUT"):
+        with open(path, "a", encoding="utf-8") as output:
+            output.write(lines)
 
 
 def main(argv: Sequence[str] | None = None, *, git: Git | None = None, gh: Gh | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     git = git or Git()
-    if args.command == "run":
+    if args.command != "cleanup":
         ref = os.environ.get("GITHUB_REF")
         if ref and ref != f"refs/heads/{branches.release()}":
             print(f"refusing to promote from {ref}: run from {branches.release()}")
@@ -546,15 +600,20 @@ def main(argv: Sequence[str] | None = None, *, git: Git | None = None, gh: Gh | 
         cleanup(git, run_id=args.run_id, attempt=args.attempt, now=time.time(), gh=gh)
         return 0
     gh = gh or GhCli(os.environ["GITHUB_REPOSITORY"])
-    return promote(
+    if args.command == "push":
+        validated = Validated(args.sha, args.target_sha)
+        return push(git, gh, validated, target=args.target, no_push=args.no_push)
+    code, result = validate(
         git,
         gh,
         target=args.target,
-        no_push=args.no_push,
         run_id=args.run_id,
         attempt=args.attempt,
         timeout=args.timeout_minutes * 60,
     )
+    if result is not None:
+        hand_over(result)
+    return code
 
 
 if __name__ == "__main__":
