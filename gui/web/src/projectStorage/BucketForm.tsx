@@ -1,9 +1,15 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Button, Field, InlineError } from "../ui";
-import type { BucketInput, StorageBucketResponse } from "./storageModel";
+import {
+  type BucketInput,
+  regionFor,
+  type StorageBucketResponse,
+} from "./storageModel";
 
 const SECRET_HINT =
   "Saved in a private file on this computer. ShareCut never shows it again.";
+const REGION_HINT =
+  "auto is for Cloudflare R2. Others name a region, such as us-east-1.";
 const NOT_ENCRYPTED = "This address isn't encrypted.";
 
 type Props = {
@@ -28,7 +34,8 @@ export function BucketForm({
 }: Props) {
   const [endpoint, setEndpoint] = useState(replacing?.endpoint_url ?? "");
   const [bucket, setBucket] = useState(replacing?.bucket ?? "");
-  const [region, setRegion] = useState(replacing?.region ?? "auto");
+  const [typedRegion, setRegion] = useState(replacing?.region ?? null);
+  const region = typedRegion ?? regionFor(endpoint);
   const [typedName, setTypedName] = useState<string | null>(
     replacing?.name ?? (initialName || null),
   );
@@ -117,7 +124,7 @@ export function BucketForm({
               />
             )}
           </Field>
-          <Field label="Region">
+          <Field label="Region" hint={REGION_HINT}>
             {(control) => (
               <input
                 {...control}
