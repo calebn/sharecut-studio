@@ -72,13 +72,10 @@ AGENT_HELD_TOOLS = (
     "speaker_gate_track_tool",
     "speaker_attribute_tool",
     "speaker_move_lane_span_tool",
+    "speaker_split_tool",
 )
 
 AGENT_UNGATED_TOOLS = {
-    **dict.fromkeys(
-        ("speaker_split_tool",),
-        8,
-    ),
     **dict.fromkeys(
         (
             "pipeline_run",

@@ -5,7 +5,8 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from podcast_mcp.edits.review_gate import check_gate_text_length
-from podcast_mcp.edits.speaker_plans import PlanCounts, PlanKind
+from podcast_mcp.edits.speaker_plans import PlanCounts, PlanKind, SplitCounts
+from podcast_mcp.models import SpeakerSplitCrosstalk
 from podcast_mcp.services.document_sync.proposal_payloads import DocumentCommandEnvelope
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -147,6 +148,24 @@ class ApplySpeakerPlanCommand(DocumentCommandEnvelope):
     payload: ApplySpeakerPlanPayload
 
 
+class SplitSpeakersPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    track_id: str = Field(min_length=1, max_length=_TEXT_MAX)
+    plan_digest: str = Field(
+        pattern=r"^[0-9a-f]{64}$", description="The sha256 of the stored plan."
+    )
+    counts: SplitCounts = Field(description="How many voices and turns the plan heard.")
+    names: list[str] = Field(max_length=_LIST_MAX, description="One lane name per voice.")
+    crosstalk_mode: SpeakerSplitCrosstalk
+    room_tone_fill: bool
+
+
+class SplitSpeakersCommand(DocumentCommandEnvelope):
+    type: Literal["SplitSpeakers"] = "SplitSpeakers"
+    payload: SplitSpeakersPayload
+
+
 class MoveLaneSpanPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -182,5 +201,6 @@ HeldToolCommand = (
     | DebleedTracksCommand
     | SetTrackDebleedCommand
     | ApplySpeakerPlanCommand
+    | SplitSpeakersCommand
     | MoveLaneSpanCommand
 )

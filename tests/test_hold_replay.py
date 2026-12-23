@@ -391,6 +391,7 @@ _NOT_REPLAYABLE_ON_THE_FIXTURE = {
     "ApplyAutoEdits": "needs the transcript refine pass",
     "ApplyDucking": "the fixture has no music track",
     "ApplySpeakerPlan": "needs a stored plan; tests/test_held_speaker_plans.py",
+    "SplitSpeakers": "needs a stored plan; tests/test_held_speaker_split.py",
     "ApplyWordList": "the fixture has no word list",
     "ClearExtractedRoomToneBed": "changes nothing on the fixture",
     "CutRange": "needs the transcript refine pass",

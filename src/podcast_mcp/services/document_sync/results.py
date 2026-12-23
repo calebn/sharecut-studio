@@ -102,6 +102,7 @@ DocumentCommandType = Literal[
     "DebleedTracks",
     "SetTrackDebleed",
     "ApplySpeakerPlan",
+    "SplitSpeakers",
     "MoveLaneSpan",
     "SetProgramMode",
     "SetDirectorParams",

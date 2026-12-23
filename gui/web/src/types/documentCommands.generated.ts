@@ -118,6 +118,7 @@ export type DocumentCommandType =
   | "ShortenWordGaps"
   | "SkipSessionSuggestion"
   | "SplitAtTime"
+  | "SplitSpeakers"
   | "StageTextMatchCut"
   | "StageTimeRangeCut"
   | "StageUtteranceCut"
@@ -260,6 +261,7 @@ export const DocumentCommand = {
   ShortenWordGaps: "ShortenWordGaps",
   SkipSessionSuggestion: "SkipSessionSuggestion",
   SplitAtTime: "SplitAtTime",
+  SplitSpeakers: "SplitSpeakers",
   StageTextMatchCut: "StageTextMatchCut",
   StageTimeRangeCut: "StageTimeRangeCut",
   StageUtteranceCut: "StageUtteranceCut",
@@ -1386,6 +1388,23 @@ export interface SplitAtTimePayload {
   extra_at_times?: Array<number> | null;
 }
 
+export interface SplitCounts {
+  speakers: number;
+  turns: number;
+}
+
+export interface SplitSpeakersPayload {
+  track_id: string;
+  /** The sha256 of the stored plan. */
+  plan_digest: string;
+  /** How many voices and turns the plan heard. */
+  counts: SplitCounts;
+  /** One lane name per voice. */
+  names: Array<string>;
+  crosstalk_mode: "owner" | "both" | "lane";
+  room_tone_fill: boolean;
+}
+
 export interface StageTextMatchCutPayload {
   query: string;
   track_id?: string | null;
@@ -1725,6 +1744,7 @@ export type DocumentCommandPayloads = {
   ShortenWordGaps: ShortenWordGapsPayload;
   SkipSessionSuggestion: SkipSessionSuggestionPayload;
   SplitAtTime: SplitAtTimePayload;
+  SplitSpeakers: SplitSpeakersPayload;
   StageTextMatchCut: StageTextMatchCutPayload;
   StageTimeRangeCut: StageTimeRangeCutPayload;
   StageUtteranceCut: StageUtteranceCutPayload;

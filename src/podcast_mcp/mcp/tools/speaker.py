@@ -11,6 +11,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_host_command_result
 from podcast_mcp.services.media import (
     PLAN_COMMAND,
+    SPLIT_COMMAND,
     PlanKind,
     SpeakerPlanService,
     SpeakerService,
@@ -234,6 +235,7 @@ def speaker_split_tool(
     crosstalk_mode: SpeakerSplitCrosstalk = "owner",
     room_tone_fill: bool = False,
     dry_run: bool = True,
+    plan_token: str | None = None,
 ) -> str:
     """Split a one-track recording of several speakers into a lane per speaker (dry_run by default).
 
@@ -246,18 +248,42 @@ def speaker_split_tool(
     others talk. Flagged crosstalk plays on the likeliest speaker's lane (``owner``), on
     every talking speaker's lane (``both``, twice in the mix) or on a shared lane
     (``lane``). One undo step.
+
+    The dry run returns ``plan_token`` (null when the project folder cannot be written). Pass it
+    back with ``dry_run=false`` to split with exactly the voices heard: ``enrollment`` is not
+    read again, and another ``speaker_count`` or ``names`` is refused. An agent's apply is held
+    for the host by default (pending_host_approval; stop and wait, do not retry) and applies at
+    once at agent review `off`.
     """
     ws = ProjectWorkspace.open(project_path)
-    return to_json(
-        SpeakerService(ws).split_speakers(
+    plans = SpeakerPlanService(ws)
+    plan = (
+        plans.stored_split(track_id, plan_token, speaker_count=speaker_count, names=names)
+        if plan_token
+        else plans.split_plan(
             track_id,
             speaker_count=speaker_count,
             names=names,
             enrollment=coerce_enrollment(enrollment),
-            crosstalk_mode=crosstalk_mode,
-            room_tone_fill=room_tone_fill,
-            dry_run=dry_run,
             progress=resolve_progress(),
+        )
+    )
+    if plan_token or not dry_run:
+        plans.refuse_if_split_stale(plan)
+    if dry_run:
+        return to_json(plans.preview_split(plan))
+    return to_json(
+        submit_host_command_result(
+            project_path,
+            SPLIT_COMMAND,
+            {
+                "track_id": track_id,
+                "plan_digest": plans.keep(plan),
+                "counts": plan.counts().model_dump(),
+                "names": plan.names,
+                "crosstalk_mode": crosstalk_mode,
+                "room_tone_fill": room_tone_fill,
+            },
         )
     )
 

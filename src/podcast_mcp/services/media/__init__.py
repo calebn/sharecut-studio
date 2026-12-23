@@ -183,8 +183,10 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.media.speaker_plans import (
         PLAN_COMMAND,
+        SPLIT_COMMAND,
         PlanKind,
         SpeakerPlanService,
+        SplitPreview,
         applied_report,
         preview_report,
     )
@@ -431,6 +433,7 @@ __all__ = [
     "REC_UPLOADS_EXPIRE_DAYS",
     "REC_UPLOADS_PREFIX",
     "SECRETS_FILENAME",
+    "SPLIT_COMMAND",
     "AdminCredentials",
     "AutoReframeResult",
     "BackgroundUploadStepResult",
@@ -545,6 +548,7 @@ __all__ = [
     "SourceRestoringError",
     "SpeakerPlanService",
     "SpeakerService",
+    "SplitPreview",
     "StagedMediaItem",
     "StaleWaveformKeyError",
     "StillExtractResult",

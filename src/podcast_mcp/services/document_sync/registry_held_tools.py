@@ -17,6 +17,7 @@ from podcast_mcp.services.document_sync.command_summary import (
     describe_set_expected_speaker_count,
     describe_set_track_debleed,
     describe_set_transcript_vocabulary,
+    describe_split_speakers,
     describe_stamp_review_gate,
 )
 from podcast_mcp.services.document_sync.handlers import (
@@ -127,6 +128,17 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         generic_refusal="only the speaker tools compute a plan",
         agent=HOLD,
         describe=describe_apply_speaker_plan,
+    ),
+    "SplitSpeakers": CommandSpec(
+        payload=p.SplitSpeakersPayload,
+        handler=speaker_plans.split_speakers,
+        host_only_reason="a share link splits a track only through its own guest route",
+        gui=NO_GUI_SENDER,
+        mcp=named("speaker_split_tool"),
+        cli=named("podcast speaker split"),
+        generic_refusal="only speaker_split_tool computes a split plan",
+        agent=HOLD,
+        describe=describe_split_speakers,
     ),
     "MoveLaneSpan": CommandSpec(
         payload=p.MoveLaneSpanPayload,

@@ -24085,6 +24085,178 @@
         "title": "SplitAtTimePayload",
         "type": "object"
       },
+      "SplitCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "speakers": {
+            "title": "Speakers",
+            "type": "integer"
+          },
+          "turns": {
+            "title": "Turns",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "speakers",
+          "turns"
+        ],
+        "title": "SplitCounts",
+        "type": "object"
+      },
+      "SplitSpeakersCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/SplitSpeakersPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "SplitSpeakers",
+            "default": "SplitSpeakers",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "SplitSpeakersCommand",
+        "type": "object"
+      },
+      "SplitSpeakersPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/SplitCounts",
+            "description": "How many voices and turns the plan heard."
+          },
+          "crosstalk_mode": {
+            "enum": [
+              "owner",
+              "both",
+              "lane"
+            ],
+            "title": "Crosstalk Mode",
+            "type": "string"
+          },
+          "names": {
+            "description": "One lane name per voice.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Names",
+            "type": "array"
+          },
+          "plan_digest": {
+            "description": "The sha256 of the stored plan.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Plan Digest",
+            "type": "string"
+          },
+          "room_tone_fill": {
+            "title": "Room Tone Fill",
+            "type": "boolean"
+          },
+          "track_id": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "plan_digest",
+          "counts",
+          "names",
+          "crosstalk_mode",
+          "room_tone_fill"
+        ],
+        "title": "SplitSpeakersPayload",
+        "type": "object"
+      },
       "StageTextMatchCutCommand": {
         "properties": {
           "causation_id": {
@@ -30507,6 +30679,7 @@
                     "ShortenWordGaps": "#/components/schemas/ShortenWordGapsCommand",
                     "SkipSessionSuggestion": "#/components/schemas/SkipSessionSuggestionCommand",
                     "SplitAtTime": "#/components/schemas/SplitAtTimeCommand",
+                    "SplitSpeakers": "#/components/schemas/SplitSpeakersCommand",
                     "StageTextMatchCut": "#/components/schemas/StageTextMatchCutCommand",
                     "StageTimeRangeCut": "#/components/schemas/StageTimeRangeCutCommand",
                     "StageUtteranceCut": "#/components/schemas/StageUtteranceCutCommand",
@@ -30865,6 +31038,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/ApplySpeakerPlanCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SplitSpeakersCommand"
                   },
                   {
                     "$ref": "#/components/schemas/MoveLaneSpanCommand"

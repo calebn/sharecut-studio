@@ -148,6 +148,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `ShortenWordGaps` | — | `max_gap_sec` (number), `override_audio_checks` (boolean), `use_inaudible_opt` (boolean \| null) |
 | `SkipSessionSuggestion` | `suggestion_id` (string) | — |
 | `SplitAtTime` | `at_time` (number) | `extra_at_times` (array \| null), `reason` (string \| null), `track_ids` (array \| null) |
+| `SplitSpeakers` | `counts` (object), `crosstalk_mode` (owner \| both \| lane), `names` (array[string]), `plan_digest` (string), `room_tone_fill` (boolean), `track_id` (string) | — |
 | `StageTextMatchCut` | `query` (string) | `match_all` (boolean), `review_required` (boolean), `speaker` (string \| null), `track_id` (string \| null), `use_inaudible_opt` (boolean \| null) |
 | `StageTimeRangeCut` | `end` (number), `start` (number), `track_id` (string) | `reason` (string \| null), `review_required` (boolean), `use_inaudible_opt` (boolean \| null) |
 | `StageUtteranceCut` | `utterance_index` (integer) | `review_required` (boolean), `use_inaudible_opt` (boolean \| null) |
@@ -171,7 +172,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 
-_Generated 139 command types._
+_Generated 140 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

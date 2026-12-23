@@ -450,6 +450,12 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
         "host",
         "hold",
     ),
+    "SplitSpeakers": (
+        "SplitSpeakersPayload",
+        "speaker_plans.split_speakers",
+        "host",
+        "hold",
+    ),
     "MoveLaneSpan": (
         "MoveLaneSpanPayload",
         "speaker_plans.move_lane_span_command",
@@ -517,7 +523,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 139
+    assert len(SNAPSHOT) == 140
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))

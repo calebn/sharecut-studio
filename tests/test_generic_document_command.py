@@ -34,6 +34,7 @@ REFUSED = {
     "PrecorrectTranscript",
     "SetAgentReview",
     "ApplySpeakerPlan",
+    "SplitSpeakers",
 }
 
 
@@ -67,6 +68,7 @@ def test_every_registry_type_is_submittable_or_has_a_reasoned_refusal() -> None:
                 "PrecorrectTranscript": "precorrect_transcript_tool",
                 "SetAgentReview": "podcast episode set-agent-review",
                 "ApplySpeakerPlan": "speaker tools",
+                "SplitSpeakers": "speaker_split_tool",
             }[command_type] in row.refusal
 
 
