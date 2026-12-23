@@ -342,6 +342,8 @@ def test_refusals_come_back_as_the_commands_own_reply():
         "detail": "That person's live video or audio has stopped. Your recording on this device carries on.",
     }
     assert gone["request_id"] == "q-7"
+    odd = live_media.answer(room, "p_bea", "guest", {"op": ["x"], "request_id": 5}, None, None, 0)
+    assert odd["error"]["code"] == "invalid_record_request" and "op" not in odd
     bad = live_media.answer(
         room, "p_bea", "guest", {"op": "dance", "request_id": "x y"}, None, None, 0
     )
@@ -681,14 +683,18 @@ def test_live_is_checked_like_a_signal(minimal_project, sample_wav, tmp_workspac
     assert svc.live(connection_id="c1", capabilities=["join", "monitor"], **ask)["op"] == "list"
     with pytest.raises(RecordAuthzError):
         svc.live(connection_id="c1", capabilities=["join"], **ask)
-    with pytest.raises(RecordStateError, match="stale_connection"):
-        svc.live(connection_id="c-old", capabilities=["join", "monitor"], **ask)
-    with pytest.raises(RecordStateError, match="participant removed"):
-        svc.live(
-            connection_id="c1",
-            capabilities=["join", "monitor"],
-            **{**ask, "participant_id": "p_nobody"},
-        )
+    stale = svc.live(
+        connection_id="c-old",
+        capabilities=["join", "monitor"],
+        **{**ask, "payload": {"op": "list", "request_id": "r9"}},
+    )
+    assert stale["error"]["code"] == "stale_connection" and stale["request_id"] == "r9"
+    nobody = svc.live(
+        connection_id="c1",
+        capabilities=["join", "monitor"],
+        **{**ask, "participant_id": "p_nobody"},
+    )
+    assert nobody["error"]["code"] == "participant_removed"
 
 
 def test_removing_someone_drops_their_live_tracks_at_once(
@@ -730,11 +736,11 @@ def test_removing_someone_drops_their_live_tracks_at_once(
     )
     assert live_media.live_room(svc._hub_key, svc.session_id).published() == {}
     assert sfu.closed.wait(5)
-    with pytest.raises(RecordStateError):
-        svc.live(
-            participant_id=pid,
-            connection_id="c1",
-            payload={"op": "list"},
-            role="guest",
-            capabilities=caps,
-        )
+    after = svc.live(
+        participant_id=pid,
+        connection_id="c1",
+        payload={"op": "list"},
+        role="guest",
+        capabilities=caps,
+    )
+    assert after["error"]["code"] == "participant_removed"

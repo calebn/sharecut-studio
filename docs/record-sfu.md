@@ -184,7 +184,9 @@ In the browser, `record/monitor/liveChannel.ts` sends the requests and matches t
 and `record/monitor/sfu.ts` holds the one peer connection to the media server: it publishes
 the microphone and a camera in a full and a small layer (`f`, `s`), pulls each person's
 tracks when the room says they publish, answers the server's offer, and drops tracks that
-stop or whose person leaves the roster. Producers only receive.
+stop or whose person leaves the roster. Turning the camera off stops it on the media server,
+so the room hears it stopped. A refused publish or answer rolls the connection back and is
+tried again on the next change. Producers only receive.
 
 ## Caps
 

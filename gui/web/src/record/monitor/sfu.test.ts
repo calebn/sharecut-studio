@@ -24,6 +24,8 @@ type FakeTransceiver = {
   mid: string | null;
   sender: FakeSender;
   direction: string;
+  stopped: boolean;
+  stop: () => void;
 };
 
 class FakePC {
@@ -34,6 +36,8 @@ class FakePC {
   /** Tracks the next remote offer brings: mid and kind. */
   incoming: Array<{ mid: string; kind: "audio" | "video" }> = [];
   closed = false;
+  signalingState: RTCSignalingState = "stable";
+  rollbacks = 0;
   ontrack: ((ev: unknown) => void) | null = null;
   private nextMid = 0;
 
@@ -58,9 +62,13 @@ class FakePC {
         sender.params = p;
       },
     };
-    const t: FakeTransceiver = { mid: null, sender, direction: init.direction };
+    const t = fakeTransceiver(null, sender, init.direction);
     this.transceivers.push(t);
     return t;
+  }
+
+  getTransceivers() {
+    return this.transceivers;
   }
 
   async createOffer() {
@@ -71,19 +79,35 @@ class FakePC {
     return { type: "answer", sdp: "answer-sdp" };
   }
 
-  async setLocalDescription(desc: { type: string; sdp: string }) {
+  async setLocalDescription(desc: { type: string; sdp?: string }) {
+    if (desc.type === "rollback") {
+      this.rollbacks += 1;
+      this.signalingState = "stable";
+      return;
+    }
     for (const t of this.transceivers) {
       if (t.mid === null) t.mid = String(this.nextMid++);
     }
-    this.localDescription = desc;
+    this.localDescription = { type: desc.type, sdp: desc.sdp ?? "" };
+    this.signalingState = desc.type === "offer" ? "have-local-offer" : "stable";
   }
 
   async setRemoteDescription(desc: { type: string; sdp: string }) {
+    // A real connection refuses a description in the wrong state: the queue must prevent it.
+    if (desc.type === "offer" && this.signalingState !== "stable") {
+      throw new Error(`offer in ${this.signalingState}`);
+    }
+    if (desc.type === "answer" && this.signalingState !== "have-local-offer") {
+      throw new Error(`answer in ${this.signalingState}`);
+    }
     this.remoteDescriptions.push(desc);
+    this.signalingState =
+      desc.type === "offer" ? "have-remote-offer" : "stable";
     if (desc.type === "offer") {
       const arriving = this.incoming;
       this.incoming = [];
       for (const { mid, kind } of arriving) {
+        this.transceivers.push(fakeTransceiver(mid, null, "recvonly"));
         this.ontrack?.({
           transceiver: { mid },
           track: { kind, enabled: true },
@@ -95,6 +119,23 @@ class FakePC {
   close() {
     this.closed = true;
   }
+}
+
+function fakeTransceiver(
+  mid: string | null,
+  sender: FakeSender | null,
+  direction: string,
+): FakeTransceiver {
+  const t = {
+    mid,
+    sender: sender as FakeSender,
+    direction,
+    stopped: false,
+    stop: () => {
+      t.stopped = true;
+    },
+  };
+  return t;
 }
 
 type Handler = (
@@ -251,9 +292,11 @@ describe("RecordSfu", () => {
         maxFramerate: 15,
       },
     ]);
+    // Camera off: it stops on the server too, so the room hears it stopped.
     sfu.setLocalVideo(null);
     await settle(sfu);
-    expect(pc().transceivers[0]?.sender.track).toBeNull();
+    expect(pc().transceivers[0]?.stopped).toBe(true);
+    expect(calls.at(-1)).toEqual(["close", { mids: ["0"] }]);
   });
 
   it("producers only watch and listen", async () => {
@@ -390,6 +433,7 @@ describe("RecordSfu", () => {
     });
     await settle(sfu);
     expect(calls.filter(([op]) => op === "pull")).toHaveLength(2);
+    expect(errors).toHaveBeenCalledTimes(1); // the second pull went through
   });
 
   it("a mute only disables the microphone track", async () => {
@@ -435,5 +479,114 @@ describe("RecordSfu", () => {
     });
     await settle(sfu);
     expect(calls.length).toBe(before);
+  });
+
+  it("a refused publish rolls back, and the next change publishes again", async () => {
+    let refuse = true;
+    const { sfu, calls, errors, pc } = setup({
+      handler: (op) => {
+        if (op === "publish" && refuse) {
+          refuse = false;
+          return new LiveRequestError("live_media_unavailable", "down");
+        }
+        return undefined as unknown as LiveReply;
+      },
+    });
+    sfu.setLocalStream(micStream().stream);
+    await settle(sfu);
+    expect(errors).toHaveBeenCalledTimes(1);
+    expect(pc().rollbacks).toBe(1);
+    expect(pc().signalingState).toBe("stable");
+    expect(pc().transceivers[0]?.stopped).toBe(true);
+    // Receiving still works on the rolled-back connection.
+    sfu.handleLiveTracks({
+      type: "LiveTracks",
+      participant_id: "p_bea",
+      tracks: ["mic"],
+    });
+    await settle(sfu);
+    sfu.setLocalStream(micStream().stream);
+    await settle(sfu);
+    expect(calls.filter(([op]) => op === "publish")).toHaveLength(2);
+    expect(errors).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed answer forgets the tracks, so the room's next word pulls them again", async () => {
+    let refuse = true;
+    const { sfu, calls, errors, remote } = setup({
+      handler: (op) => {
+        if (op === "answer" && refuse) {
+          refuse = false;
+          return new LiveRequestError("live_media_refused", "no");
+        }
+        return undefined as unknown as LiveReply;
+      },
+    });
+    sfu.handleLiveTracks({
+      type: "LiveTracks",
+      participant_id: "p_bea",
+      tracks: ["mic"],
+    });
+    await settle(sfu);
+    expect(errors).toHaveBeenCalledTimes(1);
+    expect(calls.at(-1)).toEqual(["close", { mids: ["101"] }]);
+    sfu.handleLiveTracks({
+      type: "LiveTracks",
+      participant_id: "p_bea",
+      tracks: ["mic"],
+    });
+    await settle(sfu);
+    expect(calls.filter(([op]) => op === "pull")).toHaveLength(2);
+    expect(remote).toHaveBeenCalledTimes(2);
+  });
+
+  it("a stopped track's receiver is stopped too", async () => {
+    const { sfu, pc } = setup();
+    sfu.handleLiveTracks({
+      type: "LiveTracks",
+      participant_id: "p_bea",
+      tracks: ["mic"],
+    });
+    await settle(sfu);
+    sfu.handleLiveTracks({
+      type: "LiveTracks",
+      participant_id: "p_bea",
+      tracks: [],
+    });
+    await settle(sfu);
+    expect(pc().transceivers.find((t) => t.mid === "101")?.stopped).toBe(true);
+  });
+
+  it("work still queued when it closes never runs", async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { sfu, calls } = setup();
+    const channel = (
+      sfu as unknown as { channel: { request: (...a: unknown[]) => unknown } }
+    ).channel;
+    const original = channel.request;
+    channel.request = async (...args: unknown[]) => {
+      await held;
+      return original(...args);
+    };
+    sfu.handleLiveTracks({
+      type: "LiveTracks",
+      participant_id: "p_bea",
+      tracks: ["mic"],
+    });
+    sfu.handleLiveTracks({
+      type: "LiveTracks",
+      participant_id: "p_cal",
+      tracks: ["mic"],
+    });
+    sfu.dispose();
+    release();
+    await settle(sfu);
+    // The first step was already running; the second never starts.
+    expect(
+      calls.filter(([, f]) => JSON.stringify(f).includes("p_cal")),
+    ).toHaveLength(0);
   });
 });
