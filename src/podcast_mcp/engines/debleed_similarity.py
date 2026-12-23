@@ -511,8 +511,12 @@ def compute_pair_similarity(
     lag_ms: float | None = None,
     hop_sec: float = DEFAULT_HOP_SEC,
     win_sec: float = DEFAULT_WIN_SEC,
+    direction: PairDirectionAssessment | None = None,
 ) -> PairSimilarityProfile:
-    """Compute gain-invariant sub-band similarity and directionality for ``(victim, peer)``."""
+    """Compute gain-invariant sub-band similarity and directionality for ``(victim, peer)``.
+
+    A given ``direction`` is returned as is, without the fine envelopes and lag search.
+    """
     frames = pair_frames(
         victim,
         peer,
@@ -533,14 +537,15 @@ def compute_pair_similarity(
     )
     peer_active = frames.p_db >= p_floor + 2.0
     uncorr_ratio = _agc_uncorrelated_ratio(v_band, p_band, frames.band_corr, peer_active)
-    n = min(victim.size, peer.size)
-    env_lag_ms = _fine_envelope_lag_ms(
-        _fine_envelope(head(victim, n), sample_rate),
-        _fine_envelope(head(peer, n), sample_rate),
-    )
-    direction = _direction(
-        frames, victim_profile, peer_profile, lag_ms=lag_ms, env_lag_ms=env_lag_ms
-    )
+    if direction is None:
+        n = min(victim.size, peer.size)
+        env_lag_ms = _fine_envelope_lag_ms(
+            _fine_envelope(head(victim, n), sample_rate),
+            _fine_envelope(head(peer, n), sample_rate),
+        )
+        direction = _direction(
+            frames, victim_profile, peer_profile, lag_ms=lag_ms, env_lag_ms=env_lag_ms
+        )
     return PairSimilarityProfile(
         direction=direction,
         band_corr=frames.band_corr,
@@ -601,6 +606,9 @@ def resolve_block_evidence(
             coupling = couplings[pair]
             if not coupling.coherent:
                 continue
+            given = directions.get(pair) if directions is not None else None
+            if given is not None and not given.allow_bleed:
+                continue
             sim = compute_pair_similarity(
                 tracks[victim_id],
                 tracks[peer_id],
@@ -610,13 +618,11 @@ def resolve_block_evidence(
                 lag_ms=coupling.lag_ms if coupling.lag_ms is not None else 0.0,
                 hop_sec=hop_sec,
                 win_sec=win_sec,
+                direction=given,
             )
-            direction = (
-                directions[pair] if directions is not None and pair in directions else sim.direction
-            )
-            if direction.allow_bleed:
+            if sim.direction.allow_bleed:
                 out[pair] = PairEvidence(
-                    direction, sim.sim_bleed_prob, sim.own_speech_prob, sim.uncorr_ratio
+                    sim.direction, sim.sim_bleed_prob, sim.own_speech_prob, sim.uncorr_ratio
                 )
     return out
 

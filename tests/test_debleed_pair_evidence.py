@@ -130,3 +130,23 @@ def test_evidence_holds_only_pairs_whose_direction_allows_bleed() -> None:
     skipped = [r for r in stage1.pair_reports if (r.victim_id, r.peer_id) == ("a", "b")]
     assert [(r.applied, r.adapt_frames) for r in skipped] == [(False, 0)]
     np.testing.assert_array_equal(stage1.tracks["a"], tracks["a"])
+
+
+def test_a_given_direction_skips_the_lag_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    tracks = _scene()
+    profiles = resolve_profiles(tracks, SR)
+    couplings = resolve_pair_couplings(tracks, SR, profiles, SECONDS * SR)
+    own = resolve_block_evidence(tracks, SR, profiles, couplings, None)
+
+    def no_search(*_args, **_kwargs):
+        raise AssertionError("fine envelope computed for a pair with a known direction")
+
+    monkeypatch.setattr(debleed_similarity, "_fine_envelope", no_search)
+    directions = {pair: ev.direction for pair, ev in own.items()}
+    given = resolve_block_evidence(tracks, SR, profiles, couplings, directions)
+    assert set(given) == set(own)
+    for pair, ev in own.items():
+        assert given[pair].direction == ev.direction
+        np.testing.assert_array_equal(given[pair].sim_bleed_prob, ev.sim_bleed_prob)
+        np.testing.assert_array_equal(given[pair].own_speech_prob, ev.own_speech_prob)
+        np.testing.assert_array_equal(given[pair].uncorr_ratio, ev.uncorr_ratio)
