@@ -41,10 +41,10 @@ _SECRET_ASSIGN = re.compile(
     r"(?i)(?<!x-amz-)(?<!x-amz-security-)(secret|password|api[_-]?key|token|credential)=(\S+)",
 )
 _JSON_SECRET_FIELD = re.compile(
-    r"""(?i)(["'](?:credential|turn_secret|turn_provider_token|podcast_turn_secret|podcast_turn_provider_token)["']\s*:\s*)(["'])((?:\\.|(?!\2).)*)\2"""
+    r"""(?i)(["'](?:credential|turn_secret|turn_provider_token|podcast_turn_secret|podcast_turn_provider_token|cloudflare_app_secret|podcast_cloudflare_sfu_app_secret)["']\s*:\s*)(["'])((?:\\.|(?!\2).)*)\2"""
 )
 _TURN_SECRET_KV = re.compile(
-    r"(?i)(\b(?:turn_secret|turn_provider_token|podcast_turn_secret|podcast_turn_provider_token|credential)\s*:\s*)(?!null\b|none\b|true\b|false\b|<redacted>)([^\s,\"'}{\]]+)"
+    r"(?i)(\b(?:turn_secret|turn_provider_token|podcast_turn_secret|podcast_turn_provider_token|cloudflare_app_secret|podcast_cloudflare_sfu_app_secret|credential)\s*:\s*)(?!null\b|none\b|true\b|false\b|<redacted>)([^\s,\"'}{\]]+)"
 )
 _HOST_SESSION = re.compile(
     rf"({re.escape(SESSION_COOKIE)}=|{re.escape(EXCHANGE_PATH)}\?{EXCHANGE_PARAM}=)([^\s;&]+)"
