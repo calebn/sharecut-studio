@@ -88,7 +88,6 @@
   "python_functions": {
     "cli/review.py::review_share_cmd": 166,
     "edits/audition_context.py::build_audition_context": 248,
-    "edits/conversation_align.py::_score_one_clip": 174,
     "edits/conversation_align.py::acoustic_clip_offset": 127,
     "edits/conversation_align.py::apply_alignment_plans": 132,
     "edits/conversation_align.py::plan_conversation_alignment": 208,
@@ -163,7 +162,6 @@
     "edits/breath_detect.py::_find_breath_in_window_silero": 11,
     "edits/breath_detect.py::classify_breath_samples": 14,
     "edits/comments.py::add_comment": 11,
-    "edits/conversation_align.py::_score_one_clip": 24,
     "edits/conversation_align.py::acoustic_clip_offset": 11,
     "edits/cut_application.py::_check_source_remove": 13,
     "edits/cut_application.py::_completed_holds": 15,

@@ -795,6 +795,38 @@ class AcousticOffset:
     detail: str
 
 
+@dataclass(frozen=True)
+class _AcousticCheck:
+    min_peak: float
+    floor_sec: float
+    agree_sec: float
+    fn: Callable[[Path, Path], AcousticOffset | None] | None
+
+
+@dataclass(frozen=True)
+class _ScorerKnobs:
+    ngram_n: int
+    min_bleed: int
+    min_bleed_share: float
+    bleed_identity_sec: float
+    max_offset: float
+    coarse_step: float
+    fine_step: float
+    max_word_sec: float
+    acoustic: _AcousticCheck
+
+
+@dataclass(frozen=True)
+class _ClipSignals:
+    tokens: list[WordToken]
+    peers_tokens: list[list[WordToken]]
+    peer_ngrams: set[str]
+    union: list[tuple[float, float]]
+    same_len: bool
+    ref_audio: Path | None
+    src_audio: Path | None
+
+
 def resolve_clip_wav(project: EpisodeProject, track: Track, clip: Clip) -> Path | None:
     """Resolve on-disk WAV for a dialogue clip (primary media or sources[] row)."""
     try:
@@ -969,22 +1001,19 @@ def _confirm_small_bleed(
     bleed_detail: str | None,
     ref_audio: Path | None,
     src_audio: Path | None,
-    acoustic_min_peak: float,
-    acoustic_floor_sec: float,
-    acoustic_agree_sec: float,
-    acoustic_fn: Callable[[Path, Path], AcousticOffset | None] | None,
+    check: _AcousticCheck,
     cancel_check: Callable[[], bool] | None = None,
 ) -> tuple[str, float, str]:
     """Return (method, offset, detail) for |bleed| below identity threshold."""
     acoustic: AcousticOffset | None = None
-    if acoustic_fn is not None:
+    if check.fn is not None:
         # Tests inject a stub; paths may be missing for fixture projects.
-        acoustic = acoustic_fn(ref_audio or Path("ref"), src_audio or Path("src"))
+        acoustic = check.fn(ref_audio or Path("ref"), src_audio or Path("src"))
     elif ref_audio is not None and src_audio is not None:
         acoustic = acoustic_clip_offset(
             ref_audio,
             src_audio,
-            min_peak=acoustic_min_peak,
+            min_peak=check.min_peak,
             cancel_check=cancel_check,
         )
 
@@ -996,7 +1025,7 @@ def _confirm_small_bleed(
             + (f"; {bleed_detail}" if bleed_detail else ""),
         )
 
-    if abs(acoustic.offset_sec) < acoustic_floor_sec:
+    if abs(acoustic.offset_sec) < check.floor_sec:
         return (
             "bleed_near_identity",
             0.0,
@@ -1004,7 +1033,7 @@ def _confirm_small_bleed(
         )
 
     same_sign = bleed_off == 0.0 or (acoustic.offset_sec * bleed_off) > 0
-    agrees = abs(acoustic.offset_sec - bleed_off) <= acoustic_agree_sec
+    agrees = abs(acoustic.offset_sec - bleed_off) <= check.agree_sec
     if same_sign and agrees:
         return (
             "bleed_acoustic",
@@ -1417,128 +1446,102 @@ def _gap_is_confident(
 
 
 def _score_one_clip(
+    clip: _ClipSignals,
+    knobs: _ScorerKnobs,
     *,
-    tokens: list[WordToken],
-    peers_tokens: list[list[WordToken]],
-    union: list[tuple[float, float]],
-    same_len: bool,
-    ngram_n: int,
-    min_bleed: int,
-    max_offset: float,
-    coarse_step: float,
-    fine_step: float,
-    bleed_identity_sec: float = BLEED_IDENTITY_SEC,
-    ref_audio: Path | None = None,
-    src_audio: Path | None = None,
-    acoustic_min_peak: float = ACOUSTIC_MIN_PEAK,
-    acoustic_floor_sec: float = ACOUSTIC_FLOOR_SEC,
-    acoustic_agree_sec: float = ACOUSTIC_AGREE_SEC,
-    acoustic_fn: Callable[[Path, Path], AcousticOffset | None] | None = None,
-    max_word_sec: float = MAX_WORD_AUDIBILITY_SEC,
-    prev_plan: ClipAlignPlan | None = None,
-    cancel_check: Callable[[], bool] | None = None,
-    bleed_ref_tokens: list[WordToken] | None = None,
-    min_bleed_share: float = BLEED_MIN_SHARE,
-    peer_ngrams: set[str] | None = None,
-    bleed_ref_index: BleedRef | None = None,
-    min_confidence: float = BLEED_MIN_CONFIDENCE,
+    bleed_ref_index: BleedRef | None,
+    prev_plan: ClipAlignPlan | None,
+    cancel_check: Callable[[], bool] | None,
 ) -> ClipAlignPlan:
-    own_iv = _own_speech_intervals(
-        tokens,
-        peers_tokens,
-        ngram_n=ngram_n,
-        max_word_sec=max_word_sec,
-        peer_ngrams=peer_ngrams,
-    )
-
-    bleed_ref: list[WordToken] = []
-    if bleed_ref_index is None:
-        bleed_ref = list(bleed_ref_tokens) if bleed_ref_tokens is not None else []
-        if not bleed_ref:
-            for pt in peers_tokens:
-                bleed_ref.extend(pt)
+    bleed_ref = [] if bleed_ref_index else [w for pt in clip.peers_tokens for w in pt]
     bleed_off, _bleed_all, bleed_detail = bleed_phrase_offsets(
         bleed_ref,
-        tokens,
-        n=ngram_n,
-        min_confidence=min_confidence,
+        clip.tokens,
+        n=knobs.ngram_n,
+        min_confidence=BLEED_MIN_CONFIDENCE,
         ref_index=bleed_ref_index,
-        min_matches=min_bleed,
-        min_share=min_bleed_share,
+        min_matches=knobs.min_bleed,
+        min_share=knobs.min_bleed_share,
     )
-
-    def _plan(
-        *,
-        method: str,
-        offset: float,
-        detail: str,
-        gap_offset: float | None = None,
-    ) -> ClipAlignPlan:
-        if bleed_off is None and bleed_detail:
-            detail = f"{detail}; {bleed_detail}"
-        return ClipAlignPlan(
-            track_id="",
-            clip_id="",
-            offset_sec=offset,
-            method=method,
-            detail=detail,
-            gap_offset_sec=gap_offset,
-            bleed_offset_sec=bleed_off,
-            same_length_prior=same_len,
+    if bleed_off is None:
+        plan = _plan_from_gaps(clip, knobs, cancel_check)
+        if bleed_detail:
+            plan.detail = f"{plan.detail}; {bleed_detail}"
+    else:
+        plan = _plan_from_bleed(
+            bleed_off, bleed_detail, clip, knobs, prev_plan=prev_plan, cancel_check=cancel_check
         )
+    plan.bleed_offset_sec, plan.same_length_prior = bleed_off, clip.same_len
+    return plan
 
-    if bleed_off is not None and abs(bleed_off) < bleed_identity_sec:
+
+def _plan_from_bleed(
+    bleed_off: float,
+    bleed_detail: str | None,
+    clip: _ClipSignals,
+    knobs: _ScorerKnobs,
+    *,
+    prev_plan: ClipAlignPlan | None,
+    cancel_check: Callable[[], bool] | None,
+) -> ClipAlignPlan:
+    if abs(bleed_off) < knobs.bleed_identity_sec:
         if (
             prev_plan is not None
             and prev_plan.bleed_offset_sec is not None
             and abs(prev_plan.bleed_offset_sec - bleed_off) < 1e-9
             and prev_plan.method.startswith("bleed")
         ):
-            return _plan(
-                method=prev_plan.method,
-                offset=prev_plan.offset_sec,
-                detail=prev_plan.detail or "reused pass-1 bleed",
-            )
+            detail = prev_plan.detail or "reused pass-1 bleed"
+            return ClipAlignPlan("", "", prev_plan.offset_sec, prev_plan.method, detail)
         method, offset, detail = _confirm_small_bleed(
             bleed_off,
             bleed_detail=bleed_detail,
-            ref_audio=ref_audio,
-            src_audio=src_audio,
-            acoustic_min_peak=acoustic_min_peak,
-            acoustic_floor_sec=acoustic_floor_sec,
-            acoustic_agree_sec=acoustic_agree_sec,
-            acoustic_fn=acoustic_fn,
+            ref_audio=clip.ref_audio,
+            src_audio=clip.src_audio,
+            check=knobs.acoustic,
             cancel_check=cancel_check,
         )
-        return _plan(method=method, offset=offset, detail=detail)
-    if bleed_off is not None:
-        return _plan(method="bleed", offset=bleed_off, detail=bleed_detail or "bleed")
+        return ClipAlignPlan("", "", offset, method, detail)
+    return ClipAlignPlan("", "", bleed_off, "bleed", bleed_detail or "bleed")
 
+
+def _plan_from_gaps(
+    clip: _ClipSignals,
+    knobs: _ScorerKnobs,
+    cancel_check: Callable[[], bool] | None,
+) -> ClipAlignPlan:
+    own_iv = _own_speech_intervals(
+        clip.tokens,
+        [],
+        ngram_n=knobs.ngram_n,
+        max_word_sec=knobs.max_word_sec,
+        peer_ngrams=clip.peer_ngrams,
+    )
     gap = gap_offset_coarse_fine(
-        union,
+        clip.union,
         own_iv,
-        max_offset_sec=max_offset,
-        coarse_step=coarse_step,
-        fine_step=fine_step,
+        max_offset_sec=knobs.max_offset,
+        coarse_step=knobs.coarse_step,
+        fine_step=knobs.fine_step,
         prior_offset=0.0,
-        require_clear_over_prior=same_len,
+        require_clear_over_prior=clip.same_len,
         cancel_check=cancel_check,
     )
     confident, why = _gap_is_confident(
         gap,
-        max_offset=max_offset,
-        fine_step=fine_step,
+        max_offset=knobs.max_offset,
+        fine_step=knobs.fine_step,
         n_islands=len(own_iv),
     )
     gap_wants_move = confident and abs(gap.offset_sec) > WEAK_OFFSET_CAP_SEC
 
     if gap_wants_move:
         offset, detail = _with_silence_refine(
-            union,
+            clip.union,
             own_iv,
             gap.offset_sec,
             f"gap score; islands={len(own_iv)}",
-            max_offset=max_offset,
+            max_offset=knobs.max_offset,
             cancel_check=cancel_check,
         )
         log.debug(
@@ -1547,49 +1550,36 @@ def _score_one_clip(
             gap.offset_sec,
             why,
         )
-        return _plan(method="gaps", offset=offset, detail=detail, gap_offset=gap.offset_sec)
+        return ClipAlignPlan("", "", offset, "gaps", detail, gap.offset_sec)
 
     late_off, late_detail = late_join_offset(
-        union,
+        clip.union,
         own_iv,
-        max_offset_sec=max_offset,
-        fine_step=fine_step,
+        max_offset_sec=knobs.max_offset,
+        fine_step=knobs.fine_step,
         cancel_check=cancel_check,
     )
     if late_off is not None:
         offset, detail = _with_silence_refine(
-            union,
+            clip.union,
             own_iv,
             late_off,
             late_detail or "late-join occupancy",
-            max_offset=max_offset,
+            max_offset=knobs.max_offset,
             cancel_check=cancel_check,
         )
-        return _plan(
-            method="gaps_late",
-            offset=offset,
-            detail=detail,
-            gap_offset=gap.offset_sec,
-        )
+        return ClipAlignPlan("", "", offset, "gaps_late", detail, gap.offset_sec)
 
     if confident:
-        return _plan(
-            method="gaps",
-            offset=gap.offset_sec,
-            detail=f"gap score; islands={len(own_iv)}",
-            gap_offset=gap.offset_sec,
-        )
-    if same_len and abs(gap.offset_sec) >= WEAK_OFFSET_CAP_SEC:
-        return _plan(
-            method="same_length",
-            offset=0.0,
-            detail="equal duration prior (gaps not confident)",
-            gap_offset=gap.offset_sec,
-        )
+        detail = f"gap score; islands={len(own_iv)}"
+        return ClipAlignPlan("", "", gap.offset_sec, "gaps", detail, gap.offset_sec)
+    if clip.same_len and abs(gap.offset_sec) >= WEAK_OFFSET_CAP_SEC:
+        detail = "equal duration prior (gaps not confident)"
+        return ClipAlignPlan("", "", 0.0, "same_length", detail, gap.offset_sec)
     detail = f"gap not confident ({why}; {gap.offset_sec:+.2f}s); held at 0"
     if late_detail:
         detail = f"{detail}; {late_detail}"
-    return _plan(method="weak_hold", offset=0.0, detail=detail, gap_offset=gap.offset_sec)
+    return ClipAlignPlan("", "", 0.0, "weak_hold", detail, gap.offset_sec)
 
 
 def _is_host(track: Track) -> bool:
@@ -1737,11 +1727,13 @@ def plan_conversation_alignment(
     bleed_identity_sec = min(
         float(cfg.get("bleed_identity_sec", BLEED_IDENTITY_SEC)), large_move_sec
     )
-    acoustic_min_peak = float(cfg.get("acoustic_min_peak", ACOUSTIC_MIN_PEAK))
-    acoustic_floor_sec = float(cfg.get("acoustic_floor_sec", ACOUSTIC_FLOOR_SEC))
-    acoustic_agree_sec = float(cfg.get("acoustic_agree_sec", ACOUSTIC_AGREE_SEC))
+    acoustic = _AcousticCheck(
+        min_peak=float(cfg.get("acoustic_min_peak", ACOUSTIC_MIN_PEAK)),
+        floor_sec=float(cfg.get("acoustic_floor_sec", ACOUSTIC_FLOOR_SEC)),
+        agree_sec=float(cfg.get("acoustic_agree_sec", ACOUSTIC_AGREE_SEC)),
+        fn=defaults.get("_align_acoustic_fn"),
+    )
     max_word_sec = float(cfg.get("max_word_audibility_sec", MAX_WORD_AUDIBILITY_SEC))
-    acoustic_fn = defaults.get("_align_acoustic_fn")
     latency_settings = bleed_latency.LatencySettings(
         tolerance_sec=float(cfg.get("bleed_lag_tolerance_sec", bleed_latency.TOLERANCE_SEC)),
         deadband_sec=float(cfg.get("bleed_lag_deadband_sec", bleed_latency.DEADBAND_SEC)),
@@ -1763,6 +1755,17 @@ def plan_conversation_alignment(
     max_offset = resolve_align_bound_sec(
         cfg.get("max_offset_sec"),
         durations=all_durs,
+    )
+    knobs = _ScorerKnobs(
+        ngram_n=ngram_n,
+        min_bleed=min_bleed,
+        min_bleed_share=min_bleed_share,
+        bleed_identity_sec=bleed_identity_sec,
+        max_offset=max_offset,
+        coarse_step=coarse_step,
+        fine_step=fine_step,
+        max_word_sec=max_word_sec,
+        acoustic=acoustic,
     )
     tracks = list({t.id: t for t, _c, _tok, _d in units}.values())
     ref_track = reference_for(tracks, reference_id)
@@ -1862,31 +1865,21 @@ def plan_conversation_alignment(
                 # Peers = other tracks only (never self — self n-grams force Δ=0).
                 peers = [tok for t, _c, tok, _d in units if t.id != track.id]
                 src_audio = resolve_clip_wav(project, track, clip)
-                scored = _score_one_clip(
+                signals = _ClipSignals(
                     tokens=tokens,
                     peers_tokens=peers,
+                    peer_ngrams=peer_ngrams_for(track),
                     union=union,
                     same_len=same_len,
-                    ngram_n=ngram_n,
-                    min_bleed=min_bleed,
-                    max_offset=max_offset,
-                    coarse_step=coarse_step,
-                    fine_step=fine_step,
-                    bleed_identity_sec=bleed_identity_sec,
                     ref_audio=ref_audio,
                     src_audio=src_audio,
-                    acoustic_min_peak=acoustic_min_peak,
-                    acoustic_floor_sec=acoustic_floor_sec,
-                    acoustic_agree_sec=acoustic_agree_sec,
-                    acoustic_fn=acoustic_fn,
-                    max_word_sec=max_word_sec,
+                )
+                scored = _score_one_clip(
+                    signals,
+                    knobs,
+                    bleed_ref_index=ref_bleed_index,
                     prev_plan=offsets.get((track.id, clip.id)),
                     cancel_check=cancel_check,
-                    bleed_ref_tokens=ref_tokens,
-                    min_bleed_share=min_bleed_share,
-                    peer_ngrams=peer_ngrams_for(track),
-                    bleed_ref_index=ref_bleed_index,
-                    min_confidence=BLEED_MIN_CONFIDENCE,
                 )
                 scored = _confirm_large_move(
                     scored,
@@ -1894,7 +1887,7 @@ def plan_conversation_alignment(
                     src_audio=src_audio,
                     large_move_sec=large_move_sec,
                     min_peak=large_min_peak,
-                    agree_sec=acoustic_agree_sec,
+                    agree_sec=acoustic.agree_sec,
                     confirm_fn=confirm_fn,
                     prev_plan=offsets.get((track.id, clip.id)),
                     cancel_check=cancel_check,
