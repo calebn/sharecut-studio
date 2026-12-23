@@ -202,6 +202,27 @@ describe("a held de-bleed that started a job", () => {
     );
   });
 
+  it("drops the count and name when one coded item was refused alone", () => {
+    const busy = {
+      id: "e2",
+      label: "Turn off bleed removal",
+      reason: "raw server words",
+      code: "job_slot_busy",
+    };
+    const reason =
+      "This did not start because a job was still running. Approve again when that job ends.";
+    expect(bulkReviewHeldMessage(0, [busy])).toBe(reason);
+    expect(bulkReviewHeldMessage(1, [busy])).toBe(
+      `Applied 1, held 1. Turn off bleed removal is held: ${reason}`,
+    );
+    expect(bulkReviewHeldMessage(0, [busy, { ...busy, id: "e3" }])).toBe(
+      `Applied 0, held 2. Turn off bleed removal is held: ${reason} Turn off bleed removal is held: ${reason}`,
+    );
+    expect(
+      bulkReviewHeldMessage(0, [{ id: "e4", label: "Cut", reason: "x" }]),
+    ).toBe("Applied 0, held 1. Cut is held: x.");
+  });
+
   it("is named after the cuts that stayed held", () => {
     expect(
       bulkReviewHeldMessage(1, [

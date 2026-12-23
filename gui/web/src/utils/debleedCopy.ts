@@ -43,6 +43,9 @@ export function heldCopy(
 export const runningToast = (reason: string) =>
   `${reason}. You can keep working.`;
 
+export const DEBLEED_FIND_REASON =
+  "Find more is off until the bleed removal job ends.";
+
 export const debleedTitle = (job: Pick<PipelineJobSnapshot, "label">) =>
   job.label === "Turn off bleed removal"
     ? "Turning off bleed removal"

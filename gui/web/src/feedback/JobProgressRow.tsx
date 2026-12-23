@@ -59,7 +59,7 @@ export function JobProgressRow({
         disabledReason: !job
           ? "The export is still starting."
           : cancelling
-            ? "Already cancelling."
+            ? `Already ${stopLabel === "Stop" ? "stopping" : "cancelling"}.`
             : undefined,
       }}
     />

@@ -200,6 +200,26 @@ describe("Find more in the Review host", () => {
     );
   });
 
+  it.each(["Remove bleed", "Turn off bleed removal"])(
+    "names the bleed removal job (%s) as why it is off, without asking to wait",
+    async (label) => {
+      mount([]);
+      await waitFor(async () => expect(await button()).toBeEnabled());
+      act(() =>
+        useDawStore
+          .getState()
+          .setActivityJob(job({ id: "d", kind: "debleed", label })),
+      );
+      expect(await button()).toBeDisabled();
+      expect(await button()).toHaveAccessibleDescription(
+        "Find more is off until the bleed removal job ends.",
+      );
+      expect(
+        screen.queryByText("Wait for the current action to finish."),
+      ).toBeNull();
+    },
+  );
+
   it("shows another running pipeline job as the top Job row with its percent", async () => {
     mount([]);
     setJob(job({ id: "prep", only_step: null, current: 2, total: 5 }));

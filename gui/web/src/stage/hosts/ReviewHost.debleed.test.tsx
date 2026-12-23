@@ -161,6 +161,7 @@ it("shows progress and Stop on a running item and refuses Reject", async () => {
   expect(button("Reject")).toHaveAttribute("title", "Stop it first");
   await userEvent.click(screen.getByRole("button", { name: "Stop" }));
   expect(cancelPipelineRun).toHaveBeenCalledWith("job-1");
+  expect(button("Stop")).toHaveAccessibleDescription("Already stopping.");
 });
 
 it.each([
@@ -390,6 +391,14 @@ it("says a slot-busy refusal in words that stay true after the other job ends", 
   await open({ code: "job_slot_busy", reason: "raw server words" });
   await userEvent.click(screen.getByRole("button", { name: "Approve" }));
   expect(card().textContent).toContain(
+    "This did not start because a job was still running. Approve again when that job ends.",
+  );
+});
+
+it("says a single refused Approve as its reason alone", async () => {
+  await open({ code: "job_slot_busy", reason: "raw server words" });
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(toast()).toBe(
     "This did not start because a job was still running. Approve again when that job ends.",
   );
 });
