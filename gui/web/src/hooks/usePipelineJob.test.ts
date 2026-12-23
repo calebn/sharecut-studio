@@ -142,24 +142,27 @@ describe("usePipelineJob", () => {
     }
   });
 
-  it("keeps a video export in its own field beside a running job", async () => {
-    const refresh = job({ id: "r1", kind: "render_preview" });
-    const video = job({ id: "v1", kind: "video_export" });
-    loadPipelineStatus.mockResolvedValue({
-      running: true,
-      job: refresh,
-      jobs: [refresh, video],
-      running_count: 2,
-    });
-    const setActivityJob = vi.fn();
-    const setVideoJob = vi.fn();
-    renderHook(() =>
-      usePipelineJob(null, vi.fn(), { setActivityJob, setVideoJob }),
-    );
-    await waitFor(() => expect(setVideoJob).toHaveBeenCalledWith(video));
-    expect(setActivityJob).toHaveBeenCalledWith(refresh);
-    expect(setActivityJob).not.toHaveBeenCalledWith(video);
-  });
+  it.each(["video_export", "video_collect"] as const)(
+    "keeps a %s in its own field beside a running job",
+    async (kind) => {
+      const refresh = job({ id: "r1", kind: "render_preview" });
+      const video = job({ id: "v1", kind });
+      loadPipelineStatus.mockResolvedValue({
+        running: true,
+        job: refresh,
+        jobs: [refresh, video],
+        running_count: 2,
+      });
+      const setActivityJob = vi.fn();
+      const setVideoJob = vi.fn();
+      renderHook(() =>
+        usePipelineJob(null, vi.fn(), { setActivityJob, setVideoJob }),
+      );
+      await waitFor(() => expect(setVideoJob).toHaveBeenCalledWith(video));
+      expect(setActivityJob).toHaveBeenCalledWith(refresh);
+      expect(setActivityJob).not.toHaveBeenCalledWith(video);
+    },
+  );
 
   it.each([
     ["a primary agent job", agent()],

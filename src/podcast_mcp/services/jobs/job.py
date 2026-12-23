@@ -252,6 +252,9 @@ KIND_META: dict[str, KindMeta] = {
         "Video export",
         frozenset({"video_render", "video_social_clip_render"}),
     ),
+    "video_collect": KindMeta(
+        "Collect media cancelled", "Collect media", frozenset({"storage_collect"}), lands=True
+    ),
     "debleed": KindMeta(
         "Bleed removal stopped", "Remove bleed", frozenset({"debleed"}), lands=True
     ),

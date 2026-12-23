@@ -414,11 +414,14 @@ again when the file's sha256 is known.
 In the Studio's Video cameras panel, a camera whose files are kept outside the
 project folder (`outside_project` in `GET /api/video/cameras`) shows **Collect
 media** with the count. The first press only plans the copy and shows the files,
-the size and why any would be skipped; **Copy into project** does it
-(`POST /api/video/cameras/collect`). The confirm sends the plan it showed
-(`expect_files`, `expect_bytes`), and the server refuses with
-`collect_plan_changed` when the copy would now differ. While it copies, the
-panel's other camera actions wait. A camera file whose original is gone, or that
+the size and why any would be skipped (`POST /api/video/cameras/collect`);
+**Copy into project** does it (`POST /api/video/cameras/collect/run`). The confirm
+sends the plan it showed (`expect_files`, `expect_bytes`), and the copy fails with
+`collect_plan_changed` when it would now differ. The copy is a `video_collect` job in
+the slot of the video exports, so the mix can still be refreshed meanwhile. The panel shows
+the megabytes copied and **Cancel**, also after it was closed and opened again, and
+its other camera actions wait. A cancel removes the copies made so far and leaves
+the project as it was. A camera file whose original is gone, or that
 this computer cannot read, shows **Offline: relink to use**, and one freed to
 your bucket shows **In your bucket** (`file_state`: `present`, `missing` or
 `released`).
@@ -1166,6 +1169,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/cameras/import` | `host_gate` | `video_ingest:video_cameras_import` |
 | `POST` | `/api/video/cameras/sync` | `host_gate` | `video_ingest:video_cameras_sync` |
 | `POST` | `/api/video/cameras/collect` | `host_gate` | `video_ingest:video_cameras_collect` |
+| `POST` | `/api/video/cameras/collect/run` | `host_gate` | `video_ingest:video_cameras_collect_run` |
 | `POST` | `/api/video/cameras/{camera_id}/relink` | `host_gate` | `video_ingest:video_camera_relink` |
 | `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | `video_reframe:video_camera_auto_reframe` |
 | `POST` | `/api/video/captions/render` | `host_gate` | `video_reframe:video_captions_render` |

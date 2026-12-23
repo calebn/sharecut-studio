@@ -3928,6 +3928,7 @@ export interface SlotJobSnapshot {
     | "analyze"
     | "split_speakers"
     | "video_export"
+    | "video_collect"
     | "debleed"
     | "agent";
   label: string | null;
@@ -4561,33 +4562,20 @@ export interface VideoChapterGroupResponse {
   file_relpaths: Array<string>;
 }
 
-export interface VideoCollectItemResponse {
-  path: string;
-  status:
-    | "would_collect"
-    | "collected"
-    | "inside"
-    | "offline"
-    | "changed"
-    | "not_file"
-    | "no_space"
-    | "failed";
-  dest?: string | null;
-  bytes: number;
-  error?: string | null;
-}
-
-export interface VideoCollectResponse {
+export interface VideoCollectCountsResponse {
   apply: boolean;
   would_collect: number;
   collected: number;
   inside: number;
   offline: number;
+  changed: number;
+  not_file: number;
+  no_space: number;
+  failed: number;
   failures: number;
   bytes_to_copy: number;
   bytes_copied: number;
   free_bytes?: number | null;
-  items: Array<VideoCollectItemResponse>;
 }
 
 export interface VideoCompleteResponse {
@@ -5110,7 +5098,8 @@ export interface ApiRouteResponses {
   readonly "POST /api/transcript/refine/waive": TranscriptRefineWaiveResponse;
   readonly "POST /api/transcript/replacement-preview": TranscriptReplacementPreview;
   readonly "POST /api/transcript/word-timing-context": WordTimingContext;
-  readonly "POST /api/video/cameras/collect": VideoCollectResponse;
+  readonly "POST /api/video/cameras/collect": VideoCollectCountsResponse;
+  readonly "POST /api/video/cameras/collect/run": ExportJobStartedResponse;
   readonly "POST /api/video/cameras/discover-folder": VideoFolderDiscoveryResponse;
   readonly "POST /api/video/cameras/import": VideoCameraImportResponse;
   readonly "POST /api/video/cameras/preflight": VideoCameraPreflightResponse;

@@ -1584,6 +1584,12 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_ingest:video_cameras_collect_run",
+      "method": "POST",
+      "path": "/api/video/cameras/collect/run"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_ingest:video_cameras_discover_folder",
       "method": "POST",
       "path": "/api/video/cameras/discover-folder"

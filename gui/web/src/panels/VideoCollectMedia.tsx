@@ -1,13 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  collectVideoMedia,
+  JobCancelledError,
+  planVideoCollect,
   type VideoCameraResponse,
-  type VideoCollectResponse,
+  type VideoCollectCountsResponse,
 } from "../api";
+import { JobProgressRow } from "../feedback/JobProgressRow";
 import { useProjectMutation } from "../hooks/useProjectMutation";
 import { formatBytes } from "../models";
+import { useDaw } from "../state/useDaw";
 import { Button, InlineError } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import { isPipelineRunning } from "../utils/pipeline";
+import { useStableCallback } from "../utils/useStableCallback";
+import { runVideoCollect } from "../video/runVideoCollect";
 
 function filesLabel(count: number): string {
   return count === 1 ? "1 file" : `${count} files`;
@@ -24,16 +30,10 @@ function keptOutside(cameras: readonly VideoCameraResponse[]): string[] {
   return [...ids].sort();
 }
 
-function countStatus(result: VideoCollectResponse, status: string): number {
-  return result.items.filter((item) => item.status === status).length;
-}
-
 /** Why files will not (or did not) copy, in one sentence, or "". */
-function skippedLine(result: VideoCollectResponse): string {
-  const offline = countStatus(result, "offline");
-  const noSpace = countStatus(result, "no_space");
-  const changed = countStatus(result, "changed");
-  const other = Math.max(0, result.failures - offline - noSpace - changed);
+function skippedLine(result: VideoCollectCountsResponse): string {
+  const { offline, no_space: noSpace, changed } = result;
+  const other = result.failures - offline - noSpace - changed;
   const parts: string[] = [];
   if (offline > 0) parts.push(`${filesLabel(offline)} offline (relink first)`);
   if (noSpace > 0) {
@@ -44,7 +44,7 @@ function skippedLine(result: VideoCollectResponse): string {
   return parts.length > 0 ? `Skipped: ${parts.join(", ")}.` : "";
 }
 
-function planLine(plan: VideoCollectResponse): string {
+function planLine(plan: VideoCollectCountsResponse): string {
   const skipped = skippedLine(plan);
   if (plan.would_collect === 0) {
     return skipped || "Every file is already inside the project folder.";
@@ -53,7 +53,7 @@ function planLine(plan: VideoCollectResponse): string {
   return skipped ? `${ask} ${skipped}` : ask;
 }
 
-function resultLine(result: VideoCollectResponse): string {
+function resultLine(result: VideoCollectCountsResponse): string {
   const copied =
     result.collected > 0
       ? `Copied ${filesLabel(result.collected)} (${formatBytes(result.bytes_copied)}) into the project.`
@@ -65,7 +65,7 @@ function resultLine(result: VideoCollectResponse): string {
 }
 
 type Plan = {
-  readonly response: VideoCollectResponse;
+  readonly response: VideoCollectCountsResponse;
   readonly basis: string;
 };
 
@@ -83,7 +83,8 @@ type Props = {
 /**
  * Collect media (#6033): copy camera files kept outside the project folder into
  * it, so the project moves as one folder. The first press only plans the copy;
- * the copy runs on the host's confirm, and only if that plan still holds.
+ * the copy runs on the host's confirm, and only if that plan still holds. It is a
+ * job, so it goes on when the panel closes, and shows here again when it opens.
  */
 export function VideoCollectMedia({
   projectPath,
@@ -97,56 +98,82 @@ export function VideoCollectMedia({
   const basis = outside.join("\n");
   const [plan, setPlan] = useState<Plan | null>(null);
   const [message, setMessage] = useState("");
+  const [cancelFailed, setCancelFailed] = useState<string | null>(null);
   const {
-    busy: working,
+    busy: asking,
     error,
     run: runMutation,
   } = useProjectMutation("video-collect");
   const abortRef = useRef<AbortController | null>(null);
   const shownPlan =
     plan !== null && plan.basis === basis ? plan.response : null;
+  const videoJob = useDaw((state) => state.videoJob);
+  const job =
+    videoJob?.kind === "video_collect" &&
+    videoJob.project_path === projectPath &&
+    isPipelineRunning(videoJob)
+      ? videoJob
+      : null;
+  const working = asking || job !== null;
 
   // The parent keys this component on the project, so a new project starts clean.
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  const run = useCallback(
-    async (expected: VideoCollectResponse | null) => {
-      if (abortRef.current !== null) return;
-      const controller = new AbortController();
-      abortRef.current = controller;
-      onWorkingChange(true);
-      setMessage("");
-      try {
-        // The shared mutation hook owns busy and error, as for every API call.
-        const body = await runMutation(() =>
-          collectVideoMedia({
-            projectPath,
-            apply: expected !== null,
-            expectFiles: expected?.would_collect,
-            expectBytes: expected?.bytes_to_copy,
-            signal: controller.signal,
-          }),
-        );
-        if (controller.signal.aborted) return;
-        if (body === undefined) {
-          setPlan(null);
-        } else if (expected === null) {
-          setPlan({ response: body, basis });
-        } else {
-          setPlan(null);
-          setMessage(resultLine(body));
-          await onCollected();
-        }
-      } finally {
-        abortRef.current = null;
-        // Always tell the panel, also when an unmount aborted the request.
-        onWorkingChange(false);
-      }
-    },
-    [basis, onCollected, onWorkingChange, projectPath, runMutation],
-  );
+  const tellWorking = useStableCallback(onWorkingChange);
+  const reloadCameras = useStableCallback(onCollected);
+  // The panel's other actions wait, also for a copy that an earlier visit started.
+  useEffect(() => {
+    if (!working) return undefined;
+    tellWorking(true);
+    return () => tellWorking(false);
+  }, [tellWorking, working]);
 
-  if (outside.length === 0 && message === "" && error === null) {
+  // Once its files are in the project the cameras read differently.
+  const copying = job !== null;
+  const wasCopying = useRef(false);
+  useEffect(() => {
+    if (wasCopying.current && !copying) void reloadCameras();
+    wasCopying.current = copying;
+  }, [copying, reloadCameras]);
+
+  const look = async () => {
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setMessage("");
+    setCancelFailed(null);
+    const response = await runMutation(() =>
+      planVideoCollect(projectPath, controller.signal),
+    );
+    if (response && !controller.signal.aborted) setPlan({ response, basis });
+  };
+
+  const copy = async (confirmed: VideoCollectCountsResponse) => {
+    setPlan(null);
+    const result = await runMutation(async () => {
+      try {
+        return resultLine(
+          await runVideoCollect(
+            {
+              projectPath,
+              expectFiles: confirmed.would_collect,
+              expectBytes: confirmed.bytes_to_copy,
+            },
+            resultLine,
+          ),
+        );
+      } catch (failure) {
+        if (failure instanceof JobCancelledError) {
+          return "Cancelled. Nothing was copied into the project.";
+        }
+        throw failure;
+      }
+    });
+    if (result === undefined) return;
+    setMessage(result);
+    void reloadCameras();
+  };
+
+  if (outside.length === 0 && !working && message === "" && error === null) {
     return null;
   }
   const disabledReason = busy || working ? BUSY_REASON : undefined;
@@ -157,16 +184,21 @@ export function VideoCollectMedia({
       aria-label="Collect media"
       aria-busy={working || undefined}
     >
-      {shownPlan === null ? (
+      {job ? (
+        <JobProgressRow
+          title="Copying media into the project"
+          job={job}
+          startingCopy="Starting…"
+          cancellingCopy="Cancelling…"
+          onCancelFailed={setCancelFailed}
+        />
+      ) : shownPlan === null ? (
         outside.length > 0 ? (
           <div className="video-ingest-row">
             <span className="video-ingest-meta">
               {`${filesLabel(outside.length)} kept outside the project folder.`}
             </span>
-            <Button
-              disabledReason={disabledReason}
-              onClick={() => void run(null)}
-            >
+            <Button disabledReason={disabledReason} onClick={() => void look()}>
               Collect media
             </Button>
           </div>
@@ -178,7 +210,7 @@ export function VideoCollectMedia({
             <Button
               variant="primary"
               disabledReason={disabledReason}
-              onClick={() => void run(shownPlan)}
+              onClick={() => void copy(shownPlan)}
             >
               Copy into project
             </Button>
@@ -194,7 +226,7 @@ export function VideoCollectMedia({
       <p className="video-ingest-meta" role="status">
         {message}
       </p>
-      <InlineError message={error} />
+      <InlineError message={job ? cancelFailed : error} />
     </div>
   );
 }

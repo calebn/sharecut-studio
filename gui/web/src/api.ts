@@ -511,6 +511,7 @@ export type {
   DiscoverVideoCameraFolderOptions,
   ImportVideoCamerasOptions,
   RelinkVideoCameraOptions,
+  StartVideoCollectOptions,
   SyncVideoCamerasOptions,
   VideoCameraImportResponse,
   VideoCameraPreflightResponse,
@@ -518,8 +519,7 @@ export type {
   VideoCameraSyncItemResponse,
   VideoCameraSyncResponse,
   VideoChapterGroupResponse,
-  VideoCollectItemResponse,
-  VideoCollectResponse,
+  VideoCollectCountsResponse,
   VideoFolderDiscoveryResponse,
   VideoFolderPersonResponse,
   VideoImportedMediaResponse,
@@ -527,11 +527,13 @@ export type {
   VideoStorageMode,
 } from "./api/videoIngest";
 export {
-  collectVideoMedia,
   discoverVideoCameraFolder,
   importVideoCameras,
+  parseVideoCollectCounts,
+  planVideoCollect,
   planVideoImport,
   relinkVideoCamera,
+  startVideoCollect,
   syncVideoCameras,
 } from "./api/videoIngest";
 export type {

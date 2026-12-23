@@ -474,6 +474,11 @@ describe("useVideoExport", () => {
     );
     expect(result.current.renderJob?.id).toBe("video-1");
 
+    // Collect media has the same slot, and is no render.
+    const collect = { ...job, kind: "video_collect" } as const;
+    act(() => useDawStore.setState({ videoJob: collect }));
+    expect(result.current.renderJob).toBeNull();
+
     act(() => useDawStore.setState({ videoJob: { ...job, status: "ok" } }));
     await act(async () => pending.resolve(videoExportRenderResult()));
     expect(result.current.renderJob).toBeNull();

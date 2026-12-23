@@ -71,7 +71,7 @@ def test_docs_site_wires_video_page() -> None:
 
 def test_video_docs_cover_exact_route_inventory() -> None:
     expected_rows = _expected_video_route_rows()
-    assert len(expected_rows) == 44, "route-inventory.json /api/video/* route count changed"
+    assert len(expected_rows) == 45, "route-inventory.json /api/video/* route count changed"
     expected_paths = {path for _, path, _ in expected_rows}
     for path in (DOCS_SITE_VIDEO, DOCS_VIDEO):
         text = path.read_text(encoding="utf-8")

@@ -14,7 +14,8 @@ change while it is read. A copy is created under a free name and never replaces 
 is already there. All moved sources are saved in one project write, which is one undo step;
 undo points them back at the originals and leaves the copies on disk, where the next collect
 reuses one whose sha256 is known. Originals are never changed or deleted, and a copy is
-removed only when this run created it and the saved project does not point at it.
+removed only when this run created it and the saved project does not point at it. A cancel
+counts until the copies are saved: it removes what the run made and changes nothing.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import logging
+import math
 import os
 import shutil
 import stat
@@ -32,13 +34,16 @@ from typing import IO, Literal, get_args
 
 from typing_extensions import TypedDict
 
-from podcast_mcp.engines.video_identity import compute_quick_fp, stream_sha256
+from podcast_mcp.engines.video_identity import StreamHashCancelled, compute_quick_fp, stream_sha256
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.atomic_file import NoClobberUnsupported, atomic_create_new
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import file_stamp
+from podcast_mcp.util.progress import CancelledProgress, ProgressTask, resolve_progress_task
+from podcast_mcp.util.progress.task import raise_if_cancel_requested
+from podcast_mcp.util.project_state import project_commit_lock
 from podcast_mcp.util.workspace_paths import workspace_relpath
 
 log = logging.getLogger(__name__)
@@ -70,6 +75,8 @@ PLAN_CHANGED = "collect_plan_changed"
 
 DiskFreeFn = Callable[[Path], int]
 _COPY_CHUNK = 16 * 1024 * 1024
+_MEGABYTE = 1_000_000
+_CANCELLED = "Collect media cancelled"
 
 
 class CollectItem(TypedDict):
@@ -80,7 +87,7 @@ class CollectItem(TypedDict):
     error: str | None
 
 
-class CollectResultWire(TypedDict):
+class CollectCounts(TypedDict):
     apply: bool
     would_collect: int
     collected: int
@@ -94,6 +101,9 @@ class CollectResultWire(TypedDict):
     bytes_to_copy: int
     bytes_copied: int
     free_bytes: int | None
+
+
+class CollectResultWire(CollectCounts):
     items: list[CollectItem]
 
 
@@ -113,6 +123,10 @@ class CollectResult:
         return self.apply and self.failures > 0
 
     def wire(self) -> CollectResultWire:
+        return {**self.counts(), "items": list(self.items)}
+
+    def counts(self) -> CollectCounts:
+        """The result without the files' names."""
         counts = {
             s: sum(1 for item in self.items if item["status"] == s) for s in get_args(CollectStatus)
         }
@@ -130,7 +144,6 @@ class CollectResult:
             "bytes_to_copy": sum(i["bytes"] for i in self.items if i["status"] == "would_collect"),
             "bytes_copied": sum(i["bytes"] for i in self.items if i["status"] == "collected"),
             "free_bytes": self.free_bytes,
-            "items": list(self.items),
         }
 
 
@@ -179,14 +192,19 @@ def _disk_free(directory: Path) -> int:
     return int(shutil.disk_usage(probe).free)
 
 
-def _matches(path: Path, pending: _Pending) -> bool:
+def _matches(path: Path, pending: _Pending, cancel_check: Callable[[], bool] | None) -> bool:
     try:
         if not stat.S_ISREG(os.lstat(path).st_mode):
             return False
         fp = compute_quick_fp(path)
         if (fp.digest, fp.size_bytes) != (pending.quick_fp, pending.size):
             return False
-        return pending.sha256 is None or stream_sha256(path).sha256 == pending.sha256
+        return (
+            pending.sha256 is None
+            or stream_sha256(path, should_cancel=cancel_check).sha256 == pending.sha256
+        )
+    except StreamHashCancelled as exc:
+        raise CancelledProgress(_CANCELLED) from exc
     except OSError:
         return False
 
@@ -204,7 +222,12 @@ def _key(path: Path) -> str:
     return str(path).casefold()
 
 
-def _reusable(project: EpisodeProject, path: Path, pending: _Pending) -> bool:
+def _reusable(
+    project: EpisodeProject,
+    path: Path,
+    pending: _Pending,
+    cancel_check: Callable[[], bool] | None,
+) -> bool:
     """An identical copy an earlier collect left in the project, safe to point at.
 
     Needs a recorded sha256 to prove the bytes, and must be a plain file of the project's
@@ -222,30 +245,44 @@ def _reusable(project: EpisodeProject, path: Path, pending: _Pending) -> bool:
             return False
     except OSError:
         return False
-    return _matches(path, pending)
+    return _matches(path, pending, cancel_check)
 
 
 class _Mismatch(Exception):
     """The bytes read from the original are not the ones recorded at import."""
 
 
-def _copy_hashing(original: Path, out: IO[bytes]) -> tuple[str, int]:
-    """Copy ``original`` into ``out``; returns the sha256 and size of what was written."""
+def _copy_hashing(
+    original: Path, out: IO[bytes], on_bytes: Callable[[int], None]
+) -> tuple[str, int]:
+    """Copy ``original`` into ``out``; returns the sha256 and size of what was written.
+
+    ``on_bytes`` gets the size so far before each read, and may raise to stop the copy.
+    """
     digest, size = hashlib.sha256(), 0
     with open(original, "rb") as source:
+        on_bytes(size)
         while chunk := source.read(_COPY_CHUNK):
             out.write(chunk)
             digest.update(chunk)
             size += len(chunk)
+            on_bytes(size)
     return digest.hexdigest(), size
 
 
 class _Run:
-    def __init__(self, ws: ProjectWorkspace, apply: bool, disk_free: DiskFreeFn) -> None:
+    def __init__(
+        self,
+        ws: ProjectWorkspace,
+        apply: bool,
+        disk_free: DiskFreeFn,
+        cancel_check: Callable[[], bool] | None,
+    ) -> None:
         self.ws = ws
         self.project = ws.project
         self.apply = apply
         self.disk_free = disk_free
+        self.cancel_check = cancel_check
         self.items: list[CollectItem] = []
         self.pending: list[_Pending] = []
         self.claimed: set[str] = set()
@@ -291,10 +328,14 @@ class _Run:
         """
         need = 0
         for pending in list(self.pending):
+            raise_if_cancel_requested(self.cancel_check, _CANCELLED)
             candidates = [
                 c for c in _candidates(self.project, pending) if _key(c) not in self.claimed
             ]
-            reuse = next((c for c in candidates if _reusable(self.project, c, pending)), None)
+            reuse = next(
+                (c for c in candidates if _reusable(self.project, c, pending, self.cancel_check)),
+                None,
+            )
             if reuse is not None:
                 pending.dest, pending.reused = reuse, True
                 self.claimed.add(_key(reuse))
@@ -321,14 +362,27 @@ class _Run:
             self.add(p.path, "would_collect", p.size, dest=self._rel(p))
 
     def copy(self) -> None:
-        for pending in list(self.pending):
-            error = None if pending.reused else self._copy_one(pending)
-            if error is not None:
-                self.pending.remove(pending)
-                status: CollectStatus = "changed" if error == CHANGED else "failed"
-                self.add(pending.path, status, pending.size, error)
+        todo = [p for p in self.pending if not p.reused]
+        total = sum(p.size for p in todo)
+        before = 0
+        with resolve_progress_task(
+            "storage_collect", "Collect media", total=math.ceil(total / _MEGABYTE) or None
+        ) as task:
+            try:
+                for n, pending in enumerate(todo, start=1):
+                    task.message(f"Copying file {n} of {len(todo)}")
+                    error = self._copy_one(pending, before, task)
+                    before += pending.size
+                    if error is not None:
+                        self.pending.remove(pending)
+                        status: CollectStatus = "changed" if error == CHANGED else "failed"
+                        self.add(pending.path, status, pending.size, error)
+                raise_if_cancel_requested(self.cancel_check, _CANCELLED)
+            except Exception:
+                self._drop_unsaved(todo)
+                raise
 
-    def _publish(self, pending: _Pending) -> str | None:
+    def _publish(self, pending: _Pending, on_bytes: Callable[[int], None]) -> str | None:
         """Stage, check and publish the copy under the first free name.
 
         The bytes are hashed as they are copied and checked before anything is published,
@@ -337,7 +391,7 @@ class _Run:
         seen: list[str] = []
 
         def write(out: IO[bytes]) -> None:
-            digest, size = _copy_hashing(pending.original, out)
+            digest, size = _copy_hashing(pending.original, out, on_bytes)
             if size != pending.size or pending.sha256 not in (None, digest):
                 raise _Mismatch
             seen.append(digest)
@@ -361,12 +415,16 @@ class _Run:
             return None
         return COPY_FAILED
 
-    def _copy_one(self, pending: _Pending) -> str | None:
+    def _copy_one(self, pending: _Pending, before_bytes: int, task: ProgressTask) -> str | None:
+        def on_bytes(done: int) -> None:
+            raise_if_cancel_requested(self.cancel_check, _CANCELLED)
+            task.advance_to((before_bytes + done) // _MEGABYTE)
+
         try:
             before = file_stamp(pending.original)
         except OSError:
             return COPY_FAILED
-        error = self._publish(pending)
+        error = self._publish(pending, on_bytes)
         if error is not None:
             return error
         assert pending.dest is not None
@@ -375,16 +433,16 @@ class _Run:
             fp = compute_quick_fp(pending.dest)
         except OSError as exc:
             log.warning("storage collect could not check a copy: %s", type(exc).__name__)
-            self._drop(pending)
+            self._drop_unsaved([pending])
             return VERIFY_FAILED
         # As an import's copy does: the date is how people find their footage again.
         with contextlib.suppress(OSError):
             os.utime(pending.dest, ns=(before.mtime_ns, before.mtime_ns))
         if changed:
-            self._drop(pending)
+            self._drop_unsaved([pending])
             return CHANGED
         if (fp.digest, fp.size_bytes) != (pending.quick_fp, pending.size):
-            self._drop(pending)
+            self._drop_unsaved([pending])
             return VERIFY_FAILED
         return None
 
@@ -403,7 +461,9 @@ class _Run:
                 storage = source.storage
                 if pending is None or storage is None or storage.mode != "reference":
                     continue
-                assert pending.dest is not None
+                if pending.dest is None or not _holds(pending.dest, pending.size):
+                    pending.copied = False  # another collect took it back, or it is not ours now
+                    continue
                 source.path = workspace_relpath(project, pending.dest)
                 source.storage = storage.model_copy(
                     update={
@@ -442,20 +502,30 @@ class _Run:
         A source the saved file points at a copy is collected; any other copy this run
         made is removed. When the file cannot be read, every copy stays.
         """
-        try:
-            saved = ProjectWorkspace.open(self.ws.path, adopt=False).project
-        except Exception as exc:
-            log.warning("storage collect could not reread the project: %s", type(exc).__name__)
-            for p in self.pending:
-                self.add(p.path, "failed", p.size, RECORD_FAILED)
-            return
-        landed = {s.path for s in saved.sources}
+        landed = self._drop_unsaved(self.pending)
         for p in self.pending:
             if self._rel(p) in landed:
                 self.add(p.path, "collected", p.size, dest=self._rel(p))
             else:
-                self._drop(p)
                 self.add(p.path, "failed", p.size, RECORD_FAILED)
+
+    def _drop_unsaved(self, copies: list[_Pending]) -> set[str | None]:
+        """Remove the *copies* that the saved project does not point at; returns what it does.
+
+        Another collect can have saved a copy of this run, so no save lands between the look
+        and the removal. When the file cannot be read, every copy stays.
+        """
+        try:
+            with project_commit_lock(self.project):
+                saved = ProjectWorkspace.open(self.ws.path, adopt=False).project
+                landed: set[str | None] = {s.path for s in saved.sources}
+                for p in copies:
+                    if self._rel(p) not in landed:
+                        self._drop(p)
+        except Exception as exc:
+            log.warning("storage collect could not reread the project: %s", type(exc).__name__)
+            return set()
+        return landed
 
     def _rel(self, pending: _Pending) -> str | None:
         return None if pending.dest is None else workspace_relpath(self.project, pending.dest)
@@ -464,10 +534,19 @@ class _Run:
         """Remove a copy this run created; a reused copy from an earlier run stays."""
         if pending.dest is None or not pending.copied or pending.reused:
             return
+        pending.copied = False  # from here the name can be someone else's
         try:
             pending.dest.unlink(missing_ok=True)
         except OSError as exc:
             log.warning("storage collect cleanup failed: %s", type(exc).__name__)
+
+
+def _holds(copy: Path, size: int) -> bool:
+    try:
+        info = os.lstat(copy)
+    except OSError:
+        return False
+    return stat.S_ISREG(info.st_mode) and info.st_size == size
 
 
 def _submit(
@@ -500,16 +579,18 @@ def collect_media(
     disk_free: DiskFreeFn | None = None,
     expect_files: int | None = None,
     expect_bytes: int | None = None,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> CollectResult:
     """Copy every referenced original into the project; a dry run unless ``apply``.
 
     Each source kept in place (storage mode ``reference``) is reported with a status; on
     ``apply`` the ones that pass every check are copied, verified and saved in one undo step.
     ``expect_files`` and ``expect_bytes`` are the plan a person confirmed: an apply whose
-    plan now differs copies nothing and raises ``collect_plan_changed``.
+    plan now differs copies nothing and raises ``collect_plan_changed``. A ``cancel_check`` that
+    turns true raises ``CancelledProgress`` and leaves no copy behind.
     """
     ws = ProjectWorkspace.open(project_path, adopt=apply)
-    run = _Run(ws, apply, disk_free or _disk_free)
+    run = _Run(ws, apply, disk_free or _disk_free, cancel_check)
     for path, sources in _referenced(ws.project).items():
         run.look(path, sources)
     free = run.plan() if run.pending else None
@@ -537,6 +618,7 @@ def collect_media(
 
 
 __all__ = [
+    "CollectCounts",
     "CollectItem",
     "CollectResult",
     "CollectResultWire",
