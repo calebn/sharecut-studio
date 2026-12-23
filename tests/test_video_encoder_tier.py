@@ -196,7 +196,7 @@ def test_missing_dynamic_libs_and_timeout_degrade_to_none(
             return SimpleNamespace(
                 returncode=1,
                 stdout=b"",
-                stderr=b"libopenh264.so.7: cannot open shared object file\n",
+                stderr=b"libopenh264.so.8: cannot open shared object file\n",
             )
         raise OSError("exec failed")
 
@@ -223,7 +223,7 @@ def test_missing_dynamic_libs_and_timeout_degrade_to_none(
     assert "/opt/vendor" not in probe.failed_candidates[0][1]
     assert "nvcuda.so.1" in probe.failed_candidates[0][1]
     assert "timed out" in probe.failed_candidates[1][1]
-    assert "libopenh264.so.7" in probe.failed_candidates[2][1]
+    assert "libopenh264.so.8" in probe.failed_candidates[2][1]
 
     as_dict = probe.to_dict()
     assert as_dict["tier"] == "none"
