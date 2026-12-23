@@ -22,6 +22,7 @@ from typing import Any, TypeVar
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.video_identity import (
+    VIDEO_MEDIA_EXTENSIONS,
     QuickFingerprint,
     RelinkTarget,
     compute_quick_fp,
@@ -73,6 +74,8 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_paths import workspace_relpath
 
 VIDEO_DIR = "video"
+#: What a camera file can be called, each with its dot.
+CAMERA_FILE_TYPES = VIDEO_MEDIA_EXTENSIONS
 _INVALID = "invalid_arguments"
 _T = TypeVar("_T")
 _MODES: dict[str, StorageMode] = {"reference": "reference", "clone": "clone", "copy": "copy"}

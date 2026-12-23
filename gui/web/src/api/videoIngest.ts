@@ -8,7 +8,9 @@ import type {
   VideoFolderDiscoveryResponse,
 } from "../types/api.generated";
 import type { PipelineJobSnapshot } from "../types/pipeline";
-import { apiFetch } from "./http";
+import { withAbortTimeout } from "../utils/abortTimeout";
+import { apiFetch, HOST_KEY } from "./http";
+import { HOST_PICKER_TIMEOUT_MS } from "./project";
 import { parseStartedJob } from "./videoExport";
 
 export type {
@@ -312,7 +314,7 @@ function isValidChapterGroup(item: unknown): boolean {
     typeof item.group_key === "string" &&
     typeof item.camera_family === "string" &&
     CAMERA_FAMILIES.has(item.camera_family) &&
-    isStringArray(item.file_relpaths)
+    isStringArray(item.file_paths)
   );
 }
 
@@ -320,8 +322,8 @@ function isValidFolderPerson(item: unknown): boolean {
   return (
     isRecord(item) &&
     typeof item.speaker_label === "string" &&
-    isStringArray(item.audio_relpaths) &&
-    isStringArray(item.video_relpaths) &&
+    isStringArray(item.audio_paths) &&
+    isStringArray(item.video_paths) &&
     Array.isArray(item.chapter_groups) &&
     item.chapter_groups.every(isValidChapterGroup) &&
     (item.suggested_track_id === undefined ||
@@ -337,10 +339,10 @@ function isValidDiscoveryResponse(
     isRecord(body) &&
     typeof body.vendor === "string" &&
     VENDOR_KINDS.has(body.vendor) &&
-    typeof body.folder_relpath === "string" &&
+    typeof body.folder === "string" &&
     Array.isArray(body.people) &&
     body.people.every(isValidFolderPerson) &&
-    isStringArray(body.unmatched_relpaths) &&
+    isStringArray(body.unmatched_paths) &&
     isFiniteNum(body.scanned_files) &&
     body.scanned_files >= 0 &&
     (body.truncated === undefined || typeof body.truncated === "boolean")
@@ -637,4 +639,43 @@ export async function discoverVideoCameraFolder(
     throw new Error("The camera folder discovery response was unreadable.");
   }
   return body;
+}
+
+export type VideoPickResult =
+  | { readonly paths: readonly string[] }
+  | { readonly cancelled: true }
+  | { readonly unavailable: true };
+
+/**
+ * Asks for camera files, or one folder, in the file window of the computer that runs
+ * the Studio (`POST /api/video/cameras/pick`). Nothing is opened or changed.
+ */
+export function pickVideoPaths(
+  what: "files" | "folder",
+): Promise<VideoPickResult> {
+  return withAbortTimeout<VideoPickResult>(
+    HOST_PICKER_TIMEOUT_MS,
+    "The file window did not answer.",
+    async (signal) => {
+      const res = await apiFetch(
+        HOST_KEY,
+        { host: "/api/video/cameras/pick" },
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ what }),
+          signal,
+        },
+      );
+      const body: unknown = await res.json();
+      if (isRecord(body)) {
+        if (body.unavailable === true) return { unavailable: true };
+        if (body.cancelled === true) return { cancelled: true };
+        if (isStringArray(body.paths) && body.paths.length > 0) {
+          return { paths: body.paths };
+        }
+      }
+      throw new Error("The file window's answer was unreadable.");
+    },
+  );
 }

@@ -102,23 +102,23 @@ export function videoFolderDiscoveryResult(
 ): VideoFolderDiscoveryResponse {
   return {
     vendor: "riverside",
-    folder_relpath: "imports/riverside",
+    folder: "imports/riverside",
     people: [
       {
         speaker_label: "Alice",
-        audio_relpaths: ["imports/riverside/Alice_audio.wav"],
-        video_relpaths: ["imports/riverside/Alice_video.mp4"],
+        audio_paths: ["imports/riverside/Alice_audio.wav"],
+        video_paths: ["imports/riverside/Alice_video.mp4"],
         chapter_groups: [
           {
             group_key: "single:Alice_video.mp4",
             camera_family: "single",
-            file_relpaths: ["imports/riverside/Alice_video.mp4"],
+            file_paths: ["imports/riverside/Alice_video.mp4"],
           },
         ],
         suggested_track_id: "track-alice",
       },
     ],
-    unmatched_relpaths: [],
+    unmatched_paths: [],
     scanned_files: 2,
     truncated: false,
     ...overrides,

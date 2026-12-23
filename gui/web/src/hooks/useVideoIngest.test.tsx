@@ -216,7 +216,7 @@ describe("useVideoIngest", () => {
     );
     await waitFor(() => expect(result.current.visible).toBe(true));
 
-    act(() => result.current.setSearchRootsText("media/a, media/b"));
+    act(() => result.current.setSearchRootsText("media/a\nmedia/b"));
     await act(async () => {
       await result.current.relinkMedia("cam-a", "media-a");
     });
@@ -418,7 +418,7 @@ describe("useVideoIngest", () => {
       await result.current.discoverFolder();
     });
     expect(discoverVideoCameraFolder).not.toHaveBeenCalled();
-    expect(result.current.error).toBe("Enter a workspace folder to scan.");
+    expect(result.current.error).toBe("Enter or choose a folder to scan.");
 
     act(() => result.current.setFolderPathText("imports/riverside"));
     await act(async () => {

@@ -47,6 +47,7 @@ from podcast_mcp.gui.routes.deps import (
     coded_exception_error,
     coded_http_error,
     host_gate,
+    host_pick,
     media_host_gate,
     peer_host,
     require_loopback_peer,
@@ -241,21 +242,7 @@ def pick_project_folder(
     request: Request,
 ) -> dict[str, Any]:
     """Show a host OS choose-folder dialog; return the folder without touching any project."""
-    require_loopback_peer(request)
-    if not HOST_PICK_LOCK.acquire(blocking=False):
-        raise coded_http_error(409, "A file dialog is already open", code="file_dialog_open")
-    try:
-        result = pick_folder()
-    finally:
-        HOST_PICK_LOCK.release()
-    if result.unavailable:
-        return {"unavailable": True, "detail": result.detail}
-    if result.cancelled or not result.path:
-        body: dict[str, object] = {"cancelled": True}
-        if result.detail:
-            body["detail"] = result.detail
-        return body
-    return {"folder": result.path}
+    return host_pick(request, lambda: pick_folder(), lambda result: {"folder": result.path})
 
 
 @router.post("/api/project/open", dependencies=_HOST_GATE, response_model=ProjectPathNameResponse)

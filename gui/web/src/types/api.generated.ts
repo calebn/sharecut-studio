@@ -4569,7 +4569,7 @@ export interface VideoCamerasResponse {
 export interface VideoChapterGroupResponse {
   group_key: string;
   camera_family: "gopro" | "chapter_suffix" | "single";
-  file_relpaths: Array<string>;
+  file_paths: Array<string>;
 }
 
 export interface VideoCollectCountsResponse {
@@ -4619,17 +4619,17 @@ export interface VideoExportReadinessResponse {
 
 export interface VideoFolderDiscoveryResponse {
   vendor: "riverside" | "zoom" | "squadcast" | "zencastr" | "unknown";
-  folder_relpath: string;
+  folder: string;
   people: Array<VideoFolderPersonResponse>;
-  unmatched_relpaths: Array<string>;
+  unmatched_paths: Array<string>;
   scanned_files: number;
   truncated?: boolean;
 }
 
 export interface VideoFolderPersonResponse {
   speaker_label: string;
-  audio_relpaths: Array<string>;
-  video_relpaths: Array<string>;
+  audio_paths: Array<string>;
+  video_paths: Array<string>;
   chapter_groups: Array<VideoChapterGroupResponse>;
   suggested_track_id?: string | null;
 }
@@ -4698,6 +4698,11 @@ export interface VideoPartUrl {
   url: string;
   content_length: number;
   headers: Record<string, string>;
+}
+
+/** The files, or the one folder, as an import and a scan take them. */
+export interface VideoPickSelectedResponse {
+  paths: Array<string>;
 }
 
 export interface VideoPreflightFileResponse {
@@ -5112,6 +5117,10 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/cameras/collect/run": ExportJobStartedResponse;
   readonly "POST /api/video/cameras/discover-folder": VideoFolderDiscoveryResponse;
   readonly "POST /api/video/cameras/import": VideoCameraImportResponse;
+  readonly "POST /api/video/cameras/pick":
+    | VideoPickSelectedResponse
+    | ProjectPickCancelledResponse
+    | ProjectPickUnavailableResponse;
   readonly "POST /api/video/cameras/preflight": VideoCameraPreflightResponse;
   readonly "POST /api/video/cameras/sync": VideoCameraSyncResponse;
   readonly "POST /api/video/cameras/sync/run": ExportJobStartedResponse;

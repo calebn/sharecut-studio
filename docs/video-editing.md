@@ -413,6 +413,22 @@ with progress and **Cancel**, and the panel's other camera actions wait for it.
 Sound takes 3 milliseconds for each meter, so a camera ten meters away shows the picture 30
 milliseconds early. **Lip-sync offset** corrects that.
 
+### Choosing camera files
+
+**Choose files** in the Cameras tab opens the computer's own file window, since a browser never
+tells a page where a file is and a camera file is too large to upload
+(`POST /api/video/cameras/pick`, `gui/host_file_dialog.py`, `panels/PickPathsButton.tsx`). It takes
+several files at once and adds them to the list, one a line. **Choose folder** picks a folder of a
+recorder's files (Riverside, Zoom, SquadCast, Zencastr) and scans it at once. **Choose search
+folder** adds a folder to look for moved files in. The window opens on the computer that runs the
+Studio, so only a browser there may ask (403 `reveal_not_allowed`), and one is open at a time (409
+`file_dialog_open`). Without such a window the buttons are not there, or say so, and the paths can be
+typed. A folder outside the project is scanned only for a host at that computer; its files are then
+listed with their whole paths, as an import takes them. A folder in it that may not be read is
+skipped.
+
+A camera follows one person's track, picked under **Follows**.
+
 ### Checking an import
 
 **Import camera** in the Cameras tab first checks the files and changes nothing
@@ -1233,6 +1249,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `HEAD` | `/api/video/assets/{quick_fp}/{asset_path:path}` | `media_host_gate` | `video_proxies:video_asset` |
 | `GET` | `/api/video/cameras` | `host_gate` | `video_ingest:video_cameras_list` |
 | `POST` | `/api/video/cameras/discover-folder` | `host_gate` | `video_ingest:video_cameras_discover_folder` |
+| `POST` | `/api/video/cameras/pick` | `host_gate` | `video_ingest:video_cameras_pick` |
 | `POST` | `/api/video/cameras/preflight` | `host_gate` | `video_ingest:video_cameras_preflight` |
 | `POST` | `/api/video/cameras/import` | `host_gate` | `video_ingest:video_cameras_import` |
 | `POST` | `/api/video/cameras/sync` | `host_gate` | `video_ingest:video_cameras_sync` |

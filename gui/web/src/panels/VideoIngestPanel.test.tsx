@@ -7,6 +7,7 @@ import {
   fetchVideoCameras,
   followJobToOk,
   importVideoCameras,
+  pickVideoPaths,
   planVideoImport,
   relinkVideoCamera,
   removeVideoCamera,
@@ -14,7 +15,6 @@ import {
   syncVideoCameras,
   type VideoCamerasSnapshot,
 } from "../api";
-import { useVideoIngest } from "../hooks/useVideoIngest";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
@@ -35,13 +35,14 @@ import {
 } from "../test/videoIngestFixtures";
 import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
 import { showEpisode } from "../test/videoReframeFixtures";
-import { VideoIngestPanel, VideoIngestPanelView } from "./VideoIngestPanel";
+import { VideoIngestPanel } from "./VideoIngestPanel";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   discoverVideoCameraFolder: vi.fn(),
   fetchVideoCameras: vi.fn(),
   importVideoCameras: vi.fn(),
+  pickVideoPaths: vi.fn(),
   planVideoImport: vi.fn(),
   relinkVideoCamera: vi.fn(),
   removeVideoCamera: vi.fn(),
@@ -213,7 +214,7 @@ describe("VideoIngestPanel", () => {
     });
     expect(relinkBtn).toBeDisabled();
     await user.type(
-      within(panel).getByLabelText("Relink search folders"),
+      within(panel).getByLabelText("Relink search folders (one per line)"),
       "/media/roots",
     );
     expect(relinkBtn).toBeEnabled();
@@ -363,10 +364,12 @@ describe("VideoIngestPanel", () => {
       "aria-pressed",
       "true",
     );
-    expect(pick.getByLabelText("Follows track ID")).toBeInTheDocument();
+    expect(pick.getByRole("group", { name: "Follows" })).toBeInTheDocument();
     await user.click(addTo);
     expect(addTo).toHaveAttribute("aria-pressed", "true");
-    expect(pick.queryByLabelText("Follows track ID")).not.toBeInTheDocument();
+    expect(
+      pick.queryByRole("group", { name: "Follows" }),
+    ).not.toBeInTheDocument();
     expect(
       pick.queryByLabelText("Camera label (optional)"),
     ).not.toBeInTheDocument();
@@ -628,7 +631,7 @@ describe("VideoIngestPanel", () => {
     ).toBeInTheDocument();
   });
 
-  it("filters out non-dialogue tracks when seeding default track, resolves human camera labels, and wires Dialogue tracks quick-pick", async () => {
+  it("filters out non-dialogue tracks when seeding default track, resolves human camera labels, and offers the people to follow", async () => {
     useDawStore.getState().hydrate(
       PROJECT_PATH,
       minimalProject({
@@ -686,14 +689,8 @@ describe("VideoIngestPanel", () => {
     expect(within(panel).getByText("Follows Ada Lovelace")).toBeInTheDocument();
     expect(within(panel).getByText("Follows trk-legacy")).toBeInTheDocument();
 
-    // Default Follows track ID skipped intro/music and picked first dialogue track ("trk-host")
-    const followsInput = within(panel).getByLabelText("Follows track ID");
-    expect(followsInput).toHaveValue("trk-host");
-
-    // Dialogue tracks quick-pick omits intro/music and updates Follows track ID on click
-    const quickPick = within(panel).getByRole("group", {
-      name: "Dialogue tracks",
-    });
+    // Only people to follow, no intro or music, and the first one is picked.
+    const quickPick = within(panel).getByRole("group", { name: "Follows" });
     const buttons = within(quickPick).getAllByRole("button");
     expect(buttons).toHaveLength(2);
     expect(buttons[0]).toHaveTextContent("Ada Lovelace");
@@ -702,30 +699,9 @@ describe("VideoIngestPanel", () => {
     expect(buttons[1]).toHaveAttribute("aria-pressed", "false");
 
     await user.click(buttons[1]!);
-    expect(followsInput).toHaveValue("trk-guest");
     expect(buttons[1]).toHaveAttribute("aria-pressed", "true");
 
     await expectNoA11yViolations(container);
-
-    // Standalone VideoIngestPanelView remains backwards-compatible without trackOptions
-    function StandaloneHarness() {
-      const model = useVideoIngest({
-        enabled: true,
-        projectPath: PROJECT_PATH,
-        trackIds: ["trk-host"],
-      });
-      return <VideoIngestPanelView model={model} />;
-    }
-    const { unmount } = render(<StandaloneHarness />);
-    await waitFor(() => {
-      expect(
-        screen.getAllByRole("button", { name: "Import camera" }).length,
-      ).toBe(2);
-    });
-    expect(
-      screen.getAllByRole("group", { name: "Dialogue tracks" }),
-    ).toHaveLength(1);
-    unmount();
   });
 
   it("renders the saved framing and non-zero rotation pills, omits 0° rotation, gates share/record paths, and passes axe", async () => {
@@ -819,12 +795,12 @@ describe("VideoIngestPanel", () => {
           vendor: "riverside",
           scanned_files: 5,
           truncated: true,
-          unmatched_relpaths: ["imports/riverside/notes.txt"],
+          unmatched_paths: ["imports/riverside/notes.txt"],
           people: [
             {
               speaker_label: "Alice",
-              audio_relpaths: ["imports/riverside/Alice.wav"],
-              video_relpaths: [
+              audio_paths: ["imports/riverside/Alice.wav"],
+              video_paths: [
                 "imports/riverside/GH01.MP4",
                 "imports/riverside/GH02.MP4",
               ],
@@ -832,7 +808,7 @@ describe("VideoIngestPanel", () => {
                 {
                   group_key: "gopro:alice",
                   camera_family: "gopro",
-                  file_relpaths: [
+                  file_paths: [
                     "imports/riverside/GH01.MP4",
                     "imports/riverside/GH02.MP4",
                   ],
@@ -840,15 +816,15 @@ describe("VideoIngestPanel", () => {
                 {
                   group_key: "gopro:alice",
                   camera_family: "gopro",
-                  file_relpaths: ["imports/riverside/take2/GH01.MP4"],
+                  file_paths: ["imports/riverside/take2/GH01.MP4"],
                 },
               ],
               suggested_track_id: "track-alice",
             },
             {
               speaker_label: "Host Audio",
-              audio_relpaths: ["imports/riverside/Host.wav"],
-              video_relpaths: [],
+              audio_paths: ["imports/riverside/Host.wav"],
+              video_paths: [],
               chapter_groups: [],
               suggested_track_id: "track-1",
             },
@@ -860,12 +836,12 @@ describe("VideoIngestPanel", () => {
           vendor: "unknown",
           scanned_files: 1,
           truncated: false,
-          unmatched_relpaths: [],
+          unmatched_paths: [],
           people: [
             {
               speaker_label: "Only Audio",
-              audio_relpaths: ["imports/audio/Only.wav"],
-              video_relpaths: [],
+              audio_paths: ["imports/audio/Only.wav"],
+              video_paths: [],
               chapter_groups: [],
               suggested_track_id: null,
             },
@@ -892,7 +868,7 @@ describe("VideoIngestPanel", () => {
     expect(scanBtn).toBeDisabled();
     expect(scanBtn).toHaveAttribute(
       "title",
-      "Enter a workspace folder to scan.",
+      "Enter or choose a folder to scan.",
     );
 
     const folderInput = within(discoverGroup).getByLabelText("Vendor folder");
@@ -946,9 +922,12 @@ describe("VideoIngestPanel", () => {
     expect(screen.getByLabelText("Camera label (optional)")).toHaveValue(
       "Alice",
     );
-    expect(screen.getByLabelText("Follows track ID")).toHaveValue(
-      "track-alice",
-    );
+    expect(
+      within(screen.getByRole("group", { name: "Follows" })).getByRole(
+        "button",
+        { name: "Alice Mic" },
+      ),
+    ).toHaveAttribute("aria-pressed", "true");
 
     await expectNoA11yViolations(container);
 
@@ -988,6 +967,142 @@ describe("VideoIngestPanel", () => {
         name: /Use .* for import/,
       }),
     ).toBeNull();
+  });
+
+  it("fills the fields from the computer's own file window", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [videoCamera({ camera_id: "cam-a", label: "Wide" })],
+    });
+    vi.mocked(discoverVideoCameraFolder).mockResolvedValue(
+      videoFolderDiscoveryResult(),
+    );
+    const user = userEvent.setup();
+    renderPanel();
+    const files = await screen.findByLabelText("Camera files (one per line)");
+    await user.type(files, "/shoot/A.MOV");
+    vi.mocked(pickVideoPaths).mockResolvedValueOnce({
+      paths: ["/shoot/A.MOV", "/shoot/B, take 2.MOV"],
+    });
+    await user.click(screen.getByRole("button", { name: "Choose files" }));
+    expect(pickVideoPaths).toHaveBeenLastCalledWith("files");
+    await waitFor(() =>
+      expect(files).toHaveValue("/shoot/A.MOV\n/shoot/B, take 2.MOV"),
+    );
+
+    vi.mocked(pickVideoPaths).mockResolvedValueOnce({
+      paths: ["/exports/zoom"],
+    });
+    await user.click(screen.getByRole("button", { name: "Choose folder" }));
+    expect(pickVideoPaths).toHaveBeenLastCalledWith("folder");
+    await waitFor(() =>
+      expect(discoverVideoCameraFolder).toHaveBeenCalledWith(
+        expect.objectContaining({ folderPath: "/exports/zoom" }),
+      ),
+    );
+    expect(screen.getByLabelText("Vendor folder")).toHaveValue("/exports/zoom");
+
+    vi.mocked(pickVideoPaths).mockResolvedValueOnce({
+      paths: ["/moved, old"],
+    });
+    await user.click(
+      await screen.findByRole("button", { name: "Choose search folder" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText("Relink search folders (one per line)"),
+      ).toHaveValue("/moved, old"),
+    );
+  });
+
+  it("scans a folder that was chosen while something else ran, and keeps files added during an import", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: false,
+      cameras: [],
+    });
+    vi.mocked(discoverVideoCameraFolder).mockResolvedValue(
+      videoFolderDiscoveryResult(),
+    );
+    vi.mocked(planVideoImport).mockResolvedValue(videoImportPlan());
+    const importing =
+      deferredPromise<Awaited<ReturnType<typeof importVideoCameras>>>();
+    vi.mocked(importVideoCameras).mockReturnValue(importing.promise);
+    const files = deferredPromise<{ paths: string[] }>();
+    const folder = deferredPromise<{ paths: string[] }>();
+    vi.mocked(pickVideoPaths).mockImplementation((what) =>
+      what === "files" ? files.promise : folder.promise,
+    );
+    const user = userEvent.setup();
+    renderPanel();
+    const box = await screen.findByLabelText("Camera files (one per line)");
+    await user.type(box, "/shoot/A.MOV");
+    await user.click(screen.getByRole("button", { name: "Import camera" }));
+    const confirm = await screen.findByRole("button", {
+      name: "Import 1 file",
+    });
+    await user.click(screen.getByRole("button", { name: "Choose files" }));
+    await user.click(screen.getByRole("button", { name: "Choose folder" }));
+    await user.click(confirm);
+    await act(async () => {
+      files.resolve({ paths: ["/shoot/B.MOV"] });
+      folder.resolve({ paths: ["/exports/zoom"] });
+    });
+    expect(box).toHaveValue("/shoot/A.MOV\n/shoot/B.MOV");
+    expect(discoverVideoCameraFolder).not.toHaveBeenCalled();
+    await act(async () => importing.resolve(videoCameraImportResult()));
+    await waitFor(() =>
+      expect(discoverVideoCameraFolder).toHaveBeenCalledTimes(1),
+    );
+    expect(box).toHaveValue("/shoot/B.MOV");
+  });
+
+  it("follows the first person once a show has sound, whatever was filled in before", async () => {
+    useDawStore
+      .getState()
+      .hydrate(PROJECT_PATH, minimalProject({ tracks: [] }));
+    useDawStore.setState({ guestMode: null });
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: false,
+      cameras: [],
+    });
+    const user = userEvent.setup();
+    renderPanel();
+    await user.type(
+      await screen.findByLabelText("Camera files (one per line)"),
+      "/shoot/A.MOV",
+    );
+    act(() => setHostProject());
+    expect(await screen.findByRole("button", { name: "Host" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Import camera" })).toBeEnabled();
+  });
+
+  it("can't import a camera into a show without a person to follow", async () => {
+    useDawStore
+      .getState()
+      .hydrate(PROJECT_PATH, minimalProject({ tracks: [] }));
+    useDawStore.setState({ guestMode: null });
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: false,
+      cameras: [],
+    });
+    const user = userEvent.setup();
+    renderPanel();
+    await user.type(
+      await screen.findByLabelText("Camera files (one per line)"),
+      "/shoot/A.MOV",
+    );
+    expect(screen.queryByRole("group", { name: "Follows" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Import camera" }),
+    ).toHaveAttribute(
+      "title",
+      "Add the show's sound first. A camera follows one person's track.",
+    );
   });
 
   it("shows Checking cameras status while loading, supports Refresh cameras recovery and reload, and sets aria-busy", async () => {

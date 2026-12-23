@@ -8,10 +8,9 @@ from __future__ import annotations
 
 import shutil
 import threading
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from podcast_mcp import settings
 from podcast_mcp.project.io import EPISODE_PROJECT_FILENAME, resolve_project_path
@@ -27,6 +26,8 @@ class HostPickResult:
     """Outcome of an OS open-file dialog."""
 
     path: str | None = None
+    #: What :func:`pick_files` was answered.
+    paths: tuple[str, ...] = ()
     cancelled: bool = False
     unavailable: bool = False
     detail: str | None = None
@@ -52,22 +53,51 @@ def pick_episode_project_path() -> HostPickResult:
     )
 
 
-def pick_folder() -> HostPickResult:
+def pick_folder(title: str = "Move the episode to") -> HostPickResult:
     """Show a native choose-folder dialog and return the folder path in ``path``.
 
     Same outcomes as :func:`pick_episode_project_path`; the folder is not checked here.
     """
-    row = host_platform.current()
-    if row.file_dialog == "osascript":
-        return _pick_folder_macos()
-    if row.file_dialog == "powershell":
-        return _pick_folder_windows()
-    if row.file_dialog == "zenity":
-        return _pick_folder_linux()
-    return HostPickResult(
-        unavailable=True,
-        detail=f"No OS folder dialog for platform {row.system_label!r}; paste the path instead.",
+    asked = _ask(
+        title,
+        kind="folder",
+        macos=_MACOS_FOLDER,
+        windows=_WINDOWS_FOLDER,
+        zenity=["--directory"],
+        kdialog=["--getexistingdirectory", "."],
     )
+    return asked if isinstance(asked, HostPickResult) else _normalize_folder(asked)
+
+
+def pick_files(title: str, *, kind: str, extensions: Collection[str]) -> HostPickResult:
+    """Show a native open dialog for one or more files, and return them in ``paths``.
+
+    *kind* names the files in the dialog, and *extensions* are theirs, each with its dot.
+    Same outcomes as :func:`pick_episode_project_path`; the files are not checked here.
+    """
+    names = sorted(ext.removeprefix(".") for ext in extensions)
+    # Linux dialogs tell upper case from lower case, and cameras write IMG_1.MOV.
+    globs = [f"*.{name}" for lower in names for name in (lower, lower.upper())]
+    asked = _ask(
+        title,
+        kind="file",
+        macos=_MACOS_FILES,
+        macos_args=names,
+        windows=_WINDOWS_FILES,
+        windows_filter=f"{kind}|{';'.join(f'*.{name}' for name in names)}",
+        zenity=["--multiple", "--separator=\n", f"--file-filter={kind} | {' '.join(globs)}"],
+        kdialog=[
+            "--multiple",
+            "--separate-output",
+            "--getopenfilename",
+            ".",
+            f"{kind} ({' '.join(globs)})",
+        ],
+    )
+    if isinstance(asked, HostPickResult):
+        return asked
+    paths = tuple(line for line in asked.replace("\r\n", "\n").split("\n") if line.strip())
+    return HostPickResult(paths=paths) if paths else HostPickResult(cancelled=True)
 
 
 def pick_save_path(default_name: str, *, title: str = "Save a copy") -> HostPickResult:
@@ -118,17 +148,40 @@ def _normalize_chosen(raw: str | None) -> HostPickResult:
     return HostPickResult(path=str(resolve_project_path(text)))
 
 
+@dataclass(frozen=True)
+class _DialogAnswer:
+    returncode: int
+    stdout: str
+    stderr: str
+
+
+# Written as bytes: PowerShell's own output uses the console's old code page, which loses a
+# path like C:\Users\José, and can wrap a long one.
+_WINDOWS_ANSWER = """
+function Answer($paths) {
+  $bytes = [System.Text.Encoding]::UTF8.GetBytes((@($paths) -join "`n"))
+  $out = [Console]::OpenStandardOutput()
+  $out.Write($bytes, 0, $bytes.Length)
+  $out.Flush()
+}
+"""
+
+
+def _powershell(exe: str, script: str) -> list[str]:
+    # STA apartment required for WinForms dialogs.
+    return [exe, "-NoProfile", "-STA", "-Command", _WINDOWS_ANSWER + script]
+
+
 def _run_dialog_process(
     argv: list[str],
     *,
     env: Mapping[str, str] | None = None,
     missing_detail: str | None = None,
-) -> HostPickResult | process.CompletedProcess[Any]:
+) -> HostPickResult | _DialogAnswer:
     try:
-        return process.run(
+        completed = process.run(
             argv,
             capture_output=True,
-            text=True,
             env=env,
             timeout=_DIALOG_TIMEOUT_SEC,
             check=False,
@@ -141,6 +194,13 @@ def _run_dialog_process(
             unavailable=True,
             detail=missing_detail or f"{name} not found; paste the path to episode.sharecut.",
         )
+    return _DialogAnswer(
+        completed.returncode, _dialog_text(completed.stdout), _dialog_text(completed.stderr)
+    )
+
+
+def _dialog_text(raw: bytes) -> str:
+    return raw.decode("utf-8", "replace")
 
 
 def _pick_macos() -> HostPickResult:
@@ -156,9 +216,9 @@ end try
     completed = _run_dialog_process(["osascript", "-e", script])
     if isinstance(completed, HostPickResult):
         return completed
-    stdout = (completed.stdout or "").strip()
+    stdout = completed.stdout.strip()
     if completed.returncode != 0 and not stdout:
-        err = (completed.stderr or "").strip()
+        err = completed.stderr.strip()
         return HostPickResult(
             unavailable=True,
             detail=err or "File dialog failed; paste the path instead.",
@@ -167,7 +227,6 @@ end try
 
 
 def _pick_windows() -> HostPickResult:
-    # STA apartment required for WinForms OpenFileDialog.
     ps = f"""
 Add-Type -AssemblyName System.Windows.Forms | Out-Null
 $d = New-Object System.Windows.Forms.OpenFileDialog
@@ -177,7 +236,7 @@ $d.FileName = '{EPISODE_PROJECT_FILENAME}'
 $d.CheckFileExists = $true
 $r = $d.ShowDialog()
 if ($r -eq [System.Windows.Forms.DialogResult]::OK) {{
-  Write-Output $d.FileName
+  Answer $d.FileName
 }}
 """
     exe = shutil.which("powershell") or shutil.which("pwsh")
@@ -186,13 +245,13 @@ if ($r -eq [System.Windows.Forms.DialogResult]::OK) {{
             unavailable=True,
             detail="PowerShell not found; paste the path to episode.sharecut.",
         )
-    completed = _run_dialog_process([exe, "-NoProfile", "-STA", "-Command", ps])
+    completed = _run_dialog_process(_powershell(exe, ps))
     if isinstance(completed, HostPickResult):
         return completed
-    if completed.returncode != 0 and not (completed.stdout or "").strip():
+    if completed.returncode != 0 and not completed.stdout.strip():
         return HostPickResult(
             cancelled=True,
-            detail=(completed.stderr or "").strip() or None,
+            detail=completed.stderr.strip() or None,
         )
     return _normalize_chosen(completed.stdout)
 
@@ -238,70 +297,124 @@ def _run_linux_dialog(argv: list[str]) -> HostPickResult:
     return _normalize_chosen(completed.stdout)
 
 
-def _pick_folder_macos() -> HostPickResult:
-    script = """
-try
-  set theFolder to choose folder with prompt "Move the episode to"
-  return POSIX path of theFolder
-on error number -128
-  return ""
-end try
+_MACOS_FOLDER = """
+on run argv
+  try
+    return POSIX path of (choose folder with prompt (item 1 of argv))
+  on error number -128
+    return ""
+  end try
+end run
 """
-    completed = _run_dialog_process(["osascript", "-e", script])
-    if isinstance(completed, HostPickResult):
-        return completed
-    stdout = (completed.stdout or "").strip()
-    if completed.returncode != 0 and not stdout:
-        err = (completed.stderr or "").strip()
-        return HostPickResult(
-            unavailable=True,
-            detail=err or "Folder dialog failed; paste the path instead.",
-        )
-    return _normalize_folder(completed.stdout)
 
+_MACOS_FILES = """
+on run argv
+  try
+    set chosen to choose file with prompt (item 1 of argv) ¬
+      of type (items 2 thru -1 of argv) with multiple selections allowed
+    set found to ""
+    repeat with chosenFile in chosen
+      set found to found & POSIX path of chosenFile & linefeed
+    end repeat
+    return found
+  on error number -128
+    return ""
+  end try
+end run
+"""
 
-def _pick_folder_windows() -> HostPickResult:
-    ps = """
+_WINDOWS_FOLDER = """
 Add-Type -AssemblyName System.Windows.Forms | Out-Null
 $d = New-Object System.Windows.Forms.FolderBrowserDialog
-$d.Description = 'Move the episode to'
+$d.Description = $env:SHARECUT_DIALOG_TITLE
 $r = $d.ShowDialog()
 if ($r -eq [System.Windows.Forms.DialogResult]::OK) {
-  Write-Output $d.SelectedPath
+  Answer $d.SelectedPath
 }
 """
-    exe = shutil.which("powershell") or shutil.which("pwsh")
-    if not exe:
-        return HostPickResult(
-            unavailable=True,
-            detail="PowerShell not found; paste the folder path.",
-        )
-    completed = _run_dialog_process([exe, "-NoProfile", "-STA", "-Command", ps])
-    if isinstance(completed, HostPickResult):
-        return completed
-    if completed.returncode != 0 and not (completed.stdout or "").strip():
-        return HostPickResult(cancelled=True, detail=(completed.stderr or "").strip() or None)
-    return _normalize_folder(completed.stdout)
+
+_WINDOWS_FILES = """
+Add-Type -AssemblyName System.Windows.Forms | Out-Null
+$d = New-Object System.Windows.Forms.OpenFileDialog
+$d.Multiselect = $true
+$d.CheckFileExists = $true
+$d.Title = $env:SHARECUT_DIALOG_TITLE
+$d.Filter = $env:SHARECUT_DIALOG_FILTER
+$r = $d.ShowDialog()
+if ($r -eq [System.Windows.Forms.DialogResult]::OK) {
+  Answer $d.FileNames
+}
+"""
 
 
-def _pick_folder_linux() -> HostPickResult:
-    zenity = shutil.which("zenity")
-    if zenity:
-        argv = [zenity, "--file-selection", "--directory", "--title=Move the episode to"]
-    else:
-        kdialog = shutil.which("kdialog")
-        if not kdialog:
+def _ask(
+    title: str,
+    *,
+    kind: str,
+    macos: str,
+    windows: str,
+    zenity: list[str],
+    kdialog: list[str],
+    macos_args: Sequence[str] = (),
+    windows_filter: str = "",
+) -> HostPickResult | str:
+    """Show this computer's own dialog; its raw answer, or the outcome when there is none."""
+    clean = _sanitize_dialog_text(title)
+    row = host_platform.current()
+    if row.file_dialog == "osascript":
+        argv = ["osascript", "-e", macos, "--", clean, *macos_args]
+        completed = _run_dialog_process(argv)
+        if isinstance(completed, HostPickResult):
+            return completed
+        if completed.returncode != 0 and not completed.stdout.strip():
+            detail = completed.stderr.strip()
             return HostPickResult(
                 unavailable=True,
-                detail="No OS folder dialog available (install zenity or kdialog); paste the folder path.",
+                detail=detail or f"{kind.capitalize()} dialog failed; paste the path instead.",
             )
-        argv = [kdialog, "--getexistingdirectory", "."]
-    completed = _run_dialog_process(argv)
-    if isinstance(completed, HostPickResult):
-        return completed
-    if completed.returncode != 0:
-        return HostPickResult(cancelled=True)
-    return _normalize_folder(completed.stdout)
+        return completed.stdout
+    if row.file_dialog == "powershell":
+        exe = shutil.which("powershell") or shutil.which("pwsh")
+        if not exe:
+            return HostPickResult(
+                unavailable=True, detail=f"PowerShell not found; paste the {kind} path."
+            )
+        env = {
+            **settings.environ(),
+            "SHARECUT_DIALOG_TITLE": clean,
+            "SHARECUT_DIALOG_FILTER": windows_filter,
+        }
+        completed = _run_dialog_process(_powershell(exe, windows), env=env)
+        if isinstance(completed, HostPickResult):
+            return completed
+        if completed.returncode != 0 and not completed.stdout.strip():
+            return HostPickResult(unavailable=True, detail=completed.stderr.strip() or None)
+        return completed.stdout
+    if row.file_dialog == "zenity":
+        if tool := shutil.which("zenity"):
+            argv = [tool, "--file-selection", f"--title={clean}", *zenity]
+        elif tool := shutil.which("kdialog"):
+            argv = [tool, *kdialog, "--title", clean]
+        else:
+            return HostPickResult(
+                unavailable=True,
+                detail=(
+                    f"No OS {kind} dialog available (install zenity or kdialog); "
+                    f"paste the {kind} path."
+                ),
+            )
+        completed = _run_dialog_process(argv)
+        if isinstance(completed, HostPickResult):
+            return completed
+        if completed.returncode == 0:
+            return completed.stdout
+        # Both exit alike for Cancel and for a computer without a screen.
+        no_screen = "display" in completed.stderr.lower()
+        return HostPickResult(cancelled=not no_screen, unavailable=no_screen)
+    return HostPickResult(
+        unavailable=True,
+        detail=f"No OS {kind} dialog for platform {row.system_label!r}; paste the path instead.",
+    )
 
 
 def _pick_save_path_macos(title: str, default_name: str) -> HostPickResult:
@@ -321,9 +434,9 @@ end run
     )
     if isinstance(completed, HostPickResult):
         return completed
-    stdout = (completed.stdout or "").strip()
+    stdout = completed.stdout.strip()
     if completed.returncode != 0 and not stdout:
-        err = (completed.stderr or "").strip()
+        err = completed.stderr.strip()
         return HostPickResult(
             unavailable=True,
             detail=err or "Save dialog failed; try again.",
@@ -332,7 +445,6 @@ end run
 
 
 def _pick_save_path_windows(title: str, default_name: str) -> HostPickResult:
-    # STA apartment required for WinForms SaveFileDialog.
     ps = """
 Add-Type -AssemblyName System.Windows.Forms | Out-Null
 $d = New-Object System.Windows.Forms.SaveFileDialog
@@ -341,7 +453,7 @@ $d.Title = $env:SHARECUT_DIALOG_TITLE
 $d.FileName = $env:SHARECUT_DIALOG_FILENAME
 $r = $d.ShowDialog()
 if ($r -eq [System.Windows.Forms.DialogResult]::OK) {
-  Write-Output $d.FileName
+  Answer $d.FileName
 }
 """
     exe = shutil.which("powershell") or shutil.which("pwsh")
@@ -356,14 +468,14 @@ if ($r -eq [System.Windows.Forms.DialogResult]::OK) {
         "SHARECUT_DIALOG_FILENAME": default_name,
     }
     completed = _run_dialog_process(
-        [exe, "-NoProfile", "-STA", "-Command", ps],
+        _powershell(exe, ps),
         env=env,
         missing_detail="PowerShell not found; cannot open a save dialog.",
     )
     if isinstance(completed, HostPickResult):
         return completed
-    if completed.returncode != 0 and not (completed.stdout or "").strip():
-        return HostPickResult(cancelled=True, detail=(completed.stderr or "").strip() or None)
+    if completed.returncode != 0 and not completed.stdout.strip():
+        return HostPickResult(cancelled=True, detail=completed.stderr.strip() or None)
     return _normalize_save_path(completed.stdout)
 
 

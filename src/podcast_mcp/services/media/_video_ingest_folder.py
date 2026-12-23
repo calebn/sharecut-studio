@@ -37,11 +37,11 @@ def _err(message: str, code: str = "invalid_arguments") -> CodedValueError:
 
 @dataclass(frozen=True)
 class VendorChapterGroupView:
-    """Multi-chapter or standalone camera clip group using workspace-relative paths."""
+    """Multi-chapter or standalone camera clip group. Paths are as an import takes them."""
 
     group_key: str
     camera_family: CameraFamily
-    file_relpaths: tuple[str, ...]
+    file_paths: tuple[str, ...]
 
     def to_dict(self) -> Mapping[str, Any]:
         return asdict(self)
@@ -52,8 +52,8 @@ class VendorPersonCandidate:
     """Discovered speaker candidate with grouped video clips and optional dialogue track match."""
 
     speaker_label: str
-    audio_relpaths: tuple[str, ...]
-    video_relpaths: tuple[str, ...]
+    audio_paths: tuple[str, ...]
+    video_paths: tuple[str, ...]
     chapter_groups: tuple[VendorChapterGroupView, ...]
     suggested_track_id: str | None = None
 
@@ -66,12 +66,12 @@ class VendorPersonCandidate:
 
 @dataclass(frozen=True)
 class VendorFolderDiscoveryResult:
-    """Vendor export folder discovery summary scoped to a workspace directory."""
+    """What a folder of a recorder's files holds. Paths are as an import takes them."""
 
     vendor: VendorKind
-    folder_relpath: str
+    folder: str
     people: tuple[VendorPersonCandidate, ...]
-    unmatched_relpaths: tuple[str, ...]
+    unmatched_paths: tuple[str, ...]
     scanned_files: int
     truncated: bool = False
 
@@ -82,18 +82,18 @@ class VendorFolderDiscoveryResult:
         }
 
 
-def _resolve_folder_within_workspace(ws_root: Path, folder_path: Path | str) -> Path:
+def _resolve_folder(ws_root: Path, folder_path: Path | str, *, anywhere: bool) -> Path:
     if not isinstance(folder_path, (Path, str)) or isinstance(folder_path, bool):
         raise _err("folder_path must be a Path or non-empty string.")
     raw = str(folder_path).strip()
     if not raw:
-        raise _err("folder_path must be a non-empty directory path.")
+        raise _err("Choose a folder.")
     if _CONTROL_RE.search(raw):
-        raise _err("folder_path must not contain control characters.")
-    raw_path = Path(raw)
+        raise _err("This folder's name can't be read.")
+    raw_path = Path(raw).expanduser()
     posix_parts = PurePosixPath(raw.replace("\\", "/")).parts
     if ".." in raw_path.parts or ".." in posix_parts:
-        raise _err("folder_path must not contain '..' segments.")
+        raise _err("Give the folder's whole path, without '..'.")
 
     # Reject explicit or workspace-relative symlink paths before resolving.
     if not raw_path.is_absolute():
@@ -103,24 +103,29 @@ def _resolve_folder_within_workspace(ws_root: Path, folder_path: Path | str) -> 
                 continue
             probe = probe / part
             if probe.is_symlink():
-                raise _err("folder_path must not traverse symbolic links.")
+                raise _err("This folder is a link. Choose the folder that it points to.")
     elif raw_path.is_symlink():
-        raise _err("folder_path must not be a symbolic link.")
+        raise _err("This folder is a link. Choose the folder that it points to.")
 
-    try:
-        resolved = resolve_within(ws_root, raw)
-    except ValueError as exc:
-        raise _err("folder_path must stay inside the project workspace.") from exc
+    if anywhere and raw_path.is_absolute():
+        resolved = raw_path.resolve()
+    else:
+        try:
+            resolved = resolve_within(ws_root, str(raw_path))
+        except ValueError as exc:
+            raise _err(
+                "A folder outside the project can only be scanned on the computer that runs "
+                "ShareCut Studio."
+            ) from exc
 
-    if not resolved.exists() or not resolved.is_dir():
-        raise _err("folder_path must point to an existing directory inside the workspace.")
+    if not resolved.is_dir():
+        raise _err("There is no such folder.")
     return resolved
 
 
 def _scan_regular_files(
     root_dir: Path,
     *,
-    ws_root: Path,
     max_depth: int | None = None,
     max_files: int | None = None,
 ) -> tuple[list[Path], bool]:
@@ -136,7 +141,10 @@ def _scan_regular_files(
         try:
             entries = sorted(directory.iterdir(), key=lambda p: p.name)
         except OSError as exc:
-            raise _err("Unable to read entries inside folder_path.") from exc
+            # A card or a drive has folders that nobody may list, as System Volume Information.
+            if depth:
+                return
+            raise _err("ShareCut can't read this folder.") from exc
 
         for entry in entries:
             if entry.name.startswith(".") or entry.is_symlink():
@@ -145,7 +153,7 @@ def _scan_regular_files(
                 resolved = entry.resolve()
             except OSError:
                 continue
-            if not resolved.is_relative_to(ws_root):
+            if not resolved.is_relative_to(root_dir):
                 continue
             if entry.is_file():
                 if len(files) >= file_cap:
@@ -161,11 +169,12 @@ def _scan_regular_files(
     return files, truncated
 
 
-def _workspace_relpath(path: Path, ws_root: Path) -> str:
-    resolved = path.expanduser().resolve()
-    if resolved == ws_root:
-        return "."
-    return resolved.relative_to(ws_root).as_posix()
+def _import_path(path: Path, ws_root: Path) -> str:
+    """*path* as an import takes it: from the project folder, or whole for a file elsewhere."""
+    resolved = path.resolve()
+    if resolved.is_relative_to(ws_root):
+        return resolved.relative_to(ws_root).as_posix()
+    return str(resolved)
 
 
 def _match_dialogue_track(tracks: list[Track], speaker_label: str) -> str | None:
@@ -189,25 +198,31 @@ def _match_dialogue_track(tracks: list[Track], speaker_label: str) -> str | None
 def plan_vendor_video_folder(
     ws: ProjectWorkspace,
     folder_path: Path | str,
+    *,
+    anywhere: bool = False,
 ) -> VendorFolderDiscoveryResult:
-    """Scan a workspace folder and pair Riverside/Zoom/etc. media with dialogue tracks."""
+    """Scan a folder and pair Riverside/Zoom/etc. media with dialogue tracks.
+
+    A folder outside the project is refused unless *anywhere*, which is for a host at this
+    computer.
+    """
     if not isinstance(ws, ProjectWorkspace):
         raise _err("ws must be a ProjectWorkspace.")
     ws_root = ws.path.parent.expanduser().resolve()
-    resolved_dir = _resolve_folder_within_workspace(ws_root, folder_path)
-    scanned_paths, truncated = _scan_regular_files(resolved_dir, ws_root=ws_root)
+    resolved_dir = _resolve_folder(ws_root, folder_path, anywhere=anywhere)
+    scanned_paths, truncated = _scan_regular_files(resolved_dir)
 
     plan = pair_vendor_folder_media(scanned_paths, folder_name=resolved_dir.name)
     people = tuple(
         VendorPersonCandidate(
             speaker_label=person.speaker_label,
-            audio_relpaths=tuple(_workspace_relpath(p, ws_root) for p in person.audio_paths),
-            video_relpaths=tuple(_workspace_relpath(p, ws_root) for p in person.video_paths),
+            audio_paths=tuple(_import_path(p, ws_root) for p in person.audio_paths),
+            video_paths=tuple(_import_path(p, ws_root) for p in person.video_paths),
             chapter_groups=tuple(
                 VendorChapterGroupView(
                     group_key=group.group_key,
                     camera_family=group.camera_family,
-                    file_relpaths=tuple(_workspace_relpath(f, ws_root) for f in group.files),
+                    file_paths=tuple(_import_path(f, ws_root) for f in group.files),
                 )
                 for group in group_camera_chapters(person.video_paths)
             ),
@@ -215,12 +230,12 @@ def plan_vendor_video_folder(
         )
         for person in plan.people
     )
-    unmatched = tuple(_workspace_relpath(p, ws_root) for p in plan.unmatched_paths)
+    unmatched = tuple(_import_path(p, ws_root) for p in plan.unmatched_paths)
     return VendorFolderDiscoveryResult(
         vendor=plan.vendor,
-        folder_relpath=_workspace_relpath(resolved_dir, ws_root),
+        folder=_import_path(resolved_dir, ws_root),
         people=people,
-        unmatched_relpaths=unmatched,
+        unmatched_paths=unmatched,
         scanned_files=len(scanned_paths),
         truncated=truncated,
     )

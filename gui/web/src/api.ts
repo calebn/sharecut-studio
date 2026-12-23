@@ -525,6 +525,7 @@ export type {
   VideoFolderDiscoveryResponse,
   VideoFolderPersonResponse,
   VideoImportedMediaResponse,
+  VideoPickResult,
   VideoPreflightFileResponse,
   VideoStorageMode,
 } from "./api/videoIngest";
@@ -533,6 +534,7 @@ export {
   importVideoCameras,
   parseCameraSoundSync,
   parseVideoCollectCounts,
+  pickVideoPaths,
   planVideoCollect,
   planVideoImport,
   relinkVideoCamera,

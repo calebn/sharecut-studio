@@ -372,12 +372,12 @@ export type PickFolderResult =
   | { unavailable: true; detail?: string };
 
 // Allow the native chooser's ten-minute deadline and time for its reply.
-const PICK_FOLDER_TIMEOUT_MS = 610_000;
+export const HOST_PICKER_TIMEOUT_MS = 610_000;
 
 /** Asks the host's OS for a folder; nothing is opened or changed. */
 export function pickFolder(): Promise<PickFolderResult> {
   return withAbortTimeout<PickFolderResult>(
-    PICK_FOLDER_TIMEOUT_MS,
+    HOST_PICKER_TIMEOUT_MS,
     "The folder picker did not answer.",
     async (signal) => {
       const res = await apiFetch(

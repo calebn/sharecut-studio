@@ -1602,6 +1602,12 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_ingest:video_cameras_pick",
+      "method": "POST",
+      "path": "/api/video/cameras/pick"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_ingest:video_cameras_preflight",
       "method": "POST",
       "path": "/api/video/cameras/preflight"

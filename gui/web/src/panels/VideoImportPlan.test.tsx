@@ -120,7 +120,7 @@ describe("VideoImportPlan", () => {
       <VideoImportPlan
         plan={videoImportPlan()}
         busy={false}
-        blocked="Enter the track ID this camera follows."
+        blocked="Choose at least one camera file."
         onImport={onImport}
         onCancel={onCancel}
         onHold={onHold}
@@ -129,7 +129,7 @@ describe("VideoImportPlan", () => {
     const button = screen.getByRole("button", { name: "Import 1 file" });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription(
-      "Enter the track ID this camera follows.",
+      "Choose at least one camera file.",
     );
   });
 
