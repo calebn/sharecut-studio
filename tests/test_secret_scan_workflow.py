@@ -195,7 +195,7 @@ def test_gitleaks_config_extends_defaults_with_scoped_digest_allowlists() -> Non
     rule = config["rules"][0]
     assert "regex" not in rule  # inherits the default detector
 
-    assert len(rule["allowlists"]) == 3
+    assert len(rule["allowlists"]) == 4
     allow = rule["allowlists"][0]
     assert allow["condition"] == "AND"
     assert allow["regexTarget"] == "line"

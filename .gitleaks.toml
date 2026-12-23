@@ -45,3 +45,15 @@ id = "generic-api-key"
     regexes = [
       '''^\s*"key": "[0-9a-f]{64}",?\s*$''',
     ]
+
+    [[rules.allowlists]]
+    description = "Synthetic guest-inbox conformance values derived from public seed strings (#5268)"
+    condition = "AND"
+    paths = [
+      '''^tests/fixtures/guest_inbox/suite1_vector\.json$''',
+      '''^tests/fixtures/guest_inbox/receipts\.json$''',
+    ]
+    regexTarget = "line"
+    regexes = [
+      '''"(link_secret_hex|cap_token_hex)": ?"[0-9a-f]{64}"''',
+    ]
