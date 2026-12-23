@@ -31,6 +31,9 @@ async function expectListPageDockPinned(page: Page) {
   const dock = page.locator(".dv-dock");
   await expect(dock).toBeVisible();
   await expect(scroller).toBeVisible();
+  await expect(
+    foot(page).getByRole("button", { name: "Export", exact: true }),
+  ).toBeEnabled();
   const dockBox = await box(dock);
   const scrollerBox = await box(scroller);
   expect(dockBox.y).toBeGreaterThanOrEqual(
