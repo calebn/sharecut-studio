@@ -226,10 +226,10 @@ def forget_workspace_runtime(workspace: str) -> None:
     clear_connections_for_hub(f"record:{workspace}")
 
 
-def _hub_has_live_connections(hub_key: str) -> bool:
+def hub_has_live_connections(hub_key: str, *, host: bool = True) -> bool:
     prefix = f"{hub_key}:"
     with _CONN_LOCK:
-        if _HOST_CONNS.get(hub_key):
+        if host and _HOST_CONNS.get(hub_key):
             return True
         if any(key.startswith(prefix) for key in _CONNECTIONS):
             return True
@@ -241,7 +241,7 @@ def _has_active_record_room(
 ) -> bool:
     keys = {raw_key, str(workspace_path)}
     for key in keys:
-        if _hub_has_live_connections(f"record:{key}"):
+        if hub_has_live_connections(f"record:{key}"):
             return True
         _SID_CACHE.pop(key)
     for svc in services:

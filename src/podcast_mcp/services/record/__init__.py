@@ -59,6 +59,7 @@ if TYPE_CHECKING:
         session_bed_target,
         staged_bed_replace_ask,
     )
+    from podcast_mcp.services.record.room_use import room_in_use
     from podcast_mcp.services.record.service import (
         InviteClosure,
         LeaseInUseError,
@@ -346,6 +347,7 @@ __all__ = [
     "release_session_land_lock",
     "remove_session_land_lock_file",
     "replace_session_bed",
+    "room_in_use",
     "room_tone_waits_on_host",
     "route_record_ws_message",
     "session_bed_audio",
@@ -397,6 +399,7 @@ _MODULE_BY_NAME = {
     "RecordSessionService": "service",
     "RecordSnapshotComment": "service_results",
     "RecordSnapshotWire": "service_results",
+    "room_in_use": "room_use",
     "RecordStateError": "reducer",
     "RecordUploadError": "upload",
     "RecordUploadService": "upload",
