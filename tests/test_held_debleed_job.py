@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from hold_support import agent_command, head_seq, held_items, host, host_reply, journal
+from podcast_mcp.edits import audio_quality
 from podcast_mcp.engines import debleed_plan, room_tone
 from podcast_mcp.models.actor import AgentSlug, HostAgent
 from podcast_mcp.project.store import WriteGrantKind, write_grant
@@ -610,6 +611,135 @@ def test_a_run_with_nothing_to_work_on_fails_with_the_reason(
 
     assert (job.status, job.error_code) == ("error", "replay_not_applied")
     assert _pending(svc) == [item]
+
+
+def _bypass_guest(svc: DocumentSyncService, _monkeypatch: pytest.MonkeyPatch) -> None:
+    host(svc, "SetTrackDebleed", track_id="guest", enabled=False)
+
+
+def _guest_is_music(svc: DocumentSyncService, _monkeypatch: pytest.MonkeyPatch) -> None:
+    host(svc, "SetTrackMeta", track_id="guest", role="music")
+
+
+def _remove_guest(svc: DocumentSyncService, _monkeypatch: pytest.MonkeyPatch) -> None:
+    host(svc, "RemoveTrack", track_id="guest")
+
+
+def _turn_debleed_off(_svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = ProjectWorkspace.effective_config
+
+    def off(self: ProjectWorkspace) -> Any:
+        return {**real(self), "debleed": {"enabled": False}}
+
+    monkeypatch.setattr(ProjectWorkspace, "effective_config", off)
+
+
+_HELD_RUNS = [
+    ("DebleedTracks", {"force": False}),
+    ("SetTrackDebleed", {"track_id": "host", "enabled": True}),
+]
+
+
+@pytest.mark.parametrize(
+    "leave_nothing", [_bypass_guest, _guest_is_music, _remove_guest, _turn_debleed_off]
+)
+@pytest.mark.parametrize(("command_type", "payload"), _HELD_RUNS)
+def test_a_run_left_with_nothing_to_work_on_keeps_the_item_pending(
+    svc: DocumentSyncService,
+    jobs: jobs_manager.JobManager,
+    prepare: Prepare,
+    monkeypatch: pytest.MonkeyPatch,
+    command_type: str,
+    payload: dict[str, Any],
+    leave_nothing: Callable[[DocumentSyncService, pytest.MonkeyPatch], None],
+) -> None:
+    item = _hold(svc, command_type, **payload)
+    _click(svc, [item])
+    assert prepare.entered.wait(30)
+    leave_nothing(svc, monkeypatch)
+    steps = _steps(svc)
+
+    job = _finish(jobs, prepare)
+
+    assert (job.status, job.error_code) == ("error", "replay_not_applied")
+    assert (_steps(svc), _pending(svc), _debled(svc)) == (steps, [item], False)
+
+
+@pytest.mark.parametrize(("command_type", "payload"), _HELD_RUNS)
+def test_an_inline_approval_with_nothing_to_work_on_keeps_the_item_pending(
+    svc: DocumentSyncService,
+    monkeypatch: pytest.MonkeyPatch,
+    command_type: str,
+    payload: dict[str, Any],
+) -> None:
+    monkeypatch.setattr(jobs_manager, "_SHARED_JOBS", None)
+    item = _hold(svc, command_type, **payload)
+    _bypass_guest(svc, monkeypatch)
+
+    (held,) = _click(svc, [item])["held"]
+
+    assert held["code"] == "replay_not_applied"
+    assert _pending(svc) == [item]
+
+
+def test_turning_on_one_of_two_bypassed_tracks_applies_the_switch_and_says_so(
+    svc: DocumentSyncService, jobs: jobs_manager.JobManager, prepare: Prepare
+) -> None:
+    for track_id in ("host", "guest"):
+        host(svc, "SetTrackDebleed", track_id=track_id, enabled=False)
+    item = _hold(svc, "SetTrackDebleed", track_id="host", enabled=True)
+    _click(svc, [item])
+
+    job = _finish(jobs, prepare)
+
+    assert (job.status, job.message) == ("ok", "Turned on bleed removal")
+    assert (_pending(svc), _debled(svc)) == ([], False)
+    assert svc.ws.project.track_by_id("host").debleed_disabled is False
+
+
+def test_a_run_that_finds_every_track_clean_still_applies(
+    svc: DocumentSyncService,
+    jobs: jobs_manager.JobManager,
+    prepare: Prepare,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ran = _quick_dsp(monkeypatch)
+    item = _hold(svc, force=True)
+    _click(svc, [item])
+
+    job = _finish(jobs, prepare)
+
+    assert (job.status, job.error_code, len(ran)) == ("ok", None, 1)
+    assert (_pending(svc), _debled(svc)) == ([], False)
+
+
+@pytest.mark.parametrize(
+    ("named", "status", "code", "runs"),
+    [(True, "error", "debleed_stale", 1), (False, "ok", None, 2)],
+)
+def test_suppressing_bleed_mid_run_fails_it_only_when_the_words_are_named(
+    reconciled: DocumentSyncService,
+    jobs: jobs_manager.JobManager,
+    prepare: Prepare,
+    monkeypatch: pytest.MonkeyPatch,
+    named: bool,
+    status: str,
+    code: str | None,
+    runs: int,
+) -> None:
+    _quick_dsp(monkeypatch)
+    found = [{"track_id": "guest", "source_id": None, "word_index": 1}]
+    monkeypatch.setattr(audio_quality, "bleed_words", lambda *_a, **_k: found)
+    item = _hold(reconciled, force=True)
+    words = [{"track_id": "guest", "word_index": 1}] if named else None
+    edits = [lambda: host(reconciled, "SuppressBleed", words=words)]
+    prepare.after = lambda: edits.pop()() if edits else None
+    _click(reconciled, [item])
+
+    job = _finish(jobs, prepare)
+
+    assert reconciled.ws.project.transcript_for_source("guest", None).words[1].suppressed
+    assert (job.status, job.error_code, len(prepare.forced)) == (status, code, runs)
 
 
 @pytest.mark.parametrize("reads_before_failing", [0, 1])

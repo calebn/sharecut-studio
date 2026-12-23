@@ -5,7 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any, Literal
 
-from podcast_mcp.engines.debleed_plan import authored_digest, prepare_project_debleed
+from podcast_mcp.engines.debleed_pipeline import DebleedTrackOutcome
+from podcast_mcp.engines.debleed_plan import (
+    authored_digest,
+    debleed_inputs,
+    prepare_project_debleed,
+)
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.progress import ProgressReporter
@@ -43,6 +48,28 @@ def authored_inputs(
     return None if snap is None else authored_digest(snap, ws.effective_config())
 
 
+def _why_idle(outcomes: list[DebleedTrackOutcome]) -> str:
+    return ", ".join(sorted({o.reason for o in outcomes if o.reason})) or "no dialogue tracks"
+
+
+def _turns_on(
+    project: EpisodeProject, command_type: DebleedCommand, payload: Mapping[str, Any]
+) -> bool:
+    """Whether approving flips a bypassed track back on, a change even when no audio runs."""
+    return command_type == "SetTrackDebleed" and debleed_switch(project, payload) is True
+
+
+def idle_debleed(
+    ws: ProjectWorkspace, command_type: DebleedCommand, payload: Mapping[str, Any]
+) -> str | None:
+    """Why approving would now change nothing, else ``None``; runs no DSP."""
+    snap = _run_copy(ws, command_type, payload)
+    if snap is None or _turns_on(ws.project, command_type, payload):
+        return None
+    inputs = debleed_inputs(snap, ws.effective_config())
+    return _why_idle(inputs) if isinstance(inputs, list) else None
+
+
 def prepare_debleed(
     ws: ProjectWorkspace,
     command_type: DebleedCommand,
@@ -51,7 +78,7 @@ def prepare_debleed(
     progress: ProgressReporter | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> str | None:
-    """Fill the de-bleed cache; why ``DebleedTracks`` would change nothing, else ``None``."""
+    """Fill the de-bleed cache; why approving would change nothing, else ``None``."""
     snap = _run_copy(ws, command_type, payload)
     if snap is None:
         return None
@@ -59,6 +86,6 @@ def prepare_debleed(
     idle = prepare_project_debleed(
         snap, ws.effective_config(), force=force, progress=progress, cancel_check=cancel_check
     )
-    if idle is None or command_type == "SetTrackDebleed":
+    if idle is None or _turns_on(ws.project, command_type, payload):
         return None
-    return ", ".join(sorted({o.reason for o in idle if o.reason})) or "no dialogue tracks"
+    return _why_idle(idle)

@@ -14,6 +14,7 @@ from podcast_mcp.services.document import (
     DebleedCommand,
     authored_inputs,
     debleed_switch,
+    idle_debleed,
     prepare_debleed,
 )
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES
@@ -108,10 +109,7 @@ def _prepare_and_commit(
         if cfg.item_id in result.get("approved_ids", []):
             with job._lock:
                 job.message = None
-            done = (
-                "Removed bleed" if cfg.payload.get("enabled", True) else "Turned off bleed removal"
-            )
-            return done, dict(result)
+            return _done_message(svc, cfg), dict(result)
         held = next((h for h in result.get("held", []) if h["id"] == cfg.item_id), None)
         if held is None:
             break
@@ -124,6 +122,16 @@ def _prepare_and_commit(
     raise CancelledProgress(_REJECTED)
 
 
+def _done_message(svc: DocumentSyncService, cfg: HeldRunConfig) -> str:
+    """What the job reports, without claiming removed bleed when only a switch changed."""
+    if not cfg.payload.get("enabled", True):
+        return "Turned off bleed removal"
+    command_type = cast(DebleedCommand, cfg.command_type)
+    if command_type == "SetTrackDebleed" and idle_debleed(svc.ws, command_type, cfg.payload):
+        return "Turned on bleed removal"
+    return "Removed bleed"
+
+
 def _approve(
     svc: DocumentSyncService, cfg: HeldRunConfig, attempt: str, cancel_check: Callable[[], bool]
 ) -> Mapping[str, Any]:
@@ -132,6 +140,7 @@ def _approve(
         DocumentCommand,
         command_context_for_role,
         host_command_result,
+        nothing_to_run_reason,
     )
 
     role = cast("ClientRole", cfg.role)
@@ -150,6 +159,9 @@ def _approve(
                 "Review it and approve it again",
                 code="pending_edit_changed",
             )
+        idle = idle_debleed(svc.ws, cast(DebleedCommand, cfg.command_type), cfg.payload)
+        if idle is not None:
+            raise CodedValueError(nothing_to_run_reason(idle), code="replay_not_applied")
         reply = svc.submit(
             DocumentCommand(
                 type="ApproveEdits",

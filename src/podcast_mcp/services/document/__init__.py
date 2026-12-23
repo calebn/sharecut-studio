@@ -73,6 +73,7 @@ if TYPE_CHECKING:
         DebleedCommand,
         authored_inputs,
         debleed_switch,
+        idle_debleed,
         prepare_debleed,
     )
     from podcast_mcp.services.document.deliver import (
@@ -513,6 +514,7 @@ __all__ = [
     "drain_approval_warm",
     "encode_bounded_audio_clip",
     "extract_bounded_audio_clip",
+    "idle_debleed",
     "insert_saved_segment",
     "map_pending_edits_to_timeline",
     "parse_deliver_skip_output",
@@ -548,6 +550,7 @@ _MODULE_BY_NAME = {
     "DebleedCommand": "debleed_prepare",
     "authored_inputs": "debleed_prepare",
     "debleed_switch": "debleed_prepare",
+    "idle_debleed": "debleed_prepare",
     "prepare_debleed": "debleed_prepare",
     "DEFAULT_AUDIO_CLIP_SR": "audio_clip",
     "MAX_AUDIO_CLIP_BYTES": "audio_clip",
