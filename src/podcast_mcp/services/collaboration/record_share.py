@@ -35,7 +35,6 @@ from podcast_mcp.services.collaboration.share_results import (
 from podcast_mcp.util.coded_error import CodedKeyError, CodedPermissionError
 from podcast_mcp.util.video_gate import video_enabled
 
-RECORDED_CAP = 4
 PRODUCER_CAP = 2
 
 
@@ -168,6 +167,8 @@ def live_media_mode() -> Literal["mesh", "sfu"]:
 
 def record_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapPayload:
     """Guest-safe JSON for the record shell. No host paths; no review data."""
+    from podcast_mcp.services.record import recorded_cap
+
     caps = list(row.get("capabilities") or [])
     if str(row.get("role") or "") == RECORD_ROLE_RECOVERY or (
         has_capability(caps, CAP_RECOVER) and not has_capability(caps, CAP_JOIN)
@@ -184,7 +185,7 @@ def record_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapPayload:
             "capabilities": caps,
             "episode": {"name": share_episode_name(row)},
             "room": {
-                "recorded_cap": RECORDED_CAP,
+                "recorded_cap": recorded_cap(),
                 "producer_cap": PRODUCER_CAP,
                 "live_media": live_media_mode(),
             },

@@ -764,6 +764,7 @@ function RecordStageBody({
             note.everyone ? "everyone" : "hosts",
           ),
         onInvite: () => runPointerCommand("share.manage", { at: "record" }),
+        recordedCap: snapshot.caps?.recorded,
         muted: host?.muted ?? false,
         onStartTake: canRecord
           ? () => room.runCommand(paused ? "record.resume" : "record.start")

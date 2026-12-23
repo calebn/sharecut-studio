@@ -94,6 +94,8 @@ export type RoomViewProps = {
   onSendNote: (note: NoteDraft) => boolean | void;
   unreadNotes?: number;
   onInvite?: () => void;
+  /** How many recorded people the room holds; the host sees an Invite tile for each free seat. */
+  recordedCap?: number;
   muted?: boolean;
   onStartTake?: () => void;
   onStopTake?: () => void;
@@ -215,6 +217,7 @@ export function RoomView({
   onSendNote,
   unreadNotes = 0,
   onInvite,
+  recordedCap,
   muted = false,
   onStartTake,
   onStopTake,
@@ -317,6 +320,7 @@ export function RoomView({
     notesOpen,
     alerts,
     invite: onInvite !== undefined,
+    recordedCap,
     canRecord: onStartTake !== undefined && onStopTake !== undefined,
     notes,
     selfId,
