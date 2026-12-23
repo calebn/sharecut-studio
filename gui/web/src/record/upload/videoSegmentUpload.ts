@@ -139,6 +139,8 @@ const VERDICTS: ReadonlyMap<string, Verdict> = new Map([
 const verdictOf = (state: string | null | undefined): Verdict =>
   VERDICTS.get(state ?? "") ?? "hold";
 
+const holdSegment = () => new VideoUploadFaultError(hold("segment"), HOLD_MS);
+
 function faultOfState(
   verdict: Verdict,
   state: string | null | undefined,
@@ -150,11 +152,9 @@ function faultOfState(
     );
   }
   return verdict === "hold"
-    ? new VideoUploadFaultError(hold("segment"), HOLD_MS)
+    ? holdSegment()
     : new VideoUploadFaultError(RETRY, null);
 }
-
-const holdSegment = () => new VideoUploadFaultError(hold("segment"), HOLD_MS);
 
 async function digestBase64(
   checksum: "sha256" | "md5",
