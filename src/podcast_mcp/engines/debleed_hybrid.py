@@ -150,10 +150,7 @@ def _apply_hybrid_block(
     pair_lags_ms: Mapping[tuple[str, str], float] | None = None,
     pair_directions: Mapping[tuple[str, str], PairDirectionAssessment] | None = None,
 ) -> HybridDebleedResult:
-    """Run one single-pass Stage 1 + Stage 2 hybrid block using global ``LevelProfile``s.
-
-    Both stages read one analysis of each pair of the raw block.
-    """
+    """Run one single-pass Stage 1 + Stage 2 hybrid block using global ``LevelProfile``s."""
     couplings = resolve_pair_couplings(
         tracks,
         sample_rate,
@@ -164,8 +161,7 @@ def _apply_hybrid_block(
     )
     evidence = resolve_block_evidence(tracks, sample_rate, prof_map, couplings, pair_directions)
 
-    def _shared(expander: LagExpanderConfig) -> Mapping[Pair, PairEvidence] | None:
-        # The evidence is on the default frame grid; an expander on another grid resolves its own.
+    def _evidence_on_grid_of(expander: LagExpanderConfig) -> Mapping[Pair, PairEvidence] | None:
         grid = (expander.hop_sec, expander.win_sec)
         return evidence if grid == (DEFAULT_HOP_SEC, DEFAULT_WIN_SEC) else None
 
@@ -195,7 +191,7 @@ def _apply_hybrid_block(
             couplings=stage1.couplings,
             pair_directions=pair_directions,
             config=cfg.residual_expander,
-            evidence=_shared(cfg.residual_expander),
+            evidence=_evidence_on_grid_of(cfg.residual_expander),
             retention_pairs=frozenset(
                 (r.victim_id, r.peer_id)
                 for r in stage1.pair_reports
@@ -213,7 +209,7 @@ def _apply_hybrid_block(
             couplings=stage1.couplings,
             pair_directions=pair_directions,
             config=cfg.remote_expander,
-            evidence=_shared(cfg.remote_expander),
+            evidence=_evidence_on_grid_of(cfg.remote_expander),
         ).tracks
     else:
         final_tracks = stage1.tracks
