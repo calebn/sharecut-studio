@@ -352,9 +352,10 @@ class TestBudget:
 
         spans = [(i * 4.0, i * 4.0 + 1.5) for i in range(2500)]
         base = [EnvPoint(f"b{i}", i * 33.0, 0.4 + (i % 5) * 0.1) for i in range(300)]
-        started = clock.perf_counter()
+        # This thread's own processor time: a busy runner once stood still for 2 s in here.
+        started = clock.thread_time()
         result = plan(spans, base, duration=10000.0)
-        assert clock.perf_counter() - started < 2.0
+        assert clock.thread_time() - started < 2.0
         assert result.generated > 0
 
 
