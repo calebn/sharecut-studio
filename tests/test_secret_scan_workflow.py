@@ -250,6 +250,23 @@ def test_gitleaks_document_certificates_allow_only_exact_public_fixture_values()
     assert not any(re.search(pattern, unknown) for pattern in allow["regexes"])
 
 
+def test_gitleaks_guest_inbox_allowlist_matches_only_the_synthetic_vector_fields() -> None:
+    config = tomllib.loads(GITLEAKS_CONFIG.read_text(encoding="utf-8"))
+    allow = config["rules"][0]["allowlists"][3]
+    assert allow["condition"] == "AND"
+    assert allow["regexTarget"] == "line"
+    paths = [f"tests/fixtures/guest_inbox/{name}.json" for name in ("suite1_vector", "receipts")]
+    assert len(allow["paths"]) == 2
+    for path in paths:
+        assert any(re.fullmatch(pattern, path) for pattern in allow["paths"])
+        text = (ROOT / path).read_text(encoding="utf-8")
+        assert any(re.search(pattern, text) for pattern in allow["regexes"])
+    for path in ("src/podcast_mcp/api.py", "tests/fixtures/guest_inbox/constants.json"):
+        assert not any(re.fullmatch(pattern, path) for pattern in allow["paths"])
+    digest = "0123456789abcdef" * 4
+    assert not any(re.search(pattern, f'"api_key": "{digest}"') for pattern in allow["regexes"])
+
+
 def test_gitleaks_video_plan_keys_allow_only_sha256_piece_digests() -> None:
     config = tomllib.loads(GITLEAKS_CONFIG.read_text(encoding="utf-8"))
     allow = config["rules"][0]["allowlists"][2]
