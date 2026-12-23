@@ -21,11 +21,12 @@ from podcast_mcp.services.pipeline import (
     format_export_qc_lines,
     format_step_lines,
     held_agent_config,
+    held_agent_run_config,
     parse_export_target,
     refuse_held_agent_debleed,
     refuse_held_agent_dropped_gates,
     refuse_held_agent_run_settings,
-    require_review_gates,
+    refuse_held_agent_transcript_overwrite,
     stale_stream_notices,
 )
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
@@ -112,8 +113,11 @@ def _run_configs(
     run_config = transcribe_run_config(staged, force=force_transcribe, retime_words=retime_words)
     if held:
         refuse_held_agent_debleed(from_step, only_step, skip_steps)
-        run_config = require_review_gates(
+        run_config = held_agent_run_config(
             run_config if run_config is not None else run_defaults_for(ws.path)
+        )
+        refuse_held_agent_transcript_overwrite(
+            ws.project, run_config, from_step, only_step, skip_steps
         )
     return staged, skip_steps, run_config
 
@@ -147,7 +151,8 @@ def pipeline_run(
     ``unattended``; run attended, or the user confirms with Studio Re-transcribe.
     While the host's ``agent_review`` is ``required``, an assistant's run always stops at a
     review gate that is not clear; ``unattended=true``, skipping a gate step, changing a gate
-    mode or ``analysis.speaker_id``'s speaker count, and a run that includes
+    mode or ``analysis.speaker_id``'s speaker count, setting ``transcribe.overwrite_edited``, a
+    run that would replace a hand-edited transcript, and a run that includes
     ``debleed_tracks`` are refused (``actor_not_permitted``).
     Returns ``Completed through <step>``, then one ``  <status> <step>[: <summary>]`` line
     per step this run logged (an align summary carries notes such as an uncorrected clock
@@ -257,8 +262,8 @@ def pipeline_set_config_tool(
     """Update the shared GUI/agent pipeline working set (visible params).
 
     While the host's ``agent_review`` is ``required``, an assistant cannot set
-    ``unattended=true``, ``reset``, turn a review gate step off, or change a gate mode or the
-    speaker count.
+    ``unattended=true``, ``reset``, turn a review gate step off, set
+    ``transcribe.overwrite_edited``, or change a gate mode or the speaker count.
     """
     from podcast_mcp.services.pipeline import (
         build_config_payload,
