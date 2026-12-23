@@ -13,7 +13,9 @@ from podcast_mcp.services.record.state import (
     RecordSnapshot,
     TakeState,
     find_participant,
+    recording_ms_at,
     take_consent_bounds,
+    take_recording_duration_ms,
 )
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.video_segment_probe import VideoSegmentFacts
@@ -26,6 +28,8 @@ log = logging.getLogger(__name__)
 
 LIVE_STATES = ("recording", "paused")
 ROUNDING_MS = 1
+#: How far a file's measured length may run past the declared one.
+OVERRUN_TOLERANCE_SEC = 0.5
 
 
 class VerdictKind(StrEnum):
@@ -73,36 +77,50 @@ def _roster(project: EpisodeProject, session_id: str) -> RecordSnapshot | None:
     return None if recovered is None else recovered[0]
 
 
-def _overlaps_declined(take: TakeState, row: VideoSegmentRow) -> bool:
-    lead_ms, declined = take_consent_bounds(take, row.participant_id, None)
-    spans = [(0, lead_ms)] if lead_ms else []
+def _declined_spans(take: TakeState, participant_id: str) -> list[tuple[int, int | None]]:
+    lead_ms, declined = take_consent_bounds(take, participant_id, None)
+    spans: list[tuple[int, int | None]] = [(0, lead_ms)] if lead_ms else []
     spans += [(start, start + length) for start, length in declined]
-    if not spans:
-        return False
-    start_ms = row.start_session_sec * 1000
-    if any(begin <= start_ms < end - ROUNDING_MS for begin, end in spans):
-        return True
-    if row.probe_json is None:
-        return False
-    end_ms = start_ms + VideoSegmentFacts.from_json(row.probe_json).duration_sec * 1000
-    return any(
-        start_ms < end - ROUNDING_MS and end_ms > begin + ROUNDING_MS for begin, end in spans
-    )
+    left = take.consent_windows[participant_id][-1].end_wall_ms
+    if left is not None and (take.stopped_wall_ms is None or left < take.stopped_wall_ms):
+        # Open-ended also once the take stopped: a start past its end is not agreed time either.
+        spans.append((recording_ms_at(take, wall_ms=left), None))
+    return spans
 
 
-def _outside_consent(take: TakeState, row: VideoSegmentRow) -> bool:
-    """Whether the segment holds time the person had not agreed to be recorded.
+def outside_consent(
+    take: TakeState, participant_id: str, start_sec: float, duration_sec: float | None
+) -> bool:
+    """Whether a video segment holds time the person had not agreed to be recorded.
 
     A guest who declines mid-take, or whom the host removes, keeps the video from
     the spans they had agreed to, like audio; only what overlaps the rest is
-    dropped. A take stored before consent windows existed falls back to the
-    roster at Stop.
+    dropped. ``duration_sec`` is None while only the start is known. A take stored
+    before consent windows existed falls back to its roster.
     """
     if not take.consent_windows:
-        return row.participant_id not in take.consented_participant_ids
-    if not take.consent_windows.get(row.participant_id):
+        return participant_id not in take.consented_participant_ids
+    if not take.consent_windows.get(participant_id):
         return True
-    return _overlaps_declined(take, row)
+    start_ms = start_sec * 1000
+    end_ms = start_ms if duration_sec is None else start_ms + duration_sec * 1000
+    stopped = take.stopped_wall_ms is not None
+    for begin, end in _declined_spans(take, participant_id):
+        if end is not None and start_ms >= end - ROUNDING_MS:
+            continue
+        # Someone who left in the final pause agreed to all that was recorded, so their last
+        # segment may run over the take's end by as much as anyone's.
+        whole = stopped and end is None and begin >= take_recording_duration_ms(take)
+        slack = OVERRUN_TOLERANCE_SEC * 1000 if whole else ROUNDING_MS
+        if start_ms >= begin or end_ms > begin + slack:
+            return True
+    return False
+
+
+def _outside_consent(take: TakeState, row: VideoSegmentRow) -> bool:
+    probed = row.probe_json
+    length = None if probed is None else VideoSegmentFacts.from_json(probed).duration_sec
+    return outside_consent(take, row.participant_id, row.start_session_sec, length)
 
 
 def decide(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
@@ -131,4 +149,11 @@ def decide(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
     return Verdict(VerdictKind.GO, take=take, person=person)
 
 
-__all__ = ["Verdict", "VerdictKind", "decide", "take_live"]
+__all__ = [
+    "OVERRUN_TOLERANCE_SEC",
+    "Verdict",
+    "VerdictKind",
+    "decide",
+    "outside_consent",
+    "take_live",
+]

@@ -176,7 +176,7 @@ def test_a_post_without_consent_for_the_take_is_refused(
     with video_room(minimal_project, sample_wav, monkeypatch, stop=False) as built:
         svc = built.service()
         if why == "declined":
-            consent(svc, built.guests[0], False)
+            consent(svc, built.guests[0], False, at_ms=1_000)
         monkeypatch.setattr(route, "_store_client", lambda: Forbidden())
         headers = built.guests[0].headers
         take = 0 if why == "declined" else 7
@@ -192,10 +192,73 @@ def test_a_post_without_consent_for_the_take_is_refused(
                 headers=headers,
             ),
         }
-        assert_refused(
-            built, responses, 403, "record_consent_required", routes=("presign", "complete")
-        )
+        # With nothing reserved, a guest who had agreed for a while has no upload to complete.
+        routes = ("presign", "complete") if why == "no_consent" else ("presign",)
+        assert_refused(built, responses, 403, "record_consent_required", routes=routes)
         assert built.http.get(built.url(), headers=headers).status_code == 200
+
+
+def test_a_guest_who_declined_mid_take_can_still_send_what_came_before(
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reset_host_limiters_for_tests()
+    with video_room(minimal_project, sample_wav, monkeypatch, stop=False) as built:
+        guest = built.guests[0]
+
+        def answers(start: float, segment: int) -> int:
+            response = built.presign(
+                PAYLOAD, segment_index=segment, start_session_sec=start, duration_sec=2.0
+            )
+            if response.status_code != 200:
+                assert response.headers["x-sharecut-error-code"] == "record_consent_required"
+            return int(response.status_code)
+
+        built.upload(PAYLOAD, segment_index=0, start_session_sec=0.0, duration_sec=2.0)
+        consent(built.service(), guest, False, at_ms=5_000)
+        assert built.complete(PAYLOAD, segment_index=0).status_code == 202
+        assert answers(3.0, 1) == 200
+        assert answers(4.0, 2) == 403
+        assert answers(9.0, 3) == 403
+        consent(built.service(), guest, True, at_ms=10_000)
+        assert answers(9.0, 4) == 403
+        assert answers(10.0, 5) == 200
+        built.service().submit(_cmd("Stop"), now_wall_ms=20_000)
+        assert [answers(3.0, 1), answers(6.0, 6), answers(12.0, 7)] == [200, 403, 200]
+
+
+def test_a_guest_who_declined_through_stop_cannot_send_video_dated_after_the_take(
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reset_host_limiters_for_tests()
+    with video_room(minimal_project, sample_wav, monkeypatch, stop=False) as built:
+        consent(built.service(), built.guests[0], False, at_ms=5_000)
+        built.service().submit(_cmd("Stop"), now_wall_ms=20_000)
+        for segment, start in enumerate((18.0, 19.9995, 20.0, 25.0)):
+            refused = built.presign(PAYLOAD, segment_index=segment, start_session_sec=start)
+            assert refused.status_code == 403, start
+
+
+def test_a_reserved_segment_declined_before_complete_is_refused_by_its_own_span(
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reset_host_limiters_for_tests()
+    with video_room(minimal_project, sample_wav, monkeypatch, stop=False) as built:
+        built.upload(PAYLOAD, segment_index=0, start_session_sec=4.0, duration_sec=2.0)
+        consent(built.service(), built.guests[0], False, at_ms=5_000)
+        refused = built.complete(PAYLOAD, segment_index=0)
+        assert refused.status_code == 403
+        assert refused.headers["x-sharecut-error-code"] == "record_consent_required"
+        unknown = built.complete(PAYLOAD, segment_index=9)
+        assert unknown.headers["x-sharecut-error-code"] == "video_upload_gone"
 
 
 def test_a_discarded_take_is_refused_on_both_posts(

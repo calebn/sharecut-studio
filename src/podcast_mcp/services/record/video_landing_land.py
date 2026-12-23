@@ -22,7 +22,12 @@ from podcast_mcp.services.record.landing_video import video_take_id
 from podcast_mcp.services.record.state import owed_segments
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.upload_direct import video_segment_relpath
-from podcast_mcp.services.record.video_landing_authority import Verdict, VerdictKind, decide
+from podcast_mcp.services.record.video_landing_authority import (
+    OVERRUN_TOLERANCE_SEC,
+    Verdict,
+    VerdictKind,
+    decide,
+)
 from podcast_mcp.services.record.video_landing_lead import (
     AudioSpan,
     Lead,
@@ -49,7 +54,6 @@ log = logging.getLogger(__name__)
 
 _S = VideoSegmentState
 _R = VideoSegmentReason
-OVERRUN_TOLERANCE_SEC = 0.5
 HASH_READS = 2
 DISK_FULL_STATUS = 507
 

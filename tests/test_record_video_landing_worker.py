@@ -29,11 +29,13 @@ from podcast_mcp.services.document_sync import submit_system_mutation
 from podcast_mcp.services.record import VideoLandingWorker
 from podcast_mcp.services.record.landing import RecordLandingService, room_land_lock
 from podcast_mcp.services.record.service import apply_record_ws_message
+from podcast_mcp.services.record.state import ConsentWindow, PauseEntry, TakeState
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.upload_direct import (
     plan_video_multipart,
     video_segment_relpath,
 )
+from podcast_mcp.services.record.video_landing_authority import outside_consent
 from podcast_mcp.services.record.video_landing_cycle import VideoLandingCycle
 from podcast_mcp.services.record.video_landing_lead import AudioSpan, choose_lead, pick_camera
 from podcast_mcp.services.record.video_segment_probe import (
@@ -826,10 +828,11 @@ def test_a_guest_who_leaves_mid_take_keeps_the_video_from_before(world: World, h
     before = world.row(0, 0, world.mp4(2.0), start=1.0)
     straddles = world.row(0, 1, world.mp4(2.0), start=3.0)
     after = world.row(0, 2, world.mp4(2.0), start=6.0)
+    past_the_take = world.row(0, 3, world.mp4(2.0), start=600.0)
     world.drain(world.worker())
     assert world.get(before).state is _S.LANDED
-    _assert_refused_and_purged(world, straddles, landed=1)
-    _assert_refused_and_purged(world, after, landed=1)
+    for refused in (straddles, after, past_the_take):
+        _assert_refused_and_purged(world, refused, landed=1)
 
 
 def test_a_take_without_consent_windows_refuses_a_guest_still_declined_at_stop(
@@ -955,6 +958,44 @@ def test_a_declined_span_is_read_on_the_clock_that_skips_pauses(
     _consent_at(world, False, 8_000)
     _consent_at(world, True, 12_000)
     world.ack_audio(0, ((0, 0, 14.0),))
+    world.stop_take()
+    world.land_audio()
+    key = world.row(0, 0, world.mp4(2.0), start=start)
+    world.drain(world.worker())
+    if lands:
+        assert world.get(key).state is _S.LANDED
+    else:
+        _assert_refused_and_purged(world, key)
+
+
+def test_the_consent_rule_allows_an_overrun_only_past_the_end_of_a_stopped_take() -> None:
+    def refused(stopped: int | None, start: float, seconds: float) -> bool:
+        take = TakeState(
+            take_index=0,
+            session_start_wall_ms=0,
+            session_start_iso="2026-01-01T00:00:00Z",
+            stopped_wall_ms=stopped,
+            consented_participant_ids=[],
+            consent_windows={"p1": [ConsentWindow(start_wall_ms=0, end_wall_ms=6_000)]},
+            pauses=[PauseEntry(seq=1, pause_wall_ms=4_000)],
+        )
+        return outside_consent(take, "p1", start, seconds)
+
+    assert not refused(9_000, 2.0, 2.4)
+    assert refused(9_000, 2.0, 2.6)
+    assert refused(9_000, 4.0, 0.2)
+    assert not refused(None, 2.0, 2.0)
+    assert refused(None, 2.0, 2.1)
+
+
+@pytest.mark.parametrize(("start", "lands"), [(2.2, True), (2.8, False), (4.0, False)])
+def test_a_decline_in_the_final_pause_keeps_a_segment_that_runs_a_little_over(
+    world: World, start: float, lands: bool
+) -> None:
+    world.start_take()
+    world.svc.submit(_cmd("Pause"), now_wall_ms=world.wall + 4_000)
+    _consent_at(world, False, 6_000)
+    world.ack_audio(0, ((0, 0, 4.0),))
     world.stop_take()
     world.land_audio()
     key = world.row(0, 0, world.mp4(2.0), start=start)

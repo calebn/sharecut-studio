@@ -189,7 +189,9 @@ def join_guest(svc: RecordSessionService, share_id: str, name: str) -> Guest:
     return guest
 
 
-def consent(svc: RecordSessionService, guest: Guest, accepted: bool) -> None:
+def consent(
+    svc: RecordSessionService, guest: Guest, accepted: bool, *, at_ms: int | None = None
+) -> None:
     svc.submit(
         RecordCommand.parse(
             command_type="Consent",
@@ -200,6 +202,7 @@ def consent(svc: RecordSessionService, guest: Guest, accepted: bool) -> None:
             client_seq=next_record_client_seq(),
         ),
         capabilities=GUEST_CAPS,
+        now_wall_ms=at_ms,
     )
 
 
