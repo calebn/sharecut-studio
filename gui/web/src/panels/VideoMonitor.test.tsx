@@ -189,8 +189,8 @@ describe("VideoMonitor", () => {
     vi.mocked(fetchVideoManifest).mockImplementation(
       async (_p, fp) => manifestMap[fp] ?? videoManifest({ quick_fp: fp }),
     );
-    vi.mocked(fetchVideoStill).mockResolvedValue(
-      videoStill({ asset_key: "stills/fp-cam-a/4500.jpg", pts_ms: 4500 }),
+    vi.mocked(fetchVideoStill).mockImplementation(async (_path, fp) =>
+      videoStill({ asset_key: `stills/${fp}/4500.jpg`, pts_ms: 4500 }),
     );
 
     const user = userEvent.setup();
