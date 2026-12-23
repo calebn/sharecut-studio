@@ -300,7 +300,7 @@ export function savedProven(
 }
 
 /** For a refusal with no envelope state to show in its place. */
-function freeReceipt(
+export function freeReceipt(
   refused: Refused,
   localCopy: LocalCopy,
   nextAttempt: NextAttempt,

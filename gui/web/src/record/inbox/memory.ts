@@ -110,22 +110,26 @@ export function createMemory(clock: Clock, jitter: () => number) {
     },
 
     /**
-     * A new sender keeps the lasting refusals the last one stored: nothing has
-     * lifted them, and without them a row would promise that the upload goes on.
-     * A paused one is asked about again with the intent. It also keeps the files
-     * that one could not send, which are stored without their version, so they
-     * are read as before until tried again.
+     * A new sender knows what the last one stored: since when the broker has
+     * been silent, what it refused and which files cannot be sent. A reload
+     * makes none of it untrue, and the next answer replaces it. A temporary
+     * refusal is only a retry, so it is not kept.
      */
     adopt(status: SendingStatus | null): void {
-      for (const [wavPath, file] of Object.entries(status?.unusable ?? {})) {
+      if (!status) return;
+      broker.silentSince = status.silentSince;
+      for (const [wavPath, file] of Object.entries(status.unusable)) {
         carried.set(wavPath, file);
       }
-      for (const [hash, { refused }] of Object.entries(status?.items ?? {})) {
-        if (!refused) continue;
-        const reason = REASON_CLASS[refused.reason];
-        if (reason !== "paused" && reason !== "stuck") continue;
+      for (const [hash, fact] of Object.entries(status.items)) {
         const found = item(`${ATTEMPT}${hash}`);
-        found.refused = refused;
+        found.silentSince = fact.silentSince ?? null;
+        found.putFailingSince = fact.putFailingSince ?? null;
+        found.parts = new Set(fact.parts);
+        const reason = fact.refused && REASON_CLASS[fact.refused.reason];
+        if (reason !== "paused" && reason !== "stuck") continue;
+        found.refused = fact.refused ?? null;
+        /* The intent asks about it again. */
         found.replay = reason === "paused";
       }
     },

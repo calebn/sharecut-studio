@@ -124,7 +124,7 @@ export const REASON_CLASS: Record<RefusalReason, ReasonClass> = {
 
 /** True for an answer that says this upload will never be accepted. */
 export function endsAttempt(
-  answer: NextAttempt | undefined,
+  answer: NextAttempt | null | undefined,
 ): answer is Refused {
   return answer?.kind === "refused" && REASON_CLASS[answer.reason] === "ended";
 }

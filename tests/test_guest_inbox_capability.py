@@ -43,6 +43,7 @@ from podcast_mcp.engines.guest_inbox_capability import (
     RefusalReason,
     Refused,
     Revocation,
+    RevocationKind,
     add_revocation,
     close_attempt,
     register,
@@ -547,6 +548,33 @@ def test_revocation_is_checked_before_expiry_and_names_its_kind() -> None:
     first = add_revocation(state, Revocation("guest_withdrew", NOW + 1, 2))
     again = request_intent(FixedEntitlement(decision()), cap, first, header, NOW + 2)
     assert again == Refused("revoked", "removed")
+
+
+@pytest.mark.parametrize("lifted", ["link", "key_retired"])
+def test_intent_and_presign_name_a_later_final_revocation_of_this_take_only(
+    lifted: RevocationKind,
+) -> None:
+    header, cap = plain_header(), make_capability()
+    arrival = part_arrival(header, 0)
+    entitlement = FixedEntitlement(decision())
+    earlier = add_revocation(make_cap_state(header), Revocation(lifted, NOW, 1))
+    for scope, named in ((TAKE_REF, "consent"), (OTHER_TAKE_REF, lifted)):
+        final = Revocation("consent", NOW + 1, 2, frozenset({scope}))
+        state = add_revocation(earlier, final)
+        wanted = Refused("revoked", cast(RevocationKind, named))
+        assert request_intent(entitlement, cap, state, header, NOW + 2) == wanted
+        presigned = request_presign(
+            RecordingPresigner(),
+            entitlement,
+            cap,
+            state,
+            start_envelope(header, NOW),
+            PartTarget(0),
+            arrival.ct_len,
+            arrival.ct_sha256,
+            NOW + 2,
+        )
+        assert presigned == wanted
 
 
 def test_presign_honours_closed_attempts_even_with_a_stale_state() -> None:

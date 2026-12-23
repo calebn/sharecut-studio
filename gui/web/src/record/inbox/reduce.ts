@@ -4,9 +4,14 @@
  */
 
 import type { Snapshot } from "./broker";
-import { REASON_CLASS, type WireState } from "./policy";
+import {
+  REASON_CLASS,
+  type RefusalReason,
+  type Refused,
+  type WireState,
+} from "./policy";
 import { savedProven } from "./receipt";
-import type { Attempt } from "./records";
+import type { Attempt, LinkRecord } from "./records";
 
 export type ReplyEvent = {
   type: "reply";
@@ -139,4 +144,41 @@ export function reduce(attempt: Attempt, event: AttemptEvent): Attempt {
         ? { ...attempt, terminalAtMs: event.atMs }
         : attempt;
   }
+}
+
+/** Refusals about the link or the host, whichever file was asked for. */
+const LINK_WIDE: ReadonlySet<RefusalReason> = new Set([
+  "entitlement_unavailable",
+  "expired",
+  "no_entitlement",
+  "over_quota",
+  "key_mismatch",
+]);
+const LINK_REVOKED: ReadonlySet<Refused["revocation"]> = new Set([
+  "link",
+  "key_retired",
+  "removed",
+]);
+
+/** The refusal in an answer that is true of every file sent under the link. */
+export function aboutLink(next: Snapshot["next"]): Refused | null {
+  if (next.kind !== "refused") return null;
+  const about = next.revocation
+    ? LINK_REVOKED.has(next.revocation)
+    : LINK_WIDE.has(next.reason);
+  return about ? next : null;
+}
+
+/**
+ * The link after one file's answer. In the order they were stored, so a clock
+ * that jumps cannot make an old one the newest. A take's own revocation is
+ * named before anything else, so it says nothing of the link.
+ */
+export function linkAnswered(link: LinkRecord, { next }: Snapshot): LinkRecord {
+  const said = aboutLink(next);
+  if (!said && next.kind === "refused" && next.revocation) return link;
+  const { said: held } = link;
+  const same =
+    held?.reason === said?.reason && held?.revocation === said?.revocation;
+  return same && held !== undefined ? link : { ...link, said };
 }
