@@ -318,7 +318,6 @@ function ToastCard({
           <span className="ui-toast-progress-detail">{progress.detail}</span>
         </span>
       ) : (
-        // A keyboard stop only while the message scrolls (large text).
         <span
           ref={messageRef}
           id={messageId}
