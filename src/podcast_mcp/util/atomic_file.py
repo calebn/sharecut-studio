@@ -125,16 +125,25 @@ def write_zip_atomic(
     return atomic_write(dest, write, creation_mode=creation_mode)
 
 
-def _replace_with_windows_retry(temp: Path, dest: Path) -> None:
+def retry_windows_sharing(action: Callable[[], object]) -> None:
+    """Run a rename or replace, retrying for up to 2 s while Windows reports a sharing violation.
+
+    Antivirus and indexers briefly hold new files open on Windows; any other error, or one
+    that lasts past the deadline, is raised.
+    """
     deadline = time.monotonic() + _REPLACE_RETRY_TIMEOUT_SEC
     while True:
         try:
-            os.replace(temp, dest)
+            action()
             return
         except PermissionError as exc:
             if not _transient_windows_sharing(exc) or time.monotonic() >= deadline:
                 raise
             time.sleep(_REPLACE_RETRY_STEP_SEC)
+
+
+def _replace_with_windows_retry(temp: Path, dest: Path) -> None:
+    retry_windows_sharing(lambda: os.replace(temp, dest))
 
 
 def publish_completed_file(
