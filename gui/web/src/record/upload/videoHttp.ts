@@ -34,7 +34,7 @@ export type VideoPresignBody = VideoCompleteBody & {
 
 export class VideoAuthMissingError extends Error {
   constructor() {
-    super("The video upload has no recording lease");
+    super("Video upload is missing its lease");
     this.name = "VideoAuthMissingError";
   }
 }
