@@ -85,6 +85,16 @@ def verify_archive(archive: Path, expected: str) -> None:
         raise ValueError(f"sha256 mismatch for {archive.name}: expected {expected}, got {actual}")
 
 
+def payload_sources(policy: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The source archives that travel with the pair, so inside the app too.
+
+    ``in_payload: false`` leaves out one that is large and whose license does not ask for it.
+    """
+    return {
+        name: source for name, source in policy["sources"].items() if source.get("in_payload", True)
+    }
+
+
 def _relative(name: str) -> Path:
     path = PurePosixPath(name)
     if (
@@ -122,8 +132,10 @@ def _manifest(raw: bytes, artifact: Artifact) -> dict[str, Any]:
         "rebuild/contracts/ffmpeg-build.json",
         "rebuild/scripts/build_ffmpeg.py",
     }
-    for name, source in ffmpeg_policy()["sources"].items():
-        required.add("sources/" + source["archive"])
+    required |= {
+        "sources/" + source["archive"] for source in payload_sources(ffmpeg_policy()).values()
+    }
+    for name in ffmpeg_policy()["sources"]:
         if not any(relative.startswith(f"notices/{name}/") for relative in files):
             raise ValueError(f"missing {name} notices")
     if not required <= files.keys():
@@ -222,7 +234,7 @@ def _integrity(directory: Path, artifact: Artifact, *, signed: bool = True) -> d
         raise ValueError("installed payload differs from closed producer inventory")
     for relative, digest in installed.items():
         verify_archive(directory / _relative(relative), digest)
-    for source in ffmpeg_policy()["sources"].values():
+    for source in payload_sources(ffmpeg_policy()).values():
         verify_archive(directory / "sources" / source["archive"], source["sha256"])
     recipe = json.loads((directory / "rebuild/contracts/ffmpeg-build.json").read_text())
     policy = ffmpeg_policy()
@@ -232,7 +244,13 @@ def _integrity(directory: Path, artifact: Artifact, *, signed: bool = True) -> d
         "lame_configure",
         "zlib_configure",
         "opus_configure",
+        "freetype_configure",
+        "fribidi_configure",
+        "fribidi_make",
+        "harfbuzz_cxxflags",
+        "libass_configure",
         "ffmpeg_configure",
+        "desktop_ffmpeg_configure",
         "macos_deployment_target",
     ):
         if recipe[key] != policy[key]:
@@ -528,7 +546,11 @@ def _linkage(binary: Path) -> str:
             raise ValueError(f"Mach-O minimum OS exceeds deployment target: {minima}")
         dependencies = [line.strip().split(" (")[0] for line in text.splitlines()[1:]]
         invalid = [
-            item for item in dependencies if not item.startswith(("/usr/lib/", "/System/Library/"))
+            item
+            for item in dependencies
+            if not item.startswith(("/usr/lib/", "/System/Library/"))
+            # FreeType's configure finds it in newer SDKs, but only macOS 15.4 and later have it.
+            or Path(item).name.startswith("libhvf.")
         ]
     elif system == "Windows":
         dependencies = _windows_imports(binary)
@@ -666,6 +688,45 @@ def media_proof(directory: Path) -> dict[str, Any]:
     }
 
 
+#: The computer's own H.264 encoder on each system. FFmpeg lists it with or without the hardware.
+H264_ENCODER = {"Darwin": "h264_videotoolbox", "Windows": "h264_mf", "Linux": "h264_nvenc"}
+
+CAPTION_FONTS = ROOT / "src/podcast_mcp/fonts/video"
+
+
+def video_proof(directory: Path) -> dict[str, str]:
+    """Check that the pair can write H.264 with the computer's own encoder and draw captions."""
+    suffix = ".exe" if platform.system() == "Windows" else ""
+    ffmpeg = str(directory.absolute() / "bin" / ("ffmpeg" + suffix))
+    encoder = H264_ENCODER[platform.system()]
+    for option, name in (("-encoders", encoder), ("-filters", "ass")):
+        listing = _run([ffmpeg, "-hide_banner", option])
+        if name not in {row.split()[1] for row in listing.splitlines() if len(row.split()) > 1}:
+            raise ValueError(f"payload ffmpeg {option} has no {name}")
+    with tempfile.TemporaryDirectory(prefix="video-proof-") as temp:
+        work = Path(temp)
+        shutil.copytree(CAPTION_FONTS, work / "fonts")
+        (work / "caption.ass").write_text(
+            "[Script Info]\nPlayResX: 320\nPlayResY: 180\n"
+            "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, Bold\n"
+            "Style: Default,Inter,60,&H00FFFFFF,-1\n"
+            "[Events]\nFormat: Start, End, Style, Text\n"
+            "Dialogue: 0:00:00.00,0:00:01.00,Default,Caption\n"
+        )
+        frame = work / "frame.gray"
+        _run(
+            [
+                *(ffmpeg, "-hide_banner", "-nostdin", "-y", "-f", "lavfi"),
+                *("-i", "color=black:s=320x180:d=0.1", "-vf", "ass=caption.ass:fontsdir=fonts"),
+                *("-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", str(frame)),
+            ],
+            cwd=work,
+        )
+        if max(frame.read_bytes(), default=0) < 200:
+            raise ValueError("payload ffmpeg draws no caption")
+    return {"encoder": encoder, "captions": "ass"}
+
+
 def prove_payload(directory: Path, target: str) -> None:
     if target != _target():
         raise ValueError(f"payload target {target} differs from host {_target()}")
@@ -681,6 +742,7 @@ def prove_payload(directory: Path, target: str) -> None:
             raise ValueError("GPL or nonfree configure flag in payload")
         _linkage(binary)
     media_proof(directory)
+    video_proof(directory)
 
 
 def main(argv: list[str] | None = None) -> int:

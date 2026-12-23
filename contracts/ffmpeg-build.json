@@ -30,6 +30,46 @@
       "sha256": "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1",
       "archive": "opus-1.6.1.tar.gz",
       "directory": "opus-1.6.1"
+    },
+    "freetype": {
+      "url": "https://downloads.sourceforge.net/project/freetype/freetype2/2.15.0/freetype-2.15.0.tar.xz",
+      "sha256": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
+      "archive": "freetype-2.15.0.tar.xz",
+      "directory": "freetype-2.15.0",
+      "notices": [
+        "docs/FTL.TXT"
+      ]
+    },
+    "fribidi": {
+      "url": "https://github.com/fribidi/fribidi/releases/download/v1.0.18/fribidi-1.0.18.tar.xz",
+      "sha256": "1de5e8073d035388b71d0b2d452b1da1f8caeea8a7702997b401fe1b6250727f",
+      "archive": "fribidi-1.0.18.tar.xz",
+      "directory": "fribidi-1.0.18"
+    },
+    "harfbuzz": {
+      "url": "https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz",
+      "sha256": "e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb",
+      "archive": "harfbuzz-15.2.0.tar.xz",
+      "directory": "harfbuzz-15.2.0",
+      "only": [
+        "src/"
+      ],
+      "in_payload": false
+    },
+    "libass": {
+      "url": "https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz",
+      "sha256": "2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc",
+      "archive": "libass-0.17.5.tar.xz",
+      "directory": "libass-0.17.5"
+    },
+    "nv_codec_headers": {
+      "url": "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/n13.0.19.0",
+      "sha256": "86d15d1a7c0ac73a0eafdfc57bebfeba7da8264595bf531cf4d8db1c22940116",
+      "archive": "nv-codec-headers-n13.0.19.0.tar.gz",
+      "directory": "nv-codec-headers-n13.0.19.0",
+      "notices": [
+        "include/ffnvcodec/nvEncodeAPI.h"
+      ]
     }
   },
   "lame_configure": [
@@ -52,6 +92,24 @@
     "--enable-libopus",
     "--pkg-config-flags=--static"
   ],
+  "desktop_ffmpeg_configure": {
+    "Darwin": [
+      "--enable-libass",
+      "--enable-videotoolbox"
+    ],
+    "Linux": [
+      "--enable-libass",
+      "--enable-ffnvcodec",
+      "--enable-nvenc"
+    ],
+    "Windows": [
+      "--enable-libass",
+      "--enable-mediafoundation",
+      "--enable-d3d11va",
+      "--disable-filter=ddagrab",
+      "--disable-filter=gfxcapture"
+    ]
+  },
   "ios_ffmpeg_configure": [
     "--disable-network",
     "--disable-protocols",
@@ -66,6 +124,43 @@
     "--enable-static",
     "--disable-extra-programs",
     "--disable-doc"
+  ],
+  "freetype_configure": [
+    "--disable-shared",
+    "--enable-static",
+    "--with-zlib=no",
+    "--with-bzip2=no",
+    "--with-png=no",
+    "--with-harfbuzz=no",
+    "--with-brotli=no",
+    "--with-librsvg=no",
+    "ac_cv_header_hvf_Scaler_h=no"
+  ],
+  "fribidi_configure": [
+    "--disable-shared",
+    "--enable-static"
+  ],
+  "fribidi_make": [
+    "SUBDIRS=gen.tab lib"
+  ],
+  "harfbuzz_cxxflags": [
+    "-std=c++17",
+    "-O2",
+    "-DNDEBUG",
+    "-fPIC",
+    "-fno-exceptions",
+    "-fno-rtti",
+    "-fno-threadsafe-statics"
+  ],
+  "libass_configure": [
+    "--disable-shared",
+    "--enable-static",
+    "--disable-asm",
+    "--disable-fontconfig",
+    "--disable-libunibreak",
+    "--disable-require-system-font-provider",
+    "ac_cv_header_iconv_h=no",
+    "CPPFLAGS=-DFRIBIDI_LIB_STATIC"
   ],
   "patches": [
     {
