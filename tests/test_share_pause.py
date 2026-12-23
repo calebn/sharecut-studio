@@ -18,10 +18,15 @@ from podcast_mcp.services.collaboration import (
     PausedViewUnavailableError,
     SharePauseNotLiveError,
     ShareService,
+    frozen_view,
     get_share_registry,
     share_project_view,
 )
 from podcast_mcp.services.collaboration.review import ReviewService
+from podcast_mcp.services.collaboration.review_versions import (
+    TimelineSnapshot,
+    read_review_timeline_snapshot,
+)
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.collaboration.share_pause import (
     PAUSED_META_NAME,
@@ -196,6 +201,43 @@ def test_pause_freezes_timeline_proxies_and_edits_while_keeping_comments_live(
     assert not share_project_view(token).get("sharing_paused")
     assert _clip_count(_project(world, "live_editor")) > before_clips
     assert _suggest(world, "live_editor", word=MOODY).status_code == 200
+
+
+def test_a_paused_link_reads_its_timeline_once_and_again_after_a_new_pause(
+    world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = world.tokens["live_editor"]
+    reads: list[TimelineSnapshot] = []
+
+    def read(directory: Path) -> TimelineSnapshot | None:
+        snapshot = read_review_timeline_snapshot(directory)
+        assert snapshot is not None
+        reads.append(snapshot)
+        return snapshot
+
+    monkeypatch.setattr(frozen_view, "read_review_timeline_snapshot", read)
+    assert _pause_res(world, "live_editor").status_code == 200
+    reads.clear()
+
+    def open_link() -> int:
+        assert share_project_view(token)["sharing_paused"] is True
+        for _ in range(2):
+            clips = _clip_count(_project(world, "live_editor"))
+        return clips
+
+    before = open_link()
+    assert len(reads) == 1
+    # Every reader shares it, so none may change it.
+    directory = paused_snapshot_dir(
+        load_project(world.path), str(get_share_registry().get_active(token)["id"])
+    )
+    assert reads[0] == read_review_timeline_snapshot(directory)
+
+    assert _pause_res(world, "live_editor", paused=False).status_code == 200
+    _cut(world)
+    assert _pause_res(world, "live_editor").status_code == 200
+    assert open_link() > before
+    assert len(reads) == 2
 
 
 def test_missing_pause_snapshot_fails_closed(world: AlignedShareWorld) -> None:

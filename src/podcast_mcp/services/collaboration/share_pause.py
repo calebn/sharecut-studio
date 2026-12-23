@@ -24,7 +24,6 @@ from podcast_mcp.services.collaboration.review_versions import (
     TIMELINE_SNAPSHOT_NAME,
     TimelineSnapshot,
     get_version,
-    read_review_timeline_snapshot,
 )
 from podcast_mcp.services.collaboration.share_registry import (
     SHARE_KIND_REVIEW,
@@ -33,6 +32,7 @@ from podcast_mcp.services.collaboration.share_registry import (
 )
 from podcast_mcp.util.atomic_json import copy_file_atomic, write_json_atomic
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedKeyError, CodedValueError
+from podcast_mcp.util.workspace_admission import operation, project_ref
 from podcast_mcp.util.workspace_paths import resolve_within
 
 log = logging.getLogger(__name__)
@@ -221,14 +221,19 @@ def capture_paused_snapshot(
 
 
 def paused_snapshot_for(row: Mapping[str, Any], ws: Any) -> TimelineSnapshot | None:
-    """Return the saved pause snapshot when *row* is paused, or ``None`` when live."""
+    """The saved pause snapshot when *row* is paused, or ``None`` when live.
+
+    The dict is shared: callers must not mutate it.
+    """
+    from podcast_mcp.services.collaboration.frozen_view import cached_timeline_snapshot
+
     if not is_share_paused(row):
         return None
     share_id = str(row.get("id") or "")
     if not _SAFE_SHARE_ID_RE.fullmatch(share_id):
         raise PausedViewUnavailableError("The paused snapshot of this link cannot be read.")
-    directory = paused_snapshot_dir(ws.project, share_id)
-    snapshot = read_review_timeline_snapshot(directory)
+    with operation(project_ref(ws.project)) as workspace:
+        snapshot = cached_timeline_snapshot(workspace, paused_snapshot_dir(ws.project, share_id))
     if snapshot is None:
         raise PausedViewUnavailableError("The paused snapshot of this link cannot be read.")
     return snapshot
