@@ -474,7 +474,7 @@ class _Run:
         key = remote_key(self.project, sha256, original.path)
         entry = replace(base, size_bytes=size, sha256=sha256, key=key)
         known = self.entries.get(original.path)
-        same = known is not None and (known.key, known.bucket_id) == (key, self.bucket_id)
+        same = known is not None and known.key == key and known.bucket_id in (None, self.bucket_id)
         head, ok = self.head(entry, keep=known if same else None)
         if not ok:
             return

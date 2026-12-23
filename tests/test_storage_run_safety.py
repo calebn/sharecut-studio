@@ -127,3 +127,19 @@ def test_an_unreachable_bucket_leaves_good_copies_stored(
     assert {i["error"] for i in wire["items"]} == {"storage_sync_head_failed"}
     assert json.loads(ledger_path(load_project(synced)).read_text()) == before
     assert _counts(synced) == {"copied": 2}
+
+
+def test_an_unreachable_bucket_leaves_an_old_row_without_a_bucket_id_stored(
+    synced: Path, store: MemStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = ledger_path(load_project(synced))
+    data = json.loads(path.read_text())
+    for row in data["entries"].values():
+        row.pop("bucket_id")
+    path.write_text(json.dumps(data))
+    monkeypatch.setattr(store, "head_object", _unreachable)
+
+    sync_project(str(synced))
+
+    rows = json.loads(path.read_text())["entries"].values()
+    assert [row["state"] for row in rows] == ["stored", "stored"]
