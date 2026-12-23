@@ -522,6 +522,49 @@ required by dependencies, such as Opus’s math library on Linux. Standalone
 x86 assembly is disabled. `scripts/build_ffmpeg.py` is the native dependency
 producer for a new release, rather than an ordinary CI or sidecar prerequisite.
 
+For video (#6029), `desktop_ffmpeg_configure` adds two things on each system. The first is
+the computer's own H.264 encoder: VideoToolbox on macOS, Media Foundation on Windows and
+NVENC on Linux, where the pair needs NVIDIA's driver 570 or later, and only when it encodes. The second is
+libass, with FreeType, FriBidi and HarfBuzz, which draws captions and name titles.
+`video_proof` in `scripts/ffmpeg_payload.py` refuses a pair without them. The Linux pair has
+no fontconfig, so captions there use only the Inter font that comes with ShareCut, and a
+script Inter does not have shows as boxes. A Linux computer without an NVIDIA card, and
+Windows N, need Cisco's OpenH264, which this pair does not have yet.
+
+#### Build and publish a new pair
+
+Three settings in the recipe look odd and have a reason. `ac_cv_header_hvf_Scaler_h=no` keeps
+FreeType from linking a library that only macOS 15.4 and later have; it can go once the app
+needs 15.4. `ac_cv_header_iconv_h=no` keeps libass from picking up whatever iconv the computer
+has. `SUBDIRS=gen.tab lib` builds only FriBidi's library, since its man page needs `help2man`.
+
+After a change to the recipe the published archives no longer match it, and CI and the
+desktop build refuse them until new ones are up. On one computer of each kind (Apple silicon
+Mac, Intel Mac, Windows x64, Linux x64) with a C and a C++ compiler, `make`, `curl` and
+`pkgconf`. On Windows that is an MSYS2 MINGW64 shell with `make`, `mingw-w64-x86_64-gcc`,
+`mingw-w64-x86_64-pkgconf` and Python:
+
+```bash
+python scripts/build_ffmpeg.py --output /absolute/path/ffmpeg-new --pack /absolute/path/ffmpeg-9.0.2-macos-arm64.tar.xz
+```
+
+It downloads the pinned sources, builds the pair, checks that it encodes sound, lists the
+computer's H.264 encoder and draws a caption, and prints the two hashes for that computer.
+HarfBuzz's source is not in the archive, so a later build from it takes `--source-cache` with
+its `sources/` folder, which downloads what is missing. Linux goes first on the oldest system to support, since the pair needs at
+least the glibc it was built with. Then:
+
+1. Upload the four archives to a new folder on the owner CDN, such as
+   `sharecut/dependencies/ffmpeg/9.0.2/prebuilt-2/`. Never replace the old ones: released
+   apps and older commits still ask for them.
+2. Put each archive's path and hashes into `contracts/ffmpeg-artifacts.json`, in the same
+   pull request as the recipe.
+3. Run the audio acceptance suite below with the new pair. The audio it makes has to stay the
+   same.
+
+Each project makes its playback proxies again after a recipe change, because their cache key
+holds the whole recipe.
+
 CI and the sidecar use `scripts/ffmpeg_payload.py` to acquire the same target
 archive from `contracts/ffmpeg-artifacts.json`. Archive SHA256 admission precedes
 extraction or executable execution. The catalog also pins the original producer
