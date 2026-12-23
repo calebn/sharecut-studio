@@ -5,6 +5,8 @@ from typing import Literal, NotRequired
 
 from typing_extensions import TypedDict
 
+LiveOp = Literal["publish", "pull", "answer", "layer", "close", "list"]
+
 
 class LiveTrackWire(TypedDict):
     """One of this person's tracks on the media server, by its transceiver ``mid``."""
@@ -26,7 +28,7 @@ class LiveEcho(TypedDict):
     type: Literal["Echo"]
     command_type: Literal["Live"]
     participant_id: str
-    op: NotRequired[Literal["publish", "pull", "answer", "layer", "close", "list"]]
+    op: NotRequired[LiveOp]
     request_id: NotRequired[str]
     error: NotRequired[LiveErrorWire]
     sdp_type: NotRequired[Literal["offer", "answer"]]

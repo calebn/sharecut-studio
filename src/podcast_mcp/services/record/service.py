@@ -698,14 +698,17 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         with operation(self._workspace), self._authority_lock:
             snap = self._model()
             person = find_participant(snap, participant_id)
-            if person is None or person.removed:
-                raise RecordStateError("participant removed")
-            if connection_id is not None:
-                if not connection_holds(self._hub_key, participant_id, connection_id):
-                    raise RecordStateError("stale_connection")
-                touch_connection(participant_id, connection_id, hub_key=self._hub_key)
             if role != "host" and CAP_MONITOR not in list(capabilities or []):
                 raise RecordAuthzError("monitor capability required")
+            refused = None if person is not None and not person.removed else "participant_removed"
+            if not refused and connection_id is not None:
+                if connection_holds(self._hub_key, participant_id, connection_id):
+                    touch_connection(participant_id, connection_id, hub_key=self._hub_key)
+                else:
+                    refused = "stale_connection"
+            if refused:  # answered as the request's own reply, like the room's refusals
+                gone = CodedValueError(refused.replace("_", " "), code=refused)
+                return live_media.refusal(participant_id, payload, gone)
             roster = {p.participant_id for p in snap.participants if not p.removed}
             room = live_media.live_room(self._hub_key, self.session_id)
             epoch = room.epoch(participant_id) if room else 0  # a later removal refuses it

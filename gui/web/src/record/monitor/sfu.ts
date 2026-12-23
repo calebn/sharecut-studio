@@ -206,8 +206,13 @@ export class RecordSfu {
     track: MediaStreamTrack | null,
   ): Promise<void> {
     const held = this.sending.get(name);
+    if (held && !track && name === CAMERA_TRACK) {
+      // The camera went off: stop publishing it, so the room hears it stopped.
+      await this.unpublish(name, held);
+      return;
+    }
     if (held) {
-      // The track changed (a new microphone, the camera off): no new negotiation.
+      // A new microphone or camera: the same track on the server, no negotiation.
       if (held.sender.track !== track) await held.sender.replaceTrack(track);
       if (track && name === CAMERA_TRACK) await this.applyCameraCaps(held);
       return;
@@ -218,20 +223,51 @@ export class RecordSfu {
       sendEncodings:
         name === CAMERA_TRACK ? this.cameraLayers(track) : undefined,
     });
-    const offer = await this.pc.createOffer();
-    await this.pc.setLocalDescription(offer);
-    const mid = transceiver.mid;
-    const sdp = this.pc.localDescription?.sdp;
-    if (!mid || !sdp) throw new Error("the browser gave the track no mid");
-    const reply = await this.channel.request("publish", {
-      offer: sdp,
-      tracks: [{ mid, name }],
-    });
-    if (reply.sdp_type !== "answer" || !reply.sdp) {
-      throw new Error("the media server sent no answer");
+    try {
+      const offer = await this.pc.createOffer();
+      await this.pc.setLocalDescription(offer);
+      const mid = transceiver.mid;
+      const sdp = this.pc.localDescription?.sdp;
+      if (!mid || !sdp) throw new Error("the browser gave the track no mid");
+      const reply = await this.channel.request("publish", {
+        offer: sdp,
+        tracks: [{ mid, name }],
+      });
+      if (reply.sdp_type !== "answer" || !reply.sdp) {
+        throw new Error("the media server sent no answer");
+      }
+      await this.pc.setRemoteDescription({ type: "answer", sdp: reply.sdp });
+    } catch (err) {
+      // Back to a stable connection without the half-made track; the next change retries.
+      await this.rollback();
+      stopQuietly(transceiver);
+      throw err;
     }
-    await this.pc.setRemoteDescription({ type: "answer", sdp: reply.sdp });
     this.sending.set(name, transceiver);
+  }
+
+  private async unpublish(
+    name: string,
+    transceiver: RTCRtpTransceiver,
+  ): Promise<void> {
+    this.sending.delete(name);
+    const mid = transceiver.mid;
+    stopQuietly(transceiver);
+    if (!mid) return;
+    try {
+      await this.channel.request("close", { mids: [mid] });
+    } catch (err) {
+      if (!(err instanceof LiveRequestError)) throw err;
+    }
+  }
+
+  private async rollback(): Promise<void> {
+    if (this.closed || this.pc.signalingState === "stable") return;
+    try {
+      await this.pc.setLocalDescription({ type: "rollback" });
+    } catch {
+      // Nothing to roll back.
+    }
   }
 
   private cameraLayers(track: MediaStreamTrack): RTCRtpEncodingParameters[] {
@@ -306,23 +342,38 @@ export class RecordSfu {
       throw err;
     }
     // Known before the offer lands, so each arriving track finds its person.
-    for (const track of reply.tracks ?? []) this.noteReceived(track, peerId);
-    if (reply.sdp_type === "offer" && reply.sdp) {
+    const mids = (reply.tracks ?? []).map((track) =>
+      this.noteReceived(track, peerId),
+    );
+    if (reply.sdp_type !== "offer" || !reply.sdp) return;
+    try {
       await this.pc.setRemoteDescription({ type: "offer", sdp: reply.sdp });
       const answer = await this.pc.createAnswer();
       await this.pc.setLocalDescription(answer);
       const sdp = this.pc.localDescription?.sdp;
       if (!sdp) throw new Error("the browser made no answer");
       await this.channel.request("answer", { answer: sdp });
+    } catch (err) {
+      // Forget them, so the next word from the room pulls them again.
+      const held = mids.filter((mid): mid is string => mid !== null);
+      for (const mid of held) this.received.delete(mid);
+      await this.rollback();
+      if (held.length > 0) {
+        await this.channel
+          .request("close", { mids: held })
+          .catch(() => undefined);
+      }
+      throw err;
     }
   }
 
-  private noteReceived(track: LiveTrack, peerId: string): void {
-    if (!track.mid) return;
+  private noteReceived(track: LiveTrack, peerId: string): string | null {
+    if (!track.mid) return null;
     this.received.set(track.mid, {
       peerId: track.participant_id ?? peerId,
       name: track.name,
     });
+    return track.mid;
   }
 
   private async stopReceiving(
@@ -330,7 +381,14 @@ export class RecordSfu {
     stopped: Array<[string, string]>,
   ): Promise<void> {
     const mids = stopped.map(([, mid]) => mid);
-    for (const mid of mids) this.received.delete(mid);
+    for (const mid of mids) {
+      this.received.delete(mid);
+      // The server closes them without renegotiating, so stop them here too.
+      const transceiver = this.pc
+        .getTransceivers?.()
+        .find((t) => t.mid === mid);
+      if (transceiver) stopQuietly(transceiver);
+    }
     for (const [name] of stopped) {
       if (name === MIC_TRACK && this.audioOf.delete(peerId)) {
         this.onRemoteGone(peerId);
@@ -360,5 +418,13 @@ export class RecordSfu {
       this.videoOf.add(got.peerId);
       this.onRemoteVideo?.(got.peerId, stream);
     }
+  }
+}
+
+function stopQuietly(transceiver: RTCRtpTransceiver): void {
+  try {
+    transceiver.stop?.();
+  } catch {
+    // Already stopped, or the connection closed.
   }
 }

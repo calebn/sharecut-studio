@@ -29,6 +29,7 @@ from podcast_mcp.config.runtime import (
 from podcast_mcp.services.record.commands import RecordAuthzError
 from podcast_mcp.services.record.live_media_results import (
     LiveEcho,
+    LiveOp,
     LiveTracksEvent,
     LiveTrackWire,
 )
@@ -60,7 +61,7 @@ _MID = r"^[A-Za-z0-9_-]{1,32}$"
 _RID = r"^[A-Za-z0-9_-]{1,16}$"
 _PARTICIPANT = r"^[A-Za-z0-9_]{1,64}$"
 _REQUEST_ID = r"^[A-Za-z0-9_-]{1,32}$"
-_OPS = frozenset({"publish", "pull", "answer", "layer", "close", "list"})
+_OPS: dict[str, LiveOp] = {op: op for op in ("publish", "pull", "answer", "layer", "close", "list")}
 _Sdp = Annotated[str, Field(min_length=1, max_length=RECORD_SIGNAL_SDP_MAX_CHARS)]
 _Mid = Annotated[str, Field(pattern=_MID)]
 
@@ -521,8 +522,8 @@ def refusal(participant_id: str, payload: object, exc: CodedError) -> LiveEcho:
         if isinstance(request_id, str) and re.fullmatch(_REQUEST_ID, request_id):
             echo["request_id"] = request_id
         op = payload.get("op")
-        if op in _OPS:
-            echo["op"] = op
+        if isinstance(op, str) and op in _OPS:
+            echo["op"] = _OPS[op]
     return echo
 
 
