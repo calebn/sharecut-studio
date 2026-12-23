@@ -1,7 +1,7 @@
 """Viewer and Commenter links see the timeline of the version they hear (#3605).
 
 ``ReviewService.publish`` freezes a guest-sanitized view of the timeline next to
-``mix.wav``; Viewer/Commenter guests are served that view (and the review WAV), while
+``mix.wav``; Viewer/Commenter guests are served that view (and the review MP3), while
 Editors and the host stay live.
 """
 
@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import os
+import shutil
 import stat
 from contextlib import contextmanager
 from pathlib import Path
@@ -30,6 +31,8 @@ from podcast_mcp.services.collaboration.frozen_view import ShareFrozenState, fro
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.review_versions import (
     review_artifacts_dir,
+    version_audio_path,
+    version_mp3_path,
     version_timeline_snapshot,
 )
 from podcast_mcp.services.collaboration.share import ShareService, share_project_view
@@ -333,16 +336,24 @@ def test_duration_is_the_published_one(world, monkeypatch):
     assert share_project_view(world.tokens["editor"])["timeline_duration_sec"] == first + 90.0
 
 
-# 6. Audio: the review WAV for frozen premix; stem and processed are refused.
+# 6. Audio: the review MP3 for frozen premix; stem and processed are refused.
 
 
-def test_frozen_premix_is_the_review_wav(world):
+def _published_mp3(world, version_id: str) -> bytes:
+    path = version_mp3_path(load_project(world.path), version_id)
+    assert path is not None
+    return path.read_bytes()
+
+
+def test_frozen_premix_is_the_review_mp3(world):
     version = load_project(world.path).review.versions[0]
+    mp3 = _published_mp3(world, version.id)
     premix = load_project(world.path).artifacts_dir() / "premix.wav"
     premix.write_bytes(premix.read_bytes() + b"\1\1" * 64)
     viewer = world.client.get(_api(world, "viewer", "daw/audio?kind=premix"))
     assert viewer.status_code == 200
-    assert hashlib.sha256(viewer.content).hexdigest() == version.sha256
+    assert viewer.headers["content-type"] == "audio/mpeg"
+    assert viewer.content == mp3
     editor = world.client.get(_api(world, "editor", "daw/audio?kind=premix"))
     assert editor.status_code == 200
     assert hashlib.sha256(editor.content).hexdigest() != version.sha256
@@ -710,19 +721,13 @@ def test_review_audio_refuses_to_pin_a_repointed_workspace(world, tmp_path, monk
     from podcast_mcp.gui.pinned_file_response import PinnedFileResponse
     from podcast_mcp.gui.routes import review_share
     from podcast_mcp.services.collaboration import share
-    from podcast_mcp.services.collaboration.review_versions import version_audio_path
     from podcast_mcp.util.workspace_admission import WorkspaceBusyError
 
     old = ProjectWorkspace.open(world.path)
     source = old.project.workspace_ref
     assert source is not None
     version = _version_id(world)
-    audio_path = (
-        share.share_audio_path(world.tokens["viewer"])
-        if endpoint == "audio"
-        else version_audio_path(old.project, version)
-    )
-    audio = audio_path.read_bytes()
+    audio = share.share_audio_path(world.tokens["viewer"]).read_bytes()
     moved = tmp_path / "moved"
     acquire = share.operation
     pinned = []
@@ -778,9 +783,19 @@ def test_review_audio_refuses_to_pin_a_repointed_workspace(world, tmp_path, monk
         pass
 
 
-def test_unpinned_audio_is_live_and_review_kind_honors_v_version_key(world, tmp_path):
-    from podcast_mcp.services.collaboration.review_versions import version_audio_path
+def test_a_version_without_an_mp3_plays_its_wav(world):
+    version = load_project(world.path).review.versions[0]
+    mp3 = version_mp3_path(load_project(world.path), version.id)
+    assert mp3 is not None
+    mp3.unlink()
+    for kind in ("premix", "review"):
+        res = world.client.get(_api(world, "viewer", f"daw/audio?kind={kind}"))
+        assert res.status_code == 200, res.text
+        assert res.headers["content-type"] == "audio/wav"
+        assert _sha256(res.content) == version.sha256
 
+
+def test_unpinned_audio_is_live_and_review_kind_honors_v_version_key(world, tmp_path):
     v1 = load_project(world.path).review.versions[0]
     with write_grant(WriteGrantKind.DISPATCHER):
         ws = ProjectWorkspace.open(world.path)
@@ -797,13 +812,13 @@ def test_unpinned_audio_is_live_and_review_kind_honors_v_version_key(world, tmp_
         (f"daw/audio?kind=premix&v={v1.id}", v2_info["sha256"]),
         (f"daw/audio?kind=premix&v={v2_info['id']}", v2_info["sha256"]),
         ("daw/audio?kind=premix", v2_info["sha256"]),
-        (f"daw/audio?kind=review&v={v1.id}", v1.sha256),
+        (f"daw/audio?kind=review&v={v1.id}", _sha256(_published_mp3(world, v1.id))),
     ):
         res = world.client.get(f"/api/review/{follow}/{query}")
         assert res.status_code == 200, (query, res.text)
         assert _sha256(res.content) == expected_sha
 
-    older = version_audio_path(load_project(world.path), v1.id).read_bytes()
+    older = _published_mp3(world, v1.id)
     ranged = world.client.get(
         f"/api/review/{follow}/daw/audio",
         params={"kind": "review", "v": v1.id},
@@ -829,7 +844,7 @@ def test_unpinned_audio_is_live_and_review_kind_honors_v_version_key(world, tmp_
     )
 
     # If v1's audio or record is removed, requesting ?v=<v1> must 404 — never silently serve v2.
-    version_audio_path(load_project(world.path), v1.id).unlink()
+    shutil.rmtree(version_audio_path(load_project(world.path), v1.id).parent)
     missing_file = world.client.get(f"/api/review/{follow}/daw/audio?kind=review&v={v1.id}")
     assert missing_file.status_code == 404, missing_file.text
 
@@ -847,7 +862,7 @@ def test_pinned_audio_rejects_mismatched_v_and_allows_matching_v(world):
 
     ok = world.client.get(_api(world, "viewer", f"daw/audio?kind=premix&v={v1.id}"))
     assert ok.status_code == 200, ok.text
-    assert _sha256(ok.content) == v1.sha256
+    assert ok.content == _published_mp3(world, v1.id)
 
     for kind in ("premix", "review"):
         mismatch = world.client.get(_api(world, "viewer", f"daw/audio?kind={kind}&v={v2['id']}"))

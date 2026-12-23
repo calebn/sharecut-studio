@@ -417,7 +417,7 @@ def resolve_snapshot_audio_path(
 ) -> Path | None:
     """Resolve frozen/paused audio path (refusing live stems), or ``None`` if live."""
     from podcast_mcp.services.collaboration.frozen_view import refuse_if_frozen
-    from podcast_mcp.services.collaboration.review_versions import version_audio_path
+    from podcast_mcp.services.media import review_guest_audio_path
 
     if snapshot_for_share(row, ws) is None:
         return None
@@ -426,7 +426,7 @@ def resolve_snapshot_audio_path(
         refuse_if_paused(row, "Live stem audio")
     return paused_premix_audio_path(
         row, ws, requested_version_id=requested_version_id
-    ) or version_audio_path(ws.project, resolve_version())
+    ) or review_guest_audio_path(ws.project, resolve_version())
 
 
 def snapshot_for_share(row: Mapping[str, Any], ws: Any) -> TimelineSnapshot | None:

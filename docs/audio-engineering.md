@@ -1833,5 +1833,5 @@ If the manifest for an Editor link or an older live Viewer or Commenter link
 reports `proxy_artifact_damaged` and the guest has no fresh saved manifest,
 the frame alert asks the guest to have the host check the link. Retry requests
 the manifest again and can resume playback once the shared audio is available.
-Newly pinned Viewer and Commenter links play the published WAV. The host's
+Newly pinned Viewer and Commenter links play the published MP3. The host's
 **Refresh mix** rebuilds the mix and leaves accepted proxy artifacts as they are.
