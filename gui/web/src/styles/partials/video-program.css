@@ -254,7 +254,7 @@
   color: var(--color-text-secondary);
 }
 
-.ui-control[data-variant="primary"] .program-bar-cap {
+.ui-control.primary .program-bar-cap {
   color: inherit;
 }
 
