@@ -56,7 +56,7 @@ from podcast_mcp.edits.edit_log import archive_decision
 from podcast_mcp.edits.filler_pacing import filler_pad_mode, pause_trim_is_imperceptible
 from podcast_mcp.edits.join_modes import automatic_fade_ms, cap_fade_ms
 from podcast_mcp.edits.padded_cut import settle_padded_cut
-from podcast_mcp.edits.project_copy import cut_copy
+from podcast_mcp.edits.project_copy import adopt_cut_copy, cut_copy
 from podcast_mcp.edits.range_punch import archive_range_edits, write_range_edits
 from podcast_mcp.edits.range_ripple import (
     plan_range_ripples,
@@ -126,7 +126,6 @@ from podcast_mcp.models import (
     UnmuteSpan,
 )
 from podcast_mcp.models.editorial import ExactRangeTarget, RangeInterval
-from podcast_mcp.project import merge as project_merge
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state, unscoped
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.intervals import subtract_intervals
@@ -288,7 +287,7 @@ def apply_trim(
     )
     if held:
         raise ScopeChangedAtApproval.for_project(project, held, removal=plan.removal)
-    project_merge.adopt_project_state(project, candidate)
+    adopt_cut_copy(project, candidate)
     return report
 
 
@@ -353,7 +352,7 @@ def apply_timeline_cut(
     )
     if receipts:
         raise ScopeChangedAtApproval.for_project(project, receipts, removal=request.removal)
-    project_merge.adopt_project_state(project, candidate)
+    adopt_cut_copy(project, candidate)
     return report
 
 
@@ -1513,7 +1512,7 @@ def approve_edits(
         raise ScopeChangedAtApproval.for_project(published, receipts, applied_decisions)
     if dropped_chapters_out is not None:
         dropped_chapters_out.extend(dropped)
-    project_merge.adopt_project_state(published, project)
+    adopt_cut_copy(published, project)
     return before - len(project.edit_decisions)
 
 
@@ -1712,7 +1711,7 @@ def apply_prefix_edits(
         raise ScopeChangedAtApproval.for_project(
             published, receipts, [e for e in published.edit_decisions if e.id in id_set]
         )
-    project_merge.adopt_project_state(published, project)
+    adopt_cut_copy(published, project)
     return before - len(project.edit_decisions)
 
 
@@ -1849,7 +1848,7 @@ def apply_ranges(
         application_intent=application_intent,
         defaults=defaults,
     )
-    project_merge.adopt_project_state(project, candidate)
+    adopt_cut_copy(project, candidate)
 
 
 @batch_scope()
@@ -2056,7 +2055,7 @@ def apply_lower(
     receipts = cut_effects.complete_effect_receipts(published, project, [decision])
     if receipts:
         return False
-    project_merge.adopt_project_state(published, project)
+    adopt_cut_copy(published, project)
     return True
 
 
@@ -2106,7 +2105,7 @@ def apply_suggested_to_project(
         result.applied["leave"] = len(leave_ids)
     project.edit_decisions = [e for e in project.edit_decisions if e.id not in done]
     if not cut_ids:
-        project_merge.adopt_project_state(published, project)
+        adopt_cut_copy(published, project)
         return
     before = {e.id for e in project.edit_decisions}
     stale = unplayed_pending_ids(project, set(cut_ids))
@@ -2138,7 +2137,7 @@ def apply_suggested_to_project(
     result.held.extend(h.edit_id for h in held)
     result.held.extend(i for i in cut_ids if i not in gone and i not in result.held)
 
-    project_merge.adopt_project_state(published, project)
+    adopt_cut_copy(published, project)
 
 
 def inspect_source_remove(

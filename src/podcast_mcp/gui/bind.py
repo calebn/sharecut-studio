@@ -6,6 +6,7 @@ stable squat target. CLI ``podcast gui`` still defaults to 8765.
 
 from __future__ import annotations
 
+import gc
 import importlib.util
 import os
 import secrets
@@ -25,6 +26,11 @@ EPHEMERAL_ENV = "PODCAST_SIDECAR_EPHEMERAL"
 LISTEN_FILE_ENV = "PODCAST_SIDECAR_LISTEN_FILE"
 
 _TRUE = frozenset({"1", "true", "yes"})
+
+# New container objects between garbage collections. Python's default (700 on 3.12) starts one
+# dozens of times while an edit to a long episode builds its rows, and the full passes among
+# them walk the whole project: about a quarter of the edit's time (#6503).
+GC_NEW_OBJECTS = 50_000
 
 
 def gui_server_deps_available() -> bool:
@@ -82,6 +88,13 @@ def write_listen_file(path: Path, *, port: int, pid: int) -> None:
     )
 
 
+def collect_garbage_less_often() -> None:
+    """Raise the process's collection threshold; a host that turned collection off keeps it off."""
+    new_objects, *older = gc.get_threshold()
+    if 0 < new_objects < GC_NEW_OBJECTS:
+        gc.set_threshold(GC_NEW_OBJECTS, *older)
+
+
 def build_gui_server(
     app: Any,
     sock: socket.socket,
@@ -115,6 +128,7 @@ def build_gui_server(
         timeout_graceful_shutdown=graceful_shutdown_sec,
     )
     log_redaction.install()
+    collect_garbage_less_often()
     server = uvicorn.Server(config)
     _stop_background_work_on_exit(server, app)
     return server
