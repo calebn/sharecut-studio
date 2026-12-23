@@ -52,7 +52,11 @@ from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.process import is_in_process_media_tool
 from podcast_mcp.util.project_state import render_lock
 from podcast_mcp.util.tracks import dialogue_track_ids
-from podcast_mcp.util.workspace_paths import resolve_under_workspace, resolve_within
+from podcast_mcp.util.workspace_paths import (
+    raise_if_freed,
+    resolve_under_workspace,
+    resolve_within,
+)
 
 _REVISION = "proxy-original-v1"
 _ROOT = "proxy-original"
@@ -208,11 +212,13 @@ def _recording_path(project: EpisodeProject, track_id: str, source_id: str | Non
             )
         stored = source.path
     try:
-        return resolve_under_workspace(project, stored)
+        path = resolve_under_workspace(project, stored)
     except ValueError:
         raise CodedValueError(
             "Recording is outside the workspace", code="invalid_arguments"
         ) from None
+    raise_if_freed(project, path, f"track {track_id!r}")
+    return path
 
 
 @dataclass(frozen=True)
