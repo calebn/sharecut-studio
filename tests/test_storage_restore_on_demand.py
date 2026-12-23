@@ -9,6 +9,8 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from mcp.client import Client
+from mcp.types import Implementation
 from tests.test_storage_release import _release, _remote, _sync
 from tests.test_storage_restore import KEY_ID, SECRET, MemStore
 from tests.test_video_export_master import _PROBE, _Muxed
@@ -18,14 +20,17 @@ from typer.testing import CliRunner
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.range_target import RangeInterval, build_range_target
+from podcast_mcp.engines.models import registry
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import pipeline as mcp_pipeline
 from podcast_mcp.mcp.tools import play as mcp_play
-from podcast_mcp.models import load_project, save_project
+from podcast_mcp.models import Transcript, TranscriptWord, load_project, save_project
+from podcast_mcp.models.actor import without_actor
 from podcast_mcp.models.episode import SourceRecording
 from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, StorageTarget
 from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services import jobs
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
@@ -34,7 +39,7 @@ from podcast_mcp.services.document.boundary import (
     TrimBoundaryTarget,
     boundary_context,
 )
-from podcast_mcp.services.jobs import shared_job_manager
+from podcast_mcp.services.jobs import JobManager, shared_job_manager
 from podcast_mcp.services.media import (
     SocialClipRequest,
     SourceRestoringError,
@@ -914,3 +919,30 @@ def test_a_pinned_guest_link_plays_its_published_mp3_with_the_originals_freed(
     served = played.headers.get("location") or played.headers["content-type"]
     assert "mp3" in served or "mpeg" in served, served
     _untouched(freed, store)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("job", [False, True])
+async def test_an_agent_run_restores_originals_before_checking_edited_transcripts(
+    freed: Freed, store: MemStore, monkeypatch: pytest.MonkeyPatch, job: bool
+) -> None:
+    path, _, _ = freed
+    made = load_project(path)
+    made.tracks[0].media.path = "raw/orig.wav"
+    words = [TranscriptWord(text="HAND", start=0.1, end=0.3)]
+    made.transcripts = [Transcript(track_id="host", words=words, user_edited=True)]
+    save_project(made)
+    monkeypatch.setattr(registry, "require_model", lambda *a, **k: None)
+    if job:
+        manager = JobManager()
+        monkeypatch.setattr(jobs, "studio_job_manager", lambda: manager)
+
+    with without_actor():
+        async with Client(mcp_server.mcp, client_info=Implementation(name="x", version="1")) as c:
+            reply = await c.call_tool(
+                "pipeline_run", {"project_path": str(path), "only_step": "transcribe_tracks"}
+            )
+
+    assert not reply.is_error, reply.content[0].text
+    _restored(freed, store)
+    assert load_project(path).transcripts[0].words[0].text == "HAND"

@@ -29,6 +29,7 @@ from podcast_mcp.project.merge import (
     publish_project_changes,
 )
 from podcast_mcp.project.store import commit_landed
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import (
     ProgressReporter,
     bind_progress,
@@ -304,7 +305,7 @@ class PipelineRunner:
             raise ValueError(f"unknown skip_steps: {sorted(unknown)}")
         selected = self._select_steps(from_step, only_step, skip)
         if not selected:
-            raise ValueError("no pipeline steps selected to run")
+            raise CodedValueError("no pipeline steps selected to run", code="pipeline_no_steps")
         step_defaults = dict(self.defaults)
         if cancel_check is None:
             # A run nested in a cancellable scope (an MCP request, an outer run) keeps its check.

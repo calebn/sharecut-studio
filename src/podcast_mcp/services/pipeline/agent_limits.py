@@ -4,13 +4,17 @@ import copy
 from collections.abc import Mapping
 from typing import Any
 
+from podcast_mcp.edits.align_accept_status import ALIGN_GATE
+from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.edits.transcript_reuse import TranscriptOverwriteRefused, plan_transcription
 from podcast_mcp.engines.asr_options import AsrOptions
 from podcast_mcp.engines.transcribe import TranscribeJob, dialogue_transcribe_jobs
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import HostAgent, peek_actor
 from podcast_mcp.pipeline.meta import set_by_path
-from podcast_mcp.pipeline.runner import TRANSCRIBE_STEP, select_pipeline_steps
+from podcast_mcp.pipeline.runner import STEP_NAMES, TRANSCRIBE_STEP, select_pipeline_steps
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media import restore_freed
 from podcast_mcp.services.pipeline.config import (
     default_enabled_steps,
     merge_pipeline_config,
@@ -18,6 +22,7 @@ from podcast_mcp.services.pipeline.config import (
 )
 from podcast_mcp.util.coded_error import CodedPermissionError
 from podcast_mcp.util.dicts import get_by_path
+from podcast_mcp.util.project_state import current_cancel_check
 
 _GATE_MODE_PATHS = ("analysis.transcript_refine.mode", "align.accept.mode")
 _HOST_SETTING_PATHS = (
@@ -25,7 +30,8 @@ _HOST_SETTING_PATHS = (
     "analysis.speaker_id.expected_speaker_count",
     "analysis.speaker_id.speaker_count_source",
 )
-_GATE_STEPS = frozenset({"require_align_accept", "require_transcript_refine"})
+_GATES = {"require_align_accept": ALIGN_GATE, "require_transcript_refine": REFINE_GATE}
+_GATE_STEPS = frozenset(_GATES)
 _DEBLEED_STEP = "debleed_tracks"
 _OVERWRITE_EDITED_PATH = "transcribe.overwrite_edited"
 
@@ -107,11 +113,39 @@ def refuse_held_agent_debleed(
     selected = select_pipeline_steps(from_step, only_step, set(skip_steps or ()))
     if all(name != _DEBLEED_STEP for name, _ in selected):
         return
-    skip = sorted({*(skip_steps or ()), _DEBLEED_STEP})
-    raise _refuse(
-        f"this run would de-bleed without the host's approval. Call debleed_tracks_tool, which "
-        f"waits for the host, and run the other steps with skip_steps={skip}"
+    message = (
+        "this run would de-bleed without the host's approval. Call debleed_tracks_tool, which "
+        "waits for the host"
     )
+    if only_step != _DEBLEED_STEP:
+        skip = sorted({*(skip_steps or ()), _DEBLEED_STEP} - _GATE_STEPS)
+        message += f", and run the other steps with skip_steps={skip}"
+    raise _refuse(message)
+
+
+def held_agent_skip_steps(
+    project: EpisodeProject,
+    config: Mapping[str, Any],
+    from_step: str | None,
+    only_step: str | None,
+    skip_steps: list[str] | None,
+) -> list[str] | None:
+    """Check each gate the run goes past without its step, then put that step back in the run."""
+    skip = set(skip_steps or ())
+    selected = {name for name, _ in select_pipeline_steps(from_step, only_step, skip)}
+    if only_step:
+        positions = [STEP_NAMES.index(only_step)] if selected else []
+    else:
+        start = STEP_NAMES.index(from_step) if from_step else 0
+        positions = [i for i, name in enumerate(STEP_NAMES) if i >= start and name in selected]
+    passed = [
+        step
+        for step in _GATES
+        if step not in selected and any(i > STEP_NAMES.index(step) for i in positions)
+    ]
+    for step in passed:
+        _GATES[step].assert_clear(project, defaults=dict(config))
+    return None if skip_steps is None else [s for s in skip_steps if s not in passed]
 
 
 def held_agent_run_config(config: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -125,7 +159,7 @@ def held_agent_run_config(config: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def refuse_held_agent_transcript_overwrite(
-    project: EpisodeProject,
+    ws: ProjectWorkspace,
     config: Mapping[str, Any],
     from_step: str | None,
     only_step: str | None,
@@ -133,9 +167,10 @@ def refuse_held_agent_transcript_overwrite(
 ) -> None:
     selected = select_pipeline_steps(from_step, only_step, set(skip_steps or ()))
     if all(name != TRANSCRIBE_STEP for name, _ in selected) or not any(
-        t.user_edited for t in project.transcripts
+        t.user_edited for t in ws.project.transcripts
     ):
         return
+    project = restore_freed(ws, cancel_check=current_cancel_check())
     try:
         plan_transcription(
             project,
