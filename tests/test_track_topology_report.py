@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -310,18 +309,42 @@ def test_reports_run_one_at_a_time_and_share_the_answer(
     path = _project(tmp_path, "combined")
     classified = _count_classified(monkeypatch)
     running, most = 0, 0
+    guard = threading.Lock()
+    # One permit for each caller that queues for the report lock or starts a read.
+    arrived = threading.Semaphore(0)
     real = report_module.raw_timeline_window
+
+    class ReportLock:
+        def __init__(self) -> None:
+            self._lock = threading.RLock()
+
+        def __enter__(self) -> None:
+            if not self._lock.acquire(blocking=False):
+                arrived.release()
+                self._lock.acquire()
+
+        def __exit__(self, *exc: object) -> None:
+            self._lock.release()
 
     def read(*args: Any, **kwargs: Any) -> np.ndarray:
         nonlocal running, most
-        running += 1
-        most = max(most, running)
-        time.sleep(0.02)
+        with guard:
+            first = most == 0
+            running += 1
+            most = max(most, running)
         try:
+            if first:
+                # Hold the first read until the other three reports have shown themselves.
+                for _ in range(3):
+                    assert arrived.acquire(timeout=30)
+            else:
+                arrived.release()
             return real(*args, **kwargs)
         finally:
-            running -= 1
+            with guard:
+                running -= 1
 
+    monkeypatch.setattr(report_module._PAIRS, "lock", ReportLock())
     monkeypatch.setattr(report_module, "raw_timeline_window", read)
     with ThreadPoolExecutor(4) as pool:
         reports = list(
