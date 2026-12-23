@@ -433,13 +433,20 @@ class _Run:
         except Exception as exc:
             log.warning("storage sync could not remove a stale upload: %s", type(exc).__name__)
 
-    def head(self, entry: LedgerEntry) -> tuple[ObjectHead | None, bool]:
+    def head(
+        self, entry: LedgerEntry, keep: LedgerEntry | None = None
+    ) -> tuple[ObjectHead | None, bool]:
+        """HEAD ``entry``'s object. An unreachable bucket says nothing, so ``keep`` stays as it is."""
         assert entry.key is not None
         try:
             return self.client.head_object(entry.key), True
         except Exception as exc:
             log.warning("storage sync head failed: %s", type(exc).__name__)
-            self.fail(entry, "storage_sync_head_failed")
+            code = "storage_sync_head_failed"
+            if keep is not None and keep.state is SyncState.STORED:
+                self._item(replace(keep, error=code), "failed")
+            else:
+                self.fail(entry, code)
             return None, False
 
     def sync(self, original: _Original) -> None:
@@ -466,7 +473,9 @@ class _Run:
             return self.fail(base, "storage_sync_source_missing")
         key = remote_key(self.project, sha256, original.path)
         entry = replace(base, size_bytes=size, sha256=sha256, key=key)
-        head, ok = self.head(entry)
+        known = self.entries.get(original.path)
+        same = known is not None and (known.key, known.bucket_id) == (key, self.bucket_id)
+        head, ok = self.head(entry, keep=known if same else None)
         if not ok:
             return
         action: SyncAction = "already_stored"
@@ -505,13 +514,19 @@ class _Run:
 
     def verify(self, original: _Original) -> None:
         entry = self.entries.get(original.path)
-        if entry is None or entry.state is not SyncState.STORED or entry.key is None:
+        # A failed row of a file that is not here is checked again: nothing else can heal it.
+        absent = original.abs_path is None or not original.abs_path.exists()
+        checkable = entry is not None and (
+            entry.state is SyncState.STORED
+            or (absent and entry.state is SyncState.FAILED and entry.sha256 is not None)
+        )
+        if entry is None or not checkable or entry.key is None:
             known = entry or LedgerEntry(
                 original.path, None, None, None, self.profile, SyncState.FAILED
             )
             self._item(known, "pending")
             return
-        head, ok = self.head(entry)
+        head, ok = self.head(entry, keep=entry)
         if not ok:
             return
         if head is None:
@@ -521,6 +536,7 @@ class _Run:
         self.record(
             replace(
                 entry,
+                state=SyncState.STORED,
                 profile=self.profile,
                 bucket_id=self.bucket_id,
                 error=None,
