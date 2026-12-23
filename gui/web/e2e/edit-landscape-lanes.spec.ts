@@ -110,6 +110,9 @@ async function openShort(
     await setRootFontSize(page, px);
     await expect(page.locator("html")).toHaveAttribute("data-frame-short", "");
     await expect(page.locator(".lane-row")).toHaveCount(tracks);
+    // The transcript commands (Find) need the words; they are attached even when not drawn.
+    if (tracks === 2)
+      await expect(page.locator(".sys-script-word").first()).toBeAttached();
     await check();
   });
 }
