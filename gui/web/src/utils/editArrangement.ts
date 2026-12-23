@@ -17,3 +17,11 @@ export function editArrangement(
   if (shell === "phone") return "phone";
   return shell === "tablet" && !wide ? "stacked" : "side";
 }
+
+/** Whether the Script column is on screen on a computer. Script focus shows a hidden one. */
+export function scriptColumnShown(s: {
+  readonly scriptCollapsed: boolean;
+  readonly scriptFocus: boolean;
+}): boolean {
+  return !s.scriptCollapsed || s.scriptFocus;
+}

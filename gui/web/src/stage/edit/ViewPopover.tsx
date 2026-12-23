@@ -3,11 +3,8 @@ import { announceWaveformAmp } from "../../commands/view";
 import { isShareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { useDaw } from "../../state/useDaw";
-import {
-  editPicture,
-  pictureColumnShown,
-  pictureOffered,
-} from "../../video/editPicturePref";
+import { scriptColumnShown } from "../../utils/editArrangement";
+import { editPicture, pictureOffered } from "../../video/editPicturePref";
 import type { ViewPopoverSlotProps } from "./EditCornerView";
 import { ViewPopoverView } from "./ViewPopoverView";
 
@@ -30,7 +27,7 @@ export function ViewPopover({
     projectPath: st.projectPath,
   }));
   const pictureOn = editPicture.use();
-  const columnShown = useDawStore(pictureColumnShown);
+  const columnShown = useDawStore(scriptColumnShown);
   const hasPicture = useDawStore(pictureOffered);
   const onAmpChange = (amp: number) => {
     s.stopFollow("local");

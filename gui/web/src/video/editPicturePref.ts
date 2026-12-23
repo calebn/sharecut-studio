@@ -17,10 +17,3 @@ export function pictureOffered(
       editArrangement(s.shellBreakpoint) === "side",
   );
 }
-
-/** Whether the Script column, which the picture sits in, is on screen. */
-export function pictureColumnShown(
-  s: Pick<DawStore, "scriptCollapsed" | "scriptFocus">,
-): boolean {
-  return !s.scriptCollapsed || s.scriptFocus;
-}

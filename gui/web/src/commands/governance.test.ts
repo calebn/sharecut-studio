@@ -781,6 +781,21 @@ describe("command governance", () => {
     expect(evaluateWhen("editorFocused", buildCommandContext()).ok).toBe(true);
   });
 
+  it("Space plays from a hidden Script that Script focus brought back", () => {
+    useDawStore.setState({
+      timelineFocused: false,
+      stage: "edit",
+      shellBreakpoint: "desktop",
+      scriptCollapsed: true,
+      scriptFocus: false,
+    });
+    const plays = () => evaluateWhen("transportKeys", buildCommandContext()).ok;
+    expect(plays()).toBe(false);
+    useDawStore.setState({ scriptFocus: true });
+    expect(plays()).toBe(true);
+    useDawStore.setState({ scriptCollapsed: false, scriptFocus: false });
+  });
+
   it("Shift+ArrowUp matches amp zoom and not track.moveUp", () => {
     const ids = matchKeymapCommands({
       key: "ArrowUp",

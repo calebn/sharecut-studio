@@ -36,6 +36,7 @@ import type {
 } from "../state/types";
 import type { Selection } from "../types/project";
 import type { StageId } from "../types/stage";
+import { scriptColumnShown } from "../utils/editArrangement";
 import { withoutHistoryPreviewGate } from "../utils/historyPreviewGate";
 import { splitSpeakersBlocker } from "../utils/speakerSplit";
 import { afterCutPick } from "./afterCutHost";
@@ -195,7 +196,7 @@ export function buildCommandContext(
     s.stage === "edit" &&
     (s.shellBreakpoint === "phone"
       ? s.editSurface === "text"
-      : !s.scriptCollapsed);
+      : scriptColumnShown(s));
   const selection = s.selection;
   const selectedTrackIndex =
     selection?.kind === "track"
