@@ -667,7 +667,7 @@ test.describe("video studio cross-browser compatibility", () => {
         framing: { cx: 0.42, cy: 0.31, zoom: 1.35 },
       });
       await expect(
-        dialog.getByText(/Auto-framed \(face detection · 22\/24 frames\)/),
+        dialog.getByText(/Found a face in 22 of 24 frames\./),
       ).toBeVisible();
       // The new crop is the picture itself while the preview plays the show.
       await expect(picture).toHaveAttribute("data-framed", "true");

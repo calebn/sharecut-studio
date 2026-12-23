@@ -216,14 +216,6 @@ def test_auto_reframe_and_caption_render_only_compute(
     assert dry_body["face_frames"] == 3
     assert dry_body["pixel_crop"]["width"] % 2 == 0
 
-    centered = client.post(
-        "/api/video/cameras/cam1/auto-reframe",
-        params=params,
-        json={"detections": [], "aspect": "9:16"},
-    )
-    assert centered.status_code == 200
-    assert centered.json()["source"] == "fallback"
-
     ass = client.post(
         "/api/video/captions/render",
         params=params,
@@ -386,33 +378,28 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
     assert no_cookie.headers["X-Sharecut-Error-Code"] == "authz_denied"
 
 
-def test_auto_reframe_route_with_empty_detections_uses_yunet_and_falls_back(
+def test_auto_reframe_route_offers_the_face_model_then_uses_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from podcast_mcp.engines.video_face_yunet import FaceDetection, FaceLandmarks, Point2D
     from podcast_mcp.engines.video_reframe import SampledFrameDetections
-    from podcast_mcp.services.media import _video_reframe_sample as sample_mod
     from podcast_mcp.services.media import video_reframe as vr_svc
 
     monkeypatch.setenv("PODCAST_VIDEO", "1")
     monkeypatch.delenv("PODCAST_MCP_YUNET_MODEL", raising=False)
-    empty_cache = tmp_path / "empty_cache"
-    monkeypatch.setattr(sample_mod, "_cache_root", lambda: empty_cache)
+    monkeypatch.setenv("PODCAST_MCP_CACHE", str(tmp_path / "cache"))
 
     proj_path = _save_project_fixture(tmp_path / "ep_route_yunet", with_video=True)
     client = _make_client(served_project=proj_path)
 
-    # Empty detections with no model/file falls back without creating cache folders.
-    fb = client.post(
+    needed = client.post(
         "/api/video/cameras/cam1/auto-reframe",
         params={"path": str(proj_path)},
         json={"detections": [], "aspect": "9:16"},
     )
-    assert fb.status_code == 200
-    fb_body = fb.json()
-    assert fb_body["source"] == "fallback"
-    assert fb_body["face_frames"] == 0
-    assert not empty_cache.exists()
+    assert needed.status_code == 409
+    assert needed.headers["X-Sharecut-Error-Code"] == "model_needed"
+    assert needed.json()["detail"]["model"]["id"] == "video-faces"
 
     # Empty detections with local YuNet detections reports source=="yunet".
     face = FaceDetection(

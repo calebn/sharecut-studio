@@ -204,7 +204,7 @@ describe("VideoReframePanel", () => {
       within(panel).getByRole("button", { name: "Apply auto-frame" }),
     );
     expect(
-      await within(panel).findByText("Split view suggested"),
+      await within(panel).findByText(/Split view suggested/),
     ).toBeInTheDocument();
     expect(within(panel).getByText("Auto-frame applied")).toBeInTheDocument();
 
@@ -922,7 +922,7 @@ describe("VideoReframePanel", () => {
         await click("Preview auto-frame");
         await waitFor(() =>
           expect(say).toHaveBeenCalledExactlyOnceWith(
-            "Auto-frame found faces in 22 of 24 frames, confidence 94%",
+            "Found a face in 22 of 24 frames.",
             silent,
           ),
         );

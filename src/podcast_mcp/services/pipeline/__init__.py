@@ -54,6 +54,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.pipeline.models import (
         DEFAULT_WHISPER_MODEL,
         MODELS,
+        VIDEO_MODELS,
         WHISPER_MODEL_IDS,
         ModelSpec,
         OnnxOverrideUnsupportedError,
@@ -64,6 +65,7 @@ if TYPE_CHECKING:
         persist_whisper_model,
         resolve_whisper_model,
         validate_whisper_model,
+        video_models,
     )
     from podcast_mcp.services.pipeline.preview import render_preview_result, rerender_preview
     from podcast_mcp.services.pipeline.reconcile_background import reconcile_pending
@@ -88,6 +90,7 @@ __all__ = [
     "MODELS",
     "STEP_NAMES",
     "TARGET_INTEGRATED_LUFS",
+    "VIDEO_MODELS",
     "WHISPER_MODEL_IDS",
     "AudioExportResult",
     "BootstrapRequest",
@@ -150,6 +153,7 @@ __all__ = [
     "uninstall_model",
     "validate_part_request",
     "validate_whisper_model",
+    "video_models",
 ]
 
 _MODULE_BY_NAME = {
@@ -157,6 +161,7 @@ _MODULE_BY_NAME = {
     "PipelineRunIntent": "run_intent",
     "DEFAULT_WHISPER_MODEL": "models",
     "MODELS": "models",
+    "VIDEO_MODELS": "models",
     "ModelSpec": "models",
     "OnnxOverrideUnsupportedError": "models",
     "model_spec": "models",
@@ -172,6 +177,7 @@ _MODULE_BY_NAME = {
     "persist_whisper_model": "models",
     "resolve_whisper_model": "models",
     "validate_whisper_model": "models",
+    "video_models": "models",
     "AudioExportResult": "service",
     "ExportTarget": "export_variant",
     "TARGET_INTEGRATED_LUFS": "export_variant",

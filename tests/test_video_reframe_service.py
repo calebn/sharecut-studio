@@ -39,6 +39,7 @@ from podcast_mcp.services.media.video_reframe import (
 )
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.model_missing import ModelMissing
 
 
 def _face(
@@ -447,12 +448,11 @@ def test_auto_reframe_camera_real_ffmpeg_frame_sampling(
     assert abs(explicit.cx - 0.75) < 0.04
 
 
-def test_auto_reframe_camera_graceful_fallbacks_and_read_only_cache(
+def test_auto_reframe_camera_needs_the_face_model_and_falls_back_on_unreadable_video(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    empty_cache = tmp_path / "nonexistent_cache"
     monkeypatch.delenv("PODCAST_MCP_YUNET_MODEL", raising=False)
-    monkeypatch.setattr(sample_mod, "_cache_root", lambda: empty_cache)
+    monkeypatch.setenv("PODCAST_MCP_CACHE", str(tmp_path / "cache"))
 
     ws = _workspace(tmp_path / "ep_fallback")
     raw_cam = ws.path.parent / "raw/video/cam1.mp4"
@@ -463,34 +463,23 @@ def test_auto_reframe_camera_graceful_fallbacks_and_read_only_cache(
     fb_src.path = "raw/video/cam1.mp4"
     save_project(ws.project, ws.path)
 
-    # Missing model fails closed to center fallback and NEVER creates cache directories.
-    no_model = auto_reframe_camera(ws, camera_id="cam1", detections=(), aspect="9:16")
-    assert no_model.source == "fallback"
-    assert no_model.cx == 0.5
-    assert not empty_cache.exists()
+    # Without the model there is no guess: the caller offers the download.
+    with pytest.raises(ModelMissing) as missing:
+        auto_reframe_camera(ws, camera_id="cam1", aspect="9:16")
+    assert missing.value.id == "video-faces"
 
-    # Explicit missing model path fails closed cleanly.
-    missing_explicit = auto_reframe_camera(
-        ws,
-        camera_id="cam1",
-        detections=(),
-        aspect="9:16",
-        model_path=tmp_path / "missing_yunet.onnx",
-    )
-    assert missing_explicit.source == "fallback"
-
-    # Corrupt ONNX weights file fails closed cleanly.
-    corrupt_onnx = tmp_path / "corrupt_yunet.onnx"
-    corrupt_onnx.write_bytes(b"corrupt onnx bytes")
-    bad_model = auto_reframe_camera(
-        ws,
-        camera_id="cam1",
-        detections=(),
-        aspect="9:16",
-        model_path=corrupt_onnx,
-        frame_sampler=lambda _p, _t, _s: ((0.0, np.zeros((16, 16, 3), dtype=np.uint8)),),
-    )
-    assert bad_model.source == "fallback"
+    # A model that does not load says so.
+    broken = tmp_path / "broken.onnx"
+    broken.write_bytes(b"not onnx")
+    monkeypatch.setenv("PODCAST_MCP_YUNET_MODEL", str(broken))
+    with pytest.raises(CodedValueError) as invalid:
+        auto_reframe_camera(
+            ws,
+            camera_id="cam1",
+            aspect="9:16",
+            frame_sampler=lambda _p, _t, _s: ((0.0, np.zeros((16, 16, 3), dtype=np.uint8)),),
+        )
+    assert invalid.value.code == "face_model_invalid"
 
     # Corrupt video bytes fail closed even when a detector callable is present.
     bad_media = auto_reframe_camera(
@@ -531,54 +520,6 @@ def test_auto_reframe_camera_graceful_fallbacks_and_read_only_cache(
         lambda: sample_mod.bounded_sample_dimensions(0, 100),
         lambda: auto_reframe_camera(ws, camera_id="cam1", frame_sampler=bad_sampler),
         lambda: auto_reframe_camera(ws, camera_id="cam1", face_detector=bad_detector),
-        lambda: auto_reframe_camera(ws, camera_id="cam1", model_path=bad_path),
     ):
         with pytest.raises(CodedValueError):
             bad_call()
-
-
-def test_auto_reframe_camera_fails_closed_on_yunet_inference_exception(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from podcast_mcp.engines import video_face_yunet as yunet
-
-    class _FakeOrtFail(Exception):
-        pass
-
-    class _FakeInput:
-        name = "input"
-
-    class _BadRunModel:
-        def __init__(self, path: Path, **_kwargs: Any) -> None:
-            self.path = path
-
-        def get_inputs(self) -> list[_FakeInput]:
-            return [_FakeInput()]
-
-        def run(self, _out: Any, _feed: dict[str, np.ndarray]) -> Any:
-            raise _FakeOrtFail("simulated ORT C++ inference failure")
-
-    fake_onnx = tmp_path / "incompatible_yunet.onnx"
-    fake_onnx.write_bytes(b"fake-onnx-bytes")
-    monkeypatch.setattr(yunet, "OnnxModel", _BadRunModel)
-
-    ws = _workspace(tmp_path / "ep_ort_fail")
-    cam_src = ws.project.source_by_id("cam1_src")
-    assert cam_src is not None
-    cam_src.path = "raw/video/cam1.mp4"
-    raw_cam = ws.path.parent / "raw/video/cam1.mp4"
-    raw_cam.parent.mkdir(parents=True, exist_ok=True)
-    raw_cam.write_bytes(b"placeholder")
-    save_project(ws.project, ws.path)
-
-    res = auto_reframe_camera(
-        ws,
-        camera_id="cam1",
-        detections=(),
-        aspect="9:16",
-        model_path=fake_onnx,
-        frame_sampler=lambda _p, _t, _s: ((0.0, np.zeros((16, 16, 3), dtype=np.uint8)),),
-    )
-    assert res.source == "fallback"
-    assert res.cx == 0.5
-    assert res.face_frames == 0

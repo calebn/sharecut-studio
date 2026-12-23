@@ -14,6 +14,7 @@ from podcast_mcp.engines import FFmpegEngine
 from podcast_mcp.services.pipeline import (
     DEFAULT_WHISPER_MODEL,
     MODELS,
+    VIDEO_MODELS,
     WHISPER_MODEL_IDS,
     InstallFailure,
     ModelSpec,
@@ -23,6 +24,7 @@ from podcast_mcp.services.pipeline import (
     resolve_whisper_model,
     unexpected_text,
     validate_whisper_model,
+    video_models,
 )
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 
@@ -30,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 setup_app = typer.Typer(help="Install and verify Podcast MCP.")
 
-_COMPONENT_IDS = tuple(spec.id for spec in MODELS)
+_COMPONENT_IDS = tuple(spec.id for spec in (*MODELS, *VIDEO_MODELS))
 
 
 @setup_app.command("setup")
@@ -71,7 +73,7 @@ def setup(
 
     typer.echo("Models:")
     whisper = resolve_whisper_model()
-    for spec in MODELS:
+    for spec in (*MODELS, *video_models()):
         status = model_status(spec.id, whisper if spec.id == "whisper" else None)
         if status["state"] == "installed":
             typer.echo(f"  {spec.id}: ready ({spec.purpose})")
@@ -264,8 +266,8 @@ def bootstrap(
     Nothing downloads on its own: models are fetched only when you run this, or press Get in
     Studio (Get ready on Home, or a model's Get row). `podcast doctor` shows the cache path.
     A bare run installs every model (Whisper, RNNoise, the word aligner and the speaker
-    model); name one (`--component whisper`) to top up just that piece. Safe to re-run;
-    already-cached assets are skipped unless `--upgrade`.
+    model, and the face model where video is on); name one (`--component whisper`) to top up
+    just that piece. Safe to re-run; already-cached assets are skipped unless `--upgrade`.
     """
     if component is not None and component not in _COMPONENT_IDS:
         typer.echo(
@@ -274,7 +276,9 @@ def bootstrap(
         )
         raise typer.Exit(2)
 
-    wanted = MODELS if component is None else tuple(spec for spec in MODELS if spec.id == component)
+    wanted = (*MODELS, *video_models())
+    if component is not None:
+        wanted = tuple(spec for spec in (*MODELS, *VIDEO_MODELS) if spec.id == component)
     if any(spec.id == "whisper" for spec in wanted):
         try:
             whisper_model = validate_whisper_model(whisper_model)

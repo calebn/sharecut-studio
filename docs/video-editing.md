@@ -648,6 +648,10 @@ drag of the same crop was sent. In 4:5 a drag moves only the preview, which an a
 result replaces, and the hint says why, and a crop that fills the picture cannot be dragged. The arrow keys, + and -, and 0 move, zoom and
 reset the crop, and **Save shot framing** and **Save camera framing** save it. The buttons that
 nudge, zoom and reset speak the crop they leave, and each auto-frame speaks what it found.
+Auto-frame needs the face finder (`video-faces`, 0.2 MB,
+[setup.md](setup.md)). Without it the route answers `model_needed`, and the tab and the phone
+show the row with **Get** and frame by themselves once it is there (`panels/FaceModelNeed.tsx`).
+When it finds no clear face, or can't read the camera's video, it says so and changes no crop.
 At the end of the show the last shot counts as the shot at the playhead, as in the monitor.
 A line beside the crop's numbers says how sharp it exports: "Sharp" with the source pixels
 inside the crop, or "Soft" with how many times export enlarges them, from 1.25 times. It

@@ -1,5 +1,4 @@
 import { type CSSProperties, type ReactNode, useMemo } from "react";
-import type { AutoReframeResponse } from "../api";
 import {
   type PhoneVideoControlsModel,
   usePhoneVideoControls,
@@ -14,6 +13,7 @@ import {
   ToggleButton,
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import { toastCopy } from "../utils/toastCatalog";
 import {
   ASPECT_RATIOS,
   type PhoneMonitorSize,
@@ -32,6 +32,7 @@ import {
   framingToNormalizedBox,
   type NormalizedFrameBox,
 } from "../video/videoReframeMath";
+import { FaceModelNeed } from "./FaceModelNeed";
 import { PhoneFramedCamera, PhoneProgramTiles } from "./PhoneProgramTiles";
 import { PhoneShowTiles } from "./PhoneShowTiles";
 import { PictureSyncControls } from "./PictureSyncControls";
@@ -106,13 +107,6 @@ function phoneCropBoxStyle(box: NormalizedFrameBox): CSSProperties {
     "--phone-crop-width": `${(box.w * 100).toFixed(2)}%`,
     "--phone-crop-height": `${(box.h * 100).toFixed(2)}%`,
   } as CSSProperties;
-}
-
-function autoReframeSummary(result: AutoReframeResponse): string {
-  if (result.source === "fallback") {
-    return "Auto-framed (center fallback)";
-  }
-  return `Auto-framed (face detection · ${String(result.face_frames)}/${String(result.sampled_frames)} frames)`;
 }
 
 function PhoneVideoControlsView({
@@ -353,12 +347,10 @@ function PhoneVideoControlsView({
         </div>
         <div className="phone-video-row">
           <p className="phone-video-meta" role="status">
-            {`Camera: ${activeCameraLabel} · Aspect: ${model.reframeState.aspectRatio} · Center (${model.reframeState.focalX.toFixed(2)}, ${model.reframeState.focalY.toFixed(2)}) · Zoom ${model.reframeState.zoom.toFixed(2)}x${model.lastAutoReframe ? ` · ${autoReframeSummary(model.lastAutoReframe)}` : ""}`}
+            {`Camera: ${activeCameraLabel} · Aspect: ${model.reframeState.aspectRatio} · Center (${model.reframeState.focalX.toFixed(2)}, ${model.reframeState.focalY.toFixed(2)}) · Zoom ${model.reframeState.zoom.toFixed(2)}x${model.lastAutoReframe ? ` · ${toastCopy("framing.autoFound", model.lastAutoReframe)}` : ""}`}
           </p>
-          {model.lastAutoReframe?.split_recommended ? (
-            <Pill tone="warning">Split recommended</Pill>
-          ) : null}
         </div>
+        <FaceModelNeed ask={model.faceModelAsk} />
         {model.shotHasOwnCrop ? (
           <p className="phone-video-meta">
             This shot has its own crop. These buttons change the camera's crop

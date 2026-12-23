@@ -23,6 +23,8 @@ import {
 } from "../test/videoMonitorFixtures";
 import {
   autoReframeResult,
+  FACE_MODEL,
+  faceModelMissing,
   moveProgram,
   pictureHost,
   renderedCaptions,
@@ -252,6 +254,57 @@ describe("useVideoReframe", () => {
     });
     expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
     expect(result.current.autoResult).toBeNull();
+  });
+
+  it.each([
+    [0, "Couldn't read this camera's video, so the crop stays as it is."],
+    [5, "Found no clear face, so the crop stays as it is."],
+  ])(
+    "keeps the crop when %i sampled frames show no face",
+    async (sampled_frames, said) => {
+      vi.mocked(autoReframeCamera).mockResolvedValue(
+        autoReframeResult({
+          source: "fallback",
+          cx: 0.5,
+          cy: 0.5,
+          zoom: 1,
+          sampled_frames,
+          face_frames: 0,
+        }),
+      );
+      const result = await openPanel();
+      act(() => {
+        saveFraming("cam-a", { aspect: "9:16", cx: 0.3, cy: 0.4, zoom: 1.2 });
+      });
+      const before = result.current.framing;
+      await act(() => result.current.runAutoReframe(true));
+      expect(submitDocumentCommand).not.toHaveBeenCalled();
+      expect(result.current.framing).toEqual(before);
+      expect(result.current.autoResult?.source).toBe("fallback");
+      expect(result.current.autoApplied).toBe(false);
+      expect(announceStatus).toHaveBeenLastCalledWith(said, {
+        toast: false,
+        tone: sampled_frames > 0 ? undefined : "error",
+      });
+    },
+  );
+
+  it("offers a missing face model once, and frames when it runs again", async () => {
+    vi.mocked(autoReframeCamera)
+      .mockRejectedValueOnce(faceModelMissing())
+      .mockRejectedValueOnce(faceModelMissing())
+      .mockResolvedValue(autoReframeResult());
+    const result = await openPanel();
+    await act(() => result.current.runAutoReframe(true));
+    expect(result.current.error).toBeNull();
+    expect(result.current.faceModelAsk?.model).toEqual(FACE_MODEL);
+
+    await act(async () => result.current.faceModelAsk?.again());
+    expect(result.current.faceModelAsk).toBeNull();
+    expect(result.current.error).toBe("model needed");
+
+    await act(() => result.current.runAutoReframe(true));
+    expect(result.current.autoApplied).toBe(true);
   });
 
   it("previews 4:5 and never saves it", async () => {

@@ -8,7 +8,6 @@ import {
   useState,
 } from "react";
 import type {
-  AutoReframeResponse,
   CaptionFormat,
   CaptionStyleId,
   CropReframeAspect,
@@ -30,6 +29,7 @@ import {
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import { formatSpanShort, spanLabels } from "../utils/time";
+import { toastCopy } from "../utils/toastCatalog";
 import { MAX_CAPTION_LINES, MIN_CAPTION_LINES } from "../video/captionPreview";
 import { selectFrameSourceTier } from "../video/frameSourceTiers";
 import { availableTiersFor } from "../video/monitorHelpers";
@@ -40,6 +40,7 @@ import {
   MIN_ZOOM,
   type NormalizedFrameBox,
 } from "../video/videoReframeMath";
+import { FaceModelNeed } from "./FaceModelNeed";
 import { ReframeCaptionPicture } from "./ReframeCaptionPicture";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoColorsField } from "./VideoColorsField";
@@ -93,14 +94,6 @@ function dragHint(
   if (shotLabel === undefined) return `${start} to frame ${others}.`;
   const shot = dragging ? `the shot ${shotLabel}` : "this shot";
   return `${start} to frame ${shot}. Hold Shift to frame ${others}.`;
-}
-
-function autoFaces({
-  face_frames,
-  sampled_frames,
-  confidence,
-}: AutoReframeResponse): string {
-  return `${face_frames}/${sampled_frames} faces · confidence ${Math.round(confidence * 100)}%`;
 }
 
 function sharpnessLine({ crop, target, enlarged, soft }: CropSharpness) {
@@ -542,17 +535,17 @@ export function VideoReframePanelView({
 
       {model.autoResult ? (
         <div className="video-reframe-row">
-          <Pill tone={model.autoResult.split_recommended ? "warning" : "ok"}>
-            {model.autoApplied ? "Auto-frame applied" : "Auto-frame preview"}
-          </Pill>
+          {model.autoResult.source === "fallback" ? null : (
+            <Pill tone={model.autoResult.split_recommended ? "warning" : "ok"}>
+              {model.autoApplied ? "Auto-frame applied" : "Auto-frame preview"}
+            </Pill>
+          )}
           <span className="video-reframe-readout">
-            {autoFaces(model.autoResult)}
+            {toastCopy("framing.autoFound", model.autoResult)}
           </span>
-          {model.autoResult.split_recommended ? (
-            <Pill tone="warning">Split view suggested</Pill>
-          ) : null}
         </div>
       ) : null}
+      <FaceModelNeed ask={model.faceModelAsk} />
 
       <div
         className="video-reframe-subpanel"

@@ -18,12 +18,14 @@ from typing import Any
 from podcast_mcp.engines.models import load_probe, whisper_cpp_models
 from podcast_mcp.engines.models.registry import (
     MODELS,
+    VIDEO_MODELS,
     ModelSpec,
     model_base,
     model_record,
     model_spec,
     models_for,
     remove_model,
+    video_models,
 )
 from podcast_mcp.engines.models.whisper import (
     WHISPER_MODEL_IDS,
@@ -66,7 +68,7 @@ from podcast_mcp.util.video_gate import video_enabled
 logger = logging.getLogger(__name__)
 
 DEFAULT_FIRST_RUN_COMPONENTS: tuple[str, ...] = tuple(s.id for s in models_for("required"))
-ALL_GUI_COMPONENTS: tuple[str, ...] = tuple(s.id for s in MODELS)
+ALL_GUI_COMPONENTS: tuple[str, ...] = tuple(s.id for s in (*MODELS, *VIDEO_MODELS))
 
 
 def _unsupported_model_hint(host: host_platform.HostPlatform, model_id: str) -> str | None:
@@ -187,7 +189,10 @@ def component_status(*, whisper_model: str | None = None) -> ComponentStatus:
         if ffmpeg_ok
         else "missing"
     )
-    models = [model_status(spec.id, model if spec.id == "whisper" else None) for spec in MODELS]
+    models = [
+        model_status(spec.id, model if spec.id == "whisper" else None)
+        for spec in (*MODELS, *video_models())
+    ]
     ready = ffmpeg_ok and all(
         row["state"] == "installed" for row in models if row["id"] in DEFAULT_FIRST_RUN_COMPONENTS
     )

@@ -14,9 +14,23 @@ import type {
   ProgramFramingView,
   ProgramView,
 } from "../types/project.generated";
+import { ApiError, type ModelNeeded } from "../utils/apiError";
 import { USUAL_VIDEO_COLORS } from "../video/videoColors";
 import { minimalProject } from "./fixtures";
 import { programCamera, programShot, programView } from "./programFixtures";
+
+export const FACE_MODEL: ModelNeeded = {
+  id: "video-faces",
+  variant: null,
+  label: "Face finder",
+  purpose: "framing faces in video",
+  size: "~0.2 MB",
+  sizeBytes: 232_589,
+  state: "missing",
+};
+
+export const faceModelMissing = () =>
+  new ApiError("model needed", "model_needed", 409, FACE_MODEL);
 
 export function autoReframeResult(
   overrides: Partial<AutoReframeResponse> = {},

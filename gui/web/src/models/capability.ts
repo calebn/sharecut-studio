@@ -32,6 +32,11 @@ const CAPABILITIES: Record<string, Capability> = {
     what: "the speaker model",
     icon: "split",
   },
+  "video-faces": {
+    name: "Face framing",
+    what: "the face finder",
+    icon: "camera",
+  },
   rnnoise: {
     name: "Noise reduction",
     what: "noise reduction",
@@ -118,7 +123,13 @@ export function rowInstalled(
   );
 }
 
-const ORDER = [WHISPER, WORD_ALIGNER, "speaker-ecapa", "rnnoise"];
+const ORDER = [
+  WHISPER,
+  WORD_ALIGNER,
+  "speaker-ecapa",
+  "rnnoise",
+  "video-faces",
+];
 
 /** The Models sheet lists capabilities in the order a person meets them. */
 export function inSheetOrder<T extends { id: string }>(
