@@ -15,6 +15,7 @@ import {
 import type { InboxBroker } from "../../record/inbox/broker";
 import { digestWav } from "../../record/inbox/digest.worker";
 import { takeRefFor } from "../../record/inbox/keys";
+import { COPY_WITHDRAWN } from "../../record/inbox/receipt";
 import type { Attempt } from "../../record/inbox/records";
 import { stateRank } from "../../record/inbox/reduce";
 import { listSources } from "../../record/inbox/source";
@@ -456,17 +457,24 @@ export async function createModelWorld(options: {
       const bytes = r.sink.files.get(wavPath);
       /* The direct route took it. */
       if (!bytes) continue;
+      const segmentKey = `${guestKey(guest)}/${takeIndex}/${segmentIndex}/${toHex(sha256(bytes))}`;
+      const hash = currents.get(segmentKey);
       if (withdrawals.some((w) => w.key === key)) {
-        const shown = rows.some(
+        const own = rows.filter(
           (item) =>
             item.takeIndex === takeIndex && item.segmentIndex === segmentIndex,
         );
-        expect(shown, `a withdrawn take vanished: ${wavPath}`).toBe(true);
+        expect(own.length, `a withdrawn take vanished: ${wavPath}`).not.toBe(0);
+        /* Nothing was made for these bytes, so they read for themselves. */
+        if (!hash && !spoiled.has(wavPath)) {
+          expect(
+            own.find((item) => !item.attemptId)?.receipt.text,
+            `new recording of a withdrawn take: ${wavPath}`,
+          ).toBe(COPY_WITHDRAWN);
+        }
         continue;
       }
       if (spoiled.has(wavPath)) continue;
-      const segmentKey = `${guestKey(guest)}/${takeIndex}/${segmentIndex}/${toHex(sha256(bytes))}`;
-      const hash = currents.get(segmentKey);
       const attempt = attempts.find((a) => a.headerHash === hash);
       expect(attempt, `never prepared: ${wavPath}`).toBeDefined();
       const row = rows.find((item) => item.attemptId === hash);
