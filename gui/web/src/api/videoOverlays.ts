@@ -22,7 +22,7 @@ export type {
 export type OverlayKindWire = OverlayEntryResponse["kind"];
 export type OverlayCanvasAspect = NonNullable<OverlayListResponse["aspect"]>;
 export type OverlayWireAspect = OverlayFrameBoxResponse["aspect"];
-export type LowerThirdAlignWire = "left" | "center" | "right";
+export type LowerThirdAlignWire = NonNullable<OverlayEntryResponse["align"]>;
 export type OverlayFitModeWire = "contain" | "cover";
 
 export type FetchVideoOverlaysOptions = {
@@ -42,9 +42,6 @@ export type PlanVideoOverlayLayoutOptions = {
   readonly phoneSingleRow?: boolean;
   readonly dropPhoneConflicts?: boolean;
   readonly fitMode?: OverlayFitModeWire;
-  readonly alignment?: LowerThirdAlignWire;
-  readonly displayNames?: Readonly<Record<string, string>> | null;
-  readonly subtitles?: Readonly<Record<string, string>> | null;
   readonly signal?: AbortSignal;
 };
 
@@ -119,6 +116,10 @@ function isFiniteNum(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+function isTextOrNone(value: unknown): boolean {
+  return value === undefined || value === null || typeof value === "string";
+}
+
 function isValidFrameBox(value: unknown): value is OverlayFrameBoxResponse {
   return (
     isRecord(value) &&
@@ -145,9 +146,11 @@ function isValidOverlayEntry(value: unknown): value is OverlayEntryResponse {
     return false;
   }
   if (
-    value.media_path !== undefined &&
-    value.media_path !== null &&
-    typeof value.media_path !== "string"
+    !isTextOrNone(value.media_path) ||
+    !isTextOrNone(value.name) ||
+    !isTextOrNone(value.subtitle) ||
+    (value.align !== undefined &&
+      (typeof value.align !== "string" || !ALIGNMENTS.has(value.align)))
   ) {
     return false;
   }
@@ -199,12 +202,8 @@ function isValidLayoutItem(value: unknown): value is OverlayLayoutItemResponse {
     isFiniteNum(value.z_index) &&
     isFiniteNum(value.alpha) &&
     isValidOverlayRect(value.rect) &&
-    (value.display_name === undefined ||
-      value.display_name === null ||
-      typeof value.display_name === "string") &&
-    (value.subtitle === undefined ||
-      value.subtitle === null ||
-      typeof value.subtitle === "string")
+    isTextOrNone(value.display_name) &&
+    isTextOrNone(value.subtitle)
   );
 }
 
@@ -318,10 +317,6 @@ export async function planVideoOverlayLayout(
   if (!FIT_MODES.has(fitMode)) {
     throw new Error(`Unsupported fit mode: ${fitMode}`);
   }
-  const alignment = options.alignment ?? "left";
-  if (!ALIGNMENTS.has(alignment)) {
-    throw new Error(`Unsupported alignment: ${alignment}`);
-  }
   const { aspect, width, height } = resolveCanvasDims(
     options.aspect,
     options.width,
@@ -336,14 +331,7 @@ export async function planVideoOverlayLayout(
     phone_single_row: options.phoneSingleRow === true,
     drop_phone_conflicts: options.dropPhoneConflicts === true,
     fit_mode: fitMode,
-    alignment,
   };
-  if (options.displayNames) {
-    payload.display_names = options.displayNames;
-  }
-  if (options.subtitles) {
-    payload.subtitles = options.subtitles;
-  }
 
   const res = await apiFetch(
     clean,

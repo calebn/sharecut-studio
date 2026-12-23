@@ -2238,6 +2238,9 @@ export interface OverlayEntryResponse {
   z: number;
   framing?: Record<string, OverlayFrameBoxResponse> | null;
   media_path?: string | null;
+  name?: string | null;
+  subtitle?: string | null;
+  align?: "left" | "center" | "right";
 }
 
 export interface OverlayFrameBoxResponse {

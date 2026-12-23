@@ -110,6 +110,40 @@ describe("monitorOverlays pure adapter", () => {
     expect(lt?.row).toBe(3);
   });
 
+  it("draws a lower third again when its name, line or side changes", () => {
+    const tracks = [
+      { id: "t1", speaker: "t2", label: "" },
+      { id: "t2", speaker: "Bo", label: "Guest" },
+    ];
+    const title = (text: object) =>
+      buildMonitorOverlaysFromList(
+        [
+          {
+            id: "a",
+            kind: "lower_third",
+            start: 0,
+            end: 2,
+            ref: "t2",
+            ...text,
+          },
+        ],
+        tracks,
+      );
+    const plain = title({});
+    // The track with this id comes before a speaker with this name.
+    expect(plain.overlays[0]?.content).toMatchObject({ displayName: "Bo" });
+    expect(
+      title({ name: "Bo Diaz", align: "right" }).overlays[0]?.content,
+    ).toMatchObject({ displayName: "Bo Diaz", alignment: "right" });
+    const looks = [
+      plain,
+      title({ name: "Bo Diaz" }),
+      title({ subtitle: "Guest" }),
+      title({ align: "right" }),
+    ].map((bundle) => bundle.looks.a);
+    expect(new Set(looks).size).toBe(4);
+  });
+
   it("plans aspect-aware rects, fade alpha, half-open windows, and z-order across ratios", () => {
     const bundle = buildMonitorOverlaysFromList(
       [

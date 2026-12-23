@@ -9,6 +9,7 @@ import {
   type UpdateOverlayPayload,
 } from "../types/documentCommands.generated";
 import { sendVideoEdit, type VideoEditReply } from "./videoEdits";
+import type { LowerThirdTextDraft } from "./videoOverlaysDraft";
 
 export type OverlayCommand =
   | { readonly kind: "add"; readonly payload: AddOverlayPayload }
@@ -27,6 +28,36 @@ const TYPE_OF = {
 
 const SAME_LENGTH_SEC = 1e-6;
 
+type LowerThirdText = Pick<UpdateOverlayPayload, "name" | "subtitle" | "align">;
+
+function textChanges(
+  overlay: OverlayEntryResponse,
+  next: LowerThirdTextDraft,
+): LowerThirdText {
+  const name = next.name.trim();
+  const subtitle = next.subtitle.trim();
+  return {
+    ...(name !== (overlay.name ?? "") ? { name } : {}),
+    ...(subtitle !== (overlay.subtitle ?? "") ? { subtitle } : {}),
+    ...(next.alignment !== (overlay.align ?? "left")
+      ? { align: next.alignment }
+      : {}),
+  };
+}
+
+/** The text of a new lower third, without what is empty. */
+export function lowerThirdTextPayload(
+  text: LowerThirdTextDraft,
+): LowerThirdText {
+  const name = text.name.trim();
+  const subtitle = text.subtitle.trim();
+  return {
+    ...(name ? { name } : {}),
+    ...(subtitle ? { subtitle } : {}),
+    align: text.alignment,
+  };
+}
+
 /**
  * The one command that saves an overlay's edit form, so a save is one undo step:
  * a move or a trim when that is all it did, else an update. It carries only what
@@ -39,6 +70,7 @@ export function overlayEditCommand(
     readonly startSec: number;
     readonly endSec: number;
     readonly z: number;
+    readonly text: LowerThirdTextDraft;
   },
 ): OverlayCommand | null {
   const overlay_id = overlay.id;
@@ -50,11 +82,12 @@ export function overlayEditCommand(
   const rest = {
     ...(next.ref !== overlay.ref ? { ref: next.ref } : {}),
     ...(next.z !== overlay.z ? { z: next.z } : {}),
+    ...(overlay.kind === "lower_third" ? textChanges(overlay, next.text) : {}),
   };
   const moved =
     shift !== 0 &&
     Math.abs(next.endSec - overlay.end_sec - shift) <= SAME_LENGTH_SEC;
-  if (moved && !("ref" in rest)) {
+  if (moved && Object.keys(rest).every((key) => key === "z")) {
     return {
       kind: "move",
       payload: { overlay_id, start: next.startSec, ...rest },

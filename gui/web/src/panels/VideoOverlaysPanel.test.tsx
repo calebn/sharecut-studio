@@ -74,6 +74,57 @@ describe("VideoOverlaysPanel", () => {
     vi.resetAllMocks();
   });
 
+  it("gives a lower third its own name, a line under it and a side", async () => {
+    setHostProject();
+    serve([]);
+    const user = userEvent.setup();
+    render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoOverlaysPanel />
+      </ModelsContext.Provider>,
+    );
+    const add = within(
+      await screen.findByRole("form", { name: "Add video overlay" }),
+    );
+    await user.click(add.getByRole("button", { name: "Host" }));
+    // The video shows the speaker's name, not the track's label.
+    expect(add.getByLabelText("Name")).toHaveAttribute("placeholder", "ada");
+    await user.type(add.getByLabelText("Name"), "Ada Lovelace");
+    await user.type(add.getByLabelText("Line under the name"), "Mathematician");
+    await user.selectOptions(add.getByLabelText("Alignment"), "right");
+    const text = {
+      name: "Ada Lovelace",
+      subtitle: "Mathematician",
+      align: "right",
+    } as const;
+    serve([overlayEntry({ id: "ov-ada", ref: "ada", ...text })]);
+    await user.click(add.getByRole("button", { name: "Add overlay" }));
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_PATH,
+      "AddOverlay",
+      expect.objectContaining({ kind: "lower_third", ref: "ada", ...text }),
+    );
+    expect(
+      await screen.findByText(/^Ada Lovelace · Mathematician · /),
+    ).toBeInTheDocument();
+    // The next one is for someone else.
+    expect(add.getByLabelText("Name")).toHaveValue("");
+
+    await user.click(
+      screen.getByRole("button", { name: "Edit overlay ov-ada" }),
+    );
+    const edit = within(
+      screen.getByRole("form", { name: "Edit overlay ov-ada" }),
+    );
+    await user.clear(edit.getByLabelText("Line under the name"));
+    await user.click(edit.getByRole("button", { name: "Save" }));
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_PATH,
+      "UpdateOverlay",
+      { overlay_id: "ov-ada", subtitle: "" },
+    );
+  });
+
   it("renders nothing and makes zero requests when video disabled, guest mode, or Home", () => {
     setHostProject();
     const { container: off } = render(

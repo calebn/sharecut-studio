@@ -68,9 +68,6 @@ class OverlayLayoutRequest(_StrictInput):
     phone_single_row: StrictBool = False
     drop_phone_conflicts: StrictBool = False
     fit_mode: ImageFitMode = "cover"
-    alignment: LowerThirdAlign = "left"
-    display_names: dict[StrictStr, StrictStr] | None = None
-    subtitles: dict[StrictStr, StrictStr] | None = None
     template: BrandTemplatePayload | None = None
 
 
@@ -91,6 +88,9 @@ class OverlayEntryResponse(_FromAttr):
     z: int
     framing: dict[WireAspect, OverlayFrameBoxResponse] | None = None
     media_path: str | None = None
+    name: str | None = None
+    subtitle: str | None = None
+    align: LowerThirdAlign = "left"
 
 
 class BrandTemplateResponse(BaseModel):
@@ -290,9 +290,6 @@ def video_overlays_layout(
             phone_single_row=body.phone_single_row,
             drop_phone_conflicts=body.drop_phone_conflicts,
             fit_mode=body.fit_mode,
-            alignment=body.alignment,
-            display_names=body.display_names,
-            subtitles=body.subtitles,
             template=_to_brand_template(body.template),
         )
         res = plan_project_overlay_layout(

@@ -117,24 +117,23 @@ function validFitMode(value: unknown): OverlayFitMode {
   return value === "contain" || value === "cover" ? value : "cover";
 }
 
-/** Resolves speaker display name from project tracks matching backend `_speaker_name`. */
+/** The name of the track or speaker *ref* points at, as the host's `lower_third_name` finds it. */
 export function resolveOverlaySpeakerName(
   tracksRaw: unknown,
   ref: string,
 ): string {
   const cleanRef = sanitizeOverlayText(ref);
   if (!cleanRef || !Array.isArray(tracksRaw)) return cleanRef;
+  let bySpeaker = "";
   for (const item of tracksRaw) {
     if (!isPlainRecord(item)) continue;
-    const id = sanitizeOverlayText(item.id ?? item.track_id);
     const speaker = sanitizeOverlayText(item.speaker);
-    const label = sanitizeOverlayText(item.label);
-    const candidate = speaker || label;
-    if ((id === cleanRef || speaker === cleanRef) && candidate) {
-      return candidate;
-    }
+    const name = speaker || sanitizeOverlayText(item.label);
+    if (!name) continue;
+    if (sanitizeOverlayText(item.id ?? item.track_id) === cleanRef) return name;
+    if (speaker === cleanRef) bySpeaker ||= name;
   }
-  return cleanRef;
+  return bySpeaker || cleanRef;
 }
 
 type SourceMetadata = {
@@ -277,12 +276,12 @@ export function buildMonitorOverlaysFromList(
         );
         if (!speakerId || PROTO_KEYS.has(speakerId)) continue;
         const explicitName = sanitizeOverlayText(
-          content?.displayName ?? raw.displayName ?? raw.display_name,
+          content?.displayName ?? raw.name,
         );
         const displayName =
           explicitName || resolveOverlaySpeakerName(tracksRaw, speakerId);
         const subtitle = sanitizeOverlayText(content?.subtitle ?? raw.subtitle);
-        const alignment = validAlignment(content?.alignment ?? raw.alignment);
+        const alignment = validAlignment(content?.alignment ?? raw.align);
         const fadeDefault = finiteNonNeg(raw.fade_sec) ?? 0.25;
         const fadeInSec =
           finiteNonNeg(content?.fadeInSec ?? raw.fadeInSec) ?? fadeDefault;
@@ -303,7 +302,12 @@ export function buildMonitorOverlaysFromList(
             fadeOutSec,
           }),
         );
-        looks[overlayId] = JSON.stringify([displayName, raw.framing ?? null]);
+        looks[overlayId] = JSON.stringify([
+          displayName,
+          subtitle,
+          alignment,
+          raw.framing ?? null,
+        ]);
       } else {
         const assetId = sanitizeOverlayText(
           content?.assetId ?? raw.ref ?? raw.assetId,

@@ -33,6 +33,7 @@ MediaKind = Literal["file", "chapter", "segment"]
 StorageMode = Literal["clone", "reference", "copy"]
 ShotSource = Literal["auto", "pinned"]
 OverlayKind = Literal["broll", "still", "lower_third"]
+LowerThirdAlign = Literal["left", "center", "right"]
 
 
 def _drop_defaults(model: BaseModel, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -230,6 +231,10 @@ class Overlay(SparseModel):
     ref: EntityId
     z: int = 0
     framing: dict[Aspect, FrameBox] | None = None
+    #: For a lower third: the name to show for *ref*'s own, the line under it, and its side.
+    name: str | None = None
+    subtitle: str | None = None
+    align: LowerThirdAlign = "left"
 
     @model_validator(mode="after")
     def _end_after_start(self) -> Overlay:

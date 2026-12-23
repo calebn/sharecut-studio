@@ -27,12 +27,14 @@ from podcast_mcp.engines.video_reframe import AspectRatio, parse_aspect_ratio
 from podcast_mcp.models import EpisodeProject, SourceRecording, VideoStreamInfo
 from podcast_mcp.models.video import Aspect, Overlay, OverlayKind
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._lower_third_name import lower_third_name
 from podcast_mcp.services.media.video_export import _resolve_contained_path
 from podcast_mcp.util.coded_error import CodedValueError
 
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _SLUG_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _SAME_LENGTH_SEC = 1e-6
+_TEXT_FIELDS = ("name", "subtitle", "align")
 
 
 class _DictResult:
@@ -54,9 +56,6 @@ class OverlayPlanOptions:
     phone_single_row: bool = False
     drop_phone_conflicts: bool = False
     fit_mode: _vo.ImageFitMode = "cover"
-    alignment: _vo.LowerThirdAlign = "left"
-    display_names: Mapping[str, str] | None = None
-    subtitles: Mapping[str, str] | None = None
     template: BrandTemplate | None = None
 
 
@@ -71,6 +70,9 @@ class OverlayEntryView(_DictResult):
     z: int
     framing: Mapping[Aspect, Mapping[str, Any]] | None = None
     media_path: str | None = None
+    name: str | None = None
+    subtitle: str | None = None
+    align: _vo.LowerThirdAlign = "left"
 
 
 @dataclass(frozen=True)
@@ -208,12 +210,17 @@ def _resolve_media(
     return None
 
 
-def _speaker_name(project: EpisodeProject, ref: str) -> str:
-    for trk in project.timeline.tracks:
-        cand = (trk.speaker or trk.label or "").strip()
-        if (trk.id == ref or trk.speaker == ref) and cand and not _CTRL_RE.search(cand):
-            return cand
-    return ref
+def _set_text(row: Overlay, given: Mapping[str, Any], now: Overlay | None = None) -> None:
+    """Give a lower third its name, line and side. An empty one goes back to its default."""
+    if row.kind != "lower_third" and any(given.get(k) is not None for k in _TEXT_FIELDS):
+        raise _err("Only a lower third has a name, a subtitle and a side.")
+
+    def wanted(key: str) -> Any:
+        value = given.get(key)
+        return getattr(now, key, None) if value is None else value
+
+    row.name, row.subtitle = wanted("name") or None, wanted("subtitle") or None
+    row.align = wanted("align") or "left"
 
 
 def _sort_key(ov: Overlay) -> tuple[int, float, float, str]:
@@ -231,21 +238,19 @@ def _entry_view(project: EpisodeProject, ov: Overlay) -> OverlayEntryView:
     )
     src = project.source_by_id(ov.ref) if ov.kind in ("broll", "still") else None
     head = (ov.id, ov.kind, ov.start, ov.end, ov.end - ov.start, ov.ref, ov.z)
-    return OverlayEntryView(*head, fr, src.path if src else None)
+    text = (ov.name, ov.subtitle, ov.align)
+    return OverlayEntryView(*head, fr, src.path if src else None, *text)
 
 
 def _to_engine(
     project: EpisodeProject, overlays: Sequence[Overlay], opts: OverlayPlanOptions | None = None
 ) -> tuple[_vo.VideoOverlay, ...]:
     cfg = opts if opts is not None else OverlayPlanOptions()
-    dn, sn = cfg.display_names, cfg.subtitles
     out: list[_vo.VideoOverlay] = []
     for ov in sorted(overlays, key=_sort_key):
         if ov.kind == "lower_third":
-            name = dn[ov.ref] if dn is not None and ov.ref in dn else _speaker_name(project, ov.ref)
-            sub = sn[ov.ref] if sn is not None and ov.ref in sn else ""
             c: _vo.MediaOverlayContent | _vo.LowerThirdContent = _vo.LowerThirdContent(
-                ov.ref, name, sub, cfg.alignment
+                ov.ref, lower_third_name(project, ov), ov.subtitle or "", ov.align
             )
         else:
             c = _vo.MediaOverlayContent(ov.ref, 0.0, cfg.fit_mode)
@@ -307,7 +312,7 @@ def apply_add_overlay(
         if media_path is not None:
             raise _err("lower_third overlays do not accept media_path.")
         added = _vo.build_speaker_lower_third(
-            ref, _speaker_name(project, ref), start_sec=start, duration_sec=end - start, row=z
+            ref, payload.get("name") or ref, start_sec=start, duration_sec=end - start, row=z
         )
     else:
         source = _resolve_media(project, ws_root, kind, ref, media_path)
@@ -332,6 +337,7 @@ def apply_add_overlay(
         z=z,
         framing=payload.get("framing") or None,
     )
+    _set_text(row, payload)
     _store(project, [*overlays, row], source)
     return OverlayEditOutcome(overlay_id, source_id=source.id if source else None)
 
@@ -382,6 +388,7 @@ def apply_update_overlay(
         z=z,
         framing=wanted("framing") or None,
     )
+    _set_text(row, payload, target)
     if row == target and source is None:
         return OverlayEditOutcome(target.id, changed=False)
     others = [o for o in project.timeline.program.overlays if o.id != target.id]
@@ -450,10 +457,6 @@ def plan_project_overlay_layout(
     o = options if options is not None else OverlayPlanOptions()
     if not isinstance(o.phone_single_row, bool) or not isinstance(o.drop_phone_conflicts, bool):
         raise _err("phone_single_row and drop_phone_conflicts must be bools.")
-    if o.display_names is not None and not isinstance(o.display_names, Mapping):
-        raise _err("display_names must be a mapping or None.")
-    if o.subtitles is not None and not isinstance(o.subtitles, Mapping):
-        raise _err("subtitles must be a mapping or None.")
     tpl, asp = _tpl_aspect(o.template, aspect)
     ct = _finite_sec(t_sec, "t_sec")
     eng = _to_engine(ws.project, ws.project.timeline.program.overlays, o)

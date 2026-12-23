@@ -336,6 +336,12 @@ export interface AddOverlayPayload {
   framing?: Record<string, FramingBox> | null;
   /** A media file inside the project folder. The same step adds it as source ref. */
   media_path?: string | null;
+  /** Lower third only: the name to show for the speaker's own. */
+  name?: string | null;
+  /** Lower third only: a smaller line under the name. */
+  subtitle?: string | null;
+  /** Lower third only: the side it stands on. Left if omitted. */
+  align?: "left" | "center" | "right" | null;
 }
 
 export interface AddReplyPayload {
@@ -1521,6 +1527,11 @@ export interface UpdateOverlayPayload {
   start?: number | null;
   end?: number | null;
   z?: number | null;
+  /** "" shows the speaker's own name again. */
+  name?: string | null;
+  /** "" takes the line away. */
+  subtitle?: string | null;
+  align?: "left" | "center" | "right" | null;
 }
 
 export interface UpdatePendingEditPayload {

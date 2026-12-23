@@ -277,7 +277,17 @@ def test_plan_project_overlay_layout_rects_rotation_phone_and_validation(tmp_pat
         project.timeline.program.overlays = [
             Overlay(id="ov_broll", kind="broll", start=0.0, end=10.0, ref="broll_city", z=0),
             Overlay(id="ov_still", kind="still", start=2.0, end=6.0, ref="still_slide1", z=1),
-            Overlay(id="ov_lt", kind="lower_third", start=2.9, end=7.0, ref="host", z=2),
+            Overlay(
+                id="ov_lt",
+                kind="lower_third",
+                start=2.9,
+                end=7.0,
+                ref="host",
+                z=2,
+                name="Dr. Alice Rivera",
+                subtitle="Host",
+                align="right",
+            ),
         ]
 
     submit_system_mutation(ws, "seed overlays", seed, mode="mutate", client_id="system:test")
@@ -287,12 +297,7 @@ def test_plan_project_overlay_layout_rects_rotation_phone_and_validation(tmp_pat
         aspect="16:9",
         width=1920,
         height=1080,
-        options=OverlayPlanOptions(
-            fit_mode="contain",
-            alignment="right",
-            display_names={"host": "Dr. Alice Rivera"},
-            subtitles={"host": "Host"},
-        ),
+        options=OverlayPlanOptions(fit_mode="contain"),
     )
     assert isinstance(plan, OverlayLayoutPlanResult)
     assert plan.active_count == 3
@@ -339,12 +344,9 @@ def test_plan_project_overlay_layout_rects_rotation_phone_and_validation(tmp_pat
     # Validation refusals
     any_bad: Any = "bad"
     any_y: Any = "y"
-    any_list: Any = ["bad"]
     bad_plan_calls: list[Any] = [
         lambda: plan_project_overlay_layout(ws, options=any_bad),
         lambda: plan_project_overlay_layout(ws, options=OverlayPlanOptions(phone_single_row=any_y)),
-        lambda: plan_project_overlay_layout(ws, options=OverlayPlanOptions(display_names=any_list)),
-        lambda: plan_project_overlay_layout(ws, options=OverlayPlanOptions(subtitles=any_list)),
         lambda: plan_project_overlay_layout(ws, t_sec=-1.0),
     ]
     for fn in bad_plan_calls:

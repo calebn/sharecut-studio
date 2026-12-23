@@ -298,6 +298,9 @@ describe("useVideoOverlays", () => {
       startText: "2",
       endText: "6",
       zText: "0",
+      name: "",
+      subtitle: "",
+      alignment: "left",
       ref: "speaker-1",
     });
 

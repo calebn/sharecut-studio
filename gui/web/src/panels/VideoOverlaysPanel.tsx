@@ -1,6 +1,5 @@
 import { type ReactNode, useId, useMemo } from "react";
 import type {
-  LowerThirdAlignWire,
   OverlayCanvasAspect,
   OverlayEntryResponse,
   OverlayKindWire,
@@ -23,12 +22,15 @@ import {
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import type { PillTone } from "../ui/pillClassName";
+import { resolveOverlaySpeakerName } from "../video/monitorOverlays";
 import {
   extractTrackSpeakerOptions,
   formatPlayheadRange,
+  type LowerThirdTextDraft,
   overlayPreviewSeekSec,
   resolveOverlayRefLabel,
 } from "../video/videoOverlaysDraft";
+import { LowerThirdTextFields } from "./LowerThirdTextFields";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
 const SECTION_LABEL = "Video overlays";
@@ -52,15 +54,6 @@ const ASPECT_OPTIONS: readonly {
   { id: "4:5", label: "4:5" },
 ];
 
-const ALIGNMENT_OPTIONS: readonly {
-  readonly id: LowerThirdAlignWire;
-  readonly label: string;
-}[] = [
-  { id: "left", label: "Left" },
-  { id: "center", label: "Center" },
-  { id: "right", label: "Right" },
-];
-
 function kindLabel(kind: OverlayKindWire): string {
   if (kind === "broll") return "B-Roll";
   if (kind === "still") return "Still";
@@ -79,6 +72,7 @@ function overlaySummary(
 ): string {
   const parts = [
     resolveOverlayRefLabel(overlay, speakerOptions),
+    ...(overlay.subtitle ? [overlay.subtitle] : []),
     `${overlay.start_sec.toFixed(1)}s–${overlay.end_sec.toFixed(1)}s`,
     `z:${overlay.z}`,
   ];
@@ -91,6 +85,7 @@ function overlaySummary(
 function OverlayInlineEditForm({
   overlay,
   editDraft,
+  nameInVideo,
   speakerOptions,
   isPhone,
   busy,
@@ -99,11 +94,13 @@ function OverlayInlineEditForm({
   onSetStartText,
   onSetEndText,
   onSetZText,
+  onSetText,
   onSave,
   onCancel,
 }: {
   readonly overlay: OverlayEntryResponse;
   readonly editDraft: VideoOverlayEditDraft;
+  readonly nameInVideo: (speakerRef: string) => string;
   readonly speakerOptions?: readonly VideoOverlaySpeakerOption[];
   readonly isPhone: boolean;
   readonly busy: boolean;
@@ -112,6 +109,7 @@ function OverlayInlineEditForm({
   readonly onSetStartText: (value: string) => void;
   readonly onSetEndText: (value: string) => void;
   readonly onSetZText: (value: string) => void;
+  readonly onSetText: (text: Partial<LowerThirdTextDraft>) => void;
   readonly onSave: () => void;
   readonly onCancel: () => void;
 }) {
@@ -211,6 +209,13 @@ function OverlayInlineEditForm({
           ))}
         </div>
       ) : null}
+      {overlay.kind === "lower_third" ? (
+        <LowerThirdTextFields
+          text={editDraft}
+          speakerName={nameInVideo(editDraft.ref)}
+          onChange={onSetText}
+        />
+      ) : null}
       <div className="video-overlays-actions">
         <Button type="submit" disabledReason={saveDisabledReason}>
           Save
@@ -233,9 +238,12 @@ export function VideoOverlaysPanelView({
   model,
   onPreviewInMonitor,
   speakerOptions,
+  nameInVideo = String,
   getPlayheadSec,
 }: {
   readonly model: VideoOverlaysModel;
+  /** The name a lower third shows for this speaker or track. */
+  readonly nameInVideo?: (speakerRef: string) => string;
   readonly onPreviewInMonitor?: (seekSec: number) => void;
   readonly speakerOptions?: readonly VideoOverlaySpeakerOption[];
   readonly getPlayheadSec?: () => number;
@@ -245,7 +253,6 @@ export function VideoOverlaysPanelView({
   const endInputId = useId();
   const zInputId = useId();
   const mediaInputId = useId();
-  const alignmentSelectId = useId();
   const layoutTimeInputId = useId();
   const layoutAspectSelectId = useId();
 
@@ -338,6 +345,7 @@ export function VideoOverlaysPanelView({
                   <OverlayInlineEditForm
                     overlay={overlay}
                     editDraft={model.editDraft}
+                    nameInVideo={nameInVideo}
                     speakerOptions={speakerOptions}
                     isPhone={model.isPhone}
                     busy={model.busy}
@@ -346,6 +354,7 @@ export function VideoOverlaysPanelView({
                     onSetStartText={model.setEditStartText}
                     onSetEndText={model.setEditEndText}
                     onSetZText={model.setEditZText}
+                    onSetText={model.setEditText}
                     onSave={() => void model.saveOverlayEdit()}
                     onCancel={() => model.cancelEditingOverlay()}
                   />
@@ -471,25 +480,11 @@ export function VideoOverlaysPanelView({
         ) : null}
 
         {isLowerThird ? (
-          <div className="video-overlays-row">
-            <label className="video-overlays-field" htmlFor={alignmentSelectId}>
-              <span>Alignment</span>
-              <select
-                id={alignmentSelectId}
-                className="video-overlays-input"
-                value={draft.alignment}
-                onChange={(event) =>
-                  model.setAlignment(event.target.value as LowerThirdAlignWire)
-                }
-              >
-                {ALIGNMENT_OPTIONS.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          <LowerThirdTextFields
+            text={draft}
+            speakerName={nameInVideo(draft.ref)}
+            onChange={model.setText}
+          />
         ) : (
           <div className="video-overlays-row">
             <label className="video-overlays-field" htmlFor={mediaInputId}>
@@ -638,6 +633,7 @@ function VideoOverlaysPanelHost({
       model={model}
       onPreviewInMonitor={onPreviewInMonitor}
       speakerOptions={speakerOptions}
+      nameInVideo={(ref) => resolveOverlaySpeakerName(project?.tracks, ref)}
       getPlayheadSec={() => useDawStore.getState().playheadSec}
     />
   );
