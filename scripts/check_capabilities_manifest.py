@@ -84,7 +84,8 @@ def _keymap_chords() -> dict[str, str]:
         if not id_m:
             continue
         cid = id_m.group(1)
-        if re.search(r"keys:\s*\[\s*\]", chunk):
+        # The manifest names a command's main chord; a laptop alias is a second one.
+        if re.search(r"keys:\s*\[\s*\]", chunk) or "laptopAlias: true" in chunk:
             continue
         notes_m = re.search(r'notes:\s*"([^"]*)"', chunk)
         display_m = re.search(r'displayKeys:\s*"([^"]+)"', chunk)

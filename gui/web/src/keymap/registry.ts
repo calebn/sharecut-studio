@@ -91,6 +91,12 @@ export type KeyBinding = {
    */
   release?: boolean;
   physical?: true;
+  /**
+   * A second chord for the command, for keyboards without the main row's key. A
+   * remap changes the main row only. Apple platforms show this chord while the
+   * main key is the default, since a MacBook has no Home or End key.
+   */
+  laptopAlias?: true;
   displayKeys?: string;
   remappable?: false;
   notes?: string;
@@ -326,17 +332,24 @@ const KEY_BINDINGS: readonly KeyBinding[] = [
   },
   {
     id: "navigation.goToStart",
+    keys: ["Home"],
+    bareKey: true,
+    notes: "Also Mod+ArrowLeft (laptops without Home)",
+  },
+  {
+    id: "navigation.goToStart",
     keys: ["ArrowLeft"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
+    laptopAlias: true,
     notes: "Mod+ArrowLeft: Home alias for laptops",
   },
   {
-    id: "navigation.goToStart",
-    keys: ["Home"],
+    id: "navigation.goToEnd",
+    keys: ["End"],
     bareKey: true,
-    notes: "Also Mod+ArrowLeft (laptops without Home)",
+    notes: "Also Mod+ArrowRight (laptops without End)",
   },
   {
     id: "navigation.goToEnd",
@@ -344,13 +357,8 @@ const KEY_BINDINGS: readonly KeyBinding[] = [
     bareKey: false,
     requireMod: true,
     requireShift: false,
+    laptopAlias: true,
     notes: "Mod+ArrowRight: End alias for laptops",
-  },
-  {
-    id: "navigation.goToEnd",
-    keys: ["End"],
-    bareKey: true,
-    notes: "Also Mod+ArrowRight (laptops without End)",
   },
   ...HISTORY_KEY_BINDINGS,
   ...VIDEO_KEY_BINDINGS,
@@ -751,6 +759,11 @@ const SHARED_KEY_RANK: ReadonlyMap<string, number> = new Map(
   SHARED_KEY_ORDER.flatMap(({ order }) => order.map((id, i) => [id, i])),
 );
 
+/** The user's keys for a row; a laptop alias keeps its own chord. */
+function rowOverride(cmd: KeymapCommand): string[] | undefined {
+  return cmd.laptopAlias ? undefined : getKeymapOverride(cmd.id);
+}
+
 function shiftRequired(cmd: KeymapCommand): boolean | undefined {
   return cmd.shiftOnDefaultKey && getKeymapOverride(cmd.id)
     ? undefined
@@ -762,7 +775,7 @@ function shortcutParts(cmd: KeymapCommand): string[] {
   if (cmd.keys.length === 0) {
     return [];
   }
-  const primary = getKeymapOverride(cmd.id)?.[0] ?? cmd.keys[0];
+  const primary = rowOverride(cmd)?.[0] ?? cmd.keys[0];
   if (!primary) {
     return [];
   }
@@ -799,12 +812,24 @@ export function displayShortcutKeys(
   return formatDisplayShortcutParts(shortcutParts(cmd), apple);
 }
 
+/** The row whose chord labels show for a command (see {@link KeyBinding.laptopAlias}). */
+function shownRow(
+  commandId: string,
+  apple: boolean,
+): KeymapCommand | undefined {
+  const alias =
+    apple && !getKeymapOverride(commandId)
+      ? KEYMAP_COMMANDS.find((c) => c.id === commandId && c.laptopAlias)
+      : undefined;
+  return alias ?? keymapCommandById(commandId);
+}
+
 /** Menu-form shortcut for a command id, or undefined when it has no binding. */
 export function displayShortcutFor(
   commandId: string,
   apple: boolean = isApplePlatform(),
 ): string | undefined {
-  const cmd = keymapCommandById(commandId);
+  const cmd = shownRow(commandId, apple);
   return cmd ? displayShortcutKeys(cmd, apple) || undefined : undefined;
 }
 
@@ -823,10 +848,11 @@ export function ariaKeyShortcutsFor(
   commandId: string,
   apple: boolean = isApplePlatform(),
 ): string | undefined {
-  const cmd = keymapCommandById(commandId);
+  const cmd = shownRow(commandId, apple);
   return cmd ? formatAriaShortcutParts(shortcutParts(cmd), apple) : undefined;
 }
 
+/** A command's main row: the one a remap changes. */
 export function keymapCommandById(id: string): KeymapCommand | undefined {
   return KEYMAP_COMMANDS.find((c) => c.id === id);
 }
@@ -859,8 +885,7 @@ function eventKeyCandidates(
 
 function effectiveKeys(cmd: KeymapCommand): string[] {
   if (cmd.keys.length === 0) return [];
-  const override = getKeymapOverride(cmd.id);
-  return override?.length ? override : [...cmd.keys];
+  return rowOverride(cmd) ?? [...cmd.keys];
 }
 
 /** Another bare-key command that already uses `key`, or undefined. */
