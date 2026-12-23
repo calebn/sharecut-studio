@@ -287,7 +287,7 @@ def test_disk_shortfall_reaches_the_job_and_submit_with_its_numbers(
     said = "De-bleed needs about 22.2 GB of free disk space; 3.0 GB is free."
     shown = short_fail_message(failure_text(exc))
     assert shown is not None and shown.startswith(said)
-    failed = project_write_failed(exc)
+    failed = project_write_failed(exc, tmp_path)
     assert failed is not None
     assert failed.status == 507
     assert str(failed).startswith(said)
