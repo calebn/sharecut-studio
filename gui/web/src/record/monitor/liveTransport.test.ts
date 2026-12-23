@@ -1,0 +1,210 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { at, first } from "../../test/at";
+import { emitRecordLive, subscribeRecordLive } from "./liveBus";
+import type { LiveChannel, LiveReply } from "./liveChannel";
+import { createLiveTransport, type LiveTransportOpts } from "./liveTransport";
+import type { RecordMeshOpts } from "./mesh";
+import type { RecordSfuOpts } from "./sfu";
+import { emitRecordSignal, type RecordSignal } from "./signalBus";
+
+const made = vi.hoisted(() => ({
+  meshes: [] as Array<{ opts: RecordMeshOpts; calls: unknown[][] }>,
+  sfus: [] as Array<{ opts: RecordSfuOpts; calls: unknown[][] }>,
+}));
+
+vi.mock("./mesh", () => ({
+  RecordMesh: class {
+    calls: unknown[][] = [];
+    constructor(opts: RecordMeshOpts) {
+      made.meshes.push({ opts, calls: this.calls });
+    }
+    handleSignal(msg: unknown) {
+      this.calls.push(["signal", msg]);
+      return Promise.resolve();
+    }
+    syncPeers(peers: unknown, selfGen: unknown) {
+      this.calls.push(["peers", peers, selfGen]);
+    }
+    setLocalStream() {}
+    setLocalVideo() {}
+    setSendEnabled() {}
+    updateIceServers(servers: unknown, expiresAtMs: unknown) {
+      this.calls.push(["ice", servers, expiresAtMs]);
+    }
+    getDiagnostics() {
+      return { peers: {}, viaRelay: true, restartCount: 0 };
+    }
+    dispose() {
+      this.calls.push(["dispose"]);
+    }
+  },
+}));
+
+vi.mock("./sfu", () => ({
+  RecordSfu: class {
+    calls: unknown[][] = [];
+    constructor(opts: RecordSfuOpts) {
+      made.sfus.push({ opts, calls: this.calls });
+    }
+    start() {
+      this.calls.push(["start"]);
+      return Promise.resolve();
+    }
+    handleLiveTracks(event: unknown) {
+      this.calls.push(["tracks", event]);
+    }
+    syncPeers(ids: unknown) {
+      this.calls.push(["peers", ids]);
+    }
+    setLocalStream() {}
+    setLocalVideo() {}
+    setSendEnabled() {}
+    dispose() {
+      this.calls.push(["dispose"]);
+    }
+  },
+}));
+
+function opts(overrides: Partial<LiveTransportOpts> = {}): LiveTransportOpts {
+  return {
+    mode: "mesh",
+    localId: "p_a",
+    role: "guest",
+    localStream: null,
+    send: vi.fn(),
+    onRemoteTrack: vi.fn(),
+    onRemoteGone: vi.fn(),
+    onRemoteVideo: vi.fn(),
+    onError: vi.fn(),
+    ...overrides,
+  };
+}
+
+const signal: RecordSignal = {
+  type: "Signal",
+  from: "p_b",
+  to: "p_a",
+  candidate: { candidate: "c" },
+};
+
+afterEach(() => {
+  made.meshes.length = 0;
+  made.sfus.length = 0;
+});
+
+describe("createLiveTransport", () => {
+  it("runs the mesh by default and hears signals only once started", () => {
+    const transport = createLiveTransport(opts());
+    expect(made.meshes).toHaveLength(1);
+    expect(made.sfus).toHaveLength(0);
+    const mesh = at(made.meshes, 0);
+    emitRecordSignal(signal); // held until someone listens
+    expect(mesh.calls).toEqual([]);
+    transport.start();
+    expect(mesh.calls).toEqual([["signal", signal]]);
+    transport.syncPeers([{ id: "p_b", gen: 3 }], 2);
+    transport.updateIceServers([], 5);
+    expect(transport.getDiagnostics()?.viaRelay).toBe(true);
+    transport.dispose();
+    emitRecordSignal({ ...signal, candidate: { candidate: "late" } });
+    expect(mesh.calls).toEqual([
+      ["signal", signal],
+      ["peers", [{ id: "p_b", gen: 3 }], 2],
+      ["ice", [], 5],
+      ["dispose"],
+    ]);
+    // The next room hears what this one stopped listening to.
+    const next = createLiveTransport(opts());
+    next.start();
+    expect(at(made.meshes, 1).calls).toEqual([
+      ["signal", { ...signal, candidate: { candidate: "late" } }],
+    ]);
+    next.dispose();
+  });
+
+  it("stays on the mesh when it can't send to the media server", () => {
+    createLiveTransport(opts({ mode: "sfu" }));
+    expect(made.meshes).toHaveLength(1);
+    expect(made.sfus).toHaveLength(0);
+  });
+
+  it("goes through the media server when the room has one", async () => {
+    const sendLive = vi.fn<(payload: Record<string, unknown>) => boolean>(
+      () => true,
+    );
+    const transport = createLiveTransport(opts({ mode: "sfu", sendLive }));
+    expect(made.meshes).toHaveLength(0);
+    const sfu = at(made.sfus, 0);
+    expect(sfu.calls).toEqual([]);
+    transport.start();
+    expect(sfu.calls).toEqual([["start"]]);
+
+    const channel = sfu.opts.channel as Pick<LiveChannel, "request">;
+    const reply = channel.request("list");
+    const sent = first(first(sendLive.mock.calls));
+    expect(sent).toMatchObject({ op: "list" });
+    const answer: LiveReply = {
+      type: "Echo",
+      command_type: "Live",
+      op: "list",
+      request_id: String(sent.request_id),
+      published: {},
+    };
+    emitRecordLive(answer);
+    await expect(reply).resolves.toEqual(answer);
+
+    const tracks = {
+      type: "LiveTracks" as const,
+      participant_id: "p_b",
+      tracks: ["mic"],
+    };
+    emitRecordLive(tracks);
+    transport.syncPeers([{ id: "p_b", gen: 1 }]);
+    transport.updateIceServers([], 1);
+    expect(transport.getDiagnostics()).toBeUndefined();
+    expect(sfu.calls).toEqual([
+      ["start"],
+      ["tracks", tracks],
+      ["peers", ["p_b"]],
+    ]);
+
+    const waiting = channel.request("list");
+    transport.dispose();
+    await expect(waiting).rejects.toMatchObject({
+      code: "live_channel_closed",
+    });
+    emitRecordLive({ ...tracks, tracks: [] });
+    expect(sfu.calls.at(-1)).toEqual(["dispose"]);
+  });
+
+  it("refuses a request at once when the room's socket is down", async () => {
+    const transport = createLiveTransport(
+      opts({ mode: "sfu", sendLive: () => false }),
+    );
+    transport.start();
+    const channel = at(made.sfus, 0).opts.channel as Pick<
+      LiveChannel,
+      "request"
+    >;
+    await expect(channel.request("list")).rejects.toMatchObject({
+      code: "live_channel_closed",
+    });
+    transport.dispose();
+  });
+});
+
+describe("the live bus", () => {
+  it("hands frames to whoever listens and stops when they leave", () => {
+    const heard: unknown[] = [];
+    const stop = subscribeRecordLive((msg) => heard.push(msg));
+    const frame = {
+      type: "LiveTracks" as const,
+      participant_id: "p_b",
+      tracks: [],
+    };
+    emitRecordLive(frame);
+    stop();
+    emitRecordLive(frame);
+    expect(heard).toEqual([frame]);
+  });
+});

@@ -351,6 +351,8 @@ export function useGuestRoom(
     localStream: producer || consented !== true ? null : mic.stream,
     muted: me?.muted ?? false,
     send: (payload) => send("Signal", payload),
+    liveMedia: liveBootstrap?.room.live_media ?? "mesh",
+    sendLive: (payload) => send("Live", payload),
     iceServers: liveBootstrap?.ice_servers,
     iceExpiresAtMs: liveBootstrap?.ice_expires_at_ms ?? null,
     refreshIceServers: refreshGuestIceServers,

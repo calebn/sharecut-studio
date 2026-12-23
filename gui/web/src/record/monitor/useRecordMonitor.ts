@@ -5,16 +5,17 @@ import { audioContextCtor } from "../../utils/audio";
 import type { RecordRole, RecordSnapshot } from "../types";
 import { detachE2eRemote, injectE2eRemote, recordE2eEnabled } from "./e2eHook";
 import {
+  createLiveTransport,
+  type LiveMediaMode,
+  type LiveTransport,
+} from "./liveTransport";
+import {
   clearRemoteLiveVideo,
   getLocalLiveVideo,
   setRemoteLiveVideo,
   subscribeLocalLiveVideo,
 } from "./liveVideoBridge";
-import {
-  type IceServerRefreshResult,
-  type MeshIceDiagnostics,
-  RecordMesh,
-} from "./mesh";
+import type { IceServerRefreshResult, MeshIceDiagnostics } from "./mesh";
 import {
   createPeerLevelTap,
   PEER_LEVEL_INTERVAL_MS,
@@ -23,7 +24,7 @@ import {
   sameLevels,
 } from "./peerLevels";
 import { holdRemoteStream } from "./remoteSink";
-import { type SignalPayload, subscribeRecordSignal } from "./signalBus";
+import type { SignalPayload } from "./signalBus";
 
 type Args = {
   enabled: boolean;
@@ -33,6 +34,10 @@ type Args = {
   localStream: MediaStream | null;
   muted: boolean;
   send: (payload: SignalPayload) => void;
+  /** How live media travels; `"sfu"` needs `sendLive`. Default `"mesh"`. */
+  liveMedia?: LiveMediaMode;
+  /** Sends a media server `Live` command; `false` when the socket is down. */
+  sendLive?: (payload: Record<string, unknown>) => boolean | undefined;
   iceServers?: RTCIceServer[];
   iceExpiresAtMs?: number | null;
   refreshIceServers?: () => Promise<IceServerRefreshResult | null>;
@@ -90,6 +95,7 @@ export function attachRemoteSource(
 type MonitorInputs = Pick<
   Args,
   | "send"
+  | "sendLive"
   | "localStream"
   | "snapshot"
   | "localId"
@@ -99,6 +105,7 @@ type MonitorInputs = Pick<
 >;
 type Acquisition = Pick<Args, "enabled" | "localId" | "role"> & {
   sessionId: string | null;
+  liveMedia: LiveMediaMode;
 };
 type MonitorObservation =
   | { kind: "inactive" }
@@ -117,7 +124,7 @@ class MonitorResources {
   private readonly taps = new Map<string, PeerLevelTap>();
   private readonly sinks = new Map<string, () => void>();
   private ctx: AudioContext | null = null;
-  private mesh: RecordMesh | null = null;
+  private mesh: LiveTransport | null = null;
   private readonly goneTimers = new Map<string, number>();
   private readonly sourceGens = new Map<string, number>();
 
@@ -180,6 +187,7 @@ class MonitorResources {
     localId,
     role,
     sessionId,
+    liveMedia,
   }: Acquisition): (() => void) | undefined {
     const sources = this.sources;
     const oscillators = this.oscillators;
@@ -233,11 +241,15 @@ class MonitorResources {
     this.graph = graph;
     const gone = this.goneTimers;
     const gens = this.sourceGens;
-    const mesh = new RecordMesh({
+    const mesh = createLiveTransport({
+      mode: liveMedia,
       localId,
       role,
       localStream: this.inputs.localStream,
       send: (payload) => this.inputs.send(payload),
+      sendLive: this.inputs.sendLive
+        ? (payload) => this.inputs.sendLive?.(payload) ?? false
+        : undefined,
       iceServers: this.inputs.iceServers,
       iceExpiresAtMs: this.inputs.iceExpiresAtMs,
       refreshIceServers: () =>
@@ -246,7 +258,7 @@ class MonitorResources {
         if (cancelled) {
           return;
         }
-        const diagnostics = this.mesh?.getDiagnostics?.();
+        const diagnostics = this.mesh?.getDiagnostics();
         if (diagnostics) {
           this.observe({ kind: "ice-diagnostics", diagnostics });
         }
@@ -292,7 +304,7 @@ class MonitorResources {
         if (cancelled) {
           return;
         }
-        const diagnostics = this.mesh?.getDiagnostics?.();
+        const diagnostics = this.mesh?.getDiagnostics();
         if (diagnostics) {
           this.observe({ kind: "ice-diagnostics", diagnostics });
         }
@@ -322,18 +334,10 @@ class MonitorResources {
       mesh.setLocalVideo(getLocalLiveVideo());
     });
     void ctx.resume().catch(() => undefined);
-    const unsub = subscribeRecordSignal((msg) => {
-      void mesh.handleSignal(msg).catch((err: unknown) => {
-        this.observe({
-          kind: "failure",
-          message: errorMessage(err, "signal failed"),
-        });
-      });
-    });
+    mesh.start();
     this.syncRoster();
     return () => {
       cancelled = true;
-      unsub();
       unsubVideo();
       mesh.dispose();
       clearRemoteLiveVideo();
@@ -396,7 +400,7 @@ class MonitorResources {
     if (servers === undefined && expiresAtMs === undefined) {
       return;
     }
-    this.mesh?.updateIceServers?.(servers, expiresAtMs ?? null);
+    this.mesh?.updateIceServers(servers, expiresAtMs ?? null);
   }
 
   readonly setSinkId = async (deviceId: string): Promise<boolean> => {
@@ -417,6 +421,8 @@ export function useRecordMonitor({
   localStream,
   muted,
   send,
+  liveMedia = "mesh",
+  sendLive,
   iceServers,
   iceExpiresAtMs,
   refreshIceServers,
@@ -455,6 +461,7 @@ export function useRecordMonitor({
       new MonitorResources(
         {
           send,
+          sendLive,
           localStream,
           snapshot,
           localId,
@@ -507,6 +514,7 @@ export function useRecordMonitor({
   useInsertionEffect(() => {
     monitor.commitInputs({
       send,
+      sendLive,
       localStream,
       snapshot,
       localId,
@@ -517,6 +525,7 @@ export function useRecordMonitor({
   }, [
     monitor,
     send,
+    sendLive,
     localStream,
     snapshot,
     localId,
@@ -526,8 +535,8 @@ export function useRecordMonitor({
   ]);
 
   useEffect(
-    () => monitor.acquire({ enabled, localId, role, sessionId }),
-    [monitor, enabled, localId, role, sessionId, attempt],
+    () => monitor.acquire({ enabled, localId, role, sessionId, liveMedia }),
+    [monitor, enabled, localId, role, sessionId, liveMedia, attempt],
   );
   const retry = useCallback(() => {
     setError(null);

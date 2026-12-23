@@ -27,7 +27,9 @@ import {
 import { usePresencePublisher } from "../presence/usePresencePublisher";
 import {
   bindRecordHostSend,
+  emitRecordLive,
   emitRecordSignal,
+  isRecordLiveFrame,
   isRecordSignal,
   type RecordSnapshot,
   useRecordHostStore,
@@ -503,6 +505,7 @@ export function useHostSync(
               return;
             }
             if (isRecordSignal(msg)) emitRecordSignal(msg);
+            else if (isRecordLiveFrame(msg)) emitRecordLive(msg);
             else if (msg.type === "Snapshot" && msg.snapshot === null) {
               useRecordHostStore.getState().settleRecord();
             } else if (msg.snapshot) {

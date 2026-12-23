@@ -15201,6 +15201,15 @@
             },
             "title": "Ice Servers",
             "type": "array"
+          },
+          "live_media": {
+            "default": "mesh",
+            "enum": [
+              "mesh",
+              "sfu"
+            ],
+            "title": "Live Media",
+            "type": "string"
           }
         },
         "required": [

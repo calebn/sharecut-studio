@@ -464,6 +464,8 @@ class RecordIceServersResponse(BaseModel):
     ice_servers: list[IceServerResponse]
     expires_at_ms: int | None = None
     has_turn: bool = False
+    #: How the room's live media travels: browser to browser, or the host's media server.
+    live_media: Literal["mesh", "sfu"] = "mesh"
 
 
 class RecordBootstrapLiveResponse(BaseModel):

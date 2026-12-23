@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useRecordHostStore } from "../record/hostStore";
+import { subscribeRecordLive } from "../record/monitor/liveBus";
 import type { RecordSignal } from "../record/monitor/signalBus";
 import { useRecordMonitor } from "../record/monitor/useRecordMonitor";
 import type { RecordParticipant, RecordSnapshot } from "../record/types";
@@ -267,5 +268,31 @@ it("settles the record plane on a no-room Snapshot without clearing a live snaps
   useRecordHostStore.setState({ recordSettled: false });
   await deliver({ plane: "record", type: "Snapshot", snapshot: null });
   expect(useRecordHostStore.getState().recordSettled).toBe(true);
+  expect(useRecordHostStore.getState().snapshot?.session_id).toBe("live");
+});
+
+it("hands the media server's frames to the room's live media", async () => {
+  mount(room("live"));
+  await act(async () => {
+    await Promise.resolve();
+  });
+  const heard: unknown[] = [];
+  const stop = subscribeRecordLive((msg) => heard.push(msg));
+  const echo = {
+    plane: "record",
+    type: "Echo",
+    command_type: "Live",
+    participant_id: "p_host",
+    request_id: "l1",
+  };
+  const tracks = {
+    plane: "record",
+    type: "LiveTracks",
+    participant_id: "guest",
+    tracks: ["mic"],
+  };
+  await deliver(echo, tracks);
+  stop();
+  expect(heard).toEqual([echo, tracks]);
   expect(useRecordHostStore.getState().snapshot?.session_id).toBe("live");
 });

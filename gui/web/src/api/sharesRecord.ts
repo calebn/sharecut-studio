@@ -667,6 +667,8 @@ export type RecordIceServersPayload = {
   iceServers: RTCIceServer[];
   expiresAtMs: number | null;
   hasTurn: boolean;
+  /** How the room's live media travels; `null` when the host didn't say. */
+  liveMedia: "mesh" | "sfu" | null;
   ok: boolean;
 };
 
@@ -674,6 +676,7 @@ type RawIceServersResponse = {
   ice_servers?: unknown;
   expires_at_ms?: unknown;
   has_turn?: unknown;
+  live_media?: unknown;
 };
 
 function fallbackIceServers(): RecordIceServersPayload {
@@ -681,6 +684,7 @@ function fallbackIceServers(): RecordIceServersPayload {
     iceServers: resolveEffectiveIceServers(null, null, Date.now()),
     expiresAtMs: null,
     hasTurn: false,
+    liveMedia: null,
     ok: false,
   };
 }
@@ -704,6 +708,10 @@ function parseIceServersResponse(
     iceServers,
     expiresAtMs,
     hasTurn: Boolean(raw.has_turn),
+    liveMedia:
+      raw.live_media === "sfu" || raw.live_media === "mesh"
+        ? raw.live_media
+        : null,
     ok: true,
   };
 }

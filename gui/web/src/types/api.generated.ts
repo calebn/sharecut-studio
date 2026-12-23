@@ -2953,6 +2953,7 @@ export interface RecordIceServersResponse {
   ice_servers: Array<IceServerResponse>;
   expires_at_ms?: number | null;
   has_turn?: boolean;
+  live_media?: "mesh" | "sfu";
 }
 
 /** Insert-at-time landing target. */
