@@ -8,7 +8,12 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs.catalog import JobCatalog
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES
 from podcast_mcp.services.jobs.job import Job, JobSlotBusyError
-from podcast_mcp.services.media import SourceRestoringError, run_restore_job
+from podcast_mcp.services.media import (
+    ByoProfileStore,
+    SourceRestoringError,
+    cloud_only_paths,
+    run_restore_job,
+)
 
 
 def _live_job(catalog: JobCatalog) -> Job | None:
@@ -44,6 +49,9 @@ def start_restore(
         or current.project_path != str(project_path.resolve())
     ):
         return None
+    if everything:
+        with catalog._lock:
+            current.config = {**(current.config or {}), "everything": True}
     return current.id
 
 
@@ -61,8 +69,19 @@ def refuse_while_restoring(catalog: JobCatalog, project_path: Path, kind: str) -
         )
 
 
+def _wants_everything(job: Job) -> bool:
+    return bool((job.config or {}).get("everything"))
+
+
 def run_restore(
     ws: ProjectWorkspace, job: Job, cancel_check: Callable[[], bool]
-) -> tuple[str, None]:
-    run_restore_job(ws, cancel_check, everything=bool((job.config or {}).get("everything")))
-    return "Originals are back on this computer", None
+) -> tuple[str, dict[str, int]]:
+    """Run the fetch, and again if Get originals back joined a fetch of freed files only."""
+    while True:
+        everything = _wants_everything(job)
+        run_restore_job(ws, cancel_check, everything=everything)
+        if everything == _wants_everything(job):
+            break
+    remaining = len(cloud_only_paths(ws.reload(), ByoProfileStore()))
+    done = "Some originals are still only in your bucket"
+    return done if remaining else "Originals are back on this computer", {"remaining": remaining}

@@ -20,10 +20,13 @@ export type StorageRun = {
   jobId: string;
   kind: StorageJobKind;
   bucket: string;
+  /** A copy job that only re-checks the copies. */
+  verifyOnly: boolean;
   job: PipelineJobSnapshot | null;
 };
 
 export type StorageOutcome = {
+  kind: StorageJobKind;
   text: string;
   failed: boolean;
   /** Some files were left out, so the toast offers the sheet. */
@@ -71,17 +74,20 @@ export function useStorageRuns(): State {
 }
 
 export function storageOutcome(
-  run: Pick<StorageRun, "kind" | "bucket">,
+  run: Pick<StorageRun, "kind" | "bucket" | "verifyOnly">,
   job: PipelineJobSnapshot,
 ): StorageOutcome {
   const sync = run.kind === "storage_sync";
+  const check = run.verifyOnly;
   const plain = (text: string, failed = false, partial = false) => ({
+    kind: run.kind,
     text,
     failed,
     partial,
   });
   if (job.status === "cancelled") {
-    return plain(toastCopy(sync ? "storage.stopped" : "restore.stopped"));
+    if (!sync) return plain(toastCopy("restore.stopped"));
+    return plain(toastCopy(check ? "storage.checkStopped" : "storage.stopped"));
   }
   if (job.status !== "ok") {
     return plain(
@@ -90,20 +96,37 @@ export function storageOutcome(
       true,
     );
   }
-  if (!sync) return plain(toastCopy("storage.gotBack"));
   const result = (job.result ?? {}) as {
     total?: number;
     stored?: number;
+    codes?: string[];
+    remaining?: number;
     stopped_for_recording?: boolean;
   };
+  if (!sync) {
+    const left = result.remaining ?? 0;
+    return left > 0
+      ? plain(toastCopy("storage.stillThere", left, run.bucket), true, true)
+      : plain(toastCopy("storage.gotBack"));
+  }
   if (result.stopped_for_recording) {
     return plain(toastCopy("storage.stoppedForRecording"));
   }
   const total = result.total ?? 0;
   const stored = result.stored ?? 0;
-  return stored < total
-    ? plain(toastCopy("storage.copiedSome", stored, total), false, true)
-    : plain(toastCopy("storage.copied", total, run.bucket));
+  if (stored === 0 && result.codes?.includes("storage_sync_head_failed")) {
+    const key = check ? "storage.checkUnreachable" : "storage.copyUnreachable";
+    return plain(toastCopy(key, run.bucket), true, true);
+  }
+  if (stored < total) {
+    const key = check ? "storage.checkedSome" : "storage.copiedSome";
+    return plain(toastCopy(key, stored, total), false, true);
+  }
+  return plain(
+    check
+      ? toastCopy("storage.checked", total)
+      : toastCopy("storage.copied", total, run.bucket),
+  );
 }
 
 function dropToast(projectPath: string): void {
@@ -126,20 +149,21 @@ export async function stopStorageRun(jobId: string): Promise<void> {
 /** The progress toast, for a job whose sheet is closed. */
 function showRunning(run: StorageRun): void {
   const daw = useDawStore.getState();
-  daw.announceStatus(
-    toastCopy(
-      run.kind === "storage_sync" ? "storage.copying" : "storage.gettingBack",
-    ),
-    {
-      action: { label: "Stop", run: () => stopStorageRun(run.jobId) },
-      dwellMs: DWELL_MS,
-      progressJob: {
-        id: run.jobId,
-        projectPath: run.projectPath,
-        projectEpoch: daw.projectEpoch,
-      },
+  const doing =
+    run.kind === "storage_restore"
+      ? "storage.gettingBack"
+      : run.verifyOnly
+        ? "storage.checking"
+        : "storage.copying";
+  daw.announceStatus(toastCopy(doing), {
+    action: { label: "Stop", run: () => stopStorageRun(run.jobId) },
+    dwellMs: DWELL_MS,
+    progressJob: {
+      id: run.jobId,
+      projectPath: run.projectPath,
+      projectEpoch: daw.projectEpoch,
     },
-  );
+  });
   const id = useDawStore.getState().feedbackToast?.id;
   if (id !== undefined) toasts.set(run.projectPath, id);
 }
@@ -192,9 +216,17 @@ export function followStorageRun(
   jobId: string,
   kind: StorageJobKind,
   bucket: string,
+  verifyOnly = false,
 ): void {
   if (state.runs.get(projectPath)?.jobId === jobId) return;
-  const run: StorageRun = { projectPath, jobId, kind, bucket, job: null };
+  const run: StorageRun = {
+    projectPath,
+    jobId,
+    kind,
+    bucket,
+    verifyOnly,
+    job: null,
+  };
   update({
     runs: withEntry(state.runs, projectPath, run),
     outcomes: withEntry(state.outcomes, projectPath, null),

@@ -35,6 +35,8 @@ const BUCKET_LABEL = "On this computer and in your bucket";
 const EMPTY_BUCKETS =
   "Use any S3-compatible bucket, such as Cloudflare R2, Backblaze B2 or AWS S3. It works on every plan.";
 const JOB_OPEN = "Wait for the current copy, or stop it.";
+const CONNECT_ELSEWHERE_FIRST =
+  "Connect a bucket on the computer that runs ShareCut first.";
 
 export type StorageSection = "where" | "copies" | "space" | "buckets";
 
@@ -53,7 +55,11 @@ export type StorageSheetProps = {
   panel: StoragePanelResponse | null;
   failed: boolean;
   onRetry: () => void;
-  run: { kind: StorageJobKind; job: PipelineJobSnapshot | null } | null;
+  run: {
+    kind: StorageJobKind;
+    verifyOnly: boolean;
+    job: PipelineJobSnapshot | null;
+  } | null;
   outcome: StorageOutcome | null;
   busy: string | null;
   error: StorageSheetError | null;
@@ -177,6 +183,7 @@ function WhereSection({
   const frozen = jobOpen || busy !== null;
   const bucket = status.byo_profile ?? buckets[0]?.name;
   const known = buckets.some((b) => b.name === status.byo_profile);
+  const noneToUse = !inBucket && !bucket && !panel.can_manage_keys;
   return (
     <Section label="Where originals are kept">
       <ModeRow
@@ -194,15 +201,15 @@ function WhereSection({
         label={BUCKET_LABEL}
         help={`Originals stay here. A checked copy goes to ${(inBucket && status.byo_profile) || bucket || "your bucket"} when you press Copy now.`}
         checked={inBucket || connecting}
-        disabled={frozen}
-        describedBy={blocked ? reasonId : undefined}
+        disabled={frozen || noneToUse}
+        describedBy={blocked || noneToUse ? reasonId : undefined}
         onSelect={() => {
           if (inBucket) return setForm(null);
           if (bucket) onMode("hybrid", bucket);
           else setForm({ kind: "add", use: true });
         }}
       />
-      {inBucket && buckets.length >= 2 ? (
+      {inBucket && buckets.length > (known ? 1 : 0) ? (
         <div className="storage-sheet-select">
           <label htmlFor={selectId}>Bucket</label>
           <select
@@ -214,7 +221,7 @@ function WhereSection({
           >
             {known ? null : (
               <option value={status.byo_profile ?? ""}>
-                {status.byo_profile}
+                {status.byo_profile} (not connected)
               </option>
             )}
             {buckets.map((b) => (
@@ -225,7 +232,9 @@ function WhereSection({
           </select>
         </div>
       ) : null}
-      {blocked ? <Help id={reasonId}>{blocked}</Help> : null}
+      {blocked || noneToUse ? (
+        <Help id={reasonId}>{blocked ?? CONNECT_ELSEWHERE_FIRST}</Help>
+      ) : null}
       {note ? (
         <p className="settings-sheet-help" role="status">
           {note}
@@ -276,6 +285,17 @@ function ReasonNotice({
   );
 }
 
+/** How the last job of a section ended. */
+function Ending({ outcome }: { outcome: StorageOutcome }) {
+  return outcome.failed ? (
+    <InlineError message={outcome.text} />
+  ) : (
+    <p className="settings-sheet-help" role="status">
+      {outcome.text}
+    </p>
+  );
+}
+
 function CopiesSection({
   panel,
   run,
@@ -292,9 +312,12 @@ function CopiesSection({
   const view = copiesView(files);
   const copying = run?.kind === "storage_sync";
   const percent = pipelineProgressPercent(run?.job);
-  const blocked = panel.recording_open
-    ? storageCodeCopy("storage_recording_open")
-    : undefined;
+  const checking = copying && run.verifyOnly;
+  const blocked = panel.other_copy
+    ? storageCodeCopy("storage_copy_elsewhere", { episode: panel.other_copy })
+    : panel.recording_open
+      ? storageCodeCopy("storage_recording_open")
+      : undefined;
   const { note, describedBy } = useDisabledReasonNote(
     blocked,
     "settings-sheet-help",
@@ -304,12 +327,12 @@ function CopiesSection({
       {copying ? (
         <>
           <p className="storage-sheet-line" role="status">
-            {run.job?.message ?? "Starting the copy…"}
+            {run.job?.message ?? `Starting the ${checking ? "check" : "copy"}…`}
           </p>
           <span
             className="storage-sheet-bar"
             role="progressbar"
-            aria-label="Copy progress"
+            aria-label={checking ? "Check progress" : "Copy progress"}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent ?? undefined}
@@ -355,14 +378,8 @@ function CopiesSection({
           {note}
         </>
       )}
-      {!copying && outcome ? (
-        outcome.failed ? (
-          <InlineError message={outcome.text} />
-        ) : (
-          <p className="settings-sheet-help" role="status">
-            {outcome.text}
-          </p>
-        )
+      {!copying && outcome?.kind === "storage_sync" ? (
+        <Ending outcome={outcome} />
       ) : null}
       {copyNotes(files, byo_profile ?? "the bucket").map((text) => (
         <Help key={text}>{text}</Help>
@@ -375,20 +392,31 @@ function CopiesSection({
 function SpaceSection({
   panel,
   run,
+  outcome,
   busy,
   error,
   onStop,
   onFetch,
-}: Pick<StorageSheetProps, "run" | "busy" | "error" | "onStop" | "onFetch"> & {
+}: Pick<
+  StorageSheetProps,
+  "run" | "outcome" | "busy" | "error" | "onStop" | "onFetch"
+> & {
   panel: StoragePanelResponse;
 }) {
   const view = getBackView(panel);
   const fetching = run?.kind === "storage_restore";
+  const ended = outcome?.kind === "storage_restore" ? outcome : null;
+  const reason =
+    panel.status.effective_mode === "hybrid"
+      ? view?.disabledReason
+      : panel.secrets_file
+        ? "Make the key file private first."
+        : "Connect the bucket first.";
   const { note, describedBy } = useDisabledReasonNote(
-    view?.disabledReason,
+    view ? reason : undefined,
     "settings-sheet-help",
   );
-  if (!view && !fetching) return null;
+  if (!view && !fetching && !ended) return null;
   return (
     <Section label="Space on this computer">
       {fetching ? (
@@ -406,7 +434,7 @@ function SpaceSection({
           <div className="storage-sheet-actions">
             <Button
               disabledReason={
-                view.disabledReason ??
+                reason ??
                 (run ? JOB_OPEN : busy !== null ? "Working." : undefined)
               }
               {...describedBy}
@@ -418,6 +446,7 @@ function SpaceSection({
           {note}
         </>
       ) : null}
+      {!fetching && ended ? <Ending outcome={ended} /> : null}
       <Problems error={error} />
     </Section>
   );
@@ -429,6 +458,7 @@ function BucketRow({
   busy,
   checked,
   confirming,
+  removeBlocked,
   onCheck,
   onReplace,
   onAskRemove,
@@ -440,6 +470,8 @@ function BucketRow({
   busy: string | null;
   checked: StorageSheetProps["checked"];
   confirming: boolean;
+  /** Why the bucket has to stay for now. */
+  removeBlocked?: string;
   onCheck: () => void;
   onReplace: () => void;
   onAskRemove: () => void;
@@ -448,6 +480,10 @@ function BucketRow({
 }) {
   const checking = busy === `check:${bucket.name}`;
   const working = busy !== null ? "Working." : undefined;
+  const { note, describedBy } = useDisabledReasonNote(
+    canManage ? removeBlocked : undefined,
+    "settings-sheet-help",
+  );
   return (
     <li className="storage-sheet-bucket">
       <strong>{bucket.name}</strong>
@@ -456,7 +492,7 @@ function BucketRow({
       </span>
       {confirming ? (
         <InlineConfirm
-          prompt={`Remove ${bucket.name}? Its key is deleted from this computer. Files in the bucket stay.`}
+          prompt={`Remove ${bucket.name}? Its key is deleted from this computer. Files in the bucket stay, and episodes that use it stop copying.`}
           keepLabel="Keep"
           actionLabel="Remove"
           onKeep={onKeep}
@@ -482,7 +518,8 @@ function BucketRow({
                 Replace key
               </Button>
               <Button
-                disabledReason={working}
+                disabledReason={removeBlocked ?? working}
+                {...describedBy}
                 aria-label={`Remove ${bucket.name}`}
                 onClick={onAskRemove}
               >
@@ -492,6 +529,7 @@ function BucketRow({
           ) : null}
         </div>
       )}
+      {confirming ? null : note}
       {checked?.name === bucket.name ? (
         checked.reachable ? (
           <p className="settings-sheet-help" role="status">
@@ -511,6 +549,7 @@ function BucketRow({
 
 function BucketsSection({
   panel,
+  run,
   busy,
   checked,
   error,
@@ -521,7 +560,7 @@ function BucketsSection({
   onRemove,
 }: Pick<
   StorageSheetProps,
-  "busy" | "checked" | "error" | "onSave" | "onCheck" | "onRemove"
+  "run" | "busy" | "checked" | "error" | "onSave" | "onCheck" | "onRemove"
 > & {
   panel: StoragePanelResponse;
   form: FormState;
@@ -535,6 +574,18 @@ function BucketsSection({
     hadForm.current = form !== null;
   }, [form]);
   const { buckets, can_manage_keys: canManage } = panel;
+  const away = panel.status.files.cloud_only.count;
+  const removeBlocked = (name: string) => {
+    if (run) return JOB_OPEN;
+    if (panel.other_copy) {
+      return storageCodeCopy("storage_copy_elsewhere", {
+        episode: panel.other_copy,
+      });
+    }
+    return name === panel.status.byo_profile && away > 0
+      ? `Get ${away} ${plural(away, "original")} back first.`
+      : undefined;
+  };
   return (
     <Section label="Your buckets">
       {buckets.length === 0 && !form ? <Help>{EMPTY_BUCKETS}</Help> : null}
@@ -548,6 +599,7 @@ function BucketsSection({
               busy={busy}
               checked={checked}
               confirming={confirming === bucket.name}
+              removeBlocked={removeBlocked(bucket.name)}
               onCheck={() => onCheck(bucket.name)}
               onReplace={() => setForm({ kind: "replace", bucket })}
               onAskRemove={() => setConfirming(bucket.name)}

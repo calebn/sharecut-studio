@@ -45,17 +45,18 @@ export function useToastProgress(
   const percent = pipelineProgressPercent(job);
   const restoring = job?.kind === "storage_restore";
   const copying = job?.kind === "storage_sync";
+  const checking = copying && storageJob?.verifyOnly === true;
   const message =
     job?.message ??
     (restoring
       ? "Starting download…"
       : copying
-        ? "Starting copy…"
+        ? `Starting ${checking ? "check" : "copy"}…`
         : "Starting export…");
   const phase = message.startsWith("Stem ") ? "Rendering stems…" : message;
   const bucket = percent === null ? null : Math.floor(percent / 25) * 25;
   const milestone = job
-    ? `${restoring ? "Downloading" : copying ? "Copying" : phaseMilestone(message)}${bucket === null ? "" : ` · ${bucket}%`}`
+    ? `${restoring ? "Downloading" : copying ? (checking ? "Checking" : "Copying") : phaseMilestone(message)}${bucket === null ? "" : ` · ${bucket}%`}`
     : null;
   const previous = useRef<{ id: number; milestone: string } | null>(null);
   useEffect(() => {

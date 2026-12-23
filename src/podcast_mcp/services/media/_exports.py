@@ -15,6 +15,7 @@ MODULE_BY_NAME: dict[str, str] = {
     "parse_target": "storage_modes",
     "plan_storage": "storage_modes",
     "read_status": "storage_summary",
+    "cloud_only_paths": "storage_summary",
     "read_panel": "storage_summary",
     "StoragePanel": "storage_summary",
     "StorageReportWire": "storage_summary",

@@ -227,6 +227,7 @@ if TYPE_CHECKING:
         StoragePanel,
         StorageReport,
         StorageReportWire,
+        cloud_only_paths,
         read_panel,
         read_status,
     )
@@ -636,6 +637,7 @@ __all__ = [
     "check_video_export_readiness",
     "cleanup_staged_batch_best_effort",
     "clear_pieces",
+    "cloud_only_paths",
     "coerce_enrollment",
     "collect_media",
     "connect_profile",

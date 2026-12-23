@@ -145,6 +145,7 @@ export const Copying: Story = {
   args: {
     run: {
       kind: "storage_sync",
+      verifyOnly: false,
       job: {
         id: "j",
         project_path: "/p",
@@ -199,7 +200,7 @@ export const ChangedSinceCopied: Story = {
 
 export const RecordingRoomOpen: Story = {
   args: { panel: storagePanel({ recording_open: true }) },
-  play: says("Copy after you stop the take."),
+  play: says("Copy after the take stops and guests leave the recording room."),
 };
 
 export const NoRecordings: Story = {

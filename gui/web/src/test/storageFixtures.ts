@@ -56,6 +56,7 @@ export function storagePanel({
     can_manage_keys: true,
     recording_open: false,
     job: null,
+    other_copy: null,
     ...rest,
   };
 }

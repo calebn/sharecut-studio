@@ -7,6 +7,10 @@ import { ApiError } from "../utils/apiError";
 export type ErrorContext = {
   bucket?: string | null;
   secretsFile?: string | null;
+  /** The other episode whose copy holds the copy slot. */
+  episode?: string | null;
+  /** The refusal is for a change of bucket, away from `bucket`. */
+  switching?: boolean;
 };
 
 export const GENERIC_FAILURE = "Couldn't finish that. Try again.";
@@ -20,7 +24,7 @@ type Line = string | ((context: ErrorContext) => string);
 
 const bucketName = ({ bucket }: ErrorContext) => bucket || "the bucket";
 const checkFailed: Line = (context) =>
-  `Couldn't use ${bucketName(context)}. Check the endpoint, bucket and key.`;
+  `Couldn't use ${bucketName(context)}. Check the endpoint, region, bucket and key.`;
 const RENDER_STARTED =
   "Stopped because a render started. The other files are still here.";
 const ANOTHER_COPY = "Another copy is running for this episode.";
@@ -32,6 +36,8 @@ export const STORAGE_ERROR_COPY: Readonly<Record<string, Line>> = {
   source_restoring: "Wait for the current job to finish.",
   source_released: GET_BACK_FAILED,
   storage_check_failed: checkFailed,
+  storage_copy_elsewhere: ({ episode }) =>
+    `A copy of ${episode || "another episode"} is running. Try again when it finishes.`,
   storage_hosted_unavailable: UNSUPPORTED_STORAGE,
   storage_job_running: "Wait for the current copy, or stop it.",
   storage_keys_local_only: KEYS_ELSEWHERE,
@@ -47,11 +53,14 @@ export const STORAGE_ERROR_COPY: Readonly<Record<string, Line>> = {
   storage_profile_unknown: "That bucket isn't connected on this computer.",
   storage_profiles_unreadable:
     "ShareCut can't read the list of buckets on this computer.",
-  storage_recording_open: "Copy after you stop the take.",
+  storage_recording_open:
+    "Copy after the take stops and guests leave the recording room.",
   storage_release_render_busy: RENDER_STARTED,
   storage_release_restoring: "Originals are being fetched. Try again shortly.",
-  storage_released_sources:
-    "Some episodes have originals only in this bucket. Get them back first.",
+  storage_released_sources: (context) =>
+    context.switching
+      ? `Some originals are only in ${bucketName(context)}. Connect it under that name and get them back first.`
+      : "Some episodes have originals only in this bucket. Get them back first.",
   storage_secrets_not_private: ({ secretsFile }) =>
     `Other users on this computer can read your bucket keys, so ShareCut won't use them. Make ${secretsFile || "the key file"} private, then check again.`,
   storage_sync_running: ANOTHER_COPY,
