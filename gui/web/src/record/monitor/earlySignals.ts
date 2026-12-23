@@ -10,7 +10,8 @@ export class EarlySignals {
   }
 
   hold(msg: RecordSignal): void {
-    const queue = this.held.get(msg.from) ?? [];
+    const fresh = msg.description?.type === "offer";
+    const queue = fresh ? [] : (this.held.get(msg.from) ?? []);
     queue.push(msg);
     while (queue.length > this.maxPerPeer) queue.shift();
     this.held.set(msg.from, queue);

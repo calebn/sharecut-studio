@@ -1154,11 +1154,22 @@ Recorded peers attach the local send track **before** the first offer
 Inbound `Signal` frames are queued per `(from, to)` pair (up to 64, dropping
 oldest ICE candidates first) and replayed once if they arrive before the mesh
 subscribes. The mesh also holds a signal from a peer its roster does not list
-yet, and applies it when that peer opens. A signal's `connected_wall_ms` names
+yet, and applies it when that peer opens; a newer held offer replaces what was
+held before it. A signal's `connected_wall_ms` names
 the recipient's connection as the sender saw it: the recipient drops one older
-than its own. A recorded peer adds no transceiver of its own; when a peer's
-offer created the audio transceiver first, the mic goes on it and it turns to
-send. Each remote stream is also held by a muted, playing media element
+than its own. Only the impolite side of a pair (the lower id) makes its first
+offer, with or without a mic; the polite side offers only once it has applied a
+remote description, for a later mic or camera. Chromium stops gathering ICE
+candidates for good on a connection that rolls back its first offer before the
+browser's permission check returns, and an ICE restart does not bring it back.
+The impolite side adds the audio transceiver to its first offer when it has no
+mic (a producer's is receive only); on the other side the mic goes on the
+transceiver the offer created and turns it to send. A description with a new
+DTLS fingerprint means the peer replaced its connection, so the mesh replaces
+its own. A pair that is still not connected is rebuilt by the impolite side, and
+an offer still unanswered on a connected pair is sent again, after 8 s, 16 s,
+then every 30 s (`record/monitor/pairRecovery.ts`). Each remote stream is also held by a muted,
+playing media element
 (`record/monitor/remoteSink.ts`), because Chromium pulls no audio from a remote
 stream that only Web Audio reads; the mix-minus graph alone reaches the
 speakers. `e2e/record-live-audio.spec.ts` checks that audio arrives both ways

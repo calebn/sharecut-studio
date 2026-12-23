@@ -9,8 +9,10 @@ import {
 } from "../../utils/icePolicy";
 import type { RecordRole } from "../types";
 import { EarlySignals } from "./earlySignals";
+import { watchIceTransports } from "./iceTransports";
 import * as video from "./meshVideo";
 import { type EventListenerTarget, watchNetworkChange } from "./networkChange";
+import { isFromReplacedPc, isPairUp, PairWatch } from "./pairRecovery";
 import type { RecordSignal, SignalPayload } from "./signalBus";
 
 export { DEFAULT_ICE_SERVERS, type MeshIceDiagnostics, type PeerCandidatePath };
@@ -35,19 +37,6 @@ export type IceRestartReason =
   | "ice-state"
   | "network-change"
   | "manual";
-
-type TransportCarrier = {
-  transport?: { iceTransport?: EventListenerTarget | null } | null;
-};
-
-type PeerWithTransports = RTCPeerConnection & {
-  sctp?: TransportCarrier | null;
-  getTransceivers?: () => Array<{
-    sender?: TransportCarrier | null;
-    receiver?: TransportCarrier | null;
-  }>;
-  getReceivers?: () => TransportCarrier[];
-};
 
 export type RecordMeshOpts = {
   localId: string;
@@ -116,6 +105,7 @@ export class RecordMesh {
   private readonly paths = new Map<string, PeerCandidatePath>();
   private restartCount = 0;
   private readonly unwatchNetwork: () => void;
+  private readonly watch = new PairWatch((id) => this.recoverPair(id));
   private closed = false;
 
   constructor(opts: RecordMeshOpts) {
@@ -197,7 +187,7 @@ export class RecordMesh {
   ): Promise<boolean> {
     if (this.closed || this.restarting.has(peerId)) return false;
     const slot = this.peers.get(peerId);
-    if (!slot || slot.dead) return false;
+    if (!slot || slot.dead || !this.mayOffer(slot)) return false;
     this.restarting.add(peerId);
     try {
       await this.maybeRefreshIceServers();
@@ -320,6 +310,10 @@ export class RecordMesh {
       return Promise.resolve();
     }
     let slot = this.peers.get(msg.from);
+    if (slot && msg.description && isFromReplacedPc(slot.pc, msg.description)) {
+      slot = this.rebuildPeer(msg.from);
+      if (msg.description.type === "answer") return Promise.resolve();
+    }
     if (!slot) {
       if (!this.wanted.has(msg.from)) {
         this.early.hold(msg);
@@ -429,23 +423,29 @@ export class RecordMesh {
 
   private bindIceTransports(slot: PeerSlot): void {
     if (this.closed || slot.dead) return;
-    const pc = slot.pc as PeerWithTransports;
-    const carriers: Array<TransportCarrier | null | undefined> = [
-      pc.sctp,
-      ...((pc.getSenders?.() ?? []) as TransportCarrier[]),
-      ...(pc.getReceivers?.() ?? []),
-      ...(pc.getTransceivers?.() ?? []).flatMap((t) => [t.sender, t.receiver]),
-    ];
-    for (const carrier of carriers) {
-      const transport = carrier?.transport?.iceTransport;
-      if (transport?.addEventListener && !slot.iceTransports.has(transport)) {
-        transport.addEventListener(
-          "selectedcandidatepairchange",
-          slot.onPairChange,
-        );
-        slot.iceTransports.add(transport);
-      }
+    watchIceTransports(slot.pc, slot.iceTransports, slot.onPairChange);
+  }
+
+  private mayOffer(slot: PeerSlot): boolean {
+    return !slot.polite || Boolean(slot.pc.remoteDescription);
+  }
+
+  private rebuildPeer(peerId: string): PeerSlot {
+    this.closePeer(peerId);
+    return this.openPeer(peerId);
+  }
+
+  private recoverPair(peerId: string): void {
+    const slot = this.peers.get(peerId);
+    if (this.closed || !slot || slot.dead) return;
+    if (!slot.polite && !isPairUp(slot.pc)) {
+      this.rebuildPeer(peerId);
+      return;
     }
+    if (slot.pc.signalingState === "have-local-offer") {
+      this.sendLocalDescription(peerId, slot);
+    }
+    this.watch.note(peerId, slot.pc);
   }
 
   private scheduleRelayProbe(peerId: string, slot: PeerSlot): void {
@@ -540,8 +540,14 @@ export class RecordMesh {
     pc.onnegotiationneeded = () => {
       void this.attachAndMaybeOffer(peerId, slot);
     };
+    const noteProgress = () => {
+      if (!this.closed && !slot.dead) this.watch.note(peerId, pc);
+    };
+    pc.onconnectionstatechange = noteProgress;
+    pc.onsignalingstatechange = noteProgress;
     pc.oniceconnectionstatechange = () => {
       if (this.closed || slot.dead) return;
+      noteProgress();
       const state = pc.iceConnectionState;
       if (state === "connected" || state === "completed") {
         this.bindIceTransports(slot);
@@ -556,6 +562,7 @@ export class RecordMesh {
       void this.attachAndMaybeOffer(peerId, slot);
     }
     this.bindIceTransports(slot);
+    this.watch.arm(peerId);
     return slot;
   }
 
@@ -615,8 +622,10 @@ export class RecordMesh {
     return Boolean(this.localStream?.getAudioTracks()[0]);
   }
 
-  private shouldOffer(): boolean {
-    return !this.closed && (this.role === "producer" || this.hasSendTrack());
+  private shouldOffer(slot: PeerSlot): boolean {
+    if (this.closed || !this.mayOffer(slot)) return false;
+    if (!slot.pc.remoteDescription) return true;
+    return this.role === "producer" || this.hasSendTrack();
   }
 
   private async attachAndMaybeOffer(
@@ -635,7 +644,7 @@ export class RecordMesh {
       if (
         this.closed ||
         slot.dead ||
-        !this.shouldOffer() ||
+        !this.shouldOffer(slot) ||
         slot.pc.signalingState !== "stable"
       ) {
         return;
@@ -648,6 +657,7 @@ export class RecordMesh {
           return;
         }
       }
+      if (!alreadyNegotiated) this.ensureAudioLine(slot);
       const offer = await slot.pc.createOffer();
       await slot.pc.setLocalDescription(offer);
       if (this.sendLocalDescription(peerId, slot)) video.noteVideoOffered(slot);
@@ -658,6 +668,11 @@ export class RecordMesh {
     }
   }
 
+  private ensureAudioLine(slot: PeerSlot): void {
+    if (this.role === "producer" || video.audioSender(slot)) return;
+    slot.pc.addTransceiver("audio", { direction: "sendrecv" });
+  }
+
   private async applySignal(slot: PeerSlot, msg: RecordSignal): Promise<void> {
     if (this.closed || slot.dead) return;
     if (msg.description) {
@@ -666,6 +681,12 @@ export class RecordMesh {
         (slot.makingOffer || slot.pc.signalingState !== "stable");
       slot.ignoreOffer = !slot.polite && offerCollision;
       if (slot.ignoreOffer) return;
+      if (
+        msg.description.type === "answer" &&
+        slot.pc.signalingState !== "have-local-offer"
+      ) {
+        return;
+      }
       if (
         msg.description.type === "offer" &&
         shouldRefreshIceServers(this.iceExpiresAtMs, this.now())
@@ -747,6 +768,8 @@ export class RecordMesh {
       this.gens.delete(peerId);
       this.early.drop(peerId);
     }
+    if (this.wanted.has(peerId)) this.watch.stop(peerId);
+    else this.watch.forget(peerId);
     this.restarting.delete(peerId);
     this.paths.delete(peerId);
     const slot = this.peers.get(peerId);
@@ -768,6 +791,8 @@ export class RecordMesh {
     slot.pc.ontrack = null;
     slot.pc.onnegotiationneeded = null;
     slot.pc.oniceconnectionstatechange = null;
+    slot.pc.onconnectionstatechange = null;
+    slot.pc.onsignalingstatechange = null;
     slot.pc.close();
     if (video.dropRemoteVideo(slot)) this.onRemoteVideo?.(peerId, null);
     this.onRemoteGone(peerId);
