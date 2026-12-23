@@ -647,6 +647,29 @@ The **Sort** choice in the Queue header's **⋯** menu switches between **By kin
 
 A group's **Cut all N** hides the group at once, so the host owns the running state: the Queue shows "Cutting N…" in its place until the request ends. The host reports no count for this command, so the row is indeterminate (elapsed time after 2 s, no percent), and the decision ends with one Undo for the whole group. Risky cuts join the group; unsure words, blocked cuts and Keep or Lower items stay out, and a cut the server holds at approve time (another speaker talking over it, or an audio check) returns to the queue as held ([daw-editing.md § Tighten review](daw-editing.md#tighten-review)).
 
+## Storage sheet (originals in your own bucket)
+
+**Settings** > **Storage** (the first row, host with an episode open) and the `storage.open` command open the Storage sheet (`gui/web/src/projectStorage/`): a side sheet on desktop and tablet, a full-height bottom sheet on the phone. Guests, record links and Home render nothing and send no request.
+
+- **Where originals are kept:** **On this computer** or **On this computer and in your bucket**. Switching back is refused while originals are only in the bucket; copies already there stay there.
+- **Copies:** what is copied and what is left, **Copy now**, **Check copies** (verifies without uploading) and **Stop**. A copy runs in its own job slot (`storage_sync`), beside a render or a video export. A record room with a take under way stops it. Closing the sheet leaves a progress toast that follows that job.
+- **Space on this computer:** shown only when originals are missing from disk, with **Get originals back**.
+- **Your buckets:** **Connect a bucket**, **Check connection**, **Replace key** and **Remove**. Connecting writes, reads and deletes a test object before anything is saved.
+
+The key is typed into the form, sent once, and never returned, logged or kept in browser storage. Saving, replacing and removing a bucket work only from a browser on the computer that runs ShareCut (403 `storage_keys_local_only` otherwise). Error lines are picked by code (`projectStorage/storageCopy.ts`), never the service's message.
+
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /api/project/storage?path=` | Mode, per-state file counts and bytes, free disk space, buckets (without keys) and the running storage job |
+| `POST /api/project/storage/mode` | `{path, mode: local \| hybrid, byo_profile}`; 409 `storage_job_running` while a storage job is live |
+| `POST /api/project/storage/copy` | `{path, verify_only}`; 202 with the `storage_sync` job id |
+| `POST /api/project/storage/fetch` | `{path}`; 202 with the `storage_restore` job id that brings every original back; 409 `job_running` |
+| `POST /api/storage/buckets` | Connect a bucket or replace its key. Loopback peers only, `no-store` |
+| `DELETE /api/storage/buckets/{name}` | Remove one; refused while an episode's originals are only there, naming the episodes. Loopback peers only |
+| `POST /api/storage/buckets/{name}/check` | `{reachable}` |
+
+All are host-only (`require_host`).
+
 ## Deliver stage
 
 The Deliver stage (`stages/deliver/`, bound by `stage/hosts/DeliverStage.tsx`) has two layouts (`useDeliverPageMode`): wide rail + bench (`DeliverWide.tsx`) when space allows, and list-to-page (`DeliverListToPage.tsx`) on phones (`layout === "phone"`), narrow containers (`@container dv-stage` `< 50rem`, including desktop windows narrowed or zoomed to 200% text), and short frames (`data-frame-short`):
