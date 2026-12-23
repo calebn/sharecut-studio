@@ -637,8 +637,11 @@ button.sys-queue-row--decided {
   position: relative;
   flex: 1;
   background: var(--color-bg-raised);
-  touch-action: none;
   transform: translate(var(--swipe-x, 0), var(--swipe-y, 0));
+}
+
+.sys-decision[data-layout="phone"] .sys-decision-body[data-swipes] {
+  touch-action: none;
 }
 
 .sys-decision[data-layout="phone"] .sys-decision-excerpt {

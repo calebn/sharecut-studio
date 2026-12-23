@@ -19,6 +19,7 @@ import { Skeleton } from "../system/Skeleton";
 import { StatusRow } from "../system/StatusRow";
 import { SystemIcon } from "../system/SystemIcon";
 import { hasCutsSaved, type TimeRange } from "../system/seconds";
+import { useCardFromTop } from "../system/useCardFromTop";
 import { Button } from "../ui";
 import {
   BUSY_REASON,
@@ -384,6 +385,7 @@ export function ReviewStage({
   useLayoutEffect(() => {
     hearRef.current = hear;
   });
+  useCardFromTop(root, phone, selected?.id);
   useLayoutEffect(() => {
     if (guest) return;
     reviewHear.publish({ canHear, hear: (side) => hearRef.current(side) });

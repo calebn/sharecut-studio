@@ -1592,6 +1592,35 @@ describe("ReviewStage host seams", () => {
     expect(screen.queryByRole("button", { name: "Cut anyway" })).toBeNull();
   });
 
+  it("opens the next card on a phone at its top, whatever the last one was scrolled to", () => {
+    const at = (id: string) => (
+      <div data-testid="pane" style={{ overflowY: "auto" }}>
+        <ReviewStage
+          {...stageProps(QUEUE_ITEMS)}
+          selectedId={id}
+          layout="phone"
+        />
+      </div>
+    );
+    const view = render(at("f1"));
+    const pane = screen.getByTestId("pane");
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: Element) {
+        const y = this.matches(".sys-decision") ? 68 - pane.scrollTop : 0;
+        return new DOMRect(0, y, 390, 500);
+      },
+    );
+    pane.scrollTop = 40;
+    view.rerender(at("p2"));
+    expect(pane.scrollTop).toBe(40);
+    pane.scrollTop = 200;
+    view.rerender(at("p2"));
+    expect(pane.scrollTop).toBe(200);
+    view.rerender(at("f1"));
+    expect(pane.scrollTop).toBe(68);
+    vi.restoreAllMocks();
+  });
+
   it("shows the item's own reason on a blocked item", () => {
     const items: ReviewItem[] = QUEUE_WITHOUT_CHECKS.map((i) =>
       i.id === "f1" ? { ...i, blocked: true } : i,
