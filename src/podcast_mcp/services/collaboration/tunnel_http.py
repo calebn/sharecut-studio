@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any, NamedTuple
+from collections.abc import AsyncIterator, Mapping
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER, VIDEO_SPENT_HEADER
-from podcast_mcp.util.relay_protocol.protocol import VideoBudget
+from podcast_mcp.util.relay_protocol.protocol import ENCODED_OK, VideoBudget
+
+if TYPE_CHECKING:
+    import httpx
 
 _HOP_BY_HOP = frozenset(
     {
@@ -66,10 +69,51 @@ def relayed_headers(headers: Mapping[str, str], *, video_spent: bool) -> Mapping
     return kept
 
 
+def _accepted_encodings(accept_encoding: str) -> set[str]:
+    """The codings an ``Accept-Encoding`` header names and does not refuse with ``q=0``."""
+    accepted = set()
+    for item in accept_encoding.lower().split(","):
+        coding, _, params = item.partition(";")
+        name, _, weight = params.partition("=")
+        try:
+            refused = name.strip() == "q" and float(weight) == 0
+        except ValueError:
+            refused = True
+        if not refused:
+            accepted.add(coding.strip())
+    return accepted
+
+
+def passes_encoded(
+    request: Mapping[str, Any], status: int, response_headers: Mapping[str, str]
+) -> bool:
+    """Whether the guest gets this compressed body as the local app sent it.
+
+    Both the relay and the guest must take it. The local HTTP client asks for gzip of its
+    own accord when the guest names no coding, so what came back proves nothing. A range
+    counts unpacked bytes, so it is unpacked.
+    """
+    coding = response_headers.get("content-encoding", "").strip().lower()
+    accept = next(
+        (v for k, v in request.get("headers", {}).items() if k.lower() == "accept-encoding"),
+        "",
+    )
+    return (
+        bool(coding)
+        and request.get(ENCODED_OK) is True
+        and status == 200
+        and "content-range" not in response_headers
+        and coding in _accepted_encodings(accept)
+    )
+
+
 def stream_headers_for_delivery(
-    headers: dict[str, str], status: int, method: str
+    headers: dict[str, str], status: int, method: str, *, encoded: bool = False
 ) -> Mapping[str, str]:
-    """Keep length only when it describes the decoded bytes being streamed."""
+    """Keep length only when it describes the decoded bytes being streamed.
+
+    ``encoded`` keeps the coding, for a body that goes out as it came.
+    """
     known_length = (
         headers.get("content-encoding", "").lower() in ("", "identity")
         and status == 200
@@ -78,5 +122,17 @@ def stream_headers_for_delivery(
     return {
         key: value
         for key, value in headers.items()
-        if key.lower() != "content-encoding" and (key.lower() != "content-length" or known_length)
+        if (encoded or key.lower() != "content-encoding")
+        and (key.lower() != "content-length" or known_length)
     }
+
+
+def body_pieces(
+    resp: httpx.Response, content_type: str, size: int, *, encoded: bool
+) -> AsyncIterator[bytes]:
+    """The body in pieces for the tunnel; an event stream in the pieces it was sent in."""
+    if encoded:
+        return resp.aiter_raw(size)
+    if "text/event-stream" in content_type:
+        return resp.aiter_bytes()
+    return resp.aiter_bytes(size)

@@ -1171,10 +1171,13 @@ the share path when the document URL has no trailing slash.
 
 Tunnel and relay stream large responses (e.g. fallback review MP3 / ShareCut Studio WAV) as
 chunked ``http_response`` frames with ``eof`` so WebSocket keepalive stays healthy.
-The tunnel strips ``Content-Encoding`` / ``Content-Length`` on streamed bodies after
-httpx decompresses them — keeping a compressed length with a decoded body resets
-HTTP/2 at Caddy. Share HTML is rewritten for `/assets` and re-lengthened without
-``Content-Encoding``.
+A compressed body goes to the guest as the app sent it, so scripts and project data cost
+the relay's quota and the guest's download about 30% of their plain size (#6513). That
+needs a relay that marks its ``http`` frame ``encoded_ok`` and a guest whose
+``Accept-Encoding`` names the coding. Otherwise, and for a range or any
+status but 200, httpx decompresses the body and the tunnel strips ``Content-Encoding`` / ``Content-Length``: a compressed length
+with a decoded body resets HTTP/2 at Caddy. Share HTML is rewritten for `/assets` and
+re-lengthened without ``Content-Encoding``.
 
 ---
 
