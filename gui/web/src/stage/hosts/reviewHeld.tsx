@@ -125,6 +125,7 @@ export function withDebleed(
             title={title}
             job={live}
             stopLabel="Stop"
+            startingCopy=""
             cancellingCopy="Stopping. Bleed removal may need to finish its current step."
             onCancelFailed={(message) =>
               useDawStore.getState().announceStatus(message, { tone: "error" })
