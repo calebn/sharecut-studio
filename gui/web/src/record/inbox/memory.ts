@@ -1,10 +1,9 @@
 /**
- * What one page remembers between passes: each item's next try, what it is
- * waiting out, and since when the broker has been silent. Nothing here is
- * durable.
+ * What one page remembers between passes: each item's next try, and since when
+ * the broker has been silent. What the broker said is in the records, not here.
+ * Nothing here is durable.
  */
 
-import { REASON_CLASS, type Refused } from "./policy";
 import type { ItemStatus, SendingStatus, Unusable } from "./records";
 import {
   type Clock,
@@ -27,8 +26,6 @@ export type ItemMemory = {
   pollStep: number;
   /** Stored parts seen last, so progress resets the backoff. */
   landed: number;
-  replay: boolean;
-  refused: Refused | null;
   silentSince: number | null;
   putFailingSince: number | null;
   parts: Set<number>;
@@ -66,8 +63,6 @@ export function createMemory(clock: Clock, jitter: () => number) {
         stalls: 0,
         pollStep: 0,
         landed: 0,
-        replay: false,
-        refused: null,
         silentSince: null,
         putFailingSince: null,
         parts: new Set(),
@@ -111,9 +106,8 @@ export function createMemory(clock: Clock, jitter: () => number) {
 
     /**
      * A new sender knows what the last one stored: since when the broker has
-     * been silent, what it refused and which files cannot be sent. A reload
-     * makes none of it untrue, and the next answer replaces it. A temporary
-     * refusal is only a retry, so it is not kept.
+     * been silent and which files cannot be sent. A reload makes none of it
+     * untrue, and the next answer replaces it.
      */
     adopt(status: SendingStatus | null): void {
       if (!status) return;
@@ -126,11 +120,6 @@ export function createMemory(clock: Clock, jitter: () => number) {
         found.silentSince = fact.silentSince ?? null;
         found.putFailingSince = fact.putFailingSince ?? null;
         found.parts = new Set(fact.parts);
-        const reason = fact.refused && REASON_CLASS[fact.refused.reason];
-        if (reason !== "paused" && reason !== "stuck") continue;
-        found.refused = fact.refused ?? null;
-        /* The intent asks about it again. */
-        found.replay = reason === "paused";
       }
     },
 
@@ -164,7 +153,6 @@ export function createMemory(clock: Clock, jitter: () => number) {
           ...(found.putFailingSince === null
             ? {}
             : { putFailingSince: found.putFailingSince }),
-          ...(found.refused ? { refused: found.refused } : {}),
           ...(found.parts.size
             ? { parts: [...found.parts].sort((a, b) => a - b) }
             : {}),

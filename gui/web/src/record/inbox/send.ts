@@ -7,9 +7,9 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { holdKeeperReclaim } from "../keeper/reclaim";
 import type { ByteSink } from "../keeper/store";
 import type { Auth, InboxBroker, Reply, Target } from "./broker";
-import type { Refused } from "./policy";
+import { REASON_CLASS, type Refused } from "./policy";
 import type { Attempt } from "./records";
-import { pastUploading } from "./reduce";
+import { type Call, pastUploading } from "./reduce";
 import {
   type Sealed,
   SourceChangedError,
@@ -32,6 +32,7 @@ export type SendDeps = {
   commit: <T>(
     headerHash: string,
     reply: Answered<T>,
+    call: Call,
   ) => Promise<Attempt | "lost">;
   sourceChanged: (headerHash: string) => Promise<unknown>;
   /** A part is in the bucket. */
@@ -60,13 +61,17 @@ export async function driveAttempt(
   auth: Auth,
   headerHash: string,
   signal: AbortSignal,
-  replayIntent: boolean,
 ): Promise<SendResult> {
   const first = await deps.get(headerHash);
   if (first === "lost" || first.ended) return { kind: "idle" };
   let attempt: Attempt = first;
   const { frozen, sealing } = attempt;
   if (!sealing) return { kind: "idle" };
+  /* The intent asks again about a pause. */
+  const paused =
+    first.refused && REASON_CLASS[first.refused.reason] === "paused";
+  /** The run was refused, so calls still out are older news. */
+  let refusedOnce = false;
 
   const check = (): void => {
     if (signal.aborted || !deps.leading()) throw new Stop({ kind: "held" });
@@ -82,14 +87,19 @@ export async function driveAttempt(
     return next;
   };
 
-  async function take<T>(reply: Reply<T>): Promise<Answered<T>> {
+  async function take<T>(
+    reply: Reply<T>,
+    call: Call = "upload",
+  ): Promise<Answered<T>> {
     if (reply.kind === "unreachable") {
       throw new Stop({
         kind: "unreachable",
         retryAfterMs: reply.retryAfterMs,
       });
     }
-    attempt = open(await deps.commit(headerHash, reply));
+    const known = refusedOnce ? "overtaken" : call;
+    if (call === "upload" && reply.kind === "refused") refusedOnce = true;
+    attempt = open(await deps.commit(headerHash, reply, known));
     check();
     return reply;
   }
@@ -199,8 +209,9 @@ export async function driveAttempt(
     const [status] = await deps.broker.status(auth, [frozen.header], signal);
     let answer = await take(
       status ?? { kind: "unreachable", retryAfterMs: null },
+      "status",
     );
-    if (answer.snapshot.state === null || replayIntent) {
+    if (answer.snapshot.state === null || paused) {
       check();
       if (deps.hostReachable()) return { kind: "held" };
       answer = await take(

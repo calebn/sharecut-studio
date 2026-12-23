@@ -13,7 +13,7 @@ import type { InboxDeps } from "./ports";
 import { prepareAttempt, segmentKeyFor, UnusableSourceError } from "./prepare";
 import type { PageFact } from "./presence";
 import type { Attempt, LinkRecord } from "./records";
-import { stateRank } from "./reduce";
+import { type Call, stateRank } from "./reduce";
 import { releaseSaved } from "./release";
 import { isDue } from "./schedule";
 import { type Answered, driveAttempt, type SendResult } from "./send";
@@ -63,22 +63,8 @@ export function createEffects(context: EffectContext) {
   const { clock, store } = deps;
   const tracker = createKeeperReclaimTracker();
 
-  /** A status that would grant is newer than any pause this page still holds. */
-  const lift = (mine: ItemMemory, reply: Reply<unknown>): void => {
-    if (reply.kind !== "ok" || reply.snapshot.next.kind !== "grant") return;
-    const { refused } = mine;
-    if (refused && REASON_CLASS[refused.reason] === "paused") {
-      mine.refused = null;
-    }
-  };
-
   /** Notes, for one item, whether each call was answered. */
   const noting = (mine: ItemMemory): InboxBroker => {
-    /* A granted replay or presign: what refused this upload before is over. */
-    function granted<T>(reply: Reply<T>): Reply<T> {
-      if (reply.kind === "ok") mine.refused = null;
-      return note(reply);
-    }
     function note<T>(reply: Reply<T>): Reply<T> {
       memory.heard([reply]);
       if (reply.kind !== "unreachable") mine.silentSince = null;
@@ -86,15 +72,11 @@ export function createEffects(context: EffectContext) {
       return reply;
     }
     return {
-      intent: async (...args) => granted(await deps.broker.intent(...args)),
-      presign: async (...args) => granted(await deps.broker.presign(...args)),
+      intent: async (...args) => note(await deps.broker.intent(...args)),
+      presign: async (...args) => note(await deps.broker.presign(...args)),
       complete: async (...args) => note(await deps.broker.complete(...args)),
       withdraw: async (...args) => note(await deps.broker.withdraw(...args)),
-      status: async (...args) =>
-        (await deps.broker.status(...args)).map((reply) => {
-          lift(mine, reply);
-          return note(reply);
-        }),
+      status: async (...args) => (await deps.broker.status(...args)).map(note),
       put: async (...args) => {
         const result = await deps.broker.put(...args);
         if (result === "failed") mine.putFailingSince ??= clock.now();
@@ -108,10 +90,12 @@ export function createEffects(context: EffectContext) {
     link: LinkRecord,
     headerHash: string,
     reply: Answered<T>,
+    call: Call,
   ): Promise<Attempt | "lost"> => {
     const next = await store.commit(headerHash, {
       type: "reply",
       reply,
+      call,
       linkSecret: link.linkSecret,
       atMs: clock.now(),
     });
@@ -142,8 +126,6 @@ export function createEffects(context: EffectContext) {
       );
       return;
     }
-    mine.refused = null;
-    mine.replay = false;
     if (result.kind === "backoff" || result.kind === "missing") {
       mine.retryAt = memory.later("temporary", mine.step++);
     }
@@ -154,8 +136,6 @@ export function createEffects(context: EffectContext) {
     if (result.kind !== "refused") return;
     const reason = REASON_CLASS[result.refused.reason];
     if (reason === "ended") return;
-    mine.refused = result.refused;
-    mine.replay = reason === "paused";
     mine.stuck = reason === "stuck";
     if (reason === "paused") {
       mine.retryAt = memory.later(reason, mine.pausedStep++);
@@ -179,7 +159,8 @@ export function createEffects(context: EffectContext) {
         hostReachable: () => context.page("hostReachable"),
         leading: context.leading,
         get: (headerHash) => store.get(headerHash),
-        commit: (headerHash, reply) => commit(effect.link, headerHash, reply),
+        commit: (headerHash, reply, call) =>
+          commit(effect.link, headerHash, reply, call),
         sourceChanged: async (headerHash) => {
           await store.commit(headerHash, {
             type: "source_changed",
@@ -195,7 +176,6 @@ export function createEffects(context: EffectContext) {
       authFor(effect.link),
       hash,
       signal,
-      mine.replay,
     );
     await settleUpload(hash, mine, result);
     return result.kind === "held";
@@ -232,9 +212,10 @@ export function createEffects(context: EffectContext) {
       }
       mine.silentSince = null;
       mine.step = 0;
-      lift(mine, reply);
       const before = attempt.last?.state?.kind;
-      const next = await commit(link, attempt.headerHash, reply);
+      const next = await commit(link, attempt.headerHash, reply, "status");
+      /* Whatever only Try now could help with is over. */
+      if (next !== "lost" && !next.refused) mine.stuck = false;
       if (next !== "lost" && next.last?.state?.kind !== before) {
         mine.pollStep = 0;
       }
@@ -364,7 +345,6 @@ export function createEffects(context: EffectContext) {
   const discard = async (
     effect: Effect & { kind: "discard" },
   ): Promise<void> => {
-    memory.item(effect.item).refused = null;
     await store.commit(effect.attempt.headerHash, {
       type: effect.replaced ? "source_changed" : "source_gone",
       atMs: clock.now(),

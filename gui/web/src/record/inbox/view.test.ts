@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { savedMacFor } from "./keys";
-import { createMemory } from "./memory";
 import {
   REASON_CLASS,
   REFUSAL_REASONS,
@@ -18,8 +17,8 @@ import {
   HINT_UNREACHABLE,
   HINT_UNREACHABLE_KEEP,
 } from "./receipt";
-import type { Attempt, ItemStatus, LinkRecord, Withdrawal } from "./records";
-import { reduce } from "./reduce";
+import type { Attempt, LinkRecord, Withdrawal } from "./records";
+import { type ReplyEvent, reduce } from "./reduce";
 import type { FileFact, FileProbe } from "./source";
 import { blockedItems, type InboxItem, itemsOf, type ViewWorld } from "./view";
 
@@ -62,22 +61,25 @@ type Record = {
   next?: Refused;
   ended?: Attempt["ended"];
   proven?: boolean;
-  item?: ItemStatus;
+  refused?: Refused;
 };
 
 const RECORDS: { readonly [name: string]: Record | null } = {
   none: null,
   unreserved: { state: null },
-  unreserved_expired: { state: null, next: refused("expired") },
+  unreserved_expired: {
+    state: null,
+    next: refused("expired"),
+    refused: refused("expired"),
+  },
   unreserved_removed: { state: null, next: refused("revoked", "removed") },
   uploading: { state: uploading },
   paused_expired: {
     state: uploading,
     next: refused("expired"),
-    item: { refused: refused("expired") },
+    refused: refused("expired"),
   },
-  paused_reloaded: { state: uploading, next: refused("expired") },
-  stuck: { state: uploading, item: { refused: refused("part_invalid") } },
+  stuck: { state: uploading, refused: refused("part_invalid") },
   ended_closed: { state: uploading, ended: refused("attempt_closed") },
   ended_conflict: { state: uploading, ended: refused("part_conflict") },
   source_changed: { state: uploading, ended: "source_changed" },
@@ -127,6 +129,7 @@ function attemptOf(record: Record): Attempt {
         ? null
         : { attempt: "h", state: record.state, next: record.next ?? GRANT },
     ended: record.ended ?? null,
+    refused: record.refused ?? null,
     proven: record.proven ?? false,
     terminalAtMs: null,
   };
@@ -200,7 +203,7 @@ function worldOf(c: Case): ViewWorld {
     status: {
       silentSince: c.net === "silent" ? NOW - 60_000 : null,
       answeredAtMs: NOW - 120_000,
-      items: record?.item ? { h: record.item } : {},
+      items: {},
       unusable: c.unusable
         ? {
             [PATH]: {
@@ -244,7 +247,7 @@ function broken(c: Case, rows: InboxItem[]): string[] {
   const out: string[] = [];
   const withdrawn = c.withdrawal !== "none";
   const blocking =
-    record?.item?.refused ?? (c.record.endsWith("expired") && record?.next);
+    record?.refused ?? (c.record.endsWith("expired") && record?.next);
   if (!record && !onDisk(c.probe) && rows.length) out.push("row for no file");
   if (withdrawn && onDisk(c.probe) && !rows.length) out.push("vanished");
   /* A new recording reads for itself, beside the audio it replaced. */
@@ -348,7 +351,12 @@ const ENDINGS: { readonly [name: string]: ReceiptPhase } = {
   part_conflict: "free_path",
 };
 /** Lasting refusals that a fresh header's answer also means for one reserved. */
-const ALSO_RESERVED = ["expired", "no_entitlement", "out_of_scope"];
+const ALSO_RESERVED = [
+  "expired",
+  "no_entitlement",
+  "out_of_scope",
+  "unknown_suite",
+];
 
 const STATES: { readonly [name: string]: WireState | null } = {
   unreserved: null,
@@ -371,41 +379,28 @@ const PAST: { readonly [name: string]: ReceiptPhase } = {
  */
 const ARRIVALS = ["named", "refusal", "after_pause"] as const;
 
-type Stored = { attempt: Attempt; item: ItemStatus };
-
-/** What the reducer and the sending tab keep of the answer. */
+/** What the reducer keeps of the answer. */
 function store(
   state: WireState | null,
   answer: Refused,
   arrival: (typeof ARRIVALS)[number],
-): Stored {
-  const reply =
-    arrival === "refusal"
-      ? { kind: "refused" as const, refused: answer }
-      : { kind: "ok" as const };
-  const attempt = reduce(attemptOf({ state: null }), {
-    type: "reply",
-    reply: { ...reply, snapshot: { attempt: "h", state, next: answer } },
-    linkSecret: LINK.linkSecret,
-    atMs: NOW,
-  });
+): Attempt {
+  const heard = (attempt: Attempt, next: Refused, refusal: boolean) =>
+    reduce(attempt, {
+      type: "reply",
+      reply: {
+        ...(refusal ? { kind: "refused", refused: next } : { kind: "ok" }),
+        snapshot: { attempt: "h", state, next },
+      },
+      call: refusal ? "upload" : "status",
+      linkSecret: LINK.linkSecret,
+      atMs: NOW,
+    } as ReplyEvent);
+  let attempt = attemptOf({ state: null });
   if (arrival === "after_pause") {
-    return { attempt, item: { refused: refused("capacity") } };
+    attempt = heard(attempt, refused("capacity"), true);
   }
-  const kept = arrival === "refusal" && REASON_CLASS[answer.reason] !== "ended";
-  return { attempt, item: kept ? { refused: answer } : {} };
-}
-
-/** What a new sending tab takes over from the last one. */
-function reloaded(item: ItemStatus): ItemStatus {
-  const memory = createMemory({ now: () => NOW } as never, () => 0);
-  memory.adopt({
-    silentSince: null,
-    answeredAtMs: null,
-    items: { h: item },
-    unusable: {},
-  });
-  return memory.status().items.h ?? {};
+  return heard(attempt, answer, arrival === "refusal");
 }
 
 type Promise_ = {
@@ -415,9 +410,11 @@ type Promise_ = {
   otherLink: boolean;
 };
 
-/** An earlier pause that nothing has lifted. */
-const paused = (state: string): ReceiptPhase =>
-  state === "uploading" ? "paused" : "free_path";
+/**
+ * After an upload was refused for capacity, what leaves it paused beside an
+ * answer that pauses any upload: the same again, and what no status can say.
+ */
+const STILL_PAUSED = ["capacity", "part_invalid", "presign_unavailable"];
 
 /** The one phase of the row, or null when the upload simply goes on. */
 function promised(c: Promise_): ReceiptPhase | null {
@@ -447,47 +444,49 @@ function promised(c: Promise_): ReceiptPhase | null {
       !["removed", "consent", "tombstone", "guest_withdrew"].includes(
         answer.revocation ?? "",
       );
-    if (!lifted) return ending;
-    return arrival === "after_pause" ? paused(state) : null;
+    return lifted ? null : ending;
   }
-  if (arrival === "after_pause") return paused(state);
+  if (
+    arrival === "after_pause" &&
+    state === "uploading" &&
+    STILL_PAUSED.includes(answer.reason)
+  ) {
+    return "paused";
+  }
   if (reason === "temporary") return null;
-  if (arrival === "named" && otherLink) {
-    /* The newer link takes over no upload the host's plan has stopped. */
-    const stays = state === "uploading" && answer.reason === "no_entitlement";
-    return stays ? "paused" : null;
+  /* The newer link takes over no upload the host's plan or a part has stopped. */
+  const taken = ["expired", "over_budget", "out_of_scope"];
+  if (otherLink && (state === "unreserved" || taken.includes(answer.reason))) {
+    return null;
   }
   if (state === "unreserved") return "free_path";
-  if (arrival === "named" && !ALSO_RESERVED.includes(answer.reason)) {
+  if (arrival !== "refusal" && !ALSO_RESERVED.includes(answer.reason)) {
     return null;
   }
   return "paused";
 }
 
 function answeredRows(c: Promise_) {
-  const { attempt, item } = store(STATES[c.state] ?? null, c.answer, c.arrival);
+  const attempt = store(STATES[c.state] ?? null, c.answer, c.arrival);
   const newer = { ...LINK, key: `${GUEST}/cap2/keys` };
   const seen: { where: string; row: InboxItem | undefined }[] = [];
-  for (const reload of [false, true])
-    for (const net of NETS) {
-      const base = worldOf({
-        hostReachable: false,
-        net,
-        probe: "present",
-        record: "uploading",
-        withdrawal: "none",
-        unusable: false,
-      });
-      const kept = reload ? reloaded(item) : item;
-      const [row] = itemsOf({
-        ...base,
-        attempts: [attempt],
-        links: c.otherLink ? [LINK, newer] : [LINK],
-        linkInForce: c.otherLink ? newer : LINK,
-        status: { ...base.status, items: { h: kept } },
-      });
-      seen.push({ where: `${net}${reload ? " reloaded" : ""}`, row });
-    }
+  for (const net of NETS) {
+    const base = worldOf({
+      hostReachable: false,
+      net,
+      probe: "present",
+      record: "uploading",
+      withdrawal: "none",
+      unusable: false,
+    });
+    const [row] = itemsOf({
+      ...base,
+      attempts: [attempt],
+      links: c.otherLink ? [LINK, newer] : [LINK],
+      linkInForce: c.otherLink ? newer : LINK,
+    });
+    seen.push({ where: net, row });
+  }
   return seen;
 }
 
@@ -516,7 +515,7 @@ describe("every stored answer against what its row promises", () => {
     expect(ended).toHaveLength(Object.keys(ENDINGS).length);
   });
 
-  it("reads the same heard, silent, offline and after a reload", () => {
+  it("reads the same heard, silent and offline", () => {
     const wrong: string[] = [];
     for (const c of promises()) {
       const phase = promised(c);
@@ -603,6 +602,7 @@ function twoEndings(
     attempt = reduce(attempt, {
       type: "reply",
       reply: { kind: "refused", refused: answer, snapshot: snapshot(answer) },
+      call: "upload",
       linkSecret: LINK.linkSecret,
       atMs: NOW,
     });
@@ -610,6 +610,7 @@ function twoEndings(
   attempt = reduce(attempt, {
     type: "reply",
     reply: { kind: "ok", snapshot: snapshot(answerOf(later)) },
+    call: "status",
     linkSecret: LINK.linkSecret,
     atMs: NOW,
   });

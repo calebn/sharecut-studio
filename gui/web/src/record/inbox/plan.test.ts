@@ -20,6 +20,7 @@ function attempt(changes: Partial<Attempt> = {}): Attempt {
     checksum: "",
     last: null,
     ended: null,
+    refused: null,
     proven: false,
     terminalAtMs: null,
     ...changes,

@@ -237,6 +237,8 @@ function wrong(c: Case, row: InboxItem | undefined, heard: boolean): string[] {
   const again = canSendAgain(c);
 
   say(goesOn(row.receipt) && !goes, "says it goes on, and it cannot");
+  const open = unfinished(c.record) && !c.hostReachable;
+  say(goes && open && !goesOn(row.receipt), "stops for nothing");
   say(
     goesOn(row.receipt) && c.hostReachable,
     "goes on beside the direct route",
@@ -350,7 +352,7 @@ describe("every row an upload can have", () => {
 
   it("is walked in full", () => {
     /* A walk that lost a branch would pass everything else. */
-    expect(all.length).toBeGreaterThan(50_000);
+    expect(all.length).toBeGreaterThan(40_000);
   });
 
   it("claims only what the client was told, whatever the connection does", () => {

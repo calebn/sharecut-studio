@@ -1,12 +1,13 @@
 /**
- * A refusal the sending page still holds, against a newer status answer, read
- * with the broker heard, silent, offline and after a reload.
+ * An upload that was refused, against a newer status answer, read with the
+ * broker heard, silent, offline and after a reload.
  */
 
 import { describe, expect, it } from "vitest";
+import { reservationFor } from "../../test/inbox/brokerRules";
 import { seedKeeper } from "../../test/inbox/keeperRig";
-import type { Rig } from "../../test/inbox/rig";
-import { item, setupRigs, started } from "../../test/inbox/scenarios";
+import { LINK, type Rig } from "../../test/inbox/rig";
+import { item, setupRigs, started, view } from "../../test/inbox/scenarios";
 import type { Reply } from "./broker";
 import {
   REASON_CLASS,
@@ -28,7 +29,7 @@ import {
 const rig = setupRigs();
 /** Past the longest silence a row keeps to itself. */
 const SILENT = 11_000;
-/** Past every backoff, so a held refusal has had its next run. */
+/** Past every backoff, so a refused upload has had its next run. */
 const LATER = 60 * 60_000;
 
 const WORDS: Partial<Record<RefusalReason, string>> = {
@@ -46,23 +47,38 @@ const ALSO_RESERVED: readonly RefusalReason[] = [
   "expired",
   "no_entitlement",
   "out_of_scope",
+  "unknown_suite",
 ];
 
 const REASONS = REFUSAL_REASONS.filter(
   (reason) => REASON_CLASS[reason] !== "ended",
 );
 const HELD = [null, ...REASONS];
-const LATEST = ["grant", ...REASONS] as const;
+/** Only a presign is refused for these: no status names one or takes it back. */
+const OF_A_PRESIGN: readonly RefusalReason[] = [
+  "part_invalid",
+  "presign_unavailable",
+];
+const LATEST = [
+  "grant",
+  ...REASONS.filter((reason) => !OF_A_PRESIGN.includes(reason)),
+] as const;
 type Held = (typeof HELD)[number];
 type Latest = (typeof LATEST)[number];
 
-/** The refusal the row must read, or null when the upload goes on. */
+/**
+ * The refusal the row must read, or null when the upload goes on. The broker
+ * keeps the room of what is reserved, so an answer that there is no room for
+ * more ends an earlier pause, unless that was for the same.
+ */
 function standing(held: Held, latest: Latest): RefusalReason | null {
   if (latest !== "grant" && ALSO_RESERVED.includes(latest)) return latest;
-  if (held === null) return null;
-  const kind = REASON_CLASS[held];
-  if (kind === "stuck") return held;
-  return kind === "paused" && latest !== "grant" ? held : null;
+  if (held === null || REASON_CLASS[held] === "temporary") return null;
+  if (OF_A_PRESIGN.includes(held)) return held;
+  if (latest === "entitlement_unavailable") {
+    return REASON_CLASS[held] === "stuck" ? held : null;
+  }
+  return latest === held ? held : null;
 }
 
 const refusal = (reason: RefusalReason): Refused => ({
@@ -132,9 +148,9 @@ async function readings(r: Rig, held: Held, latest: Latest) {
   return seen;
 }
 
-describe("a held refusal against a newer answer", () => {
+describe("a refused upload against a newer answer", () => {
   it.each(HELD)(
-    "reads the lasting refusal in force, held %s",
+    "reads the lasting refusal in force, refused %s",
     async (held) => {
       const wrong: string[] = [];
       for (const latest of LATEST) {
@@ -157,4 +173,65 @@ describe("a held refusal against a newer answer", () => {
     },
     30_000,
   );
+});
+
+/* The same with the broker's own rules, and no answer rewritten. */
+describe("a pause the host has lifted while the link has no room to spare", () => {
+  const paused = {
+    expired: HINT_RENEW_LINK,
+    no_entitlement: HINT_ASK_KEEP,
+  } as const;
+
+  it.each([
+    ["expired", "over_budget"],
+    ["expired", "capacity"],
+    ["no_entitlement", "over_budget"],
+    ["no_entitlement", "capacity"],
+  ] as const)("is over: %s, then %s for a new upload", async (held, room) => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    const { entitlement } = r.broker;
+    const presign = r.broker.presign.bind(r.broker);
+    r.broker.presign = silence;
+    const inbox = await started(r);
+    if (held === "expired") r.broker.expire(LINK.capabilityId);
+    else r.broker.entitlement = { reason: "not_paid", capacity_bytes: 0 };
+    r.broker.presign = presign;
+    await r.run(LATER);
+    expect(item(inbox).receipt.hint).toBe(paused[held]);
+
+    r.broker.renew(LINK.capabilityId);
+    r.broker.entitlement = entitlement;
+    if (room === "capacity") {
+      r.broker.entitlement = { reason: "ok", capacity_bytes: 0 };
+    } else {
+      const [sent] = [...r.broker.envelopes.values()];
+      if (sent?.envelope.kind !== "uploading") throw new Error("not reserved");
+      const { header } = sent.envelope;
+      r.broker.setMaxBytes(LINK.capabilityId, reservationFor(header));
+    }
+    const { intent } = r.broker;
+    r.broker.intent = silence;
+    r.broker.presign = silence;
+    await inbox.tryNow();
+    await r.run(0);
+    expect(item(inbox).receipt).toMatchObject({ phase: "uploading", hint: "" });
+    await r.run(SILENT);
+    expect(["", HINT_UNREACHABLE]).toContain(item(inbox).receipt.hint);
+
+    inbox.stop();
+    r.broker.offline = true;
+    r.set({ online: false });
+    const next = r.client();
+    await next.start();
+    await r.run(SILENT);
+    expect(item(next).receipt.hint).toBe(HINT_UNREACHABLE);
+
+    r.broker.intent = intent;
+    r.broker.presign = presign;
+    r.broker.offline = false;
+    r.set({ online: true });
+    await r.run(LATER);
+    expect(view(r)).toEqual({ kind: "staged" });
+  });
 });
