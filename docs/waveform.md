@@ -98,22 +98,33 @@ end of the level.
 
 ## Build
 
-`build_levels(chunks, *, sample_rate, channels)` is pure numpy. It takes an
-iterable of float32 `(frames, channels)` chunks and returns
-`(total_frames, levels)`, with one int16 `(bins, 3)` array per level.
+`spool_levels(chunks, *, sample_rate, channels, spool_dir)`
+(`engines/waveform_levels.py`) is pure numpy. It takes an iterable of float32
+`(frames, channels)` chunks and returns a `LevelSpool`: every level's int16
+`(bins, 3)` bins, each level in its own spool file.
 
 1. **Level 0:** it cuts 64-frame slices and carries the remainder into the
    next chunk. Per bin it computes the min and max over frames×channels, and
    `sumsq` in float64 over every sample. The sample count per bin is
    `64·channels`, except for the tail bin. NaN input counts as 0.
-2. **Coarser levels:** it folds `level_factor` bins at a time, padding the last
-   group with neutral values (`+inf`, `−inf`, `0`).
+2. **Coarser levels:** level-0 statistics are folded in batches while the media
+   decodes. Each level folds `level_factor` bins at a time and keeps the
+   remainder for the next batch; only the last group is padded, with neutral
+   values (`+inf`, `−inf`, `0`). A level starts once the one below holds more
+   than `bins_per_tile` bins.
 3. **Quantize:** `min = floor(mn·32767)`, `max = ceil(mx·32767)` and
    `rms = round(sqrt(sumsq/count)·32767)`. Min and max are clipped to ±32767,
    and RMS to 0..32767. Rounding goes outward, so the envelope never
    under-reports the decoded samples.
 
-`write_pyramid(out, …)` writes to a unique sibling temp file
+Build memory does not grow with the media length. A spool stays in memory up to
+1 MiB and then moves to an unnamed temp file in the peaks directory (never the
+system temp directory, which is often RAM). Until the build ends, a long file
+needs disk space for both the spools and the output, about twice the output
+size.
+
+`write_pyramid(out, spool, sample_rate=…)` copies the spools behind the header
+into a unique sibling temp file
 (`.{name}.XXXX.tmp`), fsyncs it, moves it into place with `os.replace`, then
 fsyncs the directory. An existing `out` is replaced: pyramids are
 content-addressed, so a valid file gets identical bytes and a corrupt one is
@@ -179,7 +190,7 @@ hits EOF.
 
 `read_pcm_minmax(path, start_frame, frames)` returns int16 `(n, 2)` per-frame
 min/max across channels, for host deep zoom. `n` is clipped at the end of the
-media. NaN samples count as 0 and ±inf as ±1, as in `build_levels`, so a NaN in one
+media. NaN samples count as 0 and ±inf as ±1, as in `spool_levels`, so a NaN in one
 channel never hides another channel's peak. `frames` is capped at 4 × `pcm_block_frames` (262,144); a larger
 window raises `ValueError`. WAVs use a bounded `setpos`/`readframes`. Other media use
 `FFmpegEngine.decode_window_f32`, which seeks through `MediaSeek` (so an `.m4a`
