@@ -39,7 +39,6 @@ export async function loadProxyManifest(
       const code = res.headers.get(ERROR_CODE_HEADER);
       if (code === PROXY_ARTIFACT_DAMAGED_CODE) throw await readApiFailure(res);
       if (code !== SOURCE_RELEASED_CODE) return null;
-      // Once Play has asked, a refusal means the fetch failed or the host stopped it.
       throw new ApiError(
         restore ? RELEASED_AUDIO_ASK_HOST : RELEASED_AUDIO_PRESS_PLAY,
         code,
