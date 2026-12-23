@@ -8,6 +8,9 @@ import os
 import pickle
 import signal
 import sys
+import textwrap
+import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -23,11 +26,7 @@ from podcast_mcp.engines.debleed_hybrid import (
     apply_hybrid_debleed,
     serial_blocks,
 )
-from podcast_mcp.engines.debleed_workers import (
-    DebleedWorkerError,
-    block_runner,
-    debleed_worker_count,
-)
+from podcast_mcp.engines.debleed_workers import block_runner, debleed_worker_count
 from podcast_mcp.engines.level_profile import LevelProfile
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.debleed_prepare import prepare_debleed
@@ -115,12 +114,158 @@ def test_at_most_one_block_more_than_the_workers_is_read_ahead(tracks) -> None:
     assert max(ahead) == 3
 
 
-def test_an_error_raised_in_a_child_is_raised_here(tracks, started) -> None:
+def _in_each_child(monkeypatch: pytest.MonkeyPatch, path: Path, code: str) -> None:
+    """Run ``code`` as each de-bleed child starts, before the child's own code."""
+    body = textwrap.indent(textwrap.dedent(code), "    ")
+    (path / "sitecustomize.py").write_text(
+        "import sys\nif 'podcast_mcp.engines.debleed_workers' in sys.orig_argv:\n" + body
+    )
+    old = os.environ.get("PYTHONPATH")
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(filter(None, (str(path), old))))
+
+
+def _compute_is(body: str) -> str:
+    return (
+        "import os, sys, threading\n"
+        "from podcast_mcp.engines import debleed_hybrid\n"
+        "def compute(*_):\n"
+        f"{textwrap.indent(body, '    ')}\n"
+        "debleed_hybrid.run_hybrid_block = compute\n"
+    )
+
+
+def test_an_error_raised_in_a_child_is_the_serial_error(tracks, started) -> None:
     ctx = HybridBlockContext(RATE, {}, CONFIG, None, None)
     block = {tid: arr[:RATE] for tid, arr in tracks.items()}
-    with pytest.raises(DebleedWorkerError, match="KeyError"), block_runner(2, _no_poll) as run:
+    with pytest.raises(KeyError) as serial_error:
+        list(serial_blocks(ctx, iter([block])))
+    with pytest.raises(KeyError) as pooled, block_runner(2, _no_poll) as run:
         list(run(ctx, iter([block])))
+    assert str(pooled.value) == str(serial_error.value)
     assert all(child.returncode is not None for child in started)
+
+
+def test_a_child_out_of_memory_costs_nothing_but_a_warning(
+    tracks, serial, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog
+) -> None:
+    _in_each_child(monkeypatch, tmp_path, _compute_is("raise MemoryError('no room')"))
+    with caplog.at_level(logging.WARNING), block_runner(2, _no_poll) as run_blocks:
+        got = apply_hybrid_debleed(tracks, RATE, config=CONFIG, run_blocks=run_blocks)
+    _assert_same(got, serial)
+    assert "MemoryError: no room" in caplog.text
+
+
+def test_a_child_that_never_starts_is_given_up_on(
+    tracks, serial, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog, started
+) -> None:
+    _in_each_child(monkeypatch, tmp_path, "import threading\nthreading.Event().wait()\n")
+    monkeypatch.setattr(debleed_workers, "_START_SEC", 0.5)
+    polls = 0
+
+    def give_up_eventually() -> None:
+        nonlocal polls
+        polls += 1
+        assert polls < 200, "still waiting for a child that never started"
+
+    with caplog.at_level(logging.WARNING), block_runner(2, give_up_eventually) as run_blocks:
+        got = apply_hybrid_debleed(tracks, RATE, config=CONFIG, run_blocks=run_blocks)
+    _assert_same(got, serial)
+    assert caplog.text.count("died") == 2
+    assert all(child.returncode is not None for child in started)
+
+
+def test_a_child_mid_block_exits_when_its_input_closes(
+    tracks, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = "print('computing', file=sys.stderr, flush=True)\nthreading.Event().wait()"
+    _in_each_child(monkeypatch, tmp_path, _compute_is(body))
+    ctx = HybridBlockContext(RATE, {}, CONFIG, None, None)
+    block = {tid: arr[:RATE] for tid, arr in tracks.items()}
+    child = _child_given(pickle.dumps(ctx, protocol=5) + pickle.dumps(block, protocol=5))
+    try:
+        assert child.stderr.readline().strip() == b"computing"
+        child.stdin.close()
+        assert child.wait(timeout=60) == 0
+    finally:
+        child.kill()
+        child.wait(timeout=60)
+        child.stdout.close()
+        child.stderr.close()
+
+
+_PARENT = """
+import sys, threading
+from pathlib import Path
+import numpy as np
+from debleed_support import RATE, bleeding_voices
+from podcast_mcp.engines.debleed_hybrid import HybridDebleedConfig, apply_hybrid_debleed
+from podcast_mcp.engines.debleed_workers import block_runner
+
+def pooled():
+    with block_runner(2, lambda: None) as run:
+        return apply_hybrid_debleed(
+            bleeding_voices(), RATE, config=HybridDebleedConfig(block_sec=12.0), run_blocks=run
+        )
+"""
+
+
+def _run_parent(tmp_path: Path, script: str) -> str:
+    """Run ``script`` after ``_PARENT`` in a new interpreter, and give what it printed."""
+    (tmp_path / "parent.py").write_text(_PARENT + script)
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(
+        filter(None, (str(Path(__file__).parent), env.get("PYTHONPATH")))
+    )
+    done = process.run(
+        [sys.executable, str(tmp_path / "parent.py"), str(tmp_path)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env=env,
+        check=True,
+    )
+    return done.stdout
+
+
+@posix_only
+def test_an_exiting_parent_waits_for_no_block_and_leaves_no_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = f"open({str(tmp_path)!r} + f'/computing-{{os.getpid()}}', 'w').close()\n"
+    _in_each_child(monkeypatch, tmp_path, _compute_is(body + "threading.Event().wait()"))
+    out = _run_parent(
+        tmp_path,
+        """
+threading.Thread(target=pooled, daemon=True).start()
+while len(marks := list(Path(sys.argv[1]).glob("computing-*"))) < 2:
+    threading.Event().wait(0.05)
+print(*(mark.name.partition("-")[2] for mark in marks))
+""",
+    )
+    pids = [int(pid) for pid in out.split()]
+    assert len(pids) == 2
+    deadline = time.monotonic() + 30
+    while any(map(process.pid_is_alive, pids)) and time.monotonic() < deadline:
+        threading.Event().wait(0.05)
+    assert not any(map(process.pid_is_alive, pids))
+
+
+def test_a_job_that_outlives_the_main_thread_still_finishes(tmp_path: Path) -> None:
+    out = _run_parent(
+        tmp_path,
+        """
+def job():
+    threading.main_thread().join()
+    got = pooled().tracks
+    want = apply_hybrid_debleed(
+        bleeding_voices(), RATE, config=HybridDebleedConfig(block_sec=12.0)
+    ).tracks
+    print("same", all(np.array_equal(got[tid], want[tid]) for tid in want))
+
+threading.Thread(target=job).start()
+""",
+    )
+    assert out.split() == ["same", "True"]
 
 
 @posix_only
@@ -181,6 +326,9 @@ def test_under_two_workers_nothing_is_started(tracks, serial, started) -> None:
     assert not started
 
 
+_BLOCK_48K = 24 * 48000
+
+
 @pytest.mark.parametrize(
     ("cores", "blocks", "free_gb", "want"),
     [
@@ -201,13 +349,37 @@ def test_worker_count(
     free = None if free_gb is None else free_gb << 30
     monkeypatch.setattr(debleed_workers, "available_ram_bytes", lambda: free)
     with use_hardware_profile(cpu_only_profile(cores)):
-        assert debleed_worker_count(blocks) == want
+        assert debleed_worker_count(blocks, _BLOCK_48K, 4) == want
+
+
+@pytest.mark.parametrize(
+    ("rate", "block_sec", "n_tracks", "peak_mib"),
+    [
+        (48000, 24, 2, 669),
+        (48000, 24, 4, 857),
+        (48000, 24, 8, 1034),
+        (96000, 24, 4, 1520),
+        (192000, 24, 4, 2858),
+        (48000, 60, 4, 1848),
+    ],
+)
+def test_each_child_is_budgeted_above_its_measured_peak(
+    monkeypatch: pytest.MonkeyPatch, rate: int, block_sec: int, n_tracks: int, peak_mib: int
+) -> None:
+    def count(free_bytes: float) -> int:
+        monkeypatch.setattr(debleed_workers, "available_ram_bytes", lambda: int(free_bytes))
+        with use_hardware_profile(cpu_only_profile(4)):
+            return debleed_worker_count(9, block_sec * rate, n_tracks)
+
+    two_peaks = 2 * (peak_mib << 20) / 0.7
+    assert count(two_peaks) == 1
+    assert count(two_peaks * 1.6) >= 2
 
 
 def test_a_host_that_cannot_spawn_runs_serially(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(debleed_workers, "available_ram_bytes", lambda: 64 << 30)
     with host_platform.using(host_platform.IOS), use_hardware_profile(cpu_only_profile(4)):
-        assert debleed_worker_count(9) == 1
+        assert debleed_worker_count(9, _BLOCK_48K, 4) == 1
 
 
 def test_the_wire_refuses_any_other_type() -> None:

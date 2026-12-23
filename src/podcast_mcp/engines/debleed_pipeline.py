@@ -642,7 +642,8 @@ def run_debleed_dsp(
 
         hooks.step("Removing bleed")
         n_blocks = hybrid_block_count(total_samples, sr, cfg)
-        with block_runner(debleed_worker_count(n_blocks), hooks.poll) as run_blocks:
+        workers = debleed_worker_count(n_blocks, round(cfg.block_sec * sr), len(raw))
+        with block_runner(workers, hooks.poll) as run_blocks:
             result = apply_hybrid_debleed(
                 aligned,
                 sr,

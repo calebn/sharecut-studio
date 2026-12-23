@@ -4,9 +4,10 @@ The calling thread reads the blocks, waits, and hands results back in block orde
 has one thread that only moves bytes over its two pipes. At most ``workers + 1`` blocks are in
 flight, so memory does not grow with the episode.
 
-``python -P -m podcast_mcp.engines.debleed_workers`` is the child. It reads a
-``HybridBlockContext`` and then one block at a time from stdin, answers each with
-``("ok", result)`` or ``("error", traceback text)`` on stdout, and exits at end of input.
+``python -P -m podcast_mcp.engines.debleed_workers`` is the child. It says ``"ready"`` on
+stdout, reads a ``HybridBlockContext`` and then one block at a time from stdin, answers each
+with ``("ok", result)`` or ``("error", traceback text)``, and exits as soon as its input ends,
+even mid-block. A block that a child cannot give back is computed by the calling thread.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ import threading
 import traceback
 from collections import deque
 from collections.abc import Callable, Iterator
-from concurrent.futures import Future, ThreadPoolExecutor, wait
+from concurrent.futures import Future, wait
 from contextlib import contextmanager
 from functools import partial
 from typing import IO, TYPE_CHECKING, Any, cast
@@ -41,7 +42,10 @@ if TYPE_CHECKING:
     )
 
 MAX_WORKERS = 4
-WORKER_BYTES = 1 << 30
+_CHILD_BASE_BYTES = 256 << 20
+_BYTES_PER_SAMPLE = 600
+_BYTES_PER_TRACK_SAMPLE = 35
+_START_SEC = 60.0
 _ONE_THREAD_EACH = (
     "OPENBLAS_NUM_THREADS",
     "OMP_NUM_THREADS",
@@ -76,10 +80,6 @@ _PIPE_ERRORS = (OSError, EOFError, pickle.UnpicklingError)
 _log = logging.getLogger(__name__)
 
 
-class DebleedWorkerError(RuntimeError):
-    """A block raised inside a child; the message is the child's traceback."""
-
-
 class _AllowlistUnpickler(pickle.Unpickler):
     def find_class(self, module: str, name: str) -> Any:
         if name not in _WIRE_GLOBALS.get(module, ()):
@@ -96,14 +96,17 @@ def _receive(stream: IO[bytes]) -> Any:
     return _AllowlistUnpickler(stream).load()
 
 
-def debleed_worker_count(n_blocks: int) -> int:
+def debleed_worker_count(n_blocks: int, block_samples: int, n_tracks: int) -> int:
     """Child processes worth starting for ``n_blocks``; 1 means run them in this process."""
     if not host_platform.current().can_spawn_processes:
         return 1
     free = available_ram_bytes()
     if free is None:
         return 1
-    by_memory = int(free * SPARE_RAM_FRACTION) // WORKER_BYTES
+    per_child = _CHILD_BASE_BYTES + block_samples * (
+        _BYTES_PER_SAMPLE + _BYTES_PER_TRACK_SAMPLE * n_tracks
+    )
+    by_memory = int(free * SPARE_RAM_FRACTION) // per_child
     return max(1, min(MAX_WORKERS, cpu_budget(), n_blocks, by_memory))
 
 
@@ -133,10 +136,21 @@ class _Child:
 
     def exchange(self, ctx: HybridBlockContext, block: Block) -> tuple[str, Any]:
         if not self._has_context:
+            self._await_ready()
             _send(self._stdin, ctx)
             self._has_context = True
         _send(self._stdin, block)
         return _receive(self._stdout)
+
+    def _await_ready(self) -> None:
+        """Wait for the child to start, and kill one that has not after ``_START_SEC``."""
+        stalled = threading.Timer(_START_SEC, self.kill)
+        stalled.daemon = True
+        stalled.start()
+        try:
+            _receive(self._stdout)
+        finally:
+            stalled.cancel()
 
     def stderr_tail(self) -> str:
         self._log.seek(max(0, self._log.seek(0, os.SEEK_END) - _LOG_TAIL_BYTES))
@@ -155,53 +169,61 @@ class _Child:
                 stream.close()
 
 
+_Reply = tuple[str, Any] | None
+
+
 class _Children:
+    """The children and one daemon thread for each, so that no exit waits on a pipe."""
+
     def __init__(self) -> None:
         self._all: list[_Child] = []
         self._logs = contextlib.ExitStack()
-        self._idle: queue.Queue[_Child | None] = queue.Queue()
+        self._work: queue.SimpleQueue[tuple[Future[_Reply], HybridBlockContext, Block] | None] = (
+            queue.SimpleQueue()
+        )
         self._alive = 0
         self._lock = threading.Lock()
         self._closing = False
-        self._threads: ThreadPoolExecutor | None = None
+        self._threads: list[threading.Thread] = []
 
     def start_any(self, workers: int) -> bool:
-        for _ in range(workers):
-            try:
-                child = _Child(self._logs.enter_context(_stderr_file()))
-            except OSError as exc:
-                _log.warning("a de-bleed worker could not start: %s", exc)
-                break
-            self._all.append(child)
-            self._idle.put(child)
+        try:
+            for _ in range(workers):
+                self._all.append(_Child(self._logs.enter_context(_stderr_file())))
+        except OSError as exc:
+            _log.warning("a de-bleed worker could not start: %s", exc)
         self._alive = len(self._all)
-        if self._all:
-            self._threads = ThreadPoolExecutor(len(self._all), thread_name_prefix="debleed-pipe")
+        for child in self._all:
+            thread = threading.Thread(
+                target=self._serve, args=(child,), name="debleed-pipe", daemon=True
+            )
+            thread.start()
+            self._threads.append(thread)
         return bool(self._all)
 
-    def submit(self, ctx: HybridBlockContext, block: Block) -> Future[tuple[str, Any] | None]:
-        assert self._threads is not None
-        return self._threads.submit(self._exchange_on_pipe_thread, ctx, block)
+    def submit(self, ctx: HybridBlockContext, block: Block) -> Future[_Reply]:
+        future: Future[_Reply] = Future()
+        self._work.put((future, ctx, block))
+        return future
 
-    def _exchange_on_pipe_thread(
-        self, ctx: HybridBlockContext, block: Block
-    ) -> tuple[str, Any] | None:
-        child = self._idle.get()
-        if child is None:
-            self._idle.put(None)
-            return None
-        try:
-            reply = child.exchange(ctx, block)
-        except _PIPE_ERRORS as exc:
-            self._drop(child, exc)
-            return None
-        except BaseException as exc:
-            self._drop(child, exc)
-            raise
-        self._idle.put(child)
-        return reply
+    def _serve(self, child: _Child) -> None:
+        """Move blocks through ``child``. The last thread left without one answers None."""
+        usable = True
+        while (job := self._work.get()) is not None:
+            future, ctx, block = job
+            reply: _Reply = None
+            if usable:
+                try:
+                    reply = child.exchange(ctx, block)
+                except Exception as exc:
+                    usable = False
+                    if not self._drop(child, exc):
+                        future.set_result(None)
+                        return
+            future.set_result(reply)
 
-    def _drop(self, child: _Child, exc: BaseException) -> None:
+    def _drop(self, child: _Child, exc: Exception) -> bool:
+        """Kill a failed child; True when it was the last one."""
         child.kill()
         with self._lock:
             self._alive -= 1
@@ -213,8 +235,7 @@ class _Children:
                 exc,
                 child.stderr_tail(),
             )
-        if last:
-            self._idle.put(None)
+        return last
 
     def close(self) -> None:
         self._closing = True
@@ -222,8 +243,10 @@ class _Children:
             child.kill()
         for child in self._all:
             child.wait()
-        if self._threads is not None:
-            self._threads.shutdown(wait=True, cancel_futures=True)
+        for _ in self._threads:
+            self._work.put(None)
+        for thread in self._threads:
+            thread.join(_REAP_SEC)
         for child in self._all:
             child.close()
         self._logs.close()
@@ -241,7 +264,7 @@ def _pooled_blocks(
     if not children.start_any(workers):
         yield from serial_blocks(ctx, blocks, poll=poll)
         return
-    pending: deque[tuple[Block, Future[tuple[str, Any] | None]]] = deque()
+    pending: deque[tuple[Block, Future[_Reply]]] = deque()
 
     def oldest() -> HybridDebleedResult:
         block, future = pending.popleft()
@@ -250,13 +273,13 @@ def _pooled_blocks(
             wait((future,), timeout=_POLL_SEC)
             poll()
         reply = future.result()
-        if reply is None:
-            poll()
-            return run_hybrid_block(ctx, block)
-        status, value = reply
-        if status == "error":
-            raise DebleedWorkerError(value)
-        return value
+        if reply is not None:
+            status, value = reply
+            if status == "ok":
+                return value
+            _log.warning("a de-bleed block raised in a worker; it runs here instead. %s", value)
+        poll()
+        return run_hybrid_block(ctx, block)
 
     for block in blocks:
         pending.append((block, children.submit(ctx, block)))
@@ -285,27 +308,44 @@ def block_runner(workers: int, poll: Callable[[], None]) -> Iterator[BlockRunner
         children.close()
 
 
+def _read_requests(requests: IO[bytes], inbox: queue.SimpleQueue[Any]) -> None:
+    """Queue what the parent sends; end the process, mid-block too, when the input ends."""
+    status = 1
+    try:
+        while True:
+            inbox.put(_receive(requests))
+    except _PIPE_ERRORS:
+        status = 0
+    except BaseException:
+        traceback.print_exc()
+    finally:
+        os._exit(status)
+
+
 def main() -> int:
     replies = os.fdopen(os.dup(1), "wb")
     os.dup2(2, 1)
     from podcast_mcp.engines.debleed_hybrid import run_hybrid_block
 
-    requests = sys.stdin.buffer
-    try:
-        ctx = _receive(requests)
+    inbox: queue.SimpleQueue[Any] = queue.SimpleQueue()
+    requests = os.fdopen(os.dup(0), "rb")
+    threading.Thread(target=_read_requests, args=(requests, inbox), daemon=True).start()
+    with contextlib.suppress(*_PIPE_ERRORS):
+        _send(replies, "ready")
+        ctx = inbox.get()
         while True:
-            block = _receive(requests)
+            block = inbox.get()
             reply: tuple[str, object]
             try:
                 reply = ("ok", run_hybrid_block(ctx, block))
+            except MemoryError:
+                raise
             except Exception:
                 reply = ("error", traceback.format_exc())
             _send(replies, reply)
-    except _PIPE_ERRORS:
-        return 0
-    finally:
-        with contextlib.suppress(OSError):
-            replies.close()
+    with contextlib.suppress(OSError):
+        replies.close()
+    return 0
 
 
 if __name__ == "__main__":
