@@ -114,24 +114,27 @@ class VideoPrepareQueue:
         file it leaves out uses *playhead_sec*.
         *include_1080p* adds those files, last; another screen that does not ask for them leaves
         them in the queue, and `leave_out_1080p` takes them out.
-        A camera already building only follows the new playhead. One that failed or was
-        cancelled stays stopped until *retry*, so reopening the monitor never restarts it. One
-        that ran out of room is tried again, because room may have appeared since.
+        A camera already building only follows the new playhead, and b-roll what it shows by
+        now. One that failed or was cancelled stays stopped until *retry*, so reopening the
+        monitor never restarts it. One that ran out of room is tried again, because room may
+        have appeared since.
         *also_keep* names camera files outside *sources* whose previews making room must spare.
         """
         ws = _workspace_path(workspace)
         if is_workspace_warmup_suspended(ws):
             return
         keep = (*(source.quick_fp for source in sources), *also_keep)
+        newest = {source.quick_fp: source for source in sources}
         missing = []
         for source in sources:
             done, total = service.preview_counts(source, include_1080p_local=include_1080p)
             if done < total:
                 missing.append(source)
         with self._cond:
-            for (item_ws, _fp), item in self._items.items():
+            for (item_ws, fp), item in self._items.items():
                 if item_ws == ws:
                     item.keep_quick_fps = keep
+                    item.source = newest.get(fp, item.source)  # b-roll may show other parts by now
             for source in missing:
                 key = (ws, source.quick_fp)
                 near = (file_sec or {}).get(source.quick_fp, playhead_sec)
@@ -291,16 +294,19 @@ class VideoPrepareQueue:
         error_code: str | None,
         *,
         asked_1080p: bool = True,
+        asked_source: CameraVideoSource | None = None,
     ) -> None:
         """End *item*: remember a failure, forget a finished camera (the cache now shows it).
 
-        *asked_1080p* is what the last look for missing files went by.
+        *asked_1080p* and *asked_source* are what the last look for missing files went by.
         """
         with self._cond:
             if self._items.get(key) is not item or item.state != "building":
                 return
             if item.include_1080p and not asked_1080p:
                 return  # switched on since then, so look again
+            if asked_source is not None and item.source != asked_source:
+                return  # other parts of the file are shown since then, so look again
             if error_code is None:
                 del self._items[key]
             else:
@@ -309,7 +315,7 @@ class VideoPrepareQueue:
 
     def _step(self, key: _Key, item: _Preparation) -> None:
         """Build the next missing asset of *item*."""
-        include_1080p = item.include_1080p
+        include_1080p, source = item.include_1080p, item.source
         with (
             low_priority(),
             render_cancel_scope(lambda: item.stop.is_set() or key[0] in self._paused),
@@ -319,13 +325,13 @@ class VideoPrepareQueue:
                 self._settle(key, item, None)
                 return
             if item.built % ROOM_CHECK_EVERY == 0:
-                done, total = item.service.preview_counts(item.source)
+                done, total = item.service.preview_counts(source)
                 no_room = item.service.make_room(item.keep_quick_fps, keep_1080p=done == total)
                 if no_room is not None:
                     self._settle(key, item, no_room)
                     return
             result = item.service.build_camera_proxies(
-                item.source,
+                source,
                 playhead_sec=item.playhead_sec,
                 include_1080p_local=include_1080p,
                 max_jobs=1,
@@ -336,7 +342,7 @@ class VideoPrepareQueue:
         outcome = next((o for o in result.outcomes if o.status != "cached"), None)
         if outcome is None:
             error_code = item.error_code if item.failed_keys else None
-            self._settle(key, item, error_code, asked_1080p=include_1080p)
+            self._settle(key, item, error_code, asked_1080p=include_1080p, asked_source=source)
         elif outcome.status == "built":
             item.built += 1
             item.consecutive_failures = 0

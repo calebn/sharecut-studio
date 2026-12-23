@@ -115,6 +115,9 @@ SHARED: dict[str, str] = {
     "podcast_mcp.services.media._video_render_captions:_timed_lines": (
         "Keyed by the whole caption script it splits."
     ),
+    "podcast_mcp.services.media.video_clip_previews:_QUICK_FP": (
+        "Keyed by path and the full stat identity (device, inode, size, mtime, ctime)."
+    ),
     "podcast_mcp.services.media.video_proxies:_ASSET_SHA256": (
         "Keyed by path and the full stat identity (device, inode, size, mtime, ctime)."
     ),

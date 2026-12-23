@@ -28,6 +28,7 @@ from podcast_mcp.engines.video_proxy_plan import (
     ProxyTier,
     SpriteGridPlan,
 )
+from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.services.media._video_ffmpeg_run import run_video_ffmpeg
 from podcast_mcp.util import process
 from podcast_mcp.util.atomic_file import publish_completed_file
@@ -103,6 +104,9 @@ class CameraVideoSource:
     fps: float = 30.0
     codec: str = ""
     hdr: bool = False
+    #: The parts of the file that the show uses, in seconds, for a file that needs no more than
+    #: those and no filmstrip. A camera's file is prepared whole.
+    only_spans: tuple[tuple[float, float], ...] | None = None
 
     def __post_init__(self) -> None:
         validate_quick_fp(self.quick_fp)
@@ -116,6 +120,40 @@ class CameraVideoSource:
         set_attr(self, "width", _dimension(self.width, "width"))
         set_attr(self, "height", _dimension(self.height, "height"))
         set_attr(self, "fps", _positive(self.fps, "fps", MAX_SOURCE_FPS, minimum=MIN_SOURCE_FPS))
+
+    def needs(self, job: ProxyBuildJob) -> bool:
+        """Whether *job* makes something that is shown from this file."""
+        if self.only_spans is None:
+            return True
+        return job.kind != "sprite_sheet" and any(
+            job.start_sec < end and job.end_sec > start for start, end in self.only_spans
+        )
+
+
+def video_source(
+    src: SourceRecording,
+    media_path: Path,
+    quick_fp: str,
+    only_spans: tuple[tuple[float, float], ...] | None = None,
+) -> CameraVideoSource:
+    """What building previews of the file *src* at *media_path* needs to know."""
+    v = src.video
+    duration = (src.duration_sec if src.duration_sec is not None else v.duration_sec) if v else 0.0
+    if v is None or duration <= 0.0:
+        raise CodedValueError(
+            "Camera video metadata is unavailable.", code="video_metadata_missing"
+        )
+    return CameraVideoSource(
+        quick_fp,
+        media_path,
+        duration,
+        v.width,
+        v.height,
+        v.fps_num / v.fps_den,
+        v.codec.lower(),
+        hdr=v.hdr is not None,
+        only_spans=only_spans,
+    )
 
 
 @dataclass(frozen=True, slots=True)

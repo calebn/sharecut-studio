@@ -19,6 +19,13 @@ const row = (id: string, kind: string, start: number, end: number) => ({
   ref: `ref-${id}`,
   z: 0,
 });
+const IDLE_PREPARE = {
+  cameras: [],
+  error: null,
+  retry: () => {},
+  askAgain: () => {},
+  cancel: () => {},
+};
 const at = (playheadSec: number, isPlaying = false) =>
   act(() => useDawStore.setState({ playheadSec, isPlaying }));
 const asked = () =>
@@ -30,6 +37,7 @@ const show = (rows = [row("title", "lower_third", 1, 3)]) =>
     <ConnectedVideoMonitorOverlayLayers
       projectPath={PATH}
       reloadEpoch={0}
+      prepare={IDLE_PREPARE}
       aspectRatio="16:9"
       bundle={buildMonitorOverlaysFromList(rows)}
     />,

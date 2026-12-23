@@ -868,6 +868,10 @@ cameras still miss in `VideoPrepareQueue` (`services/media/video_prepare.py`):
   cameras. Each camera gets its filmstrip first, then its 540p and 360p playback
   files outward from the playhead, and last its 1080p files where a computer asked for
   them. A request with a new playhead reorders what is left.
+- **B-roll (#6045):** the files that b-roll overlays play are prepared too, after the first
+  turn of every camera (`services/media/video_clip_previews.py`): only the ten second pieces
+  that the show uses, without a filmstrip. The project keeps no `quick_fp` for them, so it is
+  read from the file, and a replaced file gets previews of its own. Review links serve none.
 - **Filmstrips:** each file covers 200 seconds. When an HEVC camera file has a keyframe
   at least every 2.5 seconds there, FFmpeg decodes only the keyframes, so a tile can show
   a picture up to about a second and a half from its time. Longer gaps and other codecs
@@ -996,8 +1000,11 @@ save.
 Name titles, stills and b-roll come from the host the same way (`hooks/useOverlayPictures.ts`,
 #6045): `GET /api/video/overlays/{overlay_id}/picture` draws one alone in the frame with the
 fit, crop and script of an export (`services/media/video_overlay_pictures.py`), and the app
-fades it. Paused in b-roll the picture follows the playhead; while playing it stays on the
-clip's first frame. Where the host can't draw one, a card with its name stands there.
+fades it. B-roll plays from its preview files with the code that plays a camera
+(`hooks/useClipPreviews.ts`, `video/overlayClips.ts`); `GET /api/video/overlays` names the
+file, as `clip`. While paused the host's picture of the exact frame lies over it, and until
+its previews are ready b-roll stands on its first frame while the show plays. Where the host
+can't draw an overlay, a card with its name stands there.
 `video/drawnPictures.ts` keeps the newest pictures of both.
 
 On a computer, Edit shows the show's picture above the Script on a project with cameras

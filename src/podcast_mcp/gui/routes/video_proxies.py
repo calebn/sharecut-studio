@@ -19,15 +19,16 @@ from podcast_mcp.services.media import (
     CameraVideoSource,
     PrepareState,
     VideoProxyService,
-    camera_file_seconds,
     camera_timelines,
     clear_pieces,
     picture_rows,
     piece_storage,
-    project_camera_quick_fps,
-    project_camera_sources,
+    preview_file_seconds,
+    project_clip_quick_fps,
     project_has_cameras,
-    resolve_project_camera_source,
+    project_preview_quick_fps,
+    project_preview_sources,
+    resolve_preview_source,
     video_prepare_queue,
 )
 from podcast_mcp.util.coded_error import CodedValueError
@@ -234,7 +235,7 @@ def _camera_context(
     _require_video_enabled()
     project, project_path = _load_active_project(request, path)
     workspace = project_path.parent
-    source = _call(lambda: resolve_project_camera_source(project, workspace, quick_fp))
+    source = _call(lambda: resolve_preview_source(project, workspace, quick_fp))
     return _service(request, workspace), source
 
 
@@ -254,7 +255,7 @@ def video_storage_status(
     status = _call(
         lambda: _service(request, project_path.parent).inspect_video_cache_storage(
             active_quick_fps={
-                *project_camera_quick_fps(project),
+                *project_preview_quick_fps(project, project_path.parent),
                 *_shared_quick_fps(project, project_path),
             },
             keep_1080p=keep_1080p,
@@ -279,7 +280,12 @@ def video_storage_evict(
     workspace = project_path.parent
     if not project_has_cameras(project):
         raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
-    keep = {*body.active_quick_fps, *_shared_quick_fps(project, project_path)}
+    # A screen that spares the files in use names its cameras. B-roll in use goes with them.
+    keep = {
+        *body.active_quick_fps,
+        *(project_clip_quick_fps(project, workspace) if body.active_quick_fps else ()),
+        *_shared_quick_fps(project, project_path),
+    }
     result = _call(
         lambda: _service(request, workspace).evict_video_cache(
             target_bytes=body.target_bytes,
@@ -367,7 +373,7 @@ def _prepare_context(
         project,
         project_path,
         _service(request, workspace),
-        project_camera_sources(project, workspace),
+        project_preview_sources(project, workspace),
     )
 
 
@@ -387,7 +393,7 @@ def video_prepare_status(
     workspace = project_path.parent
     return _prepare_response(
         _service(request, workspace),
-        project_camera_sources(project, workspace),
+        project_preview_sources(project, workspace),
         project_ref(project),
         include_1080p,
     )
@@ -407,7 +413,7 @@ def video_prepare_start(
             sources,
             workspace=workspace,
             playhead_sec=playhead_sec,
-            file_sec=dict(camera_file_seconds(project, playhead_sec)),
+            file_sec=preview_file_seconds(project, project_path.parent, playhead_sec),
             include_1080p=body.include_1080p,
             retry=body.retry,
             also_keep=_shared_quick_fps(project, project_path),

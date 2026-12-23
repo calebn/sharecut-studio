@@ -2215,6 +2215,14 @@ export interface OpenH264ViewPayload {
   max_resolution: string;
 }
 
+/** The file a b-roll plays: its previews are under ``quick_fp``, as a camera's are. */
+export interface OverlayClipResponse {
+  quick_fp: string;
+  width: number;
+  height: number;
+  duration_sec: number;
+}
+
 export interface OverlayEntryResponse {
   id: string;
   kind: "broll" | "still" | "lower_third";
@@ -2229,6 +2237,7 @@ export interface OverlayEntryResponse {
   subtitle?: string | null;
   align?: "left" | "center" | "right";
   source_start?: number;
+  clip?: OverlayClipResponse | null;
 }
 
 export interface OverlayFrameBoxResponse {
