@@ -411,7 +411,9 @@ def upload_listen_media(
 
             ensure_and_upload_all_proxies(ws)
         except Exception:
-            log.warning("Proxy upload failed for share; guests may fall back to WAV", exc_info=True)
+            log.warning(
+                "Proxy upload failed for share; guests fetch from this computer", exc_info=True
+            )
 
 
 def object_store_warnings_for_share(
