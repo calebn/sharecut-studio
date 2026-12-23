@@ -15,7 +15,7 @@ def model_download(component: str, whisper_model: str | None = None, upgrade: bo
     """Download one model, only after the user agrees: ask first, never call this on your own.
 
     ``component`` is the ``model.id`` of a ``model_needed`` refusal (``whisper``, ``rnnoise``,
-    ``word-aligner`` or ``speaker-ecapa``); ``whisper_model`` picks the Whisper size and
+    ``word-aligner``, ``speaker-ecapa`` or ``video-faces``); ``whisper_model`` picks the Whisper size and
     ``upgrade`` re-fetches a model that no longer matches its pin. Inside the ShareCut Studio
     process (this server reached through Studio's own MCP endpoint) it starts a download job
     and returns its ``job_id``: poll ``model_download_status``. In any other server, including a

@@ -28,6 +28,7 @@ from podcast_mcp.services.media import (
     program_caption_timing,
     render_project_captions,
 )
+from podcast_mcp.services.pipeline import OnnxOverrideUnsupportedError
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.video_gate import video_enabled
@@ -182,6 +183,8 @@ def _call(fn: Callable[[], _T]) -> _T:
         return fn()
     except CodedValueError as exc:
         raise _coded_error(exc) from exc
+    except OnnxOverrideUnsupportedError as exc:
+        raise coded_http_error(409, str(exc), code=exc.code) from exc
 
 
 def _require_video_project(request: Request, path: str | None) -> tuple[EpisodeProject, Path]:

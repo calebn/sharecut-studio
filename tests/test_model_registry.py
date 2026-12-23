@@ -36,7 +36,13 @@ def test_registry_rows_and_tiers() -> None:
 
 def test_bootstrap_views_derive_from_the_registry() -> None:
     assert boot.DEFAULT_FIRST_RUN_COMPONENTS == ("whisper",)
-    assert boot.ALL_GUI_COMPONENTS == ("whisper", "rnnoise", "word-aligner", "speaker-ecapa")
+    assert boot.ALL_GUI_COMPONENTS == (
+        "whisper",
+        "rnnoise",
+        "word-aligner",
+        "speaker-ecapa",
+        "video-faces",
+    )
     assert not hasattr(boot, "OPTIONAL_COMPONENTS")
     assert not hasattr(boot, "OPT_IN_COMPONENTS")
 

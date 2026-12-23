@@ -154,12 +154,19 @@ export const TOAST_COPY = {
   "feedback.undoStale":
     "Can't undo: the project changed since. Nothing was undone.",
   "framing.autoFound": (found: {
+    readonly source: string;
     readonly face_frames: number;
     readonly sampled_frames: number;
-    readonly confidence: number;
     readonly split_recommended: boolean;
-  }) =>
-    `Auto-frame found faces in ${found.face_frames} of ${found.sampled_frames} frames, confidence ${Math.round(found.confidence * 100)}%${found.split_recommended ? ". Split view suggested." : ""}`,
+  }) => {
+    if (found.sampled_frames === 0) {
+      return "Couldn't read this camera's video, so the crop stays as it is.";
+    }
+    if (found.source === "fallback") {
+      return "Found no clear face, so the crop stays as it is.";
+    }
+    return `Found a face in ${found.face_frames} of ${found.sampled_frames} frames.${found.split_recommended ? " Split view suggested." : ""}`;
+  },
   "framing.cameraCleared": "Cleared camera framing",
   "framing.cameraSaved": "Saved camera framing",
   "framing.crop": (cx: number, cy: number, zoom: number) =>

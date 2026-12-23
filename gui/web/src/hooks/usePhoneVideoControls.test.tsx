@@ -22,6 +22,7 @@ import {
 } from "../test/videoMonitorFixtures";
 import {
   autoReframeResult,
+  faceModelMissing,
   moveProgram,
   pictureHost,
   showEpisode,
@@ -478,6 +479,31 @@ describe("usePhoneVideoControls", () => {
     expect(result.current.activeManifest).toBeNull();
     expect(result.current.tierDecision.tier).toBe("no_camera_slate");
     expect(result.current.error).toBeNull();
+  });
+
+  it("offers a missing face model, and keeps the crop when there is no face", async () => {
+    vi.mocked(autoReframeCamera)
+      .mockRejectedValueOnce(faceModelMissing())
+      .mockResolvedValue(
+        autoReframeResult({ source: "fallback", face_frames: 0 }),
+      );
+    const { result } = renderHook(() =>
+      usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    await act(() => result.current.stepReframe({ type: "auto_frame_face" }));
+    expect(result.current.error).toBeNull();
+    expect(result.current.faceModelAsk?.model.id).toBe("video-faces");
+
+    await act(async () => result.current.faceModelAsk?.again());
+    expect(result.current.faceModelAsk).toBeNull();
+    expect(sentFraming()).toBeUndefined();
+    expect(result.current.lastAutoReframe?.source).toBe("fallback");
+
+    await act(() =>
+      result.current.stepReframe({ type: "nudge_pan", direction: "right" }),
+    );
+    expect(result.current.lastAutoReframe).toBeNull();
   });
 
   it("saves the auto frame it computed and drops its label once the crop moves on", async () => {

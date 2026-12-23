@@ -32,6 +32,15 @@ from podcast_mcp.engines.models.speaker_ecapa import (
     speaker_ecapa_pinned_size,
     speaker_ecapa_problem,
 )
+from podcast_mcp.engines.models.video_faces import (
+    VIDEO_FACES_ASSET,
+    YUNET_ENV,
+    bootstrap_yunet,
+    yunet_override,
+    yunet_override_restriction,
+    yunet_path,
+    yunet_pin_mismatch,
+)
 from podcast_mcp.engines.models.whisper import (
     WHISPER_MODEL_CATALOG,
     WHISPER_MODEL_IDS,
@@ -58,7 +67,7 @@ from podcast_mcp.engines.models.word_aligner import (
     word_aligner_override_dir,
     word_aligner_problem,
 )
-from podcast_mcp.engines.onnx_session import OnnxOverrideUnsupportedError
+from podcast_mcp.engines.onnx_session import OnnxModel, OnnxOverrideUnsupportedError
 from podcast_mcp.util.asset_sources import OnProgress, asset_entry
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.model_assets import (
@@ -70,6 +79,7 @@ from podcast_mcp.util.model_assets import (
 )
 from podcast_mcp.util.model_manifest import repo_cache_folder
 from podcast_mcp.util.model_missing import ModelMissing
+from podcast_mcp.util.video_gate import video_enabled
 
 SetupTier = Literal["required", "recommended"]
 
@@ -337,7 +347,51 @@ def _speaker_ecapa_downloaded(variant: str | None) -> list[Path]:
     return [speaker_ecapa_path()]
 
 
+def _video_faces_problem(
+    variant: str | None, memoize: bool
+) -> ModelProblem | OnnxOverrideUnsupportedError | None:
+    if (restriction := yunet_override_restriction()) is not None:
+        return OnnxOverrideUnsupportedError(restriction)
+    if not yunet_path().is_file():
+        if yunet_override() is not None:
+            return ModelProblem(
+                f"file set in {YUNET_ENV} is missing; point it at a working ONNX file or "
+                "unset it before downloading the pinned model",
+                VIDEO_FACES_FIX,
+            )
+        return ModelProblem(f"not downloaded; run {VIDEO_FACES_FIX}", VIDEO_FACES_FIX)
+    if (mismatch := yunet_pin_mismatch(memoize=memoize)) is None:
+        return None
+    fix = f"{VIDEO_FACES_FIX} --upgrade"
+    return ModelProblem(f"does not match its pinned download ({mismatch}); run {fix}", fix, True)
+
+
+def _video_faces_install(
+    variant: str | None, force: bool, on_progress: OnProgress | None
+) -> dict[str, Any]:
+    return {"ok": True, "path": str(bootstrap_yunet(force=force, on_progress=on_progress))}
+
+
+def _video_faces_sizes(variant: str | None) -> tuple[str | None, int | None]:
+    return None, asset_entry(VIDEO_FACES_ASSET).get("size_bytes")
+
+
+def _video_faces_downloaded(variant: str | None) -> list[Path]:
+    if yunet_override() is not None:
+        raise ModelNotRemovable("The face model is a file you supplied, so Studio leaves it alone.")
+    return [yunet_path()]
+
+
+def _video_faces_probe(variant: str | None) -> object:
+    return OnnxModel(yunet_path(), quiet=True)
+
+
+def _video_faces_probe_file(variant: str | None) -> Path | None:
+    return yunet_path()
+
+
 _WORD_ALIGNER = word_aligner_model(DEFAULT_WORD_ALIGNER)
+VIDEO_FACES_FIX = f"podcast bootstrap --component {VIDEO_FACES_ASSET}"
 
 
 def _word_aligner_sizes(variant: str | None) -> tuple[str | None, int | None]:
@@ -406,7 +460,30 @@ MODELS: tuple[ModelSpec, ...] = (
     ),
 )
 
-_BY_ID = {spec.id: spec for spec in MODELS}
+#: Models that only video uses, so a host without video is never offered them.
+VIDEO_MODELS: tuple[ModelSpec, ...] = (
+    ModelSpec(
+        id=VIDEO_FACES_ASSET,
+        label="Face finder (YuNet, ONNX)",
+        purpose="framing faces in video",
+        size="~0.2 MB",
+        setup="recommended",
+        problem=_video_faces_problem,
+        install=_video_faces_install,
+        location=yunet_path,
+        downloaded=_video_faces_downloaded,
+        probe=_video_faces_probe,
+        probe_file=_video_faces_probe_file,
+        variant_sizes=_video_faces_sizes,
+    ),
+)
+
+_BY_ID = {spec.id: spec for spec in (*MODELS, *VIDEO_MODELS)}
+
+
+def video_models() -> tuple[ModelSpec, ...]:
+    """``VIDEO_MODELS`` while this host has video, else none: what setup lists after ``MODELS``."""
+    return VIDEO_MODELS if video_enabled() else ()
 
 
 def model_spec(model_id: str) -> ModelSpec:
@@ -451,6 +528,8 @@ def model_record(
         if probed is not None and (error := load_probe.failure(probed)):
             if model_id == "speaker-ecapa" and speaker_ecapa_override() is not None:
                 override_env = SPEAKER_ECAPA_ENV
+            elif model_id == VIDEO_FACES_ASSET and yunet_override() is not None:
+                override_env = YUNET_ENV
             elif model_id == "word-aligner" and word_aligner_override_dir() is not None:
                 override_env = WORD_ALIGNER_ENV
             else:

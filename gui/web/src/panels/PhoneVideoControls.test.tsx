@@ -468,9 +468,8 @@ describe("PhoneVideoControls", () => {
       );
     });
     expect(
-      screen.getByText(/Auto-framed \(face detection · 4\/5 frames\)/),
+      screen.getByText(/Found a face in 4 of 5 frames. Split view suggested./),
     ).toBeInTheDocument();
-    expect(screen.getByText("Split recommended")).toBeInTheDocument();
     expect(cropBox).toHaveAttribute("data-auto-framed", "true");
     expect(cropBox?.style.getPropertyValue("--phone-crop-left")).toBe("27.30%");
     expect(cropBox?.style.getPropertyValue("--phone-crop-top")).toBe("5.00%");
@@ -482,7 +481,7 @@ describe("PhoneVideoControls", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Right" }));
-    expect(screen.queryByText("Split recommended")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Split view suggested/)).not.toBeInTheDocument();
     expect(cropBox).not.toHaveAttribute("data-auto-framed");
 
     // Rotated 90deg vertical camera (effective 9:16 source) cropped to 16:9 updates height ratio.
@@ -492,10 +491,9 @@ describe("PhoneVideoControls", () => {
     await user.click(screen.getByRole("button", { name: "Auto-frame" }));
     await waitFor(() => {
       expect(
-        screen.getByText(/Auto-framed \(center fallback\)/),
+        screen.getByText(/Found no clear face, so the crop stays as it is\./),
       ).toBeInTheDocument();
     });
-    expect(screen.queryByText("Split recommended")).not.toBeInTheDocument();
     expect(stage?.style.getPropertyValue("--phone-source-aspect")).toBe(
       String(1080 / 1920),
     );

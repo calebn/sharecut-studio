@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -48,7 +47,6 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_reframe_sample import (
     FaceDetector,
     FrameSampler,
-    resolve_yunet_model_path,
     sample_camera_face_detections,
 )
 from podcast_mcp.util.coded_error import CodedValueError
@@ -253,7 +251,6 @@ def auto_reframe_camera(
     detections: Sequence[SampledFrameDetections] = (),
     aspect: AspectRatio = "9:16",
     config: ReframeConfig | None = None,
-    model_path: Path | str | None = None,
     frame_sampler: FrameSampler | None = None,
     face_detector: FaceDetector | None = None,
 ) -> AutoReframeResult:
@@ -267,8 +264,6 @@ def auto_reframe_camera(
         raise _refuse("frame_sampler must be callable or None.")
     if face_detector is not None and not callable(face_detector):
         raise _refuse("face_detector must be callable or None.")
-    if model_path is not None:
-        resolve_yunet_model_path(model_path)
     cam = _find_camera(ws.project, camera_id)
     src_w, src_h = _camera_dimensions(ws.project, cam)
     parsed_aspect = parse_aspect_ratio(aspect)
@@ -279,7 +274,6 @@ def auto_reframe_camera(
             ws,
             camera=cam,
             display_size=(src_w, src_h),
-            model_path=model_path,
             frame_sampler=frame_sampler,
             face_detector=face_detector,
         )

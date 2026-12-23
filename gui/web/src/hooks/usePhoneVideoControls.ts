@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import {
   type AutoReframeResponse,
-  autoReframeCamera,
   type VideoCameraResponse,
   type VideoManifestResponse,
   type WireReframeAspect,
@@ -71,6 +70,7 @@ import {
   useShownFiles,
   useShownPicture,
 } from "./useCameraTimelines";
+import { type FaceModelAsk, useFaceModelAsk } from "./useFaceModelAsk";
 import {
   cameraScopedKey,
   usePhoneManifestLoads,
@@ -122,6 +122,8 @@ export type PhoneVideoControlsModel = {
   readonly reframeButtons: readonly CompactReframeButton[];
   /** The auto-frame result, while the crop on screen is still the one it gave. */
   readonly lastAutoReframe: AutoReframeResponse | null;
+  /** Set while an auto-frame waits for the face model. */
+  readonly faceModelAsk: FaceModelAsk | null;
   readonly setMonitorSize: (size: PhoneMonitorSize) => void;
   readonly setSheetDetent: (detent: PhoneSheetDetent) => void;
   readonly selectCamera: (cameraId: string) => void;
@@ -354,7 +356,10 @@ export function usePhoneVideoControls(
       autoFramed,
     });
   }, [activeFraming, autoReframe, followsShow, savedAspect, showAspect]);
-  const lastAutoReframe = reframeState.autoFramed ? autoReframe : null;
+  const lastAutoReframe =
+    reframeState.autoFramed || autoReframe?.source === "fallback"
+      ? autoReframe
+      : null;
 
   const previewOn = active && visible && effectiveMonitorSize !== "off";
   const shownFiles = useShownFiles(timelines, pictureSec);
@@ -515,8 +520,11 @@ export function usePhoneVideoControls(
     [projectPath],
   );
 
-  const stepReframe = useCallback(
-    async (action: CompactReframeAction): Promise<void> => {
+  const { held, findFaces } = useFaceModelAsk<CompactReframeAction>(
+    cameraScopedKey(projectPath, activeCameraId ?? ""),
+  );
+  const runReframe = useCallback(
+    async (action: CompactReframeAction, again: boolean): Promise<void> => {
       if (
         !active ||
         !activeCamera ||
@@ -551,22 +559,28 @@ export function usePhoneVideoControls(
         let framing: ProgramFramingView | null = null;
         if (action.type === "auto_frame_face") {
           const aspect = asWireAspect(savedAspect);
-          const found = await autoReframeCamera({
-            projectPath: targetPath,
-            cameraId: targetCameraId,
-            aspect: autoFrameAspect(
-              aspect,
-              asWireAspect(reframeState.aspectRatio),
-              deriveSourceAspect(activeCamera),
-            ),
-            signal,
-          });
+          const found = await findFaces(
+            {
+              projectPath: targetPath,
+              cameraId: targetCameraId,
+              aspect: autoFrameAspect(
+                aspect,
+                asWireAspect(reframeState.aspectRatio),
+                deriveSourceAspect(activeCamera),
+              ),
+              signal,
+            },
+            action,
+            again,
+          );
           signal.throwIfAborted();
+          if (!found) return;
           const result = { ...found, aspect };
           setLastAutoReframeByKey((prev) => ({
             ...prev,
             [targetKey]: result,
           }));
+          if (result.source === "fallback") return;
           framing = resolveAppliedAutoBox(result, aspect).box;
         } else if (action.type !== "reset") {
           const next = applyCompactReframeAction(reframeState, action);
@@ -578,6 +592,14 @@ export function usePhoneVideoControls(
             cy: next.focalY,
             zoom: next.zoom,
           };
+        }
+        if (action.type !== "auto_frame_face") {
+          // "No clear face" was about the crop that this changes.
+          setLastAutoReframeByKey((prev) =>
+            ownGet(prev, targetKey)?.source === "fallback"
+              ? omitRecordKey(prev, targetKey)
+              : prev,
+          );
         }
         const camera_id = targetCameraId;
         const sent: FramingEdit = { framing };
@@ -614,6 +636,7 @@ export function usePhoneVideoControls(
     [
       active,
       activeCamera,
+      findFaces,
       isActing,
       projectPath,
       reframeState,
@@ -621,6 +644,10 @@ export function usePhoneVideoControls(
       savedAspect,
       showError,
     ],
+  );
+  const stepReframe = useCallback(
+    (action: CompactReframeAction) => runReframe(action, false),
+    [runReframe],
   );
 
   return {
@@ -647,6 +674,10 @@ export function usePhoneVideoControls(
     reframeRow,
     reframeButtons,
     lastAutoReframe,
+    faceModelAsk: held && {
+      model: held.model,
+      again: () => void runReframe(held.request, true),
+    },
     setMonitorSize,
     setSheetDetent,
     selectCamera,

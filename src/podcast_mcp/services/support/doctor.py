@@ -12,12 +12,13 @@ from typing import Any
 from podcast_mcp import settings
 from podcast_mcp.config.defaults import cache_dir
 from podcast_mcp.engines import FFmpegEngine
-from podcast_mcp.engines.models.registry import MODELS, model_record
+from podcast_mcp.engines.models.registry import MODELS, model_record, video_models
 from podcast_mcp.engines.models.speaker_ecapa import (
     SPEAKER_ECAPA_ASSET,
     speaker_ecapa_override,
     speaker_ecapa_path,
 )
+from podcast_mcp.engines.models.video_faces import VIDEO_FACES_ASSET, yunet_override
 from podcast_mcp.engines.models.whisper import (
     WhisperPinMismatchError,
     resolve_whisper_model,
@@ -224,6 +225,8 @@ def _own_advice_when_missing(model_id: str) -> bool:
     """
     if model_id == "rnnoise":
         return rnnoise_override() is not None
+    if model_id == VIDEO_FACES_ASSET:
+        return yunet_override() is not None
     if model_id == "speaker-ecapa":
         return speaker_ecapa_override() is not None or not ordered_http_urls(
             SPEAKER_ECAPA_ASSET, relative_path=speaker_ecapa_path().name
@@ -246,7 +249,7 @@ def _model_checks() -> list[DoctorCheck]:
     registry location is not always the file in use.
     """
     checks: list[DoctorCheck] = []
-    for spec in MODELS:
+    for spec in (*MODELS, *video_models()):
         if spec.id == "whisper":
             continue
         record = model_record(spec.id, memoize=True)

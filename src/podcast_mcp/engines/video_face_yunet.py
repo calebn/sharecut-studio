@@ -6,7 +6,8 @@ OpenCV/PyTorch/MediaPipe dependency and outputs bounding boxes plus 5-point faci
 (right eye, left eye, nose tip, right mouth corner, left mouth corner) for eye-line headroom
 framing and lip-sync calibration.
 
-Nothing downloads on import or during a run; callers pass a local model file path.
+Callers pass a local model file path; ``engines/models/video_faces.py`` has the pin and the
+download.
 """
 
 from __future__ import annotations
@@ -22,10 +23,6 @@ import numpy as np
 from podcast_mcp.engines.onnx_session import OnnxModel
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
 
-YUNET_MODEL_NAME = "face_detection_yunet_2023mar.onnx"
-YUNET_MODEL_LICENSE = "MIT"
-YUNET_MODEL_BYTES = 232_589
-YUNET_MODEL_SHA256 = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
 YUNET_INPUT_SIZE = 640
 YUNET_STRIDES: tuple[int, int, int] = (8, 16, 32)
 YUNET_OUTPUT_COUNT = 12
@@ -400,7 +397,7 @@ class YuNetSession:
                 )
             except Exception as exc:
                 raise CodedValueError(
-                    f"YuNet face model failed to load ({self._path.name}): {exc}",
+                    "The face model failed to load. Remove it in Models, then get it again.",
                     code="face_model_invalid",
                 ) from exc
             inputs = model.get_inputs()
@@ -433,7 +430,7 @@ class YuNetSession:
             raise
         except Exception as exc:
             raise CodedValueError(
-                f"YuNet face model inference failed ({self._path.name}): {exc}",
+                "The face model failed to run. Remove it in Models, then get it again.",
                 code="face_model_invalid",
             ) from exc
         return decode_yunet_outputs(

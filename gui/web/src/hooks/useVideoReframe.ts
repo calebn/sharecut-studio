@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import {
   type AutoReframeResponse,
-  autoReframeCamera,
   type CropReframeAspect,
   type RenderedCaptionsResponse,
   type VideoCameraResponse,
@@ -70,6 +69,7 @@ import {
   useShownFiles,
   useShownPicture,
 } from "./useCameraTimelines";
+import { type FaceModelAsk, useFaceModelAsk } from "./useFaceModelAsk";
 import { type ReframeCaptions, useReframeCaptions } from "./useReframeCaptions";
 import { useReframeRequests } from "./useReframeRequests";
 
@@ -146,6 +146,8 @@ export type VideoReframeModel = ReframeCaptions & {
   /** The auto-frame result, while the shot or its camera still has the crop it gave. */
   readonly autoResult: AutoReframeResponse | null;
   readonly autoApplied: boolean;
+  /** Set while an auto-frame waits for the face model. */
+  readonly faceModelAsk: FaceModelAsk | null;
   readonly renderedCaptions: RenderedCaptionsResponse | null;
   readonly setSelectedCameraId: (cameraId: string) => void;
   readonly setSelectedShotId: (shotId: string | null) => void;
@@ -342,7 +344,8 @@ export function useVideoReframe(
   // On a shot with its own crop, an applied auto frame shows only in the camera's.
   const autoShown =
     autoResult?.camera_id === selectedCameraId &&
-    (isSameCrop(autoResult, { aspect, ...framing }) ||
+    (autoResult.source === "fallback" ||
+      isSameCrop(autoResult, { aspect, ...framing }) ||
       (scope.own && isSameCrop(autoResult, scope.cameraCrop)));
 
   const setSelectedCameraId = useCallback(
@@ -599,7 +602,11 @@ export function useVideoReframe(
     }
   };
 
-  const runAutoReframe = async (applyToCamera: boolean): Promise<void> => {
+  const { held, findFaces } = useFaceModelAsk<boolean>(scope.cameraKey);
+  const autoReframe = async (
+    applyToCamera: boolean,
+    again: boolean,
+  ): Promise<void> => {
     const at = scopeNow();
     const cameraId = at.cameraId;
     if (!cameraId || (applyToCamera && !asWireAspect(at.crop.aspect))) return;
@@ -608,19 +615,21 @@ export function useVideoReframe(
     const lastShot = newest.get(at.key);
     const lastCamera = newest.get(at.cameraKey);
     await runAction(async (path, signal) => {
-      const result = await autoReframeCamera({
-        projectPath: path,
-        cameraId,
-        aspect: at.crop.aspect,
-        signal,
-      });
+      const result = await findFaces(
+        { projectPath: path, cameraId, aspect: at.crop.aspect, signal },
+        applyToCamera,
+        again,
+      );
       signal.throwIfAborted();
+      if (!result) return;
       patchSnapshot(path, { autoResult: result });
       useDawStore
         .getState()
         .announceStatus(toastCopy("framing.autoFound", result), {
           toast: false,
+          tone: result.sampled_frames > 0 ? undefined : "error",
         });
+      if (result.source === "fallback") return;
       const { framing, box } = resolveAppliedAutoBox(
         result,
         asWireAspect(at.crop.aspect),
@@ -636,6 +645,9 @@ export function useVideoReframe(
       }
     });
   };
+
+  const runAutoReframe = (applyToCamera: boolean) =>
+    autoReframe(applyToCamera, false);
 
   const captions = useReframeCaptions({
     active,
@@ -679,8 +691,13 @@ export function useVideoReframe(
     autoResult: autoShown ? autoResult : null,
     autoApplied:
       autoShown &&
+      autoResult.source !== "fallback" &&
       savedFraming !== null &&
       isSameCrop(autoResult, shownCameraCrop(savedFraming)),
+    faceModelAsk: held && {
+      model: held.model,
+      again: () => void autoReframe(held.request, true),
+    },
     ...captions,
     renderedCaptions: scoped?.renderedCaptions ?? null,
     setSelectedCameraId,

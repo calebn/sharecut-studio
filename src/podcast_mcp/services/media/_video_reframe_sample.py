@@ -9,12 +9,11 @@ from pathlib import Path
 
 import numpy as np
 
-from podcast_mcp import settings
-from podcast_mcp.config.defaults import _cache_root
 from podcast_mcp.engines.media_seek import MediaSeek
+from podcast_mcp.engines.models.registry import require_model
+from podcast_mcp.engines.models.video_faces import VIDEO_FACES_ASSET, yunet_path
 from podcast_mcp.engines.video_face_yunet import (
     YUNET_INPUT_SIZE,
-    YUNET_MODEL_NAME,
     FaceDetection,
     YuNetSession,
 )
@@ -37,29 +36,6 @@ FrameSampler = Callable[
     [Path, tuple[float, ...], tuple[int, int]], Sequence[tuple[float, np.ndarray]]
 ]
 FaceDetector = Callable[[np.ndarray], Sequence[FaceDetection]]
-
-
-def resolve_yunet_model_path(model_path: Path | str | None = None) -> Path | None:
-    """Locate ``face_detection_yunet_2023mar.onnx`` read-only on disk; never downloads."""
-    if model_path is not None:
-        if isinstance(model_path, bool) or not isinstance(model_path, Path | str):
-            raise CodedValueError(
-                "model_path must be a Path, str, or None.", code="invalid_arguments"
-            )
-        cand = Path(model_path).expanduser()
-        return cand if cand.is_file() else None
-
-    candidates: list[Path] = []
-    override = settings.raw("PODCAST_MCP_YUNET_MODEL")
-    if isinstance(override, str) and override.strip():
-        candidates.append(Path(override.strip()).expanduser())
-    cache_root = _cache_root()
-    candidates.append(cache_root / "models" / YUNET_MODEL_NAME)
-    candidates.append(cache_root / "models" / "video" / YUNET_MODEL_NAME)
-    for cand in candidates:
-        if cand.is_file():
-            return cand
-    return None
 
 
 def sample_timestamps(
@@ -176,23 +152,20 @@ def sample_camera_face_detections(
     camera: Camera,
     display_size: tuple[int, int],
     sample_count: int = _DEFAULT_SAMPLE_COUNT,
-    model_path: Path | str | None = None,
     frame_sampler: FrameSampler | None = None,
     face_detector: FaceDetector | None = None,
 ) -> tuple[SampledFrameDetections, ...]:
-    """Sample camera frames and run local YuNet face detection, failing closed to ``()``."""
+    """Find faces in sampled frames of the camera, or ``()`` when no frame can be read.
+
+    A missing face model raises ``ModelMissing``, so that Studio and agents can offer it. One
+    that does not run raises too, because "no face" would be a guess.
+    """
     detect: FaceDetector
     if face_detector is not None:
         detect = face_detector
     else:
-        resolved_model = resolve_yunet_model_path(model_path)
-        if resolved_model is None:
-            return ()
-        try:
-            detect = YuNetSession(resolved_model).detect_bgr
-        except (CodedValueError, OSError, ValueError, RuntimeError) as exc:
-            logger.debug("Local YuNet initialization failed closed (%s)", type(exc).__name__)
-            return ()
+        require_model(VIDEO_FACES_ASSET)
+        detect = YuNetSession(yunet_path()).detect_bgr
 
     media_info = _camera_media_path_and_duration(ws, camera)
     if media_info is None:
@@ -218,10 +191,6 @@ def sample_camera_face_detections(
     for ts, frame_bgr in sampled_frames:
         if not isinstance(frame_bgr, np.ndarray) or frame_bgr.ndim != 3 or frame_bgr.shape[2] != 3:
             continue
-        try:
-            faces = tuple(detect(frame_bgr))
-        except (CodedValueError, OSError, ValueError, RuntimeError) as exc:
-            logger.debug("Local YuNet face detection failed closed (%s)", type(exc).__name__)
-            return ()
+        faces = tuple(detect(frame_bgr))
         results.append(SampledFrameDetections(time_sec=float(ts), detections=faces))
     return tuple(results)

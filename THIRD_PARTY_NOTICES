@@ -65,6 +65,11 @@ Models and speech engines
     Upstream README.md states the models are not subject to copyright, with
     tools/ and README.md excepted (contracts/bootstrap-assets.json).
 
+  YuNet face detection (MIT)
+    Upstream model: opencv/face_detection_yunet (OpenCV Zoo)
+    commit 3cc26e7f1014a5ee5d74a42acee58bafc9d0a310
+    File: face_detection_yunet_2023mar.onnx (contracts/bootstrap-assets.json).
+
 Audio and compression libraries (contracts/ffmpeg-build.json)
 
   FFmpeg 9.0.2   LGPL-2.1-or-later (built without --enable-gpl or --enable-nonfree)

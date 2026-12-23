@@ -495,5 +495,4 @@ class TestYuNetDecodeAndSession:
         with pytest.raises(CodedValueError) as exc:
             sess.detect_bgr(np.zeros((360, 640, 3), dtype=np.uint8))
         assert exc.value.code == "face_model_invalid"
-        assert onnx_file.name in str(exc.value)
         assert str(onnx_file.parent) not in str(exc.value)
