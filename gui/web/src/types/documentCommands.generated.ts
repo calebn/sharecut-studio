@@ -1243,7 +1243,7 @@ export interface SetJoinModePayload {
 }
 
 export interface SetOutputsPayload {
-  /** The frame rate to export an aspect at, as fps_num over fps_den. The aspects left out keep theirs. */
+  /** The frame rate to export an aspect at, as fps_num over fps_den. The aspects left out keep theirs, and 4:5 uses the rate of 9:16. */
   outputs?: Array<OutputRate>;
   /** Instead of outputs: every aspect exports at its preset's own rate again. */
   clear?: boolean;

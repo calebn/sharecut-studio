@@ -182,6 +182,8 @@ def test_outputs_set_the_rates_they_name_and_clear_goes_back_to_the_presets(
     own = rates()
     _send(path, "SetOutputs", {"outputs": RATES})
     assert rates() == (pytest.approx(29.97, abs=1e-3), 25.0)
+    portrait = get_export_preset("social_portrait")
+    assert _program_fps(load_project(path), portrait).fps == rates()[0]
     _send(path, "SetOutputs", {"outputs": [{**RATES[0], "fps_num": 60, "fps_den": 1}]})
     assert rates() == (60.0, 25.0)
     _send(path, "SetOutputs", {"clear": True})

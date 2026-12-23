@@ -418,7 +418,10 @@ def video_outputs_cmd(
     clear: bool = typer.Option(False, "--clear", help="Go back to the preset frame rates"),
     json_out: bool = typer.Option(False, "--json"),
 ) -> None:
-    """Set the frame rate an aspect exports at; the aspects you leave out keep theirs."""
+    """Set the frame rate an aspect exports at; the aspects you leave out keep theirs.
+
+    4:5 exports use the rate of 9:16.
+    """
     if clear == bool(rates):
         raise typer.BadParameter("give at least one ASPECT=FPS, or --clear")
     change: dict[str, object] = {"clear": True} if clear else {"outputs": rates}

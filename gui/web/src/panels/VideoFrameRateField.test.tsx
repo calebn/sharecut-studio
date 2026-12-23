@@ -117,14 +117,21 @@ describe("VideoFrameRateField", () => {
     expect(field()).toHaveDisplayValue("60 fps");
   });
 
-  it("stays away where the export takes no rate from the show", () => {
-    const { container } = render(
+  it("shares 4:5's rate with 9:16, and says so", async () => {
+    openShow([{ aspect: "9:16", fps_num: 24, fps_den: 1 }]);
+    vi.mocked(submitDocumentCommand).mockResolvedValue(CHANGED);
+    render(
       <VideoFrameRateField
         label="Frame rate"
         presetId="social_portrait"
         cameraFps={CAMERA}
       />,
     );
-    expect(container).toBeEmptyDOMElement();
+    expect(field()).toHaveDisplayValue("24 fps");
+    expect(field()).toHaveAccessibleDescription("The same rate as 9:16");
+    await userEvent.selectOptions(field(), "50 fps");
+    expect(vi.mocked(submitDocumentCommand).mock.calls[0]?.[2]).toEqual({
+      outputs: [{ aspect: "9:16", fps_num: 50, fps_den: 1 }],
+    });
   });
 });

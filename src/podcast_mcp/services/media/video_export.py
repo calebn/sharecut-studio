@@ -252,8 +252,7 @@ def check_video_export_readiness(
         _program_fps(project, preset),
         camera_frame_rate(project),
     )
-    # A 4:5 export always takes its preset's rate, so nobody could act on a warning there.
-    if preset.aspect != "4:5" and (uneven := frame_rate_warning(camera_fps, fps)):
+    if uneven := frame_rate_warning(camera_fps, fps):
         warnings, st = (*warnings, uneven), "warning" if st == "ready" else st
     args = (preset.id, st, bl, warnings, has_a, unsynced, missing, r.estimated_output_bytes)
     tail = (
@@ -296,8 +295,10 @@ def export_video_handoff(
 
 
 def _program_fps(project: EpisodeProject, preset: _vp.VideoExportPreset) -> _vp.FrameRate:
+    """The show's rate for *preset*. The show keeps none for 4:5, which takes 9:16's."""
+    aspect = "9:16" if preset.aspect == "4:5" else preset.aspect
     for out in project.timeline.program.outputs:
-        if out.preset == preset.id or out.aspect == preset.aspect:
+        if out.preset == preset.id or out.aspect == aspect:
             return _vp.FrameRate(out.fps_num, out.fps_den)
     return _vp.FrameRate(preset.default_fps, 1)
 

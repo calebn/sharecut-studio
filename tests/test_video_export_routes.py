@@ -332,6 +332,14 @@ def test_readiness_endpoint_ready_warning_blocked_and_path_query(
     uneven = client.get("/api/video/export/readiness").json()
     assert (uneven["status"], uneven["fps"]["fps"]) == ("warning", 25.0)
     assert "skips some frames" in uneven["warnings"][0]
+    submit_host_command_result(
+        proj_path, "SetOutputs", {"outputs": [{"aspect": "9:16", "fps_num": 24}]}
+    )
+    portrait = client.get(
+        "/api/video/export/readiness", params={"preset_id": "social_portrait"}
+    ).json()
+    assert portrait["fps"]["fps"] == 24.0
+    assert "skips some frames" in portrait["warnings"][0]
     submit_host_command_result(proj_path, "SetOutputs", {"clear": True})
 
     monkeypatch.setattr(ve_svc, "probe_video_encoder_tier", lambda: OPENH264_PROBE)
