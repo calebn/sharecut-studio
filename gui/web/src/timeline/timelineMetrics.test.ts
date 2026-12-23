@@ -184,6 +184,10 @@ describe("shrunkShortLane", () => {
     expect(fit(127, 3)).toBeNull();
   });
 
+  it("leaves one track at the floor", () => {
+    expect(fit(66, 1)).toBeNull();
+  });
+
   it("never undercuts a floor that large text raised", () => {
     expect(fit(150, 2, 78)).toBeNull();
   });

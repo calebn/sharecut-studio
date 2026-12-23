@@ -195,7 +195,7 @@ export function buildCommandContext(
     s.stage === "edit" &&
     (s.shellBreakpoint === "phone"
       ? s.editSurface === "text"
-      : !s.scriptCollapsed);
+      : !s.scriptCollapsed && (!s.scriptYields || s.scriptFocus));
   const selection = s.selection;
   const selectedTrackIndex =
     selection?.kind === "track"

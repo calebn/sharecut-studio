@@ -93,7 +93,11 @@ import {
   selectOnTimeline,
   selectSocialOnTimeline,
 } from "./selectOnTimeline";
-import { clearShortLanes, fitDrawnLaneHeight } from "./shortLaneFit";
+import {
+  clearShortLanes,
+  fitDrawnLaneHeight,
+  useShortLaneRefit,
+} from "./shortLaneFit";
 import { snapActive } from "./snapOverlay";
 import {
   FollowPlayheadChip,
@@ -620,6 +624,7 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     refitLanes,
     setTimelineViewportWidth,
   ]);
+  useShortLaneRefit(scrollRef, refitLanes);
   useResizeObserver(
     [scrollRef, () => timelineHeaderEl(scrollRef.current)],
     measure,

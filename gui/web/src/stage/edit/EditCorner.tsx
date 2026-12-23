@@ -21,16 +21,23 @@ export function EditCorner({
 }) {
   const { zoom, onZoomIn, onZoomOut } = useZoomControls();
   const [viewOpen, setViewOpen] = useState(false);
-  const { scriptCollapsed, scriptFocus, touch, rangeArmed, hasProject } =
-    useDawStore(
-      useShallow((s) => ({
-        scriptCollapsed: s.scriptCollapsed,
-        scriptFocus: s.scriptFocus,
-        touch: s.pointerKind === "coarse",
-        rangeArmed: s.rangeArmed,
-        hasProject: s.project != null,
-      })),
-    );
+  const {
+    scriptCollapsed,
+    scriptFocus,
+    scriptYields,
+    touch,
+    rangeArmed,
+    hasProject,
+  } = useDawStore(
+    useShallow((s) => ({
+      scriptCollapsed: s.scriptCollapsed,
+      scriptFocus: s.scriptFocus,
+      scriptYields: s.scriptYields,
+      touch: s.pointerKind === "coarse",
+      rangeArmed: s.rangeArmed,
+      hasProject: s.project != null,
+    })),
+  );
   const tip = useCoachTip("rangeToggle");
   // On a phone arming opens the docked Range sheet over the corner, so the tip would never be seen.
   const shell = useViewportClass();
@@ -76,7 +83,7 @@ export function EditCorner({
       script={
         showScript
           ? {
-              shown: !scriptCollapsed,
+              shown: !scriptCollapsed && !scriptYields,
               onToggle: () => runPointerCommand("view.toggleScript"),
               focus: {
                 on: scriptFocus,

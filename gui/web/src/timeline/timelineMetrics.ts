@@ -129,7 +129,7 @@ export function fitLaneHeight(available: number, trackCount: number): number {
  * stay apart; a short touch screen (a phone held sideways, #1077) uses the
  * compact lane, `floorPx` ({@link shortTouchFloorPx}), so three or more fit.
  * The compact lane ignores the stage height, so a sheet that opens or closes
- * never resizes the lanes under a finger.
+ * never resizes the lanes under a finger; only {@link shrunkShortLane} does.
  */
 export type LaneFit =
   | { kind: "pointer" }
@@ -147,6 +147,7 @@ export function shortTouchFloorPx(rootFontPx: number): number {
   return Math.max(LANE_HEIGHT, Math.ceil(rootFontPx * SHORT_TOUCH_FLOOR_REM));
 }
 
+/** Lanes under the floor, 64 px at the least, when only that shows every track whole. */
 export function shrunkShortLane(input: {
   spacePx: number;
   headerSparePx: number;
@@ -154,7 +155,8 @@ export function shrunkShortLane(input: {
   floorPx: number;
 }): { lanePx: number; headerTrimPx: number } | null {
   const { spacePx, headerSparePx, trackCount, floorPx } = input;
-  if (floorPx > LANE_HEIGHT || trackCount <= 0) return null;
+  // One track keeps the plain floor: the Script is not given up for it.
+  if (floorPx > LANE_HEIGHT || trackCount < 2) return null;
   if (floorPx * trackCount <= spacePx) return null;
   for (const headerTrimPx of [0, headerSparePx]) {
     const each = Math.floor((spacePx + headerTrimPx) / trackCount);

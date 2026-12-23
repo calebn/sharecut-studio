@@ -248,6 +248,12 @@ export function registerViewCommands(): void {
     const s = useDawStore.getState();
     if (!s.project) return NO_PROJECT;
     if (s.stage !== "edit") return NOT_EDIT;
+    // With no room for the pane, the toggle is Script focus: nothing to store.
+    if (s.scriptYields) {
+      s.setScriptFocus(!s.scriptFocus);
+      s.announceStatus(toastCopy("view.scriptFocus", !s.scriptFocus));
+      return { status: "ok" };
+    }
     s.setScriptCollapsed(!s.scriptCollapsed);
     s.announceStatus(toastCopy("view.scriptVisibility", s.scriptCollapsed));
     return { status: "ok" };
@@ -327,9 +333,14 @@ export function registerTranscriptViewCommands(): void {
     if (!available.ok) return { status: "disabled", reason: available.reason };
     state.openStage("edit");
     state.setScriptCollapsed(false);
+    // A Script with no room opens in Script focus; Find opens there, never shuts unseen.
+    const unseen = state.scriptYields && !state.scriptFocus;
+    if (unseen) state.setScriptFocus(true);
     useDawStore
       .getState()
-      .setTranscriptFindReplaceOpen(!state.chrome.transcriptFindReplaceOpen);
+      .setTranscriptFindReplaceOpen(
+        unseen || !state.chrome.transcriptFindReplaceOpen,
+      );
     return { status: "ok" };
   });
 

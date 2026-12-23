@@ -111,6 +111,8 @@ export interface StageSliceState {
   inviteAt: InviteGroup | null;
   scriptCollapsed: boolean;
   scriptFocus: boolean;
+  /** A short touch screen's lanes took the Script's room: only Script focus draws it. Not stored. */
+  scriptYields: boolean;
   /** The Script header shows its own Clear selection, so the Action bar leaves Clear to it. */
   scriptHeaderClear: boolean;
   /** The landing stage has been chosen for this project, by rule or by the person. */
@@ -150,6 +152,7 @@ export interface StageSliceState {
   openInvite: (at?: InviteGroup) => void;
   setScriptCollapsed: (on: boolean) => void;
   setScriptFocus: (on: boolean) => void;
+  setScriptYields: (on: boolean) => void;
   setScriptHeaderClear: (shown: boolean) => void;
   setPanelScroll: (stage: StageId, key: string, top: number) => void;
   markLandingSettled: () => void;
@@ -395,6 +398,7 @@ export const createStageSlice: StateCreator<
     editSurface: "lanes",
     scriptCollapsed: readScriptCollapsed(),
     scriptFocus: readScriptFocus(),
+    scriptYields: false,
     scriptHeaderClear: false,
     openStage,
     setPendingRecordTarget: (pendingRecordTarget) =>
@@ -424,6 +428,15 @@ export const createStageSlice: StateCreator<
       writeScriptCollapsed(scriptCollapsed);
     },
     setScriptHeaderClear: (scriptHeaderClear) => set({ scriptHeaderClear }),
+    setScriptYields: (scriptYields) => {
+      const s = get();
+      if (s.scriptYields === scriptYields) return;
+      set({ scriptYields });
+      // Find opened on the way to Edit must not vanish with the Script.
+      if (scriptYields && s.chrome.transcriptFindReplaceOpen) {
+        s.setScriptFocus(true);
+      }
+    },
     setScriptFocus: (scriptFocus) => {
       set({ scriptFocus });
       writeScriptFocus(scriptFocus);

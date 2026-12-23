@@ -36,16 +36,16 @@ html[data-frame-short] .edit-workspace--stacked .edit-script {
   min-block-size: var(--stage-stacked-script-folded-min);
 }
 
-/* Every lane is whole without the Script's floor under it (useScriptFits): the
-   lanes keep their room and the Script is clipped to the rest. */
-html[data-frame-short] .edit-workspace--lanes-first .edit-timeline-col {
-  flex-basis: min(var(--stage-stacked-lanes-min), 100%);
-  flex-shrink: 0;
+/* The lanes shrank to take the Script's room; Script focus still draws it. Keyed
+   on the fold, so useShortFrame's unfolded measurement does not change. */
+html[data-frame-short] .edit-workspace--script-yields .edit-timeline-col {
+  flex-grow: 1;
 }
 
-html[data-frame-short] .edit-workspace--lanes-first .edit-script {
-  min-block-size: 0;
-  overflow: clip;
+html[data-frame-short]
+  .edit-workspace--script-yields:not(.edit-workspace--script-focus)
+  .edit-script {
+  display: none;
 }
 
 @container app (max-height: 15rem) {

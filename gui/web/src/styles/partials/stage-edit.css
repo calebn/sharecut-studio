@@ -51,10 +51,6 @@
   background: var(--color-bg-base);
 }
 
-.edit-script[hidden] {
-  display: none;
-}
-
 .edit-workspace--stacked .edit-script {
   border-inline-start: 0;
   border-block-start: 1px solid var(--color-border);
