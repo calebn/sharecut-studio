@@ -64,8 +64,28 @@ describe("videoSendSummary", () => {
 
   it.each<[string, SendEntry[], Parameters<typeof of>[1], string, string?]>([
     ["queued", [queued(), held(), sent()], null, "sending"],
-    ["open", [open(), held()], null, "sending"],
-    ["open while offline", [open()], "offline", "sending"],
+    ["open", [open(), sent()], null, "sending", "open"],
+    ["open while offline", [open()], "offline", "sending", "open"],
+    [
+      "open beside held",
+      [open(), held("no_bucket")],
+      null,
+      "held",
+      "no_bucket",
+    ],
+    [
+      "open beside unreadable",
+      [open(), stopped("unreadable")],
+      null,
+      "stopped",
+    ],
+    [
+      "open beside discarded",
+      [open(), stopped("discarded")],
+      null,
+      "sending",
+      "open",
+    ],
     ["offline", [queued(), held()], "offline", "waiting", "offline"],
     ["audio", [queued()], "high_priority_active", "waiting", "audio"],
     ["a full video slot", [queued()], "concurrency_full", "sending"],
@@ -94,9 +114,12 @@ describe("videoSendSummary", () => {
     });
   });
 
-  it("is checking until the first scan ends, whatever it holds", () => {
-    expect(of([], null, true).phase).toBe("checking");
-    expect(of([queued(), sent()], "offline", true).phase).toBe("checking");
+  it("reads checking in place of all clear, never in place of unsent video", () => {
+    for (const entries of [[], [sent()], [stopped("discarded")]]) {
+      expect(of(entries, null, true).phase).toBe("checking");
+    }
+    expect(of([queued(), sent()], "offline", true).phase).toBe("waiting");
+    expect(of([held()], null, true).phase).toBe("held");
   });
 
   it("totals bytes without open or stopped segments and caps at 99", () => {

@@ -29,7 +29,7 @@ const NO_ENTRIES: readonly SendEntry[] = [];
 
 export type TrackedSegments = {
   opened(segmentIndex: number): void;
-  stopped(): void;
+  stopped(bytesUnsealed: boolean): void;
 };
 
 export function useVideoSendQueue(params: {
@@ -63,6 +63,7 @@ export function useVideoSendQueue(params: {
   const queueRef = useRef<VideoSendQueue | null>(null);
   const abortRef = useRef(new AbortController());
   const chainRef = useRef<Promise<void>>(Promise.resolve());
+  const scanRound = useRef(0);
 
   const chain = useCallback((work: () => Promise<void>) => {
     chainRef.current = chainRef.current.then(work).catch(() => undefined);
@@ -75,6 +76,7 @@ export function useVideoSendQueue(params: {
       pacer: () => latest.current.ensurePacer(),
       uploader: () => latest.current.uploader,
       onChange: () => {
+        if (queueRef.current !== queue) return;
         setStore({
           scopeKey: latest.current.scopeKey,
           entries: queue.entries(),
@@ -91,7 +93,10 @@ export function useVideoSendQueue(params: {
     chainRef.current = Promise.resolve();
     const queue = queueRef.current;
     queueRef.current = null;
-    queue?.reset();
+    if (queue) {
+      queue.reset();
+      setStore({ scopeKey: latest.current.scopeKey, entries: NO_ENTRIES });
+    }
     setScannedScope(null);
   }, []);
 
@@ -106,21 +111,23 @@ export function useVideoSendQueue(params: {
     } = latest.current;
     const queue = ensureQueue();
     if (!queue || session === null || person === null) return;
-    try {
-      if (scansDisk) {
-        const root = opfsRoot ?? (await navigator.storage.getDirectory());
-        if (signal.aborted) return;
-        await resumeVideoSegments({
-          root,
-          sessionId: session,
-          participantId: person,
-          queue,
-          locks: navigator.locks ?? null,
-          signal,
-        });
-      }
-    } finally {
-      if (!signal.aborted) setScannedScope(scope);
+    const round = scanRound.current;
+    const openRoot = async () =>
+      opfsRoot ?? (await navigator.storage.getDirectory());
+    const root = scansDisk ? await openRoot().catch(() => null) : null;
+    if (signal.aborted) return;
+    const complete =
+      !root ||
+      (await resumeVideoSegments({
+        root,
+        sessionId: session,
+        participantId: person,
+        queue,
+        locks: navigator.locks ?? null,
+        signal,
+      }));
+    if (complete && !signal.aborted && round === scanRound.current) {
+      setScannedScope(scope);
     }
   }, [ensureQueue]);
 
@@ -162,11 +169,15 @@ export function useVideoSendQueue(params: {
   const unlanded = entries.some(
     (entry) => entry.state === "sent" && !entry.landed,
   );
+  const checking = scannedScope !== scopeKey;
   useEffect(() => {
-    if (!ready || !unlanded) return;
-    const timer = setTimeout(() => chain(reconcile), RECHECK_MS);
+    if (!ready || !(unlanded || checking)) return;
+    const timer = setTimeout(() => {
+      if (checking) chain(scan);
+      chain(reconcile);
+    }, RECHECK_MS);
     return () => clearTimeout(timer);
-  }, [ready, unlanded, checks, chain, reconcile]);
+  }, [ready, unlanded, checking, checks, chain, scan, reconcile]);
 
   const signal = useCallback(() => abortRef.current.signal, []);
 
@@ -179,9 +190,16 @@ export function useVideoSendQueue(params: {
           keys.add(videoSendKey(takeIndex, segmentIndex));
           queue?.opened(takeIndex, segmentIndex, durable);
         },
-        stopped: () => {
+        stopped: (bytesUnsealed) => {
           if (!queue || queue !== queueRef.current) return;
-          if (queue.runtimeStopped(keys) && latest.current.ready) chain(scan);
+          const onDisk = durable && latest.current.scansDisk;
+          const left = queue.runtimeStopped(keys, bytesUnsealed && !onDisk);
+          if (!left || !onDisk) return;
+          if (bytesUnsealed) {
+            scanRound.current += 1;
+            setScannedScope(null);
+          }
+          if (latest.current.ready) chain(scan);
         },
       };
     },
@@ -215,9 +233,7 @@ export function useVideoSendQueue(params: {
   const retry = useCallback(() => queueRef.current?.retry(), []);
 
   const send: VideoSendView | null =
-    enabled && params.uploader
-      ? { entries, checking: scannedScope !== scopeKey }
-      : null;
+    enabled && params.uploader ? { entries, checking } : null;
 
   return { send, signal, trackSegments, sealed, retry, reset };
 }

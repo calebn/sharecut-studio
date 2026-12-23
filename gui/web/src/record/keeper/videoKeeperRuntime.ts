@@ -97,7 +97,7 @@ export type VideoKeeperRuntimeDeps = {
   readonly channel?: DataChannelLike;
   readonly onSegmentOpened?: (segment: OpenedSegment) => void;
   readonly onSegmentSealed?: (segment: SealedSegmentDescriptor) => void;
-  readonly onStopped?: () => void;
+  readonly onStopped?: (bytesUnsealed: boolean) => void;
   readonly onNotice?: (notice: KeeperNotice) => void;
 };
 
@@ -505,7 +505,11 @@ class VideoKeeperRuntimeImpl {
         }
         this.phase = "stopped";
       } finally {
-        this.deps.onStopped?.();
+        const left = this.journal;
+        this.deps.onStopped?.(
+          left !== null &&
+            left.durableLenBytes + left.pendingFragments.length > 0,
+        );
         await this.releaseWakeLock();
       }
       return this.status();

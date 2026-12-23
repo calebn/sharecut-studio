@@ -51,6 +51,11 @@ describe("RecordLiveVideoSend", () => {
       { phase: "waiting", reason: "offline" },
       "Your video sends when you're back online.",
     ],
+    [
+      "finishing the last segment",
+      { phase: "sending", reason: "open", totalBytes: 3, sentBytes: 3 },
+      "Sending your video. Keep this page open.",
+    ],
     ["sent", { phase: "sent" }, "Your video has been sent."],
     [
       "held",
@@ -98,7 +103,11 @@ describe("RecordLiveVideoSend", () => {
   it.each<[string, Partial<VideoSendSummary>, boolean]>([
     ["nothing to send", { phase: "none" }, false],
     ["still checking", { phase: "checking", unsentCount: 1 }, false],
-    ["only the open segment", { phase: "sending", unsentCount: 1 }, true],
+    [
+      "only the open segment left",
+      { phase: "sending", reason: "open", totalBytes: 3, sentBytes: 3 },
+      true,
+    ],
   ])("shows no row with %s", (_, summary, takeLive) => {
     const view = row(summary, takeLive);
     expect(view.container.textContent).toBe("");

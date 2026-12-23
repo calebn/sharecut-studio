@@ -1,7 +1,12 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commandLocks } from "../test/commandLocks";
-import { createFakeSyncOpfs, type FakeSyncOpfs } from "../test/fakeSyncOpfs";
+import {
+  createFakeSyncOpfs,
+  type FakeSyncOpfs,
+  unreadableTake,
+} from "../test/fakeSyncOpfs";
+import { fmp4Fragment, fmp4Init } from "../test/fmp4Boxes";
 import {
   scriptedUpload,
   statusRow,
@@ -14,6 +19,8 @@ import {
   useVideoKeeperCapture,
   type VideoPreflightBrowserAdapter,
 } from "./index";
+import { concatBytes } from "./keeper/fmp4";
+import { SEGMENT_ROTATE_SEC } from "./keeper/videoKeeperJournal";
 import type { UploadSource } from "./upload/videoSegmentUpload";
 
 const GIB = 1024 ** 3;
@@ -154,6 +161,102 @@ describe("guest video send wiring", () => {
     } as unknown as FileSystemDirectoryHandle;
     const hook = mount(fs, server().make(), { opfsRoot: root });
     await waitFor(() => expect(hook.result.current.send?.checking).toBe(false));
+  });
+
+  it("keeps checking, and looks again, after a folder it could not read", async () => {
+    vi.useFakeTimers();
+    const fs = disk();
+    seedSegment(fs, "sealed");
+    let broken = true;
+    const root = unreadableTake(fs.root, "0", () => broken);
+    const hook = mount(fs, server().make(), { opfsRoot: root });
+    const tick = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    await tick(0);
+    expect(hook.result.current.send).toEqual({ entries: [], checking: true });
+    await tick(60_000);
+    expect(hook.result.current.send?.checking).toBe(true);
+    broken = false;
+    await tick(60_000);
+    expect(states(hook)).toEqual(["sent"]);
+    expect(hook.result.current.send?.checking).toBe(false);
+  });
+
+  const failSeal = async (hook: Hook, data: Uint8Array) => {
+    await act(async () => {
+      await hook.result.current.startRecording();
+      await hook.result.current.pushFragment({
+        data,
+        durationSec: 2,
+        ptsSec: 2,
+      });
+      await hook.result.current.stopRecording();
+    });
+  };
+  const digestSha256 = async () => {
+    throw new Error("digest");
+  };
+
+  it("never reads all clear for a piece that failed to seal while offline", async () => {
+    const fs = disk();
+    const host = server();
+    const props = { digestSha256 };
+    const hook = mount(fs, host.make(), props);
+    await waitFor(() => expect(hook.result.current.send?.checking).toBe(false));
+    hook.rerender({ ...props, uploader: host.make(null) });
+    await failSeal(
+      hook,
+      concatBytes(fmp4Init(), fmp4Fragment({ startSec: 0, durationSec: 2 })),
+    );
+    expect(hook.result.current.send).toEqual({ entries: [], checking: true });
+    hook.rerender({ ...props, uploader: host.make("p1:two") });
+    await waitFor(() => expect(states(hook)).toEqual(["sent"]));
+    expect(hook.result.current.send?.checking).toBe(false);
+  });
+
+  it("says a piece that failed to seal with no disk copy could not be sent", async () => {
+    const fs = disk();
+    const hook = mount(fs, server().make(), {
+      digestSha256,
+      keepSegmentRecords: false,
+      sessionId: undefined,
+    });
+    await failSeal(hook, new Uint8Array([1, 2, 3]));
+    expect(hook.result.current.send?.entries).toMatchObject([
+      { state: "stopped", code: "unreadable", durable: false },
+    ]);
+  });
+
+  it("drops an empty segment at Stop without a word", async () => {
+    const hook = mount(disk(), server(null).make());
+    await act(async () => {
+      await hook.result.current.startRecording();
+    });
+    expect(states(hook)).toEqual(["open"]);
+    await act(async () => {
+      await hook.result.current.stopRecording();
+    });
+    expect(states(hook)).toEqual([]);
+  });
+
+  it("ignores a runtime from the scope before", async () => {
+    const hook = mount(disk(), server().make());
+    await act(async () => {
+      await hook.result.current.startRecording();
+    });
+    expect(states(hook)).toEqual(["open"]);
+    hook.rerender({ participantId: "p2" });
+    await act(async () => {
+      await hook.result.current.pushFragment({
+        data: new Uint8Array([1, 2, 3]),
+        durationSec: SEGMENT_ROTATE_SEC,
+        ptsSec: SEGMENT_ROTATE_SEC,
+      });
+    });
+    expect(hook.result.current.status?.segmentIndex).toBe(1);
+    expect(states(hook)).toEqual([]);
   });
 
   it("never scans without a real participant id", async () => {

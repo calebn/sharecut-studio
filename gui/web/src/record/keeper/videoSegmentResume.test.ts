@@ -3,7 +3,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { commandLocks } from "../../test/commandLocks";
-import { createFakeSyncOpfs } from "../../test/fakeSyncOpfs";
+import { createFakeSyncOpfs, unreadableTake } from "../../test/fakeSyncOpfs";
 import { fmp4Fragment, fmp4Init } from "../../test/fmp4Boxes";
 import { scriptedUpload, testUploader } from "../../test/videoSend";
 import type { UploadSource } from "../upload/videoSegmentUpload";
@@ -72,9 +72,9 @@ function setup(options: { locks?: boolean } = {}) {
       fs.seed(path(take, `video-${String(segment)}.json`), text(record));
     }
   };
-  const resume = () =>
+  const resume = (root = fs.root) =>
     resumeVideoSegments({
-      root: fs.root,
+      root,
       sessionId: "s1",
       participantId: "p1",
       queue,
@@ -232,6 +232,17 @@ describe("resumeVideoSegments", () => {
     h.seed(0, 1, bytes, { ...opened(0, 1), ...facts, state: "sealed" });
     await h.resume();
     expect(summary(h)).toEqual(["0:0 stopped unreadable", "0:1 queued"]);
+  });
+
+  it("reads the other takes and says so when one folder cannot be read", async () => {
+    const h = setup();
+    for (const take of [0, 1]) {
+      h.seed(take, 0, bytes, { ...opened(take, 0), ...facts, state: "sealed" });
+    }
+    expect(await h.resume(unreadableTake(h.fs.root, "0"))).toBe(false);
+    expect(summary(h)).toEqual(["1:0 queued"]);
+    expect(await h.resume()).toBe(true);
+    expect(summary(h)).toEqual(["1:0 queued", "0:0 queued"]);
   });
 
   it("settles nothing once aborted", async () => {
