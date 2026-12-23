@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import json
 import os
 import threading
@@ -136,7 +137,7 @@ async def test_an_agent_apply_is_held_at_required_and_changes_no_word(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("kind", "tool", "arguments"), PLAN_TOOLS)
-async def test_an_approved_plan_applies_in_one_credited_step_and_deletes_the_plan(
+async def test_an_approved_plan_applies_in_one_credited_step(
     svc: DocumentSyncService, kind: str, tool: str, arguments: dict[str, Any]
 ) -> None:
     reply = await _call(svc, tool, dry_run=False, **arguments)
@@ -153,7 +154,7 @@ async def test_an_approved_plan_applies_in_one_credited_step_and_deletes_the_pla
     assert added[-1].author == "agent:claude-code"
     assert len(_rows(svc, "ApplySpeakerPlan", seq0)) == 1
     assert held_items(svc) == []
-    assert _plan_files(svc) == []
+    assert len(_plan_files(svc)) == 1
 
 
 @pytest.mark.asyncio
@@ -172,7 +173,7 @@ async def test_a_plan_applies_at_once_at_off_credited_to_the_agent(
     assert row["audit"]["actor_author"] == "agent:claude-code"
     svc.ws.reload()
     assert svc.ws.project.history.entries[-1].author == "agent:claude-code"
-    assert _plan_files(svc) == []
+    assert len(_plan_files(svc)) == 1
 
 
 @pytest.mark.asyncio
@@ -603,7 +604,7 @@ def test_a_generic_lane_move_that_cannot_run_is_refused(
     assert held_items(svc) == []
 
 
-def test_cleanup_skips_a_plan_an_approval_deletes_meanwhile(
+def test_cleanup_skips_a_plan_deleted_meanwhile(
     svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _hold_gate(svc)
@@ -617,3 +618,40 @@ def test_cleanup_skips_a_plan_an_approval_deletes_meanwhile(
 
     monkeypatch.setattr(Path, "glob", listed_then_deleted)
     drop_orphan_plans(svc.ws.project, set())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("kind", "tool", "arguments"), PLAN_TOOLS)
+async def test_an_undone_plan_approval_can_be_approved_again(
+    svc: DocumentSyncService, kind: str, tool: str, arguments: dict[str, Any]
+) -> None:
+    ids = (await _call(svc, tool, dry_run=False, **arguments))["proposal_ids"]
+    (path,) = _plan_files(svc)
+    long_ago = path.stat().st_mtime - PLAN_GRACE_SEC - 10
+    os.utime(path, (long_ago, long_ago))
+    assert _approve(svc, ids)["approved_ids"] == ids
+    drop_orphan_plans(svc.ws.project, set())
+    host(svc, "UndoHistory", expected_head_id=svc.ws.project.history.head_id())
+    assert dict((t, s) for t, s, _ in _words(svc))["friend"] is False
+    result = _approve(svc, ids)
+    assert (result["approved_ids"], result["held"]) == (ids, [])
+    assert dict((t, s) for t, s, _ in _words(svc))["friend"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("kind", "tool", "arguments"), PLAN_TOOLS)
+async def test_a_read_only_project_previews_without_a_token_and_refuses_the_apply(
+    svc: DocumentSyncService,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    tool: str,
+    arguments: dict[str, Any],
+) -> None:
+    def read_only(*_a: Any, **_k: Any) -> None:
+        raise OSError(errno.EROFS, "Read-only file system")
+
+    monkeypatch.setattr("podcast_mcp.edits.speaker_plans.write_bytes_atomic", read_only)
+    assert (await _call(svc, tool, **arguments))["plan_token"] is None
+    message = await _call_error(svc, tool, dry_run=False, **arguments)
+    assert "could not write to the project folder" in message
+    assert held_items(svc) == []

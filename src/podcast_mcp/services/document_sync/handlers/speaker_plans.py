@@ -12,9 +12,10 @@ from podcast_mcp.edits.speaker_plans import (
     SplitCounts,
     apply_changes,
     check_current,
-    delete_plan,
+    check_split_current,
     read_plan,
     read_split_plan,
+    restart_grace,
 )
 from podcast_mcp.edits.speaker_split import LaneSpanMove, move_lane_span, split_track_by_speaker
 from podcast_mcp.engines.waveform_media import schedule_track_waveforms
@@ -50,7 +51,7 @@ def apply_speaker_plan(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, 
             raise _conflict(exc) from exc
 
     ws.mutate(f"before speaker {kind}", f"after speaker {kind}", mutate)
-    delete_plan(ws.project, kind, p["plan_digest"])
+    restart_grace(ws.project, kind, p["plan_digest"])
     return {**plan.report, "dry_run": False}
 
 
@@ -66,6 +67,7 @@ def split_speakers(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]
 
     def mutate(project: EpisodeProject) -> Mapping[str, Any]:
         try:
+            check_split_current(project, plan)
             return split_track_by_speaker(
                 project,
                 plan.track_id,
@@ -90,7 +92,7 @@ def split_speakers(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]
             "room_tone_fill": p["room_tone_fill"],
         },
     )
-    delete_plan(ws.project, "split", p["plan_digest"])
+    restart_grace(ws.project, "split", p["plan_digest"])
     for lane in result["lanes"][1:]:
         track = ws.project.track_by_id(lane["track_id"])
         if track is not None:

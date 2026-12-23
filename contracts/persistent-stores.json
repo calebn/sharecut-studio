@@ -451,7 +451,7 @@
       "literals": [
         "held_plans"
       ],
-      "note": "Speaker gate and attribute plans awaiting host approval, named by digest; a day-old unreferenced plan is dropped."
+      "note": "Speaker gate, attribute and split plans awaiting host approval, or applied within the last day, named by digest; a day-old unreferenced plan is dropped."
     },
     {
       "id": "conversation-align",

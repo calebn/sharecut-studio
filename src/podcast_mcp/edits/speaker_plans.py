@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 from collections.abc import Iterable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from podcast_mcp.edits.speaker_split import SplitMediaIdentity
+from podcast_mcp.edits.speaker_split import SplitMediaIdentity, ensure_splittable
 from podcast_mcp.engines import speaker_id
 from podcast_mcp.engines.speaker_id_audio import resolve_source_audio
 from podcast_mcp.engines.speaker_split import SpeakerAttribution
@@ -93,6 +95,7 @@ class SplitPlan(BaseModel):
     kind: Literal["split"] = "split"
     track_id: str
     media: SplitMediaIdentity
+    recording: str | None
     names: list[str]
     attribution: SpeakerAttribution
 
@@ -192,6 +195,24 @@ def check_current(project: EpisodeProject, plan: SpeakerPlan) -> None:
         )
 
 
+def recording_key(project: EpisodeProject, track_id: str) -> str | None:
+    return _stem_key(project, track_id, None)
+
+
+def check_split_current(project: EpisodeProject, plan: SplitPlan) -> None:
+    """Refuse a split whose track was split, or whose recording changed, since it was heard."""
+    track, _ = ensure_splittable(project, plan.track_id)
+    if (
+        track.media is None
+        or not plan.media.matches(track.media)
+        or recording_key(project, plan.track_id) != plan.recording
+    ):
+        raise CodedValueError(
+            "The track's recording changed after this plan was computed; it needs computing again",
+            code=STALE,
+        )
+
+
 def _plan_bytes(plan: SpeakerPlan | SplitPlan) -> bytes:
     return json.dumps(plan.model_dump(mode="json"), sort_keys=True, separators=(",", ":")).encode()
 
@@ -241,8 +262,10 @@ def read_split_plan(project: EpisodeProject, digest: str) -> SplitPlan:
     return _parse(SplitPlan, _read_bytes(project, "split", digest))
 
 
-def delete_plan(project: EpisodeProject, kind: StoredKind, digest: str) -> None:
-    plan_path(project, kind, digest).unlink(missing_ok=True)
+def restart_grace(project: EpisodeProject, kind: StoredKind, digest: str) -> None:
+    """Keep an applied plan for the grace period, so an undone approval can be approved again."""
+    with suppress(OSError):
+        os.utime(plan_path(project, kind, digest))
 
 
 def drop_orphan_plans(project: EpisodeProject, named: Iterable[str]) -> None:
