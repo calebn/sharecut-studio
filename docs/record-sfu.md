@@ -206,9 +206,10 @@ either way.
 
 ## Caps
 
-A room keeps the cap it opened with, but never holds more than the process serving it can
-carry: a room opened with 10 that comes back without the media server (a restart without it,
-or a CLI or MCP process with other settings) holds 4 again (`RecordSnapshot`'s validator).
+A room keeps the cap it opened with, but never seats more than the process serving it can
+carry: a room opened with 10 that comes back without the media server seats 4 again (joins
+check `min(caps.recorded, recorded_cap())`), and keeps its stored 10 for when the media
+server is back. A media server setting that can't be read counts as browser to browser.
 `recorded_cap()` (`services/record/state.py`) gives a
 new room 10 recorded people when a media server is configured and 4 otherwise
 (`MEDIA_SERVER_RECORDED_CAP`, `DEFAULT_RECORDED_CAP`); the room's snapshot carries it in

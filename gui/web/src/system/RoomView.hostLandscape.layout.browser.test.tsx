@@ -1011,3 +1011,31 @@ describe("host landscape keyboard walk and focus return (#4660)", () => {
     await settle(() => active() === end(), "Cancel returns focus to End room");
   });
 });
+
+describe("a media server room's 10 tiles on a landscape phone (#6557)", () => {
+  for (const [width, height] of [
+    [568, 320],
+    [844, 390],
+  ] as const) {
+    it(`shares the stage between two rows of 5 at ${width}x${height}`, async () => {
+      const room = await render(width, height, WAITING, { recordedCap: 10 });
+      const grid = rect(room.querySelector(".sys-room-view-grid") as Element);
+      const tiles = [...room.querySelectorAll(".sys-room-tile")];
+      expect(tiles).toHaveLength(10);
+      expect(
+        new Set(tiles.map((tile) => Math.round(rect(tile).top))).size,
+        "two rows of tiles",
+      ).toBe(2);
+      for (const tile of tiles) {
+        const box = rect(tile);
+        expect(box.height, "tile height").toBeGreaterThanOrEqual(40);
+        expect(box.bottom, "tiles stay in the grid").toBeLessThanOrEqual(
+          grid.bottom + 0.5,
+        );
+        expect(box.right, "tiles stay in the grid").toBeLessThanOrEqual(
+          grid.right + 0.5,
+        );
+      }
+    });
+  }
+});

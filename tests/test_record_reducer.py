@@ -18,6 +18,7 @@ from podcast_mcp.services.record.state import (
     empty_record_snapshot,
     find_participant,
     guest_upload_consented,
+    recorded_cap,
     recording_ms,
     room_tone_countdown_left_ms,
     start_blockers,
@@ -1297,12 +1298,26 @@ def test_a_room_through_the_media_server_holds_ten_recorded(monkeypatch) -> None
         monkeypatch.delenv("PODCAST_LIVE_MEDIA_PROVIDER")
         reset_live_media_settings_for_tests()
     assert empty_record_snapshot("sess2").caps["recorded"] == 4
-    # Without the media server the same room comes back browser to browser: it holds 4 again.
+    # Without the media server the same room comes back browser to browser: it seats 4 again,
+    # and its stored cap is left alone for when the media server is back.
     back = RecordSnapshot.model_validate(saved)
-    assert back.caps["recorded"] == 4
+    assert back.caps["recorded"] == 10
     with pytest.raises(RoomFullError):
         apply_record_command(
             back,
             _cmd("Join", pid="p_g9", payload={"display_name": "G9"}, seq=99),
             now_wall_ms=99,
         )
+
+
+def test_a_media_server_setting_that_cannot_be_read_seats_four(monkeypatch) -> None:
+    from podcast_mcp.config.runtime import reset_live_media_settings_for_tests
+
+    monkeypatch.setenv("PODCAST_LIVE_MEDIA_PROVIDER", "cloudflare")  # no app id or secret
+    reset_live_media_settings_for_tests()
+    try:
+        assert recorded_cap() == 4
+        assert empty_record_snapshot("sess").caps["recorded"] == 4
+    finally:
+        monkeypatch.delenv("PODCAST_LIVE_MEDIA_PROVIDER")
+        reset_live_media_settings_for_tests()
