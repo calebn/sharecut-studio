@@ -321,13 +321,14 @@ export function DecisionCard(props: DecisionCardProps) {
   useEffect(() => {
     keysIntroSeen = true;
   }, []);
+  const swipes = phone && !readOnly && state === "ready";
   const swipe = useSwipeDecision(
     {
       verb: verbHeld ? undefined : onVerb,
       keep: keepDisabled === undefined ? onKeep : undefined,
       next: onLater,
     },
-    { disabled: !phone || readOnly || state !== "ready" },
+    { disabled: !swipes, dragScrolls: true },
   );
 
   if (state !== "ready") {
@@ -417,7 +418,11 @@ export function DecisionCard(props: DecisionCardProps) {
           </span>
         </div>
       ) : null}
-      <div className="sys-decision-body" {...swipe.bind}>
+      <div
+        className="sys-decision-body"
+        data-swipes={swipes || undefined}
+        {...swipe.bind}
+      >
         <p className="sys-decision-kind">
           <SystemIcon name={meta.icon} size={16} />
           <span>{meta.label}</span>

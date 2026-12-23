@@ -1,5 +1,6 @@
 import { type PointerEvent, useRef, useState } from "react";
 import { useDragInterruptWatch } from "../hooks/useDragInterruptWatch";
+import { scrollerFor } from "./dragScroll";
 import {
   releaseSwipe,
   type SwipeIntent,
@@ -22,11 +23,21 @@ export function useSwipeDecision(
   {
     disabled = false,
     ignore = SWIPE_IGNORE_CARD,
-  }: { disabled?: boolean; ignore?: string } = {},
+    dragScrolls = false,
+  }: {
+    disabled?: boolean;
+    ignore?: string;
+    /**
+     * For a target with `touch-action: none`: a drag along the page scrolls while there is
+     * more to see, and only decides once it starts at the end.
+     */
+    dragScrolls?: boolean;
+  } = {},
 ) {
   const start = useRef<{ x: number; y: number; id: number } | null>(null);
   const moved = useRef(false);
   const captured = useRef(false);
+  const scroll = useRef<{ box: Element; top: number } | null>(null);
   const [drag, setDrag] = useState<SwipeDrag | null>(null);
   const interrupts = useDragInterruptWatch();
   const holder = useRef<Element | null>(null);
@@ -48,7 +59,7 @@ export function useSwipeDecision(
     start.current = null;
     interrupts.stop();
     setDrag(null);
-    if (!origin || !commit) return;
+    if (!origin || !commit || scroll.current) return;
     const intent = releaseSwipe(
       event.clientX - origin.x,
       event.clientY - origin.y,
@@ -76,6 +87,7 @@ export function useSwipeDecision(
               return;
             moved.current = false;
             captured.current = false;
+            scroll.current = null;
             start.current = {
               x: event.clientX,
               y: event.clientY,
@@ -99,6 +111,21 @@ export function useSwipeDecision(
                   // A synthetic pointer has nothing to capture.
                 }
               }
+            }
+            // On every move: a thumb often starts sideways by a hair.
+            if (
+              dragScrolls &&
+              !scroll.current &&
+              moved.current &&
+              Math.abs(dy) > Math.abs(dx)
+            ) {
+              const box = scrollerFor(event.currentTarget, dy);
+              if (box) scroll.current = { box, top: box.scrollTop };
+            }
+            if (scroll.current) {
+              scroll.current.box.scrollTop = scroll.current.top - dy;
+              setDrag(null);
+              return;
             }
             setDrag({ ...swipeState(dx, dy), dx, dy });
           },

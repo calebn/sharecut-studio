@@ -733,7 +733,7 @@ Two-finger Undo is active only while a project is loaded and the shared Undo com
 | Swipe right on a comment | Resolve it (an Undo toast follows) | Host, in the Review queue |
 | Swipe right on a suggestion | Do its main action | Host, in the Review queue |
 | Swipe left on a suggestion | Keep or skip it | Host, in the Review queue |
-| Swipe up on a Review card | Later | Host, on a phone |
+| Swipe up on a Review card | Later. On a card taller than the screen it scrolls first | Host, on a phone |
 | Hold a project (Home) | Open its menu | Home |
 | Swipe left on a project (Home) | Show Remove from list | Home, on the row layout |
 

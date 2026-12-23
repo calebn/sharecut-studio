@@ -474,6 +474,53 @@ describe("DecisionCard", () => {
     expect(props.onLater).toHaveBeenCalledOnce();
   });
 
+  it("scrolls a card taller than the phone before a swipe up means Later", () => {
+    const props = base();
+    const { container } = render(
+      <div data-testid="scroller" style={{ overflowY: "auto" }}>
+        <DecisionCard {...props} layout="phone" />
+      </div>,
+    );
+    const scroller = screen.getByTestId("scroller");
+    Object.defineProperty(scroller, "scrollHeight", { value: 500 });
+    Object.defineProperty(scroller, "clientHeight", { value: 300 });
+    const body = container.querySelector(".sys-decision-body") as Element;
+    const drag = (...points: [number, number][]) => {
+      const at = (dx: number, dy: number) => ({
+        clientX: 100 + dx,
+        clientY: 400 + dy,
+        isPrimary: true,
+        pointerId: 1,
+      });
+      fireEvent.pointerDown(body, at(0, 0));
+      for (const [dx, dy] of points) fireEvent.pointerMove(body, at(dx, dy));
+      const [dx, dy] = points.at(-1) ?? [0, 0];
+      fireEvent.pointerUp(body, at(dx, dy));
+    };
+    drag([0, -20], [0, -120]);
+    expect(scroller.scrollTop).toBe(120);
+    // A drag that began as a scroll never decides, also when it ends sideways.
+    drag([0, -20], [150, -80]);
+    expect(scroller.scrollTop).toBe(200);
+    drag([0, 20], [0, 90]);
+    expect(scroller.scrollTop).toBe(110);
+    // A thumb starts sideways by a hair, or wobbles.
+    drag([-9, -6], [-12, -60]);
+    expect(scroller.scrollTop).toBe(170);
+    scroller.scrollTop = 0;
+    drag([0, 9], [0, -120]);
+    expect(scroller.scrollTop).toBe(120);
+    expect(props.onLater).not.toHaveBeenCalled();
+    expect(props.onVerb).not.toHaveBeenCalled();
+    scroller.scrollTop = 200;
+    drag([0, -20], [0, -90]);
+    expect(props.onLater).toHaveBeenCalledOnce();
+    scroller.scrollTop = 0;
+    drag([20, 0], [90, 10]);
+    expect(props.onVerb).toHaveBeenCalledOnce();
+    expect(scroller.scrollTop).toBe(0);
+  });
+
   it("does not let a swipe decide a cut held back by an unsure word", () => {
     const props = base();
     const { container } = render(
