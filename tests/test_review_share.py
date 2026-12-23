@@ -3086,12 +3086,10 @@ def _share_row(minimal_project, share_id: str) -> dict:
 
 
 def _sidecar_rows(minimal_project) -> list[dict]:
-    from podcast_mcp.services.collaboration.review_shares import (
-        _load,
-        shares_path_for_workspace,
-    )
+    from podcast_mcp.services.collaboration.review_shares import shares_path_for_workspace
+    from podcast_mcp.services.collaboration.share_rows import read_rows
 
-    return _load(shares_path_for_workspace(minimal_project.parent))
+    return read_rows(shares_path_for_workspace(minimal_project.parent))
 
 
 def _drop_versions(minimal_project) -> list:

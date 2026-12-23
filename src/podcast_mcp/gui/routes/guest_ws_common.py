@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from fastapi import WebSocket
+from filelock import Timeout
 from starlette.concurrency import run_in_threadpool
 
 from podcast_mcp.services.collaboration import lookup_share
@@ -116,7 +117,10 @@ class GuestWsGuard:
             if self._validation is True and (
                 force or time.monotonic() - self.last_recheck >= self.on_frame
             ):
-                self._validation = await run_in_threadpool(self._still_valid)
+                try:
+                    self._validation = await run_in_threadpool(self._still_valid)
+                except Timeout:
+                    return True  # The project was busy, which says nothing of the link: ask again.
                 self.last_recheck = time.monotonic()
             return self._validation is True
 

@@ -19,8 +19,6 @@ from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, save_project
 from podcast_mcp.services.app import ProjectWorkspace, recent_projects
 from podcast_mcp.services.collaboration.review_shares import (
-    _load,
-    _save,
     create_share,
     list_shares,
     shares_path,
@@ -31,6 +29,7 @@ from podcast_mcp.services.collaboration.share_registry import (
     SqliteShareRegistry,
     get_share_registry,
 )
+from podcast_mcp.services.collaboration.share_rows import read_rows, save_rows
 from podcast_mcp.services.session_sync import cached_sync_store, sync_db_path
 from podcast_mcp.util.project_state import project_commit_lock
 from review_platform import requires_safe_failed_cleanup
@@ -155,7 +154,7 @@ def _seed_share(project, token: str) -> dict:
     get_share_registry().claim_active(row)
     path = shares_path(project)
     path.parent.mkdir(parents=True, exist_ok=True)
-    _save(path, [*_load(path), row])
+    save_rows(path, [*read_rows(path), row])
     return row
 
 

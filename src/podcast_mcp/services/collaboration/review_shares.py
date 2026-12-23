@@ -9,13 +9,14 @@ token back from the registry.
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
 import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
+
+from filelock import Timeout
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.collaboration.share_capabilities import (
@@ -41,14 +42,13 @@ from podcast_mcp.services.collaboration.share_registry import (
     share_is_usable,
 )
 from podcast_mcp.services.collaboration.share_results import ShareRegistryRow
-from podcast_mcp.util.atomic_json import write_json_atomic
+from podcast_mcp.services.collaboration.share_rows import read_rows, save_rows
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.datetime_utils import now_iso as _now_iso
 from podcast_mcp.util.mcp_profiles import DEFAULT_MCP_PROFILE, normalize_mcp_profile
 
 _SHARES_NAME = "shares.json"
 _sidecar_lock = threading.Lock()
-_REGISTRY_ONLY_FIELDS = frozenset({"token", "project_workspace"})
 log = logging.getLogger(__name__)
 
 
@@ -60,23 +60,6 @@ def shares_path_for_workspace(workspace: Path) -> Path:
     from podcast_mcp.services.collaboration.review_versions import REVIEW_ARTIFACTS_RELDIR
 
     return workspace / REVIEW_ARTIFACTS_RELDIR / _SHARES_NAME
-
-
-def _load(path: Path) -> list[dict[str, Any]]:
-    if not path.is_file():
-        return []
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return []
-    if not isinstance(data, list):
-        return []
-    return [row for row in data if isinstance(row, dict)]
-
-
-def _save(path: Path, rows: list[dict[str, Any]]) -> None:
-    persisted = [{k: v for k, v in row.items() if k not in _REGISTRY_ONLY_FIELDS} for row in rows]
-    write_json_atomic(path, persisted, ensure_ascii=False, creation_mode=0o666)
 
 
 def _active_share_id(token: str) -> str | None:
@@ -151,9 +134,9 @@ def _claim_and_save_share(project: EpisodeProject, template: dict[str, Any]) -> 
     try:
         path = shares_path(project)
         with _sidecar_lock:
-            rows = _load(path)
+            rows = read_rows(path)
             rows.append(dict(row))
-            _save(path, rows)
+            save_rows(path, rows)
     except Exception:
         # Release without the slug cooldown - flaky disk must not burn coolnames.
         reg.release_claim(token)
@@ -351,7 +334,7 @@ def list_shares_for_workspace(workspace: Path) -> list[dict[str, Any]]:
         for row in get_share_registry().list_active_for_workspace(str(workspace.resolve()))
     }
     rows = []
-    for row in _load(shares_path_for_workspace(workspace)):
+    for row in read_rows(shares_path_for_workspace(workspace)):
         row.pop("token", None)
         active = active_by_id.get(str(row.get("id") or ""))
         if active is not None:
@@ -397,7 +380,7 @@ def repair_listen_registry(
 
     sidecar_tracked = {
         str(row["id"])
-        for row in _load(shares_path_for_workspace(workspace))
+        for row in read_rows(shares_path_for_workspace(workspace))
         if row.get("id") and row.get("deliver_listen") and not row.get("revoked")
     }
     if not sidecar_tracked:
@@ -437,7 +420,7 @@ def repair_listen_sidecar(workspace: Path, active_rows: Iterable[ShareRegistryRo
         return
     path = shares_path_for_workspace(workspace)
     with _sidecar_lock:
-        rows = _load(path)
+        rows = read_rows(path)
         by_id = {str(r.get("id") or ""): i for i, r in enumerate(rows)}
         changed = False
         for reg_row in tracked:
@@ -477,12 +460,12 @@ def repair_listen_sidecar(workspace: Path, active_rows: Iterable[ShareRegistryRo
                     rows[idx] = {**current, **updates}
                     changed = True
         if changed:
-            _save(path, rows)
+            save_rows(path, rows)
 
 
 def sidecar_share(workspace: Path, share_id: str) -> Mapping[str, Any] | None:
     """The sidecar row for one share id (no token)."""
-    for row in _load(shares_path_for_workspace(workspace)):
+    for row in read_rows(shares_path_for_workspace(workspace)):
         if row.get("id") == share_id:
             row.pop("token", None)
             return row
@@ -496,7 +479,7 @@ def registry_only_shares(workspace: Path) -> list[ShareRegistryRow]:
     does a sidecar row lost since. The link still opens, but no host listing shows it, so
     only :func:`end_registry_only_share` ends it.
     """
-    known = {str(row.get("id") or "") for row in _load(shares_path_for_workspace(workspace))}
+    known = {str(row.get("id") or "") for row in read_rows(shares_path_for_workspace(workspace))}
     return [
         row
         for row in get_share_registry().list_active_for_workspace(str(workspace.resolve()))
@@ -513,7 +496,8 @@ def end_registry_only_share(workspace: Path, token: str) -> bool:
             return False
         share_id = str(row.get("id") or "")
         if any(
-            str(r.get("id") or "") == share_id for r in _load(shares_path_for_workspace(workspace))
+            str(r.get("id") or "") == share_id
+            for r in read_rows(shares_path_for_workspace(workspace))
         ):
             return False
         registry.demote_to_cooldown(token, reason="revoked")
@@ -572,7 +556,7 @@ def revoke_share_for_workspace(workspace: Path, token: str) -> bool:
         return False
     path = shares_path_for_workspace(workspace)
     with _sidecar_lock:
-        rows = _load(path)
+        rows = read_rows(path)
         found = False
         for row in rows:
             if row.get("id") == share_id:
@@ -581,7 +565,7 @@ def revoke_share_for_workspace(workspace: Path, token: str) -> bool:
                 row["revoked"] = True
                 found = True
         if found:
-            _save(path, rows)
+            save_rows(path, rows)
             # Demote under the sidecar lock: a restore settling at the same time then sees
             # either the live link or the ended one, never a sidecar that disagrees with it.
             get_share_registry().demote_to_cooldown(token, reason="revoked")
@@ -656,10 +640,10 @@ def _rewrite_rows(
     path = shares_path_for_workspace(workspace)
     with _sidecar_lock:
         ids = set(select_ids())
-        rows = _load(path)
+        rows = read_rows(path)
         updated = [dict(change(row)) if str(row.get("id")) in ids else row for row in rows]
         if updated != rows:
-            _save(path, updated)
+            save_rows(path, updated)
 
 
 def drop_share(project: EpisodeProject, token: str) -> bool:
@@ -668,12 +652,16 @@ def drop_share(project: EpisodeProject, token: str) -> bool:
     path = shares_path(project)
     found = False
     if share_id is not None:
-        with _sidecar_lock:
-            rows = _load(path)
-            kept = [row for row in rows if row.get("id") != share_id]
-            found = len(kept) != len(rows)
-            if found:
-                _save(path, kept)
+        try:
+            with _sidecar_lock:
+                rows = read_rows(path)
+                kept = [row for row in rows if row.get("id") != share_id]
+                found = len(kept) != len(rows)
+                if found:
+                    save_rows(path, kept)
+        except (Timeout, OSError):
+            # The link must stop working either way; its row stays behind, without a token.
+            log.warning("could not remove the saved row of a dropped share")
     released = get_share_registry().release_claim(token)
     return found or released
 
@@ -690,7 +678,7 @@ def update_sidecar_share_pause(
         return
     path = shares_path_for_workspace(workspace)
     with _sidecar_lock:
-        rows = _load(path)
+        rows = read_rows(path)
         changed = False
         for row in rows:
             if str(row.get("id") or "") == share_id:
@@ -705,7 +693,7 @@ def update_sidecar_share_pause(
                     row.pop("paused_at", None)
                 changed = True
         if changed:
-            _save(path, rows)
+            save_rows(path, rows)
 
 
 def touch_share_last_used(project: EpisodeProject, token: str) -> str | None:
@@ -720,14 +708,14 @@ def touch_share_last_used_for_workspace(workspace: Path, token: str) -> str | No
     share_id = _active_share_id(token)
     path = shares_path_for_workspace(workspace)
     with _sidecar_lock:
-        rows = _load(path)
+        rows = read_rows(path)
         changed = False
         for row in rows:
             if share_id is not None and row.get("id") == share_id:
                 row["last_used_at"] = ts
                 changed = True
         if changed:
-            _save(path, rows)
+            save_rows(path, rows)
     return ts
 
 

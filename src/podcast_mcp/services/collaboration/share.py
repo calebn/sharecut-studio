@@ -915,9 +915,7 @@ class ShareService:
                 and _row_live(row)
             ):
                 rooms[sid] = None
-        for sid, _token in self._registry_only_record_links():
-            if sid != session_id:
-                rooms[sid] = None
+        rooms |= {sid: None for sid, _ in self._registry_only_record_links() if sid != session_id}
         return list(rooms)
 
     def _registry_only_record_links(self) -> Sequence[tuple[str, str]]:
@@ -947,12 +945,13 @@ class ShareService:
     def _rollback_room(self, session_id: str) -> None:
         from podcast_mcp.services.record import invalidate_record_session_cache
 
-        for row in list_room_shares(self.ws.project, session_id):
-            token = str(row.get("token") or "")
-            if not token:
+        # From the registry, which answers when ``shares.json`` is what failed the room.
+        key = share_pending.workspace_key(self.ws)
+        for row in get_share_registry().list_active_for_workspace(key):
+            if row.get("session_id") != session_id or not is_live_record_role(row.get("role")):
                 continue
             try:
-                drop_share(self.ws.project, token)
+                drop_share(self.ws.project, str(row["token"]))
             except Exception:
                 log.exception("failed to roll back record share %s", share_log_id(row))
         invalidate_record_session_cache(self.ws.project)
@@ -963,14 +962,13 @@ class ShareService:
         No host listing shows such a link and it has no sidecar row to restore it from, so
         it is ended for good, even by a restorable revoke (#2329).
         """
-        workspace = self.ws.project.workspace_path()
         ended: list[str] = []
-        for sid, token in self._registry_only_record_links():
-            if sid != session_id:
-                continue
+        for token in [t for sid, t in self._registry_only_record_links() if sid == session_id]:
             try:
-                if end_registry_only_share(workspace, token):
+                if end_registry_only_share(self.ws.project.workspace_path(), token):
                     ended.append(token)
+            except Timeout:
+                raise  # "Not found" would read as ended while the link still opens.
             except Exception:
                 log.exception("failed to end a record link of room %s", session_id)
         return ended
@@ -980,8 +978,7 @@ class ShareService:
         since no host listing shows it and nothing else would end it."""
         rows = list_room_shares(self.ws.project, session_id)
         revoked = [*self._end_registry_only_room_links(session_id)]
-        if not rows and not revoked:
-            raise KeyError(f"record room not found: {session_id}")
+        failure: Exception | None = None
         for row in rows:
             token = str(row.get("token") or "")
             if not token:
@@ -991,10 +988,14 @@ class ShareService:
                 revoked.append(token)
             except KeyError:
                 continue  # ended meanwhile (a sweep or another revoke): nothing left to do
-            except Exception:
+            except Timeout:
+                raise
+            except Exception as exc:
+                failure = exc
                 log.exception("failed to revoke record share %s", share_log_id(row))
         if not revoked:
-            raise KeyError(f"record room not found: {session_id}")
+            # "Not found" reads as ended, so a link that would not end says why.
+            raise failure or KeyError(f"record room not found: {session_id}")
         return revoked
 
     def revoke_room(
@@ -1049,12 +1050,9 @@ class ShareService:
             return {"session_id": session_id, "revoked": [*finalized, *revoked]}
 
     def _park_room(self, session_id: str, window: float, now: datetime | None) -> _sr.RevokedRoom:
+        rows = list_room_shares(self.ws.project, session_id)
+        tokens = [str(row["token"]) for row in rows if row.get("token")]
         ended = self._end_registry_only_room_links(session_id)
-        tokens = [
-            str(row["token"])
-            for row in list_room_shares(self.ws.project, session_id)
-            if row.get("token")
-        ]
         pending = share_pending.park(
             self.ws,
             tokens,
@@ -1299,14 +1297,16 @@ def lookup_share(token: str, *, kind: str | None = None) -> Mapping[str, Any]:
     if candidate.is_file():
         try:
             resolved_workspace = candidate.resolve().parent
-            touch_share_last_used_for_workspace(resolved_workspace, token)
             side = sidecar_share(resolved_workspace, str(row.get("id") or ""))
             if side is not None and share_holds_media(side):
-                # Sidecar holds general_access, require_sign_in, and pending revoke policy;
-                # the registry owns token and pause state.
+                # Sidecar: access, sign-in and pending revoke policy. Registry: token and pause.
                 side = {k: v for k, v in side.items() if k not in ("paused", "paused_at")}
                 row = {**side, **row, "token": token, "revoked": False}
-        except Exception:
+            # Last: a list that cannot be saved must not lose who may open the link.
+            touch_share_last_used_for_workspace(resolved_workspace, token)
+        except Exception as exc:
+            if isinstance(exc, Timeout) and _row_kind(row) != SHARE_KIND_RECORD:
+                raise  # Who may open a review link is in the list that is busy.
             log.debug("share last_used touch failed for %s", share_log_id(row), exc_info=True)
             reg.touch_last_used(token)
     else:

@@ -45,17 +45,13 @@ from podcast_mcp.services.app import (
     studio_host_path,
 )
 from podcast_mcp.services.app import move_project as move_mod
-from podcast_mcp.services.collaboration.review_shares import (
-    _load,
-    _save,
-    create_share,
-    shares_path,
-)
+from podcast_mcp.services.collaboration.review_shares import create_share, shares_path
 from podcast_mcp.services.collaboration.share_registry import (
     RECORD_REVIEW_VERSION_SENTINEL,
     SqliteShareRegistry,
     get_share_registry,
 )
+from podcast_mcp.services.collaboration.share_rows import read_rows, save_rows
 from podcast_mcp.services.document import cross_process_bridge
 from podcast_mcp.services.document_sync import document_db_path
 from podcast_mcp.services.jobs import JobManager, JobSlotBusyError
@@ -180,7 +176,7 @@ def _seed_share(project: EpisodeProject, token: str) -> dict[str, Any]:
     get_share_registry().claim_active(row)
     path = shares_path(project)
     path.parent.mkdir(parents=True, exist_ok=True)
-    _save(path, [*_load(path), row])
+    save_rows(path, [*read_rows(path), row])
     return row
 
 
