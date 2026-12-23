@@ -9,7 +9,7 @@ from pathlib import Path
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, EpisodeProject, project_not_found
 from podcast_mcp.models.history import ProjectHistory
 from podcast_mcp.project.store import ProjectStore, TranscriptVocabularyState
-from podcast_mcp.util.atomic_file import retry_windows_sharing
+from podcast_mcp.util.atomic_file import read_text_shared, retry_windows_sharing
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
 from podcast_mcp.util.workspace_admission import WorkspaceRef, copying, operation
@@ -150,7 +150,7 @@ def rewrite_workspace_dir(
     """
     path = Path(project_file)
     with operation(path.parent):
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(read_text_shared(path))
         if not isinstance(data, dict):
             raise ValueError(f"episode project must be a JSON object: {path}")
         meta = data.setdefault("meta", {})

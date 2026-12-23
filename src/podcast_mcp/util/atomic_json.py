@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from podcast_mcp.util.atomic_file import atomic_write
+from podcast_mcp.util.atomic_file import atomic_write, read_text_shared
 
 
 def load_json_object(path: Path) -> dict[str, Any] | None:
@@ -17,7 +17,7 @@ def load_json_object(path: Path) -> dict[str, Any] | None:
     do not treat a truncated sidecar as absent.
     """
     try:
-        text = path.read_text(encoding="utf-8")
+        text = read_text_shared(path)
     except FileNotFoundError:
         return None
     except OSError as exc:
