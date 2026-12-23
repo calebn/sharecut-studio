@@ -36,13 +36,13 @@ class TestProxyTiersAndDimensions:
         s360 = PROXY_TIER_SPECS["proxy_360p"]
         s1080 = PROXY_TIER_SPECS["proxy_1080p_local"]
 
-        assert s540.max_height == 540
+        assert s540.short_side == 540
         assert s540.target_bitrate_bps == 2_000_000
         assert s540.maxrate_bps == 2_400_000
         assert s540.max_segment_bytes == RELAY_MAX_SEGMENT_BYTES
         assert estimate_max_segment_bytes(s540) <= RELAY_MAX_SEGMENT_BYTES
 
-        assert s360.max_height == 360
+        assert s360.short_side == 360
         assert s360.target_bitrate_bps <= 900_000
         assert s360.maxrate_bps <= 1_050_000
         ten_min_bytes = estimate_max_segment_bytes(s360, segment_duration_sec=600.0)
@@ -58,7 +58,8 @@ class TestProxyTiersAndDimensions:
             (3840, 2160, "proxy_360p", (640, 360)),
             (3840, 2160, "proxy_1080p_local", (1920, 1080)),
             (640, 360, "proxy_540p", (640, 360)),  # never upscale
-            (1080, 1920, "proxy_540p", (304, 540)),
+            (1080, 1920, "proxy_540p", (540, 960)),  # held upright
+            (1080, 1920, "proxy_1080p_local", (1080, 1920)),
             (1921, 1081, "proxy_1080p_local", (1920, 1080)),  # even alignment
         ],
     )

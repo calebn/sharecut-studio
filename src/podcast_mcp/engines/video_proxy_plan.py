@@ -110,7 +110,7 @@ class ProxyTierSpec:
 
     tier: ProxyTier
     cache_bucket: CacheBucket
-    max_height: int
+    short_side: int
     target_bitrate_bps: int
     maxrate_bps: int
     segment_duration_sec: float = DEFAULT_SEGMENT_DURATION_SEC
@@ -186,16 +186,17 @@ def estimate_max_segment_bytes(
 
 
 def compute_proxy_dimensions(source_w: int, source_h: int, tier: ProxyTier) -> tuple[int, int]:
-    """Return even-aligned aspect-preserving proxy dimensions that never upscale."""
+    """Return even-aligned aspect-preserving proxy dimensions that never upscale.
+
+    *source_w* and *source_h* are those of the picture as it is shown. The tier's size is that of
+    the short side, so an upright phone video keeps as many pixels as one held sideways.
+    """
     sw = _int(source_w, "source_w", minimum=2)
     sh = _int(source_h, "source_h", minimum=2)
     spec = _get_tier_spec(tier)
-    max_w = sw - (sw % 2)
-    max_h = min(sh, spec.max_height)
-    max_h = max(2, max_h - (max_h % 2))
-    scale = min(1.0, max_h / sh)
-    out_w = max(2, min(max_w, round((sw * scale) / 2.0) * 2))
-    out_h = max(2, min(max_h, round((sh * scale) / 2.0) * 2))
+    scale = min(1.0, spec.short_side / min(sw, sh))
+    out_w = min(sw - sw % 2, round(sw * scale / 2.0) * 2)
+    out_h = min(sh - sh % 2, round(sh * scale / 2.0) * 2)
     return out_w, out_h
 
 

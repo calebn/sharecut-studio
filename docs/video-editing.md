@@ -936,9 +936,11 @@ export places them. 5-up and bigger appear once the project has that many camera
 or more cameras on screen, or a show that has that many at any point, they play from the
 360p files, since each tile is small.
 
-Cameras play from the 540p files. **Play cameras at 1080p** in Settings › Video cache, off
+Cameras play from the 540p files. A preview's size is that of its short side, so a phone video
+held upright gets 540x960 (`compute_proxy_dimensions`). **Play cameras at 1080p** in Settings › Video cache, off
 until you turn it on in a browser, prepares 1080p files as well, about 2.7 GB for each hour
-of camera video. Until one is built the monitor plays the smaller file there. Phones and
+of camera video, but none for a camera that is no larger than 540p. Until one is built the
+monitor plays the smaller file there. Phones and
 review links never play them, and exports always use the originals. Turning it off stops
 the build. The files made so far then count as unused, so **Clear unused cache** removes
 them.
