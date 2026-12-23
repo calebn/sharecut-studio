@@ -973,6 +973,14 @@ and "No video yet" where nothing is ready.
 
 ### The picture in Edit
 
+While captions are on, the picture in Edit and the video monitor show them where an export
+burns them in (`panels/MonitorCaptions.tsx`, #6037). `GET /api/video/captions/cues` says when
+each one is up, with the times of the export's own script, and
+`POST /api/video/captions/picture` draws one as a see-through frame with the same libass and
+fonts (`services/media/video_caption_pictures.py`). So the text, its breaks, place and font
+match the export without a second text engine in the browser. The next caption is drawn before
+its moment, one at a time, and one that a drag only passed is skipped. **Overlays** in the monitor hides captions too.
+
 On a computer, Edit shows the show's picture above the Script on a project with cameras
 (`panels/EditPicture.tsx`, #6035). It plays the edited show like the **Program** layout, whatever
 layout the monitor was left on, and shows the first camera on a project without a Program. Under it are
@@ -1048,6 +1056,11 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   `_video_render_captions.py` (`resolve_project_lower_thirds`,
   `build_chunk_ass_text`) formats ASS `lower_third` subtitles escaped with
   `escape_ffmpeg_filter_path`.
+- **Captions (#6037):** an episode export burns them in while `captions.enabled` is on, and a
+  social clip when its own **Burn captions** is. A piece without words keeps its key, so
+  turning captions on makes only the pieces with words again
+  (`chunk_caption_cache_key`). A caption moves above a name title that is up in
+  its place, for all of its time (`raised_margins`).
 - **Master mix (`_video_master.py`, #6038):** a render muxes `artifacts/mastered.wav`,
   the same master an audio export encodes. `refresh_master` mixes and masters it again
   first when the edit changed. It repeats that when an edit is saved meanwhile, and
@@ -1089,6 +1102,8 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/cameras/{camera_id}/relink` | `host_gate` | `video_ingest:video_camera_relink` |
 | `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | `video_reframe:video_camera_auto_reframe` |
 | `POST` | `/api/video/captions/render` | `host_gate` | `video_reframe:video_captions_render` |
+| `GET` | `/api/video/captions/cues` | `host_gate` | `video_reframe:video_captions_cues` |
+| `POST` | `/api/video/captions/picture` | `host_gate` | `video_reframe:video_captions_picture` |
 | `GET` | `/api/video/cameras/{camera_id}/segments/continuity` | `host_gate` | `video_segment_landing:video_camera_segments_continuity_get` |
 | `POST` | `/api/video/cameras/{camera_id}/segments/reclaim` | `host_gate` | `video_segment_landing:video_camera_segments_reclaim_post` |
 | `POST` | `/api/video/segments/land` | `host_gate` | `video_segment_landing:video_segments_land_post` |
@@ -1132,7 +1147,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 - **Previews links still show (#6044):** a published or paused link can show a camera file the
   edit no longer has. `ReviewService.shared_picture_files` names those files (a link that was turned off counts while Undo is open), and the cache
   neither clears them, nor counts them as reclaimable, nor drops them to make room.
-- **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `avSyncCorrection`, `frameSourceTiers`, `mapReviewShareToPicture`, `monitorFrame`, `monitorSlotMedia`, `phoneEditControls`, `pictureClock`, `pictureNudge`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `shownPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
+- **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `avSyncCorrection`, `captionCues`, `captionPictures`, `frameSourceTiers`, `mapReviewShareToPicture`, `monitorFrame`, `monitorSlotMedia`, `phoneEditControls`, `pictureClock`, `pictureNudge`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `shownPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
 
 ## Cross-browser compatibility matrix
 

@@ -216,6 +216,11 @@ if TYPE_CHECKING:
         TranscriptGateMovedError,
         TranscriptRefineService,
     )
+    from podcast_mcp.services.media.video_caption_pictures import (
+        ProgramCaptionCue,
+        draw_caption_picture,
+        program_caption_timing,
+    )
     from podcast_mcp.services.media.video_export import (
         ProjectChunkExportPlanResult,
         SocialVideoClipPlanResult,
@@ -461,6 +466,7 @@ __all__ = [
     "PlannedCameraFile",
     "Point2D",
     "PrepareState",
+    "ProgramCaptionCue",
     "ProgramEditOutcome",
     "ProgramMode",
     "ProjectChunkExportPlanResult",
@@ -571,6 +577,7 @@ __all__ = [
     "delete_object_store_object_if_unused",
     "detect_openh264_platform",
     "download_object_to_file",
+    "draw_caption_picture",
     "ensure_and_upload_all_proxies",
     "ensure_audio_in_workspace",
     "ensure_proxy_manifest",
@@ -621,6 +628,7 @@ __all__ = [
     "presigned_review_audio_url",
     "preview_report",
     "probe_guest_put_cors",
+    "program_caption_timing",
     "project_basis",
     "project_camera_quick_fps",
     "project_camera_sources",

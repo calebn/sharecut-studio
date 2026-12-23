@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -20,8 +20,10 @@ from podcast_mcp.services.media._video_ffmpeg_run import disk_full_said_plainly
 from podcast_mcp.services.media._video_master import check_master, held_master
 from podcast_mcp.services.media._video_piece_cache import PIECE_DIR_REL, prune_pieces
 from podcast_mcp.services.media._video_render_captions import (
+    chunk_caption_cache_key,
     chunk_lower_third_cache_key,
     lower_thirds_for_slices,
+    render_burned_captions,
     resolve_project_lower_thirds,
     sync_social_sidecar,
 )
@@ -39,7 +41,6 @@ from podcast_mcp.services.media._video_render_fallback import (
     ChunkRenderContext,
     SocialClipAttemptContext,
     build_render_ladder,
-    compute_clip_ass_text,
     render_chunks_with_fallback,
     render_social_clip_with_fallback,
 )
@@ -272,12 +273,13 @@ class VideoRenderService:
         key = chunk_overlay_cache_key(
             key, overlays_for_slices(target.overlays, slices), piece_start_sec=spec.start_sec
         )
-        return slices, chunk_lower_third_cache_key(
+        key = chunk_lower_third_cache_key(
             key,
             lower_thirds_for_slices(target.lower_thirds, slices),
             target.brand_template,
             piece_start_sec=spec.start_sec,
         )
+        return slices, chunk_caption_cache_key(key, target.captions_ass, slices)
 
     def check_project_video(
         self, ws: ProjectWorkspace, options: VideoRenderOptions | None = None
@@ -356,6 +358,9 @@ class VideoRenderService:
         target = RenderTarget(
             preset, avail, fps, probe, opts.allow_hevc_hardware, overlays, lower_thirds, tpl
         )
+        if ws.project.timeline.program.captions.enabled:
+            captions = render_burned_captions(ws, preset, avail, lower_thirds=lower_thirds)
+            target = replace(target, captions_ass=captions)
         plan = plan_project_video_export(
             ws,
             preset_id=preset.id,
@@ -552,12 +557,15 @@ class VideoRenderService:
             )
         out_dest = _resolve_contained_path(ws_root, clip_plan.video_relpath, label="output_path")
         target, slices, ladder = self._social_clip_setup(ws, clip_plan, opts, tpl)
-        base_ass = compute_clip_ass_text(
-            ws,
-            target,
-            burn_captions=opts.burn_captions,
-            highlight_active_word=opts.highlight_active_word,
-        )
+        if opts.burn_captions:
+            captions = render_burned_captions(
+                ws,
+                target.preset,
+                target.avail,
+                lower_thirds=target.lower_thirds,
+                highlight_active_word=opts.highlight_active_word,
+            )
+            target = replace(target, captions_ass=captions)
         with resolve_progress_task(
             "video_social_clip_render",
             "Rendering social clip",
@@ -569,7 +577,6 @@ class VideoRenderService:
                 self._runner,
                 slices,
                 target,
-                base_ass,
                 out_dest,
                 master_audio,
                 (clip_plan.start_sec, clip_plan.duration_sec),

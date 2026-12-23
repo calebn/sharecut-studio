@@ -1,11 +1,13 @@
 import type {
   AutoReframeResponse,
+  CaptionCueResponse,
   RenderedCaptionsResponse,
 } from "../types/api.generated";
 import { apiFetch } from "./http";
 
 export type {
   AutoReframeResponse,
+  CaptionCueResponse,
   PixelCropResponse,
   RenderedCaptionsResponse,
 } from "../types/api.generated";
@@ -33,6 +35,8 @@ export type RenderVideoCaptionsOptions = {
 
 const CAMERAS_BASE = "/api/video/cameras";
 const CAPTIONS_RENDER_PATH = "/api/video/captions/render";
+const CAPTIONS_CUES_PATH = "/api/video/captions/cues";
+const CAPTIONS_PICTURE_PATH = "/api/video/captions/picture";
 
 const CROP_ASPECTS = new Set<string>(["16:9", "9:16", "1:1", "4:5"]);
 const CAPTION_FORMATS = new Set<string>(["ass", "srt", "vtt"]);
@@ -186,4 +190,59 @@ export async function renderVideoCaptions(
     throw new Error("The rendered captions result was unreadable.");
   }
   return body;
+}
+
+function isCaptionCue(value: unknown): value is CaptionCueResponse {
+  return (
+    isRecord(value) &&
+    isFiniteNum(value.start_sec) &&
+    isFiniteNum(value.end_sec) &&
+    isFiniteNum(value.margin_v) &&
+    Array.isArray(value.lines) &&
+    value.lines.every((line) => typeof line === "string")
+  );
+}
+
+/** When an export of the show has which captions (`GET /api/video/captions/cues`). */
+export async function fetchCaptionCues(
+  projectPath: string,
+  aspect: CropReframeAspect,
+  signal?: AbortSignal,
+): Promise<readonly CaptionCueResponse[]> {
+  const res = await apiFetch(
+    projectPath,
+    {
+      host: `${withProjectPath(CAPTIONS_CUES_PATH, projectPath)}&aspect=${encodeURIComponent(aspect)}`,
+    },
+    { signal, cache: "no-store" },
+  );
+  const body: unknown = await res.json();
+  if (
+    !isRecord(body) ||
+    !Array.isArray(body.cues) ||
+    !body.cues.every(isCaptionCue)
+  ) {
+    throw new Error("The caption times were unreadable.");
+  }
+  return body.cues;
+}
+
+/** One caption as an export draws it, see-through (`POST /api/video/captions/picture`). */
+export async function drawCaptionPicture(
+  projectPath: string,
+  aspect: CropReframeAspect,
+  { lines, margin_v }: Pick<CaptionCueResponse, "lines" | "margin_v">,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const res = await apiFetch(
+    projectPath,
+    { host: withProjectPath(CAPTIONS_PICTURE_PATH, projectPath) },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ aspect, lines, margin_v }),
+      signal,
+    },
+  );
+  return res.blob();
 }

@@ -81,6 +81,8 @@ export type VideoExportPanelProps = {
   readonly socialClipOptions?: readonly VideoExportSocialClipOption[];
   readonly getPlayheadSec?: () => number;
   readonly episodeDurationSec?: number | null;
+  /** The show's captions are on, so an export of the episode burns them in. */
+  readonly captionsOn?: boolean;
   readonly emptyFallback?: ReactNode;
 };
 
@@ -89,6 +91,7 @@ export function VideoExportPanelView({
   socialClipOptions,
   getPlayheadSec,
   episodeDurationSec,
+  captionsOn = false,
 }: {
   readonly model: VideoExportModel;
 } & VideoExportPanelProps) {
@@ -237,6 +240,12 @@ export function VideoExportPanelView({
             Render video
           </Button>
         </div>
+        {captionsOn ? (
+          <p className="video-export-meta">
+            Captions are on, so the episode video has them in the picture. Turn
+            them off in Reframe.
+          </p>
+        ) : null}
         {model.lastPlan ? (
           <p className="video-export-meta" role="status">
             {`Planned ${model.lastPlan.preset_id} (${model.lastPlan.width}x${model.lastPlan.height} @ ${model.lastPlan.fps.fps} fps, ${model.lastPlan.active_encoder.encoder_name}): ${model.lastPlan.total_chunks} chunks (${model.lastPlan.cached_chunks} cached, ${model.lastPlan.chunks_to_render} to render).`}
@@ -491,6 +500,7 @@ function VideoExportPanelHost({
       socialClipOptions={socialClipOptions}
       getPlayheadSec={() => useDawStore.getState().playheadSec}
       episodeDurationSec={epDurationSec}
+      captionsOn={project?.video?.captions.enabled}
     />
   );
 }

@@ -166,6 +166,21 @@ def build_sprite_sheet_args(
     return (*head, "-an", "-vf", vf, "-frames:v", "1", "-q:v", str(q), out)
 
 
+def build_caption_picture_args(
+    ass_path: str | Path, *, width: int, height: int, ffmpeg_bin: str = "ffmpeg"
+) -> tuple[str, ...]:
+    """Build FFmpeg argv drawing the first frame of an ASS script on nothing, as a PNG to stdout."""
+    bin_cmd = validate_cli_path(ffmpeg_bin, "ffmpeg_bin", allow_in_process_bin=True)
+    w = _int(width, "width", minimum=2)
+    h = _int(height, "height", minimum=2)
+    canvas = f"color=c=black@0:s={w}x{h}:r=1,format=rgba"
+    # Without `alpha` the text would be drawn, but stay see-through.
+    vf = f"ass=filename={escape_ffmpeg_filter_path(ass_path)}:alpha=1"
+    source = ("-f", "lavfi", "-i", canvas)
+    output = ("-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1")
+    return (bin_cmd, *_COMMON_HEAD, "-loglevel", "error", *source, "-vf", vf, *output)
+
+
 def build_full_res_still_args(
     source_path: str | Path,
     output_path: str | Path,
@@ -613,6 +628,7 @@ __all__ = [
     "ChunkOverlayInput",
     "ChunkRenderOptions",
     "ChunkSourceMode",
+    "build_caption_picture_args",
     "build_chunk_render_args",
     "build_concat_video_args",
     "build_full_res_still_args",

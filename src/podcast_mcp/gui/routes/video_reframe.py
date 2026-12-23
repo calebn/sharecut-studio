@@ -8,13 +8,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal, TypeVar
+from typing import Annotated, Literal, TypeVar
 
-from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
 from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
-from podcast_mcp.models import load_project
+from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
     FaceDetection,
@@ -23,6 +23,8 @@ from podcast_mcp.services.media import (
     ReframeConfig,
     SampledFrameDetections,
     auto_reframe_camera,
+    draw_caption_picture,
+    program_caption_timing,
     render_project_captions,
 )
 from podcast_mcp.util.coded_error import CodedValueError
@@ -98,6 +100,27 @@ class CaptionsRenderRequest(_StrictInput):
     highlight_active_word: StrictBool = False
 
 
+class CaptionPictureRequest(_StrictInput):
+    aspect: CropAspect = "16:9"
+    lines: list[Annotated[StrictStr, Field(min_length=1, max_length=400)]] = Field(
+        min_length=1, max_length=8
+    )
+    margin_v: StrictInt = Field(default=0, ge=0)
+
+
+class CaptionCueResponse(_FromAttr):
+    start_sec: float
+    end_sec: float
+    lines: list[str]
+    margin_v: int
+
+
+class CaptionCuesResponse(BaseModel):
+    """What captions an export of the program shows when; none while captions are off."""
+
+    cues: list[CaptionCueResponse]
+
+
 class PixelCropResponse(BaseModel):
     x: int
     y: int
@@ -147,7 +170,7 @@ def _call(fn: Callable[[], _T]) -> _T:
         raise _coded_error(exc) from exc
 
 
-def _require_video_workspace(request: Request, path: str | None) -> ProjectWorkspace:
+def _require_video_project(request: Request, path: str | None) -> tuple[EpisodeProject, Path]:
     if not video_enabled():
         raise coded_http_error(403, "Video editing is disabled", code="video_disabled")
     if path is not None:
@@ -157,9 +180,14 @@ def _require_video_workspace(request: Request, path: str | None) -> ProjectWorks
         project_path = resolve_project(str(served), request) if served is not None else None
     if project_path is None:
         raise coded_http_error(400, "No active project is open.", code="no_active_project")
-    if not load_project(project_path).timeline.cameras:
+    project = load_project(project_path)
+    if not project.timeline.cameras:
         raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
-    return ProjectWorkspace.open(project_path)
+    return project, project_path
+
+
+def _require_video_workspace(request: Request, path: str | None) -> ProjectWorkspace:
+    return ProjectWorkspace.open(_require_video_project(request, path)[1])
 
 
 def _to_point(pt: Point2DPayload) -> Point2D:
@@ -253,3 +281,31 @@ def video_captions_render(
         )
     )
     return RenderedCaptionsResponse.model_validate(result)
+
+
+@router.get("/api/video/captions/cues", response_model=CaptionCuesResponse)
+def video_captions_cues(
+    request: Request,
+    aspect: CropAspect = Query("16:9"),
+    path: str | None = Query(None),
+) -> CaptionCuesResponse:
+    """When the program shows which captions, for the picture in the app."""
+    project, _ = _require_video_project(request, path)
+    cues = _call(lambda: program_caption_timing(project, aspect))
+    return CaptionCuesResponse(cues=[CaptionCueResponse.model_validate(cue) for cue in cues])
+
+
+@router.post(
+    "/api/video/captions/picture",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {}}}},
+)
+def video_captions_picture(
+    body: CaptionPictureRequest, request: Request, path: str | None = Query(None)
+) -> Response:
+    """One caption, drawn see-through at its place in the frame as an export draws it."""
+    project, _ = _require_video_project(request, path)
+    png = _call(
+        lambda: draw_caption_picture(project, body.aspect, body.lines, margin_v=body.margin_v)
+    )
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})

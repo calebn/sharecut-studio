@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetchCameraTimelines,
+  fetchCaptionCues,
   fetchVideoCameras,
   fetchVideoManifest,
 } from "../api";
@@ -29,7 +30,11 @@ vi.mock("../api", async (importOriginal) => ({
   fetchVideoStill: vi.fn(async () => {
     throw new Error("no still");
   }),
+  drawCaptionPicture: async () => new Blob(["png"]),
   fetchCameraTimelines: vi.fn(),
+  fetchCaptionCues: vi.fn(async () => [
+    { start_sec: 4, end_sec: 6, lines: ["Hello there"], margin_v: 0 },
+  ]),
   fetchVideoCameras: vi.fn(),
   fetchVideoManifest: vi.fn(),
 }));
@@ -118,6 +123,20 @@ describe("EditPicture", () => {
       ).not.toBe("single"),
     );
     await expectNoA11yViolations(container);
+  });
+
+  it("has the captions in the picture while they are on", async () => {
+    URL.createObjectURL = () => "blob:caption";
+    URL.revokeObjectURL = () => undefined;
+    show();
+    await picture();
+    expect(fetchCaptionCues).not.toHaveBeenCalled();
+    act(() =>
+      showEpisode(PATH, {
+        captions: { enabled: true, style_id: null, max_lines: 2 },
+      }),
+    );
+    await screen.findByRole("img", { name: "Hello there" });
   });
 
   it("switches the show's camera from the buttons under the picture", async () => {

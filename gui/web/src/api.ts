@@ -618,6 +618,7 @@ export {
 export type {
   AutoReframeCameraOptions,
   AutoReframeResponse,
+  CaptionCueResponse,
   CaptionFormat,
   CropReframeAspect,
   PixelCropResponse,
@@ -627,6 +628,8 @@ export type {
 } from "./api/videoReframe";
 export {
   autoReframeCamera,
+  drawCaptionPicture,
+  fetchCaptionCues,
   renderVideoCaptions,
 } from "./api/videoReframe";
 export type {

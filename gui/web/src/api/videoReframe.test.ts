@@ -3,7 +3,12 @@ import {
   autoReframeResult,
   renderedCaptions,
 } from "../test/videoReframeFixtures";
-import { autoReframeCamera, renderVideoCaptions } from "./videoReframe";
+import {
+  autoReframeCamera,
+  drawCaptionPicture,
+  fetchCaptionCues,
+  renderVideoCaptions,
+} from "./videoReframe";
 
 const PROJECT_PATH = "/episodes/ep-12/episode.sharecut";
 const PATH_QUERY = `path=${encodeURIComponent(PROJECT_PATH)}`;
@@ -99,5 +104,49 @@ describe("videoReframe API adapter", () => {
     await expect(
       renderVideoCaptions({ projectPath: PROJECT_PATH }),
     ).rejects.toThrow(/unreadable/);
+  });
+
+  it("reads when the show has which captions", async () => {
+    const cues = [
+      { start_sec: 1, end_sec: 2.5, lines: ["Hello", "there"], margin_v: 0 },
+    ];
+    const spy = reply({ cues });
+    await expect(fetchCaptionCues(PROJECT_PATH, "9:16")).resolves.toEqual(cues);
+    expect(spy).toHaveBeenCalledWith(
+      `/api/video/captions/cues?${PATH_QUERY}&aspect=9%3A16`,
+      expect.anything(),
+    );
+  });
+
+  it.each([{}, { cues: [{ start_sec: 1 }] }, { cues: [null] }])(
+    "refuses caption times it can't read: %j",
+    async (body) => {
+      reply(body);
+      await expect(fetchCaptionCues(PROJECT_PATH, "16:9")).rejects.toThrow(
+        /unreadable/,
+      );
+    },
+  );
+
+  it("gets the drawn caption as a picture", async () => {
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("png-bytes", { status: 200 }));
+    const picture = await drawCaptionPicture(PROJECT_PATH, "1:1", {
+      lines: ["Hello"],
+      margin_v: 240,
+    });
+    expect(picture.size).toBe("png-bytes".length);
+    expect(spy).toHaveBeenCalledWith(
+      `/api/video/captions/picture?${PATH_QUERY}`,
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          aspect: "1:1",
+          lines: ["Hello"],
+          margin_v: 240,
+        }),
+      }),
+    );
   });
 });

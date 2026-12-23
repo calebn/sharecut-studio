@@ -341,6 +341,16 @@
   overflow: hidden;
 }
 
+/* The host draws the whole frame, so it lies over the picture edge to edge. */
+.video-monitor-captions {
+  position: absolute;
+  inset: 0;
+  z-index: 11;
+  inline-size: 100%;
+  block-size: 100%;
+  pointer-events: none;
+}
+
 .video-monitor-overlay-layer {
   position: absolute;
   inset-inline-start: var(--ov-left, 0%);

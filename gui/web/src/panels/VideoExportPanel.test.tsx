@@ -26,6 +26,7 @@ import {
   videoExportRenderResult,
   videoHandoffResult,
 } from "../test/videoExportFixtures";
+import { showEpisode } from "../test/videoReframeFixtures";
 import {
   renderVideoExport,
   renderVideoSocialClip,
@@ -69,6 +70,22 @@ function clearHostProject() {
 }
 
 describe("VideoExportPanel", () => {
+  it("says that captions go into the episode video while they are on", async () => {
+    const captions = (enabled: boolean) => ({
+      captions: { enabled, style_id: null, max_lines: 2 },
+    });
+    showEpisode(PROJECT_PATH, captions(false));
+    render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoExportPanel />
+      </ModelsContext.Provider>,
+    );
+    await screen.findByRole("button", { name: "Render video" });
+    expect(screen.queryByText(/Captions are on/)).toBeNull();
+    act(() => showEpisode(PROJECT_PATH, captions(true)));
+    expect(screen.getByText(/Captions are on/)).toBeInTheDocument();
+  });
+
   beforeEach(() => {
     clearHostProject();
     vi.mocked(fetchVideoExportReadiness).mockResolvedValue(

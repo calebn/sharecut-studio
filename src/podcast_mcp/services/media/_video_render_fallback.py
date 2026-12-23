@@ -13,9 +13,7 @@ from podcast_mcp.engines import video_export_orchestrator as _veo
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
-from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_piece_cache import mark_used
-from podcast_mcp.services.media._video_render_captions import render_clip_ass_text
 from podcast_mcp.services.media._video_render_chunks import (
     RenderTarget,
     Runner,
@@ -81,7 +79,6 @@ class SocialClipAttemptContext:
     runner: Runner
     slices: Sequence[ResolvedSlice]
     base_target: RenderTarget
-    base_ass: str | None
     out_dest: Path
     master_audio: Path | None
     audio_window: tuple[float, float]
@@ -127,15 +124,12 @@ def target_for_candidate(
     eff_avail = availability_fn(
         eff_preset, eff_probe, allow_hevc=eff_allow_hevc, fps=base_target.fps
     )
-    return RenderTarget(
-        eff_preset,
-        eff_avail,
-        base_target.fps,
-        eff_probe,
-        eff_allow_hevc,
-        base_target.overlays,
-        base_target.lower_thirds,
-        base_target.brand_template,
+    return replace(
+        base_target,
+        preset=eff_preset,
+        avail=eff_avail,
+        probe=eff_probe,
+        allow_hevc=eff_allow_hevc,
     )
 
 
@@ -317,7 +311,7 @@ def render_social_clip_with_fallback(
                 )
                 else target_for_candidate(cand, ctx.base_target, ctx.availability_fn)
             )
-            ass_cb = target.chunk_ass_cb(ctx.out_dest.parent, ctx.base_ass)
+            ass_cb = target.chunk_ass_cb(ctx.out_dest.parent)
             phase_msg = (
                 "Rendering social clip video"
                 if i == 0
@@ -360,21 +354,3 @@ def render_social_clip_with_fallback(
             chunk_temp.unlink(missing_ok=True)
     digest = hashlib.sha256(f"{clip_digest}:{mux_digest}".encode()).hexdigest()
     return size, digest, muxed, winning_target
-
-
-def compute_clip_ass_text(
-    ws: ProjectWorkspace,
-    target: RenderTarget,
-    *,
-    burn_captions: bool,
-    highlight_active_word: bool,
-) -> str | None:
-    """Build base ASS subtitle text when *burn_captions* is enabled."""
-    if not burn_captions:
-        return None
-    return render_clip_ass_text(
-        ws,
-        target.preset,
-        target.avail,
-        highlight_active_word=highlight_active_word,
-    )

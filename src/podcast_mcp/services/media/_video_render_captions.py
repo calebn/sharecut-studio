@@ -8,13 +8,14 @@ import re
 import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
 from podcast_mcp.engines import video_export_orchestrator as _vo
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines import video_overlays as _vol
-from podcast_mcp.engines.video_captions import escape_ass_text, format_ass_timestamp
+from podcast_mcp.engines.video_captions import KeepClear, escape_ass_text, format_ass_timestamp
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_render_sources import ResolvedSlice
@@ -54,6 +55,30 @@ class ResolvedLowerThird:
     pos_y: int | None = None
     fade_ms: int = _DEFAULT_FADE_MS
 
+    @property
+    def keep_clear(self) -> KeepClear:
+        """The rows it covers while it is up."""
+        bottom = self.rect.y + self.rect.height if self.pos_y is None else self.pos_y
+        return KeepClear(self.start_sec, self.end_sec, bottom - self.rect.height, bottom)
+
+
+@lru_cache(maxsize=2)
+def _timed_lines(ass_text: str) -> tuple[tuple[str, float | None, float | None], ...]:
+    """The lines of *ass_text*, each ``Dialogue:`` line with its times.
+
+    A long episode asks for a window of the same captions once per piece and shot, so its
+    thousands of lines are read once.
+    """
+    out: list[tuple[str, float | None, float | None]] = []
+    for line in ass_text.splitlines():
+        start = end = None
+        if line.startswith("Dialogue:"):
+            parts = line.split(",", 3)
+            if len(parts) == 4:
+                start, end = parse_ass_timestamp(parts[1]), parse_ass_timestamp(parts[2])
+        out.append((line, start, end))
+    return tuple(out)
+
 
 def parse_ass_timestamp(raw: str) -> float | None:
     """Parse ``H:MM:SS.cc`` ASS timestamp into seconds, or ``None`` if malformed."""
@@ -87,14 +112,9 @@ def trim_karaoke_tags(text: str, trim_cs: int) -> str:
     return _ASS_BRACE_RE.sub(_replace_brace, text)
 
 
-def _shift_dialogue_line(line: str, *, start_sec: float, end_sec: float) -> str | None:
-    parts = line.split(",", 9)
-    if len(parts) < 4:
-        return None
-    cue_s = parse_ass_timestamp(parts[1])
-    cue_e = parse_ass_timestamp(parts[2])
-    if cue_s is None or cue_e is None:
-        return None
+def _shift_dialogue_line(
+    line: str, cue_s: float, cue_e: float, *, start_sec: float, end_sec: float
+) -> str | None:
     clamped_s = max(cue_s, start_sec)
     clamped_e = min(cue_e, end_sec)
     if clamped_e <= clamped_s:
@@ -103,6 +123,7 @@ def _shift_dialogue_line(line: str, *, start_sec: float, end_sec: float) -> str 
     rel_e = format_ass_timestamp(max(0.0, clamped_e - start_sec))
     if rel_s == rel_e:
         return None
+    parts = line.split(",", 9)
     parts[1] = rel_s
     parts[2] = rel_e
     if len(parts) == 10 and clamped_s > cue_s:
@@ -115,24 +136,30 @@ def _shift_dialogue_line(line: str, *, start_sec: float, end_sec: float) -> str 
 def shift_ass_text(ass_text: str, *, start_sec: float, end_sec: float) -> str:
     """Filter, clamp, and shift ASS ``Dialogue:`` lines into ``[0.0, end_sec - start_sec]``."""
     out_lines: list[str] = []
-    for line in ass_text.splitlines():
+    for line, cue_s, cue_e in _timed_lines(ass_text):
         if not line.startswith("Dialogue:"):
             out_lines.append(line)
             continue
-        shifted = _shift_dialogue_line(line, start_sec=start_sec, end_sec=end_sec)
+        if cue_s is None or cue_e is None:
+            continue
+        shifted = _shift_dialogue_line(line, cue_s, cue_e, start_sec=start_sec, end_sec=end_sec)
         if shifted is not None:
             out_lines.append(shifted)
     return ("\n".join(out_lines) + "\n") if ass_text.endswith("\n") or out_lines else ""
 
 
-def render_clip_ass_text(
+def render_burned_captions(
     ws: ProjectWorkspace,
     preset: _vp.VideoExportPreset,
     avail: _vp.PresetAvailability,
     *,
-    highlight_active_word: bool,
+    lower_thirds: Sequence[ResolvedLowerThird] = (),
+    highlight_active_word: bool = False,
 ) -> str:
-    """Render project ASS captions once for shifting across one or more clip sub-slices."""
+    """Render the captions to burn in once, for shifting across every piece and shot.
+
+    They move up while one of *lower_thirds* is in their place.
+    """
     return render_project_captions(
         ws,
         fmt="ass",
@@ -140,6 +167,7 @@ def render_clip_ass_text(
         width=avail.effective_width,
         height=avail.effective_height,
         highlight_active_word=highlight_active_word,
+        keep_clear=[lt.keep_clear for lt in lower_thirds],
     ).text
 
 
@@ -223,10 +251,22 @@ def resolve_project_lower_thirds(
     display_names: Mapping[str, str] | None = None,
 ) -> tuple[ResolvedLowerThird, ...]:
     """Resolve sorted timeline ``lower_third`` overlays within optional ``[w0, w1]``."""
-    cw, ch = availability.effective_width, availability.effective_height
+    canvas = (availability.effective_width, availability.effective_height, preset.aspect)
+    return lower_thirds_on_canvas(ws.project, canvas, window=window, display_names=display_names)
+
+
+def lower_thirds_on_canvas(
+    project: EpisodeProject,
+    canvas: tuple[int, int, _vp.AspectRatio],
+    *,
+    window: tuple[float, float] | None = None,
+    display_names: Mapping[str, str] | None = None,
+) -> tuple[ResolvedLowerThird, ...]:
+    """:func:`resolve_project_lower_thirds` for a frame of *canvas* width, height and aspect."""
+    cw, ch, aspect = canvas
     win_start, win_end = window if window is not None else (None, None)
     raw = sorted(
-        (ov for ov in ws.project.timeline.program.overlays if ov.kind == "lower_third"),
+        (ov for ov in project.timeline.program.overlays if ov.kind == "lower_third"),
         key=lambda o: (o.z, o.start, o.end, o.id),
     )
     resolved: list[ResolvedLowerThird] = []
@@ -237,7 +277,7 @@ def resolve_project_lower_thirds(
             continue
         base_rect = _vol.resolve_overlay_rect(
             "lower_third",
-            aspect=preset.aspect,
+            aspect=aspect,
             canvas_width=cw,
             canvas_height=ch,
             alignment="left",
@@ -245,11 +285,7 @@ def resolve_project_lower_thirds(
         margin_l = base_rect.x
         margin_r = max(0, cw - base_rect.x - base_rect.width)
         margin_v = max(0, ch - base_rect.y - base_rect.height)
-        box = (
-            ov.framing.get(preset.aspect)
-            if ov.framing and preset.aspect in ("16:9", "9:16", "1:1")
-            else None
-        )
+        box = ov.framing.get(aspect) if ov.framing and aspect in ("16:9", "9:16", "1:1") else None
         if box is not None:
             safe_x = base_rect.x
             safe_top = max(8, round(ch * 0.06))
@@ -262,7 +298,7 @@ def resolve_project_lower_thirds(
             align = 2
         else:
             pos_x, pos_y, align = None, None, 1
-        label = resolve_lower_third_label(ws.project, ov.ref, display_names=display_names)
+        label = resolve_lower_third_label(project, ov.ref, display_names=display_names)
         resolved.append(
             ResolvedLowerThird(
                 overlay_id=ov.id,
@@ -338,6 +374,25 @@ def chunk_lower_third_cache_key(
             )
         )
     return hashlib.sha256("\0".join(tokens).encode("utf-8")).hexdigest()
+
+
+def chunk_caption_cache_key(
+    base_key: str, captions_ass: str | None, slices: Sequence[ResolvedSlice]
+) -> str:
+    """Fold the captions a piece shows (piece-relative) into its cache key.
+
+    A piece without a caption keeps its key, so turning captions on doesn't render it again.
+    """
+    if captions_ass is None or not slices:
+        return base_key
+    shown = shift_ass_text(
+        captions_ass,
+        start_sec=min(sl.chunk.start_sec for sl in slices),
+        end_sec=max(sl.chunk.end_sec for sl in slices),
+    )
+    if "\nDialogue:" not in shown:
+        return base_key
+    return hashlib.sha256(f"{base_key}\0{shown}".encode()).hexdigest()
 
 
 def _format_lower_third_style_line(

@@ -64,8 +64,12 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 |---|---|---|---|
 | `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | Compute automated framing (`FrameBox`) from face detection (`video_face_yunet`) and write nothing |
 | `POST` | `/api/video/captions/render` | `host_gate` | Render burned/ASS caption output for video |
+| `GET` | `/api/video/captions/cues` | `host_gate` | List when an export of the show has which captions |
+| `POST` | `/api/video/captions/picture` | `host_gate` | Draw one caption as a see-through PNG, as an export burns it in |
 
 In the Video studio's **Reframe** tab, drag the crop frame to frame the shot picked under **Shot** (`SetShotFraming`), or hold Shift when you let go to frame every shot from that camera that has no crop of its own (`SetCameraFraming`). Picking a shot goes to its start, so you frame it by its own picture. Each drag is one undo step. A line beside the crop says whether it exports sharp or soft.
+
+With **Captions on** saved in the same tab, the picture in Edit and the video monitor show the captions, and an export of the episode burns them in at the same place.
 
 ### Overlays
 

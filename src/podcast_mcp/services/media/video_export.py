@@ -324,8 +324,8 @@ def _build_window_chunk(
             )
         )
     cap, cdig = project.timeline.program.captions, ""
-    if cap.enabled:
-        words = piece_relative_words(tl, project, s0, s1)
+    # A piece without words looks the same with captions on, so its key stays the same too.
+    if cap.enabled and (words := piece_relative_words(tl, project, s0, s1)):
         pl = {"style_id": cap.style_id, "max_lines": cap.max_lines, "words": words}
         raw_cap = json.dumps(pl, sort_keys=True, separators=(",", ":")).encode()
         cdig = hashlib.sha256(raw_cap).hexdigest()

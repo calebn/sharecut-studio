@@ -73,7 +73,7 @@ def _failure_code(exc: Exception) -> str:
 
 @dataclass(frozen=True)
 class RenderTarget:
-    """Resolved export preset, availability, encoder, overlays, and lower-third context."""
+    """Resolved export preset, availability, encoder, overlays, lower-third, and caption context."""
 
     preset: _vp.VideoExportPreset
     avail: _vp.PresetAvailability
@@ -83,15 +83,20 @@ class RenderTarget:
     overlays: tuple[ResolvedRenderOverlay, ...] = ()
     lower_thirds: tuple[ResolvedLowerThird, ...] = ()
     brand_template: _vo.BrandTemplate | None = None
+    #: The captions to burn in, on the program's clock; ``None`` burns none.
+    captions_ass: str | None = None
 
-    def chunk_ass_cb(
-        self, dest_dir: Path, base_ass: str | None = None
-    ) -> Callable[[_vp.ExportChunk], Path | None] | None:
-        if base_ass is None and not self.lower_thirds:
+    def chunk_ass_cb(self, dest_dir: Path) -> Callable[[_vp.ExportChunk], Path | None] | None:
+        if self.captions_ass is None and not self.lower_thirds:
             return None
         geom = (self.avail.effective_width, self.avail.effective_height, self.preset.aspect)
         return lambda ch: write_chunk_ass_text(
-            base_ass, self.lower_thirds, self.brand_template, ch, dest_dir=dest_dir, geometry=geom
+            self.captions_ass,
+            self.lower_thirds,
+            self.brand_template,
+            ch,
+            dest_dir=dest_dir,
+            geometry=geom,
         )
 
 
