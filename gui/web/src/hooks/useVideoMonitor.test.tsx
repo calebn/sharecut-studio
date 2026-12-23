@@ -454,7 +454,14 @@ describe("useVideoMonitor", () => {
     await waitFor(() =>
       expect(result.current.cameras[0]?.timeline).toBe(timeline),
     );
-    expect(result.current.cameras[0]?.manifest?.quick_fp).toBe("fp-cam-a");
+    expect(result.current.cameras[0]).toMatchObject({
+      manifest: { quick_fp: "fp-cam-a" },
+      nextFile: {
+        quickFp: "fp-cam-a-2",
+        manifest: { quick_fp: "fp-cam-a-2" },
+        tierDecision: result.current.cameras[0]?.tierDecision,
+      },
+    });
 
     await act(async () => {
       await result.current.captureStill();
@@ -476,6 +483,7 @@ describe("useVideoMonitor", () => {
     expect(result.current.cameras[0]).toMatchObject({
       quickFp: "fp-cam-a-2",
       manifest: { quick_fp: "fp-cam-a-2" },
+      nextFile: null,
     });
     // Nothing to grab where the show has no picture from the camera.
     rerender({ playheadSec: 17 });

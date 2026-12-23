@@ -135,10 +135,14 @@ describe("useShownFiles", () => {
       act(() => useDawStore.setState({ playheadSec }));
     at(5);
     at(12);
-    expect(result.current).toEqual({ "cam-a": "fp-cam-a" });
+    expect(result.current).toEqual({
+      "cam-a": { now: "fp-cam-a", next: "fp-cam-a-2" },
+    });
     expect(renders).toBe(1);
     at(21);
-    expect(result.current).toEqual({ "cam-a": "fp-cam-a-2" });
+    expect(result.current).toEqual({
+      "cam-a": { now: "fp-cam-a-2", next: null },
+    });
     expect(renders).toBe(2);
   });
 });

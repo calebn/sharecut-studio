@@ -327,7 +327,8 @@ export function useVideoReframe(
   );
   const shownFiles = useShownFiles(timelines, pictureSec);
   const shownFile =
-    (selectedCameraId && ownGet(shownFiles, selectedCameraId)) || firstFile;
+    (selectedCameraId && ownGet(shownFiles, selectedCameraId)?.now) ||
+    firstFile;
   const sourceAspect = deriveSourceAspect(selectedCamera, shownFile);
   const sourceSize = deriveSourceSize(selectedCamera, shownFile);
   const cropBox = framingToNormalizedBox(framing, {

@@ -40,7 +40,7 @@ import {
   parseStoredLayout,
   primaryQuickFp,
 } from "../video/monitorHelpers";
-import { slotFileTime } from "../video/monitorSlotMedia";
+import { type MonitorSlotFile, slotFileTime } from "../video/monitorSlotMedia";
 import { gridOf, gridSize, isGrid } from "../video/programGrids";
 import { mostCamerasShown } from "../video/shownPicture";
 import { programShown } from "../video/videoProgramViewModel";
@@ -77,6 +77,7 @@ export type CameraMonitorState = {
   readonly manifest: VideoManifestResponse | null;
   readonly still: VideoStillResponse | null;
   readonly tierDecision: FrameSourceTierDecision;
+  readonly nextFile?: MonitorSlotFile | null;
   readonly timeline?: CameraTimeline | null;
 };
 
@@ -428,8 +429,7 @@ export function useVideoMonitor(
   const tiles = playsShow ? mostCamerasShown(picture) : cameraTiles;
   const cameraStates = useMemo<readonly CameraMonitorState[]>(() => {
     if (!scoped || !scoped.visible) return [];
-    return scoped.cameras.map((camera) => {
-      const quickFp = shownFiles[camera.camera_id] ?? primaryQuickFp(camera);
+    const fileOf = (quickFp: string | null) => {
       const manifest = quickFp ? (scoped.manifests[quickFp] ?? null) : null;
       const still = quickFp ? (scoped.stills[quickFp] ?? null) : null;
       const tierDecision = selectFrameSourceTier({
@@ -442,12 +442,14 @@ export function useVideoMonitor(
         tiles,
         availableTiers: availableTiersFor(manifest, quickFp !== null),
       });
+      return { quickFp, manifest, still, tierDecision };
+    };
+    return scoped.cameras.map((camera) => {
+      const files = shownFiles[camera.camera_id];
       return {
         camera,
-        quickFp,
-        manifest,
-        still,
-        tierDecision,
+        ...fileOf(files?.now ?? primaryQuickFp(camera)),
+        nextFile: files?.next ? fileOf(files.next) : null,
         timeline: timelines && timelines[camera.camera_id],
       };
     });

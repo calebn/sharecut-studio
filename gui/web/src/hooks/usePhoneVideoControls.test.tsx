@@ -449,6 +449,12 @@ describe("usePhoneVideoControls", () => {
     await waitFor(() =>
       expect(result.current.activeManifest?.quick_fp).toBe("fp-cam-a"),
     );
+    // The next one is there before the show gets to it.
+    await waitFor(() =>
+      expect(result.current.activeEntry?.nextFile?.manifest?.quick_fp).toBe(
+        "fp-cam-a-2",
+      ),
+    );
     act(() => useDawStore.setState({ playheadSec: 25 }));
     await waitFor(() =>
       expect(result.current.activeManifest?.quick_fp).toBe("fp-cam-a-2"),

@@ -5,6 +5,7 @@ import {
   fileTimeAt,
   nearestFileSec,
   nearestShowSec,
+  nextFileAt,
   shownFileAt,
 } from "./cameraTimeline";
 
@@ -121,5 +122,32 @@ describe("shownFileAt", () => {
       "fp-cam-a-2",
     );
     expect(shownFileAt(unsynced, 7)).toBe("fp-cam-a");
+  });
+});
+
+describe("nextFileAt", () => {
+  const files = ["a", "b"];
+  const spans = [
+    [5, 10, 0, 0, 1],
+    [10, 15, 0, 40, 1],
+    [20, 30, 1, 0, 1],
+    [30, 40, 0, 60, 1],
+  ] as const;
+  it.each([
+    [0, "b"],
+    [12, "b"],
+    [17, "b"],
+    [20, "a"],
+    [30, null],
+  ])("names the file after the one at %s", (showSec, quickFp) => {
+    const timeline = cutTimeline({
+      files,
+      spans: spans.map((span) => [...span]),
+    });
+    expect(nextFileAt(timeline, showSec)).toBe(quickFp);
+  });
+
+  it("names none for a camera that is not synced", () => {
+    expect(nextFileAt(unsynced, 7)).toBeNull();
   });
 });

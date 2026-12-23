@@ -366,18 +366,24 @@ export function usePhoneVideoControls(
       .filter((camera) => wanted.includes(camera.camera_id))
       .map((camera) => {
         const syncedFp = syncedQuickFp(camera);
-        const quickFp = syncedFp && (shownFiles[camera.camera_id] ?? syncedFp);
-        const manifest =
-          (previewOn &&
-            quickFp &&
-            ownGet(manifests.byKey, cameraScopedKey(projectPath, quickFp))) ||
-          null;
+        const files = shownFiles[camera.camera_id];
+        const fileOf = (quickFp: string | null) => {
+          const manifest =
+            (previewOn &&
+              quickFp &&
+              ownGet(manifests.byKey, cameraScopedKey(projectPath, quickFp))) ||
+            null;
+          return {
+            quickFp,
+            manifest,
+            still: null,
+            tierDecision: phoneTierOf(camera, manifest, mode, online),
+          };
+        };
         return {
           camera,
-          quickFp,
-          manifest,
-          still: null,
-          tierDecision: phoneTierOf(camera, manifest, mode, online),
+          ...fileOf(syncedFp && (files?.now ?? syncedFp)),
+          nextFile: syncedFp && files?.next ? fileOf(files.next) : null,
           timeline: timelines && timelines[camera.camera_id],
         };
       });
@@ -419,7 +425,12 @@ export function usePhoneVideoControls(
   }, [entries, framings, previewOn, shotCrop, showAspect, shownPicture]);
 
   const previewFps = useMemo(
-    () => (previewOn ? entries.flatMap((entry) => entry.quickFp ?? []) : []),
+    () =>
+      previewOn
+        ? entries.flatMap(({ quickFp, nextFile }) =>
+            [quickFp, nextFile?.quickFp].flatMap((fp) => fp ?? []),
+          )
+        : [],
     [entries, previewOn],
   );
   const onPreviewsBuilt = usePhoneManifestLoads(

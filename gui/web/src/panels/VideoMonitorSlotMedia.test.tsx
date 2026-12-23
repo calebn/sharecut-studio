@@ -533,6 +533,42 @@ describe("VideoMonitorSlotMedia", () => {
       expect(secOf(next)).toBeCloseTo(3.3, 2);
     });
 
+    it("has the camera's next recording ready before the show gets to it", () => {
+      const timeline = cutTimeline({
+        spans: [
+          [0, 5, 0, 0, 1],
+          [6, 20, 1, 12, 1],
+        ],
+      });
+      const second = { ...entry, quickFp: "fp-cam-a-2" };
+      const picture = (now: CameraMonitorState, next?: CameraMonitorState) => (
+        <VideoMonitorSlotMedia
+          entry={{ ...now, nextFile: next, timeline }}
+          fit="cover"
+        />
+      );
+      at(1);
+      const { container, rerender } = render(picture(entry, second));
+      const videos = () => [...container.querySelectorAll("video")];
+      load(videos()[0] as HTMLVideoElement);
+      expect(videos()).toHaveLength(1);
+      at(3.5);
+      const next = videos()[1] as HTMLVideoElement;
+      expect(next.src).toContain("fp-cam-a-2/proxies/540p/seg_1");
+      expect(next).toHaveAttribute("preload", "auto");
+      load(next);
+      expect(secOf(next)).toBeCloseTo(2, 1);
+      // Between the two recordings there is no picture, and the next one stays loaded.
+      at(5.5);
+      expect(videos()).toEqual([next]);
+      expect(next).toHaveAttribute("data-pending");
+      at(6.02);
+      rerender(picture(second));
+      expect(videos()).toEqual([next]);
+      expect(next).not.toHaveAttribute("data-pending");
+      expect(stateOf(next).paused).toBe(false);
+    });
+
     it("stands ready at the right frame again after a rewind", () => {
       at(4);
       const view = slot(CUT);

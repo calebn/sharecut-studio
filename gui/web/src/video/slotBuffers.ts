@@ -18,7 +18,8 @@ export type UpcomingVideo = {
 };
 
 /**
- * Finds what *entry* plays after the piece on screen, past the end of that piece or a cut.
+ * Finds what *entry* plays after the piece on screen: past the end of that piece, a cut or
+ * in the camera's next file.
  * It looks again only every half second, and answers the same object in between.
  */
 export function createUpcomingVideoReader(
