@@ -48,7 +48,7 @@
 @import "./partials/stage-hosts.css";
 @import "./partials/save-light.css";
 @import "./partials/system.css";
-@import "./partials/stage-bar-forced-colors.css";
+@import "./partials/stage-bar-selected.css";
 @import "./partials/system-wordlist.css";
 @import "./partials/system-topology.css";
 @import "./partials/system-split-speakers.css";

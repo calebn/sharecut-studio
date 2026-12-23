@@ -25,6 +25,7 @@
 
 ### Fixes
 
+* The selected stage in the desktop header now looks as the Edit spec describes (#6507): it sits raised on its own surface with a 2 px accent underline, in place of the tinted box with a thin accent outline.
 * The selected stage tab shows in high-contrast mode (#6507). With Windows contrast themes or other forced colors, the current phone tab and the selected stage in the desktop bar get an underline; before, they looked like the others. The new-audio plan's Find suggestions row now reads "sound actions take about 20 s" instead of "sound actions about 20 s".
 * Screen readers now hear an export's steps, not every second of it (#6510). While an episode exports, the status announces each new step, such as normalizing loudness, instead of each second counted. A step that runs again is named as a new pass, so the shown count never goes backwards. Loudness results use a real minus sign, so they're read as "minus 16" rather than "dash 16".
 * Tooltips now show for keyboard users (#6510). When Tab lands on a control that has a tooltip, such as Undo, Play or a stage tab, its tooltip appears under it with the key to press, and Escape hides it. Tooltips still appear on mouse hover as before; text fields don't get one.

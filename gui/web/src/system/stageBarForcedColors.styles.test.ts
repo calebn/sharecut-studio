@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const partial = readFileSync(
   join(
     dirname(fileURLToPath(import.meta.url)),
-    "../styles/partials/stage-bar-forced-colors.css",
+    "../styles/partials/stage-bar-selected.css",
   ),
   "utf8",
 );
@@ -25,14 +25,14 @@ function blockAt(css: string, open: number): string {
   return "";
 }
 
-/** Every `@media (forced-colors: active)` block in the stage bar partial. */
+/** Every `@media (forced-colors: active)` block in the selected stage tab partial. */
 const forced = [...partial.matchAll(/@media \(forced-colors: active\)/g)]
   .map((m) => blockAt(partial, m.index))
   .join("\n");
 
 describe("selected stage tab in forced colors (#6507)", () => {
   it("is loaded with the app styles", () => {
-    expect(daw).toContain('@import "./partials/stage-bar-forced-colors.css";');
+    expect(daw).toContain('@import "./partials/stage-bar-selected.css";');
   });
 
   it("underlines the current phone tab, which otherwise differs only by its accent ink", () => {
@@ -41,7 +41,7 @@ describe("selected stage tab in forced colors (#6507)", () => {
     );
   });
 
-  it("underlines the selected bar segment, whose tint and inset ring forced colors drop", () => {
+  it("underlines the selected bar segment, whose raised surface and underline forced colors drop", () => {
     expect(forced).toMatch(
       /:where\(\.sys-stage-bar--bar\) \.sys-stage-tab\[aria-selected="true"\][^{]*\{[^}]*border-block-end:\s*0\.1875rem solid (?:SelectedItem|Highlight)/,
     );
