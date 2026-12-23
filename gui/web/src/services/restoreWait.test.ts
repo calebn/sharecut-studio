@@ -185,4 +185,22 @@ describe("waiting for freed originals", () => {
     await outcome;
     expect(cancel).not.toHaveBeenCalled();
   });
+
+  it("waits for another job without offering to cancel it", async () => {
+    vi.useFakeTimers();
+    fetchMock
+      .mockResolvedValueOnce(restoring())
+      .mockResolvedValueOnce(new Response("ok"));
+
+    const reply = apiFetch(HOST_KEY, { host: "/api/range-audio" });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(toast()?.message).toBe(toastCopy("restore.hostQueued"));
+    expect(toast()?.progressJob).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect((await reply).status).toBe(200);
+    expect(wait).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(toast()).toBeNull();
+  });
 });

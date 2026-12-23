@@ -67,7 +67,8 @@ function show(host: boolean, session: Session, jobId: string | null): void {
   if (session.shownFor === jobId) return;
   session.shownFor = jobId;
   const state = useDawStore.getState();
-  state.announceStatus(toastCopy(host ? "restore.host" : "restore.guest"), {
+  const hostCopy = jobId === null ? "restore.hostQueued" : "restore.host";
+  state.announceStatus(toastCopy(host ? hostCopy : "restore.guest"), {
     action: { label: "Cancel", run: () => cancel(session, jobId) },
     dwellMs: DWELL_MS,
     ...(jobId === null

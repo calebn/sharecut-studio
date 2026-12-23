@@ -25,7 +25,11 @@ def start_restore(catalog: JobCatalog, spawn: Callable[..., Job], project_path: 
             return start().id
         except JobSlotBusyError:
             current = _live_job(catalog)
-    if current is None or current.project_path != str(project_path.resolve()):
+    if (
+        current is None
+        or current.kind != "storage_restore"
+        or current.project_path != str(project_path.resolve())
+    ):
         return None
     return current.id
 
