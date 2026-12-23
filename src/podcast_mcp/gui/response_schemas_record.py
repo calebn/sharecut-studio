@@ -632,6 +632,7 @@ class DocumentReviewHeldResponse(BaseModel):
     id: str
     label: str
     reason: str
+    code: str | None = None
 
 
 class DocumentReviewResultResponse(BaseModel):

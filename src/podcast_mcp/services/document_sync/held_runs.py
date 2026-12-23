@@ -129,7 +129,8 @@ def start_held_run(
     except Exception as exc:
         log.warning("held command %s could not start its job", item.id, exc_info=True)
         return _stays(item, str(exc), getattr(exc, "code", None) or "debleed_failed")
-    return _stays(item, "Removing bleed in the background", "running")
+    doing = "Removing bleed" if payload.get("enabled", True) else "Turning off bleed removal"
+    return _stays(item, f"{doing} in the background", "running")
 
 
 def nothing_to_run_reason(idle: str) -> str:

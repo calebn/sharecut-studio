@@ -12,6 +12,8 @@ vi.mock("../state/dawStore", () => ({
 vi.mock("./project", () => ({
   loadDocumentState: vi.fn(async () => ({})),
 }));
+vi.mock("./followHeldRun", () => ({ followHeldRun: vi.fn() }));
+vi.mock("../state/debleedRuns", () => ({ holdMixForApproval: vi.fn() }));
 vi.mock("../document/applyDocumentUpdate", () => ({
   applyDocumentSnapshot: vi.fn(),
 }));
@@ -20,6 +22,7 @@ import { applyDocumentSnapshot } from "../document/applyDocumentUpdate";
 import { noteDocumentSeq, resetDocumentSeqForTests } from "../document/cursor";
 import { submitQueuedDocumentCommand } from "../services/commandQueue";
 import { useDawStore } from "../state/dawStore";
+import { holdMixForApproval } from "../state/debleedRuns";
 import { clipRow } from "../test/fixtures";
 import { ApiError } from "../utils/apiError";
 import {
@@ -47,6 +50,7 @@ import {
   updatePendingEdit,
 } from "./documentEdits";
 import { postHostDocumentCommand } from "./documentTransport";
+import { followHeldRun } from "./followHeldRun";
 import { loadDocumentState } from "./project";
 
 beforeEach(() => {
@@ -1104,4 +1108,52 @@ describe("ripple clip chapter receipt", () => {
       expect(result.undo).toBe(override.history_head_id === null ? null : "h1");
     },
   );
+});
+
+describe("approving a held de-bleed", () => {
+  const release = vi.fn();
+  afterEach(() => vi.clearAllMocks());
+  const reply = (code: string) => ({
+    review_result: {
+      count: 0,
+      held: [{ id: "cmd_1", label: "Remove bleed", reason: "r", code }],
+    },
+  });
+
+  beforeEach(() => {
+    vi.mocked(holdMixForApproval).mockReturnValue(release);
+    vi.mocked(useDawStore.getState).mockReturnValue({
+      project: {
+        pending_edits: [{ id: "cmd_1", command_type: "DebleedTracks" }],
+      },
+    } as never);
+  });
+
+  it("holds the mix rebuild until the started job is shown", async () => {
+    vi.mocked(submitQueuedDocumentCommand).mockResolvedValueOnce(
+      reply("running"),
+    );
+    vi.mocked(followHeldRun).mockImplementationOnce(async () => {
+      expect(release).not.toHaveBeenCalled();
+    });
+    await approveEdits("/tmp/ep", ["cmd_1"]);
+    expect(followHeldRun).toHaveBeenCalledWith("/tmp/ep", ["cmd_1"]);
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases the hold when the approval fails", async () => {
+    vi.mocked(submitQueuedDocumentCommand).mockRejectedValueOnce(
+      new Error("offline"),
+    );
+    await expect(approveEdits("/tmp/ep", ["cmd_1"])).rejects.toThrow("offline");
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows no job when the server refused to start one", async () => {
+    vi.mocked(submitQueuedDocumentCommand).mockResolvedValueOnce(
+      reply("job_slot_busy"),
+    );
+    await approveEdits("/tmp/ep", ["cmd_1"]);
+    expect(followHeldRun).not.toHaveBeenCalled();
+  });
 });

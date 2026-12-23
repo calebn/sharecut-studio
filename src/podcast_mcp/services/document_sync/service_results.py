@@ -159,6 +159,7 @@ class DocumentReviewHeld(TypedDict):
     id: str
     label: str
     reason: str
+    code: NotRequired[str]
 
 
 class DocumentReviewResult(TypedDict):

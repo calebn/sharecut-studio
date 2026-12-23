@@ -12,6 +12,7 @@ import {
   submitQueuedDocumentCommand,
 } from "../services/commandQueue";
 import { useDawStore } from "../state/dawStore";
+import { holdMixForApproval } from "../state/debleedRuns";
 import { HISTORY_PREVIEW_REASON } from "../state/historyPreviewSlice";
 import {
   DocumentCommand,
@@ -26,6 +27,7 @@ import {
 } from "../types/project";
 import { ApiError } from "../utils/apiError";
 import type { EditMode, TrimEdge } from "../utils/clipEdgePreview";
+import { DEBLEED_COMMANDS, RUNNING_HELD_CODE } from "../utils/debleedCopy";
 import { documentClientId, newCommandId } from "../utils/documentClient";
 import { type ClipFadeCurves, clipEdgeCurve } from "../utils/fadeCurves";
 import { type ReviewOutcome } from "../utils/pendingReviewPass";
@@ -48,6 +50,7 @@ import {
   splitOutcome,
 } from "./documentEditOutcomes";
 import { postHostDocumentCommand } from "./documentTransport";
+import { followHeldRun } from "./followHeldRun";
 import { apiFetch, HOST_KEY } from "./http";
 import { loadDocumentState } from "./project";
 
@@ -92,17 +95,29 @@ export async function approveEdits(
   refineRecoveryInline = false,
   opts?: { skipUnsure?: true },
 ): Promise<ReviewOutcome> {
-  const result = await submitDocumentCommand(
-    projectPath,
-    DocumentCommand.ApproveEdits,
-    {
-      ids,
-      ...(holdBlocked ? { hold_blocked: true } : {}),
-      ...(opts?.skipUnsure ? { skip_unsure: true } : {}),
-    },
-    refineRecoveryInline ? { refineRecoveryInline } : undefined,
+  const pending = useDawStore.getState().project?.pending_edits ?? [];
+  const debleeds = pending.some(
+    (e) => ids.includes(e.id) && DEBLEED_COMMANDS.has(e.command_type ?? ""),
   );
-  return reviewOutcome(result);
+  const release = debleeds ? holdMixForApproval() : undefined;
+  try {
+    const result = await submitDocumentCommand(
+      projectPath,
+      DocumentCommand.ApproveEdits,
+      {
+        ids,
+        ...(holdBlocked ? { hold_blocked: true } : {}),
+        ...(opts?.skipUnsure ? { skip_unsure: true } : {}),
+      },
+      refineRecoveryInline ? { refineRecoveryInline } : undefined,
+    );
+    const outcome = reviewOutcome(result);
+    if (outcome.held?.some((h) => h.code === RUNNING_HELD_CODE))
+      await followHeldRun(projectPath, ids);
+    return outcome;
+  } finally {
+    release?.();
+  }
 }
 
 export async function waiveTranscriptRefine(

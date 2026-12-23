@@ -23,6 +23,7 @@ import { executePointerCommand } from "../../commands/pointer";
 import { refreshDocumentProject } from "../../document/applyDocumentUpdate";
 import { currentDocumentSeq } from "../../document/cursor";
 import { useTranscriptDetail } from "../../document/useTranscriptDetail";
+import { useDebleedJob } from "../../hooks/useDebleedJob";
 import { REFINE_GATE_GUI_MESSAGE } from "../../inspector/TranscriptRefineRecovery";
 import type { BulkProgress } from "../../review/ReviewQueue";
 import {
@@ -71,7 +72,6 @@ import {
 } from "../../transcript/wordListOffer";
 import type {
   HistoryEntryId,
-  PendingEditView,
   TranscriptCheckStatus,
 } from "../../types/project";
 import {
@@ -83,7 +83,6 @@ import { PENDING_REVIEW_QUEUED_MESSAGE } from "../../utils/pendingEditLabels";
 import {
   bulkReviewHeldMessage,
   type HeldCut,
-  heldReasonText,
 } from "../../utils/pendingReviewPass";
 import { toastCopy } from "../../utils/toastCatalog";
 import { useStableCallback } from "../../utils/useStableCallback";
@@ -94,7 +93,15 @@ import {
   openEditOnPending,
   selectReviewWord,
 } from "./handoffSelection";
-import { addUnappliedHeld } from "./reviewHeld";
+import {
+  addUnappliedHeld,
+  type Held,
+  heldAfter,
+  rangeOf,
+  UNSURE_REASON,
+  withDebleed,
+  withHeld,
+} from "./reviewHeld";
 import {
   CHANGED_MESSAGE,
   CLOSER_LOOK,
@@ -117,12 +124,7 @@ const changedMessage = (error: unknown) =>
   error instanceof ApiError && error.code === "transcript_changed"
     ? CHANGED_MESSAGE
     : undefined;
-const UNSURE_REASON = "unsure_word";
 const HEAR_PAD_SEC = 2;
-const rangeOf = (e: PendingEditView) =>
-  JSON.stringify([e.timeline_start, e.timeline_end, e.timeline_spans]);
-
-type Held = { reason: string; range: string };
 
 type Wrote = {
   token?: { status: "done" | "waived"; updated_at: string | null };
@@ -160,6 +162,7 @@ export function useReviewQueue(guestShare = false) {
   const guest = isGuestSession(projectPath, guestMode, guestShare);
   const comments = useReviewComments(guest);
   const side = useDawStore((s) => auditionSideOf(s.auditionMode));
+  const debleed = useDebleedJob();
   const attention = useReviewAttention(projectPath);
   const head = project?.history.head_id ?? null;
   const status = useHostTranscriptCheck(
@@ -300,19 +303,10 @@ export function useReviewQueue(guestShare = false) {
             card: { ...content.card, why: HOST_CHECKS_WORD },
           },
         };
-      const why = held.get(item.id)?.reason;
-      return why === undefined || (why === UNSURE_REASON && !item.unsure)
-        ? { item, content }
-        : {
-            item:
-              why === UNSURE_REASON
-                ? { ...item, unsure: true }
-                : { ...item, blocked: true },
-            content: {
-              ...content,
-              card: { ...content.card, why: heldReasonText(why) },
-            },
-          };
+      return withDebleed(
+        withHeld({ item, content }, held.get(item.id)),
+        debleed,
+      );
     });
     const check = status && checkEntryOf(status, activeWordCount, utterances);
     const pickups = sessionEntriesOf(
@@ -353,6 +347,7 @@ export function useReviewQueue(guestShare = false) {
     canDecide,
     pending,
     held,
+    debleed,
     status,
     utterances,
     activeWordCount,
@@ -814,22 +809,9 @@ export function useReviewQueue(guestShare = false) {
         if (!current()) return;
         addUnappliedHeld(heldCuts, ledger(), ids, CLOSER_LOOK);
       }
-      if (heldCuts.length) {
-        setHeld(
-          (prev) =>
-            new Map([
-              ...prev,
-              ...heldCuts.map((h): [string, Held] => {
-                const edit = ledger().find((e) => e.id === h.id);
-                return [
-                  reviewIdOf(h.id),
-                  { reason: h.reason, range: edit ? rangeOf(edit) : "" },
-                ];
-              }),
-            ]),
-        );
-        back(heldCuts.map((h) => reviewIdOf(h.id)));
-      }
+      if (intent.result === "applied" && !word)
+        setHeld((prev) => heldAfter(prev, ids, heldCuts, ledger()));
+      if (heldCuts.length) back(heldCuts.map((h) => reviewIdOf(h.id)));
       if (reply.historyHead)
         for (const id of ids)
           if (!heldCuts.some((h) => h.id === id))
@@ -847,7 +829,7 @@ export function useReviewQueue(guestShare = false) {
             ? LEFT_AS_IS
             : message,
         {
-          undo: reply.historyHead,
+          undo: reply.count === 0 && heldCuts.length ? null : reply.historyHead,
           droppedChapterTitles: reply.droppedChapterTitles,
           reopen: wrote.token
             ? reopenCheck(path, epoch, wrote.token, current)

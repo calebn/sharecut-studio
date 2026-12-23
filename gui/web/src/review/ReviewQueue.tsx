@@ -100,6 +100,9 @@ export type ReviewContent = {
     | "why"
     | "comment"
     | "change"
+    | "running"
+    | "children"
+    | "keepDisabledReason"
   > & {
     unsure?: {
       word: string;
@@ -853,6 +856,7 @@ export function ReviewQueue({
           !canDecide ||
           unavailableWord ||
           running ||
+          item.running ||
           item.blocked ||
           (guest && item.kind === "comment")
             ? undefined
@@ -862,6 +866,7 @@ export function ReviewQueue({
           !canDecide ||
           unavailableWord ||
           running ||
+          item.running ||
           (guest && item.kind === "comment")
             ? undefined
             : () => onKeep?.(item.id)

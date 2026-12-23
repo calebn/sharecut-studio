@@ -1,0 +1,64 @@
+import type { PipelineJobSnapshot } from "../types/pipeline";
+import { plainError } from "./plainError";
+
+export const RUNNING_HELD_CODE = "running";
+
+export const DEBLEED_COMMANDS: ReadonlySet<string> = new Set([
+  "DebleedTracks",
+  "SetTrackDebleed",
+]);
+
+const HELD_COPY: Readonly<Record<string, string>> = {
+  job_slot_busy:
+    "Another job is still running. Approve again when it finishes.",
+  project_busy: "The project was busy. Approve again.",
+  pending_edit_changed:
+    "This edit or a setting it depends on changed. Check it, then approve again.",
+  debleed_stale:
+    "The recordings or transcript changed while bleed was being removed. Approve again to redo it.",
+  debleed_failed:
+    "Bleed removal failed. Nothing changed. Approve again to retry.",
+  replay_not_applied:
+    "There was nothing to change, so it is still waiting. Reject it, or change what it needs and approve again.",
+  approval_files_unreadable:
+    "A file the approval needs could not be read. Check that it opens, then approve again.",
+};
+
+const STOPPED = "Bleed removal stopped. Approve again to redo it.";
+
+export const codedCopy = (code: string | null | undefined) =>
+  code ? HELD_COPY[code] : undefined;
+
+export function heldCopy(
+  code: string | null | undefined,
+  reason: string | null | undefined,
+): string {
+  const known = codedCopy(code);
+  if (known) return known;
+  return reason ? plainError(reason) : HELD_COPY.debleed_failed!;
+}
+
+export const runningToast = (reason: string) =>
+  `${reason}. You can keep working.`;
+
+export const debleedTitle = (job: Pick<PipelineJobSnapshot, "label">) =>
+  job.label === "Turn off bleed removal"
+    ? "Turning off bleed removal"
+    : "Removing bleed";
+
+export function debleedEndReason(job: PipelineJobSnapshot): string | null {
+  if (job.status === "cancelled") return STOPPED;
+  if (job.status !== "error") return null;
+  return job.error_code
+    ? heldCopy(job.error_code, job.error ?? job.message)
+    : heldCopy("debleed_failed", null);
+}
+
+export function debleedDoneMessage(job: PipelineJobSnapshot): string {
+  const said = job.message ?? "Removed bleed";
+  if (said !== "Removed bleed") return said;
+  const count = job.result?.debleed_tracks;
+  return typeof count === "number" && count > 0
+    ? `Bleed removed on ${count} ${count === 1 ? "track" : "tracks"}`
+    : "Bleed removed";
+}

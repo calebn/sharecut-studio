@@ -302,7 +302,7 @@ class JobManager:
         )
 
     def start_held_run(self, project_path: Path, cfg: HeldRunConfig) -> Job:
-        return self._spawn(project_path, kind="debleed", label="Remove bleed", config=asdict(cfg))
+        return self._spawn(project_path, kind="debleed", label=cfg.label, config=asdict(cfg))
 
     def start_export(
         self,

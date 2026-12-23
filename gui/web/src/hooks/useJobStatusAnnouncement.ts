@@ -40,7 +40,8 @@ export function useJobStatusAnnouncement(): void {
       : jobPhaseLine(jobFailureLine(chipJob)));
 
   const observation = useMemo<JobChipObservation | null>(() => {
-    if (!jobStatus || jobKind === "render_preview") return null;
+    if (!jobStatus || jobKind === "render_preview" || jobKind === "debleed")
+      return null;
     const detail = jobStatus === "cancelled" ? "" : jobMessage;
     return {
       id: jobId,

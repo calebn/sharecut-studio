@@ -17,11 +17,13 @@ export function JobProgressRow({
   job,
   cancellingCopy,
   onCancelFailed,
+  stopLabel = "Cancel",
 }: {
   readonly title: string;
   readonly job: PipelineJobSnapshot | null;
   readonly cancellingCopy: string;
   readonly onCancelFailed: (message: string) => void;
+  readonly stopLabel?: string;
 }) {
   const [stopping, setStopping] = useState<string>();
   const now = useNowSec(true);
@@ -52,7 +54,7 @@ export function JobProgressRow({
       detail={detail}
       progress={percent === null ? undefined : percent / 100}
       action={{
-        label: "Cancel",
+        label: stopLabel,
         onAction: () => void cancel(),
         disabledReason: !job
           ? "The export is still starting."

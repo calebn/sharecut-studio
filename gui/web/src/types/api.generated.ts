@@ -770,6 +770,7 @@ export interface DocumentReviewHeldResponse {
   id: string;
   label: string;
   reason: string;
+  code?: string | null;
 }
 
 /** Summary of edits approved or rejected by a document command. */

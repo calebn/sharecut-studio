@@ -51,6 +51,10 @@ class HeldRunConfig:
     approve_command_id: str
     switched_off: bool | None
 
+    @property
+    def label(self) -> str:
+        return "Remove bleed" if self.payload.get("enabled", True) else "Turn off bleed removal"
+
 
 def live_held_run(manager: JobManager, project_path: Path, item_id: str) -> Job | None:
     """The live slot job when it is running ``item_id`` of this project."""
@@ -162,6 +166,7 @@ def _approve(
         idle = idle_debleed(svc.ws, cast(DebleedCommand, cfg.command_type), cfg.payload)
         if idle is not None:
             raise CodedValueError(nothing_to_run_reason(idle), code="replay_not_applied")
+        before = {t.id: repr(t.debleed) for t in project.tracks}
         reply = svc.submit(
             DocumentCommand(
                 type="ApproveEdits",
@@ -176,4 +181,9 @@ def _approve(
             trusted_context=command_context_for_role(role),
             include_snapshot=False,
         )
-    return host_command_result(reply)
+        changed = sum(repr(t.debleed) != before.get(t.id) for t in svc.ws.project.tracks)
+    return {
+        **host_command_result(reply),
+        "history_head_id": reply.get("history_head_id"),
+        "debleed_tracks": changed,
+    }
