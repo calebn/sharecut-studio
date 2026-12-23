@@ -1861,7 +1861,7 @@ describe("the plan for audio added after a run", () => {
     it("adds the cost to the whole-episode detail while they are on", () => {
       expect(suggest(plan({ soundScanTime: time }))).toMatchObject({
         title: "Find suggestions",
-        detail: "Whole episode · sound actions about 1 min 10 s",
+        detail: "Whole episode · sound actions take about 1 min 10 s",
         action: { label: "Skip", run: "skip" },
       });
     });
