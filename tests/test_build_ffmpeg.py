@@ -3,6 +3,8 @@ from __future__ import annotations
 import copy
 import io
 import json
+import subprocess
+import sys
 import tarfile
 from pathlib import Path
 
@@ -42,6 +44,21 @@ def test_macos_minimum_ignores_linker_tool_version(monkeypatch, tmp_path):
 
     monkeypatch.setattr(builder, "_run", run)
     assert "/usr/lib/libSystem.B.dylib" in builder._linkage(tmp_path / "ffmpeg")
+
+
+def test_macos_pair_with_the_new_hinting_library_is_refused(monkeypatch, tmp_path):
+    """Only macOS 15.4 and later have it, and nothing on the build Mac would show that."""
+    owner = load_script("ffmpeg_payload", register=True)
+    monkeypatch.setattr(owner.platform, "system", lambda: "Darwin")
+
+    def run(argv, **kwargs):
+        if argv[1] == "-L":
+            return "ffmpeg:\n\t/usr/lib/libhvf.dylib (compatibility version 1.0.0)\n"
+        return "Load command 1\n cmd LC_BUILD_VERSION\n minos 12.0\n"
+
+    monkeypatch.setattr(owner, "_run", run)
+    with pytest.raises(ValueError, match="libhvf"):
+        owner._linkage(tmp_path / "ffmpeg")
 
 
 def test_unknown_native_architecture_fails(monkeypatch):
@@ -143,54 +160,131 @@ def test_linux_linkage_rejects_external_or_missing_dependencies(tmp_path, monkey
         builder._linkage(tmp_path / "ffmpeg")
 
 
-def test_windows_builder_requests_and_stages_executable_targets(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("system", "suffix", "own_encoder"),
+    [
+        ("Windows", ".exe", "--enable-mediafoundation"),
+        ("Darwin", "", "--enable-videotoolbox"),
+        ("Linux", "", "--enable-nvenc"),
+    ],
+)
+def test_the_builder_makes_the_pair_with_captions_and_the_computers_own_encoder(
+    tmp_path, monkeypatch, system, suffix, own_encoder
+):
     builder = load_script("build_ffmpeg")
     policy = copy.deepcopy(builder.ffmpeg_policy())
     cache = tmp_path / "sources"
     cache.mkdir()
-    for source in policy["sources"].values():
+    for name, source in policy["sources"].items():
+        files = {"COPYING": b"license", **dict.fromkeys(source.get("notices", ()), b"terms")}
+        if name == "harfbuzz":
+            files |= {"src/hb.h": b"header", "src/hb-ft.cc": b"code", "test/big.ttf": b"unused"}
         archive = cache / source["archive"]
         with tarfile.open(archive, "w") as handle:
-            entry = tarfile.TarInfo(source["directory"] + "/COPYING")
-            entry.size = 7
-            handle.addfile(entry, io.BytesIO(b"license"))
+            for file, content in files.items():
+                entry = tarfile.TarInfo(f"{source['directory']}/{file}")
+                entry.size = len(content)
+                handle.addfile(entry, io.BytesIO(content))
         source["sha256"] = builder.sha256_file(archive)
     monkeypatch.setattr(builder, "ffmpeg_policy", lambda: policy)
-    monkeypatch.setattr(builder.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(builder.platform, "system", lambda: system)
     monkeypatch.setattr(builder.platform, "machine", lambda: "AMD64")
-    commands = []
+    programs = ["ffmpeg" + suffix, "ffprobe" + suffix]
+    made: list[str] = []
+    configured: dict[str, list[str]] = {}
 
-    def native_tool(argv, *, cwd=None, **kwargs):
+    def native_tool(argv, *, cwd=None, env=None, **kwargs):
         if argv[0] == "curl":
             pytest.fail("supplied sources triggered a download")
-        if cwd and cwd.name == policy["sources"]["ffmpeg"]["directory"]:
-            if argv[:2] == ["sh", "configure"]:
+        name = next(
+            (n for n, s in policy["sources"].items() if cwd and cwd.name == s["directory"]), ""
+        )
+        if argv[:2] == ["sh", "configure"]:
+            configured[name] = argv[2:]
+            made.append(name)
+        elif argv[0] == "c++":
+            made.append(name)
+            assert (cwd / "src/hb.h").is_file() and not (cwd / "test").exists()
+            assert ("-DHAVE_PTHREAD=1" in argv) == (system != "Windows")
+        elif argv[-1] == "install" and name == "nv_codec_headers":
+            made.append(name)
+        elif name == "fribidi":
+            # The rest of it needs help2man for a man page.
+            assert "SUBDIRS=gen.tab lib" in argv
+        if name == "ffmpeg":
+            prefix = Path(env["PKG_CONFIG_LIBDIR"]).parents[1]
+            assert "Version: 15.2.0" in (prefix / "lib/pkgconfig/harfbuzz.pc").read_text()
+            assert [p.name for p in (prefix / "include/harfbuzz").iterdir()] == ["hb.h"]
+            if argv[0] == "make":
+                assert argv[2:] == programs
+                for program in programs:
+                    (cwd / program).write_bytes(b"native executable")
+            else:
                 (cwd / "config.h").write_text("#define CONFIG_GPL 0\n#define CONFIG_NONFREE 0\n")
-            elif argv[0] == "make":
-                commands.append(argv)
-                if argv[2:] != ["ffmpeg.exe", "ffprobe.exe"]:
-                    raise RuntimeError("No rule to make target 'ffmpeg'")
-                for name in ("ffmpeg.exe", "ffprobe.exe"):
-                    (cwd / name).write_bytes(b"native executable")
         return "native tool completed\n"
 
     monkeypatch.setattr(builder, "_run", native_tool)
     output = tmp_path / "payload"
     output.mkdir()
     builder.build_payload(output, source_archives=cache)
-    assert commands == [["make", "-j2", "ffmpeg.exe", "ffprobe.exe"]]
-    assert (output / "bin/ffmpeg.exe").read_bytes() == b"native executable"
-    assert (output / "bin/ffprobe.exe").read_bytes() == b"native executable"
-    for source in policy["sources"].values():
-        assert (output / "sources" / source["archive"]).read_bytes() == (
-            cache / source["archive"]
+    # libass finds the three it needs, and FFmpeg finds all of them.
+    assert made == [
+        *("lame", "zlib", "opus", "freetype", "fribidi", "harfbuzz"),
+        *("libass", "nv_codec_headers", "ffmpeg"),
+    ]
+    options = configured["ffmpeg"]
+    assert "--enable-libass" in options
+    chosen = {o for flags in policy["desktop_ffmpeg_configure"].values() for o in flags}
+    assert [o for o in options if o in chosen] == policy["desktop_ffmpeg_configure"][system]
+    encoders = {"--enable-mediafoundation", "--enable-videotoolbox", "--enable-nvenc"}
+    assert [o for o in options if o in encoders] == [own_encoder]
+    for program in programs:
+        assert (output / "bin" / program).read_bytes() == b"native executable"
+    for name, source in policy["sources"].items():
+        kept = output / "sources" / source["archive"]
+        assert kept.is_file() == (name != "harfbuzz")
+        assert not kept.is_file() or kept.read_bytes() == (cache / source["archive"]).read_bytes()
+        assert (output / "notices" / name / "COPYING").read_bytes() == b"license"
+    assert (output / "notices/freetype/FTL.TXT").read_bytes() == b"terms"
+    for relative in builder.REBUILD_FILES:
+        assert (output / "rebuild" / relative).read_bytes() == (
+            builder.ROOT / relative
         ).read_bytes()
-    rebuild = output / "rebuild"
-    assert (rebuild / "scripts/build_ffmpeg.py").read_bytes() == Path(builder.__file__).read_bytes()
-    for name in ("atomic_file.py", "contracts.py", "ffmpeg_policy.py", "hashing.py"):
-        assert (rebuild / "src/podcast_mcp/util" / name).read_bytes() == (
-            builder.ROOT / "src/podcast_mcp/util" / name
-        ).read_bytes()
+    # The copy that travels with the pair starts on its own.
+    started = subprocess.run(
+        [sys.executable, "-I", str(output / "rebuild/scripts/build_ffmpeg.py"), "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert started.returncode == 0, started.stderr
+    assert "--source-archives" in started.stdout
+
+
+@pytest.mark.parametrize("missing", ["h264_nvenc", "ass"])
+def test_a_pair_without_the_encoder_or_captions_is_refused(tmp_path, monkeypatch, missing):
+    owner = load_script("ffmpeg_payload", register=True)
+    monkeypatch.setattr(owner.platform, "system", lambda: "Linux")
+    rows = {"-encoders": "h264_nvenc", "-filters": "ass"}
+
+    def run(argv, **kwargs):
+        if argv[-1] in rows:
+            name = rows[argv[-1]]
+            # A longer name that holds the wanted one doesn't count.
+            return f" V..... {name + '_other' if name == missing else name}  What it is\n"
+        assert (kwargs["cwd"] / "fonts/Inter-Bold.otf").is_file()
+        Path(argv[-1]).write_bytes(drawn)
+        return ""
+
+    monkeypatch.setattr(owner, "_run", run)
+    drawn = b"\x00\xff"
+    with pytest.raises(ValueError, match=f"has no {missing}"):
+        owner.video_proof(tmp_path)
+    missing, drawn = "", b"\x00\x00"
+    with pytest.raises(ValueError, match="draws no caption"):
+        owner.video_proof(tmp_path)
+    drawn = b"\x00\xff"
+    assert owner.video_proof(tmp_path) == {"encoder": "h264_nvenc", "captions": "ass"}
 
 
 def test_windows_media_proof_uses_canonical_systemroot_for_every_child(tmp_path, monkeypatch):
@@ -434,7 +528,7 @@ def test_local_build_acquires_and_checks_complete_set_before_extraction(
         Path(argv[argv.index("--output") + 1]).write_bytes(content)
         return "original source"
 
-    def extraction(archive, destination):
+    def extraction(archive, destination, only):
         assert archive.parent.name == "sources"
         assert archive.read_bytes() == (cache / archive.name).read_bytes()
         raise RuntimeError("reached extraction with admitted sources")
