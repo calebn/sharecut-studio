@@ -15,9 +15,10 @@ the length of the track in 48 kHz samples.
 from __future__ import annotations
 
 import math
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
-from itertools import accumulate
+from functools import reduce
 from pathlib import Path
 from typing import Protocol
 
@@ -73,6 +74,7 @@ class Piece:
 
     size: int
     read: Callable[[int, int], np.ndarray]
+    chain: _Chain | None = None
 
 
 def evaluate_audio(
@@ -156,14 +158,14 @@ def plan_audio(
                 count = len(node.tail) + 1
                 parts = stack[-count:]
                 del stack[-count:]
-                stack.append(_sequence(parts))
+                stack.append(reduce(_joined, parts))
             case CrossfadeAudio():
                 right, left = stack.pop(), stack.pop()
                 # acrossfade parses d= in microseconds and rounds its sample count half up.
-                joined = _crossfade(left, right, seek.first_sample(node.overlap_sec, sample_rate))
-                if joined is None:
+                overlap = seek.first_sample(node.overlap_sec, sample_rate)
+                if overlap < 1 or left.size < overlap or right.size < overlap:
                     return None
-                stack.append(joined)
+                stack.append(_joined(left, right, overlap))
             case MixAudio():
                 ats = (node.head, *node.tail)
                 parts = stack[-len(ats) :]
@@ -199,23 +201,6 @@ def _source(
         return out
 
     return Piece(size, read)
-
-
-def _sequence(parts: list[Piece]) -> Piece:
-    ends = list(accumulate(part.size for part in parts))
-    starts = [end - part.size for end, part in zip(ends, parts, strict=True)]
-
-    def read(start: int, stop: int) -> np.ndarray:
-        pieces = [
-            part.read(max(start, at) - at, min(stop, end) - at)
-            for part, at, end in zip(parts, starts, ends, strict=True)
-            if max(start, at) < min(stop, end)
-        ]
-        if not pieces:
-            return np.zeros(0, dtype=np.float32)
-        return pieces[0] if len(pieces) == 1 else np.concatenate(pieces)
-
-    return Piece(ends[-1], read)
 
 
 def _edge_gain(curve: FadeCurve, x: np.ndarray) -> np.ndarray:
@@ -328,32 +313,59 @@ def _ramp(index: np.ndarray, count: int, *, rising: bool) -> np.ndarray:
     return up if rising else 1.0 - up
 
 
-def _crossfade(left: Piece, right: Piece, overlap: int) -> Piece | None:
-    if overlap < 1 or left.size < overlap or right.size < overlap:
-        return None
-    seam_start = left.size - overlap
-    size = left.size + right.size - overlap
+class _Chain:
+    """Pieces played one after another, each crossfaded over the end of what came before.
 
-    def read(start: int, stop: int) -> np.ndarray:
-        out = np.empty(stop - start, dtype=np.float32)
-        head = (max(start, 0), min(stop, seam_start))
-        if head[0] < head[1]:
-            out[head[0] - start : head[1] - start] = left.read(*head)
-        seam = (max(start, seam_start), min(stop, left.size))
-        if seam[0] < seam[1]:
-            index = np.arange(seam[0] - seam_start, seam[1] - seam_start)
-            faded = left.read(*seam) * _ramp(index, overlap, rising=False)
-            out[seam[0] - start : seam[1] - start] = faded + right.read(
-                seam[0] - seam_start, seam[1] - seam_start
-            ) * _ramp(index, overlap, rising=True)
-        tail = (max(start, left.size), min(stop, size))
-        if tail[0] < tail[1]:
-            out[tail[0] - start : tail[1] - start] = right.read(
-                tail[0] - seam_start, tail[1] - seam_start
-            )
+    A lane joins its clips one inside the next. Reading that nest call by call would go as deep
+    as the lane has clips, so the joins are held side by side.
+    """
+
+    def __init__(self, first: Piece) -> None:
+        self._parts = [first]
+        self._starts = [0]
+        self._ends = [first.size]  # Never goes back: no overlap is longer than its own part.
+        self._overlaps = [0]
+        self._not_before = [0]  # No part from here on starts earlier than this.
+
+    @property
+    def size(self) -> int:
+        return self._ends[-1]
+
+    def join(self, part: Piece, overlap: int) -> None:
+        start = self.size - overlap
+        for i in range(len(self._not_before) - 1, -1, -1):
+            if self._not_before[i] <= start:
+                break
+            self._not_before[i] = start
+        self._parts.append(part)
+        self._starts.append(start)
+        self._ends.append(start + part.size)
+        self._overlaps.append(overlap)
+        self._not_before.append(start)
+
+    def read(self, start: int, stop: int) -> np.ndarray:
+        out = np.zeros(stop - start, dtype=np.float32)
+        for i in range(bisect_right(self._ends, start), bisect_left(self._not_before, stop)):
+            at, overlap = self._starts[i], self._overlaps[i]
+            first, last = max(start, at), min(stop, self._ends[i])
+            if first >= last:
+                continue
+            samples = self._parts[i].read(first - at, last - at)
+            held = out[first - start : last - start]
+            seam = max(0, min(last, at + overlap) - first)
+            if seam:
+                index = np.arange(first - at, first - at + seam)
+                faded = held[:seam] * _ramp(index, overlap, rising=False)
+                held[:seam] = faded + samples[:seam] * _ramp(index, overlap, rising=True)
+            held[seam:] = samples[seam:]
         return out
 
-    return Piece(size, read)
+
+def _joined(left: Piece, right: Piece, overlap: int = 0) -> Piece:
+    """``right`` after ``left``, which nothing else reads: a chain grows in place."""
+    chain = left.chain or _Chain(left)
+    chain.join(right, overlap)
+    return Piece(chain.size, chain.read, chain)
 
 
 def _mix(starts: list[float], parts: list[Piece], rate: int) -> Piece:

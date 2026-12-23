@@ -760,4 +760,4 @@ def test_in_process_record_name_is_none_without_statting_the_sentinel(monkeypatc
     )
     key = SimpleNamespace(curve=None, revisions=())
     build_id = (process.IN_PROCESS_FFMPEG, (0, 0, 0), "in-process:unlinked")
-    assert track_evidence._record_name(key, None, (), build_id) is None  # type: ignore[arg-type]
+    assert track_evidence._record_name(key, (), build_id) is None

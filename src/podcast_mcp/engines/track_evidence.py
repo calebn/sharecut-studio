@@ -46,6 +46,7 @@ from podcast_mcp.engines.audio_eval import (
 )
 from podcast_mcp.engines.decode_memo import RACY_SECONDS
 from podcast_mcp.engines.decoded_source import decoded_sources, spill, spill_allowed
+from podcast_mcp.engines.evidence_key import EvidenceKey
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.level_profile import PROFILE_SAMPLE_RATE, LevelProfile, track_profile
 from podcast_mcp.engines.pcm_cache import TrackRmsCache
@@ -96,15 +97,6 @@ class Declined(Enum):
     MIXED_RATE = "mixed_rate"
     EVALUATOR = "evaluator"
     UNREADABLE = "unreadable"
-
-
-@dataclass(frozen=True)
-class EvidenceKey:
-    """Everything the evaluator reads: two equal keys evaluate to the same samples."""
-
-    tree: Audio
-    curve: str
-    revisions: tuple[FileStamp, ...]
 
 
 Evidence = dict[int, np.ndarray]
@@ -558,7 +550,7 @@ def _build_id() -> tuple[object, ...] | None:
 
 def _superseded(old: EvidenceKey, new: EvidenceKey) -> bool:
     """Whether ``old`` is the same tree and curve as ``new`` over other revisions of the sources."""
-    return old.tree == new.tree and old.curve == new.curve and old.revisions != new.revisions
+    return old.nodes == new.nodes and old.curve == new.curve and old.revisions != new.revisions
 
 
 def _produce(
@@ -590,7 +582,7 @@ def _recorded(
     ``PODCAST_EVIDENCE_VERIFY=1`` a record is compared with the build instead of being used.
     """
     build_id = _build_id()
-    name = _record_name(key, tree, rates, build_id)
+    name = _record_name(key, rates, build_id)
     if name is None:
         return build()
     found = evidence_records.read_record(record_dir, name, rates)
@@ -614,14 +606,21 @@ def _recorded(
 
 
 def _record_name(
-    key: EvidenceKey, tree: Audio, rates: tuple[int, ...], build_id: tuple[object, ...] | None
+    key: EvidenceKey, rates: tuple[int, ...], build_id: tuple[object, ...] | None
 ) -> str | None:
     """The record's name, or ``None`` when the evidence cannot be named (best effort: a record is never worth failing a build)."""
     if build_id is None or build_id[0] in (IN_PROCESS_FFMPEG, IN_PROCESS_FFPROBE):
         return None
     try:
         return evidence_records.record_key(
-            (tree, key.curve, key.revisions, rates, build_id, file_stamp(Path(str(build_id[0]))))
+            (
+                key.nodes,
+                key.curve,
+                key.revisions,
+                rates,
+                build_id,
+                file_stamp(Path(str(build_id[0]))),
+            )
         )
     except OSError:
         return None

@@ -669,7 +669,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # filmstrip; track_evidence never calls it, so recorded samples and keys are unchanged.
 # #6503: windowed_recording_rms_cache (unused by track_evidence, #4461 above) falls back to a full
 # decode for a WAV whose data outlasts its RIFF chunk, so recorded samples and keys are unchanged.
-EVIDENCE_CODE_PIN = "74a10d5c0dc339b5"
+# #6503: a lane's joins are walked, keyed and read without nesting calls. Samples are bit-identical
+# (15,000 random trees), and a record is named by the tree's flat nodes, so an old one is not found.
+EVIDENCE_CODE_PIN = "6b3c85e1e2d38d15"
 EVIDENCE_RECORD_REV_PIN = 3
 
 
@@ -683,6 +685,7 @@ EVIDENCE_MODULES = (
     "audio.py",
     "audio_eval.py",
     "decoded_source.py",
+    "evidence_key.py",
     "ffmpeg/__init__.py",
     "ffmpeg/probe.py",
     "media_probe.py",

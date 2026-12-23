@@ -32,6 +32,7 @@ STAMPED = {
     "podcast_mcp/engines/debleed_plan.py",
     "podcast_mcp/engines/decode_memo.py",
     "podcast_mcp/engines/decoded_source.py",
+    "podcast_mcp/engines/evidence_key.py",
     "podcast_mcp/engines/evidence_records.py",
     "podcast_mcp/engines/gate_fill.py",
     "podcast_mcp/engines/models/load_probe.py",
