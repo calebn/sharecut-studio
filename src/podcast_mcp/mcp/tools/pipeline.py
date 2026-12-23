@@ -22,6 +22,7 @@ from podcast_mcp.services.pipeline import (
     format_step_lines,
     held_agent_config,
     held_agent_run_config,
+    held_agent_skip_steps,
     parse_export_target,
     refuse_held_agent_debleed,
     refuse_held_agent_dropped_gates,
@@ -115,9 +116,8 @@ def _run_configs(
         run_config = held_agent_run_config(
             run_config if run_config is not None else run_defaults_for(ws.path)
         )
-        refuse_held_agent_transcript_overwrite(
-            ws.project, run_config, from_step, only_step, skip_steps
-        )
+        skip_steps = held_agent_skip_steps(ws.project, run_config, from_step, only_step, skip_steps)
+        refuse_held_agent_transcript_overwrite(ws, run_config, from_step, only_step, skip_steps)
     return staged, skip_steps, run_config
 
 
@@ -148,11 +148,15 @@ def pipeline_run(
     ``forced_alignment.reason`` in ``transcript_timing.json`` says what a run resolved to.
     Replacing edited transcripts is refused when
     ``unattended``; run attended, or the user confirms with Studio Re-transcribe.
-    While the host's ``agent_review`` is ``required``, an assistant's run always stops at a
-    review gate that is not clear; ``unattended=true``, skipping a gate step, changing a gate
-    mode or ``analysis.speaker_id``'s speaker count, setting ``transcribe.overwrite_edited``, a
-    run that would replace a hand-edited transcript, and a run that includes
-    ``debleed_tracks`` are refused (``actor_not_permitted``).
+    While the host's ``agent_review`` is ``required``, an assistant's run cannot waive the align
+    or transcript refine gate. A run stops at a gate step that is not clear. One with a later
+    step but no gate step (``from_step``, ``only_step``, unticked in the working set) is refused
+    before it starts if that gate is not clear (``align_accept_required`` /
+    ``transcript_refine_required``).
+    ``unattended=true``, naming a gate step in ``skip_steps``, changing a gate mode or
+    ``analysis.speaker_id``'s speaker count, setting ``transcribe.overwrite_edited``, a run that
+    would replace a hand-edited transcript, and a run that includes ``debleed_tracks`` are
+    refused (``actor_not_permitted``).
     Returns ``Completed through <step>``, then one ``  <status> <step>[: <summary>]`` line
     per step this run logged (an align summary carries notes such as an uncorrected clock
     drift); when this run exported, the next lines are the export QC verdict (same as CLI

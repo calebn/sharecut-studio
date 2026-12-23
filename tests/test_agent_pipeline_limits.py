@@ -14,6 +14,7 @@ from podcast_mcp.engines.models import registry
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import gui as gui_tools
 from podcast_mcp.models import (
+    Clip,
     MediaAsset,
     Track,
     TrackRole,
@@ -133,7 +134,7 @@ async def test_an_agent_cannot_change_what_the_gates_and_speaker_count_read(
 @pytest.mark.parametrize("tool", ["pipeline_run", "pipeline_set_config_tool"])
 async def test_an_agent_config_keeps_the_hosts_stricter_gate_mode(project: Path, tool: str) -> None:
     config_store().put(project, config={"align": {"accept": {"mode": "require"}}})
-    extra = {"only_step": "merge_transcript"} if tool == "pipeline_run" else {}
+    extra = {"only_step": "ingest_tracks"} if tool == "pipeline_run" else {}
     await _ok(project, tool, config={"align": {"max_offset_sec": 30}}, **extra)
     staged = config_store().get(project).config["align"]
     assert (staged["accept"]["mode"], staged["max_offset_sec"]) == ("require", 30)
@@ -167,8 +168,114 @@ async def test_an_agent_cannot_take_a_gate_out_of_the_steps(project: Path, step:
 
 @pytest.mark.asyncio
 async def test_an_agent_run_passes_a_gate_the_host_cleared(project: Path) -> None:
-    mcp_server.pipeline_run(str(project), only_step=GATES[0])
+    _clear(project, *reversed(GATES))
     assert "fingerprint ok" in await _ok(project, "pipeline_run", only_step=GATES[0])
+
+
+_REFINE_CODE = "transcript_refine_required"
+_ALIGN_CODE = "align_accept_required"
+_PAST: list[tuple[dict[str, Any], str]] = [
+    ({"from_step": "clean_audio"}, _ALIGN_CODE),
+    ({"only_step": "export_deliverables"}, _ALIGN_CODE),
+    ({"only_step": "render_dialogue_stems"}, _ALIGN_CODE),
+    ({"only_step": "reconcile_transcript"}, _ALIGN_CODE),
+]
+_UNTICKED = ["ingest_tracks", "merge_transcript", "clean_audio"]
+_REOPENING = ["ingest_tracks", "transcribe_tracks", "align_tracks", "merge_transcript"]
+
+
+async def _code(path: Path, **arguments: Any) -> str | None:
+    with without_actor():
+        async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
+            reply = await client.call_tool("pipeline_run", {"project_path": str(path), **arguments})
+    assert reply.is_error, reply.content[0].text
+    return (reply.structured_content or {}).get("error_code")
+
+
+def _ran(path: Path) -> list[str]:
+    return [s.step for run in load_project(path).pipeline_runs for s in run.steps]
+
+
+def _clear(path: Path, *steps: str) -> None:
+    for step in steps:
+        mcp_server.pipeline_run(str(path), only_step=step, unattended=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("job", [False, True])
+@pytest.mark.parametrize(("selection", "code"), _PAST)
+async def test_an_agent_cannot_start_a_run_past_an_unclear_gate(
+    project: Path, monkeypatch: pytest.MonkeyPatch, job: bool, selection: dict[str, Any], code: str
+) -> None:
+    if job:
+        manager = jobs_module.JobManager()
+        monkeypatch.setattr(jobs_module, "studio_job_manager", lambda: manager)
+    assert await _code(project, **selection) == code
+    assert _ran(project) == []
+    assert _waivers(project) == []
+
+
+@pytest.mark.asyncio
+async def test_a_run_past_the_refine_gate_needs_it_clear(project: Path) -> None:
+    _clear(project, "require_align_accept")
+    before = _ran(project)
+    assert await _code(project, only_step="export_deliverables") == _REFINE_CODE
+    assert _ran(project) == before
+
+
+@pytest.mark.asyncio
+async def test_a_run_past_cleared_gates_goes_ahead(project: Path) -> None:
+    _clear(project, *reversed(GATES))
+    await _ok(project, "pipeline_run", only_step="merge_transcript")
+    await _ok(project, "pipeline_run", from_step="assemble_timeline", only_step="ingest_tracks")
+    assert _ran(project)[-2:] == ["merge_transcript", "ingest_tracks"]
+
+
+@pytest.mark.asyncio
+async def test_steps_before_a_gate_stay_open_to_an_agent(project: Path) -> None:
+    await _ok(project, "pipeline_run", only_step="ingest_tracks")
+
+
+@pytest.mark.asyncio
+async def test_gates_the_host_unticked_still_hold_an_agent(project: Path) -> None:
+    config_store().put(project, enabled_steps=_UNTICKED)
+    assert await _code(project) == _ALIGN_CODE
+    assert _ran(project) == []
+
+
+@pytest.mark.asyncio
+async def test_an_unticked_gate_is_checked_again_when_the_run_reopens_it(
+    edited: Path,
+) -> None:
+    loaded = load_project(edited)
+    loaded.clips = [
+        Clip(id=t.id, track_id=t.id, source_start=0.0, source_end=1.0, timeline_start=0.0)
+        for t in loaded.tracks
+    ]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(loaded)
+    config_store().put(edited, enabled_steps=_REOPENING)
+    mcp_server.align_done_tool(str(edited))
+    assert await _code(edited, from_step="align_tracks") == _ALIGN_CODE
+    assert "merge_transcript" not in _ran(edited)
+
+
+@pytest.mark.asyncio
+async def test_the_debleed_hint_leaves_out_unticked_gates(project: Path) -> None:
+    kept = [*_REOPENING, "require_align_accept", "debleed_tracks"]
+    config_store().put(project, enabled_steps=kept)
+    text = await _refused(project, "pipeline_run")
+    hint = text.split("skip_steps=")[1]
+    assert "debleed_tracks" in hint
+    assert "require_" not in hint
+
+
+@pytest.mark.asyncio
+async def test_debleed_alone_offers_no_skip_and_the_empty_run_is_coded(project: Path) -> None:
+    text = await _refused(project, "pipeline_run", only_step="debleed_tracks")
+    assert "skip_steps" not in text
+    empty = {"only_step": "debleed_tracks", "skip_steps": ["debleed_tracks"]}
+    assert await _code(project, **empty) == "pipeline_no_steps"
 
 
 @pytest.mark.asyncio

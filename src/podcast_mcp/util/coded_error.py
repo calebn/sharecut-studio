@@ -109,6 +109,7 @@ _GUEST_MESSAGES = {
     "pipeline_config_invalid": "That pipeline setting isn't valid. Ask the host to check the pipeline settings.",
     "pipeline_from_step_unknown": "That pipeline step isn't available. Choose one of the pipeline's steps.",
     "pipeline_job_unavailable": "The run started but its status isn't available. Ask the host to check the project.",
+    "pipeline_no_steps": "That run has no steps to do. Choose at least one step that isn't skipped.",
     "pipeline_only_step_unknown": "That pipeline step isn't available. Choose one of the pipeline's steps.",
     "pipeline_retime_with_force": "Re-time words and re-transcribe can't run together. Choose one.",
     "pipeline_skip_steps_unknown": "A step to skip isn't available. Choose from the pipeline's steps.",

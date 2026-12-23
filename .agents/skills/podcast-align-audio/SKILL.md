@@ -16,7 +16,8 @@ are unrelated segments to arrange by hand.
 
 Agents must **not** set `--unattended` / `PODCAST_BATCH` to skip the gate — clear
 it with listen + `podcast align done` (or explicit waive). While the host reviews agent edits,
-an agent's `pipeline_run` enforces the gate whatever the mode or Batch setting says.
+an agent's `pipeline_run` stops at this gate, or is refused if it starts beyond it, until the gate is
+clear, whatever the mode or Batch setting says.
 
 ## Pipeline path (preferred after ASR)
 
