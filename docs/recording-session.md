@@ -934,10 +934,11 @@ and the bucket already holds most of the take if the device loses its copy.
   kept on device storage has `video-{n}.json` beside its MP4
   (`keeper/videoSegmentRecord.ts`). It is written `open`, with the take,
   segment, rung and start time, when the file opens, and `sealed`, with the byte
-  length, duration and SHA-256, when the segment closes. The upload states
-  (`sent`, `stopped`) have no writer yet. A record holds no URL, key, lease or
-  token. The keeper holds the Web Lock
-  `sharecut-video:{session}:{take}:{participant}:{n}` until `sealed` is
+  length, duration and SHA-256, when the segment closes. The upload step writes
+  `sent` when the host has accepted the upload, or `stopped` when it refuses the
+  segment for good; no build passes an uploader yet, so neither is written
+  today. A record holds no URL, key, lease or token. The keeper holds the Web
+  Lock `sharecut-video:{session}:{take}:{participant}:{n}` until `sealed` is
   written, also after the panel unmounts, or until it stops without sealing that
   segment. Writing runs beside capture, so a failed write or lock loses only the
   record. Host rooms, a custom writer and the memory fallback write none, and

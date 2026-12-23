@@ -579,7 +579,11 @@ describe("guest video upload gate", () => {
     vi.stubGlobal("crypto", {});
     const time = fakeClock();
     const pacer = createVideoUploadPacer({ clock: time.clock });
-    const uploader = createGuestVideoUploader(server.transport, time.nowMs);
+    const uploader = createGuestVideoUploader(
+      server.transport,
+      time.nowMs,
+      () => 0,
+    );
     const done: string[] = [];
     const add = (take: number, segment: number) => {
       const upload = uploader.handler(sourceOf(8, { take, segment }).source);
@@ -660,6 +664,103 @@ describe("guest video upload gate", () => {
     h.add(0, 0);
     await h.time.settle();
     expect(h.done).toEqual(["0:0"]);
+  });
+
+  it("sends one request per wait for the whole backlog while rate limited", async () => {
+    let limited = true;
+    const server = fakeTransport({
+      answer: () => {
+        if (limited) throw refused("rate_limited", 429, 1);
+        return { state: "uploaded" };
+      },
+    });
+    const h = harness(server);
+    for (let i = 0; i < 12; i += 1) h.add(0, i);
+    await h.time.settle();
+    expect(server.presigns).toHaveLength(1);
+    for (const [wait, asked] of [
+      [1000, 2],
+      [2000, 3],
+      [4000, 4],
+    ] as const) {
+      await h.time.advanceBy(wait - 1);
+      expect(server.presigns).toHaveLength(asked - 1);
+      await h.time.advanceBy(1);
+      expect(server.presigns).toHaveLength(asked);
+    }
+    limited = false;
+    await h.time.advanceBy(8000);
+    expect(h.done).toHaveLength(12);
+  });
+
+  it("closes the room for a Retry-After on a 503", async () => {
+    const server = fakeTransport({
+      answer: () => {
+        throw refused("video_store_error", 503, 15);
+      },
+    });
+    const h = harness(server);
+    h.add(0, 0);
+    h.add(1, 0);
+    await h.time.settle();
+    expect(server.presigns).toHaveLength(1);
+    await h.time.advanceBy(14_999);
+    expect(server.presigns).toHaveLength(1);
+    await h.time.advanceBy(1);
+    expect(server.presigns).toHaveLength(2);
+  });
+
+  it("adds jitter, starts the wait over after an answer and keeps what it knew", async () => {
+    let now = 0;
+    let limited = false;
+    const server = fakeTransport({
+      answer: (body) => {
+        if (limited && body.parts.length) throw refused("rate_limited", 429);
+        return {};
+      },
+    });
+    vi.stubGlobal("crypto", {});
+    const upload = createGuestVideoUploader(
+      server.transport,
+      () => now,
+      () => 0.5,
+    ).handler(sourceOf(8).source);
+    limited = true;
+    for (const wait of [1500, 3000]) {
+      expect((await fault(upload)).waitMs).toBe(wait);
+      now += wait;
+    }
+    expect(server.presigns.map((p) => p.parts.length)).toEqual([0, 1, 1]);
+    limited = false;
+    expect(await upload.step(signal())).toBe("more");
+    server.server.completeState = () => {
+      throw refused("rate_limited", 429);
+    };
+    expect((await fault(upload)).waitMs).toBe(1500);
+  });
+
+  it("ignores a hold from a request sent before retryNow", async () => {
+    let refuse: (error: unknown) => void = () => undefined;
+    const server = fakeTransport({ answer: () => ({ state: "uploaded" }) });
+    const { presign } = server.transport;
+    let first = true;
+    const transport: VideoTransport = {
+      ...server.transport,
+      presign: (body, s) => {
+        if (!first) return presign(body, s);
+        first = false;
+        return new Promise((_, reject) => {
+          refuse = reject;
+        });
+      },
+    };
+    const uploader = createGuestVideoUploader(transport, () => 0);
+    const upload = uploader.handler(sourceOf(8).source);
+    const old = fault(upload);
+    uploader.retryNow();
+    refuse(refused("invalid_lease", 403));
+    expect((await old).waitMs).toBeNull();
+    expect(await upload.step(signal())).toBe("done");
   });
 
   it("closes no gate for a missing lease", async () => {
