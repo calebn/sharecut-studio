@@ -55,6 +55,7 @@ pub fn run() {
     let load_port = engine_port.clone();
     let bundles = Arc::new(Mutex::new(BundleSlot::default()));
     let load_bundles = bundles.clone();
+    let load_inbox = inbox_dir.clone();
     let retry = events.clone();
     let resumed = events.clone();
     let navigation = tauri::plugin::Builder::<tauri::Wry, ()>::new("engine-nav")
@@ -78,7 +79,9 @@ pub fn run() {
                 }
                 let waiting = load_bundles
                     .lock()
-                    .map(|mut slot| slot.take_for_navigation())
+                    .map(|mut slot| {
+                        slot.take_for_navigation(|item| open_bundle::in_inbox(&load_inbox, item))
+                    })
                     .unwrap_or_default();
                 for item in waiting {
                     let _ = webview.eval(open_bundle::open_bundle_script(&item));
