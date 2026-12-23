@@ -20,6 +20,8 @@ import numpy as np
 
 from podcast_mcp.engines.debleed_envelope import (
     COMB_FILTER_MAX_LAG_MS,
+    DEFAULT_HOP_SEC,
+    DEFAULT_WIN_SEC,
     PairBleedCoupling,
     apply_windowed_blocks,
     resolve_pair_couplings,
@@ -39,6 +41,7 @@ from podcast_mcp.engines.debleed_samples import (
 )
 from podcast_mcp.engines.debleed_similarity import (
     PairDirectionAssessment,
+    resolve_block_evidence,
     resolve_pair_directions,
 )
 from podcast_mcp.engines.debleed_spectral import (
@@ -145,14 +148,34 @@ def _apply_hybrid_block(
     pair_lags_ms: Mapping[tuple[str, str], float] | None = None,
     pair_directions: Mapping[tuple[str, str], PairDirectionAssessment] | None = None,
 ) -> HybridDebleedResult:
-    """Run one single-pass Stage 1 + Stage 2 hybrid block using global ``LevelProfile``s."""
+    """Run one single-pass Stage 1 + Stage 2 hybrid block using global ``LevelProfile``s.
+
+    Both stages read one analysis of each pair of the raw block.
+    """
+    couplings = resolve_pair_couplings(
+        tracks,
+        sample_rate,
+        prof_map,
+        min(arr.size for arr in tracks.values()),
+        pair_lags_ms=pair_lags_ms,
+        max_lag_sec=cfg.spectral.max_lag_sec,
+    )
+    evidence = resolve_block_evidence(tracks, sample_rate, prof_map, couplings, pair_directions)
+
+    def _shared(expander: LagExpanderConfig) -> dict | None:
+        # The evidence is on the default frame grid; an expander on another grid resolves its own.
+        grid = (expander.hop_sec, expander.win_sec)
+        return evidence if grid == (DEFAULT_HOP_SEC, DEFAULT_WIN_SEC) else None
+
     stage1 = apply_spectral_debleed(
         tracks,
         sample_rate,
         profiles=prof_map,
         pair_lags_ms=pair_lags_ms,
+        couplings=couplings,
         pair_directions=pair_directions,
         config=cfg.spectral,
+        evidence=evidence,
     )
     regime = _select_stage2_regime(
         stage1.couplings,
@@ -170,6 +193,7 @@ def _apply_hybrid_block(
             couplings=stage1.couplings,
             pair_directions=pair_directions,
             config=cfg.residual_expander,
+            evidence=_shared(cfg.residual_expander),
             retention_pairs=frozenset(
                 (r.victim_id, r.peer_id)
                 for r in stage1.pair_reports
@@ -187,6 +211,7 @@ def _apply_hybrid_block(
             couplings=stage1.couplings,
             pair_directions=pair_directions,
             config=cfg.remote_expander,
+            evidence=_shared(cfg.remote_expander),
         ).tracks
     else:
         final_tracks = stage1.tracks
@@ -220,27 +245,21 @@ def apply_hybrid_debleed(
     total_samples = min(tracks[tid].size for tid in track_ids)
     full = {tid: head(tracks[tid], total_samples) for tid in track_ids}
     prof_map = resolve_profiles(full, sample_rate, profiles)
-    global_dirs: dict[tuple[str, str], PairDirectionAssessment] | None = None
-    if (
-        cfg.spectral.use_similarity_mask
-        or cfg.spectral.enable_power_fallback
-        or cfg.residual_expander.use_similarity_own_protect
-    ):
-        global_cpls = resolve_pair_couplings(
-            full,
-            sample_rate,
-            prof_map,
-            total_samples,
-            pair_lags_ms=pair_lags_ms,
-            max_lag_sec=cfg.spectral.max_lag_sec,
-            allocate=allocate,
-        )
-        global_dirs = resolve_pair_directions(
-            full,
-            sample_rate,
-            prof_map,
-            global_cpls,
-        )
+    global_cpls = resolve_pair_couplings(
+        full,
+        sample_rate,
+        prof_map,
+        total_samples,
+        pair_lags_ms=pair_lags_ms,
+        max_lag_sec=cfg.spectral.max_lag_sec,
+        allocate=allocate,
+    )
+    global_dirs = resolve_pair_directions(
+        full,
+        sample_rate,
+        prof_map,
+        global_cpls,
+    )
     block_len = round(cfg.block_sec * sample_rate)
     if cfg.block_sec <= 0.0 or total_samples <= round(block_len * 1.25):
         return _apply_hybrid_block(

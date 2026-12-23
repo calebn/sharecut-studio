@@ -58,6 +58,10 @@ _OWN_RATIO_SPAN = 0.08
 _FREQ_SMOOTH_KERNEL = np.array([0.2, 0.6, 0.2], dtype=np.float64)
 
 
+Pair = tuple[str, str]
+"""Ordered ``(victim, peer)`` track ids."""
+
+
 @dataclass(frozen=True)
 class PairDirectionAssessment:
     """Anti-symmetric directionality verdict for an ordered ``(victim, peer)`` pair."""
@@ -559,6 +563,62 @@ def compute_pair_similarity(
         ),
         hop_sec=hop_sec,
     )
+
+
+@dataclass(frozen=True)
+class PairEvidence:
+    """What both de-bleed stages read about one pair whose direction allows bleed."""
+
+    direction: PairDirectionAssessment
+    sim_bleed_prob: np.ndarray
+    own_speech_prob: np.ndarray
+    uncorr_ratio: np.ndarray
+
+
+def resolve_block_evidence(
+    tracks: Mapping[str, np.ndarray],
+    sample_rate: int,
+    profiles: Mapping[str, LevelProfile],
+    couplings: Mapping[Pair, PairBleedCoupling],
+    directions: Mapping[Pair, PairDirectionAssessment] | None,
+    *,
+    hop_sec: float = DEFAULT_HOP_SEC,
+    win_sec: float = DEFAULT_WIN_SEC,
+) -> dict[Pair, PairEvidence]:
+    """Analyse each coherent, live pair of one block of raw audio once.
+
+    A pair's direction is the one in ``directions``, or else the block's own. A pair that is
+    absent from the result must not be attenuated.
+    """
+    out: dict[Pair, PairEvidence] = {}
+    for victim_id in tracks:
+        for peer_id in tracks:
+            if victim_id == peer_id:
+                continue
+            if not profiles[victim_id].live or not profiles[peer_id].live:
+                continue
+            pair = (victim_id, peer_id)
+            coupling = couplings[pair]
+            if not coupling.coherent:
+                continue
+            sim = compute_pair_similarity(
+                tracks[victim_id],
+                tracks[peer_id],
+                sample_rate,
+                profiles[victim_id],
+                profiles[peer_id],
+                lag_ms=coupling.lag_ms if coupling.lag_ms is not None else 0.0,
+                hop_sec=hop_sec,
+                win_sec=win_sec,
+            )
+            direction = (
+                directions[pair] if directions is not None and pair in directions else sim.direction
+            )
+            if direction.allow_bleed:
+                out[pair] = PairEvidence(
+                    direction, sim.sim_bleed_prob, sim.own_speech_prob, sim.uncorr_ratio
+                )
+    return out
 
 
 def resample_frame_curve(values: np.ndarray, target_len: int) -> np.ndarray:

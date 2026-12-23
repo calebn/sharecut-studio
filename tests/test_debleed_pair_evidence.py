@@ -1,0 +1,132 @@
+"""One analysis per track pair and block, shared by both de-bleed stages (#6590)."""
+
+from __future__ import annotations
+
+import dataclasses
+
+import numpy as np
+import pytest
+
+from podcast_mcp.engines import debleed_hybrid, debleed_similarity
+from podcast_mcp.engines.debleed_envelope import resolve_pair_couplings, resolve_profiles
+from podcast_mcp.engines.debleed_expander import apply_lag_compensated_expander
+from podcast_mcp.engines.debleed_hybrid import HybridDebleedConfig
+from podcast_mcp.engines.debleed_similarity import compute_pair_similarity, resolve_block_evidence
+from podcast_mcp.engines.debleed_spectral import apply_spectral_debleed
+
+SR = 16000
+SECONDS = 8
+DELAY_MS = {("a", "b"): 11, ("b", "a"): 3}
+
+
+def _scene() -> dict[str, np.ndarray]:
+    """Two speakers taking turns with some overlap, each delayed into the other's microphone."""
+    rng = np.random.default_rng(5)
+    n = SECONDS * SR
+    voice = {}
+    for tid, (lo, hi) in {"a": (0, 5), "b": (4, 8)}.items():
+        env = np.zeros(n, np.float32)
+        for start in range(lo, hi):
+            env[start * SR : start * SR + SR * 3 // 4] = 1.0
+        voice[tid] = rng.standard_normal(n).astype(np.float32) * 0.1 * env
+    out = {}
+    for tid, peer in (("a", "b"), ("b", "a")):
+        delay = DELAY_MS[(tid, peer)] * SR // 1000
+        bleed = np.concatenate((np.zeros(delay, np.float32), voice[peer][:-delay]))
+        floor = rng.standard_normal(n).astype(np.float32) * 0.002
+        out[tid] = voice[tid] + 0.15 * bleed + floor
+    return out
+
+
+def _config(regime: str) -> HybridDebleedConfig:
+    cfg = HybridDebleedConfig()
+    if regime == "remote_lag_expander":
+        # Stage 1 verifies no cancellation, so the delay-tolerant expander runs alone.
+        spectral = dataclasses.replace(
+            cfg.spectral, min_verified_reduction_db=1000.0, enable_power_fallback=False
+        )
+        cfg = dataclasses.replace(cfg, spectral=spectral)
+    return cfg
+
+
+def _stages_resolving_their_own(
+    tracks: dict[str, np.ndarray], cfg: HybridDebleedConfig, regime: str
+) -> dict[str, np.ndarray]:
+    """The two stages called one after the other, each analysing the pairs itself."""
+    stage1 = apply_spectral_debleed(tracks, SR, config=cfg.spectral)
+    if regime == "remote_lag_expander":
+        assert not any(r.applied for r in stage1.pair_reports)
+        return apply_lag_compensated_expander(
+            stage1.tracks, SR, couplings=stage1.couplings, config=cfg.remote_expander
+        ).tracks
+    applied = [r for r in stage1.pair_reports if r.applied]
+    assert applied
+    threshold = cfg.residual_expander.double_talk.retention_min_stage1_db
+    return apply_lag_compensated_expander(
+        stage1.tracks,
+        SR,
+        sidechain_tracks=tracks,
+        couplings=stage1.couplings,
+        config=cfg.residual_expander,
+        retention_pairs=frozenset(
+            (r.victim_id, r.peer_id) for r in applied if r.estimated_reduction_db >= threshold
+        ),
+    ).tracks
+
+
+def _run_block(tracks: dict[str, np.ndarray], cfg: HybridDebleedConfig):
+    profiles = resolve_profiles(tracks, SR)
+    return debleed_hybrid._apply_hybrid_block(tracks, SR, profiles, cfg)
+
+
+@pytest.mark.parametrize("regime", ["spectral_plus_residual_expander", "remote_lag_expander"])
+def test_shared_evidence_gives_the_samples_of_separate_analysis(regime: str) -> None:
+    tracks = _scene()
+    cfg = _config(regime)
+    result = _run_block(tracks, cfg)
+    assert result.stage2_regime == regime
+    expected = _stages_resolving_their_own(tracks, cfg, regime)
+    for tid in tracks:
+        assert not np.array_equal(result.tracks[tid], tracks[tid])
+        np.testing.assert_array_equal(result.tracks[tid], expected[tid])
+
+
+def test_expander_on_another_frame_grid_resolves_its_own_evidence() -> None:
+    tracks = _scene()
+    base = HybridDebleedConfig()
+    coarse = dataclasses.replace(base.residual_expander, hop_sec=0.01)
+    cfg = dataclasses.replace(base, residual_expander=coarse)
+    expected = _stages_resolving_their_own(tracks, cfg, "spectral_plus_residual_expander")
+    result = _run_block(tracks, cfg)
+    for tid in tracks:
+        np.testing.assert_array_equal(result.tracks[tid], expected[tid])
+
+
+def test_a_block_analyses_each_pair_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+
+    def spy(victim, peer, *args, **kwargs):
+        calls.append(1)
+        return compute_pair_similarity(victim, peer, *args, **kwargs)
+
+    monkeypatch.setattr(debleed_similarity, "compute_pair_similarity", spy)
+    _run_block(_scene(), HybridDebleedConfig())
+    assert len(calls) == 2
+
+
+def test_evidence_holds_only_pairs_whose_direction_allows_bleed() -> None:
+    tracks = _scene()
+    profiles = resolve_profiles(tracks, SR)
+    couplings = resolve_pair_couplings(tracks, SR, profiles, SECONDS * SR)
+    own = resolve_block_evidence(tracks, SR, profiles, couplings, None)
+    assert set(own) == {("a", "b"), ("b", "a")}
+    blocked = dataclasses.replace(own[("a", "b")].direction, allow_bleed=False)
+    given = resolve_block_evidence(tracks, SR, profiles, couplings, {("a", "b"): blocked})
+    assert set(given) == {("b", "a")}
+
+    stage1 = apply_spectral_debleed(
+        tracks, SR, couplings=couplings, pair_directions={("a", "b"): blocked}
+    )
+    skipped = [r for r in stage1.pair_reports if (r.victim_id, r.peer_id) == ("a", "b")]
+    assert [(r.applied, r.adapt_frames) for r in skipped] == [(False, 0)]
+    np.testing.assert_array_equal(stage1.tracks["a"], tracks["a"])

@@ -36,9 +36,10 @@ from podcast_mcp.engines.debleed_envelope import (
 )
 from podcast_mcp.engines.debleed_similarity import (
     PairDirectionAssessment,
+    PairEvidence,
     apply_power_domain_stft_debleed,
-    compute_pair_similarity,
     resample_frame_curve,
+    resolve_block_evidence,
     resolve_pair_directions,
 )
 from podcast_mcp.engines.level_profile import VOICE_FLOOR_UNDER_SPEECH_DB, LevelProfile
@@ -70,8 +71,6 @@ class SpectralDebleedConfig:
     postfilter_max_attenuation_db: float = 14.0
     preserve_room_floor: bool = True
     max_lag_sec: float = DEBLEED_MAX_LAG_SEC
-    require_waveform_coherence: bool = True
-    use_similarity_mask: bool = True
     enable_power_fallback: bool = True
     power_max_attenuation_db: float = 28.0
     power_over_subtraction: float = 1.15
@@ -446,6 +445,7 @@ def _apply_spectral_block(
     pair_lags_ms: Mapping[tuple[str, str], float] | None = None,
     couplings: Mapping[tuple[str, str], PairBleedCoupling] | None = None,
     pair_directions: Mapping[tuple[str, str], PairDirectionAssessment] | None = None,
+    evidence: Mapping[tuple[str, str], PairEvidence] | None = None,
 ) -> SpectralDebleedResult:
     """Run one single-pass spectral de-bleed block using pre-resolved global ``LevelProfile``s."""
     track_ids = list(tracks.keys())
@@ -459,6 +459,14 @@ def _apply_spectral_block(
         couplings=couplings,
         max_lag_sec=cfg.max_lag_sec,
     )
+    if evidence is None:
+        evidence = resolve_block_evidence(
+            {tid: tracks[tid][:total_samples] for tid in track_ids},
+            sample_rate,
+            prof_map,
+            resolved_couplings,
+            pair_directions,
+        )
     n_fft, hop = _stft_params(sample_rate)
     hop_sec = hop / sample_rate
     raw_specs: dict[str, tuple[np.ndarray, int]] = {
@@ -482,37 +490,16 @@ def _apply_spectral_block(
         for peer_id in peers:
             coupling = resolved_couplings[(victim_id, peer_id)]
             can_run_power = cfg.enable_power_fallback and coupling.coherent
-            if (
-                cfg.require_waveform_coherence
-                and not coupling.waveform_coherent
-                and not can_run_power
-            ):
+            if not coupling.waveform_coherent and not can_run_power:
                 reports.append(
                     SpectralPairReport(victim_id, peer_id, coupling.lag_ms, 0, 0.0, False)
                 )
                 continue
             lag_ms = coupling.lag_ms if coupling.lag_ms is not None else 0.0
-            sim_prob_stft: np.ndarray | None = None
-            allow_high_level = False
-            if cfg.use_similarity_mask or cfg.enable_power_fallback:
-                sim = compute_pair_similarity(
-                    tracks[victim_id][:total_samples],
-                    tracks[peer_id][:total_samples],
-                    sample_rate,
-                    prof_map[victim_id],
-                    prof_map[peer_id],
-                    lag_ms=lag_ms,
-                )
-                direction = (
-                    pair_directions[(victim_id, peer_id)]
-                    if pair_directions is not None and (victim_id, peer_id) in pair_directions
-                    else sim.direction
-                )
-                if not direction.allow_bleed:
-                    reports.append(SpectralPairReport(victim_id, peer_id, lag_ms, 0, 0.0, False))
-                    continue
-                allow_high_level = direction.allow_high_level_copy
-                sim_prob_stft = sim.sim_bleed_prob
+            pair_evidence = evidence.get((victim_id, peer_id))
+            if pair_evidence is None:
+                reports.append(SpectralPairReport(victim_id, peer_id, lag_ms, 0, 0.0, False))
+                continue
             lag_samples = round((lag_ms / 1000.0) * sample_rate)
             if lag_samples == 0:
                 peer_spec = raw_specs[peer_id][0]
@@ -522,9 +509,7 @@ def _apply_spectral_block(
                 )
                 peer_spec, _ = _stft(shifted_peer, n_fft, hop)
             n_frames = min(cur_spec.shape[0], peer_spec.shape[0])
-            sim_stft = (
-                resample_frame_curve(sim_prob_stft, n_frames) if sim_prob_stft is not None else None
-            )
+            sim_stft = resample_frame_curve(pair_evidence.sim_bleed_prob, n_frames)
             updated_spec, n_adapt, red_db, applied = _cancel_single_peer(
                 cur_spec[:n_frames],
                 peer_spec[:n_frames],
@@ -534,9 +519,8 @@ def _apply_spectral_block(
                 prof_map[peer_id],
                 cfg,
                 sim_bleed_prob=sim_stft,
-                allow_high_level_copy=allow_high_level,
-                waveform_coherent=(not cfg.require_waveform_coherence)
-                or coupling.waveform_coherent,
+                allow_high_level_copy=pair_evidence.direction.allow_high_level_copy,
+                waveform_coherent=coupling.waveform_coherent,
             )
             if applied:
                 cur_spec[:n_frames] = updated_spec
@@ -561,8 +545,13 @@ def apply_spectral_debleed(
     couplings: Mapping[tuple[str, str], PairBleedCoupling] | None = None,
     pair_directions: Mapping[tuple[str, str], PairDirectionAssessment] | None = None,
     config: SpectralDebleedConfig | None = None,
+    evidence: Mapping[tuple[str, str], PairEvidence] | None = None,
 ) -> SpectralDebleedResult:
-    """Apply adaptive frequency-domain multi-tap spectral de-bleed across ``tracks``."""
+    """Apply adaptive frequency-domain multi-tap spectral de-bleed across ``tracks``.
+
+    ``evidence`` is ``resolve_block_evidence`` of these tracks and ``couplings``; with it the
+    tracks run as one block. ``None`` resolves it here.
+    """
     cfg = config or SpectralDebleedConfig()
     track_ids = list(tracks.keys())
     if len(track_ids) < 2 or sample_rate <= 0:
@@ -581,7 +570,12 @@ def apply_spectral_debleed(
 
     prof_map = resolve_profiles(tracks, sample_rate, profiles)
     block_len = round(cfg.block_sec * sample_rate)
-    if cfg.block_sec <= 0.0 or total_samples <= round(block_len * 1.25) or couplings is not None:
+    if (
+        cfg.block_sec <= 0.0
+        or total_samples <= round(block_len * 1.25)
+        or couplings is not None
+        or evidence is not None
+    ):
         return _apply_spectral_block(
             tracks,
             sample_rate,
@@ -590,10 +584,11 @@ def apply_spectral_debleed(
             pair_lags_ms=pair_lags_ms,
             couplings=couplings,
             pair_directions=pair_directions,
+            evidence=evidence,
         )
 
     global_dirs = pair_directions
-    if global_dirs is None and (cfg.use_similarity_mask or cfg.enable_power_fallback):
+    if global_dirs is None:
         global_cpls = resolve_pair_couplings(
             tracks,
             sample_rate,
