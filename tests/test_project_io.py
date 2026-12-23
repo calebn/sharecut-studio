@@ -4,6 +4,7 @@ import json
 import logging
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -184,19 +185,32 @@ def test_adopt_retries_a_brief_windows_sharing_violation(tmp_path, monkeypatch):
     assert _names(tmp_path) == ["episode.sharecut"]
 
 
-def test_adopt_asks_for_a_hand_rename_when_windows_keeps_the_file_held(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("winerror", "attempts_expected"),
+    [(32, 3), (None, 1), (1224, 1)],
+    ids=["held_past_the_deadline", "not_a_windows_error", "other_windows_error"],
+)
+def test_adopt_asks_for_a_hand_rename_when_windows_keeps_refusing(
+    tmp_path, monkeypatch, winerror, attempts_expected
+):
+    from podcast_mcp.util import atomic_file
     from podcast_mcp.util.host_platform import WINDOWS, using
 
     (tmp_path / RETIRED_PROJECT_FILENAME).write_bytes(b"{}")
+    attempts = []
+    clock = iter([0.0, 0.0, 1.0, 3.0])
 
-    def always_held(src, dst):
-        raise _sharing_violation(32)
+    def refuse(src, dst):
+        attempts.append(dst)
+        raise _sharing_violation(winerror)
 
-    monkeypatch.setattr("podcast_mcp.util.atomic_file._REPLACE_RETRY_TIMEOUT_SEC", 0.0)
-    monkeypatch.setattr("podcast_mcp.project.io.os.rename", always_held)
+    fake_time = SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda _s: None)
+    monkeypatch.setattr(atomic_file, "time", fake_time)
+    monkeypatch.setattr("podcast_mcp.project.io.os.rename", refuse)
     with using(WINDOWS, real_syscalls=False), pytest.raises(ValueError) as raised:
         adopt_retired_entry_file(tmp_path)
     assert raised.value.code == "project_old_filename"
+    assert len(attempts) == attempts_expected
     assert _names(tmp_path) == [RETIRED_PROJECT_FILENAME]
 
 
