@@ -344,8 +344,7 @@ export function useVideoReframe(
   // On a shot with its own crop, an applied auto frame shows only in the camera's.
   const autoShown =
     autoResult?.camera_id === selectedCameraId &&
-    (autoResult.source === "fallback" ||
-      isSameCrop(autoResult, { aspect, ...framing }) ||
+    (isSameCrop(autoResult, { aspect, ...framing }) ||
       (scope.own && isSameCrop(autoResult, scope.cameraCrop)));
 
   const setSelectedCameraId = useCallback(
@@ -602,7 +601,10 @@ export function useVideoReframe(
     }
   };
 
-  const { held, findFaces } = useFaceModelAsk<boolean>(scope.cameraKey);
+  const { held, findFaces, drop } = useFaceModelAsk<{
+    readonly applyToCamera: boolean;
+    readonly at: CropScope;
+  }>(scope.cameraKey);
   const autoReframe = async (
     applyToCamera: boolean,
     again: boolean,
@@ -623,19 +625,23 @@ export function useVideoReframe(
           aspect: at.crop.aspect,
           signal,
         },
-        applyToCamera,
+        { applyToCamera, at },
         again,
       );
       signal.throwIfAborted();
       if (!result) return;
-      patchSnapshot(path, { autoResult: result });
+      const noFace = result.source === "fallback";
+      patchSnapshot(path, {
+        // Without a face the line goes with the crop it leaves alone.
+        autoResult: noFace ? { ...result, ...at.crop } : result,
+      });
       useDawStore
         .getState()
         .announceStatus(toastCopy("framing.autoFound", result), {
           toast: false,
           tone: result.sampled_frames > 0 ? undefined : "error",
         });
-      if (result.source === "fallback") return;
+      if (noFace) return;
       const { framing, box } = resolveAppliedAutoBox(
         result,
         asWireAspect(at.crop.aspect),
@@ -654,6 +660,20 @@ export function useVideoReframe(
 
   const runAutoReframe = (applyToCamera: boolean) =>
     autoReframe(applyToCamera, false);
+
+  /** Runs the held auto-frame, unless the crop it was asked for is no longer the one shown. */
+  const framesAgain = () => {
+    if (!held) return;
+    const { applyToCamera, at } = held.request;
+    const now = scopeNow();
+    // A shot without its own crop shows the camera's, or a change of it not saved yet.
+    const asked = applyToCamera
+      ? isSameCrop(at.cameraCrop, now.cameraCrop) &&
+        (now.own || isSameCrop(at.own ? at.cameraCrop : at.crop, now.crop))
+      : at.key === now.key && isSameCrop(at.crop, now.crop);
+    if (asked) void autoReframe(applyToCamera, true);
+    else drop();
+  };
 
   const captions = useReframeCaptions({
     active,
@@ -700,10 +720,7 @@ export function useVideoReframe(
       autoResult.source !== "fallback" &&
       savedFraming !== null &&
       isSameCrop(autoResult, shownCameraCrop(savedFraming)),
-    faceModelAsk: held && {
-      model: held.model,
-      again: () => void autoReframe(held.request, true),
-    },
+    faceModelAsk: held && { model: held.model, again: framesAgain },
     ...captions,
     renderedCaptions: scoped?.renderedCaptions ?? null,
     setSelectedCameraId,

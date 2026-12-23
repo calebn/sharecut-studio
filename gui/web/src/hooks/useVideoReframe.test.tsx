@@ -290,6 +290,8 @@ describe("useVideoReframe", () => {
         toast: false,
         tone: sampled_frames > 0 ? undefined : "error",
       });
+      act(() => result.current.nudgeCenter(0.1, 0));
+      expect(result.current.autoResult).toBeNull();
     },
   );
 
@@ -310,6 +312,23 @@ describe("useVideoReframe", () => {
     await act(() => result.current.runAutoReframe(true));
     expect(result.current.autoApplied).toBe(true);
   });
+
+  it.each(["saved", "nudged"])(
+    "leaves a crop that was %s while the face model came",
+    async (how) => {
+      vi.mocked(autoReframeCamera).mockRejectedValue(faceModelMissing());
+      const result = await openPanel();
+      await act(() => result.current.runAutoReframe(true));
+      act(() => {
+        if (how === "nudged") result.current.nudgeCenter(0.1, 0);
+        else
+          saveFraming("cam-a", { aspect: "9:16", cx: 0.3, cy: 0.4, zoom: 1.2 });
+      });
+      await act(async () => result.current.faceModelAsk?.again());
+      expect(result.current.faceModelAsk).toBeNull();
+      expect(autoReframeCamera).toHaveBeenCalledOnce();
+    },
+  );
 
   it("previews 4:5 and never saves it", async () => {
     vi.mocked(autoReframeCamera).mockResolvedValue(

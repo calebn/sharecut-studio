@@ -63,6 +63,7 @@ import {
   deriveSourceAspect,
   isSameCrop,
   resolveAppliedAutoBox,
+  type ShownCrop,
   savedCameraFraming,
 } from "../video/videoReframeMath";
 import {
@@ -135,6 +136,11 @@ export type PhoneVideoControlsModel = {
 
 const NO_PRESSES: readonly AspectPress[] = [];
 const NO_SHOTS: ProgramView["shots"] = [];
+
+type PhoneFaceRequest = {
+  readonly action: CompactReframeAction;
+  readonly crop: ShownCrop;
+};
 
 type FramingEdit = { readonly framing: ProgramFramingView | null };
 
@@ -340,26 +346,28 @@ export function usePhoneVideoControls(
       : null;
   const activeFraming = framings.get(activeCameraId ?? "") ?? null;
   const savedAspect = activeFraming?.aspect ?? showAspect;
-  const reframeState = useMemo<CompactReframeState>(() => {
+  const ownCrop = useMemo<ShownCrop>(() => {
     const own = compactReframeOf(activeFraming);
-    const autoFramed = isSameCrop(autoReframe, {
+    return {
       aspect: own.aspectRatio,
       cx: own.focalX,
       cy: own.focalY,
       zoom: own.zoom,
-    });
+    };
+  }, [activeFraming]);
+  // The last answer counts for the crop it left, saved or alone.
+  const lastAutoReframe = isSameCrop(autoReframe, ownCrop) ? autoReframe : null;
+  const autoFramed =
+    lastAutoReframe !== null && lastAutoReframe.source !== "fallback";
+  const reframeState = useMemo<CompactReframeState>(() => {
     return createCompactReframeState({
       aspectRatio: followsShow ? showAspect : savedAspect,
-      focalX: own.focalX,
-      focalY: own.focalY,
-      zoom: own.zoom,
+      focalX: ownCrop.cx,
+      focalY: ownCrop.cy,
+      zoom: ownCrop.zoom,
       autoFramed,
     });
-  }, [activeFraming, autoReframe, followsShow, savedAspect, showAspect]);
-  const lastAutoReframe =
-    reframeState.autoFramed || autoReframe?.source === "fallback"
-      ? autoReframe
-      : null;
+  }, [autoFramed, followsShow, ownCrop, savedAspect, showAspect]);
 
   const previewOn = active && visible && effectiveMonitorSize !== "off";
   const shownFiles = useShownFiles(timelines, pictureSec);
@@ -520,7 +528,7 @@ export function usePhoneVideoControls(
     [projectPath],
   );
 
-  const { held, findFaces } = useFaceModelAsk<CompactReframeAction>(
+  const { held, findFaces, drop } = useFaceModelAsk<PhoneFaceRequest>(
     cameraScopedKey(projectPath, activeCameraId ?? ""),
   );
   const runReframe = useCallback(
@@ -570,12 +578,16 @@ export function usePhoneVideoControls(
               ),
               signal,
             },
-            action,
+            { action, crop: ownCrop },
             again,
           );
           signal.throwIfAborted();
           if (!found) return;
-          const result = { ...found, aspect };
+          // Without a face the line goes with the crop it leaves alone.
+          const result =
+            found.source === "fallback"
+              ? { ...found, ...ownCrop }
+              : { ...found, aspect };
           setLastAutoReframeByKey((prev) => ({
             ...prev,
             [targetKey]: result,
@@ -592,14 +604,6 @@ export function usePhoneVideoControls(
             cy: next.focalY,
             zoom: next.zoom,
           };
-        }
-        if (action.type !== "auto_frame_face") {
-          // "No clear face" was about the crop that this changes.
-          setLastAutoReframeByKey((prev) =>
-            ownGet(prev, targetKey)?.source === "fallback"
-              ? omitRecordKey(prev, targetKey)
-              : prev,
-          );
         }
         const camera_id = targetCameraId;
         const sent: FramingEdit = { framing };
@@ -638,6 +642,7 @@ export function usePhoneVideoControls(
       activeCamera,
       findFaces,
       isActing,
+      ownCrop,
       projectPath,
       reframeState,
       runAction,
@@ -676,7 +681,12 @@ export function usePhoneVideoControls(
     lastAutoReframe,
     faceModelAsk: held && {
       model: held.model,
-      again: () => void runReframe(held.request, true),
+      again: () => {
+        // A crop that changed during the download is newer, so it stays.
+        if (isSameCrop(held.request.crop, ownCrop)) {
+          void runReframe(held.request.action, true);
+        } else drop();
+      },
     },
     setMonitorSize,
     setSheetDetent,

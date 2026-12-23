@@ -19,7 +19,8 @@ export type FaceModelAsk = {
 /**
  * Auto-frame, or the offer to download the face model when the computer has none.
  * `findFaces` answers null then, and `held` keeps the request to run once the model is
- * there. A request that ran `again` throws the refusal instead, so it can't ask in circles.
+ * there, or `drop` forgets it. A request that ran `again` throws the refusal instead, so it
+ * can't ask in circles.
  */
 export function useFaceModelAsk<Request>(owner: string) {
   const [held, setHeld] = useState<Held<Request> | null>(null);
@@ -38,5 +39,6 @@ export function useFaceModelAsk<Request>(owner: string) {
     },
     [owner],
   );
-  return { held: held?.owner === owner ? held : null, findFaces };
+  const drop = useCallback(() => setHeld(null), []);
+  return { held: held?.owner === owner ? held : null, findFaces, drop };
 }
