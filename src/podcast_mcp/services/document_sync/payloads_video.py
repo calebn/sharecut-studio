@@ -9,6 +9,7 @@ from podcast_mcp.models.video import (
     MAX_FPS_DEN,
     MAX_FPS_NUM,
     Aspect,
+    CaptionLook,
     FrameBox,
     LowerThirdAlign,
     OverlayKind,
@@ -314,15 +315,11 @@ class SetCaptionsPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool | None = Field(default=None, description="Burn captions into the picture.")
-    style_id: (
-        Annotated[
-            str,
-            StringConstraints(
-                strip_whitespace=True, min_length=1, pattern=r"^[^,{}\x00-\x1f\x7f]+$"
-            ),
-        ]
-        | None
-    ) = Field(default=None, description="The caption style's name.")
+    style_id: CaptionLook | None = Field(
+        default=None,
+        description="default is bold white with an outline, bold is larger and in capitals, "
+        "clean is smaller on a dark box.",
+    )
     max_lines: Annotated[int, Field(ge=1, strict=True)] | None = Field(
         default=None, description="Most lines on screen at once."
     )

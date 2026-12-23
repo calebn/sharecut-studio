@@ -12750,8 +12750,11 @@
         "style_id": {
           "anyOf": [
             {
-              "minLength": 1,
-              "pattern": "^[^,{}\\x00-\\x1f\\x7f]+$",
+              "enum": [
+                "default",
+                "bold",
+                "clean"
+              ],
               "type": "string"
             },
             {
@@ -12759,7 +12762,7 @@
             }
           ],
           "default": null,
-          "description": "The caption style's name.",
+          "description": "default is bold white with an outline, bold is larger and in capitals, clean is smaller on a dark box.",
           "title": "Style Id"
         }
       },

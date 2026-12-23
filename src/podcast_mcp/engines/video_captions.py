@@ -12,6 +12,7 @@ import hashlib
 import json
 import math
 import re
+import unicodedata
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, TypeVar
@@ -26,6 +27,11 @@ DEFAULT_MAX_CHARS_PER_LINE = 36
 DEFAULT_MAX_LINES = 2
 #: What a line of text takes, in font sizes.
 _LINE_HEIGHT = 1.25
+#: About as wide as they are high, like the letters of Chinese and Japanese: the dash, the
+#: ellipsis and the wide Cyrillic letters too.
+_WIDE_CHARS = frozenset(
+    "MWmw@%\u2014\u2026\u0428\u0429\u0416\u041c\u042e\u0424\u0448\u0449\u0436\u043c\u044e\u0444"
+)
 DEFAULT_MAX_CUE_DURATION_SEC = 4.5
 DEFAULT_PAUSE_SPLIT_SEC = 0.65
 DEFAULT_MIN_CUE_DURATION_SEC = 0.25
@@ -228,6 +234,10 @@ class CaptionStyle:
     highlight_active_word: bool = False
     max_chars_per_line: int = 42
     max_lines: int = 2
+    #: Draws capitals. Caption files keep the words as they were said.
+    uppercase: bool = False
+    #: One box of ``back_color`` behind the lines, ``shadow_px`` wider than them on each side.
+    boxed: bool = False
 
     def __post_init__(self) -> None:
         parsed_aspect = parse_aspect_ratio(self.aspect)
@@ -247,8 +257,9 @@ class CaptionStyle:
             raise _invalid("CaptionStyle horizontal margins must be smaller than play_res_x")
         if self.margin_v >= self.play_res_y or self.margin_top >= self.play_res_y:
             raise _invalid("CaptionStyle vertical margins must be smaller than play_res_y")
-        if not isinstance(self.bold, bool) or not isinstance(self.highlight_active_word, bool):
-            raise _invalid("CaptionStyle.bold and highlight_active_word must be bool")
+        for k in ("bold", "highlight_active_word", "uppercase", "boxed"):
+            if not isinstance(getattr(self, k), bool):
+                raise _invalid(f"CaptionStyle.{k} must be bool")
         object.__setattr__(self, "aspect", parsed_aspect)
         object.__setattr__(self, "outline_px", outline)
         object.__setattr__(self, "shadow_px", shadow)
@@ -257,6 +268,11 @@ class CaptionStyle:
     def effective_margin_v(self) -> int:
         """Vertical ASS margin: top safe clearance for top alignments, else bottom."""
         return self.margin_top if self.alignment in (7, 8, 9) else self.margin_v
+
+    @property
+    def edge_px(self) -> float:
+        """How far the outline or the box reaches past the letters."""
+        return self.shadow_px if self.boxed else self.outline_px
 
 
 def default_caption_style(
@@ -477,7 +493,48 @@ def escape_vtt_text(text: str) -> str:
     return normalized.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def _format_ass_highlight_payload(cue: CaptionCue, *, start_cs: int, end_cs: int) -> str:
+def _char_width(char: str) -> float:
+    if unicodedata.category(char) in {"Mn", "Me", "Cf"}:
+        return 0.0
+    if char in _WIDE_CHARS or unicodedata.east_asian_width(char) in {"W", "F"}:
+        return 1.0
+    if char in " ijltI.,'":
+        return 0.3
+    # Letters past the Latin ones, such as Russian and Greek, run a little wider.
+    other = char > "\u024f"
+    if char.isupper():
+        return 0.72 if other else 0.65
+    return 0.58 if other else 0.52
+
+
+def text_width(text: str) -> float:
+    """About how wide Inter Bold draws *text*, in font sizes, rather too wide than too narrow."""
+    return sum(map(_char_width, text)) or 1.0
+
+
+def _shown(text: str, style: CaptionStyle) -> str:
+    return text.upper() if style.uppercase else text
+
+
+def _ass_word(word: CaptionWord, style: CaptionStyle) -> str:
+    return escape_ass_text(_shown(word.text, style))
+
+
+def _line_tags(cue: CaptionCue, style: CaptionStyle) -> tuple[str, ...]:
+    """Makes a line smaller that would pass the margins, such as a long web address."""
+    room = style.play_res_x - style.margin_l - style.margin_r
+    sizes = [
+        max(1, min(style.font_size, int(room / text_width(_shown(line.text, style)))))
+        for line in cue.lines
+    ]
+    if min(sizes) == style.font_size:
+        return ("",) * len(sizes)
+    return tuple(f"{{\\fs{size}}}" for size in sizes)
+
+
+def _format_ass_highlight_payload(
+    cue: CaptionCue, style: CaptionStyle, *, start_cs: int, end_cs: int
+) -> str:
     total_cs = max(1, end_cs - start_cs)
     flat_words = cue.words
     lead_cs = max(0, min(total_cs, _to_ticks(flat_words[0].start_sec, 100) - start_cs))
@@ -501,11 +558,11 @@ def _format_ass_highlight_payload(cue: CaptionCue, *, start_cs: int, end_cs: int
     prefix = f"{{\\k{lead_cs}}}" if lead_cs > 0 else ""
     word_idx = 0
     rendered_lines: list[str] = []
-    for line in cue.lines:
-        parts = []
+    for line, tag in zip(cue.lines, _line_tags(cue, style), strict=True):
+        parts = [tag]
         for pos, word in enumerate(line.words):
             parts.append(
-                f"{{\\k{durations[word_idx]}}}{' ' if pos > 0 else ''}{escape_ass_text(word.text)}"
+                f"{{\\k{durations[word_idx]}}}{' ' if pos > 0 else ''}{_ass_word(word, style)}"
             )
             word_idx += 1
         rendered_lines.append("".join(parts))
@@ -537,7 +594,7 @@ def raised_margins(
     # Whether a cue moves goes by the most lines any of them has, so that short and long ones
     # take turns at one height while a title is up.
     lines = max((len(cue.lines) for cue in cues), default=0)
-    height = math.ceil(lines * style.font_size * _LINE_HEIGHT + style.outline_px)
+    height = math.ceil(lines * style.font_size * _LINE_HEIGHT + style.edge_px)
     return tuple(_raised_margin(cue, style, areas, height) for cue in cues)
 
 
@@ -545,11 +602,12 @@ def _raised_margin(
     cue: CaptionCue, style: CaptionStyle, areas: Sequence[KeepClear], height: int
 ) -> int:
     margin = style.margin_v
+    reach = math.ceil(style.shadow_px) if style.boxed else 0
     for area in areas:
-        bottom = style.play_res_y - margin
+        bottom = style.play_res_y - margin + reach
         meets = area.start_sec < cue.end_sec and area.end_sec > cue.start_sec
         if meets and area.top < bottom and area.bottom > bottom - height:
-            margin = style.play_res_y - area.top + style.font_size // 4
+            margin = style.play_res_y - area.top + style.font_size // 4 + reach
     if margin == style.margin_v or margin + height > style.play_res_y:
         return 0
     return margin
@@ -581,6 +639,8 @@ def render_ass(
     primary_col = st.highlight_color if st.highlight_active_word else st.primary_color
     secondary_col = st.primary_color if st.highlight_active_word else st.secondary_color
     bold_flag = -1 if st.bold else 0
+    # Border style 4 draws one box around all lines, with the shadow as its padding.
+    border = f"4,0,{st.shadow_px:g}" if st.boxed else f"1,{st.outline_px:g},{st.shadow_px:g}"
 
     lines: list[str] = [
         f"[Script Info]\nTitle: {safe_title}",
@@ -589,8 +649,8 @@ def render_ass(
         f"\n[V4+ Styles]\nFormat: {_ASS_STYLE_FIELDS}",
         (
             f"Style: {st.name},{st.font_name},{st.font_size},{primary_col},{secondary_col},"
-            f"{st.outline_color},{st.back_color},{bold_flag},0,0,0,100,100,0,0,1,"
-            f"{st.outline_px:g},{st.shadow_px:g},{st.alignment},"
+            f"{st.outline_color},{st.back_color},{bold_flag},0,0,0,100,100,0,0,"
+            f"{border},{st.alignment},"
             f"{st.margin_l},{st.margin_r},{st.effective_margin_v},1"
         ),
         "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -600,10 +660,11 @@ def render_ass(
     for (cue, start_cs, end_cs), margin in zip(iter_ass_cues(cues), raised, strict=True):
         speaker = _normalize_word_text(cue.speaker_id.replace(",", " ")) if cue.speaker_id else ""
         if st.highlight_active_word:
-            payload = _format_ass_highlight_payload(cue, start_cs=start_cs, end_cs=end_cs)
+            payload = _format_ass_highlight_payload(cue, st, start_cs=start_cs, end_cs=end_cs)
         else:
             payload = "\\N".join(
-                " ".join(escape_ass_text(w.text) for w in ln.words) for ln in cue.lines
+                tag + " ".join(_ass_word(w, st) for w in ln.words)
+                for ln, tag in zip(cue.lines, _line_tags(cue, st), strict=True)
             )
         start_s = format_ass_timestamp(start_cs / 100.0)
         end_s = format_ass_timestamp(end_cs / 100.0)
@@ -703,4 +764,5 @@ __all__ = [
     "render_ass",
     "render_srt",
     "render_vtt",
+    "text_width",
 ]

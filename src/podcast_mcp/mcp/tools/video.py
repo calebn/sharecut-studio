@@ -5,7 +5,7 @@ from typing import Literal
 from mcp.server import MCPServer
 
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.models.video import Aspect, OverlayKind
+from podcast_mcp.models.video import Aspect, CaptionLook, OverlayKind
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import camera_frame_probe, program_show
 from podcast_mcp.services.document_sync import DocumentCommandType, submit_host_command_result
@@ -131,7 +131,7 @@ def video_picture_tool(
     framing: dict[str, object] | None = None,
     clear: Aspect | bool | None = None,
     enabled: bool | None = None,
-    style_id: str | None = None,
+    style_id: CaptionLook | None = None,
     max_lines: int | None = None,
     outputs: list[dict[str, object]] | None = None,
 ) -> str:
@@ -220,7 +220,8 @@ def register(mcp: MCPServer) -> None:
             "shot keeps one crop per aspect, and a crop pins the shot so the director keeps it. "
             "Clearing leaves the pin. action frame_camera: camera_id and framing, or clear "
             "true; its shots with no crop of their own use it. action captions: any of enabled, "
-            "style_id and max_lines; the rest stay. action outputs: outputs, a list of "
+            "style_id (default, bold in capitals, or clean on a dark box) and max_lines; the rest "
+            "stay. action outputs: outputs, a list of "
             "{aspect, fps_num, fps_den} to export at (30000 over 1001 is 29.97); the aspects left "
             "out keep theirs, or clear true for the presets' own rates again. Host-only; an "
             "agent's change waits for the host; each change is one undo step. Codes: "

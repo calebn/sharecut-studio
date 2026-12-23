@@ -146,7 +146,7 @@ def test_a_camera_has_one_crop_that_clear_removes(tmp_path: Path) -> None:
 
 def test_captions_change_only_what_is_named(tmp_path: Path) -> None:
     path = _episode(tmp_path)
-    _send(path, "SetCaptions", {"enabled": True, "style_id": " bold ", "max_lines": 1})
+    _send(path, "SetCaptions", {"enabled": True, "style_id": "bold", "max_lines": 1})
     _send(path, "SetCaptions", {"max_lines": 3})
     captions = load_project(path).timeline.program.captions
     assert (captions.enabled, captions.style_id, captions.max_lines) == (True, "bold", 3)
@@ -220,9 +220,7 @@ def _box(**changes: Any) -> dict[str, Any]:
         ),
         ("SetCaptions", {}, "invalid_payload"),
         ("SetCaptions", {"max_lines": 0}, "invalid_payload"),
-        ("SetCaptions", {"style_id": " "}, "invalid_payload"),
-        ("SetCaptions", {"style_id": "Bad,Style"}, "invalid_payload"),
-        ("SetCaptions", {"style_id": "bad\nstyle"}, "invalid_payload"),
+        ("SetCaptions", {"style_id": "gold"}, "invalid_payload"),
         ("SetOutputs", {}, "invalid_payload"),
         ("SetOutputs", {"outputs": []}, "invalid_payload"),
         ("SetOutputs", {"outputs": RATES, "clear": True}, "invalid_payload"),

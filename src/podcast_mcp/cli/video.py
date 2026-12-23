@@ -369,7 +369,9 @@ def framing_camera_cmd(
 def video_captions_cmd(
     project: Path = typer.Option(..., "--project"),
     enabled: bool | None = typer.Option(None, "--on/--off", help="Burn captions in"),
-    style: str | None = typer.Option(None, "--style", help="Caption style name"),
+    style: str | None = typer.Option(
+        None, "--style", help="default, bold (in capitals) or clean (on a dark box)"
+    ),
     max_lines: int | None = typer.Option(None, "--max-lines", help="Most lines at once"),
     json_out: bool = typer.Option(False, "--json"),
 ) -> None:

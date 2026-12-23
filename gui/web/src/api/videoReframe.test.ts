@@ -111,9 +111,19 @@ describe("videoReframe API adapter", () => {
       { start_sec: 1, end_sec: 2.5, lines: ["Hello", "there"], margin_v: 0 },
     ];
     const spy = reply({ cues });
-    await expect(fetchCaptionCues(PROJECT_PATH, "9:16")).resolves.toEqual(cues);
-    expect(spy).toHaveBeenCalledWith(
-      `/api/video/captions/cues?${PATH_QUERY}&aspect=9%3A16`,
+    await expect(fetchCaptionCues(PROJECT_PATH, "9:16", null)).resolves.toEqual(
+      cues,
+    );
+    const url = `/api/video/captions/cues?${PATH_QUERY}&aspect=9%3A16`;
+    expect(spy).toHaveBeenLastCalledWith(url, expect.anything());
+
+    const tried = reply({ cues });
+    await fetchCaptionCues(PROJECT_PATH, "9:16", {
+      style_id: "bold",
+      max_lines: 3,
+    });
+    expect(tried).toHaveBeenLastCalledWith(
+      `${url}&style_id=bold&max_lines=3`,
       expect.anything(),
     );
   });
@@ -122,9 +132,9 @@ describe("videoReframe API adapter", () => {
     "refuses caption times it can't read: %j",
     async (body) => {
       reply(body);
-      await expect(fetchCaptionCues(PROJECT_PATH, "16:9")).rejects.toThrow(
-        /unreadable/,
-      );
+      await expect(
+        fetchCaptionCues(PROJECT_PATH, "16:9", null),
+      ).rejects.toThrow(/unreadable/);
     },
   );
 
@@ -135,6 +145,7 @@ describe("videoReframe API adapter", () => {
     const picture = await drawCaptionPicture(PROJECT_PATH, "1:1", {
       lines: ["Hello"],
       margin_v: 240,
+      style_id: "clean",
     });
     expect(picture.size).toBe("png-bytes".length);
     expect(spy).toHaveBeenCalledWith(
@@ -145,6 +156,7 @@ describe("videoReframe API adapter", () => {
           aspect: "1:1",
           lines: ["Hello"],
           margin_v: 240,
+          style_id: "clean",
         }),
       }),
     );

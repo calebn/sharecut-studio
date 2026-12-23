@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import {
   type CaptionFormat,
+  type CaptionStyleId,
   type CropReframeAspect,
   renderVideoCaptions,
 } from "../api";
@@ -38,7 +39,7 @@ export type ReframeCaptions = {
   readonly captions: CaptionsDraft;
   readonly savedCaptions: ProgramCaptionsView | null;
   readonly setCaptionsEnabled: (enabled: boolean) => void;
-  readonly setCaptionsStyleId: (styleId: string) => void;
+  readonly setCaptionsStyleId: (styleId: CaptionStyleId) => void;
   readonly stepCaptionsMaxLines: (delta: number) => void;
   readonly setCaptionsFormat: (fmt: CaptionFormat) => void;
   readonly setHighlightActiveWord: (highlight: boolean) => void;
@@ -98,7 +99,7 @@ export function useReframeCaptions(options: {
     [editCaptions],
   );
   const setCaptionsStyleId = useCallback(
-    (styleId: string) => editCaptions(() => ({ styleId })),
+    (styleId: CaptionStyleId) => editCaptions(() => ({ styleId })),
     [editCaptions],
   );
   const stepCaptionsMaxLines = useCallback(

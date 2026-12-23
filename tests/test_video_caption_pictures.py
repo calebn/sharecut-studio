@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -17,6 +16,7 @@ from fastapi.testclient import TestClient
 from tests.test_video_reframe_routes import _make_client, _save_project_fixture
 from tests.test_video_render_fallback import _HW_WITH_SW_PROBE
 from tests.test_video_render_service import _HW_PROBE, _setup_video_ws
+from tests.text_ffmpeg import needs_text_ffmpeg
 from tests.video_master_fixtures import trust_planted_master
 
 from podcast_mcp.engines.ffmpeg._video_args_common import ass_filter
@@ -91,7 +91,7 @@ def test_the_cues_match_the_script_an_export_burns_in(project_path: Path) -> Non
     assert [cue["lines"] for cue in body["cues"]] == [["Hello"], ["world"]]
 
 
-@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+@needs_text_ffmpeg
 def test_the_picture_is_see_through_but_for_the_words(project_path: Path) -> None:
     _with_captions(project_path)
     answer = _client(project_path).post(PICTURE, json={"lines": ["Hello {world}", "a\\Nb"]})
@@ -111,7 +111,7 @@ def test_the_picture_is_see_through_but_for_the_words(project_path: Path) -> Non
     assert alpha.max() == 255
 
 
-@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+@needs_text_ffmpeg
 def test_the_picture_in_the_app_matches_what_an_export_burns_in(tmp_path: Path) -> None:
     ws = _setup_video_ws(tmp_path / "ep")
     script = tmp_path / "burn.ass"
@@ -152,7 +152,7 @@ def test_the_picture_in_the_app_matches_what_an_export_burns_in(tmp_path: Path) 
     assert match is not None and float(match.group(1)) >= 0.97
 
 
-@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+@needs_text_ffmpeg
 def test_captions_use_the_font_that_comes_with_the_app(project_path: Path, tmp_path: Path) -> None:
     script = tmp_path / "a.ass"
     script.write_text(render_project_captions(ProjectWorkspace.open(project_path)).text)

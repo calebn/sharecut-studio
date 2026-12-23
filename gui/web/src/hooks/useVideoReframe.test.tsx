@@ -409,7 +409,7 @@ describe("useVideoReframe", () => {
     const result = await openPanel();
     expect(result.current.captions).toEqual({
       enabled: false,
-      styleId: "bold_gold",
+      styleId: "default",
       maxLines: 4,
       fmt: "ass",
       highlightActiveWord: false,

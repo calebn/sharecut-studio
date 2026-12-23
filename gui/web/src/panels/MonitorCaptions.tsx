@@ -14,6 +14,8 @@ export type MonitorCaptionsProps = {
   readonly playheadSec?: number;
 };
 
+const NO_CUES: readonly CaptionCueResponse[] = [];
+
 /** Changes only when another caption is due, so playback does not draw on every tick. */
 function useCaptionMoment(
   cues: readonly CaptionCueResponse[],
@@ -35,16 +37,18 @@ export function MonitorCaptions({
   aspect,
   playheadSec,
 }: MonitorCaptionsProps) {
-  const cues = useCaptionCues(projectPath, aspect);
+  const cues = useCaptionCues(projectPath, aspect)?.cues ?? NO_CUES;
+  const styleId = useDawStore((s) => s.project?.video?.captions.style_id);
   const moment = useCaptionMoment(cues, playheadSec);
   const pictures = useMemo(
     () =>
       createDrawnPictures<CaptionCueResponse>({
         draw: (caption, signal) =>
           drawCaptionPicture(projectPath, aspect, caption, signal),
-        keyOf: ({ lines, margin_v }) => JSON.stringify([margin_v, ...lines]),
+        keyOf: ({ lines, margin_v }) =>
+          JSON.stringify([styleId, margin_v, ...lines]),
       }),
-    [aspect, projectPath],
+    [aspect, projectPath, styleId],
   );
   useEffect(() => () => pictures.clear(), [pictures]);
 

@@ -8,6 +8,8 @@ export type DrawnPictures<T> = {
   readonly urlOf: (item: T) => string | null;
   /** The host can't draw this one, or could not draw the last moment of the same clip. */
   readonly failed: (item: T) => boolean;
+  /** The host can't draw this one, whatever stands in for it. */
+  readonly missed: (item: T) => boolean;
   /** What is needed now, the most urgent first. It replaces what was wanted before. */
   readonly want: (items: readonly T[]) => void;
   readonly subscribe: (onChange: () => void) => () => void;
@@ -101,6 +103,7 @@ export function createDrawnPictures<T>({
     urlOf: (item) => kept.get(shownKey(item) ?? "")?.url ?? null,
     failed: (item) =>
       shownKey(item) === null && failedGroups.has(groupOf(item)),
+    missed: (item) => !kept.has(keyOf(item)) && failedGroups.has(groupOf(item)),
     want: (items) => {
       wanted = new Map(items.map((item) => [keyOf(item), item]));
       for (const key of tries.keys()) {

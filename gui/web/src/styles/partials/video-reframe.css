@@ -91,49 +91,12 @@
   color: var(--color-text-secondary);
 }
 
-.video-reframe-caption-preview {
+.video-reframe-caption-picture {
   position: absolute;
-  inset-inline: var(--space-1);
-  inset-block-end: var(--space-1);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-0);
-  padding: var(--space-0) var(--space-1);
-  border-radius: var(--radius-xs);
-  background: var(--color-bg-overlay);
-  color: var(--color-text-on-overlay);
-  font-size: var(--font-size-caption);
-  line-height: 1.2;
-  text-align: center;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
   pointer-events: none;
-  overflow: hidden;
-}
-
-.video-reframe-caption-preview[data-caption-style="bold"] {
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
-
-.video-reframe-caption-preview[data-caption-style="clean"] {
-  font-weight: 400;
-  font-size: var(--font-size-micro);
-}
-
-.video-reframe-caption-line {
-  display: block;
-  max-inline-size: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.video-reframe-caption-active {
-  padding: 0 var(--space-0);
-  border-radius: var(--radius-xs);
-  background: var(--color-accent-solid);
-  color: var(--color-accent-on-solid);
 }
 
 .video-reframe-preview[data-has-media="true"] .video-reframe-crop-box {

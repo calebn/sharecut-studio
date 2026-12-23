@@ -1132,8 +1132,8 @@ export interface SetCameraFramingPayload {
 export interface SetCaptionsPayload {
   /** Burn captions into the picture. */
   enabled?: boolean | null;
-  /** The caption style's name. */
-  style_id?: string | null;
+  /** default is bold white with an outline, bold is larger and in capitals, clean is smaller on a dark box. */
+  style_id?: "default" | "bold" | "clean" | null;
   /** Most lines on screen at once. */
   max_lines?: number | null;
 }
