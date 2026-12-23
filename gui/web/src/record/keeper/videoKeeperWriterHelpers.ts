@@ -1,5 +1,11 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
+import {
+  type SegmentUpload,
+  VIDEO_STEP_RETRY,
+  type VideoSegmentUploadHandler,
+  VideoUploadFaultError,
+} from "../upload/videoSegmentUpload";
 import { KEEPER_OPFS_ROOT, opfsDirHandle } from "./opfsPath";
 import type {
   OpenedSegment,
@@ -14,13 +20,13 @@ import {
 } from "./videoOpfsWriter";
 import { createSegmentRecorder } from "./videoSegmentRecord";
 import {
-  planMultipartUploadParts,
   type UploadTaskHandle,
   VIDEO_UPLOAD_PART_BYTES,
   VideoUploadCancelledError,
   type VideoUploadPacer,
-  type VideoUploadPartSlice,
 } from "./videoUploadPacer";
+
+export type { VideoSegmentUploadHandler };
 
 export type VideoKeeperStorageMode = "opfs" | "memory" | "custom";
 
@@ -29,13 +35,6 @@ export type VideoSegmentUploadStats = {
   readonly failedCount: number;
   readonly lastUploadError: string | null;
 };
-
-export type VideoSegmentUploadHandler = (
-  segment: SealedSegmentDescriptor,
-  readBytes: (startBytes: number, endBytes: number) => Promise<Uint8Array>,
-  part: VideoUploadPartSlice,
-  signal: AbortSignal,
-) => Promise<void>;
 
 export type VideoRecoveryDescriptor = {
   readonly segmentIndex: number;
@@ -55,15 +54,21 @@ export type OwnedOpfsWriter = {
   readonly records: SegmentRecordStore | null;
 };
 
+export type SegmentOutcomeRecord = {
+  sent(): Promise<void>;
+  stopped(code: string): Promise<void>;
+};
+
 export type SegmentUploadJob = {
   readonly key: string;
-  readonly segment: SealedSegmentDescriptor;
-  readonly writer: VideoWriterSink;
-  readonly inFlightReads: Set<Promise<unknown>> | null;
+  readonly upload: SegmentUpload;
+  readonly record: SegmentOutcomeRecord | null;
   readonly abortSignal: AbortSignal;
-  readonly parts: readonly VideoUploadPartSlice[];
+  readonly byteLength: number;
   readonly release: () => void;
-  nextPart: number;
+  seq?: number;
+  steps: number;
+  stopped: boolean;
 };
 
 export const EMPTY_UPLOAD_STATS: VideoSegmentUploadStats = {
@@ -287,28 +292,33 @@ export function createSegmentRecordKeeper(
       );
       unsealed.set(segmentIndex, { written, release: lock.release });
     },
-    sealed: (segment: SealedSegmentDescriptor): void => {
+    sealed: (segment: SealedSegmentDescriptor): SegmentOutcomeRecord => {
       const open = unsealed.get(segment.segmentIndex);
       unsealed.delete(segment.segmentIndex);
       const lock = open ? null : holdLock(store.lockName(segment.segmentIndex));
-      void (open?.written ?? lock?.granted ?? Promise.resolve())
-        .then(() =>
-          ensureRecorder().sealed(
-            {
-              v: 1,
-              take: takeIndex,
-              segment: segment.segmentIndex,
-              rung: segment.rung,
-              startSec: segment.segmentStartedSec,
-            },
-            {
-              bytes: segment.durableLenBytes,
-              durationSec: segment.durationSec,
-              sha256: segment.sha256,
-            },
-          ),
-        )
-        .then(() => (open ?? lock)?.release());
+      const identity = {
+        v: 1,
+        take: takeIndex,
+        segment: segment.segmentIndex,
+        rung: segment.rung,
+        startSec: segment.segmentStartedSec,
+      } as const;
+      const facts = {
+        bytes: segment.durableLenBytes,
+        durationSec: segment.durationSec,
+        sha256: segment.sha256,
+      };
+      const written = (
+        open?.written ??
+        lock?.granted ??
+        Promise.resolve()
+      ).then(() => ensureRecorder().sealed(identity, facts));
+      void written.then(() => (open ?? lock)?.release());
+      return {
+        sent: () => written.then(() => ensureRecorder().sent(identity, facts)),
+        stopped: (code) =>
+          written.then(() => ensureRecorder().stopped(identity, facts, code)),
+      };
     },
     close: (): void => {
       for (const lock of unsealed.values()) {
@@ -324,54 +334,22 @@ export function createSegmentUploadJob(params: {
   readonly writer: VideoWriterSink;
   readonly inFlightReads: Set<Promise<unknown>> | null;
   readonly signal: AbortSignal;
-}): SegmentUploadJob {
-  const { segment, writer, inFlightReads, signal } = params;
-  let release: () => void = () => undefined;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-    signal.addEventListener("abort", () => resolve(), { once: true });
-  });
-  inFlightReads?.add(held);
-  void held.then(() => inFlightReads?.delete(held));
-  return {
-    key: `${String(segment.takeIndex)}:${String(segment.segmentIndex)}`,
-    segment,
-    writer,
-    inFlightReads,
-    abortSignal: signal,
-    parts: planMultipartUploadParts(segment.durableLenBytes),
-    release,
-    nextPart: 0,
-  };
-}
-
-export function scheduleSegmentUploadPart(params: {
-  readonly job: SegmentUploadJob;
-  readonly pacer: VideoUploadPacer;
   readonly handler: VideoSegmentUploadHandler;
-  readonly isActive: () => boolean;
-  readonly activeTasks: Set<UploadTaskHandle<void>>;
-  readonly onSuccess: (key: string) => void;
-  readonly onFailure: (job: SegmentUploadJob, err: unknown) => void;
-}): void {
-  const { job, pacer, handler, isActive, activeTasks, onSuccess, onFailure } =
-    params;
-  const { key, segment, writer, inFlightReads, abortSignal } = job;
-  const part = job.parts[job.nextPart];
-  if (!part || !isActive() || abortSignal.aborted) {
-    return;
-  }
-  const taskId = `video-segment-${key}-part-${String(part.partNumber)}`;
-  const assertLive = () => {
-    if (abortSignal.aborted || !isActive()) {
-      throw new VideoUploadCancelledError(taskId, "video", "retired");
-    }
-  };
-  const readBytes = async (
+  readonly record: SegmentOutcomeRecord | null;
+}): SegmentUploadJob {
+  const { segment, writer, inFlightReads, signal, handler, record } = params;
+  const key = `${String(segment.takeIndex)}:${String(segment.segmentIndex)}`;
+  const read = async (
     startBytes: number,
     endBytes: number,
   ): Promise<Uint8Array> => {
-    assertLive();
+    if (signal.aborted) {
+      throw new VideoUploadCancelledError(
+        `video-segment-${key}`,
+        "video",
+        "retired",
+      );
+    }
     const start = Math.max(0, Math.min(startBytes, segment.durableLenBytes));
     const end = Math.max(start, Math.min(endBytes, segment.durableLenBytes));
     if (end <= start) return new Uint8Array(0);
@@ -383,37 +361,108 @@ export function scheduleSegmentUploadPart(params: {
       inFlightReads?.delete(readPromise);
     }
   };
-  const task = pacer.enqueue({
+  const upload = handler({
+    segment: {
+      v: 1,
+      take: segment.takeIndex,
+      segment: segment.segmentIndex,
+      rung: segment.rung,
+      startSec: segment.segmentStartedSec,
+      bytes: segment.durableLenBytes,
+      durationSec: segment.durationSec,
+      sha256: segment.sha256,
+    },
+    read,
+    durable: writer.durable !== false,
+  });
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+    signal.addEventListener("abort", () => resolve(), { once: true });
+  });
+  inFlightReads?.add(held);
+  void held.then(() => inFlightReads?.delete(held));
+  return {
+    key,
+    upload,
+    record,
+    abortSignal: signal,
+    byteLength: segment.durableLenBytes,
+    release,
+    steps: 0,
+    stopped: false,
+  };
+}
+
+export function scheduleSegmentUploadStep(params: {
+  readonly job: SegmentUploadJob;
+  readonly pacer: VideoUploadPacer;
+  readonly isActive: () => boolean;
+  readonly activeTasks: Set<UploadTaskHandle<void>>;
+  readonly onSuccess: (key: string) => void;
+  readonly onFailure: (job: SegmentUploadJob, err: unknown) => void;
+}): void {
+  const { job, pacer, isActive, activeTasks, onSuccess, onFailure } = params;
+  const { key, abortSignal } = job;
+  if (!isActive() || abortSignal.aborted) {
+    return;
+  }
+  job.steps += 1;
+  const taskId = `video-segment-${key}-step-${String(job.steps)}`;
+  let outcome: "more" | "done" = "more";
+  let written: Promise<void> | undefined;
+  const task = pacer.enqueue<void>({
     lane: "video",
     id: taskId,
     tag: "video-segment",
-    byteLength: part.byteLength,
+    seq: job.seq,
+    byteLength: job.byteLength,
     signal: abortSignal,
+    retry: VIDEO_STEP_RETRY,
     run: async (signal) => {
-      assertLive();
-      await handler(segment, readBytes, part, signal);
+      if (abortSignal.aborted || !isActive()) {
+        throw new VideoUploadCancelledError(taskId, "video", "retired");
+      }
+      try {
+        outcome = await job.upload.step(signal);
+      } catch (error) {
+        if (
+          error instanceof VideoUploadFaultError &&
+          error.fault.kind === "stop"
+        ) {
+          job.stopped = true;
+          written = job.record?.stopped(error.fault.code);
+        }
+        throw error;
+      }
+      if (outcome === "done") {
+        written = job.record?.sent();
+      } else {
+        scheduleSegmentUploadStep(params);
+      }
     },
   });
+  job.seq ??= task.seq;
   activeTasks.add(task);
   void task.promise.then(
-    () => {
+    async () => {
       activeTasks.delete(task);
-      if (!isActive()) return;
-      job.nextPart += 1;
-      if (job.nextPart < job.parts.length) {
-        scheduleSegmentUploadPart(params);
-        return;
-      }
+      if (outcome !== "done") return;
       job.release();
-      onSuccess(key);
+      await written;
+      if (isActive()) onSuccess(key);
     },
-    (err: unknown) => {
+    async (err: unknown) => {
       activeTasks.delete(task);
       if (err instanceof VideoUploadCancelledError || !isActive()) {
         job.release();
         return;
       }
-      onFailure(job, err);
+      if (job.stopped) {
+        job.release();
+        await written;
+      }
+      if (isActive()) onFailure(job, err);
     },
   );
 }

@@ -1,0 +1,329 @@
+import { md5 } from "@noble/hashes/legacy.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import type { VideoPresignResponse } from "../../types/api.generated";
+import { ApiError } from "../../utils/apiError";
+import type {
+  SegmentFacts,
+  SegmentIdentity,
+} from "../keeper/videoSegmentRecord";
+import {
+  type RetryPolicy,
+  VIDEO_UPLOAD_PART_BYTES,
+  VideoUploadCancelledError,
+} from "../keeper/videoUploadPacer";
+import { copyUploadBody } from "./params";
+import {
+  VideoAuthMissingError,
+  VideoPartRefusedError,
+  type VideoPresignBody,
+  type VideoTransport,
+} from "./videoHttp";
+
+const HOLD_MS = 5 * 60_000;
+const FIRST_PUT_TIMEOUT_MS = 3 * 60_000;
+const MAX_PUT_TIMEOUT_MS = 12 * 60_000;
+const MAX_REFUSALS = 3;
+
+const STOP_CODES: ReadonlySet<string> = new Set([
+  "take_discarded",
+  "video_segment_conflict",
+  "video_attempts_exceeded",
+  "video_segment_too_large",
+]);
+
+const REFUSAL_CODES: ReadonlySet<string> = new Set([
+  "video_parts_missing",
+  "video_upload_gone",
+  "video_object_rejected",
+]);
+
+export type UploadSource = {
+  readonly segment: SegmentIdentity & SegmentFacts;
+  readonly read: (start: number, end: number) => Promise<Uint8Array>;
+  readonly durable: boolean;
+};
+
+export type SegmentUpload = {
+  step(signal: AbortSignal): Promise<"more" | "done">;
+};
+
+export type VideoSegmentUploadHandler = (source: UploadSource) => SegmentUpload;
+
+export type UploadFault =
+  | { readonly kind: "retry" }
+  | {
+      readonly kind: "hold";
+      readonly scope: "segment" | "take" | "room";
+      readonly reason: "no_bucket" | "other";
+    }
+  | { readonly kind: "stop"; readonly code: string };
+
+export class VideoUploadFaultError extends Error {
+  readonly fault: UploadFault;
+  readonly waitMs: number | null;
+
+  constructor(fault: UploadFault, waitMs: number | null) {
+    super(
+      fault.kind === "stop"
+        ? `This video can't be sent (${fault.code})`
+        : `Video upload waiting (${fault.kind})`,
+    );
+    this.name = "VideoUploadFaultError";
+    this.fault = fault;
+    this.waitMs = waitMs;
+  }
+}
+
+const RETRY: UploadFault = { kind: "retry" };
+
+function hold(
+  scope: "segment" | "take" | "room",
+  reason: "no_bucket" | "other" = "other",
+): UploadFault {
+  return { kind: "hold", scope, reason };
+}
+
+function isRefusal(error: unknown): boolean {
+  return (
+    error instanceof VideoPartRefusedError ||
+    (error instanceof ApiError && REFUSAL_CODES.has(error.code ?? ""))
+  );
+}
+
+export function classifyVideoUploadFault(
+  error: unknown,
+  refusals: number,
+): UploadFault {
+  if (error instanceof VideoUploadFaultError) return error.fault;
+  if (error instanceof VideoAuthMissingError) return hold("segment");
+  if (isRefusal(error)) {
+    return refusals >= MAX_REFUSALS ? hold("segment") : RETRY;
+  }
+  if (!(error instanceof ApiError)) return RETRY;
+  const { code, status } = error;
+  if (code !== null && STOP_CODES.has(code)) return { kind: "stop", code };
+  if (status === null || status >= 500 || [408, 425, 429].includes(status)) {
+    return RETRY;
+  }
+  if (code === "record_consent_required") return hold("take");
+  if (status === 403 || status === 404) return hold("room");
+  return hold("segment");
+}
+
+export const VIDEO_STEP_RETRY: RetryPolicy = {
+  maxAttempts: Number.POSITIVE_INFINITY,
+  baseBackoffMs: 1000,
+  maxBackoffMs: 60_000,
+  backoffFactor: 2,
+  isRetryable: (error) =>
+    error instanceof VideoUploadFaultError && error.fault.kind !== "stop",
+  delayMs: (error) =>
+    error instanceof VideoUploadFaultError ? error.waitMs : null,
+};
+
+type Verdict = "done" | "retry" | "stop" | "hold" | "complete" | "open";
+
+const VERDICTS: ReadonlyMap<string, Verdict> = new Map([
+  ["uploaded", "done"],
+  ["staged", "done"],
+  ["landed", "done"],
+  ["land_failed", "done"],
+  ["failed", "retry"],
+  ["expired", "retry"],
+  ["refused", "stop"],
+  ["discarded", "stop"],
+  ["completing", "complete"],
+  ["open", "open"],
+]);
+
+const verdictOf = (state: string | null | undefined): Verdict =>
+  VERDICTS.get(state ?? "") ?? "hold";
+
+function faultOfState(
+  verdict: Verdict,
+  state: string | null | undefined,
+): VideoUploadFaultError {
+  if (verdict === "stop") {
+    return new VideoUploadFaultError(
+      { kind: "stop", code: String(state) },
+      null,
+    );
+  }
+  return verdict === "hold"
+    ? new VideoUploadFaultError(hold("segment"), HOLD_MS)
+    : new VideoUploadFaultError(RETRY, null);
+}
+
+const holdSegment = () => new VideoUploadFaultError(hold("segment"), HOLD_MS);
+
+async function digestBase64(
+  checksum: "sha256" | "md5",
+  bytes: Uint8Array,
+): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  const digest =
+    checksum === "md5"
+      ? md5(bytes)
+      : subtle
+        ? new Uint8Array(await subtle.digest("SHA-256", copyUploadBody(bytes)))
+        : sha256(bytes);
+  return btoa(String.fromCharCode(...digest));
+}
+
+type Gate = { readonly untilMs: number; readonly fault: UploadFault };
+
+type Known = {
+  readonly checksum: "sha256" | "md5";
+  readonly stored: Set<number>;
+};
+
+export function createGuestVideoUploader(
+  transport: VideoTransport,
+  nowMs: () => number = () => performance.now(),
+): { handler: VideoSegmentUploadHandler; retryNow(): void } {
+  const closed = new Map<"room" | number, Gate>();
+  let putTimeoutMs = FIRST_PUT_TIMEOUT_MS;
+
+  const handler: VideoSegmentUploadHandler = ({ segment, read }) => {
+    const partCount = Math.ceil(segment.bytes / VIDEO_UPLOAD_PART_BYTES);
+    const id = {
+      take_index: segment.take,
+      segment_index: segment.segment,
+      sha256: segment.sha256,
+    };
+    let known: Known | null = null;
+    let refusals = 0;
+
+    const ask = async (
+      parts: VideoPresignBody["parts"],
+      signal: AbortSignal,
+    ): Promise<{ verdict: Verdict; answer: VideoPresignResponse }> => {
+      const answer = await transport.presign(
+        {
+          ...id,
+          declared_bytes: segment.bytes,
+          start_session_sec: segment.startSec,
+          duration_sec: segment.durationSec,
+          rung_id: segment.rung,
+          parts,
+        },
+        signal,
+      );
+      if (answer.mode === "unavailable") {
+        throw new VideoUploadFaultError(hold("room", "no_bucket"), HOLD_MS);
+      }
+      if (answer.mode !== "direct") throw holdSegment();
+      const verdict = verdictOf(answer.state);
+      if (verdict === "open") {
+        if (
+          answer.part_bytes !== VIDEO_UPLOAD_PART_BYTES ||
+          answer.part_count !== partCount
+        ) {
+          throw holdSegment();
+        }
+      } else if (verdict !== "done" && verdict !== "complete") {
+        throw faultOfState(verdict, answer.state);
+      }
+      return { verdict, answer };
+    };
+
+    const finish = async (signal: AbortSignal): Promise<"done"> => {
+      const { state } = await transport.complete(id, signal);
+      const verdict = verdictOf(state);
+      if (verdict === "done") return "done";
+      throw faultOfState(verdict, state);
+    };
+
+    const readPart = async (n: number): Promise<Uint8Array> => {
+      const start = (n - 1) * VIDEO_UPLOAD_PART_BYTES;
+      const end = Math.min(segment.bytes, start + VIDEO_UPLOAD_PART_BYTES);
+      let bytes: Uint8Array;
+      try {
+        bytes = await read(start, end);
+      } catch (error) {
+        if (error instanceof VideoUploadCancelledError) throw error;
+        throw holdSegment();
+      }
+      if (bytes.byteLength !== end - start) throw holdSegment();
+      return bytes;
+    };
+
+    const advance = async (signal: AbortSignal): Promise<"more" | "done"> => {
+      if (!known) {
+        const { verdict, answer } = await ask([], signal);
+        if (verdict === "done") return "done";
+        if (verdict === "complete") return finish(signal);
+        const { checksum } = answer;
+        if (checksum !== "sha256" && checksum !== "md5") throw holdSegment();
+        known = { checksum, stored: new Set(answer.uploaded ?? []) };
+      }
+      let n = 1;
+      while (known.stored.has(n)) n += 1;
+      if (n > partCount) return finish(signal);
+      const bytes = await readPart(n);
+      const digest_b64 = await digestBase64(known.checksum, bytes);
+      const { verdict, answer } = await ask([{ n, digest_b64 }], signal);
+      if (verdict === "done") return "done";
+      if (verdict === "complete") return finish(signal);
+      if (!answer.uploaded?.includes(n)) {
+        const part = answer.parts?.find((candidate) => candidate.n === n);
+        if (!part) throw new VideoUploadFaultError(RETRY, null);
+        if (part.content_length !== bytes.byteLength) throw holdSegment();
+        try {
+          await transport.putPart(part, bytes, putTimeoutMs, signal);
+        } catch (error) {
+          if (
+            !signal.aborted &&
+            error instanceof DOMException &&
+            error.name === "TimeoutError"
+          ) {
+            putTimeoutMs = Math.min(MAX_PUT_TIMEOUT_MS, putTimeoutMs * 2);
+          }
+          throw error;
+        }
+      }
+      known.stored.add(n);
+      return "more";
+    };
+
+    const waitMs = (fault: UploadFault, error: unknown): number | null => {
+      if (fault.kind === "hold") return HOLD_MS;
+      const after = error instanceof ApiError ? error.retryAfterSec : null;
+      return fault.kind === "retry" && after !== null
+        ? Math.min(HOLD_MS, after * 1000)
+        : null;
+    };
+
+    return {
+      async step(signal) {
+        for (const key of ["room", segment.take] as const) {
+          const gate = closed.get(key);
+          const leftMs = gate ? gate.untilMs - nowMs() : 0;
+          if (gate && leftMs > 0) {
+            throw new VideoUploadFaultError(gate.fault, leftMs);
+          }
+        }
+        try {
+          return await advance(signal);
+        } catch (error) {
+          known = null;
+          if (signal.aborted || error instanceof VideoUploadCancelledError) {
+            throw error;
+          }
+          if (isRefusal(error)) refusals += 1;
+          const fault = classifyVideoUploadFault(error, refusals);
+          if (refusals >= MAX_REFUSALS) refusals = 0;
+          if (fault.kind === "hold" && fault.scope !== "segment") {
+            closed.set(fault.scope === "room" ? "room" : segment.take, {
+              untilMs: nowMs() + HOLD_MS,
+              fault,
+            });
+          }
+          throw new VideoUploadFaultError(fault, waitMs(fault, error));
+        }
+      },
+    };
+  };
+
+  return { handler, retryNow: () => closed.clear() };
+}

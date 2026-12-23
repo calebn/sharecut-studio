@@ -36,7 +36,10 @@ export type RetryPolicy = {
   readonly maxBackoffMs?: number;
   readonly backoffFactor?: number;
   readonly isRetryable?: (error: unknown, attempt: number) => boolean;
+  readonly delayMs?: (error: unknown, attempt: number) => number | null;
 };
+
+type BackoffRetry = Required<Omit<RetryPolicy, "isRetryable" | "delayMs">>;
 
 export type VideoUploadPacerOptions = {
   readonly initialOnline?: boolean;
@@ -54,6 +57,7 @@ export type EnqueueUploadTaskOptions<T> = {
   readonly lane: UploadPriorityLane;
   readonly id?: string;
   readonly tag?: string;
+  readonly seq?: number;
   readonly byteLength?: number;
   readonly signal?: AbortSignal;
   readonly retry?: RetryPolicy;
@@ -138,7 +142,7 @@ const DEFAULT_CLOCK: PacerClock = {
     globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
-const DEFAULT_RETRY: Required<Omit<RetryPolicy, "isRetryable">> = {
+const DEFAULT_RETRY: BackoffRetry = {
   maxAttempts: 3,
   baseBackoffMs: 500,
   maxBackoffMs: 15_000,
@@ -201,9 +205,7 @@ type InternalTask = {
   readonly tag: string | undefined;
   readonly byteLength: number;
   readonly run: (signal: AbortSignal, attempt: number) => Promise<unknown>;
-  readonly retry: Required<Omit<RetryPolicy, "isRetryable">> & {
-    readonly isRetryable?: (error: unknown, attempt: number) => boolean;
-  };
+  readonly retry: BackoffRetry & Pick<RetryPolicy, "isRetryable" | "delayMs">;
   readonly externalSignal: AbortSignal | undefined;
   readonly externalAbortHandler: (() => void) | undefined;
   readonly resolve: (value: unknown) => void;
@@ -224,6 +226,7 @@ export type VideoUploadPacer = {
   readonly setOnline: (online: boolean) => void;
   readonly setPaused: (paused: boolean) => void;
   readonly cancelByTag: (tag: string, reason?: string) => number;
+  readonly wakeRetries: (tag: string) => number;
   readonly cancelAll: (reason?: string) => number;
   readonly snapshot: () => UploadPacerSnapshot;
   readonly subscribe: (listener: PacerListener) => () => void;
@@ -447,7 +450,9 @@ export function createVideoUploadPacer(
     }
   }
 
-  function computeRetryDelayMs(task: InternalTask): number {
+  function computeRetryDelayMs(task: InternalTask, error: unknown): number {
+    const asked = task.retry.delayMs?.(error, task.attemptsStarted) ?? null;
+    if (asked !== null) return asked;
     const exponent = Math.max(0, task.attemptsStarted - 1);
     const raw =
       task.retry.baseBackoffMs * Math.pow(task.retry.backoffFactor, exponent);
@@ -461,6 +466,14 @@ export function createVideoUploadPacer(
       return task.retry.isRetryable(error, task.attemptsStarted);
     }
     return true;
+  }
+
+  function requeueWaiting(task: InternalTask): void {
+    clock.clearTimer(task.retryTimer);
+    task.retryTimer = null;
+    waitingRetry[task.lane].delete(task);
+    task.state = "queued";
+    insertSortedFifo(task);
   }
 
   function startTask(task: InternalTask): void {
@@ -518,15 +531,12 @@ export function createVideoUploadPacer(
             return;
           }
 
-          const delayMs = computeRetryDelayMs(task);
+          const delayMs = computeRetryDelayMs(task, err);
           task.state = "waiting_retry";
           waitingRetry[task.lane].add(task);
           task.retryTimer = clock.setTimer(() => {
-            task.retryTimer = null;
             if (task.cancelRequested || task.state !== "waiting_retry") return;
-            waitingRetry[task.lane].delete(task);
-            task.state = "queued";
-            insertSortedFifo(task);
+            requeueWaiting(task);
             notifyListeners();
             pump();
           }, delayMs);
@@ -598,7 +608,7 @@ export function createVideoUploadPacer(
   function enqueue<T>(
     taskOptions: EnqueueUploadTaskOptions<T>,
   ): UploadTaskHandle<T> {
-    const seq = nextSeq++;
+    const seq = taskOptions.seq ?? nextSeq++;
     const id = taskOptions.id ?? `${taskOptions.lane}-${seq}`;
     const byteLength = Math.max(0, Math.floor(taskOptions.byteLength ?? 0));
     const retryCfg = {
@@ -629,6 +639,7 @@ export function createVideoUploadPacer(
           DEFAULT_RETRY.backoffFactor,
       ),
       isRetryable: taskOptions.retry?.isRetryable ?? baseRetry?.isRetryable,
+      delayMs: taskOptions.retry?.delayMs ?? baseRetry?.delayMs,
     };
 
     let resolveFn!: (value: unknown) => void;
@@ -753,8 +764,19 @@ export function createVideoUploadPacer(
     return targets.length;
   }
 
+  function wakeRetries(tag: string): number {
+    const woken = LANE_ORDER.flatMap((lane) =>
+      Array.from(waitingRetry[lane]).filter((task) => task.tag === tag),
+    );
+    woken.forEach(requeueWaiting);
+    notifyListeners();
+    pump();
+    return woken.length;
+  }
+
   return {
     enqueue,
+    wakeRetries,
     setOnline,
     setPaused,
     cancelByTag: (tag: string, reason?: string) =>

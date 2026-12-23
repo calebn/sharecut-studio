@@ -11,8 +11,23 @@ import {
 import { concatBytes } from "./keeper/fmp4";
 import type { VideoWriterSink } from "./keeper/videoKeeperRuntime";
 import type { PacerClock } from "./keeper/videoUploadPacer";
+import type {
+  UploadSource,
+  VideoSegmentUploadHandler,
+} from "./upload/videoSegmentUpload";
 
 const GIB = 1024 * 1024 * 1024;
+
+function oneStep(
+  send: (source: UploadSource, signal: AbortSignal) => Promise<void>,
+): VideoSegmentUploadHandler {
+  return (source) => ({
+    step: async (signal) => {
+      await send(source, signal);
+      return "done";
+    },
+  });
+}
 
 function makeMemoryWriter(): VideoWriterSink {
   const chunks = new Map<number, Uint8Array[]>();
@@ -650,13 +665,13 @@ describe("useVideoKeeperCapture", () => {
             clock: makeFakeClock(),
             defaultRetry: { maxAttempts: 1 },
           },
-          uploadSegment: async (_seg, readBytes) => {
-            const bytes = await readBytes(0, 1024);
+          uploadSegment: oneStep(async ({ read }) => {
+            const bytes = await read(0, 1024);
             if (shouldFail) {
               throw new Error("Transient upload failure");
             }
             uploadedPayloads.push(bytes);
-          },
+          }),
         }),
       { initialProps: { audioUploadActive: currentAudioActive } },
     );
@@ -748,13 +763,13 @@ describe("useVideoKeeperCapture", () => {
             clock: makeFakeClock(),
             defaultRetry: { maxAttempts: 1 },
           },
-          uploadSegment: async (seg, readBytes) => {
-            const bytes = await readBytes(0, 64);
+          uploadSegment: oneStep(async ({ segment, read }) => {
+            const bytes = await read(0, 64);
             uploadedTakes.push(bytes[0] ?? -1);
-            if (seg.segmentIndex === 0 && (bytes[0] ?? 0) === 11) {
+            if (segment.segment === 0 && (bytes[0] ?? 0) === 11) {
               throw new Error("Take 0 failure");
             }
-          },
+          }),
         }),
       { initialProps: { takeIndex: 0 } },
     );
@@ -836,8 +851,6 @@ describe("useVideoKeeperCapture", () => {
 });
 
 describe("useVideoKeeperCapture upload pipe defects", () => {
-  const MIB = 1024 * 1024;
-
   function hookOptions() {
     return {
       enabled: true,
@@ -859,7 +872,7 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
     });
   }
 
-  it("uploads a segment one pacer task per part so queued audio goes before the next part", async () => {
+  it("uploads a segment one pacer task per step so queued audio goes before the next step", async () => {
     const order: string[] = [];
     let releaseAudio!: () => void;
     const audioGate = new Promise<void>((resolve) => {
@@ -869,24 +882,31 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
       useVideoKeeperCapture({
         ...hookOptions(),
         writer: makeMemoryWriter(),
-        uploadSegment: async () => {
-          order.push("video");
-          if (order.length === 1) {
-            void result.current.enqueueUpload!({
-              lane: "audio",
-              id: "audio-part",
-              run: async () => {
-                order.push("audio-start");
-                await audioGate;
-                order.push("audio-end");
-              },
-            }).promise;
-          }
+        uploadSegment: () => {
+          let steps = 0;
+          return {
+            step: async () => {
+              order.push("video");
+              steps += 1;
+              if (steps === 1) {
+                void result.current.enqueueUpload!({
+                  lane: "audio",
+                  id: "audio-part",
+                  run: async () => {
+                    order.push("audio-start");
+                    await audioGate;
+                    order.push("audio-end");
+                  },
+                }).promise;
+              }
+              return steps < 3 ? "more" : "done";
+            },
+          };
         },
       }),
     );
 
-    await recordSegment(() => result.current, new Uint8Array(40 * MIB));
+    await recordSegment(() => result.current, new Uint8Array(8));
     await waitFor(() => expect(order).toContain("audio-start"));
     await act(async () => {
       releaseAudio();
@@ -906,21 +926,21 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
   });
 
   it("hands the upload handler the pacer abort signal", async () => {
-    const calls: unknown[][] = [];
+    const calls: AbortSignal[] = [];
     const { result, unmount } = renderHook(() =>
       useVideoKeeperCapture({
         ...hookOptions(),
         writer: makeMemoryWriter(),
-        uploadSegment: async (...args: unknown[]) => {
-          calls.push(args);
-        },
+        uploadSegment: oneStep(async (_source, signal) => {
+          calls.push(signal);
+        }),
       }),
     );
 
     await recordSegment(() => result.current, new Uint8Array(8));
     await waitFor(() => expect(calls).toHaveLength(1));
 
-    expect(calls[0]!.some((arg) => arg instanceof AbortSignal)).toBe(true);
+    expect(calls[0]).toBeInstanceOf(AbortSignal);
     unmount();
   });
 
@@ -934,10 +954,10 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
       useVideoKeeperCapture({
         ...hookOptions(),
         writer: makeMemoryWriter(),
-        uploadSegment: async () => {
+        uploadSegment: oneStep(async () => {
           started += 1;
           await gate;
-        },
+        }),
       }),
     );
 
@@ -969,16 +989,16 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
           participantId: "p_takes",
           takeIndex,
           storageBackend: storage,
-          uploadSegment: async (_segment, readBytes) => {
+          uploadSegment: oneStep(async ({ read }) => {
             entered = true;
             await gate;
             try {
-              reads.push(Array.from(await readBytes(0, 4)));
+              reads.push(Array.from(await read(0, 4)));
             } catch (err) {
               errors.push((err as Error).message);
               throw err;
             }
-          },
+          }),
         }),
       { initialProps: { takeIndex: 0 } },
     );
@@ -1011,9 +1031,9 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
             clock: makeFakeClock(),
             defaultRetry: { maxAttempts: 1 },
           },
-          uploadSegment: async () => {
+          uploadSegment: oneStep(async () => {
             if (fail) throw new Error("Network down");
-          },
+          }),
         }),
       { initialProps: { takeIndex: 0 } },
     );
@@ -1183,10 +1203,10 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
             clock: makeFakeClock(),
             defaultRetry: { maxAttempts: 1 },
           },
-          uploadSegment: async (_segment, readBytes) => {
-            await readBytes(0, 1);
+          uploadSegment: oneStep(async ({ read }) => {
+            await read(0, 1);
             if (fail) throw new Error("Network down");
-          },
+          }),
         }),
       { initialProps: { takeIndex: 0 } },
     );
@@ -1208,7 +1228,7 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
     unmount();
   });
 
-  it("retries from the failed part instead of resending the earlier ones", async () => {
+  it("retries from the failed step instead of resending the earlier ones", async () => {
     const parts: number[] = [];
     let fail = true;
     const { result, unmount } = renderHook(() =>
@@ -1219,14 +1239,21 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
           clock: makeFakeClock(),
           defaultRetry: { maxAttempts: 1 },
         },
-        uploadSegment: async (_segment, _readBytes, part) => {
-          parts.push(part.partNumber);
-          if (fail && part.partNumber === 2) throw new Error("Network down");
+        uploadSegment: () => {
+          let part = 1;
+          return {
+            step: async () => {
+              parts.push(part);
+              if (fail && part === 2) throw new Error("Network down");
+              part += 1;
+              return part > 3 ? "done" : "more";
+            },
+          };
         },
       }),
     );
 
-    await recordSegment(() => result.current, new Uint8Array(40 * MIB));
+    await recordSegment(() => result.current, new Uint8Array(8));
     await waitFor(() => expect(result.current.uploadStats.failedCount).toBe(1));
     fail = false;
     await act(async () => {

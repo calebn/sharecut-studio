@@ -9,6 +9,7 @@ import {
   type MediaRecorderEventLike,
   type RecordSnapshot,
   type VideoPreflightBrowserAdapter,
+  type VideoSegmentUploadHandler,
 } from "../record";
 import { concatBytes } from "../record/keeper/fmp4";
 import {
@@ -588,17 +589,17 @@ describe("RecordRoomLiveVideo", () => {
       hasVideoEncoder: () => false,
     });
 
-    const uploadSegment = async (
-      seg: { readonly segmentStartedSec: number },
-      readBytes: (start: number, end: number) => Promise<Uint8Array>,
-    ) => {
-      startsSec.push(seg.segmentStartedSec);
-      const bytes = await readBytes(0, recordingBytes.length);
-      if (failUpload) {
-        throw new Error("Segment upload error");
-      }
-      uploadedBytes.push(bytes);
-    };
+    const uploadSegment: VideoSegmentUploadHandler = ({ segment, read }) => ({
+      step: async () => {
+        startsSec.push(segment.startSec);
+        const bytes = await read(0, recordingBytes.length);
+        if (failUpload) {
+          throw new Error("Segment upload error");
+        }
+        uploadedBytes.push(bytes);
+        return "done";
+      },
+    });
 
     const { container, rerender } = render(
       <RecordRoomLiveVideo
@@ -1036,9 +1037,12 @@ describe("RecordRoomLiveVideo", () => {
         })}
         captureFactories={captureFactories}
         storageBackend={createCrashableVideoStorage()}
-        uploadSegment={async (segment) => {
-          startsSec.push(segment.segmentStartedSec);
-        }}
+        uploadSegment={({ segment }) => ({
+          step: async () => {
+            startsSec.push(segment.startSec);
+            return "done";
+          },
+        })}
       />
     );
     const { rerender, unmount } = render(view("recording"));
@@ -1102,10 +1106,12 @@ describe("RecordRoomLiveVideo", () => {
         preflightAdapter={preflightAdapter}
         captureFactories={captureFactories}
         storageBackend={storage}
-        uploadSegment={(_segment, _read, _part, signal) => {
-          signals.push(signal);
-          return new Promise<void>(() => undefined);
-        }}
+        uploadSegment={() => ({
+          step: (signal) => {
+            signals.push(signal);
+            return new Promise<never>(() => undefined);
+          },
+        })}
       />
     );
     const { rerender, unmount } = render(view("recording", "p_g1"));
@@ -1160,7 +1166,7 @@ describe("RecordRoomLiveVideo", () => {
     const preflightAdapter = makePreflightAdapter({
       probeWorkerMediaStreamTrackProcessor: async () => false,
     });
-    const sealed = vi.fn(async () => undefined);
+    const sealed = vi.fn(async () => "done" as const);
     const view = (state: RecordSnapshot["state"]) => (
       <RecordRoomLiveVideo
         snapshot={makeSnapshot({ state })}
@@ -1171,7 +1177,7 @@ describe("RecordRoomLiveVideo", () => {
         captureFactories={captureFactories}
         opfsRoot={fs.root}
         keepSegmentRecords={keep}
-        uploadSegment={sealed}
+        uploadSegment={() => ({ step: sealed })}
       />
     );
     const { rerender, unmount } = render(view("recording"));
@@ -1193,7 +1199,7 @@ describe("RecordRoomLiveVideo", () => {
         expect(
           JSON.parse(new TextDecoder().decode(fs.bytes(`${file}.json`)!)),
         ).toMatchObject({
-          state: "sealed",
+          state: "sent",
           bytes: recordingBytes.length,
           durationSec: 2,
         }),
