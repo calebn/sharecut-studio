@@ -195,6 +195,28 @@ test("phone 200% text list-to-page keeps zero horizontal overflow across landing
   });
 });
 
+test("phone 200% text: a failure message that has to scroll is a keyboard stop and passes axe", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: () => Promise.reject(new Error("denied")) },
+    });
+  });
+  await withShareableProject(async (projectPath) => {
+    await openProject(page, projectPath);
+    await goToStage(page, "deliver");
+    await setRootFontSize(page, 32);
+    await page.getByRole("button", { name: "Copy notes", exact: true }).click();
+    const message = page.getByRole("group", { name: /^Could not copy notes/ });
+    await expect(message).toHaveAttribute("tabindex", "0");
+    await message.focus();
+    await expect(message).toBeFocused();
+    await expectPageAxeClean(page);
+  });
+});
+
 test("wide Edit chapter Inspector Open in Deliver shows ‹ Back to Edit and returns to Edit", async ({
   page,
 }) => {

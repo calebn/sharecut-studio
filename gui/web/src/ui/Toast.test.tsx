@@ -236,6 +236,30 @@ describe("Toast", () => {
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeVisible();
   });
 
+  it("gives a message that scrolls a keyboard stop, and one that fits none", async () => {
+    const user = userEvent.setup();
+    const overflows = vi
+      .spyOn(Element.prototype, "scrollHeight", "get")
+      .mockReturnValue(126);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(107);
+    const long = "Could not copy notes. Select it and copy by hand.";
+    const { rerender } = render(
+      <Toast toast={{ id: 1, message: long }} onDismiss={vi.fn()} />,
+    );
+    await user.tab();
+    expect(screen.getByRole("group", { name: long })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toHaveFocus();
+    await expectNoA11yViolations(region());
+
+    overflows.mockReturnValue(107);
+    screen.getByRole("button", { name: "Dismiss" }).blur();
+    rerender(<Toast toast={{ id: 2, message: "Cut" }} onDismiss={vi.fn()} />);
+    expect(screen.queryByRole("group")).toBeNull();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toHaveFocus();
+  });
+
   it("caps the card and keeps a visible Dismiss inside the large-text container query", () => {
     const base = partial("ui.css");
     const css = partial("toast-progress.css");
