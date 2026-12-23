@@ -1088,7 +1088,7 @@ def test_a_second_render_is_refused_while_one_runs(
         assert reached.wait(30)
         refused = client.post("/api/video/export/render", json={})
         assert refused.status_code == 409
-        assert "already running" in refused.json()["detail"]
+        assert "still running" in refused.json()["detail"]
     finally:
         release.set()
     jobs = cast(FastAPI, client.app).state.jobs

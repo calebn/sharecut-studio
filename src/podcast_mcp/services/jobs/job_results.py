@@ -31,6 +31,7 @@ SlotJobKind = Literal[
     "analyze",
     "split_speakers",
     "video_export",
+    "video_collect",
     "debleed",
     "agent",
 ]

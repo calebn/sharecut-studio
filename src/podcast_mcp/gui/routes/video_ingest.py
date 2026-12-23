@@ -9,11 +9,13 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal, TypeVar
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, StrictStr
 
-from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
+from podcast_mcp.gui.response_schemas_media import ExportJobStartedResponse
+from podcast_mcp.gui.routes.deps import coded_exception_error, coded_http_error, resolve_project
 from podcast_mcp.models import Camera, CameraMedia, EpisodeProject, SourceRecording, load_project
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.jobs import JobManager, JobSlotBusyError
 from podcast_mcp.services.media import (
     SyncEvidence,
     VideoImportOptions,
@@ -34,9 +36,7 @@ _T = TypeVar("_T")
 
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
-_CONFLICT_CODES = frozenset(
-    {"no_video", "relink_ambiguous", "insufficient_disk_space", "collect_plan_changed"}
-)
+_CONFLICT_CODES = frozenset({"no_video", "relink_ambiguous", "insufficient_disk_space"})
 _NOT_FOUND_CODES = frozenset({"relink_missing"})
 
 
@@ -116,44 +116,26 @@ class VideoCameraResponse(BaseModel):
     media: list[VideoCameraMediaResponse]
 
 
-class VideoCollectRequest(_StrictInput):
-    apply: StrictBool = False
-    # The plan the host saw; an apply is refused when the copy would now differ from it.
-    expect_files: StrictInt | None = Field(default=None, ge=0)
-    expect_bytes: StrictInt | None = Field(default=None, ge=0)
+class VideoCollectRunRequest(_StrictInput):
+    # The plan the host saw; the run is refused when the copy would now differ from it.
+    expect_files: StrictInt = Field(..., ge=0)
+    expect_bytes: StrictInt = Field(..., ge=0)
 
 
-CollectItemStatus = Literal[
-    "would_collect",
-    "collected",
-    "inside",
-    "offline",
-    "changed",
-    "not_file",
-    "no_space",
-    "failed",
-]
-
-
-class VideoCollectItemResponse(BaseModel):
-    path: str
-    status: CollectItemStatus
-    dest: str | None = None
-    bytes: int
-    error: str | None = None
-
-
-class VideoCollectResponse(BaseModel):
+class VideoCollectCountsResponse(BaseModel):
     apply: bool
     would_collect: int
     collected: int
     inside: int
     offline: int
+    changed: int
+    not_file: int
+    no_space: int
+    failed: int
     failures: int
     bytes_to_copy: int
     bytes_copied: int
     free_bytes: int | None = None
-    items: list[VideoCollectItemResponse]
 
 
 class VideoCamerasResponse(BaseModel):
@@ -732,42 +714,32 @@ def video_cameras_discover_folder(
     )
 
 
-@router.post("/api/video/cameras/collect", response_model=VideoCollectResponse)
+@router.post("/api/video/cameras/collect", response_model=VideoCollectCountsResponse)
 def video_cameras_collect(
-    body: VideoCollectRequest,
-    request: Request,
-    path: str | None = Query(None),
-) -> VideoCollectResponse:
-    """Collect media: copy files kept in place into the project; a dry run unless ``apply``."""
+    request: Request, path: str | None = Query(None)
+) -> VideoCollectCountsResponse:
+    """What Collect media would copy into the project; it changes nothing."""
     _require_video_enabled()
     project_path = _require_active_project_path(request, path)
-    workspace = project_path.parent
-    wire = _call(
-        lambda: collect_media(
-            str(project_path),
-            apply=body.apply,
-            expect_files=body.expect_files,
-            expect_bytes=body.expect_bytes,
-        ).wire()
+    return VideoCollectCountsResponse.model_validate(
+        _call(lambda: collect_media(str(project_path)).counts())
     )
-    return VideoCollectResponse(
-        apply=wire["apply"],
-        would_collect=wire["would_collect"],
-        collected=wire["collected"],
-        inside=wire["inside"],
-        offline=wire["offline"],
-        failures=wire["failures"],
-        bytes_to_copy=wire["bytes_to_copy"],
-        bytes_copied=wire["bytes_copied"],
-        free_bytes=wire["free_bytes"],
-        items=[
-            VideoCollectItemResponse(
-                path=_scrub_display_path(item["path"], workspace),
-                status=item["status"],
-                dest=_scrub_display_path(item["dest"], workspace) if item["dest"] else None,
-                bytes=item["bytes"],
-                error=item["error"],
+
+
+@router.post("/api/video/cameras/collect/run", response_model=ExportJobStartedResponse)
+def video_cameras_collect_run(
+    body: VideoCollectRunRequest, request: Request, path: str | None = Query(None)
+) -> ExportJobStartedResponse:
+    """Collect media: copy files kept in place into the project, as a job with a Cancel."""
+    _require_video_enabled()
+    project_path = _require_active_project_path(request, path)
+    jobs: JobManager = request.app.state.jobs
+    try:
+        job = _call(
+            lambda: jobs.start_video_collect(
+                project_path, expect_files=body.expect_files, expect_bytes=body.expect_bytes
             )
-            for item in wire["items"]
-        ],
-    )
+        )
+    except JobSlotBusyError as exc:
+        raise coded_exception_error(409, exc, code="export_job_conflict") from exc
+    return ExportJobStartedResponse.model_validate({"job_id": job.id, "job": job.snapshot()})

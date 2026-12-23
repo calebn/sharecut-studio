@@ -46,16 +46,19 @@ describe("seedStudioJob", () => {
     expect(useDawStore.getState().pipelineJob).toBeNull();
   });
 
-  it("keeps a running job in place when a video export starts beside it", () => {
-    const pipe = job({ id: "p1", kind: "pipeline" });
-    seedStudioJob(pipe);
-    const video = job({ id: "v1", kind: "video_export" });
-    seedStudioJob(video);
-    const state = useDawStore.getState();
-    expect(state.videoJob).toBe(video);
-    expect(state.activityJob).toBe(pipe);
-    expect(state.pipelineJob).toBe(pipe);
-  });
+  it.each(["video_export", "video_collect"] as const)(
+    "keeps a running job in place when a %s starts beside it",
+    (kind) => {
+      const pipe = job({ id: "p1", kind: "pipeline" });
+      seedStudioJob(pipe);
+      const video = job({ id: "v1", kind });
+      seedStudioJob(video);
+      const state = useDawStore.getState();
+      expect(state.videoJob).toBe(video);
+      expect(state.activityJob).toBe(pipe);
+      expect(state.pipelineJob).toBe(pipe);
+    },
+  );
 
   it("shows a video export in the footer when nothing else runs", () => {
     const video = job({ id: "v1", kind: "video_export" });

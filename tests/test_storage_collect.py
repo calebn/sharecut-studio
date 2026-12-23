@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 from tests.test_video_ingest_service import _fake_file, _import, _workspace
@@ -13,10 +14,12 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.mcp.tools import storage as storage_tools
+from podcast_mcp.models import save_project
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import storage_collect
 from podcast_mcp.services.media.storage_collect import collect_media
+from podcast_mcp.util.progress import CancelledProgress, RecordingProgress, bind_progress
 
 PAYLOAD = b"camera-a-" * 4096
 
@@ -155,8 +158,8 @@ def test_a_copy_that_fails_its_check_is_never_published(
     project_path, _ = _referenced(tmp_path)
     real = storage_collect._copy_hashing
 
-    def wrong(original: Path, out: object) -> tuple[str, int]:
-        _, size = real(original, out)  # type: ignore[arg-type]
+    def wrong(original: Path, out: object, on_bytes: object) -> tuple[str, int]:
+        _, size = real(original, out, on_bytes)  # type: ignore[arg-type]
         return "0" * 64, size
 
     monkeypatch.setattr(storage_collect, "_copy_hashing", wrong)
@@ -289,7 +292,7 @@ def test_a_copy_that_fails_mid_way_leaves_nothing_behind(
 ) -> None:
     project_path, _ = _referenced(tmp_path)
 
-    def broken(_original: Path, out: object) -> tuple[str, int]:
+    def broken(_original: Path, out: object, _on_bytes: object) -> tuple[str, int]:
         out.write(b"partial")  # type: ignore[attr-defined]
         raise OSError("disk gone")
 
@@ -327,3 +330,122 @@ def test_an_apply_whose_plan_changed_copies_nothing(tmp_path: Path) -> None:
         str(project_path), apply=True, expect_files=1, expect_bytes=len(PAYLOAD)
     ).wire()
     assert done["collected"] == 1
+
+
+def test_a_cancel_removes_the_copies_and_changes_nothing(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    originals = [_fake_file(tmp_path / "card", f"{n}.mp4", PAYLOAD + n.encode()) for n in "ab"]
+    for original in originals:
+        _import(ws, [original], storage_mode="reference")
+    before = ws.path.read_bytes()
+    folder = ws.path.parent / "raw" / "video"
+
+    def once_the_first_is_there() -> bool:
+        return (folder / "a.mp4").exists()
+
+    progress = RecordingProgress()
+    with bind_progress(progress), pytest.raises(CancelledProgress):
+        collect_media(str(ws.path), apply=True, cancel_check=once_the_first_is_there)
+    assert list(folder.iterdir()) == []
+    assert ws.path.read_bytes() == before
+    messages = [event.message for event in progress.events if event.kind == "message"]
+    assert messages == ["Copying file 1 of 2", "Copying file 2 of 2"]
+    assert progress.events[-1].kind == "cancel"
+
+
+def test_progress_counts_the_megabytes_copied(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    originals = [_fake_file(tmp_path / "card", f"{n}.mp4", n.encode() * 1_600_000) for n in "ab"]
+    for original in originals:
+        _import(ws, [original], storage_mode="reference")
+    progress = RecordingProgress()
+    with bind_progress(progress):
+        collect_media(str(ws.path), apply=True)
+    assert progress.events[0].total == 4
+    counts = [event.current or 0 for event in progress.events if event.kind == "update"]
+    assert counts == sorted(counts) and counts[-1] == 3
+
+
+def _two_known(tmp_path: Path) -> ProjectWorkspace:
+    ws = _workspace(tmp_path)
+    for name in "ab":
+        original = _fake_file(tmp_path / "card", f"{name}.mp4", PAYLOAD + name.encode())
+        _import(ws, [original], storage_mode="reference")
+    for source in ws.project.sources:  # a copy is reused only where its sha256 is known
+        if source.storage is not None:
+            sha = hashlib.sha256(Path(source.path).read_bytes()).hexdigest()
+            source.storage = source.storage.model_copy(update={"sha256": sha})
+    save_project(ws.project, ws.path)
+    return ws
+
+
+def test_a_cancel_keeps_a_copy_that_another_collect_has_saved(tmp_path: Path) -> None:
+    ws = _two_known(tmp_path)
+    folder = ws.path.parent / "raw" / "video"
+    others: list[dict[str, Any]] = []
+
+    def once_another_run_is_done() -> bool:
+        if (folder / "a.mp4").exists() and not others:
+            others.append(dict(collect_media(str(ws.path), apply=True).wire()))
+        return bool(others)
+
+    with pytest.raises(CancelledProgress):
+        collect_media(str(ws.path), apply=True, cancel_check=once_another_run_is_done)
+    assert others[0]["collected"] == 2
+    saved = {s.path for s in ProjectWorkspace.open(ws.path).project.sources if s.storage}
+    assert saved == {"raw/video/a.mp4", "raw/video/b.mp4"}
+    assert sorted(p.name for p in folder.iterdir()) == ["a.mp4", "b.mp4"]
+
+
+def test_a_cancel_counts_while_an_earlier_copy_is_checked(tmp_path: Path) -> None:
+    project_path, _ = _referenced(tmp_path)
+    collect_media(str(project_path), apply=True)
+    ws = ProjectWorkspace.open(project_path)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.undo()
+    with pytest.raises(CancelledProgress):
+        collect_media(str(project_path), apply=True, cancel_check=lambda: True)
+    assert (project_path.parent / "raw" / "video" / "a.mp4").read_bytes() == PAYLOAD
+
+
+def test_a_collect_never_points_at_a_copy_that_another_one_took_back(tmp_path: Path) -> None:
+    ws = _two_known(tmp_path)
+    folder = ws.path.parent / "raw" / "video"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "a.mp4").write_bytes(PAYLOAD + b"a")  # copied by a collect that is still running
+
+    def other_run_is_cancelled() -> bool:
+        if (folder / "b.mp4").exists():
+            (folder / "a.mp4").unlink(missing_ok=True)
+        return False
+
+    result = collect_media(str(ws.path), apply=True, cancel_check=other_run_is_cancelled).wire()
+    assert (result["collected"], result["failed"]) == (1, 1)
+    kept = {s.path for s in ProjectWorkspace.open(ws.path).project.sources if s.storage}
+    assert kept == {str(tmp_path / "card" / "a.mp4"), "raw/video/b.mp4"}
+
+
+def test_a_cancel_leaves_a_file_that_took_the_name_of_a_dropped_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _two_known(tmp_path)
+    copy = ws.path.parent / "raw" / "video" / "a.mp4"
+    real = storage_collect.compute_quick_fp
+    dropped: list[bool] = []
+
+    def unreadable_copy(path: Path) -> Any:
+        if path == copy:
+            dropped.append(True)
+            raise OSError
+        return real(path)
+
+    def someone_takes_the_name() -> bool:
+        if not dropped or copy.exists():
+            return False
+        copy.write_bytes(b"theirs")
+        return True
+
+    monkeypatch.setattr(storage_collect, "compute_quick_fp", unreadable_copy)
+    with pytest.raises(CancelledProgress):
+        collect_media(str(ws.path), apply=True, cancel_check=someone_takes_the_name)
+    assert copy.read_bytes() == b"theirs"

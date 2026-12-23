@@ -15,7 +15,13 @@ from podcast_mcp.services.jobs.status_results import JobsStatus
 
 _AGENT_LIVE_LIMIT = 8
 _BOOTSTRAP_RECENT = 3
-VIDEO_JOB_KIND: JobKind = "video_export"
+VIDEO_JOB_KINDS: frozenset[JobKind] = frozenset({"video_export", "video_collect"})
+
+
+def _busy_message(kind: JobKind) -> str:
+    """What a start of *kind* is told while the slot it needs is taken."""
+    what = "A video export or Collect media" if kind in VIDEO_JOB_KINDS else "Another job"
+    return f"{what} is still running. Try again when it finishes."
 
 
 def assert_job_workspace_admitted(project_path: Path | str) -> None:
@@ -37,8 +43,8 @@ class JobCatalog:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._job: Job | None = None
-        # A video render can take an hour, so it has its own slot: the mix can still be refreshed
-        # and the audio exported meanwhile.
+        # A video render or a copy of the camera files can take an hour, so they have a slot of
+        # their own: the mix can still be refreshed and the audio exported meanwhile.
         self._video_job: Job | None = None
         self._finished: dict[str, Job] = {}
         self._finished_order: list[str] = []
@@ -61,10 +67,10 @@ class JobCatalog:
 
     def slot_job_locked(self, kind: JobKind) -> Job | None:
         """The latest job in the slot that *kind* uses."""
-        return self._video_job if kind == VIDEO_JOB_KIND else self._job
+        return self._video_job if kind in VIDEO_JOB_KINDS else self._job
 
     def set_slot_job_locked(self, kind: JobKind, job: Job | None) -> None:
-        if kind == VIDEO_JOB_KIND:
+        if kind in VIDEO_JOB_KINDS:
             self._video_job = job
         else:
             self._job = job
@@ -96,8 +102,8 @@ class JobCatalog:
             job for job in self._running_jobs_locked() if scope is None or job.project_path == scope
         ]
         if running:
-            # A video render lasts long and runs beside the others: never let it hide one of them.
-            return max(running, key=lambda j: (j.kind != VIDEO_JOB_KIND, j.started_at or 0.0))
+            # A video job lasts long and runs beside the others: never let it hide one of them.
+            return max(running, key=lambda j: (j.kind not in VIDEO_JOB_KINDS, j.started_at or 0.0))
         candidates = [
             job
             for job in (self._job, self._video_job, self._agent_latest)
@@ -226,20 +232,16 @@ class JobCatalog:
                 return job
             return None
 
-    def assert_slot_available(
-        self, project_path: Path | str, kind: JobKind, *, busy_message: str
-    ) -> None:
+    def assert_slot_available(self, project_path: Path | str, kind: JobKind) -> None:
         assert_job_workspace_admitted(project_path)
         with self._lock:
-            self.assert_slot_available_locked(project_path, kind, busy_message=busy_message)
+            self.assert_slot_available_locked(project_path, kind)
 
-    def assert_slot_available_locked(
-        self, project_path: Path | str, kind: JobKind, *, busy_message: str
-    ) -> None:
+    def assert_slot_available_locked(self, project_path: Path | str, kind: JobKind) -> None:
         assert_job_workspace_admitted(project_path)
         current = self.slot_job_locked(kind)
         if current is not None and current.status in LIVE_JOB_STATUSES:
-            raise JobSlotBusyError(busy_message)
+            raise JobSlotBusyError(_busy_message(kind))
 
     def adopt_agent_job(
         self,

@@ -6,6 +6,7 @@ import type { PipelineJobSnapshot } from "../types/pipeline";
 import { errorMessage } from "../utils/apiError";
 import {
   pipelineProgressPercent,
+  pipelineUnitNoun,
   pipelineUnitsLabel,
   staleUpdateLabel,
 } from "../utils/pipelineProgress";
@@ -32,7 +33,7 @@ export function JobProgressRow({
   const cancelling = job !== null && stopping === job.id;
   const detail = [
     cancelling ? cancellingCopy : (job?.message ?? startingCopy),
-    pipelineUnitsLabel(job),
+    pipelineUnitsLabel(job, pipelineUnitNoun(job?.kind)),
     job && `Elapsed ${formatTimeShort(job.elapsed_sec)}`,
     staleUpdateLabel(job?.last_progress_at, now),
   ]

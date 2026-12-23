@@ -484,14 +484,17 @@ export function parseVideoRenderResponse(
   return body as unknown as VideoExportRenderResponse;
 }
 
-function parseStartedJob(body: unknown): PipelineJobSnapshot {
+export function parseStartedJob(
+  body: unknown,
+  kind: PipelineJobSnapshot["kind"] = "video_export",
+): PipelineJobSnapshot {
   const job = isRecord(body) ? body.job : null;
-  if (
-    !isRecord(job) ||
-    typeof job.id !== "string" ||
-    job.kind !== "video_export"
-  ) {
-    throw new Error("Could not track the video export.");
+  if (!isRecord(job) || typeof job.id !== "string" || job.kind !== kind) {
+    throw new Error(
+      kind === "video_export"
+        ? "Could not track the video export."
+        : "Could not track the copy.",
+    );
   }
   return job as unknown as PipelineJobSnapshot;
 }

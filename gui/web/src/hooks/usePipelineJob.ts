@@ -11,7 +11,7 @@ import {
   isDebleedJob,
   isPipelineKindJob,
   isPipelineRunning,
-  isVideoExportJob,
+  isVideoJob,
 } from "../utils/pipeline";
 import { useStableCallback } from "../utils/useStableCallback";
 
@@ -161,7 +161,7 @@ export function usePipelineJob(
 
   const apply = useStableCallback(
     (st: StatusPayload, opts?: { skipUnchanged?: boolean }) => {
-      options.setVideoJob?.(pickJob(st, isVideoExportJob));
+      options.setVideoJob?.(pickJob(st, isVideoJob));
       options.setDebleedJob?.(pickJob(st, isDebleedJob));
       const count =
         st.running_count ?? statusJobs(st).filter(isPipelineRunning).length;
@@ -184,7 +184,7 @@ export function usePipelineJob(
   );
   const publishFrame = useStableCallback((job: PipelineJobSnapshot) => {
     if (isPipelineKindJob(job)) setPipelineJob(job);
-    if (isVideoExportJob(job)) options.setVideoJob?.(job);
+    if (isVideoJob(job)) options.setVideoJob?.(job);
     if (isDebleedJob(job)) options.setDebleedJob?.(job);
     if (
       activityJob == null ||

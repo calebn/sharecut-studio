@@ -37,13 +37,14 @@ export function pipelineUnitsLabel(
   return `${job.current}/${job.total} ${unit}`;
 }
 
-/** Unit noun for a job's `current/total`: Analyze counts dialogue tracks, Split speakers embedded windows, everything else steps. */
+/** Unit noun for a job's `current/total`: Analyze counts dialogue tracks, Split speakers embedded windows, Collect media megabytes, everything else steps. */
 export function pipelineUnitNoun(
   kind: PipelineJobSnapshot["kind"] | undefined,
 ): string {
   if (kind === "split_speakers") {
     return "windows";
   }
+  if (kind === "video_collect") return "MB";
   return isAnalyzeJob({ kind }) ? "tracks" : "steps";
 }
 

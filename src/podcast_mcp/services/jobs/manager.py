@@ -20,7 +20,7 @@ from podcast_mcp.project.history.author import SYSTEM_AUTHOR, history_author
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs.catalog import JobCatalog, assert_job_workspace_admitted
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES, TERMINAL_JOB_STATUSES
-from podcast_mcp.services.jobs.file_runs import run_bounce, run_export, run_video_export
+from podcast_mcp.services.jobs.file_runs import run_bounce, run_export
 from podcast_mcp.services.jobs.held_run_job import HeldRunConfig
 from podcast_mcp.services.jobs.job import (
     BootstrapSlotBusyError,
@@ -64,8 +64,6 @@ logger = logging.getLogger(__name__)
 EXPORT_PREVIEW_WAIT_S = 120.0
 MIX_REBUILD_MAX_SEC = 900.0
 RECONCILE_POLL_S = 0.1
-SLOT_BUSY = "Another job is still running. Try again when it finishes."
-VIDEO_BUSY = "A video export is already running. Try again when it finishes."
 MIX_STILL_UPDATING = "The mix is still updating. Try again when it finishes."
 TRANSCRIPT_STILL_UPDATING = "The transcript is still updating. Try again when it finishes."
 
@@ -299,6 +297,10 @@ class JobManager:
             config={"request": request},
             validate=lambda: check_video_export(ProjectWorkspace.open(project_path), request),
         )
+
+    def start_video_collect(self, project_path: Path, **plan: int) -> Job:
+        """Copy the files kept in place into the project, if ``expect_*`` of *plan* still hold."""
+        return self._spawn(project_path, kind="video_collect", label="Collect media", config=plan)
 
     def start_held_run(self, project_path: Path, cfg: HeldRunConfig) -> Job:
         return self._spawn(project_path, kind="debleed", label=cfg.label, config=asdict(cfg))
@@ -654,15 +656,14 @@ class JobManager:
         origin: JobOrigin | None = None,
         workspace_ref: WorkspaceRef | None = None,
     ) -> Job:
-        busy = VIDEO_BUSY if kind == "video_export" else SLOT_BUSY
         refuse_while_restoring(self._catalog, project_path, kind)
-        self._catalog.assert_slot_available(project_path, kind, busy_message=busy)
+        self._catalog.assert_slot_available(project_path, kind)
         with operation(workspace_ref or project_path.parent) as workspace:
             assert_job_workspace_admitted(project_path)
             if validate is not None:
                 validate()
             with self._model_removal_lock, self._catalog._lock:
-                self._catalog.assert_slot_available_locked(project_path, kind, busy_message=busy)
+                self._catalog.assert_slot_available_locked(project_path, kind)
                 current = self._catalog.slot_job_locked(kind)
                 if current is not None and current.status in TERMINAL_JOB_STATUSES:
                     self._catalog._archive_job(current)
@@ -808,8 +809,6 @@ class JobManager:
 
         if job.cancel_requested:
             raise CancelledProgress(cancelled_copy(job.kind))
-        if job.kind == "video_export":
-            return run_video_export(ws, job, cancel_check)
         if job.kind == "storage_restore":
             return run_restore(ws, cancel_check)
         if job.kind == "bounce":

@@ -25,11 +25,11 @@ export function isPipelineSlotJob(
   return PIPELINE_SLOT_KINDS.has(job?.kind ?? "pipeline");
 }
 
-/** A video render: it has its own slot, so other jobs run beside it. */
-export function isVideoExportJob(
+/** A video render or Collect media: they share a slot of their own, so other jobs run beside them. */
+export function isVideoJob(
   job: Pick<PipelineJobSnapshot, "kind"> | null | undefined,
 ): boolean {
-  return job?.kind === "video_export";
+  return job?.kind === "video_export" || job?.kind === "video_collect";
 }
 
 export function isDebleedJob(

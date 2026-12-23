@@ -1,4 +1,5 @@
-"""What the jobs that write one set of files do: a bounce, an export, a DAW session or a video render."""
+"""What the jobs that write one set of files do: a bounce, an export, a DAW session, a video
+render or the copies of Collect media."""
 
 from __future__ import annotations
 
@@ -73,8 +74,27 @@ def run_export(
     return "Export complete", dict(canonical_export.job_result())
 
 
-def run_video_export(ws: ProjectWorkspace, job: Job, cancel_check: Callable[[], bool]) -> FileRun:
+def run_video_export(job: Job) -> FileRun:
     from podcast_mcp.services.media import render_video_export
 
-    rendered = render_video_export(ws, (job.config or {})["request"], cancel_check=cancel_check)
+    ws = ProjectWorkspace.open(Path(job.project_path))
+    rendered = render_video_export(
+        ws, (job.config or {})["request"], cancel_check=lambda: job.cancel_requested
+    )
     return "Video exported", dict(rendered.to_dict())
+
+
+def run_video_collect(job: Job) -> FileRun:
+    from podcast_mcp.services.media import collect_media
+
+    result = collect_media(
+        job.project_path,
+        apply=True,
+        cancel_check=lambda: job.cancel_requested,
+        **(job.config or {}),
+    )
+    with job._lock:
+        job.message = None  # the last file's, or a cancel that came too late
+    counts = result.counts()
+    nothing = counts["failures"] and not counts["collected"]
+    return "No media collected" if nothing else "Media collected", dict(counts)

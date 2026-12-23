@@ -3,10 +3,12 @@ import type {
   VideoCameraPreflightResponse,
   VideoCameraRelinkResponse,
   VideoCameraSyncResponse,
-  VideoCollectResponse,
+  VideoCollectCountsResponse,
   VideoFolderDiscoveryResponse,
 } from "../types/api.generated";
+import type { PipelineJobSnapshot } from "../types/pipeline";
 import { apiFetch } from "./http";
+import { parseStartedJob } from "./videoExport";
 
 export type {
   VideoCameraImportResponse,
@@ -15,8 +17,7 @@ export type {
   VideoCameraSyncItemResponse,
   VideoCameraSyncResponse,
   VideoChapterGroupResponse,
-  VideoCollectItemResponse,
-  VideoCollectResponse,
+  VideoCollectCountsResponse,
   VideoFolderDiscoveryResponse,
   VideoFolderPersonResponse,
   VideoImportedMediaResponse,
@@ -55,13 +56,11 @@ export type RelinkVideoCameraOptions = {
   readonly signal?: AbortSignal;
 };
 
-export type CollectVideoMediaOptions = {
+export type StartVideoCollectOptions = {
   readonly projectPath: string;
-  /** False plans the copy and changes nothing. */
-  readonly apply: boolean;
-  /** The plan the host confirmed; the server refuses an apply that would now differ. */
-  readonly expectFiles?: number;
-  readonly expectBytes?: number;
+  /** The plan the host confirmed; the run is refused when the copy would now differ. */
+  readonly expectFiles: number;
+  readonly expectBytes: number;
   readonly signal?: AbortSignal;
 };
 
@@ -80,17 +79,7 @@ const PREFLIGHT_PATH = "/api/video/cameras/preflight";
 const CAMERAS_BASE = "/api/video/cameras";
 const SYNC_PATH = "/api/video/cameras/sync";
 const COLLECT_PATH = "/api/video/cameras/collect";
-
-const COLLECT_STATUSES = new Set([
-  "would_collect",
-  "collected",
-  "inside",
-  "offline",
-  "changed",
-  "not_file",
-  "no_space",
-  "failed",
-]);
+const COLLECT_RUN_PATH = "/api/video/cameras/collect/run";
 
 const STORAGE_MODES = new Set<string>(["auto", "reference", "clone", "copy"]);
 const VENDOR_KINDS = new Set<string>([
@@ -227,36 +216,31 @@ function isValidRelinkResponse(
   );
 }
 
-function isValidCollectItem(item: unknown): boolean {
-  return (
-    isRecord(item) &&
-    typeof item.path === "string" &&
-    typeof item.status === "string" &&
-    COLLECT_STATUSES.has(item.status) &&
-    (item.dest === undefined ||
-      item.dest === null ||
-      typeof item.dest === "string") &&
-    typeof item.bytes === "number" &&
-    (item.error === undefined ||
-      item.error === null ||
-      typeof item.error === "string")
-  );
-}
+const COLLECT_COUNTS = [
+  "would_collect",
+  "collected",
+  "inside",
+  "offline",
+  "changed",
+  "not_file",
+  "no_space",
+  "failed",
+  "failures",
+  "bytes_to_copy",
+  "bytes_copied",
+] as const satisfies readonly (keyof VideoCollectCountsResponse)[];
 
-function isValidCollectResponse(body: unknown): body is VideoCollectResponse {
-  return (
-    isRecord(body) &&
-    typeof body.apply === "boolean" &&
-    typeof body.would_collect === "number" &&
-    typeof body.collected === "number" &&
-    typeof body.inside === "number" &&
-    typeof body.offline === "number" &&
-    typeof body.failures === "number" &&
-    typeof body.bytes_to_copy === "number" &&
-    typeof body.bytes_copied === "number" &&
-    Array.isArray(body.items) &&
-    body.items.every(isValidCollectItem)
-  );
+/** The counts of Collect media: its plan, or what its job copied. */
+export function parseVideoCollectCounts(
+  body: unknown,
+): VideoCollectCountsResponse {
+  if (
+    !isRecord(body) ||
+    !COLLECT_COUNTS.every((key) => typeof body[key] === "number")
+  ) {
+    throw new Error("The collect media response was unreadable.");
+  }
+  return body as unknown as VideoCollectCountsResponse;
 }
 
 function isValidSyncItem(item: unknown): boolean {
@@ -405,36 +389,37 @@ export async function importVideoCameras(
   return body;
 }
 
-/**
- * Collect media (`POST /api/video/cameras/collect`): copy camera files kept in place
- * into the project. With `apply: false` it only plans the copy.
- */
-export async function collectVideoMedia(
-  options: CollectVideoMediaOptions,
-): Promise<VideoCollectResponse> {
+/** What Collect media would copy into the project (`POST /api/video/cameras/collect`). */
+export async function planVideoCollect(
+  projectPath: string,
+  signal?: AbortSignal,
+): Promise<VideoCollectCountsResponse> {
+  const res = await apiFetch(
+    projectPath,
+    { host: withProjectPath(COLLECT_PATH, projectPath) },
+    { method: "POST", signal },
+  );
+  return parseVideoCollectCounts(await res.json());
+}
+
+/** Starts the copy as a job (`POST /api/video/cameras/collect/run`). */
+export async function startVideoCollect(
+  options: StartVideoCollectOptions,
+): Promise<PipelineJobSnapshot> {
   const res = await apiFetch(
     options.projectPath,
-    { host: withProjectPath(COLLECT_PATH, options.projectPath) },
+    { host: withProjectPath(COLLECT_RUN_PATH, options.projectPath) },
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        apply: options.apply,
-        ...(options.expectFiles !== undefined
-          ? { expect_files: options.expectFiles }
-          : {}),
-        ...(options.expectBytes !== undefined
-          ? { expect_bytes: options.expectBytes }
-          : {}),
+        expect_files: options.expectFiles,
+        expect_bytes: options.expectBytes,
       }),
       signal: options.signal,
     },
   );
-  const body: unknown = await res.json();
-  if (!isValidCollectResponse(body)) {
-    throw new Error("The collect media response was unreadable.");
-  }
-  return body;
+  return parseStartedJob(await res.json(), "video_collect");
 }
 
 /** Relink missing camera media inside search roots (`POST /api/video/cameras/{id}/relink`). */

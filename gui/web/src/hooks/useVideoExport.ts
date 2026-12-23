@@ -640,7 +640,8 @@ export function useVideoExport(
   const videoJob = useDawStore((state) => state.videoJob);
   const renderJob =
     active &&
-    videoJob?.project_path === projectPath &&
+    videoJob?.kind === "video_export" &&
+    videoJob.project_path === projectPath &&
     isPipelineRunning(videoJob)
       ? videoJob
       : null;
