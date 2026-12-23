@@ -480,20 +480,6 @@ def _share_token(path: Path, sample: Path) -> str:
     return str(share["token"])
 
 
-def _share_token(path: Path, sample: Path) -> str:
-    ws = ProjectWorkspace.open(path)
-    premix = ws.project.artifacts_dir() / "premix.wav"
-    premix.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(sample, premix)
-    version = ReviewService(ws).publish(label="v")
-    share = ShareService(ws).create(
-        review_version_id=version["id"],
-        capabilities=["play", "view", "edit"],
-        follow_latest=True,
-    )
-    return str(share["token"])
-
-
 def test_a_guest_pending_preview_answers_503_with_guest_copy(
     api: TestClient, freed: Freed, store: MemStore, sample_wav: Path
 ) -> None:
