@@ -15,6 +15,7 @@ import {
   buildProgramToolbarState,
   buildShotInspectorModel,
   PROGRAM_MODES,
+  type ProgramLayout,
   type ProgramMode,
   type ShotInspectorExtras,
 } from "./videoProgramViewModel";
@@ -188,7 +189,9 @@ describe("videoProgramViewModel", () => {
       expect(strip.visible).toBe(true);
       expect(strip.syncedCount).toBe(11);
       expect(strip.unsyncedCount).toBe(1);
-      expect(strip.items).toHaveLength(14);
+      expect(strip.items.slice(14).map((i) => [i.label, i.hotkeyHint])).toEqual(
+        [5, 6, 7, 8, 9].map((size) => [`${String(size)}-up`, null]),
+      );
       const camItems = strip.items.slice(0, 12);
       expect(camItems.map((i) => i.hotkeyHint)).toEqual([
         "1",
@@ -245,6 +248,52 @@ describe("videoProgramViewModel", () => {
           includeLayoutTiles: false,
         }).items,
       ).toHaveLength(2);
+    });
+
+    it("gives every grid past 4-up its own button and leaves Grid to the cycle", () => {
+      const cams = makeCameras(8, [7]);
+      const grids = (input: {
+        readonly activeLayout?: ProgramLayout;
+        readonly switchState?: ProgramSwitchState;
+      }) =>
+        buildAngleStripItems({
+          hasVideo: true,
+          cameras: cams,
+          switchState: createProgramSwitchState({ hasVideo: true }),
+          activeCameraId: "cam-1",
+          ...input,
+        })
+          .items.filter((item) => item.tileKind === "grid")
+          .map((item) => [
+            item.ariaLabel,
+            item.gridLayout,
+            item.isActive,
+            item.isLivePinned,
+          ]);
+      expect(grids({ activeLayout: "grid_7up" })).toEqual([
+        // It still says what a press would show.
+        ["Grid layout, Shortcut G", "split_2up", false, false],
+        ["5-up layout", "grid_5up", false, false],
+        ["6-up layout", "grid_6up", false, false],
+        ["7-up layout, Active", "grid_7up", true, false],
+      ]);
+      expect(
+        grids({
+          switchState: live("cam-1", ["cam-2", "cam-3", "cam-4", "cam-5"]),
+        }).map(([, , active, pinned]) => [active, pinned]),
+      ).toEqual([
+        [false, false],
+        [true, true],
+        [false, false],
+        [false, false],
+      ]);
+      // A shot keeps the button of its grid when a camera has stopped syncing.
+      expect(grids({ activeLayout: "grid_8up" }).at(-1)).toEqual([
+        "8-up layout, Active",
+        "grid_8up",
+        true,
+        false,
+      ]);
     });
 
     it("reflects activeLayout, live pins (camera/wide/grid), and Alt-preview accurately", () => {
