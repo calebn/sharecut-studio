@@ -190,7 +190,9 @@ tried again on the next change. Producers only receive.
 
 The room picks its transport when it opens (`record/monitor/liveTransport.ts`). A guest
 reads `room.live_media` from the bootstrap; the host reads `live_media` from
-`GET /api/record/ice-servers`, which also answers guests on `/api/rec/{token}/ice-servers`.
+`GET /api/record/ice-servers` (the answer `{ice_servers, expires_at_ms, has_turn}` that
+`docs/recording-session.md` describes, plus `live_media`), which also answers guests on
+`/api/rec/{token}/ice-servers`.
 With `sfu` the monitor opens `RecordSfu` and sends `Live` commands; otherwise, and when the
 host says nothing (an older host), it opens the mesh. The host's monitor waits for that
 answer (`record/useHostRoomIce.ts`); if the request fails it opens on the mesh and asks again
