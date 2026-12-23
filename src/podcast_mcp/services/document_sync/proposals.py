@@ -320,7 +320,6 @@ def _approve_each(
 def _ready_to_release(
     svc: DocumentSyncService, requested: list[str], waiting: EditDecision, report: _Report
 ) -> EditDecision | None:
-    """Note what the rest applies to before the locks are released; ``None`` leaves them all."""
     project = svc.ws.project
     report.pending = {e.id for e in project.edit_decisions}
     try:

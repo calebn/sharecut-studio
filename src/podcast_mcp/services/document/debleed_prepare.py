@@ -23,7 +23,6 @@ DebleedCommand = Literal["DebleedTracks", "SetTrackDebleed"]
 def _run_copy(
     ws: ProjectWorkspace, command_type: DebleedCommand, payload: Mapping[str, Any]
 ) -> EpisodeProject | None:
-    """A copy of the project as the command would run on it, or ``None`` when it runs no DSP."""
     with ws.transaction():
         snap = snapshot_project(ws.project)
     if command_type == "SetTrackDebleed":
@@ -55,7 +54,6 @@ def _why_idle(outcomes: list[DebleedTrackOutcome]) -> str:
 def _turns_on(
     project: EpisodeProject, command_type: DebleedCommand, payload: Mapping[str, Any]
 ) -> bool:
-    """Whether approving flips a bypassed track back on, a change even when no audio runs."""
     return command_type == "SetTrackDebleed" and debleed_switch(project, payload) is True
 
 

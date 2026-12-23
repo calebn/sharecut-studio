@@ -586,7 +586,6 @@ def _isolate_process_caches() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _no_studio_host_between_tests() -> None:
-    """A Studio app one test built must not turn the next test's approval into a job."""
     jobs = sys.modules.get("podcast_mcp.services.jobs.manager")
     if jobs is not None and jobs.studio_job_manager() is not None:
         jobs.studio_job_manager().hosts_held_runs = False

@@ -375,7 +375,7 @@ def create_app(
     from podcast_mcp.services.session_sync import is_bind_loopback
 
     loopback_is_trusted = host_platform.current().loopback_is_trusted
-    jobs = shared_job_manager(reset=True)
+    jobs = shared_job_manager(reset=True, studio_host=True)
     register_progress_sink(gui_sse_progress_sink)
     register_progress_sink(gui_agent_job_progress_sink)
     from podcast_mcp.services.collaboration import guest_ws_progress_sink, reset_guest_progress_hub

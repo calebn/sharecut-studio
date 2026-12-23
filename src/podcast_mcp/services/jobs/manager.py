@@ -73,9 +73,8 @@ TRANSCRIPT_STILL_UPDATING = "The transcript is still updating. Try again when it
 class JobManager:
     """Start and wait on jobs while the catalog owns their shared state."""
 
-    hosts_held_runs: bool = False
-
-    def __init__(self) -> None:
+    def __init__(self, *, studio_host: bool = False) -> None:
+        self.hosts_held_runs = studio_host
         self._catalog = JobCatalog()
         self._lock = self._catalog._lock
         self._model_removal_lock = threading.Lock()
@@ -882,7 +881,7 @@ class JobManager:
 _SHARED_JOBS: JobManager | None = None
 
 
-def shared_job_manager(*, reset: bool = False) -> JobManager:
+def shared_job_manager(*, reset: bool = False, studio_host: bool = False) -> JobManager:
     """Process-wide job manager so host GUI and guest MCP share one render lock.
 
     Pass ``reset=True`` from ``create_app`` so each GUI process/test app starts
@@ -890,8 +889,7 @@ def shared_job_manager(*, reset: bool = False) -> JobManager:
     """
     global _SHARED_JOBS
     if reset or _SHARED_JOBS is None:
-        _SHARED_JOBS = JobManager()
-        _SHARED_JOBS.hosts_held_runs = reset
+        _SHARED_JOBS = JobManager(studio_host=studio_host)
     return _SHARED_JOBS
 
 

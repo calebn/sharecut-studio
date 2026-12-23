@@ -64,7 +64,7 @@ def reconciled(v2: Path, tmp_path: Path) -> DocumentSyncService:
 @pytest.fixture
 def jobs(monkeypatch: pytest.MonkeyPatch) -> Iterator[jobs_manager.JobManager]:
     monkeypatch.setattr(jobs_manager, "_SHARED_JOBS", None)
-    manager = shared_job_manager(reset=True)
+    manager = shared_job_manager(reset=True, studio_host=True)
     yield manager
     job = manager.get_job()
     if job is not None:
@@ -363,8 +363,6 @@ def test_a_word_edit_during_the_prepare_is_not_prepared_again(
 
 
 class Render:
-    """Another render, holding the render lock until ``free`` is set."""
-
     def __init__(self, svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch) -> None:
         self.job_waits = threading.Event()
         self.free = threading.Event()
@@ -441,7 +439,7 @@ def test_a_render_that_outlasts_the_wait_fails_the_job_as_project_busy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for module in (held_run_job, render_locks):
-        monkeypatch.setattr(module, "REQUEST_RENDER_LOCK_TIMEOUT_SEC", 0.5, raising=False)
+        monkeypatch.setattr(module, "REQUEST_RENDER_LOCK_TIMEOUT_SEC", 0.5)
     item = _hold(svc)
     prepare.gate.set()
     _click(svc, [item])
