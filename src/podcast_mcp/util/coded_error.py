@@ -135,6 +135,8 @@ _GUEST_MESSAGES = {
     "roll_needs_abutting_clips": "These clips need to touch before their join can be rolled. Move one clip to the other or trim an edge.",
     "room_tone_measuring": "Room tone is still being measured for this episode. Try again in a moment.",
     "share_acl_denied": "Your account is not on this link's guest list. Ask the host to invite you.",
+    "live_media_unavailable": "Live video and audio can't connect right now. Your recording on this device carries on.",
+    "live_media_refused": "Live video and audio couldn't start for this room. Your recording on this device carries on.",
     "history_step_missing": "That step's saved state is missing, so it can't be undone or redone. Ask the host to check this episode.",
     "host_decides_agent_proposals": "Only the host can decide what an agent proposed.",
     "share_capability_required": "This action isn't available on this link. Ask the host to update its access.",

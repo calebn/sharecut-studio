@@ -132,6 +132,18 @@ can be added later without touching the room.
 - **LiveKit (open source).** Self-hosted on a small VM, or LiveKit Cloud. Needs
   the LiveKit client SDK and token minting on the host.
 
+The owner chose Cloudflare (#6557, 2026-12-23). The host turns it on with
+`PODCAST_LIVE_MEDIA_PROVIDER=cloudflare`, `PODCAST_CLOUDFLARE_SFU_APP_ID` and
+`PODCAST_CLOUDFLARE_SFU_APP_SECRET`, or the same keys under `live_media:` in the
+relay config (`config/live_media.py`). A provider that is set but missing its id
+or secret stops the host at start-up rather than quietly falling back to the
+mesh. The secret stays on the host: `services/collaboration/sfu_cloudflare.py`
+makes every session, publish, pull, renegotiate, layer and close call, and
+refuses redirects so the secret never follows one. A failed call is
+`live_media_unavailable` (no connection, a bad secret, a server error) or
+`live_media_refused` (the media server turned the request down); guests are told
+their own recording carries on.
+
 ## Caps
 
 `RECORDED_CAP` (`services/collaboration/record_share.py`),
