@@ -3,6 +3,7 @@
 import { constantTimeEqual, savedMacFor } from "./keys";
 import {
   type CloseCause,
+  endsAttempt,
   type LocalCopy,
   type NextAttempt,
   REASON_CLASS,
@@ -289,6 +290,18 @@ export function savedProven(
   );
 }
 
+/** For a refusal with no envelope state to show in its place. */
+function freeReceipt(
+  refused: Refused,
+  localCopy: LocalCopy,
+  nextAttempt: NextAttempt,
+): GuestReceipt {
+  const cause =
+    revocationCause(refused) ??
+    (refused.reason === "part_conflict" ? "part_conflict" : "waiting_host");
+  return receiptFor(cause, localCopy, nextAttempt);
+}
+
 export function guestReceipt(
   state: WireState,
   context: ReceiptContext,
@@ -296,6 +309,9 @@ export function guestReceipt(
   const { localCopy, nextAttempt } = context;
   switch (state.kind) {
     case "uploading":
+      if (endsAttempt(nextAttempt)) {
+        return freeReceipt(nextAttempt, localCopy, nextAttempt);
+      }
       return receiptFor(
         nextAttempt.kind === "unreachable" ? "unreachable" : "uploading",
         localCopy,
@@ -328,26 +344,22 @@ export function refusalReceipt(
     answer.kind === "unreachable" && context.nextAttempt.kind === "grant"
       ? answer
       : context.nextAttempt;
-  const own = state ? guestReceipt(state, { ...context, nextAttempt }) : null;
   const { localCopy } = context;
-  if (answer.kind === "unreachable") {
-    if (!own) return receiptFor("unreachable", localCopy, answer);
-    return state?.kind === "uploading"
-      ? receiptFor("unreachable", localCopy, answer, own.bytesStaged)
-      : own;
+  /* Short of past Uploading, an answer that ends the upload beats the rest. */
+  if (!state || state.kind === "uploading") {
+    const ending = [answer, nextAttempt].find(endsAttempt);
+    if (ending) return freeReceipt(ending, localCopy, nextAttempt);
   }
-  if (own) {
-    if (state?.kind !== "uploading") return own;
-    const revoked =
-      nextAttempt.kind === "refused" && revocationCause(nextAttempt) !== null;
-    if (REASON_CLASS[answer.reason] !== "ended" && !revoked) {
-      const live =
-        REASON_CLASS[answer.reason] === "temporary" ? "retrying" : "paused";
-      return receiptFor(live, localCopy, answer, own.bytesStaged);
-    }
+  if (!state) {
+    return answer.kind === "unreachable"
+      ? receiptFor("unreachable", localCopy, answer)
+      : freeReceipt(answer, localCopy, nextAttempt);
   }
-  const cause =
-    revocationCause(answer) ??
-    (answer.reason === "part_conflict" ? "part_conflict" : "waiting_host");
-  return receiptFor(cause, localCopy, nextAttempt);
+  const own = guestReceipt(state, { ...context, nextAttempt });
+  if (state.kind !== "uploading") return own;
+  let live: ReceiptCause = "unreachable";
+  if (answer.kind === "refused") {
+    live = REASON_CLASS[answer.reason] === "temporary" ? "retrying" : "paused";
+  }
+  return receiptFor(live, localCopy, answer, own.bytesStaged);
 }

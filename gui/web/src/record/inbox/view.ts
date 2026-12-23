@@ -6,6 +6,7 @@
 
 import { guestOf, withdrawalKey } from "./attemptStore";
 import {
+  endsAttempt,
   type LocalCopy,
   type NextAttempt,
   REASON_CLASS,
@@ -185,8 +186,10 @@ function receiptOf(
   if (state && state.kind !== "uploading") {
     return guestReceipt(state, { ...context, nextAttempt });
   }
-  if (attempt.ended) {
-    return refusalReceipt(attempt.ended, state, { ...context, nextAttempt });
+  /* The last answer may already say so, before any call was refused. */
+  const ending = attempt.ended ?? (endsAttempt(next) ? next : null);
+  if (ending) {
+    return refusalReceipt(ending, state, { ...context, nextAttempt });
   }
   const standing = standingRefusal(attempt, item, next);
   if (standing) {

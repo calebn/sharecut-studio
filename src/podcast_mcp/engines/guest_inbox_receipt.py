@@ -258,6 +258,21 @@ def _hint(cause: ReceiptCause, local_copy: LocalCopy, next_attempt: NextAttempt)
     return ""
 
 
+def _ends(answer: NextAttempt) -> bool:
+    """True for an answer that says this upload will never be accepted."""
+    return isinstance(answer, Refused) and answer.reason in _ENDS_LIVE_ATTEMPT
+
+
+def _free_receipt(
+    refused: Refused, local_copy: LocalCopy, next_attempt: NextAttempt
+) -> GuestReceipt:
+    """For a refusal with no envelope state to show in its place."""
+    cause = _revocation_cause(refused)
+    if cause is None:
+        cause = "part_conflict" if refused.reason == "part_conflict" else "waiting_host"
+    return receipt_for(cause, local_copy, next_attempt)
+
+
 def guest_receipt(
     state: InboxState,
     *,
@@ -268,6 +283,8 @@ def guest_receipt(
     next_attempt: NextAttempt,
 ) -> GuestReceipt:
     if isinstance(state, Uploading):
+        if isinstance(next_attempt, Refused) and _ends(next_attempt):
+            return _free_receipt(next_attempt, local_copy, next_attempt)
         live: ReceiptCause = "unreachable" if isinstance(next_attempt, Unreachable) else "uploading"
         return receipt_for(live, local_copy, next_attempt, staged_bytes(state))
     if isinstance(state, Saved):
@@ -290,30 +307,26 @@ def refusal_receipt(
 ) -> GuestReceipt:
     if isinstance(answer, Unreachable) and isinstance(next_attempt, IntentGrant):
         next_attempt = answer
-    own = None
-    if state is not None:
-        own = guest_receipt(
-            state,
-            link_secret=link_secret,
-            envelope_id=envelope_id,
-            file_sha256=file_sha256,
-            local_copy=local_copy,
-            next_attempt=next_attempt,
-        )
-    if isinstance(answer, Unreachable):
-        if own is None:
+    # Short of past Uploading, an answer that ends the upload beats the rest.
+    if state is None or isinstance(state, Uploading):
+        for ending in (answer, next_attempt):
+            if isinstance(ending, Refused) and _ends(ending):
+                return _free_receipt(ending, local_copy, next_attempt)
+    if state is None:
+        if isinstance(answer, Unreachable):
             return receipt_for("unreachable", local_copy, answer)
-        if isinstance(state, Uploading):
-            return receipt_for("unreachable", local_copy, answer, own.bytes_staged)
+        return _free_receipt(answer, local_copy, next_attempt)
+    own = guest_receipt(
+        state,
+        link_secret=link_secret,
+        envelope_id=envelope_id,
+        file_sha256=file_sha256,
+        local_copy=local_copy,
+        next_attempt=next_attempt,
+    )
+    if not isinstance(state, Uploading):
         return own
-    if own is not None:
-        if not isinstance(state, Uploading):
-            return own
-        revoked = isinstance(next_attempt, Refused) and _revocation_cause(next_attempt)
-        if answer.reason not in _ENDS_LIVE_ATTEMPT and not revoked:
-            live: ReceiptCause = "retrying" if answer.reason in _TEMPORARY else "paused"
-            return receipt_for(live, local_copy, answer, own.bytes_staged)
-    cause = _revocation_cause(answer)
-    if cause is None:
-        cause = "part_conflict" if answer.reason == "part_conflict" else "waiting_host"
-    return receipt_for(cause, local_copy, next_attempt)
+    live: ReceiptCause = "unreachable"
+    if isinstance(answer, Refused):
+        live = "retrying" if answer.reason in _TEMPORARY else "paused"
+    return receipt_for(live, local_copy, answer, own.bytes_staged)
