@@ -50,6 +50,7 @@ GUI_PATTERNS = [
     "tests/fixtures/video_plan/**",
     "tests/fixtures/video_program_payloads.json",
     "tests/fixtures/edit_head/**",
+    "tests/fixtures/record_names/**",
     "tests/fixtures/bootstrap_status/**",
     "tests/fixtures/feed/**",
     "tests/fixtures/person_names.json",
