@@ -347,6 +347,11 @@ class DiagnosticsMixin:
         names = self._listed_names("-filters")
         return names is not None and name in names
 
+    def draws_text(self: FFmpegSelf) -> bool:
+        """Whether this ffmpeg has libass, which writes captions and name titles into a video."""
+        names = self._listed_names("-filters")
+        return names is None or "ass" in names
+
     def annotate_time_marks(
         self: FFmpegSelf,
         png_path: Path,

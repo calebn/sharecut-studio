@@ -391,6 +391,7 @@ def _video_encoder_info(probe: VideoEncoderProbe) -> VideoEncoderProbeInfo:
         ],
         "ffmpeg_sha256": probe.ffmpeg_sha256,
         "cached": probe.cached,
+        "draws_text": probe.draws_text,
         "summary": probe.summary(),
     }
 

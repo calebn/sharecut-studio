@@ -113,14 +113,17 @@ export function VideoExportPanelView({
     readiness?.status === "blocked"
       ? (blockers[0] ?? "Export readiness is blocked.")
       : undefined;
+  // The text of the episode doesn't have to be in a clip, so the host checks each clip.
+  const clipBlockedReason = readiness?.text_blocker
+    ? blockers.find((blocker) => blocker !== readiness.text_blocker)
+    : readinessBlockedReason;
   const exportRenderDisabledReason = model.busy
     ? BUSY_REASON
     : readinessBlockedReason;
   const socialDisabledReason = model.busy
     ? BUSY_REASON
     : (model.socialRangeError ?? undefined);
-  const socialRenderDisabledReason =
-    socialDisabledReason ?? readinessBlockedReason;
+  const socialRenderDisabledReason = socialDisabledReason ?? clipBlockedReason;
 
   return (
     <section
@@ -463,7 +466,12 @@ function VideoExportPanelHost({
   const model = useVideoExport({
     enabled: true,
     projectPath,
-    outputsKey: JSON.stringify(project?.video?.outputs ?? null),
+    // Lower thirds, which readiness looks at, only show in the history.
+    readinessKey: JSON.stringify([
+      project?.video?.outputs ?? null,
+      project?.video?.captions.enabled ?? false,
+      project?.history?.edit_head_id ?? project?.history?.head_id ?? null,
+    ]),
   });
   if (!model.visible) {
     if (model.error) {

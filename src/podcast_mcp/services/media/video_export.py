@@ -84,6 +84,8 @@ class VideoExportReadinessResult(_DictResult):
     duration_sec: float
     fps: _vp.FrameRate
     camera_fps: _vp.FrameRate | None
+    #: The one of *blockers* about text in the episode. A clip can go without that text.
+    text_blocker: str | None = None
 
 
 @dataclass(frozen=True)
@@ -176,6 +178,33 @@ def _count_camera_issues(project: EpisodeProject, ws_root: Path) -> tuple[int, i
     return unsynced, missing
 
 
+def text_blocker(
+    project: EpisodeProject,
+    probe: _vt.VideoEncoderProbe,
+    *,
+    captions: str | None,
+    span: tuple[float, float],
+) -> str | None:
+    """Why this computer can't render *span* of the show, for the text in it, or ``None``.
+
+    *captions* names the switch to turn off when captions go into the video.
+    """
+    if probe.draws_text:
+        return None
+    titled = any(
+        ov.kind == "lower_third" and ov.start < span[1] and ov.end > span[0]
+        for ov in project.timeline.program.overlays
+    )
+    fixes = [f"turn off {captions}"] if captions is not None else []
+    fixes += ["remove the lower thirds in Video overlays"] if titled else []
+    if not fixes:
+        return None
+    return (
+        "The FFmpeg that ShareCut uses on this computer can't write text into a video. "
+        f"To export, {' and '.join(fixes)}."
+    )
+
+
 def check_video_export_readiness(
     ws: ProjectWorkspace,
     *,
@@ -212,6 +241,12 @@ def check_video_export_readiness(
     bl, st = r.blockers, r.status
     if not av.available and av.unavailable_reason and p.tier != "none":
         bl, st = (*bl, av.unavailable_reason), "blocked"
+    captions = "captions in Reframe" if project.timeline.program.captions.enabled else None
+    text = (
+        text_blocker(project, p, captions=captions, span=(0.0, dur)) if p.tier != "none" else None
+    )
+    if text is not None:
+        bl, st = (*bl, text), "blocked"
     warnings, fps, camera_fps = (
         r.warnings,
         _program_fps(project, preset),
@@ -229,6 +264,7 @@ def check_video_export_readiness(
         dur,
         fps,
         camera_fps,
+        text,
     )
     return VideoExportReadinessResult(*args, *tail)
 

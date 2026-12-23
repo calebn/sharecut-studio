@@ -6,7 +6,9 @@ import os
 import re
 import shutil
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +32,7 @@ from podcast_mcp.models import EpisodeProject, Overlay, TranscriptWord, load_pro
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import _video_render_captions as captions
 from podcast_mcp.services.media import (
+    check_video_export_readiness,
     draw_caption_picture,
     program_caption_timing,
     render_project_captions,
@@ -301,6 +304,67 @@ def test_a_caption_is_not_lifted_out_of_the_frame() -> None:
     # Lifted over the lower one it would meet the upper one, so it clears both.
     both = [KeepClear(0.0, 3.0, 700, 800), KeepClear(0.0, 3.0, 850, 970)]
     assert 1080 - raised_margins(cues, style, both)[0] < 700
+
+
+def test_an_ffmpeg_that_cannot_draw_text_is_refused_before_the_render(tmp_path: Path) -> None:
+    ws = _setup_video_ws(tmp_path / "ep", duration_sec=2.0)
+    probe = replace(_HW_PROBE, draws_text=False)
+    assert check_video_export_readiness(ws, probe=probe).status != "blocked"
+
+    ws.project.timeline.program.captions.enabled = True
+    save_project(ws.project, ws.path)
+    ready = check_video_export_readiness(ws, probe=probe)
+    assert ready.status == "blocked"
+    assert ready.blockers[-1].endswith("To export, turn off captions in Reframe.")
+    assert ready.text_blocker == ready.blockers[-1]
+    calls: list[str] = []
+    service = {"probe": probe, "runner": _script_reader(calls), "ffmpeg_bin": "ffmpeg"}
+    with pytest.raises(CodedValueError) as episode:
+        video_render.render_project_video(ws, **service)
+    assert episode.value.code == "no_text_drawing"
+    # A clip has its own switch.
+    clip = {"clip_id": "c", "start_sec": 0.0, "end_sec": 1.0}
+    video_render.render_project_social_clip(ws, **clip, **service)
+    burn = video_render.SocialClipRenderOptions(burn_captions=True)
+    with pytest.raises(CodedValueError) as social:
+        video_render.render_project_social_clip(ws, **clip, options=burn, **service)
+    assert social.value.code == "no_text_drawing"
+    assert "turn off Burn captions" in str(social.value)
+
+    # A name title counts where it shows.
+    title = Overlay(id="title", kind="lower_third", start=1.5, end=1.9, ref="t1")
+    ws.project.timeline.program.overlays = [title]
+    save_project(ws.project, ws.path)
+    video_render.render_project_social_clip(ws, **clip, **service)
+    with pytest.raises(CodedValueError, match="remove the lower thirds"):
+        video_render.render_project_social_clip(ws, **{**clip, "end_sec": 1.7}, **service)
+    assert calls == []
+
+
+def test_a_title_that_mixing_brings_into_a_clip_is_refused_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _setup_video_ws(tmp_path / "ep", duration_sec=2.0)
+
+    @contextmanager
+    def _mixed(held: ProjectWorkspace, *_args: object, **_kwargs: object) -> Iterator[None]:
+        title = Overlay(id="title", kind="lower_third", start=0.2, end=0.8, ref="t1")
+        held.project.timeline.program.overlays = [title]
+        yield None
+
+    monkeypatch.setattr(video_render, "held_master", _mixed)
+    calls: list[str] = []
+    with pytest.raises(CodedValueError, match="remove the lower thirds"):
+        video_render.render_project_social_clip(
+            ws,
+            clip_id="c",
+            start_sec=0.0,
+            end_sec=1.0,
+            probe=replace(_HW_PROBE, draws_text=False),
+            runner=_script_reader(calls),
+            ffmpeg_bin="ffmpeg",
+        )
+    assert calls == []
 
 
 def test_a_fallback_encoder_keeps_the_captions(tmp_path: Path) -> None:

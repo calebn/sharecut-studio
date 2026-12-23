@@ -67,6 +67,7 @@ from podcast_mcp.services.media.video_export import (
     check_video_export_readiness,
     plan_project_social_clip,
     plan_project_video_export,
+    text_blocker,
 )
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
@@ -174,6 +175,18 @@ class _ClipRender:
     plan: Callable[[Path | str | None], SocialVideoClipPlanResult]
 
 
+def _refuse_undrawn_clip_text(
+    ws: ProjectWorkspace,
+    probe: VideoEncoderProbe,
+    opts: SocialClipRenderOptions,
+    span: tuple[float, float],
+) -> None:
+    captions = "Burn captions" if opts.burn_captions else None
+    blocker = text_blocker(ws.project, probe, captions=captions, span=span)
+    if blocker is not None:
+        raise _err(blocker, "no_text_drawing")
+
+
 class VideoRenderService:
     """Lazy-FFmpeg video render service orchestrating chunk cache, captions, and master mux."""
 
@@ -255,6 +268,8 @@ class VideoRenderService:
             raise _err("Source video media file is missing on disk.", "missing_media")
         if readiness.unsynced_cameras > 0:
             raise _err("Active program camera angle is not yet time-synced.")
+        if readiness.text_blocker is not None:
+            raise _err(readiness.text_blocker, "no_text_drawing")
 
     def _entry_slices_and_key(
         self,
@@ -505,6 +520,7 @@ class VideoRenderService:
         )
         if not covered and all(span.camera_id is None for span in shown):
             raise _err("No synced camera recorded this part of the episode.", "missing_media")
+        _refuse_undrawn_clip_text(ws, self._probe(), opts, (start_sec, end_sec))
         check_master(ws, opts.master_audio_path, required=opts.require_master_audio)
         return _ClipRender(opts, tpl, plan)
 
@@ -534,6 +550,8 @@ class VideoRenderService:
                 cancel_check=cancel_cb,
             ) as master_audio,
         ):
+            # Mixing adopts an edit saved meanwhile, so check that one too.
+            _refuse_undrawn_clip_text(ws, self._probe(), opts, (start_sec, end_sec))
             clip = (opts, choice.template, choice.plan(master_audio))
             return self._render_clip(ws, clip, master_audio, progress, cancel_cb)
 

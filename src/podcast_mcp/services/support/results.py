@@ -40,6 +40,7 @@ class VideoEncoderProbeInfo(TypedDict):
     failed_candidates: list[VideoEncoderFailureInfo]
     ffmpeg_sha256: str
     cached: bool
+    draws_text: bool
     summary: str
 
 
