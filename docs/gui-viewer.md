@@ -651,21 +651,21 @@ A group's **Cut all N** hides the group at once, so the host owns the running st
 
 **Settings** > **Storage** (the first row, host with an episode open) and the `storage.open` command open the Storage sheet (`gui/web/src/projectStorage/`): a side sheet on desktop and tablet, a full-height bottom sheet on the phone. Guests, record links and Home render nothing and send no request.
 
-- **Where originals are kept:** **On this computer** or **On this computer and in your bucket**. Switching back is refused while originals are only in the bucket; copies already there stay there.
-- **Copies:** what is copied and what is left, **Copy now**, **Check copies** (verifies without uploading) and **Stop**. A copy runs in its own job slot (`storage_sync`), beside a render or a video export. A record room with a take under way stops it. Closing the sheet leaves a progress toast that follows that job.
-- **Space on this computer:** shown only when originals are missing from disk, with **Get originals back**.
-- **Your buckets:** **Connect a bucket**, **Check connection**, **Replace key** and **Remove**. Connecting writes, reads and deletes a test object before anything is saved.
+- **Where originals are kept:** **On this computer** or **On this computer and in your bucket**. Switching back is refused while originals are only in the bucket; copies already there stay there. An episode whose bucket is not connected lists the buckets that are. A browser that cannot manage keys cannot pick the bucket choice while there is no bucket.
+- **Copies:** what is copied and what is left, **Copy now**, **Check copies** (verifies without uploading) and **Stop**. A copy runs in its own job slot (`storage_sync`), beside a render or a video export. A record room in use (a take or its countdown, or anyone besides the host in it) refuses a copy and stops a running one; a link nobody has opened does not. One copy runs at a time on the computer, and another episode's copy is named. Closing the sheet leaves a progress toast that follows that job.
+- **Space on this computer:** shown when originals are only in the bucket, with **Get originals back**, and afterwards to say how it ended. It is disabled while the bucket cannot be used here.
+- **Your buckets:** **Connect a bucket**, **Check connection**, **Replace key** and **Remove**. Connecting writes, reads and deletes a test object before anything is saved. The Region field follows an AWS S3 or Backblaze B2 endpoint and is otherwise `auto`. **Remove** waits for a running storage job, and for this episode's originals that are only in that bucket.
 
 The key is typed into the form, sent once, and never returned, logged or kept in browser storage. Saving, replacing and removing a bucket work only from a browser on the computer that runs ShareCut (403 `storage_keys_local_only` otherwise). Error lines are picked by code (`projectStorage/storageCopy.ts`), never the service's message.
 
 | Endpoint | Purpose |
 |----------|---------|
-| `GET /api/project/storage?path=` | Mode, per-state file counts and bytes, free disk space, buckets (without keys) and the running storage job |
+| `GET /api/project/storage?path=` | Mode, per-state file counts and bytes, free disk space, buckets (without keys) the running storage job, and `other_copy`, the other episode whose copy is running |
 | `POST /api/project/storage/mode` | `{path, mode: local \| hybrid, byo_profile}`; 409 `storage_job_running` while a storage job is live |
-| `POST /api/project/storage/copy` | `{path, verify_only}`; 202 with the `storage_sync` job id |
+| `POST /api/project/storage/copy` | `{path, verify_only}`; 202 with the `storage_sync` job id; 409 `storage_recording_open` or `storage_copy_elsewhere` |
 | `POST /api/project/storage/fetch` | `{path}`; 202 with the `storage_restore` job id that brings every original back; 409 `job_running` |
 | `POST /api/storage/buckets` | Connect a bucket or replace its key. Loopback peers only, `no-store` |
-| `DELETE /api/storage/buckets/{name}` | Remove one; refused while an episode's originals are only there, naming the episodes. Loopback peers only |
+| `DELETE /api/storage/buckets/{name}?path=` | Remove one; refused while a storage job runs or while originals (freed in any episode, or missing from the open one) are only there, naming the episodes. Loopback peers only |
 | `POST /api/storage/buckets/{name}/check` | `{reachable}` |
 
 All are host-only (`require_host`).
