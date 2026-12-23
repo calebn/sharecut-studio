@@ -6,6 +6,9 @@ import { MIX_MISSING_LABEL } from "./staleRender";
  * a second pill (#1113).
  */
 export const NO_PREVIEW_ERROR = MIX_MISSING_LABEL;
+/** An edit is saved, and the host still makes its sound. Nothing failed. */
+export const WAITING_FOR_SNAPSHOT =
+  "Audio is waiting for a matching project snapshot.";
 export const RECONNECT_FOR_SAVED_AUDIO = "Reconnect for audio";
 export const SHARED_AUDIO_UNAVAILABLE =
   "Shared audio unavailable. Ask the host to check the link.";
@@ -42,6 +45,19 @@ export function noPreviewReason(mayRefresh: boolean): string {
   return mayRefresh
     ? "Full mix is silent until you refresh the mix."
     : "Full mix is silent until the host refreshes the mix.";
+}
+
+const WHOLE_MESSAGES: ReadonlySet<string> = new Set([
+  RELEASED_AUDIO_PRESS_PLAY,
+  RELEASED_AUDIO_ASK_HOST,
+  AUDIO_ENGINE_UNSUPPORTED,
+  AUDIO_ENGINE_LOAD_FAILED,
+  AUDIO_ENGINE_STOPPED,
+]);
+
+/** The error in a sentence, where there is room for one. */
+export function audioErrorSentence(message: string): string {
+  return WHOLE_MESSAGES.has(message) ? message : `${audioErrorLabel(message)}.`;
 }
 
 /**

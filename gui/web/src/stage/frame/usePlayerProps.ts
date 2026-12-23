@@ -74,6 +74,7 @@ import {
 import { TAB_LABELS } from "./tabLabels";
 import { FRAME_ALERT_PRIORITY, useFrameAlert } from "./useFrameAlert";
 import { usePlayerChapters } from "./usePlayerChapters";
+import { useSaidAudioError } from "./useSaidAudioError";
 import { useSeekFraction } from "./useSeekFraction";
 
 const NONE: never[] = [];
@@ -116,6 +117,7 @@ export function usePlayerProps(
     playbackRate,
     chosenPlaybackRate,
     shellBreakpoint,
+    handheldLandscape,
     reviewPeaks,
     loadFailed,
     soloTracks,
@@ -145,6 +147,7 @@ export function usePlayerProps(
     playbackRate: s.playbackRate,
     chosenPlaybackRate: s.chosenPlaybackRate,
     shellBreakpoint: s.shellBreakpoint,
+    handheldLandscape: s.handheldLandscape,
     reviewPeaks: s.reviewPeaks,
     loadFailed: s.listenLoadFailed,
     soloTracks: s.soloTracks,
@@ -229,6 +232,11 @@ export function usePlayerProps(
   );
   const hasAudioError =
     audioError !== null && audioError !== NO_PREVIEW_ERROR && !frameRecovery;
+  useSaidAudioError(
+    hasAudioError ? audioError : null,
+    // It has room for the icon only, and touch shows no tooltip.
+    form !== "expanded" && (shellBreakpoint === "phone" || handheldLandscape),
+  );
   const [, setRebuildTick] = useState(0);
   const guestOffline =
     guest &&
