@@ -256,7 +256,7 @@ def test_map_in_order_a_raising_callback_cancels_queued_tasks_and_leaks_no_threa
 
     # The blocked workers are let go after the raise; a cancelled task must then never start.
     releaser = threading.Timer(0.3, release.set)
-    before = threading.active_count()
+    before = set(threading.enumerate())
     releaser.start()
     with pytest.raises(error):
         map_in_order(list(range(200)), work, max_workers=workers, on_result=on_result)
@@ -264,7 +264,7 @@ def test_map_in_order_a_raising_callback_cancels_queued_tasks_and_leaks_no_threa
     # Item 0 raised the error and the `workers` running tasks finished; items 4 and 5 were
     # queued (2x workers are in flight at the raise) and were cancelled before they started.
     assert sorted(started) == [0, 1, 2, 3]
-    assert threading.active_count() == before
+    assert not set(threading.enumerate()) - before
 
 
 def test_map_in_order_workers_keep_the_callers_niceness_and_batch_scope():
