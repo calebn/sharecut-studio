@@ -101,7 +101,9 @@ describe("ReframeCaptionPicture", () => {
     const { rerender } = render(picture(0));
     await screen.findByRole("img", { name: "Hello there" });
     rerender(picture(0, { ...DRAFT, styleId: "bold" }));
+    // The picture of before stands in under the new words until the next one is asked for.
     await screen.findByRole("img", { name: "HELLO" });
+    await waitFor(() => expect(drawCaptionPicture).toHaveBeenCalledTimes(2));
     expect(
       vi
         .mocked(drawCaptionPicture)
