@@ -96,7 +96,7 @@ def storage_sync_tool(project_path: str, verify_only: bool = False) -> CallToolR
     is ``missing_local``: it stays stored and is not a failure; bring it back with
     ``storage_restore_tool``. A failed file keeps its ``error`` code; run again to retry.
     Errors: ``storage_sync_local``, ``storage_hosted_unavailable``, ``storage_sync_running``
-    (another sync of this project is running), ``project_not_found``.
+    (a sync or release of this project is running), ``project_not_found``.
     """
     wire = sync_project(project_path, verify_only=verify_only).wire()
     return _outcome(wire, wire["failed"])
