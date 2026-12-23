@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { createRelocatedE2eProject } from "./liveProject";
+import { setWordConfidence } from "./projectWords";
 import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
 import { goToStage, openPanel, openProject } from "./stageNav";
@@ -333,10 +334,7 @@ test("Find from Review on a sideways phone opens in Script focus", async ({
 function unsureWordProject(prefix: string) {
   const copy = createRelocatedE2eProject(prefix);
   const data = JSON.parse(fs.readFileSync(copy.projectPath, "utf8"));
-  const track = data.transcripts.per_track.find(
-    (t: { track_id: string }) => t.track_id === "reference",
-  );
-  track.words[20].confidence = 0.4;
+  setWordConfidence(data, copy.workspaceDir, "reference", [20], 0.4);
   fs.writeFileSync(copy.projectPath, JSON.stringify(data));
   return copy;
 }
