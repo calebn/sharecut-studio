@@ -133,8 +133,9 @@ def storage_release_tool(
     nothing. The project record (``storage.remote.released``) is saved before the one verified
     file is deleted. Proxies and waveforms stay. Not an undo step; undo never drops the record.
     A render (play, bounce, export) fetches freed originals back from the bucket first;
-    other tools refuse with ``source_released``, and ``storage_restore_tool`` fetches them
-    all. Refused with ``storage_release_restoring`` while a restore is running. Returns
+    other tools do not download and may fail or skip a freed source, and
+    ``storage_restore_tool`` fetches them all. With ``apply=true`` it is refused with
+    ``storage_release_restoring`` while a restore is running. Returns
     ``{profile, apply, would_release, released, already_released, skipped_reference, skipped_video, local_missing, not_synced,
     local_changed, missing_remote, checksum_mismatch, failed, failures, bytes_freed,
     bytes_to_free, warnings, items}``; each item is ``{path, status, key, bytes, error}``. The
