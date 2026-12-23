@@ -16,6 +16,7 @@ from tests.video_master_fixtures import trust_planted_master
 from podcast_mcp.engines import video_export_orchestrator as _vo
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.ffmpeg.video_args import OverlayCrop
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.models import (
@@ -2261,14 +2262,14 @@ def test_video_render_overlay_resolution_gating_and_cache_invalidation(
     assert win_ov[1].overlay_input.overlay.end_sec == pytest.approx(1.5)
     assert win_ov[1].overlay_input.overlay.content.source_start_sec == pytest.approx(0.0)
 
-    # 3. Render video wires -loop 1 still & MediaSeek broll, hits cache cleanly, invalidates on edits
+    # 3. Render video wires still & MediaSeek broll, hits cache cleanly, invalidates on edits
     calls: list[list[str]] = []
     r1 = svc.render_project_video(
         ws, probe=_HW_PROBE, runner=_fake_runner(calls), ffmpeg_bin="ffmpeg"
     )
     assert r1.chunks_rendered == 1 and r1.cache_hits == 0 and len(calls) == 2
     assert str(broll_file.resolve()) in calls[0]
-    assert "-loop" in calls[0] and str(still_file.resolve()) in calls[0]
+    assert str(still_file.resolve()) in calls[0]
 
     r2 = svc.render_project_video(
         ws, probe=_HW_PROBE, runner=_fake_runner(calls), ffmpeg_bin="ffmpeg"
@@ -2292,7 +2293,8 @@ def test_video_render_overlay_resolution_gating_and_cache_invalidation(
     )
     assert r4.chunks_rendered == 1 and r4.cache_hits == 0 and len(calls) == 7
     ov_fc = calls[5][calls[5].index("-filter_complex") + 1]
-    assert "crop=1200:676:0:202,scale=1920:1080:flags=lanczos[ov1]" in ov_fc
+    zoomed = OverlayCrop("16:9", 0.3, 0.5, 1.6).ffmpeg_filter()
+    assert f"{zoomed},scale=1920:1080:flags=lanczos[ov1]" in ov_fc
 
     # Social clip render also includes active overlays cleanly with 9:16 aspect-cover crop
     clip_calls: list[list[str]] = []
@@ -2310,7 +2312,7 @@ def test_video_render_overlay_resolution_gating_and_cache_invalidation(
     assert str(broll_file.resolve()) in clip_calls[0]
     assert str(still_file.resolve()) in clip_calls[0]
     assert (
-        "crop=608:1080:656:0,scale=1080:1920:flags=lanczos[ov1]"
+        f"{OverlayCrop('9:16').ffmpeg_filter()},scale=1080:1920:flags=lanczos[ov1]"
         in clip_calls[0][clip_calls[0].index("-filter_complex") + 1]
     )
 
@@ -3223,79 +3225,13 @@ def test_real_ffmpeg_lower_third_ass_render(tmp_path: Path) -> None:
     assert res.bytes_written > 0 and res.chunks_rendered == 1
 
 
-def _webp_vp8(
-    w: int, h: int, *, keyframe: bool = True, start_code: bytes = b"\x9d\x01\x2a"
-) -> bytes:
-    tag = (0 if keyframe else 1).to_bytes(3, "little")
-    payload = tag + start_code + struct.pack("<HH", w & 0x3FFF, h & 0x3FFF)
-    return (
-        b"RIFF"
-        + struct.pack("<I", 12 + len(payload))
-        + b"WEBP"
-        + b"VP8 "
-        + struct.pack("<I", len(payload))
-        + payload
-    )
+def _webp_vp8(w: int, h: int) -> bytes:
+    payload = b"\x00\x00\x00\x9d\x01\x2a" + struct.pack("<HH", w, h)
+    size = struct.pack("<I", 12 + len(payload))
+    return b"RIFF" + size + b"WEBPVP8 " + struct.pack("<I", len(payload)) + payload
 
 
-def _webp_vp8l(w: int, h: int, *, sig: int = 0x2F) -> bytes:
-    bits = ((w - 1) & 0x3FFF) | (((h - 1) & 0x3FFF) << 14)
-    payload = bytes([sig]) + struct.pack("<I", bits)
-    return (
-        b"RIFF"
-        + struct.pack("<I", 12 + len(payload))
-        + b"WEBP"
-        + b"VP8L"
-        + struct.pack("<I", len(payload))
-        + payload
-    )
-
-
-def _webp_vp8x(w: int, h: int) -> bytes:
-    payload = b"\x10\x00\x00\x00" + (w - 1).to_bytes(3, "little") + (h - 1).to_bytes(3, "little")
-    return (
-        b"RIFF"
-        + struct.pack("<I", 12 + len(payload))
-        + b"WEBP"
-        + b"VP8X"
-        + struct.pack("<I", len(payload))
-        + payload
-    )
-
-
-def test_webp_header_probing_and_cross_aspect_still_crop(tmp_path: Path) -> None:
-    vp8_p = tmp_path / "lossy.webp"
-    vp8l_p = tmp_path / "lossless.webp"
-    vp8x_p = tmp_path / "extended.webp"
-    vp8_p.write_bytes(_webp_vp8(1920, 1080))
-    vp8l_p.write_bytes(_webp_vp8l(1280, 720))
-    vp8x_p.write_bytes(_webp_vp8x(3840, 2160))
-
-    assert vov._probe_image_dimensions(vp8_p) == (1920, 1080)
-    assert vov._probe_image_dimensions(vp8l_p) == (1280, 720)
-    assert vov._probe_image_dimensions(vp8x_p) == (3840, 2160)
-
-    bad_headers = [
-        b"RIFF\x10\x00\x00\x00WEBPVP8 ",
-        _webp_vp8(1920, 1080)[:24],
-        _webp_vp8(1920, 1080, keyframe=False),
-        _webp_vp8(1920, 1080, start_code=b"\x00\x01\x2a"),
-        _webp_vp8(0, 1080),
-        _webp_vp8(1920, 0),
-        _webp_vp8l(1280, 720, sig=0x2E),
-        b"RIFF"
-        + struct.pack("<I", 8)
-        + b"WEBP"
-        + b"VP8L"
-        + struct.pack("<I", 5)
-        + b"\x2f\x00\x00\x00\x00",
-        b"RIFF" + struct.pack("<I", 12) + b"WEBP" + b"ANIM" + struct.pack("<I", 2) + b"\x00\x00",
-    ]
-    for i, blob in enumerate(bad_headers):
-        bad_p = tmp_path / f"bad_{i}.webp"
-        bad_p.write_bytes(blob)
-        assert vov._probe_image_dimensions(bad_p) is None, i
-
+def test_a_still_is_cropped_to_the_shape_of_the_video(tmp_path: Path) -> None:
     ws_dir = tmp_path / "ep_webp_overlay"
     ws = _setup_video_ws(ws_dir, duration_sec=2.0, with_video_file=False, with_master_audio=False)
     ov_dir = ws_dir / "overlays"
@@ -3324,10 +3260,10 @@ def test_webp_header_probing_and_cross_aspect_still_crop(tmp_path: Path) -> None
         ws, ws_dir, preset=preset_vert, availability=avail, window=(0.0, 2.0)
     )
     assert len(resolved) == 2
-    crop_cover = resolved[0].overlay_input.crop
-    crop_zoom = resolved[1].overlay_input.crop
-    assert crop_cover is not None and crop_cover.width == 608 and crop_cover.height == 1080
-    assert crop_zoom is not None and crop_zoom.width == 404 and crop_zoom.height == 720
+    assert [r.overlay_input.crop for r in resolved] == [
+        OverlayCrop("9:16"),
+        OverlayCrop("9:16", 0.5, 0.5, 1.5),
+    ]
 
 
 def test_composite_tile_framing_default_shot_framing_cache_and_rotated_dims(

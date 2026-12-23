@@ -65,7 +65,7 @@ from podcast_mcp.engines.video_proxy_plan import (
     SpriteSheetPlan,
     compute_proxy_dimensions,
 )
-from podcast_mcp.engines.video_reframe import PixelCrop
+from podcast_mcp.engines.video_reframe import ASPECT_RATIO_VALUES, AspectRatio, PixelCrop
 
 
 def build_proxy_transcode_args(
@@ -188,7 +188,7 @@ def build_image_picture_args(
     image_path: str | Path,
     output_path: str | Path,
     *,
-    crop: PixelCrop | None,
+    crop: OverlayCrop | None,
     width: int,
     height: int,
     ffmpeg_bin: str = "ffmpeg",
@@ -209,7 +209,7 @@ def _png_args(
     return (bin_cmd, *_COMMON_HEAD, "-loglevel", "error", *source, "-vf", vf, *output)
 
 
-def _overlay_fit(crop: PixelCrop | None, width: int, height: int) -> str:
+def _overlay_fit(crop: OverlayCrop | None, width: int, height: int) -> str:
     crop_step = f"{crop.ffmpeg_filter()}," if crop is not None else ""
     return f"{crop_step}scale={width}:{height}:flags=lanczos"
 
@@ -244,7 +244,7 @@ def build_clip_picture_args(
     output_path: str | Path,
     at_sec: float,
     *,
-    crop: PixelCrop | None,
+    crop: OverlayCrop | None,
     width: int,
     height: int,
     length_sec: float | None = None,
@@ -311,13 +311,35 @@ def build_full_res_still_args(
 
 
 @dataclass(frozen=True, slots=True)
+class OverlayCrop:
+    """The part of b-roll or a still to show, as large as *aspect* lets it be, then zoomed.
+
+    FFmpeg works it out from the picture it decoded. That can be turned upright by an Exif
+    note, so a size read from the file beforehand need not be the one it has.
+    """
+
+    aspect: AspectRatio
+    cx: float = 0.5
+    cy: float = 0.5
+    zoom: float = 1.0
+
+    def ffmpeg_filter(self) -> str:
+        """The ``crop`` filter, which itself keeps the box inside the picture."""
+        w, h = ASPECT_RATIO_VALUES[self.aspect]
+        return (
+            f"crop=w=min(iw\\,ih*{w}/{h})/{self.zoom:.6f}:h=min(ih\\,iw*{h}/{w})/{self.zoom:.6f}"
+            f":x=iw*{self.cx:.6f}-ow/2:y=ih*{self.cy:.6f}-oh/2"
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class ChunkOverlayInput:
     """Validated media overlay input (``broll`` / ``still``) for chunk compositing."""
 
     overlay: VideoOverlay
     media_path: str | Path
     rect: OverlayRect
-    crop: PixelCrop | None = None
+    crop: OverlayCrop | None = None
     #: How long b-roll's clip is, where the project knows it.
     media_length_sec: float | None = None
 
@@ -330,8 +352,8 @@ class ChunkOverlayInput:
             raise _invalid("ChunkOverlayInput supports broll or still MediaOverlayContent only")
         if not isinstance(self.rect, OverlayRect):
             raise _invalid("rect must be an OverlayRect")
-        if self.crop is not None and not isinstance(self.crop, PixelCrop):
-            raise _invalid("crop must be a PixelCrop or None")
+        if self.crop is not None and not isinstance(self.crop, OverlayCrop):
+            raise _invalid("crop must be an OverlayCrop or None")
         object.__setattr__(self, "media_path", validate_cli_path(self.media_path, "media_path"))
 
 
@@ -451,10 +473,9 @@ def _append_overlays_and_ass(
             input_args.extend(clip_args)
             ov_trim = f"{steps}setpts=PTS+{first},"
         else:
-            input_args.extend(
-                ["-loop", "1", "-t", f"{chunk.duration_sec:.6f}", "-i", str(item.media_path)]
-            )
-            ov_trim = ""
+            # One picture is enough: `overlay` goes on with the last frame it got.
+            input_args.extend(["-i", str(item.media_path)])
+            ov_trim = "trim=end_frame=1,"
         ov_lbl, next_lbl = f"ov{idx}", f"vc{idx}"
         fit = _overlay_fit(item.crop, item.rect.width, item.rect.height)
         chains.append(f"[{idx}:v]{ov_trim}{fit}[{ov_lbl}]")
@@ -743,6 +764,7 @@ __all__ = [
     "ChunkOverlayInput",
     "ChunkRenderOptions",
     "ChunkSourceMode",
+    "OverlayCrop",
     "build_chunk_render_args",
     "build_concat_video_args",
     "build_full_res_still_args",
