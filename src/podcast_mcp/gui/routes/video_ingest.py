@@ -3,39 +3,34 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
-from typing import Literal, TypeVar
+from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
-from podcast_mcp.gui.host_file_dialog import pick_files, pick_folder
-from podcast_mcp.gui.response_schemas_host import (
-    ProjectPickCancelledResponse,
-    ProjectPickUnavailableResponse,
-)
 from podcast_mcp.gui.response_schemas_media import ExportJobStartedResponse
-from podcast_mcp.gui.routes.deps import (
-    coded_exception_error,
-    coded_http_error,
-    host_pick,
-    is_loopback_peer,
-    resolve_project,
+from podcast_mcp.gui.routes._video_ingest_common import (
+    active_project_path,
+    answered,
+    job_started,
+    require_project,
+    require_video_enabled,
+    resolve_input_path,
+    resolve_input_paths,
+    video_error,
 )
 from podcast_mcp.models import Camera, CameraMedia, EpisodeProject, SourceRecording, load_project
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.jobs import Job, JobManager, JobSlotBusyError
+from podcast_mcp.services.jobs import JobManager
 from podcast_mcp.services.media import (
-    CAMERA_FILE_TYPES,
     SyncEvidence,
     VideoImportOptions,
     camera_file_name,
     collect_media,
     import_video_camera,
     plan_camera_import,
-    plan_vendor_video_folder,
     relink_camera_media,
     remove_camera,
     sync_camera_to_track,
@@ -43,15 +38,10 @@ from podcast_mcp.services.media import (
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.video_gate import video_enabled
-from podcast_mcp.util.workspace_paths import resolve_within
 
 router = APIRouter()
-_T = TypeVar("_T")
 
-_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
-_CONFLICT_CODES = frozenset({"no_video", "relink_ambiguous", "insufficient_disk_space"})
-_NOT_FOUND_CODES = frozenset({"relink_missing"})
 
 
 class _FromAttr(BaseModel):
@@ -257,89 +247,6 @@ class VideoCameraSyncResponse(BaseModel):
     results: list[VideoCameraSyncItemResponse]
 
 
-class VideoFolderDiscoveryRequest(_StrictInput):
-    folder_path: StrictStr = Field(..., min_length=1)
-
-
-class VideoPickRequest(_StrictInput):
-    what: Literal["files", "folder"]
-
-
-class VideoPickSelectedResponse(BaseModel):
-    """The files, or the one folder, as an import and a scan take them."""
-
-    paths: list[str]
-
-
-VideoPickResponse = (
-    VideoPickSelectedResponse | ProjectPickCancelledResponse | ProjectPickUnavailableResponse
-)
-
-
-class VideoChapterGroupResponse(_FromAttr):
-    group_key: str
-    camera_family: Literal["gopro", "chapter_suffix", "single"]
-    file_paths: list[str]
-
-
-class VideoFolderPersonResponse(_FromAttr):
-    speaker_label: str
-    audio_paths: list[str]
-    video_paths: list[str]
-    chapter_groups: list[VideoChapterGroupResponse]
-    suggested_track_id: str | None = None
-
-
-class VideoFolderDiscoveryResponse(_FromAttr):
-    vendor: Literal["riverside", "zoom", "squadcast", "zencastr", "unknown"]
-    folder: str
-    people: list[VideoFolderPersonResponse]
-    unmatched_paths: list[str]
-    scanned_files: int
-    truncated: bool = False
-
-
-def _require_video_enabled() -> None:
-    if not video_enabled():
-        raise coded_http_error(403, "Video editing is disabled", code="video_disabled")
-
-
-def _coded_error(exc: CodedValueError) -> HTTPException:
-    raw = str(exc)
-    detail = "Request failed" if mentions_host_path(raw) else raw
-    status = 404 if exc.code in _NOT_FOUND_CODES else 409 if exc.code in _CONFLICT_CODES else 400
-    return coded_http_error(status, detail, code=exc.code)
-
-
-def _call(fn: Callable[[], _T]) -> _T:
-    try:
-        return fn()
-    except CodedValueError as exc:
-        raise _coded_error(exc) from exc
-
-
-def _started(start: Callable[[], Job]) -> ExportJobStartedResponse:
-    try:
-        job = _call(start)
-    except JobSlotBusyError as exc:
-        raise coded_exception_error(409, exc, code="export_job_conflict") from exc
-    return ExportJobStartedResponse.model_validate({"job_id": job.id, "job": job.snapshot()})
-
-
-def _active_project_path(request: Request, path: str | None) -> Path | None:
-    if path is not None:
-        return resolve_project(path, request)
-    served = getattr(request.app.state, "served_project", None)
-    return resolve_project(str(served), request) if served is not None else None
-
-
-def _require_active_project_path(request: Request, path: str | None) -> Path:
-    project_path = _active_project_path(request, path)
-    if project_path is None:
-        raise coded_http_error(400, "No active project is open.", code="no_active_project")
-    return project_path
-
-
 def _scrub_display_path(raw: str, workspace: Path) -> str:
     if not raw:
         return ""
@@ -355,43 +262,6 @@ def _scrub_display_path(raw: str, workspace: Path) -> str:
     if ".." in posix.parts:
         return posix.name
     return posix.as_posix()
-
-
-def _resolve_input_path(raw: str, workspace: Path, *, field_name: str) -> Path:
-    if not raw.strip():
-        raise CodedValueError(
-            f"{field_name} entries must be non-empty paths.", code="invalid_arguments"
-        )
-    if _CONTROL_RE.search(raw):
-        raise CodedValueError(
-            f"{field_name} entries must not contain control characters.",
-            code="invalid_arguments",
-        )
-    raw_path = Path(raw)
-    expanded = raw_path.expanduser()
-    posix_parts = PurePosixPath(raw.replace("\\", "/")).parts
-    if ".." in raw_path.parts or ".." in expanded.parts or ".." in posix_parts:
-        raise CodedValueError(
-            f"{field_name} entries must not contain '..' segments.", code="invalid_arguments"
-        )
-    if not expanded.is_absolute():
-        candidate = workspace / expanded
-        if candidate.is_symlink():
-            raise CodedValueError(
-                f"{field_name} entries must not be symbolic links.", code="invalid_arguments"
-            )
-        try:
-            return resolve_within(workspace, raw)
-        except ValueError as exc:
-            raise CodedValueError(
-                f"{field_name} entries must stay inside the project workspace.",
-                code="invalid_arguments",
-            ) from exc
-    return expanded
-
-
-def _resolve_input_paths(raw_paths: list[str], workspace: Path, *, field_name: str) -> list[Path]:
-    return [_resolve_input_path(item, workspace, field_name=field_name) for item in raw_paths]
 
 
 def _base_options(request: Request) -> VideoImportOptions:
@@ -503,7 +373,7 @@ def _camera_view(project: EpisodeProject, camera: Camera, workspace: Path) -> Vi
 def _video_project(project_path: Path) -> EpisodeProject:
     project = load_project(project_path)
     if not project.timeline.cameras:
-        raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
+        raise video_error(CodedValueError("This project has no video.", code="no_video"))
     return project
 
 
@@ -541,7 +411,7 @@ def _sync_targets(
 def video_cameras_list(request: Request, path: str | None = Query(None)) -> VideoCamerasResponse:
     if not video_enabled():
         return VideoCamerasResponse(visible=False, cameras=[])
-    project_path = _active_project_path(request, path)
+    project_path = active_project_path(request, path)
     if project_path is None:
         return VideoCamerasResponse(visible=False, cameras=[])
     project = load_project(project_path)
@@ -560,15 +430,15 @@ def video_cameras_import(
     request: Request,
     path: str | None = Query(None),
 ) -> VideoCameraImportResponse:
-    _require_video_enabled()
-    project_path = _require_active_project_path(request, path)
+    require_video_enabled()
+    project_path = require_project(request, path)
     workspace = project_path.parent
-    resolved_paths = _call(
-        lambda: _resolve_input_paths(body.source_paths, workspace, field_name="source_paths")
+    resolved_paths = answered(
+        lambda: resolve_input_paths(body.source_paths, workspace, field_name="source_paths")
     )
     manual_offset = float(body.manual_offset_sec) if body.manual_offset_sec is not None else None
     typed = SyncEvidence(manual_offset_sec=manual_offset, lip_offset_ms=float(body.lip_offset_ms))
-    result = _call(
+    result = answered(
         lambda: import_video_camera(
             ProjectWorkspace.open(project_path),
             source_paths=resolved_paths,
@@ -603,14 +473,14 @@ def video_cameras_preflight(
     path: str | None = Query(None),
 ) -> VideoCameraPreflightResponse:
     """Files, sizes, storage and disk space of a camera import. Changes nothing."""
-    _require_video_enabled()
-    project_path = _require_active_project_path(request, path)
+    require_video_enabled()
+    project_path = require_project(request, path)
     workspace = project_path.parent
     found: list[Path] = []
     unusable: list[VideoPreflightFileResponse] = []
     for raw in body.source_paths:
         try:
-            found.append(_resolve_input_path(raw, workspace, field_name="source_paths"))
+            found.append(resolve_input_path(raw, workspace, field_name="source_paths"))
         except (CodedValueError, OSError, RuntimeError):  # RuntimeError: no such ~user
             unusable.append(
                 VideoPreflightFileResponse(
@@ -621,7 +491,7 @@ def video_cameras_preflight(
                     refusal="Enter the file's full path. Links and '..' don't work here.",
                 )
             )
-    plan = _call(
+    plan = answered(
         lambda: plan_camera_import(
             ProjectWorkspace.open(project_path),
             source_paths=found,
@@ -648,9 +518,9 @@ def video_camera_remove(
     path: str | None = Query(None),
 ) -> VideoCameraRemoveResponse:
     """Takes a camera or one of its files out of the project. Its files stay on disk."""
-    _require_video_enabled()
-    project_path = _require_active_project_path(request, path)
-    result = _call(
+    require_video_enabled()
+    project_path = require_project(request, path)
+    result = answered(
         lambda: remove_camera(
             ProjectWorkspace.open(project_path), camera_id=camera_id, media_id=body.media_id
         )
@@ -665,14 +535,14 @@ def video_camera_relink(
     request: Request,
     path: str | None = Query(None),
 ) -> VideoCameraRelinkResponse:
-    _require_video_enabled()
-    project_path = _require_active_project_path(request, path)
+    require_video_enabled()
+    project_path = require_project(request, path)
     _video_project(project_path)
     workspace = project_path.parent
-    roots = _call(
-        lambda: _resolve_input_paths(body.search_roots, workspace, field_name="search_roots")
+    roots = answered(
+        lambda: resolve_input_paths(body.search_roots, workspace, field_name="search_roots")
     )
-    result = _call(
+    result = answered(
         lambda: relink_camera_media(
             ProjectWorkspace.open(project_path),
             camera_id=camera_id,
@@ -697,13 +567,13 @@ def video_cameras_sync(
     path: str | None = Query(None),
 ) -> VideoCameraSyncResponse:
     """Put cameras at an offset that the host typed."""
-    _require_video_enabled()
-    project_path = _require_active_project_path(request, path)
+    require_video_enabled()
+    project_path = require_project(request, path)
     project = _video_project(project_path)
-    targets = _call(lambda: _sync_targets(project, body.camera_id, body.media_id))
+    targets = answered(lambda: _sync_targets(project, body.camera_id, body.media_id))
     if len({camera for camera, _media in targets}) < len(targets):
         # Its files started at different moments, so one offset is wrong for all but one.
-        raise _coded_error(
+        raise video_error(
             CodedValueError(
                 "An offset fits one file. Pick a file of the camera.", code="invalid_arguments"
             )
@@ -725,7 +595,7 @@ def video_cameras_sync(
             )
         return items
 
-    return VideoCameraSyncResponse(results=_call(_run_sync))
+    return VideoCameraSyncResponse(results=answered(_run_sync))
 
 
 @router.post("/api/video/cameras/sync/run", response_model=ExportJobStartedResponse)
@@ -733,56 +603,12 @@ def video_cameras_sync_run(
     body: VideoCameraSyncRunRequest, request: Request, path: str | None = Query(None)
 ) -> ExportJobStartedResponse:
     """Line cameras up with the sound they follow, by listening, as a job with a Cancel."""
-    _require_video_enabled()
-    project_path = _require_active_project_path(request, path)
+    require_video_enabled()
+    project_path = require_project(request, path)
     project = _video_project(project_path)
-    _call(lambda: _sync_targets(project, body.camera_id, body.media_id))
+    answered(lambda: _sync_targets(project, body.camera_id, body.media_id))
     jobs: JobManager = request.app.state.jobs
-    return _started(lambda: jobs.start_video_sync(project_path, body.model_dump()))
-
-
-@router.post("/api/video/cameras/discover-folder", response_model=VideoFolderDiscoveryResponse)
-def video_cameras_discover_folder(
-    body: VideoFolderDiscoveryRequest,
-    request: Request,
-    path: str | None = Query(None),
-) -> VideoFolderDiscoveryResponse:
-    _require_video_enabled()
-    project_path = _require_active_project_path(request, path)
-    result = _call(
-        lambda: plan_vendor_video_folder(
-            ProjectWorkspace.open(project_path),
-            body.folder_path,
-            anywhere=is_loopback_peer(request),
-        )
-    )
-    return VideoFolderDiscoveryResponse.model_validate(result)
-
-
-@router.post(
-    "/api/video/cameras/pick",
-    response_model=VideoPickResponse,
-    response_model_exclude_unset=True,
-)
-def video_cameras_pick(body: VideoPickRequest, request: Request) -> dict[str, object]:
-    """Ask for camera files, or a folder of them, in this computer's own dialog.
-
-    A browser never tells a page where a file is, and a camera file is too large to upload.
-    """
-    _require_video_enabled()
-    if body.what == "files":
-        return host_pick(
-            request,
-            lambda: pick_files(
-                "Choose camera files", kind="Video files", extensions=CAMERA_FILE_TYPES
-            ),
-            lambda result: {"paths": list(result.paths)},
-        )
-    return host_pick(
-        request,
-        lambda: pick_folder("Choose a folder of camera files"),
-        lambda result: {"paths": [result.path]},
-    )
+    return job_started(lambda: jobs.start_video_sync(project_path, body.model_dump()))
 
 
 @router.post("/api/video/cameras/collect", response_model=VideoCollectCountsResponse)
@@ -790,10 +616,10 @@ def video_cameras_collect(
     request: Request, path: str | None = Query(None)
 ) -> VideoCollectCountsResponse:
     """What Collect media would copy into the project; it changes nothing."""
-    _require_video_enabled()
-    project_path = _require_active_project_path(request, path)
+    require_video_enabled()
+    project_path = require_project(request, path)
     return VideoCollectCountsResponse.model_validate(
-        _call(lambda: collect_media(str(project_path)).counts())
+        answered(lambda: collect_media(str(project_path)).counts())
     )
 
 
@@ -802,10 +628,10 @@ def video_cameras_collect_run(
     body: VideoCollectRunRequest, request: Request, path: str | None = Query(None)
 ) -> ExportJobStartedResponse:
     """Collect media: copy files kept in place into the project, as a job with a Cancel."""
-    _require_video_enabled()
-    project_path = _require_active_project_path(request, path)
+    require_video_enabled()
+    project_path = require_project(request, path)
     jobs: JobManager = request.app.state.jobs
-    return _started(
+    return job_started(
         lambda: jobs.start_video_collect(
             project_path, expect_files=body.expect_files, expect_bytes=body.expect_bytes
         )

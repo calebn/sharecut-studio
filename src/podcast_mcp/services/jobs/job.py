@@ -258,6 +258,13 @@ KIND_META: dict[str, KindMeta] = {
     "video_sync": KindMeta(
         "Camera sync cancelled", "Sync cameras", frozenset({"video_sync"}), lands=True
     ),
+    # Lines the cameras up once they are in, so the bar starts again for that.
+    "video_import": KindMeta(
+        "Camera import cancelled",
+        "Import cameras",
+        frozenset({"video_import", "video_sync"}),
+        lands=True,
+    ),
     "debleed": KindMeta(
         "Bleed removal stopped", "Remove bleed", frozenset({"debleed"}), lands=True
     ),

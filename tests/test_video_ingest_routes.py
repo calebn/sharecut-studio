@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from podcast_mcp.engines.video_ingest_plan import VolumeCapabilities
 from podcast_mcp.gui.host_file_dialog import HostPickResult
+from podcast_mcp.gui.routes import video_folders
 from podcast_mcp.gui.routes import video_ingest as vi_routes
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, SourceRecording, Track, save_project
@@ -1007,8 +1008,10 @@ def test_picking_camera_files_and_a_folder_answers_paths_an_import_takes(
         asked.append(kwargs["extensions"])
         return HostPickResult(paths=("/shoot/A.MOV", "/shoot/B.MOV"))
 
-    monkeypatch.setattr(vi_routes, "pick_files", _files)
-    monkeypatch.setattr(vi_routes, "pick_folder", lambda _title: HostPickResult(path=str(export)))
+    monkeypatch.setattr(video_folders, "pick_files", _files)
+    monkeypatch.setattr(
+        video_folders, "pick_folder", lambda _title: HostPickResult(path=str(export))
+    )
     assert here.post(url, json={"what": "files"}).json() == {
         "paths": ["/shoot/A.MOV", "/shoot/B.MOV"]
     }

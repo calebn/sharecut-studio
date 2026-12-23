@@ -314,7 +314,9 @@ function isValidChapterGroup(item: unknown): boolean {
     typeof item.group_key === "string" &&
     typeof item.camera_family === "string" &&
     CAMERA_FAMILIES.has(item.camera_family) &&
-    isStringArray(item.file_paths)
+    isStringArray(item.file_paths) &&
+    Array.isArray(item.file_sizes) &&
+    item.file_sizes.every(isFiniteNum)
   );
 }
 
@@ -575,6 +577,88 @@ export async function startVideoSync(
     },
   );
   return parseStartedJob(await res.json(), "video_sync");
+}
+
+/** What came of the cameras of several people, and of lining them up. */
+export type CamerasImportResult = CameraSoundSyncResult & {
+  readonly imported: readonly string[];
+  /** Were in the show already. */
+  readonly present: readonly string[];
+  readonly refused: readonly {
+    readonly label: string;
+    readonly reason: string;
+  }[];
+  /** The cameras are in, and lining them up broke off. */
+  readonly sync_failed: boolean;
+};
+
+export function parseCamerasImport(body: unknown): CamerasImportResult {
+  if (
+    !isRecord(body) ||
+    !isStringArray(body.imported) ||
+    !isStringArray(body.present) ||
+    !Array.isArray(body.refused) ||
+    typeof body.sync_failed !== "boolean"
+  ) {
+    throw new Error("The camera import response was unreadable.");
+  }
+  const refused = body.refused.map((row: unknown) => {
+    if (
+      !isRecord(row) ||
+      typeof row.label !== "string" ||
+      typeof row.reason !== "string"
+    ) {
+      throw new Error("The camera import response was unreadable.");
+    }
+    return { label: row.label, reason: row.reason };
+  });
+  return {
+    ...parseCameraSoundSync(body),
+    imported: body.imported,
+    present: body.present,
+    refused,
+    sync_failed: body.sync_failed,
+  };
+}
+
+export type StartVideoImportOptions = {
+  readonly projectPath: string;
+  readonly cameras: readonly {
+    readonly sourcePaths: readonly string[];
+    readonly label: string;
+    readonly followsTrackId: string;
+  }[];
+  readonly storageMode: VideoStorageMode;
+  readonly lipOffsetMs: number;
+  readonly signal?: AbortSignal;
+};
+
+/**
+ * Imports a camera for each person and lines them up by sound, as a job
+ * (`POST /api/video/cameras/import/run`).
+ */
+export async function startVideoImport(
+  options: StartVideoImportOptions,
+): Promise<PipelineJobSnapshot> {
+  const res = await apiFetch(
+    options.projectPath,
+    { host: withProjectPath(`${IMPORT_PATH}/run`, options.projectPath) },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        cameras: options.cameras.map((camera) => ({
+          source_paths: camera.sourcePaths,
+          label: camera.label,
+          follows_track_id: camera.followsTrackId,
+        })),
+        storage_mode: options.storageMode,
+        lip_offset_ms: options.lipOffsetMs,
+      }),
+      signal: options.signal,
+    },
+  );
+  return parseStartedJob(await res.json(), "video_import");
 }
 
 /** Puts all cameras, or one, at an offset that was typed (`POST /api/video/cameras/sync`). */

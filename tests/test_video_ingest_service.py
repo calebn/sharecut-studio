@@ -4,10 +4,16 @@ from __future__ import annotations
 
 import ctypes
 import errno
+import hashlib
+import io
 import json
+import os
 import shutil
 import subprocess
+import sys
+import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,7 +24,6 @@ import pytest
 from podcast_mcp.engines.camera_frame import CameraFrame
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_ingest_plan import (
-    StorageMode,
     VolumeCapabilities,
     estimate_preview_disk_bytes,
 )
@@ -38,7 +43,9 @@ from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_system_mutation
+from podcast_mcp.services.media import _camera_files
 from podcast_mcp.services.media import video_ingest as vi
+from podcast_mcp.services.media._camera_files import FileToRead, ready_files
 from podcast_mcp.services.media.camera_sync import (
     SyncCameraResult,
     SyncEvidence,
@@ -47,12 +54,17 @@ from podcast_mcp.services.media.camera_sync import (
 )
 from podcast_mcp.services.media.video_ingest import (
     VideoImportOptions,
-    clone_into_project,
     import_video_camera,
     relink_camera_media,
 )
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.workspace_admission import (
+    WorkspaceBusyError,
+    capture_workspace,
+    exclusive_relocation,
+)
+from podcast_mcp.util.write_failure import ProjectWriteFailedError
 
 FFMPEG = shutil.which("ffmpeg")
 FFPROBE = shutil.which("ffprobe")
@@ -327,7 +339,12 @@ def test_real_relink_follows_a_moved_file_and_undoes(tmp_path: Path, clips: list
 # ---------------------------------------------------------------- import on fake probes
 
 
-def test_fake_import_copy_clone_and_reference_modes(tmp_path: Path) -> None:
+def test_fake_import_copy_clone_and_reference_modes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        _camera_files, "_clone", lambda source, dest: bool(shutil.copy(source, dest))
+    )
     ws = _workspace(tmp_path)
     card = tmp_path / "card"
     a = _fake_file(card, "a.mp4", b"A" * 5000)
@@ -339,7 +356,7 @@ def test_fake_import_copy_clone_and_reference_modes(tmp_path: Path) -> None:
         ws,
         [c],
         storage_mode="clone",
-        options=_opts(volume_probe=_volume, materialize=lambda s, d: _clone(s, d)),
+        options=_opts(volume_probe=_volume),
     )
     assert [r.media[0].storage_mode for r in (ref, copied, cloned)] == [
         "reference",
@@ -350,11 +367,6 @@ def test_fake_import_copy_clone_and_reference_modes(tmp_path: Path) -> None:
     assert (ws.project.workspace_path() / copied.media[0].path).read_bytes() == b"B" * 5000
     assert [c_.id for c_ in ws.project.timeline.cameras] == ["cam1", "cam2", "cam3"]
     assert project_invariant_violations(ws.project) == []
-
-
-def _clone(source: Path, dest: Path) -> StorageMode:
-    vi.copy_into_project(source, dest)
-    return "clone"
 
 
 def test_auto_mode_uses_the_engine_choice_and_default_materializer(
@@ -396,65 +408,41 @@ def test_auto_mode_uses_the_engine_choice_and_default_materializer(
     assert not [p for p in dest_mac.parent.iterdir() if p.name.startswith(".clone-")]
 
 
-def test_clone_into_project_fallbacks_and_real_darwin_clone(
+def test_a_disk_that_can_not_clone_gets_a_copy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     src = _fake_file(tmp_path / "card", "clip.mp4", b"payload-cow")
+    os.utime(src, (1_000_000, 1_000_000))
 
-    # On macOS APFS, real clone_into_project succeeds with a distinct inode; elsewhere falls back.
-    real_dest = tmp_path / "real" / "clip.mp4"
-    real_mode = clone_into_project(src, real_dest)
-    assert real_dest.read_bytes() == b"payload-cow"
-    assert real_dest.stat().st_ino != src.stat().st_ino
-    assert real_mode in {"clone", "copy"}
-    assert not [p for p in real_dest.parent.iterdir() if p.name.startswith(".clone-")]
+    class _Refused:
+        argtypes: Any = None
+        restype: Any = None
 
-    # clonefile returns nonzero (e.g. EXDEV / ENOTSUP) -> clean fallback to copy
-    def fail_rc_cdll(*_args: Any, **_kwargs: Any) -> Any:
-        class _FailLib:
-            class _Clone:
-                argtypes: Any = None
-                restype: Any = None
+        def __call__(self, *_a: Any) -> int:
+            return -1
 
-                def __call__(self, *_a: Any) -> int:
-                    return -1
+    class _Raises(_Refused):
+        def __call__(self, *_a: Any) -> int:
+            raise OSError(errno.ENOTSUP, "not supported")
 
-            clonefile = _Clone()
-
-        return _FailLib()
-
-    exdev_dest = tmp_path / "exdev" / "clip.mp4"
-    with host_platform.using(host_platform.MACOS, real_syscalls=False):
-        monkeypatch.setattr(ctypes, "CDLL", fail_rc_cdll)
-        assert clone_into_project(src, exdev_dest) == "copy"
-    assert exdev_dest.read_bytes() == b"payload-cow"
-
-    # clonefile raises OSError (e.g. ENOTSUP / EPERM) -> clean fallback to copy
-    def raise_oserror_cdll(*_args: Any, **_kwargs: Any) -> Any:
-        class _ErrLib:
-            class _Clone:
-                argtypes: Any = None
-                restype: Any = None
-
-                def __call__(self, *_a: Any) -> int:
-                    raise OSError(errno.ENOTSUP, "not supported")
-
-            clonefile = _Clone()
-
-        return _ErrLib()
-
-    oserr_dest = tmp_path / "oserr" / "clip.mp4"
-    with host_platform.using(host_platform.MACOS, real_syscalls=False):
-        monkeypatch.setattr(ctypes, "CDLL", raise_oserror_cdll)
-        assert clone_into_project(src, oserr_dest) == "copy"
-    assert oserr_dest.read_bytes() == b"payload-cow"
-
-    # Missing clonefile symbol (AttributeError) -> clean fallback to copy
-    attr_dest = tmp_path / "attr" / "clip.mp4"
-    with host_platform.using(host_platform.MACOS, real_syscalls=False):
-        monkeypatch.setattr(ctypes, "CDLL", lambda *_a, **_k: SimpleNamespace())
-        assert clone_into_project(src, attr_dest) == "copy"
-    assert attr_dest.read_bytes() == b"payload-cow"
+    libraries = [
+        SimpleNamespace(clonefile=_Refused()),  # as across two disks
+        SimpleNamespace(clonefile=_Raises()),
+        SimpleNamespace(),  # a system without it
+    ]
+    for n, library in enumerate(libraries):
+        monkeypatch.setattr(ctypes, "CDLL", lambda *_a, _library=library, **_k: _library)
+        folder = tmp_path / str(n)
+        with (
+            host_platform.using(host_platform.MACOS, real_syscalls=False),
+            ready_files([FileToRead(src, "clone", 11)], folder, lambda _read: None) as (ready,),
+        ):
+            assert ready.mode == "copy"
+            assert ready.staged is not None
+            assert ready.staged.read_bytes() == b"payload-cow"
+            assert ready.staged.stat().st_mtime == 1_000_000
+            assert ready.sha256 == hashlib.sha256(b"payload-cow").hexdigest()
+        assert list(folder.iterdir()) == []
 
 
 def test_a_name_clash_in_the_media_folder_gets_the_source_id_prefix(tmp_path: Path) -> None:
@@ -467,31 +455,229 @@ def test_a_name_clash_in_the_media_folder_gets_the_source_id_prefix(tmp_path: Pa
     assert Path(two.media[0].path).name == f"{two.media[0].source_id}_clip.mp4"
 
 
-def test_a_failed_chapter_copy_removes_the_earlier_copies_and_the_edit(tmp_path: Path) -> None:
+def test_a_file_never_takes_the_name_of_one_that_is_missing(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    one = _import(ws, [_fake_file(tmp_path / "one", "a.MP4", b"1")], storage_mode="copy")
+    lost = ws.path.parent / one.media[0].path
+    lost.unlink()
+    two = _import(ws, [_fake_file(tmp_path / "two", "A.mp4", b"2")], storage_mode="copy")
+    lost.symlink_to(tmp_path / "unplugged" / "a.MP4")
+    three = _import(ws, [_fake_file(tmp_path / "three", "a.MP4", b"3")], storage_mode="copy")
+    paths = [result.media[0].path for result in (one, two, three)]
+    assert [Path(path).name for path in paths] == ["a.MP4", "cam2_src1_A.mp4", "cam3_src1_a.MP4"]
+    assert lost.is_symlink()
+
+
+@pytest.mark.parametrize("track", ["host", "guest"])
+def test_files_never_land_in_a_camera_that_took_the_id_of_theirs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, track: str
+) -> None:
+    ws = _workspace(tmp_path)
+    submit_system_mutation(
+        ws,
+        "a guest",
+        lambda project: project.timeline.tracks.append(
+            Track(
+                id="guest",
+                label="Guest",
+                speaker="Guest",
+                media=MediaAsset(path="raw/guest.wav", duration_sec=5.0),
+            )
+        ),
+        mode="mutate",
+        client_id="test",
+    )
+    _import(ws, [_fake_file(tmp_path, "a.mp4", b"1")], storage_mode="reference")
+    copy = _camera_files._copy
+
+    def replaced(*args: Any) -> Any:
+        monkeypatch.setattr(_camera_files, "_copy", copy)
+        other = ProjectWorkspace.open(ws.path)
+        with write_grant(WriteGrantKind.DISPATCHER):
+            other.undo()
+        new = _fake_file(tmp_path, "b.mp4", b"2")
+        assert _import(other, [new], follows_track_id=track).camera_id == "cam1"
+        return copy(*args)
+
+    monkeypatch.setattr(_camera_files, "_copy", replaced)
+    with pytest.raises(CodedValueError, match="was replaced while its files were read"):
+        _import(
+            ws,
+            [_fake_file(tmp_path, "c.mp4", b"3")],
+            camera_id="cam1",
+            follows_track_id=None,
+            storage_mode="copy",
+        )
+
+
+def test_a_failed_chapter_copy_removes_the_earlier_copies_and_the_edit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     ws = _workspace(tmp_path)
     card = tmp_path / "card"
     files = [
         _fake_file(card, "GX010009.mp4", b"1" * 99),
         _fake_file(card, "GX020009.mp4", b"2" * 99),
     ]
+    copy = _camera_files._copy
     calls: list[Path] = []
 
-    def flaky(source: Path, dest: Path) -> StorageMode:
-        calls.append(dest)
+    def full(source: Path, dest: Path, on_bytes: Any) -> Any:
+        calls.append(source)
         if len(calls) == 2:
-            raise CodedValueError("disk went away", code="io_failed")
-        return vi.copy_into_project(source, dest)
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return copy(source, dest, on_bytes)
 
-    with pytest.raises(CodedValueError) as refusal:
-        _import(
-            ws,
-            files,
-            storage_mode="copy",
-            options=_opts(volume_probe=_volume, materialize=flaky),
-        )
-    assert _code(refusal) == "io_failed"
-    assert not calls[0].exists()
+    monkeypatch.setattr(_camera_files, "_copy", full)
+    with pytest.raises(ProjectWriteFailedError, match="disk is full"):
+        _import(ws, files, storage_mode="copy", options=_opts(volume_probe=_volume))
+    assert calls == [path.resolve() for path in files]
+    assert list((ws.project.raw_dir() / vi.VIDEO_DIR).iterdir()) == []
     assert ws.project.timeline.cameras == [] and [s.id for s in ws.project.sources] == ["lead"]
+
+
+def test_the_show_can_be_edited_while_a_camera_file_is_copied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _workspace(tmp_path)
+    copy = _camera_files._copy
+
+    def with_an_edit(source: Path, dest: Path, on_bytes: Any) -> Any:
+        other = ProjectWorkspace.open(ws.path)
+        submit_system_mutation(
+            other,
+            "rename",
+            lambda project: setattr(project, "name", "Edited"),
+            mode="mutate",
+            client_id="test",
+        )
+        return copy(source, dest, on_bytes)
+
+    monkeypatch.setattr(_camera_files, "_copy", with_an_edit)
+    _import(ws, [_fake_file(tmp_path / "card", "a.mp4", b"a")], storage_mode="copy")
+    saved = ProjectWorkspace.open(ws.path).project
+    assert (saved.name, len(saved.timeline.cameras)) == ("Edited", 1)
+
+
+def test_a_show_that_was_saved_keeps_the_files_of_an_import_that_failed_after_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _workspace(tmp_path)
+    submit = vi.submit_camera_mutation
+
+    def fails_after(*args: Any, **kwargs: Any) -> None:
+        submit(*args, **kwargs)
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(vi, "submit_camera_mutation", fails_after)
+    with pytest.raises(ProjectWriteFailedError):
+        _import(ws, [_fake_file(tmp_path / "card", "a.mp4")], storage_mode="copy")
+    assert (ws.project.raw_dir() / vi.VIDEO_DIR / "a.mp4").read_bytes() == b"video-bytes"
+
+
+@pytest.mark.parametrize("mode", ["copy", "reference"])
+def test_a_card_that_fails_is_not_called_a_problem_of_the_project_disk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    ws = _workspace(tmp_path)
+
+    class Broken(io.BytesIO):
+        def read(self, *_a: Any) -> bytes:
+            raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(_camera_files, "open", lambda *_a: Broken(), raising=False)
+    with pytest.raises(CodedValueError, match=r"^a\.mp4 can't be read\. Check the card"):
+        _import(ws, [_fake_file(tmp_path / "card", "a.mp4")], storage_mode=mode)
+    assert ws.project.timeline.cameras == []
+
+
+@pytest.mark.parametrize("mode", ["copy", "reference"])
+def test_a_file_that_is_still_being_written_stays_out(tmp_path: Path, mode: str) -> None:
+    ws = _workspace(tmp_path)
+    path = _fake_file(tmp_path / "card", "a.mp4")
+
+    def grow(_path: Path) -> Any:
+        path.write_bytes(b"video-bytes and more")
+        return _fake_payload()
+
+    with pytest.raises(CodedValueError, match="may still be copying"):
+        _import(ws, [path], storage_mode=mode, probe=grow)
+    assert ws.project.timeline.cameras == []
+
+
+def test_a_copy_can_be_removed_although_the_card_is_read_only(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    path = _fake_file(tmp_path / "card", "a.mp4")
+    path.chmod(0o444)
+    _import(ws, [path], storage_mode="copy")
+    assert (ws.project.raw_dir() / vi.VIDEO_DIR / "a.mp4").stat().st_mode & 0o200
+
+
+def test_what_an_import_left_when_the_app_quit_is_removed_by_the_next(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    folder = ws.project.raw_dir() / vi.VIDEO_DIR
+    gone = subprocess.Popen([sys.executable, "-c", ""])
+    gone.wait()
+    old = time.time() - 7200
+    for name, dated in (
+        (f".import-{gone.pid}-old", True),
+        (f".import-{gone.pid}-fresh", False),
+        (f".import-{os.getpid()}-running", True),
+    ):
+        part = _fake_file(folder / name, "0.part")
+        for path in (part, part.parent) if dated else ():
+            os.utime(path, (old, old))
+    _import(ws, [_fake_file(tmp_path / "card", "a.mp4")], storage_mode="copy")
+    assert sorted(path.name for path in folder.iterdir()) == sorted(
+        [f".import-{gone.pid}-fresh", f".import-{os.getpid()}-running", "a.mp4"]
+    )
+
+
+def test_the_project_is_not_moved_while_a_camera_file_is_copied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _workspace(tmp_path)
+    show = capture_workspace(ws.path.parent)
+    copy = _camera_files._copy
+
+    def with_a_move(source: Path, dest: Path, on_bytes: Any) -> Any:
+        assert dest.suffix != source.suffix, "a search for moved files would find it"
+
+        def move() -> None:
+            with (
+                pytest.raises(WorkspaceBusyError),
+                exclusive_relocation(show, tmp_path / "moved", timeout=0.05),
+            ):
+                pass
+
+        with ThreadPoolExecutor(1) as other:
+            other.submit(move).result()
+        return copy(source, dest, on_bytes)
+
+    monkeypatch.setattr(_camera_files, "_copy", with_a_move)
+    result = _import(ws, [_fake_file(tmp_path / "card", "a.mp4")], storage_mode="copy")
+    assert result.media[0].storage_mode == "copy"
+
+
+def test_progress_covers_every_file_and_can_stop_a_copy(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    files = [_fake_file(tmp_path / "card", f"{n}.mp4", str(n).encode() * 50) for n in range(2)]
+    told: list[float] = []
+    _import(ws, files, storage_mode="copy", options=_opts(on_progress=told.append))
+    assert told == sorted(told)
+    assert (told[0], told[-1]) == (0.0, 1.0) and 0.5 in told
+
+    class Stop(Exception):
+        pass
+
+    def stop(share: float) -> None:
+        if share >= 1.0:
+            raise Stop
+
+    before = sorted(p.name for p in (ws.project.raw_dir() / vi.VIDEO_DIR).iterdir())
+    with pytest.raises(Stop):
+        _import(ws, files, storage_mode="copy", options=_opts(on_progress=stop))
+    assert sorted(p.name for p in (ws.project.raw_dir() / vi.VIDEO_DIR).iterdir()) == before
 
 
 def test_a_camera_can_have_several_recordings_and_get_more(tmp_path: Path) -> None:
@@ -532,7 +718,7 @@ def test_a_refused_file_is_not_read_in_full(
     ws = _workspace(tmp_path)
     path = _fake_file(tmp_path / "card", "a.mp4")
     _import(ws, [path], storage_mode="reference")
-    monkeypatch.setattr(vi, "stream_sha256", lambda _p: pytest.fail("read in full"))
+    monkeypatch.setattr(vi, "ready_files", lambda *_a: pytest.fail("read in full"))
     with pytest.raises(CodedValueError, match="is already in a"):
         _import(ws, [path], camera_id="cam1", follows_track_id=None)
 

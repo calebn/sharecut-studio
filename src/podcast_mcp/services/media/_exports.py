@@ -181,6 +181,7 @@ for _mod, _syms in (
         "ImportedCameraMediaResult CAMERA_FILE_TYPES ImportVideoCameraResult RelinkVideoMediaResult "
         "VideoImportOptions import_video_camera relink_camera_media",
     ),
+    ("camera_batch_import", "CamerasImportResult CameraToImport RefusedCamera import_cameras"),
     ("camera_sync", "SyncCameraResult SyncEvidence camera_file_name sync_camera_to_track"),
     ("camera_remove", "RemoveCameraResult remove_camera"),
     ("camera_sound_sync", "CameraSoundSyncResult sync_cameras_from_sound"),

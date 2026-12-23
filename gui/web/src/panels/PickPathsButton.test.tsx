@@ -20,12 +20,12 @@ function view(
     key = "/a",
     canPickFolder = true,
     busy = false,
-    what = "files",
+    scansNext = false,
   }: {
     key?: string;
     canPickFolder?: boolean;
     busy?: boolean;
-    what?: "files" | "folder";
+    scansNext?: boolean;
   } = {},
 ) {
   return (
@@ -37,7 +37,8 @@ function view(
     >
       <PickPathsButton
         key={key}
-        what={what}
+        what={scansNext ? "folder" : "files"}
+        scansNext={scansNext}
         label="Choose files"
         busy={busy}
         onPicked={onPicked}
@@ -126,13 +127,13 @@ describe("PickPathsButton", () => {
     pick.mockResolvedValue({ paths: ["/a"] });
     const user = userEvent.setup();
     const picked = vi.fn();
-    const { rerender } = render(view(picked, { what: "folder" }));
+    const { rerender } = render(view(picked, { scansNext: true }));
     const button = screen.getByRole("button", { name: "Choose files" });
     await user.click(button);
     await waitFor(() => expect(picked).toHaveBeenCalled());
-    rerender(view(picked, { busy: true, what: "folder" }));
+    rerender(view(picked, { busy: true, scansNext: true }));
     button.blur();
-    rerender(view(picked, { what: "folder" }));
+    rerender(view(picked, { scansNext: true }));
     expect(button).toHaveFocus();
   });
 

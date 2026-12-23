@@ -219,6 +219,21 @@ def test_a_folder_nobody_may_list_does_not_stop_the_scan_of_a_card(
 
     monkeypatch.setattr(Path, "iterdir", _iterdir)
     assert plan_vendor_video_folder(ws, card, anywhere=True).people[0].speaker_label == "Alice"
+    assert plan_vendor_video_folder(ws, card, anywhere=True).people[0].chapter_groups[
+        0
+    ].file_sizes == (1,)
+    # One that may be listed and not entered.
+    inside = Path.is_file
+
+    def _is_file(self: Path) -> bool:
+        if self.parent.name == "locked":
+            raise PermissionError(13, "Access is denied", str(self))
+        return inside(self)
+
+    (card / "locked").mkdir()
+    (card / "locked" / "Bob.mp4").write_bytes(b"v")
+    monkeypatch.setattr(Path, "is_file", _is_file)
+    assert plan_vendor_video_folder(ws, card, anywhere=True).scanned_files == 1
     denied.add("card")
     with pytest.raises(CodedValueError, match="can't read this folder"):
         plan_vendor_video_folder(ws, card, anywhere=True)

@@ -42,6 +42,12 @@ if TYPE_CHECKING:
         setup_bucket_cors,
         setup_bucket_lifecycle,
     )
+    from podcast_mcp.services.media.camera_batch_import import (
+        CamerasImportResult,
+        CameraToImport,
+        RefusedCamera,
+        import_cameras,
+    )
     from podcast_mcp.services.media.camera_remove import RemoveCameraResult, remove_camera
     from podcast_mcp.services.media.camera_sound_sync import (
         CameraSoundSyncResult,
@@ -446,7 +452,9 @@ __all__ = [
     "CameraPrepareStatus",
     "CameraSoundSyncResult",
     "CameraTimeline",
+    "CameraToImport",
     "CameraVideoSource",
+    "CamerasImportResult",
     "ClipFile",
     "CollectResult",
     "CompleteMultipartPartResult",
@@ -518,6 +526,7 @@ __all__ = [
     "RecordingBucketEvaluationResult",
     "RecordingMultipartPlanResult",
     "ReframeConfig",
+    "RefusedCamera",
     "ReleaseResult",
     "RelinkVideoMediaResult",
     "RemoveCameraResult",
@@ -643,6 +652,7 @@ __all__ = [
     "guest_check",
     "gui_media_chunk_max_bytes",
     "gui_media_max_bytes",
+    "import_cameras",
     "import_folder_report_to_dict",
     "import_video_camera",
     "inspect_native_capture_backend",

@@ -509,10 +509,12 @@ export {
 } from "./api/videoExport";
 export type {
   CameraSoundSyncResult,
+  CamerasImportResult,
   DiscoverVideoCameraFolderOptions,
   ImportVideoCamerasOptions,
   RelinkVideoCameraOptions,
   StartVideoCollectOptions,
+  StartVideoImportOptions,
   StartVideoSyncOptions,
   SyncVideoCamerasOptions,
   VideoCameraImportResponse,
@@ -533,6 +535,7 @@ export {
   discoverVideoCameraFolder,
   importVideoCameras,
   parseCameraSoundSync,
+  parseCamerasImport,
   parseVideoCollectCounts,
   pickVideoPaths,
   planVideoCollect,
@@ -540,6 +543,7 @@ export {
   relinkVideoCamera,
   removeVideoCamera,
   startVideoCollect,
+  startVideoImport,
   startVideoSync,
   syncVideoCameras,
 } from "./api/videoIngest";
