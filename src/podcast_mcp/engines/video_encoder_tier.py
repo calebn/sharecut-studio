@@ -59,6 +59,8 @@ class VideoEncoderProbe:
     failed_candidates: tuple[tuple[str, str], ...]
     ffmpeg_sha256: str
     cached: bool = False
+    #: Without libass an ffmpeg can't write captions or name titles into a video.
+    draws_text: bool = True
 
     def summary(self) -> str:
         if self.tier == "hw" and self.encoder:
@@ -78,6 +80,7 @@ class VideoEncoderProbe:
             ],
             "ffmpeg_sha256": self.ffmpeg_sha256,
             "cached": self.cached,
+            "draws_text": self.draws_text,
             "summary": self.summary(),
         }
 
@@ -87,6 +90,7 @@ def degraded_none_probe(
     ffmpeg_sha256: str = "",
     candidates_listed: tuple[str, ...] = (),
     failed_candidates: tuple[tuple[str, str], ...] = (),
+    draws_text: bool = False,
 ) -> VideoEncoderProbe:
     """Return a clean ``none (hw: none)`` probe when FFmpeg or encoders are unavailable."""
     return VideoEncoderProbe(
@@ -97,6 +101,7 @@ def degraded_none_probe(
         failed_candidates=failed_candidates,
         ffmpeg_sha256=ffmpeg_sha256,
         cached=False,
+        draws_text=draws_text,
     )
 
 
@@ -180,6 +185,7 @@ def _probe_uncached(
                         failed_candidates=tuple(failed),
                         ffmpeg_sha256=ffmpeg_sha256,
                         cached=False,
+                        draws_text=engine.draws_text(),
                     ),
                     True,
                 )
@@ -190,6 +196,7 @@ def _probe_uncached(
             ffmpeg_sha256=ffmpeg_sha256,
             candidates_listed=candidates_listed,
             failed_candidates=tuple(failed),
+            draws_text=engine.draws_text(),
         ),
         True,
     )

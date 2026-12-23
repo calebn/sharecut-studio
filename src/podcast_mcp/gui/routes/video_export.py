@@ -125,6 +125,8 @@ class VideoExportReadinessResponse(_FromAttr):
     duration_sec: float = 0.0
     fps: FrameRateResponse | None = None
     camera_fps: FrameRateResponse | None = None
+    #: The one of ``blockers`` that a social clip can do without.
+    text_blocker: str | None = None
 
 
 class VideoHandoffExportResponse(BaseModel):

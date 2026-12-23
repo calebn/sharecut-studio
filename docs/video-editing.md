@@ -1069,7 +1069,9 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   social clip when its own **Burn captions** is. A piece without words keeps its key, so
   turning captions on makes only the pieces with words again
   (`chunk_caption_cache_key`). A caption moves above a name title that is up in
-  its place, for all of its time (`raised_margins`).
+  its place, for all of its time (`raised_margins`). An FFmpeg without libass can't
+  draw text: readiness then blocks a video that needs it, before anything is rendered
+  (`text_blocker`).
 - **Master mix (`_video_master.py`, #6038):** a render muxes `artifacts/mastered.wav`,
   the same master an audio export encodes. `refresh_master` mixes and masters it again
   first when the edit changed. It repeats that when an edit is saved meanwhile, and

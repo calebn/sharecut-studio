@@ -55,7 +55,7 @@ export type UseVideoExportOptions = {
   readonly projectPath: string;
   readonly initialClipId?: string;
   /** Changes with what the Program exports, to check readiness again. */
-  readonly outputsKey?: string;
+  readonly readinessKey?: string;
 };
 
 export type VideoExportModel = {
@@ -201,7 +201,7 @@ export function useVideoExport(
     enabled,
     projectPath,
     initialClipId = "clip-1",
-    outputsKey,
+    readinessKey,
   } = options;
 
   const [snapshot, setSnapshot] = useState<ExportSnapshot | null>(null);
@@ -219,6 +219,8 @@ export function useVideoExport(
     error,
   } = useProjectMutation("video-export");
 
+  /** The project whose shown error is a render's, which an edit must not take away. */
+  const renderErrorRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
   const requestIdRef = useRef(0);
   const loadControllerRef = useRef<AbortController | null>(null);
@@ -245,6 +247,7 @@ export function useVideoExport(
         }),
       );
       setSettledPath(targetPath);
+      if (renderErrorRef.current === targetPath) return;
       setErrorOwner(null);
       setError(null);
     },
@@ -254,6 +257,7 @@ export function useVideoExport(
   const applyReadinessFailure = useCallback(
     (targetPath: string, failure: unknown) => {
       setSettledPath(targetPath);
+      renderErrorRef.current = null;
       setErrorOwner(targetPath);
       setError(errorMessage(failure, LOAD_FAILED));
     },
@@ -334,7 +338,7 @@ export function useVideoExport(
     activePresetId,
     applyReadinessFailure,
     applyReadinessSuccess,
-    outputsKey,
+    readinessKey,
     projectPath,
   ]);
 
@@ -346,6 +350,7 @@ export function useVideoExport(
     requestIdRef.current += 1;
     const requestId = requestIdRef.current;
     const targetPath = projectPath;
+    renderErrorRef.current = null;
     setLoadingPath(targetPath);
 
     const isCurrent = () =>
@@ -477,7 +482,8 @@ export function useVideoExport(
           !controller.signal.aborted &&
           projectPathRef.current === targetPath
         ) {
-          setErrorOwner(outcome === undefined ? targetPath : null);
+          renderErrorRef.current = outcome === undefined ? targetPath : null;
+          setErrorOwner(renderErrorRef.current);
         }
       } finally {
         if (mutationControllerRef.current === controller) {
@@ -559,6 +565,7 @@ export function useVideoExport(
     ): Promise<void> => {
       if (!active) return;
       if (!socialValidation.ok) {
+        renderErrorRef.current = projectPath;
         setErrorOwner(projectPath);
         setError(socialValidation.reason);
         return;

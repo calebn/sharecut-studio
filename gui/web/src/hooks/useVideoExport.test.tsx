@@ -219,9 +219,9 @@ describe("useVideoExport", () => {
       }),
     );
     const { result, rerender } = renderHook(
-      ({ outputsKey }: { readonly outputsKey: string }) =>
-        useVideoExport({ enabled: true, projectPath: PROJECT_A, outputsKey }),
-      { initialProps: { outputsKey: "[]" } },
+      ({ readinessKey }: { readonly readinessKey: string }) =>
+        useVideoExport({ enabled: true, projectPath: PROJECT_A, readinessKey }),
+      { initialProps: { readinessKey: "[]" } },
     );
     await waitFor(() => expect(result.current.visible).toBe(true));
     let render: Promise<void> = Promise.resolve();
@@ -229,7 +229,7 @@ describe("useVideoExport", () => {
       render = result.current.renderExport();
     });
     const checks = vi.mocked(fetchVideoExportReadiness).mock.calls.length;
-    rerender({ outputsKey: "[25]" });
+    rerender({ readinessKey: "[25]" });
     act(() => result.current.setPresetId("youtube_4k"));
     await waitFor(() =>
       expect(fetchVideoExportReadiness).toHaveBeenCalledTimes(checks + 2),

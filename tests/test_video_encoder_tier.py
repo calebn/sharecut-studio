@@ -82,14 +82,14 @@ def test_cache_hit_by_ffmpeg_sha256_and_invalidation_on_binary_change(
         assert first.ffmpeg_sha256 == digest_v1
         assert first.cached is False
         assert first.summary() == "hw: h264_videotoolbox"
-        assert listed_calls == ["-encoders"]
+        assert listed_calls == ["-encoders", "-filters"]
         assert smoke_calls == ["h264_videotoolbox"]
 
         assert second.cached is True
         assert second.tier == "hw"
         assert second.encoder == "h264_videotoolbox"
         assert second.ffmpeg_sha256 == digest_v1
-        assert listed_calls == ["-encoders"]
+        assert listed_calls == ["-encoders", "-filters"]
         assert smoke_calls == ["h264_videotoolbox"]
 
         binary.write_bytes(b"ffmpeg-v2")
@@ -97,7 +97,7 @@ def test_cache_hit_by_ffmpeg_sha256_and_invalidation_on_binary_change(
         third = probe_video_encoder_tier(engine)
         assert third.cached is False
         assert third.ffmpeg_sha256 == digest_v2
-        assert listed_calls == ["-encoders", "-encoders"]
+        assert listed_calls == ["-encoders", "-filters"] * 2
         assert smoke_calls == ["h264_videotoolbox", "h264_videotoolbox"]
 
 
@@ -204,7 +204,7 @@ def test_missing_dynamic_libs_and_timeout_degrade_to_none(
     engine = _make_engine(
         monkeypatch,
         binary,
-        listed={"h264_nvenc", "h264_qsv", "libopenh264", "libx264"},
+        listed={"h264_nvenc", "h264_qsv", "libopenh264", "libx264", "ass"},
     )
 
     with host_platform.using(host_platform.GENERIC_POSIX):
@@ -216,6 +216,8 @@ def test_missing_dynamic_libs_and_timeout_degrade_to_none(
     assert probe.summary() == "none (hw: none)"
     assert "hw: none" in probe.summary()
     assert len(probe.failed_candidates) == 3
+    assert probe.draws_text is True
+    assert degraded_none_probe().to_dict()["draws_text"] is False
     for _enc, reason in probe.failed_candidates:
         assert len(reason) <= 160
     assert "/opt/vendor" not in probe.failed_candidates[0][1]

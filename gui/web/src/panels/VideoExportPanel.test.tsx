@@ -27,6 +27,7 @@ import {
   videoHandoffResult,
 } from "../test/videoExportFixtures";
 import { showEpisode } from "../test/videoReframeFixtures";
+import type { HistoryEntryId } from "../types/project";
 import {
   renderVideoExport,
   renderVideoSocialClip,
@@ -70,6 +71,70 @@ function clearHostProject() {
 }
 
 describe("VideoExportPanel", () => {
+  it("lets a clip render when only the text of the episode blocks the export, and checks again once captions are off", async () => {
+    const captions = (enabled: boolean) => ({
+      captions: { enabled, style_id: null, max_lines: 2 },
+    });
+    const text = "This computer can't write text into a video.";
+    vi.mocked(fetchVideoExportReadiness)
+      .mockResolvedValueOnce(
+        videoExportReadiness({
+          status: "blocked",
+          blockers: [text],
+          text_blocker: text,
+        }),
+      )
+      .mockResolvedValue(
+        videoExportReadiness({ status: "ready", blockers: [] }),
+      );
+    showEpisode(PROJECT_PATH, captions(true));
+    render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoExportPanel />
+      </ModelsContext.Provider>,
+    );
+    const episode = await screen.findByRole("button", { name: "Render video" });
+    expect(episode).toBeDisabled();
+    expect(episode).toHaveAttribute("title", text);
+    expect(
+      screen.getByRole("button", { name: "Render social clip" }),
+    ).not.toBeDisabled();
+
+    act(() => showEpisode(PROJECT_PATH, captions(false)));
+    await waitFor(() => expect(episode).not.toBeDisabled());
+
+    // An edit elsewhere checks again too, and leaves the last render's error up.
+    vi.mocked(renderVideoExport).mockRejectedValue(
+      new Error("The disk is full."),
+    );
+    await userEvent.click(episode);
+    expect(await screen.findByText("The disk is full.")).toBeInTheDocument();
+    const checks = vi.mocked(fetchVideoExportReadiness).mock.calls.length;
+    act(() => {
+      const project = useDawStore.getState().project;
+      useDawStore.setState({
+        project: project && {
+          ...project,
+          history: {
+            ...project.history,
+            edit_head_id: "next" as HistoryEntryId,
+          },
+        },
+      });
+    });
+    await waitFor(() =>
+      expect(fetchVideoExportReadiness).toHaveBeenCalledTimes(checks + 1),
+    );
+    await act(async () => {});
+    expect(screen.getByText("The disk is full.")).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Refresh readiness" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("The disk is full.")).toBeNull(),
+    );
+  });
+
   it("says that captions go into the episode video while they are on", async () => {
     const captions = (enabled: boolean) => ({
       captions: { enabled, style_id: null, max_lines: 2 },
