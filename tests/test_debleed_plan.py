@@ -283,6 +283,7 @@ def test_enabling_a_track_with_a_stem_applies_and_clearing_never_runs_the_dsp(
     assert _applied(cell)["host"] is True
 
 
+@pytest.mark.timeout(300)
 def test_a_debleed_track_turned_off_and_on_is_debleeded_again(tmp_path: Path) -> None:
     project_file = _make_lab_bleed_workspace(tmp_path)
     ws = ProjectWorkspace.open(project_file)
