@@ -183,7 +183,7 @@ describe("VideoMonitor on an edited show", () => {
     expect(within(viewport).queryByText(NO_PICTURE)).toBeNull();
 
     playTo(32);
-    expect(viewport.querySelector("video")).toBeNull();
+    expect(viewport.querySelector("video:not([data-pending])")).toBeNull();
     expect(within(viewport).getByText(NO_PICTURE)).toBeVisible();
     playTo(36);
     expect(viewport.querySelector("video")).not.toBeNull();

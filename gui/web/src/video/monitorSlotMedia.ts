@@ -92,7 +92,8 @@ const NO_LAYERS: MonitorSlotLayers = { video: null, still: null };
 const SCHEME_OR_DRIVE_RE = /^(?:[a-z][a-z0-9+.-]*:|\/\/|[a-z]:[\\/])/i;
 const HOST_ROOT_RE =
   /^\/(?:Users|home|Volumes|var|tmp|private|etc|opt|root|mnt|media|srv)(?:\/|$)/i;
-const DURATION_END_EPSILON_SEC = 1e-6;
+/** Sums of seconds can end this much past the end of a file. */
+export const DURATION_END_EPSILON_SEC = 1e-6;
 
 function hasControlChars(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {

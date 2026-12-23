@@ -968,6 +968,12 @@ judge it by. The figure is kept in this browser for each output it can name, so 
 and speakers have their own. It changes only what this browser shows while playing, never a
 paused frame or the export.
 
+A playback file covers ten seconds. While the show plays, the one it comes to in the next
+three seconds, past the end of this one or past a cut, loads out of sight and stands at the
+frame it comes in with (`video/slotBuffers.ts`, #6035). After a jump the last frame stays, for
+up to a second, until there is a new one. So a camera's picture does not go blank from one
+file to the next. It still can where the camera's recording changes.
+
 While paused, the monitor shows the playback file at the exact frame. Once the playhead has
 rested for 250 ms, the original's full-resolution frame takes its place, for up to four cameras
 on screen, the lead camera first (`hooks/usePausedStills.ts`, `GET
