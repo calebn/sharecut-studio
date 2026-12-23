@@ -275,11 +275,13 @@ and restart `podcast tunnel` if it exited.
 and `token=` value from each line, the snapshot and the tunnel's proxy log messages
 (`util.redact.redact_secrets`). `util.redact` also masks TURN credentials and secrets
 (`credential`, `turn_secret`, `turn_provider_token`, `PODCAST_TURN_SECRET`,
-`PODCAST_TURN_PROVIDER_TOKEN`, and 28-character base64 HMAC-SHA1 digests),
+`PODCAST_TURN_PROVIDER_TOKEN`, and 28-character base64 HMAC-SHA1 digests), the
+media server secret (`cloudflare_app_secret`, `PODCAST_CLOUDFLARE_SFU_APP_SECRET`),
 AWS SigV4 presigned query parameters (`X-Amz-Signature`, `X-Amz-Credential`,
 `X-Amz-Security-Token`), and
 `config.runtime.configured_secrets()` includes `PODCAST_TURN_SECRET`,
-`PODCAST_TURN_PROVIDER_TOKEN`, and `ice:` secrets from `relay.yaml`. The relay URL
+`PODCAST_TURN_PROVIDER_TOKEN`, `PODCAST_CLOUDFLARE_SFU_APP_SECRET`, and the `ice:` and
+`live_media:` secrets from `relay.yaml`. The relay URL
 carries no user info or query, so the connecting line prints only `host[:port]`.
 
 ---

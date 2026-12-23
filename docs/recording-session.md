@@ -669,7 +669,7 @@ Host-side ICE settings live in the optional `ice:` section of `relay.yaml` or in
 ### Privacy and threat model
 
 - **Relayed media scope:** When a peer falls back to TURN, their monitor audio (lossy Opus, DTLS-SRTP encrypted end-to-end between browsers) transits the TURN server, which sees peer IP addresses and relayed packet metadata/timing but cannot decrypt DTLS-SRTP media payloads. Full-quality local recordings never use TURN.
-- **No persistence or log leakage:** `PODCAST_TURN_SECRET`, `PODCAST_TURN_PROVIDER_TOKEN`, and minted credentials are omitted from `repr`, never persisted in `episode.sharecut`, `shares.json`, or `sync.db`, served with `Cache-Control: no-store`, and scrubbed by `util.redact` (covering JSON fields, key-value pairs, `configured_secrets()`, and 28-character base64 HMAC-SHA1 digests).
+- **No persistence or log leakage:** `PODCAST_TURN_SECRET`, `PODCAST_TURN_PROVIDER_TOKEN`, the media server secret `PODCAST_CLOUDFLARE_SFU_APP_SECRET`, and minted credentials are omitted from `repr`, never persisted in `episode.sharecut`, `shares.json`, or `sync.db`, served with `Cache-Control: no-store`, and scrubbed by `util.redact` (covering JSON fields, key-value pairs, `configured_secrets()`, and 28-character base64 HMAC-SHA1 digests).
 - **SSRF protection:** Self-hosted `deploy/relay/turnserver.conf.example` blocks relaying to loopback, RFC 1918 private networks, link-local ranges, and cloud metadata (`169.254.169.254`) via `denied-peer-ip`.
 
 ### Self-hosted coturn vs managed TURN cost comparison

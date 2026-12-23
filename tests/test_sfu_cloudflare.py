@@ -2,21 +2,31 @@
 
 from __future__ import annotations
 
+import http.client
+import http.server
 import json
+import threading
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from podcast_mcp.config.live_media import LiveMediaConfig
+from podcast_mcp.config.runtime import configured_secrets
+from podcast_mcp.services.collaboration import sfu_cloudflare
 from podcast_mcp.services.collaboration.sfu_cloudflare import (
     CLOUDFLARE_SFU_BASE,
     MAX_TRACKS_PER_REQUEST,
     REFUSED_CODE,
     UNAVAILABLE_CODE,
     CloudflareSfu,
+    _default_transport,
 )
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.redact import redact_secrets
+
+MAX_REPLY_BYTES = sfu_cloudflare._MAX_BODY_BYTES
 
 _APP = "0123456789abcdef0123456789abcdef"
 _SECRET = "app-secret-value"
@@ -174,6 +184,8 @@ def test_a_per_track_failure_inside_a_200_reply_is_a_refusal() -> None:
         (400, {"errorCode": "invalid_params"}, REFUSED_CODE),
         (201, {}, UNAVAILABLE_CODE),  # no session id
         (201, {"sessionId": "../other-app"}, REFUSED_CODE),
+        (307, b"", UNAVAILABLE_CODE),  # a refused redirect is no answer
+        (204, b"x" * (MAX_REPLY_BYTES + 1), UNAVAILABLE_CODE),
     ],
 )
 def test_server_failures_say_unavailable_and_refusals_say_refused(
@@ -186,13 +198,59 @@ def test_server_failures_say_unavailable_and_refusals_say_refused(
     assert _SECRET not in str(failed.value)
 
 
-def test_no_connection_is_unavailable() -> None:
+@pytest.mark.parametrize(
+    "error", [OSError("network down"), http.client.IncompleteRead(b"half", 10)]
+)
+def test_no_connection_is_unavailable(error: Exception) -> None:
     def broken(*_args: object) -> tuple[int, bytes]:
-        raise OSError("network down")
+        raise error
 
     with pytest.raises(CodedValueError) as failed:
         CloudflareSfu(_CONFIG, transport=broken).new_session()
     assert failed.value.code == UNAVAILABLE_CODE
+
+
+def test_the_real_transport_does_not_follow_a_redirect() -> None:
+    seen: list[str] = []
+
+    class Redirect(http.server.BaseHTTPRequestHandler):
+        def do_PUT(self) -> None:
+            seen.append(self.path)
+            self.send_response(307)
+            self.send_header("Location", "/elsewhere")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Redirect)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}/renegotiate"
+        status, _ = _default_transport("PUT", url, {"Authorization": "Bearer x"}, b"{}")
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert status == 307
+    assert seen == ["/renegotiate"]  # the secret went to one URL only
+
+
+def test_the_app_secret_is_a_configured_secret_and_is_masked_in_logs(tmp_path: Path) -> None:
+    path = tmp_path / "relay.yaml"
+    path.write_text(
+        f"live_media:\n  provider: cloudflare\n  cloudflare_app_id: {_APP}\n"
+        "  cloudflare_app_secret: yaml-sfu-secret-0123456789\n",
+        encoding="utf-8",
+    )
+    found = set(
+        configured_secrets(path, environ={"PODCAST_CLOUDFLARE_SFU_APP_SECRET": "env-sfu-secret-99"})
+    )
+    assert {"yaml-sfu-secret-0123456789", "env-sfu-secret-99"} <= found
+    # A key-value line is masked even when the value is not a configured secret (rotated, short).
+    for line in ("cloudflare_app_secret: oldkey", '{"PODCAST_CLOUDFLARE_SFU_APP_SECRET": "short"}'):
+        assert "oldkey" not in redact_secrets(line) and "short" not in redact_secrets(line)
 
 
 def test_bad_ids_and_track_counts_never_reach_the_server() -> None:
@@ -211,3 +269,11 @@ def test_a_room_without_a_media_server_has_no_client() -> None:
     with pytest.raises(CodedValueError) as refused:
         CloudflareSfu(LiveMediaConfig())
     assert refused.value.code == UNAVAILABLE_CODE
+
+
+@pytest.mark.parametrize("status", [301, 307, 308, 101])
+def test_a_redirect_never_reads_as_a_change_that_was_applied(status: int) -> None:
+    sfu, _ = _sfu((status, b""))
+    with pytest.raises(CodedValueError) as failed:
+        sfu.renegotiate("sess_B", "v=0 answer")
+    assert failed.value.code == UNAVAILABLE_CODE
