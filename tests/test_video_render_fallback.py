@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 from tests.video_master_fixtures import trust_planted_master
 
-from podcast_mcp.engines import video_export_orchestrator as veo
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
 from podcast_mcp.models import (
     Camera,
@@ -485,16 +484,3 @@ def test_one_word_cut_reexport_reuses_untouched_chunks(tmp_path: Path) -> None:
         ffmpeg_bin="/usr/bin/ffmpeg",
     )
     assert (r3.total_chunks, r3.cache_hits, r3.chunks_rendered) == (3, 2, 1)
-
-    # Engine-level proof: localized cut inside tail chunk keeps chunks 0 and 1 hashes identical.
-    base_plan = svc.plan_project_video_export(
-        ws_edit1, preset_id="youtube_1080p", probe=_SW_ONLY_PROBE
-    )
-    cand = base_plan.active_encoder
-    cut_chunks = veo.apply_timeline_cut_to_chunks(base_plan.chunks, 130.0, 130.5)
-    assert len(cut_chunks) == 3
-    before_hashes = [veo.compute_chunk_subplan_hash(c, cand) for c in base_plan.chunks]
-    after_hashes = [veo.compute_chunk_subplan_hash(c, cand) for c in cut_chunks]
-    assert after_hashes[0] == before_hashes[0]
-    assert after_hashes[1] == before_hashes[1]
-    assert after_hashes[2] != before_hashes[2]

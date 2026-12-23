@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import replace
-from fractions import Fraction
 
 import pytest
 
@@ -13,13 +11,9 @@ from podcast_mcp.engines.video_export_presets import (
     OPENH264_MAX_BITRATE_KBPS,
     PHONE_STEP_DOWN_LABEL,
     VIDEO_EXPORT_PRESETS,
-    FrameRate,
     VideoExportPreset,
-    chunks_to_render,
     get_export_preset,
-    list_export_presets,
     parse_frame_rate,
-    plan_export_chunks,
     resolve_h264_level,
     resolve_preset_availability,
 )
@@ -50,8 +44,7 @@ def _openh264_probe() -> VideoEncoderProbe:
 
 class TestPresetCatalog:
     def test_catalog_contains_all_five_presets_with_expected_geometry(self) -> None:
-        presets = list_export_presets()
-        assert [p.id for p in presets] == [
+        assert [p.id for p in VIDEO_EXPORT_PRESETS.values()] == [
             "youtube_4k",
             "youtube_1080p",
             "social_vertical",
@@ -140,7 +133,7 @@ class TestH264LevelAndCodecResolver:
 class TestPresetAvailability:
     def test_hw_probe_enables_all_h264_presets_and_phone_steps_down_4k(self) -> None:
         hw = _hw_probe()
-        for preset in list_export_presets():
+        for preset in VIDEO_EXPORT_PRESETS.values():
             avail = resolve_preset_availability(preset, hw)
             assert avail.available is True
             assert avail.unavailable_reason is None
@@ -209,96 +202,7 @@ class TestPresetAvailability:
         assert allowed_hw.to_dict()["available"] is True
 
 
-class TestChunkedRenderPartitioner:
-    @pytest.mark.parametrize(
-        ("duration_sec", "fps", "expected_chunks"),
-        [
-            (0.0, 30, 0),
-            (12.5, 30, 1),
-            (60.0, 30, 1),
-            (60.1, 30, 2),
-            (7200.0, 30, 120),
-            (7200.0, (30000, 1001), 120),
-            (3600.0, 23.976, 60),
-            (125.0, 60, 3),
-        ],
-    )
-    def test_exact_frame_conservation_and_contiguity(
-        self,
-        duration_sec: float,
-        fps: float | tuple[int, int],
-        expected_chunks: int,
-    ) -> None:
-        plan = plan_export_chunks(duration_sec, fps, context_key="youtube_4k:avc1.640033")
-        assert len(plan.chunks) == expected_chunks
-        if expected_chunks == 0:
-            assert plan.total_frames == 0
-            return
-
-        assert plan.chunks[0].start_frame == 0
-        assert plan.chunks[-1].end_frame == plan.total_frames
-        assert sum(c.frame_count for c in plan.chunks) == plan.total_frames
-        for idx, chunk in enumerate(plan.chunks):
-            assert chunk.index == idx
-            assert chunk.frame_count == chunk.end_frame - chunk.start_frame
-            assert chunk.frame_count > 0
-            if idx > 0:
-                assert chunk.start_frame == plan.chunks[idx - 1].end_frame
-                assert math.isclose(chunk.start_sec, plan.chunks[idx - 1].end_sec, abs_tol=1e-9)
-
-        # Verify rational FPS parsed cleanly
-        rate = parse_frame_rate(fps)
-        assert plan.fps == rate
-        expected_total = max(1, round(Fraction(str(duration_sec)) * rate.fraction))
-        assert plan.total_frames == expected_total
-
-    def test_chunk_hash_determinism_and_single_chunk_invalidation_for_resume(self) -> None:
-        cuts_a = {0: "s0", 1: "s1", 2: "s2", 3: "s3"}
-        cuts_b = {0: "s0", 1: "s1-edited", 2: "s2", 3: "s3"}
-
-        plan_a = plan_export_chunks(
-            240.0,
-            FrameRate(30, 1),
-            context_key="youtube_4k:avc1.640033",
-            subplan_digest_fn=lambda i, _s, _e: cuts_a[i],
-        )
-        plan_a_repeat = plan_export_chunks(
-            240.0,
-            FrameRate(30, 1),
-            context_key="youtube_4k:avc1.640033",
-            subplan_digest_fn=lambda i, _s, _e: cuts_a[i],
-        )
-        assert [c.chunk_hash for c in plan_a.chunks] == [c.chunk_hash for c in plan_a_repeat.chunks]
-
-        plan_b = plan_export_chunks(
-            240.0,
-            FrameRate(30, 1),
-            context_key="youtube_4k:avc1.640033",
-            subplan_digest_fn=lambda i, _s, _e: cuts_b[i],
-        )
-        verified = {c.chunk_hash for c in plan_a.chunks}
-        dirty = chunks_to_render(plan_b, verified)
-        assert [c.index for c in dirty] == [1]
-
-        # Changing codec/preset context invalidates all chunks
-        plan_c = plan_export_chunks(
-            240.0,
-            FrameRate(30, 1),
-            context_key="youtube_1080p:avc1.640028",
-            subplan_digest_fn=lambda i, _s, _e: cuts_a[i],
-        )
-        assert len(chunks_to_render(plan_c, verified)) == 4
-        assert plan_c.to_dict()["total_frames"] == 7200
-
-    def test_invalid_frame_rates_and_durations_raise_coded_errors(self) -> None:
-        with pytest.raises(CodedValueError) as bad_fps:
-            parse_frame_rate(0.0)
-        assert bad_fps.value.code == "invalid_frame_rate"
-
-        with pytest.raises(CodedValueError) as bad_dur:
-            plan_export_chunks(-1.0, 30)
-        assert bad_dur.value.code == "invalid_duration"
-
-        with pytest.raises(CodedValueError) as bad_chunk:
-            plan_export_chunks(60.0, 30, chunk_duration_sec=0.0)
-        assert bad_chunk.value.code == "invalid_chunk_duration"
+def test_a_frame_rate_of_zero_is_refused() -> None:
+    with pytest.raises(CodedValueError) as bad_fps:
+        parse_frame_rate(0.0)
+    assert bad_fps.value.code == "invalid_frame_rate"

@@ -86,13 +86,6 @@ _PREFIX_CLOUD_LABELS: tuple[tuple[str, str], ...] = (
 _CLOUD_DELIMITERS = frozenset({" ", "-", "("})
 
 
-@dataclass(frozen=True)
-class DiskUsage:
-    total: int
-    used: int
-    free: int
-
-
 DiskUsageFn = Callable[[Path], Any]
 
 
@@ -183,16 +176,6 @@ class VideoCacheStorageSummary(_DictMixin):
     over_budget: bool
     entry_count: int
     buckets: VideoCacheBucketStats
-
-
-@dataclass(frozen=True)
-class FreeSpaceResult(_DictMixin):
-    bytes_freed: int
-    evicted_quick_fps: tuple[str, ...]
-    preserved_active_quick_fps: tuple[str, ...]
-    remaining_used_bytes: int
-    redirected_for_cloud_sync: bool
-    cloud_sync_provider: str | None
 
 
 def validate_quick_fp(quick_fp: str) -> str:
@@ -411,34 +394,6 @@ def _default_manifest_payload(quick_fp: str, now_ms: int) -> dict[str, Any]:
             }
             for bucket in CACHE_BUCKET_RELPATHS
         },
-    }
-
-
-def load_entry_manifest(
-    cache_root: Path, quick_fp: str, *, workspace_root: Path | None = None
-) -> dict[str, Any] | None:
-    """Load the ``manifest.json`` for *quick_fp*, validating path containment."""
-    entry_dir = _assert_entry_under_cache_root(cache_root, quick_fp, workspace_root=workspace_root)
-    manifest_path = _assert_safe_rel_segments(entry_dir, ("manifest.json",))
-    return load_json_object(manifest_path)
-
-
-def build_shareable_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
-    """Strip ``local_only`` buckets (such as 1080p proxies) before sharing/tunneling."""
-    raw_buckets = manifest.get("buckets")
-    filtered = (
-        {
-            k: v
-            for k, v in raw_buckets.items()
-            if not (isinstance(v, dict) and v.get("local_only") is True)
-        }
-        if isinstance(raw_buckets, dict)
-        else {}
-    )
-    return {
-        "schema_version": manifest.get("schema_version", CACHE_MANIFEST_SCHEMA_VERSION),
-        "quick_fp": manifest.get("quick_fp"),
-        "buckets": filtered,
     }
 
 
@@ -765,35 +720,4 @@ def inspect_cache_storage(
         buckets.total_bytes > budget_bytes,
         len(entries),
         buckets,
-    )
-
-
-def free_space(
-    location: VideoCacheLocation,
-    *,
-    keep_active: Iterable[str] = (),
-    target_free_bytes: int | None = None,
-    disk_usage: DiskUsageFn = shutil.disk_usage,
-) -> FreeSpaceResult:
-    """Reclaim derived cache entries for the Storage panel, preserving active items."""
-    pinned = tuple(keep_active)
-    target_bytes = 0
-    if target_free_bytes is not None:
-        before = inspect_cache_storage(location, active_quick_fps=pinned, disk_usage=disk_usage)
-        target_bytes = max(0, before.total_used_bytes - max(0, int(target_free_bytes)))
-
-    eviction = evict_lru(
-        location.cache_root,
-        target_bytes=target_bytes,
-        active_quick_fps=pinned,
-        disk_usage=disk_usage,
-        workspace_root=location.workspace_root,
-    )
-    return FreeSpaceResult(
-        eviction.bytes_freed,
-        eviction.evicted_quick_fps,
-        eviction.skipped_active_quick_fps,
-        eviction.bytes_after,
-        location.redirected_for_cloud_sync,
-        location.cloud_sync_provider,
     )

@@ -25,8 +25,8 @@ from podcast_mcp.engines.ffmpeg.video_args import (
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, degraded_none_probe
 from podcast_mcp.engines.video_export_presets import (
     VIDEO_EXPORT_PRESETS,
+    ExportChunk,
     VideoExportPreset,
-    plan_export_chunks,
     resolve_preset_availability,
 )
 from podcast_mcp.engines.video_overlays import MediaOverlayContent, OverlayRect, VideoOverlay
@@ -241,8 +241,7 @@ class TestChunkRenderMuxAndDigest:
         probe = _hw_probe()
         preset_4k = VIDEO_EXPORT_PRESETS["youtube_4k"]
         avail_60 = resolve_preset_availability(preset_4k, probe, fps=60)
-        plan = plan_export_chunks(120.0, fps=60, chunk_duration_sec=60.0)
-        chunk = plan.chunks[0]
+        chunk = ExportChunk(0, 0, 3600, 3600, 0.0, 60.0, 60.0, "")
 
         ov = VideoOverlay(
             overlay_id="broll-1",
@@ -459,7 +458,7 @@ class TestChunkRenderMuxAndDigest:
         avail_30 = resolve_preset_availability(preset_1080, probe, fps=30)
         preset_vert = VIDEO_EXPORT_PRESETS["social_vertical"]
         avail_vert = resolve_preset_availability(preset_vert, probe, fps=30)
-        chunk = plan_export_chunks(0.5, chunk_duration_sec=0.5, fps=30).chunks[0]
+        chunk = ExportChunk(0, 0, 15, 15, 0.0, 0.5, 0.5, "")
         ov = VideoOverlay(
             overlay_id="ov1",
             kind="broll",

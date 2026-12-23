@@ -11,7 +11,6 @@ from podcast_mcp.engines.video_export_presets import (
     VIDEO_EXPORT_PRESETS,
     FrameRate,
     parse_frame_rate,
-    plan_export_chunks,
     resolve_h264_level,
     resolve_preset_availability,
 )
@@ -138,12 +137,3 @@ def test_phone_steps_portrait_4k_down_to_1080_by_1920() -> None:
     assert availability.effective_maxrate_kbps == 12_000
     assert availability.stepped_down is True
     assert availability.step_down_label == PHONE_STEP_DOWN_LABEL
-
-
-def test_chunk_plan_stops_when_sub_frame_chunks_run_out_of_frames() -> None:
-    plan = plan_export_chunks(2.0, 1, chunk_duration_sec=0.5)
-
-    assert plan.total_frames == 2
-    assert [(c.start_frame, c.end_frame) for c in plan.chunks] == [(0, 1), (1, 2)]
-    assert [c.index for c in plan.chunks] == [0, 1]
-    assert sum(c.frame_count for c in plan.chunks) == plan.total_frames

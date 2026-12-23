@@ -21,7 +21,7 @@ from podcast_mcp.engines.ffmpeg.video_composite_args import (
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, degraded_none_probe
 from podcast_mcp.engines.video_export_presets import (
     VIDEO_EXPORT_PRESETS,
-    plan_export_chunks,
+    ExportChunk,
     resolve_preset_availability,
 )
 from podcast_mcp.engines.video_overlays import MediaOverlayContent, OverlayRect, VideoOverlay
@@ -164,7 +164,7 @@ def test_build_composite_chunk_render_args_lays_out_nine_tiles() -> None:
     probe = _hw_probe()
     preset = VIDEO_EXPORT_PRESETS["youtube_1080p"]
     avail = resolve_preset_availability(preset, probe, fps=30)
-    chunk = plan_export_chunks(1.0, chunk_duration_sec=1.0, fps=30).chunks[0]
+    chunk = ExportChunk(0, 0, 30, 30, 0.0, 1.0, 1.0, "")
     tiles = [
         CompositeTileInput(f"cam_{i}", f"raw/cam_{i}.mp4", 0.0, source_dims=(1920, 1080))
         for i in range(9)
@@ -181,7 +181,7 @@ def test_build_composite_chunk_render_args_tiles_crop_overlays_and_ass() -> None
     probe = _hw_probe()
     preset = VIDEO_EXPORT_PRESETS["youtube_1080p"]
     avail = resolve_preset_availability(preset, probe, fps=30)
-    chunk = plan_export_chunks(1.0, chunk_duration_sec=1.0, fps=30).chunks[0]
+    chunk = ExportChunk(0, 0, 30, 30, 0.0, 1.0, 1.0, "")
     ov = VideoOverlay(
         overlay_id="ov_b",
         kind="broll",
@@ -286,7 +286,7 @@ def test_composite_input_validation_errors() -> None:
     probe = _hw_probe()
     preset = VIDEO_EXPORT_PRESETS["youtube_1080p"]
     avail = resolve_preset_availability(preset, probe, fps=30)
-    chunk = plan_export_chunks(1.0, chunk_duration_sec=1.0, fps=30).chunks[0]
+    chunk = ExportChunk(0, 0, 30, 30, 0.0, 1.0, 1.0, "")
     t_ok = CompositeTileInput("cam_a", "raw/cam_a.mp4", 0.0)
     bad_mode: Any = "bad"
     bad_crop: Any = "bad_crop"

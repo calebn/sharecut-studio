@@ -14,10 +14,7 @@ zero duplicated encoder or aspect definitions:
 
 from __future__ import annotations
 
-import hashlib
 import math
-from collections.abc import Callable
-from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any, Literal
@@ -42,7 +39,6 @@ PHONE_MAX_EXPORT_WIDTH = 1920
 PHONE_MAX_EXPORT_HEIGHT = 1080
 PHONE_STEP_DOWN_LABEL = "1080p on phone (4K exports on desktop)"
 DEFAULT_CHUNK_DURATION_SEC = 60.0
-CHUNK_HASH_VERSION = "v1"
 
 _GPL_ENCODERS: frozenset[str] = frozenset({"libx264", "libx264rgb", "libx265"})
 _FOUR_K_PIXELS = 3840 * 2160
@@ -213,11 +209,6 @@ def get_export_preset(preset_id: str) -> VideoExportPreset:
         f"unknown video export preset {preset_id!r}; expected one of: {allowed}",
         code="unknown_export_preset",
     )
-
-
-def list_export_presets() -> tuple[VideoExportPreset, ...]:
-    """Return built-in video export presets in stable catalog order."""
-    return tuple(VIDEO_EXPORT_PRESETS.values())
 
 
 @dataclass(frozen=True)
@@ -501,141 +492,3 @@ class ExportChunk:
     end_sec: float
     duration_sec: float
     chunk_hash: str
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "index": self.index,
-            "start_frame": self.start_frame,
-            "end_frame": self.end_frame,
-            "frame_count": self.frame_count,
-            "start_sec": self.start_sec,
-            "end_sec": self.end_sec,
-            "duration_sec": self.duration_sec,
-            "chunk_hash": self.chunk_hash,
-        }
-
-
-@dataclass(frozen=True)
-class ChunkedExportPlan:
-    """Complete deterministic chunk partition for a constant-FPS video export."""
-
-    duration_sec: float
-    fps: FrameRate
-    total_frames: int
-    chunk_duration_sec: float
-    chunks: tuple[ExportChunk, ...]
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "duration_sec": self.duration_sec,
-            "fps": self.fps.to_dict(),
-            "total_frames": self.total_frames,
-            "chunk_duration_sec": self.chunk_duration_sec,
-            "chunks": [c.to_dict() for c in self.chunks],
-        }
-
-
-SubplanDigestFn = Callable[[int, float, float], str]
-
-
-def _chunk_digest(
-    *,
-    context_key: str,
-    fps: FrameRate,
-    start_frame: int,
-    end_frame: int,
-    subplan_digest: str,
-) -> str:
-    h = hashlib.sha256()
-    raw = (
-        f"sharecut-vchunk-{CHUNK_HASH_VERSION}\0{context_key}\0"
-        f"{fps.num}/{fps.den}\0{start_frame}\0{end_frame}\0{subplan_digest}"
-    )
-    h.update(raw.encode("utf-8"))
-    return h.hexdigest()
-
-
-def plan_export_chunks(
-    duration_sec: float,
-    fps: FrameRate | Fraction | tuple[int, int] | int | float,
-    *,
-    chunk_duration_sec: float = DEFAULT_CHUNK_DURATION_SEC,
-    context_key: str = "",
-    subplan_digest_fn: SubplanDigestFn | None = None,
-) -> ChunkedExportPlan:
-    """Partition ``[0.0, duration_sec)`` into frame-exact 60s chunks with deterministic hashes."""
-    if not math.isfinite(duration_sec) or duration_sec < 0.0:
-        raise CodedValueError(
-            f"duration_sec must be finite and >= 0, got {duration_sec}",
-            code="invalid_duration",
-        )
-    if not math.isfinite(chunk_duration_sec) or chunk_duration_sec <= 0.0:
-        raise CodedValueError(
-            f"chunk_duration_sec must be finite and positive, got {chunk_duration_sec}",
-            code="invalid_chunk_duration",
-        )
-    rate = parse_frame_rate(fps)
-    fps_frac = rate.fraction
-    if duration_sec == 0.0:
-        return ChunkedExportPlan(
-            duration_sec=0.0,
-            fps=rate,
-            total_frames=0,
-            chunk_duration_sec=chunk_duration_sec,
-            chunks=(),
-        )
-
-    duration_frac = Fraction(str(duration_sec))
-    chunk_dur_frac = Fraction(str(chunk_duration_sec))
-    total_frames = max(1, round(duration_frac * fps_frac))
-    chunk_count = max(1, math.ceil(duration_frac / chunk_dur_frac))
-
-    chunks: list[ExportChunk] = []
-    start_frame = 0
-    for idx in range(chunk_count):
-        if start_frame >= total_frames:
-            break
-        if idx == chunk_count - 1:
-            end_frame = total_frames
-        else:
-            target = round(Fraction(idx + 1) * chunk_dur_frac * fps_frac)
-            end_frame = min(total_frames, max(start_frame + 1, target))
-        start_sec = float(Fraction(start_frame) / fps_frac)
-        end_sec = float(Fraction(end_frame) / fps_frac)
-        sub_digest = subplan_digest_fn(idx, start_sec, end_sec) if subplan_digest_fn else ""
-        digest = _chunk_digest(
-            context_key=context_key,
-            fps=rate,
-            start_frame=start_frame,
-            end_frame=end_frame,
-            subplan_digest=sub_digest,
-        )
-        chunks.append(
-            ExportChunk(
-                index=idx,
-                start_frame=start_frame,
-                end_frame=end_frame,
-                frame_count=end_frame - start_frame,
-                start_sec=start_sec,
-                end_sec=end_sec,
-                duration_sec=end_sec - start_sec,
-                chunk_hash=digest,
-            )
-        )
-        start_frame = end_frame
-
-    return ChunkedExportPlan(
-        duration_sec=duration_sec,
-        fps=rate,
-        total_frames=total_frames,
-        chunk_duration_sec=chunk_duration_sec,
-        chunks=tuple(chunks),
-    )
-
-
-def chunks_to_render(
-    plan: ChunkedExportPlan,
-    verified_hashes: AbstractSet[str],
-) -> tuple[ExportChunk, ...]:
-    """Return only chunks whose ``chunk_hash`` is not already verified on disk (resumable export)."""
-    return tuple(c for c in plan.chunks if c.chunk_hash not in verified_hashes)

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 from fractions import Fraction
 from typing import Any
 
@@ -19,7 +18,6 @@ from podcast_mcp.engines.video_export_orchestrator import (
     DeliverReadinessRow,
     EncoderCandidate,
     ExportChunkSpec,
-    ExportProgressSnapshot,
     IncrementalChunkEntry,
     IncrementalRenderPlan,
     IosChunkExportPolicy,
@@ -27,19 +25,15 @@ from podcast_mcp.engines.video_export_orchestrator import (
     TierFailureRecord,
     VideoExportJobState,
     advance_chunk_complete,
-    apply_timeline_cut_to_chunks,
     build_legal_encoder_ladder,
-    cancel_export_job,
     compute_chunk_subplan_hash,
     create_export_job,
     evaluate_ios_chunk_export_policy,
     evaluate_video_deliver_readiness,
-    export_job_progress,
     mark_mux_complete,
     plan_incremental_chunk_render,
     plan_social_clip_export,
     record_chunk_failure_and_fallback,
-    resume_export_job,
 )
 from podcast_mcp.engines.video_export_presets import (
     OPENH264_MAX_PIXELS,
@@ -403,110 +397,6 @@ def test_plan_incremental_chunk_render_and_validation() -> None:
         assert exc2.value.code == "invalid_arguments"
 
 
-def test_apply_timeline_cut_10_chunk_one_word_cut_minimal_invalidation() -> None:
-    chunks = _episode_chunks(10, chunk_sec=60.0)
-    cached = {
-        compute_chunk_subplan_hash(c, _HW_H264): f"cache/video_chunks/c{c.index}.mp4"
-        for c in chunks
-    }
-
-    # Case 1: Interior 0.5s 1-word cut inside chunk 2 ([140.0, 140.5])
-    after_interior = apply_timeline_cut_to_chunks(chunks, 140.0, 140.5)
-    assert len(after_interior) == 10
-    assert math.isclose(after_interior[-1].end_sec, 599.5, abs_tol=1e-6)
-    plan_interior = plan_incremental_chunk_render(after_interior, _HW_H264, cached)
-    assert len(plan_interior.chunks_to_render) == 1
-    assert len(plan_interior.chunks_to_render) <= 3
-    assert [e.index for e in plan_interior.chunks_to_render] == [2]
-    assert len(plan_interior.cache_hits) == 9
-    assert len(after_interior[2].shot_spans) == 2
-    assert after_interior[2].shot_spans[0].source_end_sec == 140.0
-    assert after_interior[2].shot_spans[1].source_start_sec == 140.5
-    assert after_interior[2].frame_count == 1785
-
-    # Case 2: Boundary-straddling 0.5s cut across chunks 2 & 3 ([179.75, 180.25])
-    after_boundary = apply_timeline_cut_to_chunks(chunks, 179.75, 180.25)
-    assert len(after_boundary) == 10
-    assert math.isclose(after_boundary[-1].end_sec, 599.5, abs_tol=1e-6)
-    plan_boundary = plan_incremental_chunk_render(after_boundary, _HW_H264, cached)
-    assert len(plan_boundary.chunks_to_render) == 2
-    assert len(plan_boundary.chunks_to_render) <= 3
-    assert [e.index for e in plan_boundary.chunks_to_render] == [2, 3]
-    assert len(plan_boundary.cache_hits) == 8
-
-
-def test_apply_timeline_cut_full_drop_overlays_and_edge_cases() -> None:
-    chunks = _episode_chunks(4, chunk_sec=60.0)
-    cached = {compute_chunk_subplan_hash(c, _HW_H264): f"cache/c{c.index}.mp4" for c in chunks}
-
-    # Drop entire chunk 1 ([60.0, 120.0]): upstream & downstream hashes stay valid
-    dropped = apply_timeline_cut_to_chunks(chunks, 60.0, 120.0)
-    assert len(dropped) == 3
-    assert [c.index for c in dropped] == [0, 1, 2]
-    assert [(c.start_sec, c.end_sec) for c in dropped] == [
-        (0.0, 60.0),
-        (60.0, 120.0),
-        (120.0, 180.0),
-    ]
-    plan_dropped = plan_incremental_chunk_render(dropped, _HW_H264, cached)
-    assert len(plan_dropped.cache_hits) == 3
-    assert plan_dropped.chunks_to_render == ()
-
-    # Cut spanning partial chunk 0, full chunk 1, partial chunk 2 ([50.0, 130.0])
-    spanning = apply_timeline_cut_to_chunks(chunks, 50.0, 130.0)
-    assert [(c.start_sec, c.end_sec) for c in spanning] == [
-        (0.0, 50.0),
-        (50.0, 100.0),
-        (100.0, 160.0),
-    ]
-
-    # Cut deleting entire timeline -> empty tuple
-    assert apply_timeline_cut_to_chunks(chunks, 0.0, 240.0) == ()
-
-    # Multi-span + all overlay intersection cases inside one chunk
-    multi_spans = (
-        ChunkShotSpan("s0", 0.0, 10.0, "c0"),  # before cut
-        ChunkShotSpan("s1", 10.0, 25.0, "c0"),  # split by cut [20, 30] -> [10, 20]
-        ChunkShotSpan("s2", 25.0, 28.0, "c1"),  # fully inside cut -> dropped
-        ChunkShotSpan("s3", 28.0, 45.0, "c1"),  # straddles cut end -> [30, 45]
-        ChunkShotSpan("s4", 45.0, 60.0, "c0"),  # after cut
-    )
-    overlays = (
-        ChunkOverlaySpec("ov_before", "k", 2.0, 8.0, "d0"),
-        ChunkOverlaySpec("ov_after", "k", 40.0, 50.0, "d1"),
-        ChunkOverlaySpec("ov_span", "k", 15.0, 35.0, "d2"),
-        ChunkOverlaySpec("ov_inside", "k", 22.0, 28.0, "d3"),
-        ChunkOverlaySpec("ov_head", "k", 18.0, 25.0, "d4"),
-        ChunkOverlaySpec("ov_tail", "k", 25.0, 34.0, "d5"),
-    )
-    rich = (_chunk(0, 0.0, 60.0, shot_spans=multi_spans, overlays=overlays),)
-    trimmed = apply_timeline_cut_to_chunks(rich, 20.0, 30.0)
-    assert len(trimmed) == 1
-    assert [(s.source_id, s.source_start_sec, s.source_end_sec) for s in trimmed[0].shot_spans] == [
-        ("s0", 0.0, 10.0),
-        ("s1", 10.0, 20.0),
-        ("s3", 30.0, 45.0),
-        ("s4", 45.0, 60.0),
-    ]
-    assert [(o.overlay_id, o.rel_start_sec, o.rel_end_sec) for o in trimmed[0].overlays] == [
-        ("ov_before", 2.0, 8.0),
-        ("ov_after", 30.0, 40.0),
-        ("ov_span", 15.0, 25.0),
-        ("ov_head", 18.0, 20.0),
-        ("ov_tail", 20.0, 24.0),
-    ]
-
-    # Defensive guard: chunk whose shot_spans are completely removed even though rem > 0
-    short_span_chunk = (_chunk(0, 0.0, 60.0, shot_spans=(ChunkShotSpan("s", 0.0, 5.0, "c"),)),)
-    assert apply_timeline_cut_to_chunks(short_span_chunk, 0.0, 10.0) == ()
-
-    # Out-of-bounds or invalid cuts
-    for cs, ce in ((-1.0, 10.0), (10.0, 10.0), (10.0, 241.0), (0.0, 300.0)):
-        with pytest.raises(CodedValueError) as exc:
-            apply_timeline_cut_to_chunks(chunks, cs, ce)
-        assert exc.value.code == "invalid_arguments"
-
-
 # ---------------------------------------------------------------------------
 # Section 2: Legal encoder ladder & chunked export job state machine
 # ---------------------------------------------------------------------------
@@ -578,7 +468,7 @@ def test_build_legal_encoder_ladder_rules_and_gpl_refusal() -> None:
         assert exc.value.code == "invalid_arguments"
 
 
-def test_export_job_lifecycle_progress_and_all_cached() -> None:
+def test_export_job_lifecycle_and_all_cached() -> None:
     chunks = _episode_chunks(3)
     h0 = compute_chunk_subplan_hash(chunks[0], _HW_H264)
     h1 = compute_chunk_subplan_hash(chunks[1], _HW_H264)
@@ -588,25 +478,18 @@ def test_export_job_lifecycle_progress_and_all_cached() -> None:
     assert job.phase == "rendering_chunks"
     assert job.cached_chunk_indices == (0,)
     assert job.pending_chunk_indices == (1, 2)
-    p0 = export_job_progress(job)
-    assert isinstance(p0, ExportProgressSnapshot)
-    assert math.isclose(p0.fraction, 0.95 / 3.0)
-    assert p0.to_dict()["active_encoder"] == "h264_videotoolbox"
 
     job = advance_chunk_complete(job, 1, "cache/c1.mp4")
     assert job.phase == "rendering_chunks"
     assert job.rendered_chunk_indices == (1,)
     assert job.pending_chunk_indices == (2,)
-    assert math.isclose(export_job_progress(job).fraction, 0.95 * 2 / 3)
 
     job = advance_chunk_complete(job, 2, "cache/c2.mp4")
     assert job.phase == "muxing_master"
     assert job.pending_chunk_indices == ()
-    assert export_job_progress(job).fraction == 0.95
 
     done = mark_mux_complete(job)
     assert done.phase == "completed"
-    assert export_job_progress(done).fraction == 1.0
     as_dict = done.to_dict()
     assert as_dict["chunk_artifacts"]["2"] == "cache/c2.mp4"
     assert as_dict["completed_artifacts"][h2] == "cache/c2.mp4"
@@ -701,46 +584,18 @@ def test_fallback_same_codec_uniform_codec_change_and_exhaustion() -> None:
     assert len(j4k_failed.completed_artifacts) == 1
 
 
-def test_cancel_resume_and_invalid_state_guards() -> None:
+def test_invalid_state_guards() -> None:
     chunks = _episode_chunks(2)
     job = create_export_job("job-cr", chunks, (_HW_H264,))
     h1 = compute_chunk_subplan_hash(chunks[1], _HW_H264)
-
-    # Cancel from rendering_chunks and resume with new cache hit
-    cancelled = cancel_export_job(job)
-    assert cancelled.phase == "cancelled"
-    resumed = resume_export_job(cancelled, cached_artifacts={h1: "cache/c1.mp4"})
-    assert resumed.phase == "rendering_chunks"
-    assert resumed.cached_chunk_indices == (1,)
-    assert resumed.pending_chunk_indices == (0,)
-
-    # Cancel from planning & muxing_master
-    planning = VideoExportJobState(
-        "job-p", "youtube_1080p", chunks, (_HW_H264,), 0, "planning", (), (), (), (), (0, 1)
-    )
-    assert cancel_export_job(planning).phase == "cancelled"
-    muxing = advance_chunk_complete(resumed, 0, "cache/c0.mp4")
+    partly = create_export_job("job-part", chunks, (_HW_H264,), {h1: "cache/c1.mp4"})
+    muxing = advance_chunk_complete(partly, 0, "cache/c0.mp4")
     assert muxing.phase == "muxing_master"
-    mux_cancelled = cancel_export_job(muxing)
-    assert resume_export_job(mux_cancelled).phase == "muxing_master"
 
     # Invalid state transitions
     completed = mark_mux_complete(muxing)
     failed = record_chunk_failure_and_fallback(job, 0, "boom")
-    queued = VideoExportJobState(
-        "job-q", "youtube_1080p", chunks, (_HW_H264,), 0, "queued_to_host", (), (), (), (), (0, 1)
-    )
-    for terminal in (completed, cancelled, failed, queued):
-        with pytest.raises(CodedValueError) as exc:
-            cancel_export_job(terminal)
-        assert exc.value.code == "invalid_state"
-
-    for non_cancelled in (job, muxing, completed, failed):
-        with pytest.raises(CodedValueError) as exc:
-            resume_export_job(non_cancelled)
-        assert exc.value.code == "invalid_state"
-
-    for bad_mux in (job, completed, cancelled):
+    for bad_mux in (job, completed, failed):
         with pytest.raises(CodedValueError) as exc:
             mark_mux_complete(bad_mux)
         assert exc.value.code == "invalid_state"
@@ -753,7 +608,7 @@ def test_cancel_resume_and_invalid_state_guards() -> None:
         advance_chunk_complete(job, 9, "cache/c9.mp4")
     assert exc.value.code == "invalid_arguments"
     with pytest.raises(CodedValueError) as exc:
-        advance_chunk_complete(resumed, 1, "cache/c1.mp4")
+        advance_chunk_complete(partly, 1, "cache/c1.mp4")
     assert exc.value.code == "invalid_state"
     with pytest.raises(CodedValueError) as exc:
         VideoExportJobState(

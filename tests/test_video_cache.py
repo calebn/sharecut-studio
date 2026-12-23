@@ -1,24 +1,22 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+import json
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
+from tests.disk_usage_fake import fake_disk_usage
 
 from podcast_mcp.engines.video_cache import (
     CACHE_BUCKET_RELPATHS,
     MAX_CACHE_BUDGET_BYTES,
     CacheBucket,
-    DiskUsage,
-    build_shareable_manifest,
     compute_cache_budget_bytes,
     detect_cloud_sync_provider,
     ensure_cache_entry,
     evict_lru,
-    free_space,
     inspect_cache_storage,
-    load_entry_manifest,
     resolve_cache_bucket_path,
     resolve_video_cache_location,
     touch_entry,
@@ -31,11 +29,8 @@ from podcast_mcp.util.coded_error import CodedValueError
 GIB = 1024 * 1024 * 1024
 
 
-def _fake_disk_usage(total_bytes: int, free_bytes: int) -> Callable[[Path], DiskUsage]:
-    def _probe(_path: Path) -> DiskUsage:
-        return DiskUsage(total=total_bytes, used=max(0, total_bytes - free_bytes), free=free_bytes)
-
-    return _probe
+def _manifest(entry_dir: Path) -> dict[str, Any]:
+    return dict(json.loads((entry_dir / "manifest.json").read_text(encoding="utf-8")))
 
 
 def _seed_bucket_file(
@@ -120,38 +115,27 @@ def test_layout_creation_atomic_manifest_and_1080p_local_only(tmp_path: Path) ->
     for rel_parts in CACHE_BUCKET_RELPATHS.values():
         assert entry_dir.joinpath(*rel_parts).is_dir()
 
-    manifest = load_entry_manifest(cache_root, quick_fp)
-    assert manifest is not None
+    manifest = _manifest(entry_dir)
     assert manifest["quick_fp"] == quick_fp
     assert manifest["last_accessed_ms"] == 1_000
     assert manifest["buckets"]["proxies_1080p"]["local_only"] is True
     assert manifest["buckets"]["proxies_540p"]["local_only"] is False
 
-    shareable = build_shareable_manifest(manifest)
-    assert "proxies_1080p" not in shareable["buckets"]
-    assert set(shareable["buckets"]) == {
-        "proxies_540p",
-        "proxies_360p",
-        "sprites",
-        "stills",
-    }
-
     updated = touch_entry(cache_root, quick_fp, now_ms=9_500)
     assert updated["last_accessed_ms"] == 9_500
-    reloaded = load_entry_manifest(cache_root, quick_fp)
-    assert reloaded is not None and reloaded["last_accessed_ms"] == 9_500
+    assert _manifest(entry_dir)["last_accessed_ms"] == 9_500
 
 
 def test_budget_formula_caps_at_min_20gib_or_10_percent_volume(tmp_path: Path) -> None:
     budget_small, total_small, free_small = compute_cache_budget_bytes(
-        tmp_path, disk_usage=_fake_disk_usage(100 * GIB, 40 * GIB)
+        tmp_path, disk_usage=fake_disk_usage(100 * GIB, 40 * GIB)
     )
     assert budget_small == 10 * GIB
     assert total_small == 100 * GIB
     assert free_small == 40 * GIB
 
     budget_large, _, _ = compute_cache_budget_bytes(
-        tmp_path, disk_usage=_fake_disk_usage(1000 * GIB, 500 * GIB)
+        tmp_path, disk_usage=fake_disk_usage(1000 * GIB, 500 * GIB)
     )
     assert budget_large == MAX_CACHE_BUDGET_BYTES
 
@@ -161,7 +145,7 @@ def test_lru_eviction_preserves_pinned_active_entries_and_evicts_oldest(tmp_path
     location = resolve_video_cache_location(ws)
 
     # Budget = 10% of 1_000_000 bytes = 100_000 bytes (swamps small manifest.json sidecars).
-    probe = _fake_disk_usage(1_000_000, 500_000)
+    probe = fake_disk_usage(1_000_000, 500_000)
 
     fp_oldest_pinned = "fp_oldest_pinned1"
     fp_mid = "fp_middle_evict2"
@@ -207,7 +191,7 @@ def test_the_1080p_files_of_active_cameras_go_last_and_only_when_asked(
 ) -> None:
     location = resolve_video_cache_location(tmp_path / "show")
     root = location.cache_root
-    probe = _fake_disk_usage(1_000_000, 500_000)
+    probe = fake_disk_usage(1_000_000, 500_000)
     for fp, now in (("fp_active_older", 100), ("fp_active_newer", 200)):
         _seed_bucket_file(root, fp, "proxies_1080p", "seg_00002.mp4", 60_000, now_ms=now)
         _seed_bucket_file(root, fp, "proxies_540p", "seg.mp4", 5_000, now_ms=now)
@@ -281,7 +265,7 @@ def test_eviction_skips_an_entry_that_a_build_is_writing_to(
         real_rmdir(self)
 
     monkeypatch.setattr(Path, "rmdir", rmdir)
-    result = evict_lru(root, target_bytes=0, disk_usage=_fake_disk_usage(10_000, 5_000))
+    result = evict_lru(root, target_bytes=0, disk_usage=fake_disk_usage(10_000, 5_000))
 
     assert result.evicted_quick_fps == ("fp_idle_entry",)
     assert result.skipped_unsafe_entries == ("fp_being_built",)
@@ -290,7 +274,7 @@ def test_eviction_skips_an_entry_that_a_build_is_writing_to(
     assert result.bytes_freed == result.bytes_before - 50
 
 
-def test_eviction_and_free_space_never_touch_protected_paths_or_symlinks(tmp_path: Path) -> None:
+def test_eviction_never_touches_protected_paths_or_symlinks(tmp_path: Path) -> None:
     ws = tmp_path / "show_protected"
     protected_files: list[Path] = []
     for rel in (
@@ -329,8 +313,8 @@ def test_eviction_and_free_space_never_touch_protected_paths_or_symlinks(tmp_pat
     with pytest.raises(CodedValueError, match="refusing symlinked cache path"):
         resolve_cache_bucket_path(location.cache_root, fp_real, "stills", "escape_file.mov")
 
-    probe = _fake_disk_usage(10_000, 5_000)
-    freed = free_space(location, disk_usage=probe)
+    probe = fake_disk_usage(10_000, 5_000)
+    freed = evict_lru(location.cache_root, target_bytes=0, workspace_root=ws, disk_usage=probe)
 
     assert freed.evicted_quick_fps == (fp_real,)
     assert freed.bytes_freed >= 700
@@ -348,11 +332,11 @@ def test_eviction_and_free_space_never_touch_protected_paths_or_symlinks(tmp_pat
     assert (ws / "raw" / "camera_a.mov").exists()
 
 
-def test_inspect_storage_breakdown_and_partial_free_space(tmp_path: Path) -> None:
+def test_inspect_storage_breakdown(tmp_path: Path) -> None:
     ws = tmp_path / "Dropbox" / "My Show"
     local_base = tmp_path / "local_caches"
     location = resolve_video_cache_location(ws, local_cache_base=local_base)
-    probe = _fake_disk_usage(10_000, 4_000)
+    probe = fake_disk_usage(10_000, 4_000)
 
     fp_pin = "fp_active_clip01"
     fp_old = "fp_old_clip00002"
@@ -378,19 +362,6 @@ def test_inspect_storage_breakdown_and_partial_free_space(tmp_path: Path) -> Non
     assert summary.pinned_bytes >= 550
     assert summary.reclaimable_bytes >= 600
 
-    # Ask to free 300 bytes while keeping fp_pin via a single-use generator (B3 regression).
-    freed = free_space(
-        location,
-        keep_active=(fp for fp in [fp_pin]),
-        target_free_bytes=300,
-        disk_usage=probe,
-    )
-    assert freed.evicted_quick_fps == (fp_old,)
-    assert freed.preserved_active_quick_fps == (fp_pin,)
-    assert (location.cache_root / fp_pin).exists()
-    assert (location.cache_root / fp_new).exists()
-    assert not (location.cache_root / fp_old).exists()
-
 
 def test_cache_root_and_intermediate_dir_symlinks_fail_closed(tmp_path: Path) -> None:
     # B1 regression: symlinked <ws>/artifacts/video or <ws>/artifacts MUST NOT touch victim files.
@@ -404,7 +375,12 @@ def test_cache_root_and_intermediate_dir_symlinks_fail_closed(tmp_path: Path) ->
     (ws1 / "artifacts").mkdir(parents=True)
     (ws1 / "artifacts" / "video").symlink_to(victim)
     loc1 = resolve_video_cache_location(ws1)
-    freed1 = free_space(loc1, disk_usage=_fake_disk_usage(10_000, 5_000))
+    freed1 = evict_lru(
+        loc1.cache_root,
+        target_bytes=0,
+        workspace_root=ws1,
+        disk_usage=fake_disk_usage(10_000, 5_000),
+    )
     assert freed1.evicted_quick_fps == ()
     assert w2.exists()
 
@@ -417,7 +393,12 @@ def test_cache_root_and_intermediate_dir_symlinks_fail_closed(tmp_path: Path) ->
         handle.write(b"keep-me")
     (ws2 / "artifacts").symlink_to(victim_parent)
     loc2 = resolve_video_cache_location(ws2)
-    freed2 = free_space(loc2, disk_usage=_fake_disk_usage(10_000, 5_000))
+    freed2 = evict_lru(
+        loc2.cache_root,
+        target_bytes=0,
+        workspace_root=ws2,
+        disk_usage=fake_disk_usage(10_000, 5_000),
+    )
     assert freed2.evicted_quick_fps == ()
     assert victim_file.exists()
 
