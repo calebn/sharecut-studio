@@ -986,6 +986,9 @@ read pipeline settings.
 | `PODCAST_TURN_TTL_SECONDS` | `3600` | Lifetime in seconds for minted TURN monitor credentials (clamped to 60..86400). |
 | `PODCAST_TURN_PROVIDER_URL` |  | Optional HTTPS credential-fetch URL (e.g. Cloudflare Realtime TURN) that returns short-lived ICE servers. |
 | `PODCAST_TURN_PROVIDER_TOKEN` |  | Optional Bearer token sent server-side to PODCAST_TURN_PROVIDER_URL. |
+| `PODCAST_LIVE_MEDIA_PROVIDER` |  | Media server for record rooms' live audio and video: cloudflare, or empty for peer to peer (4 people at most). |
+| `PODCAST_CLOUDFLARE_SFU_APP_ID` |  | Cloudflare Realtime SFU app id, used when PODCAST_LIVE_MEDIA_PROVIDER is cloudflare. |
+| `PODCAST_CLOUDFLARE_SFU_APP_SECRET` |  | Cloudflare Realtime SFU app secret; stays on the host and is never sent to guests. |
 
 **Distribution metadata**
 

@@ -27,6 +27,11 @@ from podcast_mcp.config.ice import (
     IceConfig,
     parse_ice_config,
 )
+from podcast_mcp.config.live_media import (
+    LIVE_MEDIA_YAML_SECRET_KEYS,
+    LiveMediaConfig,
+    parse_live_media_config,
+)
 from podcast_mcp.util import host_platform
 
 DEFAULT_RELAY_URL = "ws://127.0.0.1:8080/tunnel"
@@ -73,6 +78,7 @@ class HostRuntimeConfig:
     relay: RelayConfig
     object_store: ObjectStoreConfig | None = None
     ice: IceConfig = field(default_factory=IceConfig)
+    live_media: LiveMediaConfig = field(default_factory=LiveMediaConfig)
 
 
 _RELAY_ENV = {
@@ -94,7 +100,7 @@ _OBJECT_STORE_ENV = {
 
 _RELAY_YAML_KEYS = frozenset(_RELAY_ENV)
 _OBJECT_STORE_YAML_KEYS = frozenset(_OBJECT_STORE_ENV)
-_TOP_LEVEL_YAML_KEYS = _RELAY_YAML_KEYS | {"object_store", "ice"}
+_TOP_LEVEL_YAML_KEYS = _RELAY_YAML_KEYS | {"object_store", "ice", "live_media"}
 
 
 def default_relay_config_path() -> Path:
@@ -503,7 +509,8 @@ def load_host_runtime_config(
     )
     object_store = _load_object_store(file_cfg, env)
     ice = parse_ice_config(file_cfg, env, validate_url=_validate_url, error_cls=RuntimeConfigError)
-    return HostRuntimeConfig(relay=relay, object_store=object_store, ice=ice)
+    live_media = parse_live_media_config(file_cfg, env, error_cls=RuntimeConfigError)
+    return HostRuntimeConfig(relay=relay, object_store=object_store, ice=ice, live_media=live_media)
 
 
 SECRET_ENV_NAMES = (
@@ -523,6 +530,7 @@ SECRET_ENV_NAMES = (
     "PODCAST_RELAY_MASTER_KEY",
     "PODCAST_TURN_SECRET",
     "PODCAST_TURN_PROVIDER_TOKEN",
+    "PODCAST_CLOUDFLARE_SFU_APP_SECRET",
 )
 _MIN_SECRET_LENGTH = 8
 RELAY_ADMIN_FILENAME = "relay-admin.yaml"
@@ -538,6 +546,7 @@ _RELAY_YAML_SECRET_KEYS = (
     "access_key_id",
     "secret_access_key",
     *ICE_YAML_SECRET_KEYS,
+    *LIVE_MEDIA_YAML_SECRET_KEYS,
 )
 _ADMIN_YAML_SECRET_KEYS = ("access_key_id", "secret_access_key")
 
@@ -553,7 +562,7 @@ def _yaml_secret_values(path: Path, keys: tuple[str, ...]) -> list[object]:
         loaded = None
     if isinstance(loaded, dict):
         values: list[object] = [loaded.get(key) for key in keys]
-        for section in ("object_store", "ice"):
+        for section in ("object_store", "ice", "live_media"):
             block = loaded.get(section)
             if isinstance(block, Mapping):
                 values += [block.get(key) for key in keys]
@@ -687,3 +696,16 @@ def load_ice_config(
     file_cfg = _read_mapping(path)
     _validate_top_level_keys(file_cfg)
     return parse_ice_config(file_cfg, env, validate_url=_validate_url, error_cls=RuntimeConfigError)
+
+
+def load_live_media_config(
+    config_path: Path | None = None,
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> LiveMediaConfig:
+    """Load the optional media server (SFU) settings without validating other blocks."""
+    env = settings.environ() if environ is None else environ
+    path = config_path or default_relay_config_path()
+    file_cfg = _read_mapping(path)
+    _validate_top_level_keys(file_cfg)
+    return parse_live_media_config(file_cfg, env, error_cls=RuntimeConfigError)

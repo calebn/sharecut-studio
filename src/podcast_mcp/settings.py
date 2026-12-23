@@ -490,6 +490,18 @@ VARIABLES: tuple[Variable, ...] = (
             "PODCAST_TURN_PROVIDER_TOKEN",
             "Optional Bearer token sent server-side to PODCAST_TURN_PROVIDER_URL.",
         ),
+        (
+            "PODCAST_LIVE_MEDIA_PROVIDER",
+            "Media server for record rooms' live audio and video: cloudflare, or empty for peer to peer (4 people at most).",
+        ),
+        (
+            "PODCAST_CLOUDFLARE_SFU_APP_ID",
+            "Cloudflare Realtime SFU app id, used when PODCAST_LIVE_MEDIA_PROVIDER is cloudflare.",
+        ),
+        (
+            "PODCAST_CLOUDFLARE_SFU_APP_SECRET",
+            "Cloudflare Realtime SFU app secret; stays on the host and is never sent to guests.",
+        ),
     ),
     *_group(
         "Distribution metadata",
