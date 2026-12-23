@@ -15,7 +15,12 @@ from typing import Any, Literal
 from podcast_mcp.engines import video_export_orchestrator as _vo
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines import video_overlays as _vol
-from podcast_mcp.engines.video_captions import KeepClear, escape_ass_text, format_ass_timestamp
+from podcast_mcp.engines.video_captions import (
+    KeepClear,
+    escape_ass_text,
+    format_ass_timestamp,
+    text_width,
+)
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._lower_third_name import lower_third_name
@@ -224,25 +229,14 @@ def _title_font_size(height: int) -> int:
     return max(18, min(56, round(height * 0.036)))
 
 
-def _text_width(text: str) -> float:
-    """About how wide the title font draws *text*, in font sizes, rather too wide than too narrow."""
-
-    def of(char: str) -> float:
-        if char > "\u024f" or char in "MWmw@%":
-            return 1.0
-        return 0.3 if char in " ijltI.,'" else 0.65 if char.isupper() else 0.52
-
-    return sum(map(of, text)) or 1.0
-
-
 def _title_text(name: str, subtitle: str | None, *, height: int, width: int) -> str:
     """The name with a smaller line under it, each made small enough to fit in *width*."""
     full = _title_font_size(height)
-    size = min(full, int(width / _text_width(name)))
+    size = min(full, int(width / text_width(name)))
     tag = "" if size == full else f"{{\\fs{size}}}"
     text = tag + escape_ass_text(name)
     if subtitle:
-        under = min(round(size * 0.72), int(width / _text_width(subtitle)))
+        under = min(round(size * 0.72), int(width / text_width(subtitle)))
         text += f"\\N{{\\fs{under}}}{escape_ass_text(subtitle)}"
     return text
 

@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, Stri
 
 from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
 from podcast_mcp.models import EpisodeProject, load_project
+from podcast_mcp.models.video import CaptionLook, CaptionSettings
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
     FaceDetection,
@@ -32,6 +33,7 @@ from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.video_gate import video_enabled
 
 router = APIRouter()
+_USUAL_LINES = CaptionSettings().max_lines
 _T = TypeVar("_T")
 
 _CONFLICT_CODES = frozenset({"no_video", "video_metadata_missing"})
@@ -92,6 +94,17 @@ class CameraAutoReframeRequest(_StrictInput):
     config: ReframeConfigPayload | None = None
 
 
+_TRY_STYLE = "See the captions in this style, on or off, before it is saved."
+
+
+def _tried_captions(
+    style_id: CaptionLook | None, max_lines: int = _USUAL_LINES
+) -> CaptionSettings | None:
+    if style_id is None:
+        return None
+    return CaptionSettings(enabled=True, style_id=style_id, max_lines=max_lines)
+
+
 class CaptionsRenderRequest(_StrictInput):
     fmt: CaptionFmt = "ass"
     aspect: CropAspect = "16:9"
@@ -106,6 +119,7 @@ class CaptionPictureRequest(_StrictInput):
         min_length=1, max_length=8
     )
     margin_v: StrictInt = Field(default=0, ge=0)
+    style_id: CaptionLook | None = Field(default=None, description=_TRY_STYLE)
 
 
 class CaptionCueResponse(_FromAttr):
@@ -288,10 +302,16 @@ def video_captions_cues(
     request: Request,
     aspect: CropAspect = Query("16:9"),
     path: str | None = Query(None),
+    style_id: CaptionLook | None = Query(None, description=_TRY_STYLE),
+    max_lines: int = Query(_USUAL_LINES, ge=1, le=8, description="Goes with style_id."),
 ) -> CaptionCuesResponse:
     """When the program shows which captions, for the picture in the app."""
     project, _ = _require_video_project(request, path)
-    cues = _call(lambda: program_caption_timing(project, aspect))
+    cues = _call(
+        lambda: program_caption_timing(
+            project, aspect, settings=_tried_captions(style_id, max_lines)
+        )
+    )
     return CaptionCuesResponse(cues=[CaptionCueResponse.model_validate(cue) for cue in cues])
 
 
@@ -306,6 +326,12 @@ def video_captions_picture(
     """One caption, drawn see-through at its place in the frame as an export draws it."""
     project, _ = _require_video_project(request, path)
     png = _call(
-        lambda: draw_caption_picture(project, body.aspect, body.lines, margin_v=body.margin_v)
+        lambda: draw_caption_picture(
+            project,
+            body.aspect,
+            body.lines,
+            margin_v=body.margin_v,
+            settings=_tried_captions(body.style_id),
+        )
     )
     return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})

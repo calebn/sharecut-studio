@@ -11,13 +11,19 @@ from typing import Any
 import numpy as np
 import pytest
 from tests.test_video_reframe_routes import _make_client, _save_project_fixture
+from tests.text_ffmpeg import needs_text_ffmpeg
 
-from podcast_mcp.engines.ffmpeg.video_args import ChunkOverlayInput, _append_overlays_and_ass
+from podcast_mcp.engines.ffmpeg.video_args import (
+    ChunkOverlayInput,
+    _append_overlays_and_ass,
+    build_clip_picture_args,
+)
 from podcast_mcp.engines.video_export_presets import ExportChunk, FrameRate
 from podcast_mcp.engines.video_overlays import MediaOverlayContent, OverlayRect, VideoOverlay
 from podcast_mcp.models import EpisodeProject, Overlay, SourceRecording, load_project, save_project
 from podcast_mcp.models.video import FrameBox
 from podcast_mcp.services.media import draw_overlay_picture
+from podcast_mcp.services.media._drawn_picture import draw_picture
 from podcast_mcp.services.media._video_render_captions import _title_text
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -29,14 +35,14 @@ def _ffmpeg(*args: str) -> None:
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *args], check=True)
 
 
-def _pixels(picture: bytes) -> np.ndarray:
+def _pixels(picture: bytes, width: int = W, height: int = H) -> np.ndarray:
     raw = subprocess.run(
         ["ffmpeg", "-loglevel", "error", "-i", "-", "-pix_fmt", "rgba", "-f", "rawvideo", "-"],
         input=picture,
         capture_output=True,
         check=True,
     ).stdout
-    return np.frombuffer(raw, np.uint8).reshape(H, W, 4)
+    return np.frombuffer(raw, np.uint8).reshape(height, width, 4)
 
 
 @pytest.fixture
@@ -69,7 +75,7 @@ def media(episode: Path) -> EpisodeProject:
     return load_project(episode)
 
 
-@needs_ffmpeg
+@needs_text_ffmpeg
 def test_a_name_title_covers_only_its_own_place(episode: Path) -> None:
     answer = _make_client(served_project=episode).get("/api/video/overlays/title/picture")
     assert answer.status_code == 200, answer.text
@@ -82,7 +88,7 @@ def test_a_name_title_covers_only_its_own_place(episode: Path) -> None:
     assert alpha.max() == 255
 
 
-@needs_ffmpeg
+@needs_text_ffmpeg
 def test_a_name_title_stands_at_its_side_and_never_leaves_the_frame(episode: Path) -> None:
     project = load_project(episode)
 
@@ -279,6 +285,29 @@ def test_an_export_plays_each_frame_of_a_clip_with_few_keyframes(
     moments = start + np.arange(first, 40) / 10 - on
     wanted = np.minimum(np.floor(moments * 10 + 0.02), 159)
     assert steps.tolist() == (wanted % 24).tolist()
+
+
+@needs_ffmpeg
+def test_a_paused_clip_shows_the_frame_an_export_shows(tmp_path: Path) -> None:
+    count = 28
+    clip = tmp_path / "greys.mp4"
+    greys = b"".join(bytes([16 + 8 * n]) * (64 * 36) for n in range(count))
+    raw = ("-f", "rawvideo", "-pix_fmt", "gray", "-s", "64x36", "-r", "30000/1001", "-i", "-")
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", *raw, "-c:v", "mpeg4", "-q:v", "2", str(clip)],
+        input=greys,
+        check=True,
+    )
+    exported = _over_white(clip, 0.0, (0.0, 0.9), 30, chunk_sec=0.9)
+    for frame in range(1, len(exported)):
+        # The clip's own frame starts a little after the export's.
+        picture = draw_picture(
+            lambda ffmpeg, _, out, at=frame / 30: build_clip_picture_args(  # type: ignore[misc]
+                clip, out, at, crop=None, width=64, height=36, ffmpeg_bin=ffmpeg
+            )
+        )
+        shown = _pixels(picture, 64, 36)[18, 32, :3].mean()
+        assert abs(shown - exported[frame][18, 32].mean()) < 4, frame
 
 
 def test_a_missing_overlay_or_file_is_refused(episode: Path) -> None:

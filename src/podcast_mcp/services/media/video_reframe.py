@@ -17,6 +17,7 @@ import numpy as np
 
 from podcast_mcp.engines.session_timeline import SessionTimeline, clip_plays_lane
 from podcast_mcp.engines.utterance_runs import transcript_word_runs
+from podcast_mcp.engines.video_caption_looks import with_caption_look
 from podcast_mcp.engines.video_captions import (
     CaptionChunkConfig,
     CaptionCue,
@@ -344,13 +345,15 @@ def program_caption_style(
     height: int | None = None,
     *,
     highlight_active_word: bool = False,
+    settings: CaptionSettings | None = None,
 ) -> CaptionStyle:
-    """How the program's captions look at *aspect*."""
-    cfg = project.timeline.program.captions
+    """How the program's captions look at *aspect*, or would with other *settings*."""
+    cfg = settings or project.timeline.program.captions
     style = default_caption_style(
         aspect, width, height, highlight_active_word=highlight_active_word
     )
-    return replace(style, name=cfg.style_id or style.name, max_lines=cfg.max_lines)
+    named = replace(style, name=cfg.style_id or style.name, max_lines=cfg.max_lines)
+    return with_caption_look(named, cfg.style_id)
 
 
 def _styled_cues(words: Sequence[CaptionWord], style: CaptionStyle) -> tuple[CaptionCue, ...]:

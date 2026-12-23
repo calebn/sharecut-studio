@@ -11,7 +11,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   autoReframeCamera,
+  drawCaptionPicture,
   fetchCameraTimelines,
+  fetchCaptionCues,
   fetchVideoCameras,
   fetchVideoManifest,
   renderVideoCaptions,
@@ -48,6 +50,15 @@ vi.mock("../api", async (importOriginal) => ({
   submitDocumentCommand: vi.fn(),
   autoReframeCamera: vi.fn(),
   renderVideoCaptions: vi.fn(),
+  drawCaptionPicture: vi.fn(async () => new Blob(["png"])),
+  fetchCaptionCues: vi.fn(async () => [
+    {
+      start_sec: 0,
+      end_sec: 2,
+      lines: ["Welcome", "back friends"],
+      margin_v: 0,
+    },
+  ]),
 }));
 
 const PROJECT_PATH = "/episodes/ep-12/episode.sharecut";
@@ -79,6 +90,8 @@ function renderPanel(video = true) {
 beforeEach(() => {
   clearHostProject();
   vi.clearAllMocks();
+  URL.createObjectURL = vi.fn(() => "blob:caption");
+  URL.revokeObjectURL = vi.fn();
 });
 
 afterEach(() => {
@@ -448,7 +461,7 @@ describe("VideoReframePanel", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("updates crop-box geometry on aspect toggles, previews ASS/VTT captions, supports keyboard nudging/zoom/reset, and passes axe", async () => {
+  it("updates crop-box geometry on aspect toggles, previews the captions as an export draws them, supports keyboard nudging/zoom/reset, and passes axe", async () => {
     setHostProject();
     vi.mocked(fetchVideoCameras).mockResolvedValue({
       visible: true,
@@ -460,20 +473,6 @@ describe("VideoReframePanel", () => {
         }),
       ],
     });
-    vi.mocked(renderVideoCaptions)
-      .mockResolvedValueOnce(
-        renderedCaptions({
-          fmt: "ass",
-          text: "[Script Info]\nTitle: ShareCut Captions\n[Events]\nDialogue: 0,0:00:00.00,0:00:02.00,Bold,Host,0,0,0,,{\\b1}Welcome\\N{\\k25}back friends",
-        }),
-      )
-      .mockResolvedValueOnce(
-        renderedCaptions({
-          fmt: "vtt",
-          text: "WEBVTT\nKind: captions\nLanguage: en\n\n1\n00:00:01.000 --> 00:00:03.000\n<c>Live</c> VTT caption\nSecond VTT line",
-        }),
-      );
-
     const user = userEvent.setup();
     const { container } = renderPanel(true);
 
@@ -533,61 +532,48 @@ describe("VideoReframePanel", () => {
     await user.keyboard("0");
     expect(panel).toHaveTextContent("cx=0.50 cy=0.50 zoom=1.00x");
 
-    // Caption overlay updates style, maxLines, active-word highlight, and parsed ASS/VTT cues.
     const capGroup = within(panel).getByRole("group", {
       name: "Program captions",
     });
+    const picture = () => cropBox.querySelector("img");
     // A new project starts with captions off.
-    expect(cropBox.querySelector(".video-reframe-caption-preview")).toBeNull();
+    expect(picture()).toBeNull();
     await user.click(
       within(capGroup).getByRole("button", { name: "Captions off" }),
     );
-    const overlay = cropBox.querySelector(
-      ".video-reframe-caption-preview",
-    ) as HTMLElement;
-    expect(overlay).not.toBeNull();
-    expect(overlay).toHaveAttribute("data-caption-style", "default");
-    expect(overlay).toHaveAttribute("data-max-lines", "2");
-    expect(overlay).toHaveAttribute("data-highlight-active", "false");
-    expect(overlay).toHaveTextContent("Sample live caption preview");
-
+    await waitFor(() =>
+      expect(picture()).toHaveAttribute("alt", "Welcome back friends"),
+    );
     await user.click(within(capGroup).getByRole("button", { name: "Bold" }));
     await user.click(within(capGroup).getByRole("button", { name: "+1 line" }));
-    await user.click(
-      within(capGroup).getByRole("button", { name: "Highlight active word" }),
+    await waitFor(() =>
+      expect(fetchCaptionCues).toHaveBeenLastCalledWith(
+        PROJECT_PATH,
+        "16:9",
+        { style_id: "bold", max_lines: 3 },
+        expect.anything(),
+      ),
     );
-    await user.click(
-      within(capGroup).getByRole("button", { name: "Render captions" }),
+    await waitFor(() =>
+      expect(drawCaptionPicture).toHaveBeenLastCalledWith(
+        PROJECT_PATH,
+        "16:9",
+        {
+          lines: ["Welcome", "back friends"],
+          margin_v: 0,
+          style_id: "bold",
+        },
+        expect.anything(),
+      ),
     );
-
-    await waitFor(() => expect(overlay).toHaveTextContent("Welcome"));
-    expect(overlay).toHaveAttribute("data-caption-style", "bold");
-    expect(overlay).toHaveAttribute("data-max-lines", "3");
-    expect(overlay).toHaveAttribute("data-highlight-active", "true");
-    expect(overlay).toHaveTextContent("back friends");
-    expect(overlay.textContent).not.toContain("{");
-    expect(overlay.textContent).not.toContain("Dialogue:");
-    const activeSpan = overlay.querySelector(".video-reframe-caption-active");
-    expect(activeSpan).toHaveTextContent("Welcome");
-
-    await user.click(within(capGroup).getByRole("button", { name: "VTT" }));
-    await user.click(
-      within(capGroup).getByRole("button", { name: "Render captions" }),
-    );
-    await waitFor(() => expect(overlay).toHaveTextContent("Live VTT caption"));
-    expect(overlay).toHaveTextContent("Second VTT line");
-    expect(overlay.textContent).not.toContain("-->");
-    expect(overlay.textContent).not.toContain("<c>");
-    expect(
-      overlay.querySelector(".video-reframe-caption-active"),
-    ).toHaveTextContent("Live");
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
     await expectNoA11yViolations(container);
 
     // Hiding captions removes the overlay cleanly.
     await user.click(
       within(capGroup).getByRole("button", { name: "Captions on" }),
     );
-    expect(cropBox.querySelector(".video-reframe-caption-preview")).toBeNull();
+    expect(picture()).toBeNull();
 
     await expectNoA11yViolations(container);
   });

@@ -3,6 +3,7 @@ import type {
   CaptionCueResponse,
   RenderedCaptionsResponse,
 } from "../types/api.generated";
+import type { SetCaptionsPayload } from "../types/documentCommands.generated";
 import { apiFetch } from "./http";
 
 export type {
@@ -203,16 +204,35 @@ function isCaptionCue(value: unknown): value is CaptionCueResponse {
   );
 }
 
+export type CaptionStyleId = NonNullable<SetCaptionsPayload["style_id"]>;
+
+/** Caption settings to see before they are saved. */
+export type TriedCaptions = {
+  readonly style_id: CaptionStyleId;
+  readonly max_lines: number;
+};
+
+/** What one caption picture shows. */
+export type CaptionPicture = Pick<CaptionCueResponse, "lines" | "margin_v"> & {
+  /** Another style than the saved one. */
+  readonly style_id?: CaptionStyleId;
+};
+
 /** When an export of the show has which captions (`GET /api/video/captions/cues`). */
 export async function fetchCaptionCues(
   projectPath: string,
   aspect: CropReframeAspect,
+  tried: TriedCaptions | null,
   signal?: AbortSignal,
 ): Promise<readonly CaptionCueResponse[]> {
+  const settings =
+    tried === null
+      ? ""
+      : `&style_id=${tried.style_id}&max_lines=${tried.max_lines}`;
   const res = await apiFetch(
     projectPath,
     {
-      host: `${withProjectPath(CAPTIONS_CUES_PATH, projectPath)}&aspect=${encodeURIComponent(aspect)}`,
+      host: `${withProjectPath(CAPTIONS_CUES_PATH, projectPath)}&aspect=${encodeURIComponent(aspect)}${settings}`,
     },
     { signal, cache: "no-store" },
   );
@@ -231,7 +251,7 @@ export async function fetchCaptionCues(
 export async function drawCaptionPicture(
   projectPath: string,
   aspect: CropReframeAspect,
-  { lines, margin_v }: Pick<CaptionCueResponse, "lines" | "margin_v">,
+  { lines, margin_v, style_id }: CaptionPicture,
   signal?: AbortSignal,
 ): Promise<Blob> {
   const res = await apiFetch(
@@ -240,7 +260,7 @@ export async function drawCaptionPicture(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ aspect, lines, margin_v }),
+      body: JSON.stringify({ aspect, lines, margin_v, style_id }),
       signal,
     },
   );

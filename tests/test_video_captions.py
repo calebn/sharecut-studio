@@ -211,8 +211,11 @@ class TestInjectionSafeEmitters:
         # Exactly 9 commas precede the ASS Text field; speaker commas are stripped.
         parts = dialogue_lines[0].split(",", 9)
         assert len(parts) == 10
-        assert "{" not in parts[9]
-        assert "}" not in parts[9]
+        # The one tag is ours: it makes a line that would pass the margins smaller.
+        own, _, shown = parts[9].partition("}")
+        assert re.fullmatch(r"\{\\fs\d+", own)
+        assert "{" not in shown
+        assert "}" not in shown
         assert "\\pos(0,0)" not in parts[9]
 
     def test_ass_active_word_highlight_conserves_exact_centiseconds(self) -> None:

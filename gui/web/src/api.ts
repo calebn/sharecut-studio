@@ -621,10 +621,13 @@ export type {
   AutoReframeResponse,
   CaptionCueResponse,
   CaptionFormat,
+  CaptionPicture,
+  CaptionStyleId,
   CropReframeAspect,
   PixelCropResponse,
   RenderedCaptionsResponse,
   RenderVideoCaptionsOptions,
+  TriedCaptions,
   WireReframeAspect,
 } from "./api/videoReframe";
 export {

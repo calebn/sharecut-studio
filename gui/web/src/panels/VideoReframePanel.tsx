@@ -5,10 +5,12 @@ import {
   useId,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import type {
   AutoReframeResponse,
   CaptionFormat,
+  CaptionStyleId,
   CropReframeAspect,
   VideoManifestResponse,
 } from "../api";
@@ -28,12 +30,7 @@ import {
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import { formatSpanShort, spanLabels } from "../utils/time";
-import {
-  extractCaptionPreviewLines,
-  MAX_CAPTION_LINES,
-  MIN_CAPTION_LINES,
-  splitHighlightWord,
-} from "../video/captionPreview";
+import { MAX_CAPTION_LINES, MIN_CAPTION_LINES } from "../video/captionPreview";
 import { selectFrameSourceTier } from "../video/frameSourceTiers";
 import { availableTiersFor } from "../video/monitorHelpers";
 import type { MonitorSlotMediaInput } from "../video/monitorSlotMedia";
@@ -43,6 +40,7 @@ import {
   MIN_ZOOM,
   type NormalizedFrameBox,
 } from "../video/videoReframeMath";
+import { ReframeCaptionPicture } from "./ReframeCaptionPicture";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 
@@ -54,7 +52,7 @@ const ASPECT_OPTIONS: readonly CropReframeAspect[] = [
   "4:5",
 ];
 const STYLE_OPTIONS: readonly {
-  readonly id: string;
+  readonly id: CaptionStyleId;
   readonly label: string;
 }[] = [
   { id: "default", label: "Default" },
@@ -121,10 +119,12 @@ function cropBoxStyle(box: NormalizedFrameBox): CSSProperties {
 }
 
 export function VideoReframePanelView({
+  projectPath,
   model,
   previewManifest = null,
   emptyFallback,
 }: {
+  readonly projectPath: string;
   readonly model: VideoReframeModel;
   readonly previewManifest?: VideoManifestResponse | null;
   readonly emptyFallback?: ReactNode;
@@ -132,6 +132,7 @@ export function VideoReframePanelView({
   const shotSelectId = useId();
   const hintId = useId();
   const pictureRef = useRef<HTMLDivElement>(null);
+  const [captionMissed, setCaptionMissed] = useState(false);
   const shiftRef = useRef(false);
   const canMoveCrop = model.cropBox.w < 1 || model.cropBox.h < 1;
   const grab = useGrab<null>({
@@ -180,14 +181,10 @@ export function VideoReframePanelView({
       previewEntry.tierDecision.tier === "proxy_360p" ||
       previewEntry.tierDecision.tier === "proxy_1080p_local");
 
-  const captionLines = useMemo(
-    () =>
-      extractCaptionPreviewLines(
-        model.renderedCaptions?.text,
-        model.captions.maxLines,
-      ),
-    [model.renderedCaptions?.text, model.captions.maxLines],
-  );
+  const shotShown =
+    model.shots.find((shot) => shot.id === model.selectedShotId) ??
+    model.playheadShot;
+  const captionsFromSec = shotShown?.start ?? 0;
 
   const shotLabels = useMemo(() => spanLabels(model.shots), [model.shots]);
   const labelOf = (shot: ProgramShotView) =>
@@ -388,46 +385,13 @@ export function VideoReframePanelView({
             onLostPointerCapture={grab.cancel}
           >
             {model.captions.enabled ? (
-              <div
-                className="video-reframe-caption-preview"
-                data-caption-style={model.captions.styleId}
-                data-highlight-active={
-                  model.captions.highlightActiveWord ? "true" : "false"
-                }
-                data-max-lines={String(model.captions.maxLines)}
-                style={
-                  {
-                    "--caption-max-lines": model.captions.maxLines,
-                  } as CSSProperties
-                }
-              >
-                {captionLines.map((line, idx) => {
-                  if (model.captions.highlightActiveWord && idx === 0) {
-                    const { active, rest } = splitHighlightWord(line);
-                    if (active) {
-                      return (
-                        <span
-                          key={`${idx}-${line}`}
-                          className="video-reframe-caption-line"
-                        >
-                          <span className="video-reframe-caption-active">
-                            {active}
-                          </span>
-                          {rest}
-                        </span>
-                      );
-                    }
-                  }
-                  return (
-                    <span
-                      key={`${idx}-${line}`}
-                      className="video-reframe-caption-line"
-                    >
-                      {line}
-                    </span>
-                  );
-                })}
-              </div>
+              <ReframeCaptionPicture
+                projectPath={projectPath}
+                aspect={model.aspect}
+                fromSec={captionsFromSec}
+                captions={model.captions}
+                onMissed={setCaptionMissed}
+              />
             ) : null}
           </div>
         </div>
@@ -674,6 +638,12 @@ export function VideoReframePanelView({
           </Button>
         </div>
 
+        {captionMissed ? (
+          <p className="video-reframe-readout" role="status">
+            The caption could not be drawn in the crop above.
+          </p>
+        ) : null}
+
         {model.savedCaptions ? (
           <p className="video-reframe-readout" role="status">
             {`Saved captions (${model.savedCaptions.enabled ? "on" : "off"}, ${model.savedCaptions.style_id ?? "default"}, ${model.savedCaptions.max_lines} lines).`}
@@ -730,6 +700,7 @@ function VideoReframePanelHost({
   });
   return (
     <VideoReframePanelView
+      projectPath={projectPath}
       model={model}
       previewManifest={previewManifest}
       emptyFallback={emptyFallback}

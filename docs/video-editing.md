@@ -988,6 +988,10 @@ match the export without a second text engine in the browser. Both use the Inter
 `ass_filter`), so captions and name titles look the same on every computer; other scripts, such
 as Japanese, still use the computer's own fonts. The next caption is drawn before
 its moment, one at a time, and one that a drag only passed is skipped. **Overlays** in the monitor hides captions too.
+The Reframe tab shows one caption of the shot in the crop, drawn the same way with the
+settings in the panel, saved or not (`panels/ReframeCaptionPicture.tsx`): `style_id` and
+`max_lines` on the cue route and `style_id` on the picture route try settings out without a
+save.
 
 Name titles, stills and b-roll come from the host the same way (`hooks/useOverlayPictures.ts`,
 #6045): `GET /api/video/overlays/{overlay_id}/picture` draws one alone in the frame with the
@@ -1071,6 +1075,12 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   `_video_render_captions.py` (`resolve_project_lower_thirds`,
   `build_chunk_ass_text`) formats ASS `lower_third` subtitles escaped with
   `escape_ffmpeg_filter_path`.
+- **Caption looks (#6037):** `captions.style_id` picks one of three
+  (`engines/video_caption_looks.py`). `default` is bold white with an outline. `bold` is a
+  little larger and in capitals; the words in caption files keep their case. `clean` is
+  smaller, on one see-through dark box. Any other name, from an older project, looks like
+  `default`, and `SetCaptions` refuses it. A word longer than a full line is drawn smaller,
+  so that it stays inside the margins.
 - **Captions (#6037):** an episode export burns them in while `captions.enabled` is on, and a
   social clip when its own **Burn captions** is. A piece without words keeps its key, so
   turning captions on makes only the pieces with words again

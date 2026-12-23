@@ -261,8 +261,13 @@ class Director(SparseModel):
         return self
 
 
+#: The caption looks someone can choose.
+CaptionLook = Literal["default", "bold", "clean"]
+
+
 class CaptionSettings(SparseModel):
     enabled: bool = False
+    #: A `CaptionLook`. Older projects can hold any other name, which looks like "default".
     style_id: str | None = None
     max_lines: int = Field(default=2, ge=1)
 

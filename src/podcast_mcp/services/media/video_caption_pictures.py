@@ -17,6 +17,7 @@ from podcast_mcp.engines.video_captions import (
 )
 from podcast_mcp.engines.video_reframe import AspectRatio
 from podcast_mcp.models.episode import EpisodeProject
+from podcast_mcp.models.video import CaptionSettings
 from podcast_mcp.services.media._drawn_picture import draw_picture
 from podcast_mcp.services.media._video_render_captions import lower_thirds_on_canvas
 from podcast_mcp.services.media.video_reframe import program_caption_cues, program_caption_style
@@ -35,12 +36,15 @@ class ProgramCaptionCue:
 
 
 def program_caption_timing(
-    project: EpisodeProject, aspect: AspectRatio
+    project: EpisodeProject, aspect: AspectRatio, *, settings: CaptionSettings | None = None
 ) -> tuple[ProgramCaptionCue, ...]:
-    """The captions an export of the program shows at *aspect*, none while they are off."""
-    if not project.timeline.program.captions.enabled:
+    """The captions an export of the program shows at *aspect*, none while they are off.
+
+    *settings* shows them as they would be with others than the saved ones.
+    """
+    if not (settings or project.timeline.program.captions).enabled:
         return ()
-    style = program_caption_style(project, aspect)
+    style = program_caption_style(project, aspect, settings=settings)
     cues = program_caption_cues(project, style)
     titles = lower_thirds_on_canvas(project, (style.play_res_x, style.play_res_y, aspect))
     margins = raised_margins(cues, style, [title.keep_clear for title in titles])
@@ -58,10 +62,14 @@ def draw_caption_picture(
     lines: Sequence[str],
     *,
     margin_v: int = 0,
+    settings: CaptionSettings | None = None,
     ffmpeg_bin: str | None = None,
 ) -> bytes:
-    """A see-through PNG of the whole frame with *lines* where an export puts them."""
-    style = program_caption_style(project, aspect)
+    """A see-through PNG of the whole frame with *lines* where an export puts them.
+
+    *settings* draws them as they would be with others than the saved ones.
+    """
+    style = program_caption_style(project, aspect, settings=settings)
     if not 0 <= margin_v < style.play_res_y:
         raise CodedValueError("The caption would be outside the picture.", code="invalid_arguments")
     cue = CaptionCue(

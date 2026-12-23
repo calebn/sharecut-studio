@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { drawCaptionPicture, fetchCaptionCues } from "../api";
 import { useDawStore } from "../state/dawStore";
 import { minimalProject } from "../test/fixtures";
-import { showEpisode } from "../test/videoReframeFixtures";
+import { moveProgram, showEpisode } from "../test/videoReframeFixtures";
 import type { HistoryEntryId } from "../types/project";
 import { MonitorCaptions } from "./MonitorCaptions";
 
@@ -129,5 +129,17 @@ describe("MonitorCaptions", () => {
     await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledTimes(2));
     unmount();
     expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2);
+  });
+
+  it("draws a caption again when only the style changes", async () => {
+    render(<MonitorCaptions projectPath={PATH} aspect="9:16" />);
+    await screen.findByRole("img");
+    vi.mocked(drawCaptionPicture).mockClear();
+    act(() => {
+      moveProgram({
+        captions: { enabled: true, style_id: "clean", max_lines: 2 },
+      });
+    });
+    await waitFor(() => expect(drawCaptionPicture).toHaveBeenCalled());
   });
 });
