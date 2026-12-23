@@ -20,6 +20,8 @@ export type ItemMemory = {
   spent: boolean;
   /** Failures in a row, for the backoff. */
   step: number;
+  /** Paused refusals in a row. Its own count, so an outage adds nothing. */
+  pausedStep: number;
   /** Runs in a row that changed nothing. */
   stalls: number;
   pollStep: number;
@@ -60,6 +62,7 @@ export function createMemory(clock: Clock, jitter: () => number) {
         stuck: false,
         spent: false,
         step: 0,
+        pausedStep: 0,
         stalls: 0,
         pollStep: 0,
         landed: 0,

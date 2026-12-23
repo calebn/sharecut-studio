@@ -222,7 +222,9 @@ def receipt_for(
         text = _ABSENT_TEXT.get(cause, text)
     retry = cause in _RETRIABLE and present and isinstance(next_attempt, IntentGrant)
     save = present and cause not in _NO_LOCAL_SAVE
-    if retry and cause in _NOT_DELIVERED_ON_RETRY:
+    # Held back only by the silence: the upload is still closed, not waiting.
+    kept_for_later = present and isinstance(next_attempt, Unreachable)
+    if (retry or kept_for_later) and cause in _NOT_DELIVERED_ON_RETRY:
         text = COPY_NOT_DELIVERED
     hint = HINT_SEND_AGAIN if retry else _hint(cause, local_copy, next_attempt)
     return GuestReceipt(phase, text, bytes_staged, save, retry, hint)

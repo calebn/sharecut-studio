@@ -112,9 +112,15 @@ export function createEffects(context: EffectContext) {
     result: SendResult,
   ): Promise<void> => {
     const landed = landedCount(await store.get(hash));
-    if (landed > mine.landed) mine.step = 0;
+    const progressed = landed > mine.landed;
+    if (progressed) mine.step = 0;
     mine.landed = landed;
     if (result.kind === "held") return;
+    /* A pause that follows anything else starts at its first delay. */
+    const paused =
+      result.kind === "refused" &&
+      REASON_CLASS[result.refused.reason] === "paused";
+    if (progressed || !paused) mine.pausedStep = 0;
     if (result.kind === "unreachable") {
       mine.retryAt = memory.later(
         "unreachable",
@@ -138,7 +144,11 @@ export function createEffects(context: EffectContext) {
     mine.refused = result.refused;
     mine.replay = reason === "paused";
     mine.stuck = reason === "stuck";
-    if (reason !== "stuck") mine.retryAt = memory.later(reason, mine.step++);
+    if (reason === "paused") {
+      mine.retryAt = memory.later(reason, mine.pausedStep++);
+    } else if (reason !== "stuck") {
+      mine.retryAt = memory.later(reason, mine.step++);
+    }
   };
 
   /** True when something outside this item stopped the run. */
@@ -198,6 +208,7 @@ export function createEffects(context: EffectContext) {
       const reply = replies[at];
       if (!reply || reply.kind === "unreachable") {
         mine.silentSince ??= clock.now();
+        mine.pausedStep = 0;
         mine.pollAt = memory.later(
           "unreachable",
           mine.step++,
@@ -408,6 +419,7 @@ export function createEffects(context: EffectContext) {
       }
     } catch (error) {
       const mine = memory.item(effect.item);
+      mine.pausedStep = 0;
       const next = memory.later("temporary", mine.step++);
       mine.retryAt = next;
       if (effect.kind === "status") {

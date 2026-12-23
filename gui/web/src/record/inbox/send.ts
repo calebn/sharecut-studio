@@ -140,13 +140,18 @@ export async function driveAttempt(
     }
   };
 
+  /** Reads the record again: a withdrawal or another attempt stops the run. */
+  const stillSending = async (): Promise<void> => {
+    attempt = open(await deps.get(headerHash));
+    if (!attempt.sealing) throw new Stop({ kind: "held" });
+    check();
+  };
+
   /** Asked before each object: the host, a withdrawal or another attempt. */
   const startObject = async (): Promise<void> => {
     check();
     if (deps.hostReachable()) throw new Stop({ kind: "held" });
-    attempt = open(await deps.get(headerHash));
-    if (!attempt.sealing) throw new Stop({ kind: "held" });
-    check();
+    await stillSending();
   };
 
   const sendPart = async (seq: number): Promise<void> => {
@@ -220,7 +225,7 @@ export async function driveAttempt(
       const body = await sealManifest(sealing.ck, header, sealing.manifest);
       await upload({ kind: "manifest" }, body);
     }
-    check();
+    await stillSending();
     await accept(await deps.broker.complete(auth, headerHash, signal));
     return attempt.last?.state?.kind === "uploading"
       ? { kind: "backoff" }
