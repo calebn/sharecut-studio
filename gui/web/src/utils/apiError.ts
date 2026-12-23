@@ -7,7 +7,7 @@ export const TRANSCRIPT_REFINE_REQUIRED_CODE = "transcript_refine_required";
 
 export const REFINE_GATE_GUI_MESSAGE =
   "The transcript isn't checked yet. Cut anyway, or check it first.";
-const SOURCE_RELEASED_CODE = "source_released";
+export const SOURCE_RELEASED_CODE = "source_released";
 export const SOURCE_RESTORING_CODE = "source_restoring";
 export const FROZEN_REVIEW_VIEW_CODE = "frozen_review_view";
 export const PROXY_ARTIFACT_DAMAGED_CODE = "proxy_artifact_damaged";

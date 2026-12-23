@@ -495,6 +495,9 @@ export function useProxyTransport(): boolean {
             manifest = parseProxyManifest(raw);
           } catch (error) {
             if (!current()) return;
+            // A saved copy predates the freed originals, so it can never match; keep the
+            // answer so the next Play asks for them.
+            if (isFreedSourceFailure(error)) throw error;
             const token = shareTokenFromKey(projectPath);
             const snapshot = token ? await loadOfflineSnapshot(token) : null;
             if (!current()) return;

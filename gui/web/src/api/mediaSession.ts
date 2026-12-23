@@ -11,10 +11,16 @@ import type {
   ViewerSessionSnapshot,
 } from "../types/session";
 import {
+  ApiError,
   ERROR_CODE_HEADER,
   PROXY_ARTIFACT_DAMAGED_CODE,
   readApiFailure,
+  SOURCE_RELEASED_CODE,
 } from "../utils/apiError";
+import {
+  RELEASED_AUDIO_ASK_HOST,
+  RELEASED_AUDIO_PRESS_PLAY,
+} from "../utils/audioErrorLabel";
 import { apiFetch, apiSend } from "./http";
 
 export async function loadProxyManifest(
@@ -26,11 +32,19 @@ export async function loadProxyManifest(
     if (!shareTokenFromKey(projectPath)) {
       return null;
     }
-    const res = await apiSend(projectPath, { guest: "/daw/proxy/manifest" });
+    const res = await apiSend(projectPath, {
+      guest: `/daw/proxy/manifest${restore ? "?restore=true" : ""}`,
+    });
     if (!res.ok) {
-      if (res.headers.get(ERROR_CODE_HEADER) === PROXY_ARTIFACT_DAMAGED_CODE)
-        throw await readApiFailure(res);
-      return null;
+      const code = res.headers.get(ERROR_CODE_HEADER);
+      if (code === PROXY_ARTIFACT_DAMAGED_CODE) throw await readApiFailure(res);
+      if (code !== SOURCE_RELEASED_CODE) return null;
+      // Once Play has asked, a refusal means the fetch failed or the host stopped it.
+      throw new ApiError(
+        restore ? RELEASED_AUDIO_ASK_HOST : RELEASED_AUDIO_PRESS_PLAY,
+        code,
+        res.status,
+      );
     }
     return (await res.json()) as ProxyManifest;
   }

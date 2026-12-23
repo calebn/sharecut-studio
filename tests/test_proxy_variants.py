@@ -1900,7 +1900,7 @@ def test_manifest_route_withholds_the_loopback_origin_from_relayed_requests(
     monkeypatch.setattr(
         review_share,
         "share_proxy_manifest",
-        lambda token, *, loopback_page=False: seen.append(loopback_page) or {},
+        lambda token, *, loopback_page=False, restore=False: seen.append(loopback_page) or {},
     )
     request = Request(
         {

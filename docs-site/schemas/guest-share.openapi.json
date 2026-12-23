@@ -31593,6 +31593,18 @@
               "title": "Token",
               "type": "string"
             }
+          },
+          {
+            "description": "The guest asked to play: fetch freed originals back first",
+            "in": "query",
+            "name": "restore",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "The guest asked to play: fetch freed originals back first",
+              "title": "Restore",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {

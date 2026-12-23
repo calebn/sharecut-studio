@@ -563,11 +563,19 @@ def get_daw_audition_context_image(
     response_model=rr.GuestProxyManifestResponse,
     response_model_exclude_unset=True,
 )
-def get_daw_proxy_manifest(token: str, request: Request) -> Mapping[str, Any]:
+def get_daw_proxy_manifest(
+    token: str,
+    request: Request,
+    restore: bool = Query(
+        False, description="The guest asked to play: fetch freed originals back first"
+    ),
+) -> Mapping[str, Any]:
     with _review_media_operation(token):
         _rate_limit(token, "read")
         with guest_boundary(log, "review request"):
-            return share_proxy_manifest(token, loopback_page=is_direct_loopback(request))
+            return share_proxy_manifest(
+                token, loopback_page=is_direct_loopback(request), restore=restore
+            )
 
 
 @router.get("/api/review/{token}/daw/proxy/{track_id}/{proxy_hash}/{chunk_idx}")

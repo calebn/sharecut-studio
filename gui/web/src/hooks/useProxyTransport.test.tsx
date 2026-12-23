@@ -852,6 +852,41 @@ describe("useProxyTransport", () => {
     expect(useDawStore.getState().audioError).toBeNull();
   });
 
+  it.each([
+    ["freed", new ApiError("freed", "source_released", 404)],
+    ["stopped", Object.assign(new Error("stopped"), { name: "AbortError" })],
+  ])(
+    "a guest keeps the %s answer over a saved copy and asks to fetch on Play",
+    async (message, failure) => {
+      vi.mocked(loadProxyManifest).mockRejectedValueOnce(failure);
+      vi.mocked(loadOfflineSnapshot).mockResolvedValue({
+        manifest: manifestFor(),
+        saved_at: Date.now(),
+      });
+      renderHook(() => useProxyTransport());
+      await vi.waitFor(() =>
+        expect(useDawStore.getState().audioError).toBe(message),
+      );
+      expect(engine.setSnapshot).not.toHaveBeenCalled();
+      expect(loadProxyManifest).toHaveBeenCalledTimes(1);
+      expect(loadProxyManifest).toHaveBeenLastCalledWith(
+        shareProjectKey("tok"),
+        "edited",
+        false,
+      );
+
+      act(() => useDawStore.getState().setIsPlaying(true));
+
+      await ready();
+      expect(loadProxyManifest).toHaveBeenLastCalledWith(
+        shareProjectKey("tok"),
+        "edited",
+        true,
+      );
+      expect(useDawStore.getState().audioError).toBeNull();
+    },
+  );
+
   it("does not play even a matching cached manifest after seven days", async () => {
     vi.mocked(loadProxyManifest).mockRejectedValue(new Error("offline"));
     vi.mocked(loadOfflineSnapshot).mockResolvedValue({
