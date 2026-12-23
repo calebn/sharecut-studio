@@ -895,3 +895,22 @@ def test_a_guest_link_that_cannot_play_the_live_edit_fetches_nothing(
 
     assert reply.status_code != 503, reply.text
     _untouched(freed, store)
+
+
+def test_a_pinned_guest_link_plays_its_published_mp3_with_the_originals_freed(
+    api: TestClient, freed: Freed, store: MemStore, sample_wav: Path
+) -> None:
+    path = freed[0]
+    _share_token(path, sample_wav)
+    ws = ProjectWorkspace.open(path)
+    version = ReviewService(ws).publish(label="pinned")
+    token = ShareService(ws).create(
+        review_version_id=version["id"], capabilities=["play", "view"], follow_latest=False
+    )["token"]
+
+    played = api.get(f"/api/review/{token}/audio", follow_redirects=False)
+
+    assert played.status_code in (200, 302), played.text
+    served = played.headers.get("location") or played.headers["content-type"]
+    assert "mp3" in served or "mpeg" in served, served
+    _untouched(freed, store)
