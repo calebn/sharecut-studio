@@ -2,12 +2,7 @@ import { useEffect } from "react";
 import { replyHistoryHead } from "../api";
 import { refreshDocumentProject } from "../document/applyDocumentUpdate";
 import { useDawStore } from "../state/dawStore";
-import {
-  claimDebleedOutcome,
-  followDebleedJob,
-  rememberEndedDebleed,
-  useEndedDebleedJob,
-} from "../state/debleedRuns";
+import { claimDebleedOutcome, followDebleedJob } from "../state/debleedRuns";
 import type { PipelineJobSnapshot } from "../types/pipeline";
 import { debleedDoneMessage, debleedEndReason } from "../utils/debleedCopy";
 import { isPipelineRunning } from "../utils/pipeline";
@@ -18,16 +13,9 @@ export type DebleedJob = Readonly<{
 }>;
 
 export function useDebleedJob(): DebleedJob {
-  const activity = useDawStore((s) => s.activityJob);
-  const projectPath = useDawStore((s) => s.projectPath);
-  const remembered = useEndedDebleedJob();
-  const job =
-    activity?.kind === "debleed" && activity.item_id ? activity : null;
-  const live = job && isPipelineRunning(job) ? job : null;
-  const ended = live
-    ? null
-    : (job ?? (remembered?.project_path === projectPath ? remembered : null));
-  return { live, ended };
+  const job = useDawStore((s) => s.debleedJob);
+  const live = isPipelineRunning(job) ? job : null;
+  return { live, ended: live ? null : job };
 }
 
 async function announceOutcome(
@@ -55,17 +43,11 @@ async function announceOutcome(
 }
 
 export function useDebleedJobFeedback(): void {
-  const activity = useDawStore((s) => s.activityJob);
+  const { live, ended } = useDebleedJob();
   const projectPath = useDawStore((s) => s.projectPath);
   useEffect(() => {
-    if (activity?.kind !== "debleed") return;
-    if (isPipelineRunning(activity)) {
-      followDebleedJob(activity.id);
-      rememberEndedDebleed(null);
-      return;
-    }
-    rememberEndedDebleed(activity);
-    if (claimDebleedOutcome(activity.id))
-      void announceOutcome(activity, projectPath);
-  }, [activity, projectPath]);
+    if (live) followDebleedJob(live.id);
+    else if (ended && claimDebleedOutcome(ended.id))
+      void announceOutcome(ended, projectPath);
+  }, [live, ended, projectPath]);
 }

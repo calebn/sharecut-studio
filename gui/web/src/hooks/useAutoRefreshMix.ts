@@ -77,7 +77,9 @@ export function useAutoRefreshMix(enabled: boolean): void {
   const failed = useDawStore((s) => s.mixRefreshFailed);
   const slotBusy = useDawStore(
     (s) =>
-      isPipelineSlotBusy(s.pipelineJob) || isPipelineSlotBusy(s.activityJob),
+      isPipelineSlotBusy(s.pipelineJob) ||
+      isPipelineSlotBusy(s.activityJob) ||
+      isPipelineSlotBusy(s.debleedJob),
   );
   const documentBusy = useDocumentBusy(projectPath);
   const mixEditPending = useMixEditPending();

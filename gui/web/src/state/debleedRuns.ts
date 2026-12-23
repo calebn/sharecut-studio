@@ -1,12 +1,10 @@
 import { useSyncExternalStore } from "react";
-import type { PipelineJobSnapshot } from "../types/pipeline";
 
 type State = Readonly<{
   approving: number;
-  ended: PipelineJobSnapshot | null;
 }>;
 
-let state: State = { approving: 0, ended: null };
+let state: State = { approving: 0 };
 const listeners = new Set<() => void>();
 const followed = new Set<string>();
 
@@ -28,13 +26,6 @@ export function holdMixForApproval(): () => void {
 export const useApprovalHeld = (): boolean =>
   useSyncExternalStore(subscribe, () => state.approving > 0);
 
-export const useEndedDebleedJob = (): PipelineJobSnapshot | null =>
-  useSyncExternalStore(subscribe, () => state.ended);
-
-export function rememberEndedDebleed(job: PipelineJobSnapshot | null): void {
-  if (state.ended !== job) set({ ended: job });
-}
-
 export function followDebleedJob(jobId: string): void {
   followed.add(jobId);
 }
@@ -45,5 +36,5 @@ export function claimDebleedOutcome(jobId: string): boolean {
 
 export function resetDebleedRuns(): void {
   followed.clear();
-  set({ approving: 0, ended: null });
+  set({ approving: 0 });
 }

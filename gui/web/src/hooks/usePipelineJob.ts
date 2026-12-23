@@ -8,6 +8,7 @@ import type {
 import { isAbortError } from "../utils/apiError";
 import { createFallbackPoll, type FallbackPoll } from "../utils/fallbackPoll";
 import {
+  isDebleedJob,
   isPipelineKindJob,
   isPipelineRunning,
   isVideoExportJob,
@@ -27,6 +28,7 @@ type Options = {
   setActivityJob?: (job: PipelineJobSnapshot | null) => void;
   setActivityRunningCount?: (count: number) => void;
   setVideoJob?: (job: PipelineJobSnapshot | null) => void;
+  setDebleedJob?: (job: PipelineJobSnapshot | null) => void;
 };
 
 type StatusPayload = {
@@ -47,9 +49,9 @@ function chromeKey(
   return `${job?.id ?? ""}:${job?.status ?? ""}:${job?.message ?? ""}:${count}`;
 }
 
-function pickVideoJob(st: StatusPayload): PipelineJobSnapshot | null {
-  const videos = statusJobs(st).filter(isVideoExportJob);
-  return videos.find(isPipelineRunning) ?? videos[0] ?? null;
+function pickJob(st: StatusPayload, is: (job: PipelineJobSnapshot) => boolean) {
+  const jobs = statusJobs(st).filter(is);
+  return jobs.find(isPipelineRunning) ?? jobs[0] ?? null;
 }
 
 function livePipelineJob(
@@ -159,7 +161,8 @@ export function usePipelineJob(
 
   const apply = useStableCallback(
     (st: StatusPayload, opts?: { skipUnchanged?: boolean }) => {
-      options.setVideoJob?.(pickVideoJob(st));
+      options.setVideoJob?.(pickJob(st, isVideoExportJob));
+      options.setDebleedJob?.(pickJob(st, isDebleedJob));
       const count =
         st.running_count ?? statusJobs(st).filter(isPipelineRunning).length;
       const key = chromeKey(st.job, count);
@@ -182,6 +185,7 @@ export function usePipelineJob(
   const publishFrame = useStableCallback((job: PipelineJobSnapshot) => {
     if (isPipelineKindJob(job)) setPipelineJob(job);
     if (isVideoExportJob(job)) options.setVideoJob?.(job);
+    if (isDebleedJob(job)) options.setDebleedJob?.(job);
     if (
       activityJob == null ||
       activityJob.id === job.id ||

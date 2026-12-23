@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cancelPipelineRun } from "../../api";
 import { useAutoRefreshMix } from "../../hooks/useAutoRefreshMix";
 import { useDebleedJobFeedback } from "../../hooks/useDebleedJob";
+import { usePipelineJob } from "../../hooks/usePipelineJob";
 import { ReviewStage } from "../../review/ReviewStage";
 import { useDawStore } from "../../state/dawStore";
 import { holdMixForApproval, resetDebleedRuns } from "../../state/debleedRuns";
@@ -15,12 +16,15 @@ import {
 } from "../../test/fixtures";
 import { stubViewportShell } from "../../test/viewportShell";
 import type { PipelineJobSnapshot } from "../../types/pipeline";
+import { DebleedJobAlert } from "../frame/DebleedJobAlert";
+import { FrameAlerts } from "../frame/FrameAlerts";
 import { useReviewQueue } from "./useReviewQueue";
 
 const wire = vi.hoisted(() => ({
   approve: vi.fn(),
   command: vi.fn(),
   reject: vi.fn(),
+  status: vi.fn(),
 }));
 vi.mock("../../services/offlineQueue/offlineAttention", () => ({
   useOfflineAttention: () => ({
@@ -40,6 +44,8 @@ vi.mock("../../api", async (original) => ({
   approveEdits: wire.approve,
   rejectEdits: wire.reject,
   cancelPipelineRun: vi.fn().mockResolvedValue({}),
+  loadPipelineStatus: wire.status,
+  openJobStream: () => ({ source: { close: () => {} } }),
 }));
 vi.mock("../../commands/pointer", async (original) => ({
   ...(await original<typeof import("../../commands/pointer")>()),
@@ -84,7 +90,11 @@ function App() {
 }
 
 const setJob = (next: PipelineJobSnapshot) =>
-  act(async () => useDawStore.getState().setActivityJob(next));
+  act(async () => {
+    const store = useDawStore.getState();
+    store.setActivityJob(next);
+    if (next.kind === "debleed") store.setDebleedJob(next);
+  });
 const toast = () => useDawStore.getState().feedbackToast?.message;
 const card = () => screen.getByRole("article");
 const button = (name: string | RegExp) =>
@@ -113,10 +123,19 @@ beforeEach(() => {
       pending_edits: [item],
     }),
   );
-  useDawStore.setState({ feedbackToast: null, activityJob: null });
+  useDawStore.setState({
+    feedbackToast: null,
+    activityJob: null,
+    debleedJob: null,
+    pipelineJob: null,
+    stage: "review",
+  });
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 it("says bleed removal runs in the background and keeps Approve usable", async () => {
   await open({ code: "running", reason: "Removing bleed in the background" });
@@ -251,4 +270,135 @@ it("ignores the reject key while the item runs", async () => {
   await userEvent.click(screen.getByRole("button", { name: /Remove bleed/ }));
   await userEvent.keyboard("x");
   expect(wire.reject).toHaveBeenCalledWith(PATH, ["cmd_1"]);
+});
+
+function PolledApp() {
+  const pipelineJob = useDawStore((s) => s.pipelineJob);
+  const activityJob = useDawStore((s) => s.activityJob);
+  const stage = useDawStore((s) => s.stage);
+  const store = useDawStore.getState();
+  usePipelineJob(pipelineJob, store.setPipelineJob, {
+    projectPath: PATH,
+    activityJob,
+    setActivityJob: store.setActivityJob,
+    setDebleedJob: store.setDebleedJob,
+  });
+  useDebleedJobFeedback();
+  useAutoRefreshMix(true);
+  const queue = useReviewQueue();
+  return (
+    <FrameAlerts>
+      <DebleedJobAlert />
+      {stage === "review" && <ReviewStage {...queue.stageProps} />}
+    </FrameAlerts>
+  );
+}
+
+const agentJob = job({
+  id: "agent-1",
+  item_id: undefined,
+  kind: "agent",
+  label: "export_transcript",
+  project_path: "",
+});
+
+function reply(primary: PipelineJobSnapshot, jobs: PipelineJobSnapshot[]) {
+  const running = jobs.filter((j) => j.status === "running").length;
+  wire.status.mockResolvedValue({
+    running: running > 0,
+    job: primary,
+    jobs,
+    running_count: running,
+  });
+}
+
+const tick = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+
+async function openPolled() {
+  vi.useFakeTimers();
+  wire.command.mockResolvedValue({ status: "ok" });
+  useDawStore.getState().hydrate(
+    PATH,
+    minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      meta: { workspace: "/tmp", hydration: {} },
+      pending_edits: [item],
+    } as never),
+  );
+  reply(job(), [job()]);
+  render(<PolledApp />);
+  await tick(50);
+  wire.command.mockClear();
+  reply(agentJob, [job(), agentJob]);
+  await tick(5100);
+}
+
+it.each([
+  [
+    "succeeds",
+    {
+      status: "ok",
+      message: "Removed bleed",
+      result: { debleed_tracks: 2, history_head_id: "h2" },
+    },
+    "Bleed removed on 2 tracks",
+    "h2",
+  ],
+  [
+    "goes stale",
+    { status: "error", error_code: "debleed_stale" },
+    "The recordings or transcript changed while bleed was being removed. Approve again to redo it.",
+    null,
+  ],
+] as const)(
+  "keeps a de-bleed that %s visible behind a primary agent job",
+  async (_name, end, said, undo) => {
+    await openPolled();
+    expect(button("Stop")).not.toBeNull();
+    expect(button("Reject")).toBeDisabled();
+    expect(wire.command).not.toHaveBeenCalled();
+
+    await act(async () => useDawStore.setState({ stage: "edit" }));
+    expect(button("Stop bleed removal")).not.toBeNull();
+    await act(async () => useDawStore.setState({ stage: "review" }));
+
+    reply(agentJob, [job(end), agentJob]);
+    await tick(5100);
+    expect(toast()).toBe(said);
+    expect(useDawStore.getState().feedbackToast?.undo).toBe(undo);
+    expect(button("Stop")).toBeNull();
+    if (!undo) expect(card().textContent).toContain(said);
+  },
+);
+
+it("drops the running card on a project switch without a toast", async () => {
+  await open();
+  await setJob(job());
+  await act(async () =>
+    useDawStore
+      .getState()
+      .hydrate("/tmp/other.json", minimalProject({ pending_edits: [item] })),
+  );
+  expect(button("Stop")).toBeNull();
+  expect(toast()).toBeUndefined();
+});
+
+it("says a slot-busy refusal in words that stay true after the other job ends", async () => {
+  await open({ code: "job_slot_busy", reason: "raw server words" });
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(card().textContent).toContain(
+    "This did not start because a job was still running. Approve again when that job ends.",
+  );
+});
+
+it("does not show a removed track's raw id", async () => {
+  await open({ code: "track_not_found", reason: "Track 'gone' not found" });
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(card().textContent).toContain(
+    "The track this change is for is no longer in the project. Reject it.",
+  );
+  expect(card().textContent).not.toContain("gone'");
 });
