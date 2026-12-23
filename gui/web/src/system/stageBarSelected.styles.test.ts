@@ -41,6 +41,12 @@ describe("selected stage tab in forced colors (#6507)", () => {
     );
   });
 
+  it("hides the accent bar, so only the system border shows", () => {
+    expect(forced).toMatch(
+      /:where\(\.sys-stage-bar--bar\) \.sys-stage-tab\[aria-selected="true"\]::after\s*\{[^}]*display:\s*none/,
+    );
+  });
+
   it("underlines the selected bar segment, whose raised surface and underline forced colors drop", () => {
     expect(forced).toMatch(
       /:where\(\.sys-stage-bar--bar\) \.sys-stage-tab\[aria-selected="true"\][^{]*\{[^}]*border-block-end:\s*0\.1875rem solid (?:SelectedItem|Highlight)/,

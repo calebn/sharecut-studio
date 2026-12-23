@@ -17,4 +17,9 @@
   .sys-stage-bar--tabs .sys-stage-tab[data-current] {
     border-block-end: 0.1875rem solid SelectedItem;
   }
+
+  /* The border is the underline here; the accent bar would only paint over it. */
+  :where(.sys-stage-bar--bar) .sys-stage-tab[aria-selected="true"]::after {
+    display: none;
+  }
 }
