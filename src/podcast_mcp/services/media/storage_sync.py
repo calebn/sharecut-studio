@@ -226,14 +226,19 @@ def sync_lock_path(project: EpisodeProject) -> Path:
 
 
 @contextmanager
-def _sole_sync(project: EpisodeProject) -> Iterator[None]:
-    """One sync per project across threads and processes, so no run drops another's ledger rows."""
+def sole_sync(project: EpisodeProject) -> Iterator[None]:
+    """One sync or release per project across threads and processes.
+
+    No sync drops another's ledger rows, and none records a file ``release-local`` just freed as
+    failed.
+    """
     lock = shared_file_lock(sync_lock_path(project))
     try:
         acquire_file_lock(lock, timeout=0)
     except Timeout as exc:
         raise StorageSyncError(
-            "Another copy of this project's originals is running. Run this again when it finishes.",
+            "A sync or release of this project's originals is running. Run this again when it "
+            "finishes.",
             code="storage_sync_running",
         ) from exc
     try:
@@ -545,7 +550,7 @@ def sync_project(
     store = profiles or ByoProfileStore()
     project = ProjectWorkspace.open(project_path, adopt=False).project
     name, config = byo_target(project.storage, store, features)
-    with _sole_sync(project):
+    with sole_sync(project):
         originals, skipped_video = local_originals(project)
         client = (client_factory or ObjectStoreClient)(config)
         location = location_of(config)
@@ -582,6 +587,7 @@ __all__ = [
     "read_ledger",
     "remote_key",
     "sha256_of",
+    "sole_sync",
     "sync_lock_path",
     "sync_project",
 ]
