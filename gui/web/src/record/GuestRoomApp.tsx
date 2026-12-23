@@ -210,6 +210,7 @@ function GuestRoomSession({
     me,
     send,
     connected,
+    linked,
     consented,
     declineHere,
     clearDecline,
@@ -727,7 +728,7 @@ function GuestRoomSession({
             snapshotReceivedAtMs={ownAtMs}
             keepSegmentRecords={initialBootstrap.build.upload}
             localParticipantId={me?.participant_id ?? null}
-            online={connected}
+            online={linked}
             viewerWidth={viewerWidth}
             audioUploadActive={!producer && isAudioUploadPriorityActive(upload)}
             people={people}

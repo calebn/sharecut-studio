@@ -2790,6 +2790,11 @@ command log, and skipped while another frame is being written. The guest page
 - After 30 s with no frame it closes that socket and reconnects with the usual
   backoff. The new socket reads as connected only once a frame arrives.
 
+Silence alone does not stop talkback or live video, because peers connect to each
+other directly: the page keeps both through the 10 s warning and its own 30 s
+socket replacement, and stops them when the network or the server closes a room
+socket.
+
 The page judges silence only after it has received a `Keepalive`, so a host
 that sends none is never misread. It counts one-second timer ticks rather than
 clock time, so time in which its timers did not run is not counted as silence.

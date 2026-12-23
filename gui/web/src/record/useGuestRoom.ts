@@ -219,6 +219,7 @@ export function useGuestRoom(
     failure,
     clearError,
     connected,
+    linked,
     echoed,
     lease,
     counted,
@@ -356,7 +357,7 @@ export function useGuestRoom(
     linkKeys,
   );
   const monitorReady =
-    !!bootstrap?.build.monitor && !!me && connected && !accessEnded;
+    !!bootstrap?.build.monitor && !!me && linked && !accessEnded;
   const monitor = useRecordMonitor({
     enabled: monitorReady && !liveE2ee.blocked,
     localId: me?.participant_id ?? null,
@@ -611,6 +612,7 @@ export function useGuestRoom(
     me,
     send,
     connected,
+    linked,
     consented,
     declineHere,
     clearDecline,

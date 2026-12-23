@@ -31,7 +31,7 @@ export type PlaneHandler<M extends PlaneFrame> = {
 const SILENCE_TICK_MS = 1_000;
 const QUIET_AFTER_TICKS = 10;
 const DROP_AFTER_TICKS = 30;
-const SILENT_CLOSE_CODE = 4000;
+export const SILENT_CLOSE_CODE = 4000;
 
 export type PlaneLiveness<M extends PlaneFrame> = {
   isBeat: (msg: M) => boolean;
