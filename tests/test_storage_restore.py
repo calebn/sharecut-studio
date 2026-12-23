@@ -60,6 +60,7 @@ class MemStore:
         *,
         content_type: str = "",
         metadata: Mapping[str, str] | None = None,
+        on_bytes: Callable[[int], None] | None = None,
     ) -> None:
         self.objects[object_key] = (local_path.read_bytes(), dict(metadata or {}))
 

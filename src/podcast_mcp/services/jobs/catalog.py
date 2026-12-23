@@ -5,7 +5,9 @@ from __future__ import annotations
 import threading
 import time
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
 
 from podcast_mcp.services.app import WorkspaceQuiescingError, assert_workspace_admitted
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES
@@ -17,6 +19,15 @@ _AGENT_LIVE_LIMIT = 8
 _BOOTSTRAP_RECENT = 3
 VIDEO_JOB_KINDS: frozenset[JobKind] = frozenset(
     {"video_export", "video_collect", "video_sync", "video_import"}
+)
+# Kinds that run beside the main slot. The kinds of one side slot run one at a time. A video job can
+# take an hour and a copy to a bucket longer, so neither may block a mix refresh or an audio export.
+SIDE_SLOTS: Mapping[JobKind, str] = MappingProxyType(
+    {**dict.fromkeys(VIDEO_JOB_KINDS, "video"), "storage_sync": "storage"}
+)
+# Which live job the status names first. A long side job never hides a main-slot one.
+_PRIMARY_RANK: Mapping[JobKind, int] = MappingProxyType(
+    {"storage_sync": 0, **dict.fromkeys(VIDEO_JOB_KINDS, 1)}
 )
 
 
@@ -49,9 +60,7 @@ class JobCatalog:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._job: Job | None = None
-        # A video render, a copy of the camera files or a listen to them can take long, so they
-        # have a slot of their own: the mix can still be refreshed and the audio exported meanwhile.
-        self._video_job: Job | None = None
+        self._side_jobs: dict[str, Job] = {}
         self._finished: dict[str, Job] = {}
         self._finished_order: list[str] = []
         self._finished_limit = 8
@@ -73,16 +82,25 @@ class JobCatalog:
 
     def slot_job_locked(self, kind: JobKind) -> Job | None:
         """The latest job in the slot that *kind* uses."""
-        return self._video_job if kind in VIDEO_JOB_KINDS else self._job
+        slot = SIDE_SLOTS.get(kind)
+        return self._job if slot is None else self._side_jobs.get(slot)
 
     def set_slot_job_locked(self, kind: JobKind, job: Job | None) -> None:
-        if kind in VIDEO_JOB_KINDS:
-            self._video_job = job
-        else:
+        slot = SIDE_SLOTS.get(kind)
+        if slot is None:
             self._job = job
+        elif job is None:
+            self._side_jobs.pop(slot, None)
+        else:
+            self._side_jobs[slot] = job
 
     def _slot_jobs_locked(self) -> list[Job]:
-        return [job for job in (self._job, self._video_job) if job is not None]
+        main = [] if self._job is None else [self._job]
+        return [*main, *self._side_jobs.values()]
+
+    def slot_job_by_id_locked(self, job_id: str | None) -> Job | None:
+        """The job with *job_id* in any slot."""
+        return next((job for job in self._slot_jobs_locked() if job.id == job_id), None)
 
     def _running_jobs_locked(self) -> list[Job]:
         running = [job for job in self._slot_jobs_locked() if job.status in LIVE_JOB_STATUSES]
@@ -108,11 +126,10 @@ class JobCatalog:
             job for job in self._running_jobs_locked() if scope is None or job.project_path == scope
         ]
         if running:
-            # A video job lasts long and runs beside the others: never let it hide one of them.
-            return max(running, key=lambda j: (j.kind not in VIDEO_JOB_KINDS, j.started_at or 0.0))
+            return max(running, key=lambda j: (_PRIMARY_RANK.get(j.kind, 2), j.started_at or 0.0))
         candidates = [
             job
-            for job in (self._job, self._video_job, self._agent_latest)
+            for job in (self._job, *self._side_jobs.values(), self._agent_latest)
             if job is not None and (scope is None or job.project_path == scope)
         ]
         if not candidates:

@@ -25,6 +25,7 @@ SlotJobKind = Literal[
     "pipeline",
     "render_preview",
     "storage_restore",
+    "storage_sync",
     "bounce",
     "daw_export",
     "export",

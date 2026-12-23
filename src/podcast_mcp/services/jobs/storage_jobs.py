@@ -1,0 +1,136 @@
+"""The Studio job that copies a project's originals to its bucket (``storage_sync``).
+
+Its snapshot goes into diagnostics, so it holds counts, bytes and codes only: every message here
+is fixed copy, and a failure keeps its code but never its text, which can name a bucket, an
+endpoint or a profile.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from functools import partial
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media import SyncResult, SyncStep, sync_project
+from podcast_mcp.services.record import RecordSessionService
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
+from podcast_mcp.util.progress import CancelledProgress, resolve_progress_task
+
+if TYPE_CHECKING:
+    from podcast_mcp.services.jobs.job import Job
+    from podcast_mcp.services.jobs.reporter import JobProgressReporter
+
+log = logging.getLogger(__name__)
+
+RECORDING_OPEN = "Copy after you finish recording."
+STOPPED_FOR_RECORDING = "Stopped copying while you record."
+COPY_FAILED = "The copy could not run."
+_ROOM_CHECK_SEC = 1.0
+
+
+class RoomWatch:
+    """Whether a recording room has opened, read at most once a second."""
+
+    def __init__(self, ws: ProjectWorkspace) -> None:
+        self._project = ws.project
+        self._read_at = 0.0
+        self.opened = False
+
+    def open(self) -> bool:
+        if not self.opened and time.monotonic() - self._read_at >= _ROOM_CHECK_SEC:
+            self._read_at = time.monotonic()
+            self.opened = RecordSessionService.active_session_id(self._project) is not None
+        return self.opened
+
+
+def refuse_while_recording(ws: ProjectWorkspace) -> None:
+    if RecordSessionService.active_session_id(ws.project, bypass_cache=True) is not None:
+        raise CodedValueError(RECORDING_OPEN, code="storage_recording_open")
+
+
+def _size(value: int) -> str:
+    amount, unit = value / 1024, "KB"
+    for bigger in ("MB", "GB"):
+        if round(amount, 1) < 1024:
+            break
+        amount, unit = amount / 1024, bigger
+    return f"{amount:.1f} {unit}"
+
+
+def copy_line(step: SyncStep, verb: str) -> str:
+    return (
+        f"{verb} {step.index} of {step.files} · "
+        f"{_size(step.done_bytes)} of {_size(step.total_bytes)}"
+    )
+
+
+def _originals(count: int) -> str:
+    return f"{count} original{'' if count == 1 else 's'}"
+
+
+def _outcome(result: SyncResult) -> tuple[str, dict[str, Any]]:
+    stored = sum(1 for i in result.items if i["state"] == "stored" and i["error"] is None)
+    wire = result.wire()
+    total = len(result.items)
+    counts: dict[str, Any] = {
+        "total": total,
+        "stored": stored,
+        "uploaded": wire["uploaded"],
+        "failed": wire["failed"],
+        "codes": sorted({i["error"] for i in result.items if i["error"] is not None}),
+    }
+    of = "" if stored == total else f"{stored} of "
+    done = "Checked" if result.verify_only else "Copied"
+    return f"{done} {of}{_originals(total)}.", counts
+
+
+def run_storage_sync(job: Job, _reporter: JobProgressReporter) -> tuple[str, dict[str, Any]]:
+    ws = ProjectWorkspace.open(Path(job.project_path), adopt=False)
+    verify_only = bool((job.config or {}).get("verify_only"))
+    verb = "Checking" if verify_only else "Copying"
+    room = RoomWatch(ws)
+
+    def cancel_check() -> bool:
+        return job.cancel_requested or room.open()
+
+    try:
+        if job.cancel_requested:
+            raise CancelledProgress("cancelled before it started")
+        with resolve_progress_task("storage-copy", f"{verb} originals") as task:
+
+            def report(step: SyncStep) -> None:
+                task.advance_to(
+                    step.done_bytes, total=step.total_bytes, message=copy_line(step, verb)
+                )
+
+            result = sync_project(
+                str(ws.path), verify_only=verify_only, cancel_check=cancel_check, on_step=report
+            )
+    except CancelledProgress:
+        if job.cancel_requested or not room.opened:
+            raise
+        return STOPPED_FOR_RECORDING, {"stopped_for_recording": True}
+    except CodedError as exc:
+        raise CodedValueError(COPY_FAILED, code=exc.code) from None
+    except Exception as exc:
+        log.warning("storage copy job failed: %s", type(exc).__name__)
+        raise CodedValueError(COPY_FAILED, code="storage_sync_failed") from None
+    return _outcome(result)
+
+
+def start_copy(spawn: Any, project_path: Path, *, verify_only: bool) -> Job:
+    def validate() -> None:
+        refuse_while_recording(ProjectWorkspace.open(project_path, adopt=False))
+
+    start = partial(
+        spawn,
+        project_path,
+        kind="storage_sync",
+        label="Check copies" if verify_only else "Copy originals",
+        config={"verify_only": verify_only},
+        validate=validate,
+    )
+    return start()

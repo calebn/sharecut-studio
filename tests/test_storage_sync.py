@@ -65,6 +65,7 @@ class FakeStore:
         *,
         content_type: str = "",
         metadata: Mapping[str, str] | None = None,
+        on_bytes: Callable[[int], None] | None = None,
     ) -> None:
         if self.fail_with is not None:
             raise self.fail_with

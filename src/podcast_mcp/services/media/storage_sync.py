@@ -15,6 +15,7 @@ import logging
 import mimetypes
 import os
 import re
+import threading
 from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -40,6 +41,7 @@ from podcast_mcp.util.datetime_utils import now_iso
 from podcast_mcp.util.file_locks import acquire_file_lock, shared_file_lock
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.object_store import ByteSink, ObjectHead, ObjectStoreClient
+from podcast_mcp.util.progress import CancelledProgress, raise_if_cancel_requested
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 log = logging.getLogger(__name__)
@@ -75,12 +77,23 @@ class SyncStore(Protocol):
         *,
         content_type: str = ...,
         metadata: Mapping[str, str] | None = ...,
+        on_bytes: Callable[[int], None] | None = ...,
     ) -> None: ...
 
     def delete_object(self, object_key: str) -> None: ...
 
 
 ClientFactory = Callable[[ObjectStoreConfig], SyncStore]
+
+
+@dataclass(frozen=True)
+class SyncStep:
+    """Where a running sync is: the original in hand and the bytes done of all of them."""
+
+    index: int
+    files: int
+    done_bytes: int
+    total_bytes: int
 
 
 class SyncItem(TypedDict):
@@ -300,11 +313,12 @@ def local_originals(project: EpisodeProject) -> tuple[list[_Original], list[str]
     return list(found.values()), video
 
 
-def sha256_of(path: Path) -> tuple[str, int]:
+def sha256_of(path: Path, cancel_check: Callable[[], bool] | None = None) -> tuple[str, int]:
     digest = hashlib.sha256()
     total = 0
     with path.open("rb") as handle:
         while chunk := handle.read(_HASH_CHUNK):
+            raise_if_cancel_requested(cancel_check)
             digest.update(chunk)
             total += len(chunk)
     return digest.hexdigest(), total
@@ -394,6 +408,8 @@ class _Run:
         client: SyncStore,
         progress: Callable[[SyncItem], None] | None,
         bucket_id: str,
+        cancel_check: Callable[[], bool] | None = None,
+        on_step: Callable[[SyncStep], None] | None = None,
     ) -> None:
         self.project = project
         self.profile = profile
@@ -403,6 +419,34 @@ class _Run:
         self.ledger_file = ledger_path(project)
         self.entries, self.warnings = read_ledger(self.ledger_file)
         self.items: list[SyncItem] = []
+        self.cancel_check = cancel_check
+        self.on_step = on_step
+        self._index = self._files = self._done = self._total = self._sent = 0
+        self._sent_lock = threading.Lock()
+
+    def visit_all(
+        self, originals: list[_Original], act: Callable[[_Original], Callable[[_Original], None]]
+    ) -> None:
+        sizes = [_size_or_zero(o.abs_path) for o in originals]
+        self._files, self._total = len(originals), sum(sizes)
+        for index, (original, size) in enumerate(zip(originals, sizes, strict=True), 1):
+            raise_if_cancel_requested(self.cancel_check)
+            self._index, self._sent = index, 0
+            self._step(0)
+            act(original)(original)
+            self._done += size
+
+    def _step(self, sent: int) -> None:
+        if self.on_step is not None:
+            done = min(self._done + sent, self._total)
+            self.on_step(SyncStep(self._index, self._files, done, self._total))
+
+    def sent(self, amount: int) -> None:
+        """One uploaded chunk. boto3 calls this from its own threads."""
+        raise_if_cancel_requested(self.cancel_check)
+        with self._sent_lock:
+            self._sent = max(0, self._sent + amount)
+            self._step(self._sent)
 
     def persist(self, entry: LedgerEntry) -> None:
         self.entries[entry.path] = entry
@@ -463,7 +507,7 @@ class _Run:
             return self.fail(base, "storage_sync_source_outside_workspace")
         try:
             before = file_stamp(original.abs_path).content
-            sha256, size = sha256_of(original.abs_path)
+            sha256, size = sha256_of(original.abs_path, self.cancel_check)
         except FileNotFoundError:
             stored = self.entries.get(original.path)
             if stored is not None and stored.state is SyncState.STORED:
@@ -488,8 +532,12 @@ class _Run:
                     content_type=mimetypes.guess_type(original.path)[0]
                     or "application/octet-stream",
                     metadata={SHA256_METADATA: sha256},
+                    on_bytes=self.sent,
                 )
+            except CancelledProgress:
+                raise
             except Exception as exc:
+                raise_if_cancel_requested(self.cancel_check)
                 log.warning("storage sync upload failed: %s", type(exc).__name__)
                 return self.fail(entry, "storage_sync_upload_failed")
             head, ok = self.head(entry)
@@ -546,6 +594,13 @@ class _Run:
         )
 
 
+def _size_or_zero(path: Path | None) -> int:
+    try:
+        return 0 if path is None else os.stat(path).st_size
+    except OSError:
+        return 0
+
+
 def sync_project(
     project_path: str,
     *,
@@ -554,6 +609,8 @@ def sync_project(
     verify_only: bool = False,
     progress: Callable[[SyncItem], None] | None = None,
     features: Collection[str] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+    on_step: Callable[[SyncStep], None] | None = None,
 ) -> SyncResult:
     """Copy the project's audio originals to its bucket and verify each one.
 
@@ -561,7 +618,9 @@ def sync_project(
     bucket that this computer can use, and with ``storage_sync_running`` while another sync or a
     release of the project runs. ``verify_only`` re-checks files already stored and uploads
     nothing, and so does a freed original (``release-local``) that is not on this computer. A
-    failed file is recorded and the rest continue; run it again to retry.
+    failed file is recorded and the rest continue; run it again to retry. ``cancel_check`` stops
+    between chunks and raises ``CancelledProgress``: finished copies stay recorded, the file in
+    flight stays ``uploading`` and the next run heals it. ``on_step`` hears the byte progress.
     """
     store = profiles or ByoProfileStore()
     project = ProjectWorkspace.open(project_path, adopt=False).project
@@ -570,17 +629,20 @@ def sync_project(
         originals, skipped_video = local_originals(project)
         client = (client_factory or ObjectStoreClient)(config)
         location = location_of(config)
-        run = _Run(project, name, client, progress, location.bucket_id())
+        run = _Run(project, name, client, progress, location.bucket_id(), cancel_check, on_step)
         freed = released_paths(project)
         if not verify_only:
             freed |= adopt_missing_copies(
                 project_path, project, name, run.entries, lambda: client, store, location
             )
-        for original in originals:
+
+        def act(original: _Original) -> Callable[[_Original], None]:
             gone = original.path in freed and (
                 original.abs_path is None or not original.abs_path.exists()
             )
-            (run.verify if verify_only or gone else run.sync)(original)
+            return run.verify if verify_only or gone else run.sync
+
+        run.visit_all(originals, act)
     return SyncResult(name, verify_only, run.items, skipped_video, run.warnings)
 
 
@@ -594,6 +656,7 @@ __all__ = [
     "SyncResult",
     "SyncResultWire",
     "SyncState",
+    "SyncStep",
     "SyncStore",
     "adopt_missing_copies",
     "byo_target",
