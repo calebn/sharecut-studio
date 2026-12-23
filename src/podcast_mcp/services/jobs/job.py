@@ -169,14 +169,8 @@ def _tidy(line: str) -> str:
     return " ".join(line.split())
 
 
-def short_fail_message(message: str | None, phase: str | None = None) -> str | None:
-    """First non-traceback line for the GUI; never a stack trace or host path."""
-    if message is None:
-        return None
-    line = message.strip().splitlines()[0] if message.strip() else ""
-    if line.lower().startswith("traceback"):
-        line = ""
-    line = " ".join(line.split())[:_GUI_EXAMINE_MAX]
+def _without_paths(line: str) -> str:
+    """``line`` with its absolute host paths removed, or "" when nothing readable is left."""
     line, removed = _drop_abs_paths(line)
     line = " ".join(tok for tok in line.split() if not _token_looks_like_abs_path(tok))
     if removed:
@@ -184,6 +178,23 @@ def short_fail_message(message: str | None, phase: str | None = None) -> str | N
         line = line.lstrip(" :;,-")
         if not any(ch.isalnum() for ch in line):
             line = ""
+    return line
+
+
+def detail_without_paths(message: str) -> str | None:
+    """A coded failure's whole message for the host, each line without host paths."""
+    lines = (_without_paths(line) for line in message.strip().splitlines())
+    return "\n".join(line for line in lines if line) or None
+
+
+def short_fail_message(message: str | None, phase: str | None = None) -> str | None:
+    """First non-traceback line for the GUI; never a stack trace or host path."""
+    if message is None:
+        return None
+    line = message.strip().splitlines()[0] if message.strip() else ""
+    if line.lower().startswith("traceback"):
+        line = ""
+    line = _without_paths(" ".join(line.split())[:_GUI_EXAMINE_MAX])
     if not line and phase:
         line = phase
     if not line:
@@ -342,7 +353,7 @@ class Job:
     download: dict[str, Any] | None = None
     failure: dict[str, Any] | None = None
     error_code: str | None = None
-    # A coded failure's whole message, written for the host; ``error`` is cut for the GUI.
+    # A coded failure's whole message for the host, host paths removed; ``error`` is cut for the GUI.
     error_detail: str | None = None
     error_model: dict[str, Any] | None = None
     failed_components: list[str] = field(default_factory=list)
@@ -370,7 +381,7 @@ class Job:
         """Keep a failure's code and, for a coded one, its whole message (written for the host)."""
         coded = exc if isinstance(exc, CodedError) else None
         self.error_code = coded.code if coded is not None else None
-        self.error_detail = str(coded) if coded is not None else None
+        self.error_detail = detail_without_paths(str(coded)) if coded is not None else None
 
     @classmethod
     def bootstrap(
