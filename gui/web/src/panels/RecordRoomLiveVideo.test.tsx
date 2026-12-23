@@ -1053,6 +1053,74 @@ describe("RecordRoomLiveVideo", () => {
     unmount();
   });
 
+  it("keeps the upload scope while the local participant id is briefly unknown", async () => {
+    const user = userEvent.setup();
+    const { stream } = makeFakeStream();
+    const signals: AbortSignal[] = [];
+    const storage = createCrashableVideoStorage();
+    const captureFactories: BrowserVideoCaptureFactories = {
+      createMediaRecorder: () => {
+        const rec = {
+          state: "inactive",
+          ondataavailable: null as
+            | ((ev: MediaRecorderEventLike) => void)
+            | null,
+          onerror: null,
+          onstop: null as (() => void) | null,
+          start() {
+            rec.state = "recording";
+          },
+          stop() {
+            rec.state = "inactive";
+            rec.ondataavailable?.({ data: blobOf(recordingBytes) });
+            rec.onstop?.();
+          },
+        };
+        return rec;
+      },
+      isMediaRecorderTypeSupported: (mime) => mime === "video/mp4",
+    };
+    const cameraNavigator = {
+      mediaDevices: {
+        getUserMedia: vi.fn(async () => stream),
+        enumerateDevices: vi.fn(async () => []),
+      },
+    };
+    const preflightAdapter = makePreflightAdapter({
+      probeWorkerMediaStreamTrackProcessor: async () => false,
+    });
+    const view = (
+      state: RecordSnapshot["state"],
+      localParticipantId: string | null,
+    ) => (
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot({ state })}
+        localParticipantId={localParticipantId}
+        videoEnabled={true}
+        cameraNavigator={cameraNavigator}
+        preflightAdapter={preflightAdapter}
+        captureFactories={captureFactories}
+        storageBackend={storage}
+        uploadSegment={(_segment, _read, _part, signal) => {
+          signals.push(signal);
+          return new Promise<void>(() => undefined);
+        }}
+      />
+    );
+    const { rerender, unmount } = render(view("recording", "p_g1"));
+    await user.click(
+      await screen.findByRole("button", { name: "Enable camera" }),
+    );
+    await waitFor(() => expect(getLocalLiveVideo()?.track).toBeDefined());
+    rerender(view("stopped", "p_g1"));
+    await waitFor(() => expect(signals).toHaveLength(1));
+
+    rerender(view("stopped", null));
+    rerender(view("stopped", "p_g1"));
+    expect(signals[0]?.aborted).toBe(false);
+    unmount();
+  });
+
   it("offers the camera to peers only while it is on, consented and admitted", async () => {
     resetLiveVideoBridge();
     const user = userEvent.setup();

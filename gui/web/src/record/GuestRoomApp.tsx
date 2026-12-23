@@ -13,6 +13,7 @@ import { useElapsedSince } from "../hooks/useElapsedSince";
 import { useLandscape } from "../hooks/useLandscape";
 import { useMountedRef } from "../hooks/useMountedRef";
 import { useSingleFlight } from "../hooks/useSingleFlight";
+import { useSnapshotReceivedAt } from "../hooks/useSnapshotReceivedAt";
 import { useViewportClass } from "../hooks/useViewportClass";
 import { RecordRoomLiveVideo } from "../panels/RecordRoomLiveVideo";
 import { DeviceSheet } from "../system/DeviceSheet";
@@ -367,12 +368,7 @@ function GuestRoomSession({
   const recorded = !producer && consented === true;
   const host = guestHostName(snapshot);
 
-  const [receivedAt, setReceivedAt] = useState<number | null>(null);
-  useEffect(() => {
-    if (snapshot) {
-      setReceivedAt(performance.now());
-    }
-  }, [snapshot]);
+  const { latestAtMs: receivedAt, ownAtMs } = useSnapshotReceivedAt(snapshot);
   const elapsed = useElapsedSince(
     receivedAt,
     state === "recording" || state === "lobby",
@@ -810,6 +806,8 @@ function GuestRoomSession({
         liveVideo={
           <RecordRoomLiveVideo
             snapshot={snapshot}
+            snapshotReceivedAtMs={ownAtMs}
+            keepSegmentRecords={initialBootstrap.build.upload}
             localParticipantId={me?.participant_id ?? null}
             online={connected}
             viewerWidth={viewerWidth}

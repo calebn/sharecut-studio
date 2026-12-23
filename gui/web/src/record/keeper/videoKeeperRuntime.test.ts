@@ -1088,3 +1088,57 @@ describe("RangeError guards", () => {
     expect(() => h.runtime.snapshot()).toThrow(RangeError);
   });
 });
+
+describe("onSegmentOpened", () => {
+  const harness = (takeClockSec = 50) => {
+    const { writer, state } = createFakeWriter();
+    const opened: unknown[] = [];
+    const clock = createFakeClock();
+    const runtime = createVideoKeeperRuntime({
+      cameraId: "cam",
+      takeIndex: 0,
+      bucketConfigured: false,
+      rungInput: RUNG_1080,
+      probeCapabilities: async () => K3_PROBE,
+      nowMs: clock.nowMs,
+      takeClockSec: () => takeClockSec,
+      writer,
+      digestSha256: async () => "a".repeat(64),
+      requestWakeLock: async () => ({ release: () => undefined }),
+      requestStoragePersist: async () => true,
+      pacer: createVideoUploadPacer({ clock: clock.clock }),
+      onSegmentOpened: (segment) =>
+        opened.push({ ...segment, opens: state.opens.length }),
+    });
+    return { runtime, opened, state };
+  };
+
+  it("reports each segment after its file opens, with its start on the take clock", async () => {
+    const { runtime, opened } = harness();
+    await runtime.start();
+    await runtime.pushFragment({
+      data: new Uint8Array(4),
+      durationSec: 300,
+      ptsSec: 300,
+    });
+    expect(opened).toEqual([
+      { segmentIndex: 0, startSec: 50, rung: "1080p30", opens: 1 },
+      { segmentIndex: 1, startSec: 350, rung: "1080p30", opens: 2 },
+    ]);
+  });
+
+  it("reports nothing when the first file fails to open", async () => {
+    const { runtime, opened, state } = harness();
+    state.failOpen = true;
+    await expect(runtime.start()).rejects.toThrow("open failed");
+    expect(opened).toEqual([]);
+  });
+
+  it("warns that a K3 crash could lose about the last 10 seconds", async () => {
+    const { runtime } = harness();
+    const status = await runtime.start();
+    expect(status.notices.map((notice) => notice.message)).toContain(
+      "Reduced recovery: a crash could lose about the last 10 seconds.",
+    );
+  });
+});

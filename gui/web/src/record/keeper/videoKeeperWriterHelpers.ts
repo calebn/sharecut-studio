@@ -1,6 +1,8 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
+import { KEEPER_OPFS_ROOT, opfsDirHandle } from "./opfsPath";
 import type {
+  OpenedSegment,
   SealedSegmentDescriptor,
   VideoWriterSink,
 } from "./videoKeeperRuntime";
@@ -10,6 +12,7 @@ import {
   type VideoOpfsWriter,
   type VideoSegmentStorageBackend,
 } from "./videoOpfsWriter";
+import { createSegmentRecorder } from "./videoSegmentRecord";
 import {
   planMultipartUploadParts,
   type UploadTaskHandle,
@@ -39,11 +42,17 @@ export type VideoRecoveryDescriptor = {
   readonly durableLenBytes: number;
 };
 
+export type SegmentRecordStore = {
+  readonly openDir: () => Promise<FileSystemDirectoryHandle>;
+  readonly lockName: (segmentIndex: number) => string;
+};
+
 export type OwnedOpfsWriter = {
   readonly writer: VideoOpfsWriter;
   readonly key: string;
   readonly takeIndex: number;
   readonly inFlightReads: Set<Promise<unknown>>;
+  readonly records: SegmentRecordStore | null;
 };
 
 export type SegmentUploadJob = {
@@ -180,6 +189,7 @@ export async function openOwnedOpfsWriterEntry(params: {
     onOpfsDenied,
   } = params;
   let backend: VideoSegmentStorageBackend;
+  let records: SegmentRecordStore | null = null;
   if (storageBackend !== undefined) {
     backend = storageBackend;
   } else {
@@ -203,12 +213,106 @@ export async function openOwnedOpfsWriterEntry(params: {
       participantId: validParticipantId,
       root: resolvedRoot,
     });
+    const root = resolvedRoot;
+    records = {
+      openDir: () =>
+        opfsDirHandle(
+          root,
+          [
+            KEEPER_OPFS_ROOT,
+            validSessionId,
+            String(takeIndex),
+            validParticipantId,
+          ],
+          true,
+        ),
+      lockName: (segmentIndex) =>
+        `sharecut-video:${validSessionId}:${String(takeIndex)}:${validParticipantId}:${String(segmentIndex)}`,
+    };
   }
   return {
     writer: createVideoOpfsWriter(backend),
     key: writerKey,
     takeIndex,
     inFlightReads: new Set(),
+    records,
+  };
+}
+
+function holdLock(name: string) {
+  let release: () => void = () => undefined;
+  const done = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const granted = new Promise<void>((grant) => {
+    const locks = typeof navigator === "undefined" ? null : navigator.locks;
+    if (!locks) {
+      grant();
+      return;
+    }
+    void locks
+      .request(name, () => {
+        grant();
+        return done;
+      })
+      .catch(() => grant());
+  });
+  return { granted, release };
+}
+
+export function createSegmentRecordKeeper(
+  store: SegmentRecordStore,
+  takeIndex: number,
+) {
+  let recorder: ReturnType<typeof createSegmentRecorder> | null = null;
+  const unsealed = new Map<number, ReturnType<typeof holdLock>>();
+  const ensureRecorder = () => {
+    recorder ??= createSegmentRecorder(store.openDir());
+    return recorder;
+  };
+  return {
+    opened: ({ segmentIndex, startSec, rung }: OpenedSegment): void => {
+      const lock = holdLock(store.lockName(segmentIndex));
+      unsealed.set(segmentIndex, lock);
+      void lock.granted.then(() =>
+        ensureRecorder().opened({
+          v: 1,
+          take: takeIndex,
+          segment: segmentIndex,
+          rung,
+          startSec,
+        }),
+      );
+    },
+    sealed: (segment: SealedSegmentDescriptor): void => {
+      const lock = unsealed.get(segment.segmentIndex);
+      if (!lock) return;
+      unsealed.delete(segment.segmentIndex);
+      void lock.granted
+        .then(() =>
+          ensureRecorder().sealed(
+            {
+              v: 1,
+              take: takeIndex,
+              segment: segment.segmentIndex,
+              rung: segment.rung,
+              startSec: segment.segmentStartedSec,
+            },
+            {
+              bytes: segment.durableLenBytes,
+              durationSec: segment.durationSec,
+              sha256: segment.sha256,
+            },
+          ),
+        )
+        .then(lock.release);
+    },
+    close: (): void => {
+      for (const lock of unsealed.values()) {
+        void lock.granted.then(lock.release);
+      }
+      unsealed.clear();
+    },
   };
 }
 

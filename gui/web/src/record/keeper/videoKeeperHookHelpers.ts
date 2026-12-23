@@ -28,6 +28,7 @@ import {
 } from "./videoKeeperRuntime";
 import {
   computeFallbackDigest,
+  createSegmentRecordKeeper,
   errorMessage,
   hasBrowserOpfsDirectory,
   type OwnedOpfsWriter,
@@ -52,6 +53,7 @@ export type VideoKeeperStatus = ReturnType<VideoKeeperRuntime["status"]>;
 
 export type UseVideoKeeperCaptureOptions = {
   readonly enabled: boolean;
+  readonly keepSegmentRecords?: boolean;
   readonly sessionId?: string;
   readonly participantId?: string;
   readonly cameraId?: string;
@@ -181,7 +183,9 @@ export function createConfiguredKeeperRuntime(params: {
   readonly pacer: VideoUploadPacer;
   readonly peer?: PeerConnectionLike;
   readonly channel?: DataChannelLike;
+  readonly onSegmentOpened?: VideoKeeperRuntimeDeps["onSegmentOpened"];
   readonly onSegmentSealed: (segment: SealedSegmentDescriptor) => void;
+  readonly onStopped?: () => void;
   readonly onNotice?: (notice: KeeperNotice) => void;
 }): VideoKeeperRuntime {
   const {
@@ -247,7 +251,9 @@ export function createConfiguredKeeperRuntime(params: {
     pacer: params.pacer,
     peer: params.peer,
     channel: params.channel,
+    onSegmentOpened: params.onSegmentOpened,
     onSegmentSealed,
+    onStopped: params.onStopped,
     onNotice: params.onNotice,
   });
 }
@@ -463,6 +469,7 @@ export async function stopHookCaptureAndRuntime(params: {
 }
 
 export async function executeHookStartRecording(params: {
+  readonly keepSegmentRecords: boolean;
   readonly takeIndex: number;
   readonly uploadScopeKey: string;
   readonly cameraId: string;
@@ -538,6 +545,11 @@ export async function executeHookStartRecording(params: {
     }
     params.setPreflight(preflightReport);
 
+    const records =
+      params.keepSegmentRecords && ownedEntry?.records
+        ? createSegmentRecordKeeper(ownedEntry.records, takeIndex)
+        : null;
+
     const activeRuntime = createConfiguredKeeperRuntime({
       cameraId: params.cameraId,
       takeIndex,
@@ -556,7 +568,10 @@ export async function executeHookStartRecording(params: {
       pacer: params.pacer,
       peer: params.peer,
       channel: params.channel,
+      onSegmentOpened: records?.opened,
+      onStopped: records?.close,
       onSegmentSealed: (segment) => {
+        records?.sealed(segment);
         const progress = takeProgressRef.current;
         if (progress.takeKey === takeKey) {
           takeProgressRef.current = {

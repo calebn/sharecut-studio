@@ -92,7 +92,7 @@ describe("detectVideoKeeperCapabilities", () => {
     );
     expect(chromiumK3.tier).toBe("K3");
     expect(chromiumK3.badge).toBe("Reduced recovery");
-    expect(chromiumK3.lossWindowSec).toBe(4);
+    expect(chromiumK3.lossWindowSec).toBe(10);
     expect(chromiumK3.mediaRecorderMimeType).toBe(
       "video/mp4;codecs=avc1.640028,mp4a.40.2",
     );
