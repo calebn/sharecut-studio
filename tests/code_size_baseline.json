@@ -29,7 +29,6 @@
     "engines/track_evidence.py": 865,
     "engines/transcribe.py": 1280,
     "engines/waveform_pyramid.py": 1058,
-    "export/transcript.py": 818,
     "feed/fields.py": 1388,
     "gui/mapper.py": 982,
     "gui/routes/review_share.py": 1290,
