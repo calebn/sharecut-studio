@@ -380,6 +380,19 @@ answers with a frame: `camera_frame_at` returns the `unsynced` hole.
 Edits cannot move picture and sound apart, but the first sync is a measurement,
 and a measurement can be wrong.
 
+### Checking an import
+
+**Import camera** in the Cameras tab first checks the files and changes nothing
+(`panels/VideoImportPlan.tsx`, `POST /api/video/cameras/preflight`,
+`services/media/_video_import_plan.py`). It lists each file with its size, frame size, length and
+what happens to it (stays where it is, cloned, or copied into the project), then the space the
+copies and previews need and what is free. A file that can't be imported is listed with the
+reason. **Import files** on that card runs the import, and is missing while a file is refused, the
+disk is too full or the files make more than one camera. A file changed in the form drops the check. Only file headers are read, so a 100 GB
+file is checked as fast as a small one. The preview size is an estimate. A storage mode the host
+picks is what the check counts, and a clone this disk can't make counts as a copy. Camera files are
+one per line, since a file name can hold a comma.
+
 ### Collect media
 
 A large camera file is often kept where it is at import (storage mode
@@ -1068,6 +1081,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `HEAD` | `/api/video/assets/{quick_fp}/{asset_path:path}` | `media_host_gate` | `video_proxies:video_asset` |
 | `GET` | `/api/video/cameras` | `host_gate` | `video_ingest:video_cameras_list` |
 | `POST` | `/api/video/cameras/discover-folder` | `host_gate` | `video_ingest:video_cameras_discover_folder` |
+| `POST` | `/api/video/cameras/preflight` | `host_gate` | `video_ingest:video_cameras_preflight` |
 | `POST` | `/api/video/cameras/import` | `host_gate` | `video_ingest:video_cameras_import` |
 | `POST` | `/api/video/cameras/sync` | `host_gate` | `video_ingest:video_cameras_sync` |
 | `POST` | `/api/video/cameras/collect` | `host_gate` | `video_ingest:video_cameras_collect` |

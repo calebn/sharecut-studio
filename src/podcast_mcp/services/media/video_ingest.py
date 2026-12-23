@@ -292,7 +292,7 @@ def _require_path_seq(raw: Sequence[Path], name: str) -> Sequence[Path]:
     return raw
 
 
-def _checked_source_path(raw: Path) -> Path:
+def checked_source_path(raw: Path) -> Path:
     raw_path = Path(raw)
     if ".." in raw_path.parts or ".." in (path := raw_path.expanduser()).parts:
         raise _refuse(f"{raw_path.name or str(raw_path)} must not contain '..' segments.")
@@ -322,27 +322,43 @@ def _inspect(path: Path, probe: VideoProbeFn) -> _Inspected:
     )
 
 
+def preflight_input(path: Path, size_bytes: int, meta: VideoProbeMetadata) -> VideoPreflightInput:
+    """What the planner needs to know about one probed file."""
+    return VideoPreflightInput(
+        path=path,
+        size_bytes=size_bytes,
+        duration_sec=meta.duration_sec,
+        stream=VideoStreamDescriptor(
+            codec_name=meta.codec_name,
+            codec_tag=meta.codec_tag or "",
+            pix_fmt=meta.color.pix_fmt or "",
+            color_transfer=meta.color.color_transfer or "",
+            color_primaries=meta.color.color_primaries or "",
+            color_space=meta.color.color_space or "",
+            container_ext=path.suffix.lower(),
+        ),
+    )
+
+
+def requested_storage_mode(storage_mode: str) -> StorageMode | None:
+    """The mode the caller asked for, or ``None`` to let the planner pick per file."""
+    if not isinstance(storage_mode, str) or (storage_mode != "auto" and storage_mode not in _MODES):
+        raise _refuse("storage_mode must be one of auto, reference, clone or copy.")
+    return _MODES.get(storage_mode)
+
+
 def _preflight(
-    items: Sequence[_Inspected], dest_dir: Path, volume_probe: VolumeProbeFn | None
+    items: Sequence[_Inspected],
+    dest_dir: Path,
+    volume_probe: VolumeProbeFn | None,
+    requested: StorageMode | None,
 ) -> VideoIngestPreflight:
-    inputs = [
-        VideoPreflightInput(
-            path=item.path,
-            size_bytes=item.size_bytes,
-            duration_sec=item.meta.duration_sec,
-            stream=VideoStreamDescriptor(
-                codec_name=item.meta.codec_name,
-                codec_tag=item.meta.codec_tag or "",
-                pix_fmt=item.meta.color.pix_fmt or "",
-                color_transfer=item.meta.color.color_transfer or "",
-                color_primaries=item.meta.color.color_primaries or "",
-                color_space=item.meta.color.color_space or "",
-                container_ext=item.path.suffix.lower(),
-            ),
-        )
-        for item in items
-    ]
-    plan = plan_video_ingest_preflight(inputs, dest_dir, volume_probe=volume_probe)
+    plan = plan_video_ingest_preflight(
+        [preflight_input(item.path, item.size_bytes, item.meta) for item in items],
+        dest_dir,
+        volume_probe=volume_probe,
+        requested_mode=requested,
+    )
     refused = next((row for row in plan.items if not row.accepted), None)
     if refused is not None:
         raise _refuse(refused.refusal_reason or "Unsupported video codec.", "unsupported_codec")
@@ -351,11 +367,10 @@ def _preflight(
     return plan
 
 
-def _chosen_mode(requested: str, row: VideoPreflightItem) -> StorageMode:
-    if requested == "auto":
-        assert row.storage_mode is not None
-        return row.storage_mode
-    return _MODES[requested]
+def _chosen_mode(requested: StorageMode | None, row: VideoPreflightItem) -> StorageMode:
+    mode = requested or row.storage_mode
+    assert mode is not None
+    return mode
 
 
 def _measure(
@@ -545,14 +560,13 @@ def import_video_camera(
     step; a failure removes any file it materialized. Without sync evidence each file is
     saved ``unsynced`` (confidence 0).
     """
-    if not isinstance(storage_mode, str) or (storage_mode != "auto" and storage_mode not in _MODES):
-        raise _refuse("storage_mode must be one of auto, reference, clone or copy.")
+    requested = requested_storage_mode(storage_mode)
     if not isinstance(follows_track_id, str) or not follows_track_id.strip():
         raise _refuse("follows_track_id must be a non-empty string.")
     if label is not None and (not isinstance(label, str) or not label.strip()):
         raise _refuse("label must be a non-empty string.")
     _lead_source(ws.project, _dialogue_track(ws.project, follows_track_id))
-    paths = [_checked_source_path(p) for p in _require_path_seq(source_paths, "source_paths")]
+    paths = [checked_source_path(p) for p in _require_path_seq(source_paths, "source_paths")]
     if len(set(paths)) != len(paths):
         raise _refuse("Duplicate video source paths are not allowed.")
     groups = group_camera_chapters(paths)
@@ -562,10 +576,10 @@ def import_video_camera(
     probe_fn = opts.probe if opts.probe is not None else FFmpegEngine().probe_video_json
     inspected = tuple(_inspect(p, probe_fn) for p in groups[0].files)
     dest_dir = ws.project.raw_dir() / VIDEO_DIR
-    preflight = _preflight(inspected, dest_dir, opts.volume_probe)
+    preflight = _preflight(inspected, dest_dir, opts.volume_probe, requested)
     plan = _Plan(
         inspected=inspected,
-        modes=tuple(_chosen_mode(storage_mode, row) for row in preflight.items),
+        modes=tuple(_chosen_mode(requested, row) for row in preflight.items),
         follows_track_id=follows_track_id,
         label=label.strip() if label is not None else inspected[0].path.stem,
         materialize=opts.materialize,

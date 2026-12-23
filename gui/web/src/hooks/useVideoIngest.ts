@@ -3,9 +3,11 @@ import {
   discoverVideoCameraFolder,
   fetchVideoCameras,
   importVideoCameras,
+  planVideoImport,
   relinkVideoCamera,
   syncVideoCameras,
   type VideoCameraImportResponse,
+  type VideoCameraPreflightResponse,
   type VideoCameraRelinkResponse,
   type VideoCameraResponse,
   type VideoCameraSyncResponse,
@@ -43,6 +45,12 @@ export type ImportDraft = {
   readonly lipOffsetText: string;
 };
 
+/** A check of the files the draft names, dropped as soon as the draft changes them. */
+type ImportPlan = {
+  readonly projectPath: string;
+  readonly response: VideoCameraPreflightResponse;
+};
+
 export type UseVideoIngestOptions = {
   readonly enabled: boolean;
   readonly projectPath: string;
@@ -74,6 +82,10 @@ export type VideoIngestModel = {
   readonly applyDiscoveredCandidate: (
     candidate: DiscoveredCameraCandidate,
   ) => void;
+  /** What the import would do, once checked. */
+  readonly importPlan: VideoCameraPreflightResponse | null;
+  readonly checkImport: () => Promise<void>;
+  readonly dropImportPlan: () => void;
   readonly importCamera: () => Promise<void>;
   readonly relinkMedia: (cameraId: string, mediaId: string) => Promise<void>;
   readonly syncCameras: (cameraId?: string | null) => Promise<void>;
@@ -142,6 +154,14 @@ function splitPaths(text: string): string[] {
     .filter((entry) => entry.length > 0);
 }
 
+/** One camera file a line. A comma can be part of a file name. */
+function splitLines(text: string): string[] {
+  return text
+    .split("\n")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+}
+
 function parseOptionalFinite(text: string, label: string): number | null {
   const clean = text.trim();
   if (!clean) return null;
@@ -185,6 +205,14 @@ export function useVideoIngest(
   const [folderPathByPath, setFolderPathByPath] = useState<
     Readonly<Record<string, string>>
   >({});
+
+  const [importPlan, setImportPlan] = useState<ImportPlan | null>(null);
+  const checkRef = useRef(0);
+  const dropImportPlan = useCallback(() => {
+    checkRef.current += 1;
+    setImportPlan(null);
+  }, []);
+  useEffect(() => dropImportPlan, [dropImportPlan, projectPath]);
 
   const {
     run: runMutation,
@@ -325,12 +353,15 @@ export function useVideoIngest(
   const updateDraft = useCallback(
     (patch: Partial<ImportDraft>) => {
       if (!active) return;
+      if ("sourcePathsText" in patch || "storageMode" in patch) {
+        dropImportPlan();
+      }
       setDraftByPath((prev) => {
         const base = prev[projectPath] ?? defaultImportDraft(defaultTrackId);
         return { ...prev, [projectPath]: { ...base, ...patch } };
       });
     },
-    [active, defaultTrackId, projectPath],
+    [active, defaultTrackId, dropImportPlan, projectPath],
   );
 
   const setSourcePathsText = useCallback(
@@ -472,6 +503,7 @@ export function useVideoIngest(
         .map((p) => p.trim())
         .filter((p) => p.length > 0);
       const cleanTrack = candidate.suggestedTrackId?.trim() ?? "";
+      dropImportPlan();
       setDraftByPath((prev) => {
         const base = prev[projectPath] ?? defaultImportDraft(defaultTrackId);
         return {
@@ -485,13 +517,32 @@ export function useVideoIngest(
         };
       });
     },
-    [active, defaultTrackId, projectPath],
+    [active, defaultTrackId, dropImportPlan, projectPath],
   );
+
+  const checkImport = useCallback(async () => {
+    const check = checkRef.current;
+    await runAction(
+      (targetPath, signal) =>
+        planVideoImport({
+          projectPath: targetPath,
+          sourcePaths: splitLines(importDraft.sourcePathsText),
+          storageMode: importDraft.storageMode,
+          signal,
+        }),
+      (targetPath, response) => {
+        // The files changed while they were checked.
+        if (check !== checkRef.current) return;
+        setImportPlan({ projectPath: targetPath, response });
+      },
+      false,
+    );
+  }, [importDraft, runAction]);
 
   const importCamera = useCallback(async () => {
     await runAction(
       async (targetPath, signal) => {
-        const sourcePaths = splitPaths(importDraft.sourcePathsText);
+        const sourcePaths = splitLines(importDraft.sourcePathsText);
         const manualOffsetSec = parseOptionalFinite(
           importDraft.manualOffsetText,
           "Manual offset",
@@ -509,6 +560,7 @@ export function useVideoIngest(
         });
       },
       (targetPath, imported, refreshed) => {
+        setImportPlan(null);
         setDraftByPath((prev) => ({
           ...prev,
           [targetPath]: {
@@ -618,6 +670,10 @@ export function useVideoIngest(
     setFolderPathText,
     discoverFolder,
     applyDiscoveredCandidate,
+    importPlan:
+      importPlan?.projectPath === projectPath ? importPlan.response : null,
+    checkImport,
+    dropImportPlan,
     importCamera,
     relinkMedia,
     syncCameras,

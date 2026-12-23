@@ -172,6 +172,7 @@ def test_video_gate_disabled_hides_cameras_and_refuses_mutations(
             "/api/video/cameras/import",
             {"source_paths": ["raw/cam.mov"], "follows_track_id": "host"},
         ),
+        ("/api/video/cameras/preflight", {"source_paths": ["raw/cam.mov"]}),
         ("/api/video/cameras/discover-folder", {"folder_path": "imports"}),
         (
             "/api/video/cameras/cam1/relink",

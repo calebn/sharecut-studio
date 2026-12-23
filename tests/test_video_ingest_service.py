@@ -18,7 +18,11 @@ import pytest
 
 from podcast_mcp.engines.camera_frame import CameraFrame
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.engines.video_ingest_plan import StorageMode, VolumeCapabilities
+from podcast_mcp.engines.video_ingest_plan import (
+    StorageMode,
+    VolumeCapabilities,
+    estimate_preview_disk_bytes,
+)
 from podcast_mcp.engines.video_sync import (
     AudioSyncEvidence,
     ClapFlashEvidence,
@@ -613,6 +617,21 @@ def test_import_refuses_when_the_copy_does_not_fit(tmp_path: Path) -> None:
             options=_opts(volume_probe=lambda *_: tight),
         )
     assert _code(refusal) == "insufficient_disk_space"
+
+
+def test_the_space_check_counts_the_chosen_storage_mode(tmp_path: Path) -> None:
+    path = _fake_file(tmp_path / "card", "a.mp4")
+    # Room for the previews and no more: a clone or a reference fits, a copy doesn't.
+    room = estimate_preview_disk_bytes(duration_sec=2.0, size_bytes=path.stat().st_size)
+    volume = VolumeCapabilities(
+        supports_clone=True, is_local_fixed=True, is_same_volume=True, free_bytes=room
+    )
+    options = _opts(volume_probe=lambda *_: volume)
+    with pytest.raises(CodedValueError) as refusal:
+        _import(_workspace(tmp_path / "copy"), [path], storage_mode="copy", options=options)
+    assert _code(refusal) == "insufficient_disk_space"
+    kept = _import(_workspace(tmp_path / "kept"), [path], storage_mode="reference", options=options)
+    assert kept.media[0].storage_mode == "reference"
 
 
 # ---------------------------------------------------------------- relink guards

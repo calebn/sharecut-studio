@@ -1,9 +1,39 @@
 import type {
   VideoCameraImportResponse,
+  VideoCameraPreflightResponse,
   VideoCameraRelinkResponse,
   VideoCameraSyncResponse,
   VideoFolderDiscoveryResponse,
 } from "../types/api.generated";
+
+export function videoImportPlan(
+  overrides: Partial<VideoCameraPreflightResponse> = {},
+): VideoCameraPreflightResponse {
+  return {
+    ready: true,
+    files: [
+      {
+        path: "cam-a.mp4",
+        size_bytes: 2_000_000_000,
+        duration_sec: 3725,
+        display_width: 3840,
+        display_height: 2160,
+        codec: "hevc",
+        storage_mode: "copy",
+        copy_bytes: 2_000_000_000,
+        preview_bytes: 900_000_000,
+        refusal: null,
+      },
+    ],
+    source_bytes: 2_000_000_000,
+    copy_bytes: 2_000_000_000,
+    preview_bytes: 900_000_000,
+    free_bytes: 50_000_000_000,
+    enough_space: true,
+    problem: null,
+    ...overrides,
+  };
+}
 
 export function videoCameraImportResult(
   overrides: Partial<VideoCameraImportResponse> = {},

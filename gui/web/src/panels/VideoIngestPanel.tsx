@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type {
   VideoCameraMediaResponse,
   VideoFolderDiscoveryResponse,
@@ -24,6 +24,7 @@ import {
 import { savedCameraFraming } from "../video/videoReframeMath";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoCollectMedia } from "./VideoCollectMedia";
+import { VideoImportPlan } from "./VideoImportPlan";
 
 const SECTION_LABEL = "Video cameras";
 const REFRESH_BUSY_REASON = "Refreshing cameras.";
@@ -186,6 +187,20 @@ export function VideoIngestPanelView({
       : !model.importDraft.followsTrackId.trim()
         ? "Enter the track ID this camera follows."
         : undefined;
+
+  // The import card closed with the keyboard on it: hand it back to the form.
+  const importButton = useRef<HTMLButtonElement>(null);
+  const sourcePathsBox = useRef<HTMLTextAreaElement>(null);
+  const returnKeyboard = useRef(false);
+  const planShown = model.importPlan !== null;
+  useEffect(() => {
+    if (planShown || !returnKeyboard.current) return;
+    returnKeyboard.current = false;
+    const button = importButton.current;
+    (button && !button.disabled ? button : sourcePathsBox.current)?.focus({
+      preventScroll: true,
+    });
+  }, [planShown]);
 
   return (
     <section
@@ -453,8 +468,9 @@ export function VideoIngestPanelView({
       >
         <div className="video-ingest-row">
           <label className="video-ingest-field" htmlFor={sourcePathsId}>
-            <span>Camera files</span>
+            <span>Camera files (one per line)</span>
             <textarea
+              ref={sourcePathsBox}
               id={sourcePathsId}
               className="video-ingest-input"
               rows={2}
@@ -538,14 +554,29 @@ export function VideoIngestPanelView({
               onChange={(event) => model.setLipOffsetText(event.target.value)}
             />
           </label>
-          <Button
-            variant="primary"
-            disabledReason={importDisabledReason}
-            onClick={() => void model.importCamera()}
-          >
-            {model.busy ? "Working…" : "Import camera"}
-          </Button>
+          {model.importPlan ? null : (
+            <Button
+              ref={importButton}
+              variant="primary"
+              disabledReason={importDisabledReason}
+              onClick={() => void model.checkImport()}
+            >
+              {model.busy ? "Working…" : "Import camera"}
+            </Button>
+          )}
         </div>
+        {model.importPlan ? (
+          <VideoImportPlan
+            plan={model.importPlan}
+            busy={model.busy}
+            blocked={importDisabledReason}
+            onImport={() => void model.importCamera()}
+            onCancel={model.dropImportPlan}
+            onHold={(held) => {
+              returnKeyboard.current = held;
+            }}
+          />
+        ) : null}
       </div>
 
       {model.lastImport ? (

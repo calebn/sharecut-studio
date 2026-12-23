@@ -19,6 +19,7 @@ from podcast_mcp.services.media import (
     VideoImportOptions,
     collect_media,
     import_video_camera,
+    plan_camera_import,
     plan_vendor_video_folder,
     relink_camera_media,
     sync_camera_to_track,
@@ -54,6 +55,11 @@ class VideoCameraImportRequest(BaseModel):
     storage_mode: Literal["auto", "reference", "clone", "copy"] = "auto"
     manual_offset_sec: StrictFloat | StrictInt | None = Field(default=None, allow_inf_nan=False)
     lip_offset_ms: StrictFloat | StrictInt = Field(default=0.0, allow_inf_nan=False)
+
+
+class VideoCameraPreflightRequest(_StrictInput):
+    source_paths: list[StrictStr] = Field(..., min_length=1)
+    storage_mode: Literal["auto", "reference", "clone", "copy"] = "auto"
 
 
 class VideoCameraRelinkRequest(BaseModel):
@@ -176,6 +182,32 @@ class VideoCameraImportResponse(BaseModel):
     lead_source_id: str
     media: list[VideoImportedMediaResponse]
     warnings: list[str]
+
+
+class VideoPreflightFileResponse(_FromAttr):
+    path: str
+    size_bytes: int
+    duration_sec: float | None = None
+    display_width: int | None = None
+    display_height: int | None = None
+    codec: str | None = None
+    storage_mode: Literal["reference", "clone", "copy"] | None = None
+    copy_bytes: int
+    preview_bytes: int
+    refusal: str | None = None
+
+
+class VideoCameraPreflightResponse(_FromAttr):
+    """What the import would do. ``ready`` is false while a file or the disk stops it."""
+
+    ready: bool
+    files: list[VideoPreflightFileResponse]
+    source_bytes: int
+    copy_bytes: int
+    preview_bytes: int
+    free_bytes: int | None = None
+    enough_space: bool | None = None
+    problem: str | None = None
 
 
 class VideoCameraRelinkResponse(BaseModel):
@@ -546,6 +578,49 @@ def video_cameras_import(
         media=media_rows,
         warnings=warnings,
     )
+
+
+@router.post("/api/video/cameras/preflight", response_model=VideoCameraPreflightResponse)
+def video_cameras_preflight(
+    body: VideoCameraPreflightRequest,
+    request: Request,
+    path: str | None = Query(None),
+) -> VideoCameraPreflightResponse:
+    """Files, sizes, storage and disk space of a camera import. Changes nothing."""
+    _require_video_enabled()
+    project_path = _require_active_project_path(request, path)
+    workspace = project_path.parent
+    found: list[Path] = []
+    unusable: list[VideoPreflightFileResponse] = []
+    for raw in body.source_paths:
+        try:
+            found.append(_resolve_input_path(raw, workspace, field_name="source_paths"))
+        except (CodedValueError, OSError, RuntimeError):  # RuntimeError: no such ~user
+            unusable.append(
+                VideoPreflightFileResponse(
+                    path=raw,
+                    size_bytes=0,
+                    copy_bytes=0,
+                    preview_bytes=0,
+                    refusal="Enter the file's full path. Links and '..' don't work here.",
+                )
+            )
+    plan = _call(
+        lambda: plan_camera_import(
+            ProjectWorkspace.open(project_path),
+            source_paths=found,
+            options=_base_options(request),
+            storage_mode=body.storage_mode,
+        )
+    )
+    wire = VideoCameraPreflightResponse.model_validate(plan)
+    wire.files.extend(unusable)
+    wire.ready = wire.ready and not unusable
+    for row in wire.files:
+        row.path = _scrub_display_path(row.path, workspace)
+        if row.refusal and mentions_host_path(row.refusal):
+            row.refusal = "This file can't be imported."
+    return wire
 
 
 @router.post("/api/video/cameras/{camera_id}/relink", response_model=VideoCameraRelinkResponse)

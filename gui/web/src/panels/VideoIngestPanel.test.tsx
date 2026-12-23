@@ -5,6 +5,7 @@ import {
   discoverVideoCameraFolder,
   fetchVideoCameras,
   importVideoCameras,
+  planVideoImport,
   relinkVideoCamera,
   syncVideoCameras,
   type VideoCamerasSnapshot,
@@ -21,6 +22,7 @@ import {
   videoCameraRelinkResult,
   videoCameraSyncResult,
   videoFolderDiscoveryResult,
+  videoImportPlan,
 } from "../test/videoIngestFixtures";
 import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
 import { showEpisode } from "../test/videoReframeFixtures";
@@ -31,6 +33,7 @@ vi.mock("../api", async (importOriginal) => ({
   discoverVideoCameraFolder: vi.fn(),
   fetchVideoCameras: vi.fn(),
   importVideoCameras: vi.fn(),
+  planVideoImport: vi.fn(),
   relinkVideoCamera: vi.fn(),
   syncVideoCameras: vi.fn(),
 }));
@@ -124,6 +127,7 @@ describe("VideoIngestPanel", () => {
     vi.mocked(fetchVideoCameras)
       .mockResolvedValueOnce({ visible: false, cameras: [] })
       .mockResolvedValue({ visible: true, cameras: [importedCam] });
+    vi.mocked(planVideoImport).mockResolvedValue(videoImportPlan());
     vi.mocked(importVideoCameras).mockResolvedValue(videoCameraImportResult());
     vi.mocked(relinkVideoCamera).mockResolvedValue(videoCameraRelinkResult());
     vi.mocked(syncVideoCameras).mockResolvedValue(videoCameraSyncResult());
@@ -140,12 +144,32 @@ describe("VideoIngestPanel", () => {
     ).toBeDisabled();
 
     await user.type(
-      within(panel).getByLabelText("Camera files"),
+      within(panel).getByLabelText("Camera files (one per line)"),
       "cameras/cam-a.mp4",
     );
     await user.click(within(panel).getByRole("button", { name: "Copy" }));
     await user.click(
       within(panel).getByRole("button", { name: "Import camera" }),
+    );
+    const card = await within(panel).findByRole("group", {
+      name: "Check before import",
+    });
+    expect(planVideoImport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourcePaths: ["cameras/cam-a.mp4"],
+        storageMode: "copy",
+      }),
+    );
+    expect(importVideoCameras).not.toHaveBeenCalled();
+    // Cancel hands the keyboard back to the button that opened the card.
+    await user.click(within(card).getByRole("button", { name: "Cancel" }));
+    const importButton = within(panel).getByRole("button", {
+      name: "Import camera",
+    });
+    expect(importButton).toHaveFocus();
+    await user.click(importButton);
+    await user.click(
+      await within(panel).findByRole("button", { name: "Import 1 file" }),
     );
 
     await waitFor(() =>
@@ -157,6 +181,12 @@ describe("VideoIngestPanel", () => {
           storageMode: "copy",
         }),
       ),
+    );
+
+    await waitFor(() =>
+      expect(
+        within(panel).getByLabelText("Camera files (one per line)"),
+      ).toHaveFocus(),
     );
 
     // Blank camera label falls back cleanly to camera_id ("cam-a").
@@ -595,6 +625,7 @@ describe("VideoIngestPanel", () => {
           ],
         }),
       );
+    vi.mocked(planVideoImport).mockResolvedValue(videoImportPlan());
     vi.mocked(importVideoCameras).mockResolvedValue(
       videoCameraImportResult({
         label: "Alice",
@@ -653,7 +684,7 @@ describe("VideoIngestPanel", () => {
         name: "Use Alice group 1 for import",
       }),
     );
-    expect(screen.getByLabelText("Camera files")).toHaveValue(
+    expect(screen.getByLabelText("Camera files (one per line)")).toHaveValue(
       "imports/riverside/GH01.MP4\nimports/riverside/GH02.MP4",
     );
     expect(screen.getByLabelText("Camera label (optional)")).toHaveValue(
@@ -667,6 +698,9 @@ describe("VideoIngestPanel", () => {
 
     // Clicking Import camera submits the multi-chapter files & matched track.
     await user.click(screen.getByRole("button", { name: "Import camera" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Import 1 file" }),
+    );
     await waitFor(() =>
       expect(importVideoCameras).toHaveBeenCalledWith(
         expect.objectContaining({
