@@ -33,6 +33,7 @@ from podcast_mcp.services.jobs.job import (
 )
 from podcast_mcp.services.jobs.job_results import JobSnapshot
 from podcast_mcp.services.jobs.kind_runners import KIND_RUNNERS
+from podcast_mcp.services.jobs.pipeline_retry import check_retry_still_valid
 from podcast_mcp.services.jobs.reporter import JobProgressReporter, SsePublishReporter
 from podcast_mcp.services.jobs.restore_job import refuse_while_restoring, run_restore, start_restore
 from podcast_mcp.services.jobs.status_results import JobsStatus
@@ -56,7 +57,6 @@ from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
 from podcast_mcp.util.export_marker import export_in_progress
 from podcast_mcp.util.model_missing import ModelMissing, failure_text
 from podcast_mcp.util.progress import CancelledProgress, bind_progress
-from podcast_mcp.util.project_state import file_revision
 from podcast_mcp.util.workspace_admission import WorkspaceRef, lease_worker, operation
 
 logger = logging.getLogger(__name__)
@@ -617,44 +617,6 @@ class JobManager:
                     code="pipeline_retry_unavailable",
                 )
 
-            def validate() -> None:
-                try:
-                    unchanged = file_revision(path) == state.saved_revision
-                except OSError:
-                    unchanged = False
-                if not unchanged:
-                    raise CodedValueError(
-                        "The project changed. Review it before starting the run again.",
-                        code="pipeline_retry_stale",
-                    )
-                from podcast_mcp.services.pipeline import (
-                    ensure_whisper_cached_for_run,
-                    ensure_word_aligner_for_run,
-                    ensure_word_aligner_override_supported_for_run,
-                )
-
-                ensure_word_aligner_override_supported_for_run(
-                    state.config,
-                    from_step=state.from_step,
-                    only_step=state.only_step,
-                    skip_steps=list(state.skip_steps),
-                    resolved=True,
-                )
-                ensure_whisper_cached_for_run(
-                    config=state.config,
-                    from_step=state.from_step,
-                    only_step=state.only_step,
-                    skip_steps=list(state.skip_steps),
-                    resolved=True,
-                )
-                ensure_word_aligner_for_run(
-                    state.config,
-                    from_step=state.from_step,
-                    only_step=state.only_step,
-                    skip_steps=list(state.skip_steps),
-                    resolved=True,
-                )
-
             try:
                 successor = self._spawn(
                     path,
@@ -665,7 +627,7 @@ class JobManager:
                     unattended=state.unattended,
                     retry=(state, original.id),
                     origin=JobOrigin(share_id=original.share_id),
-                    validate=validate,
+                    validate=lambda: check_retry_still_valid(path, state),
                     workspace_ref=original._workspace_ref,
                 )
             except CodedFileNotFoundError as exc:

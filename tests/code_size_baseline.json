@@ -43,7 +43,7 @@
     "services/document_sync/payloads.py": 1851,
     "services/document_sync/registry.py": 969,
     "services/document_sync/service.py": 1359,
-    "services/jobs/manager.py": 954,
+    "services/jobs/manager.py": 916,
     "services/media/ingest.py": 941,
     "services/media/proxy_variants.py": 892,
     "services/pipeline/config.py": 1082,
