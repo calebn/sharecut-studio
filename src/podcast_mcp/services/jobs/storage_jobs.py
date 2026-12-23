@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import SyncResult, SyncStep, sync_project
-from podcast_mcp.services.record import RecordSessionService
+from podcast_mcp.services.record import room_in_use
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.progress import CancelledProgress, resolve_progress_task
 
@@ -25,14 +25,14 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-RECORDING_OPEN = "Copy after you finish recording."
-STOPPED_FOR_RECORDING = "Stopped copying while you record."
+RECORDING_OPEN = "Copy after the take stops and guests leave the recording room."
+STOPPED_FOR_RECORDING = "Stopped copying because the recording room is in use."
 COPY_FAILED = "The copy could not run."
 _ROOM_CHECK_SEC = 1.0
 
 
 class RoomWatch:
-    """Whether a recording room has opened, read at most once a second."""
+    """Whether the recording room has come into use, read at most once a second."""
 
     def __init__(self, ws: ProjectWorkspace) -> None:
         self._project = ws.project
@@ -42,12 +42,12 @@ class RoomWatch:
     def open(self) -> bool:
         if not self.opened and time.monotonic() - self._read_at >= _ROOM_CHECK_SEC:
             self._read_at = time.monotonic()
-            self.opened = RecordSessionService.active_session_id(self._project) is not None
+            self.opened = room_in_use(self._project)
         return self.opened
 
 
 def refuse_while_recording(ws: ProjectWorkspace) -> None:
-    if RecordSessionService.active_session_id(ws.project, bypass_cache=True) is not None:
+    if room_in_use(ws.project, bypass_cache=True):
         raise CodedValueError(RECORDING_OPEN, code="storage_recording_open")
 
 
@@ -81,6 +81,7 @@ def _outcome(result: SyncResult) -> tuple[str, dict[str, Any]]:
         "uploaded": wire["uploaded"],
         "failed": wire["failed"],
         "codes": sorted({i["error"] for i in result.items if i["error"] is not None}),
+        "verify_only": result.verify_only,
     }
     of = "" if stored == total else f"{stored} of "
     done = "Checked" if result.verify_only else "Copied"
