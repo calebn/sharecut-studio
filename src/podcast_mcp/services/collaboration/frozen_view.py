@@ -10,6 +10,7 @@ coded 409 ``frozen_review_view_unavailable``.
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 from collections import OrderedDict
@@ -34,6 +35,8 @@ from podcast_mcp.services.document_sync import ViewProjection
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
+
+log = logging.getLogger(__name__)
 
 FROZEN_CODE = "frozen_review_view"
 UNAVAILABLE_CODE = "frozen_review_view_unavailable"
@@ -134,6 +137,7 @@ class ShareFrozenState:
             and bool(row.get("follow_latest"))
             and not bool(row.get("deliver_listen"))
         )
+        self._paused = bool(row.get("paused"))
         self._lock = threading.Lock()
         self._cached_rev: Any = None
         self._cached_row: Mapping[str, Any] = self._base_row
@@ -143,10 +147,18 @@ class ShareFrozenState:
         if self._frozen_role:
             return self._is_pinned_frozen_now()
         if self._is_unpinned_review:
-            from podcast_mcp.services.collaboration.share_pause import is_token_paused_live
-
-            return is_token_paused_live(self._token)
+            return self._is_paused_now()
         return False
+
+    def _is_paused_now(self) -> bool:
+        """The last answer stands while the registry can't give one: a pause hides live edits."""
+        from podcast_mcp.services.collaboration.share_pause import is_token_paused_live
+
+        try:
+            self._paused = is_token_paused_live(self._token)
+        except Exception:
+            log.debug("paused state check failed for token", exc_info=True)
+        return self._paused
 
     def _is_pinned_frozen_now(self) -> bool:
         from podcast_mcp.project.io import open_project

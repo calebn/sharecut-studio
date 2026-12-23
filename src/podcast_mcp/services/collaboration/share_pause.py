@@ -76,11 +76,7 @@ def is_share_paused(row: Mapping[str, Any]) -> bool:
 
 def is_token_paused_live(token: str) -> bool:
     """Fast active-registry check used by long-lived WS loops to follow pause toggles live."""
-    try:
-        row = get_share_registry().get_active(token)
-    except Exception:
-        log.debug("paused state check failed for token", exc_info=True)
-        return False
+    row = get_share_registry().get_active(token)
     if row is None or not row.get("paused"):
         return False
     return str(row.get("kind") or SHARE_KIND_REVIEW) == SHARE_KIND_REVIEW and not bool(

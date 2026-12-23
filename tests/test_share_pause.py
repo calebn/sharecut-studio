@@ -792,3 +792,29 @@ def test_sqlite_registry_is_authoritative_over_sidecar_pause_drift(
     listed2 = {r["id"]: r for r in list_shares(load_project(world.path))}
     assert listed2[share_id]["paused"] is True
     assert listed2[share_id]["paused_at"] == "2026-12-17T10:05:00+00:00"
+
+
+def test_a_paused_link_stays_paused_while_the_registry_cannot_answer(
+    minimal_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A guest who has the page open must not be sent one live update by a failed check."""
+    from podcast_mcp.services.collaboration import share_pause
+    from podcast_mcp.services.collaboration.frozen_view import ShareFrozenState
+
+    ws = ProjectWorkspace.open(minimal_project)
+    row = {"token": "tok", "kind": "review", "follow_latest": True, "capabilities": ["view"]}
+    answers: list[bool | Exception] = [True, OSError(5, "I/O error"), False, OSError(5, "I/O")]
+
+    class Registry:
+        def get_active(self, _token: str) -> dict[str, object]:
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return {**row, "paused": answer}
+
+    monkeypatch.setattr(share_pause, "get_share_registry", Registry)
+    state = ShareFrozenState(row, ws)
+    assert [state.is_frozen() for _ in range(4)] == [True, True, False, False]
+
+    answers.append(OSError(5, "I/O error"))
+    assert ShareFrozenState({**row, "paused": True}, ws).is_frozen()
