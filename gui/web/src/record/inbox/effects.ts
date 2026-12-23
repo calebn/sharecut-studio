@@ -110,15 +110,20 @@ export function createEffects(context: EffectContext) {
     mine: ItemMemory,
     result: SendResult,
   ): Promise<void> => {
-    const landed = landedCount(await store.get(hash));
+    const stored = await store.get(hash);
+    const landed = landedCount(stored);
     const progressed = landed > mine.landed;
     if (progressed) mine.step = 0;
     mine.landed = landed;
     if (result.kind === "held") return;
+    /* The stored refusal holds, whichever of a run's replies arrived first. */
+    const refused =
+      result.kind === "refused"
+        ? (stored !== "lost" && stored.refused) || result.refused
+        : null;
     /* A pause that follows anything else starts at its first delay. */
     const paused =
-      result.kind === "refused" &&
-      REASON_CLASS[result.refused.reason] === "paused";
+      refused !== null && REASON_CLASS[refused.reason] === "paused";
     if (progressed || !paused) mine.pausedStep = 0;
     if (result.kind === "unreachable") {
       mine.retryAt = memory.later(
@@ -135,8 +140,8 @@ export function createEffects(context: EffectContext) {
       mine.pollStep = 0;
       mine.pollAt = memory.later("poll", 0);
     }
-    if (result.kind !== "refused") return;
-    const reason = REASON_CLASS[result.refused.reason];
+    if (!refused) return;
+    const reason = REASON_CLASS[refused.reason];
     if (reason === "ended") return;
     mine.stuck = reason === "stuck";
     if (reason === "paused") {

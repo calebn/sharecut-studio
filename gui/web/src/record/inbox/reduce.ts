@@ -179,7 +179,9 @@ function answered(attempt: Attempt, event: ReplyEvent): Attempt {
   const proven = replaces ? incomingProven : attempt.proven;
   const past = pastUploading(state);
   const { ended: ending, endedSent } = endedNow(attempt, event);
-  const ended = past && !outlasts(ending) ? null : ending;
+  /* A file that changed here stays so: a reply may rename it, not drop it. */
+  const kept = attempt.ended === "source_changed" ? attempt.ended : null;
+  const ended = past && !outlasts(ending) ? kept : ending;
   const terminal = ended !== null || state?.kind === "closed" || proven;
   const next = hear(
     order?.next ?? [],

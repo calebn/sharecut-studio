@@ -644,7 +644,7 @@ function walk(
     const under = node.attempt.order?.refused.map(
       (told) => told.refused.reason,
     );
-    const key = `${kept}|${under}|${brokerKey(broker)}|${met?.reason}`;
+    const key = `${kept}|${under?.join()}|${brokerKey(broker)}|${met?.reason}`;
     if (seen.has(key)) continue;
     seen.add(key);
     if (!records.has(kept)) records.set(kept, record);
