@@ -263,7 +263,7 @@ class TestChunkRenderMuxAndDigest:
         fc = argv[argv.index("-filter_complex") + 1]
         assert "setpts=PTS-(0.000000+0.002)/TB," in fc
         assert "crop=3840:2160:0:0,scale=3840:2160:flags=lanczos,setsar=1" in fc
-        assert "overlay=x=0:y=0:enable='between(t,5.000000,15.000000)'" in fc
+        assert "overlay=x=0:y=0:enable='between(t,4.991667,14.991667)'" in fc
         assert r"ass=filename=export/ep\\:1\\\'captions\\\'.ass" in fc
         assert argv[argv.index("-map") + 1] == "[vout]"
         assert argv[argv.index("-level:v") + 1] == "5.2"
@@ -286,7 +286,7 @@ class TestChunkRenderMuxAndDigest:
         )
         shifted_fc = shifted_argv[shifted_argv.index("-filter_complex") + 1]
         assert "setpts=PTS-(0.500000+0.002)/TB," in shifted_fc
-        assert "overlay=x=0:y=0:enable='between(t,5.000000,15.000000)'" in shifted_fc
+        assert "overlay=x=0:y=0:enable='between(t,4.991667,14.991667)'" in shifted_fc
         assert shifted_argv[shifted_argv.index("-ss") + 1] == "12.000000"
         assert shifted_argv[shifted_argv.index("-t") + 1] == "60.500000"
 
@@ -489,7 +489,7 @@ class TestChunkRenderMuxAndDigest:
             hold_fc
         )
         assert "crop=1440:1080:240:0,scale=1080:1920:flags=lanczos,setsar=1[vbase]" in hold_fc
-        assert "overlay=x=0:y=0:enable='between(t,0.000000,0.500000)'" in hold_fc
+        assert "overlay=x=0:y=0:enable='between(t,-0.016667,0.483333)'" in hold_fc
 
         # Sub-1s hold uses output-seek start_time without -ss
         hold_early_argv = build_chunk_render_args(
@@ -585,7 +585,9 @@ class TestChunkRenderMuxAndDigest:
             ),
         )
         assert (
-            "trim=start=0.000000,setpts=PTS-STARTPTS+0.000000/TB,"
+            "trim=end=0.500000,settb=AVTB,setpts=max(PTS-(0.000000+0.002)/TB\\,0),"
+            "tpad=stop_mode=clone:stop_duration=2.500000,fps=fps=30:start_time=0:round=up,"
+            "trim=end_frame=15,setpts=PTS+0,"
             "crop=608:1080:656:0,scale=1080:1920:flags=lanczos[ov1]"
         ) in cropped_ov_argv[cropped_ov_argv.index("-filter_complex") + 1]
         bad_crop: Any = "not-a-crop"

@@ -184,6 +184,9 @@ class AddOverlayPayload(BaseModel):
         default=None,
         description="A media file inside the project folder. The same step adds it as source ref.",
     )
+    source_start: _Sec | None = Field(
+        default=None, description="B-roll only: the second of its clip it starts at."
+    )
     name: _Line | None = Field(
         default=None, description="Lower third only: the name to show for the speaker's own."
     )
@@ -241,6 +244,11 @@ class UpdateOverlayPayload(BaseModel):
     start: _Sec | None = None
     end: _Sec | None = None
     z: _Row | None = None
+    source_start: _Sec | None = Field(
+        default=None,
+        description="The second of its clip b-roll starts at. Without it, a new start time that "
+        "changes the length moves this along, and another ref starts at 0.",
+    )
     name: _Line | None = Field(default=None, description='"" shows the speaker\'s own name again.')
     subtitle: _Line | None = Field(default=None, description='"" takes the line away.')
     align: LowerThirdAlign | None = None

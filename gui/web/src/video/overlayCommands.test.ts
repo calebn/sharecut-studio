@@ -27,7 +27,15 @@ const broll = overlayEntry({
   z: 1,
 });
 const text: LowerThirdTextDraft = { name: "", subtitle: "", alignment: "left" };
-const kept = { ref: "desk", startSec: 10, endSec: 14, z: 1, text };
+const kept = {
+  ref: "desk",
+  startSec: 10,
+  endSec: 14,
+  z: 1,
+  sourceStartSec: 0,
+  sourceStartTyped: false,
+  text,
+};
 
 afterEach(() => {
   vi.resetAllMocks();
@@ -70,8 +78,40 @@ describe("overlayEditCommand", () => {
         payload: { overlay_id: "ov-broll", ref: "wide", start: 5, end: 9 },
       },
     ],
+    [
+      "updates where the clip starts",
+      { sourceStartSec: 2.5 },
+      {
+        kind: "update",
+        payload: { overlay_id: "ov-broll", source_start: 2.5 },
+      },
+    ],
   ])("%s", (_name, change, expected) => {
     expect(overlayEditCommand(broll, { ...kept, ...change })).toEqual(expected);
+  });
+
+  it("names the start in the clip again for another clip", () => {
+    const later = { ...broll, source_start: 2 };
+    const next = { ...kept, sourceStartSec: 2 };
+    expect(overlayEditCommand(later, next)).toBeNull();
+    expect(overlayEditCommand(later, { ...next, ref: "wide" })).toEqual({
+      kind: "update",
+      payload: { overlay_id: "ov-broll", ref: "wide", source_start: 2 },
+    });
+  });
+
+  it("keeps a start in the clip that someone typed when the start is trimmed", () => {
+    const next = { ...kept, startSec: 11 };
+    expect(overlayEditCommand(broll, next)).toEqual({
+      kind: "trim",
+      payload: { overlay_id: "ov-broll", start: 11 },
+    });
+    expect(
+      overlayEditCommand(broll, { ...next, sourceStartTyped: true }),
+    ).toEqual({
+      kind: "update",
+      payload: { overlay_id: "ov-broll", start: 11, source_start: 0 },
+    });
   });
 
   it("sends the text of a lower third that changed, and an empty name to show the speaker's", () => {

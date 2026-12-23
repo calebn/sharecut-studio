@@ -336,6 +336,8 @@ export interface AddOverlayPayload {
   framing?: Record<string, FramingBox> | null;
   /** A media file inside the project folder. The same step adds it as source ref. */
   media_path?: string | null;
+  /** B-roll only: the second of its clip it starts at. */
+  source_start?: number | null;
   /** Lower third only: the name to show for the speaker's own. */
   name?: string | null;
   /** Lower third only: a smaller line under the name. */
@@ -1527,6 +1529,8 @@ export interface UpdateOverlayPayload {
   start?: number | null;
   end?: number | null;
   z?: number | null;
+  /** The second of its clip b-roll starts at. Without it, a new start time that changes the length moves this along, and another ref starts at 0. */
+  source_start?: number | null;
   /** "" shows the speaker's own name again. */
   name?: string | null;
   /** "" takes the line away. */

@@ -256,6 +256,7 @@ def build_composite_chunk_render_args(
         chains=chains,
         cur_label=cur_label,
         chunk=chunk,
+        rate=rate,
         subtitles_ass_path=opts.subtitles_ass_path,
         active_overlays=active_ov,
         input_offset=len(tiles) + 1,

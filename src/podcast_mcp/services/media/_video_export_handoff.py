@@ -390,7 +390,7 @@ def _collect_overlays(
             continue
         aid, adur = allocated
         asset = assets[aid]
-        src_s = max(0.0, s0 - ov.start) if ov.kind == "broll" else 0.0
+        src_s = ov.source_start + max(0.0, s0 - ov.start) if ov.kind == "broll" else 0.0
         a_rate = asset.frame_rate
         avail_f = _to_frames(adur, a_rate)
         src_start_f = _to_frames(src_s, a_rate)

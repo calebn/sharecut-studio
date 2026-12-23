@@ -34,7 +34,7 @@ from podcast_mcp.engines.video_plan_pieces import (
     to_tick,
 )
 from podcast_mcp.models import EpisodeProject, SourceRecording
-from podcast_mcp.models.video import Aspect, OverlayKind, ProgramOutput, VideoStreamInfo
+from podcast_mcp.models.video import Aspect, Overlay, OverlayKind, ProgramOutput, VideoStreamInfo
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.contracts import load_contract
 
@@ -217,6 +217,12 @@ def _caption_doc(row: CaptionRow) -> dict[str, Any]:
     return {"rel": list(row.rel), "lines": list(row.lines)}
 
 
+def _overlay_look(overlay: Overlay) -> str:
+    """What an overlay shows besides its media or speaker, or nothing for a plain one."""
+    look = (overlay.source_start, overlay.name, overlay.subtitle, overlay.align)
+    return "" if look == (0.0, None, None, "left") else f"\0{json.dumps(look)}"
+
+
 def _overlay_doc(row: OverlayRow) -> dict[str, Any]:
     return {
         "rel": list(row.rel),
@@ -266,7 +272,7 @@ class _Builder:
         self.cues = [(c.start_sec, c.end_sec, c) for c in cues]
         full = Rect(0, 0, *size)
         self.overlays = [
-            (o.start, o.end, o, overlay_content.get(o.ref, o.ref), full)
+            (o.start, o.end, o, overlay_content.get(o.ref, o.ref) + _overlay_look(o), full)
             for o in project.timeline.program.overlays
         ]
         self.cue_window = _Window([(lo, hi) for lo, hi, _ in self.cues])

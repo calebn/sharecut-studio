@@ -223,6 +223,9 @@ describe("VideoOverlaysPanel", () => {
     await user.clear(mediaInput);
     await user.type(mediaInput, "desk-broll");
     await user.type(screen.getByLabelText("Media asset"), "broll/desk.mp4");
+    const clipStart = screen.getByLabelText("Start in clip (s)");
+    await user.clear(clipStart);
+    await user.type(clipStart, "2.5");
 
     const endInput = screen.getByLabelText("End (s)");
     await user.clear(endInput);
@@ -249,6 +252,7 @@ describe("VideoOverlaysPanel", () => {
         end: 5,
         z: 0,
         media_path: "broll/desk.mp4",
+        source_start: 2.5,
       },
     );
 

@@ -201,6 +201,9 @@ def overlay_add_cmd(
         None, "--media", help="File inside the project folder to add as this source"
     ),
     framing: Any = typer.Option(None, "--framing", parser=_framing, help=_FRAMING_HELP),
+    source_start: float | None = typer.Option(
+        None, "--from", help="B-roll: the second of its clip it starts at"
+    ),
     json_out: bool = typer.Option(False, "--json"),
 ) -> None:
     _overlay_edit(
@@ -215,6 +218,7 @@ def overlay_add_cmd(
         z=z,
         media_path=media,
         framing=framing,
+        source_start=source_start,
     )
 
 
@@ -256,6 +260,9 @@ def overlay_update_cmd(
     start: float | None = typer.Option(None, "--start", help="Timeline seconds"),
     end: float | None = typer.Option(None, "--end", help="Timeline seconds"),
     z: int | None = typer.Option(None, "--row", help="Row; a higher row shows on top"),
+    source_start: float | None = typer.Option(
+        None, "--from", help="B-roll: the second of its clip it starts at"
+    ),
     json_out: bool = typer.Option(False, "--json"),
 ) -> None:
     _overlay_edit(
@@ -270,6 +277,7 @@ def overlay_update_cmd(
         start=start,
         end=end,
         z=z,
+        source_start=source_start,
     )
 
 

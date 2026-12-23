@@ -435,7 +435,9 @@ def trim_overlay(
     if ov.kind == "broll" and isinstance(content, MediaOverlayContent):
         new_src_start = content.source_start_sec + (start - ov.start_sec)
         if new_src_start < -_EPS:
-            raise _invalid("cannot extend b-roll leading edge before source_start_sec 0.0")
+            raise _invalid(
+                "The clip has no earlier picture, so it can't start sooner. Move it instead."
+            )
         content = replace(content, source_start_sec=max(0.0, new_src_start))
     updated = list(overlays)
     updated[idx] = replace(ov, start_sec=start, end_sec=end, content=content)

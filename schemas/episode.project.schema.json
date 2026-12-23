@@ -254,6 +254,7 @@
           "propertyNames": { "enum": ["16:9", "9:16", "1:1"] },
           "additionalProperties": { "$ref": "#/$defs/FrameBox" }
         },
+        "source_start": { "type": "number", "minimum": 0, "description": "B-roll: the second of its clip it starts at (format 2.28)." },
         "name": { "type": ["string", "null"], "description": "Lower third: shown for the speaker's own name (format 2.28)." },
         "subtitle": { "type": ["string", "null"], "description": "Lower third: the smaller line under the name (format 2.28)." },
         "align": { "enum": ["left", "center", "right"] }

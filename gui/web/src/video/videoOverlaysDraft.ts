@@ -19,6 +19,8 @@ export type VideoOverlayEditDraft = LowerThirdTextDraft & {
   readonly endText: string;
   readonly zText: string;
   readonly ref: string;
+  /** The second of its clip that b-roll starts at. */
+  readonly sourceStartText: string;
 };
 
 export type VideoOverlaySpeakerOption = {
@@ -32,6 +34,7 @@ export type OverlayTimeAndZInput = {
   readonly startText: string;
   readonly endText: string;
   readonly zText: string;
+  readonly sourceStartText: string;
 };
 
 export type OverlayTimeAndZValidation =
@@ -41,6 +44,7 @@ export type OverlayTimeAndZValidation =
       readonly startSec: number;
       readonly endSec: number;
       readonly z: number;
+      readonly sourceStartSec: number;
     }
   | { readonly ok: false; readonly reason: string };
 
@@ -95,15 +99,20 @@ export function validateOverlayTimeAndZ(
       reason: "Overlay end time must be after start time.",
     };
   }
+  const sourceStartSec =
+    input.kind === "broll" ? Number(input.sourceStartText.trim()) : 0;
+  if (!Number.isFinite(sourceStartSec) || sourceStartSec < 0) {
+    return { ok: false, reason: "Start in clip must be zero or greater." };
+  }
   if (options?.phoneSingleRow) {
-    return { ok: true, ref: trimmed, startSec, endSec, z: 0 };
+    return { ok: true, ref: trimmed, startSec, endSec, z: 0, sourceStartSec };
   }
   const zRaw = input.zText.trim();
   const z = zRaw === "" ? 0 : Number(zRaw);
   if (!Number.isSafeInteger(z) || z < 0) {
     return { ok: false, reason: "Overlay row must be zero or greater." };
   }
-  return { ok: true, ref: trimmed, startSec, endSec, z };
+  return { ok: true, ref: trimmed, startSec, endSec, z, sourceStartSec };
 }
 
 /** Validate the "Add overlay" form inputs. */
@@ -127,6 +136,7 @@ export function validateEditInputs(
       startText: draft.startText,
       endText: draft.endText,
       zText: draft.zText,
+      sourceStartText: draft.sourceStartText,
     },
     options,
   );

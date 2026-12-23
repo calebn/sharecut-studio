@@ -587,9 +587,11 @@ source `ref`, so Undo takes both back. `MoveOverlay` keeps the length, `TrimOver
 changes one or both edges, and `RemoveOverlay` takes the overlay off and leaves its source
 in the project. `UpdateOverlay` changes any of the source or speaker, the framing, the times
 and the row together: the panel's edit form holds them all, so one Save is one undo step.
-One row holds one overlay at a time, and an edit that would overlap is refused. A b-roll clip
-always plays from its first frame, so trimming its start later does not skip into the clip,
-and a trim cannot start it earlier; move it instead. The rules live in
+One row holds one overlay at a time, and an edit that would overlap is refused. B-roll plays
+from `source_start`, a second of its clip. A trimmed start takes that along, so the picture
+stays where it was, and a trim goes back no further than the clip's first frame. New times that don't touch the
+old ones, a cut and an insert leave it alone. Near the end of its clip b-roll holds the last
+frame, in the app and in an export. The rules live in
 `services/media/video_overlays.py` over the pure `engines/video_overlays.py`, and
 `edits/program_remap.py` moves overlays with every cut, insert and replace. The Overlays
 tab sends a move or a trim when that is all a Save did, else an update

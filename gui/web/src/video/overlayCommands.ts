@@ -70,6 +70,9 @@ export function overlayEditCommand(
     readonly startSec: number;
     readonly endSec: number;
     readonly z: number;
+    readonly sourceStartSec: number;
+    /** Someone typed it, so a trimmed start doesn't move it along. */
+    readonly sourceStartTyped: boolean;
     readonly text: LowerThirdTextDraft;
   },
 ): OverlayCommand | null {
@@ -82,6 +85,12 @@ export function overlayEditCommand(
   const rest = {
     ...(next.ref !== overlay.ref ? { ref: next.ref } : {}),
     ...(next.z !== overlay.z ? { z: next.z } : {}),
+    // The host starts another clip at its first frame.
+    ...(next.sourceStartSec !==
+      (next.ref === overlay.ref ? (overlay.source_start ?? 0) : 0) ||
+    (next.sourceStartTyped && shift !== 0)
+      ? { source_start: next.sourceStartSec }
+      : {}),
     ...(overlay.kind === "lower_third" ? textChanges(overlay, next.text) : {}),
   };
   const moved =

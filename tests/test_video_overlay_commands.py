@@ -142,6 +142,49 @@ def test_a_lower_third_has_its_own_name_line_and_side(tmp_path: Path) -> None:
             _send(path, command, payload)
 
 
+def test_b_roll_starts_at_a_moment_of_its_clip_and_a_trim_takes_it_along(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+
+    def update(**changes: Any) -> tuple[float, float, float]:
+        _send(path, "UpdateOverlay", {"overlay_id": "clip", **changes})
+        clip = _overlays(path)["clip"]
+        return clip.start, clip.end, clip.source_start
+
+    assert update(source_start=4.0) == (20.0, 26.0, 4.0)
+    assert update(start=22.0) == (22.0, 26.0, 6.0)
+    assert update(start=17.0) == (17.0, 26.0, 1.0)
+    with pytest.raises(CodedValueError, match="no earlier picture"):
+        update(start=15.0)
+    # New times that don't touch the old ones start the clip where it started.
+    assert update(start=80.0, end=95.0) == (80.0, 95.0, 1.0)
+    assert update(start=17.0, end=26.0) == (17.0, 26.0, 1.0)
+    # A move keeps it, and naming both keeps what was named.
+    assert update(start=10.0, end=19.0) == (10.0, 19.0, 1.0)
+    assert update(start=5.0, source_start=2.0) == (5.0, 19.0, 2.0)
+    assert update(ref="gone-soon", media_path="raw/wide.mp4") == (5.0, 19.0, 0.0)
+    update(source_start=3.0)
+    assert "source_start" not in _overlays(path)["card"].model_dump()
+
+    project = load_project(path)
+    source = project.source_by_id("desk")
+    assert source is not None
+    source.duration_sec = 8.0
+    save_project(project, path)
+    with pytest.raises(CodedValueError, match=r"only 8\.0 s long"):
+        update(ref="desk", source_start=8.0)
+    # A length learned later doesn't stop other edits.
+    update(ref="desk", source_start=6.0)
+    project = load_project(path)
+    source = project.source_by_id("desk")
+    assert source is not None
+    source.duration_sec = 5.0
+    save_project(project, path)
+    assert update(z=2) == (5.0, 19.0, 6.0)
+    assert update(start=6.0) == (6.0, 19.0, 7.0)
+    with pytest.raises(CodedValueError, match="Only b-roll"):
+        _send(path, "UpdateOverlay", {"overlay_id": "card", "source_start": 1.0})
+
+
 def test_add_registers_a_new_source_in_the_same_undo_step(tmp_path: Path) -> None:
     path = _episode(tmp_path)
     before = _state(path)

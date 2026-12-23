@@ -353,7 +353,8 @@ def _build_window_chunk(
         if ov.end <= s0 + 1e-9 or ov.start >= s1 - 1e-9:
             continue
         fk = _framing_key(ov.framing, preset.aspect)
-        od = hashlib.sha256(f"{ov.id}\0{ov.kind}\0{ov.ref}\0{ov.z}\0{fk}".encode()).hexdigest()
+        look = (ov.id, ov.kind, ov.ref, ov.z, fk, ov.source_start, ov.name, ov.subtitle, ov.align)
+        od = hashlib.sha256("\0".join(map(str, look)).encode()).hexdigest()
         ovs.append(
             _vo.ChunkOverlaySpec(
                 ov.id, ov.kind, max(0.0, ov.start - s0), min(s1 - s0, ov.end - s0), od

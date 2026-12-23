@@ -2785,6 +2785,11 @@
               "minLength": 1,
               "type": "string"
             },
+            "source_start": {
+              "default": 0.0,
+              "minimum": 0,
+              "type": "number"
+            },
             "start": {
               "minimum": 0,
               "type": "number"
@@ -8801,6 +8806,11 @@
             "ref": {
               "minLength": 1,
               "type": "string"
+            },
+            "source_start": {
+              "default": 0.0,
+              "minimum": 0,
+              "type": "number"
             },
             "start": {
               "minimum": 0,

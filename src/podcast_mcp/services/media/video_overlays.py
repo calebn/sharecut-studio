@@ -73,6 +73,7 @@ class OverlayEntryView(_DictResult):
     name: str | None = None
     subtitle: str | None = None
     align: _vo.LowerThirdAlign = "left"
+    source_start: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -223,6 +224,20 @@ def _set_text(row: Overlay, given: Mapping[str, Any], now: Overlay | None = None
     row.align = wanted("align") or "left"
 
 
+def _set_source_start(
+    project: EpisodeProject, row: Overlay, seconds: float | None, added: SourceRecording | None
+) -> None:
+    if not seconds:
+        return
+    if row.kind != "broll":
+        raise _err("Only b-roll starts at a moment of its clip.")
+    source = added or project.source_by_id(row.ref)
+    length = source.duration_sec if source is not None else None
+    if length and seconds >= length:
+        raise _err(f"The clip is only {length:.1f} s long, so it can't start at {seconds:.1f} s.")
+    row.source_start = seconds
+
+
 def _sort_key(ov: Overlay) -> tuple[int, float, float, str]:
     return (ov.z, ov.start, ov.end, ov.id)
 
@@ -238,7 +253,7 @@ def _entry_view(project: EpisodeProject, ov: Overlay) -> OverlayEntryView:
     )
     src = project.source_by_id(ov.ref) if ov.kind in ("broll", "still") else None
     head = (ov.id, ov.kind, ov.start, ov.end, ov.end - ov.start, ov.ref, ov.z)
-    text = (ov.name, ov.subtitle, ov.align)
+    text = (ov.name, ov.subtitle, ov.align, ov.source_start)
     return OverlayEntryView(*head, fr, src.path if src else None, *text)
 
 
@@ -253,7 +268,7 @@ def _to_engine(
                 ov.ref, lower_third_name(project, ov), ov.subtitle or "", ov.align
             )
         else:
-            c = _vo.MediaOverlayContent(ov.ref, 0.0, cfg.fit_mode)
+            c = _vo.MediaOverlayContent(ov.ref, ov.source_start, cfg.fit_mode)
         out.append(_vo.VideoOverlay(ov.id, ov.kind, ov.z, ov.start, ov.end, c))
     return tuple(out)
 
@@ -338,14 +353,18 @@ def apply_add_overlay(
         framing=payload.get("framing") or None,
     )
     _set_text(row, payload)
+    _set_source_start(project, row, payload.get("source_start"), source)
     _store(project, [*overlays, row], source)
     return OverlayEditOutcome(overlay_id, source_id=source.id if source else None)
 
 
 def _check_place(
     project: EpisodeProject, target: Overlay, start: float, end: float, z: int
-) -> None:
-    """Move ``target`` when its length is kept, else trim it, then check its row is free there."""
+) -> float:
+    """Move ``target`` when its length is kept, else trim it, then check its row is free there.
+
+    Returns where in its clip b-roll starts then: a trimmed start takes that along.
+    """
     others = tuple(
         o
         for o in _to_engine(project, project.timeline.program.overlays)
@@ -354,10 +373,16 @@ def _check_place(
     current = _to_engine(project, [target])
     if abs((end - start) - (target.end - target.start)) <= _SAME_LENGTH_SEC:
         (placed,) = _vo.move_overlay(current, target.id, new_start_sec=start, new_row=z)
+    elif start >= target.end or end <= target.start:
+        # Somewhere else altogether, so its clip starts where it did.
+        elsewhere = replace(current[0], start_sec=start, end_sec=end)
+        (placed,) = _vo.trim_overlay([elsewhere], target.id)
     else:
         (placed,) = _vo.trim_overlay(current, target.id, new_start_sec=start, new_end_sec=end)
-        placed = replace(placed, row=z)
+    placed = replace(placed, row=z)
     _vo.add_overlay(others, placed)
+    content = placed.content
+    return content.source_start_sec if isinstance(content, _vo.MediaOverlayContent) else 0.0
 
 
 def apply_update_overlay(
@@ -378,7 +403,14 @@ def apply_update_overlay(
     elif ref != target.ref or media_path is not None:
         source = _resolve_media(project, ws_root, target.kind, ref, media_path)
     start, end, z = wanted("start"), wanted("end"), wanted("z")
-    _check_place(project, target, start, end, z)
+    source_start = payload.get("source_start")
+    if source_start is None and ref != target.ref:
+        source_start = 0.0
+    checked = target
+    if source_start is not None and target.kind == "broll":
+        # Where it starts is named, so an earlier start needs no earlier picture.
+        checked = target.model_copy(update={"source_start": max(0.0, target.start - start)})
+    trimmed = _check_place(project, checked, start, end, z)
     row = Overlay(
         id=target.id,
         kind=target.kind,
@@ -389,6 +421,10 @@ def apply_update_overlay(
         framing=wanted("framing") or None,
     )
     _set_text(row, payload, target)
+    if source_start is None:
+        row.source_start = trimmed
+    else:
+        _set_source_start(project, row, source_start, source)
     if row == target and source is None:
         return OverlayEditOutcome(target.id, changed=False)
     others = [o for o in project.timeline.program.overlays if o.id != target.id]

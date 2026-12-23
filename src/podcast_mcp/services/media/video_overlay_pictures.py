@@ -84,22 +84,15 @@ def _draw_media(
             return build_image_picture_args(
                 item.media_path, picture, crop=crop, width=width, height=height, ffmpeg_bin=ffmpeg
             )
-        moment = _moment_in_file(project, overlay, at_sec)
         return build_clip_picture_args(
             item.media_path,
             picture,
-            moment,
+            overlay.source_start + at_sec,
             crop=crop,
             width=width,
             height=height,
+            length_sec=item.media_length_sec,
             ffmpeg_bin=ffmpeg,
         )
 
     return draw_picture(_build, ffmpeg_bin=ffmpeg_bin)
-
-
-def _moment_in_file(project: EpisodeProject, overlay: Overlay, at_sec: float) -> float:
-    """*at_sec* into b-roll that runs out holds its last frame, as an export does."""
-    source = project.source_by_id(overlay.ref)
-    length = source.duration_sec if source is not None else None
-    return min(at_sec, max(0.0, length - 0.1)) if length else at_sec

@@ -29,6 +29,7 @@ describe("videoOverlaysDraft", () => {
         startText: "1",
         endText: "5",
         zText: "0",
+        sourceStartText: "0",
       }),
     ).toEqual({ ok: false, reason: "Enter a speaker ID." });
 
@@ -39,6 +40,7 @@ describe("videoOverlaysDraft", () => {
         startText: "1",
         endText: "5",
         zText: "0",
+        sourceStartText: "0",
       }),
     ).toEqual({ ok: false, reason: "Enter a media ID." });
 
@@ -48,6 +50,7 @@ describe("videoOverlaysDraft", () => {
         startText: "1",
         endText: "5",
         zText: "0",
+        sourceStartText: "0",
       }),
     ).toEqual({
       ok: false,
@@ -60,6 +63,7 @@ describe("videoOverlaysDraft", () => {
         startText: "-0.5",
         endText: "5",
         zText: "0",
+        sourceStartText: "0",
       }),
     ).toEqual({
       ok: false,
@@ -72,6 +76,7 @@ describe("videoOverlaysDraft", () => {
         startText: "6",
         endText: "6",
         zText: "0",
+        sourceStartText: "0",
       }),
     ).toEqual({
       ok: false,
@@ -85,6 +90,7 @@ describe("videoOverlaysDraft", () => {
         startText: "1",
         endText: "5",
         zText: "1.5",
+        sourceStartText: "0",
       }),
     ).toEqual({
       ok: false,
@@ -97,6 +103,7 @@ describe("videoOverlaysDraft", () => {
         startText: "2.5",
         endText: "7.5",
         zText: "",
+        sourceStartText: "0",
       }),
     ).toEqual({
       ok: true,
@@ -104,6 +111,7 @@ describe("videoOverlaysDraft", () => {
       startSec: 2.5,
       endSec: 7.5,
       z: 0,
+      sourceStartSec: 0,
     });
   });
 
@@ -240,10 +248,18 @@ describe("videoOverlaysDraft", () => {
           startText: "1",
           endText: "5",
           zText: "2",
+          sourceStartText: "0",
         },
         { phoneSingleRow: true },
       ),
-    ).toEqual({ ok: true, ref: "ada", startSec: 1, endSec: 5, z: 0 });
+    ).toEqual({
+      ok: true,
+      ref: "ada",
+      startSec: 1,
+      endSec: 5,
+      z: 0,
+      sourceStartSec: 0,
+    });
 
     expect(
       validateEditInputs(
@@ -253,10 +269,18 @@ describe("videoOverlaysDraft", () => {
           startText: "2",
           endText: "6",
           zText: "-1",
+          sourceStartText: "0",
         },
         { phoneSingleRow: true },
       ),
-    ).toEqual({ ok: true, ref: "clip-1", startSec: 2, endSec: 6, z: 0 });
+    ).toEqual({
+      ok: true,
+      ref: "clip-1",
+      startSec: 2,
+      endSec: 6,
+      z: 0,
+      sourceStartSec: 0,
+    });
 
     // Even invalid bounds still fail on phone
     expect(
@@ -267,6 +291,7 @@ describe("videoOverlaysDraft", () => {
           startText: "1",
           endText: "5",
           zText: "2",
+          sourceStartText: "0",
         },
         { phoneSingleRow: true },
       ),

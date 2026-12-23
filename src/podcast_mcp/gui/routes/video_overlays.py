@@ -91,6 +91,7 @@ class OverlayEntryResponse(_FromAttr):
     name: str | None = None
     subtitle: str | None = None
     align: LowerThirdAlign = "left"
+    source_start: float = 0.0
 
 
 class BrandTemplateResponse(BaseModel):

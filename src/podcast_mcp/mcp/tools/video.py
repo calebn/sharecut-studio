@@ -19,7 +19,7 @@ _OVERLAY_COMMANDS: dict[str, DocumentCommandType] = {
     "update": "UpdateOverlay",
     "remove": "RemoveOverlay",
 }
-_OVERLAY_LOOK = {"framing", "name", "subtitle", "align"}
+_OVERLAY_LOOK = {"framing", "source_start", "name", "subtitle", "align"}
 _PICTURE_COMMANDS: dict[str, DocumentCommandType] = {
     "frame_shot": "SetShotFraming",
     "frame_camera": "SetCameraFraming",
@@ -192,14 +192,15 @@ def register(mcp: MCPServer) -> None:
             "action add: kind (broll, still or lower_third), ref, start, end and optional z, "
             "look and media_path. ref is a media source id for broll and still, and a "
             "speaker or track id for lower_third, which shows that speaker's name. look is an "
-            "object with framing (a box per aspect, {} to clear) and, for a lower_third, name "
+            "object with framing (a box per aspect, {} to clear), for broll source_start (the "
+            "second of its clip it starts at) and, for a lower_third, name "
             "(shown for the speaker's own), subtitle (a smaller line under it, such as a role) "
             'and align (left, center or right); "" clears name or subtitle. media_path '
             "names a file inside the project folder and adds it as source ref in the same step. "
             "The reply names the new overlay_id, and source_id if a source was added. action "
             "move: overlay_id, start and optional z; it keeps its length. action trim: "
-            "overlay_id and start, end or both; b-roll cannot start earlier this way, so move "
-            "it. action update: overlay_id and any of ref, media_path, look, start, end and z, "
+            "overlay_id and start, end or both; trimming the start of b-roll skips that much of "
+            "its clip, and it goes back no further than the clip's first frame. action update: overlay_id and any of ref, media_path, look, start, end and z, "
             "all in one step; what look leaves out stays. action remove: "
             "overlay_id. One row (z) holds one overlay at a time, and a higher row shows on "
             "top. Overlays move with later cuts and inserts by themselves. Host-only; an "
