@@ -406,4 +406,21 @@ describe("a blocked database", () => {
     expect(inbox.getSnapshot().blocked).toBe(true);
     expect(item(inbox).receipt.offersRetry).toBe(false);
   });
+
+  it("stops offering an action as soon as one is rejected", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    const inbox = await started(r);
+    r.broker.host(envelope(r), { type: "host_refused", kind: "bad_digest" });
+    await r.run(16 * MINUTE);
+    const { attemptId } = item(inbox);
+    const blocked = async () => {
+      throw new Error("quota");
+    };
+    inbox.store.links = blocked;
+    inbox.store.requestRestart = blocked;
+    await expect(inbox.sendAgain(attemptId ?? "")).rejects.toThrow("quota");
+    await r.pause();
+    expect(item(inbox).receipt.offersRetry).toBe(false);
+  });
 });

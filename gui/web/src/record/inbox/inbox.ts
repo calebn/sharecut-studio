@@ -66,6 +66,18 @@ export function createGuestInbox(deps: InboxDeps) {
     await loop?.poke();
   };
 
+  /**
+   * One action's writes, then a pass. A rejected one gets the pass too, so rows
+   * stop offering it once the database cannot be read.
+   */
+  const act = async (write: () => Promise<unknown>): Promise<void> => {
+    try {
+      await write();
+    } finally {
+      await changed();
+    }
+  };
+
   const ours = async (): Promise<LinkRecord[]> =>
     (await store.links()).filter(
       (link) =>
@@ -88,17 +100,18 @@ export function createGuestInbox(deps: InboxDeps) {
       const capabilityId = toHex(parsed.capabilityId);
       const keys = sha256(concatBytes(linkSecret, inboxPk, recoveryPk));
       const key = `${guest}/${capabilityId}/${toHex(keys)}`;
-      await store.openLink({
-        key,
-        capabilityId,
-        linkSecret,
-        inboxPk,
-        recoveryPk,
-        sessionId: deps.sessionId,
-        participantId: deps.participantId,
-        openedAtMs: clock.now(),
-      });
-      await changed();
+      await act(() =>
+        store.openLink({
+          key,
+          capabilityId,
+          linkSecret,
+          inboxPk,
+          recoveryPk,
+          sessionId: deps.sessionId,
+          participantId: deps.participantId,
+          openedAtMs: clock.now(),
+        }),
+      );
       return key;
     },
 
@@ -116,11 +129,12 @@ export function createGuestInbox(deps: InboxDeps) {
       if (textSha256 !== disclosureOf(hostName).textSha256) {
         throw new Error("that hash is not of the disclosure for this host");
       }
-      const link = (await ours()).find((row) => row.key === linkKey);
-      if (!link) throw new Error("no such link");
-      await store.accept(link.key, { textSha256, atMs: clock.now() });
-      await deps.persist().catch(() => false);
-      await changed();
+      await act(async () => {
+        const link = (await ours()).find((row) => row.key === linkKey);
+        if (!link) throw new Error("no such link");
+        await store.accept(link.key, { textSha256, atMs: clock.now() });
+        await deps.persist().catch(() => false);
+      });
     },
 
     async start(): Promise<void> {
@@ -139,21 +153,18 @@ export function createGuestInbox(deps: InboxDeps) {
       await loop?.whenIdle();
     },
 
-    async tryNow(): Promise<void> {
-      await store.requestTryNow(guest);
-      await changed();
+    tryNow(): Promise<void> {
+      return act(() => store.requestTryNow(guest));
     },
 
     /** `attemptId` is the one the row on screen carried. */
-    async sendAgain(attemptId: string): Promise<void> {
-      await store.requestRestart(guest, attemptId);
-      await changed();
+    sendAgain(attemptId: string): Promise<void> {
+      return act(() => store.requestRestart(guest, attemptId));
     },
 
     /** Stops sending the take at once. "Withdrawn" waits for the broker. */
-    async withdraw(takeIndex: number): Promise<void> {
-      await store.withdraw(guest, takeIndex, clock.now());
-      await changed();
+    withdraw(takeIndex: number): Promise<void> {
+      return act(() => store.withdraw(guest, takeIndex, clock.now()));
     },
 
     subscribe(listener: () => void): () => void {
