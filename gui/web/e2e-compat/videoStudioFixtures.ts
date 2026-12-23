@@ -728,7 +728,7 @@ export async function enableVideoCapabilityAndStubApi(
         contentType: "application/json",
         body: JSON.stringify({
           quick_fp: quickFp,
-          asset_key: `stills/${quickFp}/0.jpg`,
+          asset_key: `stills/${quickFp}/0000.jpg`,
           pts_ms: 0,
           byte_size: 48_000,
           cached: true,
@@ -777,6 +777,29 @@ export async function enableVideoCapabilityAndStubApi(
             caption_style_preset: "default",
           },
         }),
+      });
+      return;
+    }
+
+    if (pathname === "/api/video/captions/cues") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          cues: [
+            { start_sec: 0, end_sec: 120, lines: ["Welcome"], margin_v: 0 },
+          ],
+        }),
+      });
+      return;
+    }
+
+    // Overlays and captions come as pictures of the whole frame.
+    if (pathname.endsWith("/picture")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "image/png",
+        body: TINY_PNG,
       });
       return;
     }
