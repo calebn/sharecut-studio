@@ -293,7 +293,7 @@ class IncrementalRenderPlan(_DictMixin):
 
 
 # Raise this when the same plan renders to different frames, so cached chunks are made again.
-_CHUNK_RENDER_REV = "v2"
+_CHUNK_RENDER_REV = "v3"
 
 
 def compute_chunk_subplan_hash(chunk: ExportChunkSpec, encoder: EncoderCandidate) -> str:

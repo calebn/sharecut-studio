@@ -76,12 +76,15 @@ def build_proxy_transcode_args(
     source_width: int,
     source_height: int,
     probe: VideoEncoderProbe,
+    start_sec: float,
+    duration_sec: float,
     fps: FrameRate | Fraction | tuple[int, int] | int | float = 30,
-    start_sec: float | None = None,
-    duration_sec: float | None = None,
     ffmpeg_bin: str = "ffmpeg",
 ) -> tuple[str, ...]:
-    """Build video-only (``-an``) FFmpeg argv for ``proxy_540p`` / ``360p`` / ``1080p_local``."""
+    """Build video-only (``-an``) FFmpeg argv for ``proxy_540p`` / ``360p`` / ``1080p_local``.
+
+    A file with uneven frame times gets even ones, each the frame on screen at its time.
+    """
     src = validate_cli_path(source_path, "source_path")
     out = validate_cli_path(output_path, "output_path")
     bin_cmd = validate_cli_path(ffmpeg_bin, "ffmpeg_bin", allow_in_process_bin=True)
@@ -93,19 +96,11 @@ def build_proxy_transcode_args(
     encoder, enc_tier = resolve_safe_video_encoder(probe, codec="h264")
     gop = max(1, round(rate.fps * spec.segment_duration_sec))
 
-    s_val = None if start_sec is None else _flt(start_sec, "start_sec")
-    d_val = None if duration_sec is None else _flt(duration_sec, "duration_sec", positive=True)
-    argv: list[str] = [bin_cmd, *_COMMON_HEAD]
-    if s_val is not None:
-        seek = MediaSeek.at(s_val, lead_sec=0.0)
-        end_s = None if d_val is None else s_val + d_val
-        argv.extend([*seek.input_args(end_sec=end_s), "-i", src, *seek.output_args(d_val)])
-    else:
-        if d_val is not None:
-            argv.extend(["-t", f"{d_val:.6f}"])
-        argv.extend(["-i", src])
-
-    argv.extend(["-vf", f"scale={out_w}:{out_h}:flags=lanczos", "-r", rate.ffmpeg_r()])
+    seek = MediaSeek.at(_flt(start_sec, "start_sec"), lead_sec=0.0)
+    span = _flt(duration_sec, "duration_sec", positive=True)
+    frames = _frames_on_screen(seek, start_sec, span, rate)
+    argv: list[str] = [bin_cmd, *_COMMON_HEAD, *_input_from_keyframe(seek, src)]
+    argv.extend(["-vf", ",".join([*frames, f"scale={out_w}:{out_h}:flags=lanczos"])])
     argv.extend(
         _video_encoder_flags(
             encoder,
@@ -359,6 +354,8 @@ class ChunkOverlayInput:
 
 # Slack for a camera frame that lands on an output frame but reads a rounding error late.
 _FRAME_SNAP_SEC = 0.002
+# A hold ends a microsecond before the frame that a cut removed, and `setpts` rounds that away.
+_HOLD_SNAP_SEC = -0.000002
 #: Part of a frame. Seconds that name a frame's own time are never exact.
 _FRAME_EPS = 1e-4
 ChunkSourceMode = Literal["play", "hold", "slate"]
@@ -395,53 +392,65 @@ def _base_video_input_and_steps(
         canvas = f"color=c=black:s={width}x{height}:r={rate.ffmpeg_r()}:d={chunk.duration_sec:.6f}"
         return ["-f", "lavfi", "-i", canvas], ["setsar=1"]
     assert src is not None
-    base_seek = MediaSeek.at(src_start, lead_sec=0.0)
+    seek = MediaSeek.at(src_start, lead_sec=0.0)
     if source_mode == "hold":
-        seek_end = _flt(src_start + 0.5, "hold_seek_end", positive=True)
         steps = [
-            "tpad=stop_mode=clone:stop_duration=2.0",
-            f"fps=fps={rate.ffmpeg_r()}:start_time={base_seek.offset(src_start)}:round=up",
-            "trim=end_frame=1",
-            "setpts=PTS-STARTPTS",
+            *_frames_on_screen(
+                seek, src_start, 1.0 / rate.fps, rate, count=1, snap_sec=_HOLD_SNAP_SEC
+            ),
             f"tpad=stop_mode=clone:stop_duration={chunk.duration_sec:.6f}",
             f"fps={rate.ffmpeg_r()}",
             f"trim=duration={chunk.duration_sec:.6f}",
         ]
     else:
-        seek_end = _flt(src_start + chunk.duration_sec, "source_end_sec", positive=True)
-        # settb: a file that counts time in whole frames would round the shift away.
-        # Each output frame shows the camera frame on screen at its time, as the monitor does. A
-        # camera that runs short holds its last frame, so the slice is never short of frames.
-        steps = [
-            "settb=AVTB",
-            f"setpts=PTS-({base_seek.offset(src_start)}+{_FRAME_SNAP_SEC})/TB",
-            f"tpad=stop_mode=clone:stop_duration={chunk.duration_sec + 2.0:.6f}",
-            f"fps=fps={rate.ffmpeg_r()}:start_time=0:round=up",
-            f"trim=end_frame={chunk.frame_count}",
-        ]
+        steps = _frames_on_screen(
+            seek, src_start, chunk.duration_sec, rate, count=chunk.frame_count
+        )
     if crop is not None:
         steps.append(crop.ffmpeg_filter())
     steps.extend([f"scale={width}:{height}:flags=lanczos", "setsar=1"])
-    return [*base_seek.input_args(end_sec=seek_end), "-i", src], steps
+    return _input_from_keyframe(seek, src), steps
+
+
+def _input_from_keyframe(seek: MediaSeek, src: str) -> list[str]:
+    """Read *src* from the keyframe before *seek*, with nothing after it dropped."""
+    return ["-noaccurate_seek", *seek.input_args(), "-i", src]
+
+
+def _frames_on_screen(
+    seek: MediaSeek,
+    start_sec: float,
+    span_sec: float,
+    rate: FrameRate,
+    *,
+    count: int | None = None,
+    snap_sec: float = _FRAME_SNAP_SEC,
+) -> list[str]:
+    """Filters for *span_sec* at an even *rate*, each frame the one on screen at its time.
+
+    That is what the monitor shows. A frame that started before is held, however long ago that
+    was in a file with uneven frame times, and so is the last one once the file runs out.
+    A video that starts after its sound shows its first frame until then. *snap_sec* takes a
+    frame that is due a moment later.
+    """
+    frames = count or max(1, math.ceil(span_sec * rate.fps - _FRAME_EPS))
+    return [
+        # A file that counts time in whole frames would round the shift away.
+        "settb=AVTB",
+        f"setpts=max(PTS-({seek.offset(start_sec)}{snap_sec:+.6f})/TB\\,0)",
+        f"tpad=stop_mode=clone:stop_duration={span_sec + 2.0:.6f}",
+        f"fps=fps={rate.ffmpeg_r()}:start_time=0:round=up",
+        f"trim=end_frame={frames}",
+    ]
 
 
 def _broll_input_and_steps(
     item: ChunkOverlayInput, start_sec: float, span_sec: float, rate: FrameRate
 ) -> tuple[list[str], str]:
-    """Read *span_sec* of a clip from *start_sec*, as the frames on screen at each moment.
-
-    A frame that started before is held, and so is the clip's last one once it runs out.
-    """
+    """Read *span_sec* of a clip from *start_sec*, as the frames on screen at each moment."""
     seek = _seek_into(start_sec, item.media_length_sec)
-    inputs = ["-noaccurate_seek", *seek.input_args(), "-i", str(item.media_path)]
-    return inputs, (
-        # The input's own `-t` would count from the keyframe, which can be many seconds back.
-        f"trim=end={seek.offset(start_sec + span_sec)},"
-        f"settb=AVTB,setpts=max(PTS-({seek.offset(start_sec)}+{_FRAME_SNAP_SEC})/TB\\,0),"
-        f"tpad=stop_mode=clone:stop_duration={span_sec + 2.0:.6f},"
-        f"fps=fps={rate.ffmpeg_r()}:start_time=0:round=up,"
-        f"trim=end_frame={max(1, math.ceil(span_sec * rate.fps - _FRAME_EPS))},"
-    )
+    steps = _frames_on_screen(seek, start_sec, span_sec, rate)
+    return _input_from_keyframe(seek, str(item.media_path)), ",".join(steps) + ","
 
 
 def _append_overlays_and_ass(

@@ -150,17 +150,21 @@ class TestProxySpriteAndStillArgs:
             duration_sec=10.0,
         )
         assert "-an" in argv
-        assert argv[argv.index("-vf") + 1] == "scale=960:540:flags=lanczos"
+        # From the keyframe before, so a frame that began long before the segment is not lost.
+        assert argv[argv.index("-vf") + 1] == (
+            "settb=AVTB,setpts=max(PTS-(1.000000+0.002000)/TB\\,0),"
+            "tpad=stop_mode=clone:stop_duration=12.000000,fps=fps=30000/1001:start_time=0:round=up,"
+            "trim=end_frame=300,scale=960:540:flags=lanczos"
+        )
         assert argv[argv.index("-c:v") + 1] == "h264_videotoolbox"
         assert argv[argv.index("-b:v") + 1] == "2000k"
         assert argv[argv.index("-maxrate") + 1] == "2400k"
         assert argv[argv.index("-bufsize") + 1] == "4800k"
         assert argv[argv.index("-g") + 1] == "300"
-        # MediaSeek pre-roll seek before -i (9.000000s) + exact trim after -i (1.000000s, 10.000000s)
         i_idx = argv.index("-i")
         assert argv.index("-ss") < i_idx
-        assert argv[argv.index("-ss") + 1] == "9.000000"
-        assert argv[i_idx + 2 : i_idx + 6] == ("-ss", "1.000000", "-t", "10.000000")
+        assert argv[i_idx - 3 : i_idx] == ("-noaccurate_seek", "-ss", "9.000000")
+        assert "-ss" not in argv[i_idx:] and "-t" not in argv
         assert argv[argv.index("-pix_fmt") + 1] == "yuv420p"
         assert argv[argv.index("-movflags") + 1] == "+faststart"
         assert "libx264" not in argv
@@ -173,10 +177,12 @@ class TestProxySpriteAndStillArgs:
             source_width=1920,
             source_height=1080,
             probe=_sw_probe(),
+            start_sec=0.0,
+            duration_sec=10.0,
         )
         assert argv[argv.index("-c:v") + 1] == "libopenh264"
         assert argv[argv.index("-profile:v") + 1] == "constrained_baseline"
-        assert argv[argv.index("-vf") + 1] == "scale=640:360:flags=lanczos"
+        assert argv[argv.index("-vf") + 1].endswith(",scale=640:360:flags=lanczos")
 
     def test_sprite_sheet_and_full_res_still_argvs(self) -> None:
         grid = plan_sprite_sheets(
@@ -262,7 +268,7 @@ class TestChunkRenderMuxAndDigest:
             options=opts,
         )
         fc = argv[argv.index("-filter_complex") + 1]
-        assert "setpts=PTS-(0.000000+0.002)/TB," in fc
+        assert "setpts=max(PTS-(0.000000+0.002000)/TB\\,0)," in fc
         assert "crop=3840:2160:0:0,scale=3840:2160:flags=lanczos,setsar=1" in fc
         assert "overlay=x=0:y=0:enable='between(t,4.991667,14.991667)'" in fc
         assert r"ass=filename=export/ep\\:1\\\'captions\\\'.ass" in fc
@@ -286,10 +292,10 @@ class TestChunkRenderMuxAndDigest:
             ),
         )
         shifted_fc = shifted_argv[shifted_argv.index("-filter_complex") + 1]
-        assert "setpts=PTS-(0.500000+0.002)/TB," in shifted_fc
+        assert "setpts=max(PTS-(0.500000+0.002000)/TB\\,0)," in shifted_fc
         assert "overlay=x=0:y=0:enable='between(t,4.991667,14.991667)'" in shifted_fc
         assert shifted_argv[shifted_argv.index("-ss") + 1] == "12.000000"
-        assert shifted_argv[shifted_argv.index("-t") + 1] == "60.500000"
+        assert "[0:v]" in shifted_fc
 
         # Mismatched preset_id / invalid overlay item / unavailable preset fail closed
         avail_1080 = resolve_preset_availability(
@@ -481,10 +487,10 @@ class TestChunkRenderMuxAndDigest:
         )
         hold_fc = hold_argv[hold_argv.index("-filter_complex") + 1]
         assert hold_argv[hold_argv.index("-ss") + 1] == "12.000000"
-        assert hold_argv[hold_argv.index("-t") + 1] == "1.000000"
         assert (
-            "tpad=stop_mode=clone:stop_duration=2.0,fps=fps=30:start_time=0.500000:round=up,"
-            "trim=end_frame=1,setpts=PTS-STARTPTS"
+            "settb=AVTB,setpts=max(PTS-(0.500000-0.000002)/TB\\,0),"
+            "tpad=stop_mode=clone:stop_duration=2.033333,fps=fps=30:start_time=0:round=up,"
+            "trim=end_frame=1,tpad="
         ) in hold_fc
         assert "tpad=stop_mode=clone:stop_duration=0.500000,fps=30,trim=duration=0.500000" in (
             hold_fc
@@ -492,7 +498,7 @@ class TestChunkRenderMuxAndDigest:
         assert "crop=1440:1080:240:0,scale=1080:1920:flags=lanczos,setsar=1[vbase]" in hold_fc
         assert "overlay=x=0:y=0:enable='between(t,-0.016667,0.483333)'" in hold_fc
 
-        # Sub-1s hold uses output-seek start_time without -ss
+        # A hold in the first second reads from the start of the file
         hold_early_argv = build_chunk_render_args(
             "media/master_cam.mov",
             "staging/chunk_hold_early.mp4",
@@ -503,10 +509,10 @@ class TestChunkRenderMuxAndDigest:
             options=ChunkRenderOptions(fps=30, source_start_sec=0.95, source_mode="hold"),
         )
         assert "-ss" not in hold_early_argv
-        assert hold_early_argv[hold_early_argv.index("-t") + 1] == "1.450000"
         assert (
-            "tpad=stop_mode=clone:stop_duration=2.0,fps=fps=30:start_time=0.950000:round=up,"
-            "trim=end_frame=1,setpts=PTS-STARTPTS"
+            "settb=AVTB,setpts=max(PTS-(0.950000-0.000002)/TB\\,0),"
+            "tpad=stop_mode=clone:stop_duration=2.033333,fps=fps=30:start_time=0:round=up,"
+            "trim=end_frame=1,tpad="
         ) in hold_early_argv[hold_early_argv.index("-filter_complex") + 1]
 
         # Slate synthesizes black via lavfi without reading any source file
@@ -586,7 +592,7 @@ class TestChunkRenderMuxAndDigest:
             ),
         )
         assert (
-            "trim=end=0.500000,settb=AVTB,setpts=max(PTS-(0.000000+0.002)/TB\\,0),"
+            "settb=AVTB,setpts=max(PTS-(0.000000+0.002000)/TB\\,0),"
             "tpad=stop_mode=clone:stop_duration=2.500000,fps=fps=30:start_time=0:round=up,"
             "trim=end_frame=15,setpts=PTS+0,"
             "crop=w=min(iw\\,ih*9/16)/1.000000:h=min(ih\\,iw*16/9)/1.000000"
