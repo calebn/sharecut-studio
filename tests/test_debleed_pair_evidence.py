@@ -19,8 +19,7 @@ SECONDS = 8
 DELAY_MS = {("a", "b"): 11, ("b", "a"): 3}
 
 
-def _scene() -> dict[str, np.ndarray]:
-    """Two speakers taking turns with some overlap, each delayed into the other's microphone."""
+def _two_speakers_bleeding() -> dict[str, np.ndarray]:
     rng = np.random.default_rng(5)
     n = SECONDS * SR
     voice = {}
@@ -41,7 +40,6 @@ def _scene() -> dict[str, np.ndarray]:
 def _config(regime: str) -> HybridDebleedConfig:
     cfg = HybridDebleedConfig()
     if regime == "remote_lag_expander":
-        # Stage 1 verifies no cancellation, so the delay-tolerant expander runs alone.
         spectral = dataclasses.replace(
             cfg.spectral, min_verified_reduction_db=1000.0, enable_power_fallback=False
         )
@@ -52,7 +50,6 @@ def _config(regime: str) -> HybridDebleedConfig:
 def _stages_resolving_their_own(
     tracks: dict[str, np.ndarray], cfg: HybridDebleedConfig, regime: str
 ) -> dict[str, np.ndarray]:
-    """The two stages called one after the other, each analysing the pairs itself."""
     stage1 = apply_spectral_debleed(tracks, SR, config=cfg.spectral)
     if regime == "remote_lag_expander":
         assert not any(r.applied for r in stage1.pair_reports)
@@ -81,7 +78,7 @@ def _run_block(tracks: dict[str, np.ndarray], cfg: HybridDebleedConfig):
 
 @pytest.mark.parametrize("regime", ["spectral_plus_residual_expander", "remote_lag_expander"])
 def test_shared_evidence_gives_the_samples_of_separate_analysis(regime: str) -> None:
-    tracks = _scene()
+    tracks = _two_speakers_bleeding()
     cfg = _config(regime)
     result = _run_block(tracks, cfg)
     assert result.stage2_regime == regime
@@ -92,7 +89,7 @@ def test_shared_evidence_gives_the_samples_of_separate_analysis(regime: str) -> 
 
 
 def test_expander_on_another_frame_grid_resolves_its_own_evidence() -> None:
-    tracks = _scene()
+    tracks = _two_speakers_bleeding()
     base = HybridDebleedConfig()
     coarse = dataclasses.replace(base.residual_expander, hop_sec=0.01)
     cfg = dataclasses.replace(base, residual_expander=coarse)
@@ -110,12 +107,12 @@ def test_a_block_analyses_each_pair_once(monkeypatch: pytest.MonkeyPatch) -> Non
         return compute_pair_similarity(victim, peer, *args, **kwargs)
 
     monkeypatch.setattr(debleed_similarity, "compute_pair_similarity", spy)
-    _run_block(_scene(), HybridDebleedConfig())
+    _run_block(_two_speakers_bleeding(), HybridDebleedConfig())
     assert len(calls) == 2
 
 
 def test_evidence_holds_only_pairs_whose_direction_allows_bleed() -> None:
-    tracks = _scene()
+    tracks = _two_speakers_bleeding()
     profiles = resolve_profiles(tracks, SR)
     couplings = resolve_pair_couplings(tracks, SR, profiles, SECONDS * SR)
     own = resolve_block_evidence(tracks, SR, profiles, couplings, None)
@@ -133,7 +130,7 @@ def test_evidence_holds_only_pairs_whose_direction_allows_bleed() -> None:
 
 
 def test_a_given_direction_skips_the_lag_search(monkeypatch: pytest.MonkeyPatch) -> None:
-    tracks = _scene()
+    tracks = _two_speakers_bleeding()
     profiles = resolve_profiles(tracks, SR)
     couplings = resolve_pair_couplings(tracks, SR, profiles, SECONDS * SR)
     own = resolve_block_evidence(tracks, SR, profiles, couplings, None)
@@ -153,7 +150,7 @@ def test_a_given_direction_skips_the_lag_search(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_evidence_equals_analysing_each_pair_alone_at_its_own_lag() -> None:
-    tracks = _scene()
+    tracks = _two_speakers_bleeding()
     tracks["c"] = 0.9 * np.roll(tracks["a"], 80)
     profiles = resolve_profiles(tracks, SR)
     lags = {("a", "b"): 11.0, ("b", "a"): 3.0, ("a", "c"): -5.0, ("c", "a"): 5.0}
@@ -185,7 +182,7 @@ def test_bands_are_computed_once_per_track_and_lag(monkeypatch: pytest.MonkeyPat
         return real(*args, **kwargs)
 
     monkeypatch.setattr(debleed_pair_frames, "_band_amplitudes", spy)
-    tracks = _scene()
+    tracks = _two_speakers_bleeding()
     profiles = resolve_profiles(tracks, SR)
     for lags, distinct in (
         ({("a", "b"): 0.0, ("b", "a"): 0.0}, 2),
