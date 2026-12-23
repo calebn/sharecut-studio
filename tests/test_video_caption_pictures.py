@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -16,7 +17,7 @@ from tests.test_video_render_fallback import _HW_WITH_SW_PROBE
 from tests.test_video_render_service import _HW_PROBE, _setup_video_ws
 from tests.video_master_fixtures import trust_planted_master
 
-from podcast_mcp.engines.ffmpeg._video_args_common import escape_ffmpeg_filter_path
+from podcast_mcp.engines.ffmpeg._video_args_common import ass_filter
 from podcast_mcp.engines.video_captions import (
     CaptionChunkConfig,
     CaptionWord,
@@ -26,6 +27,7 @@ from podcast_mcp.engines.video_captions import (
     raised_margins,
 )
 from podcast_mcp.models import EpisodeProject, Overlay, TranscriptWord, load_project, save_project
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import _video_render_captions as captions
 from podcast_mcp.services.media import (
     draw_caption_picture,
@@ -118,7 +120,7 @@ def test_the_picture_in_the_app_matches_what_an_export_burns_in(tmp_path: Path) 
     drawn.write_bytes(draw_caption_picture(ws.project, "16:9", ["Hello"]))
     around_text = "format=yuv444p,crop=600:200:660:860"
     graph = (
-        f"[0]split[a][b];[a]ass=filename={escape_ffmpeg_filter_path(script)},{around_text}[burned];"
+        f"[0]split[a][b];[a]{ass_filter(script)},{around_text}[burned];"
         f"[b][1]overlay=format=yuv444,{around_text}[shown];[burned][shown]ssim"
     )
     report = subprocess.run(
@@ -145,6 +147,24 @@ def test_the_picture_in_the_app_matches_what_an_export_burns_in(tmp_path: Path) 
     ).stderr
     match = re.search(r"All:([0-9.]+)", report)
     assert match is not None and float(match.group(1)) >= 0.97
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_captions_use_the_font_that_comes_with_the_app(project_path: Path, tmp_path: Path) -> None:
+    script = tmp_path / "a.ass"
+    script.write_text(render_project_captions(ProjectWorkspace.open(project_path)).text)
+    argv = ["ffmpeg", "-f", "lavfi", "-i", "color=s=1920x1080:d=1", "-vf", ass_filter(script)]
+    # A computer without a single font.
+    config = tmp_path / "fonts.conf"
+    config.write_text("<fontconfig></fontconfig>")
+    log = subprocess.run(
+        [*argv, "-ss", "0.3", "-frames:v", "1", "-f", "null", "-"],
+        env={**os.environ, "FONTCONFIG_FILE": str(config)},
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stderr
+    assert "(Inter, 700, 0) -> Inter-Bold" in log
 
 
 def test_a_picture_outside_the_frame_is_refused(project_path: Path) -> None:
@@ -179,7 +199,7 @@ def _script_reader(scripts: list[str]) -> video_render.Runner:
     def _run(argv: Sequence[str]) -> None:
         for arg in argv:
             if "ass=filename=" in arg:
-                name = arg.split("ass=filename=", 1)[1].split("[", 1)[0]
+                name = arg.split("ass=filename=", 1)[1].split(":fontsdir=", 1)[0]
                 scripts.append(Path(name.replace("\\", "")).read_text(encoding="utf-8"))
         Path(argv[-1]).write_bytes(b"rendered")
 

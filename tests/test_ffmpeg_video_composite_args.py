@@ -243,7 +243,7 @@ def test_build_composite_chunk_render_args_tiles_crop_overlays_and_ass() -> None
     assert "[3:v]setsar=1[tile3]" in fc
     assert "[comp2][tile3]overlay=x=960:y=540:shortest=0[comp3]" in fc
     assert "overlay=x=0:y=0:enable='between(t,0.200000,0.800000)'[vc4]" in fc
-    assert "[vc4]ass=filename=export/caps.ass[vout]" in fc
+    assert "[vc4]ass=filename=export/caps.ass:fontsdir=" in fc
     assert argv[argv.index("-map") + 1] == "[vout]"
     assert argv[argv.index("-frames:v") + 1] == "30"
 

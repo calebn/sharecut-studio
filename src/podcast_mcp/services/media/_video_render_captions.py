@@ -29,6 +29,8 @@ _HEX_RE = re.compile(r"\A#([0-9A-Fa-f]{6})([0-9A-Fa-f]{2})?\Z")
 _CTL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _LT_EPS = 1e-9
 _DEFAULT_FADE_MS = 250
+#: Raise this with the files in ``podcast_mcp/fonts/video``, so that pieces with text are made again.
+_FONTS_REV = "inter-4.0"
 _LT_STYLE_FIELDS = (
     "Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
     "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, "
@@ -348,6 +350,7 @@ def chunk_lower_third_cache_key(
     tpl = brand_template if brand_template is not None else _vol.BrandTemplate()
     tokens: list[str] = [
         base_key,
+        _FONTS_REV,
         tpl.font_family,
         tpl.primary_color,
         tpl.secondary_color,
@@ -392,7 +395,7 @@ def chunk_caption_cache_key(
     )
     if "\nDialogue:" not in shown:
         return base_key
-    return hashlib.sha256(f"{base_key}\0{shown}".encode()).hexdigest()
+    return hashlib.sha256(f"{base_key}\0{_FONTS_REV}\0{shown}".encode()).hexdigest()
 
 
 def _format_lower_third_style_line(

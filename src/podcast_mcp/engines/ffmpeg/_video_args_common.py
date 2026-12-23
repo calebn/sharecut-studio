@@ -120,6 +120,20 @@ def escape_ffmpeg_filter_path(path: str | Path) -> str:
     return escape_ffmpeg_filter_text(validate_cli_path(path, "filter_path"))
 
 
+_FONTS_DIR = escape_ffmpeg_filter_path(Path(__file__).resolve().parents[2] / "fonts" / "video")
+
+
+def ass_filter(script: str | Path, *, see_through: bool = False) -> str:
+    """The ``ass`` filter that draws *script*, with the fonts ShareCut brings.
+
+    Without them libass puts another font in place of Inter where that isn't installed, so
+    captions would look different on every computer. *see_through* also draws the text into
+    the alpha channel, for a picture on nothing.
+    """
+    options = f"filename={escape_ffmpeg_filter_path(script)}:fontsdir={_FONTS_DIR}"
+    return f"ass={options}:alpha=1" if see_through else f"ass={options}"
+
+
 def _reject_gpl_encoder(encoder: str | None) -> None:
     if encoder is None:
         return

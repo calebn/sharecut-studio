@@ -555,7 +555,7 @@ def test_chunked_video_render_cache_and_social_clip_with_mock_runner(
             if "ass=filename=" in fc:
                 raw_path = (
                     fc.split("ass=filename=", 1)[1]
-                    .split("[", 1)[0]
+                    .split(":fontsdir=", 1)[0]
                     .replace("\\\\", "\\")
                     .replace("\\:", ":")
                 )
@@ -3056,7 +3056,7 @@ def test_video_render_lower_third_ass_overlays_and_cache(
         if "-filter_complex" in argv:
             fc = argv[argv.index("-filter_complex") + 1]
             if "ass=filename=" in fc:
-                raw_p = fc.split("ass=filename=", 1)[1].split("[", 1)[0]
+                raw_p = fc.split("ass=filename=", 1)[1].split(":fontsdir=", 1)[0]
                 unescaped = raw_p.replace("\\:", ":").replace("\\'", "'").replace("\\\\", "\\")
                 captured_ass.append(Path(unescaped).read_text(encoding="utf-8"))
         Path(argv[-1]).write_bytes(b"rendered-bytes")
