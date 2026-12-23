@@ -17,7 +17,6 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.runtime import ObjectStoreConfig
-from podcast_mcp.edits import range_target
 from podcast_mcp.edits.range_target import (
     RangeChangedError,
     RangeInterval,
@@ -66,7 +65,6 @@ from podcast_mcp.services.media.storage_sync import (
     ledger_path,
     sync_project,
 )
-from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 runner = CliRunner()
 HYBRID = ProjectStorageMode.HYBRID
@@ -1493,15 +1491,61 @@ def test_a_restored_original_that_goes_missing_is_rejected(
     assert not range_is_current(load_project(range_project), selection)
 
 
+def _path_resolves(project: EpisodeProject) -> int:
+    """Filesystem path resolutions one seal of ``host`` costs."""
+    with patch.object(Path, "resolve", autospec=True, side_effect=Path.resolve) as resolve:
+        range_media_seal(project, "host")
+    return resolve.call_count
+
+
 def test_a_recorded_original_resolves_once_however_many_clips_use_it(
     range_project: Path, profiles: ByoProfileStore, store: MemStore
 ) -> None:
     _free(range_project, profiles, store)
     project = load_project(range_project)
     clip = project.clips[0]
+    once = _path_resolves(project)
     project.clips = [clip.model_copy(update={"id": f"c{i}"}) for i in range(500)]
 
-    with patch.object(range_target, "resolve_under_workspace", wraps=resolve_under_workspace) as n:
-        range_media_seal(project, "host")
+    assert _path_resolves(project) == once
 
-    assert n.call_count == 1
+
+def _with_sources(project: EpisodeProject, count: int) -> EpisodeProject:
+    """*project* with ``host`` on *count* sources, every second one holding a bucket record."""
+    made = project.model_copy(deep=True)
+    recorded = made.sources[-1]
+    clip = made.clips[0]
+    made.sources = [
+        SourceRecording(
+            id=f"s{i}",
+            path=f"raw/s{i}.wav",
+            storage=None if i % 2 else recorded.storage,
+        )
+        for i in range(count)
+    ]
+    made.clips = [
+        clip.model_copy(update={"id": f"c{i}", "source_id": f"s{i}"}) for i in range(count)
+    ]
+    return made
+
+
+def test_the_cost_of_a_seal_grows_in_line_with_the_sources(
+    range_project: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    _free(range_project, profiles, store)
+    project = load_project(range_project)
+
+    few = _path_resolves(_with_sources(project, 40))
+    many = _path_resolves(_with_sources(project, 80))
+
+    assert many <= 2 * few
+
+
+def test_a_selection_made_before_the_first_release_goes_stale(
+    range_project: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    selection = _selection(range_project)
+
+    _free(range_project, profiles, store)
+
+    assert not range_is_current(load_project(range_project), selection)

@@ -5,6 +5,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+from contextlib import suppress
+from functools import cached_property
+from pathlib import Path
 
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.models import (
@@ -13,6 +16,7 @@ from podcast_mcp.models import (
     Track,
 )
 from podcast_mcp.models.editorial import ExactRangeTarget, RangeInterval
+from podcast_mcp.models.video import RemoteCopy
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.fingerprint import stamped_sha256
 from podcast_mcp.util.project_state import file_revision
@@ -26,29 +30,43 @@ class RangeChangedError(CodedError, ValueError):
     code = "range_changed"
 
 
+class _BucketRecords:
+    """A project's bucket copy records, by stored path and (built once, on demand) by
+    resolved path."""
+
+    def __init__(self, project: EpisodeProject) -> None:
+        self._project = project
+        self.stored = {
+            s.path: s.storage.remote
+            for s in project.sources
+            if s.storage is not None and s.storage.remote is not None
+        }
+
+    @cached_property
+    def resolved(self) -> dict[Path, RemoteCopy]:
+        found: dict[Path, RemoteCopy] = {}
+        for stored, remote in self.stored.items():
+            with suppress(ValueError, OSError):
+                found[resolve_under_workspace(self._project, stored)] = remote
+        return found
+
+
 def _bucket_identity(
-    project: EpisodeProject, track: Track, source_id: str | None
+    project: EpisodeProject, records: _BucketRecords, track: Track, source_id: str | None
 ) -> tuple[str, str] | None:
     """``(path, sha256)`` for an original with a bucket copy, when it is freed or still holds
     that copy's bytes: freeing and restoring it then keeps one seal. Otherwise ``None``, and
     the file on disk identifies the media."""
-    records = [
-        (s.path, s.storage.remote)
-        for s in project.sources
-        if s.storage is not None and s.storage.remote is not None
-    ]
     if source_id:
         source = project.source_by_id(source_id)
         stored = source.path if source else None
     else:
         stored = track.media.path if track.media else None
-    if not records or stored is None:
+    if not records.stored or stored is None:
         return None
     try:
         path = resolve_under_workspace(project, stored)
-        remote = next((r for p, r in records if p == stored), None) or next(
-            (r for p, r in records if resolve_under_workspace(project, p) == path), None
-        )
+        remote = records.stored.get(stored) or records.resolved.get(path)
         if remote is None:
             return None
         held = stamped_sha256(path) == remote.sha256 if path.is_file() else remote.released
@@ -64,8 +82,9 @@ def range_media_seal(project: EpisodeProject, track_id: str) -> str:
     one_clip_per_source = {c.source_id: c for c in project.clips if c.track_id == track_id}
     clips: list[Clip | None] = list(one_clip_per_source.values())
     identities: list[tuple[str, object]] = []
+    records = _BucketRecords(project)
     for clip in clips or [None]:
-        recorded = _bucket_identity(project, track, clip.source_id if clip else None)
+        recorded = _bucket_identity(project, records, track, clip.source_id if clip else None)
         if recorded is not None:
             identities.append(recorded)
             continue
