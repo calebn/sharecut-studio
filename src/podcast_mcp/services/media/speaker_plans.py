@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal, cast
 
 from typing_extensions import TypedDict
@@ -12,15 +13,17 @@ from podcast_mcp.edits.speaker_plans import (
     STALE,
     PlanKind,
     SpeakerPlan,
+    SplitPlan,
     check_current,
     count_changes,
     current_inputs,
     diff_changes,
     drop_orphan_plans,
     read_plan,
+    read_split_plan,
     write_plan,
 )
-from podcast_mcp.edits.speaker_split import LaneSpanMove, move_lane_span
+from podcast_mcp.edits.speaker_split import LaneSpanMove, ensure_splittable, move_lane_span
 from podcast_mcp.engines.speaker_id import (
     label_track_home_speaker,
     resolve_speaker_backend,
@@ -28,15 +31,21 @@ from podcast_mcp.engines.speaker_id import (
 )
 from podcast_mcp.project.transcript_context import load_transcript_context
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.speaker import SpeakerService
+from podcast_mcp.services.media.speaker_results import AttributionSummary
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import ProgressReporter, resolve_progress
+from podcast_mcp.util.write_failure import is_not_writable
 
 PLAN_COMMAND: Literal["ApplySpeakerPlan"] = "ApplySpeakerPlan"
+SPLIT_COMMAND: Literal["SplitSpeakers"] = "SplitSpeakers"
 __all__ = [
     "PLAN_COMMAND",
+    "SPLIT_COMMAND",
     "PlanKind",
     "SpeakerPlanReply",
     "SpeakerPlanService",
+    "SplitPreview",
     "applied_report",
     "preview_report",
 ]
@@ -62,6 +71,10 @@ class SpeakerPlanReply(TypedDict, total=False):
     attributions_would_change: int
     attributions_changed: int
     scores: list[dict[str, Any]]
+
+
+class SplitPreview(AttributionSummary):
+    plan_token: str | None
 
 
 class SpeakerPlanService:
@@ -112,12 +125,70 @@ class SpeakerPlanService:
         )
 
     def stored(self, kind: PlanKind, track_id: str | None, token: str) -> SpeakerPlan:
-        if not re.fullmatch(r"[0-9a-f]{64}", token):
-            raise CodedValueError("plan_token is not one a dry run returned", code=MISMATCH)
+        _check_token(token)
         plan = read_plan(self.ws.project, kind, token)
         if plan.inputs.track_id != track_id:
             raise CodedValueError("This plan_token was computed for another track", code=MISMATCH)
         return plan
+
+    def split_plan(
+        self,
+        track_id: str,
+        *,
+        speaker_count: int | None = None,
+        names: list[str] | None = None,
+        enrollment: Mapping[str, Sequence[tuple[float, float]]] | None = None,
+        progress: ProgressReporter | None = None,
+    ) -> SplitPlan:
+        """Hear who speaks on ``track_id`` without holding the project."""
+        speakers, media, attribution = SpeakerService(self.ws).attribute_split(
+            track_id,
+            speaker_count=speaker_count,
+            names=names,
+            enrollment=enrollment,
+            progress=progress,
+        )
+        return SplitPlan(track_id=track_id, media=media, names=speakers, attribution=attribution)
+
+    def stored_split(
+        self,
+        track_id: str,
+        token: str,
+        *,
+        speaker_count: int | None = None,
+        names: list[str] | None = None,
+    ) -> SplitPlan:
+        """The plan a split dry run stored, refused if the caller now asks for other voices."""
+        _check_token(token)
+        plan = read_split_plan(self.ws.project, token)
+        if plan.track_id != track_id:
+            raise CodedValueError("This plan_token was computed for another track", code=MISMATCH)
+        if speaker_count not in (None, len(plan.names)) or (names and names != plan.names):
+            raise CodedValueError(
+                "This plan_token was computed for other speakers; run the dry run again",
+                code=MISMATCH,
+            )
+        return plan
+
+    def preview_split(self, plan: SplitPlan) -> SplitPreview:
+        """The dry-run reply; its token is null when the project folder cannot be written."""
+        summary = SpeakerService(self.ws).preview_split(plan.track_id, plan.attribution, plan.names)
+        try:
+            token = self.keep(plan)
+        except OSError as exc:
+            if not is_not_writable(exc):
+                raise
+            token = None
+        return {**summary, "plan_token": token}
+
+    def refuse_if_split_stale(self, plan: SplitPlan) -> None:
+        """Refuse before holding a split of a track that was split or given other media since."""
+        self.ws.reload()
+        track, _ = ensure_splittable(self.ws.project, plan.track_id)
+        if track.media is None or not plan.media.matches(track.media):
+            raise CodedValueError(
+                "The track's recording changed after this plan was computed", code=STALE
+            )
 
     def check_move(self, from_lane: str, to_lane: str, start: float, end: float) -> None:
         """Raise what the move would raise, on a copy, so a move that cannot run is never held."""
@@ -129,10 +200,11 @@ class SpeakerPlanService:
         return {
             str(e.command_proposal.payload.get("plan_digest"))
             for e in self.ws.project.edit_decisions
-            if e.command_proposal is not None and e.command_proposal.command_type == PLAN_COMMAND
+            if e.command_proposal is not None
+            and e.command_proposal.command_type in (PLAN_COMMAND, SPLIT_COMMAND)
         }
 
-    def keep(self, plan: SpeakerPlan) -> str:
+    def keep(self, plan: SpeakerPlan | SplitPlan) -> str:
         """Store ``plan`` for a preview or a hold, first dropping old plans nothing names."""
         drop_orphan_plans(self.ws.project, self.pending_digests())
         return write_plan(self.ws.project, plan)
@@ -141,6 +213,11 @@ class SpeakerPlanService:
         """Refuse before holding a plan the project has already moved past."""
         self.ws.reload()
         check_current(self.ws.project, plan)
+
+
+def _check_token(token: str) -> None:
+    if not re.fullmatch(r"[0-9a-f]{64}", token):
+        raise CodedValueError("plan_token is not one a dry run returned", code=MISMATCH)
 
 
 def preview_report(plan: SpeakerPlan, token: str | None) -> SpeakerPlanReply:

@@ -373,6 +373,60 @@ class SpeakerService:
             )
         return speakers, backend
 
+    def attribute_split(
+        self,
+        track_id: str,
+        *,
+        speaker_count: int | None = None,
+        names: Sequence[str] | None = None,
+        enrollment: Mapping[str, Sequence[tuple[float, float]]] | None = None,
+        progress: ProgressReporter | None = None,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> tuple[list[str], SplitMediaIdentity, SpeakerAttribution]:
+        """Check the split can run, then hear who speaks when; no lock, nothing saved."""
+        project = self.ws.project
+        speakers, backend = self.check_split(
+            track_id,
+            speaker_count=speaker_count,
+            names=names,
+            enrollment=enrollment,
+        )
+        source_track = project.track_by_id(track_id)
+        if source_track is None or source_track.media is None:
+            raise CodedValueError(
+                f"track {track_id} has no media to split",
+                code="speaker_split_no_media",
+            )
+        media_identity = SplitMediaIdentity.capture(source_track.media)
+        media_path = track_audio_path(project, track_id)
+        with SampleScratch(_scratch_dir(project)) as scratch:
+            attribution = attribute_speakers(
+                _decode_to_scratch(scratch, media_path),
+                speaker_count=len(speakers),
+                backend=backend,
+                enrollment={
+                    speakers.index(name): list(spans) for name, spans in (enrollment or {}).items()
+                },
+                progress=resolve_progress(progress),
+                cancel_check=cancel_check,
+            )
+        return speakers, media_identity, attribution
+
+    def preview_split(
+        self, track_id: str, attribution: SpeakerAttribution, speakers: list[str]
+    ) -> AttributionSummary:
+        timeline = SessionTimeline(self.ws.project, frozen=True)
+
+        def _map_span(start_sec: float, end_sec: float) -> list[TimelineSpanSummary]:
+            return [
+                {"start_s": float(start), "end_s": float(end)}
+                for start, end in timeline.map_source_span(
+                    track_id, SourceSec(start_sec), SourceSec(end_sec)
+                )
+            ]
+
+        return _attribution_summary(attribution, speakers, timeline_mapper=_map_span)
+
     def split_speakers(
         self,
         track_id: str,
@@ -396,46 +450,18 @@ class SpeakerService:
         name); without it, enrolled speakers come first. Attribution runs before the
         project lock is taken; the split is one undoable mutation.
         """
-        project = self.ws.project
-        speakers, backend = self.check_split(
+        speakers, media_identity, attribution = self.attribute_split(
             track_id,
             speaker_count=speaker_count,
             names=names,
             enrollment=enrollment,
+            progress=progress,
+            cancel_check=cancel_check,
         )
-        count = len(speakers)
-        source_track = project.track_by_id(track_id)
-        if source_track is None or source_track.media is None:
-            raise CodedValueError(
-                f"track {track_id} has no media to split",
-                code="speaker_split_no_media",
-            )
-        media_identity = SplitMediaIdentity.capture(source_track.media)
-        media_path = track_audio_path(project, track_id)
-        with SampleScratch(_scratch_dir(project)) as scratch:
-            attribution = attribute_speakers(
-                _decode_to_scratch(scratch, media_path),
-                speaker_count=count,
-                backend=backend,
-                enrollment={
-                    speakers.index(name): list(spans) for name, spans in (enrollment or {}).items()
-                },
-                progress=resolve_progress(progress),
-                cancel_check=cancel_check,
-            )
         if dry_run:
-            timeline = SessionTimeline(project, frozen=True)
-
-            def _map_span(start_sec: float, end_sec: float) -> list[TimelineSpanSummary]:
-                return [
-                    {"start_s": float(start), "end_s": float(end)}
-                    for start, end in timeline.map_source_span(
-                        track_id, SourceSec(start_sec), SourceSec(end_sec)
-                    )
-                ]
-
-            return _attribution_summary(attribution, speakers, timeline_mapper=_map_span)
+            return self.preview_split(track_id, attribution, speakers)
         raise_if_cancel_requested(cancel_check)
+        count = len(speakers)
 
         def apply_split(p: EpisodeProject) -> Mapping[str, Any]:
             if before_commit is not None:

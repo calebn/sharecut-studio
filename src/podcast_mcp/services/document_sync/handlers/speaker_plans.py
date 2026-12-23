@@ -1,4 +1,4 @@
-"""Document-plane speaker plans and lane moves, each applied as one credited History step."""
+"""Document-plane speaker plans, splits and lane moves, each one credited History step."""
 
 from __future__ import annotations
 
@@ -9,12 +9,15 @@ from typing import Any
 from podcast_mcp.edits.speaker_plans import (
     MISMATCH,
     PlanCounts,
+    SplitCounts,
     apply_changes,
     check_current,
     delete_plan,
     read_plan,
+    read_split_plan,
 )
-from podcast_mcp.edits.speaker_split import LaneSpanMove, move_lane_span
+from podcast_mcp.edits.speaker_split import LaneSpanMove, move_lane_span, split_track_by_speaker
+from podcast_mcp.engines.waveform_media import schedule_track_waveforms
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
@@ -49,6 +52,50 @@ def apply_speaker_plan(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, 
     ws.mutate(f"before speaker {kind}", f"after speaker {kind}", mutate)
     delete_plan(ws.project, kind, p["plan_digest"])
     return {**plan.report, "dry_run": False}
+
+
+def split_speakers(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    """Split the track with the voices the stored plan heard, if its recording is unchanged."""
+    try:
+        plan = read_split_plan(ws.project, p["plan_digest"])
+        shown = (p["track_id"], p["names"], SplitCounts.model_validate(p["counts"]))
+        if (plan.track_id, plan.names, plan.counts()) != shown:
+            raise CodedValueError("The speakers on this item are not the plan's", code=MISMATCH)
+    except CodedError as exc:
+        raise _conflict(exc) from exc
+
+    def mutate(project: EpisodeProject) -> Mapping[str, Any]:
+        try:
+            return split_track_by_speaker(
+                project,
+                plan.track_id,
+                plan.attribution,
+                media_identity=plan.media,
+                names=plan.names,
+                crosstalk_mode=p["crosstalk_mode"],
+                room_tone_fill=p["room_tone_fill"],
+            )
+        except CodedError as exc:
+            raise _conflict(exc) from exc
+
+    result = ws.mutate(
+        "before split speakers",
+        "after split speakers",
+        mutate,
+        operation="split_speakers",
+        params={
+            "track_id": plan.track_id,
+            "speaker_count": len(plan.names),
+            "crosstalk_mode": p["crosstalk_mode"],
+            "room_tone_fill": p["room_tone_fill"],
+        },
+    )
+    delete_plan(ws.project, "split", p["plan_digest"])
+    for lane in result["lanes"][1:]:
+        track = ws.project.track_by_id(lane["track_id"])
+        if track is not None:
+            schedule_track_waveforms(ws.project, track, defaults=ws.effective_config())
+    return {**result, "history_head_id": ws.project.history.head_id()}
 
 
 def move_lane_span_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:

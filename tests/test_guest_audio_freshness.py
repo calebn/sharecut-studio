@@ -27,6 +27,7 @@ from tests.video_fixtures import talk_project
 from actors import HOST_PERSON
 from pending_baseline import pending_baseline
 from podcast_mcp.edits.range_target import build_range_target
+from podcast_mcp.edits.speaker_plans import SplitPlan
 from podcast_mcp.edits.speaker_split import SplitMediaIdentity, split_track_by_speaker
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.edits.transcript_timing import WordTimingTarget
@@ -732,6 +733,30 @@ def _gate_plan_payload(rig: Rig, t: Target) -> dict[str, Any]:
     return {"kind": "gate", "plan_digest": digest, "counts": plan.counts.model_dump()}
 
 
+def _split_plan_payload(rig: Rig, t: Target) -> dict[str, Any]:
+    media = rig.ws.project.track_by_id("host").media
+    plan = SplitPlan(
+        track_id="host",
+        media=SplitMediaIdentity.capture(media),
+        names=["Host", "Ben"],
+        attribution=SpeakerAttribution(
+            speaker_count=2,
+            duration=10.0,
+            turns=(SpeakerTurn(0.0, 4.0, (0,), 0.9), SpeakerTurn(4.0, 10.0, (1,), 0.9)),
+            backend="freshness",
+            method="cluster",
+        ),
+    )
+    return {
+        "track_id": "host",
+        "plan_digest": SpeakerPlanService(rig.ws).keep(plan),
+        "counts": plan.counts().model_dump(),
+        "names": plan.names,
+        "crosstalk_mode": "owner",
+        "room_tone_fill": False,
+    }
+
+
 def _split_host(rig: Rig, t: Target) -> None:
     attribution = SpeakerAttribution(
         speaker_count=2,
@@ -1029,6 +1054,7 @@ CASES: dict[str, Case] = {
     "DebleedTracks": _once(lambda r, t: {"force": True}, _prepare_debleed),
     "SetTrackDebleed": _once(lambda r, t: {"track_id": "guest", "enabled": False}),
     "ApplySpeakerPlan": _once(_gate_plan_payload, seams=_speaker_seams),
+    "SplitSpeakers": _once(_split_plan_payload),
     "MoveLaneSpan": _once(
         lambda r, t: {
             "from_lane": "host",

@@ -329,6 +329,14 @@ SAMPLES: dict[str, Sample] = {
         plan_digest="0" * 64,
         counts={"words": 1, "tracks": [{"track": "a", "words": 1}]},
     ),
+    "SplitSpeakers": _static(
+        track_id="a",
+        plan_digest="0" * 64,
+        counts={"speakers": 2, "turns": 2},
+        names=["A", "B"],
+        crosstalk_mode="owner",
+        room_tone_fill=False,
+    ),
     "MoveLaneSpan": _static(from_lane="a", to_lane="b", source_start=0.0, source_end=1.0),
     "ProposeCommand": _static(
         command_type="RenameProject",

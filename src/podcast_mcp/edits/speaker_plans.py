@@ -1,4 +1,4 @@
-"""A speaker plan: the word changes a gate or attribution would make, kept for the host to review."""
+"""Speaker plans: the word changes or the lane split the host reviews before it applies."""
 
 from __future__ import annotations
 
@@ -7,12 +7,14 @@ import json
 import time
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from podcast_mcp.edits.speaker_split import SplitMediaIdentity
 from podcast_mcp.engines import speaker_id
 from podcast_mcp.engines.speaker_id_audio import resolve_source_audio
+from podcast_mcp.engines.speaker_split import SpeakerAttribution
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.models.words_revision import set_word
 from podcast_mcp.util.atomic_json import write_bytes_atomic
@@ -21,11 +23,13 @@ from podcast_mcp.util.project_state import file_revision_key
 from podcast_mcp.util.tracks import dialogue_track_ids
 
 PlanKind = Literal["gate", "attribute"]
+StoredKind = Literal[PlanKind, "split"]
 PLAN_DIR = "held_plans"
 PLAN_GRACE_SEC = 24 * 3600
 MISMATCH = "speaker_plan_mismatch"
 STALE = "speaker_plan_stale"
 MISSING = "speaker_plan_missing"
+_Plan = TypeVar("_Plan", bound=BaseModel)
 
 
 class PlanInputs(BaseModel):
@@ -72,6 +76,28 @@ class SpeakerPlan(BaseModel):
     changes: list[WordChange]
     counts: PlanCounts
     report: dict[str, Any]
+
+
+class SplitCounts(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    speakers: int
+    turns: int
+
+
+class SplitPlan(BaseModel):
+    """The voices heard in one recording, and the media they were heard in."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["split"] = "split"
+    track_id: str
+    media: SplitMediaIdentity
+    names: list[str]
+    attribution: SpeakerAttribution
+
+    def counts(self) -> SplitCounts:
+        return SplitCounts(speakers=len(self.names), turns=len(self.attribution.turns))
 
 
 def _key(transcript: Transcript) -> str:
@@ -166,15 +192,15 @@ def check_current(project: EpisodeProject, plan: SpeakerPlan) -> None:
         )
 
 
-def _plan_bytes(plan: SpeakerPlan) -> bytes:
+def _plan_bytes(plan: SpeakerPlan | SplitPlan) -> bytes:
     return json.dumps(plan.model_dump(mode="json"), sort_keys=True, separators=(",", ":")).encode()
 
 
-def plan_path(project: EpisodeProject, kind: PlanKind, digest: str) -> Path:
+def plan_path(project: EpisodeProject, kind: StoredKind, digest: str) -> Path:
     return project.artifacts_dir() / PLAN_DIR / f"{kind}-{digest}.json"
 
 
-def write_plan(project: EpisodeProject, plan: SpeakerPlan) -> str:
+def write_plan(project: EpisodeProject, plan: SpeakerPlan | SplitPlan) -> str:
     """Store ``plan`` under its own sha256 and return that digest."""
     data = _plan_bytes(plan)
     digest = hashlib.sha256(data).hexdigest()
@@ -184,8 +210,7 @@ def write_plan(project: EpisodeProject, plan: SpeakerPlan) -> str:
     return digest
 
 
-def read_plan(project: EpisodeProject, kind: PlanKind, digest: str) -> SpeakerPlan:
-    """The plan stored under ``digest``, checked against it byte for byte."""
+def _read_bytes(project: EpisodeProject, kind: StoredKind, digest: str) -> bytes:
     try:
         data = plan_path(project, kind, digest).read_bytes()
     except FileNotFoundError as exc:
@@ -194,16 +219,29 @@ def read_plan(project: EpisodeProject, kind: PlanKind, digest: str) -> SpeakerPl
         ) from exc
     if hashlib.sha256(data).hexdigest() != digest:
         raise CodedValueError("The stored plan does not match its digest", code=MISMATCH)
+    return data
+
+
+def _parse(model: type[_Plan], data: bytes) -> _Plan:
     try:
-        plan = SpeakerPlan.model_validate_json(data)
+        return model.model_validate_json(data)
     except ValidationError as exc:
         raise CodedValueError("The stored plan cannot be read", code=MISMATCH) from exc
+
+
+def read_plan(project: EpisodeProject, kind: PlanKind, digest: str) -> SpeakerPlan:
+    """The plan stored under ``digest``, checked against it byte for byte."""
+    plan = _parse(SpeakerPlan, _read_bytes(project, kind, digest))
     if plan.kind != kind:
         raise CodedValueError("The stored plan is for another speaker tool", code=MISMATCH)
     return plan
 
 
-def delete_plan(project: EpisodeProject, kind: PlanKind, digest: str) -> None:
+def read_split_plan(project: EpisodeProject, digest: str) -> SplitPlan:
+    return _parse(SplitPlan, _read_bytes(project, "split", digest))
+
+
+def delete_plan(project: EpisodeProject, kind: StoredKind, digest: str) -> None:
     plan_path(project, kind, digest).unlink(missing_ok=True)
 
 
