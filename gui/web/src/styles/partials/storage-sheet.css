@@ -87,7 +87,6 @@
   background: var(--color-accent);
 }
 
-/* The phone: one column of full-width buttons. */
 .storage-sheet-phone .storage-sheet-actions {
   flex-direction: column;
   align-items: stretch;

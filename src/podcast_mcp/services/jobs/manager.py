@@ -754,7 +754,6 @@ class JobManager:
                             )
                     else:
                         job.status = "ok"
-                        # A kind with a final line says how it ended, not its last progress line.
                         final = KIND_META[job.kind].final_line
                         job.message = done_message if final else job.message or done_message
                         if result is not None:
