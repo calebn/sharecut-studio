@@ -108,7 +108,7 @@ function lastAnswer(
   own: Snapshot["next"] = GRANT,
 ): Snapshot["next"] {
   if (isFinal(own)) return own;
-  /* Nothing takes a final revocation back. */
+  /* Nothing takes a final revocation back under its link. */
   for (const { frozen, last } of world.attempts) {
     const same = frozen.linkKey === linkKey && frozen.takeIndex === takeIndex;
     if (same && isFinal(last?.next)) return last.next;

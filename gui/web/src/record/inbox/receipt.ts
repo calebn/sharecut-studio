@@ -215,7 +215,7 @@ function hintFor(
     : "";
 }
 
-/** A revocation that no new link or Send again can undo. */
+/** A final revocation: no new link or Send again takes over an upload told of it. */
 function isFinal(answer: NextAttempt | Unreachable): boolean {
   return answer.kind === "refused" && finalRefusal(answer);
 }
