@@ -65,6 +65,9 @@ export function bulkReviewHeldMessage(
   const started = running ? runningToast(running.reason) : "";
   if (running && held.length === 0)
     return count ? `Applied ${pendingEdits(count)}. ${started}` : started;
+  const alone =
+    all.length === 1 && !count ? codedCopy(all[0]?.code) : undefined;
+  if (alone) return alone;
   const named = held
     .slice(0, 2)
     .map((h) =>

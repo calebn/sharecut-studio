@@ -12,7 +12,9 @@ import {
   isRefineGate,
   TRANSCRIPT_REFINE_PLAIN,
 } from "../../utils/apiError";
+import { DEBLEED_FIND_REASON } from "../../utils/debleedCopy";
 import {
+  isDebleedJob,
   isPipelineKindJob,
   isPipelineRunning,
   isPipelineSlotBusy,
@@ -124,8 +126,7 @@ export function useFindMore(enabled: boolean) {
     }
   };
 
-  const busy =
-    isPipelineSlotBusy(activityJob) || isPipelineSlotBusy(pipelineJob);
+  const holder = [activityJob, pipelineJob].find(isPipelineSlotBusy);
   const mine = run?.path === projectPath ? run : null;
   const error =
     mine?.error ??
@@ -152,9 +153,12 @@ export function useFindMore(enabled: boolean) {
             progress: percent === null ? undefined : percent / 100,
           }
         : undefined;
-  const disabledReason =
-    starting || busy
-      ? BUSY_REASON
+  const disabledReason = starting
+    ? BUSY_REASON
+    : holder
+      ? isDebleedJob(holder)
+        ? DEBLEED_FIND_REASON
+        : BUSY_REASON
       : cfg
         ? currentTightenIntensity(cfg)
           ? undefined
