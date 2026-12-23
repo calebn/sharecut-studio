@@ -10,9 +10,12 @@ from podcast_mcp.gui.response_schemas import RecordLandResultSummary
 from podcast_mcp.gui.schemas import ProjectView
 from podcast_mcp.services.record import (
     CLIPPING_PARAM_MAX_CHARS,
+    RecordedUntil,
     RecordRole,
     RecoveryLinkSummary,
     RecoveryStatus,
+    RemovedPerson,
+    SessionVideo,
 )
 from podcast_mcp.services.session_sync import CommandAuditWire
 
@@ -210,6 +213,8 @@ class RecordSessionParticipantResponse(BaseModel):
     conflict_reason: str | None
     recovery_link: RecoveryLinkSummary | None
     room_tone: RecordSessionRoomToneResponse | None = None
+    recorded_until: list[RecordedUntil] = Field(default_factory=list)
+    video: SessionVideo | None = None
 
 
 class RecordSessionSummaryResponse(BaseModel):
@@ -223,6 +228,8 @@ class RecordSessionSummaryResponse(BaseModel):
     target_kind: str | None
     takes: list[RecordSessionTakeSummaryResponse]
     participants: list[RecordSessionParticipantResponse]
+    #: People the host removed, who are not in ``participants``.
+    removed_people: list[RemovedPerson] = Field(default_factory=list)
     landed: bool
     ended_at: str | None
 

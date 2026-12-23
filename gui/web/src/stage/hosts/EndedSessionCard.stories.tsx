@@ -64,7 +64,7 @@ const meta: Meta<typeof EndedSessionCard> = {
     docs: {
       description: {
         component:
-          "The previous session on the Record stage, drawn as the Session group: the title (the saved name, else Session N · date), a stats line like 2 people · 3 takes · 12:04, one row per person, and the hand-off in the footer. It shows no transcription ring or target chip, since a recorded session has neither. Once a session has landed, each person's track is a menu of the project's tracks, ending in New track; picking a track moves all of that person's clips of the session there, keeping their start times, as one undo step. New track first adds a track named for the person. A landed session with clips on the timeline has the primary Edit Session N in the footer, which opens Edit at the session start with its clips selected. A person whose clips sit on several tracks reads Several tracks. A landed, numbered session has a Rename button beside the title: it opens a text field (Enter or leaving saves, Escape cancels, 80 characters at most), the name replaces the Session N · date heading, and an emptied field clears it. Without a landing, with one track or with no clips found, the row is plain text.\n\n**Motion.** None beyond the shared Menu drop-in.",
+          "The previous session on the Record stage, drawn as the Session group: the title (the saved name, else Session N · date), a stats line like 2 people · 3 takes · 12:04, one row per person, and the hand-off in the footer. It shows no transcription ring or target chip, since a recorded session has neither. Once a session has landed, each person's track is a menu of the project's tracks, ending in New track; picking a track moves all of that person's clips of the session there, keeping their start times, as one undo step. New track first adds a track named for the person. A landed session with clips on the timeline has the primary Edit Session N in the footer, which opens Edit at the session start with its clips selected. A person whose clips sit on several tracks reads Several tracks. A landed, numbered session has a Rename button beside the title: it opens a text field (Enter or leaving saves, Escape cancels, 80 characters at most), the name replaces the Session N · date heading, and an emptied field clears it. A person with camera video has a line on how much is saved, still to arrive, dropped or unusable; someone the host removed has a row of their own with only that and when they stopped being recorded. Without a landing, with one track or with no clips found, the row is plain text.\n\n**Motion.** None beyond the shared Menu drop-in.",
       },
     },
   },
@@ -177,6 +177,42 @@ export const NoClipsOnTimeline: Story = {
 
 const firstParticipant = session.participants[0];
 if (!firstParticipant) throw new Error("Expected session participant fixture");
+
+export const CameraVideo: Story = {
+  args: {
+    session: {
+      ...session,
+      participants: [
+        {
+          ...firstParticipant,
+          video: {
+            saved_sec: 1440,
+            arriving_sec: 300,
+            not_agreed_sec: 0,
+            unfinished_sec: 0,
+            failed_sec: 0,
+            held: [{ reason: "disk_full", sec: 120 }],
+          },
+        },
+      ],
+      removed_people: [
+        {
+          participant_id: "p_noor",
+          display_name: "Noor",
+          recorded_until: [{ take_index: 1, recording_ms: 124_000 }],
+          video: {
+            saved_sec: 600,
+            arriving_sec: 0,
+            not_agreed_sec: 300,
+            unfinished_sec: 0,
+            failed_sec: 0,
+            held: [],
+          },
+        },
+      ],
+    },
+  },
+};
 
 export const NewTrackWithOneTrack: Story = {
   args: {

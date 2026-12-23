@@ -8,7 +8,6 @@ import re
 import threading
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -26,9 +25,11 @@ from podcast_mcp.services.record.landing_math import (
     record_source_prefix,
     session_landed_before,
 )
-from podcast_mcp.services.record.recovery_results import RecoveryLinkSummary, RecoveryStatus
+from podcast_mcp.services.record.recovery_results import RecoveryLinkSummary
 from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.record.sessions_room_tone import session_upload_facts, with_room_tone
+from podcast_mcp.services.record.sessions_uploads import classify_upload_rows, recovery_status
+from podcast_mcp.services.record.sessions_video import removed_people, session_videos, with_video
 from podcast_mcp.services.record.state import (
     RECORDED_ROLES,
     ParticipantState,
@@ -544,51 +545,6 @@ def _active_recovery_link(
     return None
 
 
-@dataclass
-class _UploadRowSet:
-    land_failed: set[tuple[int, int]] = field(default_factory=set)
-    sending: set[tuple[int, int]] = field(default_factory=set)
-    landed: set[tuple[int, int]] = field(default_factory=set)
-    have_max_by_take: dict[int, int] = field(default_factory=dict)
-    conflict_reason: str | None = None
-
-
-def _classify_upload_rows(rows: Sequence[Mapping[str, Any]]) -> _UploadRowSet:
-    """Sort one participant's upload rows into failed, sending and landed segments."""
-    out = _UploadRowSet()
-    for seg in rows:
-        take_idx = int(seg["take_index"])
-        seg_idx = int(seg["segment_index"])
-        out.have_max_by_take[take_idx] = max(out.have_max_by_take.get(take_idx, -1), seg_idx)
-        if seg.get("land_failed"):
-            out.land_failed.add((take_idx, seg_idx))
-            if out.conflict_reason is None and seg.get("land_conflict_reason"):
-                out.conflict_reason = str(seg["land_conflict_reason"])
-        elif seg.get("landed"):
-            out.landed.add((take_idx, seg_idx))
-        elif seg.get("file_ack") or seg.get("acked_parts"):
-            out.sending.add((take_idx, seg_idx))
-    return out
-
-
-def _recovery_status(
-    land_failed_takes: list[int],
-    sending_takes: list[int],
-    missing_takes: list[int],
-    not_recorded_takes: list[int],
-) -> RecoveryStatus:
-    """Pick the worst state across a participant's takes."""
-    if land_failed_takes:
-        return "needs_attention"
-    if sending_takes:
-        return "sending"
-    if missing_takes:
-        return "incomplete"
-    if not_recorded_takes:
-        return "not_recorded"
-    return "received"
-
-
 def _attach_recovery_fields(
     project: EpisodeProject,
     session_id: str,
@@ -629,7 +585,7 @@ def _attach_recovery_fields(
             if t_idx not in tombstoned
         }
 
-        rowset = _classify_upload_rows(rows)
+        rowset = classify_upload_rows(rows)
         land_failed_segs = rowset.land_failed
         sending_segs = rowset.sending
         have_max_by_take = rowset.have_max_by_take
@@ -690,7 +646,7 @@ def _attach_recovery_fields(
                 # It may have recorded elsewhere, so the link stays offered.
                 not_recorded_takes.append(take_idx)
 
-        status = _recovery_status(
+        status = recovery_status(
             land_failed_takes, sending_takes, missing_takes, not_recorded_takes
         )
         enriched.append(
@@ -775,6 +731,8 @@ def list_record_sessions(
             project,
             sid,
         )
+        ended = not any(share_is_usable(row) for row in live_rows)
+        videos = session_videos(project, sid, ended=ended, tombstoned=tombstoned)
         target = (
             stored.target_kind
             if stored
@@ -785,10 +743,11 @@ def list_record_sessions(
             "number": stored.number if stored else None,
             "planned_number": stored.number if stored else record_session_number(project, sid),
             "name": stored.name if stored else None,
-            "state": "open" if any(share_is_usable(row) for row in live_rows) else "ended",
+            "state": "ended" if ended else "open",
             "target_kind": target,
             "takes": takes,
-            "participants": people,
+            "participants": with_video(people, typed_snap, videos, tombstoned),
+            "removed_people": removed_people(typed_snap, videos, tombstoned),
             "landed": sid in landed_ids or session_landed_before(project, sid),
             "ended_at": _ended_at(live_rows),
         }

@@ -5,6 +5,7 @@ import {
   RECOVERY_POLL_MS,
   sessionsOwingAudio,
 } from "./recoveryModel";
+import { sessionOwesVideo } from "./sessionVideo";
 import type { RecordSessionSummary } from "./types";
 
 type Loaded = {
@@ -51,7 +52,9 @@ export function useRecordSessionFeed(
       (sessions) => {
         if (stale) return;
         owing.current = sessionsOwingAudio(sessions).length > 0;
-        live.current = sessions.some((s) => s.state === "open");
+        live.current = sessions.some(
+          (s) => s.state === "open" || sessionOwesVideo(s),
+        );
         setState({ projectPath, sessions, ok: true });
         again();
       },

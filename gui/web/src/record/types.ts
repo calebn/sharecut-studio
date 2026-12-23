@@ -1,3 +1,8 @@
+import type {
+  RecordedUntil,
+  RemovedPerson,
+  SessionVideo,
+} from "../types/api.generated";
 import { plural } from "../utils/format";
 import type { LiveComment } from "./liveCommentQueue";
 import { SAVE_STATE_COPY } from "./saveStatus";
@@ -198,6 +203,10 @@ export type RecordSessionParticipant = {
   conflict_reason: LandConflictReason | null;
   recovery_link: RecoveryLink | null;
   room_tone?: SessionRoomTone | null;
+  /** Takes they stopped being recorded in before Stop, by declining. */
+  recorded_until?: RecordedUntil[];
+  /** Their camera video in this session; null when there was none. */
+  video?: SessionVideo | null;
 };
 
 export type SessionRoomTone = {
@@ -218,6 +227,8 @@ export type RecordSessionSummary = {
   target_kind: SessionTarget["kind"] | null;
   takes: { take_index: number; recording_ms: number }[];
   participants: RecordSessionParticipant[];
+  /** People the host removed, who are not in `participants`. */
+  removed_people?: RemovedPerson[];
   landed: boolean;
   ended_at: string | null;
 };

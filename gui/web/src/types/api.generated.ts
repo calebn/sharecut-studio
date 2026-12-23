@@ -1672,6 +1672,16 @@ export interface HealthResponse {
   ok: true;
 }
 
+export interface HeldVideo {
+  reason:
+    | "disk_full"
+    | "probe_tool_missing"
+    | "store_unreachable"
+    | "probe_unreadable"
+    | "waiting_audio";
+  sec: number;
+}
+
 export interface HistoryPreviewViewResponse {
   entry_id: string | null;
   snapshot_id: string | null;
@@ -3132,6 +3142,8 @@ export interface RecordSessionParticipantResponse {
   conflict_reason: string | null;
   recovery_link: RecoveryLinkSummary | null;
   room_tone?: RecordSessionRoomToneResponse | null;
+  recorded_until?: Array<RecordedUntil>;
+  video?: SessionVideo | null;
 }
 
 export interface RecordSessionRoomToneResponse {
@@ -3149,6 +3161,7 @@ export interface RecordSessionSummaryResponse {
   target_kind: string | null;
   takes: Array<RecordSessionTakeSummaryResponse>;
   participants: Array<RecordSessionParticipantResponse>;
+  removed_people?: Array<RemovedPerson>;
   landed: boolean;
   ended_at: string | null;
 }
@@ -3338,6 +3351,12 @@ export interface RecordUploadStatusResponse {
   room_tone_status: Array<RecordRoomToneStatusResponse>;
 }
 
+/** A take someone stopped being recorded in before Stop, and when on its clock. */
+export interface RecordedUntil {
+  take_index: number;
+  recording_ms: number;
+}
+
 export interface RecordingBucketEvaluationResponse {
   provider: "s3" | "r2" | "minio" | "custom";
   ready: boolean;
@@ -3376,6 +3395,14 @@ export interface RecoveryLinkSummary {
   token: string;
   url: string;
   expires_at: string | null;
+}
+
+/** Someone the host removed, who is not in ``participants``. */
+export interface RemovedPerson {
+  participant_id: string;
+  display_name: string;
+  recorded_until: Array<RecordedUntil>;
+  video: SessionVideo | null;
 }
 
 export interface RenderedCaptionsResponse {
@@ -3860,6 +3887,16 @@ export interface SessionTakesWire {
   selected_take: number | null;
   default_take: number | null;
   takes: Array<SessionTakeRowWire>;
+}
+
+/** One person's camera video in a session, in seconds. A discarded take is left out. */
+export interface SessionVideo {
+  saved_sec: number;
+  arriving_sec: number;
+  held: Array<HeldVideo>;
+  not_agreed_sec: number;
+  unfinished_sec: number;
+  failed_sec: number;
 }
 
 export interface SetEdit {

@@ -8,6 +8,7 @@ vi.mock("../api", () => ({
     loadHostRecordSessions(...args),
 }));
 
+import { LIVE_POLL_MS } from "./recoveryModel";
 import { useLastEndedSession } from "./useLastEndedSession";
 
 const session = (
@@ -132,5 +133,39 @@ describe("useLastEndedSession", () => {
     resolveSlow([session("b")]);
     await Promise.resolve();
     expect(result.current.session?.session_id).toBe("c");
+  });
+
+  it("reads the list again while a guest's camera video is still to arrive, then stops", async () => {
+    vi.useFakeTimers();
+    try {
+      const video = (arriving_sec: number) => ({
+        saved_sec: 0,
+        arriving_sec,
+        not_agreed_sec: 0,
+        unfinished_sec: 0,
+        failed_sec: 0,
+        held: [],
+      });
+      const sam = {
+        participant_id: "p_sam",
+        display_name: "Sam",
+        recorded_until: [],
+      };
+      loadHostRecordSessions
+        .mockResolvedValueOnce([
+          session("a", { removed_people: [{ ...sam, video: video(5) }] }),
+        ])
+        .mockResolvedValue([
+          session("a", { removed_people: [{ ...sam, video: video(0) }] }),
+        ]);
+      const { unmount } = renderHook(() => useLastEndedSession("/p", true));
+      await act(() => vi.advanceTimersByTimeAsync(LIVE_POLL_MS + 1));
+      expect(loadHostRecordSessions).toHaveBeenCalledTimes(2);
+      await act(() => vi.advanceTimersByTimeAsync(LIVE_POLL_MS * 3));
+      expect(loadHostRecordSessions).toHaveBeenCalledTimes(2);
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

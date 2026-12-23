@@ -1,3 +1,4 @@
+import { sessionOwesVideo } from "./sessionVideo";
 import type {
   RecordSessionParticipant,
   RecordSessionSummary,
@@ -127,15 +128,17 @@ export function newestEnded(
 
 /**
  * Ended sessions that belong on the Record stage:
- * - While a newer room is open: only ended sessions still owing audio.
- * - When no room is open: every ended session still owing audio plus the newest
+ * - While a newer room is open: only ended sessions still owing audio or camera video.
+ * - When no room is open: every ended session still owing either plus the newest
  *   ended session worth summarising, deduplicated.
  */
 export function endedSessionsToDisplay(
   sessions: readonly RecordSessionSummary[],
   roomOpen: boolean,
 ): RecordSessionSummary[] {
-  const owing = sessionsOwingAudio(sessions);
+  const owing = sessions.filter(
+    (session) => sessionOwesAudio(session) || sessionOwesVideo(session),
+  );
   if (roomOpen) {
     return owing;
   }
