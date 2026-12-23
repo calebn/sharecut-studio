@@ -422,7 +422,7 @@ def get_daw_audio(
             token,
             path,
             workspace,
-            media_type="audio/wav",
+            media_type=media_type_for_path(path),
             filename=path.name,
             content_disposition_type="inline",
             cache_audio=True,

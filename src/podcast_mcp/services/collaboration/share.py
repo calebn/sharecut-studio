@@ -61,7 +61,7 @@ from podcast_mcp.services.collaboration.review_shares import (
     touch_share_last_used_for_workspace,
     validate_expires_at,
 )
-from podcast_mcp.services.collaboration.review_versions import get_version, version_audio_path
+from podcast_mcp.services.collaboration.review_versions import get_version
 from podcast_mcp.services.collaboration.share_capabilities import (
     CAP_MCP,
     CAP_PLAY,
@@ -2192,7 +2192,11 @@ def share_daw_audio_path(
     track_id: str | None = None,
     requested_version_id: str | None = None,
 ) -> Path:
-    """Resolve guest DAW audio. Whitelists kinds; never rerenders."""
+    """Resolve guest DAW audio. Whitelists kinds; never rerenders.
+
+    A published version plays as its MP3, about a tenth of the WAV, so a link's sound fits the
+    relay's monthly traffic (#6044) and a slow connection.
+    """
     from podcast_mcp.gui.audio import resolve_viewer_audio
 
     kind_norm = (kind or "premix").strip().lower()
@@ -2205,7 +2209,7 @@ def share_daw_audio_path(
         _validate_requested_version_id(requested_version_id)
     if kind_norm == "review":
         vid = _resolve_requested_version_id(row, requested_version_id)
-        return version_audio_path(ws.project, vid)
+        return review_guest_audio_path(ws.project, vid)
     if (
         snap_audio := _sp.resolve_snapshot_audio_path(
             row,

@@ -362,7 +362,7 @@ The viewer, its launch, routes, decisions, timeline layers and frontend internal
 - JSON responses (project, waveform status, …) are gzip-compressed when the client accepts encoding (`GZipMiddleware`). Document `/api/host/ws` (and guest dual-plane WS) negotiate permessage-deflate.
 - Guest ShareCut Studio (`share:{token}`) does **not** poll `/api/pipeline/*` — pipeline status is host-only.
 - Guest `daw/project` keeps a zeroed `edit_impact` stub (safe for the Stage bar badges), empties
-  `social_clips`, and strips transcript `words[]`; guest waveforms are the host's raw-media pyramid tiles (no stems, no PCM). On a published copy (a pinned Viewer or Commenter link; unpinned links are live), `daw/project`, `daw/document/state`, and `guest_get_project` serve the frozen review timeline snapshot (with live comments and the live history head), `daw/audio?kind=premix` plays the published review WAV, and live-timeline routes (`daw/waveform-snap`, `daw/range-audio`, `daw/pending-preview`, `daw/audition-context`, `daw/proxy/*`, and document commands) are refused with `403` `frozen_review_view` (see [gui-viewer.md § Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605)).
+  `social_clips`, and strips transcript `words[]`; guest waveforms are the host's raw-media pyramid tiles (no stems, no PCM). On a published copy (a pinned Viewer or Commenter link; unpinned links are live), `daw/project`, `daw/document/state`, and `guest_get_project` serve the frozen review timeline snapshot (with live comments and the live history head), `daw/audio?kind=premix` plays the published review MP3 (the WAV when it has none), and live-timeline routes (`daw/waveform-snap`, `daw/range-audio`, `daw/pending-preview`, `daw/audition-context`, `daw/proxy/*`, and document commands) are refused with `403` `frozen_review_view` (see [gui-viewer.md § Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605)).
 - Record lobby (`/rec/{token}`) fetches `GET /api/rec/{token}/bootstrap` then
   connects `WS /api/rec/{token}/ws` (Join / Consent / roster / WebRTC Signal)
   and, with `join`, `GET`/`POST /api/rec/{token}/upload` for full-quality recording resume
@@ -545,7 +545,7 @@ Exact pending GUI previews use the same rendered pending preview as every other 
 On a live guest link (any unpinned link, or a version without a published review snapshot), while a guest owns a rendered source preview, the loaded proxy transport pauses
 and yields playback, clock, and meter ownership to the existing HTML audio
 transport. The proxy remains loaded and can resume after preview release. Preview
-position stays local and does not move or publish the session playhead. Pinned Viewer and Commenter links play only the published review WAV and do not load proxy transport or source previews.
+position stays local and does not move or publish the session playhead. Pinned Viewer and Commenter links play only the published review MP3 and do not load proxy transport or source previews.
 
 Exact pending Current/Suggested/A-B supports the full mix (`premix`); isolated
 source requests reject before playback. Suggested cache identity includes every
@@ -601,7 +601,7 @@ it must not trigger an endless manifest refresh or proxy save cycle.
 Host share preparation publishes the complete manifest after all track upload
 attempts, including their metadata mutations. After successful publication, an
 unchanged guest manifest read reuses that generation without saving or rendering.
-Proxy manifests serve live links (Editors and unpinned links). Pinned Viewer and Commenter links play the published review WAV and receive `403` `frozen_review_view` from `daw/proxy/manifest` when their published version is available.
+Proxy manifests serve live links (Editors and unpinned links). Pinned Viewer and Commenter links play the published review MP3 and receive `403` `frozen_review_view` from `daw/proxy/manifest` when their published version is available.
 Failed preparation remains best-effort and logs a host warning. A later edit can
 require a new generation.
 

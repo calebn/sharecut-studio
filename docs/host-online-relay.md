@@ -491,9 +491,10 @@ when the file cannot be read.
 
 **Half the month is kept for sound.** Video and sound share the month, and one busy link could use
 all of it on video. So the relay counts every byte and tells the host to pause review video on
-every link once half is used. Half, because a link pinned to a version plays the uncompressed review
-WAV, about 700 MB for a stereo hour: 10 GB is some 14 listens to a one-hour episode, enough for a
-weekly show with three reviewers after video has stopped. It is kept from review video only, so
+every link once half is used. Half, because sound must not run out: a link pinned to a version plays
+the review MP3, about 58 MB an hour (128 kbps), so 10 GB is some 170 listens to a one-hour episode,
+but a version without an MP3 plays its WAV, about 700 MB for a stereo hour, a live link fetches
+every track, and uploads count too. It is kept from review video only, so
 guest recording uploads and downloads still draw on it. The count is the relay's own, which a Studio
 restart does not touch and which a relay restart keeps when `PODCAST_RELAY_USAGE_DB` is set. The
 warning, `low`, is at 80% of video's half. A relay with no signing key has no month and so no video
@@ -822,7 +823,7 @@ All under `/api/review/{token}/…` (proxied by the relay; **no** `?project=` pa
 | `GET …/daw/waveform/tiles/{key}?ref=&level=&start=&count=` | `view` | Binary min/max/RMS pyramid tiles; `track:`/`source:` refs only and only the ref's live key (else 404). `Cache-Control: private, max-age=31536000, immutable`. **Audio** rate class (no RPM, holds an audio concurrency slot). There is no guest PCM route: raw samples never go to guests |
 | `GET …/daw/waveform-snap` | Commenter or Editor (the gate allows `EditSelectedRange`) | Windowed snap ticks for the DAW overlay. Viewers get the quiet wash only. Commenter links with a frozen view receive `frozen_review_view`. See [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605). |
 | `POST …/daw/boundary/context` | Editor (`edit_commands_allowed`) | Validate visible clip geometry and return source-safe trim/roll limits plus the revision required by the edit command; guest rendered boundary audition is unavailable. |
-| `GET …/daw/audio?kind=` | `play` | Whitelist: `premix`, `stem`, `processed`, `review`. Rejects `raw` and `rerender=true`. Optional `v` keys published `premix`/`review` audio to that version (404 on an invalid or mismatched key). An unavailable pin returns 409 `frozen_review_view_unavailable` |
+| `GET …/daw/audio?kind=` | `play` | Whitelist: `premix`, `stem`, `processed`, `review`. Rejects `raw` and `rerender=true`. Optional `v` keys published `premix`/`review` audio to that version (404 on an invalid or mismatched key). A published version plays as `mix.mp3`, or `mix.wav` when it has none. An unavailable pin returns 409 `frozen_review_view_unavailable` |
 | `GET …/daw/pending-preview` | `play` + `view` | Listen-first Current / Suggested / A/B WAV, `pad_sec` (0 to 10, default 0.5) either side of the edit, with `X-Preview-*` placement headers (the relay forwards these nine response headers to guests and still drops cookies; Suggested renders the approved edit; not host speakers). First hit is FFmpeg (mutate RPM); cached GET uses audio concurrency. Refused with `frozen_review_view` on a pinned Viewer or Commenter link ([gui-viewer.md § Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605)); Editors, the host, play-only links and unpinned review links keep their live behavior. |
 | `GET …/daw/pending-preview-image` | `play` + `view` | Waveform (`kind=wave`) or spectrogram (`kind=spec`) of that extract. The same frozen-view rule applies as for pending-preview audio. See [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605). |
 | `POST …/daw/document/command` | `view` + role command set | Commenter → SuggestPendingEdit, UpdatePendingEdit on its own suggestions only (`EditDecision.author`, the gate's `ALLOW_OWN` verdict), structural and selected-range propose; Editor → Pass 1–2 apply + structural and selected-range (`EditSelectedRange`) apply + track ingest (`AddTrack` / `SetTrackMedia` / `SetTrackMeta` / `RemoveTrack` / `ReorderTrack`) + saved mix (`SetTrackFader` / `SetTrackMute`) + the episode's podcast listing (`SetFeedField` / `ClearFeedField`, `item.*` keys only) via `document_command_types_for_caps` / `authorize_document_command` + `policy.open_gate`. A guest's review role decides apply vs propose on every surface: an Editor applies a range on this route and through the guest MCP `guest_submit_document_command`, a Commenter proposes on both, and `structural_mode: "propose"` (offline replay) still demotes to a proposal. Editors approve and reject any pending edit visible to them (a host agent's proposals are hidden from guests and refused), exact range proposals included (`policy.may_decide_exact_range`); only the host's own MCP/CLI agents are refused exact decisions. Typed payloads: `schemas/document-commands.schema.json`. Refused with `frozen_review_view` on a pinned Viewer or Commenter link ([gui-viewer.md § Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605)); Editors, the host, play-only links and unpinned review links keep their live behavior. |
@@ -884,7 +885,7 @@ Guests with `play`+`view` prefer **FX source-clock proxy chunks** (64 kbps mono 
    chain + optional transcript gate; **no** timeline edits — those are scheduled client-side).
 2. Share create / lazy `GET /api/review/{token}/daw/proxy/manifest` uploads chunks to object storage
    when configured and returns per-chunk URLs (presigned or local fallback
-   `/api/review/{token}/daw/proxy/{track_id}/{hash}/{i}`). A pinned Viewer or Commenter link is refused the manifest (`frozen_review_view`) and plays the review WAV.
+   `/api/review/{token}/daw/proxy/{track_id}/{hash}/{i}`). A pinned Viewer or Commenter link is refused the manifest (`frozen_review_view`) and plays the review MP3.
 3. Guest ShareCut Studio (`useProxyTransport`) decodes a sliding window via Web Audio and
    schedules clips from the project file. Host lossless WAV remains the only mixdown/export path.
 4. The host reads the same generation by project path (#5713): `GET /api/proxy/manifest?path=`

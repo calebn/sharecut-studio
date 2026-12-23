@@ -159,7 +159,7 @@ The version records and their audio paths live in `services/collaboration/review
 
 A refused publish carries a typed code on every surface: `no_mix` (nothing rendered yet), `stale_mix` (premix behind the project) or `stale_master`. HTTP sends it as `X-Sharecut-Error-Code`, the MCP tool result as `structured_content.error_code` (`is_error`), and the CLI appends `(code no_mix)` to its message on stderr and exits 1.
 
-Versions live under `artifacts/review/{id}/mix.wav` plus `mix.mp3` (link previews and agents)
+Versions live under `artifacts/review/{id}/mix.wav` plus `mix.mp3` (what guests, link previews and agents hear)
 with metadata in `review.versions[]` (`mp3_relpath`, optional `object_store_key`).
 Publication copies and encodes into a private `.staging-review-*` directory under the
 pinned review root. Under the project commit lock it atomically promotes the complete
@@ -224,16 +224,16 @@ use `GET /api/review/{token}/audio` (MP3; optional object storage 302 — see
 **Path containment**: `audio_relpath` and `mp3_relpath` must resolve inside `artifacts/review/`
 after symlinks are followed. A path that escapes it (`..`, an absolute path elsewhere, or an
 outward-pointing symlink) is refused with `ValueError` (`review_media_outside_workspace`). An
-escaping `audio_relpath` makes host play with `kind=review` and `/daw/audio?kind=review` return
-400, because both read only the WAV. Guest `/audio` prefers the MP3, so when it serves the file
-itself (a version already in object storage gets the redirect instead) it returns 400 only when
-the file it would serve escapes: an escaping `mp3_relpath` gives 400 even though the WAV is fine
-(there is no WAV fallback), while host play and `/daw/audio` are not affected by it.
+escaping `audio_relpath` makes host play with `kind=review` return 400, because it reads only the
+WAV. Guest `/audio` and a published version on guest `/daw/audio` prefer the MP3, about a tenth
+of the WAV's size, so when they serve the file themselves (on `/audio` a version already in
+object storage gets the redirect instead) they return 400 only when the file they would serve
+escapes: an escaping `mp3_relpath` gives 400 even though the WAV is fine (there is no WAV
+fallback), while host play is not affected by it.
 A symlink loop, a name too long for the filesystem, or a file that is not there counts as
-missing. An unresolvable `audio_relpath` makes host play and `/daw/audio?kind=review` return 404
-`review_media_not_found`, and guest `/audio` too when there is no usable MP3. An unresolvable
-`mp3_relpath` makes guest `/audio` fall back to the WAV, the same as an MP3 that is simply
-absent. Other filesystem errors, such as a permission or I/O error, are not treated as missing:
+missing. An unresolvable `audio_relpath` makes host play return 404 `review_media_not_found`, and
+the two guest routes too when there is no usable MP3. An unresolvable `mp3_relpath` makes them
+fall back to the WAV, the same as an MP3 that is simply absent. Other filesystem errors, such as a permission or I/O error, are not treated as missing:
 they surface as a server error (500), and the guest does not fall back to the WAV. The review
 peaks route resolves the same file as guest `/audio` and returns an empty list when that file
 escapes, cannot be read, is missing or cannot be decoded. Paths written by `stage_version` (via

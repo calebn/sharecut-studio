@@ -2549,7 +2549,7 @@ def test_handle_guest_presence_frame_roster_request(minimal_project) -> None:
 
 
 def test_share_review_audio_rejects_escaped_media_paths(minimal_project, sample_wav, tmp_workspace):
-    from podcast_mcp.services.collaboration.review_versions import get_version
+    from podcast_mcp.services.collaboration.review_versions import get_version, version_mp3_path
     from podcast_mcp.services.document import PlayService
 
     ws = _seed_premix(minimal_project, sample_wav)
@@ -2561,12 +2561,14 @@ def test_share_review_audio_rejects_escaped_media_paths(minimal_project, sample_
     token = share["token"]
 
     # Host and guest review streams retain byte ranges on the pinned source.
+    mp3 = version_mp3_path(load_project(minimal_project), ver["id"])
+    assert mp3 is not None
     ranged = TestClient(create_app()).get(
         f"/api/review/{token}/daw/audio?kind=review",
         headers={"Range": "bytes=0-3"},
     )
     assert ranged.status_code == 206
-    assert ranged.content == sample_wav.read_bytes()[:4]
+    assert ranged.content == mp3.read_bytes()[:4]
     host_ranged = TestClient(create_app()).get(
         "/api/audio",
         params={"path": str(minimal_project), "kind": f"review:{ver['id']}"},
@@ -3900,7 +3902,7 @@ def test_daw_audio_review_unresolvable_is_coded_404(
     minimal_project, sample_wav, tmp_workspace, monkeypatch, exc
 ):
     _project, _ver, token = _published_share(minimal_project, sample_wav)
-    _break_resolve(monkeypatch, {"mix.wav"}, exc)
+    _break_resolve(monkeypatch, {"mix.wav", "mix.mp3"}, exc)
     response = TestClient(create_app()).get(f"/api/review/{token}/daw/audio?kind=review")
     assert response.status_code == 404
     assert response.headers["x-sharecut-error-code"] == "review_media_not_found"
