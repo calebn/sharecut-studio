@@ -1,4 +1,5 @@
 import errno
+import shutil
 import sqlite3
 
 import pytest
@@ -56,6 +57,30 @@ def test_sqlite_disk_full_is_a_write_failure(minimal_project, monkeypatch):
     with pytest.raises(ProjectWriteFailedError) as caught:
         submit_host_document_command(minimal_project, "SetTrackMeta", COMMAND["payload"])
     assert caught.value.status == 507
+
+
+@pytest.mark.parametrize(
+    ("free_bytes", "status", "words"),
+    [(0, 507, "disk is full"), (10**9, 500, "disk reported an error")],
+)
+def test_a_sqlite_disk_error_on_a_disk_without_room_is_a_full_disk(
+    minimal_project, monkeypatch, free_bytes, status, words
+):
+    # What SQLite raises on a full disk when the write-ahead index has to grow.
+    exc = sqlite3.OperationalError("disk I/O error")
+    exc.sqlite_errorcode = sqlite3.SQLITE_IOERR_SHMSIZE
+    _fail_with(monkeypatch, exc)
+    usage = shutil.disk_usage(minimal_project.parent)._replace(free=free_bytes)
+    asked = []
+    monkeypatch.setattr(
+        "podcast_mcp.util.write_failure.shutil.disk_usage",
+        lambda folder: asked.append(folder) or usage,
+    )
+    with pytest.raises(ProjectWriteFailedError) as caught:
+        submit_host_document_command(minimal_project, "SetTrackMeta", COMMAND["payload"])
+    assert caught.value.status == status
+    assert words in str(caught.value)
+    assert asked == [minimal_project.parent]
 
 
 @pytest.mark.parametrize(
