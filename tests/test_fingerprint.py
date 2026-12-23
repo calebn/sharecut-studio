@@ -20,6 +20,7 @@ STAMPED = {
     "podcast_mcp/edits/gate_fill_reuse.py",
     "podcast_mcp/edits/precorrect_reuse.py",
     "podcast_mcp/edits/prosody_profile.py",
+    "podcast_mcp/edits/range_target.py",
     "podcast_mcp/edits/reconcile_reuse.py",
     "podcast_mcp/edits/transcript_reuse.py",
     "podcast_mcp/edits/verdict_cache.py",
