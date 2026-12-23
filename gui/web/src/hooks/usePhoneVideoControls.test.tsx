@@ -506,6 +506,21 @@ describe("usePhoneVideoControls", () => {
     expect(result.current.lastAutoReframe).toBeNull();
   });
 
+  it("leaves a crop that changed while the face model came", async () => {
+    vi.mocked(autoReframeCamera).mockRejectedValue(faceModelMissing());
+    const { result } = renderHook(() =>
+      usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    await act(() => result.current.stepReframe({ type: "auto_frame_face" }));
+    await act(() =>
+      result.current.stepReframe({ type: "nudge_pan", direction: "right" }),
+    );
+    await act(async () => result.current.faceModelAsk?.again());
+    expect(result.current.faceModelAsk).toBeNull();
+    expect(autoReframeCamera).toHaveBeenCalledOnce();
+  });
+
   it("saves the auto frame it computed and drops its label once the crop moves on", async () => {
     vi.mocked(autoReframeCamera).mockResolvedValueOnce(
       autoReframeResult({ aspect: "16:9", cx: 0.36, cy: 0.42, zoom: 1.5 }),
