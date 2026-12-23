@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useResizeObserver } from "../ui/useResizeObserver";
 import {
   layerForTileWidth,
   PHONE_LIVE_VIDEO_RECEIVE_CAP,
@@ -39,26 +40,22 @@ export function useSfuVideoWants({
   tiles,
 }: SfuVideoWantsOptions): SfuVideoWants {
   const [tileWidth, setTileWidth] = useState<number | null>(null);
-  const observerRef = useRef<ResizeObserver | null>(null);
-  const measureRef = useRef<() => void>(() => undefined);
+  const gridElRef = useRef<HTMLElement | null>(null);
   const gridRef = useCallback((el: HTMLElement | null) => {
-    observerRef.current?.disconnect();
-    observerRef.current = null;
-    measureRef.current = () => undefined;
-    if (!el || typeof ResizeObserver !== "function") return;
-    const measure = () => {
-      const tile = el.querySelector<HTMLElement>(".record-live-tile");
-      const width = tile?.getBoundingClientRect().width ?? 0;
+    gridElRef.current = el;
+  }, []);
+  // The first tile, watched itself: more or fewer cameras change the columns
+  // and so its width, which a window resize alone would miss.
+  useResizeObserver(
+    () => gridElRef.current?.querySelector(".record-live-tile"),
+    (entries) => {
+      const width = entries[0]?.target.getBoundingClientRect().width ?? 0;
       setTileWidth(
         width > 0 ? Math.round(width / WIDTH_STEP_PX) * WIDTH_STEP_PX : null,
       );
-    };
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    observerRef.current = observer;
-    measureRef.current = measure;
-    measure();
-  }, []);
+    },
+    enabled,
+  );
 
   const spokeRef = useRef(new Map<string, number>());
   const [shownSince, setShownSince] = useState<ReadonlyMap<string, number>>(
@@ -135,12 +132,6 @@ export function useSfuVideoWants({
     },
     [],
   );
-  // More or fewer cameras change the columns, and so each tile's width.
-  const cameraCount = shownIds?.length ?? tiles.length;
-  useEffect(() => {
-    if (cameraCount >= 0) measureRef.current();
-  }, [cameraCount]);
-
   const shown = shownIds ? new Set(shownIds) : null;
   return { shown, gridRef };
 }
