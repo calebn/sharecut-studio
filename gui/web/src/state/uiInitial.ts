@@ -63,6 +63,7 @@ export function chromeInitial(): ChromeFlags {
     helpDialogStep: "menu",
     modelsSheetOpen: false,
     segmentLibraryOpen: false,
+    storageSheetOpen: false,
     saveSegmentOpen: false,
     insertSegmentOpen: false,
     settingsSheetOpen: false,

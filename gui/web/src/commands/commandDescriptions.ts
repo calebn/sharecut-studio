@@ -146,6 +146,8 @@ export const COMMAND_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "models.open": "Opens the speech models, so you can get the ones you want",
   "segment.library": "Opens your saved segments and groups of segments",
   "settings.open": "Opens appearance, save location and model settings",
+  "storage.open":
+    "Opens where this episode's originals are kept and your buckets",
   "export.deliverables":
     "Opens Deliver to export the finished episode, or saves only the selected range when you have one outside Deliver",
   "project.new":

@@ -390,6 +390,19 @@ export function registerHostCommands(): void {
     return { status: "ok" };
   });
 
+  registerCommand("storage.open", () => {
+    const s = useDawStore.getState();
+    if (!canManageProjects(s.projectPath)) {
+      return { status: "disabled", reason: "Storage is host-only" };
+    }
+    if (s.project === null) {
+      return { status: "disabled", reason: "Open an episode first" };
+    }
+    s.setSettingsSheetOpen(false);
+    s.setStorageSheetOpen(true);
+    return { status: "ok" };
+  });
+
   registerCommand("share.manage", (args, ctx) => {
     const blocked = hostProjectGate(ctx) ?? shareFeatureGate("Invite");
     if (blocked) {

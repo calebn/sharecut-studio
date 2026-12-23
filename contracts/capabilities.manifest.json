@@ -3161,6 +3161,33 @@
       }
     },
     {
+      "id": "daw.storage.open",
+      "label": "Storage",
+      "effect": "view",
+      "service": "storage_summary, storage_connect (host storage routes)",
+      "industry_standard_key": false,
+      "gates": [
+        "canManageProjects"
+      ],
+      "surfaces": {
+        "command": "storage.open",
+        "gui": [
+          "settings.storage",
+          "StorageSheet"
+        ],
+        "cli": "podcast storage"
+      },
+      "omit": {
+        "keyboard_reason": "sheet from Settings or Commands and shortcuts",
+        "guest": true
+      },
+      "tooltip": "Where this episode's originals are kept",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.settings.open",
       "label": "Settings\u2026",
       "effect": "view",
