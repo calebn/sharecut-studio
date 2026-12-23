@@ -1,5 +1,5 @@
 import { act, fireEvent, render } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CameraMonitorState } from "../hooks/useVideoMonitor";
 import { useDawStore } from "../state/dawStore";
 import {
@@ -320,7 +320,13 @@ describe("VideoMonitorSlotMedia", () => {
     const { container } = render(
       <VideoMonitorSlotMedia entry={entry} fit="contain" />,
     );
-    const video = () => container.querySelector("video") as HTMLVideoElement;
+    const video = () =>
+      container.querySelector("video:not([data-pending])") as HTMLVideoElement;
+    const loads = () => {
+      fireEvent.loadedData(
+        container.querySelector("video[data-pending]") as HTMLVideoElement,
+      );
+    };
     const shows = (file: string) =>
       expect(video()).toHaveAttribute(
         "src",
@@ -333,10 +339,338 @@ describe("VideoMonitorSlotMedia", () => {
     shows("540p/seg_00000");
 
     act(() => useDawStore.setState({ playheadSec: 15 }));
+    loads();
     shows("1080p/seg_00001");
-    fireEvent.loadedData(video());
     act(() => useDawStore.setState({ playheadSec: 5 }));
+    loads();
     shows("1080p/seg_00000");
+  });
+
+  describe("from one piece of the file to the next", () => {
+    const entry: CameraMonitorState = {
+      camera: videoCamera(),
+      quickFp: "fp-cam-a",
+      manifest: videoManifest({
+        duration_sec: 60,
+        tiers: {
+          "540p": [0, 1, 2, 3, 4, 5].map((index) => ({
+            index,
+            start_sec: index * 10,
+            end_sec: index * 10 + 10,
+            sha256: `sha-${index}`,
+            byte_size: 1,
+            asset_key: `proxies/540p/seg_${index}.mp4`,
+          })),
+        },
+      }),
+      still: null,
+      tierDecision: {
+        tier: "proxy_540p",
+        reason: "desktop_540p",
+        decodesOriginal4K: false,
+        localOnlyAllowed: false,
+      },
+    };
+    /** As a browser plays them: a seek takes until `settle`. */
+    type State = {
+      readyState: number;
+      currentTime: number;
+      seeking: boolean;
+      paused: boolean;
+    };
+    const states = new WeakMap<HTMLMediaElement, State>();
+    const stateOf = (element: HTMLMediaElement) => {
+      const state = states.get(element) ?? {
+        readyState: 0,
+        currentTime: 0,
+        seeking: false,
+        paused: true,
+      };
+      states.set(element, state);
+      return state;
+    };
+    const settle = (video: HTMLVideoElement) => {
+      stateOf(video).seeking = false;
+      fireEvent.seeked(video);
+    };
+    /** Its length and first frame come in, and it sets off to where it was sent. */
+    const start = (video: HTMLVideoElement) => {
+      const state = stateOf(video);
+      state.readyState = 1;
+      fireEvent.loadedMetadata(video);
+      state.readyState = 2;
+      fireEvent.loadedData(video);
+    };
+    const load = (video: HTMLVideoElement) => {
+      start(video);
+      if (stateOf(video).seeking) settle(video);
+    };
+
+    beforeEach(() => {
+      const proto = HTMLMediaElement.prototype;
+      const read = <K extends keyof State>(name: K) =>
+        vi.spyOn(proto, name, "get").mockImplementation(function (
+          this: HTMLMediaElement,
+        ) {
+          return stateOf(this)[name] as never;
+        });
+      read("readyState");
+      read("seeking");
+      read("paused");
+      read("currentTime");
+      vi.spyOn(proto, "currentTime", "set").mockImplementation(function (
+        this: HTMLMediaElement,
+        value: number,
+      ) {
+        Object.assign(stateOf(this), { currentTime: value, seeking: true });
+      });
+      vi.spyOn(proto, "play").mockImplementation(async function (
+        this: HTMLMediaElement,
+      ) {
+        stateOf(this).paused = false;
+      });
+      vi.spyOn(proto, "pause").mockImplementation(function (
+        this: HTMLMediaElement,
+      ) {
+        stateOf(this).paused = true;
+      });
+    });
+
+    const at = (playheadSec: number, isPlaying = true) =>
+      act(() => useDawStore.setState({ playheadSec, isPlaying }));
+    /** The show goes from second 4.8 of the file to second 33. */
+    const CUT = cutTimeline({
+      files: ["fp-cam-a"],
+      spans: [
+        [0, 4.8, 0, 0, 1],
+        [4.8, 20, 0, 33, 1],
+      ],
+    });
+    const slot = (
+      timeline?: CameraMonitorState["timeline"],
+      shownEntry = entry,
+    ) => {
+      const { container } = render(
+        <VideoMonitorSlotMedia
+          entry={{ ...shownEntry, timeline }}
+          fit="cover"
+        />,
+      );
+      const find = (which: string) =>
+        container.querySelector(`video${which}`) as HTMLVideoElement;
+      const pieceOf = (video: HTMLVideoElement | null) =>
+        video?.src.match(/(\w+\/seg_\d)/)?.[1]?.replace("540p/seg_", "");
+      return {
+        on: () => find(":not([data-pending])"),
+        off: () => find("[data-pending]"),
+        /** What is on screen and what is behind it. */
+        pieces: () => [
+          pieceOf(find(":not([data-pending])")),
+          pieceOf(find("[data-pending]")),
+        ],
+      };
+    };
+    const secOf = (video: HTMLVideoElement) => stateOf(video).currentTime;
+
+    it("has the next piece loaded before the show gets to it", () => {
+      at(5);
+      const view = slot();
+      load(view.on());
+      expect(view.pieces()).toEqual(["0", undefined]);
+      at(7.6);
+      expect(view.pieces()).toEqual(["0", "1"]);
+      const [first, next] = [view.on(), view.off()];
+      expect(next).toHaveAttribute("preload", "auto");
+      load(next);
+      expect(stateOf(next).paused).toBe(true);
+      at(9.9);
+      expect(view.on()).toBe(first);
+      at(10.02);
+      expect(view.on()).toBe(next);
+      expect([stateOf(first).paused, stateOf(next).paused]).toEqual([
+        true,
+        false,
+      ]);
+      // From here on the clock leads the new one, and the old one stays put.
+      const stopped = secOf(first);
+      at(12);
+      expect([secOf(first), secOf(next)]).toEqual([stopped, 2]);
+    });
+
+    it("looks ahead only while playing, and to the front in reverse", () => {
+      at(8, false);
+      const view = slot();
+      load(view.on());
+      expect(view.pieces()).toEqual(["0", undefined]);
+      act(() =>
+        useDawStore.setState({
+          playheadSec: 21,
+          isPlaying: true,
+          playbackRate: -1,
+        }),
+      );
+      load(view.off());
+      expect(view.pieces()).toEqual(["2", "1"]);
+      act(() => useDawStore.setState({ playbackRate: 1 }));
+    });
+
+    it("has the frame of a jump ready, and keeps the last one until then", () => {
+      at(4);
+      const view = slot(CUT);
+      load(view.on());
+      const [first, next] = [view.on(), view.off()];
+      expect(view.pieces()).toEqual(["0", "3"]);
+      at(4.7);
+      settle(first);
+      at(5.1);
+      // Nothing of it has come yet, so the last frame stands in, and stays where it is.
+      expect(view.pieces()).toEqual(["0", "3"]);
+      expect(secOf(first)).toBe(4.7);
+      start(next);
+      expect(view.pieces()).toEqual(["0", "3"]);
+      settle(next);
+      expect(view.pieces()).toEqual(["3", "0"]);
+      expect(secOf(next)).toBeCloseTo(3.3, 2);
+    });
+
+    it("stands ready at the right frame again after a rewind", () => {
+      at(4);
+      const view = slot(CUT);
+      load(view.on());
+      load(view.off());
+      const next = view.off();
+      expect(secOf(next)).toBeCloseTo(3, 1);
+      at(4.82);
+      at(8);
+      expect(view.on()).toBe(next);
+      at(3);
+      // The first piece is there but at another moment: its frame comes first.
+      expect(view.on()).toBe(next);
+      settle(view.off());
+      expect(view.pieces()).toEqual(["0", "3"]);
+      expect(secOf(next)).toBeCloseTo(3, 1);
+    });
+
+    /** Also has 1080p files, and plays those. */
+    const large: CameraMonitorState = {
+      ...entry,
+      manifest: videoManifest({
+        duration_sec: 60,
+        tiers: {
+          ...entry.manifest?.tiers,
+          "1080p_local": (entry.manifest?.tiers["540p"] ?? []).map((piece) => ({
+            ...piece,
+            asset_key: piece.asset_key.replace("540p", "1080p"),
+          })),
+        },
+      }),
+      tierDecision: { ...entry.tierDecision, tier: "proxy_1080p_local" },
+    };
+
+    it("leaves the last frame alone while the piece before it loads", () => {
+      at(25);
+      const view = slot();
+      load(view.on());
+      const last = view.on();
+      const lastSec = secOf(last);
+      // The show comes back to the piece it leaves within three seconds.
+      at(18);
+      expect(view.on()).toBe(last);
+      expect(secOf(last)).toBe(lastSec);
+      load(view.off());
+      expect(view.pieces()).toEqual(["1", "2"]);
+      expect(secOf(last)).toBe(0);
+    });
+
+    it("tries a file that failed again once another piece has played", () => {
+      at(8);
+      const view = slot(undefined, large);
+      load(view.on());
+      fireEvent.error(view.off());
+      expect(view.pieces()).toEqual(["1080p/seg_0", "1"]);
+      load(view.off());
+      at(10.1);
+      expect(view.pieces()).toEqual(["1", "1080p/seg_0"]);
+      at(18);
+      load(view.off());
+      at(20.02);
+      expect(view.pieces()[0]).toBe("1080p/seg_2");
+      at(15);
+      load(view.off());
+      expect(view.pieces()[0]).toBe("1080p/seg_1");
+    });
+
+    it("loads a file that failed again after a pause, and does without it if it still fails", () => {
+      const still = {
+        quick_fp: "fp-cam-a",
+        asset_key: "stills/still_0000006000.jpg",
+        pts_ms: 6000,
+        byte_size: 1,
+        cached: true,
+        within_budget: true,
+      };
+      at(5);
+      const { container, rerender } = render(
+        <VideoMonitorSlotMedia entry={large} fit="cover" />,
+      );
+      const on = () =>
+        container.querySelector(
+          "video:not([data-pending])",
+        ) as HTMLVideoElement;
+      const off = () =>
+        container.querySelector("video[data-pending]") as HTMLVideoElement;
+      const first = on();
+      load(first);
+      fireEvent.error(first);
+      load(off());
+      expect(on().src).toContain("540p/seg_0");
+      at(6, false);
+      rerender(
+        <VideoMonitorSlotMedia
+          entry={{
+            ...large,
+            still,
+            tierDecision: {
+              ...large.tierDecision,
+              tier: "full_res_still",
+              stillFallback: "proxy_1080p_local",
+            },
+          }}
+          fit="cover"
+        />,
+      );
+      fireEvent.load(container.querySelector("img") as HTMLImageElement);
+      expect(off().src).toContain("1080p/seg_0");
+      expect(off()).not.toBe(first);
+      fireEvent.error(off());
+      expect(on().src).toContain("540p/seg_0");
+    });
+
+    it("lands on the last frame of a file that ends with the show", () => {
+      const view = slot(
+        cutTimeline({
+          files: ["fp-cam-a"],
+          spans: [[54.4849, 64.48490000000001, 0, 50, 1]],
+        }),
+      );
+      at(64.48490000000001, false);
+      load(view.on());
+      expect(secOf(view.on())).toBeCloseTo(10, 3);
+    });
+
+    it("does not hold a frame for longer than a second", () => {
+      vi.useFakeTimers();
+      at(5, false);
+      const view = slot();
+      load(view.on());
+      at(25, false);
+      expect(view.pieces()).toEqual(["0", "2"]);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(view.pieces()).toEqual(["2", "0"]);
+      vi.useRealTimers();
+    });
   });
 
   it("remembers both when the video and the still fail at the same moment", () => {
@@ -374,6 +708,50 @@ describe("VideoMonitorSlotMedia", () => {
       "/360p/",
     );
     expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("does not try a file again that fails as the still comes in", () => {
+    useDawStore.setState({ playheadSec: 2, isPlaying: false });
+    const piece = videoManifest().tiers["540p"]?.[0];
+    const entry: CameraMonitorState = {
+      camera: videoCamera(),
+      quickFp: "fp-cam-a",
+      manifest: videoManifest({
+        tiers: {
+          "1080p_local": piece ? [{ ...piece, asset_key: "big.mp4" }] : [],
+          "540p": piece ? [{ ...piece, asset_key: "small.mp4" }] : [],
+        },
+      }),
+      still: {
+        quick_fp: "fp-cam-a",
+        asset_key: "stills/still_0000002000.jpg",
+        pts_ms: 2000,
+        byte_size: 1,
+        cached: true,
+        within_budget: true,
+      },
+      tierDecision: {
+        tier: "full_res_still",
+        reason: "paused_full_res_still",
+        decodesOriginal4K: false,
+        localOnlyAllowed: true,
+        stillFallback: "proxy_1080p_local",
+      },
+    };
+    const { container } = render(
+      <VideoMonitorSlotMedia entry={entry} fit="contain" />,
+    );
+    const video = () => container.querySelector("video");
+    fireEvent.error(video() as HTMLVideoElement);
+    expect(video()?.src).toContain("small.mp4");
+    act(() => {
+      video()?.dispatchEvent(new Event("error"));
+      container.querySelector("img")?.dispatchEvent(new Event("load"));
+    });
+    // The larger one gets its second try, and the smaller one stays out.
+    expect(video()?.src).toContain("big.mp4");
+    fireEvent.error(video() as HTMLVideoElement);
+    expect(video()).toBeNull();
   });
 
   it("settles on the closest still when no video file loads", () => {
