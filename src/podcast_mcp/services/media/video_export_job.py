@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.restore_on_demand import restore_freed
 from podcast_mcp.services.media.video_render import (
     SocialClipRenderOptions,
     SocialClipRenderResult,
@@ -54,6 +55,9 @@ def render_video_export(
     """Render the request. A cancel stops FFmpeg itself, and finished pieces stay cached."""
     service = VideoRenderService()
     clip = request.clip
+    options = request.program if clip is None else clip.options
+    if options.master_audio_path is None:
+        restore_freed(ws, cancel_check=cancel_check)
     if clip is None:
         return service.render_project_video(ws, request.program, cancel_check=cancel_check)
     return service.render_project_social_clip(
