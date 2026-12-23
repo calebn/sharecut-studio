@@ -118,7 +118,7 @@ end of the level.
    under-reports the decoded samples.
 
 Build memory does not grow with the media length. A spool stays in memory up to
-1 MiB and then moves to an unnamed temp file in the peaks directory (never the
+1 MiB and then moves to a temp file in the peaks directory (never the
 system temp directory, which is often RAM). Until the build ends, a long file
 needs disk space for both the spools and the output, about twice the output
 size.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import hashlib
 import shutil
@@ -10,9 +11,11 @@ import threading
 import tracemalloc
 from collections.abc import Iterable, Iterator
 from pathlib import Path
+from typing import IO
 
 import numpy as np
 import pytest
+from filelock import Timeout
 
 from podcast_mcp.engines import waveform_levels as wl
 from podcast_mcp.engines import waveform_pyramid as wp
@@ -268,3 +271,40 @@ def test_two_threads_building_one_key_publish_one_file(tmp_path, monkeypatch):
     assert results == [out, out]
     assert read_meta(out).total_frames == 4 * 64 * 100
     assert _names(peaks) == {out.name, LOCK}
+
+
+@pytest.mark.parametrize("ending", ["built", "decode error", "lock timeout"])
+def test_every_ending_closes_the_spools(tmp_path, monkeypatch, ending):
+    _, out = _peaks(tmp_path)
+    spools: list[IO[bytes]] = []
+    make_spool = wl._spool_file
+
+    def recording_spool(spool_dir: Path) -> IO[bytes]:
+        spools.append(make_spool(spool_dir))
+        return spools[-1]
+
+    monkeypatch.setattr(wl, "_spool_file", recording_spool)
+    monkeypatch.setattr(wl, "SPOOL_RAM_BYTES", 64)
+    monkeypatch.setattr(wl, "FOLD_BINS", 1)
+
+    def chunks() -> Iterator[np.ndarray]:
+        yield from _noise_chunks()
+        if ending == "decode error":
+            raise RuntimeError("decoder died")
+        if ending == "lock timeout":
+            monkeypatch.setattr(wp, "hold_shared_file_lock", _lock_timeout)
+
+    _fake_decode(monkeypatch, chunks())
+    expected = {
+        "built": contextlib.nullcontext(),
+        "decode error": pytest.raises(RuntimeError, match="decoder died"),
+        "lock timeout": pytest.raises(Timeout),
+    }[ending]
+    with expected:
+        build_pyramid("track:host", KEY, tmp_path / "a.wav", out)
+    assert spools
+    assert all(spool.closed for spool in spools)
+
+
+def _lock_timeout(path: Path, **_kwargs: object) -> None:
+    raise Timeout(str(path))
