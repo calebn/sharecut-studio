@@ -1,0 +1,97 @@
+/* Storage sheet (projectStorage/StorageSheet.tsx). */
+.storage-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-inline-size: 0;
+  container: storage-sheet / inline-size;
+}
+
+.storage-sheet-section,
+.storage-sheet-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.storage-sheet-mode {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.storage-sheet-mode label {
+  font-weight: 600;
+}
+
+.storage-sheet-select {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.storage-sheet-line,
+.storage-sheet-warning {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.storage-sheet-warning {
+  color: var(--color-warning);
+}
+
+.storage-sheet-names,
+.storage-sheet-buckets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-small);
+}
+
+.storage-sheet-buckets {
+  gap: var(--space-3);
+  font-size: var(--font-size-ui);
+}
+
+.storage-sheet-bucket {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-block-end: var(--space-3);
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+.storage-sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.storage-sheet-bar {
+  display: block;
+  inline-size: 100%;
+  block-size: 0.375rem;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-sunken);
+}
+
+.storage-sheet-fill {
+  display: block;
+  block-size: 100%;
+  background: var(--color-accent);
+}
+
+/* A narrow sheet (the phone): one column of full-width buttons. */
+@container storage-sheet (max-width: 24rem) {
+  .storage-sheet-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

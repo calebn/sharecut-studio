@@ -7,6 +7,7 @@ import {
 } from "react";
 import { COMMANDS_AND_SHORTCUTS } from "../commands/catalog";
 import type { ThemePreference } from "../hooks/useTheme";
+import { STORAGE_TITLE } from "../projectStorage/StorageSheet";
 import { AppearanceControl } from "../system/AppearanceControl";
 import type { SystemIconName } from "../system/icons";
 import { ScrubField } from "../system/ScrubField";
@@ -86,6 +87,8 @@ export type SettingsSheetProps = {
   openH264?: ReactNode;
   /** Host-only video cache usage and cleanup; renders nothing for audio-only episodes or guests. */
   videoStorage?: ReactNode;
+  /** Inside a project only. */
+  onOpenStorage?: () => void;
   onOpenModels: () => void;
   onOpenSegments: () => void;
   /** Inside a project only. */
@@ -289,6 +292,7 @@ export function SettingsSheet({
   agentReview,
   openH264,
   videoStorage,
+  onOpenStorage,
   onOpenModels,
   onOpenSegments,
   onOpenShortcuts,
@@ -381,6 +385,13 @@ export function SettingsSheet({
         {openH264}
         {videoStorage}
         <div className="settings-sheet-nav-list">
+          {onOpenStorage ? (
+            <NavRow
+              icon="folder-open"
+              label={STORAGE_TITLE}
+              onSelect={onOpenStorage}
+            />
+          ) : null}
           <NavRow
             icon="cloud-download"
             label="Models"

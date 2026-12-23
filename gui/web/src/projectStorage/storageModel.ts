@@ -1,0 +1,126 @@
+/** What the Storage sheet's sections say, from one read of the project. */
+import type { StoragePanelResponse } from "../api";
+import { plural } from "../utils/format";
+import { formatStorageBytes } from "../video/videoStorageModel";
+import { UNSUPPORTED_STORAGE } from "./storageCopy";
+
+export type { BucketInput, StorageBucketResponse } from "../api";
+
+type Files = StoragePanelResponse["status"]["files"];
+
+export function usesBucket(panel: StoragePanelResponse): boolean {
+  const { stored_mode, target } = panel.status;
+  return stored_mode === "hybrid" && target === "byo";
+}
+
+/** Stored as something this version cannot do (Vault, hosted storage). */
+export function unsupportedStorage(panel: StoragePanelResponse): string | null {
+  const { stored_mode, target } = panel.status;
+  return stored_mode === "vault" ||
+    (stored_mode !== "local" && target === "hosted")
+    ? UNSUPPORTED_STORAGE
+    : null;
+}
+
+export function copyCounts(files: Files) {
+  const done = files.copied.count + files.cloud_only.count;
+  const waiting = [files.here, files.changed, files.failed];
+  return {
+    total: done + waiting.reduce((sum, t) => sum + t.count, 0),
+    done,
+    waitingBytes: waiting.reduce((sum, t) => sum + t.bytes, 0),
+  };
+}
+
+/** "2:02 PM" today, "Dec 3, 2:02 PM" before today. */
+export function checkedAt(iso: string | null, now = new Date()): string | null {
+  const at = iso ? new Date(iso) : null;
+  if (!at || Number.isNaN(at.getTime())) return null;
+  const today = at.toDateString() === now.toDateString();
+  return at.toLocaleString(
+    undefined,
+    today
+      ? { hour: "numeric", minute: "2-digit" }
+      : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" },
+  );
+}
+
+export type CopiesView = {
+  line: string;
+  action: { label: string; verifyOnly: boolean } | null;
+};
+
+export function copiesView(files: Files): CopiesView {
+  const { total, done, waitingBytes } = copyCounts(files);
+  const originals = plural(total, "original");
+  if (total === 0) return { line: "No recordings yet.", action: null };
+  if (files.failed.count > 0) {
+    return {
+      line: `${files.failed.count} ${plural(files.failed.count, "original")} couldn't be copied.`,
+      action: { label: "Try again", verifyOnly: false },
+    };
+  }
+  const copy = { label: "Copy now", verifyOnly: false };
+  if (files.changed.count > 0 && files.here.count === 0) {
+    return {
+      line: `${files.changed.count} ${plural(files.changed.count, "original")} changed since ${files.changed.count === 1 ? "it was" : "they were"} copied.`,
+      action: copy,
+    };
+  }
+  if (done < total) {
+    return {
+      line: `${done} of ${total} ${originals} copied · ${formatStorageBytes(waitingBytes)} to copy`,
+      action: copy,
+    };
+  }
+  const when = checkedAt(files.last_checked_at);
+  const all =
+    total === 1 ? "The original is copied" : `All ${total} originals copied`;
+  return {
+    line: when ? `${all} · last checked ${when}` : all,
+    action: { label: "Check copies", verifyOnly: true },
+  };
+}
+
+/** The help lines under Copies, only the true ones. */
+export function copyNotes(files: Files, bucket: string): string[] {
+  const notes: string[] = [];
+  const { video, outside, missing } = files;
+  if (video.count > 0) {
+    notes.push(
+      `Video isn't copied yet. ${video.count} video ${plural(video.count, "file")} ${video.count === 1 ? "stays" : "stay"} on this computer.`,
+    );
+  }
+  if (outside.count > 0) {
+    notes.push(
+      `${outside.count} ${plural(outside.count, "file")} ${outside.count === 1 ? "is" : "are"} kept outside the episode folder and ${outside.count === 1 ? "isn't" : "aren't"} copied.`,
+    );
+  }
+  if (missing.count > 0) {
+    notes.push(
+      `${missing.count} ${plural(missing.count, "original")} can't be found here or in ${bucket}.`,
+    );
+  }
+  return notes;
+}
+
+export function getBackView(panel: StoragePanelResponse) {
+  const { count, bytes } = panel.status.files.cloud_only;
+  if (count === 0) return null;
+  const free = panel.free_bytes;
+  return {
+    line: `${count} ${plural(count, "original")} ${count === 1 ? "is" : "are"} only in ${panel.status.byo_profile} · ${formatStorageBytes(bytes)}.`,
+    disabledReason:
+      free !== null && free < bytes
+        ? `Needs ${formatStorageBytes(bytes)}. ${formatStorageBytes(free)} free.`
+        : undefined,
+  };
+}
+
+export function endpointHost(url: string): string {
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url;
+  }
+}

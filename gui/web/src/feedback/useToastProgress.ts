@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useStorageRuns } from "../projectStorage/storageRuns";
 import { useDawStore } from "../state/dawStore";
 import type { FeedbackToast } from "../state/types";
 import type { ToastProgress } from "../ui/Toast";
@@ -22,27 +23,39 @@ export function useToastProgress(
   toast: FeedbackToast | null,
 ): ToastProgress | null {
   const reference = toast?.progressJob;
+  // A copy or get-back toast follows its own job, not whichever one the activity chip shows.
+  const storageJob = useStorageRuns().runs.get(reference?.projectPath ?? "");
   const job = useDawStore((s) => {
-    const activityJob = s.activityJob;
+    const activityJob =
+      storageJob && storageJob.jobId === reference?.id
+        ? storageJob.job
+        : s.activityJob;
     return reference &&
       reference.projectEpoch === s.projectEpoch &&
       reference.projectPath === s.projectPath &&
       reference.id === activityJob?.id &&
       reference.projectPath === activityJob.project_path &&
       (activityJob.kind === "bounce" ||
-        activityJob.kind === "storage_restore") &&
+        activityJob.kind === "storage_restore" ||
+        activityJob.kind === "storage_sync") &&
       (activityJob.status === "queued" || activityJob.status === "running")
       ? activityJob
       : null;
   });
   const percent = pipelineProgressPercent(job);
   const restoring = job?.kind === "storage_restore";
+  const copying = job?.kind === "storage_sync";
   const message =
-    job?.message ?? (restoring ? "Starting download…" : "Starting export…");
+    job?.message ??
+    (restoring
+      ? "Starting download…"
+      : copying
+        ? "Starting copy…"
+        : "Starting export…");
   const phase = message.startsWith("Stem ") ? "Rendering stems…" : message;
   const bucket = percent === null ? null : Math.floor(percent / 25) * 25;
   const milestone = job
-    ? `${restoring ? "Downloading" : phaseMilestone(message)}${bucket === null ? "" : ` · ${bucket}%`}`
+    ? `${restoring ? "Downloading" : copying ? "Copying" : phaseMilestone(message)}${bucket === null ? "" : ` · ${bucket}%`}`
     : null;
   const previous = useRef<{ id: number; milestone: string } | null>(null);
   useEffect(() => {
@@ -64,6 +77,10 @@ export function useToastProgress(
         ? `${phase} · Elapsed ${formatTimeShort(job.elapsed_sec)}`
         : phase,
     percent,
-    label: restoring ? "Download progress" : "Export progress",
+    label: restoring
+      ? "Download progress"
+      : copying
+        ? "Copy progress"
+        : "Export progress",
   };
 }
