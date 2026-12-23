@@ -675,6 +675,11 @@ def test_pipeline_run_studio_job_reports_each_step_summary(tmp_path, monkeypatch
 
 
 _DRIFT_NOTE = "offset 4.5 s; clock drift not corrected: guest (g.wav)"
+_LONG_REFUSAL = (
+    "Re-transcribe would replace edited transcripts for "
+    + ", ".join(f"track {n}" for n in range(40))
+    + ". Run attended, or use Re-transcribe in Studio."
+)
 
 
 def _stops_after_align(monkeypatch, stop: BaseException) -> None:
@@ -738,8 +743,13 @@ def test_pipeline_run_studio_job_error_lists_the_steps_it_finished(
             "transcript_overwrite_refused",
             "Re-transcribe would replace edits",
         ),
+        (
+            CodedValueError(_LONG_REFUSAL, code="transcript_overwrite_refused"),
+            "transcript_overwrite_refused",
+            _LONG_REFUSAL,
+        ),
     ],
-    ids=["traceback_stays_out", "coded_failure_keeps_its_code"],
+    ids=["traceback_stays_out", "coded_failure_keeps_its_code", "long_coded_failure_stays_whole"],
 )
 def test_a_failed_pipeline_run_error_uses_the_cleaned_line_and_the_failure_code(
     tmp_path, monkeypatch, stop, code, first

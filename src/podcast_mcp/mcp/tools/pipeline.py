@@ -153,12 +153,14 @@ def pipeline_run(
         with job._lock:  # status is set before error and message in one locked step
             status, message, steps = job.status, job.message, list(job.steps)
             error, error_code, error_model = job.error, job.error_code, job.error_model
+            error_detail = job.error_detail
         if status == "error":
             if error_model is not None:
                 raise ModelMissing(**error_model)
+            # A coded failure's message is written for the host, so it goes whole. Otherwise
             # job.error is the cleaned first line (no traceback or host path); job.message can
             # fall back to the raw exception text, which must not reach the client.
-            text = error or "Pipeline failed"
+            text = error_detail or error or "Pipeline failed"
             if error_code == OnnxOverrideUnsupportedError.code:
                 raise OnnxOverrideUnsupportedError(text)
             code = error_code or "pipeline_failed"

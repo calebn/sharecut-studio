@@ -51,7 +51,7 @@ from podcast_mcp.services.pipeline import (
     reconcile_pending,
     run_bootstrap,
 )
-from podcast_mcp.util.coded_error import CodedError, CodedFileNotFoundError, CodedValueError
+from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
 from podcast_mcp.util.export_marker import export_in_progress
 from podcast_mcp.util.model_missing import ModelMissing, failure_text
 from podcast_mcp.util.progress import CancelledProgress, bind_progress
@@ -793,7 +793,7 @@ class JobManager:
                     short = None if cancelled else short_fail_message(failure_text(exc))
                     job.error = short
                     if not cancelled:
-                        job.error_code = exc.code if isinstance(exc, CodedError) else None
+                        job.record_coded_failure(exc)
                         job.error_model = exc.payload() if isinstance(exc, ModelMissing) else None
                     job.message = (
                         cancelled_copy(job.kind) if cancelled else (short or failure_text(exc))
