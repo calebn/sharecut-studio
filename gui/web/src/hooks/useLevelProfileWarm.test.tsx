@@ -198,6 +198,59 @@ describe("useLevelProfileWarm", () => {
     ]);
   });
 
+  it.each([
+    [
+      "a server error",
+      () => fetchWarm.mockResolvedValueOnce(new Response("", { status: 500 })),
+    ],
+    [
+      "a network failure",
+      () => fetchWarm.mockRejectedValueOnce(new TypeError("offline")),
+    ],
+    [
+      "an answer it does not know",
+      () => fetchWarm.mockResolvedValueOnce(reply("odd")),
+    ],
+  ] as const)(
+    "says it is trying again after %s, then retries the same unit",
+    async (_case, fail) => {
+      fail();
+      const { result } = renderHook(() => useWarm(true, false));
+      await idle();
+      await idle();
+      expect(warmCalls()).toHaveLength(1);
+      expect(result.current?.phase).toBe("retrying");
+      act(() => useDawStore.setState({ isPlaying: true }));
+      expect(result.current?.phase).toBe("activity");
+      act(() => useDawStore.setState({ isPlaying: false }));
+      expect(result.current?.phase).toBe("retrying");
+      await act(() => vi.advanceTimersByTimeAsync(PROFILE_WARM_RETRY_MS));
+      await idle();
+      expect(units().map((unit) => unit.sample_rate)).toEqual([
+        16000, 16000, 8000,
+      ]);
+    },
+  );
+
+  it("counts a check whose request keeps failing as one that could not finish", async () => {
+    fetchWarm
+      .mockResolvedValueOnce(reply("ready"))
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockRejectedValueOnce(new TypeError("offline"));
+    const { result } = renderHook(() => useWarm(true, false));
+    await idle();
+    await idle();
+    await act(() => vi.advanceTimersByTimeAsync(PROFILE_WARM_RETRY_MS));
+    expect(result.current?.phase).toBe("retrying");
+    await act(() => vi.advanceTimersByTimeAsync(PROFILE_WARM_RETRY_MS));
+    expect(result.current).toMatchObject({
+      phase: "retry",
+      checked: 1,
+      unavailable: 1,
+    });
+  });
+
   it("pauses after an active check and resumes only at an idle boundary", async () => {
     let complete!: (response: Response) => void;
     fetchWarm.mockImplementationOnce(

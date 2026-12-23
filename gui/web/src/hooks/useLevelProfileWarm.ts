@@ -9,7 +9,7 @@ import {
 import {
   cancelLevelProfile,
   type ProfileRate,
-  type ProfileWarmStatus,
+  type ProfileWarmOutcome,
   warmLevelProfile,
 } from "../api";
 import { useDawStore } from "../state/dawStore";
@@ -44,11 +44,12 @@ function playbackOrJobBusy(state: ReturnType<typeof useDawStore.getState>) {
   );
 }
 
-type Outcome = ProfileWarmStatus;
+type Outcome = ProfileWarmOutcome;
 type PreparationPhase =
   | "waiting"
   | "running"
   | "activity"
+  | "retrying"
   | "pausing"
   | "paused"
   | "retry";
@@ -93,7 +94,8 @@ type Preparation = {
   paused: boolean;
   results: ReadonlyMap<string, Outcome>;
   active: string | null;
-  retry: { key: string; attempts: number } | null;
+  /** A check that came back without a result waits to run again; `failed` when the request itself failed. */
+  retry: { key: string; attempts: number; failed: boolean } | null;
 };
 
 function reconcile(
@@ -130,7 +132,7 @@ type Flight = {
   key: string;
   operationId: string;
   owner: symbol;
-  pending: Promise<ProfileWarmStatus>;
+  pending: Promise<ProfileWarmOutcome>;
   cancellationRequested: boolean;
 };
 
@@ -272,11 +274,15 @@ export function useLevelProfileWarm(
         if (outcome === "cancelled") {
           return { ...previous, active: null };
         }
-        if (outcome === "deferred" && attempts < 2) {
+        if ((outcome === "deferred" || outcome === "failed") && attempts < 2) {
           return {
             ...previous,
             active: null,
-            retry: { key: unit.key, attempts: attempts + 1 },
+            retry: {
+              key: unit.key,
+              attempts: attempts + 1,
+              failed: outcome === "failed",
+            },
           };
         }
         const results = new Map(previous.results);
@@ -318,9 +324,13 @@ export function useLevelProfileWarm(
       ? "running"
       : model.results.size === units.length
         ? "retry"
-        : busy || model.retry
+        : busy
           ? "activity"
-          : "waiting";
+          : model.retry?.failed
+            ? "retrying"
+            : model.retry
+              ? "activity"
+              : "waiting";
   return {
     phase,
     checked,
