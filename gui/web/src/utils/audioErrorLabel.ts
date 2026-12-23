@@ -9,10 +9,6 @@ export const NO_PREVIEW_ERROR = MIX_MISSING_LABEL;
 export const RECONNECT_FOR_SAVED_AUDIO = "Reconnect for audio";
 export const SHARED_AUDIO_UNAVAILABLE =
   "Shared audio unavailable. Ask the host to check the link.";
-/**
- * A guest's manifest answer for freed originals: before anyone asked to play, and after
- * Play could not fetch them (the fetch failed or the host stopped it).
- */
 export const RELEASED_AUDIO_PRESS_PLAY =
   "A recording for this episode is not on the host's computer. Press Play to fetch it back.";
 export const RELEASED_AUDIO_ASK_HOST =
@@ -54,7 +50,6 @@ export function noPreviewReason(mayRefresh: boolean): string {
  */
 export function audioErrorLabel(message: string): string {
   if (message === RECONNECT_FOR_SAVED_AUDIO) return message;
-  // The pill is the only place the message shows, so it carries the next step.
   if (message === RELEASED_AUDIO_PRESS_PLAY) return "Press Play to fetch audio";
   if (message === RELEASED_AUDIO_ASK_HOST)
     return "Ask the host to restore audio";
