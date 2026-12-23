@@ -1216,6 +1216,8 @@ describe("gridColumns", () => {
     ["phone-landscape", 0, 1],
     ["phone-landscape", 3, 3],
     ["phone-landscape", 6, 4],
+    ["phone-landscape", 8, 4],
+    ["phone-landscape", 10, 5],
   ] as const)(
     "%s with %i tile(s) uses %i column(s)",
     (width, tiles, columns) => {
