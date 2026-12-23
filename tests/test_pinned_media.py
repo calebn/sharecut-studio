@@ -358,9 +358,8 @@ def test_pinned_response_fails_when_the_file_shrinks_under_it(
         if event.get("body"):
             os.truncate(media, 2)
 
-    with pytest.raises(Exception) as raised:
+    with pytest.raises(OSError, match="pinned media changed"):
         anyio.run(response, _http_scope("GET", headers, asgi_spec_version), _server_receive(), send)
-    assert "pinned media changed" in str(getattr(raised.value, "exceptions", [raised.value])[0])
 
 
 def test_pinned_audio_response_releases_callback_when_nothing_streams(
