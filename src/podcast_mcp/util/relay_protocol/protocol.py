@@ -24,6 +24,12 @@ MsgType = Literal[
 ]
 
 
+# In an ``http`` frame from the relay: a compressed body may come back as it is, with its
+# ``content-encoding``. Without it the tunnel unpacks the body, as an older relay drops
+# that header.
+ENCODED_OK = "encoded_ok"
+
+
 class VideoBudget(StrEnum):
     """How much of the month review video has left, in the ``video`` field of the relay's
     ``register`` ack and ``limit`` frame. Absent or empty means enough.

@@ -29,6 +29,8 @@ from podcast_mcp.services.collaboration.tunnel_failure import (
 from podcast_mcp.services.collaboration.tunnel_http import (
     NO_LIMITS,
     RelayLimits,
+    body_pieces,
+    passes_encoded,
     relayed_headers,
     stream_headers_for_delivery,
 )
@@ -348,14 +350,12 @@ class TunnelClient:
                     )
                     return
 
-                stream_headers = stream_headers_for_delivery(resp_headers, resp.status_code, method)
-                first = True
-                stream_iter = (
-                    resp.aiter_bytes()
-                    if "text/event-stream" in ctype
-                    else resp.aiter_bytes(_RESPONSE_CHUNK)
+                encoded = passes_encoded(request_data, resp.status_code, resp_headers)
+                stream_headers = stream_headers_for_delivery(
+                    resp_headers, resp.status_code, method, encoded=encoded
                 )
-                async for piece in stream_iter:
+                first = True
+                async for piece in body_pieces(resp, ctype, _RESPONSE_CHUNK, encoded=encoded):
                     payload: dict[str, Any] = {
                         "type": "http_response",
                         "id": req_id,
@@ -378,7 +378,7 @@ class TunnelClient:
                 }
                 if first:
                     final["status"] = resp.status_code
-                    final["headers"] = resp_headers
+                    final["headers"] = stream_headers
                 await send(final)
         except Exception as exc:
             log.warning(

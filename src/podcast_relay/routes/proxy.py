@@ -21,7 +21,7 @@ from podcast_mcp.util.body_limits import (
 from podcast_mcp.util.proxy_paths import proxy_path_is_safe
 from podcast_mcp.util.rate_limit import is_review_audio_path
 from podcast_mcp.util.rate_limit_http import rate_limited_response
-from podcast_mcp.util.relay_protocol.protocol import msg, new_id
+from podcast_mcp.util.relay_protocol.protocol import ENCODED_OK, msg, new_id
 from podcast_relay.guest_headers import is_html, proxied_security_headers
 from podcast_relay.limits import check_proxy_rpm, get_relay_limiters, relay_rate_limit_enabled
 from podcast_relay.notice import (
@@ -107,6 +107,7 @@ _ALLOWED_RESP_HEADERS = _PENDING_PREVIEW_RESP_HEADERS | frozenset(
     {
         "content-type",
         "content-length",
+        "content-encoding",
         "cache-control",
         "accept-ranges",
         "etag",
@@ -285,6 +286,7 @@ async def proxy_to_host(
                 },
                 body_b64=base64.b64encode(body).decode("ascii") if body else "",
                 share_token=token,
+                **{ENCODED_OK: True},
             )
         )
         if session.writer.closed:
