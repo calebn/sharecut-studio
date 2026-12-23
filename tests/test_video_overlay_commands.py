@@ -110,6 +110,38 @@ def test_each_edit_is_one_labelled_undo_step(
     assert _state(path) == before
 
 
+def test_a_lower_third_has_its_own_name_line_and_side(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    base = {"kind": "lower_third", "ref": "track-0", "start": 40.0, "end": 44.0}
+    texts = {"name": "  Dr. Alice Rivera ", "subtitle": "Host", "align": "right"}
+    title = _send(path, "AddOverlay", {**base, **texts})["overlay_id"]
+
+    def text() -> tuple[str | None, str | None, str]:
+        overlay = _overlays(path)[title]
+        return overlay.name, overlay.subtitle, overlay.align
+
+    assert text() == ("Dr. Alice Rivera", "Host", "right")
+    # An edit changes only what it names.
+    _send(path, "UpdateOverlay", {"overlay_id": title, "subtitle": "Guest"})
+    _send(path, "MoveOverlay", {"overlay_id": title, "start": 41.0})
+    assert text() == ("Dr. Alice Rivera", "Guest", "right")
+    _send(path, "UpdateOverlay", {"overlay_id": title, "name": "", "subtitle": "", "align": "left"})
+    assert text() == (None, None, "left")
+    plain = _overlays(path)[title].model_dump_json()
+    assert not {"name", "subtitle", "align"} & set(json.loads(plain))
+    _undo(path)
+    assert text() == ("Dr. Alice Rivera", "Guest", "right")
+
+    for command, payload in (
+        ("UpdateOverlay", {"overlay_id": "clip", "name": "Desk"}),
+        ("UpdateOverlay", {"overlay_id": title, "name": "two\nlines"}),
+        ("UpdateOverlay", {"overlay_id": title, "subtitle": "x" * 61}),
+        ("UpdateOverlay", {"overlay_id": title, "align": "top"}),
+    ):
+        with pytest.raises(CodedError):
+            _send(path, command, payload)
+
+
 def test_add_registers_a_new_source_in_the_same_undo_step(tmp_path: Path) -> None:
     path = _episode(tmp_path)
     before = _state(path)
@@ -386,10 +418,22 @@ def test_the_mcp_tool_lists_and_edits(tmp_path: Path) -> None:
     assert added["source_id"] == "new"
     _tool(path, "move", overlay_id="clip", start=30.0)
     _tool(path, "trim", overlay_id="clip", end=33.0)
-    _tool(path, "update", overlay_id="clip", framing=BOX, z=1)
+    _tool(path, "update", overlay_id="clip", look={"framing": BOX}, z=1)
     assert _span(path) == (30.0, 33.0, 1)
     _tool(path, "remove", overlay_id="card")
     assert list(_overlays(path)) == [added["overlay_id"], "clip"]
+
+
+def test_agent_tools_and_the_command_line_set_the_text(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    span = {"start": 40.0, "end": 44.0}
+    look = {"name": "Alice", "align": "center"}
+    added = _tool(path, "add", kind="lower_third", ref="track-0", look=look, **span)
+    title = added["overlay_id"]
+    assert (_overlays(path)[title].name, _overlays(path)[title].align) == ("Alice", "center")
+    _cli(path, "text", title, "--name", "", "--subtitle", "Host")
+    listed = {item["id"]: item for item in _tool(path, "list")["overlays"]}[title]
+    assert (listed["name"], listed["subtitle"], listed["align"]) == (None, "Host", "center")
 
 
 def test_the_mcp_tool_refuses_a_field_the_action_does_not_take(tmp_path: Path) -> None:
@@ -397,6 +441,8 @@ def test_the_mcp_tool_refuses_a_field_the_action_does_not_take(tmp_path: Path) -
     with pytest.raises(CodedValueError) as extra:
         _tool(path, "move", overlay_id="clip", start=1.0, end=2.0)
     assert extra.value.code == "invalid_payload"
+    with pytest.raises(CodedValueError, match="look takes only align, framing, name"):
+        _tool(path, "update", overlay_id="clip", look={"ref": "wide"})
     with pytest.raises(CodedValueError) as unknown:
         _tool(path, "ripple")
     assert unknown.value.code == "invalid_arguments"

@@ -10,6 +10,7 @@ from podcast_mcp.models.video import (
     MAX_FPS_NUM,
     Aspect,
     FrameBox,
+    LowerThirdAlign,
     OverlayKind,
 )
 from podcast_mcp.services.document_sync.proposal_payloads import DocumentCommandEnvelope
@@ -146,6 +147,10 @@ class FramingBox(FrameBox):
 
 _Framing = dict[Aspect, FramingBox]
 _OverlayId = Annotated[str, Field(min_length=1, description="The overlay to change.")]
+_Line = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, max_length=60, pattern=r"^[^\x00-\x1f\x7f-\x9f]*$"),
+]
 _Row = Annotated[int, Field(ge=0, strict=True)]
 _Sec = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 
@@ -178,6 +183,15 @@ class AddOverlayPayload(BaseModel):
     media_path: _Name | None = Field(
         default=None,
         description="A media file inside the project folder. The same step adds it as source ref.",
+    )
+    name: _Line | None = Field(
+        default=None, description="Lower third only: the name to show for the speaker's own."
+    )
+    subtitle: _Line | None = Field(
+        default=None, description="Lower third only: a smaller line under the name."
+    )
+    align: LowerThirdAlign | None = Field(
+        default=None, description="Lower third only: the side it stands on. Left if omitted."
     )
 
     @model_validator(mode="after")
@@ -227,6 +241,9 @@ class UpdateOverlayPayload(BaseModel):
     start: _Sec | None = None
     end: _Sec | None = None
     z: _Row | None = None
+    name: _Line | None = Field(default=None, description='"" shows the speaker\'s own name again.')
+    subtitle: _Line | None = Field(default=None, description='"" takes the line away.')
+    align: LowerThirdAlign | None = None
 
     @model_validator(mode="after")
     def _names_a_change(self) -> UpdateOverlayPayload:

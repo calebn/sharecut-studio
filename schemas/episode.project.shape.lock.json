@@ -1,5 +1,5 @@
 {
-  "project_version": "2.27",
+  "project_version": "2.28",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -2184,7 +2184,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.27",
+              "default": "2.28",
               "type": "string"
             }
           },
@@ -2724,6 +2724,15 @@
         },
         "Overlay": {
           "properties": {
+            "align": {
+              "default": "left",
+              "enum": [
+                "left",
+                "center",
+                "right"
+              ],
+              "type": "string"
+            },
             "end": {
               "minimum": 0,
               "type": "number"
@@ -2761,6 +2770,17 @@
               ],
               "type": "string"
             },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "ref": {
               "minLength": 1,
               "type": "string"
@@ -2768,6 +2788,17 @@
             "start": {
               "minimum": 0,
               "type": "number"
+            },
+            "subtitle": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "z": {
               "default": 0,
@@ -8170,7 +8201,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.27",
+              "default": "2.28",
               "type": "string"
             }
           },
@@ -8710,6 +8741,15 @@
         },
         "Overlay": {
           "properties": {
+            "align": {
+              "default": "left",
+              "enum": [
+                "left",
+                "center",
+                "right"
+              ],
+              "type": "string"
+            },
             "end": {
               "minimum": 0,
               "type": "number"
@@ -8747,6 +8787,17 @@
               ],
               "type": "string"
             },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "ref": {
               "minLength": 1,
               "type": "string"
@@ -8754,6 +8805,17 @@
             "start": {
               "minimum": 0,
               "type": "number"
+            },
+            "subtitle": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "z": {
               "default": 0,

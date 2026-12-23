@@ -232,18 +232,6 @@ def test_list_and_layout_read_the_stored_overlays(
     assert phone_drop.json()["phone_single_row"] is True
     assert phone_drop.json()["active_count"] == 1
 
-    lt_layout = client.post(
-        "/api/video/overlays/layout",
-        json={
-            "t_sec": 4.0,
-            "display_names": {"host": "Override Name"},
-            "subtitles": {"host": "CEO"},
-        },
-    )
-    assert lt_layout.status_code == 200
-    assert lt_layout.json()["items"][0]["display_name"] == "Override Name"
-    assert lt_layout.json()["items"][0]["subtitle"] == "CEO"
-
 
 def test_a_layout_refusal_keeps_its_code_and_hides_host_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

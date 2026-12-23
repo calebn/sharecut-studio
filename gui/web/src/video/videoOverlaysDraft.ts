@@ -1,7 +1,20 @@
-import type { OverlayEntryResponse, OverlayKindWire } from "../api";
+import type {
+  LowerThirdAlignWire,
+  OverlayEntryResponse,
+  OverlayKindWire,
+} from "../api";
 import type { TrackView } from "../types/project";
 
-export type VideoOverlayEditDraft = {
+/** What a lower third says besides its speaker: empty text shows the speaker's own name. */
+export type LowerThirdTextDraft = {
+  readonly name: string;
+  readonly subtitle: string;
+  readonly alignment: LowerThirdAlignWire;
+};
+
+export const LOWER_THIRD_TEXT_MAX = 60;
+
+export type VideoOverlayEditDraft = LowerThirdTextDraft & {
   readonly startText: string;
   readonly endText: string;
   readonly zText: string;
@@ -104,7 +117,7 @@ export function validateAddInputs(
 /** Validate an inline overlay edit draft against the target overlay kind. */
 export function validateEditInputs(
   kind: OverlayKindWire,
-  draft: VideoOverlayEditDraft,
+  draft: Omit<VideoOverlayEditDraft, keyof LowerThirdTextDraft>,
   options?: { readonly phoneSingleRow?: boolean },
 ): OverlayTimeAndZValidation {
   return validateOverlayTimeAndZ(
@@ -143,9 +156,10 @@ export function extractTrackSpeakerOptions(
  * available, falling back to `overlay.ref` for unmatched refs, `broll`, or `still`.
  */
 export function resolveOverlayRefLabel(
-  overlay: Pick<OverlayEntryResponse, "kind" | "ref">,
+  overlay: Pick<OverlayEntryResponse, "kind" | "ref" | "name">,
   speakerOptions?: readonly VideoOverlaySpeakerOption[],
 ): string {
+  if (overlay.name) return overlay.name;
   if (overlay.kind !== "lower_third" || !speakerOptions?.length) {
     return overlay.ref;
   }

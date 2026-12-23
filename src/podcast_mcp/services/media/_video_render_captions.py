@@ -18,6 +18,7 @@ from podcast_mcp.engines import video_overlays as _vol
 from podcast_mcp.engines.video_captions import KeepClear, escape_ass_text, format_ass_timestamp
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._lower_third_name import lower_third_name
 from podcast_mcp.services.media._video_render_sources import ResolvedSlice
 from podcast_mcp.services.media.video_reframe import render_project_captions
 from podcast_mcp.util.coded_error import CodedValueError
@@ -28,6 +29,7 @@ _KARAOKE_TAG_RE = re.compile(r"(\\(?:kf|ko|k))(\d+)", re.IGNORECASE)
 _HEX_RE = re.compile(r"\A#([0-9A-Fa-f]{6})([0-9A-Fa-f]{2})?\Z")
 _CTL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _LT_EPS = 1e-9
+_ALIGN_NUM = {"left": 1, "center": 2, "right": 3}
 _DEFAULT_FADE_MS = 250
 #: Raise this with the files in ``podcast_mcp/fonts/video``, so that pieces with text are made again.
 _FONTS_REV = "inter-4.0"
@@ -218,30 +220,31 @@ def _clean_ass_field(value: str, fallback: str) -> str:
     return " ".join(cleaned.split()) or fallback
 
 
-def resolve_lower_third_label(
-    project: EpisodeProject,
-    ref: str,
-    *,
-    display_names: Mapping[str, str] | None = None,
-) -> str:
-    """Resolve and ASS-escape the display label for a ``lower_third`` overlay target."""
-    if display_names is not None and ref in display_names:
-        raw = display_names[ref]
-    else:
-        raw = ref
-        for trk in project.timeline.tracks:
-            cand = (trk.speaker or trk.label or "").strip()
-            if trk.id == ref and cand:
-                raw = cand
-                break
-        else:
-            for trk in project.timeline.tracks:
-                cand = (trk.speaker or trk.label or "").strip()
-                if trk.speaker == ref and cand:
-                    raw = cand
-                    break
-    escaped = escape_ass_text(raw)
-    return escaped if escaped else (escape_ass_text(ref) or "Speaker")
+def _title_font_size(height: int) -> int:
+    return max(18, min(56, round(height * 0.036)))
+
+
+def _text_width(text: str) -> float:
+    """About how wide the title font draws *text*, in font sizes, rather too wide than too narrow."""
+
+    def of(char: str) -> float:
+        if char > "\u024f" or char in "MWmw@%":
+            return 1.0
+        return 0.3 if char in " ijltI.,'" else 0.65 if char.isupper() else 0.52
+
+    return sum(map(of, text)) or 1.0
+
+
+def _title_text(name: str, subtitle: str | None, *, height: int, width: int) -> str:
+    """The name with a smaller line under it, each made small enough to fit in *width*."""
+    full = _title_font_size(height)
+    size = min(full, int(width / _text_width(name)))
+    tag = "" if size == full else f"{{\\fs{size}}}"
+    text = tag + escape_ass_text(name)
+    if subtitle:
+        under = min(round(size * 0.72), int(width / _text_width(subtitle)))
+        text += f"\\N{{\\fs{under}}}{escape_ass_text(subtitle)}"
+    return text
 
 
 def resolve_project_lower_thirds(
@@ -250,11 +253,10 @@ def resolve_project_lower_thirds(
     preset: _vp.VideoExportPreset,
     availability: _vp.PresetAvailability,
     window: tuple[float, float] | None = None,
-    display_names: Mapping[str, str] | None = None,
 ) -> tuple[ResolvedLowerThird, ...]:
     """Resolve sorted timeline ``lower_third`` overlays within optional ``[w0, w1]``."""
     canvas = (availability.effective_width, availability.effective_height, preset.aspect)
-    return lower_thirds_on_canvas(ws.project, canvas, window=window, display_names=display_names)
+    return lower_thirds_on_canvas(ws.project, canvas, window=window)
 
 
 def lower_thirds_on_canvas(
@@ -262,7 +264,6 @@ def lower_thirds_on_canvas(
     canvas: tuple[int, int, _vp.AspectRatio],
     *,
     window: tuple[float, float] | None = None,
-    display_names: Mapping[str, str] | None = None,
 ) -> tuple[ResolvedLowerThird, ...]:
     """:func:`resolve_project_lower_thirds` for a frame of *canvas* width, height and aspect."""
     cw, ch, aspect = canvas
@@ -271,6 +272,9 @@ def lower_thirds_on_canvas(
         (ov for ov in project.timeline.program.overlays if ov.kind == "lower_third"),
         key=lambda o: (o.z, o.start, o.end, o.id),
     )
+    side = _vol.resolve_overlay_rect(
+        "lower_third", aspect=aspect, canvas_width=cw, canvas_height=ch, alignment="left"
+    ).x
     resolved: list[ResolvedLowerThird] = []
     for ov in raw:
         s0 = ov.start if win_start is None else max(win_start, ov.start)
@@ -282,14 +286,14 @@ def lower_thirds_on_canvas(
             aspect=aspect,
             canvas_width=cw,
             canvas_height=ch,
-            alignment="left",
+            alignment=ov.align,
         )
         margin_l = base_rect.x
         margin_r = max(0, cw - base_rect.x - base_rect.width)
         margin_v = max(0, ch - base_rect.y - base_rect.height)
         box = ov.framing.get(aspect) if ov.framing and aspect in ("16:9", "9:16", "1:1") else None
         if box is not None:
-            safe_x = base_rect.x
+            safe_x = side
             safe_top = max(8, round(ch * 0.06))
             safe_bot = max(safe_top + base_rect.height, ch - max(8, round(ch * 0.06)))
             half_w = min(base_rect.width // 2, max(0, cw // 2 - safe_x))
@@ -299,13 +303,15 @@ def lower_thirds_on_canvas(
             )
             align = 2
         else:
-            pos_x, pos_y, align = None, None, 1
-        label = resolve_lower_third_label(project, ov.ref, display_names=display_names)
+            pos_x, pos_y, align = None, None, _ALIGN_NUM[ov.align]
+        room = cw - 2 * side if pos_x is None else 2 * (min(pos_x, cw - pos_x) - side)
         resolved.append(
             ResolvedLowerThird(
                 overlay_id=ov.id,
                 speaker_ref=ov.ref,
-                display_text=label,
+                display_text=_title_text(
+                    lower_third_name(project, ov), ov.subtitle, height=ch, width=room
+                ),
                 row=ov.z,
                 start_sec=s0,
                 end_sec=s1,
@@ -412,19 +418,20 @@ def _format_lower_third_style_line(
         canvas_height=height,
         alignment="left",
     )
-    font_size = max(18, min(56, round(height * 0.036)))
-    outline_px = max(6, round(font_size * 0.28))
+    font_size = _title_font_size(height)
+    padding_px = max(6, round(font_size * 0.28))
     font_name = _clean_ass_field(tpl.font_family, "Inter")
     primary = hex_to_ass_color(tpl.text_color)
     secondary = hex_to_ass_color(tpl.primary_color)
-    outline_col = hex_to_ass_color(tpl.background_color, opacity=tpl.background_opacity)
-    back_col = hex_to_ass_color(tpl.secondary_color, opacity=tpl.background_opacity)
+    outline_col = hex_to_ass_color(tpl.secondary_color, opacity=tpl.background_opacity)
+    back_col = hex_to_ass_color(tpl.background_color, opacity=tpl.background_opacity)
     ml = rect.x
     mr = max(0, width - rect.x - rect.width)
     mv = max(0, height - rect.y - rect.height)
     return (
         f"Style: LowerThird,{font_name},{font_size},{primary},{secondary},{outline_col},{back_col},"
-        f"-1,0,0,0,100,100,0,0,3,{outline_px},0,1,{ml},{mr},{mv},1"
+        # Style 4 draws one box around all of the text, with the shadow as its padding.
+        f"-1,0,0,0,100,100,0,0,4,0,{padding_px},1,{ml},{mr},{mv},1"
     )
 
 
@@ -450,11 +457,9 @@ def _format_lower_third_events(
         if fi + fo > span_ms:
             fi = min(fi, span_ms // 2)
             fo = min(fo, span_ms - fi)
-        pos_tag = (
-            f"\\an{lt.alignment_num}\\pos({lt.pos_x},{lt.pos_y})"
-            if lt.pos_x is not None and lt.pos_y is not None
-            else ""
-        )
+        pos_tag = "" if lt.alignment_num == 1 else f"\\an{lt.alignment_num}"
+        if lt.pos_x is not None and lt.pos_y is not None:
+            pos_tag += f"\\pos({lt.pos_x},{lt.pos_y})"
         tags = f"{{{pos_tag}\\fad({fi},{fo})}}"
         layer = 1 + max(0, min(50, lt.row))
         actor = _clean_ass_field(lt.speaker_ref, "")

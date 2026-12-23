@@ -273,6 +273,24 @@ def overlay_update_cmd(
     )
 
 
+@overlay_app.command("text")
+def overlay_text_cmd(
+    overlay: str = typer.Argument(..., help="Id of a lower third"),
+    project: Path = typer.Option(..., "--project"),
+    name: str | None = typer.Option(
+        None, "--name", help='Name to show; "" shows the speaker\'s own again'
+    ),
+    subtitle: str | None = typer.Option(
+        None, "--subtitle", help='Smaller line under the name; "" takes it away'
+    ),
+    align: str | None = typer.Option(None, "--align", help="left, center or right"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Change what a lower third says and the side it stands on."""
+    texts = {"name": name, "subtitle": subtitle, "align": align}
+    _overlay_edit(project, "UpdateOverlay", "changed", json_out, overlay_id=overlay, **texts)
+
+
 @overlay_app.command("remove")
 def overlay_remove_cmd(
     overlay: str = typer.Argument(..., help="Overlay id"),

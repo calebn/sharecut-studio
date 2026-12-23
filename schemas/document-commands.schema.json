@@ -978,6 +978,24 @@
     "AddOverlayPayload": {
       "additionalProperties": false,
       "properties": {
+        "align": {
+          "anyOf": [
+            {
+              "enum": [
+                "left",
+                "center",
+                "right"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Lower third only: the side it stands on. Left if omitted.",
+          "title": "Align"
+        },
         "end": {
           "description": "Timeline second the overlay ends, after start.",
           "minimum": 0,
@@ -1031,6 +1049,21 @@
           "description": "A media file inside the project folder. The same step adds it as source ref.",
           "title": "Media Path"
         },
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Lower third only: the name to show for the speaker's own.",
+          "title": "Name"
+        },
         "ref": {
           "description": "The media source id for broll and still, the speaker or track id for lower_third.",
           "minLength": 1,
@@ -1042,6 +1075,21 @@
           "minimum": 0,
           "title": "Start",
           "type": "number"
+        },
+        "subtitle": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Lower third only: a smaller line under the name.",
+          "title": "Subtitle"
         },
         "z": {
           "default": 0,
@@ -19896,6 +19944,23 @@
     "UpdateOverlayPayload": {
       "additionalProperties": false,
       "properties": {
+        "align": {
+          "anyOf": [
+            {
+              "enum": [
+                "left",
+                "center",
+                "right"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Align"
+        },
         "end": {
           "anyOf": [
             {
@@ -19946,6 +20011,21 @@
           "description": "As in AddOverlay, for a ref the project does not have yet.",
           "title": "Media Path"
         },
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "\"\" shows the speaker's own name again.",
+          "title": "Name"
+        },
         "overlay_id": {
           "description": "The overlay to change.",
           "minLength": 1,
@@ -19978,6 +20058,21 @@
           ],
           "default": null,
           "title": "Start"
+        },
+        "subtitle": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "\"\" takes the line away.",
+          "title": "Subtitle"
         },
         "z": {
           "anyOf": [

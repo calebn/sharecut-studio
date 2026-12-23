@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -13,6 +15,7 @@ from tests.test_video_reframe_routes import _make_client, _save_project_fixture
 from podcast_mcp.models import EpisodeProject, Overlay, SourceRecording, load_project, save_project
 from podcast_mcp.models.video import FrameBox
 from podcast_mcp.services.media import draw_overlay_picture
+from podcast_mcp.services.media._video_render_captions import _title_text
 from podcast_mcp.util.coded_error import CodedValueError
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
@@ -74,6 +77,43 @@ def test_a_name_title_covers_only_its_own_place(episode: Path) -> None:
     assert columns.max() < W // 2
     # Drawn whole, not at the start of its fade.
     assert alpha.max() == 255
+
+
+@needs_ffmpeg
+def test_a_name_title_stands_at_its_side_and_never_leaves_the_frame(episode: Path) -> None:
+    project = load_project(episode)
+
+    def box(**text: Any) -> tuple[int, int, int, int]:
+        title = Overlay(id="t", kind="lower_third", start=0.0, end=2.0, ref="host", **text)
+        project.timeline.program.overlays = [title]
+        alpha = _pixels(draw_overlay_picture(project, episode.parent, "t", "16:9"))[:, :, 3]
+        rows, columns = np.flatnonzero(alpha.any(axis=1)), np.flatnonzero(alpha.any(axis=0))
+        # One box, also around two lines of different length.
+        inside = alpha[rows.min() + 2 : rows.max() - 1, columns.min() + 2 : columns.max() - 1]
+        assert inside.min() > 200
+        return int(columns.min()), int(columns.max()), int(rows.min()), int(rows.max())
+
+    left, right = box(name="Alice"), box(name="Alice", align="right")
+    middle = box(name="Alice", align="center")
+    assert left[0] == pytest.approx(W - 1 - right[1], abs=2)
+    assert sum(middle[:2]) / 2 == pytest.approx(W / 2, abs=2)
+    two = box(name="Alice", subtitle="Host of a show with a long name")
+    assert two[1] > left[1] and two[2] < left[2] and two[3] == left[3]
+    long = box(name="W" * 60, subtitle="M" * 60)
+    assert long[0] == left[0] and long[1] < W - 100
+    # A crop box puts it nearer to an edge, which leaves less room.
+    for cx in (0.2, 1.0):
+        place = {"16:9": FrameBox(aspect="16:9", cx=cx)}
+        placed = box(
+            name="PROFESSOR ALEXANDRIA MONTGOMERY-FITZGERALD, KENT UNIVERSITY", framing=place
+        )
+        assert placed[0] > 100 and placed[1] < W - 100
+
+
+def test_the_line_under_a_long_name_stays_smaller_than_the_name() -> None:
+    text = _title_text("Professor Alexandria Montgomery-Fitzgerald", "Host", height=1920, width=864)
+    name, under = (int(size) for size in re.findall(r"\\fs(\d+)", text))
+    assert under < name < 56
 
 
 @needs_ffmpeg

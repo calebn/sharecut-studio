@@ -10,6 +10,8 @@ import {
   sendOverlayCommand,
 } from "./overlayCommands";
 
+import type { LowerThirdTextDraft } from "./videoOverlaysDraft";
+
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   submitDocumentCommand: vi.fn(),
@@ -24,7 +26,8 @@ const broll = overlayEntry({
   end_sec: 14,
   z: 1,
 });
-const kept = { ref: "desk", startSec: 10, endSec: 14, z: 1 };
+const text: LowerThirdTextDraft = { name: "", subtitle: "", alignment: "left" };
+const kept = { ref: "desk", startSec: 10, endSec: 14, z: 1, text };
 
 afterEach(() => {
   vi.resetAllMocks();
@@ -69,6 +72,44 @@ describe("overlayEditCommand", () => {
     ],
   ])("%s", (_name, change, expected) => {
     expect(overlayEditCommand(broll, { ...kept, ...change })).toEqual(expected);
+  });
+
+  it("sends the text of a lower third that changed, and an empty name to show the speaker's", () => {
+    const title = overlayEntry({
+      id: "ov-title",
+      kind: "lower_third",
+      ref: "host",
+      start_sec: 10,
+      end_sec: 14,
+      z: 1,
+      name: "Dr. Rivera",
+      subtitle: "Host",
+      align: "right",
+    });
+    const same = {
+      name: " Dr. Rivera ",
+      subtitle: "Host",
+      alignment: "right",
+    } as const;
+    const next = { ...kept, ref: "host", text: same };
+    expect(overlayEditCommand(title, next)).toBeNull();
+    expect(
+      overlayEditCommand(title, {
+        ...next,
+        startSec: 11,
+        endSec: 15,
+        text: { ...same, name: "", alignment: "center" },
+      }),
+    ).toEqual({
+      kind: "update",
+      payload: {
+        overlay_id: "ov-title",
+        start: 11,
+        end: 15,
+        name: "",
+        align: "center",
+      },
+    });
   });
 });
 

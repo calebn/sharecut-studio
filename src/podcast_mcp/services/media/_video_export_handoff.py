@@ -16,6 +16,7 @@ from podcast_mcp.engines.video_plan_layers import layout_for
 from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.video import Aspect, Camera, CameraMedia, FrameBox, Overlay
+from podcast_mcp.services.media._lower_third_name import lower_third_name
 from podcast_mcp.services.media._video_export_paths import (
     _episode_duration_sec,
     _invalid,
@@ -53,18 +54,6 @@ def _framing_meta(box: FrameBox | None) -> Mapping[str, Any] | None:
         "framing_cy": box.cy,
         "framing_zoom": box.zoom,
     }
-
-
-def _resolve_speaker_name(project: EpisodeProject, ref: str) -> str:
-    for trk in project.timeline.tracks:
-        cand = (trk.speaker or trk.label or "").strip()
-        if trk.id == ref and cand:
-            return cand
-    for trk in project.timeline.tracks:
-        cand = (trk.speaker or trk.label or "").strip()
-        if trk.speaker == ref and cand:
-            return cand
-    return ref.strip() or "Speaker"
 
 
 def _clamp_source_start(
@@ -362,7 +351,7 @@ def _collect_overlays(
             m_dur_f = m_end_f - m_start_f
             if m_dur_f <= 0:
                 continue
-            speaker = _resolve_speaker_name(project, ov.ref)
+            speaker = lower_third_name(project, ov)
             box = resolve_frame_box(ov.framing, aspect, None)
             lt_meta = {
                 "overlay_id": ov.id,
@@ -370,9 +359,13 @@ def _collect_overlays(
                 "overlay_z": ov.z,
                 "speaker_ref": ov.ref,
                 "speaker": speaker,
+                "align": ov.align,
                 **(_framing_meta(box) or {}),
             }
             comment = f"{speaker} ({ov.ref})" if ov.ref != speaker else speaker
+            if ov.subtitle:
+                lt_meta["subtitle"] = ov.subtitle
+                comment += f"\n{ov.subtitle}"
             lt_markers.append(
                 _vh.HandoffMarker(
                     name=f"Lower Third: {speaker}",
