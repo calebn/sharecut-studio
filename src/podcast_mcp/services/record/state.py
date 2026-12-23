@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal, NotRequired
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 from typing_extensions import TypedDict
 
+from podcast_mcp.config.runtime import live_media_settings
 from podcast_mcp.util.coded_error import CodedValueError
 
 RecordState = Literal["lobby", "recording", "paused", "stopped"]
@@ -17,6 +18,8 @@ PauseReason = Literal["host_reconnect"]
 
 RECORDED_ROLES: frozenset[str] = frozenset({"host", "guest"})
 DEFAULT_RECORDED_CAP = 4
+#: Through the host's media server (#6557) a room holds 10 recorded people.
+MEDIA_SERVER_RECORDED_CAP = 10
 DEFAULT_PRODUCER_CAP = 2
 HOST_PARTICIPANT_ID = "p_host"
 MAX_REPORTED_SEGMENTS = 5000
@@ -193,7 +196,7 @@ class RecordSnapshot(BaseModel):
     participants: list[ParticipantState] = Field(default_factory=list)
     caps: dict[str, int] = Field(
         default_factory=lambda: {
-            "recorded": DEFAULT_RECORDED_CAP,
+            "recorded": recorded_cap(),
             "producers": DEFAULT_PRODUCER_CAP,
         }
     )
@@ -207,6 +210,14 @@ class RecordSnapshot(BaseModel):
     #: Optional on read: an older build ignores both fields and drops them on its next write.
     pre_roll: PreRollRound | None = None
     pre_roll_enabled: bool = True
+
+
+def recorded_cap() -> int:
+    """How many recorded people a new room holds, the host included: 10 through the host's
+    media server, 4 browser to browser. A room keeps the cap it opened with."""
+    if live_media_settings().uses_media_server:
+        return MEDIA_SERVER_RECORDED_CAP
+    return DEFAULT_RECORDED_CAP
 
 
 def empty_record_snapshot(session_id: str, target: SessionTarget | None = None) -> RecordSnapshot:

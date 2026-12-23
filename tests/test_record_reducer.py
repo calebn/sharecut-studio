@@ -1271,3 +1271,29 @@ def test_a_new_host_join_still_starts_with_their_mic_on() -> None:
     snap = _join(snap, pid="p_host", role="host", name="Host", now=1, seq=2)
     host = find_participant(snap, "p_host")
     assert host is not None and host.consented is True
+
+
+def test_a_room_through_the_media_server_holds_ten_recorded(monkeypatch) -> None:
+    from podcast_mcp.config.runtime import reset_live_media_settings_for_tests
+
+    monkeypatch.setenv("PODCAST_LIVE_MEDIA_PROVIDER", "cloudflare")
+    monkeypatch.setenv("PODCAST_CLOUDFLARE_SFU_APP_ID", "app123")
+    monkeypatch.setenv("PODCAST_CLOUDFLARE_SFU_APP_SECRET", "sekret-value")
+    reset_live_media_settings_for_tests()
+    try:
+        snap = empty_record_snapshot("sess")
+        assert snap.caps == {"recorded": 10, "producers": 2}
+        snap = _join(snap, pid="p_host", role="host", name="Host", now=0)
+        for i in range(9):
+            snap = _join(snap, pid=f"p_g{i}", role="guest", name=f"G{i}", now=i + 1, seq=i + 2)
+        with pytest.raises(RoomFullError):
+            apply_record_command(
+                snap,
+                _cmd("Join", pid="p_g9", payload={"display_name": "G9"}, seq=99),
+                now_wall_ms=99,
+            )
+    finally:
+        monkeypatch.delenv("PODCAST_LIVE_MEDIA_PROVIDER")
+        reset_live_media_settings_for_tests()
+    # A room opened browser to browser keeps its four, whatever happens later.
+    assert empty_record_snapshot("sess2").caps["recorded"] == 4

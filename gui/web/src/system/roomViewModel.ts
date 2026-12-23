@@ -63,6 +63,8 @@ export type RoomViewInput = {
   alerts?: RoomAlertInput[];
   /** Whether the host can invite. Without a handler the host gets no Invite slots. */
   invite?: boolean;
+  /** How many recorded people the room holds, the host included (4, or 10 through a media server). */
+  recordedCap?: number;
   canRecord?: boolean;
   notes?: NoteItem[];
   selfId?: string;
@@ -145,7 +147,7 @@ export function roomViewerWidth(
   return landscape ? "phone-landscape" : "phone";
 }
 
-/** The host's room holds at most four recorded people, the host included. */
+/** A room browser to browser holds four recorded people, the host included. */
 const RECORDED_CAP = 4;
 
 export { isGone, isRecorded };
@@ -372,7 +374,8 @@ export function gridColumns(
   tiles: number,
 ): 1 | 2 | 3 | 4 {
   if (viewerWidth === "desktop") {
-    return tiles > 1 ? 2 : 1;
+    // A media server room holds up to 10: 3 across from 5 tiles, 4 across from 10.
+    return tiles > 9 ? 4 : tiles > 4 ? 3 : tiles > 1 ? 2 : 1;
   }
   return viewerWidth === "phone-landscape"
     ? (Math.min(4, Math.max(1, tiles)) as 1 | 2 | 3 | 4)
@@ -405,7 +408,10 @@ export function roomViewModel(input: RoomViewInput): RoomViewModel {
     props: tileProps(entry, numeral),
   }));
   if (hostInvites) {
-    const open = Math.max(0, RECORDED_CAP - tiles.length);
+    const open = Math.max(
+      0,
+      (input.recordedCap ?? RECORDED_CAP) - tiles.length,
+    );
     for (let slot = 1; slot <= open; slot += 1) {
       tiles.push({ key: `invite-${slot}`, kind: "invite" });
     }

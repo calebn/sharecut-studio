@@ -266,6 +266,23 @@ describe("roomViewModel columns", () => {
   });
 });
 
+describe("roomViewModel invite seats", () => {
+  it("offers a seat for each place the room has left", () => {
+    const invites = (recordedCap?: number) =>
+      roomViewModel(
+        base({
+          role: "host",
+          invite: true,
+          recordedCap,
+          people: [host({ you: true }), guest(JON)],
+        }),
+      ).tiles.filter((tile) => tile.kind === "invite").length;
+    expect(invites()).toBe(2);
+    expect(invites(4)).toBe(2);
+    expect(invites(10)).toBe(8);
+  });
+});
+
 describe("roomViewModel dock and rail", () => {
   it("passes the viewer's seat through and hides Comment until recording starts", () => {
     expect(roomViewModel(base({ phase: WAITING })).showComment).toBe(false);
@@ -1190,7 +1207,11 @@ describe("gridColumns", () => {
   it.each([
     ["desktop", 1, 1],
     ["desktop", 4, 2],
+    ["desktop", 5, 3],
+    ["desktop", 9, 3],
+    ["desktop", 10, 4],
     ["phone", 1, 2],
+    ["phone", 10, 2],
     ["phone", 4, 2],
     ["phone-landscape", 0, 1],
     ["phone-landscape", 3, 3],

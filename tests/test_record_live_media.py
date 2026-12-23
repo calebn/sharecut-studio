@@ -490,6 +490,13 @@ def test_bootstrap_says_how_live_media_travels(
     body = client.get(f"/api/rec/{token}/bootstrap").json()
     assert body["room"]["live_media"] == "mesh"
     assert body["room"]["recorded_cap"] == 4
+    monkeypatch.setenv("PODCAST_LIVE_MEDIA_PROVIDER", "cloudflare")
+    monkeypatch.setenv("PODCAST_CLOUDFLARE_SFU_APP_ID", "app123")
+    monkeypatch.setenv("PODCAST_CLOUDFLARE_SFU_APP_SECRET", "sekret-value")
+    live_media.reset_live_media_for_tests()
+    body = client.get(f"/api/rec/{token}/bootstrap").json()
+    assert body["room"]["live_media"] == "sfu"
+    assert body["room"]["recorded_cap"] == 10
 
 
 def test_leaving_the_room_closes_their_live_tracks(minimal_project, sample_wav, tmp_workspace):

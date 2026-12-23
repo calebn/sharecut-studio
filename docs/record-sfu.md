@@ -206,15 +206,19 @@ either way.
 
 ## Caps
 
-`RECORDED_CAP` (`services/collaboration/record_share.py`),
-`DEFAULT_RECORDED_CAP` (`services/record/state.py`), the client's
-`RECORDED_CAP` (`system/roomViewModel.ts`) and `MAX_LIVE_VIDEO_PARTICIPANTS`
-(`record/keeper/liveVideoPolicy.ts`) become 10 when a media server is
-configured and stay 4 otherwise. The client takes the cap from the room's
-bootstrap (`room` in `services/collaboration/record_share.py`) instead of its
-own constant. Producers stay at 2 and have no tiles, so the room shows at most
-10 tiles: up to 4 columns on a wide screen (`gridColumns` in
+A room keeps the cap it opened with. `recorded_cap()` (`services/record/state.py`) gives a
+new room 10 recorded people when a media server is configured and 4 otherwise
+(`MEDIA_SERVER_RECORDED_CAP`, `DEFAULT_RECORDED_CAP`); the room's snapshot carries it in
+`caps.recorded` and the bootstrap in `room.recorded_cap`. The host's room view offers an
+Invite tile for each free seat from `caps.recorded` (`recordedCap` in
+`system/roomViewModel.ts`). Producers stay at 2 and have no tiles, so the room shows at most
+10 tiles: up to 4 columns on a wide screen (3 from 5 tiles, 4 from 10; `gridColumns` in
 `system/roomViewModel.ts`), still 2 on a phone held upright.
+
+Live video still sends at most 4 cameras (`MAX_LIVE_VIDEO_PARTICIPANTS` in
+`record/keeper/liveVideoPolicy.ts`): its bandwidth plan assumes the mesh, where each camera
+goes to every other person. Through the media server each camera goes up once, so the next
+slice gives that plan a media server budget and raises it to 10.
 
 ## The 10-person test
 
