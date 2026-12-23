@@ -239,6 +239,6 @@ does not replace feedback for the project now open. A completed Paste focuses
 its lane only if the originating project is still current when the scheduled
 focus runs.
 
-**Playback:** prefer **proxy media** (short MP3 listen chunks, often via CDN) so ordinary listen does not pull long host WAVs through the tunnel. Fallback to WAV when proxies are unavailable.
+**Playback:** prefer **proxy media** (short MP3 listen chunks, often via CDN) so ordinary listen does not pull long host WAVs through the tunnel. A link pinned to a version plays that version's MP3, or its WAV when it has none.
 
 **AI assistants (`mcp`):** Hosts use **Copy assistant link** (MCP URL) from Invite (or Deliver → Share for review) after creating the link with **Allow AI assistants**. The assistant connects through an MCP client such as Claude or ChatGPT — not a guest Settings pane. Same role as the human on that share. Listen-first Suggested is HTTP (`guest_pending_preview` / `GET …/daw/pending-preview`), not host speakers.
