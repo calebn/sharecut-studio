@@ -83,11 +83,11 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
+      const url = input as string;
       calls.push({
         url,
         method: init?.method ?? "GET",
-        body: String(init?.body ?? ""),
+        body: (init?.body as string | undefined) ?? "",
       });
       if (url.startsWith("/api/project/storage?")) return json(panel);
       if (url === "/api/storage/buckets") return saveReply();

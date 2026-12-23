@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchProjectStorage, type StoragePanelResponse } from "../api";
 import { isAbortError } from "../utils/apiError";
-import { followStorageRun, useStorageRuns, watchStorage } from "./storageRuns";
+import {
+  followStorageRun,
+  storageRunsState,
+  subscribeStorageRuns,
+  useStorageRuns,
+  watchStorage,
+} from "./storageRuns";
 
 type Loaded = {
   projectPath: string;
@@ -16,7 +22,7 @@ type Loaded = {
  */
 export function useStoragePanel(enabled: boolean, projectPath: string) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const { runs, outcomes, finished } = useStorageRuns();
+  const { runs, outcomes } = useStorageRuns();
   const controller = useRef<AbortController | null>(null);
 
   const reload = useCallback(async (): Promise<void> => {
@@ -52,10 +58,16 @@ export function useStoragePanel(enabled: boolean, projectPath: string) {
   }, [enabled, projectPath]);
 
   useEffect(() => {
-    // A job that ended (`finished` moved) changed what there is to read.
-    void finished;
     void reload();
-  }, [reload, finished]);
+    // A job that ended changed what there is to read.
+    let seen = storageRunsState().finished;
+    return subscribeStorageRuns(() => {
+      const { finished } = storageRunsState();
+      if (finished === seen) return;
+      seen = finished;
+      void reload();
+    });
+  }, [reload]);
 
   const current = loaded?.projectPath === projectPath ? loaded : null;
   return {
