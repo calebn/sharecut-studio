@@ -156,6 +156,50 @@ def test_adopt_asks_for_a_hand_rename_when_the_rename_fails(tmp_path, monkeypatc
     assert _names(tmp_path) == [RETIRED_PROJECT_FILENAME]
 
 
+def _sharing_violation(winerror: int) -> PermissionError:
+    err = PermissionError(13, "sharing violation")
+    err.winerror = winerror  # type: ignore[attr-defined]
+    return err
+
+
+def test_adopt_retries_a_brief_windows_sharing_violation(tmp_path, monkeypatch):
+    from podcast_mcp.util.host_platform import WINDOWS, using
+
+    (tmp_path / RETIRED_PROJECT_FILENAME).write_bytes(b"{}")
+    real_rename = os.rename
+    attempts = []
+
+    def held_open_twice(src, dst):
+        attempts.append(dst)
+        if len(attempts) <= 2:
+            raise _sharing_violation(32 if len(attempts) == 1 else 33)
+        real_rename(src, dst)
+
+    monkeypatch.setattr("podcast_mcp.util.atomic_file.time.sleep", lambda _s: None)
+    monkeypatch.setattr("podcast_mcp.project.io.os.rename", held_open_twice)
+    with using(WINDOWS, real_syscalls=False):
+        adopted = adopt_retired_entry_file(tmp_path)
+    assert len(attempts) == 3
+    assert adopted == (tmp_path / "episode.sharecut").resolve()
+    assert _names(tmp_path) == ["episode.sharecut"]
+
+
+def test_adopt_asks_for_a_hand_rename_when_windows_keeps_the_file_held(tmp_path, monkeypatch):
+    from podcast_mcp.util.host_platform import WINDOWS, using
+
+    (tmp_path / RETIRED_PROJECT_FILENAME).write_bytes(b"{}")
+
+    def always_held(src, dst):
+        raise _sharing_violation(32)
+
+    monkeypatch.setattr("podcast_mcp.util.atomic_file._REPLACE_RETRY_TIMEOUT_SEC", 0.0)
+    monkeypatch.setattr("podcast_mcp.project.io.os.rename", always_held)
+    with using(WINDOWS, real_syscalls=False), pytest.raises(ValueError) as raised:
+        adopt_retired_entry_file(tmp_path)
+    assert raised.value.code == "project_old_filename"
+    assert _names(tmp_path) == [RETIRED_PROJECT_FILENAME]
+
+
 @pytest.mark.parametrize("lost", [FileNotFoundError, FileExistsError])
 def test_adopt_treats_losing_the_rename_race_as_success(tmp_path, monkeypatch, lost):
     (tmp_path / RETIRED_PROJECT_FILENAME).write_bytes(b"{}")

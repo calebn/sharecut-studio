@@ -9,6 +9,7 @@ from pathlib import Path
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, EpisodeProject, project_not_found
 from podcast_mcp.models.history import ProjectHistory
 from podcast_mcp.project.store import ProjectStore, TranscriptVocabularyState
+from podcast_mcp.util.atomic_file import retry_windows_sharing
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
 from podcast_mcp.util.workspace_admission import WorkspaceRef, copying, operation
@@ -44,8 +45,9 @@ def adopt_retired_entry_file(location: Path | str, *, require_utf8: bool = False
     *location* is the workspace folder or either entry path. The bytes are untouched.
     When ``episode.sharecut`` already exists it wins and the retired file is left alone,
     with a warning when the retired file is newer (an older build saved after the rename).
-    Losing a race to another process doing the same rename counts as success. A failed
-    rename raises ``project_old_filename``. With ``require_utf8``, validate the target
+    Losing a race to another process doing the same rename counts as success. A brief
+    Windows sharing violation is retried for up to 2 s; a failed rename raises
+    ``project_old_filename``. With ``require_utf8``, validate the target
     before renaming.
     """
     entry = resolve_project_path(location)
@@ -63,7 +65,8 @@ def adopt_retired_entry_file(location: Path | str, *, require_utf8: bool = False
         if require_utf8:
             ensure_utf8_path(entry)
         try:
-            os.rename(retired, entry)
+            # rename, not replace: a file another process put there first is never overwritten.
+            retry_windows_sharing(lambda: os.rename(retired, entry))
         except OSError as exc:
             if entry.exists():
                 return entry
