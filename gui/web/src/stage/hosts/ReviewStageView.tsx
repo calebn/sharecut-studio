@@ -10,7 +10,7 @@ export type ReviewStageViewProps = {
   failure?: LoadFailure | null;
   /** Optional episode-level live approval bar shown above the Queue. */
   approvalBar?: ReactNode;
-  /** Optional `PODCAST_VIDEO`-gated guest review-with-picture surface. */
+  /** Optional `PODCAST_VIDEO`-gated picture of the show, the guest's or the host's. */
   picture?: ReactNode;
   /** The Queue panel. */
   panel: ReactNode;

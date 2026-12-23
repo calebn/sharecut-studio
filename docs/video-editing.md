@@ -967,6 +967,12 @@ picture back by the delay the browser tells (`baseLatency` plus `outputLatency`)
 the start of play and at a seek, and never steps back to before them.
 At faster speeds the picture runs at the speed of the sound, and in reverse it steps.
 
+**Hear before** and **Hear after** of a suggested edit move the picture too, wherever it shows
+(#6044). The server says with the file where each part of it sits in the show
+(`audio/previewPicture.ts`), so the after side skips what the edit takes out and stands still for
+the pause it puts there. When the file ends, the picture goes back to the playhead. A pickup's
+before and after leave it at the playhead.
+
 Some browsers don't tell the delay, or tell it wrong. **Lip sync** under the monitor, and in the phone's video controls, moves
 the picture by up to 500 ms either way, and **Check** beeps and flashes once a second to
 judge it by. The figure is kept in this browser for each output it can name, so headphones
@@ -1027,6 +1033,10 @@ Program tab), which switch like 1 to 9, W and G and scroll sideways when they do
 show and hide it, and this browser remembers. It sits in the Script's column, so showing it brings
 a hidden Script back. It takes at most 40% of the window's height. A narrow window, a narrow
 tablet and a phone show none and leave out the chip, and while the Video studio is open only the studio's monitor plays.
+
+On a computer or tablet the host's Review shows the same picture above the Queue
+(`panels/HostReviewPicture.tsx`, #6044; both draw `panels/ShowPicture.tsx`), without the camera
+buttons. **Hide picture** and **Show picture** there are Review's own, and this browser remembers.
 
 ## Chunked FFmpeg render engine
 

@@ -14,6 +14,7 @@ import { useLiveApproval } from "../../hooks/useLiveApproval";
 import { useShortViewport } from "../../hooks/useShortViewport";
 import { useViewportClass } from "../../hooks/useViewportClass";
 import { GuestReviewPicture } from "../../panels/GuestReviewPicture";
+import { HostReviewPicture } from "../../panels/HostReviewPicture";
 import { ReviewStage } from "../../review/ReviewStage";
 import { reviewCompletenessOf } from "../../review/reviewCompleteness";
 import { isGuestSession, isShareProjectKey } from "../../shareMode";
@@ -214,7 +215,9 @@ function ReviewHostAdapter({
       deviceClass={shell === "phone" || handheld ? "phone" : "desktop"}
       onAttachFrame={onAttachPictureFrame ?? queue.onAttachPictureFrame}
     />
-  ) : undefined;
+  ) : shell === "phone" || handheld ? undefined : (
+    <HostReviewPicture />
+  );
 
   return (
     <ReviewStageView
