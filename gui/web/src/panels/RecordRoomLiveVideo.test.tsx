@@ -16,6 +16,7 @@ import {
   resetLiveVideoBridge,
 } from "../record/monitor/liveVideoBridge";
 import { expectNoA11yViolations } from "../test/a11y";
+import { createFakeSyncOpfs } from "../test/fakeSyncOpfs";
 import { fmp4Fragment, fmp4Init } from "../test/fmp4Boxes";
 import { RecordRoomLiveVideo } from "./RecordRoomLiveVideo";
 
@@ -1118,6 +1119,86 @@ describe("RecordRoomLiveVideo", () => {
     rerender(view("stopped", null));
     rerender(view("stopped", "p_g1"));
     expect(signals[0]?.aborted).toBe(false);
+    unmount();
+  });
+
+  it.each([
+    [true, 1],
+    [undefined, 0],
+  ])("keeps segment records only when asked (%s)", async (keep, records) => {
+    const user = userEvent.setup();
+    const { stream } = makeFakeStream();
+    const fs = createFakeSyncOpfs({ writable: true });
+    const captureFactories: BrowserVideoCaptureFactories = {
+      createMediaRecorder: () => {
+        const rec = {
+          state: "inactive",
+          ondataavailable: null as
+            | ((ev: MediaRecorderEventLike) => void)
+            | null,
+          onerror: null,
+          onstop: null as (() => void) | null,
+          start() {
+            rec.state = "recording";
+          },
+          stop() {
+            rec.state = "inactive";
+            rec.ondataavailable?.({ data: blobOf(recordingBytes) });
+            rec.onstop?.();
+          },
+        };
+        return rec;
+      },
+      isMediaRecorderTypeSupported: (mime) => mime === "video/mp4",
+    };
+    const cameraNavigator = {
+      mediaDevices: {
+        getUserMedia: vi.fn(async () => stream),
+        enumerateDevices: vi.fn(async () => []),
+      },
+    };
+    const preflightAdapter = makePreflightAdapter({
+      probeWorkerMediaStreamTrackProcessor: async () => false,
+    });
+    const sealed = vi.fn(async () => undefined);
+    const view = (state: RecordSnapshot["state"]) => (
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot({ state })}
+        localParticipantId="p_g1"
+        videoEnabled={true}
+        cameraNavigator={cameraNavigator}
+        preflightAdapter={preflightAdapter}
+        captureFactories={captureFactories}
+        opfsRoot={fs.root}
+        keepSegmentRecords={keep}
+        uploadSegment={sealed}
+      />
+    );
+    const { rerender, unmount } = render(view("recording"));
+    await user.click(
+      await screen.findByRole("button", { name: "Enable camera" }),
+    );
+    await waitFor(() => expect(getLocalLiveVideo()?.track).toBeDefined());
+    rerender(view("stopped"));
+    await waitFor(() => expect(sealed).toHaveBeenCalled());
+
+    const file = "Sharecut Recordings/room-preflight-1/0/p_g1/video-0";
+    expect(fs.bytes(`${file}.mp4`)?.length).toBe(recordingBytes.length);
+    await waitFor(() => {
+      const names = [...fs.files().keys()].filter((n) => n.endsWith(".json"));
+      expect(names).toEqual(records ? [`${file}.json`] : []);
+    });
+    if (records) {
+      await waitFor(() =>
+        expect(
+          JSON.parse(new TextDecoder().decode(fs.bytes(`${file}.json`)!)),
+        ).toMatchObject({
+          state: "sealed",
+          bytes: recordingBytes.length,
+          durationSec: 2,
+        }),
+      );
+    }
     unmount();
   });
 

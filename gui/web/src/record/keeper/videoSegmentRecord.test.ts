@@ -31,7 +31,7 @@ describe("createSegmentRecorder", () => {
     const recorder = createSegmentRecorder(fs.root);
     const extra = { ...identity, token: "secret" } as SegmentIdentity;
 
-    recorder.opened(extra);
+    void recorder.opened(extra);
     const writes = [
       recorder.sealed(extra, { ...facts, url: "u" } as SegmentFacts),
       recorder.sent(extra, facts),
@@ -58,14 +58,14 @@ describe("createSegmentRecorder", () => {
     const fs = createFakeSyncOpfs({ writable: true });
     fs.inject({ path: "video-3.json", op: "writable.close", survive: true });
     const recorder = createSegmentRecorder(fs.root);
-    recorder.opened(identity);
+    void recorder.opened(identity);
     await recorder.sealed(identity, facts);
     expect(read(fs)).toEqual(sealed);
 
     const noDir = createSegmentRecorder(
       Promise.reject(new Error("no directory")),
     );
-    noDir.opened(identity);
+    void noDir.opened(identity);
     await expect(noDir.sealed(identity, facts)).resolves.toBeUndefined();
   });
 });
