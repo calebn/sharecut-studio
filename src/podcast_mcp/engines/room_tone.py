@@ -46,6 +46,7 @@ import math
 import os
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
@@ -431,6 +432,7 @@ def pause_workspace_room_tone(workspace: Path, *, owner: int = 0) -> None:
     """Suspend new room-tone pool scheduling and disk writes for ``workspace``."""
     root = _norm_workspace(workspace)
     with _POOLS_LOCK:
+        _forget_pause_owners()
         _PAUSED_WORKSPACES.setdefault(root, set()).add(owner)
 
 
@@ -438,29 +440,40 @@ def resume_workspace_room_tone(workspace: Path, *, owner: int = 0) -> None:
     """Re-enable room-tone pool scheduling for ``workspace`` once no owners pause it."""
     root = _norm_workspace(workspace)
     with _POOLS_LOCK:
-        owners = _PAUSED_WORKSPACES.get(root)
-        if owners is not None:
-            owners.discard(owner)
-            if not owners:
-                _PAUSED_WORKSPACES.pop(root, None)
+        _drop_pause(root, owner)
         _POOLS_DONE.notify_all()
+
+
+def _drop_pause(root: Path, owner: int) -> None:
+    owners = _PAUSED_WORKSPACES.get(root, set())
+    owners.discard(owner)
+    if not owners:
+        _PAUSED_WORKSPACES.pop(root, None)
+
+
+def _forget_pause_owners() -> None:
+    """Drop the pauses of the owners noted in ``_GONE_OWNERS``; the caller holds the lock."""
+    while _GONE_OWNERS:
+        gone = _GONE_OWNERS.popleft()
+        for root in list(_PAUSED_WORKSPACES):
+            _drop_pause(root, gone)
 
 
 def clear_room_tone_pause_owner(owner: int) -> None:
-    """Drop every room-tone pause registered by ``owner`` (test/coordinator cleanup)."""
-    with _POOLS_LOCK:
-        for root in list(_PAUSED_WORKSPACES):
-            owners = _PAUSED_WORKSPACES[root]
-            owners.discard(owner)
-            if not owners:
-                _PAUSED_WORKSPACES.pop(root, None)
-        _POOLS_DONE.notify_all()
+    # A coordinator can be collected while this thread holds the lock, so ``owner`` is noted first.
+    _GONE_OWNERS.append(owner)
+    if _POOLS_LOCK.acquire(blocking=False):
+        try:
+            _forget_pause_owners()
+        finally:
+            _POOLS_LOCK.release()
 
 
 def is_workspace_room_tone_paused(workspace: Path) -> bool:
     """True while background room-tone scheduling is paused for ``workspace``."""
     root = _norm_workspace(workspace)
     with _POOLS_LOCK:
+        _forget_pause_owners()
         return bool(_PAUSED_WORKSPACES.get(root))
 
 
@@ -630,6 +643,7 @@ def _record_room_tone_pool(project: EpisodeProject, track_id: str) -> tuple[Samp
 _PENDING_POOLS: set[PoolKey] = set()
 _POOLS_DONE = threading.Condition(_POOLS_LOCK)
 _PAUSED_WORKSPACES: dict[Path, set[int]] = {}
+_GONE_OWNERS: deque[int] = deque()
 _WORKSPACE_WORKERS: dict[Path, set[threading.Thread]] = {}
 _DRAIN_CANCEL_STEP_SEC = 0.05
 
@@ -842,6 +856,7 @@ def _queue_room_tone_pools(
         with lease_worker(workspace, run) as worker:
             thread = threading.Thread(target=worker, name=f"room-tone-pool-{name}", daemon=True)
             with _POOLS_LOCK:
+                _forget_pause_owners()
                 if ws_key in _PAUSED_WORKSPACES:
                     raise _RoomTonePausedError
                 workers = _WORKSPACE_WORKERS.setdefault(ws_key, set())

@@ -433,6 +433,24 @@ def test_quiesce_watcher_timeout_does_not_leak_pin_when_tick_finishes(
 # ---------------------------------------------------------------------------
 
 
+def test_a_coordinator_collected_while_the_pools_lock_is_held_drops_its_pauses(
+    tmp_path: Path,
+) -> None:
+    coordinator = WorkspaceQuiescenceCoordinator()
+    room_tone.pause_workspace_room_tone(tmp_path, owner=id(coordinator))
+    room_tone.pause_workspace_room_tone(tmp_path / "kept", owner=-1)
+    finalizer = coordinator._finalizer
+    with room_tone._POOLS_LOCK:
+        # As a collection inside the lock does; it used to wait on this very thread.
+        finalizer()
+    try:
+        assert not room_tone.is_workspace_room_tone_paused(tmp_path)
+        assert room_tone.is_workspace_room_tone_paused(tmp_path / "kept")
+    finally:
+        room_tone.clear_room_tone_pause_owner(-1)
+    assert not room_tone.is_workspace_room_tone_paused(tmp_path / "kept")
+
+
 def test_quiesce_drains_and_times_out_room_tone_background_worker(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
