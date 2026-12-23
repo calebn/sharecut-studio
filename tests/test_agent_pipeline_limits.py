@@ -2,19 +2,31 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from mcp.client import Client
 from mcp.types import Implementation
 
+from podcast_mcp.engines import transcribe
+from podcast_mcp.engines.models import registry
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import gui as gui_tools
-from podcast_mcp.models import load_project, save_project
+from podcast_mcp.models import (
+    MediaAsset,
+    Track,
+    TrackRole,
+    Transcript,
+    TranscriptWord,
+    load_project,
+    save_project,
+)
 from podcast_mcp.models.actor import without_actor
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services import jobs as jobs_module
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import transcript as transcript_service
 from podcast_mcp.services.pipeline import config_store
 
 pytestmark = pytest.mark.refine_gate
@@ -220,3 +232,115 @@ async def test_loopback_and_the_hosts_own_launch_still_work(
         await _ok(project, "open_gui_tool", host=host)
     gui_tools.open_gui_tool(str(project), host="0.0.0.0")
     assert launched == ["127.0.0.1", "localhost", "0.0.0.0"]
+
+
+@pytest.fixture
+def edited(project: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    def heard(*_args: Any, **_kwargs: Any) -> tuple[Any, Any]:
+        word = SimpleNamespace(word="MACHINE", start=0.1, end=0.4, probability=0.9)
+        segment = SimpleNamespace(words=[word], start=0.0, end=0.5)
+        return iter([segment]), SimpleNamespace(language="en", duration=0.5)
+
+    for module in (registry, transcript_service):
+        monkeypatch.setattr(module, "require_model", lambda *a, **k: None)
+    monkeypatch.setattr(
+        transcribe.TranscriptionEngine,
+        "_get_model",
+        lambda _self: SimpleNamespace(transcribe=heard),
+    )
+    (project.parent / "raw" / "guest.wav").write_bytes(sample_wav.read_bytes())
+    loaded = load_project(project)
+    loaded.tracks = [
+        Track(
+            id=name,
+            label=name.title(),
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path=f"raw/{name}.wav", duration_sec=1.0),
+        )
+        for name in ("host", "guest")
+    ]
+    loaded.transcripts = [
+        Transcript(
+            track_id=name,
+            words=[TranscriptWord(text=name.upper(), start=0.1, end=0.4)],
+            user_edited=name == "host",
+        )
+        for name in ("host", "guest")
+    ]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(loaded)
+    return project
+
+
+def _words(path: Path) -> dict[str, str]:
+    return {t.track_id: t.words[0].text for t in load_project(path).transcripts}
+
+
+_KEPT = {"host": "HOST", "guest": "GUEST"}
+_ASR = {"only_step": "transcribe_tracks"}
+_CONFIRM = {"transcribe": {"overwrite": True, "overwrite_edited": True}}
+_REPLACING: list[tuple[str, dict[str, Any]]] = [
+    ("pipeline_run", {**_ASR, "config": _CONFIRM}),
+    ("pipeline_run", {**_ASR, "unattended": False, "force_transcribe": True}),
+    ("pipeline_run", {**_ASR, "unattended": False, "config": {"transcribe": {"overwrite": True}}}),
+    ("pipeline_set_config_tool", {"config": _CONFIRM}),
+    ("transcribe_track", {}),
+    ("transcribe_track", {"track_id": "host"}),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("tool", "arguments"), _REPLACING)
+async def test_an_agent_cannot_replace_a_hand_edited_transcript(
+    edited: Path, tool: str, arguments: dict[str, Any]
+) -> None:
+    config_store().put(edited, unattended=False)
+    before = config_store().get(edited).config["transcribe"]
+    text = await _refused(edited, tool, **arguments)
+    assert "host" in text
+    assert _words(edited) == _KEPT
+    assert config_store().get(edited).config["transcribe"] == before
+
+
+@pytest.mark.asyncio
+async def test_an_agent_cannot_use_a_confirmation_already_in_the_working_set(edited: Path) -> None:
+    config_store().put(edited, config=_CONFIRM, unattended=False)
+    await _refused(edited, "pipeline_run", **_ASR)
+    assert _words(edited) == _KEPT
+
+
+@pytest.mark.asyncio
+async def test_an_agent_run_cannot_replace_an_edit_whose_audio_changed(edited: Path) -> None:
+    loaded = load_project(edited)
+    loaded.transcripts[0].audio_sha256 = "0" * 64
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(loaded)
+    await _refused(edited, "pipeline_run", unattended=False, **_ASR)
+    assert _words(edited) == _KEPT
+
+
+@pytest.mark.unscoped_ok
+@pytest.mark.asyncio
+async def test_an_agent_may_still_transcribe_what_nobody_edited(edited: Path) -> None:
+    await _ok(edited, "pipeline_run", **_ASR)
+    assert _words(edited) == _KEPT
+    await _ok(edited, "transcribe_track", track_id="guest")
+    assert _words(edited) == {"host": "HOST", "guest": "MACHINE"}
+
+
+@pytest.mark.unscoped_ok
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("tool", "arguments"), _REPLACING)
+async def test_with_agent_review_off_an_agent_replaces_as_before(
+    edited: Path, tool: str, arguments: dict[str, Any]
+) -> None:
+    _review(edited, "off")
+    await _ok(edited, tool, **arguments)
+    if tool != "pipeline_set_config_tool":
+        assert _words(edited)["host"] == "MACHINE"
+
+
+@pytest.mark.unscoped_ok
+def test_the_hosts_own_transcribe_still_replaces_edits(edited: Path) -> None:
+    mcp_server.transcribe_track(str(edited), "host")
+    assert _words(edited)["host"] == "MACHINE"

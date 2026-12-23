@@ -335,8 +335,9 @@ and decode options (`TranscriptionEngine.read_asr_cache`, the same lookup `trans
 uses), then aligns them and replaces the stored transcript, going through the alignment
 cache above like any other alignment. Reused transcripts with no ASR cache for the current
 inputs are skipped and reported; only Re-transcribe can rebuild them. Hand-edited transcripts
-are re-timed only with the same `overwrite_edited` confirmation Re-transcribe uses; CLI and
-MCP never send that confirmation, so they always skip edited transcripts and report them.
+are re-timed only with the same `overwrite_edited` confirmation Re-transcribe uses; CLI
+`--retime-words` and MCP `retime_words` never send that confirmation, so they skip edited
+transcripts and report them.
 The run fails before changing any transcript when the word aligner cannot load. A track
 whose alignment fails is listed under `forced_alignment.retime.failed` in
 `transcript_timing.json`, not under `retimed`.
@@ -524,7 +525,9 @@ different take.
 CLI `podcast transcribe` and MCP `transcribe_track` are the explicit re-transcribe
 path: they run ASR even when a transcript exists (the ASR disk cache still counts),
 replace only the transcripts they produce, keeping other tracks and extra-source
-transcripts, and log a warning when they replace a `user_edited` one.
+transcripts, and log a warning when they replace a `user_edited` one. While the host's
+`agent_review` is `required`, an assistant's `transcribe_track` or `pipeline_run` that would
+replace one is refused (`actor_not_permitted`; [decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)).
 
 Set context before transcribe when possible:
 

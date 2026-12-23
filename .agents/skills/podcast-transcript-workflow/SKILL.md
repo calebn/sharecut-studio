@@ -40,6 +40,10 @@ Do **not** run focus, tighten, or narrative cuts until refine status is **done**
 - **Does not:** Fix ASR text on audible words — use precorrect + refine.
 - **Audio follow-up:** After transcript is clean, **podcast-mute-bleed** gates stems from non-suppressed intervals.
 
+While the host reviews agent edits (`agent_review` `required`, the default), an agent cannot
+replace a hand-edited transcript through `transcribe_track` or `pipeline_run`
+(`actor_not_permitted`); only the host confirms that, with Studio Re-transcribe.
+
 Pipeline, CLI `podcast transcribe`, and MCP `transcribe_track` use the same
 `transcribe.language` setting, `en` by default. Set it to YAML `null` in pipeline
 configuration for auto-detection. Language remains part of the ASR cache key. An explicit language that differs from the one a transcript was made in (`asr_language`; an older transcript counts as its `language`, `en` by default) re-transcribes it on the next run; auto never does, and an edited transcript is kept until replacing it is confirmed. Quote `"no"` (Norwegian) in YAML, since unquoted `no` reads as false, which means auto.

@@ -46,7 +46,7 @@ Pause proposal preparation uses current complete word images and original placem
 Ordinary source cuts prove the original request before optimization and the final window in both clocks. All origin placements must belong to the operation's canonical lanes: a parked MUSIC placement holds as `operation_scope`; geometric validity does not waive fresh speech checks. The returned cut is the actual compatible ordinary survivor after coalescing. Saved unchanged-batch assurances require complete history and editable/render recovery; an uncertified failure retains the original error and needs authoritative reload. Suggested checks its own preview copy.
 
 1. Ensure project path and dialogue tracks exist.
-2. `transcribe_track` if transcripts are empty (it runs ASR even over existing transcripts, reusing the ASR disk cache when the audio and prompt are unchanged, and replaces edited transcripts with a warning; prefer the pipeline's reuse otherwise).
+2. `transcribe_track` if transcripts are empty (it runs ASR even over existing transcripts, reusing the ASR disk cache when the audio and prompt are unchanged, and replaces edited transcripts with a warning, except that an agent is refused while the host reviews agent edits; prefer the pipeline's reuse otherwise).
 3. If transcripts are raw ASR, run **podcast-transcript-workflow** through the
    refine gate before searching for cuts (reconcile → precorrect → refine →
    `transcript_refine_done_tool`). Focus/tighten/NL tools raise while refine is pending.

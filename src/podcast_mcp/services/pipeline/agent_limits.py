@@ -6,10 +6,13 @@ import copy
 from collections.abc import Mapping
 from typing import Any
 
+from podcast_mcp.edits.transcript_reuse import TranscriptOverwriteRefused, plan_transcription
+from podcast_mcp.engines.asr_options import AsrOptions
+from podcast_mcp.engines.transcribe import dialogue_transcribe_jobs, track_transcribe_job
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import HostAgent, peek_actor
 from podcast_mcp.pipeline.meta import set_by_path
-from podcast_mcp.pipeline.runner import select_pipeline_steps
+from podcast_mcp.pipeline.runner import TRANSCRIBE_STEP, select_pipeline_steps
 from podcast_mcp.services.document_sync import actor_class
 from podcast_mcp.services.pipeline.config import (
     default_enabled_steps,
@@ -27,6 +30,7 @@ _HOST_SETTING_PATHS = (
 )
 _GATE_STEPS = frozenset({"require_align_accept", "require_transcript_refine"})
 _DEBLEED_STEP = "debleed_tracks"
+_OVERWRITE_EDITED_PATH = "transcribe.overwrite_edited"
 
 
 def agent_is_held(project: EpisodeProject) -> bool:
@@ -63,6 +67,11 @@ def held_agent_config(
     Refuses an override that would change one of them; repeating the current value is fine.
     """
     merged = dict(merge_pipeline_config(overrides))
+    given, value = _given(overrides, _OVERWRITE_EDITED_PATH)
+    if given and value and value != get_by_path(current, _OVERWRITE_EDITED_PATH):
+        raise _refuse(
+            f"{_OVERWRITE_EDITED_PATH} is the host's to set: it replaces hand-edited transcripts"
+        )
     for path in _HOST_SETTING_PATHS:
         kept = get_by_path(current, path)
         given, value = _given(overrides, path)
@@ -117,9 +126,55 @@ def refuse_held_agent_debleed(
     )
 
 
-def require_review_gates(config: Mapping[str, Any]) -> Mapping[str, Any]:
-    """A copy of one run's ``config`` in which neither review gate can be waived or off."""
+def held_agent_run_config(config: Mapping[str, Any]) -> Mapping[str, Any]:
+    """A copy of one run's ``config`` with both review gates required and no confirmation
+    to replace hand-edited transcripts."""
     out = copy.deepcopy(dict(config))
     for path in _GATE_MODE_PATHS:
         set_by_path(out, path, "require")
+    set_by_path(out, _OVERWRITE_EDITED_PATH, False)
     return out
+
+
+def refuse_held_agent_transcript_overwrite(
+    project: EpisodeProject,
+    config: Mapping[str, Any],
+    from_step: str | None,
+    only_step: str | None,
+    skip_steps: list[str] | None,
+) -> None:
+    """Refuse a run whose ``config`` would replace a hand-edited transcript."""
+    selected = select_pipeline_steps(from_step, only_step, set(skip_steps or ()))
+    if all(name != TRANSCRIBE_STEP for name, _ in selected) or not any(
+        t.user_edited for t in project.transcripts
+    ):
+        return
+    try:
+        plan_transcription(
+            project,
+            dialogue_transcribe_jobs(project),
+            overwrite=bool(config.get("transcribe", {}).get("overwrite")),
+            unattended=True,
+            language=AsrOptions.from_defaults(dict(config)).language,
+        )
+    except TranscriptOverwriteRefused as exc:
+        skip = sorted({*(skip_steps or ()), TRANSCRIBE_STEP})
+        raise _refuse(
+            "this run would replace hand-edited transcripts, which only the host can confirm "
+            f"(Studio Re-transcribe). Run the other steps with skip_steps={skip}"
+        ) from exc
+
+
+def refuse_held_agent_retranscribe(project: EpisodeProject, track_id: str | None) -> None:
+    """Refuse an assistant's direct transcribe of a hand-edited transcript."""
+    if not agent_is_held(project):
+        return
+    jobs = (
+        [track_transcribe_job(project, track_id)] if track_id else dialogue_transcribe_jobs(project)
+    )
+    edited = {t.key for t in project.transcripts if t.user_edited}
+    if labels := [job.label for job in jobs if job.key in edited]:
+        raise _refuse(
+            f"this would replace the hand-edited transcripts of {', '.join(labels)}, which only "
+            "the host can confirm (Studio Re-transcribe); transcribe_track the other tracks"
+        )

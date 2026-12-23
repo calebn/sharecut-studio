@@ -1209,6 +1209,7 @@ enforced-by:
 - tests/test_agent_pipeline_limits.py::test_an_agent_cannot_change_what_the_gates_and_speaker_count_read
 - tests/test_agent_pipeline_limits.py::test_an_agent_run_that_would_debleed_is_refused
 - tests/test_agent_pipeline_limits.py::test_an_agent_cannot_open_studio_off_loopback
+- tests/test_agent_pipeline_limits.py::test_an_agent_cannot_replace_a_hand_edited_transcript
 -->
 
 By default (`agent_review` is `required`) a host MCP agent's document commands never change
@@ -1261,6 +1262,13 @@ mode say, without changing the working set. Refused (`actor_not_permitted`): `un
 `analysis.speaker_id`'s speaker count or its source, and a run that would include
 `debleed_tracks` (`debleed_tracks_tool` waits for the host). A config an agent does send keeps the
 host's current values of those keys. At `off` both tools behave as for the host.
+
+At `required` an agent also cannot replace a hand-edited transcript. Refused
+(`actor_not_permitted`): setting `transcribe.overwrite_edited` through either pipeline tool, a
+`pipeline_run` whose transcribe step would replace an edited transcript (`force_transcribe`,
+`transcribe.overwrite` or changed audio), and a `transcribe_track` that names or includes one.
+An agent's run never carries an `overwrite_edited` already staged in the working set. Transcripts
+nobody edited are transcribed as before, and at `off` all three tools behave as for the host.
 
 `precorrect_transcript_tool` is held for an agent by default (not at `agent_review: off`) and only with `dry_run=false`: it submits the
 `PrecorrectTranscript` command. The default dry run writes
