@@ -649,8 +649,7 @@ export class RecordMesh {
       ) {
         return;
       }
-      if (alreadyNegotiated && !attachedNew && !video.videoOfferOwed(slot))
-        return;
+      if (alreadyNegotiated && !attachedNew && !video.offerOwed(slot)) return;
       if (shouldRefreshIceServers(this.iceExpiresAtMs, this.now())) {
         await this.maybeRefreshIceServers();
         if (this.closed || slot.dead || slot.pc.signalingState !== "stable") {
@@ -705,8 +704,7 @@ export class RecordMesh {
         video.noteVideoAnswered(slot);
         await this.ensureSenders(slot);
       }
-      if (video.videoOfferOwed(slot))
-        void this.attachAndMaybeOffer(msg.from, slot);
+      if (video.offerOwed(slot)) void this.attachAndMaybeOffer(msg.from, slot);
       if (!this.closed && !slot.dead) {
         this.bindIceTransports(slot);
         if (this.isIceConnected(slot)) {

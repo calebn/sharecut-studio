@@ -305,3 +305,15 @@ export function audioSender(slot: VideoSlot): RTCRtpSender | undefined {
     return kind === undefined || kind === "audio";
   });
 }
+
+function micSendOwed(slot: VideoSlot): boolean {
+  const sender = audioSender(slot);
+  const transceiver = sender ? transceiverOf(slot, sender) : undefined;
+  if (transceiver?.direction !== "sendrecv") return false;
+  const current = transceiver.currentDirection;
+  return current === "recvonly" || current === "inactive";
+}
+
+export function offerOwed(slot: VideoSlot): boolean {
+  return videoOfferOwed(slot) || micSendOwed(slot);
+}
