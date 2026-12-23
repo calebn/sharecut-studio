@@ -342,6 +342,8 @@ class Job:
     download: dict[str, Any] | None = None
     failure: dict[str, Any] | None = None
     error_code: str | None = None
+    # A coded failure's whole message, written for the host; ``error`` is cut for the GUI.
+    error_detail: str | None = None
     error_model: dict[str, Any] | None = None
     failed_components: list[str] = field(default_factory=list)
     steps: list[StepTiming] = field(default_factory=list)
@@ -363,6 +365,12 @@ class Job:
     _retry_successor_id: str | None = field(default=None, repr=False)
     _retry_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def record_coded_failure(self, exc: BaseException) -> None:
+        """Keep a failure's code and, for a coded one, its whole message (written for the host)."""
+        coded = exc if isinstance(exc, CodedError) else None
+        self.error_code = coded.code if coded is not None else None
+        self.error_detail = str(coded) if coded is not None else None
 
     @classmethod
     def bootstrap(
