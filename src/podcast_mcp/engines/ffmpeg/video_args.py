@@ -256,7 +256,7 @@ def build_clip_picture_args(
     """
     w = _int(width, "width", minimum=2)
     h = _int(height, "height", minimum=2)
-    seek, frame = _shown_frame(_flt(at_sec, "at_sec"), length_sec)
+    seek, frame = _shown_frame(_flt(at_sec, "at_sec") + _FRAME_SNAP_SEC, length_sec)
     source = ("-noaccurate_seek", *seek.input_args(), "-i", validate_cli_path(clip_path, "clip"))
     return _png_args(source, frame + _overlay_fit(crop, w, h), output_path, ffmpeg_bin)
 
