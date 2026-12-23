@@ -1319,6 +1319,7 @@ describe("advisory recording checks wording", () => {
   it.each([
     ["waiting", "Starts in a moment"],
     ["activity", "Waits while audio plays or other work runs"],
+    ["retrying", "Trying again shortly"],
   ] as const)("says in plain words why a %s check waits", (phase, note) => {
     render(
       <PrepareView

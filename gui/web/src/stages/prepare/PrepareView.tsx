@@ -544,6 +544,7 @@ function ProfilePreparationRow({
     waiting: "Starts in a moment",
     running: "",
     activity: "Waits while audio plays or other work runs",
+    retrying: "Trying again shortly",
     pausing: "Pausing after this check",
     paused: "Paused",
     retry: "Some checks could not finish",
