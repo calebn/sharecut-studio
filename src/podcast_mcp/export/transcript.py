@@ -3,15 +3,22 @@ from __future__ import annotations
 import re
 from bisect import bisect_right
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.transcript_search import derive_combined_transcript
-from podcast_mcp.engines.session_timeline import SessionTimeline, clip_plays_lane
-from podcast_mcp.engines.utterance_runs import transcript_word_runs
+from podcast_mcp.engines.session_timeline import SessionTimeline, SourceSpanMapper
+from podcast_mcp.engines.utterance_runs import (
+    map_word_runs,
+    recording_span_mapper,
+    require_clip_media,
+    transcript_word_runs,
+)
+from podcast_mcp.export.caption_neighbours import OtherTracks
+from podcast_mcp.export.readable_placements import ReadablePlacements
 from podcast_mcp.export.readable_transcript import ReadableEntry, readable_turns
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.util.coded_error import CodedError
@@ -110,15 +117,14 @@ def timeline_utterances(
     combined = derive_combined_transcript(project, defaults=defaults)
     st = SessionTimeline(project)
     out: list[TimelineUtterance] = []
+    mappers: dict[tuple[str, str | None], SourceSpanMapper] = {}
+    if combined.utterances:
+        require_clip_media(project)
     for u in combined.utterances:
-        lane_clips = [clip for clip in project.clips if clip_plays_lane(project, clip, u.track_id)]
-        source_ids = project.equivalent_source_ids(u.track_id, u.source_id)
-        if not lane_clips and None in source_ids:
-            spans = st.map_source_span(u.track_id, SourceSec(u.start), SourceSec(u.end))
-        else:
-            spans = st.map_placements_source_span(
-                u.track_id, source_ids, SourceSec(u.start), SourceSec(u.end)
-            )
+        key = (u.track_id, u.source_id)
+        if key not in mappers:
+            mappers[key] = recording_span_mapper(st, project, *key)
+        spans = mappers[key](SourceSec(u.start), SourceSec(u.end))
         if not spans:
             continue
         out.append(
@@ -197,21 +203,6 @@ class ReadableTranscriptEmptyError(CodedError, ValueError):
     code = "transcript_empty"
 
 
-def _readable_placements(
-    project: EpisodeProject, track_id: str, source_id: str | None
-) -> Iterator[tuple[Clip | None, SessionTimeline]]:
-    lane_clips = [clip for clip in project.clips if clip_plays_lane(project, clip, track_id)]
-    source_ids = project.equivalent_source_ids(track_id, source_id)
-    if not lane_clips and None in source_ids:
-        yield None, SessionTimeline(project)
-    for clip in lane_clips:
-        if clip.source_id in source_ids:
-            occurrence = project.model_copy(
-                update={"timeline": project.timeline.model_copy(update={"clips": [clip]})}
-            )
-            yield clip, SessionTimeline(occurrence)
-
-
 def _inserted_gap_starts(clip: Clip | None) -> list[float]:
     if clip is None:
         return []
@@ -231,9 +222,11 @@ def readable_transcript_entries(project: EpisodeProject) -> tuple[ReadableEntry,
     """
     entries: list[ReadableEntry] = []
     if project.transcripts:
+        placements = ReadablePlacements(project)
         for run in transcript_word_runs(project):
             word_bounds = [(word.start, word.end) for word in run.words]
-            for clip, timeline in _readable_placements(project, run.track_id, run.source_id):
+            extent = min(a for a, _ in word_bounds), max(max(b) for b in word_bounds)
+            for clip, timeline in placements.near(run.track_id, run.source_id, *extent):
                 mapped = (
                     timeline.map_word_spans(run.track_id, word_bounds)
                     if clip is None
@@ -261,10 +254,11 @@ def readable_transcript_entries(project: EpisodeProject) -> tuple[ReadableEntry,
 def _combined_readable_entries(project: EpisodeProject) -> list[ReadableEntry]:
     entries: list[ReadableEntry] = []
     if project.combined_transcript:
+        placements = ReadablePlacements(project)
         for utterance in project.combined_transcript.utterances:
             fragments: list[tuple[float, float, float]] = []
-            for clip, timeline in _readable_placements(
-                project, utterance.track_id, utterance.source_id
+            for clip, timeline in placements.near(
+                utterance.track_id, utterance.source_id, utterance.start, utterance.end
             ):
                 bounds = SourceSec(utterance.start), SourceSec(utterance.end)
                 spans = (
@@ -436,18 +430,9 @@ def _timeline_runs(project: EpisodeProject) -> list[tuple[str, str, list[_CueWor
     behind ``merge_transcripts``) so a cue can be split inside a run instead of only
     inside a whole utterance.
     """
-    st = SessionTimeline(project)
     out: list[tuple[float, str, str, list[_CueWord]]] = []
-    for run in transcript_word_runs(project):
-        lane_clips = [
-            clip for clip in project.clips if clip_plays_lane(project, clip, run.track_id)
-        ]
-        source_ids = project.equivalent_source_ids(run.track_id, run.source_id)
-        word_bounds = [(w.start, w.end) for w in run.words]
-        if not lane_clips and None in source_ids:
-            mapped = st.map_word_spans(run.track_id, word_bounds)
-        else:
-            mapped = st.map_placements_word_spans(run.track_id, source_ids, word_bounds)
+    runs = transcript_word_runs(project)
+    for run, mapped in zip(runs, map_word_runs(project, runs), strict=True):
         # Whitespace inside a word (a blank line would end the cue early) collapses to one
         # space, and a word with no text gets no cue of its own (#2736).
         words = [
@@ -555,59 +540,42 @@ def _by_track(cues: list[_Cue]) -> list[list[_Cue]]:
     return list(groups.values())
 
 
-def _gap_has_other_track_word(
-    other_words: list[tuple[str, float, float]], track_id: str, gap_start: float, gap_end: float
-) -> bool:
-    """Whether a word on a different track overlaps ``[gap_start, gap_end)``.
-
-    Checked at word granularity, not cue granularity: another track's cue can start
-    before ``gap_start`` and still have a word land inside the gap (an interjection
-    mid-utterance), which a cue-start-only check would miss (#816).
-    """
-    return any(
-        tid != track_id and start < gap_end and end > gap_start for tid, start, end in other_words
-    )
-
-
 def _merge_short_cues(
-    track_cues: list[_Cue], limits: CaptionLimits, other_words: list[tuple[str, float, float]]
+    track_cues: list[_Cue], limits: CaptionLimits, others: OtherTracks
 ) -> list[_Cue]:
     """Merge a cue under ``min_duration_sec`` into its nearest same-track neighbour
     (smaller gap first) when the gap is at most ``merge_max_gap_sec``, no other track
     has a word inside the gap being bridged (#816), and the merged cue still fits the
-    limits. Repeats until no more merges apply."""
+    limits. Repeats until no more merges apply.
+
+    The gap is checked against words, not cues: another track's cue can start before the
+    gap and still have a word land inside it (an interjection mid-utterance)."""
     cues = list(track_cues)
-    changed = True
-    while changed:
-        changed = False
-        for i, cue in enumerate(cues):
-            if cue.end - cue.start >= limits.min_duration_sec:
-                continue
-            neighbours: list[tuple[float, int, int]] = []
+    i = 0
+    while i < len(cues):
+        cue = cues[i]
+        neighbours: list[tuple[float, int, int]] = []
+        if cue.end - cue.start < limits.min_duration_sec:
             if i > 0:
                 neighbours.append((cue.start - cues[i - 1].end, i - 1, i))
             if i + 1 < len(cues):
                 neighbours.append((cues[i + 1].start - cue.end, i, i + 1))
-            for gap, lo, hi in sorted(neighbours, key=lambda n: n[0]):
-                if gap > limits.merge_max_gap_sec:
-                    continue
-                if _gap_has_other_track_word(
-                    other_words, cue.track_id, cues[lo].end, cues[hi].start
-                ):
-                    continue
-                merged_words = list(cues[lo].words) + list(cues[hi].words)
-                if not _cue_fits(merged_words, limits):
-                    continue
-                cues[lo : hi + 1] = [_render_cue(merged_words, limits, cue.track_id)]
-                changed = True
-                break
-            if changed:
-                break
+        i += 1
+        for gap, lo, hi in sorted(neighbours, key=lambda n: n[0]):
+            if gap > limits.merge_max_gap_sec or others.speak_in(cues[lo].end, cues[hi].start):
+                continue
+            merged_words = list(cues[lo].words) + list(cues[hi].words)
+            if not _cue_fits(merged_words, limits):
+                continue
+            cues[lo : hi + 1] = [_render_cue(merged_words, limits, cue.track_id)]
+            # Of the cues already passed, only the one before it has a new neighbour.
+            i = max(lo - 1, 0)
+            break
     return cues
 
 
 def _extend_short_cues(
-    track_cues: list[_Cue], limits: CaptionLimits, other_starts: list[tuple[str, float]]
+    track_cues: list[_Cue], limits: CaptionLimits, others: OtherTracks
 ) -> list[_Cue]:
     """Hold any cue still under ``min_duration_sec`` to that duration, never past the
     start of the next cue on the same track, nor past the start of the next cue on any
@@ -619,9 +587,7 @@ def _extend_short_cues(
         if cue.end - cue.start >= limits.min_duration_sec:
             continue
         cap = cues[i + 1].start if i + 1 < len(cues) else float("inf")
-        other_next = [s for tid, s in other_starts if tid != cue.track_id and s >= cue.end]
-        if other_next:
-            cap = min(cap, min(other_next))
+        cap = min(cap, others.next_start(cue.end))
         new_end = min(cue.start + limits.min_duration_sec, cap)
         if new_end > cue.end:
             cues[i] = replace(cue, end=new_end)
@@ -632,15 +598,17 @@ def _apply_min_duration(cues: list[_Cue], limits: CaptionLimits) -> list[_Cue]:
     """Minimum on-screen time (#790): merge sub-minimum cues into a same-track
     neighbour where that still fits without covering another track's word (#816),
     then hold any cue still under the minimum, capped by any track's next cue."""
-    other_words = [(cue.track_id, w.start, w.end) for cue in cues for w in cue.words]
+    words = [(cue.track_id, w.start, w.end) for cue in cues for w in cue.words]
     merged = [
-        cue for group in _by_track(cues) for cue in _merge_short_cues(group, limits, other_words)
+        cue
+        for group in _by_track(cues)
+        for cue in _merge_short_cues(group, limits, OtherTracks.beside(group[0].track_id, words))
     ]
-    other_starts = [(cue.track_id, cue.start) for cue in merged]
+    held = [(cue.track_id, cue.start, cue.end) for cue in merged]
     return [
         cue
         for group in _by_track(merged)
-        for cue in _extend_short_cues(group, limits, other_starts)
+        for cue in _extend_short_cues(group, limits, OtherTracks.beside(group[0].track_id, held))
     ]
 
 

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from itertools import islice
 from typing import Any
 
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     SourceSpanMapper,
     clip_plays_lane,
+    origin_resolver,
     word_source_span,
 )
 from podcast_mcp.models import (
@@ -23,6 +25,7 @@ from podcast_mcp.models.transcript import TranscriptWords
 from podcast_mcp.models.words_revision import words_revision
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
+from podcast_mcp.util.timebase import TimelineSec
 
 UTTERANCE_GAP_SEC = 0.8
 """A new combined utterance starts when a word begins more than this long after the previous one ends."""
@@ -192,13 +195,54 @@ def transcript_word_runs(project: EpisodeProject) -> list[TranscriptWordRun]:
     return out
 
 
+def _placement_ids(
+    project: EpisodeProject, track_id: str, source_id: str | None
+) -> frozenset[str | None] | None:
+    """The source ids a recording is placed under, or ``None`` when its whole lane is unclipped."""
+    selected = project.equivalent_source_ids(track_id, source_id)
+    clipped = any(clip_plays_lane(project, c, track_id) for c in project.clips)
+    return None if not clipped and None in selected else selected
+
+
 def recording_span_mapper(
     timeline: SessionTimeline, project: EpisodeProject, track_id: str, source_id: str | None
 ) -> SourceSpanMapper:
-    selected = project.equivalent_source_ids(track_id, source_id)
-    clipped = any(clip_plays_lane(project, c, track_id) for c in project.clips)
-    whole_track = not clipped and None in selected
-    return timeline.source_span_mapper(track_id, source_ids=None if whole_track else selected)
+    placed = _placement_ids(project, track_id, source_id)
+    return timeline.source_span_mapper(track_id, source_ids=placed)
+
+
+def require_clip_media(project: EpisodeProject) -> None:
+    """Raise ``ValueError`` when a clip's source lies outside the workspace.
+
+    Its words map to nothing, so an export that went on would leave them out in silence.
+    """
+    origin = origin_resolver(project)
+    for clip in project.clips:
+        origin(clip)
+
+
+def map_word_runs(
+    project: EpisodeProject, runs: Sequence[TranscriptWordRun]
+) -> list[list[list[tuple[TimelineSec, TimelineSec]]]]:
+    """The timeline spans of each run's words, with the clips of each recording read once."""
+    timeline = SessionTimeline(project)
+    if runs:
+        require_clip_media(project)
+    recordings: dict[tuple[str, str | None], list[int]] = {}
+    for position, run in enumerate(runs):
+        recordings.setdefault((run.track_id, run.source_id), []).append(position)
+    mapped: list[list[list[tuple[TimelineSec, TimelineSec]]]] = [[] for _ in runs]
+    for (track_id, source_id), positions in recordings.items():
+        words = [(word.start, word.end) for position in positions for word in runs[position].words]
+        placed = _placement_ids(project, track_id, source_id)
+        spans = iter(
+            timeline.map_word_spans(track_id, words)
+            if placed is None
+            else timeline.map_placements_word_spans(track_id, placed, words)
+        )
+        for position in positions:
+            mapped[position] = list(islice(spans, len(runs[position].words)))
+    return mapped
 
 
 RowTextKey = tuple[float, float, str]
