@@ -19,7 +19,8 @@ from podcast_mcp.project.io import (
     resolve_project_path,
     rewrite_workspace_dir,
 )
-from podcast_mcp.project.store import ProjectStore, _load_history_snapshot_validated
+from podcast_mcp.project.snapshot_objects import read_snapshot_file
+from podcast_mcp.project.store import ProjectStore
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.util.host_platform import WINDOWS, using
 
@@ -696,7 +697,7 @@ def test_a_project_file_being_replaced_on_windows_is_read_a_moment_later(
     held = snapshot if reader == "snapshot" else minimal_project
     read = {
         "project": lambda: load_project(held),
-        "snapshot": lambda: _load_history_snapshot_validated(held, held.name),
+        "snapshot": lambda: read_snapshot_file(held, minimal_project.parent, held.name),
         "scratch": lambda: rewrite_workspace_dir(held),
     }[reader]
     real_read = Path.read_text

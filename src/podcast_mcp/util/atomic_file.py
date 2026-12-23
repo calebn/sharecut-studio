@@ -8,7 +8,7 @@ import time
 import unicodedata
 from collections.abc import Callable
 from pathlib import Path
-from typing import IO
+from typing import IO, TypeVar
 from zipfile import ZIP_STORED, ZipFile
 
 from podcast_mcp.util import host_platform
@@ -142,6 +142,9 @@ def retry_windows_sharing(action: Callable[[], object]) -> None:
             time.sleep(_REPLACE_RETRY_STEP_SEC)
 
 
+_T = TypeVar("_T")
+
+
 def read_text_shared(path: Path, *, wait_sec: float = _REPLACE_RETRY_TIMEOUT_SEC) -> str:
     """Read a UTF-8 file that another process may be replacing, waiting *wait_sec* on Windows.
 
@@ -149,10 +152,19 @@ def read_text_shared(path: Path, *, wait_sec: float = _REPLACE_RETRY_TIMEOUT_SEC
     ``open`` reports that as ``EACCES`` without the ``winerror`` that a rename gives, so a
     real denial looks the same and is raised after the wait. Elsewhere it is raised at once.
     """
+    return _wait_out_windows_hold(lambda: path.read_text(encoding="utf-8"), wait_sec)
+
+
+def read_bytes_shared(path: Path, *, wait_sec: float = _REPLACE_RETRY_TIMEOUT_SEC) -> bytes:
+    """``read_text_shared`` for a binary file."""
+    return _wait_out_windows_hold(path.read_bytes, wait_sec)
+
+
+def _wait_out_windows_hold(read: Callable[[], _T], wait_sec: float) -> _T:
     deadline = time.monotonic() + wait_sec
     while True:
         try:
-            return path.read_text(encoding="utf-8")
+            return read()
         except PermissionError:
             if not host_platform.current().is_nt or time.monotonic() >= deadline:
                 raise

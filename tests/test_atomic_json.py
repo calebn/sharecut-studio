@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
+from podcast_mcp.project.object_store import ObjectStore
 from podcast_mcp.util import atomic_file, atomic_json
 from podcast_mcp.util.atomic_json import (
     copy_file_atomic,
@@ -178,3 +179,24 @@ def test_a_denial_elsewhere_is_raised_at_once(held_file) -> None:
     with using(LINUX, real_syscalls=False), pytest.raises(ValueError, match="unreadable"):
         load_json_object(path)
     assert refusals["seen"] == 1
+
+
+def test_a_stored_object_held_on_windows_is_read_a_moment_later(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = ObjectStore(tmp_path)
+    path = store.path(store.put(b"words"))
+    real_read = Path.read_bytes
+    held = {"left": 3}
+
+    def read(self: Path) -> bytes:
+        if self == path and held["left"]:
+            held["left"] -= 1
+            raise PermissionError(13, "Permission denied", str(self))
+        return real_read(self)
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+    monkeypatch.setattr(atomic_file.time, "sleep", lambda _seconds: None)
+    with using(WINDOWS, real_syscalls=False):
+        assert store.get(path.name) == b"words"
+    assert held["left"] == 0

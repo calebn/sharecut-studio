@@ -31,7 +31,7 @@ from typing import Protocol
 
 from podcast_mcp.models.project_errors import ProjectUnreadableError
 from podcast_mcp.project.workspace_folders import owned_folder
-from podcast_mcp.util.atomic_file import atomic_write
+from podcast_mcp.util.atomic_file import atomic_write, read_bytes_shared
 
 OBJECTS_DIRNAME = "objects"
 MAX_OBJECT_BYTES = 64 * 1024 * 1024
@@ -127,7 +127,7 @@ class ObjectStore:
         if path.is_symlink():
             raise unavailable_error("an object is a symbolic link")
         try:
-            blob = path.read_bytes()
+            blob = read_bytes_shared(path)
         except FileNotFoundError:
             return None
         except OSError as exc:
