@@ -62,7 +62,7 @@ def unplayed_pending_ids(project: EpisodeProject, ids: set[str] | None = None) -
     ]
     if not candidates:
         return []
-    timeline = SessionTimeline(project)
+    timeline = SessionTimeline(project, frozen=True)
     return [e.id for e in candidates if edit_timeline_range(project, e, timeline) is None]
 
 

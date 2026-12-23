@@ -126,10 +126,10 @@ def source_remove_lanes(
 ) -> frozenset[str]:
     track_id = require_track_id(edit)
     if edit.source_timeline_span is not None:
-        source_ids = project.equivalent_source_ids(track_id, edit.source_id)
+        source_ids = timeline.equivalent_source_ids(track_id, edit.source_id)
         selected = frozenset(
             clip.track_id
-            for clip in project.clips
+            for clip in timeline.clips_near(float(start), float(end))
             if clip.source_id in source_ids
             and clip_plays_lane(project, clip, track_id)
             and min(float(end), clip.timeline_end) > max(float(start), clip.timeline_start) + 1e-9
@@ -164,15 +164,12 @@ def inspect_source_remove_placement(
     st = timeline or SessionTimeline(project)
     span: tuple[TimelineSec, TimelineSec] | None
     if edit.source_timeline_span is not None:
-        lane_clips = [c for c in project.clips if clip_plays_lane(project, c, track_id)]
-        if lane_clips:
+        source_ids = st.equivalent_source_ids(track_id, edit.source_id)
+        if st.lane_clips(track_id):
             spans = st.map_placements_source_span(
-                track_id,
-                project.equivalent_source_ids(track_id, edit.source_id),
-                SourceSec(edit.start),
-                SourceSec(edit.end),
+                track_id, source_ids, SourceSec(edit.start), SourceSec(edit.end)
             )
-        elif None in project.equivalent_source_ids(track_id, edit.source_id):
+        elif None in source_ids:
             spans = st.map_source_span(track_id, SourceSec(edit.start), SourceSec(edit.end))
         else:
             spans = []
@@ -195,7 +192,7 @@ def inspect_source_remove_placement(
             if check_witness and expected is not None
             else (spans[0][0], spans[0][1])
         )
-        if _witnessed_source_span_has_unsafe_overlap(project, edit, *span):
+        if _witnessed_source_span_has_unsafe_overlap(project, st, edit, *span):
             return CutScopeHold(edit.id, (), "source_geometry")
     else:
         if edit.source_id is not None:
@@ -230,15 +227,17 @@ def inspect_source_remove_placement(
 
 def _witnessed_source_span_has_unsafe_overlap(
     project: EpisodeProject,
+    timeline: SessionTimeline,
     edit: EditDecision,
     start: TimelineSec,
     end: TimelineSec,
 ) -> bool:
     track_id = require_track_id(edit)
-    source_ids = project.equivalent_source_ids(track_id, edit.source_id)
+    source_ids = timeline.equivalent_source_ids(track_id, edit.source_id)
     lo_window, hi_window = float(start), float(end)
+    clips = timeline.clips_near(lo_window, hi_window)
     selected_pieces = []
-    for clip in project.clips:
+    for clip in clips:
         lo = max(lo_window, clip.timeline_start)
         hi = min(hi_window, clip.timeline_end)
         if (
@@ -251,7 +250,7 @@ def _witnessed_source_span_has_unsafe_overlap(
 
     selected_lanes = {clip.track_id for clip, _, _ in selected_pieces}
     protected_lanes = selected_lanes | {track_id}
-    for clip in project.clips:
+    for clip in clips:
         if clip.track_id not in protected_lanes:
             continue
         lo = max(lo_window, clip.timeline_start)

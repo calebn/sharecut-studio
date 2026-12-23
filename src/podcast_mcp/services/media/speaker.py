@@ -420,7 +420,7 @@ class SpeakerService:
             cancel_check=cancel_check,
         )
         if dry_run:
-            timeline = SessionTimeline(project)
+            timeline = SessionTimeline(project, frozen=True)
 
             def _map_span(start_sec: float, end_sec: float) -> list[TimelineSpanSummary]:
                 return [

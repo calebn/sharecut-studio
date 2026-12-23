@@ -142,7 +142,7 @@ def _build_context(
     held_reasons: Mapping[str, str],
     join_qa_by_edit: Mapping[str, dict[str, Any]],
 ) -> _TriageContext:
-    st = SessionTimeline(project)
+    st = SessionTimeline(project, frozen=True)
     dialogue_ids = dialogue_track_ids(project)
     rms_caches: TrackRmsCacheSet | None = None
     audibility_by_key: dict[tuple[str, str | None, int], dict[str, Any]] = {}

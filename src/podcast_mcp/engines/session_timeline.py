@@ -14,15 +14,15 @@ from __future__ import annotations
 
 import itertools
 import math
-import threading
 from bisect import bisect_right
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import asdict, dataclass
 from functools import lru_cache, partial
 from pathlib import Path
-from typing import Any, Protocol, TypeVar, cast
+from typing import Any, Protocol
 
 from podcast_mcp.engines.camera_frame import CameraFrameMixin
+from podcast_mcp.engines.frozen_lookup import FrozenLookups, frozen_cached
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex, merge_intervals, subtract_intervals
@@ -589,44 +589,20 @@ def _has_equal_clip(grouped: dict[str, list[Clip]], clip: Clip) -> bool:
     return any(other is clip or other == clip for other in grouped.get(clip.id, ()))
 
 
-_T = TypeVar("_T")
-
-
-def _frozen_cached(
-    method: Callable[[SessionTimeline, str], _T],
-) -> Callable[[SessionTimeline, str], _T]:
-    name = method.__name__
-
-    def wrapped(self: SessionTimeline, track_id: str) -> _T:
-        if not self._frozen:
-            return method(self, track_id)
-        key = (name, track_id)
-        with self._lock:
-            if key in self._cache:
-                return cast(_T, self._cache[key])
-        value = method(self, track_id)
-        with self._lock:
-            return cast(_T, self._cache.setdefault(key, value))
-
-    return wrapped
-
-
-class SessionTimeline(CameraFrameMixin):
+class SessionTimeline(CameraFrameMixin, FrozenLookups):
     """Bidirectional mapping between source media time and session timeline time.
 
     A track with no clips maps identically (source == timeline), matching how
-    ingest treats un-clipped tracks. ``frozen=True`` caches per-track clip
-    lookups across threads for a read-only pass.
+    ingest treats un-clipped tracks. ``frozen=True`` caches clip lookups
+    across threads, for a pass that leaves clips, sources and media as they are.
     """
 
     def __init__(self, project: EpisodeProject, *, frozen: bool = False) -> None:
+        super().__init__(frozen=frozen)
         self._project = project
-        self._frozen = frozen
-        self._lock = threading.Lock()
         self._indexes: dict[str, tuple[tuple[_ClipKey, ...], _TrackIndex | None]] = {}
-        self._cache: dict[tuple[str, str], Any] = {}
 
-    @_frozen_cached
+    @frozen_cached
     def _index(self, track_id: str) -> _TrackIndex | None:
         origin = origin_resolver(self._project)
         keys = _clip_keys(c for c in self._project.clips if origin(c) == track_id)
@@ -642,7 +618,7 @@ class SessionTimeline(CameraFrameMixin):
             self._indexes[track_id] = (keys, index)
         return index
 
-    @_frozen_cached
+    @frozen_cached
     def _recording_clips(self, track_id: str) -> tuple[Clip, ...]:
         track = self._project.track_by_id(track_id)
         if track is None or track.media is None or not track.media.path:
@@ -675,7 +651,7 @@ class SessionTimeline(CameraFrameMixin):
                 placements.append(clip)
         return tuple(placements)
 
-    @_frozen_cached
+    @frozen_cached
     def _implicit_recording_lanes(self, track_id: str) -> frozenset[str]:
         track = self._project.track_by_id(track_id)
         if track is None or track.media is None or not track.media.path:
@@ -700,13 +676,35 @@ class SessionTimeline(CameraFrameMixin):
                 lanes.add(lane.id)
         return frozenset(lanes)
 
-    @_frozen_cached
+    @frozen_cached
     def _exact_index(self, track_id: str) -> _TrackIndex | None:
         keys = _clip_keys(self._recording_clips(track_id))
         track = self._project.track_by_id(track_id)
         if not keys and track is not None and track.timeline_empty:
             return _build_index(())
         return _build_index(keys) if keys else None
+
+    @frozen_cached
+    def lane_clips(self, track_id: str) -> tuple[Clip, ...]:
+        """The clips that play ``track_id``'s recording (:func:`clip_plays_lane`)."""
+        return tuple(c for c in self._project.clips if clip_plays_lane(self._project, c, track_id))
+
+    @frozen_cached
+    def equivalent_source_ids(self, track_id: str, source_id: str | None) -> frozenset[str | None]:
+        return self._project.equivalent_source_ids(track_id, source_id)
+
+    @frozen_cached
+    def _extents(self) -> HalfOpenIntervalIndex:
+        return HalfOpenIntervalIndex.build(
+            (c.timeline_start, c.timeline_end) for c in self._project.clips
+        )
+
+    def clips_near(self, start: float, end: float) -> Sequence[Clip]:
+        """Every clip that overlaps the window, in project order; when not frozen, all clips."""
+        clips = self._project.clips
+        if not self._frozen:
+            return clips
+        return [clips[n] for n in sorted(self._extents().overlapping_ordinals(start, end))]
 
     # --- Point mapping ---
 
@@ -809,7 +807,7 @@ class SessionTimeline(CameraFrameMixin):
         index = (
             self._index(track_id)
             if source_ids is None
-            else (self._placements_index(track_id, source_ids) or _build_index(()))
+            else (self._placements_index(track_id, frozenset(source_ids)) or _build_index(()))
         )
         return partial(self._map_source_span, index)
 
@@ -955,14 +953,16 @@ class SessionTimeline(CameraFrameMixin):
             else [self._map_source_span(index, s, e) for s, e in spans]
         )
 
+    @frozen_cached
     def _selected_index(self, track_id: str, source_id: str | None) -> _TrackIndex | None:
         keys = _clip_keys(
             c for c in self._project.clips if c.track_id == track_id and c.source_id == source_id
         )
         return _build_index(keys) if keys else None
 
+    @frozen_cached
     def _placements_index(
-        self, track_id: str, source_ids: Collection[str | None]
+        self, track_id: str, source_ids: frozenset[str | None]
     ) -> _TrackIndex | None:
         """Clips that play ``track_id``'s media (as :meth:`_index` does) under ``source_ids``.
 
@@ -987,7 +987,7 @@ class SessionTimeline(CameraFrameMixin):
         One recording can be placed under several ``source_id`` spellings (implicit
         primary media and an explicit source of the same file).
         """
-        index = self._placements_index(track_id, source_ids)
+        index = self._placements_index(track_id, frozenset(source_ids))
         return self._map_source_span(index, start, end) if index is not None else []
 
     def map_placements_word_spans(
@@ -997,7 +997,7 @@ class SessionTimeline(CameraFrameMixin):
         words: Sequence[tuple[float, float]],
     ) -> list[list[tuple[TimelineSec, TimelineSec]]]:
         """Map words through the clips naming any of ``source_ids``."""
-        index = self._placements_index(track_id, source_ids)
+        index = self._placements_index(track_id, frozenset(source_ids))
         return [[] for _ in words] if index is None else self._map_word_spans(index, words)
 
     def map_word_spans(
