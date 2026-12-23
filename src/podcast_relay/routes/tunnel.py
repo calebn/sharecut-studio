@@ -179,6 +179,9 @@ def build_tunnel_router(state: RelayState) -> APIRouter:
                         if session.limit_kind:
                             ack["limited"] = session.limit_kind
                             ack["refused"] = session.refused_shares
+                        session.video_budget = state.video_budget(session)
+                        if session.video_budget:
+                            ack["video"] = session.video_budget
                         if registered:
                             await _reply(ack)
                         else:

@@ -596,6 +596,23 @@ def test_two_tunnels_write_separate_files_and_the_gui_shows_the_best(tmp_path: P
     )
 
 
+@pytest.mark.parametrize(("video", "shown"), [("1", "low"), ("0", None)])
+def test_the_video_budget_shows_only_where_video_is_on(
+    video: str, shown: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from podcast_mcp.gui.server import create_app
+
+    monkeypatch.setenv("PODCAST_VIDEO", video)
+    now = time.time()
+    _write(tunnel_status_dir() / "a.json", since=now, updated_at=now, video_budget="low")
+
+    assert TestClient(create_app()).get("/api/tunnel/status").json()["video_budget"] == shown
+
+
 def test_tunnel_status_route_is_host_only_and_serves_the_snapshot(tmp_path: Path):
     pytest.importorskip("fastapi")
     import time

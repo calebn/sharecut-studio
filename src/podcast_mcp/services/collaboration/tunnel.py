@@ -26,7 +26,12 @@ from podcast_mcp.services.collaboration.tunnel_failure import (
     classify_failure,
     relay_rejection,
 )
-from podcast_mcp.services.collaboration.tunnel_http import stream_headers_for_delivery
+from podcast_mcp.services.collaboration.tunnel_http import (
+    NO_LIMITS,
+    RelayLimits,
+    relayed_headers,
+    stream_headers_for_delivery,
+)
 from podcast_mcp.services.collaboration.tunnel_status import (
     HEARTBEAT_INTERVAL_SEC,
     LineListener,
@@ -114,33 +119,6 @@ def _rewrite_share_html(content: bytes, share_token: str, *, prefix: str = "r") 
     return text.encode("utf-8")
 
 
-_HOP_BY_HOP = frozenset(
-    {
-        "host",
-        "content-length",
-        "connection",
-        "transfer-encoding",
-        "keep-alive",
-        "proxy-authenticate",
-        "proxy-authorization",
-        "te",
-        "trailers",
-        "upgrade",
-        # Forwarding headers make Starlette/uvicorn emit https:// redirects
-        # to the local GUI, which has no TLS.
-        "forwarded",
-        "x-forwarded-for",
-        "x-forwarded-host",
-        "x-forwarded-proto",
-        "x-forwarded-port",
-        "x-forwarded-server",
-        "x-real-ip",
-        # guest-supplied copies are dropped; _proxy_http stamps its own
-        RELAYED_REQUEST_HEADER,
-    }
-)
-
-
 def _map_local_path(path_suffix: str, share_token: str) -> str:
     """Map a relay ``path_suffix`` + ``share_token`` to a local GUI URL path.
 
@@ -196,6 +174,7 @@ class TunnelClient:
         self._credentials: Credentials | None = None
         self._project_path = project_path
         self._sleep = sleep
+        self._limits = NO_LIMITS
         self._send: Callable[[dict[str, Any]], Awaitable[None]] | None = None
         self._tracker = TunnelStatusTracker(
             relay_host=_relay_host(cfg.relay_url),
@@ -283,8 +262,7 @@ class TunnelClient:
                 raise CodedValueError(
                     "invalid relay request headers", code="relay_request_headers_invalid"
                 )
-            headers = {k: v for k, v in raw_headers.items() if k.lower() not in _HOP_BY_HOP}
-            headers[RELAYED_REQUEST_HEADER] = "1"
+            headers = relayed_headers(raw_headers, video_spent=self._limits.video_spent)
             body_b64 = request_data.get("body_b64", "")
             if not isinstance(body_b64, str):
                 raise CodedValueError(
@@ -579,8 +557,8 @@ class TunnelClient:
             writer = SerializedWsWriter(write, close, deadline_includes_queue=False)
             send = writer.send
 
-            share_count, limit = await self._register(ws, send, shares)
-            self._tracker.connected(share_count=share_count, limit=limit)
+            share_count, self._limits = await self._register(ws, send, shares)
+            self._tracker.connected(share_count=share_count, limits=self._limits)
             self._send = send
             try:
                 async with httpx.AsyncClient() as http_client:
@@ -609,8 +587,8 @@ class TunnelClient:
 
     async def _register(
         self, ws: Any, send: Any, shares: list[dict[str, Any]]
-    ) -> tuple[int, str | None]:
-        """Hello, then register ``shares``. Returns how many the relay accepted and any limit."""
+    ) -> tuple[int, RelayLimits]:
+        """Hello, then register ``shares``. Returns how many the relay accepted and what it holds back."""
         cfg = self._cfg
         credentials = {"lease": self._credentials.lease} if self._credentials else {}
         await send(
@@ -633,15 +611,15 @@ class TunnelClient:
         accepted = reg_ack.get("share_count")
         return (
             accepted if isinstance(accepted, int) else len(shares),
-            str(reg_ack.get("limited") or "") or None,
+            RelayLimits.of(reg_ack),
         )
 
-    def _apply_limit(self, kind: Any) -> None:
-        """Show or clear the relay's limit while connected; a repeat of the same limit is quiet."""
-        limit = str(kind or "") or None
+    def _apply_limits(self, frame: Mapping[str, Any]) -> None:
+        """Show what the relay holds back while connected; a repeat of the same is quiet."""
+        self._limits = RelayLimits.of(frame)
         status = self._tracker.status
-        if status.phase is TunnelPhase.CONNECTED and status.limit != limit:
-            self._tracker.connected(share_count=status.share_count or 0, limit=limit)
+        if status.phase is TunnelPhase.CONNECTED and status.limits != self._limits:
+            self._tracker.connected(share_count=status.share_count or 0, limits=self._limits)
 
     async def _serve_messages(self, ws: Any, http_client: Any, send: Any) -> None:
         tasks: set[asyncio.Task[None]] = set()
@@ -688,10 +666,8 @@ class TunnelClient:
                 elif mtype == "ping":
                     log.debug("Relay ping answered")
                     await send(msg("pong"))
-                elif mtype == "limit":
-                    self._apply_limit(raw.get("kind"))
-                elif mtype == "register":
-                    self._apply_limit(raw.get("limited"))
+                elif mtype in ("limit", "register"):
+                    self._apply_limits(raw)
                 elif mtype == "error":
                     log.error("Relay error: %s", self._tracker.redact(str(raw.get("detail"))))
                 else:

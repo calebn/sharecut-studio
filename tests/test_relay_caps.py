@@ -26,7 +26,7 @@ from websockets.sync.client import connect as ws_connect
 
 from podcast_mcp.util.relay_protocol.share_claims import attach_share_claims
 from podcast_relay.app import create_relay_app
-from podcast_relay.caps import ByteBucket, Tier, load_caps_config
+from podcast_relay.caps import ByteBucket, RelayMeter, Tier, load_caps_config
 from podcast_relay.routes.tunnel import _ingest_http_response
 from podcast_relay.state import TunnelSession
 from podcast_relay.usage import UsageLedger, current_period
@@ -261,6 +261,25 @@ async def test_a_sixth_share_is_refused_and_the_host_is_told(
 
 
 @pytest.mark.asyncio
+async def test_a_spent_month_outranks_too_many_links(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    app = signing_relay(monkeypatch, tmp_path, PODCAST_RELAY_INSTALL_MAX_SHARES="1")
+    state = app.state.relay
+    session = await host_session(app, install_id="i1", tokens=("a", "b"))
+    assert state.limit_kind(session) == "shares"
+
+    session.meter.charge(20_000_000_000)
+    await state.notify_limit(session)
+
+    assert await asyncio.wait_for(session.to_host.get(), 1) == {
+        "type": "limit",
+        "kind": "bandwidth",
+        "video": "spent",
+    }
+
+
+@pytest.mark.asyncio
 async def test_registering_within_the_cap_clears_the_share_limit(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -336,10 +355,86 @@ async def test_proxied_bytes_count_both_ways_and_the_cap_pauses_the_link(
         assert response.headers["retry-after"] == "3600"
         assert response.headers["cache-control"] == "no-store"
         assert response.headers["x-robots-tag"] == "noindex"
-    assert (await asyncio.wait_for(session.to_host.get(), 1)) == {
-        "type": "limit",
-        "kind": "bandwidth",
-    }
+    assert [await asyncio.wait_for(session.to_host.get(), 1) for _ in range(2)] == [
+        {"type": "limit", "kind": "", "video": "spent"},
+        {"type": "limit", "kind": "bandwidth", "video": "spent"},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("used", "budget"),
+    [
+        (7_999_999_999, None),
+        (8_000_000_000, "low"),
+        (9_999_999_999, "low"),
+        (10_000_000_000, "spent"),
+        (30_000_000_000, "spent"),
+    ],
+)
+def test_video_stops_at_ten_of_the_twenty_gigabytes_after_a_warning_at_eight(
+    monkeypatch: pytest.MonkeyPatch, used: int, budget: str | None
+) -> None:
+    monkeypatch.delenv("PODCAST_RELAY_INSTALL_MONTHLY_BYTES", raising=False)
+    monkeypatch.delenv("PODCAST_RELAY_SOUND_RESERVE_PERCENT", raising=False)
+    meter = RelayMeter(load_caps_config(), UsageLedger()).session(install_id="i1")
+
+    meter.charge(used)
+
+    assert meter.video_budget() == budget
+
+
+@pytest.mark.parametrize(
+    ("env", "used", "budget"),
+    [
+        ({"PODCAST_RELAY_SOUND_RESERVE_PERCENT": "0"}, 10**12, None),
+        ({"PODCAST_RELAY_INSTALL_MONTHLY_BYTES": "0"}, 10**12, None),
+        ({"PODCAST_RELAY_SOUND_RESERVE_PERCENT": "500"}, 1, "spent"),
+        ({"PODCAST_RELAY_SOUND_RESERVE_PERCENT": "100"}, 0, None),
+    ],
+)
+def test_the_video_budget_follows_the_relay_settings(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], used: int, budget: str | None
+) -> None:
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    meter = RelayMeter(load_caps_config(), UsageLedger()).session(install_id="i1")
+
+    meter.charge(used)
+
+    assert meter.video_budget() == budget
+
+
+def test_a_legacy_host_goes_by_its_own_smaller_month_and_the_one_for_its_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    relay = RelayMeter(load_caps_config(), UsageLedger())
+    one, other = (relay.session(install_id="", host_token=t, client_ip="ip") for t in "ab")
+
+    one.charge(1_000_000_000)
+    assert (one.video_budget(), other.video_budget()) == ("spent", None)
+    other.charge(900_000_000)
+    relay.session(install_id="", host_token="c", client_ip="ip").charge(100_000_000)
+    third = relay.session(install_id="", host_token="d", client_ip="ip")
+    assert third.video_budget() == "spent"
+
+
+@pytest.mark.asyncio
+async def test_the_host_hears_once_that_video_runs_low_and_once_that_it_ran_out(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    app = signing_relay(monkeypatch, tmp_path, PODCAST_RELAY_INSTALL_MONTHLY_BYTES="400")
+    session = await host_session(app, install_id="i1", host=FakeHost(body=b"x" * 60))
+    told: list[dict[str, object]] = []
+    async with client(app) as http:
+        for _ in range(6):
+            assert (await http.get("/r/tok/x")).content == b"x" * 60
+            while not session.to_host.empty():
+                told.append(await session.to_host.get())
+
+    assert told == [
+        {"type": "limit", "kind": "", "video": "low"},
+        {"type": "limit", "kind": "", "video": "spent"},
+    ]
 
 
 @pytest.mark.asyncio
@@ -359,7 +454,11 @@ async def test_the_next_month_lifts_the_pause_and_tells_the_host(
         now[0] += 40 * 24 * 3600
         assert (await http.get("/r/tok/x")).status_code == 200
 
-    assert (await asyncio.wait_for(session.to_host.get(), 1)) == {"type": "limit", "kind": ""}
+    assert (await asyncio.wait_for(session.to_host.get(), 1)) == {
+        "type": "limit",
+        "kind": "",
+        "video": "",
+    }
 
 
 @pytest.mark.asyncio

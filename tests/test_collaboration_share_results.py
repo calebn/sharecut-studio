@@ -77,6 +77,7 @@ from podcast_mcp.services.collaboration import share_results as share_results_mo
 from podcast_mcp.services.collaboration import tunnel as tunnel_mod
 from podcast_mcp.services.collaboration import tunnel_status as tunnel_status_mod
 from podcast_mcp.services.collaboration.tunnel_failure import FailureKind, TunnelFailure
+from podcast_mcp.services.collaboration.tunnel_http import RelayLimits
 from podcast_mcp.services.collaboration.tunnel_status import TunnelStatus
 from podcast_mcp.services.record import RecordCommand, RecordSessionService, apply_record_ws_message
 from review_platform import (
@@ -153,7 +154,9 @@ def test_typeddict_required_and_optional_keys() -> None:
             "updated_at",
         }
     )
-    assert TunnelStatusRecord.__optional_keys__ == frozenset({"reason_code", "limit"})
+    assert TunnelStatusRecord.__optional_keys__ == frozenset(
+        {"reason_code", "limit", "video_budget"}
+    )
 
     assert ShareRegistryRow.__required_keys__ == frozenset(
         {
@@ -476,12 +479,12 @@ def test_slice_6b_runtime_type_hints() -> None:
 def test_tunnel_status_record_wire_parity(tmp_path: Path) -> None:
     not_set_up = read_tunnel_status(relay_configured=False, directory=tmp_path)
     assert type(not_set_up) is dict
-    assert len(not_set_up) == 13
+    assert len(not_set_up) == 14
     _strict_validate(TunnelStatusRecord, not_set_up)
 
     off = read_tunnel_status(relay_configured=True, directory=tmp_path)
     assert type(off) is dict
-    assert len(off) == 13
+    assert len(off) == 14
     _strict_validate(TunnelStatusRecord, off)
 
     live_status = TunnelStatus(
@@ -491,11 +494,11 @@ def test_tunnel_status_record_wire_parity(tmp_path: Path) -> None:
         updated_at=1005.0,
         public_base_url="https://share.example.test",
         share_count=3,
-        limit="shares",
+        limits=RelayLimits("shares", "low"),
     )
     live_rec = live_status.to_record()
     assert type(live_rec) is dict
-    assert len(live_rec) == 13
+    assert len(live_rec) == 14
     _strict_validate(TunnelStatusRecord, live_rec)
 
     failed_status = TunnelStatus(
@@ -517,7 +520,9 @@ def test_tunnel_status_record_wire_parity(tmp_path: Path) -> None:
 
     legacy_dir = tmp_path / "legacy"
     legacy_dir.mkdir()
-    legacy_rec = {k: v for k, v in failed_rec.items() if k not in {"reason_code", "limit"}}
+    legacy_rec = {
+        k: v for k, v in failed_rec.items() if k not in {"reason_code", "limit", "video_budget"}
+    }
     (legacy_dir / "old.json").write_text(json.dumps(legacy_rec), encoding="utf-8")
     legacy_shown = read_tunnel_status(relay_configured=True, directory=legacy_dir, now=1010.0)
     _strict_validate(TunnelStatusRecord, legacy_shown)

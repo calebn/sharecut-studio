@@ -213,11 +213,11 @@ def _audio_file_response(
 
 
 @router.get("/api/review/{token}/project", response_model=rr.ReviewProjectViewResponse)
-def get_review_project(token: str) -> Mapping[str, Any]:
+def get_review_project(token: str, request: Request) -> Mapping[str, Any]:
     _check_token(token)
     _rate_limit(token, "read")
     with guest_boundary(log, "review project"):
-        return mark_spent_picture(token, share_project_view(token))
+        return mark_spent_picture(token, share_project_view(token), request)
 
 
 @router.get("/api/review/{token}/features", response_model=rr.FeaturesManifestResponse)

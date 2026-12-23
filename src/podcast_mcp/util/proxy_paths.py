@@ -14,6 +14,8 @@ class UnsafeProxyPath(ValueError):
 # Stamped by the host tunnel (services/collaboration/tunnel.py) on every relay-proxied HTTP request and
 # WS dial into the local GUI. Owner routes (host role) refuse any request that carries it.
 RELAYED_REQUEST_HEADER = "x-sharecut-relayed"
+# Stamped the same way while the relay's month has only its part for sound left: send no video.
+VIDEO_SPENT_HEADER = "x-sharecut-video-spent"
 
 
 def is_relayed_request(headers: Mapping[str, str]) -> bool:
@@ -23,6 +25,11 @@ def is_relayed_request(headers: Mapping[str, str]) -> bool:
     Starlette ``Headers`` look up keys case-insensitively. Plain dicts must use the lowercase name.
     """
     return headers.get(RELAYED_REQUEST_HEADER) is not None
+
+
+def relay_video_spent(headers: Mapping[str, str]) -> bool:
+    """True when a relayed request must not be answered with video: only sound's part is left."""
+    return is_relayed_request(headers) and headers.get(VIDEO_SPENT_HEADER) is not None
 
 
 def proxy_path_is_safe(path_suffix: str) -> bool:

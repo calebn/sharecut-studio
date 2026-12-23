@@ -4379,6 +4379,7 @@ export interface TunnelStatusResponse {
   reason_kind?: FailureKind | null;
   reason_code?: string | null;
   limit?: string | null;
+  video_budget?: string | null;
   retry_at?: number | null;
   since?: number | null;
   updated_at?: number | null;

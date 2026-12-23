@@ -28,6 +28,7 @@ from podcast_mcp.config.defaults import cache_dir
 from podcast_mcp.config.runtime import RelayConfig
 from podcast_mcp.services.collaboration.share_results import TunnelStatusRecord
 from podcast_mcp.services.collaboration.tunnel_failure import TunnelFailure
+from podcast_mcp.services.collaboration.tunnel_http import NO_LIMITS, RelayLimits
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.process import pid_is_alive
 from podcast_mcp.util.redact import redact_secrets
@@ -118,12 +119,11 @@ class TunnelStatus:
     attempt: int = 0
     retry_in_sec: float | None = None
     gave_up_after: int | None = None
-    # What the relay holds back while connected: ``shares`` or ``bandwidth``.
-    limit: str | None = None
+    limits: RelayLimits = NO_LIMITS
 
     @property
     def state(self) -> TunnelState:
-        if self.phase is TunnelPhase.CONNECTED and self.limit:
+        if self.phase is TunnelPhase.CONNECTED and self.limits.kind:
             return TunnelState.LIMITED
         return _STATE_BY_PHASE[self.phase]
 
@@ -135,8 +135,9 @@ class TunnelStatus:
         if self.phase is TunnelPhase.CONNECTED:
             count = self.share_count or 0
             noun = "share" if count == 1 else "shares"
-            limited = f", limited: {self.limit}" if self.limit else ""
-            return f"Tunnel connected: {self.public_base_url} ({count} {noun}{limited})"
+            limited = f", limited: {self.limits.kind}" if self.limits.kind else ""
+            video = f", video budget: {self.limits.video}" if self.limits.video else ""
+            return f"Tunnel connected: {self.public_base_url} ({count} {noun}{limited}{video})"
         if self.phase is TunnelPhase.DISCONNECTED:
             return f"Tunnel disconnected ({reason})"
         if self.phase is TunnelPhase.RECONNECTING:
@@ -166,7 +167,8 @@ class TunnelStatus:
             "reason": self.failure.reason if self.failure else None,
             "reason_kind": self.failure.kind.value if self.failure else None,
             "reason_code": self.failure.reason_code if self.failure else None,
-            "limit": self.limit,
+            "limit": self.limits.kind,
+            "video_budget": self.limits.video,
             "retry_at": (self.since + self.retry_in_sec if self.retry_in_sec is not None else None),
             "since": self.since,
             "updated_at": self.updated_at,
@@ -258,12 +260,12 @@ class TunnelStatusTracker:
     def connecting(self) -> None:
         self._enter(TunnelPhase.CONNECTING)
 
-    def connected(self, *, share_count: int, limit: str | None = None) -> None:
+    def connected(self, *, share_count: int, limits: RelayLimits = NO_LIMITS) -> None:
         self._enter(
             TunnelPhase.CONNECTED,
             public_base_url=self._public_base_url,
             share_count=share_count,
-            limit=limit,
+            limits=limits,
         )
 
     def disconnected(self, failure: TunnelFailure) -> None:
@@ -350,6 +352,7 @@ def _inactive_record(state: TunnelState, reason: str) -> TunnelStatusRecord:
         "reason_kind": None,
         "reason_code": None,
         "limit": None,
+        "video_budget": None,
         "retry_at": None,
         "since": None,
         "updated_at": None,

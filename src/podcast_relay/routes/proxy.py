@@ -208,10 +208,8 @@ async def proxy_to_host(
     meter = session.meter
     notice_if_html = False
     if meter is not None:
-        exhausted = meter.exhausted()
-        if exhausted or session.limit_kind:
-            await state.notify_limit(session)
-        if exhausted:
+        await state.notify_limit(session)
+        if meter.exhausted():
             return _paused_response(path_suffix)
         if (
             state.unverified(session)

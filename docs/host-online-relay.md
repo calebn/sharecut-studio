@@ -150,6 +150,7 @@ never contain a host token or share token (see § Redaction).
 | `connecting` | `Tunnel connecting to relay.example.com:8443` (relay host only) | `connecting` |
 | `connected` | `Tunnel connected: https://share.example.com (3 shares)` (public base URL, shares the relay accepted) | `online` |
 | `connected`, limited | `Tunnel connected: https://share.example.com (3 shares, limited: bandwidth)` (see Caps) | `limited` |
+| `connected`, video budget | `Tunnel connected: https://share.example.com (3 shares, video budget: low)` (or `spent`; see Caps) | unchanged |
 | `disconnected` | `Tunnel disconnected (network: connection lost)` | `reconnecting` |
 | `reconnecting` | `Tunnel reconnecting in 2.3s (attempt 2)` | `reconnecting` |
 | `failed` | `Tunnel failed (auth: relay rejected the host token or host id). Check the host token …` | `offline` |
@@ -206,7 +207,7 @@ never maps `/api/tunnel`). It reads every file and reports one `state`:
 
 | `state` | When | Invite sheet line |
 |---------|------|-------------------|
-| `online` | A tunnel is connected | Guests can open your links |
+| `online` | A tunnel is connected | Guests can open your links. With `video_budget` `low`, "Guests can open your links, but video will soon pause"; with `spent`, "Video is paused for guests until next month" |
 | `limited` | Connected, and the relay holds links back (`limit` is `shares` or `bandwidth`; see Caps). Ranks just below `online` when several tunnels report | Online sharing is limited: some links may not open for guests, with a "How to fix" popover |
 | `connecting` | Starting up | Connecting… guests can open your links once you're online |
 | `reconnecting` | Dropped and retrying | Reconnecting… guests may see a brief interruption, then "Trying again in N s" (a still "Next try at" clock time under reduced motion) |
@@ -471,8 +472,9 @@ text going to the host, response chunks and socket text coming back.
 
 | Cap | Default | Env | When it is reached |
 |-----|---------|-----|--------------------|
-| Live shares per install | 5 | `PODCAST_RELAY_INSTALL_MAX_SHARES` | `register` still succeeds. Shares already live keep their place and new ones are left out. The ack carries `"limited": "shares"` and `"refused": N` |
+| Live shares per install | 5 | `PODCAST_RELAY_INSTALL_MAX_SHARES` | `register` still succeeds. Shares already live keep their place and new ones are left out. The ack carries `"limited": "shares"` (`"bandwidth"` when the month is spent too) and `"refused": N` |
 | Bytes per install per UTC month | 20 GB (`20000000000`) | `PODCAST_RELAY_INSTALL_MONTHLY_BYTES` | Guests get the paused page (below) and open sockets close with `1013 sharing paused` until the month turns |
+| Bytes before review video stops | half of the month: 10 of 20 GB | `PODCAST_RELAY_SOUND_RESERVE_PERCENT` (50) | Video pauses on every link and a captured still shows where there is one; sound, comments and pages go on. The host is warned at 8 GB |
 | Byte rate per host connection | 4 MiB/s | `PODCAST_RELAY_SESSION_BYTES_PER_SEC` | Responses are paced, not refused |
 | Byte rate for the whole relay | 64 MiB/s | `PODCAST_RELAY_GLOBAL_BYTES_PER_SEC` | The same pacing, shared by every tunnel, so many farmed identities share one ceiling instead of starving real hosts |
 | Idle cutoff | 120 s | `PODCAST_RELAY_IDLE_SEC` | A guest socket with no frame either way for this long closes with `1001 idle`; a proxied response that sends nothing for this long ends, and the guest sees a truncated body with no error, so a host that stays silent that long mid-response (a slow render, say) cuts its own guest off |
@@ -485,10 +487,23 @@ they overwrite each other. A crash loses the counts since the last write, up to 
 failed write is logged and retried, and the deny-file watcher likewise logs and keeps its last list
 when the file cannot be read.
 
+**Half the month is kept for sound.** Video and sound share the month, and one busy link could use
+all of it on video. So the relay counts every byte and tells the host to pause review video on
+every link once half is used. Half, because a link pinned to a version plays the uncompressed review
+WAV, about 700 MB for a stereo hour: 10 GB is some 14 listens to a one-hour episode, enough for a
+weekly show with three reviewers after video has stopped. It is kept from review video only, so
+guest recording uploads and downloads still draw on it. The count is the relay's own, which a Studio
+restart does not touch and which a relay restart keeps when `PODCAST_RELAY_USAGE_DB` is set. The
+warning, `low`, is at 80% of video's half. A relay with no signing key has no month and so no video
+budget. The 5 GB a day for one link (`PODCAST_REVIEW_PICTURE_BYTES_BURST`) stands beside it.
+
 **What each side sees.** A guest of a paused link gets the offline page with "This link is paused
 for now" (JSON `503 {"detail": "sharing paused"}` for the page's own API and agent calls). The host
 gets a `{"type": "limit", "kind": "shares" | "bandwidth" | ""}` frame whenever its limit changes
-(an empty kind clears it), and the register ack carries the same word. The client maps a
+(an empty kind clears it), and the register ack carries the same word as `"limited"`. Both also
+carry `"video": "low" | "spent"` for the video budget (empty or absent means enough). While it is
+`spent` the client stamps `x-sharecut-video-spent` on each guest request, never a copy the guest
+sent, and the host answers video with `429` and marks the picture `egressExhausted`. The client maps a
 connected tunnel with a limit to the `limited` state, in the status record as `"state": "limited"`
 and `"limit"`. It is not a failure, so nothing retries or backs off. The Invite sheet reads
 "Online sharing is limited: some links may not open for guests" with a **How to fix** line per
@@ -498,6 +513,11 @@ limit.
 |-------|---------|-------------|
 | `connected` | none | `online` |
 | `connected` | `shares` or `bandwidth` | `limited` |
+
+The video budget changes no `state`, since every link still opens. The status record carries it as
+`"video_budget"`, which `GET /api/tunnel/status` gives as `null` on a host without video
+(`PODCAST_VIDEO`). The Invite sheet's line says it, also beside the `shares` limit, and Deliver shows
+it once as a toast.
 
 ### Legacy tier
 

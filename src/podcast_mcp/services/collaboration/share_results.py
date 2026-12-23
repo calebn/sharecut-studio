@@ -20,6 +20,7 @@ class TunnelStatusRecord(TypedDict):
     reason_kind: str | None
     reason_code: NotRequired[str | None]
     limit: NotRequired[str | None]
+    video_budget: NotRequired[str | None]
     retry_at: float | None
     since: float | None
     updated_at: float | None

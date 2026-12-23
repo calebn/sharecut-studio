@@ -42,6 +42,30 @@ describe("tunnelStatusCopy", () => {
       { tone: "ok", headline: "Guests can open your links" },
     ],
     [
+      "online with little video left this month",
+      { ...status("online"), video_budget: "low" as const },
+      {
+        tone: "caution",
+        headline: "Guests can open your links, but video will soon pause",
+        fix: {
+          summary: "What you can do",
+          body: "Your links have used most of this month's video allowance. When it runs out, video pauses for guests until next month. They can still listen and comment. To make it last, turn off links you no longer need.",
+        },
+      },
+    ],
+    [
+      "online with no video left this month",
+      { ...status("online"), video_budget: "spent" as const },
+      {
+        tone: "caution",
+        headline: "Video is paused for guests until next month",
+        fix: {
+          summary: "Why this happens",
+          body: "Your links have used this month's video allowance. The rest is kept for sound, so guests can still listen and comment.",
+        },
+      },
+    ],
+    [
       "connecting",
       status("connecting"),
       {
@@ -127,6 +151,35 @@ describe("tunnelStatusCopy", () => {
         fix: {
           summary: "How to fix",
           body: "Only a few links can be open online at once. Turn off links you no longer need, then start online sharing again.",
+        },
+      },
+    ],
+    [
+      "limited by the number of links with no video left this month",
+      { ...status("limited", null, "shares"), video_budget: "spent" as const },
+      {
+        tone: "caution",
+        headline:
+          "Online sharing is limited: some links may not open for guests",
+        fix: {
+          summary: "How to fix",
+          body: "Only a few links can be open online at once. Turn off links you no longer need, then start online sharing again. Your links have used this month's video allowance. The rest is kept for sound, so guests can still listen and comment.",
+        },
+      },
+    ],
+    [
+      "limited by the whole month's allowance, whatever video had left",
+      {
+        ...status("limited", null, "bandwidth"),
+        video_budget: "spent" as const,
+      },
+      {
+        tone: "caution",
+        headline:
+          "Online sharing is limited: some links may not open for guests",
+        fix: {
+          summary: "How to fix",
+          body: "Your links have used this month's online sharing allowance. Guests can open them again next month.",
         },
       },
     ],

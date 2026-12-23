@@ -1133,6 +1133,20 @@ describe("online sharing", () => {
     expect(await screen.findByText("Guests can open your links")).toBeVisible();
   });
 
+  it("tells the host on Deliver that this month's video is running low", async () => {
+    loadTunnelStatus.mockResolvedValue({
+      ...status("online"),
+      video_budget: "low",
+    });
+    useDawStore.setState({ stage: "deliver" });
+    render(<Host features={both} />);
+    await waitFor(() =>
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Video in your links will soon pause for guests until next month",
+      ),
+    );
+  });
+
   it("shows the unreadable line in the Invite sheet when the first status read fails", async () => {
     loadTunnelStatus
       .mockRejectedValueOnce(new Error("down"))

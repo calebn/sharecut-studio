@@ -99,6 +99,7 @@ import {
   visitReporter,
 } from "./shareVisit";
 import { useTunnelStatus } from "./useTunnelStatus";
+import { useVideoBudgetNotice } from "./useVideoBudgetNotice";
 
 const COPIED_MS = 2000;
 const BLOCKED_MS = 30_000;
@@ -453,6 +454,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   const tunnelPolled = shareOffered && tunnelOffered && onDeliver;
   const { status: tunnel, unreadable: tunnelUnreadable } =
     useTunnelStatus(tunnelPolled);
+  useVideoBudgetNotice(tunnel);
   const tunnelPending = tunnelPolled && tunnel === null;
   useEffect(() => {
     if (!onDeliver || !shareOffered || !projectPath) return;

@@ -30,6 +30,7 @@ from podcast_mcp.util.coded_error import (
     CodedPermissionError,
     CodedValueError,
 )
+from podcast_mcp.util.proxy_paths import relay_video_spent
 from podcast_mcp.util.rate_limit import RateLimitDecision
 from podcast_mcp.util.rate_limit_http import rate_limited_error
 
@@ -38,6 +39,8 @@ _PICTURE_ASSET_HEADERS = {
     "Cache-Control": "private, max-age=300",
     "Accept-Ranges": "bytes",
 }
+# A new month is the only thing that brings video back, so nothing should ask often.
+_MONTH_SPENT_RETRY_SEC = 3600.0
 _CAMERA_NOT_FOUND_CODES = frozenset({"no_video", "camera_media_missing", "video_metadata_missing"})
 
 
@@ -84,17 +87,22 @@ def resolve_review_picture_target(
     return asset.path, asset.media_type
 
 
-def _video_allowance(token: str) -> RateLimitDecision | None:
-    """Whether the link may still send video, or None when host limits are off."""
+def _video_allowance(token: str, request: Request) -> RateLimitDecision | None:
+    """Whether the link may still send video, or None when host limits are off.
+
+    The relay's month is shared by every link and is not a host limit, so it holds either way.
+    """
+    if relay_video_spent(request.headers):
+        return RateLimitDecision(False, "relay_video_month", _MONTH_SPENT_RETRY_SEC)
     if not host_rate_limit_enabled():
         return None
     return get_host_limiters().review_picture_bytes.allow(token, 0)
 
 
-def mark_spent_picture(token: str, view: Mapping[str, Any]) -> Mapping[str, Any]:
+def mark_spent_picture(token: str, view: Mapping[str, Any], request: Request) -> Mapping[str, Any]:
     """Tell a guest page that the link sent all the video it may for now: it shows stills."""
     picture = view.get("review_picture")
-    left = _video_allowance(token) if picture is not None else None
+    left = _video_allowance(token, request) if picture is not None else None
     if picture is None or left is None or left.allowed:
         return view
     return {**view, "review_picture": {**picture, "egressExhausted": True}}
@@ -112,7 +120,9 @@ def serve_review_picture(
     with admitted_share_workspace(token) as workspace:
         asset_file, media_type = resolve_review_picture_target(row, quick_fp, asset_path)
         sends = request.method != "HEAD"
-        left = _video_allowance(token) if sends and media_type.startswith("video/") else None
+        left = (
+            _video_allowance(token, request) if sends and media_type.startswith("video/") else None
+        )
         if left is not None and not left.allowed:
             raise rate_limited_error(left)
         slot = audio_slot(token) if sends else None
