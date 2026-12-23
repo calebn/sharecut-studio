@@ -26,6 +26,7 @@ CATALOG_SOURCES = (
     "catalogDeliver.ts",
     "catalogEditClips.ts",
     "catalogHistory.ts",
+    "catalogStorage.ts",
     "catalogTimelineKeys.ts",
     "catalogVideo.ts",
     "roomToneCatalog.ts",

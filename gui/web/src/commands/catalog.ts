@@ -1,7 +1,7 @@
 import { DELIVER_NAV_CATALOG, EXPORT_DELIVER_CATALOG } from "./catalogDeliver";
 import { EDIT_CLIP_COMMANDS } from "./catalogEditClips";
 import { HISTORY_COMMANDS } from "./catalogHistory";
-import { STORAGE_OPEN_COMMAND } from "./catalogStorage";
+import { STORAGE_COMMANDS } from "./catalogStorage";
 import { TIMELINE_KEY_COMMANDS } from "./catalogTimelineKeys";
 import { VIDEO_COMMANDS } from "./catalogVideo";
 import { ROOM_TONE_COMMANDS } from "./roomToneCatalog";
@@ -839,7 +839,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     id: "segment.library",
     ...SEGMENT_COMMAND_DETAILS.library,
   },
-  "storage.open": STORAGE_OPEN_COMMAND,
+  ...STORAGE_COMMANDS,
   "settings.open": {
     id: "settings.open",
     category: "ui",
