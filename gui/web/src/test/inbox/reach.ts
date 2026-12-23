@@ -310,6 +310,37 @@ function calls(node: Node): Node[] {
   return out;
 }
 
+/**
+ * After a refused presign, the replies of parts that went out with it may still
+ * arrive, as the broker was before. They tell the client nothing newer, so
+ * `told` stays.
+ */
+function overtaken(node: Node): Node[] {
+  const snapshot = {
+    attempt: "h",
+    state: wire(node.broker.envelope),
+    next: { kind: "grant" } as const,
+  };
+  const late = [
+    { kind: "ok" as const, snapshot },
+    {
+      kind: "refused" as const,
+      refused: refusal("presign_unavailable"),
+      snapshot,
+    },
+  ];
+  return late.map((reply) => ({
+    ...node,
+    attempt: reduce(node.attempt, {
+      type: "reply",
+      reply,
+      call: "overtaken",
+      linkSecret: LINK.linkSecret,
+      atMs: NOW - DAY_MS,
+    }),
+  }));
+}
+
 function presigns(node: Node): Node[] {
   const said = decide(node.broker, "presign");
   if (said.kind === "refused") {
@@ -318,7 +349,8 @@ function presigns(node: Node): Node[] {
       said.reason === "part_conflict"
         ? moved(node, { type: "presign_conflicted" })
         : node;
-    return [heard({ ...conflicted, met: refused }, "upload", refused)];
+    const told = heard({ ...conflicted, met: refused }, "upload", refused);
+    return [told, ...overtaken(told)];
   }
   const granted = heard({ ...node, met: null }, "upload");
   const part = moved(granted, {

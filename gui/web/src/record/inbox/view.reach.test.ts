@@ -272,6 +272,17 @@ function wrong(c: Case, row: InboxItem | undefined, heard: boolean): string[] {
 
   const own =
     state?.kind === "closed" && ["refused", "withdrawn"].includes(state.cause);
+  /* A newer link takes over what the one before would be refused for. */
+  const moves = attempt.refused?.reason;
+  if (
+    c.newer &&
+    unfinished(c.record) &&
+    attempt.sealing &&
+    !finals.length &&
+    (moves === "expired" || moves === "over_budget" || moves === "out_of_scope")
+  ) {
+    say(!mayReplace(attempt, NEWER.key, false), "a newer link moves nothing");
+  }
   if (finals.length && !held(c) && !own && withdrawal !== "confirmed") {
     const phases = finals.map((kind) => FINAL_PHASE[kind]);
     say(!phases.includes(phase), "hides an ending that nothing undoes");

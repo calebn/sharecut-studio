@@ -6,7 +6,7 @@ import {
   seedKeeper,
   wavOf,
 } from "../../test/inbox/keeperRig";
-import { LINK } from "../../test/inbox/rig";
+import { LINK, type Rig } from "../../test/inbox/rig";
 import {
   attempts,
   calls,
@@ -334,7 +334,84 @@ describe("an upload paused by a lasting refusal", () => {
   );
 });
 
+/**
+ * Three presigns go out, the broker grants two and `before` the third makes it
+ * refuse, and the refusal arrives first.
+ */
+async function refusedFirst(
+  r: Rig,
+  before: () => void,
+  segments = 1,
+  refusalHeard = () => {},
+) {
+  for (let at = 0; at < segments; at += 1) {
+    await seedKeeper(r.sink, {
+      segmentIndex: at,
+      seed: at,
+      pcmLength: PCM_PART_BYTES * 3,
+    });
+  }
+  const presign = r.broker.presign.bind(r.broker);
+  const held: (() => void)[] = [];
+  let holding = true;
+  r.broker.presign = async (...args) => {
+    if (holding && held.length === 2) before();
+    const reply = await presign(...args);
+    if (holding) await new Promise<void>((resolve) => held.push(resolve));
+    return reply;
+  };
+  const inbox = r.client();
+  await openAndAccept(inbox);
+  await inbox.start();
+  await r.pause();
+  expect(held).toHaveLength(3);
+  holding = false;
+  held[2]?.();
+  await r.pause();
+  refusalHeard();
+  held[0]?.();
+  held[1]?.();
+  await r.settle();
+  return inbox;
+}
+
 describe("a run that was refused while other parts were still out", () => {
+  it("keeps every segment of a revoked take final when the grants arrive", async () => {
+    const r = rig();
+    const inbox = await refusedFirst(
+      r,
+      () =>
+        r.broker.revoke(LINK.capabilityId, {
+          kind: "consent",
+          at_ms: r.clock.now(),
+          seq: 1,
+          take_refs: null,
+        }),
+      2,
+      /* Nothing else is heard, so no status can set the other file right. */
+      () => {
+        const lost = { kind: "unreachable", retryAfterMs: null } as const;
+        r.broker.status = async (_, headers) => headers.map(() => lost);
+        r.broker.intent = async () => lost;
+      },
+    );
+    const phases = () => items(inbox).map((row) => row.receipt.phase);
+    expect(phases()).toEqual(["not_agreed", "not_agreed"]);
+    await r.run(MINUTE);
+    expect(phases()).toEqual(["not_agreed", "not_agreed"]);
+  });
+
+  it("lets a newly accepted link take the file at once", async () => {
+    const r = rig();
+    const inbox = await refusedFirst(r, () =>
+      r.broker.expire(LINK.capabilityId),
+    );
+    r.broker.register(L2);
+    await openAndAccept(inbox, L2);
+    await r.settle();
+    expect(item(inbox).receipt.text).toBe(COPY_WAITING_PICKUP);
+  });
+
   it("stays paused when the older grants arrive after the refusal", async () => {
     const r = rig();
     await seedKeeper(r.sink, { pcmLength: PCM_PART_BYTES * 3 });
@@ -362,6 +439,7 @@ describe("a run that was refused while other parts were still out", () => {
     expect(item(inbox).receipt.phase).toBe("paused");
     const [attempt] = await attempts(inbox);
     expect(attempt?.refused?.reason).toBe("expired");
+    expect(attempt?.last?.next).toMatchObject({ reason: "expired" });
   });
 });
 
