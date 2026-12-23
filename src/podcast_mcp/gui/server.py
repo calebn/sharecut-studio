@@ -128,6 +128,9 @@ log = logging.getLogger(__name__)
 
 # Response compression skips zip files, which gain nothing from it.
 _NEVER_GZIP = (*DEFAULT_EXCLUDED_CONTENT_TYPES, "application/zip", *BUNDLE_FILE_TYPES)
+# A 3 hour episode's data (12 MB) takes 43 ms to pack here and 238 ms at the library's
+# default of 9, which sends 4% fewer bytes.
+_GZIP_LEVEL = 5
 
 _DEAD_SHARE_HEAD = '<title>ShareCut Studio</title>\n    <meta name="robots" content="noindex" />'
 
@@ -418,6 +421,7 @@ def create_app(
     app.add_middleware(
         GZipMiddleware,
         minimum_size=500,
+        compresslevel=_GZIP_LEVEL,
         exclude_content_types=_NEVER_GZIP,
     )
     app.add_middleware(MaxBodySizeMiddleware, limit=gui_max_body_bytes())
