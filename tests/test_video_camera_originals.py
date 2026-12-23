@@ -9,7 +9,7 @@ from tests.test_video_export_service import HW_PROBE, _disk, _make_workspace
 from tests.video_master_fixtures import trust_planted_master
 
 from podcast_mcp.engines.video_identity import compute_quick_fp
-from podcast_mcp.models.video import MediaStorage
+from podcast_mcp.models.video import MediaStorage, Shot
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import check_video_export_readiness, export_video_handoff
 from podcast_mcp.services.media._video_export_paths import camera_source_path
@@ -95,3 +95,29 @@ def test_an_original_that_cannot_be_reached_counts_as_missing(
 
     monkeypatch.setattr(Path, "is_file", denied)
     assert _missing(ws) == 1
+
+
+def test_only_files_that_the_show_shows_have_to_be_there(
+    kept_in_place: tuple[ProjectWorkspace, Path],
+) -> None:
+    ws, original = kept_in_place
+    root = ws.path.parent
+    program = ws.project.timeline.program
+    end = program.shots[-1].end
+    original.rename(original.with_name("away.mp4"))
+    with pytest.raises(CodedValueError, match="not where it was imported from"):
+        resolve_camera_sources(ws, root)
+
+    program.shots = [Shot(id="only", start=0.0, end=end, cam="cam2")]
+    assert _missing(ws) == 0
+    assert "src_cam1" not in resolve_camera_sources(ws, root)
+
+    # A clip needs only what it shows itself.
+    program.shots = [
+        Shot(id="s1", start=0.0, end=end / 2, cam="cam2"),
+        Shot(id="s2", start=end / 2, end=end, cam="cam1"),
+    ]
+    assert _missing(ws) == 1
+    assert "src_cam1" not in resolve_camera_sources(ws, root, (0.0, end / 2))
+    with pytest.raises(CodedValueError):
+        resolve_camera_sources(ws, root, (0.0, end))

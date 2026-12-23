@@ -1087,6 +1087,9 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   (`camera_source_path`). It has to be the imported file by its `quick_fp`: one that moved or
   changed counts as missing, so a project from someone else can't put another file of the
   computer into a video.
+- **Missing camera files (#6038):** an export needs only the files that its part of the show
+  has on screen (`find_camera_files`). A camera that no shot uses can be on a disk that isn't
+  connected, and a clip needs only its own cameras.
 - **Frame count (#6038):** a slice has its planned number of frames, so many short shots
   never drift from the sound. Each output frame shows the camera frame on screen at that
   moment (`fps=…:round=up`), and a camera that ends during a slice holds its last frame.

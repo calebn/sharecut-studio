@@ -446,8 +446,8 @@ class VideoRenderService:
         fps = _program_fps(ws.project, preset)
         probe = self._probe()
         avail = self._availability(preset, probe, allow_hevc=opts.allow_hevc_hardware, fps=fps)
-        sources = resolve_camera_sources(ws, ws_root)
         win = (clip_plan.start_sec, clip_plan.end_sec)
+        sources = resolve_camera_sources(ws, ws_root, win)
         overlays = resolve_project_render_overlays(
             ws, ws_root, preset=preset, availability=avail, window=win
         )
@@ -510,7 +510,8 @@ class VideoRenderService:
             )
 
         plan(opts.master_audio_path)
-        resolve_camera_sources(ws, ws.path.parent.expanduser().resolve())
+        ws_root = ws.path.parent.expanduser().resolve()
+        resolve_camera_sources(ws, ws_root, (start_sec, end_sec))
         shown = SessionTimeline(ws.project, frozen=True).picture_spans(start_sec, end_sec)
         covered = any(
             ov.kind in ("broll", "still") and ov.start < end_sec and ov.end > start_sec

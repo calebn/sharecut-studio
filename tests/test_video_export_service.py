@@ -412,7 +412,7 @@ class TestCheckVideoExportReadiness:
             == 0
         )
 
-        # No shots => all cameras active; empty media camera counts unsynced; missing/escaping files counted.
+        # No shots => all cameras active; empty media camera counts unsynced; missing/escaping files that the show needs are counted.
         ws_miss = _make_workspace(tmp_path / "m", with_shots=False)
         ws_miss.project.timeline.cameras.append(
             Camera(id="cam_empty", label="Empty", follows_track_id="t_host", media=[])
@@ -429,7 +429,14 @@ class TestCheckVideoExportReadiness:
         )
         r_miss = check_video_export_readiness(ws_miss, probe=HW_PROBE, disk_usage=_disk(10**11))
         assert r_miss.unsynced_cameras == 2  # cam_empty + cam1 (m_dup/m_absent have no sync)
-        assert r_miss.missing_media_count == 3  # src_cam1 (deduped), src_cam2 (escape), missing_src
+        # The show has its picture from cam1, so only that file has to be there.
+        assert r_miss.missing_media_count == 1
+        ws_miss.project.timeline.program.shots = [
+            Shot(id="s1", start=0.0, end=65.0, cam="cam1"),
+            Shot(id="s2", start=65.0, end=135.0, cam="cam2"),
+        ]
+        r_both = check_video_export_readiness(ws_miss, probe=HW_PROBE, disk_usage=_disk(10**11))
+        assert r_both.missing_media_count == 2  # src_cam1 is gone, src_cam2 escapes the project
 
         # Disk warning (between 1.0x and 1.2x) and disk blocker (< 1.0x).
         ws_disk = _make_workspace(tmp_path / "d")

@@ -30,10 +30,11 @@ from podcast_mcp.services.media._video_shown_camera import (
     Window,
     active_shot,
     fill_shot_gaps,
+    find_camera_files,
     picture_windows,
 )
 from podcast_mcp.services.media.video_export import (
-    camera_source_path,
+    _episode_duration_sec,
     normalize_shot_cameras,
     resolve_frame_box,
 )
@@ -97,24 +98,17 @@ def concat_line(chunk_path: Path) -> str:
     return f"file '{escaped}'\n"
 
 
-def resolve_camera_sources(ws: ProjectWorkspace, ws_root: Path) -> Mapping[str, Path]:
-    """Validate and map every camera media ``source_id`` to its file."""
-    sources: dict[str, Path] = {}
-    for cam in ws.project.timeline.cameras:
-        if not cam.media:
-            raise CodedValueError(
-                f"Camera {cam.id!r} has no media for render.", code="missing_media"
-            )
-        for media in cam.media:
-            if media.source_id in sources:
-                continue
-            src = ws.project.source_by_id(media.source_id)
-            if src is None:
-                raise CodedValueError(
-                    f"Camera source {media.source_id!r} is missing.", code="missing_media"
-                )
-            sources[media.source_id] = camera_source_path(ws_root, src, cam.id)
-    return sources
+def resolve_camera_sources(
+    ws: ProjectWorkspace, ws_root: Path, window: tuple[float, float] | None = None
+) -> Mapping[str, Path]:
+    """The camera files by ``source_id``. Refuses when one that the show or *window* shows is gone."""
+    start, end = window or (0.0, _episode_duration_sec(ws.project))
+    files = find_camera_files(ws.project, ws_root, start, end)
+    for refusal in files.missing.values():
+        raise refusal
+    if not files.found:
+        raise CodedValueError("No camera of this episode has a file.", code="missing_media")
+    return files.found
 
 
 def _fallback_camera_source(
