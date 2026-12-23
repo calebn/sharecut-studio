@@ -46,7 +46,7 @@ def adopt_retired_entry_file(location: Path | str, *, require_utf8: bool = False
     When ``episode.sharecut`` already exists it wins and the retired file is left alone,
     with a warning when the retired file is newer (an older build saved after the rename).
     Losing a race to another process doing the same rename counts as success. A brief
-    Windows sharing violation is retried for up to 2 s; a failed rename raises
+    Windows sharing violation is retried for up to 2 s; a rename that still fails raises
     ``project_old_filename``. With ``require_utf8``, validate the target
     before renaming.
     """
