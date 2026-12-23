@@ -222,8 +222,9 @@ describe("RecordMesh", () => {
     mesh.dispose();
   });
 
-  it("recorded peers wait for a send track before offering", async () => {
+  it("makes a pair's first offer from the impolite side, mic or not", async () => {
     const sent: Array<{ to: string; description?: { type: string } }> = [];
+    const created: FakePC[] = [];
     const mesh = new RecordMesh({
       localId: "A",
       role: "guest",
@@ -231,20 +232,20 @@ describe("RecordMesh", () => {
       send: (payload) => sent.push(payload),
       onRemoteTrack: () => undefined,
       onRemoteGone: () => undefined,
-      createPeer: (config) =>
-        new FakePC(config) as unknown as RTCPeerConnection,
+      createPeer: (config) => {
+        const pc = new FakePC(config);
+        created.push(pc);
+        return pc as unknown as RTCPeerConnection;
+      },
     });
     mesh.syncPeers(["B"]);
     await flush();
-    expect(sent.some((row) => row.description?.type === "offer")).toBe(false);
-    mesh.setLocalStream(stream());
-    await flush();
-    await flush();
-    expect(sent.some((row) => row.description?.type === "offer")).toBe(true);
+    expect(created[0]?.transceivers).toEqual([{ direction: "sendrecv" }]);
+    expect(sent.filter((r) => r.description?.type === "offer")).toHaveLength(1);
     mesh.dispose();
   });
 
-  it("offers to the remote and answers an inbound offer", async () => {
+  it("waits for the impolite peer's offer and answers it", async () => {
     const sent: Array<{ to: string; description?: { type: string } }> = [];
     const created: FakePC[] = [];
     const mesh = new RecordMesh({
@@ -262,7 +263,7 @@ describe("RecordMesh", () => {
     });
     mesh.syncPeers(["A"]);
     await flush();
-    expect(sent.some((row) => row.description?.type === "offer")).toBe(true);
+    expect(sent.some((row) => row.description?.type === "offer")).toBe(false);
     await mesh.handleSignal({
       type: "Signal",
       from: "A",
@@ -296,7 +297,7 @@ describe("RecordMesh", () => {
       type: "Signal",
       from: "A",
       to: "B",
-      description: { type: "answer", sdp: "remote-answer" },
+      description: { type: "offer", sdp: "remote-offer" },
     });
     mesh.setLocalStream(stream());
     await flush();
@@ -1696,10 +1697,11 @@ describe("RecordMesh ICE expiry, refresh, promote-back-to-direct, and network tr
       vi.stubGlobal("MediaStream", FakeStream);
       const sent: Array<{ description?: { type: string } }> = [];
       const created: FakePC[] = [];
-      // "Z" > "B", so this side is polite and yields to the peer's offer.
       const mesh = guestMesh("guest", sent, created, { localId: "Z" });
-      mesh.setLocalVideo({ track: camera(), caps });
       mesh.syncPeers(["B"]);
+      await mesh.handleSignal(signal("offer", "B", "Z"));
+      await flush();
+      mesh.setLocalVideo({ track: camera(), caps });
       await flush();
       await flush();
       expect(offers(sent)).toBe(1);
