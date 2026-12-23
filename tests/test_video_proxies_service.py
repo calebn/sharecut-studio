@@ -17,10 +17,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from tests.disk_usage_fake import DiskUsage
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ffmpeg.video_args import build_sprite_sheet_args
-from podcast_mcp.engines.video_cache import DiskUsage, touch_entry
+from podcast_mcp.engines.video_cache import touch_entry
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.engines.video_probe_parser import RotationDegrees
 from podcast_mcp.engines.video_proxy_plan import (

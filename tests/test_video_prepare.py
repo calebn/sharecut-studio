@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.disk_usage_fake import DiskUsage
 from tests.polling import wait_for
 
-from podcast_mcp.engines.video_cache import DiskUsage
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
 from podcast_mcp.services.app import get_quiescence_coordinator
 from podcast_mcp.services.media import (

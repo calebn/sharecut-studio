@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from tests.disk_usage_fake import DiskUsage, fake_disk_usage
 
 from podcast_mcp.engines import video_cache
 from podcast_mcp.engines.video_cache import (
-    DiskUsage,
     EvictionResult,
     VideoCacheBucketStats,
     compute_cache_budget_bytes,
@@ -20,13 +19,6 @@ from podcast_mcp.engines.video_cache import (
     touch_entry,
 )
 from podcast_mcp.util.coded_error import CodedValueError
-
-
-def _fake_disk_usage(total_bytes: int, free_bytes: int) -> Callable[[Path], DiskUsage]:
-    def _probe(_path: Path) -> DiskUsage:
-        return DiskUsage(total=total_bytes, used=max(0, total_bytes - free_bytes), free=free_bytes)
-
-    return _probe
 
 
 def test_to_dict_serializes_paths_tuples_and_nested_stats(tmp_path: Path) -> None:
@@ -48,7 +40,7 @@ def test_to_dict_serializes_paths_tuples_and_nested_stats(tmp_path: Path) -> Non
     assert eviction.to_dict()["skipped_active_quick_fps"] == ["fp_b"]
     assert eviction.to_dict()["skipped_unsafe_entries"] == []
 
-    summary = inspect_cache_storage(location, disk_usage=_fake_disk_usage(1_000, 500))
+    summary = inspect_cache_storage(location, disk_usage=fake_disk_usage(1_000, 500))
     summary_dict = summary.to_dict()
     assert summary_dict["cache_root"] == str(location.cache_root)
     assert summary_dict["buckets"]["total_bytes"] == 0
@@ -179,7 +171,7 @@ def test_storage_counts_unbucketed_files_and_ignores_special_files(tmp_path: Pat
     (entry / "stray.bin").write_bytes(b"y" * 123)
     os.mkfifo(entry / "pipe.fifo")
 
-    summary = inspect_cache_storage(location, disk_usage=_fake_disk_usage(1_000_000, 500_000))
+    summary = inspect_cache_storage(location, disk_usage=fake_disk_usage(1_000_000, 500_000))
 
     assert summary.entry_count == 1
     assert summary.buckets.other_bytes == 123
@@ -205,7 +197,7 @@ def test_storage_treats_unreadable_directories_as_empty(
 
     monkeypatch.setattr(video_cache.os, "scandir", _scandir)
 
-    summary = inspect_cache_storage(location, disk_usage=_fake_disk_usage(1_000_000, 500_000))
+    summary = inspect_cache_storage(location, disk_usage=fake_disk_usage(1_000_000, 500_000))
 
     assert summary.buckets.sprites_bytes == 40
     assert summary.buckets.stills_bytes == 0
@@ -216,7 +208,7 @@ def test_entries_with_unusable_manifests_sort_as_oldest_and_are_evicted_first(
     tmp_path: Path, manifest_kind: str
 ) -> None:
     location = resolve_video_cache_location(tmp_path / f"show_{manifest_kind}")
-    probe = _fake_disk_usage(1_000, 500)
+    probe = fake_disk_usage(1_000, 500)
     bad_fp = "fp_bad_manifest01"
     good_fp = "fp_good_manifest1"
     for fp in (bad_fp, good_fp):
@@ -250,7 +242,7 @@ def test_entries_with_unusable_manifests_sort_as_oldest_and_are_evicted_first(
 def test_evict_on_missing_cache_root_is_a_no_op(tmp_path: Path) -> None:
     missing_root = tmp_path / "never_created" / "video"
 
-    result = evict_lru(missing_root, target_bytes=0, disk_usage=_fake_disk_usage(2_000, 1_000))
+    result = evict_lru(missing_root, target_bytes=0, disk_usage=fake_disk_usage(2_000, 1_000))
 
     assert result.evicted_quick_fps == ()
     assert result.skipped_unsafe_entries == ()
@@ -287,7 +279,7 @@ def test_eviction_reports_entries_it_could_not_delete_as_unsafe(
     result = evict_lru(
         location.cache_root,
         target_bytes=0,
-        disk_usage=_fake_disk_usage(1_000, 500),
+        disk_usage=fake_disk_usage(1_000, 500),
         workspace_root=location.workspace_root,
     )
 

@@ -327,56 +327,6 @@ def plan_incremental_chunk_render(
     return IncrementalRenderPlan(typed[0].preset_id, enc, tuple(es), hits, todo)
 
 
-def apply_timeline_cut_to_chunks(
-    chunks: Sequence[ExportChunkSpec], cut_start_sec: float, cut_end_sec: float
-) -> tuple[ExportChunkSpec, ...]:
-    typed = _v.chunks(chunks)
-    cs = _v.flt(cut_start_sec, "cut_start_sec")
-    ce = _v.flt(cut_end_sec, "cut_end_sec", cs, True)
-    _req(cs >= typed[0].start_sec and ce <= typed[-1].end_sec, "cut outside timeline bounds")
-    cursor, res = typed[0].start_sec, list[ExportChunkSpec]()
-    for c in typed:
-        if c.end_sec <= cs + 1e-9 or c.start_sec >= ce - 1e-9:
-            ne = round(cursor + (c.end_sec - c.start_sec), 9)
-            res.append(replace(c, index=len(res), start_sec=round(cursor, 9), end_sec=ne))
-            cursor = ne
-            continue
-        lo, hi = max(cs, c.start_sec) - c.start_sec, min(ce, c.end_sec) - c.start_sec
-        if (rem := (c.end_sec - c.start_sec) - (cin := hi - lo)) <= 1e-9:
-            continue
-        spans, cur = list[ChunkShotSpan](), 0.0
-        for s in c.shot_spans:
-            ss, t0, cur = s.source_start_sec, cur, cur + s.source_end_sec - s.source_start_sec
-            if cur <= lo + 1e-9 or t0 >= hi - 1e-9:
-                spans.append(s)
-            else:
-                if lo > t0 + 1e-9:
-                    spans.append(replace(s, source_end_sec=round(ss + lo - t0, 9)))
-                if cur > hi + 1e-9:
-                    spans.append(replace(s, source_start_sec=round(ss + hi - t0, 9)))
-        if not spans:
-            continue
-        ovs = list[ChunkOverlaySpec]()
-        for ov in c.overlays:
-            a, b = ov.rel_start_sec, ov.rel_end_sec
-            if b <= lo + 1e-9:
-                ovs.append(ov)
-            elif a >= hi - 1e-9:
-                s0, e0 = max(0.0, round(a - cin, 9)), round(b - cin, 9)
-                ovs.append(replace(ov, rel_start_sec=s0, rel_end_sec=e0))
-            else:
-                o0 = min(a, lo)
-                if (o1 := round(o0 + max(0.0, lo - a) + max(0.0, b - hi), 9)) > o0 + 1e-9:
-                    ovs.append(replace(ov, rel_start_sec=round(o0, 9), rel_end_sec=o1))
-        ns, ne = round(cursor, 9), round(cursor + rem, 9)
-        cursor = ne
-        nf = max(1, round(Fraction(str(round(rem, 9))) * c.fps.fraction))
-        cap = hashlib.sha256(f"{c.captions_digest}\0cut:{lo:.6f}-{hi:.6f}".encode()).hexdigest()
-        t = replace(c, index=len(res), start_sec=ns, end_sec=ne, frame_count=nf)
-        res.append(replace(t, shot_spans=tuple(spans), overlays=tuple(ovs), captions_digest=cap))
-    return tuple(res)
-
-
 @dataclass(frozen=True)
 class TierFailureRecord(_DictMixin):
     tier_index: int
@@ -390,19 +340,6 @@ class TierFailureRecord(_DictMixin):
         _v.in_(self.codec, _CODECS, "codec")
         _v.s(self.reason, "reason")
         object.__setattr__(self, "encoder_name", _v.s(self.encoder_name, "encoder_name", "enc"))
-
-
-@dataclass(frozen=True)
-class ExportProgressSnapshot(_DictMixin):
-    phase: ExportPhase
-    total_chunks: int
-    completed_chunks: int
-    cached_chunks: int
-    rendered_chunks: int
-    pending_chunks: int
-    fraction: float
-    active_encoder: str
-    active_tier: Literal["hw", "openh264"]
 
 
 @dataclass(frozen=True)
@@ -521,30 +458,6 @@ def record_chunk_failure_and_fallback(
     j2 = replace(job, active_tier_index=nxt, tier_failures=fails, invalidated_for_codec_change=cchg)
     merged = {**dict(job.completed_artifacts), **extra}
     return _v.sync(j2, nenc, merged, cchg or require_uniform_encoder_for_concat)
-
-
-def cancel_export_job(state: VideoExportJobState) -> VideoExportJobState:
-    job = _v.is_(state, VideoExportJobState, "state")
-    _req(job.phase in _CANC, f"cannot cancel in phase {job.phase!r}", "invalid_state")
-    return replace(job, phase="cancelled")
-
-
-def resume_export_job(
-    state: VideoExportJobState, *, cached_artifacts: Mapping[str, str] | None = None
-) -> VideoExportJobState:
-    job = _v.is_(state, VideoExportJobState, "state")
-    _req(job.phase == "cancelled", f"cannot resume in phase {job.phase!r}", "invalid_state")
-    merged = {**dict(job.completed_artifacts), **_v.cache(cached_artifacts, "cached_artifacts")}
-    return _v.sync(job, job.encoder_ladder[job.active_tier_index], merged, False)
-
-
-def export_job_progress(state: VideoExportJobState) -> ExportProgressSnapshot:
-    job = _v.is_(state, VideoExportJobState, "state")
-    c, r = len(job.cached_chunk_indices), len(job.rendered_chunk_indices)
-    p, tot, done = len(job.pending_chunk_indices), len(job.chunks), c + r
-    frac = {"completed": 1.0, "muxing_master": 0.95}.get(job.phase, 0.95 * done / tot)
-    enc = job.encoder_ladder[job.active_tier_index]
-    return ExportProgressSnapshot(job.phase, tot, done, c, r, p, frac, enc.encoder_name, enc.tier)
 
 
 @dataclass(frozen=True)

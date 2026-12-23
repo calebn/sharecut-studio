@@ -11,10 +11,10 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.disk_usage_fake import DiskUsage
 from tests.polling import wait_for
 from tests.video_fixtures import dialogue_track, lane_clip, lead_source, sync_to
 
-from podcast_mcp.engines.video_cache import DiskUsage
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, SourceRecording, Track, load_project, save_project
