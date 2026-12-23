@@ -33,7 +33,7 @@ from podcast_mcp.services.media._video_shown_camera import (
     picture_windows,
 )
 from podcast_mcp.services.media.video_export import (
-    _resolve_contained_path,
+    camera_source_path,
     normalize_shot_cameras,
     resolve_frame_box,
 )
@@ -98,7 +98,7 @@ def concat_line(chunk_path: Path) -> str:
 
 
 def resolve_camera_sources(ws: ProjectWorkspace, ws_root: Path) -> Mapping[str, Path]:
-    """Validate and map every camera media ``source_id`` to its contained file path."""
+    """Validate and map every camera media ``source_id`` to its file."""
     sources: dict[str, Path] = {}
     for cam in ws.project.timeline.cameras:
         if not cam.media:
@@ -113,12 +113,7 @@ def resolve_camera_sources(ws: ProjectWorkspace, ws_root: Path) -> Mapping[str, 
                 raise CodedValueError(
                     f"Camera source {media.source_id!r} is missing.", code="missing_media"
                 )
-            resolved = _resolve_contained_path(ws_root, src.path, label=f"camera {cam.id}")
-            if not resolved.is_file():
-                raise CodedValueError(
-                    f"Camera {cam.id!r} source file is absent on disk.", code="missing_media"
-                )
-            sources[media.source_id] = resolved
+            sources[media.source_id] = camera_source_path(ws_root, src, cam.id)
     return sources
 
 

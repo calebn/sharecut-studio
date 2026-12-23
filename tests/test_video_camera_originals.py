@@ -1,0 +1,97 @@
+"""An export reads a camera file that its import left outside the project folder (#6038)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from tests.test_video_export_service import HW_PROBE, _disk, _make_workspace
+from tests.video_master_fixtures import trust_planted_master
+
+from podcast_mcp.engines.video_identity import compute_quick_fp
+from podcast_mcp.models.video import MediaStorage
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media import check_video_export_readiness, export_video_handoff
+from podcast_mcp.services.media._video_export_paths import camera_source_path
+from podcast_mcp.services.media._video_render_sources import resolve_camera_sources
+from podcast_mcp.util.coded_error import CodedValueError
+
+
+@pytest.fixture(autouse=True)
+def _planted_master(monkeypatch: pytest.MonkeyPatch) -> None:
+    trust_planted_master(monkeypatch)
+
+
+@pytest.fixture
+def kept_in_place(tmp_path: Path) -> tuple[ProjectWorkspace, Path]:
+    """An episode whose first camera file stays on a card outside the project."""
+    ws = _make_workspace(tmp_path / "episode")
+    source = ws.project.source_by_id("src_cam1")
+    assert source is not None
+    original = tmp_path / "card" / "cam1.mp4"
+    original.parent.mkdir()
+    (ws.path.parent / source.path).rename(original)
+    fp = compute_quick_fp(original)
+    source.path = str(original)
+    source.storage = MediaStorage(mode="reference", quick_fp=fp.digest, size_bytes=fp.size_bytes)
+    return ws, original
+
+
+def _missing(ws: ProjectWorkspace) -> int:
+    return check_video_export_readiness(
+        ws, probe=HW_PROBE, disk_usage=_disk(10**11)
+    ).missing_media_count
+
+
+def test_a_camera_kept_in_place_exports(kept_in_place: tuple[ProjectWorkspace, Path]) -> None:
+    ws, original = kept_in_place
+    assert _missing(ws) == 0
+    assert resolve_camera_sources(ws, ws.path.parent)["src_cam1"] == original
+    export_video_handoff(ws, fmt="fcpxml", output_path="show.fcpxml")
+    assert original.as_uri() in (ws.path.parent / "export/show.fcpxml").read_text("utf-8")
+
+
+def test_only_the_imported_file_counts(kept_in_place: tuple[ProjectWorkspace, Path]) -> None:
+    ws, original = kept_in_place
+    source = ws.project.source_by_id("src_cam1")
+    assert source is not None and source.storage is not None
+
+    def refusal() -> str:
+        assert _missing(ws) == 1
+        with pytest.raises(CodedValueError) as refused:
+            camera_source_path(ws.path.parent, source, "cam1")
+        assert refused.value.code in ("missing_media", "invalid_path")
+        assert str(original.parent) not in str(refused.value)
+        return str(refused.value)
+
+    data = original.read_bytes()
+    original.write_bytes(data + b"edited")
+    assert "changed since it was imported" in refusal()
+    original.unlink()
+    assert "not where it was imported from" in refusal()
+
+    real = original.with_name("real.mp4")
+    real.write_bytes(data)
+    original.symlink_to(real)
+    assert "not where it was imported from" in refusal()
+
+    # A copy has to be inside the project, whatever its path says.
+    original.unlink()
+    original.write_bytes(data)
+    source.storage.mode = "copy"
+    refusal()
+
+
+def test_an_original_that_cannot_be_reached_counts_as_missing(
+    kept_in_place: tuple[ProjectWorkspace, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, original = kept_in_place
+    is_file = Path.is_file
+
+    def denied(path: Path) -> bool:
+        if path == original:
+            raise PermissionError(13, "denied", str(path))
+        return is_file(path)
+
+    monkeypatch.setattr(Path, "is_file", denied)
+    assert _missing(ws) == 1

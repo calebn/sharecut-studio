@@ -9,8 +9,9 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
+from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.engines.video_plan_layers import MAX_SHOT_CAMERAS
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models import EpisodeProject, SourceRecording
 from podcast_mcp.models.video import Aspect, FrameBox
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_paths import resolve_within
@@ -83,6 +84,40 @@ def _resolve_contained_path(
         else:
             raise _invalid(f"{label} must not traverse a symbolic link.", "invalid_path")
     return resolved
+
+
+def camera_source_path(ws_root: Path, source: SourceRecording, camera_id: str) -> Path:
+    """The file of a camera source, wherever its import left it.
+
+    An original kept in place (storage mode ``reference``) sits outside the project folder. It
+    has to be the file that was imported, by its fingerprint, so a project from someone else
+    can't put another file of this computer into a video.
+    """
+    label = f"camera {camera_id}"
+    storage = source.storage
+    path = Path(source.path)
+    if storage is None or storage.mode != "reference" or not path.is_absolute():
+        resolved = _resolve_contained_path(ws_root, source.path, label=label)
+        try:
+            if resolved.is_file():
+                return resolved
+        except OSError as exc:
+            raise _invalid(f"The file of {label} can't be read.", "missing_media") from exc
+        raise _invalid(f"Camera {camera_id!r} media file is absent on disk.", "missing_media")
+    try:
+        if ".." in path.parts or path.is_symlink() or not path.is_file():
+            raise _invalid(
+                f"The original of {label} is not where it was imported from.", "missing_media"
+            )
+        unchanged = storage.quick_fp == compute_quick_fp(path).digest
+    except OSError as exc:
+        raise _invalid(f"The original of {label} can't be read.", "missing_media") from exc
+    if not unchanged:
+        raise _invalid(
+            f"The original of {label} changed since it was imported. Relink it in Cameras.",
+            "missing_media",
+        )
+    return path
 
 
 def _episode_duration_sec(project: EpisodeProject) -> float:

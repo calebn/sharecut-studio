@@ -27,6 +27,7 @@ from podcast_mcp.services.media._video_export_paths import (
     _framing_key,
     _invalid,
     _resolve_contained_path,
+    camera_source_path,
     normalize_shot_cameras,
 )
 from podcast_mcp.services.media._video_export_paths import (
@@ -170,11 +171,9 @@ def _count_camera_issues(project: EpisodeProject, ws_root: Path) -> tuple[int, i
                 missing += 1
                 continue
             try:
-                p = _resolve_contained_path(ws_root, src.path, label=f"camera {cam.id}")
+                camera_source_path(ws_root, src, cam.id)
             except CodedValueError:
                 missing += 1
-                continue
-            missing += int(not p.is_file())
     return unsynced, missing
 
 

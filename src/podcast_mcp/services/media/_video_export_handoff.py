@@ -21,6 +21,7 @@ from podcast_mcp.services.media._video_export_paths import (
     _episode_duration_sec,
     _invalid,
     _resolve_contained_path,
+    camera_source_path,
     normalize_shot_cameras,
     resolve_frame_box,
 )
@@ -84,9 +85,7 @@ def _media_asset(
     src = project.source_by_id(media.source_id)
     if src is None:
         raise _invalid(f"Camera {cam.id!r} media source {media.source_id!r} is absent.")
-    res = _resolve_contained_path(ws_root, src.path, label=f"camera {cam.id}")
-    if not res.is_file():
-        raise _invalid(f"Camera {cam.id!r} media file is absent on disk.", "missing_media")
+    res = camera_source_path(ws_root, src, cam.id)
     rate, w, h, dur = defaults
     base_pts = 0.0
     if src.video is not None:

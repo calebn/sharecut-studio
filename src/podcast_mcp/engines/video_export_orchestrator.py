@@ -642,7 +642,7 @@ def evaluate_video_deliver_readiness(
         (not has_audio, "The episode has no audible track to mix."),
         (p.tier == "none" or not p.encoder, "No compatible video encoder available."),
         (u > 0, f"{u} active program camera angle(s) are not yet time-synced."),
-        (m > 0, f"{m} source video file(s) missing or offline."),
+        (m > 0, f"{m} camera file(s) missing, offline or changed since the import."),
         (av < ob, f"Not enough free disk space. Free about {size_text(max(ob - av, 10**6))} more."),
     )
     wp = (

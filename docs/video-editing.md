@@ -1080,6 +1080,11 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   still in it is refused. The OTIO and FCPXML
   hand-off lists the same cameras. There a stretch no camera recorded is a gap, and a
   camera without any sync sits at its own time for the editor to line up.
+- **Originals kept in place (#6038):** a camera imported with its file left where it is
+  (storage mode `reference`) exports, hands off and auto-frames from there
+  (`camera_source_path`). It has to be the imported file by its `quick_fp`: one that moved or
+  changed counts as missing, so a project from someone else can't put another file of the
+  computer into a video.
 - **Frame count (#6038):** a slice has its planned number of frames, so many short shots
   never drift from the sound. Each output frame shows the camera frame on screen at that
   moment (`fps=…:round=up`), and a camera that ends during a slice holds its last frame.
