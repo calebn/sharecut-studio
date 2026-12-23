@@ -33,7 +33,7 @@ CAPABILITY_TTL_NS = 168 * NS_PER_HOUR
 PRESIGN_TTL_S = 900
 
 RevocationKind = Literal["link", "removed", "consent", "tombstone", "guest_withdrew", "key_retired"]
-# Revocations no new link or Send again can undo.
+# After these, no new link or Send again takes over the upload told of them.
 FINAL_REVOCATIONS: frozenset[RevocationKind] = frozenset(
     {"removed", "consent", "tombstone", "guest_withdrew"}
 )
@@ -131,7 +131,7 @@ def add_revocation(state: CapabilityState, revocation: Revocation) -> Capability
 
 
 def first_revocation(state: CapabilityState, take_ref: TakeRef) -> Revocation | None:
-    """The earliest in scope, but one no new link can undo goes before any other."""
+    """The earliest in scope, but a final one goes before any other."""
     applying = [r for r in state.revocations if revocation_applies(r, take_ref)]
     final = next((r for r in applying if r.kind in FINAL_REVOCATIONS), None)
     return final or next(iter(applying), None)
