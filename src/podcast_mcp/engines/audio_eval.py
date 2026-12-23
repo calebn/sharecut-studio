@@ -34,10 +34,10 @@ from podcast_mcp.engines.audio import (
     SilenceAudio,
     SourceAudio,
     VarispeedAudio,
+    audio_children,
     delay_frames,
     fade_duration,
     postorder,
-    sources,
 )
 from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.engines.media_seek import MediaSeek
@@ -391,15 +391,31 @@ def _rereads_earlier_source(audio: Audio) -> bool:
     are such slices). Across a crossfade the render reads the file once and splits it, and
     that read is cut short when the right side comes first in the file.
     """
+    # Per finished subtree, each file's latest and earliest start.
+    done: list[dict[Path, tuple[float, float]]] = []
     for node in postorder(audio):
+        if isinstance(node, SourceAudio):
+            done.append({node.path: (node.src_start, node.src_start)})
+            continue
+        if isinstance(node, SilenceAudio):
+            done.append({})
+            continue
         if isinstance(node, CrossfadeAudio):
-            left_starts: dict[Path, float] = {}
-            for leaf in sources(node.left):
-                left_starts[leaf.path] = max(left_starts.get(leaf.path, -1.0), leaf.src_start)
+            right, left = done[-1], done[-2]
+            shared = min(left, right, key=len)
             if any(
-                leaf.src_start <= left_starts.get(leaf.path, -1.0) for leaf in sources(node.right)
+                right[path][1] <= left[path][0] for path in shared if path in left and path in right
             ):
                 return True
+        if count := len(audio_children(node)) - 1:
+            parts = done[-count:]
+            del done[-count:]
+            # Into the first part, which on a joined lane holds every clip before this one.
+            starts = done[-1]
+            for part in parts:
+                for path, (latest, earliest) in part.items():
+                    seen = starts.get(path, (latest, earliest))
+                    starts[path] = (max(seen[0], latest), min(seen[1], earliest))
     return False
 
 

@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
+from collections.abc import Callable
+from functools import cached_property
+from itertools import accumulate
 from pathlib import Path
 from typing import NamedTuple
 
@@ -79,7 +83,19 @@ class _Lane:
             ),
             key=lambda piece: piece.timeline_start,
         )
+        self._starts = [piece.timeline_start for piece in self.pieces]
+        # Highest end so far, so the pieces before the first one that reaches a time end before it.
+        self._reached = list(accumulate((piece.timeline_end for piece in self.pieces), max))
         self._own: dict[str, Path | None] = {}
+
+    @cached_property
+    def timeline(self) -> SessionTimeline:
+        return SessionTimeline(self.project, frozen=True)
+
+    def near(self, timeline_sec: float) -> list[_Piece]:
+        """The pieces that hold ``timeline_sec`` or end or start on it, in lane order."""
+        first = bisect_left(self._reached, timeline_sec - 2 * _BOUNDARY_SEC)
+        return self.pieces[first : bisect_right(self._starts, timeline_sec + 2 * _BOUNDARY_SEC)]
 
     def media(self) -> Path:
         return _source_media_path(self.project, self.track_id)
@@ -95,20 +111,21 @@ class _Lane:
             self._own[source_id] = None if plays_media else path
         return self._own[source_id]
 
-    def map(self, timeline_sec: float, *, end: bool) -> tuple[Path, float]:
-        for piece in self.pieces:
+    def map(self, timeline_sec: float, *, end: bool = False) -> tuple[Path, float]:
+        near = self.near(timeline_sec)
+        for piece in near:
             if piece.holds(timeline_sec, end=end) and (own := self.own(piece)) is not None:
                 return own, piece.source_at(timeline_sec)
         src = self.media()
         if end:
             # A window ending on a clip boundary reads to the end of the clip before it.
-            for piece in self.pieces:
+            for piece in near:
                 if (
                     abs(piece.timeline_end - timeline_sec) <= _BOUNDARY_SEC
                     and self.own(piece) is None
                 ):
                     return src, piece.source_at(piece.timeline_end)
-        st = SessionTimeline(self.project)
+        st = self.timeline
         mapped = st.timeline_to_source(self.track_id, TimelineSec(timeline_sec))
         if mapped is not None:
             return src, float(mapped)
@@ -186,6 +203,11 @@ def timeline_to_source(
     span; positions before the first clip raise ``TimelineMapError``.
     """
     return _Lane(project, track_id).map(timeline_sec, end=end)
+
+
+def lane_to_source(project: EpisodeProject, track_id: str) -> Callable[..., tuple[Path, float]]:
+    """``timeline_to_source`` for many seconds of one track, while the project stays as it is."""
+    return _Lane(project, track_id).map
 
 
 def timeline_range_to_source(

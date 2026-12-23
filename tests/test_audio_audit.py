@@ -258,8 +258,8 @@ def test_recommend_boundary_fades_adjacent_clips(tmp_path: Path):
             return_value=None,
         ),
         patch(
-            "podcast_mcp.engines.audio_audit.timeline_to_source",
-            return_value=(wav, 1.0),
+            "podcast_mcp.engines.audio_audit.lane_to_source",
+            return_value=lambda *_args, **_kwargs: (wav, 1.0),
         ),
         patch(
             "podcast_mcp.engines.audio_audit.measure_window_rms_db",
@@ -313,7 +313,10 @@ def test_recommend_boundary_fades_treats_sub_tolerance_gap_as_join(tmp_path: Pat
             side_effect=Exception("no cache"),
         ),
         patch("podcast_mcp.engines.audio_audit._processed_track_path", return_value=None),
-        patch("podcast_mcp.engines.audio_audit.timeline_to_source", return_value=(wav, 1.0)),
+        patch(
+            "podcast_mcp.engines.audio_audit.lane_to_source",
+            return_value=lambda *_args, **_kwargs: (wav, 1.0),
+        ),
         patch(
             "podcast_mcp.engines.audio_audit.measure_window_rms_db",
             side_effect=[-10.0, -30.0],
@@ -1441,8 +1444,8 @@ def test_list_low_audibility_timeline_source_error(tmp_path: Path):
         )
     ]
     with patch(
-        "podcast_mcp.engines.audio_audit.timeline_to_source",
-        side_effect=RuntimeError("bad map"),
+        "podcast_mcp.engines.audio_audit.lane_to_source",
+        return_value=MagicMock(side_effect=RuntimeError("bad map")),
     ):
         assert list_low_audibility_words(project, track_id="host", defaults=load_defaults()) == []
 
@@ -1471,8 +1474,8 @@ def test_gate_overreach_skips_bad_timeline_map(tmp_path: Path):
         )
     ]
     with patch(
-        "podcast_mcp.engines.audio_audit.timeline_to_source",
-        side_effect=RuntimeError("bad map"),
+        "podcast_mcp.engines.audio_audit.lane_to_source",
+        return_value=MagicMock(side_effect=RuntimeError("bad map")),
     ):
         report = analyze_gate_overreach(project, "host", defaults=load_defaults())
     assert report["issues"] == []
@@ -1512,8 +1515,8 @@ def test_recommend_boundary_fades_timeline_map_error(tmp_path: Path, sample_wav:
         ),
     ]
     with patch(
-        "podcast_mcp.engines.audio_audit.timeline_to_source",
-        side_effect=RuntimeError("bad map"),
+        "podcast_mcp.engines.audio_audit.lane_to_source",
+        return_value=MagicMock(side_effect=RuntimeError("bad map")),
     ):
         recs = recommend_boundary_fades(project, track_id="host", defaults=load_defaults())
     assert recs and "missing boundary fades" in recs[0]["reason"]

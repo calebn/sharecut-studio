@@ -329,7 +329,7 @@ def placed_sources(audio: Audio, *, crossfade_curve: str) -> list[PlacedSource]:
     return result
 
 
-def _audio_children(audio: Audio) -> tuple[Audio, ...]:
+def audio_children(audio: Audio) -> tuple[Audio, ...]:
     match audio:
         case SourceAudio() | SilenceAudio():
             return ()
@@ -351,7 +351,7 @@ def postorder(audio: Audio) -> Iterator[Audio]:
             yield node
             continue
         pending.append((node, True))
-        pending.extend((child, False) for child in reversed(_audio_children(node)))
+        pending.extend((child, False) for child in reversed(audio_children(node)))
 
 
 def tree_nodes(audio: Audio) -> tuple[object, ...]:
