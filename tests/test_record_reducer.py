@@ -1292,8 +1292,17 @@ def test_a_room_through_the_media_server_holds_ten_recorded(monkeypatch) -> None
                 _cmd("Join", pid="p_g9", payload={"display_name": "G9"}, seq=99),
                 now_wall_ms=99,
             )
+        saved = snap.model_dump()
     finally:
         monkeypatch.delenv("PODCAST_LIVE_MEDIA_PROVIDER")
         reset_live_media_settings_for_tests()
-    # A room opened browser to browser keeps its four, whatever happens later.
     assert empty_record_snapshot("sess2").caps["recorded"] == 4
+    # Without the media server the same room comes back browser to browser: it holds 4 again.
+    back = RecordSnapshot.model_validate(saved)
+    assert back.caps["recorded"] == 4
+    with pytest.raises(RoomFullError):
+        apply_record_command(
+            back,
+            _cmd("Join", pid="p_g9", payload={"display_name": "G9"}, seq=99),
+            now_wall_ms=99,
+        )

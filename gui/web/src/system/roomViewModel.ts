@@ -105,7 +105,7 @@ type RoomTileEntry =
 
 type RoomViewModel = {
   tiles: RoomTileEntry[];
-  columns: 1 | 2 | 3 | 4;
+  columns: 1 | 2 | 3 | 4 | 5;
   listeners: RoomListener[];
   dockSeat: DockSeat;
   /** A guest or producer on the portrait phone layout: the peek is their one door to Comments. */
@@ -372,14 +372,16 @@ export function lookingInLine(count: number): string | null {
 export function gridColumns(
   viewerWidth: ViewerWidth,
   tiles: number,
-): 1 | 2 | 3 | 4 {
+): 1 | 2 | 3 | 4 | 5 {
   if (viewerWidth === "desktop") {
     // A media server room holds up to 10: 3 across from 5 tiles, 4 across from 10.
     return tiles > 9 ? 4 : tiles > 4 ? 3 : tiles > 1 ? 2 : 1;
   }
-  return viewerWidth === "phone-landscape"
-    ? (Math.min(4, Math.max(1, tiles)) as 1 | 2 | 3 | 4)
-    : 2;
+  if (viewerWidth === "phone-landscape") {
+    // One row up to 4, then two rows: 5 across holds a media server room's 10.
+    return tiles > 8 ? 5 : (Math.min(4, Math.max(1, tiles)) as 1 | 2 | 3 | 4);
+  }
+  return 2;
 }
 
 export function roomViewModel(input: RoomViewInput): RoomViewModel {

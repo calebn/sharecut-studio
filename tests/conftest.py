@@ -57,6 +57,12 @@ _OBJECT_STORE_ENV_KEYS = (
     "PODCAST_OBJECT_STORE_CDN_ENDPOINT",
 )
 
+_LIVE_MEDIA_ENV_KEYS = (
+    "PODCAST_LIVE_MEDIA_PROVIDER",
+    "PODCAST_CLOUDFLARE_SFU_APP_ID",
+    "PODCAST_CLOUDFLARE_SFU_APP_SECRET",
+)
+
 _SESSION_AUTHZ_ENV_KEYS = (
     "PODCAST_SESSION_AUTHZ",
     "PODCAST_SESSION_TOKEN",
@@ -250,6 +256,18 @@ def live_review_view(monkeypatch: pytest.MonkeyPatch) -> None:
     from podcast_mcp.services.collaboration import frozen_view
 
     monkeypatch.setattr(frozen_view, "is_frozen_role", lambda _caps: False)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_live_media(monkeypatch: pytest.MonkeyPatch):
+    """A developer's media server settings never reach a test: rooms open browser to browser."""
+    from podcast_mcp.config.runtime import reset_live_media_settings_for_tests
+
+    for key in _LIVE_MEDIA_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    reset_live_media_settings_for_tests()
+    yield
+    reset_live_media_settings_for_tests()
 
 
 @pytest.fixture(autouse=True)
