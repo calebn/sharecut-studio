@@ -163,6 +163,10 @@ connection, `monitor` capability for guests) and sharing its bigger frame size a
 - `close`: `mids` the person publishes or receives.
 - `list`: `published`, every person's published track names.
 
+A person publishes at most 8 tracks and receives at most 64. The newest browser
+connection to publish or pull takes over a person's media server session (a reload, a
+reconnect, another host tab); an older connection can still `list` but changes nothing.
+
 When someone's published tracks change, the room gets a `LiveTracks` event
 (`participant_id`, `tracks`), so the others pull or drop them. A person who leaves for good is
 forgotten, the room hears an empty `LiveTracks`, and their tracks close on the media server in
