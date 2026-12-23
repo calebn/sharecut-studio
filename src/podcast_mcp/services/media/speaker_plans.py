@@ -15,15 +15,17 @@ from podcast_mcp.edits.speaker_plans import (
     SpeakerPlan,
     SplitPlan,
     check_current,
+    check_split_current,
     count_changes,
     current_inputs,
     diff_changes,
     drop_orphan_plans,
     read_plan,
     read_split_plan,
+    recording_key,
     write_plan,
 )
-from podcast_mcp.edits.speaker_split import LaneSpanMove, ensure_splittable, move_lane_span
+from podcast_mcp.edits.speaker_split import LaneSpanMove, move_lane_span
 from podcast_mcp.engines.speaker_id import (
     label_track_home_speaker,
     resolve_speaker_backend,
@@ -33,9 +35,9 @@ from podcast_mcp.project.transcript_context import load_transcript_context
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.speaker import SpeakerService
 from podcast_mcp.services.media.speaker_results import AttributionSummary
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.progress import ProgressReporter, resolve_progress
-from podcast_mcp.util.write_failure import is_not_writable
+from podcast_mcp.util.write_failure import is_not_writable, project_write_failed
 
 PLAN_COMMAND: Literal["ApplySpeakerPlan"] = "ApplySpeakerPlan"
 SPLIT_COMMAND: Literal["SplitSpeakers"] = "SplitSpeakers"
@@ -141,6 +143,7 @@ class SpeakerPlanService:
         progress: ProgressReporter | None = None,
     ) -> SplitPlan:
         """Hear who speaks on ``track_id`` without holding the project."""
+        recording = recording_key(self.ws.project, track_id)
         speakers, media, attribution = SpeakerService(self.ws).attribute_split(
             track_id,
             speaker_count=speaker_count,
@@ -148,7 +151,13 @@ class SpeakerPlanService:
             enrollment=enrollment,
             progress=progress,
         )
-        return SplitPlan(track_id=track_id, media=media, names=speakers, attribution=attribution)
+        return SplitPlan(
+            track_id=track_id,
+            media=media,
+            recording=recording,
+            names=speakers,
+            attribution=attribution,
+        )
 
     def stored_split(
         self,
@@ -171,24 +180,22 @@ class SpeakerPlanService:
         return plan
 
     def preview_split(self, plan: SplitPlan) -> SplitPreview:
-        """The dry-run reply; its token is null when the project folder cannot be written."""
         summary = SpeakerService(self.ws).preview_split(plan.track_id, plan.attribution, plan.names)
+        return {**summary, "plan_token": self.preview_token(plan)}
+
+    def preview_token(self, plan: SpeakerPlan | SplitPlan) -> str | None:
+        """Store a dry run's plan; null when the project folder cannot be written."""
         try:
-            token = self.keep(plan)
-        except OSError as exc:
-            if not is_not_writable(exc):
+            return self.keep(plan)
+        except CodedError as exc:
+            if exc.__cause__ is None or not is_not_writable(exc.__cause__):
                 raise
-            token = None
-        return {**summary, "plan_token": token}
+            return None
 
     def refuse_if_split_stale(self, plan: SplitPlan) -> None:
         """Refuse before holding a split of a track that was split or given other media since."""
         self.ws.reload()
-        track, _ = ensure_splittable(self.ws.project, plan.track_id)
-        if track.media is None or not plan.media.matches(track.media):
-            raise CodedValueError(
-                "The track's recording changed after this plan was computed", code=STALE
-            )
+        check_split_current(self.ws.project, plan)
 
     def check_move(self, from_lane: str, to_lane: str, start: float, end: float) -> None:
         """Raise what the move would raise, on a copy, so a move that cannot run is never held."""
@@ -206,8 +213,13 @@ class SpeakerPlanService:
 
     def keep(self, plan: SpeakerPlan | SplitPlan) -> str:
         """Store ``plan`` for a preview or a hold, first dropping old plans nothing names."""
-        drop_orphan_plans(self.ws.project, self.pending_digests())
-        return write_plan(self.ws.project, plan)
+        try:
+            drop_orphan_plans(self.ws.project, self.pending_digests())
+            return write_plan(self.ws.project, plan)
+        except OSError as exc:
+            if (failure := project_write_failed(exc, self.ws.path.parent)) is None:
+                raise
+            raise failure from exc
 
     def refuse_if_stale(self, plan: SpeakerPlan) -> None:
         """Refuse before holding a plan the project has already moved past."""

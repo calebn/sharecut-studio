@@ -27,7 +27,7 @@ from tests.video_fixtures import talk_project
 from actors import HOST_PERSON
 from pending_baseline import pending_baseline
 from podcast_mcp.edits.range_target import build_range_target
-from podcast_mcp.edits.speaker_plans import SplitPlan
+from podcast_mcp.edits.speaker_plans import SplitPlan, recording_key
 from podcast_mcp.edits.speaker_split import SplitMediaIdentity, split_track_by_speaker
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.edits.transcript_timing import WordTimingTarget
@@ -738,6 +738,7 @@ def _split_plan_payload(rig: Rig, t: Target) -> dict[str, Any]:
     plan = SplitPlan(
         track_id="host",
         media=SplitMediaIdentity.capture(media),
+        recording=recording_key(rig.ws.project, "host"),
         names=["Host", "Ben"],
         attribution=SpeakerAttribution(
             speaker_count=2,

@@ -139,7 +139,7 @@ def _plan_tool(
     if plan_token or (plan.changes and not dry_run):
         plans.refuse_if_stale(plan)
     if dry_run:
-        return preview_report(plan, plans.keep(plan) if plan.changes else None)
+        return preview_report(plan, plans.preview_token(plan) if plan.changes else None)
     if not plan.changes:
         return applied_report(plan)
     digest = plans.keep(plan)
@@ -157,9 +157,9 @@ def speaker_attribute_tool(
 ) -> str:
     """Attribute speaker labels across the project from voiceprints (dry_run by default).
 
-    The dry run returns ``plan_token`` for the words an apply would change. Pass it back with
-    ``dry_run=false`` to apply exactly that plan; without it the apply computes a new plan. An
-    agent's apply is held for the host by default (pending_host_approval; stop and wait, do not
+    The dry run returns ``plan_token`` for the words an apply would change (null when the
+    project folder cannot be written). Pass it back with ``dry_run=false`` to apply exactly
+    that plan; without it the apply computes a new plan. An agent's apply is held for the host by default (pending_host_approval; stop and wait, do not
     retry) and applies at once at agent review `off`. A plan the host's edits or a new
     voiceprint made stale is refused as ``speaker_plan_stale``.
     """
@@ -174,8 +174,8 @@ def speaker_gate_track_tool(
 ) -> str:
     """Suppress other speakers' words on home tracks; debleed_tracks_tool attenuates the audio.
 
-    The dry run returns ``plan_token``; pass it back with ``dry_run=false`` to apply exactly
-    that plan. An agent's apply is held for the host by default (pending_host_approval; stop
+    The dry run returns ``plan_token`` (null when the project folder cannot be written); pass
+    it back with ``dry_run=false`` to apply exactly that plan. An agent's apply is held for the host by default (pending_host_approval; stop
     and wait, do not retry) and applies at once at agent review `off`.
     """
     return to_json(_plan_tool(project_path, "gate", track_id, dry_run, plan_token))

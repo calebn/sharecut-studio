@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import errno
 import os
+import wave
 from pathlib import Path
 from typing import Any
 
@@ -9,11 +10,12 @@ import pytest
 
 from combined_contract_helpers import State, open_workspace
 from hold_support import head_seq, held_items, hold, host
-from podcast_mcp.edits.speaker_plans import PLAN_GRACE_SEC, read_split_plan
+from podcast_mcp.edits.speaker_plans import PLAN_GRACE_SEC, drop_orphan_plans, read_split_plan
 from podcast_mcp.models import load_project
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.handlers import speaker_plans as handlers
+from podcast_mcp.services.media import speaker as speaker_service
 from podcast_mcp.services.media import speaker_plans
 from test_combined_commit_contract import _split_seams
 from test_held_speaker_plans import (
@@ -61,7 +63,7 @@ async def test_an_agent_split_is_held_at_required_and_adds_no_lane(
     assert _lanes(svc) == []
     (item,) = held_items(svc)
     assert item.command_proposal.summary == (
-        "Split track host into 2 speaker lanes, overlaps on one speaker: Ana, Ben"
+        "Split track host into 2 speaker lanes (2 turns), overlaps on one speaker: Ana, Ben"
     )
     assert [p.name.partition("-")[0] for p in _plan_files(svc)] == ["split"]
 
@@ -91,7 +93,7 @@ async def test_an_approved_split_is_one_credited_step_with_waveforms_after_it(
     assert added[-1].author == "agent:claude-code"
     assert len(_rows(svc, "SplitSpeakers", seq0)) == 1
     assert [lane for lane, _ in scheduled] == lanes[1:]
-    assert _plan_files(svc) == []
+    assert len(_plan_files(svc)) == 1
 
 
 @pytest.mark.asyncio
@@ -105,7 +107,7 @@ async def test_a_split_applies_at_once_at_off_credited_to_the_agent(
     assert held_items(svc) == []
     assert _lanes(svc) == [lane["track_id"] for lane in reply["lanes"]]
     assert svc.ws.project.history.entries[-1].author == "agent:claude-code"
-    assert _plan_files(svc) == []
+    assert len(_plan_files(svc)) == 1
 
 
 @pytest.mark.asyncio
@@ -173,7 +175,7 @@ async def test_a_changed_recording_is_refused_at_approval_and_before_holding(
     with write_grant(WriteGrantKind.DISPATCHER):
         svc.ws.mutate("before media", "after media", longer)
     result = _approve(svc, reply["proposal_ids"])
-    assert [h["code"] for h in result["held"]] == ["speaker_split_media_changed"]
+    assert [h["code"] for h in result["held"]] == ["speaker_plan_stale"]
     assert _lanes(svc) == []
     message = await _call_error(svc, TOOL, **APPLY, plan_token=token)
     assert "recording changed" in message
@@ -218,3 +220,72 @@ async def test_a_dry_run_on_a_read_only_project_previews_without_a_token(
     preview = await _call(svc, TOOL, **PREVIEW)
     assert preview["plan_token"] is None
     assert len(preview["speakers"]) == 2
+    message = await _call_error(svc, TOOL, **APPLY)
+    assert "could not write to the project folder" in message
+    assert held_items(svc) == []
+
+
+def _replace_recording(svc: DocumentSyncService) -> None:
+    path = Path(svc.ws.path).parent / svc.ws.project.track_by_id("host").media.path
+    with wave.open(str(path), "rb") as was:
+        params, size = was.getparams(), was.getnframes() * was.getnchannels() * was.getsampwidth()
+    fresh = path.with_suffix(".new")
+    with wave.open(str(fresh), "wb") as now:
+        now.setparams(params)
+        now.writeframes(bytes([1]) * size)
+    fresh.replace(path)
+
+
+@pytest.mark.asyncio
+async def test_a_replaced_file_of_the_same_length_is_refused_everywhere(
+    svc: DocumentSyncService,
+) -> None:
+    token = (await _call(svc, TOOL, **PREVIEW))["plan_token"]
+    ids = (await _call(svc, TOOL, **APPLY))["proposal_ids"]
+    svc.ws.reload()
+    _replace_recording(svc)
+    assert [h["code"] for h in _approve(svc, ids)["held"]] == ["speaker_plan_stale"]
+    assert _lanes(svc) == []
+    assert "recording changed" in await _call_error(svc, TOOL, **APPLY, plan_token=token)
+
+
+@pytest.mark.asyncio
+async def test_a_recording_replaced_while_it_is_heard_is_not_held(
+    svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hear = speaker_service.attribute_speakers
+
+    def replaced_meanwhile(*a: Any, **k: Any) -> Any:
+        _replace_recording(svc)
+        return hear(*a, **k)
+
+    monkeypatch.setattr(speaker_service, "attribute_speakers", replaced_meanwhile)
+    assert "recording changed" in await _call_error(svc, TOOL, **APPLY)
+    assert held_items(svc) == []
+
+
+@pytest.mark.asyncio
+async def test_an_undone_split_approval_can_be_approved_again(svc: DocumentSyncService) -> None:
+    ids = (await _call(svc, TOOL, **APPLY))["proposal_ids"]
+    (path,) = _plan_files(svc)
+    long_ago = path.stat().st_mtime - PLAN_GRACE_SEC - 10
+    os.utime(path, (long_ago, long_ago))
+    assert _approve(svc, ids)["approved_ids"] == ids
+    drop_orphan_plans(svc.ws.project, set())
+    host(svc, "UndoHistory", expected_head_id=svc.ws.project.history.head_id())
+    assert _lanes(svc) == []
+    result = _approve(svc, ids)
+    assert (result["approved_ids"], result["held"]) == (ids, [])
+    assert len(_lanes(svc)) == 2
+
+
+@pytest.mark.asyncio
+async def test_an_apply_at_off_keeps_the_plan_a_held_item_names(svc: DocumentSyncService) -> None:
+    token = (await _call(svc, TOOL, **PREVIEW))["plan_token"]
+    ids = (await _call(svc, TOOL, **APPLY, plan_token=token))["proposal_ids"]
+    _set_review(svc, "off")
+    await _call(svc, TOOL, **APPLY, plan_token=token, crosstalk_mode="both")
+    svc.ws.reload()
+    host(svc, "UndoHistory", expected_head_id=svc.ws.project.history.head_id())
+    assert _approve(svc, ids)["held"] == []
+    assert len(_lanes(svc)) == 2

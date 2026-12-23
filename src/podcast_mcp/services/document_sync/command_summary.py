@@ -226,7 +226,8 @@ def describe_split_speakers(payload: Mapping[str, Any]) -> Summary:
     lanes = {"both": "overlaps on every talking lane", "lane": "overlaps on their own lane"}
     fill = ", room tone under mutes" if payload.get("room_tone_fill") else ""
     line = (
-        f"Split track {payload.get('track_id')} into {counts.get('speakers')} speaker lanes, "
+        f"Split track {payload.get('track_id')} into {counts.get('speakers')} speaker lanes "
+        f"({counts.get('turns')} turns), "
         f"{lanes.get(str(payload.get('crosstalk_mode')), 'overlaps on one speaker')}{fill}: {names}"
     )
     return Summary(_clip(line), None, ())
