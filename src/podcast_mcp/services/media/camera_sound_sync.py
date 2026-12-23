@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.ffmpeg.probe import AudioTrack
 from podcast_mcp.engines.video_sound_sync import sync_from_sound
 from podcast_mcp.engines.video_sync import CameraSyncMeasurement, FloatArray
 from podcast_mcp.models import EpisodeProject, SourceRecording
@@ -39,15 +40,21 @@ from podcast_mcp.util.workspace_paths import resolve_under_workspace
 log = logging.getLogger(__name__)
 
 _CANCELLED = "Camera sync cancelled"
+#: How many of a file's sound tracks are listened to. Each that does not match takes a search.
+_MAX_TRACKS = 8
+#: What a damaged file or track raises. A cancel is none of them.
+_UNREADABLE = (RuntimeError, ValueError, OSError, process.SubprocessError)
 
 
 @dataclass(frozen=True)
 class FileSound:
-    """The first audio stream of a file, *late_sec* into the clock that starts with the file."""
+    """An audio stream of a file, *late_sec* into the clock that starts with the file."""
 
     path: Path
     duration_sec: float
     late_sec: float = 0.0
+    #: None for the first one.
+    track: AudioTrack | None = None
 
     def read(self, start_sec: float, duration_sec: float, sample_rate: int) -> FloatArray:
         frames = round(duration_sec * sample_rate)
@@ -56,7 +63,7 @@ class FileSound:
         skip = max(0, -first)
         if skip < frames:
             got = FFmpegEngine().decode_window_f32(
-                self.path, first + skip, frames - skip, sample_rate, 1
+                self.path, first + skip, frames - skip, sample_rate, 1, track=self.track
             )[:, 0]
             out[skip : skip + got.size] = got
         return out
@@ -129,15 +136,34 @@ def _measure(
         return None
     engine = FFmpegEngine()
     path, lead_path = paths
-    found = sync_from_sound(
-        FileSound(lead_path, engine.probe(lead_path).duration_sec),
-        FileSound(path, video.duration_sec, engine.audio_start_sec(path)),
-        media_id=file.media_id,
-        lead_source_id=lead_id,
-        lip_offset_ms=lip_offset_ms,
-        on_progress=on_progress,
-    )
-    if not found.director_eligible or len(found.steps) > MAX_SYNC_STEPS:
+    lead = FileSound(lead_path, engine.probe(lead_path).duration_sec)
+    sounds = [FileSound(path, video.duration_sec, engine.audio_start_sec(path))]
+    # A camera with several inputs can have its microphone on any of them.
+    sounds += [
+        FileSound(path, video.duration_sec, track.start_sec, track)
+        for track in engine.audio_tracks(path)
+        if 0 < track.index < _MAX_TRACKS
+    ]
+    for n, sound in enumerate(sounds):
+
+        def on_share(share: float, before: int = n) -> None:
+            on_progress((before + share) / len(sounds))
+
+        try:
+            found = sync_from_sound(
+                lead,
+                sound,
+                media_id=file.media_id,
+                lead_source_id=lead_id,
+                lip_offset_ms=lip_offset_ms,
+                on_progress=on_share,
+            )
+        except _UNREADABLE:
+            log.warning("a sound track of %s can't be read", file.media_id, exc_info=True)
+            continue
+        if found.director_eligible and len(found.steps) <= MAX_SYNC_STEPS:
+            break
+    else:
         return None
     # A project counts a camera's time on the clock inside its file, which can start past zero.
     clock = video.start_pts_sec
@@ -169,7 +195,7 @@ def _listen(
         raise FileNotFoundError(lead_path)
     try:
         return _measure(file, (path, lead_path), file.lead.id, lip_offset_ms, on_progress)
-    except (RuntimeError, ValueError, OSError, process.SubprocessError):
+    except _UNREADABLE:
         # One damaged file is no reason to leave the other cameras out.
         log.warning("the sound of camera file %s can't be read", file.media_id, exc_info=True)
         return None

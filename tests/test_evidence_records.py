@@ -673,7 +673,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # (15,000 random trees), and a record is named by the tree's flat nodes, so an old one is not found.
 # #6503: the check for a crossfade back into the same file walks the tree once and gives the same
 # answer (20,000 random trees), so the same lanes are left to the render and samples are unchanged.
-EVIDENCE_CODE_PIN = "0e7edad2efe15fcf"
+# #6033: additive audio_tracks in ffmpeg/probe lists a camera file's sound tracks; track_evidence never
+# calls it, so recorded samples and keys are unchanged.
+EVIDENCE_CODE_PIN = "589b9417fc17cb27"
 EVIDENCE_RECORD_REV_PIN = 3
 
 

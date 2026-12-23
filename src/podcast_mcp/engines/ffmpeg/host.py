@@ -5,13 +5,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Mapping
     from contextlib import ExitStack
 
     import numpy as np
 
     from podcast_mcp.engines.audio import Audio, MuteEnvelope, RequestedExtent, SourceAudio
     from podcast_mcp.engines.ffmpeg import AudioProbe
+    from podcast_mcp.engines.ffmpeg.probe import AudioTrack
     from podcast_mcp.engines.mastering import LimiterPlan, LimiterReport
     from podcast_mcp.models import AutomationEnvelope, FadeCurve
 
@@ -22,6 +23,8 @@ class FFmpegSelf(Protocol):
     _listed_names_cache: dict[str, set[str]]
 
     def audio_start_sec(self, path: Path) -> float: ...
+
+    def probe_video_json(self, path: Path) -> Mapping[str, Any]: ...
 
     def render_timeline(
         self,
@@ -164,6 +167,7 @@ class FFmpegSelf(Protocol):
         *,
         start_sec: float | None = None,
         duration_sec: float | None = None,
+        track: AudioTrack | None = None,
     ) -> list[str]: ...
 
     @staticmethod
