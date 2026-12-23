@@ -997,7 +997,7 @@ def test_video_render_fps_level_and_session_timeline_sync_pts(
     assert any("cam_a.mp4" in tok for tok in vid_calls[0])
     assert vid_calls[0][vid_calls[0].index("-level:v") + 1] == "4.2"
     assert (
-        "setpts=PTS-(1.000000+0.002)/TB,"
+        "setpts=max(PTS-(1.000000+0.002000)/TB\\,0),"
         in (vid_calls[0][vid_calls[0].index("-filter_complex") + 1])
     )
     # Chunk 0 sub-slice 1 (t=30..60) switches cleanly at seg1 boundary, then Chunk 1 [60..90] PTS 35.0
@@ -1224,7 +1224,10 @@ def test_multicam_multishot_sync_cache_start_pts_and_xx5_ass(
     assert len(calls_3) == 4
     # New offset 106.5 -> normalized 6.5 -> MediaSeek -ss 6.0 + trim=start=0.5
     assert "6.000000" in calls_3[0]
-    assert "setpts=PTS-(0.500000+0.002)/TB," in calls_3[0][calls_3[0].index("-filter_complex") + 1]
+    assert (
+        "setpts=max(PTS-(0.500000+0.002000)/TB\\,0),"
+        in calls_3[0][calls_3[0].index("-filter_complex") + 1]
+    )
 
     # Multicam social clip [0.4, 1.6] spanning cam_a [0.4, 1.0] & cam_b [1.0, 1.6] + burned ASS
     # Verify render_project_captions is called ONCE per clip (not once per sub-slice).
@@ -1668,11 +1671,11 @@ def test_intrashot_camera_spans_ripple_segment_step_hole_and_ass_cleanup(
     assert any("cam_a.mp4" in tok for tok in seg_calls[0])
     assert any("cam_seg1.mp4" in tok for tok in seg_calls[1])
     assert (
-        "setpts=PTS-(0.000000+0.002)/TB,"
+        "setpts=max(PTS-(0.000000+0.002000)/TB\\,0),"
         in (seg_calls[0][seg_calls[0].index("-filter_complex") + 1])
     )
     assert (
-        "setpts=PTS-(0.000000+0.002)/TB,"
+        "setpts=max(PTS-(0.000000+0.002000)/TB\\,0),"
         in (seg_calls[1][seg_calls[1].index("-filter_complex") + 1])
     )
 
@@ -2042,7 +2045,7 @@ def test_video_render_hold_and_hole_slate_slices(tmp_path: Path) -> None:
     calls: list[list[str]] = []
     svc.render_project_video(ws, probe=_HW_PROBE, runner=_fake_runner(calls), ffmpeg_bin="ffmpeg")
     hold_fc = calls[1][calls[1].index("-filter_complex") + 1]
-    assert "tpad=stop_mode=clone:stop_duration=2.0,fps=fps=30:start_time=" in hold_fc
+    assert "-0.000002)/TB" in hold_fc and "start_time=0:round=up,trim=end_frame=1,tpad" in hold_fc
     assert calls[3][calls[3].index("-i") + 1] == "color=c=black:s=1920x1080:r=30:d=0.600000"
 
     # Without a sync nothing says where the file belongs, so it is black, never a guess

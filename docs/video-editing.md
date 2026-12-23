@@ -1094,7 +1094,9 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 - **Frame count (#6038):** a slice has its planned number of frames, so many short shots
   never drift from the sound. Each output frame shows the camera frame on screen at that
   moment (`fps=…:round=up`), and a camera that ends during a slice holds its last frame.
-  A slice that starts well after the camera ends still comes out empty.
+  Previews, exports and b-roll share these filters (`_frames_on_screen`), and read from the
+  keyframe before. So a file with uneven frame times, like a phone's or a screen recording,
+  keeps a picture up for as long as it was on screen (#6035).
   `partition_export_pieces` rounds where each piece starts, not how long it is, so the
   picture stays within one frame of the edit. Its grid step is a whole number of frames
   (60 s, or 59.99 s at 29.97 fps), so a cut renders again only the
