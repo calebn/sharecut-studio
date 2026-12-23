@@ -35,6 +35,7 @@ from podcast_mcp.models import (
     EpisodeProject,
 )
 from podcast_mcp.models.editorial import RangeInterval
+from podcast_mcp.util.batch_scope import frozen_state
 from podcast_mcp.util.intervals import merge_intervals, subtract_intervals
 from podcast_mcp.util.timebase import SourceSec, clock_label
 
@@ -213,6 +214,7 @@ def _owners(removal: RippleRemoval, start: float, end: float) -> frozenset[str]:
     return frozenset(e.track_id for e in removal.selected if e.start < end and e.end > start)
 
 
+@frozen_state()
 def assess_cut_speech(
     project: EpisodeProject,
     removal: RippleRemoval,
@@ -224,7 +226,8 @@ def assess_cut_speech(
     """Speech ``removal`` cuts outside what it selected, or ``None`` when it cuts none.
 
     ``also_chosen`` is source time other edits in the same approval cut, so the
-    speech there is chosen too.
+    speech there is chosen too. Nothing here changes the project, so its many short reads
+    share one layout of each lane (:func:`~podcast_mcp.util.batch_scope.frozen_state`).
     """
     min_overlap = guard_min_overlap_sec(defaults)
     scope = ripple_track_ids(project, removal.edited_track_ids)

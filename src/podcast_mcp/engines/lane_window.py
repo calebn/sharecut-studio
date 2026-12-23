@@ -21,7 +21,7 @@ from podcast_mcp.engines.sample_grid import Piece, lay_out, stretch
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.models import Clip, ClipMuteRegion, EpisodeProject, Track
 from podcast_mcp.models.words_revision import words_revision
-from podcast_mcp.util.batch_scope import scoped, scoped_get
+from podcast_mcp.util.batch_scope import frozen, scoped, scoped_get
 from podcast_mcp.util.intervals import merge_intervals
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
@@ -106,7 +106,19 @@ def lane_clip_placements(project: EpisodeProject, track: Track) -> list[tuple[Cl
 
     A lane with no clips plays its media from the start of the session, as ingest places
     an un-clipped track. The media a clip plays is resolved as the render resolves it.
+    Inside a :func:`~podcast_mcp.util.batch_scope.frozen_state` block (a cut's read-only
+    proof) a repeat call for the same project and track shares the first result.
     """
+    return list(
+        frozen(
+            ("lane_clip_placements", id(project), track.id),
+            lambda: _lane_clip_placements(project, track),
+            keep=project,
+        )
+    )
+
+
+def _lane_clip_placements(project: EpisodeProject, track: Track) -> list[tuple[Clip, Placement]]:
     clips = sorted(
         (c for c in project.clips if c.track_id == track.id), key=lambda c: c.timeline_start
     )
@@ -279,6 +291,29 @@ def read_samples(runs: Sequence[SampleRun], first: int, size: int, sample_rate: 
     return out
 
 
+def _sample_runs(
+    placements: Sequence[Placement], open_end: float | None, sample_rate: int
+) -> list[SampleRun]:
+    """The samples each placement plays; one with no end of its own is read up to ``open_end``."""
+    cells = lay_out(
+        [
+            Piece(
+                p.src_start,
+                p.src_end if open_end is None else p.src_start + max(0.0, open_end - p.tl_start),
+                p.tl_start,
+                p.tl_end,
+                p.scale,
+            )
+            for p in placements
+        ],
+        sample_rate,
+    )
+    return [
+        SampleRun(p.media, cell.dest, cell.first, cell.count, cell.scale)
+        for p, cell in zip(placements, cells, strict=True)
+    ]
+
+
 def lane_window(
     project: EpisodeProject, track: Track, lo: float, hi: float, sample_rate: int
 ) -> np.ndarray:
@@ -288,22 +323,12 @@ def lane_window(
     laid where they play; where the lane plays nothing the window is silence. Raises when a
     recording under the window cannot be named or read.
     """
-    pairs = lane_clip_placements(project, track)
-    cells = lay_out(
-        [
-            Piece(
-                p.src_start,
-                p.src_end if math.isfinite(p.tl_end) else p.src_start + max(0.0, hi - p.tl_start),
-                p.tl_start,
-                p.tl_end,
-                p.scale,
-            )
-            for _, p in pairs
-        ],
-        sample_rate,
+    placements = [placement for _, placement in lane_clip_placements(project, track)]
+    # Only an un-clipped lane has a placement with no end, and it is that lane's only one.
+    open_end = hi if placements and math.isinf(placements[-1].tl_end) else None
+    runs = frozen(
+        ("lane_sample_runs", id(project), track.id, sample_rate, open_end),
+        lambda: _sample_runs(placements, open_end, sample_rate),
+        keep=project,
     )
-    runs = [
-        SampleRun(p.media, cell.dest, cell.first, cell.count, cell.scale)
-        for (_, p), cell in zip(pairs, cells, strict=True)
-    ]
     return read_samples(runs, round(lo * sample_rate), round((hi - lo) * sample_rate), sample_rate)
