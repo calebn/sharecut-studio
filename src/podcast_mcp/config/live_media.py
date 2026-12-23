@@ -24,6 +24,9 @@ LIVE_MEDIA_YAML_SECRET_KEYS: tuple[str, ...] = ("cloudflare_app_secret",)
 
 # Cloudflare app ids are 32 hex characters; anything else would land in a URL path.
 _APP_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+# The secret goes in an HTTP header; spaces or control characters would be refused there
+# by an error that quotes the whole header, secret included.
+_SECRET_RE = re.compile(r"^[\x21-\x7e]+$")
 
 
 @dataclass(frozen=True)
@@ -87,8 +90,12 @@ def parse_live_media_config(
         raise error_cls(
             "live_media.provider cloudflare needs cloudflare_app_id and cloudflare_app_secret"
         )
-    if not _APP_ID_RE.match(app_id):
+    if not _APP_ID_RE.fullmatch(app_id):
         raise error_cls("live_media.cloudflare_app_id must be letters, digits, - or _")
+    if not _SECRET_RE.fullmatch(app_secret):
+        raise error_cls(
+            "live_media.cloudflare_app_secret must be printable characters with no spaces"
+        )
     return LiveMediaConfig(
         provider=provider,
         cloudflare_app_id=app_id,

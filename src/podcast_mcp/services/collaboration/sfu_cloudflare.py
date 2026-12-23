@@ -154,20 +154,24 @@ class CloudflareSfu:
         except (OSError, urllib.error.URLError, http.client.HTTPException) as exc:
             log.warning("Media server call failed: %s", type(exc).__name__)
             raise _unavailable("no connection") from exc
+        if status in (401, 403):
+            raise _unavailable("the app id or secret was not accepted")
+        if status >= 500 or status < 200 or 300 <= status < 400:
+            # A redirect is refused (the secret never follows one), so it is no answer.
+            raise _unavailable(f"HTTP {status}")
         if len(raw) > _MAX_BODY_BYTES:
             raise _unavailable("reply too large")
         try:
             data = json.loads(raw.decode("utf-8")) if raw else {}
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            if status >= 400:
+                raise _refused(f"HTTP {status}") from exc
             raise _unavailable(f"unreadable reply, HTTP {status}") from exc
         if not isinstance(data, dict):
             raise _unavailable(f"unexpected reply, HTTP {status}")
         error_code = data.get("errorCode")
-        if status in (401, 403) or error_code == "unauthorized":
+        if error_code == "unauthorized":
             raise _unavailable("the app id or secret was not accepted")
-        if status >= 500 or status < 200 or 300 <= status < 400:
-            # A redirect is refused (the secret never follows one), so it is no answer.
-            raise _unavailable(f"HTTP {status}")
         if status >= 400 or error_code:
             raise _refused(str(error_code or f"HTTP {status}"))
         return data
