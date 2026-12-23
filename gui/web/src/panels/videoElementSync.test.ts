@@ -11,9 +11,10 @@ function slowVideo(durationSec: number) {
   const seeks: number[] = [];
   Object.defineProperties(video, {
     duration: { value: durationSec },
-    paused: { value: true },
+    paused: { value: true, configurable: true },
     seeking: { get: () => seeking },
     currentTime: {
+      configurable: true,
       get: () => current,
       set: (sec: number) => {
         seeks.push(sec);
@@ -230,4 +231,98 @@ describe("attachVideoElementClockSync on slow headphones", () => {
     detach();
     vi.unstubAllGlobals();
   });
+});
+
+describe("attachVideoElementClockSync while a suggestion's after side plays", () => {
+  const at = (sec: number, playing = true) =>
+    useDawStore
+      .getState()
+      .updateSourcePreview("cut", generation(), sec, !playing);
+  const generation = () =>
+    useDawStore.getState().sourcePreview?.generation ?? -1;
+
+  afterEach(() => useDawStore.getState().releaseSourcePreview("cut"));
+
+  it("runs with it, jumps over the cut, and goes back to the playhead", () => {
+    useDawStore.setState({ playheadSec: 9, isPlaying: false });
+    const { video, seeks, land } = slowVideo(10);
+    let paused = true;
+    Object.defineProperty(video, "paused", { get: () => paused });
+    vi.spyOn(video, "play").mockImplementation(async () => {
+      paused = false;
+    });
+    vi.spyOn(video, "pause").mockImplementation(() => {
+      paused = true;
+    });
+    const detach = attachVideoElementClockSync(video, { segmentStartSec: 0 });
+    land();
+    useDawStore.getState().beginSourcePreview({
+      ownerId: "cut",
+      media: { kind: "rendered", url: "blob:x" },
+      startSec: 0,
+      endSec: 4,
+      places: [
+        { atSec: 0, showSec: 2 },
+        { atSec: 1, showSec: 6 },
+      ],
+    });
+    expect(video.currentTime).toBeCloseTo(2, 5);
+    expect(paused).toBe(false);
+    land();
+    at(1.5);
+    expect(video.currentTime).toBeCloseTo(6.5, 5);
+    land();
+    at(2, false);
+    expect(paused).toBe(true);
+    expect(seeks.at(-1)).toBeCloseTo(9, 5);
+    detach();
+  });
+
+  it.each([
+    [undefined, [9]],
+    [[{ atSec: 0, showSec: 2 }], [9, 2, 9]],
+  ])(
+    "takes over from a show that plays, and stands at the playhead after it (%j)",
+    (places, jumps) => {
+      useDawStore.setState({ playheadSec: 9, isPlaying: true });
+      const { video, seeks, land } = slowVideo(10);
+      let paused = true;
+      let current = 0;
+      Object.defineProperties(video, {
+        paused: { get: () => paused },
+        currentTime: {
+          get: () => current,
+          set: (sec: number) => {
+            seeks.push(Math.round(sec * 100) / 100);
+            current = sec;
+          },
+        },
+      });
+      vi.spyOn(video, "play").mockImplementation(async () => {
+        paused = false;
+      });
+      vi.spyOn(video, "pause").mockImplementation(() => {
+        paused = true;
+      });
+      const detach = attachVideoElementClockSync(video, { segmentStartSec: 0 });
+      land();
+      useDawStore.getState().beginSourcePreview({
+        ownerId: "cut",
+        media: { kind: "rendered", url: "blob:x" },
+        startSec: 0,
+        endSec: 4,
+        places,
+      });
+      expect(paused).toBe(places === undefined);
+      for (let sec = 0.1; sec < 1; sec += 0.1) {
+        if (!paused) current += 0.1;
+        at(sec);
+      }
+      at(1, false);
+      expect(paused).toBe(true);
+      expect(seeks).toEqual(jumps);
+      detach();
+      useDawStore.setState({ isPlaying: false });
+    },
+  );
 });

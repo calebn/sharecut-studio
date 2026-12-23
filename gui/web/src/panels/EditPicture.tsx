@@ -9,7 +9,7 @@ import { SystemIcon } from "../system/SystemIcon";
 import { Button, InlineError } from "../ui";
 import { editPicture } from "../video/editPicturePref";
 import { useFullHdPreviews } from "../video/fullHdPreviewPref";
-import { pictureSec } from "../video/pictureClock";
+import { pictureRuns, pictureSec } from "../video/pictureClock";
 import { programShown } from "../video/videoProgramViewModel";
 import { MonitorStage } from "./MonitorStage";
 import { ProgramAngleStrip } from "./ProgramAngleStrip";
@@ -21,7 +21,7 @@ function noLabels() {
 }
 
 function EditPictureHost({ projectPath }: { readonly projectPath: string }) {
-  const isPlaying = useDaw((s) => s.isPlaying);
+  const isPlaying = useDaw(pictureRuns);
   const project = useDaw((s) => s.project);
   const model = useVideoMonitor({
     enabled: true,

@@ -890,6 +890,8 @@ def test_guest_helpers_and_pending_preview_wire_parity(
             end_sec=2.5,
             edit_start_sec=1.0,
             edit_end_sec=2.0,
+            suggested_at_sec=0.0,
+            shift_sec=0.0,
         ),
     )
     monkeypatch.setattr(

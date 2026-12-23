@@ -22,7 +22,7 @@ import {
   resolveSlotLayersAt,
   slotFileTime,
 } from "../video/monitorSlotMedia";
-import { pictureSec } from "../video/pictureClock";
+import { pictureRate, pictureRuns, pictureSec } from "../video/pictureClock";
 import {
   createUpcomingVideoReader,
   emptySlotBuffers,
@@ -108,8 +108,10 @@ function useUpcomingVideo(
     [entry, failed],
   );
   const get = () => {
-    const { isPlaying, playbackRate } = useDawStore.getState();
-    return isPlaying ? read(pictureSec(), playbackRate) : null;
+    const transport = useDawStore.getState();
+    return pictureRuns(transport)
+      ? read(pictureSec(), pictureRate(transport))
+      : null;
   };
   return useSyncExternalStore(
     entry ? useDawStore.subscribe : noopSubscribe,

@@ -68,6 +68,9 @@ class PendingPreviewSpan:
     ``edit_start_sec`` / ``edit_end_sec`` are the edit's span on the current timeline,
     so on ``current`` the edit sits ``edit_start_sec - start_sec`` into the file.
     ``ab`` is one file of both sides, so its ``end_sec`` is the current side's.
+    ``suggested_at_sec`` is where in the file the suggested side starts (its end when it
+    has none), and ``shift_sec`` how much later than now that side plays what follows the
+    edit: less than 0 when the edit takes time out.
     """
 
     edit_id: str
@@ -77,6 +80,8 @@ class PendingPreviewSpan:
     end_sec: float
     edit_start_sec: float
     edit_end_sec: float
+    suggested_at_sec: float
+    shift_sec: float
 
 
 @dataclass(frozen=True)

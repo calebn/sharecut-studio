@@ -215,21 +215,23 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
 
     @staticmethod
     def _span(window: PendingPreviewWindow, kind: str, wav: Path) -> PendingPreviewSpan:
-        end = window.play_end
-        if kind != "ab":
-            # The edited timeline is shorter or longer than the current one by what the edit
-            # took out or paced in, and a rendered file is whole samples: its own length says
-            # where it ends.
-            with open_wav(wav) as audio:
-                end = window.play_start + audio.getnframes() / audio.getframerate()
+        with open_wav(wav) as audio:
+            length = audio.getnframes() / audio.getframerate()
+        now = window.play_end - window.play_start
+        # The edited timeline is shorter or longer than the current one by what the edit
+        # took out or paced in, and a rendered file is whole samples: its own length says
+        # where it ends.
+        suggested_at = {"current": length, "suggested": 0.0, "ab": now + DEFAULT_AB_GAP_SEC}[kind]
         return PendingPreviewSpan(
             edit_id=window.edit_id,
             mode=kind,
             pad_sec=window.pad_sec,
             start_sec=window.play_start,
-            end_sec=end,
+            end_sec=window.play_end if kind == "ab" else window.play_start + length,
             edit_start_sec=window.timeline_start,
             edit_end_sec=window.timeline_end,
+            suggested_at_sec=suggested_at,
+            shift_sec=0.0 if kind == "current" else length - suggested_at - now,
         )
 
     @_with_workspace

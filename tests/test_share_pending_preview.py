@@ -408,5 +408,5 @@ def test_a_cross_origin_review_page_may_read_the_placement_headers(
         n.strip().lower() for n in response.headers["access-control-expose-headers"].split(",")
     }
     assert {n.lower() for n in PENDING_PREVIEW_HEADER_NAMES} <= exposed
-    assert len(PENDING_PREVIEW_HEADER_NAMES) == 7
+    assert len(PENDING_PREVIEW_HEADER_NAMES) == 9
     assert all(name in response.headers for name in PENDING_PREVIEW_HEADER_NAMES)

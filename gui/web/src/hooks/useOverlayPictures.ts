@@ -7,7 +7,7 @@ import {
   type DrawnPictures,
 } from "../video/drawnPictures";
 import type { MonitorOverlayPreviewBundle } from "../video/monitorOverlays";
-import { pictureSec } from "../video/pictureClock";
+import { pictureRuns, pictureSec } from "../video/pictureClock";
 import type { VideoOverlay } from "../video/videoOverlaysModel";
 
 /** One overlay's picture: which, how it looks and, for a clip, the moment in it. */
@@ -82,8 +82,9 @@ export function useOverlayPictures({
   // As text, so that playback only draws again when it changes.
   const read = useCallback(() => {
     const sec = playheadSec ?? pictureSec();
-    const { isPlaying, project } = useDawStore.getState();
-    const paused = !isPlaying;
+    const transport = useDawStore.getState();
+    const { project } = transport;
+    const paused = !pictureRuns(transport);
     const colors = JSON.stringify(project?.video?.colors);
     const { now, next } = overlaysAround(bundle.overlays, sec);
     const item = (

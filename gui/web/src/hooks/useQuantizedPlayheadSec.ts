@@ -1,7 +1,7 @@
 import { useCallback, useState, useSyncExternalStore } from "react";
 import { useDawStore } from "../state/dawStore";
 import { quantizeReviewTimeSec } from "../video/mapReviewShareToPicture";
-import { pictureSec } from "../video/pictureClock";
+import { pictureRuns, pictureSec } from "../video/pictureClock";
 
 function noopSubscribe(): () => void {
   return () => undefined;
@@ -67,8 +67,8 @@ export function useQuantizedPlayheadSec(
 }
 
 function underWay(): boolean {
-  const { isPlaying, playheadSec } = useDawStore.getState();
-  return isPlaying || playheadSec > 0;
+  const transport = useDawStore.getState();
+  return pictureRuns(transport) || transport.playheadSec > 0;
 }
 
 /**

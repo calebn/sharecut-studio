@@ -26,7 +26,7 @@ import {
   type OverlayClips,
   overlayClipCrop,
 } from "../video/overlayClips";
-import { pictureSec } from "../video/pictureClock";
+import { pictureRuns, pictureSec } from "../video/pictureClock";
 import type { ActiveOverlayLayer } from "../video/videoOverlaysModel";
 import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 
@@ -136,7 +136,7 @@ function PlayingOverlay({
   readonly reloadEpoch: number;
 }) {
   const { item, layer, pictures, style } = drawn;
-  const isPlaying = useDawStore((state) => state.isPlaying);
+  const isPlaying = useDawStore(pictureRuns);
   const exact = useSyncExternalStore(
     pictures.subscribe,
     () => !isPlaying && pictures.ready(item),

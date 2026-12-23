@@ -25,7 +25,7 @@ import type {
   CompactReframeButton,
   PanDirection,
 } from "../video/phoneEditControls";
-import { pictureSec } from "../video/pictureClock";
+import { pictureRuns, pictureSec } from "../video/pictureClock";
 import { programShown } from "../video/videoProgramViewModel";
 import {
   deriveSourceAspect,
@@ -377,7 +377,7 @@ function PhoneVideoControlsHost({
   readonly projectPath: string;
   readonly emptyFallback?: ReactNode;
 }) {
-  const isPlaying = useDaw((s) => s.isPlaying);
+  const isPlaying = useDaw(pictureRuns);
   const model = usePhoneVideoControls({
     enabled: true,
     projectPath,
