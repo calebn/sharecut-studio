@@ -5,7 +5,7 @@ import zlib from "node:zlib";
 
 /**
  * Words in a saved project live in `objects/<sha256>` (zlib, `words/1` columns); the
- * project file holds `words_ref` and `archived` runs (format 2.28). These helpers edit
+ * project file holds `words_ref` and `archived` runs (format 2.29). These helpers edit
  * a fixture's words the way the app stores them. Python `podcast episode cat` prints
  * a readable copy when you only need to look.
  */
