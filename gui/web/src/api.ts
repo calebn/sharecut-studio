@@ -506,6 +506,7 @@ export type {
   RelinkVideoCameraOptions,
   SyncVideoCamerasOptions,
   VideoCameraImportResponse,
+  VideoCameraPreflightResponse,
   VideoCameraRelinkResponse,
   VideoCameraSyncItemResponse,
   VideoCameraSyncResponse,
@@ -515,12 +516,14 @@ export type {
   VideoFolderDiscoveryResponse,
   VideoFolderPersonResponse,
   VideoImportedMediaResponse,
+  VideoPreflightFileResponse,
   VideoStorageMode,
 } from "./api/videoIngest";
 export {
   collectVideoMedia,
   discoverVideoCameraFolder,
   importVideoCameras,
+  planVideoImport,
   relinkVideoCamera,
   syncVideoCameras,
 } from "./api/videoIngest";

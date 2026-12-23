@@ -1,5 +1,6 @@
 import type {
   VideoCameraImportResponse,
+  VideoCameraPreflightResponse,
   VideoCameraRelinkResponse,
   VideoCameraSyncResponse,
   VideoCollectResponse,
@@ -9,6 +10,7 @@ import { apiFetch } from "./http";
 
 export type {
   VideoCameraImportResponse,
+  VideoCameraPreflightResponse,
   VideoCameraRelinkResponse,
   VideoCameraSyncItemResponse,
   VideoCameraSyncResponse,
@@ -18,6 +20,7 @@ export type {
   VideoFolderDiscoveryResponse,
   VideoFolderPersonResponse,
   VideoImportedMediaResponse,
+  VideoPreflightFileResponse,
 } from "../types/api.generated";
 
 export type DiscoverVideoCameraFolderOptions = {
@@ -38,6 +41,11 @@ export type ImportVideoCamerasOptions = {
   readonly lipOffsetMs?: number;
   readonly signal?: AbortSignal;
 };
+
+export type PlanVideoImportOptions = Pick<
+  ImportVideoCamerasOptions,
+  "projectPath" | "sourcePaths" | "storageMode" | "signal"
+>;
 
 export type RelinkVideoCameraOptions = {
   readonly projectPath: string;
@@ -68,6 +76,7 @@ export type SyncVideoCamerasOptions = {
 
 const DISCOVER_FOLDER_PATH = "/api/video/cameras/discover-folder";
 const IMPORT_PATH = "/api/video/cameras/import";
+const PREFLIGHT_PATH = "/api/video/cameras/preflight";
 const CAMERAS_BASE = "/api/video/cameras";
 const SYNC_PATH = "/api/video/cameras/sync";
 const COLLECT_PATH = "/api/video/cameras/collect";
@@ -161,6 +170,44 @@ function isValidImportResponse(
     body.media.every(isValidImportedMedia) &&
     Array.isArray(body.warnings) &&
     body.warnings.every((w) => typeof w === "string")
+  );
+}
+
+function isNumOrMissing(value: unknown): boolean {
+  return value === undefined || value === null || isFiniteNum(value);
+}
+
+function isTextOrMissing(value: unknown): boolean {
+  return value === undefined || value === null || typeof value === "string";
+}
+
+function isValidPreflightFile(item: unknown): boolean {
+  return (
+    isRecord(item) &&
+    typeof item.path === "string" &&
+    isFiniteNum(item.size_bytes) &&
+    isNumOrMissing(item.duration_sec) &&
+    isNumOrMissing(item.display_width) &&
+    isNumOrMissing(item.display_height) &&
+    isTextOrMissing(item.codec) &&
+    isTextOrMissing(item.storage_mode) &&
+    isTextOrMissing(item.refusal)
+  );
+}
+
+function isValidPreflightResponse(
+  body: unknown,
+): body is VideoCameraPreflightResponse {
+  return (
+    isRecord(body) &&
+    typeof body.ready === "boolean" &&
+    Array.isArray(body.files) &&
+    body.files.every(isValidPreflightFile) &&
+    isFiniteNum(body.source_bytes) &&
+    isFiniteNum(body.copy_bytes) &&
+    isFiniteNum(body.preview_bytes) &&
+    isNumOrMissing(body.free_bytes) &&
+    isTextOrMissing(body.problem)
   );
 }
 
@@ -279,6 +326,30 @@ function isValidSyncResponse(body: unknown): body is VideoCameraSyncResponse {
     Array.isArray(body.results) &&
     body.results.every(isValidSyncItem)
   );
+}
+
+/** What importing these files would do (`POST /api/video/cameras/preflight`). Changes nothing. */
+export async function planVideoImport(
+  options: PlanVideoImportOptions,
+): Promise<VideoCameraPreflightResponse> {
+  const res = await apiFetch(
+    options.projectPath,
+    { host: withProjectPath(PREFLIGHT_PATH, options.projectPath) },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        source_paths: requirePathList(options.sourcePaths, "camera source"),
+        storage_mode: options.storageMode ?? "auto",
+      }),
+      signal: options.signal,
+    },
+  );
+  const body: unknown = await res.json();
+  if (!isValidPreflightResponse(body)) {
+    throw new Error("The camera check was unreadable.");
+  }
+  return body;
 }
 
 /** Import video camera files into the active episode (`POST /api/video/cameras/import`). */

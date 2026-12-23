@@ -1,0 +1,132 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import type { VideoCameraPreflightResponse } from "../api";
+import { expectNoA11yViolations } from "../test/a11y";
+import { first } from "../test/at";
+import { videoImportPlan } from "../test/videoIngestFixtures";
+import { VideoImportPlan } from "./VideoImportPlan";
+
+const onImport = vi.fn();
+const onCancel = vi.fn();
+const onHold = vi.fn();
+const show = (plan: VideoCameraPreflightResponse, busy = false) =>
+  render(
+    <VideoImportPlan
+      plan={plan}
+      busy={busy}
+      onImport={onImport}
+      onCancel={onCancel}
+      onHold={onHold}
+    />,
+  );
+const card = () => screen.getByRole("group", { name: "Check before import" });
+const file = first(videoImportPlan().files);
+
+describe("VideoImportPlan", () => {
+  it("lists the files, where each is kept and the space needed, then imports", async () => {
+    const user = userEvent.setup();
+    const { container } = show(
+      videoImportPlan({
+        files: [
+          file,
+          { ...file, path: "part2.mp4", storage_mode: "reference" },
+          { ...file, path: "part3.mp4", storage_mode: "clone" },
+        ],
+        source_bytes: 6_000_000_000,
+      }),
+    );
+    expect(card()).toHaveFocus();
+    expect(card()).toHaveAccessibleDescription(
+      "3 files, 6.0 GB. Needs 2.0 GB to copy and about 900 MB for previews. 50.0 GB is free.",
+    );
+    expect(
+      screen.getByText(
+        "cam-a.mp4 · 2.0 GB · 3840x2160 · 1:02:05 · copied into the project",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/part2.*stays where it is$/)).toBeInTheDocument();
+    expect(screen.getByText(/part3.*no extra space$/)).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+
+    await user.click(screen.getByRole("button", { name: "Import 3 files" }));
+    expect(onImport).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
+
+  it("offers no import while a file is refused, and says why", () => {
+    show(
+      videoImportPlan({
+        ready: false,
+        copy_bytes: 0,
+        files: [
+          file,
+          { ...file, path: "odd.mov", refusal: "odd.mov can't be read." },
+        ],
+      }),
+    );
+    expect(screen.getByText("odd.mov can't be read.")).toBeInTheDocument();
+    expect(card()).toHaveAccessibleDescription(
+      /^1 file, .* Needs about 900 MB for previews\. .* Take the marked files out to import the rest\.$/,
+    );
+    expect(screen.queryByRole("button", { name: /^Import/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
+  });
+
+  it("says when the disk is too full or the files make two cameras", () => {
+    const { unmount } = show(
+      videoImportPlan({ ready: false, enough_space: false, free_bytes: 1e9 }),
+    );
+    expect(card()).toHaveAccessibleDescription(
+      /Not enough disk space: it needs 2\.0 GB to copy .* 1\.0 GB is free\./,
+    );
+    unmount();
+    show(
+      videoImportPlan({ ready: false, problem: "These files make 2 cameras." }),
+    );
+    expect(card()).toHaveAccessibleDescription(/These files make 2 cameras\.$/);
+  });
+
+  it("takes the keyboard only when nothing else has it, and says when it goes", async () => {
+    const user = userEvent.setup();
+    const field = document.body.appendChild(document.createElement("input"));
+    field.focus();
+    const first = show(videoImportPlan());
+    expect(field).toHaveFocus();
+    expect(onHold).not.toHaveBeenCalled();
+    first.unmount();
+    field.remove();
+
+    show(videoImportPlan());
+    expect(card()).toHaveFocus();
+    expect(onHold).toHaveBeenLastCalledWith(true);
+    // The person moves on, for example while the import runs.
+    await user.click(document.body);
+    expect(onHold).toHaveBeenLastCalledWith(false);
+  });
+
+  it("says why the import can't run yet", () => {
+    render(
+      <VideoImportPlan
+        plan={videoImportPlan()}
+        busy={false}
+        blocked="Enter the track ID this camera follows."
+        onImport={onImport}
+        onCancel={onCancel}
+        onHold={onHold}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Import 1 file" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(
+      "Enter the track ID this camera follows.",
+    );
+  });
+
+  it("waits while the import runs", () => {
+    show(videoImportPlan(), true);
+    expect(screen.getByRole("button", { name: "Working…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  });
+});

@@ -4455,6 +4455,18 @@ export interface VideoCameraMediaResponse {
   sync: Array<VideoCameraSyncSummaryResponse>;
 }
 
+/** What the import would do. ``ready`` is false while a file or the disk stops it. */
+export interface VideoCameraPreflightResponse {
+  ready: boolean;
+  files: Array<VideoPreflightFileResponse>;
+  source_bytes: number;
+  copy_bytes: number;
+  preview_bytes: number;
+  free_bytes?: number | null;
+  enough_space?: boolean | null;
+  problem?: string | null;
+}
+
 export interface VideoCameraPrepareResponse {
   quick_fp: string;
   state: "idle" | "building" | "ready" | "failed" | "cancelled";
@@ -4654,6 +4666,19 @@ export interface VideoManifestStillResponse {
   sha256: string;
   byte_size: number;
   asset_key: string;
+}
+
+export interface VideoPreflightFileResponse {
+  path: string;
+  size_bytes: number;
+  duration_sec?: number | null;
+  display_width?: number | null;
+  display_height?: number | null;
+  codec?: string | null;
+  storage_mode?: "reference" | "clone" | "copy" | null;
+  copy_bytes: number;
+  preview_bytes: number;
+  refusal?: string | null;
 }
 
 export interface VideoPrepareResponse {
@@ -5023,6 +5048,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/cameras/collect": VideoCollectResponse;
   readonly "POST /api/video/cameras/discover-folder": VideoFolderDiscoveryResponse;
   readonly "POST /api/video/cameras/import": VideoCameraImportResponse;
+  readonly "POST /api/video/cameras/preflight": VideoCameraPreflightResponse;
   readonly "POST /api/video/cameras/sync": VideoCameraSyncResponse;
   readonly "POST /api/video/cameras/{camera_id}/auto-reframe": AutoReframeResponse;
   readonly "POST /api/video/cameras/{camera_id}/relink": VideoCameraRelinkResponse;

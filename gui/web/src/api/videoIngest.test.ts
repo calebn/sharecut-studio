@@ -4,10 +4,12 @@ import {
   videoCameraRelinkResult,
   videoCameraSyncResult,
   videoFolderDiscoveryResult,
+  videoImportPlan,
 } from "../test/videoIngestFixtures";
 import {
   discoverVideoCameraFolder,
   importVideoCameras,
+  planVideoImport,
   relinkVideoCamera,
   syncVideoCameras,
 } from "./videoIngest";
@@ -64,6 +66,27 @@ describe("videoIngest API adapter", () => {
       }),
     ).rejects.toThrow(/shared view/i);
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("plans an import without asking for a track, and refuses an odd answer", async () => {
+    const spy = reply(videoImportPlan());
+    await expect(
+      planVideoImport({
+        projectPath: PROJECT_PATH,
+        sourcePaths: [" cameras/cam-a.mp4 "],
+      }),
+    ).resolves.toEqual(videoImportPlan());
+    const [url, init] = spy.mock.calls[0]!;
+    expect(url as string).toBe(`/api/video/cameras/preflight?${PATH_QUERY}`);
+    expect(JSON.parse(init?.body as string)).toEqual({
+      source_paths: ["cameras/cam-a.mp4"],
+      storage_mode: "auto",
+    });
+
+    reply({ ...videoImportPlan(), files: [{ path: 3 }] });
+    await expect(
+      planVideoImport({ projectPath: PROJECT_PATH, sourcePaths: ["a.mp4"] }),
+    ).rejects.toThrow("unreadable");
   });
 
   it("imports video cameras with validated paths, track ID, and storage mode", async () => {

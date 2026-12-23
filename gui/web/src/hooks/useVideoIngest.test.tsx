@@ -4,8 +4,10 @@ import {
   discoverVideoCameraFolder,
   fetchVideoCameras,
   importVideoCameras,
+  planVideoImport,
   relinkVideoCamera,
   syncVideoCameras,
+  type VideoCameraPreflightResponse,
   type VideoCamerasSnapshot,
 } from "../api";
 import {
@@ -13,6 +15,7 @@ import {
   videoCameraRelinkResult,
   videoCameraSyncResult,
   videoFolderDiscoveryResult,
+  videoImportPlan,
 } from "../test/videoIngestFixtures";
 import { videoCamera } from "../test/videoMonitorFixtures";
 import { useVideoIngest } from "./useVideoIngest";
@@ -24,6 +27,7 @@ vi.mock("../api", async (importOriginal) => {
     discoverVideoCameraFolder: vi.fn(),
     fetchVideoCameras: vi.fn(),
     importVideoCameras: vi.fn(),
+    planVideoImport: vi.fn(),
     relinkVideoCamera: vi.fn(),
     syncVideoCameras: vi.fn(),
   };
@@ -103,6 +107,63 @@ describe("useVideoIngest", () => {
     expect(result.current.visible).toBe(true);
     expect(result.current.cameras).toEqual([camA]);
     expect(result.current.lastImport?.camera_id).toBe("cam-a");
+  });
+
+  it("keeps a check of the files only while the draft names the same files", async () => {
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: false,
+      cameras: [],
+    });
+    vi.mocked(planVideoImport).mockResolvedValue(videoImportPlan());
+    const { result, rerender } = renderHook(
+      ({ projectPath }) => useVideoIngest({ enabled: true, projectPath }),
+      { initialProps: { projectPath: "/episodes/ep.sharecut" } },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const check = () => act(() => result.current.checkImport());
+
+    act(() => result.current.setSourcePathsText("Ann, wide.mp4\nb.mp4\n"));
+    await check();
+    expect(planVideoImport).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sourcePaths: ["Ann, wide.mp4", "b.mp4"],
+        storageMode: "auto",
+      }),
+    );
+    expect(result.current.importPlan?.ready).toBe(true);
+    // The track and the label don't change what is copied where.
+    act(() => result.current.setCameraLabel("Wide"));
+    expect(result.current.importPlan).not.toBeNull();
+    act(() => result.current.setStorageMode("copy"));
+    expect(result.current.importPlan).toBeNull();
+    // An old check never comes back by itself.
+    act(() => result.current.setStorageMode("auto"));
+    expect(result.current.importPlan).toBeNull();
+
+    // Neither does one that answers after the files changed.
+    const late = deferred<VideoCameraPreflightResponse>();
+    vi.mocked(planVideoImport).mockReturnValueOnce(late.promise);
+    let checking: Promise<void> = Promise.resolve();
+    act(() => {
+      checking = result.current.checkImport();
+    });
+    act(() => result.current.setSourcePathsText("c.mp4"));
+    await act(async () => {
+      late.resolve(videoImportPlan());
+      await checking;
+    });
+    expect(result.current.importPlan).toBeNull();
+
+    await check();
+    expect(result.current.importPlan).not.toBeNull();
+    act(() => result.current.dropImportPlan());
+    expect(result.current.importPlan).toBeNull();
+
+    await check();
+    rerender({ projectPath: "/episodes/other.sharecut" });
+    expect(result.current.importPlan).toBeNull();
+    rerender({ projectPath: "/episodes/ep.sharecut" });
+    expect(result.current.importPlan).toBeNull();
   });
 
   it("relinks media and syncs cameras then refreshes the roster", async () => {

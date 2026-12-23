@@ -3,6 +3,11 @@ from typing import TYPE_CHECKING
 from podcast_mcp.util.lazy_exports import resolve_export
 
 if TYPE_CHECKING:
+    from podcast_mcp.services.media._video_import_plan import (
+        CameraImportPlan,
+        PlannedCameraFile,
+        plan_camera_import,
+    )
     from podcast_mcp.services.media._video_ingest_folder import (
         VendorChapterGroupView,
         VendorFolderDiscoveryResult,
@@ -396,6 +401,7 @@ __all__ = [
     "ByoProfileStore",
     "CacheEvictionResult",
     "CameraContinuityAuditResult",
+    "CameraImportPlan",
     "CameraPrepareStatus",
     "CameraTimeline",
     "CameraVideoSource",
@@ -452,6 +458,7 @@ __all__ = [
     "OverlayPlanOptions",
     "PicturePlan",
     "PlanKind",
+    "PlannedCameraFile",
     "Point2D",
     "PrepareState",
     "ProgramEditOutcome",
@@ -602,6 +609,7 @@ __all__ = [
     "pcm_block",
     "picture_rows",
     "piece_storage",
+    "plan_camera_import",
     "plan_project_overlay_layout",
     "plan_project_social_clip",
     "plan_project_video_export",

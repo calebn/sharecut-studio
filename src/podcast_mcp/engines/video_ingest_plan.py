@@ -432,8 +432,13 @@ def plan_video_ingest_preflight(
     *,
     volume_probe: Callable[[Path, Path], VolumeCapabilities] | None = None,
     reference_threshold_bytes: int = REFERENCE_SIZE_THRESHOLD_BYTES,
+    requested_mode: StorageMode | None = None,
 ) -> VideoIngestPreflight:
-    """Compute per-file storage decisions, codec refusals, and destination space preflight."""
+    """Compute per-file storage decisions, codec refusals, and destination space preflight.
+
+    ``requested_mode`` replaces the automatic choice for every file. A requested clone
+    becomes a copy where the volume cannot clone, and its bytes count against free space.
+    """
     if reference_threshold_bytes < 0:
         raise CodedValueError(
             "reference_threshold_bytes must be non-negative", code="invalid_arguments"
@@ -462,6 +467,10 @@ def plan_video_ingest_preflight(
             volume=vol,
             reference_threshold_bytes=reference_threshold_bytes,
         )
+        if requested_mode == "clone" and not (vol.supports_clone and vol.is_same_volume):
+            mode, reason = "copy", "This volume cannot clone files, so the file is copied."
+        elif requested_mode is not None:
+            mode, reason = requested_mode, "Chosen for this import."
         copy_bytes = item.size_bytes if mode == "copy" else 0
         preview_bytes = estimate_preview_disk_bytes(
             duration_sec=item.duration_sec, size_bytes=item.size_bytes
