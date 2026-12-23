@@ -265,7 +265,10 @@ export function createSegmentRecordKeeper(
   takeIndex: number,
 ) {
   let recorder: ReturnType<typeof createSegmentRecorder> | null = null;
-  const unsealed = new Map<number, ReturnType<typeof holdLock>>();
+  const unsealed = new Map<
+    number,
+    { readonly written: Promise<void>; readonly release: () => void }
+  >();
   const ensureRecorder = () => {
     recorder ??= createSegmentRecorder(store.openDir());
     return recorder;
@@ -273,8 +276,7 @@ export function createSegmentRecordKeeper(
   return {
     opened: ({ segmentIndex, startSec, rung }: OpenedSegment): void => {
       const lock = holdLock(store.lockName(segmentIndex));
-      unsealed.set(segmentIndex, lock);
-      void lock.granted.then(() =>
+      const written = lock.granted.then(() =>
         ensureRecorder().opened({
           v: 1,
           take: takeIndex,
@@ -283,12 +285,13 @@ export function createSegmentRecordKeeper(
           startSec,
         }),
       );
+      unsealed.set(segmentIndex, { written, release: lock.release });
     },
     sealed: (segment: SealedSegmentDescriptor): void => {
-      const lock = unsealed.get(segment.segmentIndex);
-      if (!lock) return;
+      const open = unsealed.get(segment.segmentIndex);
       unsealed.delete(segment.segmentIndex);
-      void lock.granted
+      const lock = open ? null : holdLock(store.lockName(segment.segmentIndex));
+      void (open?.written ?? lock?.granted ?? Promise.resolve())
         .then(() =>
           ensureRecorder().sealed(
             {
@@ -305,11 +308,11 @@ export function createSegmentRecordKeeper(
             },
           ),
         )
-        .then(lock.release);
+        .then(() => (open ?? lock)?.release());
     },
     close: (): void => {
       for (const lock of unsealed.values()) {
-        void lock.granted.then(lock.release);
+        void lock.written.then(lock.release);
       }
       unsealed.clear();
     },

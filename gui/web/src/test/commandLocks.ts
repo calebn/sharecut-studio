@@ -6,9 +6,13 @@ export function commandLocks(): LockManager {
   const manager = {
     request(
       name: string,
-      options: LockOptions,
-      callback: (lock: Lock) => unknown,
+      optionsOrCallback: LockOptions | ((lock: Lock) => unknown),
+      maybeCallback?: (lock: Lock) => unknown,
     ) {
+      const [options, callback] =
+        typeof optionsOrCallback === "function"
+          ? [{} as LockOptions, optionsOrCallback]
+          : [optionsOrCallback, maybeCallback as (lock: Lock) => unknown];
       const state = names.get(name) ?? {
         shared: 0,
         exclusive: false,

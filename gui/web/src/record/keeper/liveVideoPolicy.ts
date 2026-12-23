@@ -443,7 +443,7 @@ function pickPreflightRung(
     capabilities: {
       tier,
       badge: tier === "K3" ? "Reduced recovery" : null,
-      lossWindowSec: tier === "K3" ? 4 : 2.5,
+      lossWindowSec: tier === "K3" ? 10 : 2.5,
       fragmentSec: 2,
       segmentSec: 300,
       k4Reason: null,

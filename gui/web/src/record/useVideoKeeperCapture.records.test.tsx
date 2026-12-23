@@ -9,7 +9,10 @@ import {
   type VideoPreflightBrowserAdapter,
 } from "./index";
 import type { VideoWriterSink } from "./keeper/videoKeeperRuntime";
-import { createMemoryWriterSink } from "./keeper/videoKeeperWriterHelpers";
+import {
+  createMemoryWriterSink,
+  createSegmentRecordKeeper,
+} from "./keeper/videoKeeperWriterHelpers";
 import { parseVideoSegmentRecord } from "./keeper/videoSegmentRecord";
 
 const GIB = 1024 * 1024 * 1024;
@@ -86,6 +89,28 @@ function stubLocks() {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("createSegmentRecordKeeper", () => {
+  it("keeps the lock until the open record is written", async () => {
+    stubLocks();
+    const fs = createFakeSyncOpfs({ writable: true });
+    const keeper = createSegmentRecordKeeper(
+      {
+        openDir: () =>
+          new Promise((resolve) => setTimeout(() => resolve(fs.root), 20)),
+        lockName: (segment) => `seg:${String(segment)}`,
+      },
+      0,
+    );
+    keeper.opened({ segmentIndex: 0, startSec: 1, rung: "1080p30" });
+    keeper.close();
+    const written = await navigator.locks.request(
+      "seg:0",
+      () => fs.bytes("video-0.json") !== null,
+    );
+    expect(written).toBe(true);
+  });
 });
 
 describe("useVideoKeeperCapture segment records", () => {
@@ -195,6 +220,30 @@ describe("useVideoKeeperCapture segment records", () => {
     await waitFor(() =>
       expect(record(fs, 0)).toMatchObject({ state: "sealed" }),
     );
+  });
+
+  it("seals the record when the first stop fails and a later one works", async () => {
+    stubLocks();
+    const fs = createFakeSyncOpfs({ writable: true });
+    let calls = 0;
+    const hook = mount(fs, {
+      digestSha256: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error("digest failed");
+        return "a".repeat(64);
+      },
+    });
+    await start(hook);
+    await push(hook, 2);
+    await stop(hook);
+    await waitFor(async () => expect(await lockFree(0)).toBe(true));
+    expect(record(fs, 0)).toMatchObject({ state: "open" });
+    hook.unmount();
+    await waitFor(() =>
+      expect(record(fs, 0)).toMatchObject({ state: "sealed", bytes: 3 }),
+    );
+    expect(calls).toBe(2);
+    await waitFor(async () => expect(await lockFree(0)).toBe(true));
   });
 
   it("never blocks a fragment on a failing record write or a lock that is never granted", async () => {

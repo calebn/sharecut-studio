@@ -113,8 +113,8 @@ export function createSegmentRecorder(
   };
 
   return {
-    opened(id: SegmentIdentity): void {
-      void write({ ...identityFields(id), state: "open" });
+    opened(id: SegmentIdentity): Promise<void> {
+      return write({ ...identityFields(id), state: "open" });
     },
     sealed(id: SegmentIdentity, facts: SegmentFacts): Promise<void> {
       return write({
