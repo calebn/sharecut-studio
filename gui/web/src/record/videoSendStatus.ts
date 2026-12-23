@@ -20,6 +20,7 @@ export type VideoSendSummary = {
     | "other"
     | "discarded"
     | "gone"
+    | "open"
     | null;
   readonly totalBytes: number;
   readonly sentBytes: number;
@@ -53,26 +54,25 @@ function phaseOf(
 ): Pick<VideoSendSummary, "phase" | "reason"> {
   const has = (state: SendEntry["state"]) =>
     entries.some((entry) => entry.state === state);
-  if (checking) return { phase: "checking", reason: null };
   if (has("queued")) {
     if (paused === "offline") return { phase: "waiting", reason: "offline" };
     if (paused === "high_priority_active") {
       return { phase: "waiting", reason: "audio" };
     }
+    return { phase: "sending", reason: null };
   }
-  if (has("queued") || has("open")) return { phase: "sending", reason: null };
   if (has("held")) {
     const noBucket = entries.some(
       (entry) => entry.state === "held" && entry.reason === "no_bucket",
     );
     return { phase: "held", reason: noBucket ? "no_bucket" : "other" };
   }
-  if (has("stopped")) {
-    const discarded = entries.every(
-      (entry) => entry.state !== "stopped" || isDiscarded(entry),
-    );
-    return { phase: "stopped", reason: discarded ? "discarded" : null };
+  if (entries.some((e) => e.state === "stopped" && !isDiscarded(e))) {
+    return { phase: "stopped", reason: null };
   }
+  if (has("open")) return { phase: "sending", reason: "open" };
+  if (checking) return { phase: "checking", reason: null };
+  if (has("stopped")) return { phase: "stopped", reason: "discarded" };
   return { phase: has("sent") ? "sent" : "none", reason: null };
 }
 

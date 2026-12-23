@@ -205,15 +205,17 @@ export function createVideoSendQueue(deps: {
       put({ key, take, segment, durable, state: "open" });
     },
 
-    runtimeStopped(keys: ReadonlySet<string>): boolean {
-      let dropped = false;
+    runtimeStopped(keys: ReadonlySet<string>, lost = false): boolean {
+      let left = false;
       for (const key of keys) {
-        if (entries.get(key)?.state !== "open") continue;
-        entries.delete(key);
-        dropped = true;
+        const entry = entries.get(key);
+        if (entry?.state !== "open") continue;
+        left = true;
+        if (lost) stopEntry(entry, UNREADABLE_VIDEO);
+        else entries.delete(key);
       }
-      if (dropped) deps.onChange();
-      return dropped;
+      if (left) deps.onChange();
+      return left;
     },
 
     add(
@@ -226,7 +228,10 @@ export function createVideoSendQueue(deps: {
       const { take, segment } = source.segment;
       const key = videoSendKey(take, segment);
       const known = entries.get(key);
-      if (known && known.state !== "open") return;
+      const replaceable =
+        known?.state === "open" ||
+        (known?.state === "stopped" && known.code === UNREADABLE_VIDEO);
+      if (known && !replaceable) return;
       enqueue(
         { key, take, segment, durable: source.durable },
         { source, record, signal, inFlightReads },

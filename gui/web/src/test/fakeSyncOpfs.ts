@@ -588,6 +588,26 @@ export function createFakeSyncOpfs(options: FakeSyncOpfsOptions = {}) {
   };
 }
 
+export function unreadableTake(
+  root: FileSystemDirectoryHandle,
+  take: string,
+  broken: () => boolean = () => true,
+): FileSystemDirectoryHandle {
+  const wrap = (dir: FileSystemDirectoryHandle): FileSystemDirectoryHandle =>
+    Object.assign(Object.create(dir), {
+      getDirectoryHandle: async (
+        name: string,
+        opts?: FileSystemGetDirectoryOptions,
+      ) => {
+        if (name === take && broken()) {
+          throw new DOMException("disk", "UnknownError");
+        }
+        return wrap(await dir.getDirectoryHandle(name, opts));
+      },
+    });
+  return wrap(root);
+}
+
 export type FakeSyncOpfs = ReturnType<typeof createFakeSyncOpfs>;
 
 export type LoopbackSyncWriter = {

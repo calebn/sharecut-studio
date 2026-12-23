@@ -188,7 +188,7 @@ export function createConfiguredKeeperRuntime(params: {
   readonly channel?: DataChannelLike;
   readonly onSegmentOpened?: VideoKeeperRuntimeDeps["onSegmentOpened"];
   readonly onSegmentSealed: (segment: SealedSegmentDescriptor) => void;
-  readonly onStopped?: () => void;
+  readonly onStopped?: VideoKeeperRuntimeDeps["onStopped"];
   readonly onNotice?: (notice: KeeperNotice) => void;
 }): VideoKeeperRuntime {
   const {
@@ -584,9 +584,9 @@ export async function executeHookStartRecording(params: {
         records?.opened(segment);
         tracked.opened(segment.segmentIndex);
       },
-      onStopped: () => {
+      onStopped: (bytesUnsealed) => {
         records?.close();
-        tracked.stopped();
+        tracked.stopped(bytesUnsealed);
       },
       onSegmentSealed: (segment) => {
         const record = records?.sealed(segment) ?? null;

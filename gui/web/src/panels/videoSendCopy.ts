@@ -13,14 +13,14 @@ export function formatByteCount(bytes: number): string {
   return `${String(bytes)} B`;
 }
 
-function sendCopy(
+export function videoSendRowCopy(
   { phase, reason, totalBytes, sentBytes, pageOnly }: VideoSendSummary,
-  onlyOpen: boolean,
+  takeLive: boolean,
 ): string | null {
   switch (phase) {
     case "sending":
-      if (onlyOpen) return null;
-      return totalBytes > 0
+      if (reason === "open" && takeLive) return null;
+      return totalBytes > 0 && reason !== "open"
         ? `Sending your video: ${formatByteCount(sentBytes)} of ${formatByteCount(totalBytes)}. Keep this page open.`
         : "Sending your video. Keep this page open.";
     case "waiting":
@@ -47,13 +47,4 @@ function sendCopy(
     case "checking":
       return null;
   }
-}
-
-export function videoSendRowCopy(
-  summary: VideoSendSummary,
-  takeLive: boolean,
-): string | null {
-  const onlyOpen =
-    takeLive && summary.totalBytes === 0 && summary.unsentCount === 1;
-  return sendCopy(summary, onlyOpen);
 }

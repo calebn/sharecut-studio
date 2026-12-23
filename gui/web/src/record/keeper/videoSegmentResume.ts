@@ -38,14 +38,14 @@ export type ResumeVideoDeps = {
 
 const SEGMENT_FILE = /^video-(\d+)\.(?:mp4|json)$/;
 
-const isMissing = (error: unknown): boolean =>
-  error instanceof DOMException && error.name === "NotFoundError";
+const isNamed = (error: unknown, name: string): boolean =>
+  error instanceof DOMException && error.name === name;
 
 async function orMissing<T>(work: Promise<T>): Promise<T | null> {
   try {
     return await work;
   } catch (error) {
-    if (isMissing(error)) return null;
+    if (isNamed(error, "NotFoundError")) return null;
     throw error;
   }
 }
@@ -99,7 +99,7 @@ async function wholeFragments(
 
 export async function resumeVideoSegments(
   deps: ResumeVideoDeps,
-): Promise<void> {
+): Promise<boolean> {
   const { root, sessionId, participantId, queue, locks, signal } = deps;
 
   const resumeOne = async (
@@ -211,16 +211,14 @@ export async function resumeVideoSegments(
     }
   };
 
-  const session = await orMissing(
-    opfsDirHandle(root, [KEEPER_OPFS_ROOT, sessionId], false),
-  );
-  if (!session) return;
-  for (const take of await names(session, /^\d+$/)) {
-    if (signal.aborted) return;
+  const resumeTake = async (
+    session: FileSystemDirectoryHandle,
+    take: number,
+  ): Promise<void> => {
     const dir = await orMissing(
       opfsDirHandle(session, [String(take), participantId], false),
     );
-    if (!dir) continue;
+    if (!dir) return;
     const recorder = createSegmentRecorder(dir);
     for (const segment of await names(dir, SEGMENT_FILE)) {
       if (signal.aborted) return;
@@ -237,5 +235,22 @@ export async function resumeVideoSegments(
         });
       });
     }
+  };
+
+  let complete = true;
+  try {
+    const session = await orMissing(
+      opfsDirHandle(root, [KEEPER_OPFS_ROOT, sessionId], false),
+    );
+    if (!session) return true;
+    for (const take of await names(session, /^\d+$/)) {
+      if (signal.aborted) return false;
+      await resumeTake(session, take).catch(() => {
+        complete = false;
+      });
+    }
+  } catch (error) {
+    return isNamed(error, "SecurityError");
   }
+  return complete;
 }

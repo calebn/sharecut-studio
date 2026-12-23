@@ -135,6 +135,17 @@ describe("video send queue", () => {
     expect(h.queue.runtimeStopped(new Set(["0:1"]))).toBe(false);
   });
 
+  it("says lost bytes are stopped until something can send them", async () => {
+    const h = setup(() => () => "done");
+    h.queue.opened(0, 0, false);
+    expect(h.queue.runtimeStopped(new Set(["0:0"]), true)).toBe(true);
+    expect(h.queue.entries()).toMatchObject([
+      { state: "stopped", code: "unreadable", durable: false },
+    ]);
+    h.queue.add(videoSource(0, 0), null, new AbortController().signal);
+    await waitFor(() => expect(h.queue.entries()[0]!.state).toBe("sent"));
+  });
+
   it("keeps a segment held, with its bytes, through a failed probe", async () => {
     const h = setup((n) =>
       n === 0
