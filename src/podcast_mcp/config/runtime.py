@@ -709,3 +709,18 @@ def load_live_media_config(
     file_cfg = _read_mapping(path)
     _validate_top_level_keys(file_cfg)
     return parse_live_media_config(file_cfg, env, error_cls=RuntimeConfigError)
+
+
+_LIVE_MEDIA_SETTINGS: list[LiveMediaConfig] = []
+
+
+def live_media_settings() -> LiveMediaConfig:
+    """The media server settings, read once per process: they change only with a restart, so
+    the room's bootstrap and the host's media server calls always agree."""
+    if not _LIVE_MEDIA_SETTINGS:
+        _LIVE_MEDIA_SETTINGS.append(load_live_media_config())
+    return _LIVE_MEDIA_SETTINGS[0]
+
+
+def reset_live_media_settings_for_tests() -> None:
+    _LIVE_MEDIA_SETTINGS.clear()

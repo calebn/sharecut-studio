@@ -24,6 +24,7 @@ from podcast_mcp.services.app import (
     normalize_workspace_path,
 )
 from podcast_mcp.services.collaboration import (
+    CAP_MONITOR,
     SHARE_KIND_RECORD,
     drop_absolute_path_strings,
     get_share_registry,
@@ -31,6 +32,7 @@ from podcast_mcp.services.collaboration import (
     list_usable_shares,
     share_is_usable,
 )
+from podcast_mcp.services.record import live_media
 from podcast_mcp.services.record.commands import (
     COMMAND_TYPES,
     RecordAuthzError,
@@ -54,6 +56,7 @@ from podcast_mcp.services.record.live_comments import (
     live_comment_store_for,
     upsert_live_comment,
 )
+from podcast_mcp.services.record.live_media_results import LiveEcho
 from podcast_mcp.services.record.participants import (
     RecordParticipantStore,
     close_participant_stores_under,
@@ -111,7 +114,7 @@ class InviteClosure(StrEnum):
 LEASE_IN_USE_GRACE_S = 15.0
 _SID_TTL_S = 0.5
 _SEQ = itertools.count(1)
-RECORD_WS_COMMAND_TYPES: frozenset[str] = COMMAND_TYPES | {"Signal"}
+RECORD_WS_COMMAND_TYPES: frozenset[str] = COMMAND_TYPES | {"Signal", live_media.LIVE_COMMAND}
 _STORE_LOCK = threading.Lock()
 _AUTHORITIES: dict[str, tuple[threading.RLock, set[tuple[str, str]]]] = {}
 _LIVE_SERVICES: dict[str, weakref.WeakSet[RecordSessionService]] = {}
@@ -178,6 +181,7 @@ def reset_record_runtime_for_tests() -> None:
         _WATCHERS.clear()
         _LEAVES.drop_locked()
     _SID_CACHE.clear()
+    live_media.reset_live_media_for_tests()
     for kind, variant in (
         ("sync", "record_"),
         ("record_upload", None),
@@ -680,6 +684,40 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
                 roster_ids=roster_ids,
             )
 
+    def live(
+        self,
+        *,
+        participant_id: str,
+        connection_id: str | None,
+        payload: dict[str, Any],
+        role: RecordRole,
+        capabilities: list[str] | None,
+    ) -> LiveEcho:
+        """One media server call for this person (#6557), checked like a Signal. The room's
+        locks cover only the check: the call can take seconds."""
+        with operation(self._workspace), self._authority_lock:
+            snap = self._model()
+            person = find_participant(snap, participant_id)
+            if person is None or person.removed:
+                raise RecordStateError("participant removed")
+            if connection_id is not None:
+                if not connection_holds(self._hub_key, participant_id, connection_id):
+                    raise RecordStateError("stale_connection")
+                touch_connection(participant_id, connection_id, hub_key=self._hub_key)
+            if role != "host" and CAP_MONITOR not in list(capabilities or []):
+                raise RecordAuthzError("monitor capability required")
+            roster = {p.participant_id for p in snap.participants if not p.removed}
+        room = live_media.live_room(self._hub_key, self.session_id)
+        return room.handle(
+            participant_id, role, payload, connection_id=connection_id, roster=roster
+        )
+
+    def _leave_now(
+        self, participant_id: str, connection_id: str | None, current: RecordSnapshot
+    ) -> None:
+        live_media.drop_live_person(self._hub_key, self.session_id, participant_id)
+        super()._leave_now(participant_id, connection_id, current)
+
     def upload_consented(self, participant_id: str, *, take_index: int | None) -> bool:
         return guest_upload_consented(self._model(), participant_id, take_index=take_index)
 
@@ -1026,11 +1064,11 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
             side_effect_fn=side_effect,
         )
         if _row["type"] == "RemoveParticipant":
-            self._removed_ids.add((self.session_id, str(_row["payload"]["participant_id"])))
-            self._cancel_leave(str(_row["payload"]["participant_id"]))
-            self._participants.revoke(
-                str(_row["payload"]["participant_id"]), session_id=self.session_id
-            )
+            gone = str(_row["payload"]["participant_id"])
+            self._removed_ids.add((self.session_id, gone))
+            self._cancel_leave(gone)
+            self._participants.revoke(gone, session_id=self.session_id)
+            live_media.drop_live_person(self._hub_key, self.session_id, gone)
         if cmd.type == "Comment" and idempotent:
             self._upsert_comment(cmd)
         api = self.snapshot()
@@ -1146,6 +1184,18 @@ def route_record_ws_message(
             capabilities=capabilities,
         )
         return echo, client_seq + 1
+    if command_type == live_media.LIVE_COMMAND:
+        if not participant_id:
+            raise CodedValueError("join_first", code="invalid_record_request")
+        raw_live = msg.get("payload")
+        live = svc.live(
+            participant_id=participant_id,
+            connection_id=connection_id,
+            payload=raw_live if isinstance(raw_live, dict) else {},
+            role=role,
+            capabilities=capabilities,
+        )
+        return live, client_seq + 1
     return apply_record_ws_message(
         svc,
         msg,

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal
 
+from podcast_mcp.config.runtime import live_media_settings
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.ice_config import (
     IceServersBundle,
@@ -144,6 +145,12 @@ def record_ice_servers_for_host(ws: ProjectWorkspace) -> IceServersBundle:
     return resolve_ice_servers(session_id)
 
 
+def live_media_mode() -> Literal["mesh", "sfu"]:
+    """How the room's live audio and video travel: browser to browser, or through the host's
+    media server when one is configured (#6557)."""
+    return "sfu" if live_media_settings().uses_media_server else "mesh"
+
+
 def record_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapPayload:
     """Guest-safe JSON for the record shell. No host paths; no review data."""
     caps = list(row.get("capabilities") or [])
@@ -161,7 +168,11 @@ def record_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapPayload:
             "session_id": row.get("session_id"),
             "capabilities": caps,
             "episode": {"name": share_episode_name(row)},
-            "room": {"recorded_cap": RECORDED_CAP, "producer_cap": PRODUCER_CAP},
+            "room": {
+                "recorded_cap": RECORDED_CAP,
+                "producer_cap": PRODUCER_CAP,
+                "live_media": live_media_mode(),
+            },
             "build": {
                 "capture": True,
                 "monitor": True,

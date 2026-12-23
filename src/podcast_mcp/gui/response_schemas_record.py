@@ -421,6 +421,7 @@ class RecordBootstrapRoomCapsResponse(BaseModel):
 
     recorded_cap: int
     producer_cap: int
+    live_media: Literal["mesh", "sfu"]
 
 
 class RecordBootstrapBuildResponse(BaseModel):

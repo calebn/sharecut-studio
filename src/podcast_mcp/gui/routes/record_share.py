@@ -141,6 +141,8 @@ def _record_still_valid(token: str) -> bool:
 
 #: A guest page closes with this code when the person chose Leave: no reconnect hold.
 RECORD_LEFT_CLOSE_CODE = 4100
+#: Commands that carry a WebRTC description: a bigger frame and the signaling rate limit.
+_SDP_COMMANDS = frozenset({"Signal", "Live"})
 
 
 def _parse_record_role(raw: object) -> RecordRole | None:
@@ -161,7 +163,7 @@ def _guest_frame(text: str) -> Any:
     except RecursionError as exc:
         raise ValueError("frame nested too deeply") from exc
     if len(text) > GUEST_FRAME_MAX_BYTES and not (
-        isinstance(msg, dict) and msg.get("command_type") == "Signal"
+        isinstance(msg, dict) and msg.get("command_type") in _SDP_COMMANDS
     ):
         raise ValueError("frame too large")
     return msg
@@ -351,7 +353,7 @@ async def record_ws(
             ):
                 lim = get_host_limiters()
                 conn_key = f"{token}:{connection_id}"
-                if command_type == "Signal":
+                if command_type in _SDP_COMMANDS:
                     if not lim.guest_ws_record_signal.allow(conn_key).allowed:
                         await guard.send_json(
                             {"plane": "record", "type": "Error", "code": "rate_limited"}

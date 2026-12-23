@@ -1,0 +1,450 @@
+"""A record room's live media through a media server (SFU), run by the host (#6557).
+
+With a media server configured, every person's live audio and video goes through it. The host
+holds the server's secret and makes each call for each person over the record socket: a
+``Live`` command publishes a person's tracks with their browser's offer, pulls other people's
+tracks, sends the browser's answer, switches a camera's layer or closes tracks. Nobody ever
+sees a media server session id or credential. With no media server the room stays
+browser-to-browser (``Signal``) and a ``Live`` command is refused.
+
+What each person publishes is kept here, in memory: a host restart loses the media server
+sessions anyway, and every browser publishes and pulls again when the room reopens.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Mapping, Sequence, Set
+from dataclasses import dataclass, field
+from typing import Annotated, Literal, Protocol
+
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+
+from podcast_mcp.config.runtime import (
+    live_media_settings,
+    reset_live_media_settings_for_tests,
+)
+from podcast_mcp.services.record.commands import RecordAuthzError
+from podcast_mcp.services.record.live_media_results import (
+    LiveEcho,
+    LiveTracksEvent,
+    LiveTrackWire,
+)
+from podcast_mcp.services.record.reducer import RecordStateError
+from podcast_mcp.services.record.sfu_cloudflare import (
+    MAX_TRACKS_PER_REQUEST,
+    REFUSED_CODE,
+    CloudflareSfu,
+    LocalTrack,
+    RemoteTrack,
+    TracksResult,
+)
+from podcast_mcp.services.record.state import RecordRole
+from podcast_mcp.services.session_sync import get_hub
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.ws_limits import RECORD_SIGNAL_SDP_MAX_CHARS
+
+log = logging.getLogger(__name__)
+
+LIVE_COMMAND = "Live"
+OFF_CODE = "live_media_off"
+GONE_CODE = "live_track_gone"
+# A person publishes a microphone and a camera, and maybe a screen; room to spare.
+MAX_PUBLISHED_TRACKS = 8
+# Nine others' microphone, camera and screen, with room to spare.
+MAX_PULLED_TRACKS = 64
+_NAME = r"^[a-z0-9]{1,24}$"
+_MID = r"^[A-Za-z0-9_-]{1,32}$"
+_RID = r"^[A-Za-z0-9_-]{1,16}$"
+_PARTICIPANT = r"^[A-Za-z0-9_]{1,64}$"
+_Sdp = Annotated[str, Field(min_length=1, max_length=RECORD_SIGNAL_SDP_MAX_CHARS)]
+_Mid = Annotated[str, Field(pattern=_MID)]
+
+
+class LiveMediaProvider(Protocol):
+    """The media server calls the host makes (``CloudflareSfu`` is the one provider)."""
+
+    def new_session(self) -> str: ...
+
+    def push_tracks(
+        self, session_id: str, offer_sdp: str, tracks: Sequence[LocalTrack]
+    ) -> TracksResult: ...
+
+    def pull_tracks(
+        self,
+        session_id: str,
+        tracks: Sequence[RemoteTrack],
+        *,
+        preferred_rid: str | None = None,
+    ) -> TracksResult: ...
+
+    def renegotiate(self, session_id: str, answer_sdp: str) -> None: ...
+
+    def set_layer(self, session_id: str, mid: str, rid: str) -> None: ...
+
+    def close_tracks(self, session_id: str, mids: Sequence[str]) -> None: ...
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class _PublishTrack(_Strict):
+    mid: _Mid
+    name: Annotated[str, Field(pattern=_NAME)]
+
+
+class _Publish(_Strict):
+    op: Literal["publish"]
+    offer: _Sdp
+    tracks: list[_PublishTrack] = Field(min_length=1, max_length=MAX_PUBLISHED_TRACKS)
+
+
+class _PullTrack(_Strict):
+    participant_id: Annotated[str, Field(pattern=_PARTICIPANT)]
+    name: Annotated[str, Field(pattern=_NAME)]
+
+
+class _Pull(_Strict):
+    op: Literal["pull"]
+    tracks: list[_PullTrack] = Field(min_length=1, max_length=MAX_TRACKS_PER_REQUEST)
+    rid: Annotated[str, Field(pattern=_RID)] | None = None
+
+
+class _Answer(_Strict):
+    op: Literal["answer"]
+    answer: _Sdp
+
+
+class _Layer(_Strict):
+    op: Literal["layer"]
+    mid: _Mid
+    rid: Annotated[str, Field(pattern=_RID)]
+
+
+class _Close(_Strict):
+    op: Literal["close"]
+    mids: list[_Mid] = Field(min_length=1, max_length=MAX_TRACKS_PER_REQUEST)
+
+
+class _List(_Strict):
+    op: Literal["list"]
+
+
+_LiveRequest = Annotated[
+    _Publish | _Pull | _Answer | _Layer | _Close | _List, Field(discriminator="op")
+]
+_REQUEST = TypeAdapter(_LiveRequest)
+
+
+def _parse(payload: object) -> _Publish | _Pull | _Answer | _Layer | _Close | _List:
+    try:
+        return _REQUEST.validate_python(payload)
+    except ValidationError as exc:
+        raise CodedValueError("invalid live media request", code="invalid_record_request") from exc
+
+
+def _track_name(participant_id: str, name: str) -> str:
+    """A track's name on the media server: unique in the room, as participant ids never
+    hold a ``-`` and short names are letters and digits."""
+    return f"{participant_id}-{name}"
+
+
+@dataclass
+class _Person:
+    session_id: str
+    # The record socket the session belongs to: a reload or a reconnect is a new browser
+    # connection, which needs a new media server session.
+    connection_id: str | None
+    published: dict[str, str] = field(default_factory=dict)  # short name -> mid
+    pulled: dict[str, tuple[str, str]] = field(default_factory=dict)  # mid -> (who, name)
+
+
+class LiveRoom:
+    """One record room's media server sessions and published tracks."""
+
+    def __init__(self, hub_key: str, provider: LiveMediaProvider) -> None:
+        self._hub_key = hub_key
+        self._provider = provider
+        self._lock = threading.Lock()
+        self._people: dict[str, _Person] = {}
+        # Bumped whenever someone is forgotten, so a call still running for them can't
+        # bring them back once it returns.
+        self._epochs: dict[str, int] = {}
+
+    # --- state ------------------------------------------------------------------------------
+
+    def _session_for(self, participant_id: str, connection_id: str | None) -> _Person:
+        with self._lock:
+            person = self._people.get(participant_id)
+            if person is not None:
+                return person
+            epoch = self._epochs.get(participant_id, 0)
+        # The call runs outside the lock: it can take seconds and nobody else waits on it.
+        session_id = self._provider.new_session()
+        with self._lock:
+            if self._epochs.get(participant_id, 0) != epoch:
+                raise RecordStateError("participant left")
+            return self._people.setdefault(participant_id, _Person(session_id, connection_id))
+
+    def _person(self, participant_id: str) -> _Person:
+        with self._lock:
+            person = self._people.get(participant_id)
+        if person is None:
+            raise CodedValueError("publish or pull first", code="invalid_record_request")
+        return person
+
+    def _still(self, participant_id: str, person: _Person, mids: Sequence[str]) -> None:
+        """Refuse a call's result when its person was forgotten while it ran; the tracks it
+        set up close in the background. Call with the lock held."""
+        if self._people.get(participant_id) is not person:
+            _close_later(self._provider, person.session_id, list(mids))
+            raise RecordStateError("participant left")
+
+    def published(self) -> Mapping[str, list[str]]:
+        with self._lock:
+            return {
+                who: sorted(person.published)
+                for who, person in self._people.items()
+                if person.published
+            }
+
+    def _announce(self, participant_id: str, names: Sequence[str]) -> None:
+        event: LiveTracksEvent = {
+            "plane": "record",
+            "type": "LiveTracks",
+            "participant_id": participant_id,
+            "tracks": sorted(names),
+        }
+        get_hub().publish(self._hub_key, event)
+
+    # --- commands ---------------------------------------------------------------------------
+
+    def handle(
+        self,
+        participant_id: str,
+        role: RecordRole,
+        payload: object,
+        *,
+        connection_id: str | None = None,
+        roster: Set[str] | None = None,
+    ) -> LiveEcho:
+        """Run one ``Live`` command. ``roster`` holds who is in the room and not removed."""
+        request = _parse(payload)
+        with self._lock:
+            held = self._people.get(participant_id)
+        if held is not None and held.connection_id != connection_id:
+            self.drop(participant_id)  # a new browser connection starts afresh
+        echo: LiveEcho = {
+            "plane": "record",
+            "type": "Echo",
+            "command_type": "Live",
+            "participant_id": participant_id,
+            "op": request.op,
+        }
+        if isinstance(request, _Publish):
+            if role == "producer":
+                raise RecordAuthzError("producers only watch and listen")
+            return self._publish(echo, participant_id, connection_id, request)
+        if isinstance(request, _Pull):
+            return self._pull(echo, participant_id, connection_id, request, roster)
+        if isinstance(request, _Answer):
+            person = self._person(participant_id)
+            self._provider.renegotiate(person.session_id, request.answer)
+            return echo
+        if isinstance(request, _Layer):
+            person = self._person(participant_id)
+            if request.mid not in person.pulled:
+                raise CodedValueError("not a received track", code="invalid_record_request")
+            self._provider.set_layer(person.session_id, request.mid, request.rid)
+            return echo
+        if isinstance(request, _Close):
+            self._close(participant_id, request.mids)
+            return echo
+        echo["published"] = self.published()
+        return echo
+
+    def _publish(
+        self, echo: LiveEcho, participant_id: str, connection_id: str | None, request: _Publish
+    ) -> LiveEcho:
+        names = [t.name for t in request.tracks]
+        mids = [t.mid for t in request.tracks]
+        if len(set(names)) != len(names) or len(set(mids)) != len(mids):
+            raise CodedValueError("track names and mids repeat", code="invalid_record_request")
+        person = self._session_for(participant_id, connection_id)
+        result = self._provider.push_tracks(
+            person.session_id,
+            request.offer,
+            [
+                {"mid": t.mid, "track_name": _track_name(participant_id, t.name)}
+                for t in request.tracks
+            ],
+        )
+        with self._lock:
+            self._still(participant_id, person, mids)
+            for track in request.tracks:
+                person.published[track.name] = track.mid
+            names = list(person.published)
+        self._announce(participant_id, names)
+        return self._with_result(
+            echo, result, [{"mid": t.mid, "name": t.name} for t in request.tracks]
+        )
+
+    def _pull(
+        self,
+        echo: LiveEcho,
+        participant_id: str,
+        connection_id: str | None,
+        request: _Pull,
+        roster: Set[str] | None,
+    ) -> LiveEcho:
+        wanted: list[RemoteTrack] = []
+        with self._lock:
+            for track in request.tracks:
+                if track.participant_id == participant_id:
+                    raise CodedValueError(
+                        "cannot receive your own track", code="invalid_record_request"
+                    )
+                publisher = self._people.get(track.participant_id)
+                if (
+                    publisher is None
+                    or track.name not in publisher.published
+                    or (roster is not None and track.participant_id not in roster)
+                ):
+                    raise CodedValueError("That live track has stopped.", code=GONE_CODE)
+                wanted.append(
+                    {
+                        "session_id": publisher.session_id,
+                        "track_name": _track_name(track.participant_id, track.name),
+                    }
+                )
+            held = self._people.get(participant_id)
+            if held is not None and len(held.pulled) + len(wanted) > MAX_PULLED_TRACKS:
+                raise CodedValueError("close tracks before receiving more", code=REFUSED_CODE)
+        person = self._session_for(participant_id, connection_id)
+        result = self._provider.pull_tracks(person.session_id, wanted, preferred_rid=request.rid)
+        by_name = {_track_name(t.participant_id, t.name): t for t in request.tracks}
+        tracks: list[LiveTrackWire] = []
+        with self._lock:
+            self._still(participant_id, person, [t.mid for t in result.tracks if t.mid])
+            for got in result.tracks:
+                source = by_name.get(got.track_name)
+                if source is None or not got.mid:
+                    continue
+                person.pulled[got.mid] = (source.participant_id, source.name)
+                tracks.append(
+                    {"mid": got.mid, "name": source.name, "participant_id": source.participant_id}
+                )
+        return self._with_result(echo, result, tracks)
+
+    def _close(self, participant_id: str, mids: Sequence[str]) -> None:
+        person = self._person(participant_id)
+        with self._lock:
+            own = {mid: name for name, mid in person.published.items()}
+            unknown = [mid for mid in mids if mid not in own and mid not in person.pulled]
+        if unknown:
+            raise CodedValueError("not one of your tracks", code="invalid_record_request")
+        self._provider.close_tracks(person.session_id, list(dict.fromkeys(mids)))
+        stopped = False
+        with self._lock:
+            for mid in mids:
+                person.pulled.pop(mid, None)
+                if mid in own and person.published.pop(own[mid], None) is not None:
+                    stopped = True
+            names = list(person.published)
+        if stopped:
+            self._announce(participant_id, names)
+
+    @staticmethod
+    def _with_result(echo: LiveEcho, result: TracksResult, tracks: list[LiveTrackWire]) -> LiveEcho:
+        if result.sdp_type is not None and result.sdp is not None:
+            echo["sdp_type"] = result.sdp_type
+            echo["sdp"] = result.sdp
+        echo["renegotiate"] = result.requires_renegotiation
+        echo["tracks"] = tracks
+        return echo
+
+    def drop(self, participant_id: str) -> None:
+        """Forget someone (they left, were removed, or opened a new connection): tell the room
+        their tracks stopped and close them on the media server in the background, never
+        under the room's lock."""
+        with self._lock:
+            person = self._people.pop(participant_id, None)
+            self._epochs[participant_id] = self._epochs.get(participant_id, 0) + 1
+        if person is None:
+            return
+        if person.published:
+            self._announce(participant_id, [])
+        _close_later(
+            self._provider, person.session_id, [*person.published.values(), *person.pulled]
+        )
+
+
+def _close_later(provider: LiveMediaProvider, session_id: str, mids: list[str]) -> None:
+    if mids:
+        threading.Thread(
+            target=_close_quietly,
+            args=(provider, session_id, mids),
+            name="record-live-close",
+            daemon=True,
+        ).start()
+
+
+def _close_quietly(provider: LiveMediaProvider, session_id: str, mids: list[str]) -> None:
+    for start in range(0, len(mids), MAX_TRACKS_PER_REQUEST):
+        try:
+            provider.close_tracks(session_id, mids[start : start + MAX_TRACKS_PER_REQUEST])
+        except CodedValueError as exc:
+            log.info("Media server close after a leave failed: %s", exc.code)
+            return
+
+
+# --- the host's rooms ---------------------------------------------------------------------
+
+_LOCK = threading.Lock()
+_ROOMS: dict[str, tuple[str, LiveRoom]] = {}  # hub key -> (room session id, room)
+_PROVIDER: list[LiveMediaProvider | None] = []  # empty until read from the settings
+
+
+def live_media_provider() -> LiveMediaProvider | None:
+    """The configured media server, read once per process; ``None`` means browser-to-browser."""
+    with _LOCK:
+        if not _PROVIDER:
+            config = live_media_settings()
+            _PROVIDER.append(CloudflareSfu(config) if config.uses_media_server else None)
+        return _PROVIDER[0]
+
+
+def live_room(hub_key: str, room_session_id: str) -> LiveRoom:
+    """This room's live media state; a new room (a remint) starts with none."""
+    provider = live_media_provider()
+    if provider is None:
+        raise CodedValueError("This room connects people directly.", code=OFF_CODE)
+    with _LOCK:
+        held = _ROOMS.get(hub_key)
+        if held is None or held[0] != room_session_id:
+            held = (room_session_id, LiveRoom(hub_key, provider))
+            _ROOMS[hub_key] = held
+        return held[1]
+
+
+def drop_live_person(hub_key: str, room_session_id: str, participant_id: str) -> None:
+    """Called when someone leaves the room for good."""
+    with _LOCK:
+        held = _ROOMS.get(hub_key)
+    if held is not None and held[0] == room_session_id:
+        held[1].drop(participant_id)
+
+
+def set_live_media_provider_for_tests(provider: LiveMediaProvider | None) -> None:
+    with _LOCK:
+        _PROVIDER[:] = [provider]
+        _ROOMS.clear()
+
+
+def reset_live_media_for_tests() -> None:
+    reset_live_media_settings_for_tests()
+    with _LOCK:
+        _PROVIDER.clear()
+        _ROOMS.clear()

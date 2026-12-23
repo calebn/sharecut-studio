@@ -2917,6 +2917,7 @@ export interface RecordBootstrapRecoveryResponse {
 export interface RecordBootstrapRoomCapsResponse {
   recorded_cap: number;
   producer_cap: number;
+  live_media: "mesh" | "sfu";
 }
 
 /** A stretch of one take during which a recorded participant had consented. */

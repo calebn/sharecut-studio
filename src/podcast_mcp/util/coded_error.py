@@ -137,6 +137,8 @@ _GUEST_MESSAGES = {
     "share_acl_denied": "Your account is not on this link's guest list. Ask the host to invite you.",
     "live_media_unavailable": "Live video and audio can't connect right now. Your recording on this device carries on.",
     "live_media_refused": "Live video and audio couldn't start for this room. Your recording on this device carries on.",
+    "live_media_off": "This room connects people directly, without a media server. Your recording on this device carries on.",
+    "live_track_gone": "That person's live video or audio has stopped. Your recording on this device carries on.",
     "history_step_missing": "That step's saved state is missing, so it can't be undone or redone. Ask the host to check this episode.",
     "host_decides_agent_proposals": "Only the host can decide what an agent proposed.",
     "share_capability_required": "This action isn't available on this link. Ask the host to update its access.",

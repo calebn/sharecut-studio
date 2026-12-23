@@ -210,7 +210,9 @@ def test_typeddict_required_and_optional_keys() -> None:
     assert ReviewVersionView.__optional_keys__ == frozenset()
 
     assert RecordBootstrapEpisode.__required_keys__ == frozenset({"name"})
-    assert RecordBootstrapRoomCaps.__required_keys__ == frozenset({"recorded_cap", "producer_cap"})
+    assert RecordBootstrapRoomCaps.__required_keys__ == frozenset(
+        {"recorded_cap", "producer_cap", "live_media"}
+    )
     assert RecordBootstrapBuild.__required_keys__ == frozenset({"capture", "monitor", "upload"})
     assert RecordRecoveryBootstrapTake.__required_keys__ == frozenset(
         {
