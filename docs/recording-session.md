@@ -566,10 +566,6 @@ a processed send track is a follow-up. The WAV tap must never be processed.
 
 ## Mix-minus (mesh N−1)
 
-When the host has a media server set up, the same monitor sends and receives through it
-instead of the mesh; the mix, levels and tiles below are unchanged. See
-[record-sfu.md](record-sfu.md).
-
 Audio mesh for **2–4 recorded participants** plus **≤ 2 producers**
 (receive-only peers), so ≤ 6 mesh peers and each recorder sends to at most 5.
 No hosted SFU in FOSS. No program bus. Each listener's speaker bus plays
@@ -659,7 +655,7 @@ Host-side ICE settings live in the optional `ice:` section of `relay.yaml` or in
 
 ### Delivery and refresh endpoints
 
-- `GET /api/record/ice-servers?path=…` (host-authenticated, `Cache-Control: no-store`): returns `{ice_servers, expires_at_ms, has_turn, live_media}` for the active record room (`live_media` is `mesh`, or `sfu` when the host has a media server set up; see [record-sfu.md](record-sfu.md)) (`404 record_room_not_found` when no room is open).
+- `GET /api/record/ice-servers?path=…` (host-authenticated, `Cache-Control: no-store`): returns `{ice_servers, expires_at_ms, has_turn}` for the active record room (`404 record_room_not_found` when no room is open).
 - `GET /api/rec/{token}/bootstrap` (`Cache-Control: no-store`): live rooms (`mode: "record"`) include `ice_servers` and `ice_expires_at_ms`; recovery-only links (`mode: "record_recovery"`) omit them because recovery never runs WebRTC.
 - `GET /api/rec/{token}/ice-servers` (`Cache-Control: no-store`, rate-limited): requires `monitor` capability on an active record share (`403` for recovery-only links, `404` for revoked/unknown tokens) so long recording sessions can refresh short-lived credentials before `expires_at_ms`.
 
