@@ -80,7 +80,10 @@ pub fn run() {
                 let waiting = load_bundles
                     .lock()
                     .map(|mut slot| {
-                        slot.take_for_navigation(|item| open_bundle::in_inbox(&load_inbox, item))
+                        let now = std::time::SystemTime::now();
+                        slot.take_for_navigation(|item| {
+                            open_bundle::in_inbox(&load_inbox, item, now)
+                        })
                     })
                     .unwrap_or_default();
                 for item in waiting {

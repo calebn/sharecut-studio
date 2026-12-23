@@ -322,9 +322,26 @@ fn keep_bounded(items: &mut Vec<InboxItem>, item: InboxItem) {
     items.push(item);
 }
 
-/// Whether the inbox copy of `item` is still there: its id folder, not a symlink.
-pub fn in_inbox(inbox_dir: &Path, item: &InboxItem) -> bool {
-    fs::symlink_metadata(inbox_dir.join(&item.id)).is_ok_and(|meta| meta.is_dir())
+/// Whether the inbox copy of `item` can still be fetched: its id folder (not a symlink) is at most
+/// `INBOX_MAX_AGE` old and holds exactly one regular file, which is what the engine route serves.
+pub fn in_inbox(inbox_dir: &Path, item: &InboxItem, now: SystemTime) -> bool {
+    let folder = inbox_dir.join(&item.id);
+    let Ok(meta) = fs::symlink_metadata(&folder) else {
+        return false;
+    };
+    let fresh = meta
+        .modified()
+        .ok()
+        .and_then(|modified| now.duration_since(modified).ok())
+        .is_none_or(|age| age <= INBOX_MAX_AGE);
+    if !meta.is_dir() || !fresh {
+        return false;
+    }
+    let Ok(entries) = fs::read_dir(&folder) else {
+        return false;
+    };
+    let members: Vec<_> = entries.flatten().take(2).collect();
+    members.len() == 1 && members[0].file_type().is_ok_and(|kind| kind.is_file())
 }
 
 #[cfg(test)]
@@ -789,12 +806,53 @@ mod tests {
     }
 
     #[test]
-    fn in_inbox_finds_the_id_folder_and_not_a_missing_one() {
+    fn in_inbox_needs_a_fresh_folder_with_exactly_one_regular_file() {
         let dir = Dir::new("in-inbox");
         let src = dir.file("in/a.zip", b"x");
         let copied = copy_to_inbox(&src, &dir.inbox(), 1024).unwrap();
-        assert!(in_inbox(&dir.inbox(), &copied));
-        fs::remove_dir_all(dir.inbox().join(&copied.id)).unwrap();
-        assert!(!in_inbox(&dir.inbox(), &copied));
+        let folder = dir.inbox().join(&copied.id);
+        let now = SystemTime::now();
+        assert!(in_inbox(&dir.inbox(), &copied, now));
+        assert!(!in_inbox(
+            &dir.inbox(),
+            &copied,
+            now + INBOX_MAX_AGE + Duration::from_secs(60)
+        ));
+        fs::write(folder.join("extra.zip"), b"y").unwrap();
+        assert!(!in_inbox(&dir.inbox(), &copied, now));
+        fs::remove_file(folder.join("extra.zip")).unwrap();
+        fs::remove_file(folder.join(&copied.name)).unwrap();
+        assert!(!in_inbox(&dir.inbox(), &copied, now));
+        fs::create_dir(folder.join(&copied.name)).unwrap();
+        assert!(!in_inbox(&dir.inbox(), &copied, now));
+        fs::remove_dir_all(&folder).unwrap();
+        assert!(!in_inbox(&dir.inbox(), &copied, now));
+    }
+
+    #[test]
+    fn files_that_waited_for_the_page_are_handed_over_without_the_inbox_check() {
+        let mut slot = BundleSlot::default();
+        assert!(!slot.offer(item("a.zip")));
+        assert_eq!(slot.take_for_navigation(|_| false), vec![item("a.zip")]);
+    }
+
+    #[test]
+    fn a_reload_keeps_the_newest_bounded_number_of_remembered_and_waiting_files() {
+        let mut slot = BundleSlot::default();
+        slot.take_for_navigation(|_| true);
+        for index in 0..MAX_PENDING {
+            assert!(slot.offer(item(&format!("sent-{index}.zip"))));
+        }
+        slot.reset();
+        assert!(!slot.offer(item("waited-0.zip")));
+        assert!(!slot.offer(item("waited-1.zip")));
+        let names: Vec<_> = slot
+            .take_for_navigation(|_| true)
+            .into_iter()
+            .map(|i| i.name)
+            .collect();
+        assert_eq!(names.len(), MAX_PENDING);
+        assert_eq!(names[0], "sent-2.zip");
+        assert_eq!(&names[MAX_PENDING - 2..], ["waited-0.zip", "waited-1.zip"]);
     }
 }
