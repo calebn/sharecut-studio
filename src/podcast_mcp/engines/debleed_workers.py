@@ -215,27 +215,29 @@ class _Children:
             if usable:
                 try:
                     reply = child.exchange(ctx, block)
+                # Broad: an escape would end this thread and leave its future unresolved.
                 except Exception as exc:
                     usable = False
-                    if not self._drop(child, exc):
+                    last = self._drop(child)
+                    if not self._closing:
+                        _log.warning(
+                            "de-bleed worker %s died (%r); its block runs here instead. stderr: %s",
+                            child.pid,
+                            exc,
+                            child.stderr_tail(),
+                            exc_info=True,
+                        )
+                    if not last:
                         future.set_result(None)
                         return
             future.set_result(reply)
 
-    def _drop(self, child: _Child, exc: Exception) -> bool:
+    def _drop(self, child: _Child) -> bool:
         """Kill a failed child; True when it was the last one."""
         child.kill()
         with self._lock:
             self._alive -= 1
-            last = self._alive == 0
-        if not self._closing:
-            _log.warning(
-                "de-bleed worker %s died (%r); its block runs here instead. stderr: %s",
-                child.pid,
-                exc,
-                child.stderr_tail(),
-            )
-        return last
+            return self._alive == 0
 
     def close(self) -> None:
         self._closing = True
@@ -316,8 +318,9 @@ def _read_requests(requests: IO[bytes], inbox: queue.SimpleQueue[Any]) -> None:
             inbox.put(_receive(requests))
     except _PIPE_ERRORS:
         status = 0
+    # Broad: ``finally`` ends the process, which would discard an unlogged error.
     except BaseException:
-        traceback.print_exc()
+        _log.error("a de-bleed worker could not read its input", exc_info=True)
     finally:
         os._exit(status)
 
@@ -340,7 +343,9 @@ def main() -> int:
                 reply = ("ok", run_hybrid_block(ctx, block))
             except MemoryError:
                 raise
+            # Broad: whatever the block raised, the parent reruns it and raises it there.
             except Exception:
+                _log.debug("a de-bleed block raised; the parent reruns it", exc_info=True)
                 reply = ("error", traceback.format_exc())
             _send(replies, reply)
     with contextlib.suppress(OSError):
