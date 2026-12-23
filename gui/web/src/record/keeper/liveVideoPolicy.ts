@@ -24,6 +24,17 @@ import {
 } from "./videoUploadPacer.ts";
 
 export const MAX_LIVE_VIDEO_PARTICIPANTS = 4;
+/**
+ * Through the host's media server each camera goes up once and the server
+ * forwards it, so every recorded person can send live video (#6557).
+ */
+export const MEDIA_SERVER_LIVE_VIDEO_PARTICIPANTS = 10;
+/**
+ * Through the media server each camera also sends a half-size layer at a
+ * third of the full layer's rate (simulcast, `cameraLayers` in
+ * `monitor/sfu.ts`), so the full layer gets 3/4 of the video budget.
+ */
+export const SFU_SMALL_LAYER_DIVISOR = 3;
 export const LIVE_VIDEO_WIDTH = 640;
 export const LIVE_VIDEO_HEIGHT = 360;
 export const LIVE_VIDEO_FPS = 15;
@@ -31,6 +42,16 @@ export const LIVE_VIDEO_TARGET_BPS = 350_000;
 export const LIVE_VIDEO_MAX_BPS = 500_000;
 export const LIVE_VIDEO_MIN_BPS = 120_000;
 export const AUDIO_PRIORITY_RESERVE_BPS = 192_000;
+
+/** How the room's live media travels, fixed when the room opens (#6557). */
+export type LiveVideoTopology = "mesh" | "sfu";
+
+/** How many cameras the room sends live over `topology`. */
+export function liveVideoParticipantCap(topology?: LiveVideoTopology): number {
+  return topology === "sfu"
+    ? MEDIA_SERVER_LIVE_VIDEO_PARTICIPANTS
+    : MAX_LIVE_VIDEO_PARTICIPANTS;
+}
 
 const LANES: readonly UploadPriorityLane[] = ["heartbeat", "audio", "video"];
 const STORAGE_SAFETY_FACTOR = 1.15;
@@ -58,6 +79,11 @@ export type LiveVideoRoomInput = {
    * The mesh sends each camera to every other peer, so they share the budget.
    */
   readonly receiveOnlyPeers?: number;
+  /**
+   * `sfu`: each camera goes up once to the media server, whatever the room
+   * size. Defaults to the mesh.
+   */
+  readonly topology?: LiveVideoTopology;
 };
 
 export type ParticipantAdmissionReason =
@@ -148,6 +174,7 @@ function resolvePressureCap(level: ComputePressureLevel): {
 
 function classifyAdmissions(
   participants: readonly LiveVideoParticipantInput[],
+  cap: number,
 ): {
   readonly slots: readonly ParticipantVideoAdmission[];
   readonly videoCount: number;
@@ -159,7 +186,7 @@ function classifyAdmissions(
     let reason: ParticipantAdmissionReason = "ok";
     if (!m.videoConsentGranted) reason = "video_consent_required";
     else if (!m.cameraEnabled) reason = "camera_disabled";
-    else if (videoCount >= MAX_LIVE_VIDEO_PARTICIPANTS) {
+    else if (videoCount >= cap) {
       extraCount += 1;
       reason = "participant_cap_reached";
     } else {
@@ -195,13 +222,21 @@ export function planLiveVideoRoom(p: LiveVideoRoomInput): LiveVideoRoomPlan {
       ? oneOf(p.pressureRung, rungOrderForTier("K2"), "pressureRung")
       : undefined;
   const pCap = resolvePressureCap(level);
-  const { slots, videoCount, extraCount } = classifyAdmissions(participants);
+  const { slots, videoCount, extraCount } = classifyAdmissions(
+    participants,
+    liveVideoParticipantCap(p.topology),
+  );
   const receivers = reqNum(p.receiveOnlyPeers ?? 0, "receiveOnlyPeers");
-  // One copy of the camera goes to every other peer: people past the camera
-  // cap and producers receive it too.
+  // In the mesh one copy of the camera goes to every other peer: people past
+  // the camera cap and producers receive it too. The media server takes one
+  // copy and forwards it.
   const peers = participants.length - 1 + Math.floor(receivers);
-  const streams = videoCount === 0 ? 0 : Math.max(1, peers);
-  const rawPerPeer = streams > 0 ? Math.floor(videoBudget / streams) : 0;
+  const sfu = p.topology === "sfu";
+  const streams = videoCount === 0 ? 0 : sfu ? 1 : Math.max(1, peers);
+  const share = sfu
+    ? SFU_SMALL_LAYER_DIVISOR / (SFU_SMALL_LAYER_DIVISOR + 1)
+    : 1 / Math.max(1, streams);
+  const rawPerPeer = streams > 0 ? Math.floor(videoBudget * share) : 0;
 
   let disableReason: ParticipantAdmissionReason | null = null;
   if (!capOn) disableReason = "capability_disabled";
@@ -259,6 +294,7 @@ export type RecordRoomTilesInput = {
   readonly prefersReducedMotion?: boolean;
   readonly roomLiveVideoEnabled?: boolean;
   readonly disableReason?: Exclude<ParticipantAdmissionReason, "ok">;
+  readonly topology?: LiveVideoTopology;
 };
 
 export type RecordRoomVideoTile = {
@@ -293,7 +329,18 @@ export type RecordRoomTilePlan = {
 };
 
 /**
- * Computes `4:3` tiles (`spec-record Q7`) for 1–4 consented participants plus
+ * Columns for `count` camera tiles: one or two up to 4 (one for a pair on an
+ * upright screen), then 3 from 5 and 4 from 10 cameras, like the room grid on
+ * a wide screen; at most 2 on an upright screen.
+ */
+export function liveVideoTileColumns(count: number, upright: boolean): number {
+  if (count <= 1 || (count === 2 && upright)) return 1;
+  if (count <= 4 || upright) return 2;
+  return count > 9 ? 4 : 3;
+}
+
+/**
+ * Computes `4:3` tiles (`spec-record Q7`) for 1–10 consented participants plus
  * audio-only tiles, enforcing reduced-motion (`autoplayPulse: false`, no pulse).
  */
 export function planRecordRoomVideoTiles(
@@ -306,6 +353,7 @@ export function planRecordRoomVideoTiles(
   const liveOn = p.roomLiveVideoEnabled ?? true;
   const fallbackReason = p.disableReason ?? "insufficient_uplink_budget";
   const participants = validateParticipants(p.participants);
+  const cap = liveVideoParticipantCap(p.topology);
 
   const videoEligible: LiveVideoParticipantInput[] = [];
   const audioTiles: RecordRoomAudioTile[] = [];
@@ -315,7 +363,7 @@ export function planRecordRoomVideoTiles(
     if (!m.videoConsentGranted) audioReason = "video_consent_required";
     else if (!m.cameraEnabled) audioReason = "camera_disabled";
     else if (!liveOn) audioReason = fallbackReason;
-    else if (videoEligible.length >= MAX_LIVE_VIDEO_PARTICIPANTS) {
+    else if (videoEligible.length >= cap) {
       audioReason = "participant_cap_reached";
     }
     if (audioReason !== null) {
@@ -342,7 +390,7 @@ export function planRecordRoomVideoTiles(
       audioTiles,
     };
   }
-  const cols = count === 1 ? 1 : count === 2 && roomW < roomH ? 1 : 2;
+  const cols = liveVideoTileColumns(count, roomW < roomH);
   const rows = Math.ceil(count / cols);
   const cellW = Math.floor((roomW - gutter * (cols - 1)) / cols);
   const cellH = Math.floor((roomH - gutter * (rows - 1)) / rows);
@@ -558,7 +606,7 @@ export function evaluateGuestVideoPreflight(
 /**
  * What the local camera may send to each peer under `plan`, or `null` when it
  * sends nothing: live video off, no local participant, or the local person not
- * admitted (no consent, camera off, audio only, or past the 4-camera cap).
+ * admitted (no consent, camera off, audio only, or past the room's camera cap).
  */
 export function localLiveVideoSendCaps(
   plan: LiveVideoRoomPlan | null,

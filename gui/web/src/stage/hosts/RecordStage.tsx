@@ -816,6 +816,7 @@ function RecordStageBody({
             viewerWidth={viewerWidth}
             audioUploadActive={isAudioUploadPriorityActive(room.upload)}
             people={people}
+            liveMedia={cap.liveMedia}
           />
         ),
       }
@@ -826,8 +827,7 @@ function RecordStageBody({
     rosterAnnouncement.text,
     goneGuests.ownedLeftTexts,
   );
-  // Failures live in the Alert slot (roomAlerts); the two always-on lines
-  // are for screen readers only, as on the guest page.
+  // Failures live in the Alert slot (roomAlerts); the two always-on lines are for screen readers only, as on the guest page.
   const srNotes: SrNote[] = [];
   if (cap.recordingLocally && !cap.keeperError && !room.noAudioNeedsAttention) {
     srNotes.push({ key: LOCAL_KEEPER_COPY, text: LOCAL_KEEPER_COPY });

@@ -149,6 +149,22 @@ describe("RecordLiveVideoPanel", () => {
     expect(capOff.firstChild).toBeNull();
   });
 
+  it("shows all 10 cameras through the media server, 4 across", () => {
+    render(
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        participants={makeParticipants(10)}
+        topology="sfu"
+        preflightInput={null}
+        storageKeyScope="room-panel-sfu"
+      />,
+    );
+    const grid = screen.getByRole("region", { name: "Room participant tiles" });
+    expect(grid.getAttribute("data-columns")).toBe("4");
+    expect(screen.queryByText("Room video limit")).toBeNull();
+  });
+
   it("renders 4:3 tiles up to cap, preflight notices, keeper backlog, and passes axe", async () => {
     const { container } = render(
       <RecordLiveVideoPanel
@@ -168,7 +184,7 @@ describe("RecordLiveVideoPanel", () => {
     expect(screen.getByText("360p15")).toBeTruthy();
     expect(screen.getByText("192 kbps audio reserved")).toBeTruthy();
     expect(screen.getByText("Guest")).toBeTruthy();
-    expect(screen.getAllByText("4-person video limit")).toHaveLength(2);
+    expect(screen.getAllByText("Room video limit")).toHaveLength(2);
     expect(
       screen.getByText(
         "Camera permission is blocked; audio recording continues unaffected.",

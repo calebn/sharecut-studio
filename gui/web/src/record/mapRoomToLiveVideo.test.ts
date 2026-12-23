@@ -269,6 +269,15 @@ describe("mapRoomToLiveVideo", () => {
     expect(mapped.storageKeyScope).toBe("session:sess-live-1:p_g1");
     // The connected producer receives every camera, so it shares the budget.
     expect(mapped.receiveOnlyPeers).toBe(1);
+    expect(mapped.topology).toBeUndefined();
+    const viaServer = mapRoomToLiveVideo({
+      videoEnabled: true,
+      roomCapabilityVideo: true,
+      snapshot,
+      localParticipantId: "p_g1",
+      liveMedia: "sfu",
+    });
+    expect(viaServer.topology).toBe("sfu");
 
     expect(mapped.participants).toEqual([
       {

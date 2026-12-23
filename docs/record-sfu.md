@@ -220,12 +220,21 @@ Invite tile for each free seat from `caps.recorded` (`recordedCap` in
 `system/roomViewModel.ts`), 5 across in 2 rows on a landscape phone, still 2 on a phone held
 upright.
 
-Live video still sends at most 4 cameras (`MAX_LIVE_VIDEO_PARTICIPANTS` in
-`record/keeper/liveVideoPolicy.ts`): its bandwidth plan assumes the mesh, where each camera
-goes to every other person. Through the media server each camera goes up once, so the next
-slice gives that plan a media server budget and raises it to 10. The per-room video storage limit
-(`VIDEO_SESSION_BYTES` in `services/record/video_upload_caps.py`) is 4 people's worth and
-is raised in the same slice.
+Live video sends up to 4 cameras without a media server and up to 10 through one
+(`liveVideoParticipantCap` in `record/keeper/liveVideoPolicy.ts`, from the room's
+`live_media`). In the mesh each camera goes to every other person, so the uplink is split
+across those copies; through the media server each camera goes up once, with a half-size layer
+at a third of its rate (`SFU_SMALL_LAYER_DIVISOR`), so the full layer takes 3/4 of the video
+budget and keeps the full 360p15 rate (500 kbps at most) whatever the room size. The live
+video grid follows the room grid: 3 columns from 5 cameras and 4 from 10 when the panel is wide
+enough (`liveVideoTileColumns`), 2 on an upright phone. The room's video storage
+limit is 64 GiB for every recorded seat (`video_session_bytes` in
+`services/record/video_upload_caps.py`): 256 GiB without a media server, 640 GiB with one.
+
+Still to come in slice 4: picking the small layer for small tiles and short downlinks (the
+layer is sent, but `RecordSfu.setLayer` is not called yet, so everyone pulls the full one),
+and phones taking at most 4 videos at a time, as above. Until then a phone in a room of 10
+decodes every camera at the full layer, about 4.5 Mbps down.
 
 ## The 10-person test
 

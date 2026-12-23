@@ -37,6 +37,8 @@ export type RecordRoomLiveVideoProps = {
     readonly speaking?: boolean;
   }[];
   readonly headingLevel?: 2 | 3;
+  /** `sfu` when live media goes through the host's media server (#6557). */
+  readonly liveMedia?: "mesh" | "sfu";
   readonly videoEnabled?: boolean;
   readonly keepSegmentRecords?: boolean;
   readonly bootstrapCapabilities?: readonly string[] | null;
@@ -65,6 +67,7 @@ function RecordRoomLiveVideoActive({
   audioUploadActive = false,
   people,
   headingLevel = 2,
+  liveMedia,
   effectiveVideoEnabled,
   roomCapabilityVideo,
   cameraNavigator,
@@ -337,6 +340,7 @@ function RecordRoomLiveVideoActive({
         people,
         cameraPermissionState,
         participantOverrides,
+        liveMedia,
       })}
       localCamera={{
         status: cameraStatus,

@@ -84,7 +84,10 @@ export {
   startBrowserVideoCapture,
   type VideoEncoderLike,
 } from "./keeper/browserVideoCapture";
-export { localLiveVideoSendCaps } from "./keeper/liveVideoPolicy";
+export {
+  liveVideoTileColumns,
+  localLiveVideoSendCaps,
+} from "./keeper/liveVideoPolicy";
 export {
   type SealedSegmentDescriptor,
   type VideoWriterSink,

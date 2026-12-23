@@ -100,6 +100,8 @@ export type HostRoomCapture = {
   staleMic?: boolean;
   onDeviceChange?: (deviceId: string) => void;
   output?: OutputDevice;
+  /** `sfu` when the room's live media goes through the media server (#6557). */
+  liveMedia?: "mesh" | "sfu";
 };
 
 export function useHostRoom(
@@ -127,6 +129,7 @@ export function useHostRoom(
     staleMic = false,
     onDeviceChange,
     output = NO_OUTPUT,
+    liveMedia = "mesh",
   } = input;
   const { projectPath, project, selectClip } = useDaw((s) => ({
     projectPath: s.projectPath,
@@ -579,6 +582,7 @@ export function useHostRoom(
       staleMic,
       onDeviceChange,
       output,
+      liveMedia,
     },
     snapshot,
     state,

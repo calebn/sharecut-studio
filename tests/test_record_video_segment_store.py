@@ -838,6 +838,29 @@ def test_the_session_cap_holds_across_people(store: VideoSegmentStore) -> None:
     assert other_session.created is True
 
 
+def test_a_media_server_room_holds_video_for_all_ten_seats(
+    store: VideoSegmentStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.config.runtime import reset_live_media_settings_for_tests
+
+    monkeypatch.setenv("PODCAST_LIVE_MEDIA_PROVIDER", "cloudflare")
+    monkeypatch.setenv("PODCAST_CLOUDFLARE_SFU_APP_ID", "app123")
+    monkeypatch.setenv("PODCAST_CLOUDFLARE_SFU_APP_SECRET", "sekret-value")
+    reset_live_media_settings_for_tests()
+    assert caps.video_session_bytes() == 640 * GIB
+    for person in range(40):
+        for index in range(4):
+            _reserve(store, _key(index, pid=f"p_guest{person}"), declared=4 * GIB)
+    assert store.usage(SESSION, "p_guest0").session_live_bytes == 640 * GIB
+    with pytest.raises(CodedError) as caught:
+        _reserve(store, _key(0, pid="p_guestnew"), declared=1)
+    assert caught.value.code == "video_quota_exceeded"
+
+
+def test_a_room_without_a_media_server_holds_video_for_four_seats() -> None:
+    assert caps.video_session_bytes() == caps.VIDEO_SESSION_BYTES == 256 * GIB
+
+
 def _race(
     make: Callable[[int], VideoSegmentStore], jobs: list[tuple[VideoSegmentKey, int]]
 ) -> list[bool]:

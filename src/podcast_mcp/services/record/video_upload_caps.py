@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
+from podcast_mcp.services.record.state import DEFAULT_RECORDED_CAP, recorded_cap
 from podcast_mcp.services.record.upload import RecordUploadError
 from podcast_mcp.util.object_store import MULTIPART_PART_BYTES
 
@@ -15,7 +16,8 @@ VIDEO_MAX_PARTS = VIDEO_SEGMENT_MAX_BYTES // VIDEO_PART_BYTES
 VIDEO_PRESIGN_TTL_S = 15 * 60
 VIDEO_PARTICIPANT_PENDING_BYTES = 16 * 1024**3
 VIDEO_PARTICIPANT_SESSION_BYTES = 64 * 1024**3
-VIDEO_SESSION_BYTES = 256 * 1024**3
+# A room without a media server: 4 recorded people at the per-person limit.
+VIDEO_SESSION_BYTES = VIDEO_PARTICIPANT_SESSION_BYTES * DEFAULT_RECORDED_CAP
 VIDEO_INDEX_MAX = 4095
 VIDEO_PARTICIPANT_MAX_ROWS = 512
 VIDEO_SESSION_MAX_ROWS = 4096
@@ -72,6 +74,14 @@ def _byte_count(value: int, *, name: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise RecordUploadError(f"invalid {name}")
     return value
+
+
+def video_session_bytes() -> int:
+    """The room's video limit: the per-person limit for every recorded seat.
+
+    A room on the host's media server seats 10, so it holds 640 GiB (#6557).
+    """
+    return VIDEO_PARTICIPANT_SESSION_BYTES * recorded_cap()
 
 
 def parse_video_index(value: object, *, name: str) -> int:
@@ -143,4 +153,5 @@ __all__ = [
     "check_video_timing",
     "parse_video_index",
     "video_part_count",
+    "video_session_bytes",
 ]

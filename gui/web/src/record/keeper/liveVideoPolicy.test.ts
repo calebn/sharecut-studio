@@ -8,10 +8,13 @@ import {
   LIVE_VIDEO_MIN_BPS,
   LIVE_VIDEO_WIDTH,
   type LiveVideoParticipantInput,
+  liveVideoParticipantCap,
   localLiveVideoSendCaps,
   MAX_LIVE_VIDEO_PARTICIPANTS,
+  MEDIA_SERVER_LIVE_VIDEO_PARTICIPANTS,
   planLiveVideoRoom,
   planRecordRoomVideoTiles,
+  SFU_SMALL_LAYER_DIVISOR,
 } from "./liveVideoPolicy.ts";
 import { AUDIO_STORAGE_RESERVE_BYTES } from "./videoCapabilities.ts";
 
@@ -417,5 +420,127 @@ describe("localLiveVideoSendCaps", () => {
     );
     expect(caps?.maxBitrateBps).toBe(200_000);
     expect(caps?.maxFramerate).toBe(10);
+  });
+});
+
+describe("live video through the media server (#6557)", () => {
+  const sfuRoom = (count: number, extra = {}) =>
+    planLiveVideoRoom({
+      availableUplinkBps: 2_500_000,
+      participants: makeParticipants(count),
+      topology: "sfu",
+      ...extra,
+    });
+
+  it("sends every camera in a room of 10 and uploads each one once", () => {
+    expect(liveVideoParticipantCap("sfu")).toBe(10);
+    expect(liveVideoParticipantCap("mesh")).toBe(MAX_LIVE_VIDEO_PARTICIPANTS);
+    expect(liveVideoParticipantCap()).toBe(MAX_LIVE_VIDEO_PARTICIPANTS);
+    const plan = sfuRoom(10, { receiveOnlyPeers: 2 });
+    expect(plan.liveVideoEnabled).toBe(true);
+    expect(plan.activeVideoParticipants).toBe(
+      MEDIA_SERVER_LIVE_VIDEO_PARTICIPANTS,
+    );
+    expect(plan.cappedAudioOnlyExtras).toBe(0);
+    expect(plan.outboundStreams).toBe(1);
+    expect(plan.perPeerBitrateBps).toBe(LIVE_VIDEO_MAX_BPS);
+    expect(plan.fps).toBe(LIVE_VIDEO_FPS);
+    expect(localLiveVideoSendCaps(plan, "p-10")).toEqual({
+      maxBitrateBps: LIVE_VIDEO_MAX_BPS,
+      maxFramerate: LIVE_VIDEO_FPS,
+      maxHeight: LIVE_VIDEO_HEIGHT,
+    });
+  });
+
+  it("keeps the same 10 people to 4 cameras in a room without one", () => {
+    const plan = planLiveVideoRoom({
+      availableUplinkBps: 2_500_000,
+      participants: makeParticipants(10),
+    });
+    expect(plan.activeVideoParticipants).toBe(MAX_LIVE_VIDEO_PARTICIPANTS);
+    expect(plan.cappedAudioOnlyExtras).toBe(6);
+    expect(plan.outboundStreams).toBe(9);
+  });
+
+  it("still protects audio first and follows pressure", () => {
+    const starved = sfuRoom(10, { availableUplinkBps: 300_000 });
+    expect(starved.liveVideoEnabled).toBe(false);
+    expect(starved.disableReason).toBe("insufficient_uplink_budget");
+    expect(starved.reservedAudioAndKeeperBps).toBe(AUDIO_PRIORITY_RESERVE_BPS);
+    const serious = sfuRoom(10, { pressureLevel: "serious" });
+    expect(serious.perPeerBitrateBps).toBe(200_000);
+    expect(serious.fps).toBe(10);
+    expect(sfuRoom(10, { pressureLevel: "critical" }).liveVideoEnabled).toBe(
+      false,
+    );
+  });
+
+  it("leaves room for the small simulcast layer inside the video budget", () => {
+    const plan = sfuRoom(10, { availableUplinkBps: 600_000 });
+    const budget = 600_000 - AUDIO_PRIORITY_RESERVE_BPS;
+    expect(plan.liveVideoEnabled).toBe(true);
+    const full = plan.perPeerBitrateBps;
+    const small = Math.floor(full / SFU_SMALL_LAYER_DIVISOR);
+    expect(full).toBe(Math.floor((budget * 3) / 4));
+    expect(full + small).toBeLessThanOrEqual(budget);
+  });
+
+  it("refuses an eleventh camera", () => {
+    const plan = sfuRoom(11);
+    expect(plan.activeVideoParticipants).toBe(10);
+    expect(plan.admissions[10]?.reason).toBe("participant_cap_reached");
+  });
+
+  function tilesFor(count: number, width: number, height: number) {
+    return planRecordRoomVideoTiles({
+      participants: makeParticipants(count),
+      roomWidthPx: width,
+      roomHeightPx: height,
+      gutterPx: 12,
+      topology: "sfu",
+    });
+  }
+
+  function columns(tiles: readonly { x: number }[]): number {
+    return new Set(tiles.map((t) => t.x)).size;
+  }
+
+  it.each([
+    [5, 3],
+    [9, 3],
+    [10, 4],
+  ])(
+    "lays out %i camera tiles in %i columns on a wide screen",
+    (count, cols) => {
+      const layout = tilesFor(count, 1280, 720);
+      expect(layout.videoTileCount).toBe(count);
+      expect(layout.audioOnlyCount).toBe(0);
+      expect(columns(layout.videoTiles)).toBe(cols);
+      for (const tile of layout.videoTiles) {
+        expect(tile.width * 3).toBe(tile.height * 4);
+        expect(tile.x + tile.width).toBeLessThanOrEqual(1280);
+        expect(tile.y + tile.height).toBeLessThanOrEqual(720);
+      }
+    },
+  );
+
+  it("keeps 2 columns for 10 cameras on an upright phone", () => {
+    const layout = tilesFor(10, 360, 720);
+    expect(layout.videoTileCount).toBe(10);
+    expect(columns(layout.videoTiles)).toBe(2);
+    for (const tile of layout.videoTiles) {
+      expect(tile.y + tile.height).toBeLessThanOrEqual(720);
+    }
+  });
+
+  it("keeps the 4-camera layout unchanged without a media server", () => {
+    const layout = planRecordRoomVideoTiles({
+      participants: makeParticipants(10),
+      roomWidthPx: 1280,
+      roomHeightPx: 720,
+    });
+    expect(layout.videoTileCount).toBe(4);
+    expect(layout.audioOnlyCount).toBe(6);
+    expect(columns(layout.videoTiles)).toBe(2);
   });
 });

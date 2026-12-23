@@ -8,6 +8,7 @@ import {
   type GuestVideoPreflightResult,
   type LiveVideoParticipantInput,
   type LiveVideoRoomPlan,
+  type LiveVideoTopology,
   type ParticipantAdmissionReason,
   planLiveVideoRoom,
   planRecordRoomVideoTiles,
@@ -35,6 +36,8 @@ export type UseRecordLiveVideoOptions = {
   readonly keeperUploadReserveBps?: number;
   /** Producers: they receive every camera but are not in `participants`. */
   readonly receiveOnlyPeers?: number;
+  /** `sfu` when the room's live media goes through the host's media server. */
+  readonly topology?: LiveVideoTopology;
   readonly pressureLevel?: ComputePressureLevel;
   readonly pressureRung?: VideoRungId;
   readonly online?: boolean;
@@ -222,6 +225,7 @@ function evaluateRoomState(options: {
   readonly audioBitrateBps: number;
   readonly keeperUploadReserveBps: number;
   readonly receiveOnlyPeers: number;
+  readonly topology?: LiveVideoTopology;
   readonly pressureLevel?: ComputePressureLevel;
   readonly pressureRung?: VideoRungId;
   readonly online: boolean;
@@ -241,6 +245,7 @@ function evaluateRoomState(options: {
       audioBitrateBps: options.audioBitrateBps,
       keeperUploadReserveBps: options.keeperUploadReserveBps,
       receiveOnlyPeers: options.receiveOnlyPeers,
+      topology: options.topology,
       participants: options.participants,
       pressureLevel: options.pressureLevel,
       pressureRung: options.pressureRung,
@@ -254,6 +259,7 @@ function evaluateRoomState(options: {
       gutterPx: options.gutterPx,
       prefersReducedMotion: options.prefersReducedMotion,
       roomLiveVideoEnabled: roomPlan.liveVideoEnabled,
+      topology: options.topology,
       disableReason:
         roomPlan.disableReason && roomPlan.disableReason !== "ok"
           ? roomPlan.disableReason
@@ -312,6 +318,7 @@ export function useRecordLiveVideo(
     audioBitrateBps = DEFAULT_AUDIO_BPS,
     keeperUploadReserveBps = 0,
     receiveOnlyPeers = 0,
+    topology,
     pressureLevel,
     pressureRung,
     online = true,
@@ -380,6 +387,7 @@ export function useRecordLiveVideo(
     audioBitrateBps,
     keeperUploadReserveBps,
     receiveOnlyPeers,
+    topology,
     pressureLevel,
     pressureRung,
     online,

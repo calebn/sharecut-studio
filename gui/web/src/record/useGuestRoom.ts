@@ -339,6 +339,7 @@ export function useGuestRoom(
   );
   const liveBootstrap =
     bootstrap && !isRecordRecoveryBootstrap(bootstrap) ? bootstrap : null;
+  const liveMedia = liveBootstrap?.room.live_media ?? "mesh";
   const refreshGuestIceServers = useCallback(async () => {
     const bundle = await loadGuestIceServers(token);
     return bundle.ok ? bundle : null;
@@ -351,7 +352,7 @@ export function useGuestRoom(
     localStream: producer || consented !== true ? null : mic.stream,
     muted: me?.muted ?? false,
     send: (payload) => send("Signal", payload),
-    liveMedia: liveBootstrap?.room.live_media ?? "mesh",
+    liveMedia,
     sendLive: (payload) => send("Live", payload),
     iceServers: liveBootstrap?.ice_servers,
     iceExpiresAtMs: liveBootstrap?.ice_expires_at_ms ?? null,
@@ -593,6 +594,7 @@ export function useGuestRoom(
     retryStorage,
     keeper,
     monitor,
+    liveMedia,
     output,
     upload,
     uploadTransport,

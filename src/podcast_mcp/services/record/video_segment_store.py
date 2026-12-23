@@ -25,7 +25,6 @@ from podcast_mcp.services.record.video_upload_caps import (
     VIDEO_PARTICIPANT_PENDING_BYTES,
     VIDEO_PARTICIPANT_SESSION_BYTES,
     VIDEO_RUNG_ID_MAX_CHARS,
-    VIDEO_SESSION_BYTES,
     VIDEO_SESSION_MAX_ROWS,
     VideoAttemptsExceededError,
     VideoQuotaExceededError,
@@ -35,6 +34,7 @@ from podcast_mcp.services.record.video_upload_caps import (
     check_video_declared,
     check_video_timing,
     parse_video_index,
+    video_session_bytes,
 )
 from podcast_mcp.services.session_sync import (
     cached_store,
@@ -524,7 +524,7 @@ class VideoSegmentStore:
             raise VideoQuotaExceededError("video upload quota exceeded")
         if usage.participant_live_bytes + declared > VIDEO_PARTICIPANT_SESSION_BYTES:
             raise VideoQuotaExceededError("video upload quota exceeded")
-        if usage.session_live_bytes + declared > VIDEO_SESSION_BYTES:
+        if usage.session_live_bytes + declared > video_session_bytes():
             raise VideoQuotaExceededError("video upload quota exceeded")
 
     def set_upload_id(
