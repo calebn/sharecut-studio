@@ -211,6 +211,25 @@ def test_a_missing_object_refuses_the_project_instead_of_loading_it_empty(tmp_pa
     assert "transcript 2" in str(refusal.value)
 
 
+@pytest.mark.parametrize("planted", [5, {"0" * 64: "text"}])
+@pytest.mark.parametrize("version", ["2.29", None])
+def test_a_file_that_carries_the_reserved_blob_key_is_unreadable(
+    tmp_path: Path, planted: Any, version: str | None
+) -> None:
+    ws = _workspace(tmp_path)
+    data = json.loads(ws.path.read_text(encoding="utf-8"))
+    data["__migrated_objects__"] = planted
+    if version:
+        data["version"] = version
+        data["transcripts"] = {"per_track": []}
+    ws.path.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(ProjectUnreadableError) as refusal:
+        load_project(ws.path)
+
+    assert refusal.value.code == "project_unreadable"
+
+
 def test_a_damaged_object_refuses_the_project(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
     sha = json.loads(ws.path.read_bytes())["transcripts"]["per_track"][0]["words_ref"]["sha256"]

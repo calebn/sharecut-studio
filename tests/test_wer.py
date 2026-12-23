@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.models.transcript import Transcript, TranscriptWord
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.wer import (
     WerResult,
     accuracy_for_track,
@@ -186,23 +187,32 @@ def test_load_ground_truth_words_formats(tmp_path: Path) -> None:
         load_ground_truth_words(bad)
 
 
-def test_load_fixture_transcripts(tmp_path: Path) -> None:
-    tx_dir = tmp_path / "transcripts"
-    tx_dir.mkdir()
-    (tx_dir / "host.json").write_text(
-        json.dumps(
-            {
-                "track_id": "host",
-                "words": [{"text": "one", "start": 0.0, "end": 0.5}],
-            }
-        ),
-        encoding="utf-8",
+@pytest.mark.unscoped_ok
+def test_load_fixture_transcripts_reads_the_saved_project(tmp_path: Path) -> None:
+    ws = ProjectWorkspace.create(tmp_path / "ws")
+    ws.project.transcripts.extend(
+        [
+            Transcript(track_id="host", words=[TranscriptWord(text="one", start=0.0, end=0.5)]),
+            Transcript(track_id="empty"),
+        ]
     )
-    (tx_dir / "host_combined.json").write_text("{}", encoding="utf-8")
-    (tx_dir / "host_deadbeef.json").write_text("{}", encoding="utf-8")
-    (tx_dir / "empty.json").write_text("{}", encoding="utf-8")
-    loaded = load_fixture_transcripts(tmp_path)
-    assert loaded["host"][0].text == "one"
+    ws.save()
+    stale = ws.path.parent / "transcripts" / "host.json"
+    stale.parent.mkdir(exist_ok=True)
+    stale.write_text('{"words": [{"text": "old", "start": 0, "end": 1}]}', encoding="utf-8")
+
+    loaded = load_fixture_transcripts(ws.path.parent)
+
+    assert [w.text for w in loaded["host"]] == ["one"]
+    assert list(loaded) == ["host"]
+
+
+def test_load_fixture_transcripts_reads_a_committed_gold_fixture() -> None:
+    fixture = Path(__file__).parent / "fixtures" / "aligned_dialogue"
+
+    loaded = load_fixture_transcripts(fixture)
+
+    assert loaded and all(loaded.values())
 
 
 def test_clip_words_to_duration() -> None:

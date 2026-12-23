@@ -244,7 +244,7 @@ def pack_raw_document(data: dict[str, Any]) -> None:
     section = data.get("transcripts")
     if not isinstance(section, dict):
         return
-    blobs: dict[str, bytes] = data.setdefault(MIGRATED_OBJECTS_KEY, {})
+    blobs = data[MIGRATED_OBJECTS_KEY] = _migrated_blobs(data)
     per_track = section.get("per_track")
     if per_track is not None and not isinstance(per_track, list):
         raise StoredWordsError("A stored transcript is damaged (the transcript list is invalid).")
@@ -268,9 +268,19 @@ def pack_raw_document(data: dict[str, Any]) -> None:
         section["combined"] = _ref_json(packed_combined.ref)
 
 
+def _migrated_blobs(data: Mapping[str, Any]) -> dict[str, bytes]:
+    """The blobs under the transient key. A file can carry the key, but JSON holds no bytes."""
+    blobs = data.get(MIGRATED_OBJECTS_KEY, {})
+    if not isinstance(blobs, dict) or not all(isinstance(v, bytes) for v in blobs.values()):
+        raise StoredWordsError("A stored transcript is damaged (it has a reserved key).")
+    return blobs
+
+
 def take_migrated_objects(data: dict[str, Any]) -> MemoryObjects:
     """The blobs a migration packed into ``data``; removes the transient key."""
-    return MemoryObjects(data.pop(MIGRATED_OBJECTS_KEY, None))
+    blobs = _migrated_blobs(data)
+    data.pop(MIGRATED_OBJECTS_KEY, None)
+    return MemoryObjects(blobs)
 
 
 def hydrate_document(data: dict[str, Any], workspace: Path) -> None:

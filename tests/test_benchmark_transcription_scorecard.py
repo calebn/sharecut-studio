@@ -10,7 +10,9 @@ import pytest
 from podcast_mcp.config.defaults import bundled_defaults
 from podcast_mcp.engines.ffmpeg.probe import AudioProbe
 from podcast_mcp.models.transcript import Transcript, TranscriptWord
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.atomic_json import write_json_atomic
+from podcast_mcp.util.wer import load_ground_truth_words
 from script_loader import load_script
 
 benchmark = load_script("benchmark_transcribe_backends", register=True)
@@ -218,15 +220,19 @@ def test_legacy_comparison_defaults_unchanged(inputs, monkeypatch):
     ]
 
 
+@pytest.mark.unscoped_ok
 def test_scorecard_can_explicitly_use_fixture_reference(inputs, monkeypatch):
     fixture, wav, reference, output, argv = inputs
-    transcripts = fixture / "transcripts"
-    transcripts.mkdir()
-    (transcripts / "host.json").write_bytes(reference.read_bytes())
+    ws = ProjectWorkspace.create(fixture)
+    ws.project.transcripts.extend(
+        Transcript(track_id=track_id, words=words)
+        for track_id, words in load_ground_truth_words(reference).items()
+    )
+    ws.save()
     index = argv.index("--ground-truth")
     argv[index : index + 2] = ["--ground-truth-from-fixture"]
     monkeypatch.setattr(sys, "argv", argv)
     monkeypatch.setattr(scorecard, "transcribe_tracks", _fake_step([], wav))
     assert benchmark.main() == 0
     report = json.loads(output.read_text())
-    assert report["reference_source"] == str(transcripts)
+    assert report["reference_source"] == str(ws.path)

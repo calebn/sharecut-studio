@@ -4,13 +4,15 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
-import shutil
 import subprocess
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+
+SEED_WORDS = ("packaged", "words")
 
 
 def one_bundle(bundle_dir: Path, pattern: str) -> Path:
@@ -50,30 +52,62 @@ def packaged_launcher(bundle_kind: str, bundle_dir: Path, scratch: Path) -> Iter
         subprocess.run(["hdiutil", "detach", str(mount)], check=True, timeout=60)
 
 
-def smoke(bundle_kind: str, bundle_dir: Path, fixture: Path) -> None:
+def check_project_with_words(command: list[str], scratch: Path) -> None:
+    """Have the CLI create a project, save words in it, and read them back.
+
+    Words live in ``objects/`` beside the project file, so each step is its own process.
+    """
+    workspace = scratch / "project"
+    project = str(workspace / "episode.sharecut")
+    words = [{"text": text, "start": i, "end": i + 0.5} for i, text in enumerate(SEED_WORDS)]
+    seed = scratch / "seed.json"
+    seed.write_text(
+        json.dumps({"per_track": [{"track_id": "host", "words": words}]}), encoding="utf-8"
+    )
+
+    def cli(*args: str) -> str:
+        return subprocess.run(
+            [*command, *args],
+            cwd=scratch,
+            env={**os.environ, "PODCAST_CONFIG_DIR": str(scratch / "config")},
+            check=True,
+            timeout=60,
+            stdout=subprocess.PIPE,
+            encoding="utf-8",
+        ).stdout
+
+    cli("episode", "init", "--dir", str(workspace))
+    cli("fixture", "seed-transcript", "--project", project, "--from", str(seed))
+    info = json.loads(cli("info", "--project", project, "--json"))
+    read_back = [
+        word["text"]
+        for transcript in info["transcript_data"]["per_track"]
+        for word in transcript["words"]
+    ]
+    if read_back != list(SEED_WORDS) or not any((workspace / "objects").glob("*")):
+        raise ValueError(f"the project did not keep its words: read {read_back}")
+
+
+def smoke(bundle_kind: str, bundle_dir: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="sharecut-packaged-cli-") as temp_dir:
-        scratch = Path(temp_dir)
-        project = scratch / "episode.sharecut"
-        shutil.copyfile(fixture, project)
+        scratch = Path(temp_dir).resolve()
         with packaged_launcher(bundle_kind, bundle_dir, scratch) as command:
-            subprocess.run(
-                [*command, "info", "--project", str(project)],
-                cwd=scratch,
-                env={**os.environ, "PODCAST_CONFIG_DIR": str(scratch / "config")},
-                check=True,
-                timeout=60,
-            )
+            check_project_with_words(command, scratch)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle_kind", choices=("app", "nsis"))
     parser.add_argument("bundle_dir", type=Path)
-    parser.add_argument("fixture", type=Path)
+    parser.add_argument(
+        "fixture",
+        type=Path,
+        help="Unused: the release workflow still passes a project file, which cannot open alone",
+    )
     args = parser.parse_args()
     try:
-        smoke(args.bundle_kind, args.bundle_dir, args.fixture)
-    except (OSError, subprocess.SubprocessError) as error:
+        smoke(args.bundle_kind, args.bundle_dir)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Packaged CLI smoke failed ({error}).\n")
 
 

@@ -40,7 +40,7 @@ Measured before #801 on the old tone fixture; word counts there are not meaningf
 The benchmark script also computes **word error rate** when ground truth is available:
 
 ```bash
-# Real speech: use existing fixture transcripts as reference (90s clip)
+# Real speech: use the fixture project's transcripts as reference (90s clip)
 python scripts/benchmark_transcribe_backends.py \
   --fixture /path/to/test_fixture_5min \
   --ground-truth-from-fixture \
@@ -112,7 +112,7 @@ uv run python scripts/benchmark_transcribe_backends.py --scorecard \
   --output /tmp/transcription-scorecard.json
 ```
 
-For a hand-checked podcast excerpt, supply the fixture (one WAV per track in `raw/`) and a matching reference JSON with timed words for every track. Alternatively, explicitly choose `--ground-truth-from-fixture` to read its stored transcript JSONs. Describe the reference's provenance in `--reference-label`; a reference taken from ASR output is not independent ground truth. [`tests/fixtures/transcript_reference`](../tests/fixtures/transcript_reference/README.md) holds the owner-proofread lab reference; the separate real-world holdout recording is still open (#4455).
+For a hand-checked podcast excerpt, supply the fixture (one WAV per track in `raw/`) and a matching reference JSON with timed words for every track. Alternatively, explicitly choose `--ground-truth-from-fixture` to read the transcripts in its `episode.sharecut`. Describe the reference's provenance in `--reference-label`; a reference taken from ASR output is not independent ground truth. [`tests/fixtures/transcript_reference`](../tests/fixtures/transcript_reference/README.md) holds the owner-proofread lab reference; the separate real-world holdout recording is still open (#4455).
 
 The scorecard requires an explicit report path outside the fixture; it creates and removes fresh temporary episode workspaces and does not reuse the fixture's transcripts or caches. It copies the fixture's show glossary and episode vocabulary context when present. The JSON report records the source, provenance label, track audio hashes, bundled transcription options, backend and forced-alignment job results. Per track, it reports:
 
