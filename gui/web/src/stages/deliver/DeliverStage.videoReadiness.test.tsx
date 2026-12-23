@@ -345,6 +345,6 @@ describe("DeliverStage video readiness row", () => {
     await waitFor(() => {
       expect(screen.getByText("Ready (software H.264)")).toBeTruthy();
     });
-    expect(screen.queryByText("1 missing media")).toBeNull();
+    expect(screen.queryByText("1 missing camera file")).toBeNull();
   });
 });

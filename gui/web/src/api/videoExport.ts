@@ -343,9 +343,8 @@ function parseReadinessResponse(body: unknown): VideoExportReadinessResponse {
     (body.encoder_name !== undefined &&
       body.encoder_name !== null &&
       typeof body.encoder_name !== "string") ||
-    (body.text_blocker !== undefined &&
-      body.text_blocker !== null &&
-      typeof body.text_blocker !== "string") ||
+    (body.episode_blockers !== undefined &&
+      !isStringArray(body.episode_blockers)) ||
     (body.duration_sec !== undefined && !isFiniteNum(body.duration_sec));
   if (optionalBad) {
     throw new Error("Invalid video export readiness payload.");

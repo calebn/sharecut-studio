@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from podcast_mcp.engines.camera_frame import CameraSpan
+from podcast_mcp.engines.camera_frame import CameraSpan, HoleSpan
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject, Shot
+from podcast_mcp.models.video import Camera
 from podcast_mcp.services.media._video_export_paths import camera_source_path
 from podcast_mcp.util.coded_error import CodedValueError
 
 WINDOW_EPS = 1e-9
+_SEEN_SEC = 0.05  # a clip that only grazes a shot does not show it
 Window = tuple[str, str | None, float, float]  # camera, fallback source, start, end
 
 
@@ -82,15 +84,76 @@ class CameraFiles:
     """The camera files of an episode, by source id."""
 
     found: dict[str, Path] = field(default_factory=dict)
-    missing: dict[str, CodedValueError] = field(default_factory=dict)  # only those shown
+    #: The camera's label, for each file that the show needs and that isn't there.
+    missing: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def refusal(self) -> str | None:
+        """What to tell someone whose export can't start, or ``None`` when it can."""
+        if self.missing:
+            return (
+                f"Files of {_names(self.missing.values())} are missing, offline or changed since "
+                "the import. Relink them in Cameras."
+            )
+        return None if self.found else "No camera has a file. Import one in Cameras."
 
 
-def _shown_sources(project: EpisodeProject, start: float, end: float) -> set[str]:
+def _names(labels: Iterable[str]) -> str:
+    names = tuple(dict.fromkeys(labels))
+    return " and ".join(filter(None, (", ".join(names[:-1]), *names[-1:])))
+
+
+def _name(camera: Camera) -> str:
+    return camera.label.strip() or camera.id
+
+
+def unsynced_cameras(project: EpisodeProject) -> list[Camera]:
+    """The cameras chosen for the show that have no file, or one without a sync."""
+    shots = project.timeline.program.shots
+    chosen = {camera_id for shot in shots for camera_id in (shot.cam, *shot.also)}
+    return [
+        camera
+        for camera in project.timeline.cameras
+        if (camera.id in chosen or (camera.media and not shots))
+        and not (camera.media and all(any(row.usable for row in m.sync) for m in camera.media))
+    ]
+
+
+def unsynced_cameras_in(project: EpisodeProject, start: float, end: float) -> list[Camera]:
+    """The ``unsynced_cameras`` whose own picture *start* to *end* lacks for it.
+
+    Another angle would stand in for such a camera, and a clip would show it without a word.
+    """
+    timeline = SessionTimeline(project, frozen=True)
+
+    def lacks_picture(camera: Camera) -> bool:
+        return any(
+            isinstance(span, HoleSpan) and span.hole.reason in ("unsynced", "outside_media")
+            for shot in project.timeline.program.shots
+            if camera.id in (shot.cam, *shot.also)
+            and min(shot.end, end) - max(shot.start, start) > _SEEN_SEC
+            for span in timeline.camera_spans(camera, max(shot.start, start), min(shot.end, end))
+        )
+
+    return [camera for camera in unsynced_cameras(project) if lacks_picture(camera)]
+
+
+def sync_refusal(cameras: Sequence[Camera]) -> str | None:
+    """Why an export can't start with these ``unsynced_cameras``, or ``None`` without any."""
+    empty = [_name(camera) for camera in cameras if not camera.media]
+    if empty:
+        return f"{_names(empty)} has no video. Choose another camera for those shots."
+    to_sync = [_name(camera) for camera in cameras]
+    return f"First sync {_names(to_sync)} in Cameras." if to_sync else None
+
+
+def _shown_sources(project: EpisodeProject, start: float, end: float) -> Mapping[str, str]:
+    """The files on screen from *start* to *end*, each with the name of a camera it is seen in."""
     timeline = SessionTimeline(project, frozen=True)
     cameras = {camera.id: camera for camera in project.timeline.cameras}
     media = {row.id: row.source_id for camera in cameras.values() for row in camera.media}
     return {
-        media[span.media_id]
+        media[span.media_id]: _name(cameras[camera_id])
         for shown in timeline.picture_spans(start, end)
         for camera_id in (shown.camera_id, *shown.also)
         if camera_id in cameras
@@ -102,22 +165,25 @@ def _shown_sources(project: EpisodeProject, start: float, end: float) -> set[str
 def find_camera_files(
     project: EpisodeProject, ws_root: Path, start: float, end: float
 ) -> CameraFiles:
-    """Every camera file that is there, and why one that *start* to *end* shows is not.
+    """The camera files that are there, and those that *start* to *end* shows but are not.
 
     A camera on a disk that is not connected only matters where the show has its picture.
     """
     files = CameraFiles()
+    away: dict[str, str] = {}
     shown = _shown_sources(project, start, end)
     for camera in project.timeline.cameras:
         for source_id in dict.fromkeys(row.source_id for row in camera.media):
             source = project.source_by_id(source_id)
+            if source is None:
+                continue  # such a file never gives a picture
             try:
-                if source is None:
-                    raise CodedValueError(
-                        f"Camera source {source_id!r} is missing.", code="missing_media"
-                    )
                 files.found[source_id] = camera_source_path(ws_root, source, camera.id)
-            except CodedValueError as exc:
+            except CodedValueError:
                 if source_id in shown:
-                    files.missing[source_id] = exc
+                    files.missing[source_id] = shown[source_id]
+                else:
+                    away[source_id] = _name(camera)
+    if not files.found and not files.missing:
+        files.missing.update(away)
     return files

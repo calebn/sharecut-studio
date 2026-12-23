@@ -107,7 +107,7 @@ describe("videoReadinessRow", () => {
       state: "needs-you",
       title: "Video",
       detail:
-        "2 missing media · 1 unsynced camera · No audible track · No video encoder",
+        "2 missing camera files · 1 unsynced camera · No audible track · No video encoder",
       fix,
     });
 

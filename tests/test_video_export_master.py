@@ -379,7 +379,7 @@ def _mute(project: EpisodeProject) -> None:
 
 
 @pytest.mark.parametrize(
-    ("change", "message"), [(_unsync, "time-synced"), (_mute, "no audible track")]
+    ("change", "message"), [(_unsync, "^First sync .+ in Cameras"), (_mute, "no audible track")]
 )
 def test_an_edit_saved_while_mixing_that_blocks_export_still_blocks_it(
     episode: ProjectWorkspace,

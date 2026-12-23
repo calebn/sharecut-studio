@@ -316,7 +316,7 @@ def test_an_ffmpeg_that_cannot_draw_text_is_refused_before_the_render(tmp_path: 
     ready = check_video_export_readiness(ws, probe=probe)
     assert ready.status == "blocked"
     assert ready.blockers[-1].endswith("To export, turn off captions in Reframe.")
-    assert ready.text_blocker == ready.blockers[-1]
+    assert ready.episode_blockers == ready.blockers[-1:]
     calls: list[str] = []
     service = {"probe": probe, "runner": _script_reader(calls), "ffmpeg_bin": "ffmpeg"}
     with pytest.raises(CodedValueError) as episode:

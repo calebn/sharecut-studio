@@ -126,8 +126,8 @@ class VideoExportReadinessResponse(_FromAttr):
     duration_sec: float = 0.0
     fps: FrameRateResponse | None = None
     camera_fps: FrameRateResponse | None = None
-    #: The one of ``blockers`` that a social clip can do without.
-    text_blocker: str | None = None
+    #: Those of ``blockers`` that a social clip may not have. The host checks each clip.
+    episode_blockers: list[str] = Field(default_factory=list)
 
 
 class VideoHandoffExportResponse(BaseModel):
@@ -324,9 +324,18 @@ def video_export_readiness_get(
     ws = ProjectWorkspace.open(project_path)
     result = _call(lambda: check_video_export_readiness(ws, preset_id=preset_id))
     model = VideoExportReadinessResponse.model_validate(result)
-    blockers = ["Blocker withheld" if mentions_host_path(msg) else msg for msg in model.blockers]
-    warnings = ["Warning withheld" if mentions_host_path(msg) else msg for msg in model.warnings]
-    return model.model_copy(update={"visible": True, "blockers": blockers, "warnings": warnings})
+
+    def shown(messages: list[str], withheld: str) -> list[str]:
+        return [withheld if mentions_host_path(msg) else msg for msg in messages]
+
+    return model.model_copy(
+        update={
+            "visible": True,
+            "blockers": shown(model.blockers, "Blocker withheld"),
+            "episode_blockers": shown(model.episode_blockers, "Blocker withheld"),
+            "warnings": shown(model.warnings, "Warning withheld"),
+        }
+    )
 
 
 @router.post("/api/video/export/handoff", response_model=VideoHandoffExportResponse)

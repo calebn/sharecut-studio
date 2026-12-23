@@ -28,7 +28,7 @@ function readyDetail(res: VideoExportReadinessResponse): string {
 function attentionDetail(res: VideoExportReadinessResponse): string {
   const parts: string[] = [];
   if ((res.missing_media_count ?? 0) > 0) {
-    parts.push(`${String(res.missing_media_count)} missing media`);
+    parts.push(plural(res.missing_media_count ?? 0, "missing camera file"));
   }
   if ((res.unsynced_cameras ?? 0) > 0) {
     parts.push(plural(res.unsynced_cameras ?? 0, "unsynced camera"));

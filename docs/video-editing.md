@@ -1089,7 +1089,8 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   computer into a video.
 - **Missing camera files (#6038):** an export needs only the files that its part of the show
   has on screen (`find_camera_files`). A camera that no shot uses can be on a disk that isn't
-  connected, and a clip needs only its own cameras.
+  connected, and a clip needs only its own cameras. Readiness lists what stops the episode
+  but maybe not a clip in `episode_blockers` too (files, syncs, text), by camera name.
 - **Frame count (#6038):** a slice has its planned number of frames, so many short shots
   never drift from the sound. Each output frame shows the camera frame on screen at that
   moment (`fps=…:round=up`), and a camera that ends during a slice holds its last frame.
@@ -1100,8 +1101,9 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   pieces it touches (a few more when the lead clip has a drift correction). Raise
   `_CHUNK_RENDER_REV` when the same plan would render to different frames.
 - **Render jobs (#6038):** `POST /api/video/export/render` and `…/social-clip/render`
-  refuse at once bad options, a missing camera file, an unavailable preset and an episode
-  with nothing audible (the whole program also an unsynced camera), then start a `video_export` job and answer with it. The
+  refuse at once bad options, a missing camera file, an unsynced camera that a shot in it
+  uses, an unavailable preset and an episode with nothing audible, then start a
+  `video_export` job and answer with it. The
   job has its own slot in `JobCatalog`, so the mix can be refreshed and audio exported
   while a video renders; a second render is refused with 409. Status lists it beside the
   other job and never lets it stand in for one; Studio keeps it in the store's `videoJob`. The job's `result`
@@ -1143,8 +1145,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   turning captions on makes only the pieces with words again
   (`chunk_caption_cache_key`). A caption moves above a name title that is up in
   its place, for all of its time (`raised_margins`). An FFmpeg without libass can't
-  draw text: readiness then blocks a video that needs it, before anything is rendered
-  (`text_blocker`).
+  draw text: readiness then blocks a video that needs it, before anything is rendered.
 - **Master mix (`_video_master.py`, #6038):** a render muxes `artifacts/mastered.wav`,
   the same master an audio export encodes. `refresh_master` mixes and masters it again
   first when the edit changed. It repeats that when an edit is saved meanwhile, and

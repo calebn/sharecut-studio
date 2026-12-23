@@ -196,7 +196,7 @@ def test_audio_without_a_camera_sync_is_black_not_a_guess(tmp_path: Path) -> Non
 def test_a_clip_no_camera_recorded_is_refused(tmp_path: Path) -> None:
     ws = _episode(
         tmp_path / "ep",
-        [(_camera("a", starts=0.0, synced=False), _LENGTH), (_camera("b", starts=0.0), 5.0)],
+        [(_camera("a", starts=0.0), 3.0), (_camera("b", starts=0.0), 5.0)],
         [Shot(id="s1", start=0.0, end=_LENGTH, cam="a")],
     )
     service = VideoRenderService(probe=_PROBE)

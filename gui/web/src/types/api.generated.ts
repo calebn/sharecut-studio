@@ -4604,7 +4604,7 @@ export interface VideoExportReadinessResponse {
   duration_sec?: number;
   fps?: FrameRateResponse | null;
   camera_fps?: FrameRateResponse | null;
-  text_blocker?: string | null;
+  episode_blockers?: Array<string>;
 }
 
 export interface VideoFolderDiscoveryResponse {

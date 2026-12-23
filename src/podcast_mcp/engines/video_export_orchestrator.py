@@ -625,24 +625,20 @@ def evaluate_video_deliver_readiness(
     *,
     master_audio_present: bool,
     encoder_probe: VideoEncoderProbe,
-    unsynced_cameras: int,
-    missing_media_count: int,
     available_disk_bytes: int,
     estimated_output_bytes: int,
     estimated_cache_bytes: int = 0,
     disk_headroom_multiplier: float = 1.2,
 ) -> DeliverReadinessRow:
     has_audio, (p, _, _) = _v.is_(master_audio_present, bool, "a"), _v.probe(encoder_probe, "p")
-    u, m, av = unsynced_cameras, missing_media_count, available_disk_bytes
+    av = available_disk_bytes
     ob, cb = estimated_output_bytes, estimated_cache_bytes
-    _v.ints(0, u, m, av, ob, cb)
+    _v.ints(0, av, ob, cb)
     base_req = ob + cb
     req = math.ceil(Fraction(base_req) * Fraction(str(_v.flt(disk_headroom_multiplier, "m", 1.0))))
     bp = (
         (not has_audio, "The episode has no audible track to mix."),
         (p.tier == "none" or not p.encoder, "No compatible video encoder available."),
-        (u > 0, f"{u} active program camera angle(s) are not yet time-synced."),
-        (m > 0, f"{m} camera file(s) missing, offline or changed since the import."),
         (av < ob, f"Not enough free disk space. Free about {size_text(max(ob - av, 10**6))} more."),
     )
     wp = (

@@ -113,10 +113,12 @@ export function VideoExportPanelView({
     readiness?.status === "blocked"
       ? (blockers[0] ?? "Export readiness is blocked.")
       : undefined;
-  // The text of the episode doesn't have to be in a clip, so the host checks each clip.
-  const clipBlockedReason = readiness?.text_blocker
-    ? blockers.find((blocker) => blocker !== readiness.text_blocker)
-    : readinessBlockedReason;
+  // What stops the episode may not be in a clip, and the host refuses a clip that has it.
+  const ofEpisode = readiness?.episode_blockers ?? [];
+  const clipBlockedReason =
+    ofEpisode.length > 0
+      ? blockers.find((blocker) => !ofEpisode.includes(blocker))
+      : readinessBlockedReason;
   const exportRenderDisabledReason = model.busy
     ? BUSY_REASON
     : readinessBlockedReason;

@@ -55,6 +55,7 @@ from podcast_mcp.services.media._video_render_sources import (
     resolve_social_shot_slices,
     validate_cache_dir_rel,
 )
+from podcast_mcp.services.media._video_shown_camera import sync_refusal, unsynced_cameras_in
 from podcast_mcp.services.media.video_export import (
     EncoderProbeInput,
     SocialVideoClipPlanResult,
@@ -258,12 +259,13 @@ class VideoRenderService:
         )
         if readiness.encoder_tier == "none":
             raise _err("No compatible video encoder available.", "no_encoder")
-        if readiness.missing_media_count > 0:
-            raise _err("Source video media file is missing on disk.", "missing_media")
-        if readiness.unsynced_cameras > 0:
-            raise _err("Active program camera angle is not yet time-synced.")
-        if readiness.text_blocker is not None:
-            raise _err(readiness.text_blocker, "no_text_drawing")
+        if readiness.episode_blockers:
+            code = "no_text_drawing"
+            if readiness.unsynced_cameras > 0:
+                code = "invalid_arguments"
+            if readiness.missing_media_count > 0:
+                code = "missing_media"
+            raise _err(readiness.episode_blockers[0], code)
 
     def _entry_slices_and_key(
         self,
@@ -512,6 +514,9 @@ class VideoRenderService:
         plan(opts.master_audio_path)
         ws_root = ws.path.parent.expanduser().resolve()
         resolve_camera_sources(ws, ws_root, (start_sec, end_sec))
+        refusal = sync_refusal(unsynced_cameras_in(ws.project, start_sec, end_sec))
+        if refusal is not None:
+            raise _err(refusal)
         shown = SessionTimeline(ws.project, frozen=True).picture_spans(start_sec, end_sec)
         covered = any(
             ov.kind in ("broll", "still") and ov.start < end_sec and ov.end > start_sec
