@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import os
 import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -41,8 +43,11 @@ class PinnedFileResponse(FileResponse):
             self._source.close()
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        # Never hand a pathname to the ASGI server.
+        extensions = dict(scope.get("extensions") or {})
+        extensions.pop("http.response.pathsend", None)
         try:
-            await super().__call__(scope, receive, send)
+            await super().__call__({**scope, "extensions": extensions}, receive, send)
         finally:
             self.close()
             if self._on_close is not None:
@@ -57,82 +62,35 @@ class PinnedFileResponse(FileResponse):
             self._source.seek(offset)  # Windows has no pread
             return self._source.read(length)
 
-    async def _chunk(self, offset: int, length: int) -> bytes:
-        chunk = await asyncio.to_thread(self._read_at, offset, length)
-        self.bytes_read += len(chunk)
-        return chunk
-
-    async def _handle_simple(self, send: Any, send_header_only: bool, send_pathsend: bool) -> None:
-        del send_pathsend  # Never hand a pathname to the ASGI server.
-        await send(
-            {"type": "http.response.start", "status": self.status_code, "headers": self.raw_headers}
-        )
-        if send_header_only:
-            await send({"type": "http.response.body", "body": b"", "more_body": False})
-            return
+    @asynccontextmanager
+    async def _open_file(self) -> AsyncIterator[tuple[Any, os.stat_result]]:
+        """Serve FileResponse's reads from the pinned descriptor instead of reopening the path."""
+        assert self.stat_result is not None  # set from the pinned fstat in __init__
         size = os.fstat(self._source.fileno()).st_size
-        offset = 0
-        while offset < size:
-            chunk = await self._chunk(offset, min(self.chunk_size, size - offset))
-            if not chunk:
-                raise OSError("pinned media changed during response")
-            offset += len(chunk)
-            await send({"type": "http.response.body", "body": chunk, "more_body": offset < size})
-        if size == 0:
-            await send({"type": "http.response.body", "body": b"", "more_body": False})
+        yield _PinnedReader(self, size), self.stat_result
 
-    async def _handle_single_range(
-        self, send: Any, start: int, end: int, file_size: int, send_header_only: bool
-    ) -> None:
-        from starlette.datastructures import MutableHeaders
 
-        headers = MutableHeaders(raw=list(self.raw_headers))
-        headers["content-range"] = f"bytes {start}-{end - 1}/{file_size}"
-        headers["content-length"] = str(end - start)
-        await send({"type": "http.response.start", "status": 206, "headers": headers.raw})
-        if send_header_only:
-            await send({"type": "http.response.body", "body": b"", "more_body": False})
-            return
-        while start < end:
-            chunk = await self._chunk(start, min(self.chunk_size, end - start))
-            if not chunk:
-                raise OSError("pinned media changed during response")
-            start += len(chunk)
-            await send({"type": "http.response.body", "body": chunk, "more_body": start < end})
+class _PinnedReader:
+    """The part of ``anyio.AsyncFile`` that FileResponse streams from."""
 
-    async def _handle_multiple_ranges(
-        self, send: Any, ranges: list[tuple[int, int]], file_size: int, send_header_only: bool
-    ) -> None:
-        from secrets import token_hex
+    def __init__(self, response: PinnedFileResponse, size: int) -> None:
+        self._response = response
+        self._size = size
+        self._offset = 0
 
-        from starlette.datastructures import MutableHeaders
+    async def seek(self, offset: int) -> None:
+        self._offset = offset
 
-        boundary = token_hex(13)
-        length, header = self.generate_multipart(
-            ranges, boundary, file_size, self.headers["content-type"]
-        )
-        headers = MutableHeaders(raw=list(self.raw_headers))
-        headers["content-type"] = f"multipart/byteranges; boundary={boundary}"
-        headers["content-length"] = str(length)
-        await send({"type": "http.response.start", "status": 206, "headers": headers.raw})
-        if send_header_only:
-            await send({"type": "http.response.body", "body": b"", "more_body": False})
-            return
-        for start, end in ranges:
-            await send(
-                {"type": "http.response.body", "body": header(start, end), "more_body": True}
+    async def read(self, length: int) -> bytes:
+        wanted = max(0, min(length, self._size - self._offset))
+        data = bytearray()
+        while len(data) < wanted:
+            chunk = await asyncio.to_thread(
+                self._response._read_at, self._offset + len(data), wanted - len(data)
             )
-            while start < end:
-                chunk = await self._chunk(start, min(self.chunk_size, end - start))
-                if not chunk:
-                    raise OSError("pinned media changed during response")
-                start += len(chunk)
-                await send({"type": "http.response.body", "body": chunk, "more_body": True})
-            await send({"type": "http.response.body", "body": b"\r\n", "more_body": True})
-        await send(
-            {
-                "type": "http.response.body",
-                "body": f"--{boundary}--".encode("latin-1"),
-                "more_body": False,
-            }
-        )
+            if not chunk:
+                raise OSError("pinned media changed during response")
+            data += chunk
+        self._offset += len(data)
+        self._response.bytes_read += len(data)
+        return bytes(data)
