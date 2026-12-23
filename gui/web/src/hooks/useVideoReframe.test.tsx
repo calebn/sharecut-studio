@@ -233,12 +233,16 @@ describe("useVideoReframe", () => {
     const result = await openPanel();
 
     await act(() => result.current.runAutoReframe(false));
+    expect(vi.mocked(autoReframeCamera).mock.lastCall?.[0].shotId).toBe(
+      result.current.playheadShot?.id,
+    );
     expect(submitDocumentCommand).not.toHaveBeenCalled();
     expect(result.current.framing).toEqual({ cx: 0.44, cy: 0.38, zoom: 1.5 });
     expect(result.current.autoResult?.face_frames).toBe(22);
     expect(result.current.autoApplied).toBe(false);
 
     await act(() => result.current.runAutoReframe(true));
+    expect(vi.mocked(autoReframeCamera).mock.lastCall?.[0].shotId).toBeNull();
     expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
       PATH,
       "SetCameraFraming",

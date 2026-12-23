@@ -12,6 +12,7 @@ import pytest
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.video_encoder_tier import probe_video_encoder_tier
 from podcast_mcp.engines.video_face_yunet import FaceDetection, FaceLandmarks, Point2D
+from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.engines.video_reframe import ReframeConfig, SampledFrameDetections
 from podcast_mcp.models import (
     Camera,
@@ -29,6 +30,7 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.timeline import MediaAsset
+from podcast_mcp.models.video import CameraSync, MediaStorage
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_system_mutation
@@ -384,10 +386,10 @@ def test_auto_reframe_camera_real_ffmpeg_frame_sampling(
         aspect="9:16",
         face_detector=_detect_offcenter,
     )
-    assert seen_shapes == [(240, 320, 3)] * 5
+    assert seen_shapes == [(240, 320, 3)] * 9
     assert res.source == "yunet"
-    assert res.sampled_frames == 5
-    assert res.face_frames == 5
+    assert res.sampled_frames == 9
+    assert res.face_frames == 9
     assert abs(res.cx - 0.25) < 0.04
 
     # Real 90-degree displaymatrix-rotated MP4 yields portrait display-oriented BGR frames (H > W).
@@ -427,7 +429,7 @@ def test_auto_reframe_camera_real_ffmpeg_frame_sampling(
         aspect="1:1",
         face_detector=_detect_portrait,
     )
-    assert rot_shapes == [(probe_meta.display_height, probe_meta.display_width, 3)] * 5
+    assert rot_shapes == [(probe_meta.display_height, probe_meta.display_width, 3)] * 9
     assert rot_res.source == "yunet"
     assert rot_res.cx == 0.5
     assert rot_res.cy < 0.45
@@ -523,3 +525,92 @@ def test_auto_reframe_camera_needs_the_face_model_and_falls_back_on_unreadable_v
     ):
         with pytest.raises(CodedValueError):
             bad_call()
+
+
+def _two_file_camera(tmp_path: Path) -> ProjectWorkspace:
+    """A camera whose first file plays in shot s1 and whose second plays in s2, from outside."""
+    ws = _workspace(tmp_path)
+    project = ws.project
+    camera = project.timeline.cameras[0]
+    clip = project.timeline.clips[0]
+    clip.source_start, clip.source_end = 0.0, 10.0
+    camera.media.clear()
+    # The clock of the second file starts at 20 s; FFmpeg seeks from the start of the file.
+    for name, clock in (("one", 0.0), ("two", 20.0)):
+        original = tmp_path / "card" / f"{name}.mp4"
+        original.parent.mkdir(exist_ok=True)
+        original.write_bytes(name.encode())
+        project.sources.append(
+            SourceRecording(
+                id=name,
+                path=str(original),
+                duration_sec=5.0,
+                video=VideoStreamInfo(
+                    codec="h264",
+                    width=1920,
+                    height=1080,
+                    fps_num=30,
+                    fps_den=1,
+                    duration_sec=5.0,
+                    start_pts_sec=clock,
+                ),
+                storage=MediaStorage(
+                    mode="reference", quick_fp=compute_quick_fp(original).digest, size_bytes=3
+                ),
+            )
+        )
+        camera.media.append(
+            CameraMedia(
+                id=f"m_{name}",
+                source_id=name,
+                sync=[
+                    CameraSync(
+                        id=f"sync_{name}",
+                        lead_source_id="lead",
+                        offset_sec=clock and clock - 5.0,
+                        method="manual",
+                        confidence=1.0,
+                    )
+                ],
+            )
+        )
+    project.timeline.program = Program(
+        shots=[
+            Shot(id="s1", start=0.0, end=5.0, cam="cam1"),
+            Shot(id="s2", start=6.0, end=8.0, cam="cam1"),
+        ]
+    )
+    save_project(project, ws.path)
+    return ws
+
+
+@pytest.mark.parametrize(("shot_id", "files"), [("s2", {"two"}), (None, {"one", "two"})])
+def test_auto_reframe_looks_where_the_shot_or_the_show_shows_the_camera(
+    shot_id: str | None, files: set[str], tmp_path: Path
+) -> None:
+    ws = _two_file_camera(tmp_path)
+    seen: list[tuple[str, float]] = []
+
+    def sampler(path: Path, seconds: Any, size: tuple[int, int]) -> Any:
+        assert size == (640, 360)
+        seen.extend((path.stem, at) for at in seconds)
+        return [(at, np.zeros((360, 640, 3), dtype=np.uint8)) for at in seconds]
+
+    found = auto_reframe_camera(
+        ws,
+        camera_id="cam1",
+        shot_id=shot_id,
+        frame_sampler=sampler,
+        face_detector=lambda _frame: (_face(0.3, 0.4),),
+    )
+    assert {name for name, _at in seen} == files
+    assert found.source == "yunet" and found.sampled_frames == len(seen)
+    if shot_id:
+        assert all(1.0 < at < 3.0 for _name, at in seen)  # 6 to 8 s of the show
+
+
+def test_auto_reframe_refuses_a_shot_of_another_camera(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    with pytest.raises(CodedValueError) as refused:
+        auto_reframe_camera(ws, camera_id="cam1", shot_id="nope", detections=[])
+    assert refused.value.code == "shot_not_found"

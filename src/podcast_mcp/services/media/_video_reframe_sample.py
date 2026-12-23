@@ -5,29 +5,35 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
+from podcast_mcp.engines.camera_frame import CameraSpan
 from podcast_mcp.engines.media_seek import MediaSeek
 from podcast_mcp.engines.models.registry import require_model
 from podcast_mcp.engines.models.video_faces import VIDEO_FACES_ASSET, yunet_path
+from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.engines.video_face_yunet import (
     YUNET_INPUT_SIZE,
     FaceDetection,
     YuNetSession,
 )
+from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.engines.video_reframe import SampledFrameDetections
-from podcast_mcp.models.video import Camera
+from podcast_mcp.models.video import Camera, Shot
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media._video_export_paths import _resolve_contained_path
+from podcast_mcp.services.media._video_export_paths import camera_source_path
 from podcast_mcp.util import process
 from podcast_mcp.util.binaries import FFmpegPairResolutionError, resolve_ffmpeg
 from podcast_mcp.util.coded_error import CodedValueError
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_SAMPLE_COUNT = 5
+_SHOT_SAMPLES = 5
+_CAMERA_SAMPLES = 9
 _MAX_SAMPLE_COUNT = 20
 _MAX_SAMPLE_DIM = YUNET_INPUT_SIZE
 _FFMPEG_FRAME_TIMEOUT_SEC = 15.0
@@ -38,9 +44,7 @@ FrameSampler = Callable[
 FaceDetector = Callable[[np.ndarray], Sequence[FaceDetection]]
 
 
-def sample_timestamps(
-    duration_sec: float, sample_count: int = _DEFAULT_SAMPLE_COUNT
-) -> tuple[float, ...]:
+def sample_timestamps(duration_sec: float, sample_count: int) -> tuple[float, ...]:
     """Return bounded, evenly spaced timestamps across ``[0.1 * dur, 0.9 * dur]``."""
     if isinstance(sample_count, bool) or not isinstance(sample_count, int):
         raise CodedValueError("sample_count must be an int.", code="invalid_arguments")
@@ -123,35 +127,71 @@ def sample_ffmpeg_bgr_frames(
     return tuple(extracted)
 
 
-def _camera_media_path_and_duration(
-    ws: ProjectWorkspace, camera: Camera
-) -> tuple[Path, float] | None:
-    ws_root = ws.path.parent
+@dataclass(frozen=True)
+class _CameraFile:
+    path: Path
+    size: tuple[int, int]
+    seconds: tuple[float, ...]
+
+
+def _shown_spans(ws: ProjectWorkspace, camera: Camera, shot: Shot | None) -> list[CameraSpan]:
+    """The parts of the camera's files that *shot* shows, or without one that the show does."""
+    timeline = SessionTimeline(ws.project, frozen=True)
+    shots = [shot] if shot else ws.project.timeline.program.shots
+    whole = [(0.0, timeline_duration_sec(ws.project))]
+    for ranges in ([(s.start, s.end) for s in shots if camera.id in (s.cam, *s.also)], whole):
+        spans = [
+            span
+            for start, end in ranges
+            for span in timeline.camera_spans(camera, start, end)
+            if isinstance(span, CameraSpan) and span.how != "hold"
+        ]
+        if spans:
+            return spans
+    return []
+
+
+def _camera_files(
+    ws: ProjectWorkspace, camera: Camera, shot: Shot | None, count: int
+) -> list[_CameraFile]:
+    """The files of the camera to look at, each with its sampling times spread over the show."""
+    spans = _shown_spans(ws, camera, shot)
+    picked: dict[str, list[float]] = {}
+    lengths = [span.timeline_end - span.timeline_start for span in spans]
+    for at in sample_timestamps(sum(lengths), count) if spans else ():
+        for span, length in zip(spans, lengths, strict=True):
+            if at <= length or span is spans[-1]:
+                pts = span.pts_at(span.timeline_start + min(at, length))
+                picked.setdefault(span.media_id, []).append(pts)
+                break
+            at -= length
+    files: list[_CameraFile] = []
     for media in camera.media:
-        src = ws.project.source_by_id(media.source_id)
-        if src is None or not src.path:
+        source = ws.project.source_by_id(media.source_id)
+        if source is None or source.video is None or (spans and media.id not in picked):
             continue
+        video = source.video
+        # FFmpeg seeks from the start of the file, whatever time its first frame has.
+        seconds = [
+            max(0.0, pts - video.start_pts_sec) for pts in picked.get(media.id, ())
+        ] or sample_timestamps(float(source.duration_sec or video.duration_sec or 0.0), count)
+        size = effective_display_dimensions(video.width, video.height, video.rotation)
         try:
-            resolved = _resolve_contained_path(ws_root, src.path, label=f"camera {camera.id}")
+            path = camera_source_path(ws.path.parent, source, camera.id)
         except CodedValueError as exc:
-            logger.debug("Skipping uncontained camera media for auto-reframe (%s)", exc.code)
-            return None
-        if not resolved.is_file():
-            return None
-        raw_dur = (
-            src.duration_sec or (src.video.duration_sec if src.video is not None else 0.0) or 0.0
-        )
-        dur = float(raw_dur) if math.isfinite(float(raw_dur)) and float(raw_dur) > 0.0 else 0.0
-        return resolved, dur
-    return None
+            logger.debug("Auto-frame skips a file of camera %s (%s)", camera.id, exc.code)
+            continue
+        files.append(_CameraFile(path, bounded_sample_dimensions(*size), tuple(seconds)))
+        if not spans:  # a camera that isn't in step yet: its first file says enough
+            break
+    return files
 
 
 def sample_camera_face_detections(
     ws: ProjectWorkspace,
     *,
     camera: Camera,
-    display_size: tuple[int, int],
-    sample_count: int = _DEFAULT_SAMPLE_COUNT,
+    shot: Shot | None = None,
     frame_sampler: FrameSampler | None = None,
     face_detector: FaceDetector | None = None,
 ) -> tuple[SampledFrameDetections, ...]:
@@ -167,25 +207,13 @@ def sample_camera_face_detections(
         require_model(VIDEO_FACES_ASSET)
         detect = YuNetSession(yunet_path()).detect_bgr
 
-    media_info = _camera_media_path_and_duration(ws, camera)
-    if media_info is None:
-        return ()
-    media_path, duration_sec = media_info
-    timestamps = sample_timestamps(duration_sec, sample_count)
-    sample_size = bounded_sample_dimensions(display_size[0], display_size[1])
-
-    try:
-        sampled_frames = (
-            frame_sampler(media_path, timestamps, sample_size)
-            if frame_sampler is not None
-            else sample_ffmpeg_bgr_frames(media_path, timestamps, sample_size)
-        )
-    except (FFmpegPairResolutionError, OSError, ValueError, RuntimeError, CodedValueError) as exc:
-        logger.debug("Camera frame sampler failed closed (%s)", type(exc).__name__)
-        return ()
-
-    if not sampled_frames:
-        return ()
+    sampled_frames: list[tuple[float, np.ndarray]] = []
+    sampler = frame_sampler if frame_sampler is not None else sample_ffmpeg_bgr_frames
+    for file in _camera_files(ws, camera, shot, _SHOT_SAMPLES if shot else _CAMERA_SAMPLES):
+        try:
+            sampled_frames.extend(sampler(file.path, file.seconds, file.size))
+        except (FFmpegPairResolutionError, OSError, ValueError, RuntimeError) as exc:
+            logger.debug("Camera frame sampler failed closed (%s)", type(exc).__name__)
 
     results: list[SampledFrameDetections] = []
     for ts, frame_bgr in sampled_frames:

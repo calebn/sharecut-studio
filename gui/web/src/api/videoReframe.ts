@@ -20,6 +20,8 @@ export type CaptionFormat = "ass" | "srt" | "vtt";
 export type AutoReframeCameraOptions = {
   readonly projectPath: string;
   readonly cameraId: string;
+  /** Look for faces in this shot only; without it, in all the camera shows of the show. */
+  readonly shotId?: string | null;
   readonly aspect: CropReframeAspect;
   readonly signal?: AbortSignal;
 };
@@ -145,7 +147,10 @@ export async function autoReframeCamera(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ aspect: options.aspect }),
+      body: JSON.stringify({
+        aspect: options.aspect,
+        ...(options.shotId ? { shot_id: options.shotId } : {}),
+      }),
       signal: options.signal,
     },
   );
