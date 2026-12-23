@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -18,6 +19,7 @@ from pydantic import BaseModel, ValidationError
 from podcast_mcp.engines.debleed_hybrid import HybridDebleedConfig
 from podcast_mcp.engines.debleed_pipeline import (
     _DEFAULT_SAMPLE_RATE,
+    DebleedHooks,
     DebleedTrackOutcome,
     _config_digest,
     _primary_transcript,
@@ -36,6 +38,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import stamped_sha256
 from podcast_mcp.util.progress import ProgressReporter
 from podcast_mcp.util.progress.task import raise_if_cancel_requested, resolve_progress_task
+from podcast_mcp.util.project_state import current_cancel_check
 from podcast_mcp.util.workspace_paths import workspace_relpath
 
 
@@ -175,9 +178,10 @@ def prepare_project_debleed(
     with resolve_progress_task(
         "debleed", "Removing bleed", total=2 * len(dialogue) + 3, progress=progress
     ) as task:
+        poll = partial(raise_if_cancel_requested, cancel_check or current_cancel_check())
 
         def step(message: str) -> None:
-            raise_if_cancel_requested(cancel_check)
+            poll()
             task.advance(1, message=message)
 
         inputs = debleed_inputs(project, defaults, step)
@@ -194,7 +198,7 @@ def prepare_project_debleed(
             inputs.cfg,
             inputs.cfg_hash,
             inputs.sample_rate,
-            step,
+            DebleedHooks(step=step, note=task.message, poll=poll),
         )
         plan = DebleedPlan(cfg_hash=inputs.cfg_hash, regime=regime, tracks=written)
         write_bytes_atomic(plan_path(project, inputs.cfg_hash), plan.model_dump_json().encode())

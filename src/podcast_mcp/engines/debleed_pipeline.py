@@ -23,8 +23,9 @@ import hashlib
 import json
 import math
 import shutil
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -42,9 +43,17 @@ from podcast_mcp.engines.debleed_audio_io import (
 from podcast_mcp.engines.debleed_audio_io import (
     write_restored_debleed_wav as write_restored_debleed_wav,
 )
-from podcast_mcp.engines.debleed_envelope import coupling_factor, resolve_profiles
+from podcast_mcp.engines.debleed_envelope import Block, coupling_factor, resolve_profiles
 from podcast_mcp.engines.debleed_expander import LagExpanderConfig
-from podcast_mcp.engines.debleed_hybrid import HybridDebleedConfig, apply_hybrid_debleed
+from podcast_mcp.engines.debleed_hybrid import (
+    BlockRunner,
+    HybridBlockContext,
+    HybridDebleedConfig,
+    HybridDebleedResult,
+    apply_hybrid_debleed,
+    hybrid_block_count,
+    serial_blocks,
+)
 from podcast_mcp.engines.debleed_roomtone import (
     WordTiming,
     apply_off_speaker_room_tone_replacement,
@@ -575,6 +584,26 @@ def _write_debleed_outputs(
     return written
 
 
+@dataclass(frozen=True)
+class DebleedHooks:
+    """What a de-bleed run tells its caller and asks it while it works."""
+
+    step: Callable[[str], None] = lambda _message: None
+    note: Callable[[str], None] = lambda _message: None
+    poll: Callable[[], None] = lambda: None
+
+
+def _noted_blocks(
+    run_blocks: BlockRunner, n_blocks: int, note: Callable[[str], None]
+) -> BlockRunner:
+    def run(ctx: HybridBlockContext, blocks: Iterator[Block]) -> Iterator[HybridDebleedResult]:
+        for done, result in enumerate(run_blocks(ctx, blocks), 1):
+            note(f"Removing bleed, block {done} of {n_blocks}")
+            yield result
+
+    return run
+
+
 def run_debleed_dsp(
     project: EpisodeProject,
     live_tracks: Sequence[tuple[Track, Path]],
@@ -584,9 +613,10 @@ def run_debleed_dsp(
     cfg: HybridDebleedConfig,
     cfg_hash: str,
     sr: int,
-    step: Callable[[str], None] = lambda _message: None,
+    hooks: DebleedHooks | None = None,
 ) -> tuple[str, dict[str, TrackDebleed | None]]:
     """Run the de-bleed DSP and write its WAVs; return the regime and each track's result."""
+    hooks = hooks or DebleedHooks()
     out_dir = project.artifacts_dir() / "debleed"
     out_dir.mkdir(parents=True, exist_ok=True)
     infos = [probe_media(p) for _, p in live_tracks]
@@ -599,7 +629,7 @@ def run_debleed_dsp(
     with SampleScratch(out_dir) as scratch:
         raw: dict[str, MutableSamples] = {}
         for track, raw_path in live_tracks:
-            step("Loading audio")
+            hooks.step("Loading audio")
             raw[track.id] = scratch.decode(raw_path, sr)
         raw_profiles = resolve_profiles(raw, sr)
 
@@ -611,13 +641,23 @@ def run_debleed_dsp(
         total_samples = max(end for _, end in active_ranges.values())
         aligned = {tid: SampleView(raw[tid], -starts_samples[tid], total_samples) for tid in raw}
 
-        step("Removing bleed")
+        hooks.step("Removing bleed")
+        run_blocks = _noted_blocks(
+            partial(serial_blocks, poll=hooks.poll),
+            hybrid_block_count(total_samples, sr, cfg),
+            hooks.note,
+        )
         result = apply_hybrid_debleed(
-            aligned, sr, profiles=raw_profiles, config=cfg, allocate=scratch.allocate
+            aligned,
+            sr,
+            profiles=raw_profiles,
+            config=cfg,
+            allocate=scratch.allocate,
+            run_blocks=run_blocks,
         )
         final_aligned = result.tracks
         if reconciled_trs is not None:
-            step("Replacing room tone")
+            hooks.step("Replacing room tone")
             beds = _load_track_room_tone_beds(project, live_tracks, sr)
             words_by_track = _aligned_words_by_track(reconciled_trs, starts_samples, sr)
             apply_off_speaker_room_tone_replacement(
@@ -638,7 +678,7 @@ def run_debleed_dsp(
                 "A recording changed while bleed was being removed; approve or run it again",
                 code="debleed_stale",
             )
-        step("Writing audio")
+        hooks.step("Writing audio")
         written = _write_debleed_outputs(
             project,
             live_tracks,

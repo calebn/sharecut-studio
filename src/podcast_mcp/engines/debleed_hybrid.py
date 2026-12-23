@@ -25,6 +25,7 @@ from podcast_mcp.engines.debleed_envelope import (
     Block,
     PairBleedCoupling,
     apply_windowed_blocks,
+    block_starts,
     resolve_pair_couplings,
     resolve_profiles,
 )
@@ -230,11 +231,23 @@ def run_hybrid_block(ctx: HybridBlockContext, tracks: Block) -> HybridDebleedRes
     )
 
 
+def hybrid_block_count(total_samples: int, sample_rate: int, config: HybridDebleedConfig) -> int:
+    """How many blocks :func:`apply_hybrid_debleed` runs over ``total_samples``."""
+    block_len = round(config.block_sec * sample_rate)
+    if config.block_sec <= 0.0 or total_samples <= round(block_len * 1.25):
+        return 1
+    return len(block_starts(total_samples, block_len))
+
+
 def serial_blocks(
-    ctx: HybridBlockContext, blocks: Iterator[Block]
+    ctx: HybridBlockContext,
+    blocks: Iterator[Block],
+    *,
+    poll: Callable[[], None] = lambda: None,
 ) -> Iterator[HybridDebleedResult]:
-    """Run each block in this process, in order."""
+    """Run each block in this process, in order; ``poll`` runs before each one."""
     for block in blocks:
+        poll()
         yield run_hybrid_block(ctx, block)
 
 
@@ -277,8 +290,7 @@ def apply_hybrid_debleed(
         global_cpls,
     )
     ctx = HybridBlockContext(sample_rate, prof_map, cfg, pair_lags_ms, global_dirs)
-    block_len = round(cfg.block_sec * sample_rate)
-    if cfg.block_sec <= 0.0 or total_samples <= round(block_len * 1.25):
+    if hybrid_block_count(total_samples, sample_rate, cfg) == 1:
         return run_hybrid_block(
             ctx,
             {tid: np.asarray(arr[:total_samples], dtype=np.float32) for tid, arr in full.items()},
