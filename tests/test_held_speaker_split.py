@@ -265,6 +265,29 @@ async def test_a_recording_replaced_while_it_is_heard_is_not_held(
 
 
 @pytest.mark.asyncio
+async def test_a_recording_that_leaves_the_project_is_not_held_or_approved(
+    svc: DocumentSyncService, tmp_path: Path
+) -> None:
+    raw = Path(svc.ws.path).parent / svc.ws.project.track_by_id("host").media.path
+    outside = raw.replace(tmp_path / "outside.wav")
+    raw.symlink_to(outside)
+    assert "not a file inside the project" in await _call_error(svc, TOOL, **APPLY)
+    assert held_items(svc) == []
+    plans = speaker_plans.SpeakerPlanService(svc.ws)
+    plan = plans.split_plan("host", speaker_count=2, names=["Ana", "Ben"])
+    item = hold(
+        svc,
+        "SplitSpeakers",
+        track_id="host",
+        plan_digest=plans.keep(plan),
+        counts=plan.counts().model_dump(),
+        names=plan.names,
+    )
+    assert [h["code"] for h in _approve(svc, [item])["held"]] == ["speaker_plan_stale"]
+    assert _lanes(svc) == []
+
+
+@pytest.mark.asyncio
 async def test_an_undone_split_approval_can_be_approved_again(svc: DocumentSyncService) -> None:
     ids = (await _call(svc, TOOL, **APPLY))["proposal_ids"]
     (path,) = _plan_files(svc)

@@ -34,7 +34,7 @@ podcast speaker split --project PATH --track room --enroll "Ana=12:20" --enroll 
 
 `compare --start/--end` scores every dialogue stem at the same source window and returns `own` / `bleed` / `uncertain` roles. Pair mode (`--track-a` / `--track-b`) compares two windows A/B.
 
-The CLI `gate-track`, `attribute` and `move-lane-span` apply at once as the host, even with `PODCAST_ACTOR=agent` (PR 10), so an agent uses the MCP tools. `speaker_gate_track_tool` and `speaker_attribute_tool` compute the plan on a copy of the project outside every lock, store it under `artifacts/held_plans/` named by its sha256, and submit `ApplySpeakerPlan` with that digest; see [share-tokens.md](share-tokens.md). `gate-track` slides windows over speech regions and suppresses non-home speaker spans (primary path for same-room bleed). Then run bleed-mute to gate stems acoustically.
+The CLI `set-speaker-count`, `gate-track`, `attribute`, `split` and `move-lane-span` apply at once as the host, even with `PODCAST_ACTOR=agent` (PR 10), so an agent uses the MCP tools. `speaker_gate_track_tool` and `speaker_attribute_tool` compute the plan on a copy of the project outside every lock, store it under `artifacts/held_plans/` named by its sha256, and submit `ApplySpeakerPlan` with that digest; see [share-tokens.md](share-tokens.md). `gate-track` slides windows over speech regions and suppresses non-home speaker spans (primary path for same-room bleed). Then run bleed-mute to gate stems acoustically.
 
 Long runs support `--json-progress` (`speaker-enroll`, `speaker-attribute`, `speaker-gate` task IDs). Parent contract: [progress.md](progress.md).
 
