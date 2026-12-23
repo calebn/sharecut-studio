@@ -1400,7 +1400,7 @@
     },
     {
       "literal": "storage-sync.lock",
-      "reason": "Empty lock file held by a copy of originals to the bucket, never read"
+      "reason": "Empty lock file held by a copy or a release of originals, never read"
     },
     {
       "literal": "graph.json",
