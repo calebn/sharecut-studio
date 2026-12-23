@@ -9,6 +9,7 @@ never holds a credential.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import stat
 from collections.abc import Callable, Mapping
@@ -37,6 +38,24 @@ class ByoProfileError(CodedValueError):
     code = "storage_profile_invalid"
 
 
+@dataclass(frozen=True)
+class BucketLocation:
+    """Where a profile's objects are. The key is not part of it, so a new key keeps the copies."""
+
+    endpoint_url: str
+    region: str
+    bucket: str
+
+    @classmethod
+    def of(cls, endpoint_url: str, region: str, bucket: str) -> BucketLocation:
+        return cls(endpoint_url.strip().rstrip("/"), region.strip(), bucket.strip())
+
+    def bucket_id(self) -> str:
+        """A short name for the endpoint and bucket, for the sync ledger."""
+        named = f"{self.endpoint_url}\n{self.bucket}".encode()
+        return hashlib.sha256(named).hexdigest()[:16]
+
+
 class ByoProfileWire(TypedDict):
     name: str
     endpoint_url: str
@@ -52,6 +71,10 @@ class ByoProfile:
     endpoint_url: str
     region: str
     bucket: str
+
+    @property
+    def location(self) -> BucketLocation:
+        return BucketLocation.of(self.endpoint_url, self.region, self.bucket)
 
     def wire(self) -> ByoProfileWire:
         return {
@@ -151,10 +174,28 @@ class ByoProfileStore:
                 raise ByoProfileError(f"A profile needs {key.replace('_', ' ')}.")
         if not (credentials.access_key_id.strip() and credentials.secret_access_key.strip()):
             raise ByoProfileError("A profile needs an access key id and a secret access key.")
-        if not replace and self.get(profile.name) is not None:
+        with self.locked():
+            self._write_profile(profile, credentials, replace=replace)
+
+    def _write_profile(
+        self, profile: ByoProfile, credentials: ByoCredentials, *, replace: bool
+    ) -> None:
+        current = self.get(profile.name)
+        if not replace and current is not None:
             raise ByoProfileError(
                 f"A profile named {profile.name} already exists. Remove it first.",
                 code="storage_profile_exists",
+            )
+        if (
+            current is not None
+            and current.location != profile.location
+            and self.holds(profile.name)
+        ):
+            raise ByoProfileError(
+                f"Some originals were freed from this computer and live only in the bucket of "
+                f"profile {profile.name}, so only its key can change. Bring them back first: "
+                "podcast storage restore-local.",
+                code="storage_profile_in_use",
             )
         secrets_before = self._read_secrets()
         rows_before = self._read(self._profiles)
@@ -172,6 +213,10 @@ class ByoProfileStore:
         )
 
     def remove(self, name: str) -> bool:
+        with self.locked():
+            return self._remove(name)
+
+    def _remove(self, name: str) -> bool:
         rows = self._read(self._profiles)
         secrets = self._read_secrets()
         if name not in rows and name not in secrets:
@@ -190,10 +235,25 @@ class ByoProfileStore:
         return tuple(p for p in rows if isinstance(p, str)) if isinstance(rows, list) else ()
 
     def hold(
-        self, profile: str, project_path: str, *, record: Callable[[], None] = lambda: None
+        self,
+        profile: str,
+        project_path: str,
+        *,
+        location: BucketLocation,
+        record: Callable[[], None] = lambda: None,
     ) -> None:
-        """Add the hold, then run ``record``, both under the holds lock so no unhold slips between."""
-        with self._holds_lock():
+        """Add the hold, then run ``record``, both under the lock so no unhold or remove slips between.
+
+        Refuses when the profile is gone or no longer points at ``location``, the bucket the
+        caller verified its copy in.
+        """
+        with self.locked():
+            current = self.get(profile)
+            if current is None or current.location != location:
+                raise ByoProfileError(
+                    f"The storage profile {profile} changed while its copy was being checked.",
+                    code="storage_profile_changed",
+                )
             self._change_holds(profile, lambda paths: (*paths, project_path))
             record()
 
@@ -202,22 +262,39 @@ class ByoProfileStore:
     ) -> bool:
         """Drop the hold unless ``unless()`` says the project still needs it.
 
-        ``unless`` runs under the holds lock, so it reads the project's state at the moment of
-        the decision. Returns whether the hold was dropped.
+        ``unless`` runs under the lock, so it reads the project's state at the moment of the
+        decision. Returns whether the hold was dropped.
         """
-        with self._holds_lock():
+        with self.locked():
             if unless():
                 return False
             self._change_holds(profile, lambda paths: tuple(p for p in paths if p != project_path))
             return True
 
-    def _holds_lock(self) -> AbstractContextManager[object]:
+    def rebase_holds(self, old_dir: Path, new_dir: Path) -> None:
+        """Point the holds of projects under ``old_dir`` at ``new_dir``, after a folder move."""
+
+        def moved(path: str) -> str:
+            held = Path(path)
+            if not held.is_relative_to(old_dir):
+                return path
+            return str(new_dir / held.relative_to(old_dir))
+
+        if not self._holds.is_file():
+            return
+        with self.locked():
+            for profile in self._read(self._holds):
+                if any(moved(path) != path for path in self.holds(profile)):
+                    self._change_holds(profile, lambda paths: tuple(map(moved, paths)))
+
+    def locked(self) -> AbstractContextManager[object]:
+        """The one lock for profiles, secrets and holds. Re-entrant per thread."""
         return hold_shared_file_lock(self._holds.with_name(HOLDS_FILENAME + ".lock"), timeout=10)
 
     def _change_holds(
         self, profile: str, change: Callable[[tuple[str, ...]], tuple[str, ...]]
     ) -> None:
-        with self._holds_lock():
+        with self.locked():
             rows = dict(self._read(self._holds))
             paths = sorted(set(change(self.holds(profile))))
             if paths:
@@ -247,6 +324,7 @@ class ByoProfileStore:
 __all__ = [
     "PROFILES_FILENAME",
     "SECRETS_FILENAME",
+    "BucketLocation",
     "ByoCredentials",
     "ByoProfile",
     "ByoProfileError",

@@ -1399,6 +1399,10 @@
       "reason": "Empty lock file held by a restore of freed originals, never read"
     },
     {
+      "literal": "storage-sync.lock",
+      "reason": "Empty lock file held by a copy of originals to the bucket, never read"
+    },
+    {
       "literal": "graph.json",
       "reason": "FFmpeg filter-graph scratch passed to a render subprocess, never kept"
     },

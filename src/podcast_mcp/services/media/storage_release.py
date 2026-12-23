@@ -41,12 +41,14 @@ from podcast_mcp.services.media.storage_sync import (
     SyncStore,
     byo_target,
     ledger_path,
+    location_of,
     read_ledger,
     sha256_of,
 )
 from podcast_mcp.util.datetime_utils import now_iso
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.object_store import ObjectStoreClient
+from podcast_mcp.util.project_state import RenderBusyError, render_lock
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 log = logging.getLogger(__name__)
@@ -82,6 +84,7 @@ UNLINK_FAILED = "storage_release_unlink_failed"
 UNKNOWN_SOURCE = "storage_release_unknown_source"
 VIDEO_SKIPPED = "storage_release_video_not_synced"
 RESTORING = "storage_release_restoring"
+RENDER_BUSY = "storage_release_render_busy"
 ON_DEMAND = (
     "storage_release_on_demand: a freed original is fetched back from your bucket when you play, "
     "export or render, so your bucket must be reachable then. podcast storage restore-local "
@@ -176,7 +179,7 @@ class _Seen:
 _Looked = _Seen | Literal["absent", "changed"]
 
 
-def _linked_in_place(root: Path, relative: str, resolved: Path) -> bool:
+def linked_in_place(root: Path, relative: str, resolved: Path) -> bool:
     current = root
     for part in Path(relative).parts:
         current = current / part
@@ -225,6 +228,7 @@ class _Run:
         self._client: SyncStore | None = None
         self.entries, self.warnings = read_ledger(ledger_path(self.project))
         self.items: list[ReleaseItem] = []
+        self.render_started = False
 
     def client(self) -> SyncStore:
         if self._client is None:
@@ -252,8 +256,10 @@ class _Run:
             local = resolve_under_workspace(self.project, path)
         except ValueError:
             return self.add(path, "failed", error=OUTSIDE_WORKSPACE)
-        if _linked_in_place(self.project.workspace_path(), path, local):
+        if linked_in_place(self.project.workspace_path(), path, local):
             return self.add(path, "skipped_reference", error=LINKED)
+        if self.render_started and os.path.lexists(local):
+            return self.add(path, "failed", error=RENDER_BUSY)
         looked = _look(local)
         if looked == "absent":
             if remote is not None and remote.released:
@@ -302,6 +308,17 @@ class _Run:
     def free(
         self, local: Path, path: str, key: str, seen: _Seen, remote: RemoteCopy | None
     ) -> None:
+        """Record and delete one verified file while no render can open it."""
+        try:
+            with render_lock(self.project, timeout=0):
+                self._record_and_delete(local, path, key, seen, remote)
+        except RenderBusyError:
+            self.render_started = True
+            self.add(path, "failed", key, error=RENDER_BUSY)
+
+    def _record_and_delete(
+        self, local: Path, path: str, key: str, seen: _Seen, remote: RemoteCopy | None
+    ) -> None:
         if remote is None or not remote.released:
             copy = RemoteCopy(
                 profile=self.profile,
@@ -312,7 +329,7 @@ class _Run:
                 released=True,
             )
             try:
-                record_release(self.ws, path, copy, self.profiles)
+                record_release(self.ws, path, copy, self.profiles, location_of(self._config))
             except Exception as exc:
                 log.warning("storage release record failed: %s", type(exc).__name__)
                 return self.add(path, "failed", key, error=RECORD_FAILED)
@@ -366,7 +383,9 @@ def release_local(
 
     Refuses with ``storage_sync_local`` unless the project is Hybrid or Vault on a bring-your-own
     bucket that this computer can use, and with ``storage_release_unknown_source`` for a ``sources``
-    path the project does not have. Each source is checked on its own and a skipped one carries a
+    path the project does not have. A file is recorded and deleted only while no render of the
+    project runs; once one does, the files left on disk are kept with ``storage_release_render_busy``.
+    Each source is checked on its own and a skipped one carries a
     coded reason; the rest continue.
     """
     store = profiles or ByoProfileStore()
@@ -402,5 +421,6 @@ __all__ = [
     "ReleaseResultWire",
     "ReleaseStatus",
     "StorageReleaseError",
+    "linked_in_place",
     "release_local",
 ]

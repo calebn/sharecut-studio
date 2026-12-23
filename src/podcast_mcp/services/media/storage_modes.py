@@ -281,16 +281,17 @@ def remove_profile(name: str, *, profiles: ByoProfileStore | None = None) -> boo
             blocking.append(reason)
         return reason is not None
 
-    for path in store.holds(name):
-        store.unhold(name, path, unless=partial(blocked, path))
-    if blocking:
-        raise _refusal(
-            "storage_released_sources",
-            f"Originals of {', '.join(blocking)} were freed from this computer and live only in "
-            f"the bucket of profile {name}. Bring them back first: podcast storage restore-local, "
-            "then remove the profile.",
-        )
-    return store.remove(name)
+    with store.locked():
+        for path in store.holds(name):
+            store.unhold(name, path, unless=partial(blocked, path))
+        if not blocking:
+            return store.remove(name)
+    raise _refusal(
+        "storage_released_sources",
+        f"Originals of {', '.join(blocking)} were freed from this computer and live only in "
+        f"the bucket of profile {name}. Bring them back first: podcast storage restore-local, "
+        "then remove the profile.",
+    )
 
 
 def _block(storage: ProjectStorage | None) -> Mapping[str, Any] | None:
