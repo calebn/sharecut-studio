@@ -5,14 +5,20 @@ from __future__ import annotations
 import itertools
 import json
 import math
+import os
 import random
+import sys
+import threading
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
+from types import CodeType, SimpleNamespace
+from typing import TypeVar
 
 import pytest
 from typer.testing import CliRunner
 
+import podcast_mcp
 from podcast_mcp.cli.main import app
 from podcast_mcp.edits.envelopes import validate_envelope_point_times
 from podcast_mcp.engines.ducking import (
@@ -58,6 +64,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 from test_segments_insert import _insert, _save
 from test_segments_insert import project as seeded_episode  # noqa: F401
 
+T = TypeVar("T")
 runner = CliRunner()
 DEPTH = -18.0
 GAIN = math.pow(10.0, DEPTH / 20.0)
@@ -86,6 +93,30 @@ def poly_at(poly: list[tuple[float, float]], time: float) -> float:
 
 def plan(spans, current=(), duration=60.0, max_points=ENVELOPE_POINTS_MAX, **overrides):
     return plan_envelope(spans, list(current), params(**overrides), duration, max_points)
+
+
+def counting_loops(run: Callable[[], T]) -> tuple[T, int]:
+    package = os.path.dirname(podcast_mcp.__file__)
+    thread = threading.get_ident()
+    loops = 0
+
+    def jumped(code: CodeType, offset: int, destination: int) -> None:
+        nonlocal loops
+        if destination < offset and threading.get_ident() == thread:
+            loops += code.co_filename.startswith(package)
+
+    monitoring = sys.monitoring
+    tool = 4
+    monitoring.use_tool_id(tool, "count-loops")
+    try:
+        monitoring.register_callback(tool, monitoring.events.JUMP, jumped)
+        monitoring.set_events(tool, monitoring.events.JUMP)
+        result = run()
+    finally:
+        monitoring.set_events(tool, 0)
+        monitoring.register_callback(tool, monitoring.events.JUMP, None)
+        monitoring.free_tool_id(tool)
+    return result, loops
 
 
 class TestSpeechRegions:
@@ -347,16 +378,13 @@ class TestBudget:
         assert "51.2 s" in str(raised.value)
         assert "38.4" not in str(raised.value)
 
-    def test_planning_many_regions_with_a_dense_base_is_fast(self) -> None:
-        import time as clock
-
+    @pytest.mark.skipif(sys.version_info < (3, 12), reason="sys.monitoring needs Python 3.12")
+    def test_planning_many_regions_with_a_dense_base_does_not_rescan(self) -> None:
         spans = [(i * 4.0, i * 4.0 + 1.5) for i in range(2500)]
         base = [EnvPoint(f"b{i}", i * 33.0, 0.4 + (i % 5) * 0.1) for i in range(300)]
-        # This thread's own processor time: a busy runner once stood still for 2 s in here.
-        started = clock.thread_time()
-        result = plan(spans, base, duration=10000.0)
-        assert clock.thread_time() - started < 2.0
+        result, loops = counting_loops(lambda: plan(spans, base, duration=10000.0))
         assert result.generated > 0
+        assert len(spans) <= loops <= 150 * (len(spans) + len(base))
 
 
 def random_case(seed: int):
