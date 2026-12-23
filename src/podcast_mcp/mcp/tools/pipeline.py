@@ -28,7 +28,7 @@ from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.project_state import current_cancel_check
 
 if TYPE_CHECKING:
-    from podcast_mcp.services.jobs.job import StepTiming
+    from podcast_mcp.services.jobs import StepTiming
 
 
 def _run_message(
