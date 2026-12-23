@@ -39,6 +39,15 @@ describe("while a short screen's lanes take the Script's room", () => {
     });
   });
 
+  it("the Script toggle closes Script focus after the lanes give the room back", async () => {
+    useDawStore.setState({ scriptFocus: true, scriptYields: false });
+    await run("view.toggleScript");
+    expect(useDawStore.getState()).toMatchObject({
+      scriptFocus: false,
+      scriptCollapsed: false,
+    });
+  });
+
   it("Find opens in Script focus, even when it was already on", async () => {
     setChrome({ transcriptFindReplaceOpen: true });
     await run("transcript.findReplace");

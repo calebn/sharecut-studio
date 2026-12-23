@@ -4,6 +4,7 @@ import { createRelocatedE2eProject } from "./liveProject";
 import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
 import { goToStage, openPanel, openProject } from "./stageNav";
+import { selectWord } from "./transcriptEdit";
 
 test.use({ hasTouch: true, isMobile: true, reducedMotion: "reduce" });
 
@@ -181,6 +182,47 @@ test("at 852x269 T and the Tools toggle open Script focus", async ({
     await toggle.click();
     await expect(focusedWorkspace(page)).toBeVisible();
     await expect(page.locator(".edit-script-body")).toBeVisible();
+    expect(await storedCollapsed(page)).toBe(before);
+  });
+});
+
+for (const via of ["F2", "the Fix text button"] as const) {
+  test(`${via} opens the field in Script focus when the lanes shrink`, async ({
+    page,
+  }) => {
+    await openShort(page, { width: 844, height: 390 }, async () => {
+      const word = page.locator(".edit-script-body .sys-script-word").first();
+      await selectWord(page, word);
+      const fix = page.getByRole("button", { name: /^Fix text/ });
+      await expect(fix).toBeVisible();
+      await page.setViewportSize({ width: 844, height: 269 });
+      await expectShrunk(page);
+      if (via === "F2") await page.keyboard.press("F2");
+      else await fix.tap();
+      await expect(focusedWorkspace(page)).toBeVisible();
+      await expect(
+        page.getByRole("textbox", { name: "Fix text" }),
+      ).toBeFocused();
+    });
+  });
+}
+
+test("T closes a Script focus once the screen has grown, storing nothing", async ({
+  page,
+}) => {
+  await openShort(page, { width: 852, height: 269 }, async () => {
+    await expectShrunk(page);
+    const before = await storedCollapsed(page);
+    await page.keyboard.press("t");
+    await expect(focusedWorkspace(page)).toBeVisible();
+    await page.setViewportSize({ width: 852, height: 700 });
+    await expect(page.locator("html")).not.toHaveAttribute(
+      "data-frame-short",
+      "",
+    );
+    await page.keyboard.press("t");
+    await expect(focusedWorkspace(page)).toHaveCount(0);
+    await expect(script(page)).toBeVisible();
     expect(await storedCollapsed(page)).toBe(before);
   });
 });

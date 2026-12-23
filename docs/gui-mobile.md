@@ -153,10 +153,12 @@ held sideways) compact the editor:
   room (`shrunkShortLane`, `timeline/shortLaneFit.ts`). Where the Script sits
   under the lanes (a folded stacked frame), "fit" means the whole stage body, and
   while the lanes are shrunk the Script pane is not drawn: **Script focus**
-  opens it, and **T**, the Tools sheet's Script toggle, **Find** and Review's
-  **Open in Edit** on a word do the same. Nothing else opens it: a resize,
-  rotation or return to Edit never does, even with Find left open. A focused
-  text field in the Script keeps the pane until it loses focus.
+  opens it, and **T**, the Tools sheet's Script toggle, **Find**, **Fix text**
+  (F2 or the verb) and Review's **Open in Edit** on a word do the same. Nothing
+  else opens it: a resize, rotation or return to Edit never does, even with Find
+  left open. A focused text field in the Script keeps the pane until it loses
+  focus. In Script focus, **T** and the Script toggle command close it and store
+  nothing.
   Otherwise nothing changes. With large text the lane is 3.25rem
   (`shortTouchFloorPx`), so the 2.75rem identity chip and its meter stay whole
   (104px at a 32px root). On the phone, track headers switch to the 56px avatar-only form;

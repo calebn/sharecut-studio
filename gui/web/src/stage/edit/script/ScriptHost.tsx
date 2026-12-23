@@ -128,7 +128,7 @@ export function ScriptHost({
     if (!pendingScriptShow || stage !== "edit" || !ready) return;
     const store = useDawStore.getState();
     store.setPendingScriptShow(false);
-    if (store.scriptYields) store.setScriptFocus(true);
+    store.showScript();
   }, [pendingScriptShow, ready, stage]);
   useEffect(() => {
     const request = pendingEditWordReveal;

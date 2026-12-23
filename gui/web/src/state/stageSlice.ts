@@ -154,6 +154,11 @@ export interface StageSliceState {
   openInvite: (at?: InviteGroup) => void;
   setScriptCollapsed: (on: boolean) => void;
   setScriptFocus: (on: boolean) => void;
+  /**
+   * For whatever needs the Script on screen: one with no room
+   * ({@link scriptYields}) opens in Script focus. True when this opened it.
+   */
+  showScript: () => boolean;
   setScriptYields: (on: boolean) => void;
   setPendingScriptShow: (on: boolean) => void;
   setScriptHeaderClear: (shown: boolean) => void;
@@ -439,6 +444,12 @@ export const createStageSlice: StateCreator<
       if (get().scriptYields !== scriptYields) set({ scriptYields });
     },
     setPendingScriptShow: (pendingScriptShow) => set({ pendingScriptShow }),
+    showScript: () => {
+      const { scriptYields, scriptFocus, setScriptFocus } = get();
+      if (!scriptYields || scriptFocus) return false;
+      setScriptFocus(true);
+      return true;
+    },
     setScriptFocus: (scriptFocus) => {
       set({ scriptFocus });
       writeScriptFocus(scriptFocus);
