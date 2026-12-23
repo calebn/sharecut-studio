@@ -616,6 +616,14 @@ def test_a_restarted_monitor_on_the_same_socket_gets_a_new_session():
         room.handle(
             "p_ava", "guest", {"op": "answer", "answer": "v=0", "peer": "pc1"}, connection_id="c1"
         )
+    # A restart that only looks (nothing to send yet) still lets go of the old session.
+    room.handle("p_ava", "guest", {"op": "list", "peer": "pc3"}, connection_id="c1")
+    assert _closes(sfu, ("close", ("sess2", ["0"])))
+    assert room.published() == {}
+    # Another socket that only looks takes nothing over.
+    room.handle("p_ava", "guest", {**pub, "peer": "pc4"}, connection_id="c1")
+    room.handle("p_ava", "guest", {"op": "list", "peer": "pcx"}, connection_id="c9")
+    assert room.published() == {"p_ava": ["mic"]}
 
 
 def test_publishing_is_capped_and_a_moved_track_closes_its_old_one():

@@ -259,16 +259,19 @@ class LiveRoom:
         """Run one ``Live`` command. ``roster`` holds who is in the room and not removed;
         ``epoch`` is this person's count when the room checked them."""
         request = _parse(payload)
+        socket = connection_id or ""
         if request.peer is not None:
-            connection_id = f"{connection_id or ''}/{request.peer}"
+            connection_id = f"{socket}/{request.peer}"
         with self._lock:
             if epoch is not None and self._epochs.get(participant_id, 0) != epoch:
                 raise RecordStateError("participant removed")
             held = self._people.get(participant_id)
         if held is not None and held.connection_id != connection_id:
             # The newest browser connection to publish or pull takes over (a reload, a
-            # reconnect, another host tab); an older one can no longer change anything.
-            if isinstance(request, _Publish | _Pull):
+            # reconnect, another host tab); an older one can no longer change anything. A
+            # restart on the same socket also takes over with the list it starts with.
+            restarted = (held.connection_id or "").rpartition("/")[0] == socket
+            if isinstance(request, _Publish | _Pull) or (restarted and isinstance(request, _List)):
                 self.drop(participant_id)
             elif not isinstance(request, _List):
                 raise RecordStateError("stale_connection")

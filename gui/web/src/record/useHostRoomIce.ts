@@ -36,40 +36,38 @@ export function useHostRoomIce(
 ): HostRoomIce {
   const key = sessionId && projectPath ? `${projectPath}\0${sessionId}` : null;
   const [ice, setIce] = useState<HostIce | null>(null);
-  const [failures, setFailures] = useState<{ key: string; n: number } | null>(
-    null,
-  );
-  const failed = failures?.key === key ? failures.n : 0;
   useEffect(() => {
     if (!key || !projectPath) {
       return;
     }
-    const controller = new AbortController();
+    let controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    void loadHostIceServers(projectPath, controller.signal)
-      .then((bundle) => {
-        if (controller.signal.aborted) {
-          return;
-        }
-        setIce({
-          key,
-          iceServers: bundle.iceServers,
-          expiresAtMs: bundle.expiresAtMs,
-          liveMedia: bundle.liveMedia,
-        });
-        if (!bundle.ok && failed < HOST_ICE_RETRIES) {
-          timer = setTimeout(
-            () => setFailures({ key, n: failed + 1 }),
-            HOST_ICE_RETRY_MS,
-          );
-        }
-      })
-      .catch(() => undefined);
+    const ask = (failed: number) => {
+      controller = new AbortController();
+      const { signal } = controller;
+      void loadHostIceServers(projectPath, signal)
+        .then((bundle) => {
+          if (signal.aborted) {
+            return;
+          }
+          setIce({
+            key,
+            iceServers: bundle.iceServers,
+            expiresAtMs: bundle.expiresAtMs,
+            liveMedia: bundle.liveMedia,
+          });
+          if (!bundle.ok && failed < HOST_ICE_RETRIES) {
+            timer = setTimeout(() => ask(failed + 1), HOST_ICE_RETRY_MS);
+          }
+        })
+        .catch(() => undefined);
+    };
+    ask(0);
     return () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [key, projectPath, failed]);
+  }, [key, projectPath]);
   const active = ice?.key === key ? ice : null;
   const refresh = useCallback(async () => {
     const bundle = await loadHostIceServers(projectPath);
