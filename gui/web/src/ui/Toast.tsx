@@ -15,6 +15,7 @@ import { pointerKindFromPointerType } from "../hooks/usePointerType";
 import { Button } from "./Button";
 import { isUnavailable } from "./disabledReason";
 import { isValidFocusTarget } from "./focusTarget";
+import { useScrolls } from "./useScrolls";
 
 /** How long a toast stays up while not hovered or focused. */
 export const TOAST_MS = 6000;
@@ -158,6 +159,8 @@ function ToastCard({
   const messageId = useId();
   const noteId = useId();
   const cardRef = useRef<HTMLDivElement>(null);
+  const messageRef = useRef<HTMLSpanElement>(null);
+  const messageScrolls = useScrolls(messageRef, !progress);
   // True once focus enters the card; stays true if focus falls to <body>
   // (relatedTarget null), e.g. when the browser blurs the focused Undo button
   // because it just became `disabled` (focus fixup). Cleared only when focus
@@ -315,7 +318,15 @@ function ToastCard({
           <span className="ui-toast-progress-detail">{progress.detail}</span>
         </span>
       ) : (
-        <span id={messageId} className="ui-toast-message">
+        // A keyboard stop only while the message scrolls (large text).
+        <span
+          ref={messageRef}
+          id={messageId}
+          className="ui-toast-message"
+          {...(messageScrolls
+            ? { tabIndex: 0, role: "group", "aria-labelledby": messageId }
+            : {})}
+        >
           {toast.message}
         </span>
       )}
