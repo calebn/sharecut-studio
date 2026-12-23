@@ -15,8 +15,8 @@ from __future__ import annotations
 import logging
 import os
 import stat
-from collections.abc import Collection, Mapping, Sequence
-from contextlib import nullcontext
+from collections.abc import Collection, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, get_args
@@ -44,11 +44,12 @@ from podcast_mcp.services.media.storage_sync import (
     location_of,
     read_ledger,
     sha256_of,
+    sole_sync,
 )
 from podcast_mcp.util.datetime_utils import now_iso
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.object_store import ObjectStoreClient
-from podcast_mcp.util.project_state import RenderBusyError, render_lock
+from podcast_mcp.util.project_state import render_lock
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 log = logging.getLogger(__name__)
@@ -308,11 +309,11 @@ class _Run:
     def free(
         self, local: Path, path: str, key: str, seen: _Seen, remote: RemoteCopy | None
     ) -> None:
-        """Record and delete one verified file while no render can open it."""
+        """Record and delete one verified file while this run holds the render lock."""
         try:
             with render_lock(self.project, timeout=0):
                 self._record_and_delete(local, path, key, seen, remote)
-        except RenderBusyError:
+        except Timeout:  # a render, or a project move that has the workspace
             self.render_started = True
             self.add(path, "failed", key, error=RENDER_BUSY)
 
@@ -370,6 +371,24 @@ def _groups(project: EpisodeProject) -> Mapping[str, list[SourceRecording]]:
     return grouped
 
 
+@contextmanager
+def _no_restore(project: EpisodeProject) -> Iterator[None]:
+    """Hold the restore lock. Only taking it can refuse the run, so no freed file goes unreported."""
+    lock: AbstractContextManager[object] = restore_lock(project, timeout=0)
+    try:
+        lock.__enter__()
+    except Timeout as exc:
+        raise StorageReleaseError(
+            "A restore of this project's originals is running, so nothing was freed. "
+            "Run this again when it finishes.",
+            code=RESTORING,
+        ) from exc
+    try:
+        yield
+    finally:
+        lock.__exit__(None, None, None)
+
+
 def release_local(
     project_path: str,
     *,
@@ -383,10 +402,12 @@ def release_local(
 
     Refuses with ``storage_sync_local`` unless the project is Hybrid or Vault on a bring-your-own
     bucket that this computer can use, and with ``storage_release_unknown_source`` for a ``sources``
-    path the project does not have. A file is recorded and deleted only while no render of the
-    project runs; once one does, the files left on disk are kept with ``storage_release_render_busy``.
-    Each source is checked on its own and a skipped one carries a
-    coded reason; the rest continue.
+    path the project does not have. With ``apply`` it is refused while a sync
+    (``storage_sync_running``) or a restore (``storage_release_restoring``) of the project runs.
+    A file is recorded and deleted only while this run holds the render lock, which stem, mix and
+    master renders take (previews, bounce and video export do not). Once one holds it, or the
+    project is being moved, the files left on disk are kept with ``storage_release_render_busy``.
+    Each source is checked on its own and a skipped one carries a coded reason; the rest continue.
     """
     store = profiles or ByoProfileStore()
     ws = ProjectWorkspace.open(project_path, adopt=apply)
@@ -399,16 +420,14 @@ def release_local(
             f"The project has no source at {', '.join(unknown)}.", code=UNKNOWN_SOURCE
         )
     run = _Run(ws, name, client_factory or ObjectStoreClient, config, apply, store)
-    try:
-        with restore_lock(ws.project, timeout=0) if apply else nullcontext():
-            for path in wanted:
-                run.visit(path, grouped[path])
-    except Timeout as exc:
-        raise StorageReleaseError(
-            "A restore of this project's originals is running, so nothing was freed. "
-            "Run this again when it finishes.",
-            code=RESTORING,
-        ) from exc
+    with (
+        sole_sync(ws.project) if apply else nullcontext(),
+        _no_restore(ws.project) if apply else nullcontext(),
+    ):
+        if apply:  # read the ledger only once no sync can be changing it
+            run.entries, run.warnings = read_ledger(ledger_path(ws.project))
+        for path in wanted:
+            run.visit(path, grouped[path])
     warnings = list(run.warnings)
     if any(i["status"] in ("would_release", "released", "already_released") for i in run.items):
         warnings.append(ON_DEMAND)
