@@ -1,0 +1,135 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  isLiveTracks,
+  LIVE_CLOSED_CODE,
+  LIVE_TIMEOUT_CODE,
+  LiveChannel,
+  LiveRequestError,
+} from "./liveChannel";
+
+function channel(timeoutMs = 1000) {
+  const sent: Array<Record<string, unknown>> = [];
+  let n = 0;
+  const ch = new LiveChannel({
+    send: (payload) => sent.push(payload),
+    timeoutMs,
+    nextId: () => `r${++n}`,
+  });
+  return { ch, sent };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("LiveChannel", () => {
+  it("matches each reply to its request, in any order", async () => {
+    const { ch, sent } = channel();
+    const first = ch.request("list");
+    const second = ch.request("pull", { tracks: [] });
+    expect(sent).toEqual([
+      { op: "list", request_id: "r1" },
+      { op: "pull", tracks: [], request_id: "r2" },
+    ]);
+    expect(
+      ch.handleFrame({
+        type: "Echo",
+        command_type: "Live",
+        op: "pull",
+        request_id: "r2",
+        sdp_type: "offer",
+        sdp: "v=0",
+      }),
+    ).toBe(true);
+    expect(
+      ch.handleFrame({
+        type: "Echo",
+        command_type: "Live",
+        op: "list",
+        request_id: "r1",
+        published: { p_ava: ["mic"] },
+      }),
+    ).toBe(true);
+    await expect(second).resolves.toMatchObject({ sdp: "v=0" });
+    await expect(first).resolves.toMatchObject({
+      published: { p_ava: ["mic"] },
+    });
+    expect(ch.waiting).toBe(0);
+  });
+
+  it("rejects a refused request with its code and the guest's words", async () => {
+    const { ch } = channel();
+    const req = ch.request("pull", { tracks: [] });
+    ch.handleFrame({
+      type: "Echo",
+      command_type: "Live",
+      request_id: "r1",
+      error: { code: "live_track_gone", detail: "That track has stopped." },
+    });
+    const err = await req.catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LiveRequestError);
+    expect((err as LiveRequestError).code).toBe("live_track_gone");
+    expect((err as LiveRequestError).message).toBe("That track has stopped.");
+  });
+
+  it("ignores frames that answer nothing it sent", () => {
+    const { ch } = channel();
+    void ch.request("list");
+    expect(ch.handleFrame({ type: "Echo", command_type: "Signal" })).toBe(
+      false,
+    );
+    expect(
+      ch.handleFrame({ type: "Echo", command_type: "Live", request_id: "zz" }),
+    ).toBe(false);
+    expect(ch.handleFrame({ type: "Echo", command_type: "Live" })).toBe(false);
+    expect(ch.handleFrame(null)).toBe(false);
+    expect(ch.waiting).toBe(1);
+  });
+
+  it("gives up when the host never answers", async () => {
+    vi.useFakeTimers();
+    const { ch } = channel(500);
+    const req = ch.request("list");
+    const caught = req.catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(((await caught) as LiveRequestError).code).toBe(LIVE_TIMEOUT_CODE);
+    expect(ch.waiting).toBe(0);
+  });
+
+  it("settles everything waiting when it closes, and refuses new requests", async () => {
+    const { ch } = channel();
+    const req = ch.request("list").catch((e: unknown) => e);
+    ch.dispose();
+    expect(((await req) as LiveRequestError).code).toBe(LIVE_CLOSED_CODE);
+    const after = await ch.request("list").catch((e: unknown) => e);
+    expect((after as LiveRequestError).code).toBe(LIVE_CLOSED_CODE);
+  });
+
+  it("a send that throws rejects the request at once", async () => {
+    const ch = new LiveChannel({
+      send: () => {
+        throw new Error("socket closed");
+      },
+    });
+    const err = await ch.request("list").catch((e: unknown) => e);
+    expect((err as LiveRequestError).code).toBe(LIVE_CLOSED_CODE);
+    expect(ch.waiting).toBe(0);
+  });
+});
+
+describe("isLiveTracks", () => {
+  it("takes only well-formed events", () => {
+    expect(
+      isLiveTracks({
+        type: "LiveTracks",
+        participant_id: "p_a",
+        tracks: ["mic"],
+      }),
+    ).toBe(true);
+    expect(
+      isLiveTracks({ type: "LiveTracks", participant_id: "p_a", tracks: [1] }),
+    ).toBe(false);
+    expect(isLiveTracks({ type: "LiveTracks", tracks: [] })).toBe(false);
+    expect(isLiveTracks("LiveTracks")).toBe(false);
+  });
+});

@@ -1,0 +1,175 @@
+/**
+ * The browser's side of the room's media server requests (#6557).
+ *
+ * With a media server, every live track goes through it and the host makes
+ * each call for this browser: a `Live` command on the record socket, answered
+ * by an `Echo` whose `command_type` is `Live`. Each request carries a
+ * `request_id` the host echoes back, so several can be in flight. A refusal
+ * comes back as the request's own reply with an `error`, never as a stray
+ * frame. `LiveTracks` events say when someone's published tracks change.
+ */
+
+export type LiveOp = "publish" | "pull" | "answer" | "layer" | "close" | "list";
+
+export type LiveTrack = {
+  mid: string;
+  name: string;
+  participant_id?: string;
+};
+
+export type LiveReply = {
+  type: "Echo";
+  command_type: "Live";
+  participant_id?: string;
+  op?: LiveOp;
+  request_id?: string;
+  error?: { code: string; detail: string };
+  sdp_type?: "offer" | "answer";
+  sdp?: string;
+  renegotiate?: boolean;
+  tracks?: LiveTrack[];
+  published?: Record<string, string[]>;
+};
+
+export type LiveTracksEvent = {
+  type: "LiveTracks";
+  plane?: "record";
+  participant_id: string;
+  tracks: string[];
+};
+
+/** A request the host or the media server refused; `code` names why. */
+export class LiveRequestError extends Error {
+  readonly code: string;
+
+  constructor(code: string, detail: string) {
+    super(detail);
+    this.name = "LiveRequestError";
+    this.code = code;
+  }
+}
+
+/** The host never answered (the socket dropped or the reply was lost). */
+export const LIVE_TIMEOUT_CODE = "live_request_timeout";
+/** The channel closed while the request waited. */
+export const LIVE_CLOSED_CODE = "live_channel_closed";
+const DEFAULT_TIMEOUT_MS = 15_000;
+
+export function isLiveReply(msg: unknown): msg is LiveReply {
+  if (!msg || typeof msg !== "object") return false;
+  const row = msg as Record<string, unknown>;
+  return row.type === "Echo" && row.command_type === "Live";
+}
+
+export function isLiveTracks(msg: unknown): msg is LiveTracksEvent {
+  if (!msg || typeof msg !== "object") return false;
+  const row = msg as Record<string, unknown>;
+  return (
+    row.type === "LiveTracks" &&
+    typeof row.participant_id === "string" &&
+    Array.isArray(row.tracks) &&
+    row.tracks.every((name) => typeof name === "string")
+  );
+}
+
+type Pending = {
+  resolve: (reply: LiveReply) => void;
+  reject: (err: LiveRequestError) => void;
+  timer: ReturnType<typeof setTimeout>;
+};
+
+export type LiveChannelOpts = {
+  /** Sends one `Live` command's payload on the record socket. */
+  send: (payload: Record<string, unknown>) => void;
+  timeoutMs?: number;
+  /** Test seam for request ids. */
+  nextId?: () => string;
+};
+
+export class LiveChannel {
+  private readonly send: (payload: Record<string, unknown>) => void;
+  private readonly timeoutMs: number;
+  private readonly nextId: () => string;
+  private readonly pending = new Map<string, Pending>();
+  private counter = 0;
+  private closed = false;
+
+  constructor(opts: LiveChannelOpts) {
+    this.send = opts.send;
+    this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.nextId =
+      opts.nextId ??
+      (() => {
+        this.counter += 1;
+        return `l${this.counter.toString(36)}`;
+      });
+  }
+
+  /** Sends one request and resolves with its reply, or rejects with why not. */
+  request(
+    op: LiveOp,
+    fields: Record<string, unknown> = {},
+  ): Promise<LiveReply> {
+    if (this.closed) {
+      return Promise.reject(
+        new LiveRequestError(LIVE_CLOSED_CODE, "Live media stopped."),
+      );
+    }
+    const requestId = this.nextId();
+    return new Promise<LiveReply>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(requestId);
+        reject(
+          new LiveRequestError(
+            LIVE_TIMEOUT_CODE,
+            "The host didn't answer in time.",
+          ),
+        );
+      }, this.timeoutMs);
+      this.pending.set(requestId, { resolve, reject, timer });
+      try {
+        this.send({ ...fields, op, request_id: requestId });
+      } catch (err) {
+        clearTimeout(timer);
+        this.pending.delete(requestId);
+        reject(
+          new LiveRequestError(
+            LIVE_CLOSED_CODE,
+            err instanceof Error ? err.message : "Live media stopped.",
+          ),
+        );
+      }
+    });
+  }
+
+  /** Settles the request a reply answers; `false` for any other frame. */
+  handleFrame(msg: unknown): boolean {
+    if (!isLiveReply(msg) || typeof msg.request_id !== "string") return false;
+    const waiting = this.pending.get(msg.request_id);
+    if (!waiting) return false;
+    this.pending.delete(msg.request_id);
+    clearTimeout(waiting.timer);
+    if (msg.error) {
+      waiting.reject(new LiveRequestError(msg.error.code, msg.error.detail));
+    } else {
+      waiting.resolve(msg);
+    }
+    return true;
+  }
+
+  get waiting(): number {
+    return this.pending.size;
+  }
+
+  dispose(): void {
+    if (this.closed) return;
+    this.closed = true;
+    for (const [id, waiting] of this.pending) {
+      clearTimeout(waiting.timer);
+      waiting.reject(
+        new LiveRequestError(LIVE_CLOSED_CODE, "Live media stopped."),
+      );
+      this.pending.delete(id);
+    }
+  }
+}

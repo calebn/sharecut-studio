@@ -318,9 +318,49 @@ def test_media_server_failures_pass_through_coded():
 def test_no_media_server_means_live_commands_are_off(monkeypatch):
     monkeypatch.delenv("PODCAST_LIVE_MEDIA_PROVIDER", raising=False)
     live_media.set_live_media_provider_for_tests(None)
-    with pytest.raises(CodedValueError) as off:
-        live_room(HUB, "s1")
-    assert off.value.code == "live_media_off"
+    assert live_room(HUB, "s1") is None
+    reply = live_media.answer(
+        None, "p_ava", "guest", {"op": "list", "request_id": "r1"}, None, None, 0
+    )
+    assert reply["error"]["code"] == "live_media_off"
+    assert reply["request_id"] == "r1" and reply["op"] == "list"
+
+
+def test_refusals_come_back_as_the_commands_own_reply():
+    room = LiveRoom(HUB, FakeSfu())
+    gone = live_media.answer(
+        room,
+        "p_bea",
+        "guest",
+        {"op": "pull", "request_id": "q-7", "tracks": [{"participant_id": "p_x", "name": "mic"}]},
+        None,
+        None,
+        0,
+    )
+    assert gone["error"] == {
+        "code": "live_track_gone",
+        "detail": "That person's live video or audio has stopped. Your recording on this device carries on.",
+    }
+    assert gone["request_id"] == "q-7"
+    bad = live_media.answer(
+        room, "p_bea", "guest", {"op": "dance", "request_id": "x y"}, None, None, 0
+    )
+    assert bad["error"]["code"] == "invalid_record_request"
+    assert "request_id" not in bad and "op" not in bad
+    ok = live_media.answer(
+        room, "p_bea", "guest", {"op": "list", "request_id": "q-8"}, None, None, 0
+    )
+    assert ok["request_id"] == "q-8" and "error" not in ok
+    with pytest.raises(RecordAuthzError):  # a permission refusal still raises
+        live_media.answer(
+            room,
+            "p_pro",
+            "producer",
+            {"op": "publish", "offer": "v=0", "tracks": [{"mid": "0", "name": "mic"}]},
+            None,
+            None,
+            0,
+        )
 
 
 def test_a_new_room_starts_with_no_live_state():
@@ -412,8 +452,8 @@ def test_guests_publish_and_pull_over_the_record_socket(minimal_project, sample_
             assert pulled["tracks"][0]["participant_id"] == pid_a
             assert pulled["sdp_type"] == "offer"
             _live(b, {"op": "pull", "tracks": [{"participant_id": "p_gone", "name": "mic"}]}, 3)
-            err = _until(b, lambda m: m.get("type") == "Error")
-            assert err["error_code"] == "live_track_gone"
+            err = _until(b, lambda m: m.get("command_type") == "Live")
+            assert err["error"]["code"] == "live_track_gone"
     assert sfu.calls[1][1][1] == big_offer
 
 
@@ -424,9 +464,9 @@ def test_live_is_refused_without_a_media_server(minimal_project, sample_wav, tmp
     with client.websocket_connect(f"/api/rec/{token}/ws?name=Ava") as a:
         _join(a, "Ava")
         _live(a, {"op": "list"}, 2)
-        err = _until(a, lambda m: m.get("type") == "Error")
-        assert err["error_code"] == "live_media_off"
-        assert "carries on" in err["detail"]
+        err = _until(a, lambda m: m.get("command_type") == "Live")
+        assert err["error"]["code"] == "live_media_off"
+        assert "carries on" in err["error"]["detail"]
 
 
 def test_live_needs_a_join_first(minimal_project, sample_wav, tmp_workspace):

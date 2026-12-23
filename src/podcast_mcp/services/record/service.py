@@ -708,10 +708,8 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
                 raise RecordAuthzError("monitor capability required")
             roster = {p.participant_id for p in snap.participants if not p.removed}
             room = live_media.live_room(self._hub_key, self.session_id)
-            epoch = room.epoch(participant_id)  # a removal from here on refuses the call
-        return room.handle(
-            participant_id, role, payload, connection_id=connection_id, roster=roster, epoch=epoch
-        )
+            epoch = room.epoch(participant_id) if room else 0  # a later removal refuses it
+        return live_media.answer(room, participant_id, role, payload, connection_id, roster, epoch)
 
     def _leave_now(
         self, participant_id: str, connection_id: str | None, current: RecordSnapshot
