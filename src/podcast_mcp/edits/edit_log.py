@@ -21,6 +21,7 @@ from podcast_mcp.edits.pipeline_restorers import (
     plan_restore_track_levels,
 )
 from podcast_mcp.edits.reinsert import SeamConflict, apply_reinsert, locate_seam
+from podcast_mcp.edits.seam_lanes import SeamLanes
 from podcast_mcp.edits.split_restorer import (
     SplitConflict,
     apply_rejoin_split,
@@ -396,8 +397,9 @@ def _plan_reinsert(
     record: AppliedEditRecord,
     inverse: ReinsertClips,
     _batch: frozenset[str],
+    lanes: SeamLanes | None = None,
 ) -> RestoreConflict | None:
-    return _to_restore_conflict(record, locate_seam(project, record, inverse))
+    return _to_restore_conflict(record, locate_seam(project, record, inverse, lanes))
 
 
 _RESTORERS: dict[str, _Restorer] = {
@@ -458,9 +460,16 @@ _RESTORERS: dict[str, _Restorer] = {
 
 
 def plan_restore(
-    project: EpisodeProject, record: AppliedEditRecord, batch: frozenset[str] = frozenset()
+    project: EpisodeProject,
+    record: AppliedEditRecord,
+    batch: frozenset[str] = frozenset(),
+    *,
+    lanes: SeamLanes | None = None,
 ) -> RestorePlan | RestoreConflict:
-    """Plan restoring ``record`` alongside the other records in ``batch``; never raises."""
+    """Plan restoring ``record`` alongside the other records in ``batch``; never raises.
+
+    Pass one ``lanes`` when planning many records of an unchanging project.
+    """
     inverse = record.inverse
     if inverse is None:
         return RestoreConflict(
@@ -469,14 +478,20 @@ def plan_restore(
             message=LOCAL_RESTORE_MESSAGE,
         )
     restorer = _RESTORERS[inverse.kind]
-    conflict = restorer.plan(project, record, inverse, batch | {record.id})
+    conflict = (
+        _plan_reinsert(project, record, inverse, batch, lanes)
+        if isinstance(inverse, ReinsertClips)
+        else restorer.plan(project, record, inverse, batch | {record.id})
+    )
     if conflict is not None:
         return conflict
     return RestorePlan(record.id, restorer.track_ids(record, inverse))
 
 
-def restore_state(project: EpisodeProject, record: AppliedEditRecord) -> RestoreState:
-    plan = plan_restore(project, record)
+def restore_state(
+    project: EpisodeProject, record: AppliedEditRecord, lanes: SeamLanes | None = None
+) -> RestoreState:
+    plan = plan_restore(project, record, lanes=lanes)
     if isinstance(plan, RestoreConflict):
         return RestoreState(
             state="history_only" if plan.code == LOCAL_RESTORE_REQUIRES_HISTORY else "blocked",
