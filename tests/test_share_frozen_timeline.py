@@ -795,6 +795,18 @@ def test_a_version_without_an_mp3_plays_its_wav(world):
         assert _sha256(res.content) == version.sha256
 
 
+def test_a_review_mp3_outside_the_project_is_refused_not_replaced(world, tmp_path):
+    outside = tmp_path / "outside.mp3"
+    outside.write_bytes(b"not yours")
+    mp3 = version_mp3_path(load_project(world.path), _version_id(world))
+    assert mp3 is not None
+    mp3.unlink()
+    mp3.symlink_to(outside)
+    for kind in ("premix", "review"):
+        res = world.client.get(_api(world, "viewer", f"daw/audio?kind={kind}"))
+        assert res.status_code == 400, res.text
+
+
 def test_unpinned_audio_is_live_and_review_kind_honors_v_version_key(world, tmp_path):
     v1 = load_project(world.path).review.versions[0]
     with write_grant(WriteGrantKind.DISPATCHER):

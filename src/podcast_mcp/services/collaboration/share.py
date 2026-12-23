@@ -2192,11 +2192,7 @@ def share_daw_audio_path(
     track_id: str | None = None,
     requested_version_id: str | None = None,
 ) -> Path:
-    """Resolve guest DAW audio. Whitelists kinds; never rerenders.
-
-    A published version plays as its MP3, about a tenth of the WAV, so a link's sound fits the
-    relay's monthly traffic (#6044) and a slow connection.
-    """
+    """Resolve guest DAW audio. Whitelists kinds; never rerenders."""
     from podcast_mcp.gui.audio import resolve_viewer_audio
 
     kind_norm = (kind or "premix").strip().lower()

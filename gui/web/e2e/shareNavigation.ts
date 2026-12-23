@@ -6,7 +6,7 @@ export const PROXY_MANIFEST_TIMEOUT_MS = 15_000;
 /**
  * Open a guest share and observe setup even when navigation fails. An Editor link
  * plays through the stem proxies, so its manifest must answer 200; a Viewer or
- * Commenter link on a published version plays the review WAV (the bootstrap says
+ * Commenter link on a published version plays the review MP3 (the bootstrap says
  * `frozen_review_view`), so it needs no manifest and the guest frame is the signal.
  */
 export async function openGuestShare(page: Page, token: string): Promise<void> {

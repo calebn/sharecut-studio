@@ -49,7 +49,11 @@ def _object_store_client(
 
 
 def review_guest_audio_path(project: EpisodeProject, version_id: str) -> Path:
-    """Prefer frozen mix.mp3 for guests; fall back to mix.wav."""
+    """Prefer frozen mix.mp3 for guests; fall back to mix.wav.
+
+    The MP3 is about a tenth of the WAV, so a link's sound fits the relay's monthly traffic
+    (#6044) and a slow connection.
+    """
     mp3 = version_mp3_path(project, version_id)
     if mp3 is not None:
         return mp3

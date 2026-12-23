@@ -163,7 +163,7 @@ export function useProxyTransport(): boolean {
   useEffect(() => {
     playheadSecRef.current = playheadSec;
   }, [playheadSec]);
-  // A frozen review plays the published WAV through the audio element (#3605): the live
+  // A frozen review plays the published MP3 through the audio element (#3605): the live
   // stem proxies would play the live edit, and the server refuses their manifest.
   const frozenReview = isFrozenReviewKey(projectPath);
   const shareToken =

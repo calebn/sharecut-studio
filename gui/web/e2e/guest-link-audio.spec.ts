@@ -54,7 +54,7 @@ async function withLinks(
     [],
     async ([host, guest], _links, projectPath) => {
       // Editor links play through the stem proxies; a Viewer or Commenter on a published
-      // version plays the review WAV instead (#3605), which these specs do not cover.
+      // version plays the review MP3 instead (#3605), which these specs do not cover.
       const tokens: string[] = [];
       for (let i = 0; i < count; i += 1)
         tokens.push(await createReviewShare(host!, projectPath, "editor"));
