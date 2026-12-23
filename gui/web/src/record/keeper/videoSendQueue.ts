@@ -78,9 +78,14 @@ export function createVideoSendQueue(deps: {
     put({ ...segmentOf(entry), state: "stopped", code });
   };
 
+  const unsentEntry = (key: string) => {
+    const entry = entries.get(key);
+    return entry?.state === "queued" || entry?.state === "held" ? entry : null;
+  };
+
   const onStep = (job: SegmentUploadJob, step: SegmentStep): void => {
-    const entry = entries.get(job.key);
-    if (entry?.state !== "queued" && entry?.state !== "held") return;
+    const entry = unsentEntry(job.key);
+    if (!entry) return;
     const storedBytes = job.upload.storedBytes();
     if (step === "more") {
       faults.delete(job.key);
@@ -116,8 +121,8 @@ export function createVideoSendQueue(deps: {
         if (isActive()) onStep(stepped, step);
       },
       onSuccess: (key) => {
-        const entry = entries.get(key);
-        if (entry?.state !== "queued" && entry?.state !== "held") return;
+        const entry = unsentEntry(key);
+        if (!entry) return;
         faults.delete(key);
         put({
           ...segmentOf(entry),
@@ -127,8 +132,8 @@ export function createVideoSendQueue(deps: {
         });
       },
       onFailure: (failedJob, error) => {
-        const entry = entries.get(failedJob.key);
-        if (entry?.state !== "queued" && entry?.state !== "held") return;
+        const entry = unsentEntry(failedJob.key);
+        if (!entry) return;
         if (
           failedJob.stopped &&
           error instanceof VideoUploadFaultError &&

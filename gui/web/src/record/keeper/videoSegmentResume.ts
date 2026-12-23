@@ -127,6 +127,13 @@ export async function resumeVideoSegments(
         : null;
       return { video, record: record?.take === take ? record : null };
     };
+    const outcomeRecord = (identity: SegmentIdentity, facts: SegmentFacts) =>
+      createSegmentOutcomeRecord({
+        recorder: () => recorder,
+        openDir,
+        identity,
+        facts,
+      });
     const send = async (
       identity: SegmentIdentity,
       facts: SegmentFacts,
@@ -141,16 +148,7 @@ export async function resumeVideoSegments(
         unreadable();
         return;
       }
-      queue.add(
-        source,
-        createSegmentOutcomeRecord({
-          recorder: () => recorder,
-          openDir,
-          identity,
-          facts,
-        }),
-        signal,
-      );
+      queue.add(source, outcomeRecord(identity, facts), signal);
     };
     const settle = async (record: VideoSegmentRecord | null): Promise<void> => {
       if (!record || record.state === "open") {
@@ -169,12 +167,7 @@ export async function resumeVideoSegments(
           { ...entry, ...facts, state: "sent", landed: false },
           {
             source: null,
-            record: createSegmentOutcomeRecord({
-              recorder: () => recorder,
-              openDir,
-              identity,
-              facts,
-            }),
+            record: outcomeRecord(identity, facts),
             signal,
             inFlightReads: null,
           },
