@@ -142,7 +142,7 @@ class CloudflareSfu:
 
     # --- HTTP -------------------------------------------------------------------------------
 
-    def _call(self, method: str, path: str, payload: Mapping[str, Any] | None) -> dict[str, Any]:
+    def _call(self, method: str, path: str, payload: Mapping[str, Any] | None) -> Mapping[str, Any]:
         url = f"{CLOUDFLARE_SFU_BASE}/apps/{self._app_id}/{path}"
         headers = {"Authorization": f"Bearer {self._secret}"}
         body = None
