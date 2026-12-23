@@ -10,6 +10,7 @@ from podcast_mcp.edits.edit_log import (
     planned_summary,
     restore_state,
 )
+from podcast_mcp.edits.seam_lanes import SeamLanes
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.edit_wire_results import (
     AppliedEditsWithRestore,
@@ -48,6 +49,7 @@ def applied_edits_with_restore(
         timeline_start=timeline_start,
         timeline_end=timeline_end,
     )
+    lanes = SeamLanes(ws.project)
     return {
         "count": len(records),
         "records": [
@@ -55,7 +57,7 @@ def applied_edits_with_restore(
                 AppliedEditWire,
                 {
                     **r.model_dump(exclude={"inverse"}),
-                    "restore": restore_state(ws.project, r).model_dump(),
+                    "restore": restore_state(ws.project, r, lanes).model_dump(),
                 },
             )
             for r in records

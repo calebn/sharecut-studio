@@ -9,7 +9,7 @@ typed conflict, naming the applied edit that removed the audio when one did.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from podcast_mcp.config.defaults import EffectiveConfig
@@ -17,6 +17,7 @@ from podcast_mcp.edits.comment_anchors import sync_comment_anchors
 from podcast_mcp.edits.comment_remap import chapter_fates_for_cut, shift_review_anchors_for_insert
 from podcast_mcp.edits.interval_remap import remap_interval_for_cut
 from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_track_ids
+from podcast_mcp.edits.seam_lanes import SRC_EPS, SeamLanes, SourceSide
 from podcast_mcp.engines.clips_ops import (
     clips_for_track,
     new_clip_id,
@@ -45,7 +46,6 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.tracks import dialogue_track_ids
 
 _TL_EPS = 1e-4
-_SRC_EPS = 1e-6
 _ANCHOR_EPS = 1e-6
 
 
@@ -265,48 +265,6 @@ def pad_record(
     )
 
 
-def _find(
-    clips: Sequence[Clip], edge: SourceEdge, attr: str, *, skip: Collection[str] = ()
-) -> Clip | None:
-    """The clip whose ``attr`` clock is ``edge``; ``skip`` leaves out the cut's own pad fill.
-
-    A room-tone fill shares its source clock with a neighbouring cut's fill, so the pad this
-    cut inserted must not stand in for the clip it sits next to.
-    """
-    return next(
-        (
-            c
-            for c in clips
-            if c.id not in skip
-            and c.source_id == edge.source_id
-            and abs(getattr(c, attr) - edge.sec) <= _SRC_EPS
-        ),
-        None,
-    )
-
-
-def _blockers(
-    log: Sequence[AppliedEditRecord], record_id: str, track_id: str, edge: SourceEdge
-) -> tuple[str, ...]:
-    """Applied edits whose removed material holds ``edge``: restoring them brings the edge back."""
-    found: list[str] = []
-    for other in log:
-        inverse = other.inverse
-        if other.id == record_id or not isinstance(inverse, ReinsertClips):
-            continue
-        if any(
-            seam.track_id == track_id
-            and any(
-                piece.source_id == edge.source_id
-                and piece.source_start - _SRC_EPS <= edge.sec <= piece.source_end + _SRC_EPS
-                for piece in seam.removed
-            )
-            for seam in inverse.tracks
-        ):
-            found.append(other.id)
-    return tuple(found)
-
-
 @dataclass(frozen=True)
 class SeamLocation:
     """Where a cut's seam is now, on the clock before any pad it inserted."""
@@ -324,9 +282,14 @@ def _pad_shifts(pad: ReinsertPad | None) -> tuple[float, float]:
 
 
 def locate_seam(
-    project: EpisodeProject, record: AppliedEditRecord, inverse: ReinsertClips
+    project: EpisodeProject,
+    record: AppliedEditRecord,
+    inverse: ReinsertClips,
+    lanes: SeamLanes | None = None,
 ) -> SeamLocation | SeamConflict:
-    padded = set(dialogue_track_ids(project))
+    """Pass one ``lanes`` when locating many seams of an unchanging project."""
+    lanes = lanes or SeamLanes(project)
+    padded = lanes.dialogue
     pad_ids = set(inverse.pad.clip_ids) if inverse.pad is not None else set()
     times: list[float] = []
     for seam in inverse.tracks:
@@ -338,17 +301,17 @@ def locate_seam(
             )
         # The pad is inserted on dialogue tracks only; an edited track beside them stays put.
         shift_left, shift_right = _pad_shifts(inverse.pad if seam.track_id in padded else None)
-        clips = clips_for_track(project, seam.track_id)
         left = right = None
-        for edge, attr, name in (
-            (seam.pre, "source_end", "left"),
-            (seam.post, "source_start", "right"),
-        ):
+        sides: tuple[tuple[SourceEdge | None, SourceSide], ...] = (
+            (seam.pre, "source_end"),
+            (seam.post, "source_start"),
+        )
+        for edge, side in sides:
             if edge is None:
                 continue
-            clip = _find(clips, edge, attr, skip=pad_ids)
+            clip = lanes.find(seam.track_id, edge, side, skip=pad_ids)
             if clip is None:
-                blockers = _blockers(project.editorial.edit_log, record.id, seam.track_id, edge)
+                blockers = lanes.blockers(record.id, seam.track_id, edge)
                 return SeamConflict(
                     "seam_gone",
                     (
@@ -362,7 +325,7 @@ def locate_seam(
                     seam.track_id,
                     blockers,
                 )
-            if name == "left":
+            if side == "source_end":
                 left = clip
             else:
                 right = clip
@@ -385,14 +348,14 @@ def locate_seam(
             "seam_misaligned", "The tracks no longer meet at one point for this cut."
         )
     ripple = tuple(ripple_track_ids(project, record.track_ids))
-    pad_conflict = _check_pad(project, inverse, times[0], [t for t in ripple if t in padded])
+    pad_conflict = _check_pad(lanes, inverse, times[0], [t for t in ripple if t in padded])
     if pad_conflict is not None:
         return pad_conflict
     return SeamLocation(times[0], ripple)
 
 
 def _check_pad(
-    project: EpisodeProject, inverse: ReinsertClips, seam_time: float, ripple: Sequence[str]
+    lanes: SeamLanes, inverse: ReinsertClips, seam_time: float, ripple: Sequence[str]
 ) -> SeamConflict | None:
     pad = inverse.pad
     if pad is None:
@@ -401,7 +364,7 @@ def _check_pad(
     end = start + pad.sec
     found: set[str] = set()
     for tid in ripple:
-        for clip in clips_for_track(project, tid):
+        for clip in lanes.overlapping(tid, start, end):
             overlap = min(clip.timeline_end, end) - max(clip.timeline_start, start)
             if overlap <= _TL_EPS:
                 continue
@@ -476,7 +439,7 @@ def _restore_fades(
             c
             for c in clips_for_track(project, edge.track_id)
             if c.source_id == edge.source_id
-            and abs((c.source_end if out else c.source_start) - edge.source_sec) <= _SRC_EPS
+            and abs((c.source_end if out else c.source_start) - edge.source_sec) <= SRC_EPS
         ]
         clip = min(
             candidates,
@@ -671,7 +634,8 @@ def _approx_seam_time(
     *,
     visited: frozenset[str] = frozenset(),
 ) -> float | None:
-    loc = locate_seam(project, record, inverse)
+    lanes = SeamLanes(project)
+    loc = locate_seam(project, record, inverse, lanes)
     if isinstance(loc, SeamLocation):
         return loc.time
     if record.id in visited:
@@ -683,23 +647,25 @@ def _approx_seam_time(
         if project.track_by_id(seam.track_id) is None:
             continue
         shift_left, shift_right = _pad_shifts(inverse.pad if seam.track_id in padded else None)
-        clips = clips_for_track(project, seam.track_id)
-        if seam.pre is not None and (left := _find(clips, seam.pre, "source_end", skip=pad_ids)):
+        if seam.pre is not None and (
+            left := lanes.find(seam.track_id, seam.pre, "source_end", skip=pad_ids)
+        ):
             return left.timeline_end - shift_left
         if seam.post is not None and (
-            right := _find(clips, seam.post, "source_start", skip=pad_ids)
+            right := lanes.find(seam.track_id, seam.post, "source_start", skip=pad_ids)
         ):
             return right.timeline_start - shift_right
     log = project.editorial.edit_log
     rec_idx = next((i for i, r in enumerate(log) if r.id == record.id), None)
     later_log = log if rec_idx is None else log[rec_idx + 1 :]
+    later_cuts = SeamLanes(project, log=later_log)
     by_id = {r.id: r for r in later_log}
     next_visited = visited | {record.id}
     for seam in seams:
         for edge in (seam.pre, seam.post):
             if edge is None:
                 continue
-            for blocker_id in _blockers(later_log, record.id, seam.track_id, edge):
+            for blocker_id in later_cuts.blockers(record.id, seam.track_id, edge):
                 b_rec = by_id.get(blocker_id)
                 if b_rec is None or not isinstance(b_rec.inverse, ReinsertClips):
                     continue

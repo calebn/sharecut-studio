@@ -1,0 +1,124 @@
+"""Finds the clips beside a cut's seam without rereading every lane for every cut.
+
+Each load of a project checks every past cut for Restore. On a long episode that is
+hundreds of cuts against thousands of clips (#6503), so the lanes are indexed once.
+"""
+
+from __future__ import annotations
+
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
+from collections.abc import Collection, Sequence
+from functools import cached_property
+from typing import Literal
+
+from podcast_mcp.engines.clips_ops import clips_for_track
+from podcast_mcp.models import (
+    AppliedEditRecord,
+    Clip,
+    EpisodeProject,
+    ReinsertClips,
+    SourceEdge,
+)
+from podcast_mcp.util.intervals import HalfOpenIntervalIndex
+from podcast_mcp.util.tracks import dialogue_track_ids
+
+SRC_EPS = 1e-6
+
+SourceSide = Literal["source_start", "source_end"]
+_SourceKey = tuple[str, str | None]
+_Piece = tuple[float, float, int]  # source start and end, place in the edit log
+
+
+class SeamLanes:
+    """``project``'s lanes and removed audio, each read on first use.
+
+    Make a new one after any change to the project's clips, tracks or edit log.
+    """
+
+    def __init__(
+        self, project: EpisodeProject, *, log: Sequence[AppliedEditRecord] | None = None
+    ) -> None:
+        self._project = project
+        self._log = project.editorial.edit_log if log is None else log
+        self._clips: dict[str, list[Clip]] = {}
+        self._spans: dict[str, HalfOpenIntervalIndex] = {}
+        self._edges: dict[tuple[str, SourceSide], dict[str | None, list[tuple[float, int]]]] = {}
+
+    @cached_property
+    def dialogue(self) -> frozenset[str]:
+        return frozenset(dialogue_track_ids(self._project))
+
+    def clips(self, track_id: str) -> list[Clip]:
+        """The track's clips in timeline order."""
+        if track_id not in self._clips:
+            self._clips[track_id] = clips_for_track(self._project, track_id)
+        return self._clips[track_id]
+
+    def overlapping(self, track_id: str, start: float, end: float) -> list[Clip]:
+        """The track's clips that play during ``[start, end)``, in timeline order."""
+        clips = self.clips(track_id)
+        if track_id not in self._spans:
+            self._spans[track_id] = HalfOpenIntervalIndex.build(
+                (c.timeline_start, c.timeline_end) for c in clips
+            )
+        return [clips[i] for i in self._spans[track_id].overlapping_ordinals(start, end)]
+
+    def find(
+        self, track_id: str, edge: SourceEdge, side: SourceSide, *, skip: Collection[str] = ()
+    ) -> Clip | None:
+        """The first clip whose ``side`` clock is ``edge``; ``skip`` leaves out the cut's own pad fill.
+
+        A room-tone fill shares its source clock with a neighbouring cut's fill, so the pad this
+        cut inserted must not stand in for the clip it sits next to.
+        """
+        clips = self.clips(track_id)
+        near = self._edge_index(track_id, side).get(edge.source_id, [])
+        low = bisect_left(near, (edge.sec - 2 * SRC_EPS, -1))
+        high = bisect_right(near, (edge.sec + 2 * SRC_EPS, len(clips)))
+        places = sorted(i for sec, i in near[low:high] if abs(sec - edge.sec) <= SRC_EPS)
+        return next((clips[i] for i in places if clips[i].id not in skip), None)
+
+    def _edge_index(
+        self, track_id: str, side: SourceSide
+    ) -> dict[str | None, list[tuple[float, int]]]:
+        key = (track_id, side)
+        if key not in self._edges:
+            index: defaultdict[str | None, list[tuple[float, int]]] = defaultdict(list)
+            for i, clip in enumerate(self.clips(track_id)):
+                index[clip.source_id].append((getattr(clip, side), i))
+            for rows in index.values():
+                rows.sort()
+            self._edges[key] = dict(index)
+        return self._edges[key]
+
+    def blockers(self, record_id: str, track_id: str, edge: SourceEdge) -> tuple[str, ...]:
+        """Applied edits whose removed material holds ``edge``: restoring them brings the edge back."""
+        spans, pieces = self._removed.get((track_id, edge.source_id), (None, []))
+        if spans is None:
+            return ()
+        near = (pieces[i] for i in spans.overlapping_ordinals(edge.sec, edge.sec + SRC_EPS))
+        held = {place for start, end, place in near if start - SRC_EPS <= edge.sec <= end + SRC_EPS}
+        return tuple(self._log[i].id for i in sorted(held) if self._log[i].id != record_id)
+
+    @cached_property
+    def _removed(self) -> dict[_SourceKey, tuple[HalfOpenIntervalIndex, list[_Piece]]]:
+        """Per track and recording, what each applied cut took out and that cut's place in the log."""
+        pieces: defaultdict[_SourceKey, list[_Piece]] = defaultdict(list)
+        for place, record in enumerate(self._log):
+            if not isinstance(record.inverse, ReinsertClips):
+                continue
+            for seam in record.inverse.tracks:
+                for piece in seam.removed:
+                    pieces[(seam.track_id, piece.source_id)].append(
+                        (piece.source_start, piece.source_end, place)
+                    )
+        return {
+            key: (
+                HalfOpenIntervalIndex.build(
+                    (start - 2 * SRC_EPS, end + 2 * SRC_EPS) for start, end, _ in rows
+                ),
+                rows,
+            )
+            for key, rows in pieces.items()
+        }

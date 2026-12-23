@@ -29,7 +29,8 @@ def track_artifact_hash(
 ) -> str:
     track = project.track_by_id(track_id)
     track_clips = clips_for_track(project, track_id)
-    media = {str(c.source_id): _selected_media_identity(project, track, c) for c in track_clips}
+    one_per_source = {str(c.source_id): c for c in track_clips}
+    media = {sid: _selected_media_identity(project, track, c) for sid, c in one_per_source.items()}
     ignored_lookup = IgnoredWordRegions(project)
     payload: dict[str, Any] = {
         "render_rev": RENDER_SEMANTICS_REV,
