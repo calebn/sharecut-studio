@@ -11,6 +11,9 @@ export type LeaveUnsentDialogProps = {
   leaveLabel?: string;
 };
 
+export const UNSENT_RECORDING_TEXT =
+  "Part of your recording is still on this device. The host doesn’t have it yet.";
+
 /**
  * Confirmation modal shown when a guest tries to leave while verified local
  * segments on this device have not yet been acknowledged by the host.
@@ -21,7 +24,7 @@ export function LeaveUnsentDialog({
   onLeaveLater,
   onSaveLocalCopy,
   downloadBusy = false,
-  text = "Part of your recording is still on this device. The host doesn’t have it yet.",
+  text = UNSENT_RECORDING_TEXT,
   leaveLabel = "Leave and finish later",
 }: LeaveUnsentDialogProps) {
   const descriptionId = useId();
