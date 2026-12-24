@@ -463,6 +463,13 @@ with axe before the collected results are asserted.
 | a short touch lane puts Mute and Solo beside the name | `gui/web/e2e-compat/track-header-names.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | the Inspector Name field wraps and grows to fit a long name, and centres a short one | `gui/web/e2e-compat/track-header-names.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | a cut name's tip opens at 500 ms beside the header, clear of its Mute and Solo, stays open along a one-pixel walk, and Escape closes it | `gui/web/e2e-compat/track-header-names.spec.ts` | Core flow | Pass | Pass | Not run |
+| hover at 500 ms draws the bubble keyboard focus draws, in light | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
+| hover at 500 ms draws the bubble keyboard focus draws, in dark | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
+| a neighbour opens at once, the bubble can be reached and takes no click | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
+| content moving under a still pointer opens nothing and takes an open tip with it | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
+| a drag across a marker opens nothing | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
+| one Escape closes the focus tip and still reaches the dialog | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
+| a tap and a 600 ms hold open nothing | `gui/web/e2e-compat/tooltip.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | 932x430: the edited lane stays beside the card and Time and Remove are in reach | `gui/web/e2e-compat/landscape-envelope-sheet.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | 932x430: Time, Level and Remove are visible with the lane, and with the keyboard up | `gui/web/e2e-compat/landscape-envelope-sheet.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | 932x430: Level and Remove run from inside the sheet | `gui/web/e2e-compat/landscape-envelope-sheet.spec.ts` | CSS / layout | Pass | Pass | Not run |
