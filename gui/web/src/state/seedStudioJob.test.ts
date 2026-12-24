@@ -60,6 +60,15 @@ describe("seedStudioJob", () => {
     },
   );
 
+  it("lets a video job take the footer from a running copy", () => {
+    useDawStore
+      .getState()
+      .setActivityJob(job({ id: "c1", kind: "storage_sync" }));
+    const video = job({ id: "v1", kind: "video_import" });
+    seedStudioJob(video);
+    expect(useDawStore.getState().activityJob).toBe(video);
+  });
+
   it("shows a video export in the footer when nothing else runs", () => {
     const video = job({ id: "v1", kind: "video_export" });
     seedStudioJob(video);

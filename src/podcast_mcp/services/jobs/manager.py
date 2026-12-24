@@ -201,7 +201,6 @@ class JobManager:
         return start_restore(self._catalog, self._spawn, project_path, everything=everything)
 
     def start_copy(self, project_path: Path, *, verify_only: bool = False) -> Job:
-        """Copy (or only re-check) the originals in the storage slot, beside any other job."""
         return start_copy(self._spawn, project_path, verify_only=verify_only)
 
     def start_analyze(self, project_path: Path, *, apply: bool) -> Job:

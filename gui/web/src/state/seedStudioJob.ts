@@ -22,7 +22,12 @@ export function seedStudioJob(job: PipelineJobSnapshot): void {
   const s = useDawStore.getState();
   if (isVideoJob(job)) {
     s.setVideoJob(job);
-    if (!isPipelineRunning(s.activityJob)) s.setActivityJob(job);
+    // A copy never hides another job, so a video job takes the footer from it.
+    if (
+      !isPipelineRunning(s.activityJob) ||
+      s.activityJob?.kind === "storage_sync"
+    )
+      s.setActivityJob(job);
     return;
   }
   s.setActivityJob(job);
