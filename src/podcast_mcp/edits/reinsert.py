@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.comment_anchors import comment_back_home, sync_comment_anchors
@@ -20,6 +21,11 @@ from podcast_mcp.edits.interval_remap import remap_interval_for_cut
 from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_track_ids
 from podcast_mcp.edits.seam_lanes import SRC_EPS, SeamLanes, SourceSide
 from podcast_mcp.edits.timeline_follow import follow_restore
+from podcast_mcp.edits.waiting_sessions import (
+    captured_sessions,
+    sessions_back_home,
+    sessions_left_at,
+)
 from podcast_mcp.engines.clips_ops import (
     clips_for_track,
     new_clip_id,
@@ -40,6 +46,7 @@ from podcast_mcp.models import (
     EpisodeProject,
     ReinsertClips,
     ReinsertPad,
+    SessionSuggestion,
     SourceEdge,
     TimelineComment,
     TrackSeam,
@@ -130,17 +137,30 @@ def capture_seams(
     return seams, edges
 
 
+class AnchorsHeld(NamedTuple):
+    """What a cut can drop, clamp or move, from before it."""
+
+    comments: Sequence[TimelineComment]
+    chapters: Sequence[ChapterMarker]
+    sessions: Sequence[SessionSuggestion]
+
+    @classmethod
+    def of(cls, project: EpisodeProject) -> AnchorsHeld:
+        editorial = project.editorial
+        return cls(project.review.comments, editorial.chapters, editorial.session_suggestions)
+
+
 def capture_anchors(
     project: EpisodeProject,
-    comments: Sequence[TimelineComment],
-    chapters: Sequence[ChapterMarker],
+    held: AnchorsHeld,
     start: float,
     end: float,
     *,
     collapse: bool = True,
 ) -> list[AnchorBefore]:
-    """Comments and chapters that touch ``[start, end]``: the cut dropped, clamped or left them at the seam."""
-    out: list[AnchorBefore] = []
+    """What touches ``[start, end]``: the cut dropped, clamped or left it at the seam."""
+    comments, chapters, sessions = held
+    out = captured_sessions(project, sessions, start, end)
     for index, comment in enumerate(comments):
         s, e = comment.timeline_start, comment.timeline_end
         if (e if e is not None else s) < start - _ANCHOR_EPS or s > end + _ANCHOR_EPS:
@@ -482,8 +502,9 @@ def _restore_anchors(
     moved_chapters: list[tuple[AnchorBefore, int]] = []
     claimed: set[int] = set()
     comment_index = {c.id: i for i, c in enumerate(review.comments)}
+    moved_sessions = sessions_left_at(project, inverse.anchors, at)
     for anchor in inverse.anchors:
-        if anchor.post_start is None:
+        if anchor.post_start is None or anchor.kind == "session":
             continue
         if anchor.kind == "comment":
             i = comment_index.get(anchor.id or "")
@@ -528,6 +549,7 @@ def _restore_anchors(
     shift_review_anchors_for_insert(
         project, at, inverse.duration_sec, sync=False, track_ids=track_ids
     )
+    sessions_back_home(project, moved_sessions, at)
     for anchor, i in cut_whole:
         end = None if anchor.end is None else at + anchor.end
         review.comments[i] = comment_back_home(project, review.comments[i], at + anchor.start, end)

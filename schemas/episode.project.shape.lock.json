@@ -1,5 +1,5 @@
 {
-  "project_version": "2.32",
+  "project_version": "2.33",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -56,7 +56,8 @@
             "kind": {
               "enum": [
                 "comment",
-                "chapter"
+                "chapter",
+                "session"
               ],
               "type": "string"
             },
@@ -1303,7 +1304,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.32",
+              "default": "2.33",
               "type": "string"
             }
           },
@@ -2188,7 +2189,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.32",
+              "default": "2.33",
               "type": "string"
             }
           },
@@ -5095,7 +5096,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.32",
+              "default": "2.33",
               "type": "string"
             }
           },
@@ -6432,7 +6433,8 @@
             "kind": {
               "enum": [
                 "comment",
-                "chapter"
+                "chapter",
+                "session"
               ],
               "type": "string"
             },
@@ -7679,7 +7681,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.32",
+              "default": "2.33",
               "type": "string"
             }
           },
@@ -8564,7 +8566,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.32",
+              "default": "2.33",
               "type": "string"
             }
           },
@@ -11567,7 +11569,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.32",
+              "default": "2.33",
               "type": "string"
             }
           },

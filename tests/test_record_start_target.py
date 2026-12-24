@@ -512,9 +512,8 @@ def test_close_refuses_when_audio_sits_in_the_gap() -> None:
 
 def test_opening_a_gap_leaves_the_suggestion_being_accepted_alone() -> None:
     project = _gap_project()
-    open_session_gap(
-        project, 1.0, 1.0, ["g"], defaults=load_defaults(), except_suggestion_id="ss-p"
-    )
+    project.editorial.session_suggestions[0].status = "accepted"
+    open_session_gap(project, 1.0, 1.0, ["g"], defaults=load_defaults())
     assert project.editorial.session_suggestions[0].at_sec == 1.0
 
 

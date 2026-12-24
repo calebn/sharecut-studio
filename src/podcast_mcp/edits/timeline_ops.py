@@ -36,7 +36,7 @@ from podcast_mcp.edits.paste_values import (
     pasted_gain_db,
 )
 from podcast_mcp.edits.pause_excess import pause_excess
-from podcast_mcp.edits.reinsert import capture_anchors, capture_seams
+from podcast_mcp.edits.reinsert import AnchorsHeld, capture_anchors, capture_seams
 from podcast_mcp.edits.ripple import (
     RippleRemoval,
     TrackExtent,
@@ -246,7 +246,7 @@ def _write_ripple_delete(
     done: list[RippledSpan] = []
     for start, end in reversed(removal.spans):
         bounds = [(start, end)]
-        comments, chapters = project.review.comments, project.editorial.chapters
+        held = AnchorsHeld.of(project)
         levels = capture_levels(project, start, end, tracks)
         clips_before = ripple_remove_clips(project, bounds, tracks, defaults=defaults)
         apply_batch_transcript_removes(
@@ -262,11 +262,11 @@ def _write_ripple_delete(
             inverse = ReinsertClips(
                 duration_sec=end - start,
                 tracks=seams,
-                anchors=capture_anchors(project, comments, chapters, start, end, collapse=collapse),
+                anchors=capture_anchors(project, held, start, end, collapse=collapse),
                 edges=edges,
                 levels=levels,
             )
-        done.append(RippledSpan(start, end, per_track_source, inverse, tuple(chapters)))
+        done.append(RippledSpan(start, end, per_track_source, inverse, tuple(held.chapters)))
         if record_log:
             archive_timeline_op(
                 project,

@@ -295,7 +295,7 @@ class ReinsertPad(BaseModel):
 
 
 class AnchorBefore(BaseModel):
-    """A comment or chapter the cut dropped or moved, by seam-relative times.
+    """A comment, chapter or waiting session the cut dropped or moved, by seam-relative times.
 
     ``start``/``end`` are the pre-cut times relative to the cut start. ``post_start`` and
     ``post_end`` are where the cut left it, None for ``post_start`` when it was dropped.
@@ -304,7 +304,7 @@ class AnchorBefore(BaseModel):
     ``track_id`` and ``source``, the dialogue audio it sat on, so it returns with that audio.
     """
 
-    kind: Literal["comment", "chapter"]
+    kind: Literal["comment", "chapter", "session"]
     id: str | None = None
     index: int = Field(ge=0)
     start: float = Field(allow_inf_nan=False)

@@ -31,7 +31,11 @@ from podcast_mcp.models import (
 from podcast_mcp.project.store import ProjectStore
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
-from podcast_mcp.services.document import HistoryService, SessionSuggestionService, TimelineService
+from podcast_mcp.services.document import (
+    HistoryService,
+    SessionSuggestionService,
+    TimelineService,
+)
 from podcast_mcp.services.record.commands import RecordCommand
 from podcast_mcp.services.record.landing import (
     InsertAnchorTakenError,
@@ -1307,14 +1311,37 @@ def test_accept_does_not_land_in_a_copy_of_the_same_source_range(
     assert _guest_starts(ws, room) == [pytest.approx(1.0)]
 
 
-def test_accept_refuses_when_copies_leave_the_spot_unclear(
+@pytest.mark.parametrize("copied_to", [0.0, 5.0], ids=["the opening", "later"])
+def test_accept_keeps_the_spot_when_its_audio_is_copied_and_time_moves(
+    minimal_project, sample_wav, tmp_workspace, copied_to
+):
+    ws = _seed(minimal_project, sample_wav)
+    _seed_single_clip(ws)
+    room, _guest, _svc, _landed = _stage(ws, INSERT)
+    TimelineService(ws).duplicate_segment(0.5, 1.5, copied_to)
+    TimelineService(ws).insert_gap(0.0, 2.0)
+    ws.reload()
+    spot = pytest.approx(3.0 if copied_to else 4.0)
+    assert _suggestion(ws, room["session_id"]).at_sec == spot
+    assert SessionSuggestionService(ws).accept(f"ss-{room['session_id']}")["at_sec"] == spot
+    assert _guest_starts(ws, room) == [spot]
+
+
+def test_accept_refuses_when_only_copies_of_the_spot_are_left(
     minimal_project, sample_wav, tmp_workspace
 ):
     ws = _seed(minimal_project, sample_wav)
     _seed_single_clip(ws)
     room, _guest, _svc, _landed = _stage(ws, INSERT)
-    TimelineService(ws).duplicate_segment(0.5, 1.5, 5.0)
-    TimelineService(ws).insert_gap(0.0, 2.0)
+    TimelineService(ws).duplicate_segment(0.5, 1.5, 4.0)
+    TimelineService(ws).duplicate_segment(0.5, 1.5, 6.0)
+    ws.mutate(
+        "cut the spot",
+        "cut the spot",
+        lambda p: ripple_remove_clips(
+            p, [(0.8, 1.2)], ripple_track_ids(p), defaults=ws.effective_config()
+        ),
+    )
     before = _everything(ws)
     with pytest.raises(CodedValueError, match="Record the session again") as raised:
         SessionSuggestionService(ws).accept(f"ss-{room['session_id']}")

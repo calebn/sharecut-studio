@@ -21,8 +21,6 @@ from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_remove_clips
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.models import (
     EpisodeProject,
-    InsertAnchor,
-    SessionSuggestion,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -33,35 +31,8 @@ def _moved(value: float, at_sec: float, span_s: float) -> float:
     return start_after_insert(value, at_sec, span_s)
 
 
-def _shift_anchor(anchor: InsertAnchor | None, at_sec: float, span_s: float) -> InsertAnchor | None:
-    if anchor is None:
-        return None
-    return anchor.model_copy(update={"at_sec": max(_moved(anchor.at_sec, at_sec, span_s), 0.0)})
-
-
-def _shift_suggestion(row: SessionSuggestion, at_sec: float, span_s: float) -> SessionSuggestion:
-    def shifted(value: float | None) -> float | None:
-        return None if value is None else max(_moved(value, at_sec, span_s), 0.0)
-
-    return row.model_copy(
-        update={
-            "at_sec": shifted(row.at_sec),
-            "from_sec": shifted(row.from_sec),
-            "to_sec": shifted(row.to_sec),
-            "anchor": _shift_anchor(row.anchor, at_sec, span_s),
-            "end_anchor": _shift_anchor(row.end_anchor, at_sec, span_s),
-        }
-    )
-
-
-def shift_keyed_state_for_insert(
-    project: EpisodeProject,
-    at_sec: float,
-    span_s: float,
-    *,
-    except_suggestion_id: str | None = None,
-) -> None:
-    """Move the times of edit-log records and pending session anchors (a negative span closes).
+def shift_edit_log_for_insert(project: EpisodeProject, at_sec: float, span_s: float) -> None:
+    """Move the times of edit-log records (a negative span closes).
 
     Clips and volume points move with the ripple itself; source-keyed state follows its clips.
     """
@@ -79,12 +50,6 @@ def shift_keyed_state_for_insert(
         )
         for record in editorial.edit_log
     ]
-    editorial.session_suggestions = [
-        _shift_suggestion(row, at_sec, span_s)
-        if row.status == "pending" and row.id != except_suggestion_id
-        else row
-        for row in editorial.session_suggestions
-    ]
 
 
 def _move_keyed_state(
@@ -94,21 +59,18 @@ def _move_keyed_state(
     track_ids: list[str],
     *,
     keep_comment_ids: Collection[str],
-    except_suggestion_id: str | None,
 ) -> None:
     kept = {c.id: c for c in project.review.comments if c.id in keep_comment_ids}
     shift_review_anchors_for_insert(project, at_sec, span_s, track_ids=track_ids)
-    shift_keyed_state_for_insert(project, at_sec, span_s, except_suggestion_id=except_suggestion_id)
+    shift_edit_log_for_insert(project, at_sec, span_s)
     if kept:
         project.review.comments = [kept.get(c.id, c) for c in project.review.comments]
 
 
-def _require_no_pending_replace_across(
-    project: EpisodeProject, at_sec: float, except_suggestion_id: str | None
-) -> None:
+def _require_no_pending_replace_across(project: EpisodeProject, at_sec: float) -> None:
     """Refuse to open time inside the range a pending replace session is waiting to replace."""
     for row in project.editorial.session_suggestions:
-        if row.kind != "replace" or row.status != "pending" or row.id == except_suggestion_id:
+        if row.kind != "replace" or row.status != "pending":
             continue
         start = row.anchor.at_sec if row.anchor is not None else row.from_sec
         stop = row.end_anchor.at_sec if row.end_anchor is not None else row.to_sec
@@ -129,7 +91,6 @@ def open_session_gap(
     *,
     defaults: EffectiveConfig,
     keep_comment_ids: Collection[str] = (),
-    except_suggestion_id: str | None = None,
 ) -> None:
     """Open ``span_s`` of time at ``at_sec`` on ``track_ids`` and move everything keyed to it.
 
@@ -137,7 +98,7 @@ def open_session_gap(
     A pending replace session whose range contains ``at_sec`` is refused
     (``pending_replace_in_the_way``): opening time inside it would widen it over the new audio.
     """
-    _require_no_pending_replace_across(project, at_sec, except_suggestion_id)
+    _require_no_pending_replace_across(project, at_sec)
     ripple_insert_clips(project, at_sec, span_s, track_ids, defaults=defaults)
     _move_keyed_state(
         project,
@@ -145,7 +106,6 @@ def open_session_gap(
         span_s,
         track_ids,
         keep_comment_ids=keep_comment_ids,
-        except_suggestion_id=except_suggestion_id,
     )
 
 
@@ -174,6 +134,5 @@ def close_session_gap(
         -span,
         track_ids,
         keep_comment_ids=keep_comment_ids,
-        except_suggestion_id=None,
     )
     return True
