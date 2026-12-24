@@ -621,6 +621,8 @@ export function useGuestRoom(
     keeper,
     monitor: withLiveLock(monitor, liveE2ee.lock, producer),
     liveMedia,
+    /** Why this page won't hear the encrypted room, known before Join (#6557). */
+    liveLock: liveE2ee.lock,
     output,
     upload,
     uploadTransport,

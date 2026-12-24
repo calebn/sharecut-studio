@@ -24,6 +24,7 @@ import {
   JOIN_TEXT,
   type JoinBlocker,
   type JoinFocus,
+  type JoinLiveLock,
   type JoinMic,
   type JoinMicAction,
   type JoinPrimary,
@@ -37,6 +38,7 @@ import {
   joinProducerModel,
   lateTakeLine,
   listenersLine,
+  liveLockLine,
   mediaServerLine,
   STORAGE_BLOCKED_TEXT,
   storageSeenLine,
@@ -92,6 +94,12 @@ export type JoinSheetProps = {
   take?: JoinTake;
   /** The room's live audio and video go through the host's media server (#6557). */
   mediaServer?: boolean;
+  /**
+   * This page won't hear the room, whose live media is end-to-end encrypted
+   * (#6557): its link has no keys, or this browser can't encrypt. A line
+   * before Join says so and what to do; joining still records.
+   */
+  liveLock?: JoinLiveLock | null;
   /** Not now, Escape and Close all decline, also while joining. A press beside the sheet does not. */
   onDecline: () => void;
 };
@@ -103,6 +111,7 @@ function Consent({
   videoCapable = false,
   take,
   mediaServer = false,
+  liveLine,
 }: {
   host: string;
   listeners: string | null;
@@ -110,6 +119,7 @@ function Consent({
   videoCapable?: boolean;
   take?: JoinTake;
   mediaServer?: boolean;
+  liveLine: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const detailsId = useId();
@@ -131,6 +141,7 @@ function Consent({
           ) : null}
         </div>
         <p className="sys-join-line">{consentLine(host, videoCapable)}</p>
+        {liveLine ? <p className="sys-join-line">{liveLine}</p> : null}
       </div>
       <Button
         variant="link"
@@ -251,12 +262,14 @@ export function JoinSheet({
   videoCapable = false,
   take,
   mediaServer = false,
+  liveLock = null,
   onJoin,
   onDecline,
   nameNote,
 }: JoinSheetProps) {
   const producerLineId = useId();
   const producerSeenId = useId();
+  const producerLiveId = useId();
   const [seenPhase, setSeenPhase] = useState<"waiting" | "speaking" | "done">(
     seenByRoom ? "done" : "waiting",
   );
@@ -270,6 +283,7 @@ export function JoinSheet({
   const primaryRef = useRef<HTMLButtonElement>(null);
   const [pointer] = useState(initialPointerKind);
   const guest = seat === "guest";
+  const liveLine = liveLock ? liveLockLine(liveLock, seat) : null;
   const guestModel = joinGuestModel({
     name,
     mic,
@@ -469,9 +483,13 @@ export function JoinSheet({
       descriptionId={
         guest
           ? undefined
-          : seenByRoom
-            ? `${producerLineId} ${producerSeenId}`
-            : producerLineId
+          : [
+              producerLineId,
+              seenByRoom ? producerSeenId : null,
+              liveLine ? producerLiveId : null,
+            ]
+              .filter(Boolean)
+              .join(" ")
       }
       onClose={onDecline}
       footer={
@@ -489,7 +507,14 @@ export function JoinSheet({
                 videoCapable={videoCapable}
                 take={take}
                 mediaServer={mediaServer}
+                liveLine={liveLine}
               />
+            ) : liveLine ? (
+              <div className="sys-join-consent">
+                <p id={producerLiveId} className="sys-join-line">
+                  {liveLine}
+                </p>
+              </div>
             ) : null
           }
         />

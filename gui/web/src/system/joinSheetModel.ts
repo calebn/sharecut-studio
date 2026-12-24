@@ -277,6 +277,29 @@ export function mediaServerLine(host: string, videoCapable = false): string {
   return `While you're in the room, ${live}. Your full-quality recording never goes through the media server.`;
 }
 
+/**
+ * Why this page won't hear a room whose live media is end-to-end encrypted
+ * (#6557): the link it was opened from has no keys, or this browser can't
+ * encrypt. Known before Join, from the room's bootstrap and the link.
+ */
+export type JoinLiveLock = "no-link-keys" | "unsupported";
+
+/**
+ * The line before Join that says so. A guest can still record; a producer
+ * isn't recorded, so theirs leaves that out. The link comes first: a new
+ * browser wouldn't help a link without keys.
+ */
+export function liveLockLine(
+  lock: JoinLiveLock,
+  seat: "guest" | "producer",
+): string {
+  const record = seat === "guest" ? " You can still record." : "";
+  if (lock === "no-link-keys") {
+    return `This link is incomplete, so you won't hear the room.${record} Ask the host for the link again.`;
+  }
+  return `You won't hear the room in this browser.${record} To hear it, update this browser or switch to a current Chrome, Edge, Firefox or Safari.`;
+}
+
 export type JoinTake = "recording" | "paused";
 
 export function lateTakeLine(host: string, take: JoinTake): string {

@@ -236,6 +236,43 @@ export const GuestReady: Story = {
   },
 };
 
+/**
+ * A room whose live media is end-to-end encrypted, opened in a browser that
+ * can't encrypt (#6557): a line before Join says they won't hear the room,
+ * that they can still record, and which browsers would let them hear it.
+ * Joining still records.
+ */
+export const GuestCantHearBrowser: Story = {
+  args: { mic: MIC_READY, headphones: "on", liveLock: "unsupported" },
+  play: async ({ args, viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await sheet();
+    await expect(
+      dialog.getByText(
+        /You won't hear the room in this browser\. You can still record\./,
+      ),
+    ).toBeVisible();
+    await userEvent.click(
+      dialog.getByRole("button", { name: "Join and record" }),
+    );
+    await expect(args.onJoin).toHaveBeenCalledTimes(1);
+  },
+};
+
+/** The same room from a link without its keys: ask the host for it again (#6557). */
+export const GuestCantHearLink: Story = {
+  args: { mic: MIC_READY, headphones: "on", liveLock: "no-link-keys" },
+  play: async ({ viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await sheet();
+    await expect(
+      dialog.getByText(
+        "This link is incomplete, so you won't hear the room. You can still record. Ask the host for the link again.",
+      ),
+    ).toBeVisible();
+  },
+};
+
 export const GuestJoiningLiveTake: Story = {
   args: { mic: MIC_READY, headphones: "on", take: "recording" },
   play: async ({ viewMode }) => {
@@ -513,6 +550,20 @@ export const Producer: Story = {
       dialog.getByRole("button", { name: "Join to listen" }),
     );
     await expect(args.onJoin).toHaveBeenCalledTimes(1);
+  },
+};
+
+/** A producer in a browser that can't encrypt the room's live media (#6557): nothing to listen to here. */
+export const ProducerCantHear: Story = {
+  args: { seat: "producer", name: "Rosa Diaz", liveLock: "unsupported" },
+  play: async ({ viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await sheet();
+    await expect(
+      dialog.getByText(
+        "You won't hear the room in this browser. To hear it, update this browser or switch to a current Chrome, Edge, Firefox or Safari.",
+      ),
+    ).toBeVisible();
   },
 };
 

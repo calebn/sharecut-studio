@@ -763,6 +763,7 @@ function GuestRoomSession({
           joining={producer ? producerJoined : joining && consented !== true}
           videoCapable={videoCapable}
           mediaServer={room.liveMedia === "sfu"}
+          liveLock={room.liveLock}
           take={state === "recording" || state === "paused" ? state : undefined}
           notice={
             producer && !producerJoined

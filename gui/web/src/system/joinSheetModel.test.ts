@@ -11,6 +11,7 @@ import {
   joinProducerModel,
   lateTakeLine,
   listenersLine,
+  liveLockLine,
   mediaServerLine,
   micRow,
   STORAGE_BLOCKED_TEXT,
@@ -572,6 +573,26 @@ describe("mediaServerLine (#6557)", () => {
       "While you're in the room, the room's live audio and video go through Cloudflare, the media server Maya's room uses. They're encrypted end to end, so Cloudflare can't see or hear them. Your full-quality recording never goes through the media server.",
     );
     expect(mediaServerLine("")).toContain("the host's room uses");
+  });
+});
+
+describe("liveLockLine (#6557)", () => {
+  it("tells a guest they can still record, and what would let them hear the room", () => {
+    expect(liveLockLine("unsupported", "guest")).toBe(
+      "You won't hear the room in this browser. You can still record. To hear it, update this browser or switch to a current Chrome, Edge, Firefox or Safari.",
+    );
+    expect(liveLockLine("no-link-keys", "guest")).toBe(
+      "This link is incomplete, so you won't hear the room. You can still record. Ask the host for the link again.",
+    );
+  });
+
+  it("leaves recording out of a producer's, who isn't recorded", () => {
+    expect(liveLockLine("unsupported", "producer")).toBe(
+      "You won't hear the room in this browser. To hear it, update this browser or switch to a current Chrome, Edge, Firefox or Safari.",
+    );
+    expect(liveLockLine("no-link-keys", "producer")).toBe(
+      "This link is incomplete, so you won't hear the room. Ask the host for the link again.",
+    );
   });
 });
 

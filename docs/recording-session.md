@@ -1332,6 +1332,13 @@ guest's own tile show it; other guests do not. It clears when the guest says the
 is no longer live. It is a display choice, not a privacy boundary: the room's snapshot carries
 every participant's answer (`roomPeople.ts`).
 
+A page that won't hear a room whose live media is end-to-end encrypted (its link has no keys, or its
+browser can't encrypt) says so on the join sheet, before Join: the page knows the room's live media
+from its bootstrap and the keys from its own link, so nothing waits on joining. The line, under the
+consent line, says they can still record (not on a producer's) and what to do: ask the host for the
+link again, or update the browser or switch to a current Chrome, Edge, Firefox or Safari
+(`liveLockLine` in `system/joinSheetModel.ts`). Join still records.
+
 In a room whose live media is end-to-end encrypted through the media server, a guest whose link
 is out of date (its keys are for another copy of the room: copied in another browser, or before a
 reload whose keys weren't kept) can record but can't hear the room. The host's Alert slot names
