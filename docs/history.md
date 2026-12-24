@@ -52,7 +52,7 @@ splitter preview restores its prior explicit value or absence; resize and reset
 create no project History entry. Finite out-of-bounds saved heights are clamped
 and normalized when the editor initializes.
 
-CLI undo and redo use the shared command progress scope. Progress stays on stderr, and their results stay on stdout.
+CLI undo and redo use the shared command progress scope. Progress stays on stderr, and their results stay on stdout. With `rerender`, a move first fetches back every original freed to the bucket ([storage tools](nl-editing.md)); if that fails the move stays saved and the error says to render the preview again.
 
 ## Storage layout
 
