@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -19,6 +20,7 @@ from podcast_mcp.edits.range_target import (
 )
 from podcast_mcp.edits.reinsert import apply_reinsert
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, apply_trim_geometry, plan_trim
+from podcast_mcp.edits.segment_insert import SegmentAudio, insert_segment
 from podcast_mcp.edits.timeline_follow import follow_replace
 from podcast_mcp.edits.timeline_ops import (
     duplicate_segment,
@@ -48,7 +50,9 @@ from podcast_mcp.models.editorial import (
 )
 from podcast_mcp.models.social import SocialClipCandidate
 from podcast_mcp.models.timeline import ClipBleedRestore, ClipMuteRegion, SourceSpan
+from podcast_mcp.pipeline.runner import _run_step_published
 from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.segments.model import MediaEntry, SegmentClip, SegmentFile
 from podcast_mcp.services.document import EditService
 from podcast_mcp.util.coded_error import CodedValueError
 from ripple_restore_helpers import WORDS, build, cut, workspace
@@ -297,8 +301,34 @@ def _suggest_target(project: EpisodeProject, target: ExactRangeTarget, action: s
     return "range"
 
 
+def _cut_range(project: EpisodeProject, target: ExactRangeTarget) -> None:
+    edit_selected_range(
+        project,
+        [target],
+        "cut",
+        mode=EditMode.RIPPLE,
+        propose=False,
+        reason="host:range",
+        action_id="host-cut",
+        boundary_intent=CutIntent.HUMAN_BOUNDARIES,
+        defaults=load_defaults(),
+    )
+
+
 def _waiting(project: EpisodeProject, decision_id: str) -> EditDecision:
     return next(e for e in project.edit_decisions if e.id == decision_id)
+
+
+def _saved(
+    project: EpisodeProject,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    edit: Callable[[EpisodeProject], object],
+) -> EpisodeProject:
+    """``project`` after ``edit`` as the app makes it: in one saved step."""
+    ws = workspace(project, monkeypatch, tmp_path, pad_mode="silence")
+    ws.mutate("before", "after", edit)
+    return ws.project
 
 
 def _host(project: EpisodeProject) -> list[tuple[float, float, float]]:
@@ -310,7 +340,9 @@ def _host(project: EpisodeProject) -> list[tuple[float, float, float]]:
 
 
 @pytest.mark.parametrize("change", ["mute", "bleed", "split"])
-def test_a_range_follows_beside_a_mute_a_bleed_choice_and_a_split(tmp_path, change):
+def test_a_range_follows_beside_a_mute_a_bleed_choice_and_a_split(
+    tmp_path, monkeypatch, dispatcher_grant, change
+):
     project = build(tmp_path)
     clip = next(c for c in project.clips if c.track_id == "host")
     if change == "mute":
@@ -324,7 +356,7 @@ def test_a_range_follows_beside_a_mute_a_bleed_choice_and_a_split(tmp_path, chan
         )
     _suggest_range(project, 6.0, 7.0)
     if change == "split":
-        split_clips_at(project, 4.0, ["host"], defaults=load_defaults())
+        project = _saved(project, monkeypatch, tmp_path, _split(4.0))
     _ripple_cut(project, 2.0, 2.6)
     [waiting] = project.edit_decisions
     assert (waiting.start, waiting.end) == pytest.approx((5.4, 6.4))
@@ -353,13 +385,16 @@ def test_a_range_whose_own_audio_changed_does_not_follow(tmp_path, change):
 
 @pytest.mark.refine_gate
 @pytest.mark.parametrize("between", [False, True])
-def test_restore_makes_a_range_good_again(tmp_path, monkeypatch, dispatcher_grant, between):
+@pytest.mark.parametrize(("pad_mode", "gap"), [("silence", None), ("room_tone", 0.2)])
+def test_restore_makes_a_range_good_again(
+    tmp_path, monkeypatch, dispatcher_grant, between, pad_mode, gap
+):
     project = build(tmp_path)
     range_id = _suggest_range(project, 6.0, 7.0)
-    project.edit_decisions.append(cut("inside", 6.3, 6.6))
+    project.edit_decisions.append(cut("inside", 6.3, 6.6, gap=gap))
     if between:
         project.edit_decisions.append(cut("before", 1.0, 1.9))
-    ws = workspace(project, monkeypatch, tmp_path, pad_mode="silence")
+    ws = workspace(project, monkeypatch, tmp_path, pad_mode=pad_mode)
     assert EditService(ws).approve(["inside"]) == 1
     [record] = ws.project.editorial.edit_log
     if between:
@@ -387,7 +422,88 @@ def test_a_range_stays_good_beside_a_padded_cut(
     assert EditService(ws).approve([range_id], allow_exact=True) == 1
 
 
-def test_a_range_stays_good_when_the_last_clip_of_another_take_is_cut(tmp_path):
+def _paste_a_take(project: EpisodeProject) -> None:
+    pasted = {
+        "track_id": "host",
+        "source_id": "take",
+        "source_start": 0.0,
+        "source_end": 0.5,
+        "relative_start": 0.0,
+    }
+    paste_segment(project, 2.0, 0.5, [pasted], mode=EditMode.RIPPLE, defaults=load_defaults())
+
+
+def _split(at: float) -> Callable[[EpisodeProject], object]:
+    return lambda p: split_clips_at(p, at, ["host"], defaults=load_defaults())
+
+
+@pytest.mark.parametrize(
+    ("edit", "start"),
+    [(_paste_a_take, 6.5), (_split(3.0), 6.0), (_split(6.5), 6.0)],
+    ids=["paste", "split beside it", "split in it"],
+)
+def test_a_range_stays_good_after_a_pasted_take_or_a_split(
+    tmp_path, monkeypatch, dispatcher_grant, edit, start
+):
+    project = build(tmp_path)
+    project.sources.append(SourceRecording(id="take", path="raw/guest.wav"))
+    range_id = _suggest_range(project, 6.0, 7.0)
+    project = _saved(project, monkeypatch, tmp_path, edit)
+    waiting = _waiting(project, range_id)
+    assert (waiting.start, waiting.end) == (start, start + 1.0)
+    assert range_is_current(project, waiting.exact_range)
+
+
+def test_a_range_stays_good_after_a_pipeline_step(tmp_path):
+    project = build(tmp_path)
+    project.sources.append(SourceRecording(id="take", path="raw/guest.wav"))
+    range_id = _suggest_range(project, 6.0, 7.0)
+
+    def step(work: EpisodeProject, config: dict[str, object]) -> None:
+        _paste_a_take(work)
+        config["_pipeline_persist"]()
+        _paste_a_take(work)
+
+    _run_step_published(project, "step", step, load_defaults(), lambda: None)
+    waiting = _waiting(project, range_id)
+    assert (waiting.start, waiting.end) == (7.0, 8.0)
+    assert range_is_current(project, waiting.exact_range)
+
+
+def test_a_range_on_an_intro_stays_good_after_another_segment(
+    tmp_path, monkeypatch, dispatcher_grant
+):
+    project = build(tmp_path)
+
+    def insert(project: EpisodeProject, source_id: str, path: str, at: float) -> None:
+        clip = SegmentClip(audio="a.flac", offset_sec=0.0, duration_sec=2.0, lane=0)
+        segment = SegmentFile(
+            id="sting",
+            name="Sting",
+            kind="intro",
+            role=TrackRole.INTRO,
+            clips=[clip],
+            media={"a.flac": MediaEntry(sha256="0" * 64, bytes=1)},
+        )
+        audio = SegmentAudio(source_id, path, 2.0, 48000, 1)
+        insert_segment(project, segment, {"a.flac": audio}, at, defaults=load_defaults())
+
+    insert(project, "first", "raw/guest.wav", 8.0)
+    [intro] = {c.track_id for c in project.clips if c.source_id == "first"}
+    stretch = [RangeInterval(start=8.5, end=9.0)]
+    range_id = _suggest_target(project, build_range_target(project, stretch, [intro]))
+    project = _saved(
+        project, monkeypatch, tmp_path, lambda p: insert(p, "second", "raw/host.wav", 2.0)
+    )
+    assert {c.source_id for c in project.clips if c.track_id == intro} == {"first", "second"}
+    waiting = _waiting(project, range_id)
+    assert (waiting.start, waiting.end) == (10.5, 11.0)
+    assert range_is_current(project, waiting.exact_range)
+
+
+def test_a_range_stays_good_when_the_last_clip_of_another_take_is_cut(
+    tmp_path, monkeypatch, dispatcher_grant
+):
     project = build(tmp_path)
     project.sources.append(SourceRecording(id="take", path="raw/guest.wav"))
     split_clips_at(project, 5.0, ["host"], defaults=load_defaults())
@@ -396,39 +512,41 @@ def test_a_range_stays_good_when_the_last_clip_of_another_take_is_cut(tmp_path):
     middle.source_id = "take"
     range_id = _suggest_range(project, 8.0, 9.0)
     take = build_range_target(project, [RangeInterval(start=5.0, end=6.0)], ["host"])
-    edit_selected_range(
-        project,
-        [take],
-        "cut",
-        mode=EditMode.RIPPLE,
-        propose=False,
-        reason="host:range",
-        action_id="take-cut",
-        boundary_intent=CutIntent.HUMAN_BOUNDARIES,
-        defaults=load_defaults(),
-    )
+    project = _saved(project, monkeypatch, tmp_path, lambda p: _cut_range(p, take))
     waiting = _waiting(project, range_id)
     assert (waiting.start, waiting.end) == pytest.approx((7.0, 8.0))
     assert range_is_current(project, waiting.exact_range)
 
 
-def test_a_range_over_a_recording_that_changed_stays_refused(tmp_path):
+@pytest.mark.parametrize("change", ["another file", "rewritten"])
+def test_a_range_whose_recording_the_edit_replaced_is_refused(
+    tmp_path, monkeypatch, dispatcher_grant, change
+):
+    project = build(tmp_path)
+    project.sources.append(SourceRecording(id="take", path="raw/guest.wav"))
+    next(c for c in project.clips if c.track_id == "host").source_id = "take"
+    range_id = _suggest_range(project, 6.0, 7.0)
+
+    def edit(p: EpisodeProject) -> None:
+        if change == "rewritten":
+            recording = tmp_path / "raw" / "guest.wav"
+            recording.write_bytes(recording.read_bytes() + b"\0\0")
+        else:
+            next(s for s in p.sources if s.id == "take").path = "raw/host.wav"
+
+    project = _saved(project, monkeypatch, tmp_path, edit)
+    assert not range_is_current(project, _waiting(project, range_id).exact_range)
+
+
+def test_a_range_over_a_recording_that_changed_stays_refused(
+    tmp_path, monkeypatch, dispatcher_grant
+):
     project = build(tmp_path)
     range_id = _suggest_range(project, 6.0, 7.0)
     recording = tmp_path / "raw" / "host.wav"
     recording.write_bytes(recording.read_bytes() + b"\0\0")
     target = build_range_target(project, [RangeInterval(start=2.0, end=2.5)], ["guest"])
-    edit_selected_range(
-        project,
-        [target],
-        "cut",
-        mode=EditMode.RIPPLE,
-        propose=False,
-        reason="host:range",
-        action_id="other",
-        boundary_intent=CutIntent.HUMAN_BOUNDARIES,
-        defaults=load_defaults(),
-    )
+    project = _saved(project, monkeypatch, tmp_path, lambda p: _cut_range(p, target))
     assert not range_is_current(project, _waiting(project, range_id).exact_range)
 
 
@@ -480,16 +598,25 @@ def test_a_social_clip_ends_where_the_replaced_take_does(tmp_path, length, span,
     assert found == ([] if now is None else [pytest.approx(now)])
 
 
-def test_a_range_of_two_stretches_follows_past_a_fade_between_them(tmp_path):
+@pytest.mark.parametrize(
+    ("splits", "ends", "fade_ms", "cut_span", "second"),
+    [((5.0,), 5.0, 300, (6.0, 7.0), 7.0), ((7.0, 10.0), 10.0, 8000, (4.0, 4.3), 7.7)],
+    ids=["short", "longer than its clip"],
+)
+def test_a_range_of_two_stretches_follows_past_a_fade_between_them(
+    tmp_path, splits, ends, fade_ms, cut_span, second
+):
     project = build(tmp_path)
-    split_clips_at(project, 5.0, ["host"], defaults=load_defaults())
-    first = next(c for c in project.clips if c.track_id == "host" and c.timeline_start == 0.0)
-    first.fade_out_ms = 300
+    for at in splits:
+        split_clips_at(project, at, ["host"], defaults=load_defaults())
+    faded = next(c for c in project.clips if c.track_id == "host" and c.timeline_end == ends)
+    faded.fade_out_ms = fade_ms
     stretches = [RangeInterval(start=2.0, end=3.0), RangeInterval(start=8.0, end=9.0)]
     range_id = _suggest_target(project, build_range_target(project, stretches, ["host"]))
-    _ripple_cut(project, 6.0, 7.0)
+    _ripple_cut(project, *cut_span)
     waiting = _waiting(project, range_id).exact_range
-    assert [(i.start, i.end) for i in waiting.intervals] == [(2.0, 3.0), (7.0, 8.0)]
+    assert waiting.intervals[0] == stretches[0]
+    assert waiting.intervals[1].start == pytest.approx(second)
     assert range_is_current(project, waiting)
 
 

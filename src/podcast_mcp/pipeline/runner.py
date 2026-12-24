@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits.timeline_follow import seal_waiting_ranges, waiting_range_media
 from podcast_mcp.engines.audibility_reuse import audibility_run_scope
 from podcast_mcp.engines.reconciliation_state import (
     mark_reconciliation_stale,
@@ -78,17 +79,20 @@ def _run_step_published(
     # ``work`` equals ``project`` as of the copy and nothing else touches it, so its dump is
     # the merge base; taking it outside the lock keeps the locked section to the copy.
     base = project_merge_data(work)
+    ranges = waiting_range_media(work)
 
     def publish() -> None:
+        seal_waiting_ranges(work, ranges)
         with project_state_lock(project):
             inputs_before = combined_inputs_key(project)
             publish_project_changes(project, base, work)
             rebuild_combined_if_inputs_moved(project, inputs_before, defaults=step_defaults)
 
     def persist_step() -> None:
-        nonlocal base
+        nonlocal base, ranges
         publish()
         base = project_merge_data(work)
+        ranges = waiting_range_media(work)
         if persist is not None:
             persist()
 

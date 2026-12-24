@@ -12,6 +12,7 @@ from podcast_mcp.edits.audio_check_override import OVERRIDE_PARAM, active_overri
 from podcast_mcp.edits.decisions import retire_unplayed_pending
 from podcast_mcp.edits.program_direct import redirect_after_edit
 from podcast_mcp.edits.program_remap import collecting_edited_spans
+from podcast_mcp.edits.timeline_follow import seal_waiting_ranges, waiting_range_media
 from podcast_mcp.edits.transcript_reconcile import maybe_auto_reconcile
 from podcast_mcp.engines.play_audit import (
     changed_render_hashes,
@@ -155,6 +156,7 @@ def _run_mutation_locked(
         on_failure=on_failure,
     ):
         inputs_before = combined_inputs_key(project)
+        ranges_before = waiting_range_media(project)
         with collecting_edited_spans() as spans:
             result = mutate(project)
         if spans:
@@ -165,6 +167,7 @@ def _run_mutation_locked(
             for record in project.editorial.edit_log[log_len_before:]:
                 record.params[OVERRIDE_PARAM] = override.record()
         if operation != RESTORE_OPERATION:
+            seal_waiting_ranges(project, ranges_before)
             _record_audio_changes(
                 project,
                 fingerprint_before=fingerprint_before,

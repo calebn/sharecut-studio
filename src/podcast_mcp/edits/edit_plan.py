@@ -6,8 +6,8 @@ from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import cut_application
+from podcast_mcp.edits.project_copy import adopt_cut_copy
 from podcast_mcp.edits.staged_approval import approve_staged
-from podcast_mcp.edits.timeline_follow import publish_cut
 from podcast_mcp.edits.transcript_cuts import add_remove_decision
 from podcast_mcp.models import EditDecision, EpisodeProject
 from podcast_mcp.util.batch_scope import batch_scope
@@ -59,5 +59,5 @@ def apply_edit_plan(
         requested -= {row.id for row in candidate.edit_decisions}
     elif requested:
         cut_application.approve_edits(candidate, sorted(requested), defaults=defaults)
-    publish_cut(project, candidate)
+    adopt_cut_copy(project, candidate)
     return [row.model_copy(update={"applied": row.id in requested}) for row in created]

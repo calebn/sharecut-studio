@@ -139,6 +139,10 @@ def _merge(base: Any, ours: Any, theirs: Any, path: str, conflicts: list[str]) -
         key = _identity_key(base, ours, theirs)
         if key is not None:
             return _merge_keyed_lists(base, ours, theirs, key, path, conflicts)
+    if ".exact_range.media_seals." in path:
+        # Both added a recording to the lane. Neither seal fits what the lane plays now, so
+        # approval asks to select this range again; that is no reason to drop either edit.
+        return ours
     conflicts.append(path or "(project)")
     return ours
 

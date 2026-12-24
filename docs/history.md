@@ -513,7 +513,7 @@ lanes and retained duration. An applied timeline range Cut that leaves a gap dir
 users to History Undo instead of offering a partial source-span Restore; a Script cut
 (`mode: ripple`) writes restorable `ReinsertClips` records.
 
-A mutation that changes the audio also retires every pending remove or mute proposal whose source span no clip plays any more (`edits/decisions.retire_unplayed_pending`, run once from `project/history/session.py`), so a cut never leaves a proposal that maps to the wrong timeline place (#1487). Undo restores them with the clips.
+A mutation that changes the audio also retires every pending remove or mute proposal whose source span no clip plays any more (`edits/decisions.retire_unplayed_pending`, run once from `project/history/session.py`), so a cut never leaves a proposal that maps to the wrong timeline place (#1487). Undo restores them with the clips. The same step ends every mutation by sealing the pending selected ranges again (`edits/timeline_follow.seal_waiting_ranges`), so adding another recording to a track does not make them stale. Undo and redo restore the seals the snapshot holds.
 
 Cut and boundary-adjustment snapshots include the active word list and its source-scoped archive. Undoing a cut restores its original active words. Undoing a boundary expansion restores the prior archive; redo restores the expanded word metadata. Normal `ProjectWorkspace.mutate()` history owns these changes. Archived previews are not active word correction targets.
 

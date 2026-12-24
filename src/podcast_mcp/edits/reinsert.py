@@ -19,7 +19,7 @@ from podcast_mcp.edits.envelope_ripple import cut_levels, restore_levels
 from podcast_mcp.edits.interval_remap import remap_interval_for_cut
 from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_track_ids
 from podcast_mcp.edits.seam_lanes import SRC_EPS, SeamLanes, SourceSide
-from podcast_mcp.edits.timeline_follow import follow_restore, range_seals, seal_waiting_ranges
+from podcast_mcp.edits.timeline_follow import follow_restore
 from podcast_mcp.engines.clips_ops import (
     clips_for_track,
     new_clip_id,
@@ -393,7 +393,6 @@ def apply_reinsert(
         raise CodedValueError(located.message, code=located.code)
     at, ripple = located.time, located.ripple_tracks
     tracks = {*record.track_ids, *(seam.track_id for seam in inverse.tracks)}
-    seals = range_seals(project)
     with words_follow_clips(project, tracks):
         if inverse.pad is not None:
             pad_start = at + inverse.pad.offset_from_seam
@@ -437,7 +436,6 @@ def apply_reinsert(
         _restore_fades(project, inverse.edges, at, inverse.duration_sec)
     _restore_anchors(project, inverse, at, ripple)
     follow_restore(project, at, at + inverse.duration_sec)
-    seal_waiting_ranges(project, seals)
     update_timeline_duration(project)
 
 
