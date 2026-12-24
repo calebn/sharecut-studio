@@ -133,7 +133,8 @@ export function createGuestInbox(deps: InboxDeps) {
         const link = (await ours()).find((row) => row.key === linkKey);
         if (!link) throw new Error("no such link");
         await store.accept(link.key, { textSha256, atMs: clock.now() });
-        await deps.persist().catch(() => false);
+        /* The browser may ask first: sending does not wait for its answer. */
+        void deps.persist().catch(() => false);
       });
     },
 
