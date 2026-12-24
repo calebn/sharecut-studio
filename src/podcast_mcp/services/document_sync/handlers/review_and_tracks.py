@@ -28,7 +28,7 @@ def _settle(ws: ProjectWorkspace, project: EpisodeProject) -> None:
     ws.save()
 
 
-def _write_in_command(
+def _mutate_without_second_submit(
     ws: ProjectWorkspace,
     label: str,
     fn: Callable[[EpisodeProject], object],
@@ -36,7 +36,6 @@ def _write_in_command(
     operation: str,
     params: dict[str, Any],
 ) -> object:
-    """``submit_record_mutation`` inside a command: a second submit would journal twice."""
     return ws.mutate(f"before {label}", f"after {label}", fn, operation=operation, params=params)
 
 
@@ -57,7 +56,9 @@ def assign_record_track(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str,
             code="track_assignment_changed",
             message="Who records where changed after this was asked for.",
         )
-        result = service.assign(p["participant_id"], p["track"], write=_write_in_command)
+        result = service.assign(
+            p["participant_id"], p["track"], write=_mutate_without_second_submit
+        )
         if not plan.staged:
             _settle(ws, ws.project)
         return result

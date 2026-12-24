@@ -296,7 +296,6 @@ class Room:
 
 
 def _ben_room(minimal_project: Path, sample_wav: Path, *, staged: bool) -> Room:
-    """Ava has a track from session 1; Ben is in the open room, his take staged or not."""
     ws = _seed(minimal_project, sample_wav)
     _room(ws, ["Ava"], land=True)
     _, [pid] = _room(ws, ["Ben"], target=INSERT, land=staged)
