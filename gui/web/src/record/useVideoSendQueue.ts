@@ -11,9 +11,10 @@ import type {
 } from "./keeper/videoKeeperRuntime";
 import {
   createSegmentSource,
+  hasBrowserOpfsDirectory,
   type SegmentOutcomeRecord,
 } from "./keeper/videoKeeperWriterHelpers";
-import { resumeVideoSegments } from "./keeper/videoSegmentResume";
+import { isNamed, resumeVideoSegments } from "./keeper/videoSegmentResume";
 import {
   createVideoSendQueue,
   type SendEntry,
@@ -112,9 +113,15 @@ export function useVideoSendQueue(params: {
     const queue = ensureQueue();
     if (!queue || session === null || person === null) return;
     const round = scanRound.current;
-    const openRoot = async () =>
-      opfsRoot ?? (await navigator.storage.getDirectory());
-    const root = scansDisk ? await openRoot().catch(() => null) : null;
+    const openRoot = async () => {
+      if (opfsRoot) return opfsRoot;
+      if (!hasBrowserOpfsDirectory()) return null;
+      return navigator.storage.getDirectory().catch((error: unknown) => {
+        if (isNamed(error, "SecurityError")) return null;
+        throw error;
+      });
+    };
+    const root = scansDisk ? await openRoot() : null;
     if (signal.aborted) return;
     const complete =
       !root ||

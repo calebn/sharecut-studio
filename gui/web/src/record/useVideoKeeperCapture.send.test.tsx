@@ -163,6 +163,57 @@ describe("guest video send wiring", () => {
     await waitFor(() => expect(hook.result.current.send?.checking).toBe(false));
   });
 
+  it.each([
+    ["a storage failure", new DOMException("disk", "UnknownError")],
+    ["an odd refusal", new DOMException("no", "InvalidStateError")],
+  ])(
+    "keeps checking, and looks again, after %s opening the disk",
+    async (_, error) => {
+      vi.useFakeTimers();
+      const fs = disk();
+      seedSegment(fs, "sealed");
+      let broken = true;
+      const getDirectory = vi.fn(async () => {
+        if (broken) throw error;
+        return fs.root;
+      });
+      vi.stubGlobal("navigator", {
+        locks: commandLocks(),
+        storage: { getDirectory },
+      });
+      const hook = mount(fs, server().make(), { opfsRoot: undefined });
+      const tick = (ms: number) =>
+        act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+      await tick(0);
+      expect(getDirectory).toHaveBeenCalled();
+      expect(hook.result.current.send).toEqual({ entries: [], checking: true });
+      broken = false;
+      await tick(60_000);
+      expect(states(hook)).toEqual(["sent"]);
+      expect(hook.result.current.send?.checking).toBe(false);
+    },
+  );
+
+  it.each([
+    [
+      "refuses it",
+      {
+        getDirectory: async () => {
+          throw new DOMException("no", "SecurityError");
+        },
+      },
+    ],
+    ["has none", {}],
+    ["has no storage at all", undefined],
+  ])("ends checking when the browser %s", async (_, storage) => {
+    const fs = disk();
+    vi.stubGlobal("navigator", { locks: commandLocks(), storage });
+    const hook = mount(fs, server().make(), { opfsRoot: undefined });
+    await waitFor(() => expect(hook.result.current.send?.checking).toBe(false));
+  });
+
   it("keeps checking, and looks again, after a folder it could not read", async () => {
     vi.useFakeTimers();
     const fs = disk();

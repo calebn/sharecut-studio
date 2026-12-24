@@ -38,7 +38,7 @@ export type ResumeVideoDeps = {
 
 const SEGMENT_FILE = /^video-(\d+)\.(?:mp4|json)$/;
 
-const isNamed = (error: unknown, name: string): boolean =>
+export const isNamed = (error: unknown, name: string): boolean =>
   error instanceof DOMException && error.name === name;
 
 async function orMissing<T>(work: Promise<T>): Promise<T | null> {

@@ -93,6 +93,7 @@ type Over = {
   videoUploader?: object | null;
   download?: () => void;
   captureSettled?: boolean;
+  error?: string;
 };
 
 const actions = {
@@ -143,7 +144,7 @@ function fakeRoom(over: Over = {}) {
     consented: true,
     declineHere: vi.fn(),
     clearDecline: vi.fn(),
-    error: null,
+    error: over.error ?? null,
     failure: null,
     clearError: vi.fn(),
     accessEnded: over.accessEnded ?? false,
@@ -396,6 +397,13 @@ describe("GuestRoomApp never says the page can close over unsent video", () => {
     }
     view.change({ left: true, captureSettled: false });
     expect(page()).not.toContain(lead);
+  });
+
+  it("says nothing about video on a cover that makes no claim about the recording", () => {
+    const view = mount({}, SUMMARIES.held);
+    view.change({ error: "room_full" });
+    expect(page()).toContain("The room is full");
+    expect(page()).not.toMatch(/video/);
   });
 
   it("changes nothing for a page that sends no video", () => {
