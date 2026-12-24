@@ -35,10 +35,12 @@ _MAX_WAV_WINDOW_BYTES = 16 * 1024 * 1024
 # Lags within this of the peak are its main lobe, not background, when scoring the peak.
 PEAK_LOBE_SEC = 0.010
 # An acoustic confirm window's peak must stand this many standard deviations above its
-# other lags. Measured on real speech (lab_bleed, asr_gold, #5589): at 8 s windows
-# unrelated speech stays under z 6 and -20 dB bleed scores 14 to 22, while raw peaks of
-# unrelated speech reach 0.14. The lab clips only fit 2 to 4 s windows, where the ranges
-# overlap: bleed scored 11.2 to 18.3 and one unrelated pair of 96 reached 11.9.
+# other lags, with both windows clipped at ROBUST_CLIP_SIGMA. At 8 s windows on 100
+# unrelated 240 s pairs of fixture speech, none of 1,813 windows with a room floor reached
+# it (highest 8.3), and 29 of 1,836 between gated mics did (highest 25.2), so it does not
+# rule out chance on gated takes. The median window of -30 dB bleed scored 22. The
+# lab_bleed clips only fit 2 to 4 s windows: audible bleed scored 10.7 to 16.2 there and
+# unrelated speech at most 8.8 (#5589).
 ACOUSTIC_MIN_PEAK_Z = 10.0
 # The wide cross-speaker search clips each track at this many robust standard deviations
 # (from the median absolute sample that is not digital silence) before correlating.
