@@ -154,7 +154,6 @@ def _has_source_audio(project: EpisodeProject) -> bool:
 
 
 def _silent_proxy_manifest(ws: ProjectWorkspace) -> Mapping[str, Any]:
-    """The frozen manifest of an episode with no recording to play."""
     from podcast_mcp.services.media.proxy_variants import project_basis
 
     basis = project_basis(ws.project, ws.effective_config())
