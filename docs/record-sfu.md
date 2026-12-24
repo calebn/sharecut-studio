@@ -240,12 +240,17 @@ hop, but the server operator could see and hear the live monitor.
   links (the Invite sheet's list and its new or replaced invites, Copy guest
   link, a new room), `record/e2ee/hostLinkKeys.ts` adds that room's
   `#e2ee=<fingerprint>.<secret>` to the link, from the keys kept for the room;
-  review links and links without a room are left as they are, and a link whose
-  keys can't be had is given unchanged. Links made before this still work for
-  everything but the encrypted live media.
+  review links, links without a room and closed links are left as they are,
+  and a link whose keys can't be had is given unchanged. A page keeps a room's
+  keys once it has them, so all its links for the room match even where the
+  browser can't store them. The keys live in one browser: links copied in
+  another browser, or on another computer, carry that browser's keys and can't
+  open the live media of a room hosted elsewhere. Links made before this still
+  work for everything but the encrypted live media.
   Still to come: a person's page reading the fragment, the room passing the
   setup to the transport, keeping a browser with mode `"none"` out of an
-  encrypted room, then turning it on and changing the notice.
+  encrypted room, telling the host when its links can't carry keys or the keys
+  won't last a reload, then turning it on and changing the notice.
 
 ## Hosting
 

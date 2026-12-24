@@ -11,8 +11,11 @@ import { withRoomLinkKeys } from "./roomLink";
  * Puts the host's key fingerprint and link secret for a room into the
  * fragment of that room's record links (#6557, `roomLink.ts`), as the host's
  * app shows and copies them, so guests and producers can open the room's
- * encrypted live media. The fragment never reaches a server. Every other link
- * is left as it is, and a link whose keys can't be had is given unchanged.
+ * encrypted live media. The fragment never reaches a server. Every other link,
+ * and a closed one, is left as it is, and a link whose keys can't be had is
+ * given unchanged. The keys live in this browser: a link copied in another
+ * browser carries that browser's keys, which the browser hosting the room
+ * doesn't have, so it can't open the room's encrypted live media.
  */
 
 /** `url` with the room's keys in its fragment. */
@@ -36,8 +39,12 @@ export async function shareWithLiveKeys<T extends HostShareRow>(
   share: T,
   sessionId: string | null | undefined = share.session_id,
 ): Promise<T> {
-  if (!share.url || !sessionId) return share;
-  if (share.kind !== "record" && share.record_role == null) return share;
+  const record =
+    share.kind === "record" ||
+    (share.kind == null && share.record_role != null);
+  // No keys are made for a link nobody can join by.
+  if (!record || !share.url || !sessionId) return share;
+  if (!share.usable || share.revoked === true) return share;
   return { ...share, url: await withLiveKeys(share.url, sessionId) };
 }
 

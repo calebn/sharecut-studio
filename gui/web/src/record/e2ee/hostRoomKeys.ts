@@ -44,6 +44,11 @@ const idbStore: KeyStore = { get: idbGet, set: idbSet };
 const EPOCH_ORIGIN_MS = Date.UTC(2026, 0, 1);
 
 const pending = new Map<string, Promise<HostRoomKeys>>();
+/**
+ * Keys this page already has, per store, so every link it makes for a room
+ * carries the same ones even where the browser can't keep them.
+ */
+const loaded = new WeakMap<KeyStore, Map<string, HostRoomKeys>>();
 
 /**
  * This room's keys: the ones kept for it, or new ones kept from now on. One
@@ -54,12 +59,18 @@ export function hostRoomKeys(
   sessionId: string,
   store: KeyStore = idbStore,
 ): Promise<HostRoomKeys> {
+  const have = loaded.get(store)?.get(sessionId);
+  if (have) return Promise.resolve(have);
   const held = pending.get(sessionId);
   if (held) return held;
   const loading = loadOrMake(sessionId, store);
   pending.set(sessionId, loading);
   void loading.then(
-    () => pending.delete(sessionId),
+    (keys) => {
+      pending.delete(sessionId);
+      const mine = loaded.get(store) ?? new Map<string, HostRoomKeys>();
+      loaded.set(store, mine.set(sessionId, keys));
+    },
     () => pending.delete(sessionId),
   );
   return loading;
