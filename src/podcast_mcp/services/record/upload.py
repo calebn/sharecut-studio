@@ -597,7 +597,9 @@ class RecordUploadStore(LandMarks):
                     END
                   ),
                   landed_ns = CASE
-                    WHEN excluded.take_index = ? THEN NULL
+                    WHEN excluded.take_index = ?
+                      OR record_upload_files.file_sha256 IS NOT excluded.file_sha256
+                    THEN NULL
                     ELSE record_upload_files.landed_ns
                   END,
                   land_failed_ns = NULL,

@@ -272,3 +272,15 @@ def test_the_store_step_waits_for_another_processes_upload(
     finally:
         holder.kill()
         holder.wait(timeout=30)
+
+
+def test_a_new_digest_does_not_inherit_the_landed_mark(uploader) -> None:
+    args = {"session_id": "room1", "take_index": 0, "participant_id": "p_aa", "segment_index": 0}
+    uploader._store.mark_file(**args, file_sha256="aa" * 32, byte_length=100)
+    uploader.mark_landed(**args)
+    uploader._store.mark_file(**args, file_sha256="aa" * 32, byte_length=100)
+    assert segment(uploader)["landed"]
+
+    uploader._store.mark_file(**args, file_sha256="bb" * 32, byte_length=100)
+
+    assert not segment(uploader)["landed"]
