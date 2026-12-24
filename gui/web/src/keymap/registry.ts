@@ -905,10 +905,11 @@ function remapShift(cmd: KeymapCommand, key: string): boolean | undefined {
 const LOST_UNDER_SHIFT = /^[`0-9=[\]\\;',.]$/;
 
 /**
- * True when the command's Shift rule keeps the typed key from ever matching:
- * Redo (Mod+Shift) on "1", or "?" on a row that excludes Shift.
+ * True when the command's Shift rule may keep the typed key from matching:
+ * Redo (Mod+Shift) on "1", or "?" on a row that excludes Shift. Other layouts
+ * and the Mac numpad can still type some of these, so callers warn, not refuse.
  */
-export function remapNeverFires(commandId: string, typed: string): boolean {
+export function remapMayNotFire(commandId: string, typed: string): boolean {
   const target = keymapCommandById(commandId);
   const key = normalizeRemapKey(typed);
   if (!target) {
