@@ -10,8 +10,11 @@ import pytest
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app as cli_app
+from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.cut_speech import APPLY_ANYWAY
 from podcast_mcp.edits.insert_anchor import resolve_range
+from podcast_mcp.edits.range_edits import edit_selected_range
+from podcast_mcp.edits.range_target import build_range_target, range_is_current
 from podcast_mcp.edits.session_takes import select_session_take, session_takes
 from podcast_mcp.mcp.tools.review import (
     accept_session_suggestion_tool,
@@ -20,6 +23,7 @@ from podcast_mcp.mcp.tools.review import (
     skip_session_suggestion_tool,
 )
 from podcast_mcp.models import Transcript, TranscriptWord, load_project
+from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.project.history.summary import format_history_group_title
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import HistoryService, PlayService
@@ -762,3 +766,32 @@ def test_a_negative_take_index_on_the_gui_route_is_take_not_found(ws) -> None:
     )
     assert refused.status_code == 400
     assert refused.headers["X-Sharecut-Error-Code"] == "take_not_found"
+
+
+@pytest.mark.parametrize("pickup", ["insert", "replace"])
+def test_suggested_ranges_stay_good_after_a_pickup(ws, pickup) -> None:
+    """The take adds a recording to the lane, which changes the lane's media seal (#1449)."""
+
+    def suggest(project) -> None:
+        for name, start in (("before", 0.5), ("after", 6.0)):
+            stretch = [RangeInterval(start=start, end=start + 0.5)]
+            edit_selected_range(
+                project,
+                [build_range_target(project, stretch, ["host"])],
+                "cut",
+                propose=True,
+                reason="agent:range",
+                action_id=name,
+                defaults=load_defaults(),
+            )
+
+    ws.mutate("suggest", "suggested", suggest)
+    if pickup == "insert":
+        suggestion_id = _insert(ws, 4.0, [1.0])
+    else:
+        suggestion_id = _stage_replace(ws, 2.0, 4.0, {0: [("host", 0.0, 3.0)]})
+    _svc(ws).accept(suggestion_id)
+    ws.reload()
+    found = {e.id: e for e in ws.project.edit_decisions if e.exact_range is not None}
+    assert {name: e.start for name, e in found.items()} == {"before": 0.5, "after": 7.0}
+    assert all(range_is_current(ws.project, e.exact_range) for e in found.values())

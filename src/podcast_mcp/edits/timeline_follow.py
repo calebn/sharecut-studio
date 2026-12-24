@@ -18,15 +18,15 @@ from podcast_mcp.edits.interval_remap import (
     start_after_insert,
 )
 from podcast_mcp.edits.placement_spans import placement_span_mapper
-from podcast_mcp.edits.project_copy import adopt_cut_copy
 from podcast_mcp.edits.range_target import (
-    lane_seals,
+    LaneMedia,
+    lane_media,
     moved_range,
     restored_range,
     sealed_again,
 )
 from podcast_mcp.models import EditDecision, EpisodeProject
-from podcast_mcp.models.editorial import CutSpeech, ExactRangeTarget, RangeInterval
+from podcast_mcp.models.editorial import CutSpeech, RangeInterval
 from podcast_mcp.models.pending_ops import ChapterProposal
 from podcast_mcp.models.social import SocialClipCandidate
 from podcast_mcp.util.tracks import dialogue_track_ids
@@ -307,36 +307,34 @@ def follow_replace(
     _follow(project, replace(move, span=span, replaced=(start, end)), track_ids)
 
 
-def _waiting_ranges(project: EpisodeProject) -> list[ExactRangeTarget]:
-    return [
-        edit.exact_range
+def waiting_range_media(project: EpisodeProject) -> dict[str, LaneMedia]:
+    """What each lane that a waiting range names plays."""
+    named = {
+        tid
         for edit in project.editorial.edit_decisions
         if edit.exact_range is not None and _waits_on_the_clock(edit)
-    ]
+        for tid in edit.exact_range.track_ids
+    }
+    return {tid: lane_media(project, tid) for tid in named if project.track_by_id(tid) is not None}
 
 
-def range_seals(project: EpisodeProject) -> dict[str, str]:
-    """The media seals of every lane a waiting range names."""
-    return lane_seals(project, {t: 0 for r in _waiting_ranges(project) for t in r.track_ids})
+def seal_waiting_ranges(project: EpisodeProject, before: Mapping[str, LaneMedia]) -> None:
+    """Seal waiting ranges again after an edit.
 
-
-def seal_waiting_ranges(project: EpisodeProject, before: Mapping[str, str]) -> None:
-    """Seal waiting ranges again after an edit; ``before`` is :func:`range_seals` from before it."""
-    if not before or not _waiting_ranges(project):
+    ``before`` is :func:`waiting_range_media` from before it. Every saved edit and every
+    pipeline step ends with this (``project/history/session.py``, ``pipeline/runner.py``).
+    """
+    now = waiting_range_media(project) if before else {}
+    if not now:
         return
-    now = range_seals(project)
     project.editorial.edit_decisions = [
-        edit.model_copy(update={"exact_range": sealed_again(project, target, before, now)})
-        if (target := edit.exact_range) is not None and _waits_on_the_clock(edit)
+        edit.model_copy(update={"exact_range": sealed})
+        if (target := edit.exact_range) is not None
+        and _waits_on_the_clock(edit)
+        and (sealed := sealed_again(project, target, before, now)) is not target
         else edit
         for edit in project.editorial.edit_decisions
     ]
-
-
-def publish_cut(published: EpisodeProject, made: EpisodeProject) -> None:
-    """Put a finished cut copy into ``published``, with the ranges that still wait sealed again."""
-    seal_waiting_ranges(made, range_seals(published))
-    adopt_cut_copy(published, made)
 
 
 def _movable(project: EpisodeProject, edit: EditDecision, track_ids: Collection[str]) -> bool:

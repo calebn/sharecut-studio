@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import suppress
 from functools import cached_property
 from pathlib import Path
@@ -82,18 +82,23 @@ def _bucket_identity(
     return (str(path), f"sha256:{remote.sha256}") if held else None
 
 
-def range_media_seal(project: EpisodeProject, track_id: str) -> str:
+# What identifies each recording a track plays: its file and that file's revision.
+LaneMedia = dict[str | None, tuple[str, object]]
+
+
+def lane_media(project: EpisodeProject, track_id: str) -> LaneMedia:
     track = project.track_by_id(track_id)
     if track is None:
         raise RangeChangedError("Selected tracks changed. Select the range again.")
     one_clip_per_source = {c.source_id: c for c in project.clips if c.track_id == track_id}
     clips: list[Clip | None] = list(one_clip_per_source.values())
-    identities: list[tuple[str, object]] = []
+    media: LaneMedia = {}
     records = _BucketRecords(project)
     for clip in clips or [None]:
-        recorded = _bucket_identity(project, records, track, clip.source_id if clip else None)
+        source_id = clip.source_id if clip else None
+        recorded = _bucket_identity(project, records, track, source_id)
         if recorded is not None:
-            identities.append(recorded)
+            media[source_id] = recorded
             continue
         try:
             path = (
@@ -105,11 +110,19 @@ def range_media_seal(project: EpisodeProject, track_id: str) -> str:
                 revision = file_revision(path)
             except OSError:
                 revision = None
-            identities.append((str(path), revision))
+            media[source_id] = (str(path), revision)
         except (ValueError, OSError):
-            identities.append((str(track.media), None))
-    raw = json.dumps(sorted(set(identities), key=str), sort_keys=True)
+            media[source_id] = (str(track.media), None)
+    return media
+
+
+def media_seal(media: LaneMedia) -> str:
+    raw = json.dumps(sorted(set(media.values()), key=str), sort_keys=True)
     return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def range_media_seal(project: EpisodeProject, track_id: str) -> str:
+    return media_seal(lane_media(project, track_id))
 
 
 def range_geometry(
@@ -206,7 +219,8 @@ def _clip_edges(clip: Clip, interval: RangeInterval) -> Iterator[_Row]:
         ("out", tail, clip.fade_out_ms, (clip.fade_out_curve,)),
     ):
         plain = fade_ms <= _SEAM_FADE_MS and ClipJoinMode.CROSSFADE not in look
-        reaches = -fade_ms / 1000 + _HEARD_SEC < depth < length - _HEARD_SEC
+        fade_sec = min(fade_ms / 1000, clip.timeline_end - clip.timeline_start)
+        reaches = _HEARD_SEC - fade_sec < depth < length - _HEARD_SEC
         if reaches and not plain:
             yield (side, fade_ms, *look), (depth, depth)
 
@@ -309,27 +323,28 @@ def restored_range(
     return moved_range(project, target, intervals)
 
 
-def lane_seals(project: EpisodeProject, track_ids: Iterable[str]) -> dict[str, str]:
-    seals: dict[str, str] = {}
-    for tid in track_ids:
-        with suppress(RangeChangedError):
-            seals[tid] = range_media_seal(project, tid)
-    return seals
-
-
 def sealed_again(
     project: EpisodeProject,
     target: ExactRangeTarget,
-    before: Mapping[str, str],
-    now: Mapping[str, str],
+    before: Mapping[str, LaneMedia],
+    now: Mapping[str, LaneMedia],
 ) -> ExactRangeTarget:
-    """``target`` with the seals its lanes have ``now``, after an edit that changed no recording.
+    """``target`` sealed again after an edit, unless that changed a recording the range plays.
 
-    ``before`` are the lanes' seals before the edit. A seal covers every recording on the lane,
-    so a cut that takes the last clip of one, or a pad that adds a room tone, changes it.
+    ``before`` and ``now`` are what its lanes played around the edit. A seal covers every
+    recording on a lane, so an edit that adds or takes away another one changes it.
     """
-    if any(target.media_seals.get(t) != before.get(t) or t not in now for t in target.track_ids):
-        return target
+    for tid in target.track_ids:
+        if tid not in now or target.media_seals.get(tid) != media_seal(before.get(tid, {})):
+            return target
+    for clip in target.clips:
+        recording = before[clip.track_id].get(clip.source_id)
+        if recording is None or recording != now[clip.track_id].get(clip.source_id):
+            return target
+    # A range the edit cut into gets the new seals too: it still does not match the clips, and
+    # does again once Restore puts its audio back.
     here = moved_range(project, target, target.intervals) or target
-    seals = {t: now[t] for t in target.track_ids}
-    return here if seals == here.media_seals else here.model_copy(update={"media_seals": seals})
+    seals = {tid: media_seal(now[tid]) for tid in target.track_ids}
+    if here is target and seals == target.media_seals:
+        return target
+    return here.model_copy(update={"media_seals": seals})

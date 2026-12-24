@@ -82,6 +82,20 @@ def test_same_value_changed_both_ways_conflicts(tmp_path):
     assert "timeline.tracks[host].gain_db" in exc.value.paths
 
 
+def test_two_edits_that_reseal_a_waiting_range_do_not_conflict(tmp_path):
+    base = _base(tmp_path)
+    waiting = {"id": "range", "exact_range": {"media_seals": {"host": "before"}}}
+    base["editorial"]["edit_decisions"] = [waiting]
+    ours, theirs = copy.deepcopy(base), copy.deepcopy(base)
+    for side, seal in ((ours, "room tone added"), (theirs, "take pasted")):
+        side["editorial"]["edit_decisions"][0]["exact_range"]["media_seals"]["host"] = seal
+    _track(ours, "host")["gain_db"] = 2.0
+    merged = merge_project_data(base, ours, theirs)
+    assert _track(merged, "host")["gain_db"] == 2.0
+    [kept] = merged["editorial"]["edit_decisions"]
+    assert kept["exact_range"]["media_seals"] == {"host": "room tone added"}
+
+
 def test_delete_vs_untouched_deletes_and_delete_vs_edit_conflicts(tmp_path):
     base = _base(tmp_path)
     ours, theirs = copy.deepcopy(base), copy.deepcopy(base)
