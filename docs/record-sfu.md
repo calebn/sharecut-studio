@@ -263,10 +263,11 @@ hop, but the server operator could see and hear the live monitor.
   at all, even if a caller forgets to hold it back. A browser that can't
   encrypt (`detectE2eeMode()` is `"none"`) is kept out of an encrypted room's
   live media. A guest or producer page that can't hear the room says why in
-  the Alert slot (its link has no keys, or its browser can't encrypt), with no
-  Retry; recording on the device carries on. The host's page shows the
-  existing "You can't hear the room" row when its keys can't be had or its
-  browser can't encrypt, and tries for the keys again every 10 seconds.
+  the Alert slot (its link has no keys, checked first, or its browser can't
+  encrypt), with no Retry; recording on the device carries on. A host whose
+  browser can't encrypt gets the browser row too; when the host's keys can't
+  be had it shows the existing "You can't hear the room" row and tries again
+  every 10 seconds.
   Still to come: telling the host when its links can't carry keys or the keys
   won't last a reload, then turning it on and changing the notice.
 

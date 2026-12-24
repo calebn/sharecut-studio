@@ -270,6 +270,15 @@ it("never opens an encrypted room through the media server without its setup", (
   });
   expect(fixture.sfus).toHaveLength(0);
   expect(fixture.meshes).toBe(0);
+  // A setup with no way to send its key messages opens nothing either.
+  rerender({
+    liveMedia: "sfu",
+    sendLive,
+    e2ee: personSetup("A"),
+    sendE2ee: undefined,
+    e2eeRequired: true,
+  });
+  expect(fixture.sfus).toHaveLength(0);
   // Browser to browser is never encrypted, so it opens as before.
   rerender({
     liveMedia: "mesh",
