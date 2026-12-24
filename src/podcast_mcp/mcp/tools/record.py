@@ -46,7 +46,7 @@ def record_start_tool(
 
 
 def record_pause_tool(project_path: str) -> str:
-    """Host Pause for the current take. At the default an assistant cannot resume, so ask the host first."""
+    """Host Pause for the current take. At the default `record_resume_tool` refuses an assistant, so ask the host first."""
     return to_json(_ctrl(project_path).pause())
 
 
@@ -61,7 +61,7 @@ def record_resume_tool(project_path: str) -> str:
 
 
 def record_stop_tool(project_path: str) -> str:
-    """Host Stop for the current take. At the default an assistant cannot start the next take, so ask the host first."""
+    """Host Stop for the current take. At the default `record_start_tool` refuses an assistant, so ask the host first."""
     return to_json(_ctrl(project_path).stop())
 
 
@@ -81,7 +81,7 @@ def record_pre_roll_tool(project_path: str, enabled: bool) -> str:
 
 
 def record_guests_see_notes_tool(project_path: str, enabled: bool) -> str:
-    """Host setting: turn on or off whether guests see other people's live comments in this recording room (markers and each guest's own comments always stay visible; off by default). Read it as guests_see_notes in record_state_tool. At agent review `required` (the default) an assistant is refused `enabled=true` (`actor_not_permitted`); the host does this in Studio, and turning it off is allowed."""
+    """Host setting: turn on or off whether guests see other people's live comments in this recording room (plain `Marker` markers and each guest's own comments always stay visible; off by default). Read it as guests_see_notes in record_state_tool. At agent review `required` (the default) an assistant is refused `enabled=true` (`actor_not_permitted`); the host does this in Studio, and turning it off is allowed."""
     ctrl = (
         _ctrl_refusing_held_agent(
             project_path,

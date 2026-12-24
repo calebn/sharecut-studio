@@ -3,8 +3,8 @@
 Status: **links + lobby/consent + local keepers + mix-minus + chunk upload +
 timeline landing + live comments + host live-room reconnect + room-tone beds shipped**. Owner row: [Beta plan § Journeys](../docs/beta-plan.md#journeys).
 Audio-first MVP; beta still requires a **host laptop online**. Mint `/rec/`
-URLs with `podcast review share --kind record` or the Invite sheet (MCP
-`create_record_room_tool` is refused to every assistant). `build.capture`, `build.monitor`, and `build.upload`
+URLs with `podcast review share --kind record` or the Invite sheet (the host MCP
+`create_record_room_tool` refuses an assistant). `build.capture`, `build.monitor`, and `build.upload`
 are on. After file ACK, keepers copy into `raw/` as one clip per segment.
 Optional one-minute room-tone beds land at `raw/room-tone/{session}/{participant}-{sha12}.wav`
 (`sha12` is the first 12 hex digits of the bed's SHA-256, so a retake never overwrites the file
@@ -249,7 +249,7 @@ has no Undo: the CLI result omits the field and the HTTP response reports
 `not_restorable: 0`.
 If an old token cannot be revoked,
 the new room stays usable and the call fails with `record_stale_links` (GUI 409, CLI
-and MCP refusal), carrying the new session id and links and the old session ids still
+refusal), carrying the new session id and links and the old session ids still
 live; minting again retries the revoke, or revoke those session ids. When neither
 listing of the earlier rooms succeeds, the error carries `unverified: true` and an
 empty `stale_session_ids`: earlier links may still work, and minting again checks
@@ -314,7 +314,7 @@ behind that the server can see (recomputed after a land-first), and a plain `war
 room is not saved to the episode yet, and a new room leaves it behind...", plus "still
 saving", "never finished uploading" or "already accepted or skipped" when that applies).
 The CLI adds a `--land-first` hint only when land-first can go ahead.
-`--land-first` (CLI) or `land_first` (route body; also on the MCP tool, which an assistant is refused) lands the current room's
+`--land-first` (CLI) or `land_first` (route body) lands the current room's
 finished recordings first, then mints; the result adds `landed_first` (the land result).
 A bad `target` or `expires_at` is refused before anything lands (a `replace` target is
 checked against the episode after the land, which can change its length).
@@ -412,7 +412,7 @@ before it ends the room. The Invite sheet has an **End room** only for an
 earlier room that is not the Record stage's current room and not the newest listed room, once the host's
 Record state is known; it ends that room at once without checking it for connected guests or unsaved takes, and the toast
 offers Undo for 10 s. The server does not enforce the save gate; the GUI does,
-and CLI revoke is unchanged (an assistant is refused the MCP `revoke_record_room_tool`; the server guard is a follow-up, #4660
+and CLI revoke is unchanged (the host MCP `revoke_record_room_tool` refuses an assistant; the server guard is a follow-up, #4660
 checklist). Ending a room calls the host route `POST /api/shares/rooms/{session_id}/revoke` with
 `restorable: true`, so the links die at once and the room's end-of-session work
 (summary, land cleanup) waits 10 s, and `POST
@@ -1494,7 +1494,7 @@ as accessible descriptions. One status announces the temporary wait. A
 take-specific reason takes priority, and normal help returns when the hold ends.
 The help keeps its existing space during the wait so the focused toggle stays in view.
 
-**CLI and MCP.** An assistant is refused `record_start_tool`, `record_resume_tool`, `record_room_tone_tool` and `record_guests_see_notes_tool` with `enabled=true` at the default agent review, and making or ending a room at either setting ([decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)). `RecordControlService.start(quiet_please=False, without=())` is immediate by
+**CLI and MCP.** At the default agent review the host MCP refuses an assistant `record_start_tool`, `record_resume_tool`, `record_room_tone_tool` and `record_guests_see_notes_tool` with `enabled=true`, and at either setting `create_record_room_tool` and `revoke_record_room_tool` ([decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)). `RecordControlService.start(quiet_please=False, without=())` is immediate by
 default; `podcast record start --quiet-please` and `record_start_tool(quiet_please=true)`
 announce `PreRoll`, sleep the remaining time and send `Start {expected_take_index: -1}`
 when the room is in the lobby with no take, the setting is on and no room-tone round is
@@ -2731,7 +2731,7 @@ not announced a second time. Elsewhere it is announced and stored in
 `useRecordHostStore.transportError` for the stage. The next record command clears it, and so
 does a project change.
 
-With no record room, Copy guest link and the Record commands in the command palette are disabled with "Create a record room first."; while the host's connection state is unknown they stay enabled and the server answers (Copy guest link asks the server for the room first, and says "Create a record room first." if there is none). "No room" is a positive answer, not silence: the host socket's first record-plane frame (the room's Snapshot, or `{"type": "Snapshot", "snapshot": null}` when the server's attach pass found no room, sent once per socket) settles it, and a record attach failure (`{"type": "Error", "code": "record_attach_failed"}`, also sent when the watch loop itself fails) keeps the status unknown. Until then, after a socket reopen, and after End room then Undo (until a record frame or a read confirms), the rows stay enabled. A room ended outside the GUI (MCP, the CLI, another tab) sends the null frame to the socket that had attached it, once per socket, as it does to a socket opened after the end. The client treats the null frame as settle-only and keeps a held snapshot, so the stale snapshot keeps the rows enabled until the server refuses with "no active record room".
+With no record room, Copy guest link and the Record commands in the command palette are disabled with "Create a record room first."; while the host's connection state is unknown they stay enabled and the server answers (Copy guest link asks the server for the room first, and says "Create a record room first." if there is none). "No room" is a positive answer, not silence: the host socket's first record-plane frame (the room's Snapshot, or `{"type": "Snapshot", "snapshot": null}` when the server's attach pass found no room, sent once per socket) settles it, and a record attach failure (`{"type": "Error", "code": "record_attach_failed"}`, also sent when the watch loop itself fails) keeps the status unknown. Until then, after a socket reopen, and after End room then Undo (until a record frame or a read confirms), the rows stay enabled. A room ended outside the GUI (the CLI, another tab) sends the null frame to the socket that had attached it, once per socket, as it does to a socket opened after the end. The client treats the null frame as settle-only and keeps a held snapshot, so the stale snapshot keeps the rows enabled until the server refuses with "no active record room".
 
 If the host record WebSocket drops after it has connected, while a take is
 recording or paused (`useRecordHostStore.dropped`; not before the first
@@ -3312,7 +3312,7 @@ Shipped in `feat/recording-links`:
 Locked for this PR (also in the implementation): two API namespaces
 (`/api/review/` vs `/api/rec/`); registry columns `kind`/`role`/`session_id`;
 CLI stays on `podcast review share`; MCP `create_record_room_tool` /
-`revoke_record_room_tool` (both now refused to every assistant); record
+`revoke_record_room_tool` (both refuse an assistant); record
 shares are **link-access only**.
 
 ## Next PR: recording lobby + consent (checklist)

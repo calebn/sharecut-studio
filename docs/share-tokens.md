@@ -72,7 +72,7 @@ stateDiagram-v2
 ### Clocks
 
 - `SHARE_COOLDOWN_DAYS = 365` (`services/collaboration/share_registry.py`): how long a slug stays reserved after its link ends. It never limits how long a live link works
-- Expiry: optional ISO `expires_at` on the share row, chosen by the host (CLI `--expires-at`, the shares API). Unset means the link never expires
+- Expiry: optional ISO `expires_at` on the share row, chosen by the host (CLI `--expires-at`; `POST /api/shares/record` for record rooms). Unset means the link never expires
 - `last_used_at`: display only ("last opened ..."), never part of usability. A link idle for years still opens
 - Touch throttle: `LAST_USED_TOUCH_MIN_INTERVAL = 1h` (avoids write storms on poll)
 
@@ -107,7 +107,7 @@ were revoked. There is no per-link Extend. Product copy says links do not expire
 and calls revoking **Stop sharing** ([communication
 philosophy](communication-philosophy.md#terminology)). The Invite sheet has no
 expiry control (owner decision in #1027): `expires_at` stays opt-in on the CLI
-and the shares API, and the section shows a date only on a link that has one. Its copy says
+(and, for record rooms, `POST /api/shares/record`), and the section shows a date only on a link that has one. Its copy says
 links don't expire, and Stop sharing turns a link off, and End room turns a room off (the Record stage header's End room for the current room, Invite's for an earlier one). The sheet asks for a restorable revoke (`restorable:
 true`): the link dies at once and a toast offers Undo for the server's window
 (`restore_ms`), which calls the restore route ([Restorable
@@ -421,7 +421,7 @@ invites when `PODCAST_VIDEO` is enabled or fails closed with 403
 `video_disabled` when off, never on `recovery`, and is preserved by
 `replace_closed_record_invite` / `POST /api/shares/record/{source_token}/replace`); end it with
 `podcast review revoke-share --session-id` / `POST /api/shares/rooms/{session_id}/revoke`
-(both final; MCP `revoke_record_room_tool` is refused to every assistant; the service can also revoke a room restorably,
+(both final; the service can also revoke a room restorably,
 see [Restorable revoke](#restorable-revoke), and a room minted inside that window leaves the
 old room pending, so restoring it answers `record_room_conflict`). Remint is refused while the active room is
 `recording` or `paused` (`RecordStateError`, HTTP 409, CLI non-zero:
