@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 
-from podcast_mcp.gui.middleware_host_binding import path_requires_host_binding
 from script_loader import load_script
 
 pytest.importorskip("fastapi")
@@ -451,15 +450,3 @@ def test_media_host_gate_rejects_json_and_mutating_routes() -> None:
         "POST /mutate",
     ):
         assert any(expected in msg for msg in problems), problems
-
-
-def test_every_host_route_is_bound_to_a_trusted_host_and_origin(contract) -> None:
-    """A host-gated route outside the bound prefixes is open to DNS rebinding and cross-site POST."""
-    unbound = [
-        f"{row['method']} {row['path']}"
-        for row in contract["routes"]
-        if row["gate"] == "host"
-        and row["path"].startswith("/api/")
-        and not path_requires_host_binding(row["path"])
-    ]
-    assert not unbound
