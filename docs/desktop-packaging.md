@@ -282,7 +282,8 @@ into it; there is no sidecar process.
   lands in exactly one class (pure wheel, BeeWare wheel, cross-build, pure source, excluded) or
   the script fails, as it does for a contract row the lock no longer needs. The engine goes in
   as the real wheel (`uv build --wheel`). The payload drops `mcp` and `boto3` and the packages
-  only they need (cryptography, rpds-py, cffi, botocore and others): host MCP is off on iOS and
+  only they need (rpds-py, botocore and others), and also `cryptography` and `cffi`, which the
+  engine requires only off iOS (guest inbox pickup): host MCP is off on iOS and
   `tests/test_ios_boot_imports.py` boots the engine and creates a project with those modules
   unimportable. It keeps `numpy`, `pydantic-core` and PyYAML as the only non-wheel packages.
   It must keep `certifi`: the embedded Python has no OpenSSL trust roots, and model downloads
