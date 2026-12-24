@@ -1273,21 +1273,20 @@ only live session state, and `open_gui_tool` refuses an agent a non-loopback `ho
 either setting (serving Studio on the network is the host's `podcast gui --host`).
 
 Links and live recording are the assistant's to run (owner, 2026-12-24, asked whether to stop it
-making share links and starting recordings: "Leave it as today", so it keeps making links and running
-recording sessions on its own). At either setting it may call `create_review_share_tool` (the Listen
-link included), `create_record_room_tool`, `revoke_record_room_tool`, `set_review_share_paused_tool`
-(pause and resume), `record_start_tool`, `record_resume_tool`, `record_room_tone_tool`,
-`record_pause_tool`, `record_stop_tool`, `record_marker_tool` and `record_pre_roll_tool`. A link
-reaches people outside the project, and `create_review_share_tool` also changes review versions when
-it must: with no published mix on disk it publishes one (an episode's first version included), and
-when links that follow the latest version would not play the version it starts on, it makes that
-version active. Neither waits for the host, although `publish_review_version_tool` and
-`set_active_review_version_tool` called directly are limited. A Listen link publishes its own version
-from the current export without making it active, so while no version is active, links that follow
-the latest version play that one. A link it makes may be an Editor link,
-and `with_mcp=true` also returns an MCP URL for it: whatever is done through that link is judged as
-that guest, not as the host's assistant, so the holds and refusals in this decision do not apply
-there.
+making share links and starting recordings: "Leave it as today"). At either setting it may call
+`create_review_share_tool` (the Listen link included), `create_record_room_tool`,
+`revoke_record_room_tool`, `set_review_share_paused_tool` (pause and resume), `record_start_tool`,
+`record_resume_tool`, `record_room_tone_tool`, `record_pause_tool`, `record_stop_tool`,
+`record_marker_tool` and `record_pre_roll_tool`. A link reaches people outside the project, and
+`create_review_share_tool` also changes review versions when it must: with no published mix on disk
+it publishes one (an episode's first version included), and when links that follow the latest
+version would not play the version it starts on, it makes that version active. Neither waits for the
+host, although `publish_review_version_tool` and `set_active_review_version_tool` called directly
+are limited. A Listen link publishes its own version from the current export without making it
+active, so while no version is active, links that follow the latest version play that one. A link it
+makes may be an Editor link, and `with_mcp=true` also returns an MCP URL for it: whatever is done
+through that link is judged as that guest, not as the host's assistant, so the holds and refusals in
+this decision do not apply there.
 
 Some limits remain, and are a default the owner can still change. At `required` an agent is refused
 (`actor_not_permitted`) `record_guests_see_notes_tool` with `enabled=true`, `cancel_export_tool`,
