@@ -4,6 +4,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { type PageInterrupt, pageInterrupts } from "../test/pageInterrupts";
+import { bubble, withTooltips } from "../test/tooltip";
 import {
   type LaneMarker,
   MarkerLane,
@@ -95,6 +96,8 @@ const moveTo = (
   extra = {},
 ) =>
   fireEvent.pointerMove(target, { pointerId, clientX, clientY: 12, ...extra });
+
+withTooltips();
 
 describe("MarkerLane drawing", () => {
   it("names every marker with its kind, title and time, in time order for Tab", () => {
@@ -1133,7 +1136,7 @@ describe("MarkerLane gesture coordinate lifetime", () => {
       await user.tab();
     }
     expect(chapter()).toHaveFocus();
-    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    expect(bubble()).not.toBeNull();
     await user.keyboard("{ArrowRight>}{Escape}{/ArrowRight}");
     expect(onNudgeEnd).toHaveBeenCalledExactlyOnceWith(
       "ch-interview",
@@ -1142,27 +1145,25 @@ describe("MarkerLane gesture coordinate lifetime", () => {
     );
   });
 
-  it("keeps a focused marker's tip closed after Escape while the pointer rests on it", async () => {
+  it("keeps a focused marker's tip closed after Escape", async () => {
     const user = userEvent.setup();
     setup({ selected: ["ch-interview"] });
     for (let i = 0; i < 8 && document.activeElement !== chapter(); i++) {
       await user.tab();
     }
-    await user.hover(screen.getByRole("tooltip"));
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(bubble()).toBeNull();
     expect(chapter()).toHaveFocus();
   });
 
-  it("Escape cancels a held nudge while the pointer rests on the focused marker's tip", async () => {
+  it("an arrow nudge closes the focused marker's tip, and Escape still cancels it", async () => {
     const user = userEvent.setup();
     const { onNudgeEnd } = setup({ selected: ["ch-interview"] });
     for (let i = 0; i < 8 && document.activeElement !== chapter(); i++) {
       await user.tab();
     }
-    await user.hover(screen.getByRole("tooltip"));
     await user.keyboard("{ArrowRight>}");
-    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(bubble()).toBeNull();
     await user.keyboard("{Escape}{/ArrowRight}");
     expect(onNudgeEnd).toHaveBeenCalledExactlyOnceWith(
       "ch-interview",

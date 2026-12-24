@@ -161,7 +161,7 @@ test("F10 chapter Escape cancels a held nudge while the pointer rests on its tip
     await page.keyboard.press("Tab");
     await page.keyboard.press("Shift+Tab");
     await expect(target).toBeFocused();
-    const tip = page.getByRole("tooltip");
+    const tip = page.locator(".ui-tip");
     await expect(tip).toBeVisible();
     const at = await draw(tip);
     await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2, {

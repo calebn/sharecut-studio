@@ -6037,46 +6037,6 @@ button.sys-scope:hover {
   }
 }
 
-/* Hover tip for timeline marks */
-
-.sys-tip {
-  position: fixed;
-  inset-block-start: 0;
-  left: 0;
-  z-index: var(--z-timeline-popover);
-  display: flex;
-  flex-direction: column;
-  max-inline-size: min(20rem, calc(100dvw - 2 * var(--space-3)));
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-overlay);
-  box-shadow: var(--shadow-floating);
-  color: var(--color-text-on-overlay);
-  font-size: var(--font-size-small);
-  overflow-wrap: anywhere;
-}
-
-.sys-tip::before {
-  content: "";
-  position: absolute;
-  inset-block: calc(-1 * var(--space-3));
-  inset-inline: 0;
-}
-
-.sys-tip[data-side^="inline"]::before {
-  content: none;
-}
-
-.sys-tip-title {
-  font-weight: 600;
-}
-
-.sys-tip-detail {
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
 /* Seam (element 20) */
 
 .sys-seam {

@@ -5,10 +5,10 @@ import { captureBootProjectFile } from "./desktop/openProjectFile";
 import { initTheme } from "./hooks/useTheme";
 import { seedLoadingClock } from "./stage/frame/loadingClock";
 import { readBootName } from "./state/bootName";
-import { installFocusTooltips } from "./ui/focusTooltip";
+import { installTooltips } from "./ui/tooltip";
 
 initTheme();
-installFocusTooltips();
+installTooltips();
 captureBootProjectFile();
 
 // Read before the first render replaces what the server wrote there.

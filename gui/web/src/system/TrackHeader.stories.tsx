@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
+import { expectNoTip, pointAt, shownTip } from "../test/storyTip";
 import { TrackHeader } from "./TrackHeader";
 
 const meta: Meta<typeof TrackHeader> = {
@@ -69,7 +70,7 @@ export const Default: Story = {
     await userEvent.tab();
     await expect(select).toHaveFocus();
     await new Promise((resolve) => requestAnimationFrame(resolve));
-    await expect(within(document.body).queryByRole("tooltip")).toBeNull();
+    await expectNoTip();
   },
 };
 
@@ -90,19 +91,15 @@ export const LongName: Story = {
     });
     await expect(select.textContent).toBe(LONG_NAME);
     if (canvasElement.getBoundingClientRect().width === 0) return;
-    await userEvent.hover(select);
-    await expect(
-      await within(document.body).findByRole("tooltip"),
-    ).toHaveTextContent(LONG_NAME);
+    await pointAt(select);
+    await expect(await shownTip()).toHaveTextContent(LONG_NAME);
     await userEvent.keyboard("{Escape}");
-    await expect(within(document.body).queryByRole("tooltip")).toBeNull();
+    await expectNoTip();
     await userEvent.unhover(select);
     await userEvent.tab();
     await userEvent.tab({ shift: true });
     await userEvent.tab();
-    await expect(
-      await within(document.body).findByRole("tooltip"),
-    ).toHaveTextContent(LONG_NAME);
+    await expect(await shownTip()).toHaveTextContent(LONG_NAME);
     await userEvent.tab();
   },
 };
@@ -118,8 +115,8 @@ export const LongNameWithStatus: Story = {
     const select = within(canvasElement).getByRole("button", {
       name: LONG_NAME,
     });
-    await userEvent.hover(select);
-    const tip = await within(document.body).findByRole("tooltip");
+    await pointAt(select);
+    const tip = await shownTip();
     await expect(tip).toHaveTextContent(LONG_NAME);
     await expect(tip).toHaveTextContent("Stem out of date: trim changed");
     await userEvent.unhover(select);
@@ -143,10 +140,8 @@ export const RightToLeftName: Story = {
       name: args.name,
     });
     if (canvasElement.getBoundingClientRect().width === 0) return;
-    await userEvent.hover(select);
-    await expect(
-      await within(document.body).findByRole("tooltip"),
-    ).toHaveTextContent(args.name);
+    await pointAt(select);
+    await expect(await shownTip()).toHaveTextContent(args.name);
     await userEvent.unhover(select);
   },
 };
@@ -233,10 +228,10 @@ export const StemOutOfDate: Story = {
       "Rebuilding. Stem out of date: trim changed",
     );
     await expect(select).not.toHaveAttribute("title");
-    await userEvent.hover(select);
-    await expect(
-      await within(document.body).findByRole("tooltip"),
-    ).toHaveTextContent("Stem out of date: trim changed");
+    await pointAt(select);
+    await expect(await shownTip()).toHaveTextContent(
+      "Stem out of date: trim changed",
+    );
     await userEvent.unhover(select);
   },
 };

@@ -206,8 +206,6 @@ const SURFACE_GESTURES: Record<string, string> = {
     "a press while the import check is on its way tells it to leave focus where the person moved it; it starts no gesture and captures no pointer",
   "panels/VideoReframePanel.tsx":
     "crop drag: a pointer drag on the crop frame (useGrab) moves the crop and saves once on release, to the shot or with Shift to the camera; Escape, a cancel or a lost capture put it back, and the arrow keys with the two Save buttons do the same by key; it is not a timeline target",
-  "ui/focusTooltip.ts":
-    "a press anywhere hides the keyboard tooltip; it starts no gesture",
   "ui/tooltip.ts":
     "a press closes the tooltip and a hover opens it for a mouse or pen, never a touch; it starts no gesture and takes no capture",
   "ui/useOutsidePointerDown.ts":
@@ -282,8 +280,6 @@ const SURFACE_GESTURES: Record<string, string> = {
     "the scrub field: a horizontal drag previews a number and saves one value on release; it is an inspector field, not a timeline target",
   "system/useCoachTip.ts":
     "a press or key anywhere dismisses the one coach tip on screen; it starts no gesture",
-  "system/useHoverTip.ts":
-    "a hover tip opens for a mouse or pen and never for a touch; it starts no gesture",
   "system/useSwipeDecision.ts":
     "the Review card and queue row swipe: right is the verb, left is Keep, up is Later (the Swipe right and Swipe left rows in verbs.ts), 80 px to commit",
   "presence/usePresenceCursorSource.ts":

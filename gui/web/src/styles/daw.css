@@ -14,7 +14,7 @@
 @import "./partials/export-presets.css";
 @import "./partials/ui.css";
 @import "./partials/system-loudness.css";
-@import "./partials/focus-tooltip.css";
+@import "./partials/tooltip.css";
 @import "./partials/toast-progress.css";
 @import "./partials/presence.css";
 @import "./partials/ingest.css";

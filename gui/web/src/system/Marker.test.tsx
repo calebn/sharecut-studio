@@ -1,9 +1,12 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { bubble, restOn, withTooltips } from "../test/tooltip";
 import { Marker, type MarkerProps } from "./Marker";
 
 const onSelect = () => undefined;
+
+withTooltips();
 
 describe("Marker", () => {
   it("shows a chapter as a flag with its title and names it with its time", () => {
@@ -138,8 +141,8 @@ describe("Marker", () => {
     expect(stack).not.toHaveAttribute("aria-pressed");
     await userEvent.click(stack);
     expect(open).toHaveBeenCalledOnce();
-    fireEvent.pointerEnter(stack, { pointerType: "mouse" });
-    expect(screen.queryByRole("tooltip")).toBeNull();
+    restOn(stack);
+    expect(bubble()).toBeNull();
   });
 
   it("shows the full title and the time in a tip on hover", () => {
@@ -153,12 +156,11 @@ describe("Marker", () => {
         onSelect={onSelect}
       />,
     );
-    fireEvent.pointerEnter(screen.getByRole("button"), {
-      pointerType: "mouse",
-    });
-    expect(screen.getByRole("tooltip")).toHaveTextContent(
-      "The long way round26:05",
-    );
+    restOn(screen.getByRole("button"));
+    expect(bubble()).toHaveTextContent("The long way round26:05");
+    // Hovering describes nothing: the name already says both.
+    expect(screen.getByRole("button")).not.toHaveAttribute("aria-describedby");
+    expect(screen.getByRole("button")).not.toHaveAttribute("aria-description");
   });
 
   it("shows the commenter in the tip of a comment", () => {
@@ -171,10 +173,8 @@ describe("Marker", () => {
         onSelect={onSelect}
       />,
     );
-    fireEvent.pointerEnter(screen.getByRole("button"), {
-      pointerType: "mouse",
-    });
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Maya12:04");
+    restOn(screen.getByRole("button"));
+    expect(bubble()).toHaveTextContent("Maya12:04");
   });
 
   it("marks the selected marker and positions it by fraction of the lane", () => {
@@ -211,9 +211,7 @@ describe("Marker", () => {
     const btn = screen.getByRole("button", {
       name: "Comment by Maya, 12:04, audio removed",
     });
-    fireEvent.pointerEnter(btn, { pointerType: "mouse" });
-    expect(screen.getByRole("tooltip")).toHaveTextContent(
-      "Maya12:04 · Audio removed",
-    );
+    restOn(btn);
+    expect(bubble()).toHaveTextContent("Maya12:04 · Audio removed");
   });
 });

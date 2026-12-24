@@ -8,9 +8,8 @@ import {
 } from "react";
 import { useDragInterruptWatch } from "../hooks/useDragInterruptWatch";
 import { SPACE_PLAYS } from "../keymap/typing";
-import { HoverTip } from "./HoverTip";
+import { TIP_AREA, type TipSpec, tip } from "../ui/tip";
 import { SystemIcon } from "./SystemIcon";
-import { useHoverTip } from "./useHoverTip";
 
 type SeamKind = "cut" | "split";
 
@@ -212,12 +211,23 @@ function RollReadout({ ms, stepMs }: { ms: number; stepMs: number }) {
   );
 }
 
+function tipOfSeam(props: SeamProps): TipSpec | undefined {
+  const lines =
+    props.form === "diamond"
+      ? { text: props.label, detail: props.detail }
+      : props.words
+        ? {
+            text: props.continued ? "Cut continued" : `Cut ${props.removed}`,
+            detail: props.words,
+          }
+        : undefined;
+  return lines && { ...lines, side: "above", drawnOnly: true };
+}
+
 function RollEdges({
   gesture,
-  onPress,
 }: {
   gesture: ReturnType<typeof useRollGesture>;
-  onPress: () => void;
 }) {
   return (
     <>
@@ -228,10 +238,6 @@ function RollEdges({
           data-side={side}
           aria-hidden="true"
           {...gesture.handlers}
-          onPointerDown={(event) => {
-            onPress();
-            gesture.handlers.onPointerDown(event);
-          }}
           onMouseDown={(event) => event.preventDefault()}
         />
       ))}
@@ -241,8 +247,6 @@ function RollEdges({
 
 export function Seam(props: SeamProps) {
   const { selected = false, onSelect, onKeyDown, tabIndex, roll, hit } = props;
-  const { open, id, anchor, setAnchor, handlers, dismiss } =
-    useHoverTip<HTMLButtonElement>();
   const wordsId = useId();
   const diamond = props.form === "diamond";
   const gesture = useRollGesture(
@@ -256,31 +260,27 @@ export function Seam(props: SeamProps) {
       ? `${props.label}, ${props.detail}`
       : props.label
     : pillName(props);
-  const hasTip = diamond || Boolean(props.words);
   return (
     <span
       className="sys-seam"
       data-form={props.form}
       data-kind={diamond ? props.kind : "cut"}
-      {...handlers}
+      {...TIP_AREA}
     >
       <button
-        ref={setAnchor}
         type="button"
         className="sys-seam-hit"
         {...SPACE_PLAYS}
         aria-label={name}
         aria-pressed={selected}
         aria-describedby={words ? wordsId : undefined}
+        {...tip(tipOfSeam(props))}
         tabIndex={tabIndex}
         onClick={() => {
           if (!(diamond && gesture.consumeMoved())) onSelect();
         }}
         {...hit}
-        onPointerDown={(event) => {
-          dismiss();
-          rollHandlers?.onPointerDown(event);
-        }}
+        onPointerDown={rollHandlers?.onPointerDown}
         onPointerMove={rollHandlers?.onPointerMove}
         onPointerUp={rollHandlers?.onPointerUp}
         onPointerCancel={rollHandlers?.onPointerCancel}
@@ -320,9 +320,7 @@ export function Seam(props: SeamProps) {
           </>
         )}
       </button>
-      {roll && !diamond ? (
-        <RollEdges gesture={gesture} onPress={dismiss} />
-      ) : null}
+      {roll && !diamond ? <RollEdges gesture={gesture} /> : null}
       {gesture.shown !== null ? (
         <RollReadout ms={gesture.shown} stepMs={gesture.stepMs} />
       ) : null}
@@ -330,30 +328,6 @@ export function Seam(props: SeamProps) {
         <span id={wordsId} className="sr-only">
           {words}
         </span>
-      ) : null}
-      {hasTip && open ? (
-        <HoverTip
-          id={id}
-          anchor={anchor}
-          onDismiss={dismiss}
-          onGone={handlers.onPointerLeave}
-        >
-          {diamond ? (
-            <>
-              <span className="sys-tip-title">{props.label}</span>
-              {props.detail ? (
-                <span className="sys-tip-detail">{props.detail}</span>
-              ) : null}
-            </>
-          ) : (
-            <>
-              <span className="sys-tip-title">
-                {props.continued ? "Cut continued" : `Cut ${props.removed}`}
-              </span>
-              <span className="sys-tip-detail">{props.words}</span>
-            </>
-          )}
-        </HoverTip>
       ) : null}
     </span>
   );

@@ -182,6 +182,7 @@ describe("ScriptPane Esc", () => {
         })}
       />,
     );
+    // Its tip closes on the same Escape, which is not swallowed.
     word("Cut, 0.7 s removed").focus();
     await user.keyboard("{Escape}");
     rerender(
@@ -194,7 +195,7 @@ describe("ScriptPane Esc", () => {
       />,
     );
     word("Suggested cut: we are").focus();
-    await user.keyboard("{Escape}{Escape}");
+    await user.keyboard("{Escape}");
     expect(onClearSelection).toHaveBeenCalledTimes(3);
   });
 

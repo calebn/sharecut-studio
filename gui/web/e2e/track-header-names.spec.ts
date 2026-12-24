@@ -25,7 +25,7 @@ const SHORT = "guest";
 let projectPath: string;
 let workspaceDir: string;
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async () => {
   const fixture = createRelocatedE2eProject("sharecut-e2e-track-names-");
   projectPath = fixture.projectPath;
   workspaceDir = fixture.workspaceDir;
@@ -36,31 +36,6 @@ test.beforeEach(async ({ page }) => {
     if (track.id === "reference") track.label = LONG;
   writeFileSync(projectPath, `${JSON.stringify(project, null, 2)}\n`);
   await switchE2eProject(projectPath);
-  await page.addInitScript(() => {
-    const Native = window.ResizeObserver;
-    const live = new Set<Element>();
-    Object.assign(window, { observedNames: () => live.size });
-    window.ResizeObserver = class extends Native {
-      private mine = new Set<Element>();
-      observe(target: Element, options?: ResizeObserverOptions) {
-        if (target.classList.contains("sys-track-name")) {
-          live.add(target);
-          this.mine.add(target);
-        }
-        super.observe(target, options);
-      }
-      unobserve(target: Element) {
-        live.delete(target);
-        this.mine.delete(target);
-        super.unobserve(target);
-      }
-      disconnect() {
-        for (const target of this.mine) live.delete(target);
-        this.mine.clear();
-        super.disconnect();
-      }
-    };
-  });
 });
 
 test.afterEach(async () => {
@@ -69,11 +44,6 @@ test.afterEach(async () => {
 });
 
 type Box = { x: number; y: number; width: number; height: number };
-
-const observedNames = (page: Page) =>
-  page.evaluate(() =>
-    (window as unknown as { observedNames: () => number }).observedNames(),
-  );
 
 async function box(locator: Locator): Promise<Box> {
   const found = await locator.boundingBox();
@@ -86,8 +56,8 @@ const bottom = (b: Box) => b.y + b.height;
 const near = (a: number, b: number, tolerance = 1) =>
   expect(Math.abs(a - b)).toBeLessThanOrEqual(tolerance);
 
-const tooltip = (page: Page) => page.getByRole("tooltip");
-const tipTitle = (page: Page) => tooltip(page).locator(".sys-tip-title");
+const tooltip = (page: Page) => page.locator(".ui-tip");
+const tipTitle = (page: Page) => tooltip(page).locator(".ui-tip-text");
 const STALE = "Stem out of date";
 const longButton = (page: Page) => trackHeaderButton(page, LONG);
 const shortButton = (page: Page) => trackHeaderButton(page, SHORT);
@@ -201,7 +171,7 @@ async function walkOntoTip(page: Page, from: { x: number; y: number }) {
     new MutationObserver((records) => {
       for (const record of records)
         for (const node of record.removedNodes)
-          if (node instanceof Element && node.matches("[role=tooltip]"))
+          if (node instanceof Element && node.matches(".ui-tip"))
             flags.tipLost = true;
     }).observe(document.body, { childList: true });
   });
@@ -286,19 +256,17 @@ test.describe("laptop 1280x800, fine pointer", () => {
     }));
     near(fit.client, 111);
     expect(fit.scroll).toBeGreaterThan(300);
-    expect(await observedNames(page)).toBe(0);
 
     const name = await box(nameOf(button));
     await page.mouse.move(name.x + name.width / 2, name.y + name.height / 2);
     await page.clock.runFor(150);
     await expect(tooltip(page)).toHaveCount(0);
-    await page.clock.runFor(249);
+    await page.clock.runFor(349);
     await expect(tooltip(page)).toHaveCount(0);
     await page.clock.runFor(1);
     const tip = tooltip(page);
     await expect(tip).toBeVisible();
     await expect(tipTitle(page)).toHaveText(LONG);
-    expect(await observedNames(page)).toBe(1);
 
     const tipBox = await box(tip);
     await expectBeside(page, button);
@@ -325,7 +293,6 @@ test.describe("laptop 1280x800, fine pointer", () => {
 
     await page.mouse.move(640, 700);
     await expect(tip).toBeHidden();
-    await expect.poll(() => observedNames(page)).toBe(0);
   });
 
   test("a press dismisses the tip, still selects, and the tip stays closed until the pointer leaves the name", async ({
@@ -335,7 +302,7 @@ test.describe("laptop 1280x800, fine pointer", () => {
     const button = longButton(page);
     const name = await box(nameOf(button));
     await page.mouse.move(name.x + name.width / 2, name.y + name.height / 2);
-    await page.clock.runFor(400);
+    await page.clock.runFor(500);
     await expect(tooltip(page)).toBeVisible();
     await page.mouse.down();
     await expect(tooltip(page)).toHaveCount(0);
@@ -352,7 +319,7 @@ test.describe("laptop 1280x800, fine pointer", () => {
     const mute = await box(muteOf(button));
     await page.mouse.move(mute.x + mute.width / 2, mute.y + mute.height / 2);
     await page.mouse.move(name.x + name.width / 2, name.y + name.height / 2);
-    await page.clock.runFor(399);
+    await page.clock.runFor(499);
     await expect(tooltip(page)).toHaveCount(0);
     await page.clock.runFor(1);
     await expect(tipTitle(page)).toHaveText(LONG);
@@ -368,7 +335,7 @@ test.describe("laptop 1280x800, fine pointer", () => {
     await page.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
     const name = await box(nameOf(button));
     await page.mouse.move(name.x + name.width / 2, name.y + name.height / 2);
-    await page.clock.runFor(399);
+    await page.clock.runFor(499);
     await expect(tooltip(page)).toHaveCount(0);
     await page.clock.runFor(1);
     await expect(tipTitle(page)).toHaveText(LONG);
@@ -382,7 +349,7 @@ test.describe("laptop 1280x800, fine pointer", () => {
     await muteOf(button).focus();
     const name = await box(nameOf(button));
     await page.mouse.move(name.x + name.width / 2, name.y + name.height / 2);
-    await page.clock.runFor(400);
+    await page.clock.runFor(500);
     await expect(tooltip(page)).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(tooltip(page)).toHaveCount(0);
@@ -396,7 +363,7 @@ test.describe("laptop 1280x800, fine pointer", () => {
     const guest = shortButton(page);
     const name = await box(nameOf(guest));
     await page.mouse.move(name.x + name.width / 2, name.y + name.height / 2);
-    await page.clock.runFor(400);
+    await page.clock.runFor(500);
     await expect(tooltip(page)).toBeVisible();
     await expectBeside(page, guest);
     const above = muteOf(longButton(page));
@@ -405,7 +372,7 @@ test.describe("laptop 1280x800, fine pointer", () => {
       ([x, y]) => {
         const el = document.elementFromPoint(x as number, y as number);
         return {
-          inTip: el?.closest(".sys-tip") != null,
+          inTip: el?.closest(".ui-tip") != null,
           header:
             el?.closest(".sys-track")?.querySelector(".sys-track-main")
               ?.textContent ?? null,
@@ -421,38 +388,35 @@ test.describe("laptop 1280x800, fine pointer", () => {
     await expect(guest).toHaveAttribute("aria-pressed", "false");
   });
 
-  test("a press on the tip selects its own track, leaves the one above alone, and closes it", async ({
+  test("the tip takes no pointer: a press through it lands under it and closes it", async ({
     page,
   }) => {
     await openWithClock(page);
     const guest = shortButton(page);
     const name = await box(nameOf(guest));
     await page.mouse.move(name.x + name.width / 2, name.y + name.height / 2);
-    await page.clock.runFor(400);
+    await page.clock.runFor(500);
     const tip = tooltip(page);
     await expect(tip).toBeVisible();
     const tipBox = await box(tip);
-    await page.mouse.move(
-      tipBox.x + tipBox.width / 2,
-      tipBox.y + tipBox.height / 2,
-    );
-    await page.mouse.down();
+    const x = tipBox.x + tipBox.width / 2;
+    const y = tipBox.y + tipBox.height / 2;
+    expect(
+      await page.evaluate(
+        ([px, py]) =>
+          document
+            .elementFromPoint(px as number, py as number)
+            ?.closest(".ui-tip") != null,
+        [x, y],
+      ),
+    ).toBe(false);
+    await page.mouse.move(x, y);
     await expect(tip).toBeVisible();
+    await page.mouse.down();
+    await expect(tip).toHaveCount(0);
     await page.mouse.up();
-    await expect(guest).toHaveAttribute("aria-pressed", "true");
+    await expect(guest).toHaveAttribute("aria-pressed", "false");
     await expect(longButton(page)).toHaveAttribute("aria-pressed", "false");
-    await expect(muteOf(longButton(page))).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
-    await expect(tip).toHaveCount(0);
-    await page.mouse.move(640, 700);
-    await page.clock.runFor(300);
-    await page.mouse.move(name.x + name.width / 2, name.y + name.height / 2);
-    await page.clock.runFor(400);
-    await expect(tipTitle(page)).toHaveText(SHORT);
-    await page.mouse.move(640, 700);
-    await expect(tip).toHaveCount(0);
     await page.clock.resume();
     await focusByTab(page, guest);
     await expect(tipTitle(page)).toHaveText(SHORT);
@@ -466,9 +430,9 @@ test.describe("laptop 1280x800, fine pointer", () => {
     expectQuiet(await nameFits(nameOf(guest)));
     const name = await box(nameOf(guest));
     await page.mouse.move(name.x + name.width / 2, name.y + name.height / 2);
-    await page.clock.runFor(400);
+    await page.clock.runFor(500);
     await expect(tipTitle(page)).toHaveText(SHORT);
-    await expect(tooltip(page).locator(".sys-tip-detail")).toHaveText(STALE);
+    await expect(tooltip(page).locator(".ui-tip-detail")).toHaveText(STALE);
     await expect(tooltip(page).locator("> *")).toHaveCount(2);
     await expect(nameOf(guest)).not.toHaveAttribute("data-cut", /.*/);
   });
@@ -486,7 +450,7 @@ test.describe("laptop 1280x800, fine pointer", () => {
     await expect(button).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(muteOf(button)).toBeFocused();
-    await expect(tooltip(page)).toHaveCount(0);
+    await expect(tooltip(page)).toContainText("Mute.");
   });
 
   test("a keyboard-moved track takes its open name tip with it", async ({
@@ -542,9 +506,9 @@ test.describe("laptop 1280x800, fine pointer", () => {
     await openWithClock(page);
     const guest = shortButton(page);
     await guest.hover();
-    await page.clock.runFor(400);
+    await page.clock.runFor(500);
     await expect(tipTitle(page)).toHaveText(SHORT);
-    await expect(tooltip(page).locator(".sys-tip-detail")).toHaveText(STALE);
+    await expect(tooltip(page).locator(".ui-tip-detail")).toHaveText(STALE);
     await page.mouse.move(640, 700);
     await expect(tooltip(page)).toHaveCount(0);
     await page.clock.runFor(300);
@@ -555,7 +519,7 @@ test.describe("laptop 1280x800, fine pointer", () => {
     await page.mouse.move(640, 700);
     const long = await box(nameOf(longButton(page)));
     await page.mouse.move(long.x + long.width / 2, long.y + long.height / 2);
-    await page.clock.runFor(399);
+    await page.clock.runFor(499);
     await expect(tooltip(page)).toHaveCount(0);
     await page.clock.runFor(1);
     await expect(tipTitle(page)).toHaveText(LONG);
@@ -587,7 +551,7 @@ test.describe("laptop 1280x800, fine pointer", () => {
     });
     const name = await box(nameOf(button));
     await page.mouse.move(name.x + name.width / 2, name.y + name.height / 2);
-    await page.clock.runFor(400);
+    await page.clock.runFor(500);
     await expect(tipTitle(page)).toHaveText(LONG);
     await page.clock.resume();
     const at = await box(level);
@@ -643,19 +607,19 @@ test.describe("laptop 1280x800, fine pointer", () => {
     const [nameX, nameY] = centre(await box(nameOf(button)));
     const [muteX, muteY] = centre(await box(muteOf(button)));
     await page.mouse.move(nameX, nameY);
-    await page.clock.runFor(400);
+    await page.clock.runFor(500);
     await page.mouse.move(muteX, muteY, { steps: 4 });
     await page.mouse.move(640, 700, { steps: 4 });
-    await page.clock.runFor(400);
+    await page.clock.runFor(500);
     await expect(tooltip(page)).toHaveCount(0);
     await page.mouse.move(muteX, muteY);
-    await page.clock.runFor(400);
+    await page.clock.runFor(500);
     await page.mouse.move(640, 700);
-    await page.clock.runFor(400);
+    await page.clock.runFor(500);
     await expect(tooltip(page)).toHaveCount(0);
     const [guestX, guestY] = centre(await box(nameOf(shortButton(page))));
     await page.mouse.move(guestX, guestY);
-    await page.clock.runFor(400);
+    await page.clock.runFor(500);
     await expect(tipTitle(page)).toHaveText(SHORT);
     await expect(tooltip(page)).toHaveCount(1);
     await expect(button).toBeFocused();
@@ -668,7 +632,7 @@ test.describe("laptop 1280x800, fine pointer", () => {
     const button = longButton(page);
     const name = await box(nameOf(button));
     await page.mouse.move(name.x + name.width / 2, name.y + name.height / 2);
-    await page.clock.runFor(400);
+    await page.clock.runFor(500);
     await expect(tipTitle(page)).toHaveText(LONG);
     await page.clock.resume();
     const header = await box(headerOf(button));
@@ -685,7 +649,7 @@ test.describe("laptop 1280x800, fine pointer", () => {
           { once: true, capture: true },
         );
         return {
-          inTip: el?.closest(".sys-tip") != null,
+          inTip: el?.closest(".ui-tip") != null,
           inHeader: el?.closest(".sys-track") != null,
         };
       },
@@ -705,7 +669,7 @@ test.describe("laptop 1280x800, fine pointer", () => {
         };
         const clip = (el: Element) => el.closest("[data-clip-id]");
         return {
-          inTip: seen.gapPressed.closest(".sys-tip") !== null,
+          inTip: seen.gapPressed.closest(".ui-tip") !== null,
           inHeader: seen.gapPressed.closest(".sys-track") !== null,
           sameClip: clip(seen.gapPressed) === clip(seen.gapTarget),
         };
@@ -814,7 +778,7 @@ test.describe("laptop 1280x800, right-to-left document", () => {
     });
   });
 
-  test("the tip covers no other header, takes no click from the one above, and a press on it selects its own track", async ({
+  test("the tip covers no other header, and neither it nor a press on it takes the click from what is under it", async ({
     page,
   }) => {
     await openWithClock(page);
@@ -824,7 +788,7 @@ test.describe("laptop 1280x800, right-to-left document", () => {
     });
     const name = await box(nameOf(guest));
     await page.mouse.move(name.x + name.width / 2, name.y + name.height / 2);
-    await page.clock.runFor(400);
+    await page.clock.runFor(500);
     await expect(tooltip(page)).toBeVisible();
     await expectBeside(page, guest, true);
     const above = await box(muteOf(longButton(page)));
@@ -832,7 +796,7 @@ test.describe("laptop 1280x800, right-to-left document", () => {
       ([x, y]) => {
         const el = document.elementFromPoint(x as number, y as number);
         return {
-          inTip: el?.closest(".sys-tip") != null,
+          inTip: el?.closest(".ui-tip") != null,
           header:
             el?.closest(".sys-track")?.querySelector(".sys-track-main")
               ?.textContent ?? null,
@@ -847,12 +811,11 @@ test.describe("laptop 1280x800, right-to-left document", () => {
       tipBox.y + tipBox.height / 2,
     );
     await page.mouse.down();
-    await expect(tooltip(page)).toBeVisible();
+    await expect(tooltip(page)).toHaveCount(0);
     await page.mouse.up();
     await page.clock.resume();
-    await expect(guest).toHaveAttribute("aria-pressed", "true");
+    await expect(guest).toHaveAttribute("aria-pressed", "false");
     await expect(longButton(page)).toHaveAttribute("aria-pressed", "false");
-    await expect(tooltip(page)).toHaveCount(0);
   });
 });
 
