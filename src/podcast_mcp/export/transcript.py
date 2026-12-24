@@ -6,7 +6,7 @@ from bisect import bisect_right
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from itertools import pairwise
+from itertools import chain, pairwise
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
@@ -18,7 +18,12 @@ from podcast_mcp.engines.utterance_runs import (
     transcript_word_runs,
 )
 from podcast_mcp.export.caption_neighbours import OtherTracks
-from podcast_mcp.export.heard_runs import heard_word_runs, plays_out_of_order
+from podcast_mcp.export.heard_runs import (
+    WordPlay,
+    heard_word_runs,
+    plays_out_of_order,
+    word_plays,
+)
 from podcast_mcp.export.readable_placements import ReadablePlacements
 from podcast_mcp.export.readable_transcript import ReadableEntry, readable_turns
 from podcast_mcp.models import Clip, EpisodeProject
@@ -221,35 +226,27 @@ def _inserted_gap_starts(clip: Clip | None) -> list[float]:
 def readable_transcript_entries(project: EpisodeProject) -> tuple[ReadableEntry, ...]:
     """Keep source-run order within each actual placement, splitting inserted gaps.
 
-    Map each clip independently so partial reuses retain their identity. Multiple
-    virtual pieces of one word belong to its first surviving entry, not replays.
+    Clips are read apart, so partial reuses retain their identity. A word that a split, a cut
+    or a gap divides is written once, where most of it plays, or at each part if none is most.
     """
     entries: list[ReadableEntry] = []
     if project.transcripts:
         placements = ReadablePlacements(project)
         for run in transcript_word_runs(project):
-            word_bounds = [(word.start, word.end) for word in run.words]
-            extent = min(a for a, _ in word_bounds), max(max(b) for b in word_bounds)
-            for clip, timeline in placements.near(run.track_id, run.source_id, *extent):
-                mapped = (
-                    timeline.map_word_spans(run.track_id, word_bounds)
-                    if clip is None
-                    else timeline.map_placements_word_spans(
-                        run.track_id, {clip.source_id}, word_bounds
-                    )
+            groups: dict[tuple[str, int], list[WordPlay]] = {}
+            breaks: dict[str, list[float]] = {}
+            for play in chain.from_iterable(word_plays(run, placements)):
+                key = "" if play.clip is None else play.clip.id
+                if key not in breaks:
+                    breaks[key] = _inserted_gap_starts(play.clip)
+                part = key, bisect_right(breaks[key], play.start)
+                groups.setdefault(part, []).append(play)
+            entries.extend(
+                ReadableEntry(
+                    run.speaker, plays[0].start, " ".join(run.words[p.index].text for p in plays)
                 )
-                breaks = _inserted_gap_starts(clip)
-                groups: dict[int, list[tuple[str, float]]] = {}
-                for word, spans in zip(run.words, mapped, strict=True):
-                    if spans:
-                        start = float(spans[0][0])
-                        groups.setdefault(bisect_right(breaks, start), []).append(
-                            (word.text, start)
-                        )
-                entries.extend(
-                    ReadableEntry(run.speaker, words[0][1], " ".join(text for text, _ in words))
-                    for words in groups.values()
-                )
+                for plays in groups.values()
+            )
     else:
         entries.extend(_combined_readable_entries(project))
     return tuple(entries)

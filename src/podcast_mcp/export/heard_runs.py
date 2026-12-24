@@ -1,4 +1,4 @@
-"""The words of a transcript as the episode plays them, for captions."""
+"""The words of a transcript as the episode plays them, for captions and the readable transcript."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from podcast_mcp.engines.utterance_runs import (
     transcript_word_runs,
 )
 from podcast_mcp.export.readable_placements import ReadablePlacements
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.models.transcript import TranscriptWord
 
 # Clips cut at one point can overlap by a rounding error; more than this is a repeat.
@@ -31,14 +31,19 @@ class HeardWord:
 
 
 @dataclass(slots=True)
-class _Play:
-    """One time a word is heard: its pieces joined, with the source seconds they cover."""
+class WordPlay:
+    """One time a word is heard: its pieces joined, with the source seconds they cover.
+
+    ``clip`` plays its first piece; None on a lane without clips. ``whole`` is more than half.
+    """
 
     index: int
+    clip: Clip | None
     start: float
     end: float
     source_end: float
     heard: float
+    whole: bool
 
 
 def heard_word_runs(project: EpisodeProject) -> list[tuple[TranscriptWordRun, list[HeardWord]]]:
@@ -90,7 +95,12 @@ def _plays_forwards(project: EpisodeProject, track_id: str, source_id: str | Non
 def _stretches(
     runs: list[TranscriptWordRun], placements: ReadablePlacements
 ) -> Iterator[tuple[TranscriptWordRun, list[HeardWord]]]:
-    plays = [(play, number) for number, run in enumerate(runs) for play in _plays(run, placements)]
+    plays = [
+        (play, number)
+        for number, run in enumerate(runs)
+        for found in word_plays(run, placements)
+        for play in _longest_if_cut_short(found)
+    ]
     plays.sort(key=lambda item: (item[0].start, item[1], item[0].index))
     stretch: list[HeardWord] = []
     current, last = -1, -1
@@ -104,10 +114,14 @@ def _stretches(
         yield runs[current], stretch
 
 
-def _plays(run: TranscriptWordRun, placements: ReadablePlacements) -> list[_Play]:
+def word_plays(run: TranscriptWordRun, placements: ReadablePlacements) -> list[list[WordPlay]]:
+    """Each word's plays in timeline order, without a part of it beside a play of most of it.
+
+    Of a word that is cut short everywhere, every part is here.
+    """
     bounds = [(word.start, word.end) for word in run.words]
     extent = min(a for a, _ in bounds), max(max(b) for b in bounds)
-    by_word: list[list[_Play]] = [[] for _ in bounds]
+    by_word: list[list[WordPlay]] = [[] for _ in bounds]
     near = placements.near(run.track_id, run.source_id, *extent)
     for clip, timeline in sorted(
         near, key=lambda found: found[0].timeline_start if found[0] else 0
@@ -141,15 +155,15 @@ def _plays(run: TranscriptWordRun, placements: ReadablePlacements) -> list[_Play
                 plays[-1].end, plays[-1].source_end = end, high
                 plays[-1].heard += heard
             else:
-                plays.append(_Play(index, start, end, high, heard))
-    return [
-        play
-        for index, plays in enumerate(by_word)
-        for play in _mostly_heard(plays, bounds[index][1] - bounds[index][0])
-    ]
+                plays.append(WordPlay(index, clip, start, end, high, heard, whole=False))
+    for (a, b), plays in zip(bounds, by_word, strict=True):
+        for play in plays:
+            play.whole = play.heard * 2 > max(b - a, 0.0)
+    return [[play for play in plays if play.whole] or plays for plays in by_word]
 
 
-def _mostly_heard(plays: list[_Play], length: float) -> list[_Play]:
-    """The plays with more than half of the word, or its longest one, so a split word shows once."""
-    most = [play for play in plays if play.heard * 2 > max(length, 0.0)]
-    return most or sorted(plays, key=lambda play: -play.heard)[:1]
+def _longest_if_cut_short(plays: list[WordPlay]) -> list[WordPlay]:
+    """The plays of most of the word, or its longest part, so a caption shows a split word once."""
+    if not plays or plays[0].whole:
+        return plays
+    return [max(plays, key=lambda play: play.heard)]
