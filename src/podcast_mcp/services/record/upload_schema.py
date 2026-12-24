@@ -44,6 +44,13 @@ CREATE TABLE IF NOT EXISTS record_room_tone_landed (
   PRIMARY KEY (session_id, participant_id, file_sha256)
 );
 
+CREATE TABLE IF NOT EXISTS record_room_tone_revoked (
+  session_id TEXT NOT NULL,
+  participant_id TEXT NOT NULL,
+  revoked_ns INTEGER NOT NULL,
+  PRIMARY KEY (session_id, participant_id)
+);
+
 CREATE TABLE IF NOT EXISTS record_land_rollbacks (
   session_id TEXT NOT NULL,
   take_index INTEGER NOT NULL,

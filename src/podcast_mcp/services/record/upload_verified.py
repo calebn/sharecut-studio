@@ -51,6 +51,8 @@ class VerifiedFileSpec:
     part_lengths: tuple[int, ...]
     envelope: str
     """Holds the rows this store writes until that envelope's pickup lands them."""
+    completed_ns: int = 0
+    """When the broker had the whole envelope, for a room tone revoked since."""
     join_offset_ms: int | None = None
     clipping: str | None = None
     clipping_truncated: bool = False
@@ -77,7 +79,12 @@ class TakeDiscarded:
     pass
 
 
-StoreOutcome = Stored | AlreadyStored | StoreConflict | TakeDiscarded
+@dataclass(frozen=True)
+class BedRevoked:
+    pass
+
+
+StoreOutcome = Stored | AlreadyStored | StoreConflict | TakeDiscarded | BedRevoked
 
 
 def stored_segment(uploader: RecordUploadService, key: SegmentKey) -> StoredSegment | None:
@@ -243,6 +250,8 @@ def store_verified_file(
     ):
         if take_index in uploader.tombstoned_takes(session_id):
             return TakeDiscarded()
+        if uploader.room_tone_revoked(spec.key, spec.file_sha256.hex(), spec.completed_ns):
+            return BedRevoked()
         held = stored_segment(uploader, spec.key)
         if _conflicts(uploader, spec, held):
             return StoreConflict()

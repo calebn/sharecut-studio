@@ -239,3 +239,37 @@ class LandMarks:
                     f"DELETE FROM record_upload_parts WHERE {where} AND part_seq = ?", (*key, seq)
                 )
             self._conn.execute(f"DELETE FROM record_upload_files WHERE {where}", key)
+
+    def note_room_tone_revoked(self, session_id: str, participant_id: str) -> None:
+        with store_access(self._workspace_ref, self._lock):
+            self._conn.execute(
+                """
+                INSERT INTO record_room_tone_revoked (session_id, participant_id, revoked_ns)
+                VALUES (?, ?, ?)
+                ON CONFLICT(session_id, participant_id)
+                DO UPDATE SET revoked_ns = excluded.revoked_ns
+                """,
+                (session_id, participant_id, time.time_ns()),
+            )
+
+    def room_tone_revoked_ns(self, session_id: str, participant_id: str) -> int | None:
+        with store_access(self._workspace_ref, self._lock):
+            row = self._conn.execute(
+                "SELECT revoked_ns FROM record_room_tone_revoked "
+                "WHERE session_id = ? AND participant_id = ?",
+                (session_id, participant_id),
+            ).fetchone()
+        return None if row is None else int(row[0])
+
+    def direct_file_sha256(self, key: tuple[str, int, str, int]) -> str | None:
+        """The digest of a stored file that pickup does not hold."""
+        with store_access(self._workspace_ref, self._lock):
+            row = self._conn.execute(
+                """
+                SELECT file_sha256 FROM record_upload_files
+                WHERE session_id = ? AND take_index = ? AND participant_id = ?
+                  AND segment_index = ? AND acked_ns IS NOT NULL AND inbox_hold IS NULL
+                """,
+                key,
+            ).fetchone()
+        return None if row is None else str(row[0])
