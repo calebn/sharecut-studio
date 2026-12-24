@@ -34,6 +34,7 @@ import {
   keeperCaptureSettled,
   useRecordUpload,
 } from "./upload/useRecordUpload";
+import type { GuestVideoUploader } from "./upload/videoSegmentUpload";
 import { useLeaseFreshWhileLeft } from "./useLeaseFreshWhileLeft";
 import { useMicPermission } from "./useMicPermission";
 import { useOutputDevice } from "./useOutputDevice";
@@ -401,6 +402,8 @@ export function useGuestRoom(
     () => setUploadRetryNonce((value) => value + 1),
     [],
   );
+  const videoUploader = null as GuestVideoUploader;
+  const resumeVideo = useCallback(() => undefined, []);
   const captureSettled = keeperCaptureSettled(keeper);
   const upload = useRecordUpload({
     enabled:
@@ -640,6 +643,8 @@ export function useGuestRoom(
     socketMode,
     counted,
     resumeUpload,
+    videoUploader,
+    resumeVideo,
     left,
     leaseFresh,
     leaseStillFresh,

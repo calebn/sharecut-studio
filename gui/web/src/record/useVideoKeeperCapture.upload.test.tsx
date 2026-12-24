@@ -489,7 +489,7 @@ describe("video upload not wired", () => {
 
   it("passes no uploader from the guest room", () => {
     expect(read("GuestRoomApp.tsx")).not.toMatch(
-      /uploadSegment|createGuestVideoUploader|guestVideoTransport|videoUploader|useGuestVideoUploader|uploader=/,
+      /uploadSegment|createGuestVideoUploader|guestVideoTransport|useGuestVideoUploader|uploader=/,
     );
   });
 

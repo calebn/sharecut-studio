@@ -39,7 +39,7 @@ import {
   storageSeenBy,
 } from "./guestRoomModel";
 import { guestTabTitle } from "./guestTabTitle";
-import { coversLocalTakes, deviceWork, ownSaving } from "./guestTakeOutcome";
+import { coversLocalTakes, deviceWork } from "./guestTakeOutcome";
 import { tookPart } from "./guestTakeRoster";
 import { headphonesRule, readHeadphonesEnv } from "./headphonesRule";
 import { joinSheetRoom } from "./joinRoom";
@@ -74,6 +74,11 @@ import {
   useRecordBootstrap,
 } from "./useGuestRoom";
 import { useGuestTakeViews } from "./useGuestTakeViews";
+import {
+  ownTileSaving,
+  useGuestVideoSend,
+  videoLeaveWords,
+} from "./useGuestVideoSend";
 import { useHostGoneWait } from "./useHostGoneWait";
 import { useInputPeakDb } from "./useInputPeakDb";
 import { useLateRoomTone } from "./useLateRoomTone";
@@ -87,6 +92,11 @@ import {
 } from "./useRoomToneAnnouncement";
 import { useRoomToneRound } from "./useRoomToneRound";
 import { useRosterAnnouncer } from "./useRosterAnnouncer";
+import {
+  videoAllowsClose,
+  videoCover,
+  videoRoomPhase,
+} from "./videoSendStatus";
 
 const SPEAKING_FRACTION = 0.2;
 
@@ -428,6 +438,17 @@ function GuestRoomSession({
     tookPart: producer ? undefined : inTake,
     connected: connected && !upload.retrying,
   });
+  const videoCapable = useRoomLiveVideoCapable({
+    videoEnabled: videoEnabledProp,
+    bootstrapVideoEnabled: initialBootstrap.video_enabled,
+    bootstrapCapabilities: initialBootstrap.capabilities,
+    snapshot,
+  });
+  const video = useGuestVideoSend({
+    sends: Boolean(room.videoUploader) && videoCapable,
+    onAir,
+  });
+  const roomPhase = videoRoomPhase(phase, video.summary);
   const lostTake = producer ? null : lostTakeDockLine(phase, host);
   const alerts = guestRoomAlerts(
     {
@@ -493,7 +514,12 @@ function GuestRoomSession({
     saving:
       meId && state === "stopped" && !producer
         ? {
-            [meId]: ownSaving(outcome),
+            [meId]: ownTileSaving(
+              outcome,
+              phase,
+              roomPhase,
+              video.summary.percent,
+            ),
           }
         : undefined,
   });
@@ -510,9 +536,12 @@ function GuestRoomSession({
     (room.localRecording ||
       upload.recoverable ||
       (room.local.kind === "read" && !coversLocalTakes(upload, room.local)));
-  const showLeavePrompt = leavePromptOpen && unsentLocalOnLeave;
+  const leaveAsk = unsentLocalOnLeave ? "audio" : video.asks ? "video" : null;
+  if (leavePromptOpen && leaveAsk === null) {
+    setLeavePromptOpen(false);
+  }
   const handleLeave = () => {
-    if (unsentLocalOnLeave) {
+    if (leaveAsk !== null) {
       setLeavePromptOpen(true);
       return;
     }
@@ -520,10 +549,23 @@ function GuestRoomSession({
   };
   const handleFinishSending = () => {
     setLeavePromptOpen(false);
-    if (upload.recoverable && keeperActions.recover) {
-      keeperActions.recover();
-    } else {
-      resumeUpload();
+    if (leaveAsk === "audio") {
+      if (upload.recoverable && keeperActions.recover) {
+        keeperActions.recover();
+      } else {
+        resumeUpload();
+      }
+    }
+    room.resumeVideo();
+  };
+  const handleDone = () => {
+    if (video.asks) {
+      setLeavePromptOpen(true);
+      return;
+    }
+    room.leave();
+    if (videoAllowsClose(video.summary)) {
+      window.close();
     }
   };
   const handleLeaveLater = () => {
@@ -545,10 +587,16 @@ function GuestRoomSession({
         }
       : null;
 
-  const cover = guestCoverProps(
+  const baseCover = guestCoverProps(
     { ...room, upload },
     { onRetry, phase, outcome },
   );
+  const audioSaved =
+    outcome?.kind === "saved" && room.captureSettled && !room.inviteClosed;
+  const cover =
+    baseCover && (room.left || room.accessEnded)
+      ? videoCover(baseCover, video.summary, host, audioSaved)
+      : baseCover;
   useDocumentTitle(
     guestTabTitle({
       cover,
@@ -559,16 +607,10 @@ function GuestRoomSession({
         : consented === false || (producer && producerDismissed)
           ? "declined"
           : "in",
-      phase,
+      phase: roomPhase,
       episode: episodeName,
     }),
   );
-  const videoCapable = useRoomLiveVideoCapable({
-    videoEnabled: videoEnabledProp,
-    bootstrapVideoEnabled: initialBootstrap.video_enabled,
-    bootstrapCapabilities: initialBootstrap.capabilities,
-    snapshot,
-  });
   if (cover) {
     return (
       <GuestCovers
@@ -636,7 +678,7 @@ function GuestRoomSession({
         title={episodeName || "Recording"}
         people={people}
         lookingIn={lookingIn}
-        phase={phase}
+        phase={roomPhase}
         viewerWidth={viewerWidth}
         alerts={alerts}
         notes={noteItems(snapshot, me?.participant_id)}
@@ -670,10 +712,7 @@ function GuestRoomSession({
           capturingTone: roomTone.status === "capturing",
         }}
         onLeave={handleLeave}
-        onDone={() => {
-          room.leave();
-          window.close();
-        }}
+        onDone={handleDone}
         onSelfPress={producer || !me ? undefined : () => setDeviceOpen(true)}
         declined={declined}
         statusKnown={snapshot !== null}
@@ -697,6 +736,7 @@ function GuestRoomSession({
             videoEnabled={videoEnabledProp}
             bootstrapCapabilities={initialBootstrap.capabilities}
             bootstrapVideoEnabled={initialBootstrap.video_enabled}
+            onSendSummary={video.onSendSummary}
           />
         }
       />
@@ -778,10 +818,13 @@ function GuestRoomSession({
         ) : null}
       </div>
       <LeaveUnsentDialog
-        open={showLeavePrompt}
+        open={leavePromptOpen && leaveAsk !== null}
+        {...videoLeaveWords(leaveAsk, video.asks && video.summary.pageOnly)}
         onFinishSending={handleFinishSending}
         onLeaveLater={handleLeaveLater}
-        onSaveLocalCopy={keeperActions.download}
+        onSaveLocalCopy={
+          leaveAsk === "audio" ? keeperActions.download : undefined
+        }
         downloadBusy={
           keeperActions.busy && keeperActions.running === "download"
         }
