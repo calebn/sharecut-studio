@@ -304,6 +304,38 @@ describe("createLiveTransport", () => {
     expect(at(made.meshes, 1).opts.e2ee).toBeUndefined();
   });
 
+  it("keeps the mesh and says hello for the room key at once on a replaced socket", async () => {
+    meshE2ee.on = true;
+    const { hostRoomKeys } = await import("../e2ee/hostRoomKeys");
+    const keys = await hostRoomKeys("s_3", {
+      get: async () => undefined,
+      set: async () => undefined,
+    });
+    const sendE2ee = vi.fn(() => true);
+    const transport = createLiveTransport(
+      opts({
+        localId: "p_cal",
+        e2ee: {
+          role: "person",
+          roomId: "s_3",
+          hostFingerprint: keys.fingerprint,
+          linkSecret: keys.linkSecret,
+        },
+        sendE2ee,
+      }),
+    );
+    transport.start();
+    await vi.waitFor(() => expect(sendE2ee).toHaveBeenCalled());
+    sendE2ee.mockClear();
+    expect(transport.relink()).toBe(false);
+    await vi.waitFor(() => expect(sendE2ee).toHaveBeenCalled(), {
+      timeout: HELLO_RETRY_MS / 2,
+    });
+    expect(first(first(sendE2ee.mock.calls))).toMatchObject({ kind: "hello" });
+    expect(made.meshes).toHaveLength(1);
+    transport.dispose();
+  });
+
   it("says hello for the room key again as soon as it replaces the media connection", async () => {
     const { hostRoomKeys } = await import("../e2ee/hostRoomKeys");
     const keys = await hostRoomKeys("s_2", {
