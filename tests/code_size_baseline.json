@@ -23,7 +23,7 @@
     "engines/gate_fill.py": 813,
     "engines/play_audit.py": 937,
     "engines/room_tone.py": 1489,
-    "engines/session_timeline.py": 1340,
+    "engines/session_timeline.py": 1315,
     "engines/speaker_id.py": 1297,
     "engines/timeline_render.py": 1509,
     "engines/track_evidence.py": 865,

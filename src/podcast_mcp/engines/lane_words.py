@@ -13,11 +13,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from podcast_mcp.engines.main_play import main_play, source_span_timeline_bounds
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptKey
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.source_spans import source_span_timeline_bounds
-from podcast_mcp.util.timebase import SourceSec
 
 WordKey = tuple[str, str | None, int]
 
@@ -128,16 +127,16 @@ def project_lane_transcripts(project: EpisodeProject) -> list[LaneTranscript]:
 def word_timeline_window(
     timeline: SessionTimeline, lane: LaneTranscript, src_start: float, src_end: float
 ) -> tuple[float, float] | None:
-    """A source-clock word span's timeline window through its own recording's clips."""
+    """Where a source-clock word span plays through its own recording's clips: one place."""
     if lane.placed:
-        spans: list[tuple[float, float]] = [
-            span
-            for source_id in lane.placement_source_ids
-            for span in timeline.map_selected_source_span(
-                lane.track_id, source_id, SourceSec(src_start), SourceSec(src_end)
-            )
-        ]
-        return (min(float(a) for a, _ in spans), max(float(b) for _, b in spans)) if spans else None
+        return main_play(
+            timeline,
+            lane.track_id,
+            src_start,
+            src_end,
+            source_ids=lane.placement_source_ids,
+            selected=True,
+        )
     start, end = source_span_timeline_bounds(timeline, lane.track_id, src_start, src_end)
     return (start, end) if start is not None and end is not None else None
 

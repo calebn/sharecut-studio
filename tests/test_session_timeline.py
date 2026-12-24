@@ -13,9 +13,9 @@ from podcast_mcp.engines.session_timeline import (
     origin_track_id_for_clip,
     same_source_timeline_overlaps,
     slip_clip_to_shift,
-    timebase_qc_report,
     word_source_span,
 )
+from podcast_mcp.engines.timebase_qc import timebase_qc_report
 from podcast_mcp.models import (
     Clip,
     ClipBleedRestore,

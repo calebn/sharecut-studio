@@ -195,7 +195,7 @@ def run_doctor_checks(
 
     ep = _load_project(project)
     if ep is not None:
-        from podcast_mcp.engines.session_timeline import timebase_qc_report
+        from podcast_mcp.engines.timebase_qc import timebase_qc_report
 
         tb = timebase_qc_report(ep)
         for tid, info in tb["tracks"].items():

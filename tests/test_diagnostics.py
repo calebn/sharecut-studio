@@ -955,7 +955,7 @@ def test_doctor_probe_and_timebase_edges(tmp_path: Path, monkeypatch: pytest.Mon
     )
     ep = EpisodeProject.create("ep", str(tmp_path / "ws"))
     monkeypatch.setattr(
-        "podcast_mcp.engines.session_timeline.timebase_qc_report",
+        "podcast_mcp.engines.timebase_qc.timebase_qc_report",
         lambda _ep: {
             "tracks": {
                 "host": {

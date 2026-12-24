@@ -20,18 +20,11 @@ def _replay(tmp_path, role):
 
 @pytest.mark.parametrize("role", [TrackRole.DIALOGUE, TrackRole.MUSIC])
 @pytest.mark.parametrize(
-    ("enabled", "override", "expected"),
-    [
-        (False, None, (3, 4)),
-        (False, False, (3, 4)),
-        (True, False, (3, 4)),
-        (True, None, (0, 1)),
-        (False, True, (0, 1)),
-        (True, True, (0, 1)),
-    ],
+    ("enabled", "override"),
+    [(False, None), (False, False), (True, False), (True, None), (False, True), (True, True)],
 )
-def test_disable_configuration_and_overrides_preserve_the_selected_occurrence(
-    tmp_path, role, enabled, override, expected
+def test_every_configuration_and_override_preserves_the_selected_occurrence(
+    tmp_path, role, enabled, override
 ):
     result = optimize_timeline_cut_range(
         _replay(tmp_path, role),
@@ -42,7 +35,7 @@ def test_disable_configuration_and_overrides_preserve_the_selected_occurrence(
         force_enabled=override,
         defaults=load_defaults(),
     )
-    assert (result.start, result.end) == expected
+    assert (result.start, result.end) == (3, 4)
     assert (result.shifted_start_ms, result.shifted_end_ms, result.confidence) == (0, 0, 1)
     assert result.details["strategy"] == (
         "word+waveform" if role == TrackRole.DIALOGUE else "waveform"
