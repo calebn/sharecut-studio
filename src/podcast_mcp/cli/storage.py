@@ -184,8 +184,10 @@ def release_local_cmd(
     """Free up space: delete originals whose verified copy is in your bucket.
 
     A dry run unless --apply. A source is freed only after its bucket copy is checked again now
-    and the local file matches it byte for byte. A render (play, bounce, export) fetches freed
-    originals back from the bucket first. Exits 1 if a file with --apply is skipped.
+    and the local file matches it byte for byte. Playing, exporting, rendering, transcribing,
+    speaker tools, bleed removal, room tone extraction, ingest consolidate and undo or redo
+    with --rerender fetch freed originals back from the bucket first. Exits 1 if a file with
+    --apply is skipped.
     """
     result = release_local(project, sources=source or None, apply=apply)
     wire = result.wire()

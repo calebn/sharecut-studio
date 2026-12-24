@@ -919,7 +919,7 @@ class DocumentSyncService:
             return build_dry_run_reply(command, planned, server_seq=seq, audience=audience)
         command, gate = held, held_gate
         snap_proj = projection_for_command(command.type).value
-        rerender_lock = request_render_lock(self.ws.project, command)
+        rerender_lock = request_render_lock(self.ws, command, actor, existing_store)
         need_snapshot = include_snapshot or get_hub().listener_count(self._project_key) > 0
         head_before = self.ws.project.history.head_id()
         approved = proposals.approve_held(

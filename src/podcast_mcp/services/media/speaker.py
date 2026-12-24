@@ -173,6 +173,7 @@ class SpeakerService:
         end_sec: float,
     ) -> Mapping[str, Any]:
         ctx = self._load_context()
+        restore_freed(self.ws)
         backend = resolve_speaker_backend()
         ws = score_window(
             self.ws.project,
@@ -194,6 +195,7 @@ class SpeakerService:
         track_ids: list[str] | None = None,
     ) -> Mapping[str, Any]:
         ctx = self._load_context()
+        restore_freed(self.ws)
         backend = resolve_speaker_backend()
         return compare_window(
             self.ws.project,
@@ -214,6 +216,7 @@ class SpeakerService:
         end_b: float,
     ) -> PairComparison | CompareError:
         ctx = self._load_context()
+        restore_freed(self.ws)
         backend = resolve_speaker_backend()
         wa = score_window(self.ws.project, track_a, start_a, end_a, ctx.speaker_id, backend)
         wb = score_window(self.ws.project, track_b, start_b, end_b, ctx.speaker_id, backend)
@@ -237,6 +240,7 @@ class SpeakerService:
         Applying goes through the ``LabelSpeakerWindow`` document command (#1849).
         """
         ctx = self._load_context()
+        restore_freed(self.ws)
         backend = resolve_speaker_backend()
         return label_window(
             self.ws.project,
@@ -388,7 +392,7 @@ class SpeakerService:
         cancel_check: Callable[[], bool] | None = None,
     ) -> tuple[list[str], SplitMediaIdentity, SpeakerAttribution]:
         """Check the split can run, then hear who speaks when; no lock, nothing saved."""
-        restore_freed(self.ws)
+        restore_freed(self.ws, cancel_check=cancel_check)
         project = self.ws.project
         speakers, backend = self.check_split(
             track_id,

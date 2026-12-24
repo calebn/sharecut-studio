@@ -139,8 +139,11 @@ def storage_release_tool(
     read, and it is not a ``reference`` or a link; any doubt skips it with a code and deletes
     nothing. The project record (``storage.remote.released``) is saved before the one verified
     file is deleted. Proxies and waveforms stay. Not an undo step; undo never drops the record.
-    A render (play, bounce, export) fetches freed originals back from the bucket first;
-    other tools do not download and may fail or skip a freed source, and
+    These fetch every freed original back from the bucket first: play, bounce, the exports
+    (episode, Part, DAW session, social clip, saved segment, video), render and pipeline runs,
+    ``transcribe_track``, the speaker tools (enroll, attribute, gate, split, score, compare,
+    label), bleed removal, room tone extraction, ``ingest consolidate`` and undo or redo with
+    ``rerender``. Other tools do not download and may fail or skip a freed source;
     ``storage_restore_tool`` fetches them all. With ``apply=true`` it is refused with
     ``storage_release_restoring`` while a restore is running and ``storage_sync_running`` while a
     sync is. Once a stem, mix or master render (previews, bounce and video export are not held

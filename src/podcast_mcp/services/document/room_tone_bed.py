@@ -19,7 +19,6 @@ from podcast_mcp.engines.room_tone import SampleAbsent
 from podcast_mcp.engines.room_tone_extract import plan_extracted_bed
 from podcast_mcp.models import EpisodeProject, Track, TrackRole
 from podcast_mcp.services.document.service_base import WorkspaceService
-from podcast_mcp.services.media import restore_freed
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -74,7 +73,6 @@ class RoomToneBedService(WorkspaceService):
         reason = bedless_reason(project, tid, explicit=True)
         if reason is not None:
             return {"track_id": tid, "extracted": False, "reason": reason}
-        project = restore_freed(self.ws)
         plan = plan_extracted_bed(project, tid)
         if isinstance(plan, SampleAbsent):
             return {

@@ -158,8 +158,8 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.media.range_audio import render_range_audio
     from podcast_mcp.services.media.restore_on_demand import (
-        SourceRestoringError,
         RestoreUnderLockError,
+        SourceRestoringError,
         restore_freed,
         run_restore_job,
     )
@@ -545,6 +545,7 @@ __all__ = [
     "RemoveCameraResult",
     "RenderedCaptionsResult",
     "RestoreResult",
+    "RestoreUnderLockError",
     "SampledFrameDetections",
     "SegmentContinuitySpanResult",
     "SegmentLedgerAnchor",
@@ -734,7 +735,6 @@ __all__ = [
     "reserved_raw_paths",
     "resolve_preview_source",
     "resolve_project_camera_source",
-    "RestoreUnderLockError",
     "restore_freed",
     "restore_local",
     "review_guest_audio_path",

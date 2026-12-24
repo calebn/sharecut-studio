@@ -1,6 +1,7 @@
 """Bring every freed original back before a render reads the project.
 
-A render entry point calls ``restore_freed`` first, outside any project or render lock. It runs
+A render entry point calls ``restore_freed`` first, outside any project or render lock: the
+restore takes the project lock itself, so a caller holding either one is refused. It runs
 the verified ``restore-local`` for the originals ``release-local`` freed and returns the
 reloaded project. A request route passes ``wait=False``: the restore runs as a Studio job and
 the call raises ``source_restoring``, naming that job, until it is done.
@@ -30,6 +31,7 @@ from podcast_mcp.util.progress import (
     raise_if_cancel_requested,
     resolve_progress_task,
 )
+from podcast_mcp.util.project_state import project_or_render_lock_held
 from podcast_mcp.util.workspace_paths import SourceReleasedError, resolve_under_workspace
 
 log = logging.getLogger(__name__)
@@ -191,6 +193,8 @@ def restore_freed(
     restore the host cancelled. ``cancel_check`` stops a waiting restore.
     """
     project = ws.project
+    if project_or_render_lock_held(project):
+        raise RestoreUnderLockError("restore_freed must run before the project or render lock")
     if any(not (project.workspace_path() / s.path).is_file() for s in project.sources):
         project = ws.reload()
     if not _missing(project):
