@@ -1,0 +1,178 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { hostRoomKeys, type KeyStore } from "../e2ee/hostRoomKeys";
+import type { RoomKeySink, Schedule } from "../e2ee/roomKeys";
+import { emitRecordE2ee, type RecordE2ee } from "./e2eeBus";
+import {
+  HELLO_KEEPALIVE_MS,
+  HELLO_RETRY_MS,
+  type LiveKeys,
+  startLiveKeys,
+} from "./liveKeys";
+
+const store: KeyStore = {
+  get: async () => undefined,
+  set: async () => undefined,
+};
+
+const flush = async () => {
+  for (let i = 0; i < 30; i += 1) await new Promise((r) => setTimeout(r, 0));
+};
+
+function fakeTime() {
+  let timers: Array<{ due: number; fn: () => void }> = [];
+  let now = 0;
+  const schedule: Schedule = (fn, ms) => {
+    const t = { due: now + ms, fn };
+    timers.push(t);
+    return () => {
+      timers = timers.filter((x) => x !== t);
+    };
+  };
+  const advance = async (ms: number) => {
+    const until = now + ms;
+    for (;;) {
+      const next = timers
+        .filter((t) => t.due <= until)
+        .sort((a, b) => a.due - b.due)[0];
+      if (!next) break;
+      timers = timers.filter((t) => t !== next);
+      now = next.due;
+      next.fn();
+      await flush();
+    }
+    now = until;
+  };
+  return { schedule, advance };
+}
+
+function sink() {
+  const log: string[] = [];
+  const s: RoomKeySink = {
+    addRoomKey: async (e) => {
+      log.push(`add ${e}`);
+    },
+    setSendEpoch: async (e) => {
+      log.push(`send ${e}`);
+    },
+    dropEpoch: async (e) => {
+      log.push(`drop ${e}`);
+    },
+  };
+  return { sink: s, log };
+}
+
+const running: LiveKeys[] = [];
+afterEach(() => {
+  for (const k of running.splice(0)) k.stop();
+});
+
+/** A host and one person, their messages carried as the record socket would. */
+async function room() {
+  const time = fakeTime();
+  const keys = await hostRoomKeys("s_1", store);
+  const errors: unknown[] = [];
+  const hostSide = sink();
+  const personSide = sink();
+  const sent: Array<Record<string, unknown>> = [];
+  const host = startLiveKeys({
+    setup: { role: "host", roomId: "s_1", keys, firstEpoch: 500 },
+    localId: "p_host",
+    sink: hostSide.sink,
+    send: (payload) => {
+      sent.push(payload);
+      emitRecordE2ee({
+        type: "E2ee",
+        from: "p_host",
+        to: String(payload.to),
+        kind: "key",
+        wrapped: payload.wrapped as Record<string, unknown>,
+      });
+      return true;
+    },
+    onError: (e) => errors.push(e),
+    schedule: time.schedule,
+  });
+  running.push(host);
+  await flush();
+  const person = startLiveKeys({
+    setup: {
+      role: "person",
+      roomId: "s_1",
+      hostFingerprint: keys.fingerprint,
+      linkSecret: keys.linkSecret,
+    },
+    localId: "p_ava",
+    sink: personSide.sink,
+    send: (payload) => {
+      sent.push(payload);
+      emitRecordE2ee({
+        type: "E2ee",
+        from: "p_ava",
+        to: "p_host",
+        kind: "hello",
+        public_key: String(payload.public_key),
+        proof: String(payload.proof),
+      } as RecordE2ee);
+      return true;
+    },
+    onError: (e) => errors.push(e),
+    schedule: time.schedule,
+  });
+  running.push(person);
+  await flush();
+  return { host, person, hostSide, personSide, sent, errors, time };
+}
+
+describe("the key exchange beside the media server connection (#6557)", () => {
+  it("a person says hello, gets the host's key and sends under it", async () => {
+    const { hostSide, personSide, sent, errors } = await room();
+    expect(hostSide.log).toEqual(["add 500", "send 500"]);
+    expect(personSide.log).toEqual(["add 500", "send 500"]);
+    expect(sent.map((p) => p.kind)).toEqual(["hello", "key"]);
+    expect(errors).toEqual([]);
+  });
+
+  it("keeps saying hello: quickly until a key, then every few seconds", async () => {
+    const { sent, time } = await room();
+    const hellos = () => sent.filter((p) => p.kind === "hello").length;
+    expect(hellos()).toBe(1);
+    await time.advance(HELLO_RETRY_MS);
+    expect(hellos()).toBe(1); // a key came, so the slower pace
+    await time.advance(HELLO_KEEPALIVE_MS - HELLO_RETRY_MS);
+    expect(hellos()).toBe(2);
+  });
+
+  it("someone gone from the room makes the host start a new key, and their next hello brings them back", async () => {
+    const { host, hostSide, personSide, time } = await room();
+    host.syncPeers(["p_ava"]);
+    host.syncPeers([]);
+    await flush();
+    await time.advance(2_000);
+    expect(hostSide.log).toContain("add 501");
+    expect(personSide.log).not.toContain("add 501");
+    await time.advance(HELLO_KEEPALIVE_MS);
+    expect(personSide.log).toContain("add 501");
+  });
+
+  it("ignores messages that aren't for it", async () => {
+    const { personSide, errors } = await room();
+    emitRecordE2ee({
+      type: "E2ee",
+      from: "p_bea",
+      to: "p_ava",
+      kind: "key",
+      wrapped: {},
+    });
+    await flush();
+    expect(personSide.log).toEqual(["add 500", "send 500"]);
+    expect(errors).toEqual([]);
+  });
+
+  it("stops saying hello once stopped", async () => {
+    const { person, sent, time } = await room();
+    person.stop();
+    const before = sent.length;
+    await time.advance(HELLO_KEEPALIVE_MS * 3);
+    expect(sent.length).toBe(before);
+  });
+});

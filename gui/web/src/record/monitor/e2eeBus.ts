@@ -1,0 +1,74 @@
+/**
+ * Carries the live room's encryption key messages from the record socket to
+ * the media server connection (#6557), as `signalBus.ts` carries `Signal`.
+ * A message that arrives before anyone listens is held, the newest one per
+ * sender, since a hello or a seal sent again replaces the last.
+ */
+
+export type RecordE2ee =
+  | {
+      type: "E2ee";
+      plane?: "record";
+      from: string;
+      to: string;
+      kind: "hello";
+      public_key: string;
+      proof: string;
+    }
+  | {
+      type: "E2ee";
+      plane?: "record";
+      from: string;
+      to: string;
+      kind: "key";
+      wrapped: Record<string, unknown>;
+    };
+
+const listeners = new Set<(msg: RecordE2ee) => void>();
+const held = new Map<string, RecordE2ee>();
+const HELD_MAX = 32;
+
+export function isRecordE2ee(msg: unknown): msg is RecordE2ee {
+  if (!msg || typeof msg !== "object") return false;
+  const row = msg as Record<string, unknown>;
+  if (
+    row.type !== "E2ee" ||
+    typeof row.from !== "string" ||
+    typeof row.to !== "string"
+  ) {
+    return false;
+  }
+  if (row.kind === "hello") {
+    return typeof row.public_key === "string" && typeof row.proof === "string";
+  }
+  return (
+    row.kind === "key" &&
+    typeof row.wrapped === "object" &&
+    row.wrapped !== null
+  );
+}
+
+export function emitRecordE2ee(msg: RecordE2ee): void {
+  if (listeners.size === 0) {
+    held.delete(msg.from);
+    held.set(msg.from, msg);
+    while (held.size > HELD_MAX) {
+      const oldest = held.keys().next().value as string;
+      held.delete(oldest);
+    }
+    return;
+  }
+  for (const listener of [...listeners]) listener(msg);
+}
+
+export function subscribeRecordE2ee(
+  listener: (msg: RecordE2ee) => void,
+): () => void {
+  listeners.add(listener);
+  const queued = [...held.values()];
+  held.clear();
+  for (const msg of queued) listener(msg);
+  return () => {
+    listeners.delete(listener);
+  };
+}

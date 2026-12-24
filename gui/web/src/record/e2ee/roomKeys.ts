@@ -137,6 +137,8 @@ export type RoomKeyHostOpts = {
   onError?: (err: unknown) => void;
   schedule?: Schedule;
   now?: () => number;
+  /** The first key's epoch (default 1); later keys count up from it. */
+  firstEpoch?: number;
   /** Test seam: how a seal is made. */
   wrap?: typeof wrapRoomKey;
 };
@@ -166,9 +168,10 @@ export class RoomKeyHost {
     this.now = opts.now ?? Date.now;
     this.onError = opts.onError ?? (() => undefined);
     this.switcher = new KeySwitcher(opts.sink, this.schedule, this.onError);
+    this.epoch = (opts.firstEpoch ?? 1) - 1;
   }
 
-  /** The current epoch, 0 before `start`. */
+  /** The current epoch, one below `firstEpoch` before `start`. */
   get currentEpoch(): number {
     return this.epoch;
   }

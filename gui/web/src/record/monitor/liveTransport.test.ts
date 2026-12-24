@@ -182,6 +182,52 @@ describe("createLiveTransport", () => {
     expect(sfu.calls.at(-1)).toEqual(["dispose"]);
   });
 
+  it("with encryption, the connection carries it and the key exchange runs (#6557)", async () => {
+    const { hostRoomKeys } = await import("../e2ee/hostRoomKeys");
+    const keys = await hostRoomKeys("s_1", {
+      get: async () => undefined,
+      set: async () => undefined,
+    });
+    const sendE2ee = vi.fn(() => true);
+    const transport = createLiveTransport(
+      opts({
+        mode: "sfu",
+        localId: "p_ava",
+        sendLive: () => true,
+        e2ee: {
+          role: "person",
+          roomId: "s_1",
+          hostFingerprint: keys.fingerprint,
+          linkSecret: keys.linkSecret,
+        },
+        sendE2ee,
+      }),
+    );
+    const sfu = at(made.sfus, 0);
+    expect(sfu.opts.e2ee).toBeDefined();
+    expect(sendE2ee).not.toHaveBeenCalled();
+    transport.start();
+    await vi.waitFor(() => expect(sendE2ee).toHaveBeenCalled());
+    expect(first(first(sendE2ee.mock.calls))).toMatchObject({ kind: "hello" });
+    transport.dispose();
+  });
+
+  it("without a way to send keys, the connection carries no encryption", () => {
+    createLiveTransport(
+      opts({
+        mode: "sfu",
+        sendLive: () => true,
+        e2ee: {
+          role: "person",
+          roomId: "s_1",
+          hostFingerprint: "x".repeat(43),
+          linkSecret: new Uint8Array(32),
+        },
+      }),
+    );
+    expect(at(made.sfus, 0).opts.e2ee).toBeUndefined();
+  });
+
   it("refuses a request at once when the room's socket is down", async () => {
     const transport = createLiveTransport(
       opts({ mode: "sfu", sendLive: () => false }),

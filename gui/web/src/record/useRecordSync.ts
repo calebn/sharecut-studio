@@ -17,6 +17,7 @@ import { documentClientId } from "../utils/documentClient";
 import { nextSeq } from "../utils/monotonicSeq";
 import { useStableCallback } from "../utils/useStableCallback";
 import { isTerminalWsClose } from "../utils/wsClose";
+import { emitRecordE2ee, isRecordE2ee } from "./monitor/e2eeBus";
 import { emitRecordLive, isRecordLiveFrame } from "./monitor/liveBus";
 import { emitRecordSignal, isRecordSignal } from "./monitor/signalBus";
 import { stampLease } from "./participantLease";
@@ -304,6 +305,10 @@ export function useRecordSync(
           }
           if (isRecordLiveFrame(msg)) {
             emitRecordLive(msg);
+            return;
+          }
+          if (isRecordE2ee(msg)) {
+            emitRecordE2ee(msg);
             return;
           }
           if (msg.type === "Error") {
