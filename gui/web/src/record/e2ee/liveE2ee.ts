@@ -1,0 +1,231 @@
+import type { LiveMedia } from "./frameCrypto";
+import {
+  applyKeyMessage,
+  type KeyMessage,
+  pipeFrames,
+  type TransformOptions,
+} from "./keyringMessages";
+import { type EncodedFrameLike, LiveKeyring } from "./liveKeyring";
+
+/**
+ * Puts end-to-end encryption on the media server connection's senders and
+ * receivers (#6557, docs/record-sfu.md "Privacy"). Engines with
+ * `RTCRtpScriptTransform` (Safari, Firefox, current Chromium) transform frames
+ * in a worker; older Chromium uses `createEncodedStreams`, which needs the
+ * connection made with `encodedInsertableStreams` and transforms on the page.
+ * An engine with neither can't take part: `mode` is `"none"` and nothing is
+ * attached, so the caller keeps such a browser off the encrypted room.
+ *
+ * Senders prefer VP8 and Opus alone (and so no audio RED), the only codecs the
+ * frame crypto can seal; a frame of any other codec is dropped, never sent in
+ * the clear.
+ */
+
+export type E2eeMode = "script" | "legacy" | "none";
+
+type ScriptTransformCtor = new (
+  worker: Worker,
+  options: TransformOptions,
+) => unknown;
+
+type EncodedStreams = {
+  readable: ReadableStream<EncodedFrameLike>;
+  writable: WritableStream<EncodedFrameLike>;
+};
+
+type WithEncodedStreams = {
+  createEncodedStreams?: () => EncodedStreams;
+  transform?: unknown;
+};
+
+export type LiveE2eeDeps = {
+  /** Test seam: the engine's `RTCRtpScriptTransform`, or none. */
+  scriptTransform?: ScriptTransformCtor | null;
+  /** Test seam: whether senders have `createEncodedStreams`. */
+  encodedStreams?: boolean;
+  /** Test seam: the worker the script transforms run in. */
+  spawnWorker?: () => Worker;
+};
+
+/** Which way this engine can transform encoded frames. */
+export function detectE2eeMode(deps: LiveE2eeDeps = {}): E2eeMode {
+  const script =
+    deps.scriptTransform !== undefined
+      ? deps.scriptTransform
+      : ((globalThis as { RTCRtpScriptTransform?: ScriptTransformCtor })
+          .RTCRtpScriptTransform ?? null);
+  if (script) return "script";
+  const streams =
+    deps.encodedStreams ??
+    (typeof RTCRtpSender !== "undefined" &&
+      typeof (RTCRtpSender.prototype as WithEncodedStreams)
+        .createEncodedStreams === "function");
+  return streams ? "legacy" : "none";
+}
+
+function spawnLiveCryptoWorker(): Worker {
+  return new Worker(new URL("./liveCrypto.worker.ts", import.meta.url), {
+    type: "module",
+  });
+}
+
+const PREFERRED: Record<LiveMedia, string> = {
+  audio: "audio/opus",
+  video: "video/vp8",
+};
+/** Codecs that carry no frames of their own (retransmission, error correction). */
+const PACKET_ONLY = new Set([
+  "video/rtx",
+  "video/red",
+  "video/ulpfec",
+  "video/flexfec-03",
+]);
+
+/**
+ * Narrows a sending transceiver to the codec the frame crypto seals. True when
+ * the engine took it, so frames that come without a MIME type are that codec.
+ */
+export function preferE2eeCodecs(
+  transceiver: Pick<RTCRtpTransceiver, "setCodecPreferences">,
+  media: LiveMedia,
+  capabilities: RTCRtpCapabilities | null = typeof RTCRtpSender !== "undefined"
+    ? RTCRtpSender.getCapabilities(media)
+    : null,
+): boolean {
+  if (!capabilities || typeof transceiver.setCodecPreferences !== "function") {
+    return false;
+  }
+  const want = PREFERRED[media];
+  const codecs = capabilities.codecs.filter((c) => {
+    const mime = c.mimeType.toLowerCase();
+    return mime === want || PACKET_ONLY.has(mime);
+  });
+  if (!codecs.some((c) => c.mimeType.toLowerCase() === want)) return false;
+  try {
+    transceiver.setCodecPreferences(codecs);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export class LiveE2ee {
+  readonly mode: E2eeMode;
+  private readonly worker: Worker | null = null;
+  private readonly ring: LiveKeyring | null = null;
+  private readonly scriptTransform: ScriptTransformCtor | null;
+  private disposed = false;
+  /** Page-side messages run one at a time, as the worker's do. */
+  private queue: Promise<void> = Promise.resolve();
+
+  constructor(localId: string, deps: LiveE2eeDeps = {}) {
+    this.mode = detectE2eeMode(deps);
+    this.scriptTransform =
+      this.mode === "script"
+        ? (deps.scriptTransform ??
+          (globalThis as { RTCRtpScriptTransform?: ScriptTransformCtor })
+            .RTCRtpScriptTransform ??
+          null)
+        : null;
+    if (this.mode === "script") {
+      this.worker = (deps.spawnWorker ?? spawnLiveCryptoWorker)();
+      this.worker.postMessage({ type: "init", localId });
+    } else if (this.mode === "legacy") {
+      this.ring = new LiveKeyring(localId);
+    }
+  }
+
+  /** What the peer connection must be made with (older Chromium's encoded streams). */
+  get peerConfig(): Partial<RTCConfiguration> {
+    return this.mode === "legacy"
+      ? ({ encodedInsertableStreams: true } as Partial<RTCConfiguration>)
+      : {};
+  }
+
+  /** Seals what `sender` sends; false when this engine can't. */
+  attachSender(
+    sender: RTCRtpSender,
+    media: LiveMedia,
+    codecPinned = false,
+  ): boolean {
+    return this.attach(sender as unknown as WithEncodedStreams, {
+      role: "send",
+      media,
+      codecHint: codecPinned ? PREFERRED[media] : undefined,
+    });
+  }
+
+  /** Opens what `receiver` gets from `peerId`; false when this engine can't. */
+  attachReceiver(
+    receiver: RTCRtpReceiver,
+    peerId: string,
+    media: LiveMedia,
+  ): boolean {
+    return this.attach(receiver as unknown as WithEncodedStreams, {
+      role: "receive",
+      media,
+      peerId,
+    });
+  }
+
+  /** Adds the room key of `epoch` for reading. The bytes are copied; wipe yours after. */
+  addRoomKey(epoch: number, roomKey: Uint8Array): Promise<void> {
+    return this.send({
+      type: "roomKey",
+      epoch,
+      roomKey: new Uint8Array(roomKey),
+    });
+  }
+
+  setSendEpoch(epoch: number): Promise<void> {
+    return this.send({ type: "sendEpoch", epoch });
+  }
+
+  dropEpoch(epoch: number): Promise<void> {
+    return this.send({ type: "drop", epoch });
+  }
+
+  /** Pauses sealing without changing keys, as for a mute. */
+  setSending(sending: boolean): Promise<void> {
+    return this.send({ type: "sending", sending });
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    void this.send({ type: "clear" });
+    this.worker?.terminate();
+  }
+
+  private attach(
+    target: WithEncodedStreams,
+    options: TransformOptions,
+  ): boolean {
+    if (this.disposed) return false;
+    if (this.mode === "script" && this.worker && this.scriptTransform) {
+      target.transform = new this.scriptTransform(this.worker, options);
+      return true;
+    }
+    if (this.mode === "legacy" && this.ring && target.createEncodedStreams) {
+      const { readable, writable } = target.createEncodedStreams();
+      void pipeFrames(this.ring, readable, writable, options);
+      return true;
+    }
+    return false;
+  }
+
+  private send(msg: KeyMessage): Promise<void> {
+    if (this.worker) {
+      // The key's bytes move to the worker; none stay on the page.
+      const transfer = msg.type === "roomKey" ? [msg.roomKey.buffer] : [];
+      this.worker.postMessage(msg, transfer);
+      return Promise.resolve();
+    }
+    const ring = this.ring;
+    if (!ring) return Promise.resolve();
+    this.queue = this.queue
+      .then(() => applyKeyMessage(ring, msg))
+      .catch(() => undefined);
+    return this.queue;
+  }
+}
