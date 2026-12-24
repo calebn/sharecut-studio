@@ -58,6 +58,7 @@ from podcast_mcp.engines.debleed_roomtone import (
 )
 from podcast_mcp.engines.debleed_samples import MutableSamples, Samples, SampleScratch, SampleView
 from podcast_mcp.engines.debleed_spectral import SpectralDebleedConfig
+from podcast_mcp.engines.debleed_stage import HybridStage
 from podcast_mcp.engines.debleed_workers import block_runner, debleed_worker_count
 from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.engines.room_tone import (
@@ -365,13 +366,13 @@ def _primary_transcript(project: EpisodeProject, track_id: str) -> Transcript | 
     return project.transcript_for_source(track_id, None)
 
 
-def _reconciled_transcripts(
+def _matched_transcripts(
     project: EpisodeProject,
     live_tracks: Sequence[tuple[Track, Path]],
     shas: Mapping[str, str],
 ) -> dict[str, Transcript] | None:
-    """Return primary transcripts when reconciliation has settled on current media."""
-    if len(live_tracks) < 2 or not project.transcripts or project.last_reconciliation_hash is None:
+    """Return primary transcripts of current media, when at least two tracks have one."""
+    if len(live_tracks) < 2 or not project.transcripts:
         return None
     by_tid: dict[str, Transcript] = {}
     for track, _ in live_tracks:
@@ -382,6 +383,17 @@ def _reconciled_transcripts(
             continue
         by_tid[track.id] = tr
     return by_tid if len(by_tid) >= 2 else None
+
+
+def _reconciled_transcripts(
+    project: EpisodeProject,
+    live_tracks: Sequence[tuple[Track, Path]],
+    shas: Mapping[str, str],
+) -> dict[str, Transcript] | None:
+    """Return the matched transcripts when reconciliation has settled."""
+    if project.last_reconciliation_hash is None:
+        return None
+    return _matched_transcripts(project, live_tracks, shas)
 
 
 def _v2_state_digest(
@@ -652,19 +664,19 @@ def run_debleed_dsp(
                 allocate=scratch.allocate,
                 run_blocks=_noted_blocks(run_blocks, n_blocks, hooks.note),
             )
-        final_aligned = result.tracks
+        stage = HybridStage(result.tracks, result.couplings, result.stage2_regime)
         if reconciled_trs is not None:
             hooks.step("Replacing room tone")
             beds = _load_track_room_tone_beds(project, live_tracks, sr)
             words_by_track = _aligned_words_by_track(reconciled_trs, starts_samples, sr)
             apply_off_speaker_room_tone_replacement(
-                final_aligned,
+                stage.tracks,
                 words_by_track,
                 sr,
                 raw_tracks=aligned,
                 profiles=raw_profiles,
                 room_tone_beds=beds or None,
-                couplings=result.couplings,
+                couplings=stage.couplings,
                 active_ranges_samples=active_ranges,
             )
 
@@ -680,14 +692,14 @@ def run_debleed_dsp(
             project,
             live_tracks,
             raw,
-            final_aligned,
+            stage.tracks,
             starts_samples,
             shas,
             cfg_hash,
-            result.stage2_regime,
+            stage.stage2_regime,
             sr,
         )
-    return result.stage2_regime, written
+    return stage.stage2_regime, written
 
 
 def run_project_debleed(
