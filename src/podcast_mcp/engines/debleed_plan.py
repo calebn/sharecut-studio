@@ -168,7 +168,6 @@ def _ready_plan(project: EpisodeProject, inputs: DebleedInputs) -> DebleedPlan |
 
 
 def _drop_spent_stage(project: EpisodeProject, inputs: DebleedInputs | None) -> None:
-    """Remove the stored stage unless a later run will add room tone to it."""
     if inputs is None or not room_tone_ahead(project, inputs.live_tracks, inputs.shas):
         drop_stage(project.artifacts_dir() / "debleed")
 

@@ -32,7 +32,7 @@ from podcast_mcp.util.atomic_file import atomic_write
 
 log = logging.getLogger(__name__)
 
-STAGE_NAME = "hybrid_stage.f32"  # one per project, in artifacts/debleed/
+STAGE_NAME = "hybrid_stage.f32"
 _FORMAT = 1
 _DTYPE = np.dtype("<f4")
 _LENGTH_BYTES = 8
@@ -46,7 +46,7 @@ Pair = tuple[str, str]
 class HybridStage:
     """Everything room tone and the writer take from Stages 1 and 2."""
 
-    tracks: Mapping[str, MutableSamples]  # float32, full timeline, every live track
+    tracks: Mapping[str, MutableSamples]
     couplings: Mapping[Pair, PairBleedCoupling]
     stage2_regime: HybridRegime
 

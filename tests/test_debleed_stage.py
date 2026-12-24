@@ -36,17 +36,16 @@ def _stage() -> HybridStage:
     odd = bits.view(np.float32).copy()
     odd[:4] = [-0.0, 0.0, np.inf, 1e-45]
     tracks = {"a": odd, "b": odd[::-1].copy()}
+    from_numpy: dict[str, Any] = {
+        "lag_ms": np.float32(3.25),
+        "peak_ncc": np.float64(1 / 3),
+        "z_score": np.float32(7.5),
+        "coherent": np.bool_(True),
+    }
     couplings = {
         ("b", "a"): PairBleedCoupling("b", "a", None, 0.1 + 0.2, -0.0, False),
         ("a", "b"): PairBleedCoupling(
-            "a",
-            "b",
-            np.float32(3.25),  # type: ignore[arg-type]
-            np.float64(1 / 3),
-            np.float32(7.5),  # type: ignore[arg-type]
-            np.bool_(True),  # type: ignore[arg-type]
-            waveform_coherent=True,
-            envelope_ncc=0.625,
+            "a", "b", **from_numpy, waveform_coherent=True, envelope_ncc=0.625
         ),
     }
     return HybridStage(tracks, couplings, "remote_lag_expander")
