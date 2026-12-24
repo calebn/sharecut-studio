@@ -21,6 +21,7 @@ from podcast_mcp.edits.comment_remap import (
 )
 from podcast_mcp.edits.cut_speech import cut_speech_params
 from podcast_mcp.edits.edit_log import archive_timeline_op, seam_source_by_track
+from podcast_mcp.edits.envelope_ripple import capture_levels, move_levels
 from podcast_mcp.edits.inaudible_cuts import optimize_timeline_cut_range
 from podcast_mcp.edits.join_modes import (
     auto_join_fade_cap_ms,
@@ -28,6 +29,12 @@ from podcast_mcp.edits.join_modes import (
     join_fade_max_ms,
 )
 from podcast_mcp.edits.pad_binding import PadSeam, reusable_selection
+from podcast_mcp.edits.paste_values import (
+    PasteRejectedError,
+    paste_number,
+    pasted_fade_curve,
+    pasted_gain_db,
+)
 from podcast_mcp.edits.pause_excess import pause_excess
 from podcast_mcp.edits.reinsert import capture_anchors, capture_seams
 from podcast_mcp.edits.ripple import (
@@ -244,6 +251,7 @@ def _write_ripple_delete(
     for start, end in reversed(removal.spans):
         bounds = [(start, end)]
         comments, chapters = project.review.comments, project.editorial.chapters
+        levels = capture_levels(project, start, end, tracks)
         clips_before = ripple_remove_clips(project, bounds, tracks, defaults=defaults)
         apply_batch_transcript_removes(
             project, bounds, clips_before, edited_track_ids=removal.named_in(start, end)
@@ -260,6 +268,7 @@ def _write_ripple_delete(
                 tracks=seams,
                 anchors=capture_anchors(project, comments, chapters, start, end, collapse=collapse),
                 edges=edges,
+                levels=levels,
             )
         done.append(RippledSpan(start, end, per_track_source, inverse, tuple(chapters)))
         if record_log:
@@ -405,9 +414,10 @@ def insert_gap(
     *,
     defaults: EffectiveConfig,
     shift_anchors: bool = False,
+    levels: bool = True,
 ) -> dict[str, Any]:
     tracks = ripple_track_ids(project)
-    ripple_insert_clips(project, at_time, duration_sec, tracks, defaults=defaults)
+    ripple_insert_clips(project, at_time, duration_sec, tracks, defaults=defaults, levels=levels)
     if shift_anchors:
         shift_review_anchors_for_insert(project, at_time, duration_sec)
     # Words stay in source coordinates; only clip placement moves.
@@ -449,8 +459,11 @@ def move_segment(
             edge_fade=RangeEdgeFade.cut(split_micro_fade_ms(defaults)),
         )
     # Clip-only ripple: the words are on source clocks, so they follow their clips.
-    ripple_remove_clips(project, [(source_start, source_end)], tracks, defaults=defaults)
-    insert_gap(project, insert_point, duration, defaults=defaults)
+    ripple_remove_clips(
+        project, [(source_start, source_end)], tracks, defaults=defaults, levels=False
+    )
+    insert_gap(project, insert_point, duration, defaults=defaults, levels=False)
+    move_levels(project, source_start, source_end, insert_point, tracks)
     for tid in tracks:
         clips = clips_for_track(project, tid)
         merged = place_clips_at(clips, extracted_by_track[tid], insert_point)
@@ -860,28 +873,9 @@ def copy_segment(
     return {"duration": end - start, "extracts": extracts}
 
 
-class PasteRejectedError(CodedError, ValueError):
-    """A clipboard the project cannot take; ``code`` names why (also the message prefix)."""
-
-    def __init__(self, code: str, detail: str) -> None:
-        super().__init__(f"{code}: {detail}", code=code)
-
-
 DEFAULT_SHORTEN_GAP_SEC = 0.35
 
 _PASTE_EDGE_TOLERANCE_SEC = 1e-3
-
-
-def _paste_number(raw: dict[str, Any], key: str, index: int) -> float:
-    try:
-        value = float(raw[key])
-    except (KeyError, TypeError, ValueError):
-        raise PasteRejectedError(
-            "paste_bad_extract", f"extract {index} requires a numeric {key}"
-        ) from None
-    if not math.isfinite(value):
-        raise PasteRejectedError("paste_bad_extract", f"extract {index} {key} must be finite")
-    return value
 
 
 def _paste_source_limit(
@@ -892,22 +886,6 @@ def _paste_source_limit(
         return source.duration_sec if source else None
     track = project.track_by_id(track_id)
     return track.media.duration_sec if track and track.media else None
-
-
-def _pasted_gain_db(raw: object) -> float:
-    if isinstance(raw, bool) or not isinstance(raw, int | float) or not math.isfinite(raw):
-        return 0.0
-    return round(min(CLIP_GAIN_MAX_DB, max(CLIP_GAIN_MIN_DB, float(raw))), 2)
-
-
-def _pasted_fade_curve(raw: dict[str, Any], key: str, index: int) -> FadeCurve:
-    value = raw.get(key, FadeCurve.LINEAR.value)
-    try:
-        return FadeCurve(value)
-    except ValueError:
-        raise PasteRejectedError(
-            "paste_bad_extract", f"extract {index} has an unknown {key} {value!r}"
-        ) from None
 
 
 def _clips_from_paste(
@@ -932,10 +910,10 @@ def _clips_from_paste(
             raise PasteRejectedError(
                 "paste_unknown_source", f"extract {index} names unknown source {source_id!r}"
             )
-        src_start = _paste_number(raw, "source_start", index)
-        src_end = _paste_number(raw, "source_end", index)
+        src_start = paste_number(raw, "source_start", index)
+        src_end = paste_number(raw, "source_end", index)
         relative_start = (
-            _paste_number(raw, "relative_timeline_start", index)
+            paste_number(raw, "relative_timeline_start", index)
             if "relative_timeline_start" in raw
             else 0.0
         )
@@ -985,9 +963,9 @@ def _clips_from_paste(
                 source_id=None if source_id is None else str(source_id),
                 fade_in_ms=int(raw.get("fade_in_ms", 0) or 0),
                 fade_out_ms=int(raw.get("fade_out_ms", 0) or 0),
-                fade_in_curve=_pasted_fade_curve(raw, "fade_in_curve", index),
-                fade_out_curve=_pasted_fade_curve(raw, "fade_out_curve", index),
-                gain_db=_pasted_gain_db(raw.get("gain_db")),
+                fade_in_curve=pasted_fade_curve(raw, "fade_in_curve", index),
+                fade_out_curve=pasted_fade_curve(raw, "fade_out_curve", index),
+                gain_db=pasted_gain_db(raw.get("gain_db")),
                 join_in_mode=join_mode,
                 mute_regions=mute_regions_overlapping(parsed_mutes, src_start, src_end),
                 auto_reduction=clip_ar.pasted_auto_reduction(raw, index, PasteRejectedError),

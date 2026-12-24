@@ -18,12 +18,10 @@ from podcast_mcp.edits.interval_remap import (
     start_after_insert,
 )
 from podcast_mcp.edits.ripple import TrimPlan
-from podcast_mcp.engines.envelope_fades import shift_fade_point_id
 from podcast_mcp.models import (
     ChapterMarker,
     EditDecision,
     EditMode,
-    EnvelopePoint,
     EpisodeProject,
     TimelineComment,
 )
@@ -334,31 +332,6 @@ def _decision_tracks_match(
     return edit_tracks <= track_ids
 
 
-def _shift_envelope_points_for_insert(
-    points: list[EnvelopePoint], at_time: float, duration_sec: float
-) -> list[EnvelopePoint]:
-    out: list[EnvelopePoint] = []
-    for point in points:
-        new_time = max(start_after_insert(point.time, at_time, duration_sec), 0.0)
-        new_id = shift_fade_point_id(point.id, point.time, new_time, point.value)
-        out.append(point.model_copy(update={"id": new_id, "time": new_time}))
-    return out
-
-
-def _shift_envelope_points_for_replace(
-    points: list[EnvelopePoint], to_sec: float, delta: float
-) -> list[EnvelopePoint]:
-    out: list[EnvelopePoint] = []
-    for point in points:
-        if point.time < to_sec - _EPS:
-            out.append(point)
-            continue
-        new_time = max(point.time + delta, 0.0)
-        new_id = shift_fade_point_id(point.id, point.time, new_time, point.value)
-        out.append(point.model_copy(update={"id": new_id, "time": new_time}))
-    return out
-
-
 def shift_pending_decisions_for_insert(
     project: EpisodeProject,
     at_time: float,
@@ -383,7 +356,8 @@ def shift_pending_decisions_for_insert(
 
 
 def _shifted_decision(edit: EditDecision, at_time: float, duration_sec: float) -> EditDecision:
-    if edit.applied or edit.exact_range is not None:
+    # A waiting volume change moves with the curve it replaces (envelope_ripple).
+    if edit.applied or edit.exact_range is not None or edit.envelope_proposal is not None:
         return edit
     update: dict[str, object] = {}
     if edit.timebase == "timeline":
@@ -412,26 +386,6 @@ def _shifted_decision(edit: EditDecision, at_time: float, duration_sec: float) -
             )
             update["start"] = prop_time
             update["end"] = prop_end if prop_end is not None else prop_time
-        if edit.envelope_proposal is not None:
-            env = edit.envelope_proposal
-            shifted_pts = _shift_envelope_points_for_insert(env.points, at_time, duration_sec)
-            env_update: dict[str, object] = {"points": shifted_pts}
-            if env.expected_points is not None:
-                env_update["expected_points"] = _shift_envelope_points_for_insert(
-                    env.expected_points, at_time, duration_sec
-                )
-            update["envelope_proposal"] = env.model_copy(update=env_update)
-            if shifted_pts:
-                update["start"] = min(pt.time for pt in shifted_pts)
-                update["end"] = max(pt.time for pt in shifted_pts)
-        if (duck := edit.ducking_proposal) is not None and duck.expected_points is not None:
-            update["ducking_proposal"] = duck.model_copy(
-                update={
-                    "expected_points": _shift_envelope_points_for_insert(
-                        duck.expected_points, at_time, duration_sec
-                    )
-                }
-            )
     elif edit.source_timeline_span is not None:
         witness = _shifted_range(edit.source_timeline_span, at_time, duration_sec)
         if witness is not None:
@@ -535,7 +489,7 @@ def pending_decisions_in_range(
 def _shifted_decision_for_replace(
     project: EpisodeProject, edit: EditDecision, to_sec: float, delta: float, track_ids: set[str]
 ) -> EditDecision:
-    if not _movable_decision(project, edit, track_ids):
+    if edit.envelope_proposal is not None or not _movable_decision(project, edit, track_ids):
         return edit
     if edit.start >= to_sec - _EPS:
         new_start = max(edit.start + delta, 0.0)
@@ -550,66 +504,11 @@ def _shifted_decision_for_replace(
             )
             update["start"] = prop_time
             update["end"] = prop_end if prop_end is not None else prop_time
-        if edit.envelope_proposal is not None:
-            env = edit.envelope_proposal
-            shifted_pts = _shift_envelope_points_for_replace(env.points, to_sec, delta)
-            env_update: dict[str, object] = {"points": shifted_pts}
-            if env.expected_points is not None:
-                env_update["expected_points"] = _shift_envelope_points_for_replace(
-                    env.expected_points, to_sec, delta
-                )
-            update["envelope_proposal"] = env.model_copy(update=env_update)
-            if shifted_pts:
-                update["start"] = min(pt.time for pt in shifted_pts)
-                update["end"] = max(pt.time for pt in shifted_pts)
-        if (duck := edit.ducking_proposal) is not None and duck.expected_points is not None:
-            update["ducking_proposal"] = duck.model_copy(
-                update={
-                    "expected_points": _shift_envelope_points_for_replace(
-                        duck.expected_points, to_sec, delta
-                    )
-                }
-            )
         return edit.model_copy(update=update)
 
-    update = {}
-    if edit.envelope_proposal is not None:
-        env = edit.envelope_proposal
-        shifted_pts = _shift_envelope_points_for_replace(env.points, to_sec, delta)
-        shifted_exp = (
-            _shift_envelope_points_for_replace(env.expected_points, to_sec, delta)
-            if env.expected_points is not None
-            else None
-        )
-        if (
-            shifted_pts != env.points
-            or shifted_exp != env.expected_points
-            or edit.end >= to_sec - _EPS
-        ):
-            env_update = {"points": shifted_pts}
-            if shifted_exp is not None:
-                env_update["expected_points"] = shifted_exp
-            update["envelope_proposal"] = env.model_copy(update=env_update)
-            if shifted_pts:
-                update["start"] = min(pt.time for pt in shifted_pts)
-                update["end"] = max(pt.time for pt in shifted_pts)
-            else:
-                update["end"] = max(edit.end + delta, edit.start)
-    if edit.ducking_proposal is not None:
-        duck = edit.ducking_proposal
-        shifted_exp = (
-            _shift_envelope_points_for_replace(duck.expected_points, to_sec, delta)
-            if duck.expected_points is not None
-            else None
-        )
-        if shifted_exp != duck.expected_points or edit.end >= to_sec - _EPS:
-            if shifted_exp is not None:
-                update["ducking_proposal"] = duck.model_copy(
-                    update={"expected_points": shifted_exp}
-                )
-            if edit.end >= to_sec - _EPS:
-                update["end"] = max(edit.end + delta, edit.start)
-    return edit.model_copy(update=update) if update else edit
+    if edit.ducking_proposal is not None and edit.end >= to_sec - _EPS:
+        return edit.model_copy(update={"end": max(edit.end + delta, edit.start)})
+    return edit
 
 
 def shift_pending_decisions_for_replace(

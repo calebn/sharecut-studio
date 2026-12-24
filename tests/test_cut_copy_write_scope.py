@@ -48,6 +48,8 @@ from podcast_mcp.engines import render_invalidations
 from podcast_mcp.models import (
     AppliedEditRecord,
     ArchivedTranscriptWord,
+    AutomationEnvelope,
+    AutomationPoint,
     ChapterMarker,
     Clip,
     ClipMuteRegion,
@@ -182,6 +184,9 @@ def build(tmp_path: Path, *, implicit_guest: bool = False) -> ProjectWorkspace:
     project.editorial.edit_log = [
         AppliedEditRecord(id="alog_old", applied_at="2026-01-01T00:00:00+00:00", operation="seed")
     ]
+    project.mix.automation_envelopes = [
+        AutomationEnvelope(track_id="host", points=[AutomationPoint(id="v1", time=55.0, value=0.5)])
+    ]
     project.chapters = [ChapterMarker(time=t, title=f"c{t}") for t in (2.0, 20.0, 50.0)]
     project.comments = [
         TimelineComment(
@@ -255,8 +260,11 @@ def test_the_candidate_owns_the_sections_a_cut_writes_and_shares_the_rest(tmp_pa
         project, make(), defaults=ws.effective_config(), batch=(), record_log=False
     )
 
-    for name in ("mix", "render", "social", "history", "document_sync"):
+    for name in ("render", "social", "history", "document_sync"):
         assert getattr(candidate, name) is getattr(project, name), name
+    # A ripple moves the volume points in a section of its own.
+    assert candidate.mix.processing_chains is project.mix.processing_chains
+    assert [e.points[0].time for e in project.mix.automation_envelopes] == [55.0]
     for name in (
         "sound_actions",
         "speaker_splits",
@@ -756,7 +764,7 @@ def test_checked_trim_and_apply_trim_keep_input_shared_sections_untouched(tmp_pa
         ),
     )
     with _no_word_writes(monkeypatch, receipt_project):
-        candidate, _report, holds = _checked_trim(
+        _candidate, _report, holds = _checked_trim(
             receipt_project,
             receipt_plan,
             application_intent=CutIntent.PROGRAMMATIC,
@@ -764,7 +772,7 @@ def test_checked_trim_and_apply_trim_keep_input_shared_sections_untouched(tmp_pa
         )
         assert holds
         assert digest(receipt_project) == receipt_before
-        assert candidate.mix is receipt_project.mix
+        assert receipt_project.mix.automation_envelopes[0].points[0].time == 55.0
         with pytest.raises(ScopeChangedAtApproval):
             apply_trim(
                 receipt_project,
@@ -839,7 +847,7 @@ def test_apply_mute_edit_and_range_candidate_and_apply_lower_preserve_input_proj
         assert isinstance(held_mute, CutScopeHold)
         candidate, _report = _apply_mute_edit(mute_proj, _mute("m-ok", 3.8, 4.2), defaults=defaults)
     assert digest(mute_proj) == mute_before
-    assert candidate.mix is mute_proj.mix
+    assert mute_proj.mix.automation_envelopes[0].points[0].time == 55.0
     assert candidate.clips[0] is not mute_proj.clips[0]
 
     range_proj = _batch(ws, [])
@@ -847,7 +855,7 @@ def test_apply_mute_edit_and_range_candidate_and_apply_lower_preserve_input_proj
     with _no_word_writes(monkeypatch, range_proj):
         range_cand = _range_candidate(range_proj, [_exact_range_edit(ws, "r")], defaults=defaults)
     assert digest(range_proj) == range_before
-    assert range_cand.mix is range_proj.mix
+    assert range_proj.mix.automation_envelopes[0].points[0].time == 55.0
     assert range_cand.clips[0] is not range_proj.clips[0]
 
     lower_proj = _batch(ws, [])

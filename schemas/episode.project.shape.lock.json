@@ -1,5 +1,5 @@
 {
-  "project_version": "2.31",
+  "project_version": "2.32",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -1303,7 +1303,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.31",
+              "default": "2.32",
               "type": "string"
             }
           },
@@ -2188,7 +2188,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.31",
+              "default": "2.32",
               "type": "string"
             }
           },
@@ -3580,6 +3580,20 @@
               "default": "reinsert_clips",
               "type": "string"
             },
+            "levels": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/SeamLevels"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "pad": {
               "anyOf": [
                 {
@@ -4119,6 +4133,60 @@
             "name",
             "entry_id",
             "snapshot_file"
+          ],
+          "type": "object"
+        },
+        "SeamLevels": {
+          "properties": {
+            "after": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "decision_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "first": {
+              "type": "number"
+            },
+            "last": {
+              "type": "number"
+            },
+            "level_in": {
+              "type": "number"
+            },
+            "level_out": {
+              "type": "number"
+            },
+            "parameter": {
+              "default": "volume",
+              "type": "string"
+            },
+            "points": {
+              "items": {
+                "$ref": "#/$defs/AutomationPoint"
+              },
+              "type": "array"
+            },
+            "track_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "track_id",
+            "first",
+            "last",
+            "level_out",
+            "level_in"
           ],
           "type": "object"
         },
@@ -5027,7 +5095,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.31",
+              "default": "2.32",
               "type": "string"
             }
           },
@@ -7611,7 +7679,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.31",
+              "default": "2.32",
               "type": "string"
             }
           },
@@ -8496,7 +8564,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.31",
+              "default": "2.32",
               "type": "string"
             }
           },
@@ -9888,6 +9956,20 @@
               "default": "reinsert_clips",
               "type": "string"
             },
+            "levels": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/SeamLevels"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "pad": {
               "anyOf": [
                 {
@@ -10523,6 +10605,60 @@
             "name",
             "entry_id",
             "snapshot_file"
+          ],
+          "type": "object"
+        },
+        "SeamLevels": {
+          "properties": {
+            "after": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "decision_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "first": {
+              "type": "number"
+            },
+            "last": {
+              "type": "number"
+            },
+            "level_in": {
+              "type": "number"
+            },
+            "level_out": {
+              "type": "number"
+            },
+            "parameter": {
+              "default": "volume",
+              "type": "string"
+            },
+            "points": {
+              "items": {
+                "$ref": "#/$defs/AutomationPoint"
+              },
+              "type": "array"
+            },
+            "track_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "track_id",
+            "first",
+            "last",
+            "level_out",
+            "level_in"
           ],
           "type": "object"
         },
@@ -11431,7 +11567,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.31",
+              "default": "2.32",
               "type": "string"
             }
           },
@@ -12804,6 +12940,7 @@
     "RoomToneOrigin": "ignore",
     "SavedDocumentCommand": "ignore",
     "SavedSnapshot": "ignore",
+    "SeamLevels": "ignore",
     "SegmentRef": "forbid",
     "SessionSuggestion": "ignore",
     "Shot": "ignore",

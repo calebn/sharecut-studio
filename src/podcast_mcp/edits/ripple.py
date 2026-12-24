@@ -10,11 +10,12 @@ guard (``edits/cut_speech.py``) can check it before anything changes.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits.envelope_ripple import cut_levels, open_levels
 from podcast_mcp.engines.clips_ops import (
     StepStop,
     clips_for_track,
@@ -120,14 +121,21 @@ def ripple_remove_clips(
     track_ids: Iterable[str],
     *,
     defaults: EffectiveConfig,
+    levels: bool = True,
 ) -> dict[str, list[Clip]]:
-    """Remove disjoint ``spans`` from ``track_ids`` and close them up; returns clips before."""
+    """Remove disjoint ``spans`` from ``track_ids`` and close them up; returns clips before.
+
+    Volume points move with the audio, except with ``levels`` False, for a caller that moves
+    them itself.
+    """
     before: dict[str, list[Clip]] = {}
     for tid in track_ids:
         clips = before[tid] = clips_for_track(project, tid)
         for start, end in sorted(spans, reverse=True):
             clips = remove_timeline_range_from_clips(clips, start, end, defaults=defaults)
         set_track_clips(project, tid, clips)
+    if levels:
+        cut_levels(project, spans, before)
     update_timeline_duration(project)
     return before
 
@@ -136,11 +144,15 @@ def ripple_insert_clips(
     project: EpisodeProject,
     at_time: float,
     duration_sec: float,
-    track_ids: Iterable[str],
+    track_ids: Collection[str],
     *,
     defaults: EffectiveConfig,
+    levels: bool = True,
 ) -> None:
-    """Open ``duration_sec`` of silence at ``at_time`` on ``track_ids``, splitting a clip there."""
+    """Open ``duration_sec`` of silence at ``at_time`` on ``track_ids``, splitting a clip there.
+
+    ``levels`` is as in :func:`ripple_remove_clips`.
+    """
     if duration_sec <= 0:
         raise CodedValueError(
             "duration_sec must be positive. Pass more than 0 seconds.", code="out_of_range"
@@ -154,6 +166,8 @@ def ripple_insert_clips(
                 split.append(clip)
         shift_clips_timeline(split, at_time, duration_sec)
         set_track_clips(project, tid, split)
+    if levels:
+        open_levels(project, at_time, duration_sec, track_ids)
     update_timeline_duration(project)
 
 
@@ -344,8 +358,10 @@ def apply_trim_geometry(
     rest = [tid for tid in plan.scope if tid not in moved_tracks]
     before: dict[str, list[Clip]] = {}
     if plan.removal is not None:
+        cut_levels(project, plan.removal.spans, moved_tracks)
         before = ripple_remove_clips(project, plan.removal.spans, rest, defaults=defaults)
-    elif plan.mode is EditMode.RIPPLE and plan.delta > 0 and rest:
+    elif plan.mode is EditMode.RIPPLE and plan.delta > 0:
+        open_levels(project, plan.instant, plan.delta, moved_tracks)
         ripple_insert_clips(project, plan.instant, plan.delta, rest, defaults=defaults)
     update_timeline_duration(project)
     return before

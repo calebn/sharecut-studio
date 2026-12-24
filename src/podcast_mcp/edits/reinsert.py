@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.comment_anchors import comment_back_home, sync_comment_anchors
 from podcast_mcp.edits.comment_remap import chapter_fates_for_cut, shift_review_anchors_for_insert
+from podcast_mcp.edits.envelope_ripple import cut_levels, restore_levels
 from podcast_mcp.edits.interval_remap import remap_interval_for_cut
 from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_track_ids
 from podcast_mcp.edits.seam_lanes import SRC_EPS, SeamLanes, SourceSide
@@ -394,7 +395,9 @@ def apply_reinsert(
     with words_follow_clips(project, tracks):
         if inverse.pad is not None:
             pad_start = at + inverse.pad.offset_from_seam
-            padded = set(dialogue_track_ids(project))
+            padded = set(dialogue_track_ids(project)).intersection(ripple)
+            if inverse.levels is not None:
+                cut_levels(project, [(pad_start, pad_start + inverse.pad.sec)], padded)
             for tid in (t for t in ripple if t in padded):
                 set_track_clips(
                     project,
@@ -408,7 +411,11 @@ def apply_reinsert(
                 )
             # The cut moved anchors with the pad; they go back to the clock the cut recorded them on.
             shift_review_anchors_for_insert(project, pad_start + inverse.pad.sec, -inverse.pad.sec)
-        ripple_insert_clips(project, at, inverse.duration_sec, ripple, defaults=defaults)
+        ripple_insert_clips(
+            project, at, inverse.duration_sec, ripple, defaults=defaults, levels=False
+        )
+        if inverse.levels is not None:
+            restore_levels(project, inverse.levels, at, inverse.duration_sec, ripple)
         used = {c.id for c in project.clips}
         for seam in inverse.tracks:
             pieces = []
