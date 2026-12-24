@@ -29,7 +29,7 @@ import {
 } from "../test/inbox/scenarios";
 import type { InboxDeps } from "./inbox/inbox";
 import { COPY_SAVED, COPY_WAITING_PICKUP } from "./inbox/receipt";
-import { keeperMetaPath } from "./keeper/store";
+import { type ByteSink, keeperMetaPath } from "./keeper/store";
 import { RecordRecoveryView } from "./RecordRecoveryView";
 import type { RecordRecoveryBootstrap } from "./recordBootstrap";
 import {
@@ -140,6 +140,15 @@ function stubLocks(locks: FakeLocks): void {
   );
 }
 
+/** An earlier visit: everything on the device is staged, then the tab closes. */
+async function stageThenStop(r: Rig, locks: FakeLocks | null): Promise<void> {
+  const earlier = r.client(locks ? tabs(r, locks) : {});
+  await openAndAccept(earlier);
+  await earlier.start();
+  await r.run(HOUR);
+  earlier.stop();
+}
+
 async function accept(r: Rig): Promise<void> {
   await userEvent.click(await screen.findByRole("button", SEND));
   await run(r);
@@ -244,11 +253,7 @@ describe("RecordRecoveryView with the guest inbox", () => {
     const r = rig();
     await seedKeeper(r.sink);
     const locks = new FakeLocks();
-    const earlier = r.client(tabs(r, locks));
-    await openAndAccept(earlier);
-    await earlier.start();
-    await r.run(HOUR);
-    earlier.stop();
+    await stageThenStop(r, locks);
     await seedRoomTone(r.sink);
     const room = r.client({
       ...tabs(r, locks),
@@ -398,5 +403,53 @@ describe("RecordRecoveryView with the guest inbox", () => {
     await run(r, HOUR);
     expect(r.broker.log.filter((call) => call.method === "put")).toEqual([]);
     release();
+  });
+
+  it.each([
+    ["a recording", (sink: ByteSink) => seedKeeper(sink, { seed: 9 })],
+    ["room tone", (sink: ByteSink) => seedRoomTone(sink, 2400)],
+  ])(
+    "does not count the old upload of %s made again while another tab holds",
+    async (_, recordAgain) => {
+      const r = rig();
+      await seedKeeper(r.sink);
+      await seedRoomTone(r.sink);
+      const locks = new FakeLocks();
+      await stageThenStop(r, locks);
+      await recordAgain(r.sink);
+      const room = r.client({
+        ...tabs(r, locks),
+        hostReachable: { get: () => true, subscribe: () => () => {} },
+      });
+      await room.start();
+      await r.settle();
+      const staged = r.broker.envelopes.size;
+
+      mount(r, tabs(r, locks));
+      await run(r, HOUR);
+      await waitFor(() =>
+        expect(body()).toMatch(/on this device has not been sent/),
+      );
+      await run(r, HOUR);
+      expect(body()).not.toMatch(CLOSE);
+      expect(r.broker.envelopes.size).toBe(staged);
+
+      room.stop();
+      await run(r, HOUR);
+      await waitFor(() => expect(body()).toMatch(CLOSE));
+      expect(r.broker.envelopes.size).toBe(staged + 1);
+    },
+  );
+
+  it("keeps the tab once a staged upload may have expired unheard", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    await stageThenStop(r, null);
+    r.clock.advance(20 * 24 * HOUR);
+    r.broker.offline = true;
+    mount(r);
+    await run(r, HOUR);
+    await waitFor(() => expect(screen.getByText("Take 1")).toBeVisible());
+    expect(body()).not.toMatch(CLOSE);
   });
 });

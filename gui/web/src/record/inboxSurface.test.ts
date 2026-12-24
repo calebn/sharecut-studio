@@ -45,10 +45,15 @@ const row = fc
       "saved" as const,
       ...RECEIPTS,
     ),
+    /* False: the file was recorded again since this row's upload was made. */
+    current: fc.nat(5).map((n) => n > 0),
+    lapsed: fc.nat(5).map((n) => n === 0),
   })
-  .map(({ file, phase }) =>
+  .map(({ file, phase, current, lapsed }) =>
     inboxRow({
       ...file,
+      current,
+      lapsed,
       kind: file.takeIndex === ROOM_TONE_TAKE_INDEX ? "room_tone" : "keeper",
       receipt: { ...inboxRow().receipt, phase },
     }),
@@ -74,7 +79,7 @@ function sent(rows: readonly InboxItem[], local: LocalSegment): boolean {
       r.takeIndex === local.takeIndex && r.segmentIndex === local.segmentIndex,
   );
   return (
-    mine.length > 0 &&
+    mine.some((r) => r.current && !r.lapsed) &&
     mine.every((r) => ["waiting_for_host", "saved"].includes(r.receipt.phase))
   );
 }
@@ -109,6 +114,9 @@ describe("surfaceOf says a tab can close only on evidence", () => {
             claimed += 1;
             expect(blocked).toBe(false);
             expect(local.every((f) => sent(items, f))).toBe(true);
+            if (!local.length) {
+              expect(items.some((r) => r.lapsed)).toBe(false);
+            }
           }
           /* Null on the saved page means today's "You can close this tab". */
           if (phase === "saved" && local.some((f) => !sent(items, f))) {
@@ -150,6 +158,15 @@ describe("surfaceOf says a tab can close only on evidence", () => {
     expect(offline([inboxRow(), inboxRow()], [first])?.body).toContain(
       "You can close this tab",
     );
+  });
+
+  it.each([
+    ["was recorded again since its upload", { current: false }],
+    ["may have expired in storage", { lapsed: true }],
+  ])("keeps the tab while the row's file %s", (_, over) => {
+    const surface = offline([inboxRow(over)], [first]);
+    expect(surface?.body).toContain("has not been sent");
+    expect(surface?.body).not.toMatch(CLOSE);
   });
 
   it("keeps the tab while a room tone file has no row", () => {

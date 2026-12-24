@@ -85,22 +85,25 @@ export function rowLabel(row: InboxItem, rows: readonly InboxItem[]): string {
 const stored = (row: InboxItem): boolean =>
   row.receipt.phase === "waiting_for_host" || row.receipt.phase === "saved";
 
+const holds = (row: InboxItem): boolean => row.current && !row.lapsed;
+
 /**
- * Each file has a row, and every row for it is waiting or saved: replaced audio
- * can give one file two. No files at all counts only when there are rows.
+ * Each file has a row for what it holds now, and every row for it is waiting or
+ * saved: replaced audio can give one file two, and the old one says nothing of
+ * the new. No files at all counts only when there are rows.
  */
 export function covers(
   rows: readonly InboxItem[],
   files: readonly LocalSegment[],
 ): boolean {
-  if (!files.length) return rows.length > 0;
+  if (!files.length) return rows.length > 0 && !rows.some((row) => row.lapsed);
   return files.every((file) => {
     const mine = rows.filter(
       (row) =>
         row.takeIndex === file.takeIndex &&
         row.segmentIndex === file.segmentIndex,
     );
-    return mine.length > 0 && mine.every(stored);
+    return mine.some(holds) && mine.every(stored);
   });
 }
 

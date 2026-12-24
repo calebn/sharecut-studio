@@ -14,6 +14,8 @@ export function inboxRow(over: Partial<InboxItem> = {}): InboxItem {
     kind: "keeper",
     wavByteLength: 5_000_044,
     withdrawPending: false,
+    current: true,
+    lapsed: false,
     receipt: {
       phase: "waiting_for_host",
       text: COPY_WAITING_PICKUP,

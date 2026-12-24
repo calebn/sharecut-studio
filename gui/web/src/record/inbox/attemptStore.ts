@@ -310,6 +310,7 @@ export function createAttemptStore(
         refused: null,
         proven: false,
         terminalAtMs: null,
+        unstagedAtMs: nowMs,
       });
       const guest = guestOf(frozen.segmentKey);
       return run<Freeze>(

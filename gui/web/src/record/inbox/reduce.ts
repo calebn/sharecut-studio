@@ -201,6 +201,7 @@ function answered(attempt: Attempt, event: ReplyEvent): Attempt {
     proven,
     sealing: past || ended ? null : attempt.sealing,
     terminalAtMs: attempt.terminalAtMs ?? (terminal ? atMs : null),
+    unstagedAtMs: past ? attempt.unstagedAtMs : atMs,
     order: {
       stateSent: replaces ? sent : stateSent,
       endedSent,

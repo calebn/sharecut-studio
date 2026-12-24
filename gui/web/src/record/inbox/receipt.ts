@@ -72,7 +72,7 @@ export const HINT_UNREACHABLE =
 export const HINT_UNREACHABLE_KEEP =
   "The upload service cannot be reached. Keep this copy. You can send it again when the connection returns.";
 
-const STAGING_DAYS = 14;
+export const STAGING_DAYS = 14;
 const INCOMPLETE_DAYS = 3;
 
 export type GuestReceipt = {
