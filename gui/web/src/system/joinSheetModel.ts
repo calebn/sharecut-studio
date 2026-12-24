@@ -239,8 +239,12 @@ export function consentLine(host: string, videoCapable = false): string {
  * In a media server room (#6557), for the Details disclosure: until live media
  * is encrypted end to end, the server could see and hear it.
  */
-export function mediaServerLine(host: string): string {
-  return `While you talk, the room's live audio and video go through Cloudflare, the media server ${possessive(hostName(host))} room uses, which could see and hear them. Your full-quality recording never goes through it.`;
+export function mediaServerLine(host: string, videoCapable = false): string {
+  const server = `Cloudflare, the media server ${possessive(hostName(host))} room uses`;
+  const live = videoCapable
+    ? `the room's live audio and video go through ${server}, which could see and hear them`
+    : `the room's live audio goes through ${server}, which could hear it`;
+  return `While you're in the room, ${live}. Your full-quality recording never goes through the media server.`;
 }
 
 export type JoinTake = "recording" | "paused";

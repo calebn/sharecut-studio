@@ -674,7 +674,7 @@ describe("GuestRoomApp", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: "Details" }),
     );
-    expect(screen.getByText(/go through Cloudflare/)).toBeInTheDocument();
+    expect(screen.getByText(/through Cloudflare/)).toBeInTheDocument();
   });
 
   describe("people looking in", () => {
