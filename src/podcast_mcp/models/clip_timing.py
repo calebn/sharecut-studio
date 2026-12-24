@@ -7,7 +7,7 @@ A step is a discontinuity of the clip's source-to-timeline shift, placed in a qu
 for ``1 + drift_ppm / 1e6`` timeline seconds (a varispeed, so pitch moves by the same tiny
 ratio). A skipped span is source time, so it removes its length times that scale.
 The renderer plays a mapped clip as its pieces (``engines/timed_pieces.py``); ``align_tracks``
-sets it for a lane whose bleed latency steps or drifts (``edits/conversation_align.py``).
+sets it for a lane whose bleed latency steps or drifts (``edits/align_timing.py``, ``edits/align_drift.py``).
 """
 
 from __future__ import annotations
