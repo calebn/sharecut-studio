@@ -11,8 +11,10 @@ from typer.testing import CliRunner
 
 from aligned_share_world import MOODY, UNCLE, AlignedShareWorld, build_aligned_share_world
 from podcast_mcp.cli.main import app
+from podcast_mcp.gui.response_schemas_review import GuestProxyManifestResponse
 from podcast_mcp.mcp.server import set_review_share_paused_tool
-from podcast_mcp.models import load_project
+from podcast_mcp.models import load_project, save_project
+from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
     PausedViewUnavailableError,
@@ -20,6 +22,7 @@ from podcast_mcp.services.collaboration import (
     ShareService,
     frozen_view,
     get_share_registry,
+    share_pause,
     share_project_view,
 )
 from podcast_mcp.services.collaboration.review import ReviewService
@@ -34,6 +37,9 @@ from podcast_mcp.services.collaboration.share_pause import (
     paused_snapshot_dir,
 )
 from podcast_mcp.services.collaboration.share_registry import SqliteShareRegistry
+from podcast_mcp.services.media import ensure_proxy_manifest
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.project_state import ProjectBusyError
 from test_share_frozen_timeline import (
     _api,
     _assert_host_client_stripped,
@@ -420,8 +426,6 @@ def test_paused_proxy_manifest_chunks_and_premix_survive_host_evictions(
     world: AlignedShareWorld,
 ) -> None:
     from podcast_mcp.gui.audio import resolve_viewer_audio
-    from podcast_mcp.gui.response_schemas_review import GuestProxyManifestResponse
-    from podcast_mcp.services.media import ensure_proxy_manifest
 
     token = world.tokens["live_viewer"]
     ws = ProjectWorkspace.open(world.path)
@@ -477,6 +481,178 @@ def test_paused_proxy_manifest_chunks_and_premix_survive_host_evictions(
     premix_res = world.client.get(_api(world, "live_viewer", "daw/audio?kind=premix"))
     assert premix_res.status_code == 200, premix_res.text
     assert premix_res.content == live_premix_bytes
+
+
+def _break_inputs_changed(world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    def changed(_ws):
+        raise CodedValueError("Proxy inputs changed; retry", code="proxy_inputs_changed")
+
+    monkeypatch.setattr("podcast_mcp.services.media.ensure_proxy_manifest", changed)
+
+
+def _break_damaged_piece(world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    next(_project_proxy_dir(world).rglob("*.mp3")).unlink()
+
+
+def _break_vanished_piece(world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A piece goes away after the manifest is built and before the pause copies it."""
+    from podcast_mcp.services import media
+
+    build = media.ensure_proxy_manifest
+
+    def build_then_lose(ws):
+        generation = build(ws)
+        next(_project_proxy_dir(world).rglob("*.mp3")).unlink()
+        return generation
+
+    monkeypatch.setattr(media, "ensure_proxy_manifest", build_then_lose)
+
+
+def _break_missing_source(world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    (world.path.parent / "raw" / "reference.wav").unlink()
+
+
+def _break_full_disk(world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    def full(*_args):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(share_pause, "copy_file_atomic", full)
+
+
+def _project_proxy_dir(world: AlignedShareWorld) -> Path:
+    return load_project(world.path).artifacts_dir() / "proxy"
+
+
+@pytest.mark.parametrize(
+    "break_audio",
+    (
+        _break_inputs_changed,
+        _break_damaged_piece,
+        _break_vanished_piece,
+        _break_missing_source,
+        _break_full_disk,
+    ),
+)
+def test_pause_fails_and_leaves_the_link_live_when_audio_cannot_be_frozen(
+    world: AlignedShareWorld,
+    monkeypatch: pytest.MonkeyPatch,
+    break_audio: Callable[[AlignedShareWorld, pytest.MonkeyPatch], None],
+) -> None:
+    token = world.tokens["live_viewer"]
+    share_id = str(get_share_registry().get_active(token)["id"])
+    ensure_proxy_manifest(ProjectWorkspace.open(world.path))
+    break_audio(world, monkeypatch)
+
+    res = _pause_res(world, "live_viewer")
+
+    assert res.status_code == 409, res.text
+    assert res.headers.get("X-Sharecut-Error-Code") == "share_pause_audio_unavailable"
+    assert res.json()["detail"].startswith("Couldn't pause sharing")
+    assert str(world.path.parent) not in res.json()["detail"]
+    assert not get_share_registry().get_active(token).get("paused")
+    assert not share_project_view(token).get("sharing_paused")
+    assert not paused_snapshot_dir(load_project(world.path), share_id).exists()
+
+
+def test_cli_and_mcp_report_a_pause_that_could_not_freeze_audio(
+    world: AlignedShareWorld,
+) -> None:
+    token = world.tokens["live_commenter"]
+    with pytest.MonkeyPatch.context() as broken:
+        _break_inputs_changed(world, broken)
+        res = CliRunner().invoke(
+            app, ["review", "pause-share", "--project", str(world.path), "--token", token]
+        )
+        with pytest.raises(CodedValueError) as refused:
+            set_review_share_paused_tool(str(world.path), token, paused=True)
+
+    assert res.exit_code == 1, res.output
+    assert "Couldn't pause sharing" in res.output
+    assert "Proxy inputs changed; retry" in res.output
+    assert refused.value.code == "share_pause_audio_unavailable"
+    assert not get_share_registry().get_active(token).get("paused")
+    assert json.loads(set_review_share_paused_tool(str(world.path), token))["paused"] is True
+
+
+def test_pausing_again_after_the_snapshot_is_lost_never_goes_live_when_it_fails(
+    world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = world.tokens["live_viewer"]
+    share_id = str(get_share_registry().get_active(token)["id"])
+    assert _pause_res(world, "live_viewer").status_code == 200
+    (paused_snapshot_dir(load_project(world.path), share_id) / PAUSED_META_NAME).unlink()
+    _break_inputs_changed(world, monkeypatch)
+
+    assert _pause_res(world, "live_viewer").status_code == 409
+
+    assert get_share_registry().get_active(token).get("paused") is True
+    res = world.client.get(_api(world, "live_viewer", "daw/proxy/manifest"))
+    assert res.status_code == 409, res.text
+    assert res.headers.get("X-Sharecut-Error-Code") == "paused_review_view_unavailable"
+
+
+def test_pause_reports_a_busy_project_as_busy(
+    world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = world.tokens["live_viewer"]
+    share_id = str(get_share_registry().get_active(token)["id"])
+
+    def busy(_ws):
+        raise ProjectBusyError("project.lock")
+
+    monkeypatch.setattr("podcast_mcp.services.media.ensure_proxy_manifest", busy)
+
+    with pytest.raises(ProjectBusyError):
+        ShareService(ProjectWorkspace.open(world.path)).set_paused(token, paused=True)
+
+    assert not get_share_registry().get_active(token).get("paused")
+    assert not paused_snapshot_dir(load_project(world.path), share_id).exists()
+
+
+def test_a_paused_link_with_no_saved_audio_serves_no_live_audio(
+    world: AlignedShareWorld,
+) -> None:
+    """A snapshot written before pause refused to go without audio (``proxy_manifest: null``)."""
+    token = world.tokens["live_viewer"]
+    share_id = str(get_share_registry().get_active(token)["id"])
+    live = world.client.get(_api(world, "live_viewer", "daw/proxy/manifest")).json()
+    chunk_url = next(iter(live["tracks"].values()))["urls"][0]
+    assert _pause_res(world, "live_viewer").status_code == 200
+    meta_path = paused_snapshot_dir(load_project(world.path), share_id) / PAUSED_META_NAME
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta_path.write_text(json.dumps({**meta, "proxy_manifest": None}), encoding="utf-8")
+    _cut(world)
+
+    for url in (_api(world, "live_viewer", "daw/proxy/manifest"), chunk_url):
+        res = world.client.get(url)
+        assert res.status_code == 409, res.text
+        assert res.headers.get("X-Sharecut-Error-Code") == "paused_review_view_unavailable"
+
+
+@pytest.mark.parametrize("keep_clips", (False, True))
+def test_pause_works_for_a_project_with_no_source_audio(
+    world: AlignedShareWorld, keep_clips: bool
+) -> None:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        project = load_project(world.path)
+        project.render.proxy_manifests = []
+        for track in project.tracks:
+            track.media = None
+            track.proxy = None
+        for clip in project.clips:
+            clip.source_id = None
+        if not keep_clips:
+            project.clips = []
+            project.transcripts = []
+        save_project(project, world.path)
+
+    res = _pause_res(world, "live_viewer")
+
+    assert res.status_code == 200, res.text
+    manifest = world.client.get(_api(world, "live_viewer", "daw/proxy/manifest"))
+    assert manifest.status_code == 200, manifest.text
+    served = GuestProxyManifestResponse.model_validate(manifest.json())
+    assert (served.tracks, served.artifacts, served.occurrences) == ({}, {}, {})
 
 
 def test_remote_mcp_and_waveform_snap_enforce_pause_and_frozen_isolation(
