@@ -3,6 +3,7 @@ import {
   type ExchangeKeys,
   generateExchangeKeys,
   type HostIdentity,
+  isExchangeKey,
   proveExchangeKey,
   type SealTrust,
   unwrapRoomKey,
@@ -65,6 +66,7 @@ class KeySwitcher {
   private readonly onError: (err: unknown) => void;
   private sendEpoch: number | null = null;
   private readonly pending = new Set<() => void>();
+  private stopped = false;
 
   constructor(
     sink: RoomKeySink,
@@ -78,7 +80,9 @@ class KeySwitcher {
 
   /** Reads `epoch` now; sends under it at once if nothing was sent yet, else after the delay. */
   async add(epoch: number, roomKey: Uint8Array): Promise<void> {
+    if (this.stopped) return;
     await this.sink.addRoomKey(epoch, roomKey);
+    if (this.stopped) return;
     if (this.sendEpoch === null) {
       await this.switchTo(epoch);
       return;
@@ -87,6 +91,7 @@ class KeySwitcher {
   }
 
   stop(): void {
+    this.stopped = true;
     for (const cancel of this.pending) cancel();
     this.pending.clear();
   }
@@ -102,6 +107,7 @@ class KeySwitcher {
   }
 
   private later(ms: number, step: () => Promise<void>): void {
+    if (this.stopped) return;
     const cancel = this.schedule(() => {
       this.pending.delete(cancel);
       step().catch(this.onError);
@@ -133,6 +139,8 @@ export class RoomKeyHost {
   private readonly onError: (err: unknown) => void;
   /** Each person's proven exchange key. */
   private readonly people = new Map<string, string>();
+  /** Leaves per person, so a hello sent before a leave can't land after it. */
+  private readonly leaves = new Map<string, number>();
   private epoch = 0;
   private roomKey: Uint8Array | null = null;
   private lastRotateAt = Number.NEGATIVE_INFINITY;
@@ -154,13 +162,18 @@ export class RoomKeyHost {
     return this.epoch;
   }
 
-  /** Makes the first room key. */
+  /** Makes the first room key; rejects if it couldn't be made. */
   start(): Promise<void> {
-    return this.run(() => this.newKey());
+    const made = this.queue.then(() =>
+      this.stopped ? undefined : this.newKey(),
+    );
+    this.queue = made.catch(this.onError);
+    return made;
   }
 
   /** A person's hello: sealed the current key once their proof checks out. */
   onHello(participantId: string, msg: unknown): Promise<void> {
+    const leftBefore = this.leaves.get(participantId) ?? 0;
     return this.run(async () => {
       const hello = parseHello(msg);
       if (!hello) return;
@@ -171,10 +184,13 @@ export class RoomKeyHost {
         ctx,
         this.opts.authKey,
       );
-      if (!ok) {
+      if (!ok || !(await isExchangeKey(hello.public_key))) {
         this.onError(new Error("a person's exchange key didn't check out"));
         return;
       }
+      // They left while this was checked: only a later hello brings them back.
+      const leftSince = (this.leaves.get(participantId) ?? 0) !== leftBefore;
+      if (this.stopped || leftSince) return;
       this.people.set(participantId, hello.public_key);
       if (this.roomKey) await this.seal(participantId, hello.public_key);
     });
@@ -182,11 +198,15 @@ export class RoomKeyHost {
 
   /** Someone left: a new key soon, so they can't read what follows. */
   onLeave(participantId: string): void {
-    if (!this.people.delete(participantId) || this.stopped) return;
+    if (this.stopped) return;
+    this.leaves.set(participantId, (this.leaves.get(participantId) ?? 0) + 1);
+    if (!this.people.delete(participantId)) return;
     if (this.rotateDue) return; // one rotation covers every leave until it runs
     const wait = Math.max(0, this.lastRotateAt + MIN_ROTATE_MS - this.now());
     this.rotateDue = this.schedule(() => {
       this.rotateDue = null;
+      // Counted from here, so a leave while this waits in line can't rotate at once.
+      this.lastRotateAt = this.now();
       void this.run(() => this.newKey());
     }, wait);
   }
@@ -199,6 +219,7 @@ export class RoomKeyHost {
     this.roomKey?.fill(0);
     this.roomKey = null;
     this.people.clear();
+    this.leaves.clear();
   }
 
   private run(step: () => Promise<void>): Promise<void> {
@@ -213,21 +234,40 @@ export class RoomKeyHost {
     this.roomKey?.fill(0);
     const roomKey = newRoomKey();
     this.roomKey = roomKey;
-    // Everyone gets it before the host's own senders move to it.
-    await Promise.all([...this.people].map(([id, pub]) => this.seal(id, pub)));
+    // Everyone gets it before the host's own senders move to it. Someone whose
+    // seal fails is dropped, never allowed to hold back the host's own switch.
+    const people = [...this.people];
+    const sealed = await Promise.allSettled(
+      people.map(([id, pub]) => this.seal(id, pub)),
+    );
+    sealed.forEach((result, i) => {
+      const id = people[i]?.[0];
+      if (result.status === "rejected" && id !== undefined) {
+        this.people.delete(id);
+        this.onError(result.reason);
+      }
+    });
+    if (this.stopped) return;
     await this.switcher.add(this.epoch, roomKey);
   }
 
   private async seal(participantId: string, publicKey: string): Promise<void> {
     if (!this.roomKey) return;
-    const wrapped = await wrapRoomKey(
-      this.roomKey,
-      this.epoch,
-      publicKey,
-      { roomId: this.opts.roomId, participantId },
-      this.opts.identity,
-    );
-    this.opts.sendTo(participantId, { type: "E2eeKey", wrapped });
+    // Its own copy: `stop` wipes the room key, and this must never seal zeros.
+    const roomKey = new Uint8Array(this.roomKey);
+    try {
+      const wrapped = await wrapRoomKey(
+        roomKey,
+        this.epoch,
+        publicKey,
+        { roomId: this.opts.roomId, participantId },
+        this.opts.identity,
+      );
+      if (this.stopped) return;
+      this.opts.sendTo(participantId, { type: "E2eeKey", wrapped });
+    } finally {
+      roomKey.fill(0);
+    }
   }
 }
 
@@ -310,9 +350,13 @@ export class RoomKeyGuest {
     );
     try {
       if (this.latest?.epoch === opened.epoch) return; // the same key again
-      this.latest = { epoch: opened.epoch, keyDigest: opened.keyDigest };
+      if (opened.roomKey.every((b) => b === 0)) {
+        throw new Error("the host sealed an empty room key");
+      }
       if (this.stopped) return;
       await this.switcher.add(opened.epoch, opened.roomKey);
+      // Held only once the sink took it, so a resend can try again.
+      this.latest = { epoch: opened.epoch, keyDigest: opened.keyDigest };
     } finally {
       opened.roomKey.fill(0);
     }

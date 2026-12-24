@@ -198,6 +198,12 @@ hop, but the server operator could see and hear the live monitor.
   seconds after that, so nobody hears a gap; key bytes are wiped once handed
   on. `record/e2ee/roomLink.ts` writes and reads the link's
   `#e2ee=<fingerprint>.<secret>` fragment, keeping any other fragment parts.
+  A leave counts even if that person's hello is still being checked, a key
+  that isn't a real point is refused, a seal that fails drops that person
+  rather than holding back the host's own switch, and nothing is sealed or
+  switched after `stop`. A hello's proof never changes, so a relay could replay
+  one after a leave; only the person who left can open the seals that follows,
+  which is the limit on a shared link already described.
   Still to come: the record WebSocket carrying `E2eeHello` from each person to
   the host and `E2eeKey` back to that person alone, the host keeping its
   signing key and link secret for the room (so a reload doesn't break the

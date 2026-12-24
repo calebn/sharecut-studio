@@ -53,6 +53,8 @@ describe("the invite link's encryption part (#6557)", () => {
       `#e2ee=short.${secret}`,
       `#e2ee=${fp}.${secret?.slice(0, 10)}`,
       `#e2ee=${fp}.${secret?.slice(0, -1)}+`,
+      `#e2ee=${fp}.${secret}&e2ee=${fp}.${secret}`,
+      `#e2ee%3D${fp}.${secret}`,
     ]) {
       expect(readRoomLinkKeys(hash)).toBeNull();
     }

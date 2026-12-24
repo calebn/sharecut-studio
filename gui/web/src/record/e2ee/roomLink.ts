@@ -35,10 +35,13 @@ export function withRoomLinkKeys(url: string, keys: RoomLinkKeys): string {
 
 /** The keys in a page's fragment (`location.hash`), or null when there are none or they're malformed. */
 export function readRoomLinkKeys(hash: string): RoomLinkKeys | null {
-  const part = fragmentParts(hash.replace(/^#/, "")).find((p) =>
+  const parts = fragmentParts(hash.replace(/^#/, "")).filter((p) =>
     p.startsWith(`${PART}=`),
   );
-  if (!part) return null;
+  // None, or more than one to choose between. Nothing is percent-decoded: a
+  // link whose fragment was encoded reads as having no keys.
+  if (parts.length !== 1) return null;
+  const part = parts[0] as string;
   const [fingerprint, secret, extra] = part.slice(PART.length + 1).split(".");
   if (extra !== undefined || !fingerprint || !secret) return null;
   if (!FINGERPRINT.test(fingerprint)) return null;

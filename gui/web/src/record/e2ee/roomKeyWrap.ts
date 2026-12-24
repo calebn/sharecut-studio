@@ -156,6 +156,16 @@ export async function proveExchangeKey(
   return sign(authKey, ["person", ctx.roomId, ctx.participantId, publicKey]);
 }
 
+/** Whether `publicKey` is a point on the curve a seal can be made for. */
+export async function isExchangeKey(publicKey: string): Promise<boolean> {
+  try {
+    await importPublic(publicKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The host checks a person's proof before sealing anything for that key. */
 export async function verifyExchangeKey(
   publicKey: string,
@@ -199,15 +209,17 @@ export async function wrapRoomKey(
     usages: ["encrypt"],
   });
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const sealed = toB64u(
-    new Uint8Array(
-      await crypto.subtle.encrypt(
-        { name: "AES-GCM", iv },
-        aes,
-        new Uint8Array(roomKey),
+  const plain = new Uint8Array(roomKey);
+  let sealed: string;
+  try {
+    sealed = toB64u(
+      new Uint8Array(
+        await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aes, plain),
       ),
-    ),
-  );
+    );
+  } finally {
+    plain.fill(0);
+  }
   const ivB64 = toB64u(iv);
   const fields = sealFields(ctx, {
     epoch,
