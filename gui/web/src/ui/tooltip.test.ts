@@ -136,6 +136,26 @@ it("follows text that changes and closes when it goes", async () => {
   expect(bubble()).toBeNull();
 });
 
+it("shows a tip that arrives on a focused control, until it blurs", async () => {
+  const track = button({});
+  track.focus();
+  track.setAttribute("data-tip", "Offline");
+  await wait(0);
+  expect(bubble()).toHaveTextContent("Offline");
+  track.removeAttribute("data-tip");
+  await wait(0);
+  expect(bubble()).toBeNull();
+  track.setAttribute("data-tip", "Reconnecting");
+  await wait(0);
+  expect(bubble()).toHaveTextContent("Reconnecting");
+  track.blur();
+  track.removeAttribute("data-tip");
+  await wait(0);
+  track.setAttribute("data-tip", "Offline");
+  await wait(0);
+  expect(bubble()).toBeNull();
+});
+
 it("leaves focused text fields alone, shows them on hover and closes on typing", async () => {
   const field = document.createElement("input");
   field.setAttribute("data-tip", "Episode name");

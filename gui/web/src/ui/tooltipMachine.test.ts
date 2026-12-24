@@ -28,6 +28,20 @@ const press = (anchor: Element | null, touch = false): TooltipEvent => ({
   anchor,
   touch,
 });
+const close = (anchor: Element): TooltipEvent => ({ type: "close", anchor });
+const key = (nav: boolean, typedIn: Element | null = null): TooltipEvent => ({
+  type: "key",
+  nav,
+  typedIn,
+});
+const arrow = key(true);
+const escape: TooltipEvent = { type: "escape" };
+const blur = (anchor: Element): TooltipEvent => ({ type: "blur", anchor });
+const changed = (anchor: Element, text: string | null): TooltipEvent => ({
+  type: "changed",
+  anchor,
+  drawn: text === null ? null : { text },
+});
 
 const run = (...events: TooltipEvent[]): State => events.reduce(step, IDLE);
 const shown = (state: State) =>
@@ -78,18 +92,58 @@ describe("press and Escape", () => {
     expect(run(over(a), press(a), due(HOVER_MS)).at).toBe("muted");
   });
 
-  it("does not reopen for focus handed back to the pressed control, until Tab", () => {
+  it("does not reopen for focus handed back to the pressed control, until a navigation key", () => {
     const pressed = run(press(a), over(null));
     expect(step(pressed, focus(a)).at).toBe("idle");
-    const tabbed = step(pressed, { type: "key", tab: true, typedIn: null });
-    expect(shown(step(tabbed, focus(a)))).toBe(a);
+    expect(step(step(pressed, key(false)), focus(a)).at).toBe("idle");
+    expect(shown(step(step(pressed, arrow), focus(a)))).toBe(a);
     expect(shown(step(pressed, focus(b)))).toBe(b);
   });
 
-  it("a touch closes and remembers nothing", () => {
+  it("after a touch, opens nothing for focus given by script, and opens for an arrow to it", () => {
     const touched = step(hovered(), press(a, true));
     expect(touched.at).toBe("idle");
-    expect(shown(step(touched, focus(a)))).toBe(a);
+    expect(step(touched, focus(a)).at).toBe("idle");
+    expect(step(touched, focus(b)).at).toBe("idle");
+    expect(shown(step(step(touched, arrow), focus(b)))).toBe(b);
+  });
+
+  it("opens for a clicked control the arrows come back to", () => {
+    const back = run(press(a), arrow, focus(b), blur(a), arrow, focus(a));
+    expect(shown(back)).toBe(a);
+  });
+
+  it("stays quiet for a clicked control given focus back after arrows and Escape", () => {
+    const back = run(press(a), arrow, focus(b), escape, blur(b), focus(a));
+    expect(shown(back)).toBeNull();
+  });
+
+  it("a close from the keyboard stays quiet for script focus, until a navigation key", () => {
+    const closed = run(arrow, focus(a), close(a), blur(a));
+    expect(step(closed, focus(a))).toBe(closed);
+    expect(shown(step(step(closed, arrow), focus(a)))).toBe(a);
+  });
+
+  it("closing a control focus has left leaves the other control's tip open", () => {
+    const moved = run(arrow, focus(a), blur(a), focus(b));
+    expect(shown(step(moved, close(a)))).toBe(b);
+    const arming = run(focus(a), over(b), close(a));
+    expect(arming).toMatchObject({ at: "arming", anchor: b, keep: null });
+  });
+
+  it("Escape during the wait cancels it, along with any tip still drawn", () => {
+    for (const waiting of [run(over(b)), run(focus(a), over(b))]) {
+      const escaped = step(waiting, escape);
+      expect(escaped).toMatchObject({ at: "muted", anchor: b });
+      expect(shown(step(escaped, due(HOVER_MS)))).toBeNull();
+      expect(step(escaped, over(null)).at).toBe("idle");
+    }
+  });
+
+  it("returns the same state for a key that changes nothing", () => {
+    for (const state of [IDLE, hovered(), run(over(a))]) {
+      expect(step(state, key(false))).toBe(state);
+    }
   });
 
   it("keeps a focus tip muted after Escape while the pointer rests, then idles", () => {
@@ -112,10 +166,8 @@ describe("focus", () => {
     expect(step(open, { type: "blur", anchor: a }).at).toBe("idle");
   });
 
-  it("is not changed by the pointer leaving or resting on its control", () => {
-    const open = run(focus(a));
-    expect(step(open, over(null))).toBe(open);
-    expect(step(open, over(a))).toBe(open);
+  it("stays drawn when the pointer rests on its control and leaves", () => {
+    expect(shown(run(focus(a), over(a), over(null)))).toBe(a);
   });
 
   it("stays drawn while another control arms, and the newest cause wins", () => {
@@ -125,6 +177,31 @@ describe("focus", () => {
     expect(shown(step(arming, over(null)))).toBe(a);
     expect(shown(step(arming, over(a)))).toBe(a);
     expect(step(arming, { type: "blur", anchor: a })).toMatchObject({
+      at: "arming",
+      keep: null,
+    });
+  });
+});
+
+describe("what a focus bubble holds", () => {
+  it("holds its area only while the pointer is on its control or came from it", () => {
+    const open = run(focus(a));
+    expect(open).toMatchObject({ under: false });
+    const rested = step(open, over(a));
+    expect(rested).toMatchObject({ under: true });
+    expect(step(rested, over(null))).toMatchObject({ under: false });
+    expect(step(rested, over(b))).toMatchObject({ keep: { under: false } });
+    expect(step(run(focus(a), over(b)), over(a))).toMatchObject({
+      under: true,
+    });
+  });
+
+  it("redraws or drops the kept tip when its text changes while another arms", () => {
+    const arming = run(focus(a), over(b));
+    expect(step(arming, changed(a, "new"))).toMatchObject({
+      keep: { drawn: { text: "new" } },
+    });
+    expect(step(arming, changed(a, null))).toMatchObject({
       at: "arming",
       keep: null,
     });
@@ -145,10 +222,8 @@ describe("the control itself", () => {
   });
 
   it("typing in the tipped field closes it", () => {
-    expect(step(hovered(), { type: "key", tab: false, typedIn: a }).at).toBe(
-      "muted",
-    );
+    expect(step(hovered(), key(false, a)).at).toBe("muted");
     const open = hovered();
-    expect(step(open, { type: "key", tab: false, typedIn: b })).toEqual(open);
+    expect(step(open, key(false, b))).toBe(open);
   });
 });
