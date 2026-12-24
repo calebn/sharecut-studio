@@ -256,6 +256,7 @@ for _mod, _syms in (
         "SocialClipRequest VideoExportRequest check_video_export render_video_export "
         "social_clip_request",
     ),
+    ("video_segment_files", "landed_segment_paths"),
     (
         "video_segment_landing",
         "CameraContinuityAuditResult LandVideoSegmentResult SegmentContinuitySpanResult "

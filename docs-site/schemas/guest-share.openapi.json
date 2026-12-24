@@ -29340,6 +29340,10 @@
             "title": "File Sha256",
             "type": "string"
           },
+          "kept": {
+            "title": "Kept",
+            "type": "boolean"
+          },
           "land_failed": {
             "title": "Land Failed",
             "type": "boolean"
@@ -29381,7 +29385,8 @@
           "land_failed",
           "reason",
           "file_sha256",
-          "byte_length"
+          "byte_length",
+          "kept"
         ],
         "title": "VideoSegmentStatus",
         "type": "object"

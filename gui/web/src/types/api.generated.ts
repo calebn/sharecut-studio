@@ -4925,6 +4925,7 @@ export interface VideoSegmentStatus {
   reason: string | null;
   file_sha256: string;
   byte_length: number;
+  kept: boolean;
 }
 
 export interface VideoStatusResponse {

@@ -13,6 +13,7 @@ from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.record.state import RecordSnapshot, find_participant
 from podcast_mcp.services.record.upload import RecordUploadError
 from podcast_mcp.services.record.upload_direct import plan_video_multipart, video_segment_object_key
+from podcast_mcp.services.record.video_kept import kept_segments
 from podcast_mcp.services.record.video_landing_authority import outside_consent
 from podcast_mcp.services.record.video_segment_store import (
     VideoSegmentKey,
@@ -113,6 +114,7 @@ class GuestVideoStatus:
     reason: str | None
     file_sha256: str
     byte_length: int
+    kept: bool
 
 
 class _RecheckRefused(Exception):
@@ -548,6 +550,8 @@ def complete_guest_video(
 def guest_video_status(
     ws: ProjectWorkspace, *, session_id: str, participant_id: str
 ) -> list[GuestVideoStatus]:
+    rows = _store(ws).rows_for_participant(session_id, participant_id)
+    kept = kept_segments(ws, rows)
     return [
         GuestVideoStatus(
             row.take_index,
@@ -559,8 +563,9 @@ def guest_video_status(
             row.reason,
             row.sha256,
             row.declared_bytes,
+            row.key in kept,
         )
-        for row in _store(ws).rows_for_participant(session_id, participant_id)
+        for row in rows
     ]
 
 
