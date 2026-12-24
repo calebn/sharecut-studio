@@ -67,6 +67,7 @@ class KeySwitcher {
   private sendEpoch: number | null = null;
   private readonly pending = new Set<() => void>();
   private stopped = false;
+  private switching: Promise<void> = Promise.resolve();
 
   constructor(
     sink: RoomKeySink,
@@ -96,7 +97,15 @@ class KeySwitcher {
     this.pending.clear();
   }
 
-  private async switchTo(epoch: number): Promise<void> {
+  /** One switch at a time, so each reads the epoch the last one settled on. */
+  private switchTo(epoch: number): Promise<void> {
+    const next = this.switching.then(() => this.switchNow(epoch));
+    this.switching = next.catch(() => undefined);
+    return next;
+  }
+
+  private async switchNow(epoch: number): Promise<void> {
+    if (this.stopped) return;
     const old = this.sendEpoch;
     if (old !== null && epoch <= old) return; // a later key already took over
     await this.sink.setSendEpoch(epoch);
