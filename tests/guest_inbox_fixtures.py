@@ -212,7 +212,7 @@ def make_pickup_case(*, with_capability: bool = True) -> PickupCase:
         tombstoned_takes=frozenset(),
         consented=frozenset({(*take, PARTICIPANT)}),
         revocations=(),
-        landed={},
+        stored={},
     )
     observed = ObservedPlaintext(manifest.part_sha256, manifest.file_sha256)
     roots = {INBOX_KEY_ID: LINK_ROOT}
