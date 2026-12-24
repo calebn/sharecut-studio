@@ -980,7 +980,7 @@ The public check workflow is deliberately limited:
 |----------|----------------|--------------|
 | [`.github/workflows/desktop.yml`](../.github/workflows/desktop.yml) | PR job selection; full nightly and manual | Portable scaffold (`make test-desktop` / clippy `--lib`) plus a Windows `cargo check` for the WebView2 desktop binary, `tests/test_pinned_media.py` on Windows at the Python floor and sidecar version, and `tests/test_project_commit_lock.py` / `tests/test_history.py` / `tests/test_review_versions.py` on Windows (`project-commit-lock-windows`; staging tests skip via `tests/review_platform.py`). An explicit manual option also runs the [unsigned packaged CLI smoke](#packaged-cli). |
 | [`.github/workflows/release-desktop-build.yml`](../.github/workflows/release-desktop-build.yml) | Reusable `workflow_call` | Builds installer artifacts for a caller. A private operations repository owns production publishing and manifests. |
-| [`.github/workflows/release-desktop.yml`](../.github/workflows/release-desktop.yml) | Manual dispatch from `main` only | Public release entry point. Calls the reusable build with the production profile and builds only; it publishes nothing and deletes its own run artifacts as described there. See [§ Release builds in the public repo](#release-builds-in-the-public-repo). |
+| [`.github/workflows/release-desktop.yml`](../.github/workflows/release-desktop.yml) | Manual dispatch from `main` only | Public release entry point. Calls the reusable build with the production profile and builds only; it publishes nothing and deletes its own run artifacts. See [§ Release builds in the public repo](#release-builds-in-the-public-repo). |
 
 Do not put certs, `.p8` files, or `APPLE_*` / Authenticode **values** in this FOSS tree. Both macOS legs (Intel on `macos-15-intel`, Apple Silicon on `macos-15`) stay unsigned unless the funnel secrets are present. An operator can still build and notarize an Apple Silicon DMG locally (see [§ Local codesign and notarization](#local-codesign-and-notarization)).
 
@@ -1837,8 +1837,8 @@ short-lived run artifacts (see **Artifacts** below).
   installers and updater bundles unless the whole build succeeded with `sign` or
   `sign_updater` on. Publish a kept run with the private operations tooling within
   24 hours of the upload; after that, build again. A dry run (both inputs off) keeps
-  no installers, so it only proves that the build and smoke jobs pass. Note that
-  `sign_updater` defaults to on. After a failed or cancelled run, choose **Re-run all
+  no installers, so it only proves that the build and smoke jobs pass. `sign_updater`
+  defaults to on. After a failed or cancelled run, choose **Re-run all
   jobs**: **Re-run failed jobs** cannot work, because the artifacts that the failed
   jobs need are gone. The one-day limit also applies while a leg waits for an
   environment approval, so approve all legs promptly. A force-cancelled run skips
