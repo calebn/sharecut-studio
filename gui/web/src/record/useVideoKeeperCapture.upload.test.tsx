@@ -487,12 +487,6 @@ describe("video upload not wired", () => {
 
   const read = (path: string) => readFileSync(join(__dirname, path), "utf8");
 
-  it("passes no uploader from the guest room", () => {
-    expect(read("GuestRoomApp.tsx")).not.toMatch(
-      /uploadSegment|createGuestVideoUploader|guestVideoTransport|useGuestVideoUploader|uploader=/,
-    );
-  });
-
   it.each([
     "upload/videoHttp.ts",
     "upload/videoSegmentUpload.ts",
@@ -500,6 +494,7 @@ describe("video upload not wired", () => {
     "keeper/videoSegmentResume.ts",
     "useVideoSendQueue.ts",
     "videoSendStatus.ts",
+    "useGuestVideoUploader.ts",
   ])("%s neither calls fetch itself nor deletes video", (path) => {
     expect(read(path)).not.toMatch(
       /\bfetch\(|removeEntry|\.remove\(|truncate\(/,
