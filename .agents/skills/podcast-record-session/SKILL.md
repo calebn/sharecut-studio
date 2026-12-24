@@ -1,8 +1,10 @@
 ---
 name: podcast-record-session
 description: >-
-  Host a live recording room: mint guest/producer links, watch the lobby roster
-  and consent, then Start / Pause / Resume / Stop. Consented talent records a
+  Help the host run a live recording room: lobby roster and consent, markers,
+  Start / Pause / Resume / Stop, and landing. Only the host makes or ends the
+  guest/producer links, and at the default agent review only the host starts or
+  resumes a take. Consented talent records a
   full-quality recording on their own device, hears mix-minus, and saves it to
   the project ("Saving to project…", then "Saved to project"). Once saved,
   the recordings land as timeline clips — not review shares (`/r/` tokens).
@@ -37,6 +39,10 @@ use the same path). Comments land as ordinary `review.comments[]` at
   `record_guests_see_notes_tool` with `enabled=true`). At `off` these run.
 - Always allowed: marker, pre-roll, turning guest comments off, pause and stop. Do not
   pause or stop unless the host asks: at the default only the host can resume or start again.
+  Guests see a marker's own `body` text while guest comments are on.
+- `record_land_tool`, `record_discard_take_tool` and `record_assign_track_tool` run too. Discard
+  deletes a take and assign changes where a person's recordings go, so call those two only when
+  the host asks.
 - `record_target_tool` runs too, but change the target only when the host asks: with `start`, the
   session moves everything already in the episode later when it lands.
 
@@ -70,7 +76,7 @@ use the same path). Comments land as ordinary `review.comments[]` at
 
 **CLI:**
 
-These commands act as the host. If a tool refused you, ask the host; do not run the command instead.
+These commands are not limited for an assistant yet. If a tool refused you, ask the host; do not run the command instead.
 
 ```bash
 podcast review share --kind record --project episode.sharecut   # optional: --target end, --land-first

@@ -26,7 +26,12 @@ def record_state_tool(project_path: str) -> str:
     try:
         snap = _ctrl(project_path).snapshot()
     except FileNotFoundError:
-        return to_json({"available": False, "hint": "Mint a record room first."})
+        return to_json(
+            {
+                "available": False,
+                "hint": "No record room yet. The host makes one in Studio's Invite sheet.",
+            }
+        )
     return to_json({"available": True, **snap})
 
 
