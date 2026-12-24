@@ -43,7 +43,7 @@ from podcast_mcp.project.object_store import (
     ObjectUnavailableError,
     unavailable_error,
 )
-from podcast_mcp.project.snapshot_objects import decode_snapshot
+from podcast_mcp.project.snapshot_objects import decode_snapshot, is_plain_snapshot
 from podcast_mcp.project.workspace_folders import HISTORY_FOLDERS, SNAPSHOTS_DIR, owned_folder
 
 log = logging.getLogger(__name__)
@@ -72,13 +72,12 @@ def referenced_hashes(data: bytes) -> set[str]:
 
 
 def _read_root(path: Path, *, snapshot: bool) -> bytes:
-    """The bytes of a root to scan for references; raises when they cannot all be read."""
     try:
         with path.open("rb") as handle:
             if not snapshot:
                 return handle.read()
             head = handle.read(_HEAD_BYTES)
-            if head.lstrip().startswith(b"{") and not _holds_references(head):
+            if is_plain_snapshot(head) and not _holds_references(head):
                 return b""
             return decode_snapshot(head + handle.read())
     except (OSError, ValueError) as exc:

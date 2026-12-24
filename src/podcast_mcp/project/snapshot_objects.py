@@ -50,12 +50,16 @@ def encode_snapshot(data: bytes) -> bytes:
     return zlib.compress(data, _COMPRESS_LEVEL)
 
 
+def is_plain_snapshot(raw: bytes) -> bool:
+    return _PLAIN.match(raw) is not None
+
+
 def decode_snapshot(raw: bytes) -> bytes:
     """The JSON bytes of a snapshot file: one zlib stream, or plain JSON from 2.30 and older.
 
     ``ValueError`` when ``raw`` is neither.
     """
-    if _PLAIN.match(raw):
+    if is_plain_snapshot(raw):
         return raw
     try:
         return inflate(raw, MAX_OBJECT_BYTES)

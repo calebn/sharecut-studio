@@ -347,7 +347,6 @@ def test_a_damaged_compressed_snapshot_is_refused_with_a_code(
 
 
 def _as_2_30(workspace: Path) -> None:
-    """Rewrite ``workspace`` as a 2.30 build left it: plain snapshot files stamped 2.30."""
     for relative, data in _snapshot_files(workspace).items():
         plain = zlib.decompress(data).replace(b'{"version":"2.31",', b'{"version":"2.30",', 1)
         (workspace / relative).write_bytes(plain)
@@ -358,7 +357,6 @@ def _as_2_30(workspace: Path) -> None:
 
 
 def _old_history(release: str, tmp_path: Path) -> Path:
-    """A workspace with plain snapshots, one of them saved: a capture, or 2.30 built here."""
     if release != "2.30":
         return _copy(release, tmp_path)
     ws = _workspace(tmp_path)
@@ -375,7 +373,6 @@ def _old_history(release: str, tmp_path: Path) -> Path:
 
 
 def _replay(workspace: Path) -> list[object]:
-    """Every state undo, redo, goto and saved restore reach, ending where the cursor began."""
     ws = ProjectWorkspace.open(workspace / PROJECT)
     start = ws.project.history.cursor
     seen: list[object] = []
