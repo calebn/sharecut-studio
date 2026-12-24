@@ -433,8 +433,7 @@ export function decideIntent(
 }
 
 export type PresignAnswer =
-  | Refusal
-  | { kind: "grant"; key: string; ttlS: number };
+  Refusal | { kind: "grant"; key: string; ttlS: number };
 
 export function decidePresign(
   decision: Entitlement,
