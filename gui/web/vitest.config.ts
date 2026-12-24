@@ -26,7 +26,6 @@ const nodeTestFiles = [
   "src/audio/transport/transportLayout.test.ts",
   "src/audio/transport/transportLayoutCrossfade.test.ts",
   "e2e/projectFileWords.test.ts",
-  "src/record/inbox/**/*.test.ts",
 ];
 
 /* Encrypts and hashes whole takes, several seconds each on a loaded runner. */
