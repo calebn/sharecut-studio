@@ -4,6 +4,7 @@ from collections import deque
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import nullcontext
+from functools import partial
 from typing import TypeVar
 
 from podcast_mcp.util.batch_scope import BatchState, carried, snapshot
@@ -138,7 +139,8 @@ def map_in_order(
     a cancel) cancels the tasks not yet started, waits for the running ones, then re-raises.
     max_workers<=1 after resolution, or a single item, runs serially in-process with no pool.
     When the pool refuses a task (Python takes none once the main thread has finished, while a
-    job thread may still be running), the rest run serially.
+    job thread may still be running; or no thread can start), the rest run serially. No item
+    runs twice.
     """
     workers = resolve_worker_count(max_workers, len(items))
     results: list[R] = []
@@ -157,9 +159,16 @@ def map_in_order(
         try:
             submitted = 0
             for item in items:
+                future: Future[R] = Future()
+                call = partial(_at_niceness, niceness, shared, worker, item)
                 try:
-                    future = pool.submit(_at_niceness, niceness, shared, worker, item)
+                    pool.submit(_settle, future, call)
                 except RuntimeError:
+                    # The item may be queued already (no new thread to start), and a running
+                    # worker may have taken it. Cancelling succeeds only if none has.
+                    if not future.cancel():
+                        in_flight.append(future)
+                        submitted += 1
                     break
                 in_flight.append(future)
                 submitted += 1
@@ -177,6 +186,16 @@ def map_in_order(
             wait(in_flight)
             raise
     return results
+
+
+def _settle(future: Future[R], call: Callable[[], R]) -> None:
+    """Run ``call`` into ``future``, unless the caller cancelled it first."""
+    if not future.set_running_or_notify_cancel():
+        return
+    try:
+        future.set_result(call())
+    except BaseException as exc:
+        future.set_exception(exc)
 
 
 def _collect(future: Future[R], results: list[R], on_result: Callable[[R], None] | None) -> None:
