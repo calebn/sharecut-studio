@@ -224,3 +224,18 @@ def test_a_room_minted_outside_studio_on_a_media_server_says_its_links_carry_no_
     _ws, room, _client = _room(minimal_project, sample_wav)
     assert "Invite sheet" in room["live_keys_note"]
     assert "won't hear the room" in room["live_keys_note"]
+
+
+def test_the_cli_says_a_room_on_a_media_server_needs_studio_links(capsys, monkeypatch):
+    from podcast_mcp.cli import record as cli_record
+    from podcast_mcp.services.collaboration import record_share
+    from podcast_mcp.services.collaboration.record_share import LIVE_KEYS_NOTE
+
+    monkeypatch.setattr(record_share, "live_keys_note", lambda: LIVE_KEYS_NOTE)
+    cli_record.echo_live_keys_note({"live_keys_note": LIVE_KEYS_NOTE})
+    assert f"Note: {LIVE_KEYS_NOTE}" in capsys.readouterr().err
+    cli_record.echo_live_keys_note({})
+    assert f"Note: {LIVE_KEYS_NOTE}" in capsys.readouterr().err
+    monkeypatch.setattr(record_share, "live_keys_note", lambda: None)
+    cli_record.echo_live_keys_note({})
+    assert capsys.readouterr().err == ""

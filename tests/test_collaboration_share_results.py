@@ -322,7 +322,7 @@ def test_typeddict_required_and_optional_keys() -> None:
         }
     )
     assert RecordRoomCreated.__optional_keys__ == frozenset(
-        {"landed_first", "left_behind", "left_behind_message", "warning"}
+        {"landed_first", "left_behind", "left_behind_message", "warning", "live_keys_note"}
     )
 
     assert RevokedRoom.__required_keys__ == frozenset({"session_id", "revoked"})

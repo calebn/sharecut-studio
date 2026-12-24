@@ -599,6 +599,13 @@ class ShareService:
             finally:
                 thread_lock.release()
 
+    @staticmethod
+    def live_keys_note() -> str | None:
+        """Why links minted outside Studio's browser don't play the room's live media (#6557)."""
+        from podcast_mcp.services.collaboration.record_share import live_keys_note
+
+        return live_keys_note()
+
     def create_record_token(
         self,
         *,

@@ -367,6 +367,10 @@ then refuses ("could not be saved"). It is false when there is nothing to save (
 goes ahead), when only stalled audio is left, and in a decided room (accepted or skipped
 session), where a newer take cannot be saved. `closed` is only set when something landable or
 still saving is held by a decided session; stalled recordings alone do not set it.
+When the host has a media server set up, the mint result (MCP or CLI) also sets
+`live_keys_note`: links minted there carry no keys for the room's end-to-end encrypted live
+media, so guests should get the links from Studio's Invite sheet (`docs/record-sfu.md`); the CLI
+prints it, for a re-invite too.
 
 Land-first refuses, mints nothing and keeps the old links when uploads are still saving
 (a recording counts as saving until 10 minutes pass with nothing new from that person, no upload and no rejoin since Stop. Wait for them to finish, or start

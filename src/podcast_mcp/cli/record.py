@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +9,7 @@ import typer
 from pydantic import BaseModel
 
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration import RecordStaleLinksError, ShareService
 from podcast_mcp.services.record import RecordControlService, RecordLandingError, RecordStateError
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -194,3 +195,31 @@ def record_assign_track(
     Staged takes move in one undo step; before landing the choice is remembered. The same track again pins it; `new` dismisses an ambiguous flag.
     """
     _invoke(project, lambda ctrl: ctrl.assign_track(participant, track))
+
+
+def echo_live_keys_note(room: Mapping[str, Any]) -> None:
+    """On a media server, links made here carry no keys for the room's encrypted live media (#6557)."""
+    if note := room.get("live_keys_note") or ShareService.live_keys_note():
+        typer.echo(f"\nNote: {note}", err=True)
+
+
+def echo_stale_record_room(exc: RecordStaleLinksError) -> None:
+    """A new room minted while earlier rooms' links may still work: its result, then how to end them."""
+    typer.echo(json.dumps(exc.room, indent=2))
+    echo_live_keys_note(exc.room)
+    if exc.unverified:
+        earlier = (
+            "Earlier rooms could not be checked. Their invite links may still work. "
+            "Run podcast review list-shares --project PROJECT to find their session IDs."
+        )
+    else:
+        stale_ids = ", ".join(exc.stale_session_ids)
+        earlier = f"Earlier rooms may still have working links: {stale_ids}."
+    typer.echo(
+        f"Error: New record room {exc.session_id} is ready. {earlier} "
+        "To end an earlier room, run podcast review revoke-share "
+        "--project PROJECT --session-id SESSION_ID. "
+        "Replace PROJECT with the project file and SESSION_ID with an earlier room's ID. "
+        f"Creating another room ends every room it can, including this one. (code {exc.code})",
+        err=True,
+    )
