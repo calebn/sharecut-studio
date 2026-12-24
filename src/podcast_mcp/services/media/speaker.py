@@ -42,6 +42,7 @@ from podcast_mcp.project.transcript_context import (
     load_transcript_context,
 )
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.restore_on_demand import restore_freed
 from podcast_mcp.services.media.speaker_results import (
     AttributionSummary,
     AttributionTurn,
@@ -124,6 +125,7 @@ class SpeakerService:
         progress: ProgressReporter | None = None,
     ) -> SpeakerEnrollment:
         ctx = self._load_context()
+        restore_freed(self.ws)
         backend = resolve_speaker_backend()
         enrolled: list[str] = []
 
@@ -254,6 +256,7 @@ class SpeakerService:
         progress: ProgressReporter | None = None,
     ) -> Mapping[str, Any]:
         ctx = self._load_context()
+        restore_freed(self.ws)
         backend = resolve_speaker_backend()
         track_ids = [track_id] if track_id else None
 
@@ -298,6 +301,8 @@ class SpeakerService:
         progress: ProgressReporter | None = None,
     ) -> Mapping[str, Any]:
         ctx = self._load_context()
+
+        restore_freed(self.ws)
 
         def mutate(p: EpisodeProject) -> Mapping[str, Any]:
             return run_speaker_attribution(
@@ -384,6 +389,7 @@ class SpeakerService:
         cancel_check: Callable[[], bool] | None = None,
     ) -> tuple[list[str], SplitMediaIdentity, SpeakerAttribution]:
         """Check the split can run, then hear who speaks when; no lock, nothing saved."""
+        restore_freed(self.ws)
         project = self.ws.project
         speakers, backend = self.check_split(
             track_id,

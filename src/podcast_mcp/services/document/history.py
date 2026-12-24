@@ -39,6 +39,7 @@ from podcast_mcp.services.document.history_results import (
     SavedSnapshotResult,
     SnapshotHistoryGroup,
 )
+from podcast_mcp.services.media import restore_freed
 from podcast_mcp.services.pipeline import render_preview_result, rerender_preview
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.export_marker import merge_base_in_progress, merge_base_marker
@@ -233,8 +234,9 @@ class HistoryService:
     def _rerendered(
         self, action: Literal["undo", "redo", "goto"], guest_step: bool
     ) -> HistoryMoveRerenderedResult:
-        project = self.ws.checkpoint()
         try:
+            restore_freed(self.ws)
+            project = self.ws.checkpoint()
             rerender_preview(project, defaults=self.ws.effective_config())
             preview = json.loads(
                 render_preview_result(project, rerender=False, defaults=self.ws.effective_config())

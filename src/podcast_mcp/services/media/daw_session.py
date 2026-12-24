@@ -19,6 +19,7 @@ from podcast_mcp.export.daw_format import DawFormat
 from podcast_mcp.export.daw_timeline import DawMedia, DawTimeline, build_daw_timeline
 from podcast_mcp.export.reaper_project import reaper_project
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.restore_on_demand import restore_freed
 from podcast_mcp.util.atomic_file import atomic_write, publish_completed_file, write_zip_atomic
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
@@ -192,8 +193,10 @@ _SESSION_WRITERS = {
 }
 
 
-def _saved_timeline(workspace: ProjectWorkspace) -> DawTimeline:
-    timeline = build_daw_timeline(workspace.project)
+def _saved_timeline(
+    workspace: ProjectWorkspace, cancel_check: Callable[[], bool] | None = None
+) -> DawTimeline:
+    timeline = build_daw_timeline(restore_freed(workspace, cancel_check=cancel_check))
     if not timeline.media:
         raise CodedValueError("The saved episode has no audio to export.", code="daw_export_empty")
     return timeline
@@ -265,7 +268,7 @@ def export_daw_archive(
 
     check_cancelled()
     workspace = ProjectWorkspace.open(project_path, adopt=False)
-    timeline = _saved_timeline(workspace)
+    timeline = _saved_timeline(workspace, cancel_check)
     root = workspace.project.export_dir()
     root.mkdir(parents=True, exist_ok=True)
     directory = f"daw-{job_id}"

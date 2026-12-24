@@ -71,6 +71,11 @@ def _slug(name: str) -> str:
     return s or "speaker"
 
 
+def output_stem(speaker: str, index: int) -> str:
+    """The file name, without number or suffix, of a speaker's ``index``-th extracted source."""
+    return _slug(speaker) + ("" if index == 0 else f"_src{index}")
+
+
 def _resolve_cross_speaker_offsets(
     groups: list[tuple[str, list[Path]]],
     manifest: IngestManifest,
@@ -268,7 +273,6 @@ def consolidate_speakers(
         source_alignments: list[AlignmentResult] = []
         try:
             for i, src_path in enumerate(paths):
-                suffix = "" if i == 0 else f"_src{i}"
                 start, end = _extract_window(
                     name,
                     src_path,
@@ -284,7 +288,7 @@ def consolidate_speakers(
                     eng,
                     (src_path, start, end),
                     output_dir,
-                    f"{_slug(name)}{suffix}.wav",
+                    f"{output_stem(name, i)}.wav",
                     names.reserved,
                     rewritable,
                 )

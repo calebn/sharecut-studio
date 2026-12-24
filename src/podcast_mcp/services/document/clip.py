@@ -18,6 +18,7 @@ from podcast_mcp.clips import (
 from podcast_mcp.engines.waveform_media import ensure_project_waveforms
 from podcast_mcp.models import EpisodeProject, SocialClipCandidate
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media import restore_freed
 
 
 class ClipService:
@@ -140,6 +141,7 @@ class ClipService:
         from podcast_mcp.services.document_sync import submit_system_mutation
 
         requested = list(ids) if ids is not None else None
+        restore_freed(self.ws)
         return submit_system_mutation(
             self.ws,
             "export social clips",

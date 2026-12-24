@@ -13,6 +13,7 @@ from podcast_mcp.engines.debleed_plan import (
 )
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media import restore_freed
 from podcast_mcp.util.progress import ProgressReporter
 from podcast_mcp.util.project_state import snapshot_project
 from podcast_mcp.util.tracks import existing_stem_path
@@ -77,6 +78,7 @@ def prepare_debleed(
     cancel_check: Callable[[], bool] | None = None,
 ) -> str | None:
     """Fill the de-bleed cache; why approving would change nothing, else ``None``."""
+    restore_freed(ws, cancel_check=cancel_check)
     snap = _run_copy(ws, command_type, payload)
     if snap is None:
         return None

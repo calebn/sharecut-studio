@@ -90,6 +90,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.service_base import WorkspaceService
+from podcast_mcp.services.media import restore_freed
 from podcast_mcp.services.pipeline import export_config_snapshot, transcript_comparison_limits
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.atomic_render import render_atomic_all
@@ -240,6 +241,7 @@ class TranscriptService(WorkspaceService):
         # Same fail-fast as transcribe_tracks: forced alignment explicitly on needs a model
         # that verifies and loads, before any transcript changes.
         self._engine.options.forced_alignment.require()
+        restore_freed(self.ws)
         if self._engine.options.forced_alignment.requested is True:
             job_count = 1 if track_id else len(dialogue_transcribe_jobs(self.ws.project))
             self._engine.load_word_aligner(job_count=job_count)

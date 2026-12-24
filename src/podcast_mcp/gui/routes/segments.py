@@ -44,6 +44,7 @@ from podcast_mcp.services.document import (
     report_segment_drift,
     save_segment,
 )
+from podcast_mcp.services.media import restore_freed
 from podcast_mcp.util.coded_error import CodedValueError
 
 router = APIRouter()
@@ -203,9 +204,11 @@ def update_preview(path: str, clip_id: str, version: int, request: Request) -> d
 def save_segment_route(body: SegmentSaveRequest, request: Request) -> dict[str, str | int]:
     project_path = resolve_project(body.path, request)
     pin_served_if_allowed(request, project_path)
+    ws = ProjectWorkspace.open(project_path, adopt=False)
+    restore_freed(ws, wait=False)
     try:
         result = save_segment(
-            ProjectWorkspace.open(project_path, adopt=False),
+            ws,
             SegmentStore(),
             name=body.name,
             kind=segment_kind(body.kind) if body.kind else None,
