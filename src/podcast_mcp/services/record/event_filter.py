@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from typing_extensions import TypedDict
+
 _MARKER_BODY = "Marker"
 
 
@@ -71,3 +73,36 @@ def filter_record_event_for_guest(
     if role != "guest":
         return stripped
     return _filter_live_comments_for_guest(_strip_host_snapshot_keys(stripped), participant_id)
+
+
+class ObserverFrame(TypedDict):
+    """The one frame shape a looking-in socket receives."""
+
+    plane: str
+    type: str
+    snapshot: dict[str, Any]
+
+
+def observer_view(event: dict[str, Any]) -> ObserverFrame | None:
+    """What a producer link sees while only looking in: the room's state, nothing else.
+
+    Only ``Applied`` and ``Snapshot`` pass, each as a bare ``Snapshot`` frame through the
+    guest filter with no notes, so no target, lease key, comment or Signal gets out.
+    """
+    if event.get("type") not in ("Applied", "Snapshot"):
+        return None
+    snapshot = event.get("snapshot")
+    if not isinstance(snapshot, dict):
+        return None
+    guest = filter_record_event_for_guest(
+        {"plane": "record", "type": "Snapshot", "snapshot": snapshot},
+        participant_id="",
+        role="guest",
+    )
+    if guest is None:
+        return None
+    return {
+        "plane": "record",
+        "type": "Snapshot",
+        "snapshot": {**guest["snapshot"], "comments": []},
+    }

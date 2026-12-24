@@ -13,8 +13,6 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from typing_extensions import TypedDict
-
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.project.io import open_project
 from podcast_mcp.services.app import (
@@ -389,39 +387,6 @@ def clear_connections_for_hub(hub_key: str) -> None:
         for room in [item for item in _WATCHERS if item[0] == hub_key]:
             _WATCHERS.pop(room, None)
         _LEAVES.drop_locked(prefix)
-
-
-class ObserverFrame(TypedDict):
-    """The one frame shape a looking-in socket receives."""
-
-    plane: str
-    type: str
-    snapshot: dict[str, Any]
-
-
-def observer_view(event: dict[str, Any]) -> ObserverFrame | None:
-    """What a producer link sees while only looking in: the room's state, nothing else.
-
-    Only ``Applied`` and ``Snapshot`` pass, each as a bare ``Snapshot`` frame through the
-    guest filter with no notes, so no target, lease key, comment or Signal gets out.
-    """
-    if event.get("type") not in ("Applied", "Snapshot"):
-        return None
-    snapshot = event.get("snapshot")
-    if not isinstance(snapshot, dict):
-        return None
-    guest = filter_record_event_for_guest(
-        {"plane": "record", "type": "Snapshot", "snapshot": snapshot},
-        participant_id="",
-        role="guest",
-    )
-    if guest is None:
-        return None
-    return {
-        "plane": "record",
-        "type": "Snapshot",
-        "snapshot": {**guest["snapshot"], "comments": []},
-    }
 
 
 def _store_for(project: EpisodeProject) -> SyncStore:

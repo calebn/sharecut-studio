@@ -3290,9 +3290,9 @@ def test_a_join_that_cannot_restore_the_count_closes_the_observer(
 def test_remint_clears_the_watcher_registry_and_only_state_frames_reach_an_observer(
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ):
+    from podcast_mcp.services.record.event_filter import observer_view
     from podcast_mcp.services.record.service import (
         clear_connections_for_hub,
-        observer_view,
         record_hub_key,
         watcher_count,
     )

@@ -9,6 +9,7 @@ if TYPE_CHECKING:
         RecordCommand,
     )
     from podcast_mcp.services.record.control import RecordControlService
+    from podcast_mcp.services.record.event_filter import observer_view
     from podcast_mcp.services.record.guest_attach import GuestRecordAttachment
     from podcast_mcp.services.record.host_attach import HostRecordAttachment, HostRecordPorts
     from podcast_mcp.services.record.landing import (
@@ -73,7 +74,6 @@ if TYPE_CHECKING:
         flush_pending_leaves,
         forget_workspace_runtime,
         invalidate_record_session_cache,
-        observer_view,
         record_hub_key,
         route_record_ws_message,
     )
@@ -412,7 +412,7 @@ _MODULE_BY_NAME = {
     "flush_pending_leaves": "service",
     "forget_workspace_runtime": "service",
     "invalidate_record_session_cache": "service",
-    "observer_view": "service",
+    "observer_view": "event_filter",
     "parse_participant_id": "upload",
     "parse_session_id": "upload",
     "parse_session_target": "state",
