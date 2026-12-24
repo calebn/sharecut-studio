@@ -1230,7 +1230,7 @@ own plain pending item or head step, and rename or delete only its own snapshots
 lock so a write by another process is never judged under a stale value. The command journal keeps the
 submitted payload as an audit record and never reads `by` or `author` from it as credit.
 
-A command that writes only a sidecar file (a review gate stamp, the transcript vocabulary, the glossary and the speaker count) takes no History step at either setting. At `off` the command journal row credits the agent (`actor_author`). When the host approves a held one, the agent's credit is the hold row and the approval record in the edit log, and the stamp's journal row records the approving host. A review gate also records `source: mcp`. Undo does not reverse it, and there is no reopen for a stamp the host did not make. A gate goes stale, and closes again, only when what it reviewed changes (the transcript text for refine, the clips or the alignment plan for align). Its policy row says so (`applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it`).
+A command that writes only a sidecar file (a review gate stamp, the transcript vocabulary, the glossary and the speaker count) takes no History step at either setting. At `off` the command journal row credits the agent (`actor_author`). When the host approves a held one, the agent's credit is the hold row and the approval record in the edit log, and the stamp's journal row records the approving host. A review gate also records `source: mcp`. Undo does not reverse it, and there is no reopen for a stamp the host did not make. A gate goes stale, and closes again, only when what it reviewed changes (the transcript text for refine, the clips or the alignment plan for align; an agent's before-the-run align check below does not compare the clips). Its policy row says so (`applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it`).
 
 Some MCP tools write without a document command. `resolve_triage_item_tool`,
 `track_add`, `track_set_media_tool`, `decide_grounded_copy_tool`, `kit_apply_tool`,
@@ -1264,8 +1264,9 @@ runs; if it is not clear the answer is `align_accept_required` or `transcript_re
 `reconcile_transcript` counts at its first place, before the refine gate. Steps before a gate run
 as usual, and a cleared gate lets the run through. For the align gate, this check before the run
 accepts a `done` or `waived` record that `align_tracks` has not reset to pending and that still covers
-the align plans, so the host's approved cuts do not undo it, as they do not stale a refine decision;
-a run that reaches the gate step still judges the current clips. Refused (`actor_not_permitted`): `unattended=true`,
+the align plans. It does not compare the clips, so host-approved cuts, clip moves, added media and a
+host undo of `align_tracks` do not re-arm it. The gate step itself stays strict: a run that reaches
+it judges the current clips, including when the run puts an unticked gate step back. Refused (`actor_not_permitted`): `unattended=true`,
 `reset=true`, skipping or turning off a gate step, a `config` that changes a gate mode or
 `analysis.speaker_id`'s speaker count or its source, and a run that would include
 `debleed_tracks` (`debleed_tracks_tool` waits for the host). A config an agent does send keeps the

@@ -148,16 +148,16 @@ def pipeline_run(
     ``forced_alignment.reason`` in ``transcript_timing.json`` says what a run resolved to.
     Replacing edited transcripts is refused when
     ``unattended``; the host runs attended, or confirms with Studio Re-transcribe.
-    While the host's ``agent_review`` is ``required``, an assistant's run cannot waive the align
-    or transcript refine gate. A run stops at a gate step that is not clear. One with a later
-    step but no gate step (``from_step``, ``only_step``, unticked in the working set) is refused
-    before it starts if that gate is not clear (``align_accept_required`` /
-    ``transcript_refine_required``). For align, that check accepts a done or waived review that
-    ``align_tracks`` has not reset to pending, so the host's cuts do not undo it.
-    ``unattended=true``, naming a gate step in ``skip_steps``, changing a gate mode or
-    ``analysis.speaker_id``'s speaker count, setting ``transcribe.overwrite_edited``, a run that
-    would replace a hand-edited transcript, and a run that includes ``debleed_tracks`` are
-    refused (``actor_not_permitted``).
+    While the host's ``agent_review`` is ``required``, an assistant's run cannot waive the align or
+    refine gate. A run stops at an unclear gate step. One with a later step but no gate step
+    (``from_step``, ``only_step``, unticked in the working set) is refused up front if that gate is
+    unclear (``align_accept_required`` / ``transcript_refine_required``). For align, that check
+    accepts a done or waived review of the current align plans that ``align_tracks`` has not reset,
+    so host-approved cuts, clip moves, added media and a host undo of ``align_tracks`` do not re-arm
+    it. The gate step stays strict, even an unticked one the run puts back. ``unattended=true``,
+    skipping a gate step, changing a gate mode or ``analysis.speaker_id``'s speaker count, setting
+    ``transcribe.overwrite_edited``, a run that would replace a hand-edited transcript, and a run
+    that includes ``debleed_tracks`` are refused (``actor_not_permitted``).
     Returns ``Completed through <step>``, then one ``  <status> <step>[: <summary>]`` line
     per step this run logged (an align summary carries notes such as an uncorrected clock
     drift); when this run exported, the next lines are the export QC verdict (same as CLI
@@ -266,8 +266,9 @@ def pipeline_set_config_tool(
     """Update the shared GUI/agent pipeline working set (visible params).
 
     While the host's ``agent_review`` is ``required``, an assistant cannot set
-    ``unattended=true``, ``reset``, turn a review gate step off, set
-    ``transcribe.overwrite_edited``, or change a gate mode or the speaker count.
+    ``unattended=true``, ``reset``, turn a review gate step off (unticking ``align_tracks``
+    turns the align gate off with it), set ``transcribe.overwrite_edited``, or change a gate mode
+    or the speaker count.
     """
     from podcast_mcp.services.pipeline import (
         build_config_payload,

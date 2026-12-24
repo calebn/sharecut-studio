@@ -18,8 +18,9 @@ Agents must **not** set `--unattended` / `PODCAST_BATCH` to skip the gate — cl
 it with listen + `align_done_tool` (or an explicit waive). While the host reviews agent edits,
 an agent's `pipeline_run` stops at this gate, or is refused if it starts beyond it, until the gate is
 clear, whatever the mode or Batch setting says. The start-beyond check accepts a `done` or `waived`
-review until `align_tracks` resets it to pending, so the host's cuts do not undo it; the gate step
-itself judges the current clips.
+review of the current align plans until `align_tracks` resets it to pending, so host-approved cuts,
+clip moves, added media and a host undo of `align_tracks` do not re-arm it. The gate step itself stays
+strict and judges the current clips, including when the run puts an unticked gate step back.
 
 ## Pipeline path (preferred after ASR)
 

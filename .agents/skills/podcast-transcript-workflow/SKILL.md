@@ -18,7 +18,7 @@ Read **[docs/transcript-workflow.md](../../docs/transcript-workflow.md)** for th
 |---|-------|-------|------------------|
 | 1 | Acoustic — suppress bleed/inaudible | **podcast-transcript-reconcile** | `reconcile_transcript` (after `render_dialogue_stems` and after `assemble_timeline`; raw media is mapped through `SessionTimeline` when stems are absent) |
 | 2 | Rules — glossary, cross-track | **podcast-transcript-precorrect** | `precorrect_transcript` (once, after pass 1 reconcile) |
-| 3 | Refine — context/grammar fixes | **podcast-transcript-refine** | `require_transcript_refine` (agent clears via `refine-done`) |
+| 3 | Refine — context/grammar fixes | **podcast-transcript-refine** | `require_transcript_refine` (agent clears via `refine-done`; the MCP tool waits for the host by default) |
 | 4 | Escalate — one span, listen-first | **podcast-transcript-audition** | On demand from refine |
 
 Quick single-word fix: **podcast-transcript-correct** (use refine for batches). CLI word and phrase corrections, suppression/automatic changes, and cleanup batches use the same named document commands as MCP.
