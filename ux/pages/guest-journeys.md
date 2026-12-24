@@ -378,8 +378,9 @@ flowchart TD
   recording is kept as MP4 pieces that each play on their own, and reloading the
   page during a take adds a new piece without replacing the earlier ones. If the
   room's build can upload, each piece kept on device storage also gets a small
-  record on the device, which an upload marks as sent or stopped; uploading
-  is not switched on yet, so nothing is sent. When device storage works, the
+  record on the device, which an upload marks as sent or stopped. A guest's
+  video pieces are sent toward the host's project as the take runs, behind their
+  audio. When device storage works, the
   camera panel gives the stored video size as "on this device". A browser with
   reduced recovery warns "Reduced recovery: a crash could lose about the last
   10 seconds." of video. While your full-quality recording is being written, a refresh
@@ -473,7 +474,17 @@ flowchart TD
    after the host has been gone for 60 seconds, with a warning that leaving stops
    recording on this device and asks the guest to keep the page open so it can reach the host. Once the host holds
    the file the dock reads "Saved to project. You can close this page." with
-   **Done**, which leaves the room. When a take stopped with no audio held on this
+   **Done**, which leaves the room. In a room with video, that waits for the
+   video too: while it sends or waits the pill reads "Saving · N% · keep this
+   page open", and while it is held, stopped or not yet checked it reads
+   "Recording ended." Leave stays available when only video is left. While video
+   is sending or exists only on the page it asks first, "Some of your video is
+   still on this device. The host doesn’t have it yet." or "Some of your video is
+   only on this page. It will be lost if you leave.", with **Finish sending** and
+   **Leave anyway**; **Done** after a short take asks the same, and the browser
+   asks before a refresh or close. The left and ended covers say that video is
+   still on this device or is gone, or that it couldn't be checked, instead of
+   saying the page can be closed. When a take stopped with no audio held on this
    device (for example the microphone ended before it began), the dock reads "Take N
    wasn't recorded on this device. Let {host} know." with **Done**, the own tile reads
    "Not recorded" and the tab "Take not recorded"; an earlier take's Saved never
