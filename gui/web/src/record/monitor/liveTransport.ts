@@ -74,7 +74,9 @@ export type LiveTransportOpts = {
   onCandidatePath?: (path: PeerCandidatePath) => void;
   /**
    * End-to-end encryption, with `sendE2ee` to carry its keys: through the
-   * media server, and browser to browser once `MESH_E2EE_ON` is true.
+   * media server, and browser to browser once `MESH_E2EE_ON` is true and the
+   * monitor (`useRecordMonitor`) passes a setup for mesh rooms too; today it
+   * passes one only to the media server.
    */
   e2ee?: LiveE2eeSetup;
   sendE2ee?: SendE2ee;
@@ -107,10 +109,8 @@ function liveCrypto(opts: LiveTransportOpts, on: boolean) {
       });
     },
     syncPeers: (ids: readonly string[]) => keys?.syncPeers(ids),
-    dispose: () => {
-      keys?.stop();
-      crypto.dispose();
-    },
+    stopKeys: () => keys?.stop(),
+    dispose: () => crypto.dispose(),
   };
 }
 
@@ -155,6 +155,7 @@ function meshTransport(opts: LiveTransportOpts): LiveTransport {
     getDiagnostics: () => mesh.getDiagnostics?.(),
     dispose: () => {
       unsubscribe();
+      sealed?.stopKeys();
       mesh.dispose();
       sealed?.dispose();
     },
@@ -216,6 +217,7 @@ function sfuTransport(
     getDiagnostics: () => undefined,
     dispose: () => {
       unsubscribe();
+      sealed?.stopKeys();
       channel.dispose();
       sfu.dispose();
       sealed?.dispose();

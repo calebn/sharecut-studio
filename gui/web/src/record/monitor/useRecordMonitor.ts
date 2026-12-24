@@ -42,7 +42,11 @@ type Args = {
   liveMedia?: LiveMediaMode;
   /** Sends a media server `Live` command; `false` when the socket is down. */
   sendLive?: (payload: Record<string, unknown>) => boolean | undefined;
-  /** Media server only: end-to-end encryption, with `sendE2ee` to carry its keys. */
+  /**
+   * End-to-end encryption, with `sendE2ee` to carry its keys. Today the setup
+   * reaches only the media server (`e2eeFor`); browser-to-browser rooms get
+   * none, even once `MESH_E2EE_ON` is on, until this passes it there too.
+   */
   e2ee?: LiveE2eeSetup | null;
   sendE2ee?: SendE2ee;
   /** The room is encrypted: through the media server it never starts without the setup. */

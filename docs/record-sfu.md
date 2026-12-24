@@ -373,9 +373,9 @@ browser as well.
   frames the same way, not yet turned on. `RecordMesh` takes the same `e2ee`
   as `RecordSfu` (`FrameE2ee` in `record/e2ee/liveE2ee.ts`), and
   `monitor/meshE2ee.ts` puts it on each browser-to-browser pair: every sender
-  (the microphone, the audio line of a first offer, a remote offer's line it
-  answers on, the camera) is narrowed to Opus or VP8 and sealed before the
-  offer that carries it, with the audio level header left out (or edited out
+  (the microphone, the audio line of a first offer, the camera) is narrowed
+  to Opus or VP8 and sealed before the offer that carries it, and a remote
+  offer's line it answers on before the answer, with the audio level header left out (or edited out
   of each description, as part 9), and every receiver is opened before its
   track plays. A sender it can't be put on, or whose agreed codec it can't
   seal, carries no track on that connection again, and a receiver it can't be
