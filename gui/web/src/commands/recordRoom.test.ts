@@ -17,6 +17,12 @@ const api = vi.hoisted(() => ({
   land: vi.fn(),
 }));
 
+// The room's keys in its links have tests of their own (record/e2ee/
+// hostLinkKeys.test.ts); here none can be had, so links stay as the server made them.
+vi.mock("../record/e2ee/hostRoomKeys", () => ({
+  hostRoomKeys: () => Promise.reject(new Error("no keys in these tests")),
+}));
+
 vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api")>();
   return {

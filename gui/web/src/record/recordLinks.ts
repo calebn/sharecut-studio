@@ -1,6 +1,7 @@
 import { createHostRecordRoom, loadHostRecordState } from "../api";
 import type { HostShareRow, MintedRecordRoom } from "../types/shares";
 import { errorMessage } from "../utils/apiError";
+import { roomWithLiveKeys } from "./e2ee/hostLinkKeys";
 import { createRoomHold, type EndRoomKeeper, unsavedOf } from "./endRoom";
 import {
   CREATE_HELD_OPEN_RECORD,
@@ -60,7 +61,7 @@ export type CreatedRecordRoom = {
 export async function createRecordRoom(
   projectPath: string,
 ): Promise<CreatedRecordRoom> {
-  const room = await createHostRecordRoom(projectPath);
+  const room = await roomWithLiveKeys(await createHostRecordRoom(projectPath));
   return { room, copied: false, copyError: null };
 }
 
@@ -68,7 +69,7 @@ export async function createRecordRoom(
 export async function createRecordRoomAndCopyGuestLink(
   projectPath: string,
 ): Promise<CreatedRecordRoom> {
-  const room = await createHostRecordRoom(projectPath);
+  const room = await roomWithLiveKeys(await createHostRecordRoom(projectPath));
   if (!room.guest.url) {
     return { room, copied: false, copyError: null };
   }

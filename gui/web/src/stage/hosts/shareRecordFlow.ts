@@ -1,5 +1,9 @@
 import { createHostRecordRoom } from "../../api";
-import { createdRoomNotes, type useHostRoomReader } from "../../record";
+import {
+  createdRoomNotes,
+  roomWithLiveKeys,
+  type useHostRoomReader,
+} from "../../record";
 import { errorMessage } from "../../utils/apiError";
 import {
   deliverRecordInviteUrl,
@@ -51,9 +55,13 @@ export async function performCreateRecord({
   const made = (async () => {
     await holdCreate(scope.projectPath);
     if (!isCurrent() || !isStillOwned()) throw ABANDONED;
-    return withVideo === true
-      ? createHostRecordRoom(scope.projectPath, undefined, { withVideo: true })
-      : createHostRecordRoom(scope.projectPath);
+    const room =
+      withVideo === true
+        ? createHostRecordRoom(scope.projectPath, undefined, {
+            withVideo: true,
+          })
+        : createHostRecordRoom(scope.projectPath);
+    return roomWithLiveKeys(await room);
   })();
   const copying = copyWhenMade(made, isCurrent, (room) => room.guest.url);
   try {

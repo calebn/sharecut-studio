@@ -38,6 +38,7 @@ import {
   submitHostRecordTransport,
   uncoveredPendingIds,
   useRecordHostStore,
+  withLiveKeys,
 } from "../record";
 import { canManageProjects, canRefreshMix } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
@@ -468,7 +469,7 @@ export function registerHostCommands(): void {
           "This room's guest link is closed. Replace the guest invite in Invite.",
         );
       }
-      await copyText(url);
+      await copyText(await withLiveKeys(url, snap.session_id));
       s.announceStatus(toastCopy("host.guestLinkCopied"));
       return { status: "ok" };
     });

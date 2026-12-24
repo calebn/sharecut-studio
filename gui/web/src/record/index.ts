@@ -33,6 +33,12 @@ export {
   useSheetMic,
 } from "./deviceSheet";
 export {
+  listSharesWithLiveKeys,
+  replaceInviteWithLiveKeys,
+  roomWithLiveKeys,
+  withLiveKeys,
+} from "./e2ee/hostLinkKeys";
+export {
   type CreateRoomHold,
   createRoomHold,
   liveRoomHold,
