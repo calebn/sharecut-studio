@@ -6,6 +6,7 @@ import {
   seedKeeper,
   seedRoomTone,
 } from "../../test/inbox/keeperRig";
+import { ApiError } from "../../utils/apiError";
 import { ROOM_TONE_TAKE_INDEX } from "../inbox/wire";
 import { type ByteSink, MemorySink, roomToneWavPath } from "../keeper/store";
 import type { RecordRecoveryBootstrap } from "../recordBootstrap";
@@ -106,5 +107,33 @@ describe("useRecoveryUpload local files", () => {
     expect(one).toBe(sink);
     expect(two).toBe(sink);
     expect(factory).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Pause", () => {
+  it.each([
+    ["a 503 whose body the abort cut off", new ApiError("gone", null, 503)],
+    ["an answer", null],
+  ])("survives %s arriving for a status asked before it", async (_, error) => {
+    const sink = new MemorySink();
+    await seedKeeper(sink);
+    const asked = { settle: () => {}, count: 0 };
+    const transport: RecordUploadTransport = {
+      status: () =>
+        new Promise((resolve, reject) => {
+          asked.count += 1;
+          asked.settle = () =>
+            error ? reject(error) : resolve({ segments: [] });
+        }),
+      put: () => Promise.reject(new TypeError("offline")),
+    };
+    const options = { sinkFactory: async () => sink, transport };
+    const { result } = renderHook(() =>
+      useRecoveryUpload(bootstrap, "tok", options),
+    );
+    await waitFor(() => expect(asked.count).toBe(1));
+    act(() => result.current.pause());
+    await act(async () => asked.settle());
+    expect(result.current.phase).toBe("paused");
   });
 });

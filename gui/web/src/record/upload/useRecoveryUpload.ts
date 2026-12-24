@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useMountedRef } from "../../hooks/useMountedRef";
 import { useSingleFlight } from "../../hooks/useSingleFlight";
 import { errorMessage, isAbortError } from "../../utils/apiError";
@@ -233,6 +240,15 @@ export function useRecoveryUpload(
     const abort = new AbortController();
     abortRef.current = abort;
 
+    /* A run can still learn something after Pause: it may not end the pause. */
+    const report = (next: SetStateAction<typeof state>) =>
+      setState((prev) => {
+        const value = typeof next === "function" ? next(prev) : next;
+        return pausedRef.current
+          ? { ...value, phase: "paused", etaSeconds: null, errorDetail: null }
+          : value;
+      });
+
     const scheduleNext = (delayMs: number) => {
       if (cancelled || pausedRef.current) return;
       window.clearTimeout(pollTimer);
@@ -247,7 +263,7 @@ export function useRecoveryUpload(
       if (cancelled) return;
       if (isAbortError(err)) {
         if (pausedRef.current) {
-          setState((prev) => ({
+          report((prev) => ({
             ...prev,
             phase: "paused",
             etaSeconds: null,
@@ -256,7 +272,7 @@ export function useRecoveryUpload(
         return;
       }
       if (isPermanentUploadRefusal(err)) {
-        setState((prev) => ({
+        report((prev) => ({
           ...prev,
           phase: "link-ended",
           etaSeconds: null,
@@ -265,7 +281,7 @@ export function useRecoveryUpload(
         return;
       }
       if (isTransientUploadFailure(err)) {
-        setState((prev) => ({
+        report((prev) => ({
           ...prev,
           phase: "host-offline",
           etaSeconds: null,
@@ -274,7 +290,7 @@ export function useRecoveryUpload(
         scheduleNext(offlinePollMs);
         return;
       }
-      setState((prev) => ({
+      report((prev) => ({
         ...prev,
         phase: "error",
         etaSeconds: null,
@@ -306,7 +322,7 @@ export function useRecoveryUpload(
           bootstrap.uploads.segments,
           bootstrap.participant_id,
         );
-        setState((prev) => ({
+        report((prev) => ({
           ...prev,
           phase: alreadySaved ? "saved" : "unreadable-storage",
           etaSeconds: null,
@@ -330,7 +346,7 @@ export function useRecoveryUpload(
           bootstrap.uploads.segments,
           bootstrap.participant_id,
         );
-        setState((prev) => ({
+        report((prev) => ({
           ...prev,
           phase: alreadySaved ? "saved" : "unreadable-storage",
           etaSeconds: null,
@@ -429,7 +445,7 @@ export function useRecoveryUpload(
               bootstrap.uploads.segments,
               bootstrap.participant_id,
             );
-            setState((prev) => ({
+            report((prev) => ({
               ...prev,
               phase: alreadySaved ? "saved" : "unreadable-storage",
               etaSeconds: null,
@@ -446,7 +462,7 @@ export function useRecoveryUpload(
       } catch (err) {
         if (cancelled || isAbortError(err)) return;
         if (isPermanentUploadRefusal(err)) {
-          setState((prev) => ({
+          report((prev) => ({
             ...prev,
             phase: "link-ended",
             hasLocalCopy: local.hasLocalCopy,
@@ -465,7 +481,7 @@ export function useRecoveryUpload(
               bootstrap.uploads.segments,
               bootstrap.participant_id,
             );
-          setState((prev) => ({
+          report((prev) => ({
             ...prev,
             phase: alreadySaved ? "saved" : "host-offline",
             hasLocalCopy: local.hasLocalCopy,
@@ -479,7 +495,7 @@ export function useRecoveryUpload(
           }
           return;
         }
-        setState((prev) => ({
+        report((prev) => ({
           ...prev,
           phase: "error",
           hasLocalCopy: local.hasLocalCopy,
@@ -498,7 +514,7 @@ export function useRecoveryUpload(
       });
 
       if (recoveryWriteError !== null && local.recoverable.length > 0) {
-        setState((prev) => ({
+        report((prev) => ({
           ...prev,
           phase: "error",
           hasLocalCopy: true,
@@ -555,7 +571,7 @@ export function useRecoveryUpload(
       if (unsentComplete.length === 0) {
         if (local.unrecoverable.length > 0 || local.pruned.length > 0) {
           if (remoteAllDone) {
-            setState({
+            report({
               phase: "saved",
               sentBytes: 0,
               totalBytes: 0,
@@ -573,7 +589,7 @@ export function useRecoveryUpload(
               ? "An older segment expired after seven days and is no longer stored on this device."
               : null,
           ].filter(Boolean);
-          setState({
+          report({
             phase: "error",
             sentBytes: 0,
             totalBytes: 0,
@@ -592,7 +608,7 @@ export function useRecoveryUpload(
             (sum, seg) => sum + segmentPcmBytes(seg.byteLength),
             0,
           );
-          setState({
+          report({
             phase: "saved",
             sentBytes: allLocalBytes,
             totalBytes: allLocalBytes,
@@ -604,7 +620,7 @@ export function useRecoveryUpload(
           });
           return;
         }
-        setState({
+        report({
           phase: "different-browser",
           sentBytes: 0,
           totalBytes: 0,
@@ -650,7 +666,7 @@ export function useRecoveryUpload(
       const startedAt = performance.now();
       let partsAckedThisRun = 0;
 
-      setState({
+      report({
         phase: "sending",
         sentBytes: initialSentBytes,
         totalBytes,
@@ -701,7 +717,7 @@ export function useRecoveryUpload(
                 remaining,
                 partsAckedThisRun,
               );
-              setState((prev) => ({
+              report((prev) => ({
                 ...prev,
                 phase: "sending",
                 sentBytes: sent,
@@ -723,7 +739,7 @@ export function useRecoveryUpload(
       if (cancelled || pausedRef.current) return;
 
       // Never equate 100% bytes transferred with done: verify file_ack with the host.
-      setState((prev) => ({
+      report((prev) => ({
         ...prev,
         phase: "verifying",
         sentBytes: totalBytes,
@@ -776,7 +792,7 @@ export function useRecoveryUpload(
           bootstrap.participant_id,
         );
         if (allVerified && verifiedAllRemote) {
-          setState({
+          report({
             phase: "saved",
             sentBytes: totalBytes,
             totalBytes,
@@ -787,7 +803,7 @@ export function useRecoveryUpload(
             errorDetail: null,
           });
         } else if (allVerified) {
-          setState({
+          report({
             phase: "different-browser",
             sentBytes: totalBytes,
             totalBytes,
