@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   argsFromKeyEvent,
   ariaKeyShortcutsFor,
@@ -13,6 +13,7 @@ import {
   matchKeymapCommand,
   matchKeymapCommands,
   remapConflict,
+  remapNeverFires,
   titleWithShortcut,
 } from "./registry";
 import { _resetKeymapOverridesForTests, setKeymapOverride } from "./remaps";
@@ -463,6 +464,60 @@ describe("bare transport keys", () => {
     );
     expect(remapConflict("track.soloToggle", "Q")).toBeUndefined();
     expect(remapConflict("transport.shuttleBack", "J")).toBeUndefined();
+  });
+});
+
+describe("remap checks", () => {
+  beforeEach(() => _resetKeymapOverridesForTests());
+  afterEach(() => _resetKeymapOverridesForTests());
+
+  it("refuses a key another command holds through a remap, not the one it gave up", () => {
+    setKeymapOverride("edit.split", ["Q"]);
+    expect(remapConflict("view.fit", "q")?.id).toBe("edit.split");
+    expect(remapConflict("edit.keep", "s")?.id).toBeUndefined();
+  });
+
+  it("checks F10 on the Create menu under Shift", () => {
+    setKeymapOverride("edit.split", ["F10"]);
+    expect(remapConflict("create.menu", "F10")?.id).toBeUndefined();
+  });
+
+  it.each([
+    ["view.trackHeightIncrease", "-", "view.trackHeightDecrease"],
+    ["view.trackHeightIncrease", "z", undefined],
+    ["view.fit", ">", "transport.cyclePlaybackSpeed"],
+    ["edit.split", ">", undefined],
+    ["edit.addChapter", "F10", "create.menu"],
+    ["edit.split", "F10", undefined],
+    ["create.menu", "t", "view.toggleScript"],
+    ["create.menu", "F10", undefined],
+  ])("checks %s on %j", (id, key, holder) => {
+    expect(remapConflict(id, key)?.id).toBe(holder);
+  });
+
+  it.each([
+    ["transport.cyclePlaybackSpeed", ">", undefined],
+    ["track.soloToggle", "Q", "track.soloToggle"],
+  ])("a remapped %s holds its new key without Shift", (id, glyph, holder) => {
+    setKeymapOverride(id, ["Q"]);
+    expect(remapConflict("edit.keep", "q")?.id).toBe(id);
+    expect(remapConflict("view.fit", glyph)?.id).toBe(holder);
+  });
+
+  it.each([
+    ["history.redo", "1", true],
+    ["history.redo", ",", true],
+    ["edit.addChapter", "=", true],
+    ["edit.copy", "?", true],
+    ["history.redo", "x", false],
+    ["history.redo", "?", false],
+    ["history.redo", "-", false],
+    ["edit.copy", "+", false],
+    ["edit.copy", "1", false],
+    ["track.soloToggle", "1", false],
+    ["view.fit", "?", false],
+  ])("says whether %s on %j can never fire", (id, key, never) => {
+    expect(remapNeverFires(id, key)).toBe(never);
   });
 });
 
