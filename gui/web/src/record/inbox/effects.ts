@@ -63,9 +63,13 @@ export function createEffects(context: EffectContext) {
   const { clock, store } = deps;
   const tracker = createKeeperReclaimTracker();
 
-  /** Notes, for one item, whether each call was answered. */
-  const noting = (mine: ItemMemory): InboxBroker => {
+  /**
+   * Notes, for one item, whether each call was answered. A call that was
+   * aborted here says nothing about the broker.
+   */
+  const noting = (mine: ItemMemory, signal: AbortSignal): InboxBroker => {
     function note<T>(reply: Reply<T>): Reply<T> {
+      if (reply.kind === "unreachable" && signal.aborted) return reply;
       memory.heard([reply]);
       if (reply.kind !== "unreachable") mine.silentSince = null;
       else mine.silentSince ??= clock.now();
@@ -79,8 +83,9 @@ export function createEffects(context: EffectContext) {
       status: async (...args) => (await deps.broker.status(...args)).map(note),
       put: async (...args) => {
         const result = await deps.broker.put(...args);
-        if (result === "failed") mine.putFailingSince ??= clock.now();
-        else if (result !== "expired") mine.putFailingSince = null;
+        if (result === "failed") {
+          if (!signal.aborted) mine.putFailingSince ??= clock.now();
+        } else if (result !== "expired") mine.putFailingSince = null;
         return result;
       },
     };
@@ -160,7 +165,7 @@ export function createEffects(context: EffectContext) {
     const mine = memory.item(effect.item);
     const result = await driveAttempt(
       {
-        broker: noting(mine),
+        broker: noting(mine, signal),
         sink: deps.sink,
         capturing: () => context.page("capturing"),
         hostReachable: () => context.page("hostReachable"),
@@ -256,7 +261,7 @@ export function createEffects(context: EffectContext) {
     const { link, attempts, key } = effect;
     const takeIndex = Number(key.slice(key.lastIndexOf("/") + 1));
     const mine = memory.item(effect.item);
-    const reply = await noting(mine).withdraw(
+    const reply = await noting(mine, signal).withdraw(
       authFor(link),
       takeRefFor(link.linkSecret, link.sessionId, takeIndex),
       signal,
