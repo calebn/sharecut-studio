@@ -21,6 +21,44 @@ const item = (id: string, at: number): ReviewItem => ({
 });
 
 describe("ContextStrip", () => {
+  it("leaves the queue's marks alone while the playhead moves", () => {
+    let reads = 0;
+    const marked = {
+      ...item("a", 30),
+      get at() {
+        reads += 1;
+        return 30;
+      },
+    };
+    const { container } = render(
+      <ContextStrip items={[marked]} duration={60} selectedId={null} />,
+    );
+    reads = 0;
+    act(() => useDawStore.setState({ playheadSec: 15 }));
+    expect(
+      container.querySelector<HTMLElement>(".sys-overview-playhead")?.style
+        .insetInlineStart,
+    ).toBe("25%");
+    expect(reads).toBe(0);
+  });
+
+  it("moves the current mark with the selection and adds a new item's", () => {
+    const items = [item("a", 10), item("b", 30)];
+    const strip = (shown: ReviewItem[], selectedId: string) => (
+      <ContextStrip items={shown} duration={60} selectedId={selectedId} />
+    );
+    const { container, rerender } = render(strip(items, "a"));
+    const current = () =>
+      [...container.querySelectorAll(".sys-overview-tick")].map((mark) =>
+        mark.classList.contains("is-current"),
+      );
+    expect(current()).toEqual([true, false]);
+    rerender(strip(items, "b"));
+    expect(current()).toEqual([false, true]);
+    rerender(strip([...items, item("c", 50)], "b"));
+    expect(current()).toEqual([false, true, false]);
+  });
+
   it("draws no tick for an unplaced item and does not throw", () => {
     const { container } = render(
       <ContextStrip

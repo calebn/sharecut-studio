@@ -238,6 +238,51 @@ describe("OverviewStrip bars", () => {
   });
 });
 
+describe("OverviewStrip while the playhead moves", () => {
+  it("keeps the marks it drew, and draws them again when they change", () => {
+    let reads = 0;
+    const tick = (at: number, kind: "comment" | "suggestion") => ({
+      kind,
+      get at() {
+        reads += 1;
+        return at;
+      },
+    });
+    const ticks = [tick(0.1, "comment"), tick(0.5, "suggestion")];
+    const peaks = [0.2, 0.9];
+    Object.defineProperty(peaks, 0, {
+      get() {
+        reads += 1;
+        return 0.2;
+      },
+    });
+    const strip = (playhead: number, shown = ticks, heights = peaks) => (
+      <OverviewStrip
+        height={64}
+        label="Episode overview"
+        playhead={playhead}
+        ticks={shown}
+        peaks={heights}
+      />
+    );
+    const { container, rerender } = render(strip(0.25));
+    const marks = (name: string) =>
+      container.querySelectorAll(`.sys-overview-${name}`).length;
+    expect([marks("dot"), marks("tick"), marks("peak")]).toEqual([1, 1, 2]);
+    reads = 0;
+    rerender(strip(0.26));
+    expect(reads).toBe(0);
+    expect(
+      container.querySelector<HTMLElement>(".sys-overview-playhead")?.style
+        .insetInlineStart,
+    ).toBe("26%");
+    rerender(strip(0.26, [...ticks, tick(0.7, "comment")]));
+    expect(marks("dot")).toBe(2);
+    rerender(strip(0.26, ticks, [0.2, 0.9, 0.5]));
+    expect(marks("peak")).toBe(3);
+  });
+});
+
 describe("OverviewStrip drag interrupted by the page", () => {
   afterEach(() => {
     vi.restoreAllMocks();

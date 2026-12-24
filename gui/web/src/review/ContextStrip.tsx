@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useSeekFraction } from "../stage/frame/useSeekFraction";
 import { useDawStore } from "../state/dawStore";
 import { OverviewStrip, type OverviewTick } from "../system/OverviewStrip";
@@ -18,13 +19,17 @@ export function ContextStrip({
 }) {
   const playheadSec = useDawStore((s) => s.playheadSec);
   const { onSeek, onScrub } = useSeekFraction(duration);
-  const ticks: OverviewTick[] = items
-    .filter((item) => item.result === undefined && Number.isFinite(item.at))
-    .map((item) => ({
-      at: duration > 0 ? item.at / duration : 0,
-      kind: item.kind === "comment" ? "comment" : "suggestion",
-      current: item.id === selectedId,
-    }));
+  const ticks = useMemo<OverviewTick[]>(
+    () =>
+      items
+        .filter((item) => item.result === undefined && Number.isFinite(item.at))
+        .map((item) => ({
+          at: duration > 0 ? item.at / duration : 0,
+          kind: item.kind === "comment" ? "comment" : "suggestion",
+          current: item.id === selectedId,
+        })),
+    [items, duration, selectedId],
+  );
   return (
     <OverviewStrip
       height={32}
