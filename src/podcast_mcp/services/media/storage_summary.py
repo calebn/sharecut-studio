@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -194,7 +194,7 @@ def _original(
     return _present(size, entry, bucket, deletable=deletable)
 
 
-def _uncovered(project: EpisodeProject) -> dict[str, _Original]:
+def _uncovered(project: EpisodeProject) -> Mapping[str, _Original]:
     """Track audio no source covers, such as an imported file. Sync does not copy it yet."""
     root = project.workspace_path()
     covered = {(root / source.path).resolve() for source in project.sources}
