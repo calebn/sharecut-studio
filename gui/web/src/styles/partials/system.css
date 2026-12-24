@@ -1961,13 +1961,8 @@ html[data-frame-short][data-shell="phone"] .sys-player-comment--guest {
   cursor: pointer;
 }
 
-.sys-listen-dock-comment:hover:not([aria-disabled="true"]) {
+.sys-listen-dock-comment:hover {
   background: var(--color-hover);
-}
-
-.sys-listen-dock-comment[aria-disabled="true"] {
-  color: var(--color-text-secondary);
-  cursor: not-allowed;
 }
 
 @container sys-player (max-width: 23.5rem) {
