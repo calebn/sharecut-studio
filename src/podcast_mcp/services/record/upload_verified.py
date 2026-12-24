@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,7 +29,7 @@ from podcast_mcp.services.record.upload import (
     parse_upload_kind,
 )
 from podcast_mcp.services.session_sync import store_access
-from podcast_mcp.util.atomic_file import publish_completed_file
+from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.sqlite_tx import immediate_transaction
 from podcast_mcp.util.workspace_admission import operation, project_ref
@@ -106,6 +107,11 @@ def stored_segment(uploader: RecordUploadService, key: SegmentKey) -> StoredSegm
     )
     if row is None and not parts:
         return None
+    # Held rows are written before the WAV, so one without its WAV holds no file yet.
+    if row is not None and row["held"]:
+        kind = UPLOAD_KIND_ROOM_TONE if take_index == ROOM_TONE_TAKE_INDEX else UPLOAD_KIND_KEEPER
+        if not uploader._acked_path(*key, kind=kind).is_file():
+            row = None
     return StoredSegment(
         file_sha256=None if row is None else Sha256(bytes.fromhex(row["file_sha256"])),
         part_sha256={
@@ -242,6 +248,13 @@ def discard_dead_holds(uploader: RecordUploadService, live: set[str]) -> None:
         discard_held(uploader, envelope)
 
 
+def _publish(staged: Path, dest: Path) -> None:
+    """Move the 0600 staged file into place with the mode a direct upload's file gets."""
+    with staged.open("rb") as source:
+        atomic_write(dest, lambda out: shutil.copyfileobj(source, out), creation_mode=0o666)
+    staged.unlink()
+
+
 def store_verified_file(
     uploader: RecordUploadService, spec: VerifiedFileSpec, staged: Path
 ) -> StoreOutcome:
@@ -275,8 +288,9 @@ def store_verified_file(
             if staged.stat().st_size != byte_length:
                 raise RecordUploadError("staged file has the wrong length")
             dest.parent.mkdir(parents=True, exist_ok=True)
-            publish_completed_file(staged, dest)
+            # Rows first: a withdrawal finds the file by its held row.
             _write_rows(uploader, spec, regions, byte_length)
+            _publish(staged, dest)
             outcome = Stored()
         uploader.drop_part_files(
             session_id, take_index, participant_id, segment_index, kind=spec.kind
