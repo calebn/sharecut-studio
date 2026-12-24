@@ -166,6 +166,37 @@ describe("useVideoProgram", () => {
     expect(lit()).toEqual(["cam-1"]);
   });
 
+  it("lights Wide while a Hear preview shows a wide shot", () => {
+    const { result } = renderProgram(
+      fakeTransport({ playheadSec: 2, isPlaying: false }),
+      {
+        program: programView({
+          cameras: TWO_CAMERAS,
+          shots: [
+            programShot("shot-1", 0, 5, "cam-1"),
+            programShot("shot-2", 5, 10, "cam-2", { layout: 2 }),
+          ],
+        }),
+      },
+    );
+    const lit = () =>
+      result.current.angleStrip.items
+        .filter((item) => item.isActive)
+        .map((item) => item.id);
+
+    act(() =>
+      useDawStore.getState().beginSourcePreview({
+        ownerId: "pending:cut",
+        media: { kind: "rendered", url: "blob:x" },
+        startSec: 0,
+        endSec: 4,
+        places: [{ atSec: 0, showSec: 6 }],
+      }),
+    );
+    expect(lit()).toContain("layout:grid");
+    expect(lit()).not.toContain("cam-1");
+  });
+
   it("stays inactive with no sends or storage reads when disabled, guest-scoped, blank or audio-only", () => {
     const off = renderHook(() =>
       useVideoProgram({
