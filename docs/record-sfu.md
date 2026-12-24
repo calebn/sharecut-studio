@@ -155,8 +155,9 @@ browser as well.
     The relay ends TLS and can read uploads and the WebSocket, as before.
   - The host's tunnel to the relay: TLS from the host's Python, which offers
     X25519MLKEM768 by default from OpenSSL 3.5. Desktop builds use uv's
-    standalone CPython (3.12.13 carries OpenSSL 3.5.7), and the freeze refuses
-    an OpenSSL older than 3.5 (`TLS_SMOKE` in `scripts/build_sidecar.py`). The
+    standalone CPython (3.12.13 carries OpenSSL 3.5.7 on Linux, macOS and
+    Windows), and a fresh freeze, as release builds always make, refuses an
+    OpenSSL older than 3.5 (`TLS_SMOKE` in `scripts/build_sidecar.py`). The
     iOS app's Python and `podcast tunnel` from a source install use whatever
     OpenSSL they were built with.
   - Guest inbox (`docs/guest-inbox.md`): suite 1 is X25519 HPKE, classical;
