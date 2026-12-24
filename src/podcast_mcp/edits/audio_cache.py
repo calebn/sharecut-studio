@@ -638,6 +638,53 @@ def recording_audio_cache(path: Path, *, fill_path: Path | None = None) -> Track
     )
 
 
+def _track_recordings(
+    project: EpisodeProject, track_ids: Iterable[str]
+) -> dict[str, tuple[Path, Path | None]]:
+    """Each track's recording and gate fill; a track whose media is not a file is left out."""
+    found: dict[str, tuple[Path, Path | None]] = {}
+    for tid in dict.fromkeys(track_ids):
+        try:
+            path = track_audio_path(project, tid)
+            is_file = path.is_file()
+        except Exception as exc:
+            log.debug("audio cache skipped for track %s: %s", tid, exc)
+            continue
+        if not is_file:
+            log.debug("audio cache skipped for track %s: %s not found", tid, path)
+            continue
+        found[tid] = (path, _track_gate_fill_path(project, tid))
+    return found
+
+
+def source_jump_caches(
+    project: EpisodeProject, track_ids: Iterable[str]
+) -> dict[str, TrackRmsCache]:
+    """Each track's ``jump`` cache alone, for a reader that needs no ``waveform`` decode.
+
+    The same audio as ``build_track_audio_caches(...)[track_id].jump``, gate fill included;
+    a track that cannot be found or decoded is left out, as there.
+    """
+    recordings = _track_recordings(project, track_ids)
+
+    def load(pair: tuple[Path, Path | None]) -> TrackRmsCache | None:
+        path, fill_path = pair
+        try:
+            return scoped_by_file(
+                "track_jump_cache",
+                path,
+                _gate_fill_cache_key(fill_path),
+                partial(composite_rms_cache, path, fill_path, sample_rate=JUMP_SAMPLE_RATE),
+            )
+        except Exception:
+            log.debug("audio cache decode failed for %s", path, exc_info=True)
+            return None
+
+    pairs = list(dict.fromkeys(recordings.values()))
+    loaded = dict(zip(pairs, run_parallel(pairs, load), strict=True))
+    return {tid: cache for tid, key in recordings.items() if (cache := loaded[key]) is not None}
+
+
 def build_track_audio_caches(
     project: EpisodeProject,
     track_ids: Iterable[str],
@@ -658,23 +705,8 @@ def build_track_audio_caches(
     so a fixture/test with a nonexistent media path degrades gracefully instead
     of raising during cache construction.
     """
-    resolved: list[tuple[str, tuple[Path, Path | None]]] = []
-    unique_pairs: dict[tuple[Path, Path | None], None] = {}
-    for tid in dict.fromkeys(track_ids):
-        try:
-            path = track_audio_path(project, tid)
-            is_file = path.is_file()
-        except Exception as exc:
-            log.debug("audio cache skipped for track %s: %s", tid, exc)
-            continue
-        if not is_file:
-            log.debug("audio cache skipped for track %s: %s not found", tid, path)
-            continue
-        key = (path, _track_gate_fill_path(project, tid))
-        resolved.append((tid, key))
-        unique_pairs.setdefault(key, None)
-
-    if not unique_pairs:
+    recordings = _track_recordings(project, track_ids)
+    if not recordings:
         return {}
 
     def _decode_or_none(pair: tuple[Path, Path | None]) -> TrackAudioCache | None:
@@ -695,12 +727,12 @@ def build_track_audio_caches(
             log.debug("audio cache decode failed for %s", path, exc_info=True)
             return None
 
-    pairs = list(unique_pairs)
+    pairs = list(dict.fromkeys(recordings.values()))
     decoded = dict(
         zip(pairs, run_parallel(pairs, _decode_or_none, max_workers=max_workers), strict=True)
     )
     caches: dict[str, TrackAudioCache] = {}
-    for tid, key in resolved:
+    for tid, key in recordings.items():
         cache = decoded[key]
         if cache is not None:
             tr = project.transcript_for_track(tid)

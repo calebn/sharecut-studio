@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
@@ -34,6 +34,7 @@ from podcast_mcp.engines.level_profile import (
     track_profile,
 )
 from podcast_mcp.engines.ungated_audio import (
+    held_mono_full,
     keep_mono_full,
     load_mono_full,
     load_published_stem_mono,
@@ -47,6 +48,13 @@ from podcast_mcp.util.dsp import (
     sliding_rms_db,
 )
 from podcast_mcp.util.fingerprint import file_stamp
+from podcast_mcp.util.parallel import (
+    long_recording_decode_bytes,
+    run_parallel,
+    spare_core_workers,
+)
+from podcast_mcp.util.pcm_stream import NoAudioDecodedError
+from podcast_mcp.util.process import CalledProcessError
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.bleed_echo import EchoPairProfile
@@ -460,3 +468,30 @@ class TrackRmsCacheSet:
         if likeness is None:
             likeness = _confirm(open_pair)
         return CopyPath() if likeness is None else CopyPath(lag * COPY_HOP_SEC, likeness)
+
+
+def recording_samples(paths: Iterable[Path]) -> dict[Path, np.ndarray]:
+    """Each recording's mono samples at ``RMS_SAMPLE_RATE``, read side by side.
+
+    The batch's own decode, else the decode memo's. A recording that fails is left out.
+    """
+    wanted = list(dict.fromkeys(paths))
+
+    def load(path: Path) -> np.ndarray | None:
+        try:
+            held = held_mono_full(path, sample_rate=RMS_SAMPLE_RATE)
+            if held is not None:
+                return held
+            return TrackRmsCache.from_recording(path, sample_rate=RMS_SAMPLE_RATE).samples
+        except (OSError, CalledProcessError, NoAudioDecodedError, ValueError):
+            return None
+
+    workers = spare_core_workers(
+        4,
+        item_count=len(wanted),
+        bytes_per_worker=long_recording_decode_bytes(RMS_SAMPLE_RATE),
+    )
+    loaded = run_parallel(wanted, load, max_workers=workers)
+    return {
+        path: samples for path, samples in zip(wanted, loaded, strict=True) if samples is not None
+    }

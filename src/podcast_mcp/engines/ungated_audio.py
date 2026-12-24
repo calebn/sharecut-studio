@@ -4,6 +4,7 @@ import contextlib
 import itertools
 import math
 import threading
+from collections import Counter
 from collections.abc import Callable, Generator
 from pathlib import Path
 
@@ -520,3 +521,28 @@ def load_wav_channels_window(
     return np.column_stack(
         [np.interp(positions, np.arange(count), samples[:, channel]) for channel in range(channels)]
     ).astype(np.float32)
+
+
+def raw_tracks_on_timeline(
+    raw_tracks: dict[str, tuple[list[TimelineClipSpan], list[Path]]],
+    *,
+    sources: dict[Path, np.ndarray],
+) -> Generator[tuple[str, np.ndarray], None, None]:
+    """:func:`raw_samples_on_timeline` of each track's ``(spans, paths)``, in order.
+
+    ``sources`` holds the decodes, any already read included; each is dropped after the last
+    track that reads it. A track that cannot be decoded, or has no samples, is left out.
+    """
+    remaining_users = Counter(path for _, paths in raw_tracks.values() for path in set(paths))
+    for tid, (spans, paths) in raw_tracks.items():
+        try:
+            samples = raw_samples_on_timeline(spans, paths, sources=sources)
+        except (OSError, CalledProcessError, NoAudioDecodedError, ValueError):
+            continue
+        finally:
+            for path in set(paths):
+                remaining_users[path] -= 1
+                if remaining_users[path] == 0:
+                    sources.pop(path, None)
+        if samples.size:
+            yield tid, samples

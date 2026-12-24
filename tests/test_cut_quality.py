@@ -324,6 +324,7 @@ def test_recommend_post_pad_fade_in_quiet_uses_min():
                     "filler_post_pad_look_ahead_ms": 120,
                 }
             },
+            jump=None,
         )
     assert fade == 15
 
@@ -352,6 +353,7 @@ def test_recommend_post_pad_fade_in_covers_late_hot_onset():
                     "filler_post_pad_look_ahead_ms": 120,
                 }
             },
+            jump=None,
         )
     assert fade >= 100
     assert fade <= 120
@@ -378,6 +380,7 @@ def test_post_pad_fade_in_ends_before_the_next_burst(onset_after_resume_ms, expe
             1.0,
             next_burst_sec=onset,
             defaults={"tighten": {}},
+            jump=None,
         )
     assert fade == expected
 
@@ -485,6 +488,7 @@ def test_recommend_post_pad_fade_in_swaps_inverted_min_max():
                     "filler_post_pad_look_ahead_ms": 40,
                 }
             },
+            jump=None,
         )
     assert 20 <= fade <= 100
 
@@ -524,6 +528,7 @@ def test_recommend_post_pad_fade_in_disabled_when_max_zero():
                     "filler_post_pad_fade_in_max_ms": 0,
                 }
             },
+            jump=None,
         )
         == 0
     )
