@@ -355,15 +355,17 @@ def test_ingest_route_copies_the_ack(monkeypatch, newly_acked):
         record_upload_http.ingest_record_upload_request(
             SimpleNamespace(query_params={}),
             uploader,
-            session_id="room1",
-            participant_id="p_aa",
-            take_index=0,
-            segment_index=0,
-            part_seq=0,
-            sha256="x",
-            file_sha256="y",
-            final=True,
-            workspace=workspace,
+            meta=record_upload_http.RecordUploadPartMeta(
+                session_id="room1",
+                participant_id="p_aa",
+                take_index=0,
+                segment_index=0,
+                part_seq=0,
+                sha256="x",
+                file_sha256="y",
+                final=True,
+                workspace=workspace,
+            ),
         )
     )
     assert out is not sent

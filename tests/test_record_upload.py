@@ -1776,6 +1776,46 @@ def test_guest_keeper_upload_rechecks_lease_after_body_read(
     assert status["segments"] == []
 
 
+def test_upload_routes_persist_the_optional_part_query(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
+    pid, lease = _consented_take(ws, room)
+    pcm, digest, wav_hash = _pcm_part(64)
+    part = {
+        "take_index": 0,
+        "segment_index": 0,
+        "part_seq": 0,
+        "sha256": digest,
+        "file_sha256": wav_hash,
+        "final": True,
+        "expected_parts": 1,
+        "join_offset_ms": 250,
+        "clipping": "0-1",
+        "clipping_truncated": True,
+    }
+    host = client.post(
+        "/api/record/upload", params={**part, "path": str(minimal_project)}, content=pcm
+    )
+    guest = client.post(
+        f"/api/rec/{room['guest']['token']}/upload",
+        params=part,
+        headers={"X-Record-Participant": pid, "X-Record-Lease": lease},
+        content=pcm,
+    )
+    assert (host.status_code, guest.status_code) == (200, 200), host.text + guest.text
+    status = client.get("/api/record/upload", params={"path": str(minimal_project)}).json()
+    stored = {
+        row["participant_id"]: (
+            row["join_offset_ms"],
+            row["clipping_regions"],
+            row["clipping_truncated"],
+        )
+        for row in status["segments"]
+    }
+    assert stored == {"p_host": (250, [[0, 1]], True), pid: (250, [[0, 1]], True)}
+
+
 def test_parse_clipping_regions() -> None:
     assert parse_clipping_regions("") == []
     assert parse_clipping_regions("100-250,1500-1600") == [[100, 250], [1500, 1600]]
