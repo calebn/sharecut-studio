@@ -980,7 +980,7 @@ The public check workflow is deliberately limited:
 |----------|----------------|--------------|
 | [`.github/workflows/desktop.yml`](../.github/workflows/desktop.yml) | PR job selection; full nightly and manual | Portable scaffold (`make test-desktop` / clippy `--lib`) plus a Windows `cargo check` for the WebView2 desktop binary, `tests/test_pinned_media.py` on Windows at the Python floor and sidecar version, and `tests/test_project_commit_lock.py` / `tests/test_history.py` / `tests/test_review_versions.py` on Windows (`project-commit-lock-windows`; staging tests skip via `tests/review_platform.py`). An explicit manual option also runs the [unsigned packaged CLI smoke](#packaged-cli). |
 | [`.github/workflows/release-desktop-build.yml`](../.github/workflows/release-desktop-build.yml) | Reusable `workflow_call` | Builds installer artifacts for a caller. A private operations repository owns production publishing and manifests. |
-| [`.github/workflows/release-desktop.yml`](../.github/workflows/release-desktop.yml) | Manual dispatch from `main` only | Public release entry point. Calls the reusable build with the production profile and builds only; it uploads and publishes nothing. See [§ Release builds in the public repo](#release-builds-in-the-public-repo). |
+| [`.github/workflows/release-desktop.yml`](../.github/workflows/release-desktop.yml) | Manual dispatch from `main` only | Public release entry point. Calls the reusable build with the production profile and builds only; it publishes nothing and deletes its own run artifacts as described there. See [§ Release builds in the public repo](#release-builds-in-the-public-repo). |
 
 Do not put certs, `.p8` files, or `APPLE_*` / Authenticode **values** in this FOSS tree. Both macOS legs (Intel on `macos-15-intel`, Apple Silicon on `macos-15`) stay unsigned unless the funnel secrets are present. An operator can still build and notarize an Apple Silicon DMG locally (see [§ Local codesign and notarization](#local-codesign-and-notarization)).
 
@@ -1350,7 +1350,8 @@ would clobber the same artifact names.
 
 Release callers own installer publishing, distribution metadata, and cache
 invalidation. This reusable build workflow stops after its Actions artifacts are
-available.
+available. They expire after one day, so callers must publish or copy them within
+24 hours.
 
 ## In-app updates
 
@@ -1813,7 +1814,8 @@ fails clearly if a declared bundle is damaged. See [setup](setup.md#ffmpeg-versi
 
 `.github/workflows/release-desktop.yml` is dispatched manually from `main` only and
 builds the installers on free public-repo runners with
-`config/distribution.production.json`. It uploads and publishes nothing.
+`config/distribution.production.json`. It publishes nothing; its installers are
+short-lived run artifacts (see **Artifacts** below).
 
 - **Environments:** `desktop-signing` holds the Apple, Windows and updater signing
   secrets. `desktop-extension` holds a read-only object-store key for the private
@@ -1823,11 +1825,23 @@ builds the installers on free public-repo runners with
   `EXTENSION_STORE_OBJECT_KEY`, and checked against the `extension_wheel_sha256`
   dispatch input (the hash is not secret). The wheel file is never uploaded as a run
   artifact, and the extension credentials stay in the one fetch step. The frozen
-  provider runtime does appear in the one-day `prepared-extension-sidecar-*` run
+  provider runtime does appear in the `prepared-extension-sidecar-*` run
   artifact and in the installers, which are published anyway; artifacts of public
   runs can be downloaded by any signed-in GitHub user, so treat the provider code as
   shipped. The environment is attached only for a source SHA reachable from `main`.
   Each prepare leg needs its own reviewer approval, in addition to `desktop-signing`
   approvals for signed legs.
+- **Artifacts:** every artifact of the build lives one day. When the build ends,
+  including by failure or cancellation, the `cleanup-artifacts` job (`actions: write`
+  only) deletes the prepared sidecar and the smoke harness. It also deletes the
+  installers and updater bundles unless the whole build succeeded with `sign` or
+  `sign_updater` on. Publish a kept run with the private operations tooling within
+  24 hours of the upload; after that, build again. A dry run (both inputs off) keeps
+  no installers, so it only proves that the build and smoke jobs pass. Note that
+  `sign_updater` defaults to on. After a failed or cancelled run, choose **Re-run all
+  jobs**: **Re-run failed jobs** cannot work, because the artifacts that the failed
+  jobs need are gone. The one-day limit also applies while a leg waits for an
+  environment approval, so approve all legs promptly. A force-cancelled run skips
+  the cleanup job and relies on the one-day expiry.
 - **Public logs:** run logs are public. Keep `set +x` on any step that touches a
   secret, and never print a value derived from one or the wheel's key, URL or name. The fetch step masks the key, the wheel name, and the distribution name (every `-`/`_`/`.` spelling) and version parsed from the wheel filename first, so uv's install line is redacted in later steps, and reports download failures with a generic message.

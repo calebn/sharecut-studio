@@ -1188,7 +1188,7 @@ def test_public_release_entry_builds_only_from_main_dispatch() -> None:
     text = ENTRY.read_text(encoding="utf-8")
     data = load_github_yaml(ENTRY)
     assert list(data["on"]) == ["workflow_dispatch"]
-    assert set(data["jobs"]) == {"guard", "build"}
+    assert set(data["jobs"]) == {"guard", "build", "cleanup-artifacts"}
     assert "refs/heads/main" in str(data["jobs"]["guard"]["steps"][0]["run"])
     build = data["jobs"]["build"]
     assert build["needs"] == "guard"
@@ -1286,3 +1286,132 @@ def test_fetch_step_masks_wheel_name_and_version_before_any_other_output(tmp_pat
     assert "object-store fetch failed" in failed.stderr
     assert "acme" not in (failed.stdout + failed.stderr).lower()
     assert "1.2.3" not in failed.stdout + failed.stderr
+
+
+def _uploads(path: Path) -> dict[str, object]:
+    return {
+        step["with"]["name"]: step["with"].get("retention-days")
+        for job in load_github_yaml(path)["jobs"].values()
+        for step in job.get("steps", [])
+        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+    }
+
+
+def test_desktop_build_artifacts_expire_after_one_day() -> None:
+    uploads = _uploads(BUILD)
+    assert len(uploads) == 5
+    assert {str(days) for days in uploads.values()} == {"1"}
+
+
+def test_other_build_artifacts_have_short_retention() -> None:
+    assert {name: str(days) for name, days in _uploads(DESKTOP_CHECK).items()} == {
+        "gui-web-dist": "1",
+        "ffmpeg-native-${{ matrix.os }}": "1",
+    }
+    wheel = _uploads(ROOT / ".github/workflows/release-wheel.yml")
+    assert str(wheel["podcast-mcp-wheel"]) == "7"
+
+
+def test_release_cleanup_job_always_runs_with_only_artifact_write() -> None:
+    job = load_github_yaml(ENTRY)["jobs"]["cleanup-artifacts"]
+    assert job["needs"] == ["guard", "build"]
+    assert job["if"] == "always()"
+    assert job["permissions"] == {"actions": "write"}
+    assert "environment" not in job
+    assert "secrets." not in str(job)
+    (step,) = job["steps"]
+    assert "uses" not in step
+    assert "${{" not in step["run"]
+    assert step["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "BUILD_RESULT": "${{ needs.build.result }}",
+        "SIGN": "${{ inputs.sign }}",
+        "SIGN_UPDATER": "${{ inputs.sign_updater }}",
+    }
+
+
+INTERMEDIATE_ARTIFACTS = [
+    "packaged-cli-smoke-harness",
+    "prepared-extension-sidecar-x86_64-unknown-linux-gnu",
+]
+INSTALLER_ARTIFACTS = [
+    "sharecut-linux-appimage",
+    "sharecut-linux-appimage-updater",
+    "sharecut-linux-deb",
+    "sharecut-windows-nsis",
+]
+
+
+def _run_cleanup(
+    tmp_path: Path, result: str, sign: str, sign_updater: str, *, fail_delete: str = ""
+) -> tuple[subprocess.CompletedProcess, list[str]]:
+    """Run the cleanup script against a fake ``gh`` serving two artifact pages."""
+    names = INTERMEDIATE_ARTIFACTS + INSTALLER_ARTIFACTS
+    for number, page in enumerate((names[:3], names[3:])):
+        artifacts = [{"id": names.index(name), "name": name} for name in page]
+        (tmp_path / f"page{number}.json").write_text(json.dumps({"artifacts": artifacts}))
+    deleted = tmp_path / "deleted"
+    deleted.write_text("")
+    _write_stub(
+        tmp_path / "gh",
+        textwrap.dedent(
+            """\
+            #!/usr/bin/env bash
+            set -euo pipefail
+            if [[ "$2" == "--paginate" ]]; then
+              [[ "$3" == "repos/o/r/actions/runs/7/artifacts?per_page=100" ]]
+              for page in "$STUB_DIR"/page*.json; do jq -r "$5" "$page"; done
+              exit 0
+            fi
+            [[ "$2 $3" == "--method DELETE" ]]
+            id="${4#repos/o/r/actions/artifacts/}"
+            echo "$id" >> "$STUB_DIR/deleted"
+            [[ "$id" != "$FAIL_DELETE" ]]
+            """
+        ),
+    )
+    (step,) = load_github_yaml(ENTRY)["jobs"]["cleanup-artifacts"]["steps"]
+    proc = subprocess.run(
+        ["bash", "-c", step["run"]],
+        env={
+            "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+            "STUB_DIR": str(tmp_path),
+            "FAIL_DELETE": fail_delete,
+            "GITHUB_REPOSITORY": "o/r",
+            "GITHUB_RUN_ID": "7",
+            "BUILD_RESULT": result,
+            "SIGN": sign,
+            "SIGN_UPDATER": sign_updater,
+        },
+        capture_output=True,
+        text=True,
+    )
+    return proc, [names[int(line)] for line in deleted.read_text().split()]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the ubuntu cleanup script")
+@pytest.mark.parametrize(
+    ("result", "sign", "sign_updater", "keeps_installers"),
+    [
+        ("success", "true", "false", True),
+        ("success", "false", "true", True),
+        ("success", "false", "false", False),
+        ("failure", "true", "true", False),
+        ("cancelled", "true", "true", False),
+        ("skipped", "false", "true", False),
+    ],
+)
+def test_release_cleanup_keeps_installers_only_for_successful_signed_builds(
+    tmp_path: Path, result: str, sign: str, sign_updater: str, keeps_installers: bool
+) -> None:
+    proc, deleted = _run_cleanup(tmp_path, result, sign, sign_updater)
+    assert proc.returncode == 0, proc.stderr
+    expected = INTERMEDIATE_ARTIFACTS + ([] if keeps_installers else INSTALLER_ARTIFACTS)
+    assert deleted == expected
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the ubuntu cleanup script")
+def test_release_cleanup_tries_every_artifact_and_reports_a_failed_delete(tmp_path: Path) -> None:
+    proc, deleted = _run_cleanup(tmp_path, "failure", "false", "false", fail_delete="0")
+    assert proc.returncode == 1
+    assert deleted == INTERMEDIATE_ARTIFACTS + INSTALLER_ARTIFACTS

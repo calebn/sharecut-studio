@@ -1055,7 +1055,7 @@ jobs:
           name: sharecut-linux-deb
           path: gui/desktop/src-tauri/target/release/bundle/deb/*.deb
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
 
       # The only step that holds the updater private key. It signs the final
       # shipped bytes (macOS: tar.gz of the notarized app; Windows: the setup.exe
@@ -1097,7 +1097,7 @@ jobs:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.artifact_path }}
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
 
       - name: Upload updater artifacts
         if: ${{ env.PODCAST_UPDATER_ARTIFACTS == 'yes' }}
@@ -1106,7 +1106,7 @@ jobs:
           name: ${{ matrix.updater_artifact }}
           path: ${{ matrix.updater_path }}
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
 
       - name: Signing summary
         if: always()

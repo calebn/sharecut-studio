@@ -161,4 +161,5 @@ jobs:
         with:
           name: podcast-mcp-wheel
           path: dist/
+          retention-days: 7
           if-no-files-found: error
