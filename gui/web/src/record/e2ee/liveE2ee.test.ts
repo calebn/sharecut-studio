@@ -255,30 +255,46 @@ describe("putting encryption on the connection (#6557)", () => {
     ).toBe(false);
   });
 
-  it("takes the level header out of an offer, and nothing else", () => {
+  it("takes the level header out of the audio sent, and nothing else", () => {
     const sdp = [
       "v=0",
+      "a=extmap-allow-mixed",
       "m=audio 9 UDP/TLS/RTP/SAVPF 111",
+      "a=mid:0",
+      "a=sendonly",
       "a=extmap:1 urn:ietf:params:rtp-hdrext:sdes:mid",
-      "a=extmap:2 urn:ietf:params:rtp-hdrext:ssrc-audio-level",
+      "a=extmap:2 urn:ietf:params:rtp-hdrext:ssrc-audio-level vad=on",
       "a=extmap:3/sendonly urn:ietf:params:rtp-hdrext:csrc-audio-level",
       "a=rtpmap:111 opus/48000/2",
+      "m=audio 9 UDP/TLS/RTP/SAVPF 111",
+      "a=mid:1",
+      "a=recvonly",
+      "a=extmap:2 urn:ietf:params:rtp-hdrext:ssrc-audio-level",
+      "m=video 9 UDP/TLS/RTP/SAVPF 96",
+      "a=mid:2",
+      "a=sendonly",
+      "a=extmap:1 urn:ietf:params:rtp-hdrext:sdes:mid",
       "",
     ].join("\r\n");
-    expect(withoutAudioLevels(sdp)).toBe(
-      [
-        "v=0",
-        "m=audio 9 UDP/TLS/RTP/SAVPF 111",
-        "a=extmap:1 urn:ietf:params:rtp-hdrext:sdes:mid",
-        "a=rtpmap:111 opus/48000/2",
-        "",
-      ].join("\r\n"),
+    const out = withoutAudioLevels(sdp);
+    // The microphone's section loses both; received audio keeps what was agreed.
+    expect(out).toBe(
+      sdp
+        .replace(
+          "a=extmap:2 urn:ietf:params:rtp-hdrext:ssrc-audio-level vad=on\r\n",
+          "",
+        )
+        .replace(
+          "a=extmap:3/sendonly urn:ietf:params:rtp-hdrext:csrc-audio-level\r\n",
+          "",
+        ),
     );
+    expect(out).toContain("a=extmap-allow-mixed");
     expect(
       withoutAudioLevels(
-        "v=0\na=extmap:4 urn:ietf:params:rtp-hdrext:ssrc-audio-level\n",
+        "v=0\nm=audio 9 X 111\na=sendrecv\na=extmap:4 urn:ietf:params:rtp-hdrext:ssrc-audio-level\na=rtpmap:111 opus/48000/2\n",
       ),
-    ).toBe("v=0\n");
+    ).toBe("v=0\nm=audio 9 X 111\na=sendrecv\na=rtpmap:111 opus/48000/2\n");
   });
 
   it("script mode: a transform per track in the worker, and keys moved, not copied", async () => {
