@@ -848,8 +848,8 @@ def test_cached_uncached_and_equivalent_source_parity_on_gated_track(tmp_path: P
 
     # Resume-edge RMS inside a filled gate hole matches cached (not -200 dBFS).
     hole_t = 1.75
-    edge_cached = _resume_edge_rms_db(proj, "host", hole_t, 0.0, 0.04, audio_cache=cache)
-    edge_uncached = _resume_edge_rms_db(proj, "host", hole_t, 0.0, 0.04, audio_cache=None)
+    edge_cached = _resume_edge_rms_db(proj, "host", hole_t, 0.0, 0.04, jump=cache.jump)
+    edge_uncached = _resume_edge_rms_db(proj, "host", hole_t, 0.0, 0.04, jump=None)
     assert edge_cached is not None and edge_uncached is not None
     assert edge_uncached > -70.0
     assert abs(edge_uncached - edge_cached) <= 0.5

@@ -7,8 +7,10 @@ import threading
 import time
 import wave
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -16,10 +18,11 @@ import pytest
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import audio_cache, cut_application, cut_proof, cut_safety, verdict_cache
 from podcast_mcp.edits.audio_cache import build_track_audio_caches, source_jump_caches
-from podcast_mcp.edits.cut_application import approve_edits
+from podcast_mcp.edits.cut_application import approve_edits, precompute_verdicts
 from podcast_mcp.engines import decode_memo, room_tone
 from podcast_mcp.engines.audio_audit import build_track_rms_caches
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.pcm_cache import recording_samples
 from podcast_mcp.models import (
     Clip,
     CutIntent,
@@ -35,6 +38,7 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
+from podcast_mcp.util import parallel
 
 SECONDS = 20
 TRACKS = ("host", "guest")
@@ -115,6 +119,7 @@ def _propose(project: EpisodeProject, cut: str, *, padded: bool = False) -> None
             reason=reason,
             replace_gap_sec=0.2 if padded else None,
             boundary_mode="vocal_transcript_guided",
+            applied=False,
         )
     )
 
@@ -204,7 +209,11 @@ def test_a_studio_accept_decodes_no_recording_at_16_khz(
 
 @pytest.mark.parametrize("padded", [False, True])
 def test_a_second_studio_accept_decodes_no_recording(
-    tmp_path: Path, decodes: list[tuple[str, int]], settled_files: None, padded: bool
+    tmp_path: Path,
+    decodes: list[tuple[str, int]],
+    streams: list[str],
+    settled_files: None,
+    padded: bool,
 ) -> None:
     project = _project(tmp_path)
     _propose(project, "filler", padded=padded)
@@ -214,9 +223,11 @@ def test_a_second_studio_accept_decodes_no_recording(
             assert room_tone.record_room_tone_pool(project, tid)
     assert _approve(project, "filler", CutIntent.HUMAN_BOUNDARIES)["count"] == 1
     decodes.clear()
+    streams.clear()
 
     assert _approve(project, "second", CutIntent.HUMAN_BOUNDARIES)["count"] == 1
     assert decodes == []
+    assert streams == []
 
 
 def _decode_as_before(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -373,22 +384,140 @@ def test_shared_recording_reads_build_the_same_timeline_caches(tmp_path: Path) -
     assert set(shared) == set(TRACKS)
 
 
+def _fill_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    fill = _wav(tmp_path / "fill.wav", rate=48_000, channels=1, seed=9, words=[8.4, 8.5])
+    monkeypatch.setattr(
+        audio_cache,
+        "current_gate_fill_path",
+        lambda _project, track: fill if track.id == "host" else None,
+    )
+    return fill
+
+
+@pytest.mark.parametrize("warmed", [False, True])
+@pytest.mark.parametrize("intent", [CutIntent.HUMAN_BOUNDARIES, CutIntent.PROGRAMMATIC])
+def test_a_pad_fades_in_from_its_own_tracks_filled_levels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, intent: CutIntent, warmed: bool
+) -> None:
+    _fill_host(tmp_path, monkeypatch)
+    project = _project(tmp_path)
+    _propose(project, "filler", padded=True)
+    if warmed:
+        monkeypatch.setenv(verdict_cache.ENABLE_ENV, "1")
+        assert (
+            precompute_verdicts(
+                project, ["filler"], defaults=load_defaults(), application_intent=intent
+            )
+            == 1
+        )
+    levels = {t: c.jump for t, c in build_track_audio_caches(project, TRACKS).items()}
+    read: list[str] = []
+    observed: list[None] = []
+    real_fade = cut_application.recommend_post_pad_fade_in_ms
+    real_observe = cut_safety.observe_source_cut
+
+    def fade(project, track_id, *args, jump, **kwargs):
+        assert jump is not None
+        assert np.array_equal(jump.samples, levels[track_id].samples)
+        read.append(track_id)
+        return real_fade(project, track_id, *args, jump=jump, **kwargs)
+
+    def observe(*args, **kwargs):
+        observed.append(None)
+        return real_observe(*args, **kwargs)
+
+    monkeypatch.setattr(cut_application, "recommend_post_pad_fade_in_ms", fade)
+    monkeypatch.setattr(cut_safety, "observe_source_cut", observe)
+
+    assert _approve(project, "filler", intent)["count"] == 1
+    assert set(read) == set(TRACKS)
+    assert bool(observed) is not warmed
+
+
+def test_an_agent_accept_reads_whole_source_audio_and_sums_the_fill_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, decodes: list[tuple[str, int]]
+) -> None:
+    fill = _fill_host(tmp_path, monkeypatch)
+    project = _project(tmp_path)
+    _propose(project, "filler", padded=True)
+    for tid in TRACKS:
+        assert room_tone.record_room_tone_pool(project, tid)
+    summed: list[int] = []
+    real = audio_cache.composite_rms_cache
+
+    def composite(path: Path, fill_path: Path | None, *, sample_rate: int, **kwargs: Any):
+        if fill_path == fill:
+            summed.append(sample_rate)
+        return real(path, fill_path, sample_rate=sample_rate, **kwargs)
+
+    monkeypatch.setattr(audio_cache, "composite_rms_cache", composite)
+    decodes.clear()
+
+    assert _approve(project, "filler", CutIntent.PROGRAMMATIC)["count"] == 1
+    assert {name for name, rate in decodes if rate == 16_000} >= {"host.wav", "guest.wav"}
+    assert sorted(summed) == [8_000, 16_000]
+
+
+@pytest.fixture
+def streams(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    seen: list[str] = []
+    real = FFmpegEngine.stream_mono_f32
+
+    def spy(self: FFmpegEngine, path: Path, **kwargs: Any):
+        seen.append(path.name)
+        return real(self, path, **kwargs)
+
+    monkeypatch.setattr(FFmpegEngine, "stream_mono_f32", spy)
+    return seen
+
+
+def test_a_pick_on_a_gated_track_reads_no_peer(tmp_path: Path, streams: list[str]) -> None:
+    project = _project(tmp_path)
+    host = tmp_path / "raw" / "host.wav"
+    with wave.open(str(host)) as handle:
+        params = handle.getparams()
+        audio = np.frombuffer(handle.readframes(handle.getnframes()), "<i2").copy()
+    second = np.arange(audio.size) / 48_000
+    audio[(second < 1.0) | (second >= SECONDS - 1) | (second % 1.0 >= 0.35)] = 0
+    with wave.open(str(host), "wb") as handle:
+        handle.setparams(params)
+        handle.writeframes(audio.tobytes())
+
+    found = room_tone.room_tone_span(
+        project, "host", near_sec=8.0, near_source_id=None, duration_sec=0.2
+    )
+
+    assert isinstance(found, room_tone.SampleAbsent)
+    assert found.cause == "gated_live"
+    assert streams == ["host.wav"]
+
+
 @pytest.mark.parametrize("channels", [1, 2])
-def test_a_pick_without_a_pool_measures_each_floor_once_and_side_by_side(
+def test_a_pick_without_a_pool_measures_each_floor_once_and_its_peers_side_by_side(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, channels: int
 ) -> None:
     project = _project(tmp_path, channels=channels)
-    meeting = threading.Barrier(len(TRACKS), timeout=20)
+    _wav(tmp_path / "raw" / "third.wav", rate=48_000, channels=channels, seed=7, words=[4.5])
+    project.tracks.append(
+        Track(
+            id="third",
+            label="third",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/third.wav", duration_sec=SECONDS),
+        )
+    )
+    meeting = threading.Barrier(2, timeout=20)
     streamed: list[str] = []
     alone: list[str] = []
     real = FFmpegEngine.stream_mono_f32
 
     def stream(self: FFmpegEngine, path: Path, **kwargs: Any):
         streamed.append(path.name)
-        try:
-            meeting.wait()
-        except threading.BrokenBarrierError:
-            alone.append(path.name)
+        if path.name != "host.wav":
+            try:
+                meeting.wait()
+            except threading.BrokenBarrierError:
+                alone.append(path.name)
         return real(self, path, **kwargs)
 
     monkeypatch.setattr(FFmpegEngine, "stream_mono_f32", stream)
@@ -401,5 +530,16 @@ def test_a_pick_without_a_pool_measures_each_floor_once_and_side_by_side(
         duration_sec=0.2,
     )
 
-    assert sorted(streamed) == ["guest.wav", "host.wav"]
+    assert sorted(streamed) == ["guest.wav", "host.wav", "third.wav"]
     assert alone == []
+
+
+def test_recordings_already_read_start_no_threads(tmp_path: Path, settled_files: None) -> None:
+    _project(tmp_path)
+    paths = [tmp_path / "raw" / f"{tid}.wav" for tid in TRACKS]
+    assert set(recording_samples(paths)) == set(paths)
+
+    with patch.object(parallel, "ThreadPoolExecutor", wraps=ThreadPoolExecutor) as pool:
+        assert set(recording_samples([*paths, tmp_path / "gone.wav"])) == set(paths)
+
+    pool.assert_not_called()
