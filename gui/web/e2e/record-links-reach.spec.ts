@@ -88,7 +88,11 @@ function reach(label: string, options: BrowserContextOptions, touch: boolean) {
       const copy = sheet.getByRole("button", { name: "Copy guest link" });
       if (touch) await copy.tap();
       else await copy.click();
-      await expect.poll(() => clipboard(host)).toBe(guest?.url);
+      // The host's app adds the room's keys to a record link's fragment (#6557).
+      await expect
+        .poll(() => clipboard(host))
+        .toMatch(/#e2ee=[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/);
+      expect((await clipboard(host)).split("#")[0]).toBe(guest?.url);
     });
   });
 
