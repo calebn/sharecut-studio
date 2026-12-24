@@ -38,7 +38,10 @@ def frame_lag_copy_rows(
     span = frame + 2 * max_lag
     fft_n = 1 << (span - 1).bit_length()
     source_frames = source[:n_samples].reshape(n_frames, frame)
-    bleed_padded = np.pad(bleed[:n_samples].astype(np.float64), (max_lag, max_lag))
+    # One float64 buffer: converting and then padding would hold two copies of the track.
+    lane = bleed[:n_samples]
+    bleed_padded = np.zeros(lane.size + 2 * max_lag, dtype=np.float64)
+    bleed_padded[max_lag : max_lag + lane.size] = lane
     bleed_views = np.lib.stride_tricks.sliding_window_view(bleed_padded, span)
     lag_idx = np.arange(2 * max_lag + 1)[None, :]
     rows: list[tuple[int, float, float]] = []

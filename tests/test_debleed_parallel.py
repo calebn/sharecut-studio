@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import threading
+import tracemalloc
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from podcast_mcp.engines import debleed_envelope, debleed_similarity
+from podcast_mcp.engines import bleed_echo, debleed_envelope, debleed_similarity
 from podcast_mcp.engines.debleed_envelope import (
     PairBleedCoupling,
     resolve_pair_couplings,
@@ -126,3 +127,39 @@ def test_threaded_couplings_equal_serial(
     assert threading.current_thread().name not in workers
     for pair, lag_ms in preset.items():
         assert threaded[pair].lag_ms == lag_ms
+
+
+def _echo_peak_and_bound(
+    seconds: float, workers: int, monkeypatch: pytest.MonkeyPatch
+) -> tuple[int, int]:
+    """Traced peak of the echo pair scan, and the bytes it budgets for each worker."""
+    audio = _episode(2, seconds)
+    cfg = bleed_echo.EchoConfig()
+    levels = bleed_echo._track_levels(audio, bleed_echo._frame_samples(cfg, SR))
+    bounds: list[int] = []
+
+    def chosen(items: int, bytes_per_worker: int) -> int:
+        bounds.append(bytes_per_worker)
+        return workers
+
+    monkeypatch.setattr(bleed_echo, "ram_bounded_workers", chosen)
+    tracemalloc.start()
+    try:
+        bleed_echo._profile_pairs(
+            audio, {tid: -20.0 for tid in audio}, sample_rate=SR, t0=0.0, cfg=cfg, levels=levels
+        )
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    return peak, bounds[0]
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_echo_memory_grows_no_faster_than_each_workers_budget(
+    workers: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    short_peak, short_bound = _echo_peak_and_bound(300.0, workers, monkeypatch)
+    long_peak, long_bound = _echo_peak_and_bound(1500.0, workers, monkeypatch)
+
+    assert long_peak - short_peak <= workers * (long_bound - short_bound)
+    assert long_peak <= workers * long_bound
