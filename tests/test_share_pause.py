@@ -507,10 +507,6 @@ def _break_vanished_piece(world: AlignedShareWorld, monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(media, "ensure_proxy_manifest", build_then_lose)
 
 
-def _break_missing_source(world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch) -> None:
-    (world.path.parent / "raw" / "reference.wav").unlink()
-
-
 def _break_full_disk(world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch) -> None:
     def full(*_args):
         raise OSError(28, "No space left on device")
@@ -528,7 +524,6 @@ def _project_proxy_dir(world: AlignedShareWorld) -> Path:
         _break_inputs_changed,
         _break_damaged_piece,
         _break_vanished_piece,
-        _break_missing_source,
         _break_full_disk,
     ),
 )
@@ -621,6 +616,27 @@ def test_a_link_paused_by_an_earlier_version_without_audio_serves_no_live_audio(
     meta_path.write_text(json.dumps({**meta, "proxy_manifest": None}), encoding="utf-8")
     _cut(world)
 
+    for url in (_api(world, "live_viewer", "daw/proxy/manifest"), chunk_url):
+        res = world.client.get(url)
+        assert res.status_code == 409, res.text
+        assert res.headers.get("X-Sharecut-Error-Code") == "paused_review_view_unavailable"
+
+
+def test_a_link_paused_with_a_recording_missing_never_serves_audio(
+    world: AlignedShareWorld,
+) -> None:
+    token = world.tokens["live_viewer"]
+    live = world.client.get(_api(world, "live_viewer", "daw/proxy/manifest")).json()
+    chunk_url = next(iter(live["tracks"].values()))["urls"][0]
+    recording = world.path.parent / "raw" / "reference.wav"
+    data = recording.read_bytes()
+    recording.unlink()
+
+    assert _pause_res(world, "live_viewer").status_code == 200
+
+    recording.write_bytes(data)
+    _cut(world)
+    assert share_project_view(token).get("sharing_paused") is True
     for url in (_api(world, "live_viewer", "daw/proxy/manifest"), chunk_url):
         res = world.client.get(url)
         assert res.status_code == 409, res.text
