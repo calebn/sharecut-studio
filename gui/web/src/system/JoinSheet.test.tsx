@@ -204,11 +204,11 @@ describe("JoinSheet guest", () => {
     await userEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(
       screen.getByText(
-        /the room's live audio and video go through Cloudflare, the media server .* room uses, which could see and hear them\. Your full-quality recording never goes through it\./,
+        /the room's live audio goes through Cloudflare, the media server .* room uses, which could hear it\. Your full-quality recording never goes through the media server\./,
       ),
     ).toBeInTheDocument();
     rerender(<Harness {...READY} />);
-    expect(screen.queryByText(/go through Cloudflare/)).toBeNull();
+    expect(screen.queryByText(/through Cloudflare/)).toBeNull();
   });
 
   it("shows video-aware consent copy and Details when videoCapable is true and passes axe", async () => {

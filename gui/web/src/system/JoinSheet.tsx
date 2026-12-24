@@ -142,7 +142,7 @@ function Consent({
       {open ? (
         <div id={detailsId} className="sys-join-details">
           <p>{consentDetails(host, videoCapable, take)}</p>
-          {mediaServer ? <p>{mediaServerLine(host)}</p> : null}
+          {mediaServer ? <p>{mediaServerLine(host, videoCapable)}</p> : null}
           {listeners ? <p>{listeners}</p> : null}
         </div>
       ) : null}
