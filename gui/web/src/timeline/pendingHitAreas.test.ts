@@ -69,6 +69,24 @@ describe("pendingHitAreas", () => {
     expect(areas.get("inner")).toEqual({ leftPx: 178, rightPx: 222 });
   });
 
+  it("reads each of a thousand narrow spans a few times, not once for every other", () => {
+    let reads = 0;
+    const spans = Array.from({ length: 1000 }, (_, i) => ({
+      key: `s${i}`,
+      get startPx() {
+        reads += 1;
+        return i * 30;
+      },
+      get endPx() {
+        reads += 1;
+        return i * 30 + 10;
+      },
+    }));
+    const areas = pendingHitAreas(spans, 44, 100_000);
+    expect(areas.get("s500")).toEqual({ leftPx: 14_990, rightPx: 15_020 });
+    expect(reads).toBeLessThan(spans.length * 20);
+  });
+
   it("does not split spans that share a centre", () => {
     const areas = pendingHitAreas(
       [span("a", 100, 112), span("b", 100, 112)],
