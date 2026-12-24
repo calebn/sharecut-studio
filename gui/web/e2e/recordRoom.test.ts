@@ -53,6 +53,18 @@ describe("record links", () => {
     await openRecordLink({ goto } as never, "guest-token");
     expect(goto).toHaveBeenCalledWith("/rec/guest-token?e2e=1");
   });
+
+  it("adds the room's keys from the host page that made it (#6557)", async () => {
+    const keyed = { ...room, guest: { token: "keyed-guest" } };
+    const { page } = hostWithResponse(true, { room: keyed });
+    const evaluate = vi.fn(async () => "#e2ee=abc.def");
+    Object.assign(page, { evaluate, isClosed: () => false });
+    await createRecordRoom(page as never, "/p/x.json");
+    const goto = vi.fn(async () => null);
+    await openRecordLink({ goto } as never, "keyed-guest");
+    expect(goto).toHaveBeenCalledWith("/rec/keyed-guest?e2e=1#e2ee=abc.def");
+    expect(evaluate).toHaveBeenCalledWith(expect.any(Function), "sess-1");
+  });
 });
 
 /**

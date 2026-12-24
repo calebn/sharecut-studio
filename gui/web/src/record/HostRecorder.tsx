@@ -1,10 +1,12 @@
 import { type ReactNode, useEffect } from "react";
 import { useDesktopCloseGuard } from "../desktop/useDesktopCloseGuard";
 import { useDawStore } from "../state/dawStore";
+import { withLiveKeys } from "./e2ee/hostLinkKeys";
 import { hostLiveError, useHostLiveE2ee } from "./e2ee/liveSetup";
 import { HostRoomProvider, KeeperBusyContext } from "./hostRoomContext";
 import { useRecordHostStore } from "./hostStore";
 import { sendRecordHostCommand } from "./hostWire";
+import { exposeE2eLinkKeys } from "./monitor/e2eHook";
 import { useRecordMonitor } from "./monitor/useRecordMonitor";
 import { useHostKeeperCapture } from "./useHostKeeperCapture";
 import { useHostRecordRecovery } from "./useHostRecordRecovery";
@@ -70,6 +72,9 @@ export function HostRecorder({
   useEffect(() => {
     setHostCantHear(hostMonitor.cantHear);
   }, [hostMonitor.cantHear, setHostCantHear]);
+
+  // Browser tests only: guests get the keyed links the Invite sheet would give.
+  useEffect(() => exposeE2eLinkKeys(withLiveKeys), []);
 
   const recordStageActive = useDawStore((s) => s.stage === "record");
   const hostRoom = useHostRoom(

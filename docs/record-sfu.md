@@ -142,12 +142,14 @@ browser as well.
   another room's. What else carries private audio or keys, and whether it is
   post-quantum (as of Dec 2026):
   - Browser to browser (rooms of up to 4) and each hop to the media server:
-    DTLS-SRTP, whose key exchange the browser picks. Firefox 158 stopped
-    offering ML-KEM in WebRTC DTLS by default (Mozilla bug 2047968); nothing
-    confirms Chrome or Safari offer it. Only browsers can change this. Through the media server,
-    each frame is also encrypted end to end under the hybrid keys, so that
-    path is post-quantum; browser to browser, DTLS-SRTP is the only layer, so
-    a room of up to 4 is not.
+    each frame is encrypted end to end under the hybrid keys, so both paths
+    are post-quantum end to end, with the browsers' DTLS-SRTP underneath.
+    DTLS-SRTP's own key exchange is the browser's pick: Firefox 158 stopped
+    offering ML-KEM in WebRTC DTLS by default (Mozilla bug 2047968), and
+    nothing confirms Chrome or Safari offer it, so that layer alone isn't.
+    Neither path has a plain fallback: a browser that can't transform frames,
+    or a link without the room's keys, hears nothing live (it can still
+    record), so there is no plain path for the relay to force a room down to.
   - Pages, the record WebSocket and recording uploads to the relay: TLS, which
     the relay's Caddy (`caddy:2-alpine`, no `curves` override) offers
     X25519MLKEM768 on, and which Chrome and Edge 131+, Firefox 132+ (desktop)
@@ -396,6 +398,33 @@ browser as well.
   must be encrypted but has no setup for it (`liveE2eeApplies` in
   `record/e2ee/liveSetup.ts` says which rooms must be). Until then rooms of up
   to 4 stay as they were, and not post-quantum.
+- **Built so far (slice 7, part 2):** rooms of up to 4 are post-quantum end
+  to end too, and nobody finds out only after joining that they can't hear.
+  `MESH_E2EE_ON` is true, so `liveE2eeApplies` says every room's live media
+  must be encrypted, and the host's and each person's setup reach the mesh
+  (`useRecordMonitor`'s `e2eeFor`), which, like the media server, starts
+  nothing without the setup it was keyed for. There is no fallback, the
+  owner's call: a browser that can't transform frames, or a link without the
+  room's keys, hears nothing live and can still record, as in media server
+  rooms. Others' pages still offer that person a pair now and then, which
+  never connects and costs only signalling. The join sheet says so before
+  Join (`liveLockLine`): the page knows the room's live media from its
+  bootstrap and the keys from its own link. Such a page tells the host why
+  (`{"kind": "cant", "reason": "unsupported" | "no-link-keys"}` on the `E2ee`
+  relay, at once and every 5 seconds; only from someone with the monitor
+  capability, only to the host, never stored), and the host's Alert slot
+  names them in a *needs-you* `guest-cant-hear` row per reason, with a dot
+  on the Record badge away from the stage and an ear-off or broken-link
+  glyph on their tile; the mark goes when they say hello, leave, or the room
+  starts again. Nothing checks a `cant` but its shape: the relay could forge
+  one, which only makes the host show that warning, and it holds back no
+  key. A host whose app or browser can't encrypt is told to open ShareCut
+  Studio in a current browser on the same computer and send the links again
+  from there (that browser has its own keys; on Linux the desktop app's
+  WebKitGTK has WebRTC off, so such hosts always need one). The minted-links
+  note (`live_keys_note`) now applies to every room (`record_share.py`'s
+  `MESH_E2EE_ON` mirrors the web flag). Still to check in real browsers: a
+  4-person mesh room on each engine, with and without TURN.
 
 ## Hosting
 

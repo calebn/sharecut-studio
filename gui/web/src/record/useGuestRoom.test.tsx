@@ -1004,10 +1004,13 @@ describe("useGuestRoom", () => {
           (row) =>
             (row as { payload?: { accepted?: boolean } }).payload?.accepted,
         );
+    // A page that can't hear the encrypted room says so on its own clock (#6557).
     const commandOrder = (socket: FakeSocket) =>
-      socket.sent.map(
-        (row) => (JSON.parse(row) as { command_type: string }).command_type,
-      );
+      socket.sent
+        .map(
+          (row) => (JSON.parse(row) as { command_type: string }).command_type,
+        )
+        .filter((command) => command !== "E2ee");
     const hello = (
       socket: FakeSocket | undefined,
       consented: boolean | null = null,
@@ -1062,6 +1065,20 @@ describe("useGuestRoom", () => {
       act(() => hello(sockets[0]));
       await waitFor(() => expect(consents(sockets[0])).toEqual([false]));
       expect(commandOrder(first(sockets))).toEqual(["Join", "Consent"]);
+    });
+
+    it("tells the host, once joined, that a link without keys can't hear the room (#6557)", async () => {
+      await heldRoom();
+      act(() => sockets[0]?.onopen?.());
+      expect(first(sockets).commands("E2ee")).toEqual([]);
+      act(() => hello(sockets[0]));
+      await waitFor(() =>
+        expect(
+          first(sockets)
+            .commands("E2ee")
+            .map((row) => (row as { payload?: unknown }).payload),
+        ).toEqual([{ kind: "cant", reason: "no-link-keys" }]),
+      );
     });
 
     it("sends nothing more once the room shows the decline, however many snapshots follow", async () => {

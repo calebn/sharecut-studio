@@ -112,3 +112,22 @@ export function detachE2eRemote(
     sources.delete(peerId);
   }
 }
+
+/** The host page's E2E-only way to key a record link for a browser test (#6557). */
+export type E2eLinkKeys = (url: string, sessionId: string) => Promise<string>;
+
+/**
+ * E2E builds only: lets a browser test give guests the links the host's
+ * Invite sheet would, with the room's keys in the fragment, now that every
+ * room's live media is end-to-end encrypted. Returns the undo.
+ */
+export function exposeE2eLinkKeys(keyed: E2eLinkKeys): () => void {
+  if (!RECORD_E2E_BUILD) return () => undefined;
+  const w = window as unknown as { __SHARECUT_E2E_LINK_KEYS?: E2eLinkKeys };
+  w.__SHARECUT_E2E_LINK_KEYS = keyed;
+  return () => {
+    if (w.__SHARECUT_E2E_LINK_KEYS === keyed) {
+      delete w.__SHARECUT_E2E_LINK_KEYS;
+    }
+  };
+}

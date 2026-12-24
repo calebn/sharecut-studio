@@ -694,11 +694,14 @@ describe("GuestRoomApp", () => {
     await screen.findByRole("button", { name: "Leave room" });
   });
 
-  it("says nothing of the sort in a room that isn't encrypted", async () => {
+  it("says the same in a browser-to-browser room, encrypted too (#6557)", async () => {
     stubBootstrap();
     render(<GuestRoomApp token="guest-tok" />);
-    await screen.findByRole("heading", { name: "Join the room" });
-    expect(screen.queryByText(/won't hear the room/)).toBeNull();
+    expect(
+      await screen.findByText(
+        /This link is incomplete, so you won't hear the room\./,
+      ),
+    ).toBeInTheDocument();
   });
 
   describe("people looking in", () => {
@@ -1995,8 +1998,9 @@ describe("GuestRoomApp", () => {
           { timeout: 4000 },
         ),
       );
+      // The link in these tests has no keys, so a live-locked row is there too (#6557).
       await userEvent.click(
-        await screen.findByRole("button", { name: "1 more alert" }),
+        await screen.findByRole("button", { name: /^\d+ more alerts?$/ }),
       );
       expect(
         await screen.findByText(/locked by another tab/),

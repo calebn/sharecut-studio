@@ -16,7 +16,8 @@ import type { RoomLinkKeys } from "./roomLink";
 
 /**
  * Whether live media through the media server is end-to-end encrypted
- * (#6557); on for every media server room. The join sheet's Details
+ * (#6557); on for every media server room (`MESH_E2EE_ON` is the same for
+ * browser-to-browser rooms). The join sheet's Details
  * (`mediaServerLine`) says so, so the two change together.
  */
 export const LIVE_E2EE_ON: boolean = true;
@@ -26,10 +27,11 @@ export const LIVE_E2EE_ON: boolean = true;
  * same way (`RecordMesh`'s `e2ee`, #6557). Once on, there is no fallback, as
  * through the media server: a browser that can't transform frames, or a link
  * without the room's keys, hears nothing live (it can still record), so the
- * relay has no plain path to force a room down to. While off, those rooms
- * rest on the browsers' DTLS alone and are not post-quantum.
+ * relay has no plain path to force a room down to. On since #6557 slice 7,
+ * part 2: the join sheet says so before Join and the host is told who can't
+ * hear, and why.
  */
-export const MESH_E2EE_ON: boolean = false;
+export const MESH_E2EE_ON: boolean = true;
 
 /**
  * Whether this room's live media must be end-to-end encrypted: through the

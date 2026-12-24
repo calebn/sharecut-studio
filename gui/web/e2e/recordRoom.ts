@@ -40,7 +40,53 @@ export async function createRecordRoom(
   });
   expect(created.ok(), await created.text()).toBeTruthy();
   const body = (await created.json()) as { room: RecordRoom };
+  rememberRoomHost(host, body.room);
   return body.room;
+}
+
+/**
+ * The host page that made each room, by link token: every room's live media
+ * is end-to-end encrypted (#6557), so a guest link needs the room's keys in
+ * its fragment, as the host's Invite sheet copies it, to hear the room.
+ */
+const roomHosts = new Map<string, { host: Page; sessionId: string }>();
+
+function rememberRoomHost(host: Page, room: RecordRoom): void {
+  if (!room?.session_id) return;
+  for (const link of [room.guest, room.producer]) {
+    if (link?.token) {
+      roomHosts.set(link.token, { host, sessionId: room.session_id });
+    }
+  }
+}
+
+/**
+ * `#e2ee=…` for a link the host page of this test made, from that page's own
+ * keys (`exposeE2eLinkKeys`); empty when there is none, or the host page isn't
+ * running Studio, so the guest records but can't hear the room.
+ */
+export async function roomLinkFragment(token: string): Promise<string> {
+  const known = roomHosts.get(token);
+  if (!known) return "";
+  try {
+    if (known.host.isClosed()) return "";
+    return await known.host.evaluate(async (sessionId) => {
+      const keyed = (
+        window as unknown as {
+          __SHARECUT_E2E_LINK_KEYS?: (
+            url: string,
+            sessionId: string,
+          ) => Promise<string>;
+        }
+      ).__SHARECUT_E2E_LINK_KEYS;
+      if (!keyed) return "";
+      const url = await keyed("https://link.invalid/", sessionId);
+      const at = url.indexOf("#");
+      return at < 0 ? "" : url.slice(at);
+    }, known.sessionId);
+  } catch {
+    return "";
+  }
 }
 
 /** Path of the E2E-enabled `/rec/<token>` landing for a guest or producer. */
@@ -50,7 +96,7 @@ export function recordLinkPath(token: string): string {
 
 /** Navigate a guest or producer page to its record link. */
 export async function openRecordLink(page: Page, token: string): Promise<void> {
-  await page.goto(recordLinkPath(token));
+  await page.goto(recordLinkPath(token) + (await roomLinkFragment(token)));
 }
 
 export type HostRecordTakePause = {

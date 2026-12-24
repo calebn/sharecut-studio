@@ -259,6 +259,7 @@ describe("createLiveTransport", () => {
   });
 
   it("gives the mesh no encryption while MESH_E2EE_ON is off", () => {
+    meshE2ee.on = false;
     const sendE2ee = vi.fn(() => true);
     const transport = createLiveTransport(
       opts({ e2ee: personSetup("x".repeat(43), new Uint8Array(32)), sendE2ee }),

@@ -41,6 +41,7 @@ import {
   recordLinkPath,
   recordParticipantId,
   roomAlertSlot,
+  roomLinkFragment,
   roomPill,
   roomTile,
   startHostTake,
@@ -1503,7 +1504,7 @@ async function reachJoinState(
   token: string,
   state: JoinState,
 ): Promise<void> {
-  await page.goto(recordLinkPath(token));
+  await page.goto(recordLinkPath(token) + (await roomLinkFragment(token)));
   await page.evaluate((blocked) => {
     if (blocked) sessionStorage.setItem("e2eStorage", "blocked");
     else sessionStorage.removeItem("e2eStorage");
