@@ -46,9 +46,69 @@ function reuseCameras(
   return same ? prev : merged;
 }
 
+type SharedRead = {
+  readonly projectPath: string;
+  readonly clips: unknown;
+  readonly video: unknown;
+  readonly reading: Promise<ShowTimelines>;
+  readonly controller: AbortController;
+  waiting: number;
+};
+let sharedRead: SharedRead | null = null;
+
+/** Everyone who draws the show asks again, and nobody joins a read from before. */
+function reloadShow(projectPath: string): void {
+  sharedRead = null;
+  const { programSession, patchProgramSession } = useDawStore.getState();
+  if (programSession?.hostPath === projectPath) {
+    patchProgramSession({
+      timelineReloads: programSession.timelineReloads + 1,
+    });
+  }
+}
+
+/** The picture and the timeline ask after the same edit, so they share one read. */
+function readShow(
+  projectPath: string,
+  clips: unknown,
+  video: unknown,
+  signal: AbortSignal,
+): Promise<ShowTimelines> {
+  let read = sharedRead;
+  if (
+    !read ||
+    read.projectPath !== projectPath ||
+    read.clips !== clips ||
+    read.video !== video
+  ) {
+    const controller = new AbortController();
+    read = {
+      projectPath,
+      clips,
+      video,
+      controller,
+      reading: fetchCameraTimelines(projectPath, controller.signal),
+      waiting: 0,
+    };
+    sharedRead = read;
+  }
+  const mine = read;
+  mine.waiting += 1;
+  const forget = () => {
+    if (sharedRead === mine) sharedRead = null;
+  };
+  signal.addEventListener("abort", () => {
+    mine.waiting -= 1;
+    if (mine.waiting > 0) return;
+    forget();
+    mine.controller.abort();
+  });
+  return mine.reading.finally(forget);
+}
+
 /**
  * Where the edited show reads each camera file and what it has on screen, read again after every edit of
- * the clips or the cameras, and when `reloadKey` changes. The last answer stays
+ * the clips or the cameras, and when anyone's `reloadKey` changes. The last answer stays
  * until the next one is in, also when the host cannot give one.
  */
 export function useCameraTimelines(
@@ -62,8 +122,10 @@ export function useCameraTimelines(
 } {
   const clips = useDawStore((s) => s.project?.clips);
   const video = useDawStore((s) => s.project?.video);
+  const reloads = useDawStore((s) => s.programSession?.timelineReloads ?? 0);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const askedPathRef = useRef<string | null>(null);
+  const askedKeyRef = useRef(reloadKey);
 
   useEffect(() => {
     if (!enabled) {
@@ -79,7 +141,7 @@ export function useCameraTimelines(
         ...change(prev?.projectPath === projectPath ? prev.show : null),
       }));
     const ask = () => {
-      fetchCameraTimelines(projectPath, controller.signal).then(
+      readShow(projectPath, clips, video, controller.signal).then(
         (next) => {
           if (controller.signal.aborted) return;
           settle((last) => ({
@@ -101,13 +163,15 @@ export function useCameraTimelines(
     };
     const first = askedPathRef.current !== projectPath;
     askedPathRef.current = projectPath;
+    if (!first && askedKeyRef.current !== reloadKey) reloadShow(projectPath);
+    askedKeyRef.current = reloadKey;
     const timer = first ? undefined : window.setTimeout(ask, SETTLE_MS);
     if (first) ask();
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [clips, enabled, projectPath, reloadKey, video]);
+  }, [clips, enabled, projectPath, reloadKey, reloads, video]);
 
   const current =
     enabled && loaded?.projectPath === projectPath ? loaded : null;

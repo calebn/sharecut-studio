@@ -51,6 +51,8 @@ export function useProgramSession(hostPath: string): void {
         const shown =
           programSession.reviewShotId === selection.id ||
           programSession.studioOpen ||
+          (s.stage === "edit" &&
+            programSession.timelineShotId === selection.id) ||
           s.inspectorKey === inspectKeyOf(selection);
         if (!shown) s.setSelection(null, null);
       }),

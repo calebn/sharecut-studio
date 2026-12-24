@@ -56,8 +56,16 @@ describe("timeline styles", () => {
 
     const markerLane = rule(css, ".marker-lane");
     expect(markerLane).toMatch(/position:\s*sticky/);
-    expect(markerLane).toMatch(/top:\s*var\(--ruler-height\)/);
+    expect(markerLane).toMatch(
+      /top:\s*calc\(var\(--ruler-height\) \+ var\(--shot-lane-height\)\)/,
+    );
     expect(markerLane).toMatch(/z-index:\s*var\(--z-timeline-chrome\)/);
+
+    const shotLane = rule(partial("shot-lane.css"), ".shot-lane");
+    expect(shotLane).toMatch(/position:\s*sticky/);
+    expect(shotLane).toMatch(/top:\s*var\(--ruler-height\)/);
+    expect(shotLane).toMatch(/z-index:\s*var\(--z-timeline-chrome\)/);
+
     expect(tokens).toMatch(/--z-bubble:\s*6;/);
     expect(tokens).toMatch(/--z-timeline-chrome:\s*9;/);
     expect(tokens).toMatch(/--z-playhead:\s*10;/);

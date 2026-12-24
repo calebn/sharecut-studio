@@ -1,6 +1,7 @@
 import { type RefObject, useEffect, useState } from "react";
 import { useTriggerLayoutEffect } from "../../hooks/useTriggerEffect";
 import { useDawStore } from "../../state/dawStore";
+import { useHasShotLane } from "../../timeline/useShotLaneHeight";
 import { tokenHeightPx } from "../../ui/tokenHeight";
 import { useResizeObserver } from "../../ui/useResizeObserver";
 import { useOpenStageLoaded } from "../hosts/stageCode";
@@ -195,6 +196,8 @@ export function useShortFrame(frame: RefObject<HTMLElement | null>): boolean {
   const shown = useDawStore((s) => `${s.stage}:${s.editSurface}`);
   // So does the stage's own code arriving after the frame has drawn.
   const stageLoaded = useOpenStageLoaded();
+  // The lanes' floor counts the row of camera shots.
+  const shotLane = useHasShotLane();
   const update = () => {
     const el = frame.current;
     if (!el) return;
@@ -207,7 +210,7 @@ export function useShortFrame(frame: RefObject<HTMLElement | null>): boolean {
   useTriggerLayoutEffect(() => {
     cancel();
     update();
-  }, [frame, shown, stageLoaded]);
+  }, [frame, shown, stageLoaded, shotLane]);
   useEffect(
     () => () => {
       cancel();

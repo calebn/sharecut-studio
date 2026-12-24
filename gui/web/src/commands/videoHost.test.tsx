@@ -349,9 +349,13 @@ describe("a selected shot", () => {
     };
     const { rerender } = mount(cut(["a", 0, 5], ["b", 5, 10]));
     select("b");
-    act(() => useDawStore.getState().setInspectorOpen(true));
+    act(() => {
+      useDawStore.getState().patchProgramSession({ timelineShotId: "b" });
+      useDawStore.getState().setInspectorOpen(true);
+    });
     rerender({ video: cut(["a", 0, 6], ["c", 6, 10]) });
     expect(inspected()).toEqual([{ kind: "shot", id: "c" }, "shot:c"]);
+    expect(session()?.timelineShotId).toBe("c");
     // A cut moved everything after it, so 6 s to 10 s is other material now.
     act(() => {
       const { project, setProject } = useDawStore.getState();

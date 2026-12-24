@@ -72,6 +72,11 @@ export function shotFollowPatch(
         );
   if (reviewGone && state.programSession) {
     patch.programSession = { ...state.programSession, reviewShotId: moved };
+  } else if (
+    selectionGone &&
+    state.programSession?.timelineShotId === selection.id
+  ) {
+    patch.programSession = { ...state.programSession, timelineShotId: moved };
   }
   return patch;
 }

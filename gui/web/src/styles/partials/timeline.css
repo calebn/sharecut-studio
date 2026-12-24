@@ -694,11 +694,11 @@
 
 .marker-lane {
   position: sticky;
-  top: var(--ruler-height);
+  top: calc(var(--ruler-height) + var(--shot-lane-height));
   z-index: var(--z-timeline-chrome);
   display: flex;
   flex-direction: column;
-  height: var(--marker-lane-height);
+  height: calc(var(--marker-lane-height) - var(--shot-lane-height));
   background: var(--color-timeline-lane);
   border-bottom: 1px solid var(--color-timeline-border);
 }

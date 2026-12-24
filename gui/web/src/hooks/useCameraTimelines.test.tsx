@@ -113,6 +113,42 @@ describe("useCameraTimelines", () => {
     );
   });
 
+  it("reads once for two places that ask after the same edit", async () => {
+    const picture = render();
+    const timeline = render();
+    await waitFor(() =>
+      expect(timeline.result.current.timelines).toBe(first.cameras),
+    );
+    expect(picture.result.current.timelines).toBe(first.cameras);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // One of them goes away while the next read is under way.
+    let signal: AbortSignal | undefined;
+    let answer: (value: typeof second) => void = () => undefined;
+    fetchMock.mockImplementationOnce((_path, readSignal) => {
+      signal = readSignal;
+      return new Promise((resolve) => {
+        answer = resolve;
+      });
+    });
+    editClips();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    picture.unmount();
+    expect(signal?.aborted).toBe(false);
+    await act(async () => answer(second));
+    expect(timeline.result.current.timelines).toEqual(second.cameras);
+  });
+
+  it("stops a read that nobody waits for", async () => {
+    fetchMock.mockReturnValueOnce(new Promise(() => undefined));
+    const { unmount } = render();
+    const signal = fetchMock.mock.calls[0]?.[1];
+    unmount();
+    expect(signal?.aborted).toBe(true);
+    render();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("asks nothing while it is off", () => {
     render("/ep", false);
     expect(fetchMock).not.toHaveBeenCalled();

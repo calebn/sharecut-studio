@@ -63,6 +63,7 @@ function declarations(file: string): Map<string, string[]> {
 }
 
 const STAGE_LAYOUT: Readonly<Record<string, string>> = {
+  "--shot-lane-height": "0rem",
   "--follow-ring-width": "0.1875rem",
   "--presence-ring-width": "0.125rem",
   "--presence-ring-gap": "0.0625rem",
@@ -211,10 +212,10 @@ describe("theme tokens.css", () => {
     );
   });
 
-  it("keeps a ruler, a marker row and two lanes for the stacked Edit timeline", () => {
+  it("keeps a ruler, a marker row, the camera shots and two lanes for the stacked Edit timeline", () => {
     const value = current.get("--stage-stacked-lanes-min")?.[0] ?? "";
     expect(value.replace(/\s+/g, " ")).toMatch(
-      /2 \* var\(--ruler-height\) \+ 2 \* var\(--lane-height\)/,
+      /2 \* var\(--ruler-height\) \+ var\(--shot-lane-height\) \+ 2 \* var\(--lane-height\)/,
     );
   });
 

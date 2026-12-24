@@ -1,5 +1,6 @@
 import type { ProgramShotView, ProgramView } from "../types/project.generated";
 import { formatTimeShort } from "../utils/time";
+import { cameraName } from "./programEpisodeState";
 import { explainShotAngle, shotReason } from "./programSwitchState";
 
 const plural = (n: number, one: string, many: string) =>
@@ -20,6 +21,36 @@ export function reviewLine(
     ? `Switch ${String(position.index + 1)} of ${String(position.total)}`
     : "Switch";
   return [place, formatTimeShort(shot.start), camera, why].join(" · ");
+}
+
+const HELD = {
+  pin: "pinned",
+  reviewed: "reviewed",
+  comment: "held by a comment",
+} as const;
+
+export function cameraNameOf(
+  video: Pick<ProgramView, "cameras">,
+  cameraId: string | null,
+): string {
+  const at = video.cameras.findIndex((cam) => cam.id === cameraId);
+  const camera = video.cameras[at];
+  return camera ? cameraName(camera, at) : "No camera";
+}
+
+export function shotName(
+  video: Pick<ProgramView, "cameras">,
+  shot: ProgramShotView,
+): string {
+  const others = shot.also.length;
+  const camera = cameraNameOf(video, shot.cam);
+  return [
+    others > 0
+      ? `${camera} and ${plural(others, "more camera", "more cameras")}`
+      : camera,
+    `${formatTimeShort(shot.start)} to ${formatTimeShort(shot.end)}`,
+    ...(shot.locked_by ? [HELD[shot.locked_by]] : []),
+  ].join(", ");
 }
 
 export function summaryText(total: number): string {

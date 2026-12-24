@@ -1,0 +1,105 @@
+/* The show's camera shots under the ruler (timeline/ShotLane.tsx). On the root,
+   as what the stage and the sheets keep clear of the lanes counts it too. */
+:root:has(.shot-lane) {
+  --shot-lane-height: 2.5rem;
+}
+
+.shot-lane {
+  position: sticky;
+  top: var(--ruler-height);
+  z-index: var(--z-timeline-chrome);
+  height: var(--shot-lane-height);
+  overflow: clip;
+  background: var(--color-timeline-well);
+  border-bottom: 1px solid var(--color-timeline-border);
+  box-sizing: border-box;
+}
+
+.shot-lane-seek,
+.shot-lane-pictures {
+  position: absolute;
+  inset: 0;
+}
+
+.shot-lane-pictures {
+  pointer-events: none;
+}
+
+.shot-lane-thumb,
+.shot-lane-stretch,
+.shot-lane-hole,
+.shot-lane-shot {
+  position: absolute;
+  inset-block: 0;
+  box-sizing: border-box;
+}
+
+.shot-lane-thumb {
+  background-repeat: no-repeat;
+}
+
+.shot-lane-stretch {
+  background: var(--color-bg-elevated);
+}
+
+.shot-lane-hole {
+  background: var(--clipping-hatch);
+}
+
+.shot-lane-shot {
+  display: flex;
+  align-items: flex-end;
+  margin: 0;
+  padding: 0;
+  overflow: clip;
+  border: 0;
+  border-inline-start: 1px solid var(--color-timeline-border);
+  border-block-start: var(--space-0) solid
+    var(--shot-color, var(--color-border-strong));
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.shot-lane-shot[data-free="true"] {
+  border-block-start-color: transparent;
+  pointer-events: none;
+}
+
+.shot-lane-shot[aria-pressed="true"] {
+  background: var(--color-selection-muted);
+  box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-selection);
+}
+
+.shot-lane-shot:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.shot-lane-label {
+  position: sticky;
+  inset-inline-start: calc(
+    var(--timeline-header-offset, 0rem) +
+    var(--space-0)
+  );
+  display: flex;
+  align-items: center;
+  gap: var(--space-0);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin: var(--space-0);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--color-bg-overlay);
+  color: var(--color-text-on-overlay);
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+}
+
+.shot-lane-label > span:first-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

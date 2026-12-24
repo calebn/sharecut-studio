@@ -77,6 +77,8 @@ In the Video studio's **Reframe** tab, drag the crop frame to frame the shot pic
 
 With **Captions on** saved in the same tab, the picture in Edit and the video monitor show the captions, and an export of the episode burns them in at the same place.
 
+On the Edit timeline, the row under the ruler shows the camera shots with their pictures. Press a shot to go to it, then press 1 to 9, W or G to change its angle. Press Esc to go back to switching at the playhead. The pictures appear once the video previews are ready.
+
 ### Overlays
 
 | Method | Route | Gate | Purpose |
