@@ -56,6 +56,16 @@ def test_remove_timeline_range() -> None:
     assert out[1].source_start == 7.0
 
 
+@pytest.mark.parametrize(("first", "last"), [(0.07, 0.63), (0.09, 0.37), (0.11, 0.83)])
+def test_two_cuts_that_take_the_start_leave_no_clip_before_zero(first: float, last: float) -> None:
+    clips = [_clip(0.0, 0.0, 10.0)]
+    for start, end in ((first, last), (0.0, first)):
+        clips = remove_timeline_range_from_clips(clips, start, end, defaults=load_defaults())
+    [clip] = clips
+    assert clip.timeline_start == 0.0
+    assert clip.source_start == pytest.approx(last)
+
+
 def test_ripple_trim_removal_at_peer_clip_start_does_not_split() -> None:
     project = EpisodeProject.create("ripple", "/tmp/ripple")
     project.tracks = [

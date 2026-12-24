@@ -231,7 +231,7 @@ def move_review_anchors_with_segment(
                 "timeline_start": landed(c.timeline_start),
                 "timeline_end": None if c.timeline_end is None else c.timeline_end + offset,
                 "timeline_spans": [
-                    RangeInterval(start=span.start + offset, end=span.end + offset)
+                    RangeInterval(start=max(span.start + offset, 0.0), end=span.end + offset)
                     for span in c.timeline_spans
                 ],
             }

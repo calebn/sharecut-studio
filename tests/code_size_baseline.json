@@ -18,7 +18,7 @@
     "edits/speech_energy_guard.py": 1133,
     "edits/timeline_ops.py": 1922,
     "engines/audio_audit.py": 1587,
-    "engines/clips_ops.py": 1147,
+    "engines/clips_ops.py": 1142,
     "engines/gate_fill.py": 813,
     "engines/play_audit.py": 937,
     "engines/room_tone.py": 1489,

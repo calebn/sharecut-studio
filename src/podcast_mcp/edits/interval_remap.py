@@ -5,6 +5,11 @@ from dataclasses import dataclass
 _EPS = 1e-9
 
 
+def _earlier(time: float, by: float) -> float:
+    """``time`` moved earlier. Rounding can put it a hair before 0, and such a time can't be saved."""
+    return max(time - by, 0.0)
+
+
 @dataclass(frozen=True)
 class RemappedInterval:
     start: float
@@ -26,7 +31,7 @@ def remap_interval_for_cut(
         if span_end <= cut_start + _EPS:
             return RemappedInterval(start=start, end=end)
         if start >= cut_end - _EPS:
-            return RemappedInterval(start=start - delta, end=None)
+            return RemappedInterval(start=_earlier(start, delta), end=None)
         return None
 
     span_end = end
@@ -34,7 +39,7 @@ def remap_interval_for_cut(
         return RemappedInterval(start=start, end=end)
 
     if start >= cut_end - _EPS:
-        return RemappedInterval(start=start - delta, end=end - delta)
+        return RemappedInterval(start=_earlier(start, delta), end=end - delta)
 
     if start >= cut_start - _EPS and span_end <= cut_end + _EPS:
         return None
@@ -51,7 +56,7 @@ def _after_close(value: float, at_time: float, duration_sec: float) -> float:
     if value <= cut_start + _EPS:
         return value
     if value >= at_time - _EPS:
-        return value + duration_sec
+        return _earlier(value, -duration_sec)
     return cut_start
 
 
@@ -72,7 +77,7 @@ def moved_by_segment(time: float, start: float, end: float, insert_at: float) ->
     """Where ``time`` lands when ``[start, end)`` moves to ``insert_at`` on the timeline without it."""
     if start - _EPS <= time < end - _EPS:
         return max(0.0, time + insert_at - start)
-    left = time - (end - start) if time >= end - _EPS else time
+    left = _earlier(time, end - start) if time >= end - _EPS else time
     return start_after_insert(left, insert_at, end - start)
 
 
