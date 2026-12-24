@@ -26,7 +26,12 @@ from podcast_mcp.engines.guest_inbox import (
     PartStaged,
     Saved,
 )
-from podcast_mcp.engines.guest_inbox_host_port import BrokerDenied, BrokerError, BrokerUnavailable
+from podcast_mcp.engines.guest_inbox_host_port import (
+    BrokerDenied,
+    BrokerError,
+    BrokerUnavailable,
+    Page,
+)
 from podcast_mcp.engines.guest_inbox_wire import (
     ROOM_TONE_TAKE_INDEX,
     encode_header,
@@ -491,3 +496,19 @@ def test_a_bed_the_host_already_holds_waits_for_the_host(
 
     assert rig.pickup() == [Waiting("room_tone_host")]
     assert not any(isinstance(e, HostLanded | HostNeedsReview) for _r, e in rig.broker.reports)
+
+
+def test_a_broker_that_repeats_a_cursor_ends_the_pass(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+
+    def same_page(cursor: str | None = None) -> Page:
+        calls.append(cursor)
+        assert len(calls) < 10, "the pass follows the same cursor forever"
+        return Page((), "same")
+
+    monkeypatch.setattr(rig.broker, "list_attempts", same_page)
+
+    with pytest.raises(BrokerUnavailable):
+        rig.pickup()

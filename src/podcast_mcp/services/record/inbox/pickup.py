@@ -24,6 +24,7 @@ from podcast_mcp.engines.guest_inbox import (
     manifest_ct_len_ok,
 )
 from podcast_mcp.engines.guest_inbox_host_port import (
+    BrokerUnavailable,
     ClosedView,
     HostBroker,
     ListedAttempt,
@@ -115,6 +116,7 @@ from podcast_mcp.util.workspace_admission import operation, project_ref
 
 log = logging.getLogger(__name__)
 
+_MAX_PAGES = 1_000
 _OPEN_TAKE = ("recording", "paused")
 _STAGED = StagedView | PickedUpView | NeedsReviewView
 
@@ -157,12 +159,17 @@ class _Opened:
 
 def _pages(broker: HostBroker) -> Iterator[ListedAttempt]:
     cursor: str | None = None
-    while True:
+    seen: set[str] = set()
+    for _ in range(_MAX_PAGES):
         page = broker.list_attempts(cursor)
         yield from page.attempts
         cursor = page.next_cursor
         if cursor is None:
             return
+        if cursor in seen:
+            break
+        seen.add(cursor)
+    raise BrokerUnavailable("the broker's listing does not end")
 
 
 def _checked_header(listed: ListedAttempt) -> InboxHeader | None:

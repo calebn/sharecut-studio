@@ -274,6 +274,7 @@ The host side is `HostBroker` in `guest_inbox_host_port.py`: `list_attempts`, `f
 - A listed state is the state after `Tick`. Listed lengths and digests are computed by the broker or verified by the store at PUT, never a guest's claim.
 - The listing includes `Uploading` attempts and unsaved `Closed` tombstones. A tombstone keeps the 276-byte header as long as guest `status` answers; without it, a crash followed by expiry loses the Saved proof for good.
 - `report` is idempotent by value `(ref, event)` and returns the resulting state, so a lost reply is settled by reporting again. There are no event ids.
+- A cursor never repeats within one listing. Studio ends the pass as `BrokerUnavailable` if one does, or after 1,000 pages.
 - `fetch` and `report` need the host's authenticated channel. `fetch` is safe to call from several threads.
 - A call that does not answer raises `BrokerUnavailable`, `BrokerDenied` or `ObjectGone`. None of them becomes an event.
 
