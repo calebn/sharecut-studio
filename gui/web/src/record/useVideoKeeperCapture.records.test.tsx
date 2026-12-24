@@ -114,6 +114,24 @@ describe("createSegmentRecordKeeper", () => {
 });
 
 describe("useVideoKeeperCapture segment records", () => {
+  it("records on the next start after one that failed with its file open", async () => {
+    stubLocks();
+    const fs = createFakeSyncOpfs({ writable: true });
+    let clock = Number.NaN;
+    const hook = mount(fs, { takeClockSec: () => clock });
+    await start(hook);
+    expect(hook.result.current.error).not.toBeNull();
+
+    clock = 40;
+    await start(hook);
+    await push(hook, 2);
+    await stop(hook);
+    await waitFor(() =>
+      expect(record(fs, 0)).toMatchObject({ state: "sealed", bytes: 3 }),
+    );
+    await waitFor(async () => expect(await lockFree(0)).toBe(true));
+  });
+
   it("records the segment at open and at seal, holding its lock in between", async () => {
     stubLocks();
     const held: string[] = [];

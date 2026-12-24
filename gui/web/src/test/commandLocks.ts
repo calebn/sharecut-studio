@@ -6,19 +6,29 @@ export function commandLocks(): LockManager {
   const manager = {
     request(
       name: string,
-      optionsOrCallback: LockOptions | ((lock: Lock) => unknown),
-      maybeCallback?: (lock: Lock) => unknown,
+      optionsOrCallback: LockOptions | ((lock: Lock | null) => unknown),
+      maybeCallback?: (lock: Lock | null) => unknown,
     ) {
       const [options, callback] =
         typeof optionsOrCallback === "function"
           ? [{} as LockOptions, optionsOrCallback]
-          : [optionsOrCallback, maybeCallback as (lock: Lock) => unknown];
+          : [
+              optionsOrCallback,
+              maybeCallback as (lock: Lock | null) => unknown,
+            ];
       const state = names.get(name) ?? {
         shared: 0,
         exclusive: false,
         pending: [],
       };
       names.set(name, state);
+      const busy =
+        state.pending.length > 0 ||
+        state.exclusive ||
+        (options.mode !== "shared" && state.shared > 0);
+      if (options.ifAvailable && busy) {
+        return Promise.resolve().then(() => callback(null));
+      }
       return new Promise((resolve, reject) => {
         const acquire = () => {
           const shared = options.mode === "shared";
