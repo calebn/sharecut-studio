@@ -36,7 +36,6 @@ import {
   type HostRoom,
   hostMicStatus,
   hostRoomPhase,
-  isAudioUploadPriorityActive,
   type LandConflictMode,
   LOCAL_KEEPER_COPY,
   liveTakeOpen,
@@ -814,9 +813,9 @@ function RecordStageBody({
             localParticipantId={host?.participant_id ?? HOST_PARTICIPANT_ID}
             online={!room.offline}
             viewerWidth={viewerWidth}
-            audioUploadActive={isAudioUploadPriorityActive(room.upload)}
             people={people}
             liveMedia={cap.liveMedia}
+            keepLocalVideo={false}
           />
         ),
       }

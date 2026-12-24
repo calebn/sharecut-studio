@@ -50,6 +50,7 @@ export type RecordRoomLiveVideoProps = {
   readonly liveMedia?: "mesh" | "sfu";
   readonly videoEnabled?: boolean;
   readonly keepSegmentRecords?: boolean;
+  readonly keepLocalVideo?: boolean;
   readonly bootstrapCapabilities?: readonly string[] | null;
   readonly bootstrapVideoEnabled?: boolean;
   readonly cameraNavigator?: CameraPermissionsNavigator;
@@ -91,6 +92,7 @@ function RecordRoomLiveVideoActive({
   uploader = null,
   onSendSummary,
   keepSegmentRecords = false,
+  keepLocalVideo = true,
 }: RecordRoomLiveVideoActiveProps) {
   const [preferredDeviceId, setPreferredDeviceId] = useState("");
   const [persistedOverride, setPersistedOverride] = useState<boolean | null>(
@@ -141,7 +143,7 @@ function RecordRoomLiveVideoActive({
     return recordingClockMs(latest, performance.now() - receivedAtMs) / 1000;
   }, []);
   const keeper = useVideoKeeperCapture({
-    enabled: true,
+    enabled: keepLocalVideo,
     keepSegmentRecords,
     sessionId: snapshot.session_id,
     participantId: normalizedLocalId ?? knownLocalId ?? "local",
@@ -365,6 +367,7 @@ function RecordRoomLiveVideoActive({
       headingLevel={headingLevel}
       onEffectiveModeChange={setEffectiveVideoMode}
       onLocalSendCaps={setSendCaps}
+      keepsLocalVideo={keepLocalVideo}
       {...mapRoomToLiveVideo({
         videoEnabled: effectiveVideoEnabled,
         roomCapabilityVideo,

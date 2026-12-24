@@ -147,7 +147,10 @@ from `RECORD_ROLE_PRESETS` (never client-chosen); passing `with_video: true` on
 a room mint (`ShareService.create_record_room` / `POST /api/shares/record`)
 appends `video` (`CAP_VIDEO`) for `guest` and `producer` when `PODCAST_VIDEO` is
 enabled (`403 video_disabled` when off), and `replace_closed_record_invite`
-preserves `video` from the prior invite. Opening the guest link is how
+preserves `video` from the prior invite. The host has no link, so the room
+snapshot carries `video_enabled`, set when the room opens, and the host Record
+stage shows the camera panel from it. A room opened before the snapshot carried
+it gives the host no panel until new links are made. Opening the guest link is how
 a producer becomes recorded next take. Prefix ↔ kind is enforced: `/r/` with a
 `record` row and `/rec/` with a `review` row serve the app shell, whose guest
 cover says the link is invalid and to ask the host for a new link (the API stays 404;
@@ -632,6 +635,11 @@ peer to peer, with no SFU. The camera never touches the audio path:
   such an offer, so deploy the relay before turning video on for relayed rooms.
 - **Who sends.** Only a consented recorded person whose camera is on in the
   room sends. Producers never send. They receive like everyone else.
+- **The host's camera is live only, for now.** The host page runs no video
+  keeper: it writes no video to the device, uploads none and adds none to the
+  project, and the panel shows no saved or backlog line. The host's audio is
+  recorded as in any room. The host keeper comes back together with host video
+  landing and cleanup ([#6040](https://github.com/calebn/sharecut-studio/issues/6040)).
 - **Audio first.** Mic mute acts on the audio sender only, so it never blanks a
   camera. A peer's camera arrives on its own stream (`onRemoteVideo`), never
   through `onRemoteTrack`, so a camera starting or stopping never rebuilds that
