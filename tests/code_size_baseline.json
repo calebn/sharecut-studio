@@ -10,7 +10,7 @@
   "python_files": {
     "cli/edit.py": 1466,
     "edits/audition_context.py": 1783,
-    "edits/breath_detect.py": 987,
+    "edits/breath_detect.py": 907,
     "edits/conversation_align.py": 2790,
     "edits/cut_application.py": 2274,
     "edits/cut_safety.py": 1305,

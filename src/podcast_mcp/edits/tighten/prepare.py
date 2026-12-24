@@ -37,6 +37,7 @@ from podcast_mcp.edits.inaudible_cuts import CutWordIndex, OptimizedCutRange
 from podcast_mcp.edits.session_air import MeasuredPause, SessionAir
 from podcast_mcp.edits.tighten_reasons import (
     LIKELY_LAUGH_FLAG,
+    is_part_of_pause_reason,
 )
 from podcast_mcp.models import (
     EpisodeProject,
@@ -418,7 +419,8 @@ def _bind_pause_trim(
     pause_verified_for_coalesce = session_silence is not None and heard == session_silence
     if loss <= 0:
         return CutRejected("pause_not_shorter")
-    if heard is not None and pause_trim_is_imperceptible(loss, heard):
+    part = is_part_of_pause_reason(candidate.reason)
+    if heard is not None and pause_trim_is_imperceptible(loss, 0.0 if part else heard):
         return CutRejected("imperceptible")
     effects = bind_pause_effects(
         project,

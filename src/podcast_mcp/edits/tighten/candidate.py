@@ -165,6 +165,8 @@ class _CutCandidate:
     # Pause candidates: how long the pause plays on the timeline.
     pause_sec: float | None = None
     decision_id: str | None = None
+    # A pause trim of a silence that other tracks' words bound: theirs stands instead, if any does.
+    yields: bool = False
 
     @property
     def strictly_bounded(self) -> bool:

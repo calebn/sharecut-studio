@@ -557,6 +557,13 @@ enforced-by:
 - tests/test_session_air.py::test_a_recording_with_no_words_takes_its_speech_level_from_its_own_levels
 - tests/test_pause_reproposal_invariants.py::test_reproposing_over_a_padded_cut_never_double_cuts_or_splits_the_tracks
 - tests/test_room_tone.py::test_a_pause_trim_over_source_a_pad_replays_is_held_not_a_hull
+- tests/test_pause_every_stretch.py::test_a_trim_for_every_long_quiet_stretch_and_none_through_a_breath
+- tests/test_pause_every_stretch.py::test_the_trims_of_one_pause_can_be_approved_one_at_a_time_in_any_order
+- tests/test_pause_every_stretch.py::test_a_listener_does_not_trim_the_talkers_thinking_pauses
+- tests/test_pause_every_stretch.py::test_a_listener_stands_in_when_the_talkers_own_trim_is_not_offered
+- tests/test_pause_every_stretch.py::test_many_short_quiet_stretches_are_each_trimmed
+- tests/test_pause_every_stretch.py::test_a_cut_already_in_the_pause_hides_no_quiet_on_either_side
+- tests/test_shared_pause.py::test_a_listeners_trim_goes_when_an_owner_takes_any_of_the_same_air
 -->
 
 A pause trim exists to shorten air, so it removes only air, and no edge of it sits
@@ -672,11 +679,31 @@ cuts, the trim's own and each peer's:
   lane holds no clip it has no audio and no sound, a sound a clip boundary cuts reaches one
   frame past the join, and a peer that cannot be read is `no_room`. A peer's word wholly
   inside the span splits the air as the trim's own would.
+- **Whose pause it is.** A track's word gap can hold a whole monologue by somebody else. A
+  silence belongs to the tracks whose words bound it: it starts at their last word or ends at
+  their next one (`pause_stretches` in `edits/tighten/pause_trim.py`). A listener's gap used
+  to take the longest quiet in it, which could be the talker's thinking pause, and counted the
+  rest of its own gap as the retained floor, so about 0.1 s of a long solo pause was left
+  (#2168). A listener's trim now only stands in: it keeps the solo floor, and it is dropped as
+  `shared_pause` when a trim from a track the silence belongs to takes any of the same air.
+  Where another speaker ends the silence, the floor stands before their word. A word that
+  runs past the voice at an edge of the air counts as that edge.
+- **Every long quiet stretch.** A trim takes one stretch of air, so a pause with a breath,
+  a cough or a chair in it used to keep all its other quiet: 20.8 s with three breaths in it
+  ended at 15.8 s. Every other stretch of that pause at least `tighten.max_pause_sec` long now
+  gets a trim of its own, which leaves the pause floor before the sound that ends it. The
+  same 20.8 s ends at about 3.4 s. The trims are separate suggestions, each marked `:part`
+  ("Part of a 20.8 s gap" in Review), and can be approved in any order. An id names the
+  stretch by where its middle is, to half a second, because its edges move by a few
+  milliseconds once another trim is approved. An earlier cut in the pause splits a stretch
+  in two (`edits/pause_air.py`), since one trim is one span of source.
 - **One decision per stretch of shared air.** The same rule on every track makes two
   tracks that are both quiet over a stretch propose the same trim, each at its own source
   seconds. `shared_pause_twins` (`edits/shared_pause.py`) drops a session pause trim as
-  `shared_pause` only when another track's longer trim covers all of it, within one 10 ms
-  frame (two tracks' frame grids sit at arbitrary offsets), on the session clock. Because
+  `shared_pause` only when another track's longer trim covers all of it, within 50 ms, on the
+  session clock: two tracks' frame grids sit at arbitrary offsets and each track's own voice
+  can move an edge, so the same stretch differs by up to about 40 ms (with both kept,
+  approving all of them failed, #2168). Because
   every track reads the same sounds, a covered twin holds no sound the longer trim left
   whole. Anything else (two trims that overlap by 10 ms, a chain of partial overlaps) is a
   different cut and both stay: losing air is safe, removing a sound a twin kept is not.
@@ -686,7 +713,8 @@ cuts, the trim's own and each peer's:
 - **Only pauses a listener would hear.** A trim is proposed only when the time it takes
   out of the timeline (its span less the pad a ripple puts back) is at least a tenth of the
   pause it shortens (`PAUSE_JND_FRACTION`, `pause_trim_is_imperceptible`), and never less
-  than `MIN_PACED_CUT_SEC`; otherwise it is skipped as `imperceptible`. The tenth is a design
+  than `MIN_PACED_CUT_SEC`; otherwise it is skipped as `imperceptible`. A `:part` trim is
+  held to `MIN_PACED_CUT_SEC` alone, since the trims of one pause are heard together. The tenth is a design
   threshold, not a measured one. Laboratory Weber fractions for an empty auditory interval
   run from a few percent to about 10% and vary with the interval and its markers (Grondin's
   studies, reviewed in Grondin 2010, *Attention, Perception & Psychophysics* 72(3),

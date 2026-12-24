@@ -618,6 +618,10 @@ class SessionAir:
         none follows."""
         return self._speaking_union(0.0).gap_around(lo, hi)
 
+    def speaking(self) -> Speaking:
+        """Every live word of any dialogue recording on the session clock, unpadded."""
+        return self._speaking_union(0.0)
+
     def session_silent_frames(self, recording: _Recording, frames: int) -> np.ndarray:
         """Which of the first ``frames`` frames of ``recording`` are played while nobody speaks.
 
