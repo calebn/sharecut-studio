@@ -284,3 +284,12 @@ def test_a_new_digest_does_not_inherit_the_landed_mark(uploader) -> None:
     uploader._store.mark_file(**args, file_sha256="bb" * 32, byte_length=100)
 
     assert not segment(uploader)["landed"]
+
+
+def test_a_rejected_part_does_not_pin_the_part_count(uploader) -> None:
+    put_part(uploader, 0, PARTS[0])
+
+    with pytest.raises(RecordUploadError, match="part hash mismatch"):
+        put_part(uploader, 0, b"\x09" * len(PARTS[0]), expected_parts=5)
+
+    assert segment(uploader)["expected_parts"] is None

@@ -1085,6 +1085,9 @@ class RecordUploadService:
             raise RecordUploadError("empty part")
         if payload and digest != sha256_hex(payload):
             raise RecordUploadError("sha256 mismatch")
+        if payload:
+            # Before anything is written: a refused part must not pin the part count.
+            self.refuse_changed_part((sid, take, pid, segment), seq, digest, upload_kind)
         if declared_parts is not None:
             self._store.set_expected_parts(
                 session_id=sid,
@@ -1125,8 +1128,6 @@ class RecordUploadService:
                 )
                 if held + len(payload) > ROOM_TONE_MAX_PCM_BYTES:
                     raise RecordUploadError("room tone too large")
-            elif known is not None and known != expected:
-                raise RecordUploadError("part hash mismatch")
             if known is None or not path.is_file():
                 sweep_stale_record_uploads(self._root)
                 pending = pending_record_upload_bytes(self._root)
@@ -1214,6 +1215,23 @@ class RecordUploadService:
             "rearmed": rearmed,
             "kind": upload_kind,
         }
+
+    def refuse_changed_part(
+        self, key: tuple[str, int, str, int], seq: int, digest: str | int, kind: str
+    ) -> None:
+        """Raise when a keeper part differs from the one already held. Room tone is replaced."""
+        if kind == UPLOAD_KIND_ROOM_TONE or not digest:
+            return
+        session_id, take_index, participant_id, segment_index = key
+        known = self._store.part_sha256(
+            session_id=session_id,
+            take_index=take_index,
+            participant_id=participant_id,
+            segment_index=segment_index,
+            part_seq=seq,
+        )
+        if known is not None and known != digest:
+            raise RecordUploadError("part hash mismatch")
 
     def _resend_room_tone(self, sid: str, pid: str, kind: str, file_sha256: str | None) -> bool:
         if kind != UPLOAD_KIND_ROOM_TONE:
