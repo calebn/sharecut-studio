@@ -236,6 +236,12 @@ def discard_held(uploader: RecordUploadService, envelope: str) -> None:
                 store.delete_held(key, gone)
 
 
+def discard_dead_holds(uploader: RecordUploadService, live: set[str]) -> None:
+    """Delete held files whose envelope is not in *live*, from a listing read to its end."""
+    for envelope in uploader._store.held_envelopes() - live:
+        discard_held(uploader, envelope)
+
+
 def store_verified_file(
     uploader: RecordUploadService, spec: VerifiedFileSpec, staged: Path
 ) -> StoreOutcome:

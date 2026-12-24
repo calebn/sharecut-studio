@@ -233,6 +233,14 @@ class LandMarks:
             ).fetchall()
         return [(str(r[0]), int(r[1]), str(r[2]), int(r[3])) for r in rows]
 
+    def held_envelopes(self) -> set[str]:
+        with store_access(self._workspace_ref, self._lock):
+            rows = self._conn.execute(
+                "SELECT inbox_hold FROM record_upload_files "
+                "WHERE inbox_hold IS NOT NULL AND landed_ns IS NULL"
+            ).fetchall()
+        return {str(row[0]) for row in rows}
+
     def delete_held(self, key: tuple[str, int, str, int], part_seqs: list[int]) -> None:
         """Delete the named part rows of a held segment, then its file row."""
         with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
