@@ -204,6 +204,7 @@ export class LiveE2ee {
     if (this.disposed) return;
     void this.send({ type: "clear" });
     this.disposed = true;
+    // The worker may end before it applies the clear; its memory goes either way.
     this.worker?.terminate();
   }
 
