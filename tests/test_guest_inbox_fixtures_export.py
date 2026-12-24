@@ -18,6 +18,7 @@ COMMITTED = (
     "tests/fixtures/guest_inbox/constants.json",
     "tests/fixtures/guest_inbox/receipts.json",
     "tests/fixtures/guest_inbox/suite1_vector.json",
+    "tests/fixtures/guest_inbox/suite2_vector.json",
     "tests/fixtures/guest_inbox/wire_rejects.json",
 )
 GENERATED = tuple(path.rsplit("/", 1)[1] for path in COMMITTED)

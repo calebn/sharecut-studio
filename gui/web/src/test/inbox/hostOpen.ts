@@ -17,11 +17,17 @@ import {
   parseManifest,
   partCount,
   partNonce,
+  SUITE_1,
 } from "../../record/inbox/wire";
+import { XWing } from "../../record/inbox/xwing";
 
-const suite = () =>
+/** The header's own suite: X25519 for suite 1, X-Wing for suite 2. */
+const suite = (header: InboxHeader) =>
   new CipherSuite({
-    kem: new DhkemX25519HkdfSha256(),
+    kem:
+      (header.suiteId ?? SUITE_1) === SUITE_1
+        ? new DhkemX25519HkdfSha256()
+        : new XWing(),
     kdf: new HkdfSha256(),
     aead: new Aes256Gcm(),
   });
@@ -38,17 +44,18 @@ export async function unwrapContentKey(
   header: InboxHeader,
   recipient: "inbox" | "recovery",
 ): Promise<Uint8Array> {
-  const hpke = suite();
+  const hpke = suite(header);
   const wrapped =
     recipient === "inbox" ? header.wrapInbox : header.wrapRecovery;
   const key = await hpke.kem.deserializePrivateKey(buffer(secretKey));
+  const encSize = hpke.kem.encSize;
   const opened = await hpke.open(
     {
       recipientKey: key,
-      enc: buffer(wrapped.subarray(0, 32)),
+      enc: buffer(wrapped.subarray(0, encSize)),
       info: buffer(wrapInfo(encodeHeaderCore(header))),
     },
-    buffer(wrapped.subarray(32)),
+    buffer(wrapped.subarray(encSize)),
   );
   return new Uint8Array(opened);
 }

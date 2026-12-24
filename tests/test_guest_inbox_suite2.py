@@ -1,0 +1,422 @@
+"""Suite 2: X-Wing keys, the pinned link, the longer header and no downgrade (#6557)."""
+
+from __future__ import annotations
+
+import base64
+import json
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+from typing import Literal
+
+import pytest
+from tests.guest_inbox_fixtures import (
+    NOW,
+    decision,
+    make_cap_state,
+    make_capability,
+    plain_header,
+)
+from tests.guest_inbox_reference_cipher import ReferenceCipher, public_key_of
+from tests.guest_inbox_suite2_cipher import (
+    Suite2Cipher,
+    hpke_open_by_hand,
+    suite2_inputs,
+    xwing_decapsulate,
+    xwing_public_key,
+)
+
+from podcast_mcp.engines.guest_inbox_capability import (
+    InboxCapability,
+    IntentGrant,
+    Refused,
+    capability_public_keys,
+    checked_capability,
+    decide_intent,
+    in_scope,
+)
+from podcast_mcp.engines.guest_inbox_ports import InboxCipher, InboxCipherError
+from podcast_mcp.engines.guest_inbox_seal import (
+    make_header,
+    open_manifest,
+    open_part,
+    seal_part,
+    unwrap_content_key,
+)
+from podcast_mcp.engines.guest_inbox_suite2 import (
+    PublicKeys,
+    checked_public_keys,
+    encode_public_keys,
+    inbox_kem_seed,
+    pin_fragment,
+    recovery_kem_seed,
+    xwing_combine,
+    xwing_expand,
+)
+from podcast_mcp.engines.guest_inbox_wire import (
+    FRAGMENT_LEN,
+    HEADER_LEN_2,
+    LABEL_INBOX_KEM,
+    SUITE_1,
+    SUITE_2,
+    WRAP_LEN_2,
+    CapabilityId,
+    EnvelopeId,
+    InboxHeader,
+    LinkFragment,
+    PinnedLinkFragment,
+    Sha256,
+    SuiteId,
+    decode_recovery_code,
+    encode_fragment,
+    encode_header,
+    envelope_id_for,
+    header_hash,
+    hkdf_sha256,
+    key_id,
+    link_root_for,
+    link_secret_for,
+    origin_mac_valid,
+    parse_fragment,
+    parse_header,
+    saved_commit_for,
+    sha256,
+    sign_manifest,
+    wrap_info,
+)
+from podcast_mcp.util.coded_error import CodedValueError
+
+FIXTURES = Path(__file__).parent / "fixtures" / "guest_inbox"
+Recipient = Literal["inbox", "recovery"]
+RECIPIENTS: tuple[Recipient, ...] = ("inbox", "recovery")
+
+
+def _vector() -> dict[str, object]:
+    return json.loads((FIXTURES / "suite2_vector.json").read_text())
+
+
+def _refused(code: str, call: Callable[..., object], *args: object) -> None:
+    with pytest.raises(CodedValueError) as raised:
+        call(*args)
+    assert raised.value.code == code
+
+
+def _secret(recipient: Recipient) -> bytes:
+    g = suite2_inputs()
+    return g.inbox_sk if recipient == "inbox" else g.recovery_sk
+
+
+def _fresh_header(cipher: InboxCipher, keys: PublicKeys | None = None) -> InboxHeader:
+    g = suite2_inputs()
+    keys = keys or g.public_keys
+    envelope_id = envelope_id_for(
+        g.link_secret, g.take_ref, g.segment_index, g.manifest.file_sha256
+    )
+    return make_header(
+        cipher,
+        g.ck,
+        envelope_id=envelope_id,
+        capability_id=g.capability_id,
+        take_ref=g.take_ref,
+        segment_index=g.segment_index,
+        wav_byte_length=len(g.wav),
+        saved_commit=saved_commit_for(g.link_secret, envelope_id, g.manifest.file_sha256),
+        inbox_pk=keys.inbox_pk,
+        recovery_pk=keys.recovery_pk,
+    )
+
+
+def _suite2_capability() -> InboxCapability:
+    g = suite2_inputs()
+    keys = g.public_keys
+    return replace(
+        make_capability(take_refs=frozenset({g.take_ref})),
+        capability_id=g.capability_id,
+        inbox_key_id=key_id(keys.inbox_pk),
+        recovery_key_id=key_id(keys.recovery_pk),
+        suite_id=SUITE_2,
+        public_keys=keys,
+    )
+
+
+# --- X-Wing -------------------------------------------------------------------------------
+
+
+def test_the_hpke_kem_is_x_wing_rebuilt_from_its_parts() -> None:
+    cipher = Suite2Cipher()
+    seed = suite2_inputs().inbox_sk
+    wrapped = cipher.wrap(xwing_public_key(seed), b"info", b"\x07" * 32)
+    assert len(wrapped) == WRAP_LEN_2
+    assert hpke_open_by_hand(seed, b"info", wrapped) == b"\x07" * 32
+
+
+def test_the_committed_x_wing_vectors_hold() -> None:
+    rows = _vector()["xwing"]
+    assert isinstance(rows, list) and len(rows) == 3
+    for row in rows:
+        seed = bytes.fromhex(row["seed_hex"])
+        assert xwing_public_key(seed).hex() == row["pk_hex"]
+        assert xwing_decapsulate(seed, bytes.fromhex(row["ct_hex"])).hex() == row["ss_hex"]
+
+
+def test_the_browser_x_wing_vectors_hold() -> None:
+    vectors = json.loads((FIXTURES / "xwing_ts.json").read_text())
+    assert len(vectors) >= 3
+    for row in vectors:
+        seed = bytes.fromhex(row["seed_hex"])
+        assert xwing_public_key(seed).hex() == row["pk_hex"]
+        assert xwing_decapsulate(seed, bytes.fromhex(row["ct_hex"])).hex() == row["ss_hex"]
+
+
+def test_x_wing_expansion_and_combiner_are_strict() -> None:
+    mlkem, x25519 = xwing_expand(b"\x01" * 32)
+    assert (len(mlkem), len(x25519)) == (64, 32)
+    _refused("inbox_bad_field", xwing_expand, b"\x01" * 31)
+    _refused(
+        "inbox_bad_field", xwing_combine, b"\x00" * 32, b"\x00" * 32, b"\x00" * 31, b"\x00" * 32
+    )
+
+
+# --- Keys and recovery ----------------------------------------------------------------------
+
+
+def test_suite_2_keys_derive_from_the_same_root_and_seed() -> None:
+    g = suite2_inputs()
+    assert g.inbox_sk == inbox_kem_seed(g.inbox_root)
+    assert g.recovery_sk == recovery_kem_seed(g.recovery_seed)
+    suite1_inbox = public_key_of(hkdf_sha256(g.inbox_root, LABEL_INBOX_KEM))
+    assert key_id(g.public_keys.inbox_pk) != key_id(suite1_inbox)
+    assert key_id(g.public_keys.inbox_pk) == sha256(g.public_keys.inbox_pk)[:8]
+    # A suite 2 link root is keyed by the X-Wing key id, so a suite 1 header cannot borrow it.
+    assert link_root_for(g.recovery_seed, key_id(suite1_inbox)) != link_root_for(
+        g.recovery_seed, key_id(g.public_keys.inbox_pk)
+    )
+
+
+def test_the_recovery_code_alone_recovers_a_suite_2_envelope() -> None:
+    vector = _vector()
+    inputs = vector["inputs"]
+    assert isinstance(inputs, dict)
+    seed = decode_recovery_code(str(inputs["recovery_code"]).lower().replace(" ", "-"))
+    recovery_sk = recovery_kem_seed(seed)
+    assert xwing_public_key(recovery_sk) == suite2_inputs().public_keys.recovery_pk
+    header = parse_header(bytes.fromhex(str(vector["header_hex"])))
+    cipher = Suite2Cipher()
+    ck = unwrap_content_key(cipher, header, recovery_sk, "recovery")
+    sealed = bytes.fromhex(str(vector["manifest_ciphertext_hex"]))
+    manifest = open_manifest(cipher, ck, header, sealed)
+    link_root = link_root_for(seed, header.inbox_key_id)
+    secret = link_secret_for(link_root, header.capability_id, manifest.participant_id)
+    assert origin_mac_valid(secret, header, manifest)
+
+
+@pytest.mark.parametrize("recipient", RECIPIENTS)
+def test_the_suite_2_vector_opens_and_reseals(recipient: Recipient) -> None:
+    vector = _vector()
+    g = suite2_inputs()
+    cipher = Suite2Cipher()
+    header = parse_header(bytes.fromhex(str(vector["header_hex"])))
+    assert header.suite_id == SUITE_2 and len(encode_header(header)) == HEADER_LEN_2
+    assert wrap_info(header).hex() == vector["wrap_info_hex"]
+    ck = unwrap_content_key(cipher, header, _secret(recipient), recipient)
+    assert ck == g.ck
+    manifest = open_manifest(
+        cipher, ck, header, bytes.fromhex(str(vector["manifest_ciphertext_hex"]))
+    )
+    assert origin_mac_valid(g.link_secret, header, manifest)
+    digests = manifest.part_sha256
+    resealed = [
+        sha256(seal_part(cipher, ck, header, i, part, digests)).hex()
+        for i, part in enumerate(g.pcm_parts)
+    ]
+    assert resealed == vector["part_ciphertext_sha256_hex"]
+
+
+@pytest.mark.parametrize("recipient", RECIPIENTS)
+def test_a_fresh_suite_2_envelope_round_trips(recipient: Recipient) -> None:
+    g = suite2_inputs()
+    cipher = Suite2Cipher()
+    header = _fresh_header(cipher)
+    assert parse_header(encode_header(header)) == header
+    ck = unwrap_content_key(cipher, header, _secret(recipient), recipient)
+    manifest = sign_manifest(g.link_secret, header, g.manifest)
+    last = len(g.pcm_parts) - 1
+    sealed = seal_part(cipher, ck, header, last, g.pcm_parts[last], manifest.part_sha256)
+    assert open_part(cipher, ck, header, last, sealed, manifest.part_sha256) == g.pcm_parts[last]
+
+
+# --- Link fragment and pinned keys --------------------------------------------------------
+
+
+def test_the_minted_fragment_pins_both_keys() -> None:
+    vector = _vector()
+    g = suite2_inputs()
+    text = str(vector["fragment"])
+    assert len(base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))) == FRAGMENT_LEN
+    fragment = parse_fragment(text)
+    assert isinstance(fragment, PinnedLinkFragment) and fragment.suite_id == SUITE_2
+    assert fragment.link_secret == g.link_secret
+    assert encode_fragment(fragment) == text
+    raw = bytes.fromhex(str(vector["public_keys_hex"]))
+    assert checked_public_keys(fragment, raw) == g.public_keys
+    assert checked_public_keys(fragment, bytearray(raw)) == g.public_keys
+
+
+def test_keys_that_do_not_match_the_pins_are_refused() -> None:
+    g = suite2_inputs()
+    fragment = parse_fragment(pin_fragment(g.link_secret, g.capability_id, g.public_keys))
+    assert isinstance(fragment, PinnedLinkFragment)
+    raw = encode_public_keys(g.public_keys)
+    swapped = encode_public_keys(PublicKeys(g.public_keys.recovery_pk, g.public_keys.inbox_pk))
+    for bad in (
+        swapped,
+        raw[:-1] + bytes([raw[-1] ^ 1]),
+        bytes([raw[0] ^ 1]) + raw[1:],
+        encode_public_keys(PublicKeys(xwing_public_key(b"\x05" * 32), g.public_keys.recovery_pk)),
+    ):
+        _refused("inbox_key_pin_mismatch", checked_public_keys, fragment, bad)
+    for bad_shape in (raw[:-1], raw + b"\x00", b"", "text"):
+        _refused("inbox_bad_keys", checked_public_keys, fragment, bad_shape)
+
+
+def test_fragment_versions_are_strict() -> None:
+    capability = CapabilityId(b"\x02" * 16)
+    pinned = PinnedLinkFragment(
+        b"\x01" * 32, capability, Sha256(b"\x03" * 32), Sha256(b"\x04" * 32)
+    )
+    text = encode_fragment(pinned)
+    assert text.startswith("Ag") and parse_fragment(text) == pinned
+    plain = LinkFragment(b"\x01" * 32, capability, b"\x03" * 32, b"\x04" * 32)
+    assert parse_fragment(encode_fragment(plain)) == plain
+    assert parse_fragment(encode_fragment(plain)).suite_id == SUITE_1
+    for bad in ("Aw" + text[2:], "AA" + text[2:], text[:-4], text + "AAAA", text + "="):
+        _refused("inbox_bad_fragment", parse_fragment, bad)
+    _refused(
+        "inbox_bad_field", encode_fragment, replace(pinned, inbox_pk_sha256=Sha256(b"\x03" * 31))
+    )
+
+
+# --- Header -------------------------------------------------------------------------------
+
+
+def _patched(data: bytes, offset: int, value: bytes) -> bytes:
+    return data[:offset] + value + data[offset + len(value) :]
+
+
+def test_the_suite_2_header_parse_is_strict() -> None:
+    good = bytes.fromhex(str(_vector()["header_hex"]))
+    assert len(good) == HEADER_LEN_2 == 2452
+    cases = {
+        "short": (good[:-1], "inbox_bad_header"),
+        "long": (good + b"\x00", "inbox_bad_header"),
+        "suite 1 at the suite 2 length": (_patched(good, 5, b"\x01"), "inbox_bad_header"),
+        "unknown suite": (_patched(good, 5, b"\x03"), "inbox_unknown_suite"),
+        "reserved": (_patched(good, 6, b"\x00\x01"), "inbox_bad_header"),
+        "suite 2 cut to the suite 1 length": (good[:276], "inbox_bad_header"),
+    }
+    for name, (raw, code) in cases.items():
+        with pytest.raises(CodedValueError) as raised:
+            parse_header(raw)
+        assert raised.value.code == code, name
+
+
+@pytest.mark.parametrize(
+    "offset",
+    [5, 8, 24, 40, 56, 60, 68, 76, 84, 116, 116 + 1119, 116 + 1120, 116 + 1160, 1284, 1284 + 1167],
+)
+def test_tampering_with_any_bound_header_byte_fails(offset: int) -> None:
+    g = suite2_inputs()
+    cipher = Suite2Cipher()
+    vector = _vector()
+    good = bytes.fromhex(str(vector["header_hex"]))
+    header = parse_header(good)
+    manifest = sign_manifest(g.link_secret, header, g.manifest)
+    last = len(g.pcm_parts) - 1
+    sealed = seal_part(cipher, g.ck, header, last, g.pcm_parts[last], manifest.part_sha256)
+    raw = _patched(good, offset, bytes([good[offset] ^ 0x01]))
+    try:
+        tampered = parse_header(raw)
+    except CodedValueError:
+        return
+    assert header_hash(tampered) != header_hash(header)
+    if offset < 1284:
+        with pytest.raises(InboxCipherError):
+            unwrap_content_key(cipher, tampered, g.inbox_sk, "inbox")
+    if offset < 116 or offset >= 1284:
+        with pytest.raises(InboxCipherError):
+            unwrap_content_key(cipher, tampered, g.recovery_sk, "recovery")
+    with pytest.raises(InboxCipherError):
+        open_part(cipher, g.ck, tampered, last, sealed, manifest.part_sha256)
+    assert not origin_mac_valid(g.link_secret, tampered, manifest)
+
+
+# --- No downgrade -------------------------------------------------------------------------
+
+
+def test_a_suite_2_capability_refuses_a_suite_1_header_and_the_other_way_round() -> None:
+    cap2 = _suite2_capability()
+    header1 = plain_header()
+    header2 = _fresh_header(Suite2Cipher())
+    assert in_scope(cap2, header1) == Refused("unknown_suite")
+    granted = decide_intent(decision(), cap2, make_cap_state(), header1, NOW)
+    assert granted == Refused("unknown_suite")
+    cap1 = make_capability()
+    assert in_scope(cap1, header2) == Refused("unknown_suite")
+    assert decide_intent(decision(), cap1, make_cap_state(), header2, NOW) == Refused(
+        "unknown_suite"
+    )
+
+
+def test_a_suite_2_capability_grants_its_own_suite() -> None:
+    cap2 = _suite2_capability()
+    g = suite2_inputs()
+    header = _fresh_header(Suite2Cipher())
+    granted = decide_intent(decision(), cap2, make_cap_state(), header, NOW)
+    assert isinstance(granted, IntentGrant)
+    assert granted.reservation > HEADER_LEN_2
+    assert capability_public_keys(cap2) == encode_public_keys(g.public_keys)
+    assert capability_public_keys(make_capability()) is None
+
+
+def test_registration_holds_the_suite_to_its_keys() -> None:
+    cap2 = _suite2_capability()
+    assert checked_capability(cap2) is cap2
+    g = suite2_inputs()
+    other = PublicKeys(g.public_keys.recovery_pk, g.public_keys.inbox_pk)
+    for bad in (
+        replace(cap2, public_keys=None),
+        replace(cap2, public_keys=other),
+        replace(make_capability(), public_keys=g.public_keys),
+    ):
+        _refused("inbox_bad_keys", checked_capability, bad)
+    _refused(
+        "inbox_unknown_suite", checked_capability, replace(make_capability(), suite_id=SuiteId(3))
+    )
+
+
+def test_keys_of_one_suite_never_get_the_other_suites_wraps() -> None:
+    g = suite2_inputs()
+    x25519 = PublicKeys(public_key_of(b"\x11" * 32), public_key_of(b"\x12" * 32))
+    mixed = PublicKeys(g.public_keys.inbox_pk, x25519.recovery_pk)
+    with pytest.raises(CodedValueError) as raised:
+        _fresh_header(Suite2Cipher(), x25519)
+    assert raised.value.code == "inbox_unknown_suite"
+    with pytest.raises(CodedValueError) as raised:
+        _fresh_header(Suite2Cipher(), mixed)
+    assert raised.value.code == "inbox_unknown_suite"
+    with pytest.raises(CodedValueError) as raised:
+        _fresh_header(ReferenceCipher(), g.public_keys)
+    assert raised.value.code == "inbox_unknown_suite"
+
+
+def test_a_header_opens_only_under_its_own_suite() -> None:
+    header = parse_header(bytes.fromhex(str(_vector()["header_hex"])))
+    with pytest.raises(InboxCipherError):
+        unwrap_content_key(ReferenceCipher(), header, suite2_inputs().inbox_sk, "inbox")
+
+
+def test_the_envelope_id_is_bound_to_the_suite_2_link() -> None:
+    g = suite2_inputs()
+    header = parse_header(bytes.fromhex(str(_vector()["header_hex"])))
+    expected = envelope_id_for(g.link_secret, g.take_ref, g.segment_index, g.manifest.file_sha256)
+    assert header.envelope_id == EnvelopeId(expected)

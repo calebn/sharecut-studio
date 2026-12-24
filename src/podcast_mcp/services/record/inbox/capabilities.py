@@ -11,6 +11,7 @@ from typing import Any
 from podcast_mcp.engines.guest_inbox_capability import InboxCapability
 from podcast_mcp.engines.guest_inbox_pickup import CapabilityScope
 from podcast_mcp.engines.guest_inbox_wire import (
+    SUITE_1,
     CapabilityId,
     KeyId,
     link_secret_for,
@@ -122,6 +123,7 @@ class FileCapabilities:
                 max_bytes=int(data["max_bytes"]),
                 inbox_key_id=inbox_key_id,
                 recovery_key_id=KeyId(bytes.fromhex(data["recovery_key_id"])),
+                suite_id=SUITE_1,
             )
         except HostSetupError:
             raise

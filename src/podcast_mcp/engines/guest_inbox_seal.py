@@ -9,9 +9,7 @@ from typing import Literal
 from podcast_mcp.engines.guest_inbox_ports import InboxCipher, InboxCipherError
 from podcast_mcp.engines.guest_inbox_wire import (
     SALT_LEN,
-    SUITE_1,
     TAG_LEN,
-    WRAP_LEN,
     CapabilityId,
     EnvelopeId,
     InboxHeader,
@@ -30,7 +28,9 @@ from podcast_mcp.engines.guest_inbox_wire import (
     part_ciphertext_len,
     part_nonce,
     sha256,
+    suite_of_public_key,
     wrap_info,
+    wrap_len,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -48,9 +48,12 @@ def make_header(
     inbox_pk: bytes,
     recovery_pk: bytes,
 ) -> InboxHeader:
-    if cipher.suite_id != SUITE_1:
-        raise CodedValueError("cipher suite is not supported", code="inbox_unknown_suite")
-    blank = b"\x00" * WRAP_LEN
+    # The suite is the cipher's, and both keys must be keys of that suite: X-Wing keys never
+    # get a suite 1 wrap, and an X25519 key never gets a suite 2 one.
+    suite = cipher.suite_id
+    blank = b"\x00" * wrap_len(suite)
+    if {suite_of_public_key(inbox_pk), suite_of_public_key(recovery_pk)} != {suite}:
+        raise CodedValueError("keys are not keys of this suite", code="inbox_unknown_suite")
     draft = InboxHeader(
         envelope_id=envelope_id,
         capability_id=capability_id,
@@ -62,6 +65,7 @@ def make_header(
         saved_commit=saved_commit,
         wrap_inbox=blank,
         wrap_recovery=blank,
+        suite_id=suite,
     )
     info = wrap_info(draft)
     return replace(
@@ -77,6 +81,8 @@ def unwrap_content_key(
     recipient_sk: bytes,
     recipient: Literal["inbox", "recovery"],
 ) -> bytes:
+    if cipher.suite_id != header.suite_id:
+        raise InboxCipherError("the header is of another cipher suite")
     wrapped = header.wrap_inbox if recipient == "inbox" else header.wrap_recovery
     return cipher.unwrap(recipient_sk, wrap_info(header), wrapped)
 

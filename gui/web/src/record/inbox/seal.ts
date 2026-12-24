@@ -12,12 +12,15 @@ import {
   concatBytes,
   encodeHeader,
   encodeHeaderCore,
+  InboxFormatError,
   type InboxHeader,
   manifestNonce,
   partBounds,
   partCount,
   partNonce,
-  WRAP_LEN,
+  SUITE_1,
+  suiteOfPublicKey,
+  wrapLen,
 } from "./wire";
 
 declare const sealed: unique symbol;
@@ -36,15 +39,28 @@ export class SourceChangedError extends Error {
 
 export type HeaderFields = Omit<
   InboxHeader,
-  "inboxKeyId" | "recoveryKeyId" | "wrapInbox" | "wrapRecovery"
+  "suiteId" | "inboxKeyId" | "recoveryKeyId" | "wrapInbox" | "wrapRecovery"
 > & { inboxPk: Uint8Array; recoveryPk: Uint8Array };
 
+/**
+ * The suite is the keys': X25519 keys make a suite 1 header, X-Wing keys a
+ * suite 2 one, and a mixed pair is refused. A suite 2 link stores only X-Wing
+ * keys, so it can never make a suite 1 envelope.
+ */
 export async function makeHeader(
   fields: HeaderFields & { ck: Uint8Array },
 ): Promise<InboxHeader> {
   const { ck, inboxPk, recoveryPk, ...rest } = fields;
-  const blank = new Uint8Array(WRAP_LEN);
+  const suite = suiteOfPublicKey(inboxPk);
+  if (suiteOfPublicKey(recoveryPk) !== suite) {
+    throw new InboxFormatError(
+      "inbox_unknown_suite",
+      "the two keys are of different suites",
+    );
+  }
+  const blank = new Uint8Array(wrapLen(suite));
   const draft: InboxHeader = {
+    ...(suite === SUITE_1 ? {} : { suiteId: suite }),
     ...rest,
     inboxKeyId: keyId(inboxPk),
     recoveryKeyId: keyId(recoveryPk),

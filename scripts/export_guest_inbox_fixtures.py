@@ -5,8 +5,9 @@ Usage:
   python3 scripts/export_guest_inbox_fixtures.py          # rewrite tests/fixtures/guest_inbox
   python3 scripts/export_guest_inbox_fixtures.py --check  # fail when a file is stale
 
-The HPKE wraps in `suite1_vector.json` use a random ephemeral key, so the committed header is read
-back and kept; every other value is recomputed from the golden inputs.
+The HPKE wraps in `suite1_vector.json` and `suite2_vector.json` (and the X-Wing encapsulations in
+the latter) are random, so the committed values are read back and kept; every other value is
+recomputed from the golden inputs.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from tests.guest_inbox_reference_cipher import (
     golden_saved_commit,
     signed_golden_manifest,
 )
+from tests.guest_inbox_suite2_vector import suite2_vector_fixture
 from tests.guest_inbox_traces import NS_PER_MS, document, traces_fixture
 
 from podcast_mcp.engines import guest_inbox as inbox
@@ -44,6 +46,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 
 OUT = ROOT / "tests" / "fixtures" / "guest_inbox"
 VECTOR_NAME = "suite1_vector.json"
+SUITE2_NAME = "suite2_vector.json"
 PCM_SEED = "sharecut-guest-inbox-golden/pcm"
 COPIES: tuple[inbox.LocalCopy, ...] = ("present", "absent", "unknown")
 
@@ -250,7 +253,12 @@ def receipts_fixture() -> str:
 def constants_fixture() -> str:
     names = (
         "HEADER_LEN",
+        "HEADER_LEN_2",
+        "HEADER_CORE_LEN",
         "WRAP_LEN",
+        "WRAP_LEN_2",
+        "XWING_PK_LEN",
+        "XWING_ENC_LEN",
         "TAG_LEN",
         "SALT_LEN",
         "WAV_HEADER_LEN",
@@ -265,9 +273,11 @@ def constants_fixture() -> str:
         "MAX_INPUT_DEVICE",
         "FRAGMENT_LEN",
         "FRAGMENT_VERSION",
+        "FRAGMENT_VERSION_2",
         "FORMAT_VERSION",
         "MANIFEST_VERSION",
         "SUITE_1",
+        "SUITE_2",
         "ROOM_TONE_TAKE_INDEX",
         "ROOM_TONE_MAX_PCM_BYTES",
     )
@@ -322,7 +332,8 @@ def _fragment_rejects() -> list[dict[str, str]]:
         "non ascii": "é" + good[1:],
         "standard alphabet": "+" + good[1:],
         "non canonical last character": good[:-1] + ("B" if good[-1] != "B" else "C"),
-        "unknown version": "Ag" + good[2:],
+        "unknown version": "Aw" + good[2:],
+        "version zero": "AA" + good[2:],
     }
     return [
         {"name": name, "text": text, "code": _code_of(partial(wire.parse_fragment, text))}
@@ -341,7 +352,8 @@ def _header_rejects() -> list[dict[str, str]]:
         "long": good + b"\x00",
         "magic": patch(0, b"SCIC"),
         "version": patch(4, b"\x02"),
-        "suite": patch(5, b"\x02"),
+        "suite": patch(5, b"\x03"),
+        "suite 2 at the suite 1 length": patch(5, b"\x02"),
         "reserved": patch(6, b"\x00\x01"),
         "wav too short": patch(60, struct.pack(">Q", 44)),
         "wav too long": patch(60, struct.pack(">Q", wire.MAX_WAV_BYTES + 1)),
@@ -408,8 +420,11 @@ def wire_rejects_fixture() -> str:
 
 def build_fixtures() -> dict[str, str]:
     committed = json.loads((OUT / VECTOR_NAME).read_text())
+    suite2_path = OUT / SUITE2_NAME
+    suite2 = json.loads(suite2_path.read_text()) if suite2_path.exists() else None
     return {
         VECTOR_NAME: vector_fixture(committed),
+        SUITE2_NAME: suite2_vector_fixture(suite2),
         "broker_traces.json": traces_fixture(),
         "constants.json": constants_fixture(),
         "receipts.json": receipts_fixture(),
