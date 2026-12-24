@@ -475,10 +475,10 @@ flowchart TD
    recording on this device and asks the guest to keep the page open so it can reach the host. Once the host holds
    the file the dock reads "Saved to project. You can close this page." with
    **Done**, which leaves the room. In a room with video, that waits for the
-   video too: while it sends or waits the pill reads "Saving · N% · keep this
-   page open", and while it is held, stopped or not yet checked it reads
-   "Recording ended." Leave stays available when only video is left. While video
-   is sending or exists only on the page it asks first, "Some of your video is
+   video too: while it sends or waits the pill reads "Saving · N%" and the dock
+   "Saving · N% · keep this page open", and while it is held, stopped or not yet checked it reads
+   "Recording ended." Leave stays available when only video is left. After the
+   take, while video is sending or waiting or exists only on the page, it asks first, "Some of your video is
    still on this device. The host doesn’t have it yet." or "Some of your video is
    only on this page. It will be lost if you leave.", with **Finish sending** and
    **Leave anyway**; **Done** after a short take asks the same, and the browser
