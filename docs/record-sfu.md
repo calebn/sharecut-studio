@@ -97,10 +97,12 @@ either way: 9 videos in, about 3.5 Mbps at 360p.
 
 ## Privacy
 
-Today live audio and video are encrypted between browsers, and the TURN relay
-cannot decrypt them (recording-session.md, "cannot decrypt"). An SFU ends the
-browser-to-browser encryption at the server: the media is encrypted on each
-hop, but the server operator could see and hear the live monitor.
+Browser to browser, live audio and video are encrypted between browsers, and
+the TURN relay cannot decrypt them (recording-session.md, "cannot decrypt").
+An SFU on its own ends that encryption at the server: the media is encrypted
+on each hop, but without end-to-end encryption the server operator could see
+and hear the live monitor. That is why each frame is now encrypted in the
+browser as well.
 
 - **End-to-end encryption through the SFU ships with the SFU, before it is on
   for anyone.** Each frame is encrypted in the browser (SFrame) before it
@@ -295,15 +297,24 @@ hop, but the server operator could see and hear the live monitor.
   RTP, so its sections keep what the server agreed. An engine that refuses
   an edited description sets its own, and the header goes out as before;
   nothing yet reports that.
-- **Built so far (slice 6, part 10):** on. `LIVE_E2EE_ON` is true, so every
+- **Built so far (slice 6, part 10):** on. A bad hello (a link copied in
+  another browser, or before a reload whose keys weren't kept) is that
+  person's alone (`onBadHello`), never a failure of the host's room. A room
+  minted outside Studio's browser (an agent or the CLI) on a media server
+  carries no keys in its links, so the mint result says to send the links
+  from Studio's Invite sheet (`live_keys_note`). `LIVE_E2EE_ON` is true, so every
   media server room is end-to-end encrypted; rooms without a media server are
   browser to browser as before. The join sheet's Details now says the live
   audio and video go through Cloudflare encrypted end to end, so Cloudflare
   can't see or hear them.
   Still to check with a real Cloudflare app, before anyone relies on it: the
-  10-person room test, and in Safari that the microphone sends no audio level
-  header after a pull (an engine may take its extensions from the server's
-  offer rather than from the edited answer).
+  10-person room test (encrypted VP8 simulcast forwarded and its layers
+  switched); in Safari, that the microphone sends no audio level header after
+  a pull (an engine may take its extensions from the server's offer rather
+  than from the edited answer); and that the desktop app's webview on each
+  platform can encrypt (if not, its host can't hear a media server room).
+  Still to come: a mark on the host's tile for a guest whose link has no keys
+  for this room (`onBadHello`), so the host knows to send it again.
 
 ## Hosting
 

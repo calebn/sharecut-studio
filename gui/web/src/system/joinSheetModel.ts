@@ -272,8 +272,8 @@ export function consentLine(host: string, videoCapable = false): string {
 export function mediaServerLine(host: string, videoCapable = false): string {
   const server = `Cloudflare, the media server ${possessive(hostName(host))} room uses`;
   const live = videoCapable
-    ? `the room's live audio and video go through ${server}, encrypted end to end, so Cloudflare can't see or hear them`
-    : `the room's live audio goes through ${server}, encrypted end to end, so Cloudflare can't hear it`;
+    ? `the room's live audio and video go through ${server}. They're encrypted end to end, so Cloudflare can't see or hear them`
+    : `the room's live audio goes through ${server}. It's encrypted end to end, so Cloudflare can't hear it`;
   return `While you're in the room, ${live}. Your full-quality recording never goes through the media server.`;
 }
 

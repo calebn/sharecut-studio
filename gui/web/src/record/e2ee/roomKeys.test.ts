@@ -98,6 +98,7 @@ async function room(wrap?: typeof wrapRoomKey) {
   const authKey = await linkAuthKey(linkSecret);
   const fingerprint = await hostFingerprint(identity.publicKey);
   const errors: unknown[] = [];
+  const badHellos: string[] = [];
   const hostSide = sink();
   const guests = new Map<string, RoomKeyGuest>();
   const hellos = new Map<string, KeyHello>();
@@ -112,6 +113,7 @@ async function room(wrap?: typeof wrapRoomKey) {
       void guests.get(id)?.onKey(JSON.parse(JSON.stringify(msg)));
     },
     onError: (e) => errors.push(e),
+    onBadHello: (id) => badHellos.push(id),
     schedule: time.schedule,
     now: time.now,
     wrap,
@@ -142,6 +144,7 @@ async function room(wrap?: typeof wrapRoomKey) {
     join,
     time,
     errors,
+    badHellos,
     guests,
     hellos,
     seals,
@@ -162,11 +165,13 @@ describe("room keys through the host (#6557)", () => {
   });
 
   it("someone without the link secret is never sealed a key", async () => {
-    const { host, join, errors } = await room();
+    const { host, join, errors, badHellos } = await room();
     await host.start();
     const stranger = await join("p_eve", await linkAuthKey(newLinkSecret()));
     expect(stranger.log).toEqual([]);
-    expect(errors).toHaveLength(1);
+    // Theirs alone: told apart, never a failure of the host's room.
+    expect(badHellos).toEqual(["p_eve"]);
+    expect(errors).toEqual([]);
   });
 
   it("a hello before the first key is sealed once the key is made", async () => {
@@ -282,7 +287,8 @@ describe("room keys through the host (#6557)", () => {
   });
 
   it("a proven key that isn't a real point is refused, and rotations go on", async () => {
-    const { host, hostSide, join, time, errors, authKey } = await room();
+    const { host, hostSide, join, time, errors, badHellos, authKey } =
+      await room();
     await host.start();
     await join("p_bea");
     const bad = "AAAA";
@@ -292,7 +298,8 @@ describe("room keys through the host (#6557)", () => {
       authKey,
     );
     await host.onHello("p_eve", { type: "E2eeHello", public_key: bad, proof });
-    expect(errors).toHaveLength(1);
+    expect(badHellos).toEqual(["p_eve"]);
+    expect(errors).toEqual([]);
     host.onLeave("p_bea");
     await time.advance(MIN_ROTATE_MS + SWITCH_DELAY_MS);
     expect(hostSide.log).toContain("send 2");

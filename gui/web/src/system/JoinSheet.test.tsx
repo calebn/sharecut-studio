@@ -204,7 +204,7 @@ describe("JoinSheet guest", () => {
     await userEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(
       screen.getByText(
-        /the room's live audio goes through Cloudflare, the media server .* room uses, encrypted end to end, so Cloudflare can't hear it\. Your full-quality recording never goes through the media server\./,
+        /the room's live audio goes through Cloudflare, the media server .* room uses\. It's encrypted end to end, so Cloudflare can't hear it\. Your full-quality recording never goes through the media server\./,
       ),
     ).toBeInTheDocument();
     rerender(<Harness {...READY} />);

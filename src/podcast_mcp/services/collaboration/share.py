@@ -822,6 +822,7 @@ class ShareService:
         already decided and something is landable or saving, or when the land leaves a finished recording unsaved. A land that already
         ran stays saved.
         """
+        from podcast_mcp.services.collaboration.record_share import live_keys_note
         from podcast_mcp.services.record import (
             RecordLandingError,
             RecordLandingService,
@@ -893,6 +894,8 @@ class ShareService:
                 room["left_behind_message"] = note
             if left.takes:
                 room["warning"] = describe_unsaved_takes(left)
+            if note := live_keys_note():
+                room["live_keys_note"] = note
             stale, unverified = revoke_prior_record_rooms(
                 session_id,
                 self._live_other_record_rooms,

@@ -198,6 +198,7 @@ class RecordRoomCreated(TypedDict):
     left_behind: NotRequired[int]
     left_behind_message: NotRequired[str]
     warning: NotRequired[str]
+    live_keys_note: NotRequired[str]
 
 
 class RevokedRoom(TypedDict):
