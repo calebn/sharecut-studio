@@ -99,6 +99,10 @@ OPENAPI = create_app().openapi()
 
 MCP_RENDERS = frozenset(
     {
+        "export_social_clips_tool",
+        "segment_save_tool",
+        "speaker_enroll_tool",
+        "speaker_split_tool",
         "bounce_audio_tool",
         "export_audio_tool",
         "hear_session_suggestion_tool",
@@ -117,6 +121,18 @@ MCP_MAY_RENDER = frozenset({"pipeline_run"})
 MCP_NOT_RUN = frozenset({"open_gui_tool", "model_download"})
 CLI_RENDERS = frozenset(
     {
+        "clips export",
+        "edit debleed",
+        "edit set-debleed",
+        "episode export-aaf",
+        "episode export-audition",
+        "episode export-reaper",
+        "segment save",
+        "speaker attribute",
+        "speaker enroll",
+        "speaker gate-track",
+        "speaker split",
+        "track room-tone extract",
         "pipeline bounce",
         "pipeline export-audio",
         "play ab",
@@ -146,6 +162,8 @@ ROUTE_MAY_RENDER = frozenset(
 
 POST_RENDERS = frozenset(
     {
+        "/api/export/daw",
+        "/api/segments",
         "/api/boundary/audition",
         "/api/export/bounce",
         "/api/export/deliverables",

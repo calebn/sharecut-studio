@@ -29,6 +29,7 @@ from podcast_mcp.segments.model import (
 )
 from podcast_mcp.segments.store import AddResult, SegmentStore, sha256_file
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media import restore_freed
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -268,6 +269,7 @@ def save_segment(
     role: TrackRole | None = None,
 ) -> AddResult:
     """Capture a segment from the project and add it to ``store``."""
+    restore_freed(workspace)
     with tempfile.TemporaryDirectory(prefix="segment-capture-") as scratch:
         capture_segment(
             workspace,

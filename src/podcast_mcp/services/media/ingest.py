@@ -61,6 +61,7 @@ from podcast_mcp.services.media.ingest_results import (
     VerifySegment,
 )
 from podcast_mcp.services.media.ingest_sources import consolidated_sources, earlier_outputs
+from podcast_mcp.services.media.restore_on_demand import restore_freed
 from podcast_mcp.services.media.waveform import schedule_track_waveforms
 from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
 from podcast_mcp.util.binaries import resolve_ffmpeg_pair
@@ -261,6 +262,7 @@ class IngestService:
             raise CodedValueError(
                 "align_mode must be auto, audio, or transcript", code="ingest_align_mode_invalid"
             )
+        restore_freed(self.ws)
         raw_dir = Path(self.ws.project.workspace_dir) / "raw"
         return consolidate_speakers(
             manifest,

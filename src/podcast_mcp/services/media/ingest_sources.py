@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from podcast_mcp.ingest.consolidate import ConsolidateResult
+from podcast_mcp.ingest.consolidate import ConsolidateResult, output_stem
 from podcast_mcp.models.storage_carry import with_remote_copy
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.util.workspace_paths import resolve_within
@@ -46,7 +46,11 @@ def consolidated_sources(
     track_id: Callable[[str], str],
     kept: Sequence[SourceRecording],
 ) -> list[SourceRecording]:
-    """One row per extracted file, under an id that no ``kept`` row holds."""
+    """One row per extracted file, under an id that no ``kept`` row holds.
+
+    The id carries the number of a numbered file name, so a run after an undo does not give a
+    new file the id an earlier step holds for another one.
+    """
     taken = {source.id for source in kept}
     made: list[SourceRecording] = []
     for alignment in result.alignments:
@@ -57,9 +61,10 @@ def consolidated_sources(
                 rel = rel.replace("\\", "/")
             except ValueError:
                 rel = src_path.name
+            number = Path(rel).stem.removeprefix(output_stem(alignment.name, i))
             made.append(
                 SourceRecording(
-                    id=_unused_id(f"{track_id(alignment.name)}_src{i}", taken),
+                    id=_unused_id(f"{track_id(alignment.name)}_src{i}{number}", taken),
                     path=rel,
                     speaker=alignment.name,
                     label=src_path.name,
