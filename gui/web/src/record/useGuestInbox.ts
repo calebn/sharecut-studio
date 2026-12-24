@@ -113,6 +113,34 @@ export function useGuestInbox({
   });
   const retry = useRef<() => void>(() => {});
 
+  /* A load that failed is tried again once the host has answered. */
+  const hostAnswers =
+    phase === "sending" ||
+    phase === "verifying" ||
+    phase === "saved" ||
+    phase === "different-browser";
+
+  /* Every tab says when it may be reaching the host, link or no link. */
+  const [holdTry, setHoldTry] = useState(0);
+  const holdFailed = useRef(false);
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    let release: (() => void) | null = null;
+    void import("./inbox/pageHold")
+      .then(({ publishPageHold }) => {
+        if (cancelled) return;
+        release = publishPageHold(sessionId, participantId, reachable.signal);
+      })
+      .catch(() => {
+        holdFailed.current = true;
+      });
+    return () => {
+      cancelled = true;
+      release?.();
+    };
+  }, [enabled, sessionId, participantId, reachable, holdTry]);
+
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
@@ -179,14 +207,12 @@ export function useGuestInbox({
     };
   }, [enabled, sessionId, participantId, reachable, files]);
 
-  /* A load that failed is tried again once the host has answered. */
-  const hostAnswers =
-    phase === "sending" ||
-    phase === "verifying" ||
-    phase === "saved" ||
-    phase === "different-browser";
   useEffect(() => {
-    if (hostAnswers) retry.current();
+    if (!hostAnswers) return;
+    retry.current();
+    if (!holdFailed.current) return;
+    holdFailed.current = false;
+    setHoldTry((tried) => tried + 1);
   }, [hostAnswers]);
 
   const subscribe = useCallback(

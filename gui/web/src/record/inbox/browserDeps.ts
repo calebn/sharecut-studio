@@ -10,6 +10,7 @@ import type { InboxBroker } from "./broker";
 import { createDigestClient } from "./digestClient";
 import { createGuestInbox, type GuestInbox, inboxSupported } from "./inbox";
 import { browserChannel, browserLocks } from "./ports";
+import { inboxChannelName } from "./presence";
 import {
   browserSignals,
   type Signal,
@@ -51,7 +52,7 @@ export async function openBrowserInbox(
     jitter: Math.random,
     locks: browserLocks(),
     channel: browserChannel(
-      `sharecut-guest-inbox:${args.sessionId}:${args.participantId}`,
+      inboxChannelName(args.sessionId, args.participantId),
     ),
     sessionId: args.sessionId,
     participantId: args.participantId,

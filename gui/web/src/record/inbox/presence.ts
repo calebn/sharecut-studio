@@ -13,7 +13,20 @@ export type PageFact = (typeof FACTS)[number];
 /** True when the fact holds in any tab of this guest. */
 export type PageFacts = Record<PageFact, boolean>;
 
-export function createPresence(deps: InboxDeps, changed: () => void) {
+type PresenceDeps = Pick<
+  InboxDeps,
+  "locks" | "channel" | "sessionId" | "participantId" | "random" | PageFact
+>;
+
+/** The channel the tabs of one guest tell each other on. */
+export function inboxChannelName(
+  sessionId: string,
+  participantId: string,
+): string {
+  return `sharecut-guest-inbox:${sessionId}:${participantId}`;
+}
+
+export function createPresence(deps: PresenceDeps, changed: () => void) {
   const { locks } = deps;
   const prefix = `sharecut-guest-inbox-page:${deps.sessionId}:${deps.participantId}:`;
   const tab = toHex(deps.random(8));

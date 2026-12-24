@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   afterAll,
@@ -60,6 +60,7 @@ beforeAll(() => {
 afterAll(() => restore());
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const made of rigs.splice(0)) made.stopAll();
   window.history.replaceState(null, "", window.location.pathname);
 });
@@ -114,6 +115,28 @@ function mount(
       inboxBroker={r.broker}
       openInbox={page.openInbox ?? openOnRig(r, overrides)}
     />,
+  );
+}
+
+/** The page's own lock manager, over the locks the rig's clients share. */
+function stubLocks(locks: FakeLocks): void {
+  vi.spyOn(window, "navigator", "get").mockReturnValue(
+    Object.create(window.navigator, {
+      locks: {
+        value: {
+          request: (
+            name: string,
+            options: { signal: AbortSignal },
+            run: () => Promise<void>,
+          ) => locks.request(name, options, run),
+          query: async () => ({
+            held: (await locks.held()).map((held) => ({ name: held })),
+          }),
+        },
+      },
+      onLine: { value: true },
+      userAgent: { value: "test" },
+    }),
   );
 }
 
@@ -338,4 +361,42 @@ describe("RecordRecoveryView with the guest inbox", () => {
       expect(body()).not.toMatch(/sent everything it holds/);
     },
   );
+
+  it("holds another tab's inbox while a tab without the link sends direct", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    const locks = new FakeLocks();
+    stubLocks(locks);
+    const linked = mount(r, tabs(r, locks));
+    await screen.findByRole("button", SEND);
+
+    const real = switchable();
+    real.online = true;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let directPuts = 0;
+    mount(r, tabs(r, locks), {
+      hash: "",
+      openInbox: vi.fn(),
+      transport: {
+        status: real.status,
+        put: async (args) => {
+          directPuts += 1;
+          await gate;
+          return real.put(args);
+        },
+      },
+    });
+    await waitFor(() => expect(directPuts).toBe(1));
+    await waitFor(async () =>
+      expect((await locks.held()).join()).toContain(":hostReachable:"),
+    );
+
+    await userEvent.click(within(linked.container).getByRole("button", SEND));
+    await run(r, HOUR);
+    expect(r.broker.log.filter((call) => call.method === "put")).toEqual([]);
+    release();
+  });
 });
