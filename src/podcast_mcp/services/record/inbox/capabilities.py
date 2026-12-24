@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -55,7 +56,7 @@ class CapabilityRow:
     recovery_key_id: KeyId
 
 
-def _fields(row: CapabilityRow) -> dict[str, Any]:
+def _fields(row: CapabilityRow) -> Mapping[str, Any]:
     fields: dict[str, Any] = {
         "version": _VERSION,
         "capability_id": row.capability_id.hex(),

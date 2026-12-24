@@ -379,6 +379,7 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 - Broker: every presigned PUT is create-only. After an envelope closes, the broker deletes its objects and deletes again once the last issued URL has expired (900 seconds).
 - Broker: store `saved_commit` with a closed envelope; without it a later Saved proof is ignored.
 - Broker: only the host's authenticated channel may send host events. The broker writes `h.bin` itself from the intent body.
+- Studio pickup, also against a real broker: prove that a second fetch really happened and compare it with the digest the broker stored (`download.py`).
 - Studio, before any link is handed out: write its capability file first.
 - Studio, before launch: a host override for `recovered` and `landed_different`. No verdict accepts them, so that audio can only expire.
 - Guest client wiring: Withdraw, which the direct route must honor first.

@@ -34,7 +34,7 @@ def checksum(fields: Mapping[str, Any]) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
 
 
-def read_private_json(path: Path, prefix: str) -> dict[str, Any] | None:
+def read_private_json(path: Path, prefix: str) -> Mapping[str, Any] | None:
     """The object in *path*, or None when there is no file.
 
     Raises ``HostSetupError`` with ``{prefix}_not_private``, ``_unreadable`` or ``_damaged``.
