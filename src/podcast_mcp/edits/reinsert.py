@@ -17,7 +17,7 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.comment_anchors import comment_back_home, sync_comment_anchors
 from podcast_mcp.edits.comment_remap import chapter_fates_for_cut, shift_review_anchors_for_insert
 from podcast_mcp.edits.envelope_ripple import cut_levels, restore_levels
-from podcast_mcp.edits.interval_remap import remap_interval_for_cut
+from podcast_mcp.edits.interval_remap import remap_interval_for_cut, span_back_home
 from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_track_ids
 from podcast_mcp.edits.seam_lanes import SRC_EPS, SeamLanes, SourceSide
 from podcast_mcp.edits.timeline_follow import follow_restore
@@ -551,19 +551,21 @@ def _restore_anchors(
     )
     sessions_back_home(project, moved_sessions, at)
     for anchor, i in cut_whole:
-        end = None if anchor.end is None else at + anchor.end
-        review.comments[i] = comment_back_home(project, review.comments[i], at + anchor.start, end)
+        start, end = span_back_home(at, anchor.start, anchor.end)
+        review.comments[i] = comment_back_home(project, review.comments[i], start, end)
     for anchor, i, start_here, end_here in moved_comments:
+        start, end = span_back_home(at, anchor.start, anchor.end)
         update: dict[str, object] = {}
         if review.comments[i].source_anchors:  # read again below, from the times back home
             update["timeline_spans"] = []
         if start_here:
-            update["timeline_start"] = at + anchor.start
+            update["timeline_start"] = start
         if end_here:
-            update["timeline_end"] = None if anchor.end is None else at + anchor.end
+            update["timeline_end"] = end
         review.comments[i] = review.comments[i].model_copy(update=update)
     for anchor, i in moved_chapters:
-        editorial.chapters[i] = editorial.chapters[i].model_copy(update={"time": at + anchor.start})
+        start, _ = span_back_home(at, anchor.start, None)
+        editorial.chapters[i] = editorial.chapters[i].model_copy(update={"time": start})
     _reposition_moved_chapters(editorial.chapters, [i for _, i in moved_chapters], before_times)
     for anchor in sorted(
         (a for a in inverse.anchors if a.post_start is None), key=lambda a: a.index
@@ -580,17 +582,9 @@ def _restore_anchors(
                 )
         elif anchor.comment is not None and anchor.comment.id not in comment_index:
             comment = anchor.comment
-            review.comments.insert(
-                min(anchor.index, len(review.comments)),
-                comment.model_copy(
-                    update={
-                        "timeline_start": at + comment.timeline_start,
-                        "timeline_end": None
-                        if comment.timeline_end is None
-                        else at + comment.timeline_end,
-                    }
-                ),
-            )
+            start, end = span_back_home(at, comment.timeline_start, comment.timeline_end)
+            home = comment.model_copy(update={"timeline_start": start, "timeline_end": end})
+            review.comments.insert(min(anchor.index, len(review.comments)), home)
     sync_comment_anchors(project)
 
 
