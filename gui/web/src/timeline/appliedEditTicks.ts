@@ -8,6 +8,7 @@ import {
   isMuteRecord,
   sourcePairFor,
 } from "../utils/appliedRecords";
+import { clipTimelineEnd } from "../utils/clipTiming";
 import { sourceSecInClipToTimeline } from "../utils/timebase";
 
 export { appliedEditTitle, sourcePairFor };
@@ -104,8 +105,7 @@ export function recordAnchors(
       ) {
         for (const clip of target.clips) {
           if (clip.track_id !== trackId) continue;
-          const clipEnd =
-            clip.timeline_start + clip.source_end - clip.source_start;
+          const clipEnd = clipTimelineEnd(clip);
           for (const interval of target.intervals) {
             const start = Math.max(interval.start, clip.timeline_start);
             const end = Math.min(interval.end, clipEnd);

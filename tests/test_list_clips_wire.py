@@ -204,6 +204,7 @@ H2_STEPS = {
         "method": "bleed_lag",
         "micro_fade_ms": 10,
     },
+    "range_seal": "aba16f3ed3e09e2e",
 }
 H3 = {
     "id": "h3",

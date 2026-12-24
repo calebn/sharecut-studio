@@ -118,33 +118,55 @@ export function makeRangeTarget(
           (r) => c.timeline_start < r.end && c.timeline_end > r.start,
         ),
     )
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .map((c) => ({
-      id: c.id,
-      track_id: c.track_id,
-      source_id: c.source_id,
-      source_start: c.source_start,
-      source_end: c.source_end,
-      timeline_start: c.timeline_start,
-      fade_in_ms: c.fade_in_ms,
-      fade_out_ms: c.fade_out_ms,
-      ...clipFadeCurves(c),
-      ...(c.gain_db ? { gain_db: c.gain_db } : {}),
-      join_in_mode: c.join_in_mode,
-      mute_regions: c.mute_regions ?? [],
-    }));
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+  const sent = clips.map((c) => ({
+    id: c.id,
+    track_id: c.track_id,
+    source_id: c.source_id,
+    source_start: c.source_start,
+    source_end: c.source_end,
+    timeline_start: c.timeline_start,
+    fade_in_ms: c.fade_in_ms,
+    fade_out_ms: c.fade_out_ms,
+    ...clipFadeCurves(c),
+    ...(c.gain_db ? { gain_db: c.gain_db } : {}),
+    join_in_mode: c.join_in_mode,
+    mute_regions: c.mute_regions ?? [],
+  }));
   return {
     kind: "exact_range",
     intervals,
     track_ids: tracks,
-    clips,
+    clips: sent,
     media_seals: Object.fromEntries(
-      tracks.map((id) => [
-        id,
-        project.tracks.find((t) => t.id === id)?.range_media_seal ?? "",
-      ]),
+      tracks.map((id) => {
+        const media =
+          project.tracks.find((t) => t.id === id)?.range_media_seal ?? "";
+        const seals = clips.flatMap((c) =>
+          c.track_id === id && c.range_seal ? [c.range_seal] : [],
+        );
+        // `selected_ranges` in edits/range_target.py reads it back.
+        return [id, seals.length ? `${media}+${seals.join(".")}` : media];
+      }),
     ),
   };
+}
+
+/** A target the server saved holds its clips whole, so its seals are of the media alone. */
+function sameSeals(
+  left: ExactRangeTarget["media_seals"],
+  right: ExactRangeTarget["media_seals"],
+): boolean {
+  const ids = Object.keys(left);
+  return (
+    ids.length === Object.keys(right).length &&
+    ids.every((id) => {
+      const a = left[id]?.split("+");
+      const b = right[id]?.split("+");
+      if (!a || !b || a[0] !== b[0]) return false;
+      return a.length !== b.length || a[1] === b[1];
+    })
+  );
 }
 
 export function rangeIsCurrent(
@@ -179,11 +201,9 @@ export function rangeTargetsEqual(
       clip.join_in_mode,
       clip.mute_regions.map(({ start_s, end_s }) => [start_s, end_s]),
     ]),
-    Object.keys(range.media_seals)
-      .sort()
-      .map((id) => [id, range.media_seals[id]]),
   ];
   return (
+    sameSeals(left.media_seals, right.media_seals) &&
     JSON.stringify(sealedFields(left)) === JSON.stringify(sealedFields(right))
   );
 }

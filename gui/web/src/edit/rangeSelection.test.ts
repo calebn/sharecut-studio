@@ -289,6 +289,51 @@ describe("exact transcript range resolution", () => {
   });
 });
 
+describe("the clips of a selected range", () => {
+  // `_SELECTED` in tests/test_studio_range_target.py: the server fills in every other field.
+  it("carry the fields the server compares and seal the others", () => {
+    const clip = placement("a", 0, 8, 0);
+    clip.gain_db = -3;
+    clip.fade_in_curve = "s";
+    clip.fade_out_curve = "s";
+    clip.auto_reduction = false;
+    clip.timing = {
+      steps: [],
+      method: "bleed_lag",
+      drift_ppm: 80,
+      micro_fade_ms: 10,
+    };
+    clip.range_seal = "b1";
+    const plain = placement("c", 8, 9, 8);
+    const other = { ...placement("B", 9, 10, 9), range_seal: "b2" };
+    const p = project([clip, plain, other]);
+    const target = makeRangeTarget(p, [{ start: 1, end: 9.5 }], ["speaker"])!;
+    expect(target.clips.map(({ id }) => id)).toEqual(["B", "a", "c"]);
+    expect(target.media_seals).toEqual({ speaker: "s+b2.b1" });
+    expect(rangeIsCurrent(p, target)).toBe(true);
+    // As the server saves it.
+    const saved = { ...target, media_seals: { speaker: "s" } };
+    expect(rangeIsCurrent(p, saved)).toBe(true);
+    clip.range_seal = "b3";
+    expect(rangeIsCurrent(p, target)).toBe(false);
+    expect(Object.keys(target.clips[1]!).sort()).toEqual([
+      "fade_in_curve",
+      "fade_in_ms",
+      "fade_out_curve",
+      "fade_out_ms",
+      "gain_db",
+      "id",
+      "join_in_mode",
+      "mute_regions",
+      "source_end",
+      "source_id",
+      "source_start",
+      "timeline_start",
+      "track_id",
+    ]);
+  });
+});
+
 describe("exact range wire seals", () => {
   function fixture() {
     const first = placement("a", 0, 8, 10);

@@ -9,6 +9,7 @@ import {
   isRestorableMuteRecord,
   sourcePairFor,
 } from "../utils/appliedRecords";
+import { clipVirtualPieces, pieceTimelineEnd } from "../utils/clipTiming";
 import { formatRulerTime } from "../utils/time";
 import { sourceSecInClipToTimeline } from "../utils/timebase";
 import { GUEST_HISTORY_ONLY, UNDO_IN_HISTORY } from "./seam";
@@ -64,18 +65,20 @@ function sourceSpansForMute(
     [];
   for (const clip of target.clips) {
     if (clip.track_id !== trackId) continue;
-    const clipEnd = clip.timeline_start + clip.source_end - clip.source_start;
+    const pieces = clipVirtualPieces(clip);
     for (const interval of target.intervals) {
-      const ovStart = Math.max(interval.start, clip.timeline_start);
-      const ovEnd = Math.min(interval.end, clipEnd);
-      if (ovEnd <= ovStart) continue;
-      const srcStart = clip.source_start + (ovStart - clip.timeline_start);
-      const srcEnd = clip.source_start + (ovEnd - clip.timeline_start);
-      spans.push({
-        start: srcStart,
-        end: srcEnd,
-        sourceId: clip.source_id ?? recordSourceId,
-      });
+      let start: number | null = null;
+      let end = 0;
+      for (const piece of pieces) {
+        const ovStart = Math.max(interval.start, piece.tlA);
+        const ovEnd = Math.min(interval.end, pieceTimelineEnd(piece));
+        if (ovEnd <= ovStart) continue;
+        start ??= piece.srcA + (ovStart - piece.tlA) / piece.scale;
+        end = piece.srcA + (ovEnd - piece.tlA) / piece.scale;
+      }
+      if (start !== null) {
+        spans.push({ start, end, sourceId: clip.source_id ?? recordSourceId });
+      }
     }
   }
   return spans;

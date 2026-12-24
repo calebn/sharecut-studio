@@ -98,6 +98,8 @@ export interface ClipRow {
     /** Recorder clock drift: one source second plays `1 + drift_ppm / 1e6` timeline seconds (#5589). Absent at zero. */
     drift_ppm?: number;
   };
+  /** Changes with the clip fields a selected range does not send (`edits/clip_range_seal.py`). */
+  range_seal?: string;
 }
 
 export type ExactRangeClip = Pick<
@@ -114,7 +116,11 @@ export type ExactRangeClip = Pick<
   | "fade_out_curve"
   | "gain_db"
   | "join_in_mode"
-> & { mute_regions: ClipMuteRegion[] };
+> & {
+  mute_regions: ClipMuteRegion[];
+  /** On a saved record only: a selection made here leaves it out and the server fills it in. */
+  timing?: ClipRow["timing"];
+};
 
 export interface ExactRangeTarget
   extends Omit<GeneratedExactRangeTarget, "kind" | "clips"> {
