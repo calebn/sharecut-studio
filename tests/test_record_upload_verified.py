@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -305,3 +306,21 @@ def test_a_file_with_no_digest_row_is_not_replaced(uploader, tmp_path: Path) -> 
 
     assert outcome == StoreConflict()
     assert dest.read_bytes() == b"something else"
+
+
+def test_publish_renames_the_staged_file_with_a_new_file_mode(tmp_path: Path) -> None:
+    staged = tmp_path / "staged.wav"
+    staged.write_bytes(b"audio")
+    staged.chmod(0o600)
+    inode = staged.stat().st_ino
+    plain = tmp_path / "plain"
+    plain.write_bytes(b"")
+    dest = tmp_path / "out" / "take.wav"
+    dest.parent.mkdir()
+
+    upload_verified._publish(staged, dest)
+
+    assert not staged.exists()
+    assert dest.stat().st_ino == inode
+    assert stat.S_IMODE(dest.stat().st_mode) == stat.S_IMODE(plain.stat().st_mode)
+    assert list(dest.parent.iterdir()) == [dest]

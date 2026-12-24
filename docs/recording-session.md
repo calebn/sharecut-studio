@@ -1785,7 +1785,7 @@ record command log; the snapshot attaches the room's sqlite rows, landed or
 not, so a saved take keeps its comments in the room's list for everyone who
 saw them (#5637; before, the list emptied on Saved to project and a guest read
 "No comments yet" as lost). A landed row stays in the room's list even if the
-host later edits or deletes its project comment; discarding the take removes it.
+host later edits or deletes its project comment; discarding a take removes its held take files (not room tone).
 Each row carries `landed`: clients wait only on rows with `landed` false (End
 room's "Wait for the live comments" hold) and announce only those. Rows come
 take by take in recording order; the list keeps every unlanded row and the

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-import shutil
+import os
+import stat
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import uuid4
 
 from typing_extensions import TypedDict
 
@@ -29,7 +32,7 @@ from podcast_mcp.services.record.upload import (
     parse_upload_kind,
 )
 from podcast_mcp.services.session_sync import store_access
-from podcast_mcp.util.atomic_file import atomic_write
+from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.sqlite_tx import immediate_transaction
 from podcast_mcp.util.workspace_admission import operation, project_ref
@@ -249,10 +252,23 @@ def discard_dead_holds(uploader: RecordUploadService, live: set[str]) -> None:
 
 
 def _publish(staged: Path, dest: Path) -> None:
-    """Move the 0600 staged file into place with the mode a direct upload's file gets."""
-    with staged.open("rb") as source:
-        atomic_write(dest, lambda out: shutil.copyfileobj(source, out), creation_mode=0o666)
-    staged.unlink()
+    """Rename the 0600 staged file into place with the mode a direct upload's file gets.
+
+    A rename, not a copy: it needs no second copy's free space and a kill leaves only *staged*.
+    """
+    publish_completed_file(staged, dest, prepare_temp=_give_new_file_mode_of(dest.parent))
+
+
+def _give_new_file_mode_of(folder: Path) -> Callable[[Path], None]:
+    def prepare(staged: Path) -> None:
+        probe = folder / f".mode-{uuid4().hex}"
+        os.close(os.open(probe, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666))
+        try:
+            staged.chmod(stat.S_IMODE(probe.stat().st_mode))
+        finally:
+            probe.unlink()
+
+    return prepare
 
 
 def store_verified_file(
