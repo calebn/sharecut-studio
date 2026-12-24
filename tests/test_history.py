@@ -3,11 +3,13 @@ from __future__ import annotations
 import json
 import shutil
 import threading
+import zlib
 from pathlib import Path
 
 import filelock
 import pytest
 
+from history_helpers import snapshot_document
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.models import (
     EditDecision,
@@ -943,7 +945,7 @@ def test_history_snapshot_cache_invalidates_on_disk_modify_corrupt_and_delete(mi
     assert cached_norm["meta"]["name"] == proj.name
 
     # Out-of-band modification of the snapshot file invalidates cache -> STATE_DIFFERS.
-    disk_data = json.loads(snap_path.read_text(encoding="utf-8"))
+    disk_data = snapshot_document(snap_path)
     disk_data["meta"]["name"] = "tampered-on-disk"
     write_json_atomic(snap_path, disk_data)
     assert match_history_to_project(proj, proj.history) is HistoryMatch.STATE_DIFFERS
@@ -1053,39 +1055,37 @@ def test_write_snapshot_bit_for_bit_parity_and_invalidation(tmp_path):
     for entry_id in ("cold00000001", "warm00000002"):
         snap = snapshot_from_project(project)
         rel = write_snapshot(project, snap, entry_id)
-        assert (tmp_path / rel).read_bytes() == b"".join(snapshot_json_chunks(snap))
-        assert (tmp_path / rel).read_bytes().startswith(b'{"version":"2.30",')
+        assert zlib.decompress((tmp_path / rel).read_bytes()) == b"".join(
+            snapshot_json_chunks(snap)
+        )
+        assert zlib.decompress((tmp_path / rel).read_bytes()).startswith(b'{"version":"2.31",')
 
     # Snapshot taken BEFORE mutating transcript still writes the pre-mutation state.
     snap_before = snapshot_from_project(project)
     project.transcripts[0].words[0].text = "after-word"
     project.transcripts[0].language = "de"
     rel_before = write_snapshot(project, snap_before, "before000003")
-    assert (tmp_path / rel_before).read_bytes() == b"".join(snapshot_json_chunks(snap_before))
+    assert zlib.decompress((tmp_path / rel_before).read_bytes()) == b"".join(
+        snapshot_json_chunks(snap_before)
+    )
     assert (
-        json.loads((tmp_path / rel_before).read_text(encoding="utf-8"))["transcripts"]["per_track"][
-            0
-        ]["language"]
-        == "en"
+        snapshot_document(tmp_path / rel_before)["transcripts"]["per_track"][0]["language"] == "en"
     )
 
     # Mutating a snapshot dict's scalar metadata is written as it stands.
     snap_mutated = snapshot_from_project(project)
     snap_mutated.transcripts["per_track"][0]["language"] = "ja"
     rel_mut = write_snapshot(project, snap_mutated, "mut000000004")
-    assert (tmp_path / rel_mut).read_bytes() == b"".join(snapshot_json_chunks(snap_mutated))
-    assert (
-        json.loads((tmp_path / rel_mut).read_text(encoding="utf-8"))["transcripts"]["per_track"][0][
-            "language"
-        ]
-        == "ja"
+    assert zlib.decompress((tmp_path / rel_mut).read_bytes()) == b"".join(
+        snapshot_json_chunks(snap_mutated)
     )
+    assert snapshot_document(tmp_path / rel_mut)["transcripts"]["per_track"][0]["language"] == "ja"
 
     # Non-normalized manual snapshot with Python types still falls back cleanly.
     ts = datetime(2026, 5, 1, 12, 0, tzinfo=UTC)
     manual = ProjectStateSnapshot(timeline={"ts": ts, "pair": (1, 2)})
     rel_manual = write_snapshot(project, manual, "manual000005")
-    assert json.loads((tmp_path / rel_manual).read_text(encoding="utf-8"))["timeline"] == {
+    assert snapshot_document(tmp_path / rel_manual)["timeline"] == {
         "ts": "2026-05-01T12:00:00Z",
         "pair": [1, 2],
     }

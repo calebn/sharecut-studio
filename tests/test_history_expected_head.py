@@ -59,12 +59,12 @@ def _pad_history_to_cap(project_path: Path) -> None:
         history = project.history
         index = history_index_path(project)
         current = history.entries[history.cursor]
-        body = (project.workspace_path() / current.snapshot_file).read_text(encoding="utf-8")
+        body = (project.workspace_path() / current.snapshot_file).read_bytes()
         pad = []
         for i in range(HISTORY_ENTRY_LIMIT - len(history.entries)):
             entry_id = f"{i:012x}"
             path = history_snapshot_path(index, entry_id)
-            path.write_text(body, encoding="utf-8")
+            path.write_bytes(body)
             rel = path.relative_to(project.workspace_path()).as_posix()
             pad.append(HistoryEntry(id=entry_id, label=f"pad {i}", snapshot_file=rel))
         project.history = ProjectHistory(

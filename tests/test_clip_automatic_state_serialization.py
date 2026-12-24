@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from history_helpers import snapshot_document
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, load_project, save_project
 from podcast_mcp.models.project_format import apply_editable_snapshot, snapshot_editable_state
 from podcast_mcp.models.timeline import ClipBleedRestore, SourceSpan
@@ -78,9 +79,7 @@ def test_workspace_undo_and_redo_preserve_absence_and_automatic_choices(tmp_path
     workspace.mutate("before automatic choice", "after automatic choice", change_choice)
     changed = json.loads(path.read_text())["timeline"]["clips"]
     initial = workspace.project.history.entries[0]
-    assert (
-        json.loads((tmp_path / initial.snapshot_file).read_text())["timeline"]["clips"] == original
-    )
+    assert snapshot_document(tmp_path / initial.snapshot_file)["timeline"]["clips"] == original
 
     workspace.undo(expected_head_id=workspace.project.history.head_id())
     assert json.loads(path.read_text())["timeline"]["clips"] == original

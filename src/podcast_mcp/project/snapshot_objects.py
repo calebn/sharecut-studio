@@ -5,12 +5,16 @@ reader here turns any snapshot file (stamped or from before 2.30) into a
 ``ProjectStateSnapshot`` holding the stored form and a reader for its blobs. Reading never
 writes. A blob a migration had to build stays in memory until the snapshot is published,
 blobs first, then the file that names them.
+
+From 2.31 a snapshot file is one zlib stream of compact JSON; older files are the plain JSON.
+This module is the only one that knows the encoding.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +24,6 @@ from podcast_mcp.models.history import ProjectStateSnapshot
 from podcast_mcp.models.project_format import (
     SUPPORTED_PROJECT_VERSION,
     migrate_snapshot,
-    write_json_chunks_atomic,
 )
 from podcast_mcp.project.object_store import (
     MAX_OBJECT_BYTES,
@@ -33,10 +36,18 @@ from podcast_mcp.project.transcript_objects import (
     StoredTranscripts,
     take_migrated_objects,
 )
-from podcast_mcp.util.atomic_file import read_bytes_shared
+from podcast_mcp.util.atomic_file import atomic_write, read_bytes_shared
 
 _JSON = TypeAdapter(dict[str, Any])
 _PLAIN = re.compile(rb"\s*\{")
+_COMPRESS_LEVEL = 6
+
+
+def encode_snapshot(data: bytes) -> bytes:
+    """The file bytes of a snapshot's JSON; ``ValueError`` when no reader would accept them."""
+    if len(data) > MAX_OBJECT_BYTES:
+        raise ValueError("history snapshot is too large to store")
+    return zlib.compress(data, _COMPRESS_LEVEL)
 
 
 def decode_snapshot(raw: bytes) -> bytes:
@@ -50,6 +61,11 @@ def decode_snapshot(raw: bytes) -> bytes:
         return inflate(raw, MAX_OBJECT_BYTES)
     except ValueError as exc:
         raise ValueError(f"history snapshot file {exc}") from exc
+
+
+def read_snapshot_document(path: Path) -> Any:
+    """The JSON the snapshot file at ``path`` holds, as stored. ``OSError`` / ``ValueError``."""
+    return json.loads(decode_snapshot(read_bytes_shared(path)))
 
 
 def attach_workspace_objects(
@@ -78,7 +94,7 @@ def snapshot_from_document(
 
 def read_snapshot_file(path: Path, workspace: Path, name: str) -> ProjectStateSnapshot:
     """The snapshot file at ``path``. ``OSError`` / ``ValueError`` as ``read_history_snapshot``."""
-    data = json.loads(decode_snapshot(read_bytes_shared(path)))
+    data = read_snapshot_document(path)
     if not isinstance(data, dict):
         raise ValueError(f"History snapshot {name} is not v2 format (missing timeline section).")
     return snapshot_from_document(data, workspace, name)
@@ -101,10 +117,11 @@ def snapshot_json_chunks(snap: ProjectStateSnapshot) -> tuple[bytes, ...]:
 
 def publish_snapshot(workspace: Path, path: Path, snap: ProjectStateSnapshot) -> None:
     """Write the blobs ``snap`` holds in memory, then the snapshot file that names them."""
+    encoded = encode_snapshot(b"".join(snapshot_json_chunks(snap)))
     pending = snap.pending_blobs()
     if pending:
         ObjectStore(workspace).put_all(pending)
-    write_json_chunks_atomic(path, snapshot_json_chunks(snap), creation_mode=0o666)
+    atomic_write(path, lambda handle: handle.write(encoded), creation_mode=0o666)
 
 
 def migrate_snapshot_file(path: Path, workspace: Path) -> None:
@@ -112,7 +129,7 @@ def migrate_snapshot_file(path: Path, workspace: Path) -> None:
 
     A JSON file that is not a snapshot is left as copied.
     """
-    data = json.loads(decode_snapshot(read_bytes_shared(path)))
+    data = read_snapshot_document(path)
     if (
         not isinstance(data, dict)
         or "timeline" not in data

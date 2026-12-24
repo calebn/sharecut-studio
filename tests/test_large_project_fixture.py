@@ -11,6 +11,7 @@ from types import ModuleType
 import jsonschema
 import pytest
 
+from history_helpers import snapshot_document
 from podcast_mcp.models import load_project
 from podcast_mcp.project.store import (
     _GENERATED_SNAPSHOT_ID,
@@ -267,7 +268,7 @@ def test_large_project_fixture_seeds_shared_snapshot_history(tmp_path):
     assert (project_path.parent / "history" / "index.json").is_file()
     assert project.timeline.clips[0].fade_in_ms == 0
     cursor_file = project_path.parent / history.entries[history.cursor].snapshot_file
-    assert json.loads(cursor_file.read_text(encoding="utf-8")) == json.loads(
+    assert snapshot_document(cursor_file) == json.loads(
         snapshot_from_project(project).model_dump_json(by_alias=True)
     )
     assert len(_group_history_entries(history.entries)) == 3

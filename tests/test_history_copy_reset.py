@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from history_helpers import snapshot_document
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord, load_project
 from podcast_mcp.project.io import copy_relocated_workspace
@@ -170,7 +171,7 @@ def _say(project: Path, word: str) -> None:
 def _drop_words(project: Path, index: int) -> None:
     """Delete the word blobs that only the step at ``index`` names."""
     entries = load_project(project).history.entries
-    step = json.loads((project.parent / entries[index].snapshot_file).read_text())
+    step = snapshot_document(project.parent / entries[index].snapshot_file)
     current = json.loads(project.read_text())
     for sha256 in referenced_objects(step) - referenced_objects(current):
         (project.parent / "objects" / sha256).unlink()

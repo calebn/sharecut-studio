@@ -10,6 +10,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 
+from history_helpers import snapshot_document
 from podcast_mcp.models import EpisodeProject, TranscriptWord, load_project, save_project
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.models.project_format import STEPS
@@ -299,7 +300,7 @@ def test_the_frozen_upgrade_rewrites_copied_snapshots(frozen: Path, tmp_path: Pa
     marked = 0
     for file in sorted((output.parent / "history" / "snapshots").glob("*.json")):
         stored = read_snapshot_file(file, output.parent, file.name)
-        assert compat.read_json(file)["version"] == compat.SUPPORTED_PROJECT_VERSION
+        assert snapshot_document(file)["version"] == compat.SUPPORTED_PROJECT_VERSION
         for words in _snapshot_words(stored):
             for word in words:
                 if word.confidence == 1.0:

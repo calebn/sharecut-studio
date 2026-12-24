@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import shutil
+import zlib
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from typer.testing import CliRunner
 
+from history_helpers import snapshot_document
 from podcast_mcp.cli.main import app
 from podcast_mcp.models import load_project
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
@@ -28,7 +31,9 @@ from podcast_mcp.project.store import (
     snapshots_equal,
 )
 from podcast_mcp.project.transcript_objects import hydrate_section
+from podcast_mcp.project.upgrade import upgrade_workspace
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document.history import HistoryService
 from podcast_mcp.util.coded_error import CodedValueError
 from test_stored_project import _blobs, _workspace
 
@@ -59,8 +64,10 @@ def test_a_snapshot_file_is_stamped_compact_and_holds_references(tmp_path: Path)
     ws = _workspace(tmp_path)
     ws.record_snapshot("first", force=True)
     entry = ws.project.history.entries[-1]
-    raw = (ws.path.parent / entry.snapshot_file).read_bytes()
-    assert raw.startswith(b'{"version":"2.30",') and b"\n" not in raw
+    stored = (ws.path.parent / entry.snapshot_file).read_bytes()
+    assert not stored.startswith(b"{")
+    raw = zlib.decompress(stored)
+    assert raw.startswith(b'{"version":"2.31",') and b"\n" not in raw
     document = json.loads(raw)
     assert next(iter(document)) == "version"
     host = document["transcripts"]["per_track"][0]
@@ -88,7 +95,7 @@ def test_a_cut_adds_no_word_object_to_a_snapshot(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
     ws.record_snapshot("base", force=True)
     words_ref = ws.project.history.entries[-1].snapshot_file
-    first = json.loads((ws.path.parent / words_ref).read_text(encoding="utf-8"))
+    first = snapshot_document(ws.path.parent / words_ref)
     guest_words = first["transcripts"]["per_track"][1]["words_ref"]
 
     def cut(project) -> None:
@@ -97,7 +104,7 @@ def test_a_cut_adds_no_word_object_to_a_snapshot(tmp_path: Path) -> None:
 
     ws.mutate("cut", "cut done", cut)
     newest = ws.project.history.entries[-1].snapshot_file
-    after = json.loads((ws.path.parent / newest).read_text(encoding="utf-8"))
+    after = snapshot_document(ws.path.parent / newest)
     cut_row = after["transcripts"]["per_track"][1]
     assert cut_row["words_ref"] == guest_words
     assert cut_row["archived"] == [[0, 0, 1]]
@@ -123,7 +130,7 @@ def test_the_blobs_land_before_the_snapshot_that_names_them(tmp_path: Path) -> N
     gone = project.workspace_path() / "history" / "snapshots" / "never.json"
     with (
         patch(
-            "podcast_mcp.project.snapshot_objects.write_json_chunks_atomic",
+            "podcast_mcp.project.snapshot_objects.atomic_write",
             side_effect=OSError("killed"),
         ),
         pytest.raises(OSError),
@@ -153,7 +160,7 @@ def test_an_old_snapshot_is_read_in_memory_and_its_file_is_never_rewritten(
     seen: list[list[list[str]]] = []
     for entry in project.history.entries:
         snapshot = read_history_snapshot(project, entry)
-        assert snapshot.version == "2.30"
+        assert snapshot.version == "2.31"
         seen.append(_snapshot_texts(snapshot))
     after = {p: p.read_bytes() for p in workspace.rglob("*") if p.is_file()}
     assert after == before
@@ -169,8 +176,8 @@ def test_undo_redo_and_goto_cross_the_objects_step(release: str, tmp_path: Path)
     ws.mutate("before edit", "after edit", lambda p: setattr(p.meta, "name", "Edited"))
     assert (workspace / OBJECTS_DIRNAME).is_dir()
     stamped = ws.project.history.entries[-1]
-    raw = json.loads((workspace / stamped.snapshot_file).read_text(encoding="utf-8"))
-    assert raw["version"] == "2.30"
+    raw = snapshot_document(workspace / stamped.snapshot_file)
+    assert raw["version"] == "2.31"
     total = len(ws.project.history.entries)
     for _ in range(total - 1):
         ws.undo()
@@ -195,7 +202,7 @@ def test_saving_an_old_entry_as_a_named_snapshot_publishes_its_objects(tmp_path:
     assert not (workspace / OBJECTS_DIRNAME).exists()
     saved, _ = manager.save_snapshot(ws.project, "Old state", old, entry_id=entry.id)
     path = workspace / saved.snapshot_file
-    assert json.loads(path.read_text(encoding="utf-8"))["version"] == "2.30"
+    assert snapshot_document(path)["version"] == "2.31"
     again = read_snapshot_file(path, workspace, saved.name)
     assert _snapshot_texts(again) == texts
     assert snapshots_equal(again, old)
@@ -243,7 +250,7 @@ def test_upgrade_migrates_history_and_saved_snapshots_and_carries_their_blobs(
         files = sorted((output / "history" / folder).glob("*.json"))
         assert files
         for file in files:
-            assert json.loads(file.read_text(encoding="utf-8"))["version"] == "2.30"
+            assert snapshot_document(file)["version"] == "2.31"
             snapshot = read_snapshot_file(file, output, file.name)
             old = read_snapshot_file(source / "history" / folder / file.name, source, file.name)
             assert _snapshot_texts(snapshot) == _snapshot_texts(old)
@@ -278,7 +285,7 @@ def test_an_older_project_keeps_its_video_settings_through_the_upgrade(
     ws = ProjectWorkspace.open(workspace / PROJECT)
     ws.save()
     after = json.loads((workspace / PROJECT).read_bytes())
-    assert after["version"] == "2.30"
+    assert after["version"] == "2.31"
     assert after["timeline"] == before["timeline"]
     assert _word_texts(load_project(ws.path)) == [
         [w["text"] for w in t["words"]] for t in before["transcripts"]["per_track"]
@@ -286,3 +293,164 @@ def test_an_older_project_keeps_its_video_settings_through_the_upgrade(
     ws.undo()
     ws.redo()
     assert json.loads((workspace / PROJECT).read_bytes())["timeline"] == before["timeline"]
+
+
+def _snapshot_files(workspace: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(workspace).as_posix(): path.read_bytes()
+        for folder in ("snapshots", "saved")
+        for path in (workspace / "history" / folder).glob("*.json")
+    }
+
+
+def test_edits_and_saved_snapshots_are_written_compressed(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    ws.mutate("before", "after", lambda p: setattr(p.meta, "name", "Edited"))
+    HistoryService(ws).save_snapshot("keep")
+    files = _snapshot_files(ws.path.parent)
+    assert any(name.startswith("history/saved/") for name in files)
+    for data in files.values():
+        assert not data.startswith(b"{")
+        assert zlib.decompress(data).startswith(b'{"version":"2.31",')
+    newest = ws.project.history.entries[-1].snapshot_file
+    assert zlib.decompress(files[newest]) == b"".join(
+        snapshot_json_chunks(snapshot_from_project(ws.project))
+    )
+
+
+@pytest.mark.parametrize(
+    "damage", [lambda raw: raw[:-3], lambda raw: raw + b"x"], ids=["cut", "trailing"]
+)
+def test_a_damaged_compressed_snapshot_is_refused_with_a_code(
+    tmp_path: Path, damage: Callable[[bytes], bytes]
+) -> None:
+    ws = _workspace(tmp_path)
+    ws.mutate("before", "after", lambda p: setattr(p.meta, "name", "Edited"))
+    saved = HistoryService(ws).save_snapshot("keep")
+    workspace = ws.path.parent
+    step = workspace / ws.project.history.entries[-2].snapshot_file
+    step.write_bytes(damage(step.read_bytes()))
+    named = workspace / "history" / "saved" / f"{saved.id}.json"
+    named.write_bytes(damage(named.read_bytes()))
+    before = ws.path.read_bytes()
+
+    with pytest.raises(CodedValueError) as refused:
+        ws.undo()
+    assert refused.value.code == "history_step_missing"
+    with pytest.raises(CodedValueError) as refused:
+        HistoryManager(ProjectStore(ws.path)).target(
+            ws.project, entry_id=None, snapshot_id=saved.id
+        )
+    assert refused.value.code == "snapshot_not_found"
+    assert ws.path.read_bytes() == before
+
+
+def _as_2_30(workspace: Path) -> None:
+    """Rewrite ``workspace`` as a 2.30 build left it: plain snapshot files stamped 2.30."""
+    for relative, data in _snapshot_files(workspace).items():
+        plain = zlib.decompress(data).replace(b'{"version":"2.31",', b'{"version":"2.30",', 1)
+        (workspace / relative).write_bytes(plain)
+    project = workspace / PROJECT
+    project.write_bytes(
+        project.read_bytes().replace(b'{"version":"2.31",', b'{"version":"2.30",', 1)
+    )
+
+
+def _old_history(release: str, tmp_path: Path) -> Path:
+    """A workspace with plain snapshots, one of them saved: a capture, or 2.30 built here."""
+    if release != "2.30":
+        return _copy(release, tmp_path)
+    ws = _workspace(tmp_path)
+    for step in range(3):
+        ws.mutate(
+            f"before {step}",
+            f"after {step}",
+            lambda p, step=step: setattr(p.transcripts[0].words[0], "text", f"word{step}"),
+        )
+    HistoryService(ws).save_snapshot("keep")
+    ws.undo()
+    _as_2_30(ws.path.parent)
+    return ws.path.parent
+
+
+def _replay(workspace: Path) -> list[object]:
+    """Every state undo, redo, goto and saved restore reach, ending where the cursor began."""
+    ws = ProjectWorkspace.open(workspace / PROJECT)
+    start = ws.project.history.cursor
+    seen: list[object] = []
+
+    def see() -> None:
+        seen.append((ws.project.history.cursor, _word_texts(load_project(ws.path))))
+
+    while ws.project.history.can_undo():
+        ws.undo()
+        see()
+    while ws.project.history.can_redo():
+        ws.redo()
+        see()
+    for position in range(len(ws.project.history.entries)):
+        ws.goto(position)
+        see()
+    ws.goto(start)
+    manager = HistoryManager(ProjectStore(ws.path))
+    for saved in ws.project.history.snapshots:
+        target = manager.target(ws.project, entry_id=None, snapshot_id=saved.id)
+        seen.append((saved.name, _snapshot_texts(target.snapshot)))
+    return seen
+
+
+OLD_HISTORIES = pytest.mark.parametrize("release", ["v0-1-6", "2.30"])
+
+
+@OLD_HISTORIES
+def test_plain_and_compressed_snapshots_replay_together(release: str, tmp_path: Path) -> None:
+    workspace = _old_history(release, tmp_path)
+    old = _snapshot_files(workspace)
+    assert all(data.startswith(b"{") for data in old.values())
+    assert any(name.startswith("history/saved/") for name in old)
+    _replay(workspace)
+    ws = ProjectWorkspace.open(workspace / PROJECT)
+    ws.mutate("before new", "after new", lambda p: setattr(p.meta, "name", "Mixed"))
+    mixed = _snapshot_files(workspace)
+    assert any(not data.startswith(b"{") for data in mixed.values())
+    kept = set(old) & set(mixed)
+    assert kept
+    _replay(workspace)
+    assert {name: _snapshot_files(workspace)[name] for name in kept} == {
+        name: old[name] for name in kept
+    }
+
+
+@OLD_HISTORIES
+def test_upgrade_compresses_every_snapshot_under_its_old_name(release: str, tmp_path: Path) -> None:
+    source = _old_history(release, tmp_path)
+    old = _snapshot_files(source)
+    output = tmp_path / "upgraded"
+    upgrade_workspace(source / PROJECT, output)
+    new = _snapshot_files(output)
+    assert set(new) == set(old)
+    assert not any(data.startswith(b"{") for data in new.values())
+    assert _snapshot_files(source) == old
+    assert _replay(output) == _replay(source)
+
+
+def test_an_edit_whose_snapshot_is_over_the_cap_writes_nothing(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    ws.record_snapshot("base", force=True)
+    workspace = ws.path.parent
+    files, blobs = _snapshot_files(workspace), _blobs(workspace)
+    project_bytes = ws.path.read_bytes()
+    index = (workspace / "history" / "index.json").read_bytes()
+
+    def correct(project) -> None:
+        project.transcripts[0].words[0].text = "changed"
+
+    with (
+        patch("podcast_mcp.project.snapshot_objects.MAX_OBJECT_BYTES", 64),
+        pytest.raises(ValueError, match="too large"),
+    ):
+        ws.mutate("before", "after", correct)
+    assert _snapshot_files(workspace) == files
+    assert _blobs(workspace) == blobs
+    assert ws.path.read_bytes() == project_bytes
+    assert (workspace / "history" / "index.json").read_bytes() == index

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import zlib
 
 import pytest
 
@@ -357,7 +358,7 @@ def test_commit_and_history_record_invalidate_transcript_cache_across_edits(
         assert load_project(store.project_path).transcript_data == project.transcript_data
         snap_path = project.workspace_path() / entry.snapshot_file
         snap = history._read_snapshot(project, entry)
-        assert snap_path.read_bytes() == b"".join(snapshot_json_chunks(snap))
+        assert zlib.decompress(snap_path.read_bytes()) == b"".join(snapshot_json_chunks(snap))
 
     assert_committed_and_snap_exact("initial")
     project.transcripts[0].language = "fr"
