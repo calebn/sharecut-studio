@@ -1,0 +1,155 @@
+"""The words of a transcript as the episode plays them, for captions."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+from itertools import pairwise
+
+from podcast_mcp.engines.session_timeline import ZERO_LENGTH_WORD_PAD_SEC, clip_plays_lane
+from podcast_mcp.engines.utterance_runs import (
+    TranscriptWordRun,
+    map_word_runs,
+    transcript_word_runs,
+)
+from podcast_mcp.export.readable_placements import ReadablePlacements
+from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.transcript import TranscriptWord
+
+# Clips cut at one point can overlap by a rounding error; more than this is a repeat.
+_BACKWARDS_SEC = 0.005
+# Two pieces of one word further apart than this have something else between them.
+_APART_SEC = 0.01
+_EPS = 1e-6
+
+
+@dataclass(frozen=True, slots=True)
+class HeardWord:
+    word: TranscriptWord
+    start: float
+    end: float
+
+
+@dataclass(slots=True)
+class _Play:
+    """One time a word is heard: its pieces joined, with the source seconds they cover."""
+
+    index: int
+    start: float
+    end: float
+    source_end: float
+    heard: float
+
+
+def heard_word_runs(project: EpisodeProject) -> list[tuple[TranscriptWordRun, list[HeardWord]]]:
+    """Each run with its words at their timeline seconds, in the order they are heard.
+
+    A part that was copied or moved plays its words again or in another order: on such a track a
+    run comes back once for each stretch that plays forwards with nothing else of the track in
+    between, so no caption spans from one copy to the next or over a part put in its middle.
+    """
+    runs = transcript_word_runs(project)
+    shuffled = _shuffled_tracks(project)
+    out: list[tuple[TranscriptWordRun, list[HeardWord]]] = []
+    for run, mapped in zip(runs, map_word_runs(project, runs), strict=True):
+        words = [
+            HeardWord(word, float(spans[0][0]), float(spans[-1][1]))
+            for word, spans in zip(run.words, mapped, strict=True)
+            if spans
+        ]
+        if words and run.track_id not in shuffled:
+            out.append((run, words))
+    placements = ReadablePlacements(project)
+    for track_id in sorted(shuffled):
+        out.extend(_stretches([run for run in runs if run.track_id == track_id], placements))
+    return out
+
+
+def plays_out_of_order(project: EpisodeProject) -> bool:
+    """Whether the episode repeats a part of a transcribed recording, or plays parts in another order."""
+    return bool(_shuffled_tracks(project))
+
+
+def _shuffled_tracks(project: EpisodeProject) -> set[str]:
+    return {
+        transcript.track_id
+        for transcript in project.transcripts
+        if not _plays_forwards(project, transcript.track_id, transcript.source_id)
+    }
+
+
+def _plays_forwards(project: EpisodeProject, track_id: str, source_id: str | None) -> bool:
+    ids = project.equivalent_source_ids(track_id, source_id)
+    clips = sorted(
+        (c for c in project.clips if c.source_id in ids and clip_plays_lane(project, c, track_id)),
+        key=lambda clip: clip.timeline_start,
+    )
+    return all(b.source_start >= a.source_end - _BACKWARDS_SEC for a, b in pairwise(clips))
+
+
+def _stretches(
+    runs: list[TranscriptWordRun], placements: ReadablePlacements
+) -> Iterator[tuple[TranscriptWordRun, list[HeardWord]]]:
+    plays = [(play, number) for number, run in enumerate(runs) for play in _plays(run, placements)]
+    plays.sort(key=lambda item: (item[0].start, item[1], item[0].index))
+    stretch: list[HeardWord] = []
+    current, last = -1, -1
+    for play, number in plays:
+        if stretch and (number != current or play.index <= last):
+            yield runs[current], stretch
+            stretch = []
+        current, last = number, play.index
+        stretch.append(HeardWord(runs[number].words[play.index], play.start, play.end))
+    if stretch:
+        yield runs[current], stretch
+
+
+def _plays(run: TranscriptWordRun, placements: ReadablePlacements) -> list[_Play]:
+    bounds = [(word.start, word.end) for word in run.words]
+    extent = min(a for a, _ in bounds), max(max(b) for b in bounds)
+    by_word: list[list[_Play]] = [[] for _ in bounds]
+    near = placements.near(run.track_id, run.source_id, *extent)
+    for clip, timeline in sorted(
+        near, key=lambda found: found[0].timeline_start if found[0] else 0
+    ):
+        under = [
+            index
+            for index, (a, b) in enumerate(bounds)
+            if clip is None
+            or (
+                a <= clip.source_end + _EPS
+                and max(b, a + ZERO_LENGTH_WORD_PAD_SEC) >= clip.source_start - _EPS
+            )
+        ]
+        asked = [bounds[index] for index in under]
+        mapped = (
+            timeline.map_word_spans(run.track_id, asked)
+            if clip is None
+            else timeline.map_placements_word_spans(run.track_id, {clip.source_id}, asked)
+        )
+        for index, spans in zip(under, mapped, strict=True):
+            if not spans:
+                continue
+            start, end = float(spans[0][0]), float(spans[-1][1])
+            low = max(bounds[index][0], clip.source_start) if clip else bounds[index][0]
+            high = min(bounds[index][1], clip.source_end) if clip else bounds[index][1]
+            heard = sum(float(b - a) for a, b in spans)
+            if clip and bounds[index][0] >= clip.source_end - _EPS:
+                heard = 0.0  # A word without length on a clip's end belongs to the next clip.
+            plays = by_word[index]
+            if plays and low >= plays[-1].source_end - _EPS and start - plays[-1].end < _APART_SEC:
+                plays[-1].end, plays[-1].source_end = end, high
+                plays[-1].heard += heard
+            else:
+                plays.append(_Play(index, start, end, high, heard))
+    return [
+        play
+        for index, plays in enumerate(by_word)
+        for play in _mostly_heard(plays, bounds[index][1] - bounds[index][0])
+    ]
+
+
+def _mostly_heard(plays: list[_Play], length: float) -> list[_Play]:
+    """The plays with more than half of the word, or its longest one, so a split word shows once."""
+    most = [play for play in plays if play.heard * 2 > max(length, 0.0)]
+    return most or sorted(plays, key=lambda play: -play.heard)[:1]

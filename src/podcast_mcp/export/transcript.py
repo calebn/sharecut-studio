@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 from bisect import bisect_right
 from collections import Counter
@@ -12,12 +13,12 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.transcript_search import derive_combined_transcript
 from podcast_mcp.engines.session_timeline import SessionTimeline, SourceSpanMapper
 from podcast_mcp.engines.utterance_runs import (
-    map_word_runs,
     recording_span_mapper,
     require_clip_media,
     transcript_word_runs,
 )
 from podcast_mcp.export.caption_neighbours import OtherTracks
+from podcast_mcp.export.heard_runs import heard_word_runs, plays_out_of_order
 from podcast_mcp.export.readable_placements import ReadablePlacements
 from podcast_mcp.export.readable_transcript import ReadableEntry, readable_turns
 from podcast_mcp.models import Clip, EpisodeProject
@@ -110,8 +111,11 @@ def timeline_utterances(
     ``SessionTimeline``; utterances entirely inside removed material are omitted.
 
     With a ``window`` the utterances are rebuilt from the words inside it and shifted so the
-    window starts at 0 (see ``window_words``).
+    window starts at 0 (see ``window_words``). So are those of an episode with a copied or moved
+    part, because one utterance can then play in pieces, or twice.
     """
+    if window is None and plays_out_of_order(project):
+        window = (0.0, math.inf)
     if window is not None:
         return _windowed_utterances(project, window)
     combined = derive_combined_transcript(project, defaults=defaults)
@@ -431,16 +435,13 @@ def _timeline_runs(project: EpisodeProject) -> list[tuple[str, str, list[_CueWor
     inside a whole utterance.
     """
     out: list[tuple[float, str, str, list[_CueWord]]] = []
-    runs = transcript_word_runs(project)
-    for run, mapped in zip(runs, map_word_runs(project, runs), strict=True):
+    for run, heard in heard_word_runs(project):
         # Whitespace inside a word (a blank line would end the cue early) collapses to one
         # space, and a word with no text gets no cue of its own (#2736).
         words = [
-            _CueWord(
-                text=" ".join(w.text.split()), start=float(spans[0][0]), end=float(spans[-1][1])
-            )
-            for w, spans in zip(run.words, mapped, strict=True)
-            if spans and w.text.split()
+            _CueWord(text=" ".join(w.word.text.split()), start=w.start, end=w.end)
+            for w in heard
+            if w.word.text.split()
         ]
         if words:
             out.append((words[0].start, run.speaker, run.track_id, words))
