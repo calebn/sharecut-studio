@@ -126,15 +126,9 @@ def acoustic_clip_offset(
         )
     ref_dur = probe_wav_duration_sec(reference)
     src_dur = probe_wav_duration_sec(source)
-    fit_dur = None
-    if ref_dur is not None and src_dur is not None:
-        fit_dur = min(ref_dur, src_dur)
-    elif ref_dur is not None:
-        fit_dur = ref_dur
-    elif src_dur is not None:
-        fit_dur = src_dur
+    known_durs = [d for d in (ref_dur, src_dur) if d is not None]
     window_sec, ref_starts = _acoustic_window_and_starts(
-        fit_dur,
+        min(known_durs, default=None),
         window_sec=window_sec,
         max_lag_sec=max_lag_sec,
         starts=starts,
