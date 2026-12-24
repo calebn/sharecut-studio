@@ -34,11 +34,11 @@ from typing import IO, Literal, get_args
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.engines.media_names import is_reserved_raw_path, reserved_raw_paths
 from podcast_mcp.engines.video_identity import StreamHashCancelled, compute_quick_fp, stream_sha256
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media.media_store import is_reserved_raw_path, reserved_raw_paths
 from podcast_mcp.util.atomic_file import NoClobberUnsupported, atomic_create_new
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import file_stamp

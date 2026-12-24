@@ -31,6 +31,7 @@ from podcast_mcp.edits.session_suggestions import (
     stage_comments,
     staged_comment_ids,
 )
+from podcast_mcp.engines.media_names import fill_claimed
 from podcast_mcp.engines.render_invalidations import record_invalidation
 from podcast_mcp.engines.room_tone import room_tone_source_id
 from podcast_mcp.engines.track_ids import slug_track_id
@@ -2397,7 +2398,7 @@ def _copy_into_raw(
     """Copy *acked* into ``raw/`` and return ``(dest, workspace-relative path)``.
 
     *source_id* is used to reuse an already registered source file and to
-    name a fresh ``record_raw_path``. Landed-state checks use
+    claim a fresh ``record_raw_path``. Landed-state checks use
     ``_registered_source_file`` with the row's SHA-256 in
     ``_mark_missing_acked``, not this helper.
     """
@@ -2409,8 +2410,10 @@ def _copy_into_raw(
                 return registered
         except OSError:
             pass
-    dest = record_raw_path(project, source_id, expected_sha256)
-    copy_file_atomic(acked, dest)
+    dest = fill_claimed(
+        record_raw_path(project, source_id, expected_sha256),
+        lambda claimed: copy_file_atomic(acked, claimed),
+    )
     rel = str(dest.relative_to(ws)).replace("\\", "/")
     return dest, rel
 

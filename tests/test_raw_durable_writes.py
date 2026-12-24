@@ -67,6 +67,7 @@ RAW_WRITES: dict[str, int] = {
     "edits/approve_window_log.py": 1,  # opt-in append-only JSONL log
     "edits/join_labels.py": 1,  # append-only JSONL verdict log
     "engines/debleed_workers.py": 1,  # reply pipe to the parent (dup of stdout), not a file
+    "engines/media_names.py": 1,  # O_EXCL claim of a new name with an empty file
     "segments/import_staging.py": 1,  # chunked partial upload handle before os.replace
     "services/collaboration/review_versions.py": 6,  # dir_fd+O_NOFOLLOW+O_EXCL, Linux FICLONE, and O_RDONLY scanner matches
     "util/file_locks.py": 1,  # flock lockfile must keep its stable inode

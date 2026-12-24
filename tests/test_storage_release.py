@@ -1008,6 +1008,7 @@ def test_going_back_past_the_sources_keeps_every_freed_record(
     kept.sources = made.sources
     save_project(kept, synced)
     _release(synced, profiles, store)
+    _chapter(synced, "Since")
 
     made = load_project(synced)
     submit_host_history_command(

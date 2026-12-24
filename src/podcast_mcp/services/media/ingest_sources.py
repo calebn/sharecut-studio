@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from podcast_mcp.ingest.consolidate import ConsolidateResult
+from podcast_mcp.models.storage_carry import with_remote_copy
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.util.workspace_paths import resolve_within
 
@@ -16,6 +17,26 @@ def _unused_id(preferred: str, taken: set[str]) -> str:
     while candidate in taken:
         candidate, n = f"{preferred}_{n}", n + 1
     return candidate
+
+
+def earlier_outputs(sources: Sequence[SourceRecording], track_id: Callable[[str], str]) -> set[str]:
+    """The files an earlier consolidate extracted, which this run may rewrite.
+
+    One with a bucket copy is not among them, nor one that any other source also names.
+    """
+    made: set[str] = set()
+    others: set[str] = set()
+    for source in sources:
+        path = Path(source.path)
+        extracted = (
+            source.speaker is not None
+            and source.id.startswith(f"{track_id(source.speaker)}_src")
+            and source.label == path.name
+            and path.parent == Path("raw")
+            and not with_remote_copy([source])
+        )
+        (made if extracted else others).add(source.path)
+    return made - others
 
 
 def consolidated_sources(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import uuid
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +17,7 @@ from podcast_mcp.engines.alignment_audit import (
     vad_speech_intervals,
 )
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.media_names import NameClaims, claim_path, folded_path, numbered_names
 from podcast_mcp.engines.session_clock import (
     file_time_for_session,
 )
@@ -25,10 +27,12 @@ from podcast_mcp.engines.transcript_align import (
     load_transcripts,
 )
 from podcast_mcp.ingest.manifest import IngestManifest
+from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.wav import cut_off_audio
 
 AlignMode = Literal["auto", "audio", "transcript"]
+_NO_CLAIMS = NameClaims()
 
 
 def session_content_offset(offset_sec: float, align_method: str) -> float:
@@ -154,14 +158,59 @@ def _resolve_session_starts(
     return {name: manual.get(name) or 0.0 for name, paths in groups if paths}
 
 
-def unreserved_output(output_dir: Path, filename: str, reserved: Collection[str]) -> Path:
-    """``output_dir / filename``, or a numbered name that is not one of the ``reserved`` paths."""
-    taken = {Path(path).name.casefold() for path in reserved}
-    stem, suffix = Path(filename).stem, Path(filename).suffix
-    candidate, i = filename, 2
-    while candidate.casefold() in taken:
-        candidate, i = f"{stem}_{i}{suffix}", i + 1
-    return output_dir / candidate
+def _extract_window(
+    name: str,
+    src_path: Path,
+    duration: float,
+    extract_start_sec: float | None,
+    extract_duration_sec: float | None,
+    file_session_start: float,
+    content_offset: float,
+) -> tuple[float, float]:
+    """The part of ``src_path`` to extract, in file time."""
+    if extract_start_sec is None:
+        # Whole-file real-time section — never blade/split for alignment.
+        return 0.0, duration
+    start = file_time_for_session(file_session_start, extract_start_sec, content_offset)
+    if start >= duration:
+        raise ValueError(
+            f"--extract-start {extract_start_sec}s maps to {start:.2f}s "
+            f"in {name}'s {src_path.name}, past its end ({duration:.2f}s)"
+        )
+    end = start + extract_duration_sec if extract_duration_sec is not None else duration
+    return start, end
+
+
+def _extract_to_raw(
+    eng: FFmpegEngine,
+    part: tuple[Path, float, float],
+    output_dir: Path,
+    filename: str,
+    reserved: Collection[str],
+    regenerating: set[str],
+) -> tuple[Path, bool]:
+    """Extract ``part`` (source, start, end) into ``output_dir``; True when the name is new.
+
+    It takes a free name, or one it is regenerating. The names are relative to the folder above ``output_dir``. The file is written beside its
+    name and moved there whole, so a failed run leaves an earlier output as it was.
+    """
+    staged = output_dir / f".consolidate-{uuid.uuid4().hex[:8]}.wav"
+    try:
+        source, start, end = part
+        eng.extract_segment(source, staged, start, end)
+        out = claim_path(
+            output_dir.parent,
+            numbered_names(output_dir, filename),
+            reserved,
+            regenerating=regenerating,
+        )
+        rel = folded_path(out.relative_to(output_dir.parent).as_posix())
+        new = rel not in regenerating
+        regenerating.discard(rel)
+        publish_completed_file(staged, out)
+        return out, new
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def consolidate_speakers(
@@ -169,7 +218,7 @@ def consolidate_speakers(
     audio_dir: Path,
     output_dir: Path,
     *,
-    reserved: Collection[str] = (),
+    names: NameClaims = _NO_CLAIMS,
     analysis_start_sec: float = 60.0,
     analysis_duration_sec: float = 90.0,
     extract_start_sec: float | None = None,
@@ -179,7 +228,8 @@ def consolidate_speakers(
 ) -> ConsolidateResult:
     """Extract one WAV per speaker from the first listed source file.
 
-    No output takes the name of a ``reserved`` path, such as an original with a bucket copy.
+    No output takes the name of a file on disk or of a reserved path, unless ``names`` says an
+    earlier run made it (see ``engines/media_names``).
     """
     output_dir.mkdir(parents=True, exist_ok=True)
     groups = list(manifest.resolve_sources(audio_dir))
@@ -202,46 +252,44 @@ def consolidate_speakers(
     )
 
     eng = FFmpegEngine()
+    inputs = {path.resolve() for _name, paths in groups for path in paths}
+    rewritable = {
+        folded_path(rel)
+        for rel in names.regenerating
+        if (output_dir.parent / rel).resolve() not in inputs
+    }
     for name, paths in groups:
         if not paths:
             continue
         primary = paths[0]
         outs: list[Path] = []
+        made: list[Path] = []
         source_alignments: list[AlignmentResult] = []
         try:
             for i, src_path in enumerate(paths):
                 suffix = "" if i == 0 else f"_src{i}"
-                out = unreserved_output(output_dir, f"{_slug(name)}{suffix}.wav", reserved)
+                start, end = _extract_window(
+                    name,
+                    src_path,
+                    eng.probe(src_path).require_duration_sec(),
+                    extract_start_sec if i == 0 else None,
+                    extract_duration_sec,
+                    session_starts.get(name, 0.0),
+                    session_content_offset(
+                        cross_offsets.get(name, 0.0), align_methods.get(name, "unknown")
+                    ),
+                )
+                out, new = _extract_to_raw(
+                    eng,
+                    (src_path, start, end),
+                    output_dir,
+                    f"{_slug(name)}{suffix}.wav",
+                    names.reserved,
+                    rewritable,
+                )
                 outs.append(out)
-                file_session_start = session_starts.get(name, 0.0)
-                duration = eng.probe(src_path).require_duration_sec()
-                if i == 0 and extract_start_sec is not None:
-                    trim_start = file_time_for_session(
-                        file_session_start,
-                        extract_start_sec,
-                        session_content_offset(
-                            cross_offsets.get(name, 0.0),
-                            align_methods.get(name, "unknown"),
-                        ),
-                    )
-                else:
-                    trim_start = None
-
-                if i == 0 and trim_start is not None:
-                    if trim_start >= duration:
-                        raise ValueError(
-                            f"--extract-start {extract_start_sec}s maps to {trim_start:.2f}s "
-                            f"in {name}'s {src_path.name}, past its end ({duration:.2f}s)"
-                        )
-                    trim_end = (
-                        trim_start + extract_duration_sec
-                        if extract_duration_sec is not None
-                        else duration
-                    )
-                    eng.extract_segment(src_path, out, trim_start, trim_end)
-                else:
-                    # Whole-file real-time section — never blade/split for alignment.
-                    eng.extract_segment(src_path, out, 0.0, duration)
+                if new:
+                    made.append(out)
                 source_alignments.append(
                     AlignmentResult(
                         reference=primary,
@@ -251,7 +299,7 @@ def consolidate_speakers(
                     )
                 )
         except Exception:
-            for written in outs:
+            for written in made:
                 written.unlink(missing_ok=True)
             raise
 

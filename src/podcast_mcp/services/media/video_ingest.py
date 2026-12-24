@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import contextlib
 import logging
-import os
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from functools import partial
@@ -22,6 +21,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.media_names import claim_path, reserved_raw_paths
 from podcast_mcp.engines.video_identity import (
     VIDEO_MEDIA_EXTENSIONS,
     QuickFingerprint,
@@ -268,12 +268,10 @@ def _chosen_mode(requested: StorageMode | None, row: VideoPreflightItem) -> Stor
 def _destination(project: EpisodeProject, name: str, source_id: str) -> Path:
     directory = project.raw_dir() / VIDEO_DIR
     clash = (f"{source_id}_{'' if n == 1 else f'{n}_'}{name}" for n in count(1))
-    # Also not the name of a file that is missing now, or its camera would show this one.
-    used = {source.path.casefold() for source in project.sources}
-    return next(
-        path
-        for path in (directory / each for each in chain([name], clash))
-        if not os.path.lexists(path) and workspace_relpath(project, path).casefold() not in used
+    return claim_path(
+        project.workspace_path(),
+        (directory / each for each in chain([name], clash)),
+        reserved_raw_paths(project),
     )
 
 
@@ -299,8 +297,8 @@ def _add_media(
             stored_path = workspace_relpath(project, item.path)
         else:
             dest = _destination(project, item.path.name, source_id)
-            publish_completed_file(ready.staged, dest)
             created.append(dest)
+            publish_completed_file(ready.staged, dest)
             stored_path = workspace_relpath(project, dest)
         audio = item.meta.audio_streams[0] if item.meta.audio_streams else None
         video = video_stream_info_from_probe(item.meta)

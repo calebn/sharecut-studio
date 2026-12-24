@@ -21,7 +21,7 @@ from podcast_mcp.project.history.manager import (
 from podcast_mcp.project.history.summary import format_history_group_title, summarize_diff
 from podcast_mcp.project.merge import ConflictAdvice, ProjectMergeConflict
 from podcast_mcp.project.object_store import ObjectUnavailableError
-from podcast_mcp.project.store import snapshot_from_project, snapshots_equal
+from podcast_mcp.project.store import snapshot_from_project, snapshot_matches_live
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.history_results import (
     EmptyHistoryDiffResult,
@@ -297,7 +297,7 @@ class HistoryService:
                 code="history_job_running",
             )
         target = self._mgr.target(project, entry_id=entry_id, snapshot_id=snapshot_id)
-        if snapshots_equal(target.snapshot, snapshot_from_project(project)):
+        if snapshot_matches_live(target.snapshot, snapshot_from_project(project)):
             raise CodedValueError(
                 "The project already matches this point.", code="history_already_here"
             )
@@ -359,7 +359,7 @@ class HistoryService:
             summary=summarize_diff(diff_snapshots(target.snapshot, now)),
             cleared_undone=self._mgr.undone_steps(project),
             comments_removed=len(_comment_ids(now.review) - _comment_ids(target.snapshot.review)),
-            already_here=snapshots_equal(target.snapshot, now),
+            already_here=snapshot_matches_live(target.snapshot, now),
         )
 
     def preview_project(self, *, entry_id: str | None, snapshot_id: str | None) -> EpisodeProject:
