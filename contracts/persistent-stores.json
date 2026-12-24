@@ -459,7 +459,7 @@
       "paths": [
         "artifacts/alignment/conversation_align.json"
       ],
-      "owner": "src/podcast_mcp/edits/conversation_align.py",
+      "owner": "src/podcast_mcp/edits/align_artifact.py",
       "role": "derived",
       "deletable": true,
       "copied_on_duplicate": false,

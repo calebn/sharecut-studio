@@ -16,34 +16,41 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits import conversation_align as _ca
-from podcast_mcp.edits.conversation_align import (
+from podcast_mcp.edits import align_speech as _speech
+from podcast_mcp.edits.align_acoustic import (
+    AcousticOffset,
+    _confirm_large_move,
+    acoustic_clip_offset,
+)
+from podcast_mcp.edits.align_apply import (
+    apply_alignment_plans,
+    restore_clip_geometry,
+    snapshot_clip_geometry,
+)
+from podcast_mcp.edits.align_artifact import write_alignment_artifact
+from podcast_mcp.edits.align_clips import durations_match
+from podcast_mcp.edits.align_gaps import (
+    first_utterance_end,
+    late_join_offset,
+    silence_midpoint_score,
+)
+from podcast_mcp.edits.align_placement import offset_to_clip_geometry
+from podcast_mcp.edits.align_plan import (
     REFERENCE_METHOD,
     UNCONFIRMED_HOLD,
-    AcousticOffset,
     AlignResult,
     ClipAlignPlan,
-    _confirm_large_move,
-    _is_common_ngram,
     _list_preview,
+)
+from podcast_mcp.edits.align_speech import (
+    _is_common_ngram,
     _weighted_median,
-    acoustic_clip_offset,
-    apply_alignment_plans,
     bleed_phrase_offsets,
     build_bleed_ref,
-    durations_match,
-    first_utterance_end,
-    ingest_alignment_key,
-    late_join_offset,
-    offset_to_clip_geometry,
     own_speech_tokens,
-    plan_conversation_alignment,
-    restore_clip_geometry,
-    run_conversation_align,
-    silence_midpoint_score,
-    snapshot_clip_geometry,
-    write_alignment_artifact,
 )
+from podcast_mcp.edits.conversation_align import plan_conversation_alignment, run_conversation_align
+from podcast_mcp.engines.alignment_key import ingest_alignment_key
 from podcast_mcp.engines.session_timeline import same_source_timeline_overlaps
 from podcast_mcp.engines.transcript_align import WordToken
 from podcast_mcp.models import (
@@ -173,7 +180,7 @@ def test_durations_match_epsilon() -> None:
 
 def test_whisper_jitter_bleed_holds_identity(tmp_path: Path) -> None:
     """Sub-second bleed with acoustic ~0 stays at identity (true sync)."""
-    from podcast_mcp.edits.conversation_align import AcousticOffset
+    from podcast_mcp.edits.align_acoustic import AcousticOffset
 
     host_words = [
         TranscriptWord(text="hello", start=10.0, end=10.3, confidence=0.9),
@@ -226,7 +233,7 @@ def test_whisper_jitter_bleed_holds_identity(tmp_path: Path) -> None:
 
 def test_small_bleed_applies_when_acoustic_agrees(tmp_path: Path) -> None:
     """Sub-second bleed confirmed by acoustic lag advances the late source."""
-    from podcast_mcp.edits.conversation_align import AcousticOffset
+    from podcast_mcp.edits.align_acoustic import AcousticOffset
 
     host_words = [
         TranscriptWord(text="hello", start=10.0, end=10.3, confidence=0.9),
@@ -578,7 +585,7 @@ def test_acoustic_clip_offset_source_shift(tmp_path: Path) -> None:
         )
 
     with (
-        patch("podcast_mcp.edits.conversation_align.probe_wav_duration_sec", return_value=600.0),
+        patch("podcast_mcp.edits.align_acoustic.probe_wav_duration_sec", return_value=600.0),
         patch("podcast_mcp.engines.align.load_mono_window", side_effect=load),
         patch("podcast_mcp.engines.align.estimate_offset_from_arrays", side_effect=estimate),
     ):
@@ -905,7 +912,7 @@ def test_acoustic_clip_offset_early_stop_and_fail_hard(tmp_path: Path) -> None:
         )
 
     with (
-        patch("podcast_mcp.edits.conversation_align.probe_wav_duration_sec", return_value=600.0),
+        patch("podcast_mcp.edits.align_acoustic.probe_wav_duration_sec", return_value=600.0),
         patch("podcast_mcp.engines.align.load_mono_window", side_effect=load_ok),
         patch("podcast_mcp.engines.align.estimate_offset_from_arrays", side_effect=estimate),
     ):
@@ -915,7 +922,7 @@ def test_acoustic_clip_offset_early_stop_and_fail_hard(tmp_path: Path) -> None:
     assert hits["n"] == 5
 
     with (
-        patch("podcast_mcp.edits.conversation_align.probe_wav_duration_sec", return_value=600.0),
+        patch("podcast_mcp.edits.align_acoustic.probe_wav_duration_sec", return_value=600.0),
         patch("podcast_mcp.engines.align.load_mono_window", side_effect=OSError("decode")),
     ):
         with pytest.raises(RuntimeError, match="could not decode"):
@@ -925,7 +932,7 @@ def test_acoustic_clip_offset_early_stop_and_fail_hard(tmp_path: Path) -> None:
         acoustic_clip_offset(ref, src, starts=[1.0], source_starts=[1.0, 2.0])
 
     with (
-        patch("podcast_mcp.edits.conversation_align.probe_wav_duration_sec", return_value=600.0),
+        patch("podcast_mcp.edits.align_acoustic.probe_wav_duration_sec", return_value=600.0),
         patch("podcast_mcp.engines.align.load_mono_window", return_value=audio),
     ):
         with pytest.raises(RuntimeError, match="cancelled"):
@@ -940,7 +947,7 @@ def test_acoustic_clip_offset_skips_quiet_and_low_peak(tmp_path: Path) -> None:
     quiet = np.zeros(8000, dtype=np.float32)
     loud = np.ones(8000, dtype=np.float32)
     with (
-        patch("podcast_mcp.edits.conversation_align.probe_wav_duration_sec", return_value=80.0),
+        patch("podcast_mcp.edits.align_acoustic.probe_wav_duration_sec", return_value=80.0),
         patch("podcast_mcp.engines.align.load_mono_window", return_value=quiet),
     ):
         assert acoustic_clip_offset(ref, src, starts=[15.0]) is None
@@ -949,7 +956,7 @@ def test_acoustic_clip_offset_skips_quiet_and_low_peak(tmp_path: Path) -> None:
         return AlignmentResult(reference=ref, source=src, offset_sec=0.2, correlation_peak=0.01)
 
     with (
-        patch("podcast_mcp.edits.conversation_align.probe_wav_duration_sec", return_value=80.0),
+        patch("podcast_mcp.edits.align_acoustic.probe_wav_duration_sec", return_value=80.0),
         patch("podcast_mcp.engines.align.load_mono_window", return_value=loud),
         patch("podcast_mcp.engines.align.estimate_offset_from_arrays", side_effect=estimate),
     ):
@@ -962,7 +969,7 @@ def test_acoustic_clip_offset_skips_quiet_and_low_peak(tmp_path: Path) -> None:
         )
 
     with (
-        patch("podcast_mcp.edits.conversation_align.probe_wav_duration_sec", return_value=80.0),
+        patch("podcast_mcp.edits.align_acoustic.probe_wav_duration_sec", return_value=80.0),
         patch("podcast_mcp.engines.align.load_mono_window", return_value=loud),
         patch("podcast_mcp.engines.align.estimate_offset_from_arrays", side_effect=flat),
     ):
@@ -995,7 +1002,7 @@ def test_align_tracks_restores_clips_on_failure(tmp_path: Path) -> None:
 
 
 def test_words_to_tokens_skips_suppressed_and_zero_width() -> None:
-    from podcast_mcp.edits.conversation_align import words_to_tokens
+    from podcast_mcp.edits.align_speech import words_to_tokens
 
     tokens = words_to_tokens(
         [
@@ -1008,7 +1015,7 @@ def test_words_to_tokens_skips_suppressed_and_zero_width() -> None:
 
 
 def test_identity_summary_and_fingerprint_meta(tmp_path: Path) -> None:
-    from podcast_mcp.edits.conversation_align import alignment_fingerprint
+    from podcast_mcp.edits.align_artifact import alignment_fingerprint
     from podcast_mcp.models import SpeakerIngestAlignment
 
     text = AlignResult(
@@ -1037,7 +1044,7 @@ def test_identity_summary_and_fingerprint_meta(tmp_path: Path) -> None:
 
 
 def test_resolve_clip_wav_and_probe_missing(tmp_path: Path) -> None:
-    from podcast_mcp.edits.conversation_align import resolve_clip_wav
+    from podcast_mcp.edits.align_acoustic import resolve_clip_wav
     from podcast_mcp.engines.play_audit import probe_wav_duration_sec
 
     proj = _project(tmp_path, [("host", 10.0, [TranscriptWord(text="hi", start=0.0, end=0.2)])])
@@ -1050,7 +1057,7 @@ def test_acoustic_clip_offset_default_starts_and_estimate_error(tmp_path: Path) 
     src = tmp_path / "src.wav"
     loud = np.ones(8000, dtype=np.float32)
     with (
-        patch("podcast_mcp.edits.conversation_align.probe_wav_duration_sec", return_value=20.0),
+        patch("podcast_mcp.edits.align_acoustic.probe_wav_duration_sec", return_value=20.0),
         patch("podcast_mcp.engines.align.load_mono_window", return_value=loud),
         patch(
             "podcast_mcp.engines.align.estimate_offset_from_arrays",
@@ -1060,7 +1067,7 @@ def test_acoustic_clip_offset_default_starts_and_estimate_error(tmp_path: Path) 
         with pytest.raises(RuntimeError, match="could not decode"):
             acoustic_clip_offset(ref, src)
     with (
-        patch("podcast_mcp.edits.conversation_align.probe_wav_duration_sec", return_value=600.0),
+        patch("podcast_mcp.edits.align_acoustic.probe_wav_duration_sec", return_value=600.0),
         patch("podcast_mcp.engines.align.load_mono_window", return_value=loud),
         patch(
             "podcast_mcp.engines.align.estimate_offset_from_arrays",
@@ -1134,7 +1141,7 @@ def test_align_tracks_marks_pending_when_not_skipped(tmp_path: Path) -> None:
 
 
 def test_acoustic_window_fits_short_files() -> None:
-    from podcast_mcp.edits.conversation_align import _acoustic_window_and_starts
+    from podcast_mcp.edits.align_acoustic import _acoustic_window_and_starts
 
     win, starts = _acoustic_window_and_starts(20.0, window_sec=8.0, max_lag_sec=1.0, starts=None)
     assert 2.0 <= win <= 8.0
@@ -1151,7 +1158,7 @@ def test_acoustic_clip_offset_counts_called_process_error(tmp_path: Path) -> Non
     src.write_bytes(b"y")
     err = subprocess.CalledProcessError(1, "ffmpeg")
     with (
-        patch("podcast_mcp.edits.conversation_align.probe_wav_duration_sec", return_value=80.0),
+        patch("podcast_mcp.edits.align_acoustic.probe_wav_duration_sec", return_value=80.0),
         patch("podcast_mcp.engines.align.load_mono_window", side_effect=err),
     ):
         with pytest.raises(RuntimeError, match="could not decode"):
@@ -1644,7 +1651,7 @@ def test_apply_invariant_reverts_stacking_geometry(tmp_path: Path, monkeypatch) 
     proj = _bladed_project(tmp_path)
     before = _geometry_full(proj)
     monkeypatch.setattr(
-        "podcast_mcp.edits.conversation_align.slip_clip_to_shift",
+        "podcast_mcp.edits.align_placement.slip_clip_to_shift",
         lambda clip, target_shift, *, media_duration: (0.0, media_duration, 0.0),
     )
     result = _plans(-35.6)
@@ -1678,7 +1685,7 @@ def test_apply_alignment_rejects_only_new_cross_lane_pair(
     )
     proj.sources.append(SourceRecording(id="host_source", path="raw/host.wav", duration_sec=100))
     monkeypatch.setattr(
-        "podcast_mcp.edits.conversation_align.slip_clip_to_shift",
+        "podcast_mcp.edits.align_placement.slip_clip_to_shift",
         lambda clip, target_shift, *, media_duration: (20.0, 30.0, 0.0),
     )
     result = AlignResult(
@@ -1726,7 +1733,7 @@ def test_alignment_rollback_distinguishes_clip_ids_reused_on_other_lanes(
     )
     proj.sources.append(SourceRecording(id="host_source", path="raw/host.wav", duration_sec=100))
     monkeypatch.setattr(
-        "podcast_mcp.edits.conversation_align.slip_clip_to_shift",
+        "podcast_mcp.edits.align_placement.slip_clip_to_shift",
         lambda clip, target_shift, *, media_duration: (20.0, 30.0, 0.0),
     )
     result = AlignResult(
@@ -1976,7 +1983,7 @@ def test_stack_skip_reason_lists_every_new_pair(tmp_path: Path, monkeypatch) -> 
         tmp_path, "many_stacks", [host, *pieces], host_dur=500.0, guest_dur=500.0
     )
     monkeypatch.setattr(
-        "podcast_mcp.edits.conversation_align.slip_clip_to_shift",
+        "podcast_mcp.edits.align_placement.slip_clip_to_shift",
         lambda clip, target_shift, *, media_duration: (0.0, media_duration, 0.0),
     )
     result = AlignResult(
@@ -2190,7 +2197,7 @@ def test_write_alignment_artifact_includes_candidate_fields(tmp_path: Path) -> N
 
 
 def test_equal_duration_dialogue_helper(tmp_path: Path) -> None:
-    from podcast_mcp.edits.conversation_align import equal_duration_dialogue
+    from podcast_mcp.edits.align_clips import equal_duration_dialogue
 
     assert equal_duration_dialogue(_project(tmp_path, [("host", 10.0, [])])) is None
     assert (
@@ -2333,11 +2340,11 @@ def test_equal_duration_hold_keeps_prior_guest_nudge(tmp_path: Path) -> None:
 
 
 def test_large_move_decode_failure_becomes_unconfirmed_hold(tmp_path: Path) -> None:
-    from podcast_mcp.edits import conversation_align as ca
+    from podcast_mcp.edits import align_acoustic
 
     plan = ClipAlignPlan(track_id="guest", clip_id="g", offset_sec=5.0, method="bleed")
     with patch.object(
-        ca,
+        align_acoustic,
         "acoustic_clip_offset",
         side_effect=RuntimeError("acoustic confirm failed: could not decode any window"),
     ):
@@ -2357,7 +2364,9 @@ def test_large_move_decode_failure_becomes_unconfirmed_hold(tmp_path: Path) -> N
         5.0,
     )
     assert "could not decode any window" in held.detail
-    with patch.object(ca, "acoustic_clip_offset", side_effect=RuntimeError("unrelated")):
+    with patch.object(
+        align_acoustic, "acoustic_clip_offset", side_effect=RuntimeError("unrelated")
+    ):
         with pytest.raises(RuntimeError, match="unrelated"):
             _confirm_large_move(
                 plan,
@@ -2434,7 +2443,7 @@ def test_confirm_large_move_sign_with_real_xcorr(tmp_path: Path, true_offset: fl
     durs = {ref_path: 90.0, src_path: 80.0}
     plan = ClipAlignPlan(track_id="g", clip_id="c", offset_sec=5.0, method="bleed", detail="bleed")
     with patch(
-        "podcast_mcp.edits.conversation_align.probe_wav_duration_sec", side_effect=lambda p: durs[p]
+        "podcast_mcp.edits.align_acoustic.probe_wav_duration_sec", side_effect=lambda p: durs[p]
     ):
         out = _confirm_large_move(
             plan,
@@ -2452,7 +2461,7 @@ def test_confirm_large_move_sign_with_real_xcorr(tmp_path: Path, true_offset: fl
 
 
 def test_ingest_alignment_meta_key_uses_clip_key_for_shared_label(tmp_path: Path) -> None:
-    from podcast_mcp.edits.conversation_align import ingest_alignment_meta_key
+    from podcast_mcp.edits.align_clips import ingest_alignment_meta_key
 
     p = _project(tmp_path, [("host", 100.0, []), ("guest", 90.0, []), ("guest2", 80.0, [])])
     guest = next(t for t in p.tracks if t.id == "guest")
@@ -2695,7 +2704,7 @@ def _inline_own_speech_tokens(
     tokens: list[WordToken],
     peers: list[list[WordToken]],
     *,
-    n: int = _ca.NGRAM_N,
+    n: int = _speech.NGRAM_N,
     min_confidence: float = 0.5,
 ) -> list[WordToken]:
     """Drop tokens that belong to n-grams shared with a peer (bleed copies)."""
@@ -2735,11 +2744,11 @@ def _inline_bleed_phrase_offsets(
     reference: list[WordToken],
     source: list[WordToken],
     *,
-    n: int = _ca.NGRAM_N,
+    n: int = _speech.NGRAM_N,
     min_confidence: float = 0.5,
-    agree_sec: float = _ca.BLEED_AGREE_SEC,
-    min_matches: int = _ca.MIN_BLEED_MATCHES,
-    min_share: float = _ca.BLEED_MIN_SHARE,
+    agree_sec: float = _speech.BLEED_AGREE_SEC,
+    min_matches: int = _speech.MIN_BLEED_MATCHES,
+    min_share: float = _speech.BLEED_MIN_SHARE,
 ) -> tuple[float | None, list[float], str | None]:
     ref_parts = [
         (normalize_token(w.text), w.start, w.end)
@@ -2786,7 +2795,7 @@ def _inline_bleed_phrase_offsets(
         delta = ref_start - best_hit[0]
         deltas.append(delta)
         w = 1.0 / (ref_counts[gram] * len(hits))
-        weights.append(w * _ca.COMMON_NGRAM_WEIGHT if _is_common_ngram(gram) else w)
+        weights.append(w * _speech.COMMON_NGRAM_WEIGHT if _is_common_ngram(gram) else w)
         if len(samples) < 5:
             samples.append(f"'{gram}' Δ={delta:+.2f}s")
 
@@ -2824,7 +2833,7 @@ def _random_tokens(rnd: random.Random, n: int, vocab: list[str]) -> list[WordTok
 
 
 def test_hoisted_paths_match_inline_oracle_on_random_token_lists() -> None:
-    from podcast_mcp.edits.conversation_align import build_bleed_ref, peer_ngram_set
+    from podcast_mcp.edits.align_speech import build_bleed_ref, peer_ngram_set
 
     rnd = random.Random(2890)
     vocab = ["a", "b", "c", "The", "the,", "I'm", "...", "--", "x1", "42%", "i", "don't", "know"]
@@ -2908,7 +2917,7 @@ def test_build_bleed_ref_positions_index_every_gram_in_order() -> None:
 
 
 def test_hoisted_peer_ngrams_never_cross_a_peer_list_boundary() -> None:
-    from podcast_mcp.edits.conversation_align import peer_ngram_set
+    from podcast_mcp.edits.align_speech import peer_ngram_set
 
     def toks(text: str, conf: float = 0.9) -> list[WordToken]:
         return [WordToken(w, i * 0.4, i * 0.4 + 0.3, conf) for i, w in enumerate(text.split())]
@@ -2921,18 +2930,19 @@ def test_hoisted_peer_ngrams_never_cross_a_peer_list_boundary() -> None:
 def test_plan_normalizes_each_word_a_bounded_number_of_times(
     tmp_path: Path, shared_source: bool
 ) -> None:
+    from podcast_mcp.edits import align_speech
     from podcast_mcp.edits import conversation_align as ca
 
     p = _many_clip_project(tmp_path, clips_per_track=6, words=60, shared_source=shared_source)
     calls = 0
-    real = ca.normalize_token
+    real = align_speech.normalize_token
 
     def counting(text: str) -> str:
         nonlocal calls
         calls += 1
         return real(text)
 
-    with patch.object(ca, "normalize_token", counting):
+    with patch.object(align_speech, "normalize_token", counting):
         ca.plan_conversation_alignment(p, defaults=load_defaults())
     sizes = {(t.track_id, t.source_id): len(t.words) for t in p.transcripts}
     words = sum(sizes[(c.track_id, c.source_id)] for c in p.clips)

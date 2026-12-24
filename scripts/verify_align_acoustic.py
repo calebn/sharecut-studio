@@ -24,20 +24,17 @@ import argparse
 import sys
 from pathlib import Path
 
-from podcast_mcp.edits.conversation_align import (
+from podcast_mcp.edits.align_acoustic import acoustic_clip_offset, resolve_clip_wav
+from podcast_mcp.edits.align_gaps import first_utterance_span, host_silences
+from podcast_mcp.edits.align_speech import (
     MAX_WORD_AUDIBILITY_SEC,
     NGRAM_N,
-    WordToken,
-    acoustic_clip_offset,
     filter_long_tokens,
-    first_utterance_span,
-    host_silences,
     own_speech_tokens,
-    resolve_clip_wav,
-    speech_intervals,
     union_intervals,
     words_to_tokens,
 )
+from podcast_mcp.engines.transcript_align import WordToken, speech_intervals
 from podcast_mcp.models import EpisodeProject, load_project
 
 

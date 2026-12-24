@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.conversation_align import align_artifact_path
+from podcast_mcp.edits.align_artifact import align_artifact_path
 from podcast_mcp.engines.ungated_audio import ffmpeg_build_id
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic

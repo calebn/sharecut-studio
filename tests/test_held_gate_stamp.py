@@ -11,11 +11,8 @@ from mcp.types import Implementation
 from fixtures.command_samples import SAMPLES, build_fixture_project
 from hold_support import head_seq, held_items, hold, host, host_reply, journal, open_cell
 from podcast_mcp.edits.align_accept_status import ALIGN_GATE, current_plan_digest
-from podcast_mcp.edits.conversation_align import (
-    AlignResult,
-    ClipAlignPlan,
-    write_alignment_artifact,
-)
+from podcast_mcp.edits.align_artifact import write_alignment_artifact
+from podcast_mcp.edits.align_plan import AlignResult, ClipAlignPlan
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools.document import submit_document_command_tool

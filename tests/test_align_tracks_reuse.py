@@ -14,10 +14,10 @@ import pytest
 
 import bleed_helpers as bh
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits import align_reuse
+from podcast_mcp.edits import align_acoustic, align_reuse
 from podcast_mcp.edits import conversation_align as _ca
 from podcast_mcp.edits.align_accept_status import ALIGN_GATE
-from podcast_mcp.edits.conversation_align import align_artifact_path
+from podcast_mcp.edits.align_artifact import align_artifact_path
 from podcast_mcp.models import (
     SourceRecording,
     SpeakerIngestAlignment,
@@ -48,7 +48,7 @@ class _Calls:
 @pytest.fixture
 def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
     counted = _Calls()
-    plan, acoustic = _ca.plan_conversation_alignment, _ca.acoustic_clip_offset
+    plan, acoustic = _ca.plan_conversation_alignment, align_acoustic.acoustic_clip_offset
 
     def count_plan(*args: Any, **kwargs: Any) -> Any:
         counted.plan += 1
@@ -59,7 +59,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
         return acoustic(*args, **kwargs)
 
     monkeypatch.setattr(_ca, "plan_conversation_alignment", count_plan)
-    monkeypatch.setattr(_ca, "acoustic_clip_offset", count_acoustic)
+    monkeypatch.setattr(align_acoustic, "acoustic_clip_offset", count_acoustic)
     return counted
 
 

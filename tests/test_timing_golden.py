@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 import bleed_helpers as bh
-from podcast_mcp.edits.conversation_align import align_artifact_path
+from podcast_mcp.edits.align_artifact import align_artifact_path
 from podcast_mcp.engines import room_tone
 from podcast_mcp.engines.clips_ops import set_track_clips, split_clip_at
 from podcast_mcp.engines.session_timeline import slip_clip_to_shift

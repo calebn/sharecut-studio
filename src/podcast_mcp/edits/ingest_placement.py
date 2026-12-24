@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from podcast_mcp.edits.conversation_align import offset_to_clip_geometry
+from podcast_mcp.edits.align_placement import offset_to_clip_geometry
 
 _EPS = 1e-9
 

@@ -7,20 +7,16 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.align_lag_steps import lane_shift
-from podcast_mcp.edits.conversation_align import (
-    AlignResult,
-    ClipAlignPlan,
-    _base_shift,
-    _piecewise_plan,
-    _played_shift,
-    _timed_range,
-    _timing_for,
-    alignment_fingerprint,
+from podcast_mcp.edits.align_apply import (
     apply_alignment_plans,
     restore_clip_geometry,
     snapshot_clip_geometry,
 )
+from podcast_mcp.edits.align_artifact import alignment_fingerprint
+from podcast_mcp.edits.align_clips import _base_shift, _played_shift
+from podcast_mcp.edits.align_lag_steps import lane_shift
+from podcast_mcp.edits.align_plan import AlignResult, ClipAlignPlan
+from podcast_mcp.edits.align_timing import _piecewise_plan, _timed_range, _timing_for
 from podcast_mcp.engines.bleed_lag_segments import LagSegment, LagSteps
 from podcast_mcp.engines.bleed_latency import LatencySettings
 from podcast_mcp.engines.session_timeline import slip_clip_to_shift

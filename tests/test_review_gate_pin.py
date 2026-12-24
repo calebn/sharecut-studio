@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from podcast_mcp.edits.align_accept_status import ALIGN_GATE, AlignAcceptRequiredError
-from podcast_mcp.edits.conversation_align import align_artifact_path
+from podcast_mcp.edits.align_artifact import align_artifact_path
 from podcast_mcp.edits.transcript_refine_status import (
     REFINE_GATE,
     TranscriptRefineRequiredError,
@@ -138,7 +138,7 @@ def _invalidate(ops: Ops, p: EpisodeProject) -> None:
 
 def _fingerprint(ops: Ops, p: EpisodeProject) -> str:
     if ops is ALIGN:
-        from podcast_mcp.edits.conversation_align import alignment_fingerprint
+        from podcast_mcp.edits.align_artifact import alignment_fingerprint
 
         return alignment_fingerprint(p)
     return reviewed_transcript_fingerprint(p)

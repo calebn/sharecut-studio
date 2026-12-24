@@ -112,7 +112,7 @@ ALLOWED: dict[tuple[str, str], str] = {
         "rms_threshold",
     ): "VAD gate fixed: no level-relative gate beat it on quiet mics (#1533 sweep)",
     (
-        "src/podcast_mcp/edits/conversation_align.py",
+        "src/podcast_mcp/edits/align_acoustic.py",
         "min_rms",
     ): "acoustic-window gate fixed: no measured reference yet (#1533)",
 }

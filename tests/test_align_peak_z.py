@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from podcast_mcp.edits.conversation_align import acoustic_clip_offset
+from podcast_mcp.edits.align_acoustic import acoustic_clip_offset
 from podcast_mcp.engines.align import AlignmentResult, estimate_offset_from_arrays
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 
@@ -61,9 +61,7 @@ def mono_wavs(tmp_path_factory: pytest.TempPathFactory) -> dict[tuple[str, str],
 
 @pytest.fixture(autouse=True)
 def _stdlib_durations(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "podcast_mcp.edits.conversation_align.probe_wav_duration_sec", _wav_duration
-    )
+    monkeypatch.setattr("podcast_mcp.edits.align_acoustic.probe_wav_duration_sec", _wav_duration)
 
 
 def test_unrelated_recordings_confirm_no_offset(
@@ -75,7 +73,7 @@ def test_unrelated_recordings_confirm_no_offset(
     ]
     for ref, src in pairs:
         assert acoustic_clip_offset(ref, src) is None, (ref.name, src.name)
-    monkeypatch.setattr("podcast_mcp.edits.conversation_align.ACOUSTIC_MIN_PEAK_Z", 0.0)
+    monkeypatch.setattr("podcast_mcp.edits.align_acoustic.ACOUSTIC_MIN_PEAK_Z", 0.0)
     raw_only_moves = sum(acoustic_clip_offset(ref, src) is not None for ref, src in pairs)
     # The raw 0.05 peak floor alone trusts some of these chance peaks.
     assert raw_only_moves > 0
