@@ -17,7 +17,8 @@ describe("the host's keys for a room (#6557)", () => {
   it("makes them once and gives the same ones back after a reload", async () => {
     const store = memoryStore();
     const first = await hostRoomKeys("s_1", store);
-    const again = await hostRoomKeys("s_1", store);
+    // A reload: a new page reading the same kept data.
+    const again = await hostRoomKeys("s_1", { ...store });
     expect(again.fingerprint).toBe(first.fingerprint);
     expect(again.linkSecret).toEqual(first.linkSecret);
     expect(first.fingerprint).toBe(
@@ -30,8 +31,8 @@ describe("the host's keys for a room (#6557)", () => {
 
   it("makes new ones when what was kept is malformed or the store fails", async () => {
     const store = memoryStore();
-    store.data.set("live-e2ee:s_1", { v: 1, publicKey: "x" });
-    const made = await hostRoomKeys("s_1", store);
+    store.data.set("live-e2ee:s_3", { v: 1, publicKey: "x" });
+    const made = await hostRoomKeys("s_3", store);
     expect(made.linkSecret.byteLength).toBe(32);
     const broken: KeyStore = {
       get: async () => {
@@ -41,8 +42,13 @@ describe("the host's keys for a room (#6557)", () => {
         throw new Error("no database");
       },
     };
-    const pageOnly = await hostRoomKeys("s_1", broken);
+    const pageOnly = await hostRoomKeys("s_4", broken);
     expect(pageOnly.fingerprint).toHaveLength(43);
+    // Not kept, but every link this page makes for the room carries the same ones.
+    const later = await hostRoomKeys("s_4", broken);
+    expect(later.fingerprint).toBe(pageOnly.fingerprint);
+    expect(later.linkSecret).toEqual(pageOnly.linkSecret);
+    expect(later.persisted).toBe(false);
   });
 
   it("starts epochs from the clock, above any a host reached before", () => {

@@ -60,9 +60,20 @@ describe("the room's keys in the host's record links (#6557)", () => {
         row({ kind: "review", record_role: null, url: "https://r.example/x" }),
         row({ session_id: null }),
         row({ url: null }),
+        row({ usable: false }),
+        row({ revoked: true }),
+        row({
+          kind: "review",
+          record_role: "guest",
+          url: "https://r.example/y",
+        }),
       ],
     });
-    const [guest, producer, review, noRoom, noLink] = data.shares;
+    const [guest, producer, review, noRoom, noLink, closed, revoked, odd] =
+      data.shares;
+    expect(closed?.url).toBe("https://rec.example/rec/t");
+    expect(revoked?.url).toBe("https://rec.example/rec/t");
+    expect(odd?.url).toBe("https://r.example/y");
     expect(fragmentKeys(guest?.url ?? null)).not.toBeNull();
     expect(fragmentKeys(producer?.url ?? null)).not.toBeNull();
     expect(review?.url).toBe("https://r.example/x");
