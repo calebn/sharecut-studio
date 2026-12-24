@@ -254,7 +254,8 @@ def discard_dead_holds(uploader: RecordUploadService, live: set[str]) -> None:
 def _publish(staged: Path, dest: Path) -> None:
     """Rename the 0600 staged file into place with the mode a direct upload's file gets.
 
-    A rename, not a copy: it needs no second copy's free space and a kill leaves only *staged*.
+    A rename, not a copy: it needs no second copy's free space. A kill leaves *staged*, and
+    at most an empty mode probe beside *dest*.
     """
     publish_completed_file(staged, dest, prepare_temp=_give_new_file_mode_of(dest.parent))
 
@@ -276,7 +277,8 @@ def store_verified_file(
 ) -> StoreOutcome:
     """Publish *staged* as the segment's file and write the rows a finished direct upload leaves.
 
-    ``staged`` is consumed only on ``Stored``. The pending-upload quota does not apply.
+    ``Stored`` consumes ``staged``, and a publish that raises removes it too. The
+    pending-upload quota does not apply.
     """
     _kind, regions, byte_length = _checked(spec)
     session_id, take_index, participant_id, segment_index = spec.key
