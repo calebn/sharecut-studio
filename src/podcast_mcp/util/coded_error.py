@@ -145,6 +145,7 @@ _GUEST_MESSAGES = {
     "host_decides_agent_proposals": "Only the host can decide what an agent proposed.",
     "share_capability_required": "This action isn't available on this link. Ask the host to update its access.",
     "share_not_found": "This link isn't available right now; ask the host to check it.",
+    "share_pause_audio_unavailable": "This link couldn't be paused. Ask the host to check the episode's audio.",
     "share_pause_not_live": "Only live review links can be paused.",
     "share_paused": "Live updates are paused right now. You can still play and leave comments.",
     "share_token_mismatch": "This link isn't available right now; ask the host to check it.",

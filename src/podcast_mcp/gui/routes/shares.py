@@ -88,6 +88,7 @@ def _listen_error(exc: CodedError | CodedValueError | ValueError) -> HTTPExcepti
         "not_listen_link",
         "frozen_review_view_unavailable",
         "share_pause_not_live",
+        "share_pause_audio_unavailable",
         "paused_review_view_unavailable",
     }:
         return coded_http_error(409, str(exc), code=str(code))
