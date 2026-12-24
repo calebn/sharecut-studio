@@ -128,7 +128,7 @@ describe("paletteCommands", () => {
       category: "edit",
       shortcut: expect.stringMatching(/K$/),
       defaultKey: keymapCommandById("edit.bladeCut")?.keys[0],
-      note: keymapCommandById("edit.bladeCut")?.collision,
+      note: "Ctrl+K splits; K alone pauses and returns",
     });
     const showCut = rowsNow().find((r) => r.id === "view.showCutAway");
     expect(showCut?.shortcut).toBeNull();

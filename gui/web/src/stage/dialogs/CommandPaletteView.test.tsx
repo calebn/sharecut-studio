@@ -986,4 +986,33 @@ describe("CommandPaletteView", () => {
       },
     );
   });
+
+  it("arms the unavailable command whose exact name was typed, so Enter runs nothing else", async () => {
+    const user = userEvent.setup();
+    const cmd = (id: string, label: string, extra = {}): PaletteCommand => ({
+      id,
+      label,
+      category: "history",
+      shortcut: null,
+      disabledReason: null,
+      ...extra,
+    });
+    const { props } = renderPalette({
+      commands: [
+        cmd("open", "Open history", { description: "Shows undo steps" }),
+        cmd("undo", "Undo", { disabledReason: "Nothing to undo" }),
+      ],
+    });
+    await waitForDialogFocus();
+    await user.type(screen.getByRole("combobox"), "undo");
+    expect(screen.getByRole("option", { name: /^Undo/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Undo is unavailable: Nothing to undo",
+    );
+    await user.keyboard("{Enter}");
+    expect(props.onRun).not.toHaveBeenCalled();
+  });
 });
