@@ -60,6 +60,17 @@ def discard_take(rig: Rig) -> None:
     RecordLandingService(rig.workspace(), session_id=rig.session_id).delete_take(0)
 
 
+def test_a_held_file_does_not_block_discarding_its_take(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hold(rig, monkeypatch)
+
+    discard_take(rig)
+
+    assert not wav_path(rig).exists()
+    assert rig.clips() == []
+
+
 def test_a_held_delete_that_fails_keeps_every_row(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:

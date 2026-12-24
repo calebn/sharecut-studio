@@ -685,7 +685,6 @@ class RecordUploadStore(LandMarks):
                 """
                 SELECT participant_id, segment_index FROM record_upload_files
                 WHERE session_id = ? AND take_index = ? AND acked_ns IS NOT NULL
-                  AND (inbox_hold IS NULL OR landed_ns IS NOT NULL)
                 """,
                 (session_id, take_index),
             ).fetchall()
