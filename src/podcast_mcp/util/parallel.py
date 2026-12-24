@@ -196,6 +196,7 @@ def _settle(future: Future[R], call: Callable[[], R]) -> None:
         future.set_result(call())
     except BaseException as exc:
         future.set_exception(exc)
+        raise  # the pool keeps it on its own future, which nothing reads
 
 
 def _collect(future: Future[R], results: list[R], on_result: Callable[[R], None] | None) -> None:
