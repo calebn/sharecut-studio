@@ -51,6 +51,7 @@ import {
   roomPeople,
   type SessionTarget,
   StorageHeadroomWarning,
+  staleLinkNames,
   startPromptFor,
   takeInputs,
   useEndRoom,
@@ -556,7 +557,7 @@ function RecordStageBody({
     segments: room.hostSegments,
   });
   const peerLevels = useRecordHostStore((s) => s.peerLevels);
-  const peerNoLinkKeys = useRecordHostStore((s) => s.peerNoLinkKeys);
+  const peerStaleLinks = useRecordHostStore((s) => s.peerStaleLinks);
   const peerClipped = useMemo(
     () => peerClipCounts(room.hostSegments, snapshot, host?.participant_id),
     [room.hostSegments, snapshot, host?.participant_id],
@@ -569,7 +570,7 @@ function RecordStageBody({
     clipped: room.takeClipping?.regions.length ?? 0,
     peerLevels,
     peerClipped,
-    peerNoLinkKeys,
+    peerStaleLinks,
     seesHeadphones: true,
   });
   const mutedSpeech = useMutedSpeech(cap.stream ?? null, {
@@ -592,6 +593,7 @@ function RecordStageBody({
       clipping: clippingGate(room.takeClipping?.regions ?? []),
       mutedSpeech,
       micCheckFailed: cap.micCheckFailed,
+      staleLinks: staleLinkNames(people, peerStaleLinks),
     },
     {
       retryMic: cap.onRetryMic,

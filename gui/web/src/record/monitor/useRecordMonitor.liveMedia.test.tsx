@@ -127,16 +127,17 @@ type Props = {
   e2ee?: LiveE2eeSetup | null;
   sendE2ee?: SendE2ee;
   e2eeRequired?: boolean;
+  room?: RecordSnapshot;
 };
 
 function renderMonitor(initialProps: Props) {
   return renderHook(
-    ({ liveMedia, sendLive, e2ee, sendE2ee, e2eeRequired }: Props) =>
+    ({ liveMedia, sendLive, e2ee, sendE2ee, e2eeRequired, room }: Props) =>
       useRecordMonitor({
         enabled: true,
         localId: "me",
         role: "guest",
-        snapshot,
+        snapshot: room ?? snapshot,
         localStream: null,
         muted: false,
         send: vi.fn(),
@@ -239,7 +240,7 @@ it("encrypts through the media server with the setup it was given (#6557)", () =
   unmount();
 });
 
-it("tells who can't hear the room because their link has no keys, while it runs (#6557)", () => {
+it("tells who can't hear the room because their link is out of date, while it runs (#6557)", () => {
   const sendLive = vi.fn(() => true);
   const { rerender, result, unmount } = renderMonitor({
     liveMedia: "sfu",
@@ -248,12 +249,12 @@ it("tells who can't hear the room because their link has no keys, while it runs 
     sendE2ee: vi.fn(() => true),
   });
   const linkKeys = at(fixture.keys, 0).onLinkKeys;
-  expect(result.current.noLinkKeys).toEqual([]);
+  expect(result.current.staleLinks).toEqual([]);
   act(() => linkKeys?.("peer", false));
-  expect(result.current.noLinkKeys).toEqual(["peer"]);
+  expect(result.current.staleLinks).toEqual(["peer"]);
   // A new link that checks out takes the mark off.
   act(() => linkKeys?.("peer", true));
-  expect(result.current.noLinkKeys).toEqual([]);
+  expect(result.current.staleLinks).toEqual([]);
   act(() => linkKeys?.("peer", false));
   // The room started again: the old one's word is no news, and the mark goes.
   rerender({
@@ -262,9 +263,31 @@ it("tells who can't hear the room because their link has no keys, while it runs 
     e2ee: personSetup("B"),
     sendE2ee: vi.fn(() => true),
   });
-  expect(result.current.noLinkKeys).toEqual([]);
+  expect(result.current.staleLinks).toEqual([]);
   act(() => linkKeys?.("peer", false));
-  expect(result.current.noLinkKeys).toEqual([]);
+  expect(result.current.staleLinks).toEqual([]);
+  unmount();
+});
+
+it("forgets an out-of-date link once that person leaves the room (#6557)", () => {
+  const props = {
+    liveMedia: "sfu" as const,
+    sendLive: vi.fn(() => true),
+    e2ee: personSetup("A"),
+    sendE2ee: vi.fn(() => true),
+  };
+  const { rerender, result, unmount } = renderMonitor(props);
+  act(() => at(fixture.keys, 0).onLinkKeys?.("peer", false));
+  expect(result.current.staleLinks).toEqual(["peer"]);
+  const gone = {
+    ...snapshot,
+    participants: snapshot.participants.map((person) => ({
+      ...person,
+      connected: false,
+    })),
+  };
+  rerender({ ...props, room: gone });
+  expect(result.current.staleLinks).toEqual([]);
   unmount();
 });
 

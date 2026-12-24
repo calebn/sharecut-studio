@@ -33,8 +33,8 @@ export type RoomTileProps =
       speaking?: boolean;
       muted?: boolean;
       notWearingHeadphones?: boolean;
-      /** The host's view only: their link has no keys for this room, so they can't hear it. */
-      noLinkKeys?: boolean;
+      /** The host's view only: their link is out of date (its keys are for another copy of the room), so they can't hear it. */
+      staleLink?: boolean;
       connection?: RoomConnection;
       /** Listeners show an ear glyph and no level ring. */
       listener?: boolean;
@@ -155,7 +155,7 @@ export function roomTileLabel(props: RoomTileProps): string {
     parts.push(ROOM_TILE_TEXT.notWearingHeadphones);
   }
   if (speaking) parts.push("speaking");
-  if (props.noLinkKeys) parts.push(ROOM_TILE_TEXT.noLinkKeys);
+  if (props.staleLink) parts.push(ROOM_TILE_TEXT.staleLink);
   if (props.connection === "weak") parts.push(ROOM_TILE_TEXT.weak);
   if (clips) parts.push(clippedTimes(clips));
   if (props.alert) parts.push("needs attention");

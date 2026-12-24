@@ -60,6 +60,16 @@ export const LIVE_UNSUPPORTED_HOST_COPY =
 export const LIVE_KEYS_TEMPORARY_COPY =
   "The room's encryption keys can't be saved here. If this page reloads or closes, copy everyone's link again and send it.";
 
+const NAMES = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** The host's row for guests whose link is out of date, so they can't hear the room (#6557). */
+export function staleLinkCopy(names: readonly string[]): string {
+  const who = NAMES.format(names);
+  return names.length === 1
+    ? `${who} can't hear the room: their link is out of date. Copy it from Invite and send it again.`
+    : `${who} can't hear the room: their links are out of date. Copy them from Invite and send them again.`;
+}
+
 export const MIC_CHECK_FAILED_COPY =
   "Still no audio: unmute or reconnect your microphone, then Check mic again.";
 

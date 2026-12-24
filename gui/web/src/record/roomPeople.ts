@@ -19,12 +19,22 @@ type RoomPeopleOptions = {
   peerLevels?: Record<string, number>;
   /** Other people's clip counts in the take, from their uploaded segments. */
   peerClipped?: Record<string, number>;
-  /** The host only: guests whose link has no keys for this room, so they can't hear it. */
-  peerNoLinkKeys?: readonly string[];
+  /** The host only: guests whose link is out of date (its keys are for another copy of the room), so they can't hear it. */
+  peerStaleLinks?: readonly string[];
   seesHeadphones?: boolean;
 };
 
 const SPEAKING_FRACTION = 0.2;
+
+/** Who of `ids` is in the room, by name, whether or not their tile is live. */
+export function staleLinkNames(
+  people: readonly RoomPerson[],
+  ids: readonly string[],
+): string[] {
+  return people
+    .filter((person) => person.id !== undefined && ids.includes(person.id))
+    .map((person) => person.person.name);
+}
 
 export function roomPeople(
   snapshot: RecordSnapshot | null,
@@ -92,9 +102,9 @@ export function roomPeople(
       }
       if (
         entry.presence === "live" &&
-        options.peerNoLinkKeys?.includes(participant.participant_id)
+        options.peerStaleLinks?.includes(participant.participant_id)
       ) {
-        entry.noLinkKeys = true;
+        entry.staleLink = true;
       }
     }
     people.push(entry);

@@ -46,8 +46,8 @@ export type RoomPerson = {
   speaking?: boolean;
   muted?: boolean;
   notWearingHeadphones?: boolean;
-  /** The host's view only: their link has no keys for this room, so they can't hear it. */
-  noLinkKeys?: boolean;
+  /** The host's view only: their link is out of date (its keys are for another copy of the room), so they can't hear it. */
+  staleLink?: boolean;
   connection?: RoomConnection;
   clipped?: number;
   alert?: boolean;
@@ -186,7 +186,7 @@ export function tileProps(
     speaking: entry.speaking,
     muted: entry.muted,
     notWearingHeadphones: entry.notWearingHeadphones,
-    noLinkKeys: entry.noLinkKeys,
+    staleLink: entry.staleLink,
     connection: entry.connection,
     listener: entry.role === "producer",
     clipped: entry.clipped,

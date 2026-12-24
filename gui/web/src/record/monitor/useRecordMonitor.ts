@@ -61,9 +61,9 @@ const EMPTY_ICE_DIAGNOSTICS: MeshIceDiagnostics = {
 // lib.dom types setSinkId on HTMLMediaElement only, not on AudioContext.
 type SinkContext = { setSinkId?: (deviceId: string) => Promise<void> };
 
-/** True when the browser's AudioContext can route to a chosen speaker. */
 const NO_IDS: readonly string[] = [];
 
+/** True when the browser's AudioContext can route to a chosen speaker. */
 export function outputSelectable(): boolean {
   const Ctor = audioContextCtor();
   return Ctor !== undefined && "setSinkId" in Ctor.prototype;
@@ -129,7 +129,7 @@ type MonitorObservation =
   | { kind: "peer-count"; count: number }
   | { kind: "peer-levels"; levels: Record<string, number> }
   | { kind: "ice-diagnostics"; diagnostics: MeshIceDiagnostics }
-  | { kind: "no-link-keys"; ids: readonly string[] }
+  | { kind: "stale-links"; ids: readonly string[] }
   | { kind: "failure"; message: string };
 
 class MonitorResources {
@@ -144,8 +144,8 @@ class MonitorResources {
   private mesh: LiveTransport | null = null;
   private readonly goneTimers = new Map<string, number>();
   private readonly sourceGens = new Map<string, number>();
-  /** The host only: people whose link has no keys for this room (#6557). */
-  private readonly noLinkKeys = new Set<string>();
+  /** The host only: people whose link is out of date: its keys are for another copy of the room (#6557). */
+  private readonly staleLinks = new Set<string>();
 
   constructor(
     inputs: MonitorInputs,
@@ -160,18 +160,18 @@ class MonitorResources {
   }
 
   private markLinkKeys(participantId: string, ok: boolean): void {
-    if (ok !== this.noLinkKeys.has(participantId)) return;
-    if (ok) this.noLinkKeys.delete(participantId);
-    else this.noLinkKeys.add(participantId);
-    this.observe({ kind: "no-link-keys", ids: [...this.noLinkKeys] });
+    if (ok !== this.staleLinks.has(participantId)) return;
+    if (ok) this.staleLinks.delete(participantId);
+    else this.staleLinks.add(participantId);
+    this.observe({ kind: "stale-links", ids: [...this.staleLinks] });
   }
 
   /** Forgets everyone's link, or only who is gone from the room. */
   private keepLinkKeys(present: ReadonlySet<string> = new Set()): void {
-    const gone = [...this.noLinkKeys].filter((id) => !present.has(id));
+    const gone = [...this.staleLinks].filter((id) => !present.has(id));
     if (gone.length === 0) return;
-    for (const id of gone) this.noLinkKeys.delete(id);
-    this.observe({ kind: "no-link-keys", ids: [...this.noLinkKeys] });
+    for (const id of gone) this.staleLinks.delete(id);
+    this.observe({ kind: "stale-links", ids: [...this.staleLinks] });
   }
 
   syncRoster(): void {
@@ -506,8 +506,8 @@ export function useRecordMonitor({
   viaRelay: boolean;
   /** Sanitized candidate-type and quality diagnostics per peer (never credentials or IPs). */
   iceDiagnostics: MeshIceDiagnostics;
-  /** The host only, on a media server: people whose link has no keys for this room, so they can't hear it. */
-  noLinkKeys: readonly string[];
+  /** The host only, on a media server: people whose link is out of date (its keys are for another copy of the room), so they can't hear it. */
+  staleLinks: readonly string[];
   outputSupported: boolean;
   /** Counts each AudioContext opened, so the speaker pick is applied to a new one. */
   contextGeneration: number;
@@ -524,7 +524,7 @@ export function useRecordMonitor({
   const [iceDiagnostics, setIceDiagnostics] = useState<MeshIceDiagnostics>(
     EMPTY_ICE_DIAGNOSTICS,
   );
-  const [noLinkKeys, setNoLinkKeys] = useState<readonly string[]>(NO_IDS);
+  const [staleLinks, setStaleLinks] = useState<readonly string[]>(NO_IDS);
   const [error, setError] = useState<string | null>(null);
   const [contextGeneration, setContextGeneration] = useState(0);
   const [attempt, setAttempt] = useState(0);
@@ -572,8 +572,8 @@ export function useRecordMonitor({
             case "ice-diagnostics":
               setIceDiagnostics(event.diagnostics);
               break;
-            case "no-link-keys":
-              setNoLinkKeys(event.ids.length === 0 ? NO_IDS : event.ids);
+            case "stale-links":
+              setStaleLinks(event.ids.length === 0 ? NO_IDS : event.ids);
               break;
             case "failure":
               setError(event.message);
@@ -665,7 +665,7 @@ export function useRecordMonitor({
     levels,
     viaRelay: iceDiagnostics.viaRelay,
     iceDiagnostics,
-    noLinkKeys,
+    staleLinks,
     outputSupported: outputSelectable(),
     contextGeneration,
     setSinkId: monitor.setSinkId,

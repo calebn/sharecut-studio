@@ -56,9 +56,9 @@ type RecordHostState = {
   /** Each remote guest's level, 0 to 1, from the host monitor. */
   peerLevels: Record<string, number>;
   setPeerLevels: (levels: Record<string, number>) => void;
-  /** Guests whose link has no keys for this room, so they can't hear it (#6557). */
-  peerNoLinkKeys: readonly string[];
-  setPeerNoLinkKeys: (ids: readonly string[]) => void;
+  /** Guests whose link is out of date (its keys are for another copy of the room), so they can't hear it (#6557). */
+  peerStaleLinks: readonly string[];
+  setPeerStaleLinks: (ids: readonly string[]) => void;
   takeClipping: TakeClipping | null;
   setTakeClipping: (clipping: TakeClipping | null) => void;
   setCaptureHealth: (health: CaptureHealth) => void;
@@ -151,8 +151,8 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
   setMicLive: (micLive) => set({ micLive }),
   peerLevels: {},
   setPeerLevels: (peerLevels) => set({ peerLevels }),
-  peerNoLinkKeys: [],
-  setPeerNoLinkKeys: (peerNoLinkKeys) => set({ peerNoLinkKeys }),
+  peerStaleLinks: [],
+  setPeerStaleLinks: (peerStaleLinks) => set({ peerStaleLinks }),
   takeClipping: null,
   setTakeClipping: (takeClipping) => set({ takeClipping }),
   setCaptureHealth: (captureHealth) => set({ captureHealth }),

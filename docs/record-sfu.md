@@ -314,15 +314,20 @@ browser as well.
   a pull (an engine may take its extensions from the server's offer rather
   than from the edited answer); and that the desktop app's webview on each
   platform can encrypt (if not, its host can't hear a media server room).
-- **Built so far (slice 6, part 11):** the host's tile for a guest whose
-  hello didn't check out carries a broken-link glyph titled "Can't hear the
+- **Built so far (slice 6, part 11):** a guest whose link is out of date
+  (its keys are for another copy of the room: copied in another browser, or
+  before a reload whose keys weren't kept) records but can't hear the room.
+  The host's Alert slot names them in a row of its own ("Maya can't hear the
   room: their link is out of date. Copy it from Invite and send it again.",
-  and "can't hear the room, their link is out of date" in its accessible
-  name. `RoomKeyHost` says each hello's outcome (`onBadHello`,
-  `onGoodHello`); the host's monitor keeps the marks (`noLinkKeys`) and drops
-  one when that person's next hello checks out, when they leave the room, and
+  the *live-locked* kind, ranked last), and their tile carries a broken-link
+  glyph with the same words as its title and "can't hear the room, their link
+  is out of date" in its accessible name. `RoomKeyHost` says each hello's
+  outcome (`onBadHello`, `onGoodHello`, neither for a hello checked across a
+  leave); the host's monitor keeps the marks (`staleLinks`) and drops one
+  when that person's next hello checks out, when they leave the room, and
   when the room's connection stops or starts again. Only the host sees it:
-  only the host checks hellos. A guest with such a link still records.
+  only the host checks hellos. A link with no keys at all never says hello;
+  that guest's own page says the link is incomplete (part 6).
 
 ## Hosting
 

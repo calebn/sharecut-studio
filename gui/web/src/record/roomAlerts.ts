@@ -6,6 +6,7 @@ import {
   LIVE_UNSUPPORTED_HOST_COPY,
   LIVE_UNSUPPORTED_LISTENER_COPY,
   type RoomAlertInput,
+  staleLinkCopy,
 } from "../system/roomAlertModel";
 import {
   type CaptureHealth,
@@ -28,6 +29,8 @@ export type RoomAlertSource = {
   clipping: boolean;
   mutedSpeech: boolean;
   micCheckFailed?: boolean;
+  /** The host only: names of guests whose link is out of date, so they can't hear the room. */
+  staleLinks?: readonly string[];
 };
 
 export type RoomAlertActions = {
@@ -94,6 +97,14 @@ export function roomAlerts(
     alerts.push({ kind: "live-locked", message: source.monitorError });
   } else if (source.monitorError) {
     alerts.push({ kind: "monitor-failed", onAction: actions.retryMonitor });
+  }
+  if (source.staleLinks?.length) {
+    // They record fine; only the host can send a link that works.
+    alerts.push({
+      kind: "live-locked",
+      subject: "stale-links",
+      message: staleLinkCopy(source.staleLinks),
+    });
   }
   if (source.clipping && state === "recording") {
     alerts.push({ kind: "clipping" });
