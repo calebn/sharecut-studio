@@ -824,6 +824,13 @@ test("tablet landscape at 200% text still lets Zoom hit the ruler", async ({
       page.evaluate(() => getComputedStyle(document.documentElement).fontSize),
     )
     .toBe("32px");
+  // The header column widens once the app has seen the new text size. A click
+  // aimed before that lands on the widened column, and Playwright's retries
+  // then scroll the ruler's start under it for good.
+  await expect(page.locator(".edit-workspace")).toHaveAttribute(
+    "data-text",
+    "large",
+  );
   await page
     .locator(".sys-ruler-body")
     .first()
