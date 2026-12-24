@@ -11,6 +11,7 @@ import {
   hideAudioLevels,
   LiveE2ee,
   preferE2eeCodecs,
+  withoutAudioLevels,
 } from "./liveE2ee";
 import { type EncodedFrameLike, LiveKeyring } from "./liveKeyring";
 
@@ -252,6 +253,32 @@ describe("putting encryption on the connection (#6557)", () => {
         },
       }),
     ).toBe(false);
+  });
+
+  it("takes the level header out of an offer, and nothing else", () => {
+    const sdp = [
+      "v=0",
+      "m=audio 9 UDP/TLS/RTP/SAVPF 111",
+      "a=extmap:1 urn:ietf:params:rtp-hdrext:sdes:mid",
+      "a=extmap:2 urn:ietf:params:rtp-hdrext:ssrc-audio-level",
+      "a=extmap:3/sendonly urn:ietf:params:rtp-hdrext:csrc-audio-level",
+      "a=rtpmap:111 opus/48000/2",
+      "",
+    ].join("\r\n");
+    expect(withoutAudioLevels(sdp)).toBe(
+      [
+        "v=0",
+        "m=audio 9 UDP/TLS/RTP/SAVPF 111",
+        "a=extmap:1 urn:ietf:params:rtp-hdrext:sdes:mid",
+        "a=rtpmap:111 opus/48000/2",
+        "",
+      ].join("\r\n"),
+    );
+    expect(
+      withoutAudioLevels(
+        "v=0\na=extmap:4 urn:ietf:params:rtp-hdrext:ssrc-audio-level\n",
+      ),
+    ).toBe("v=0\n");
   });
 
   it("script mode: a transform per track in the worker, and keys moved, not copied", async () => {

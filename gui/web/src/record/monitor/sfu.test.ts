@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type LiveOp, type LiveReply, LiveRequestError } from "./liveChannel";
 import {
   CAMERA_TRACK,
@@ -38,6 +38,16 @@ type FakeTransceiver = {
 };
 
 const AUDIO_LEVEL = "urn:ietf:params:rtp-hdrext:ssrc-audio-level";
+
+/** How the fake engine treats header extensions; reset before each test. */
+const engine = {
+  /** Whether transceivers have get/setHeaderExtensionsToNegotiate. */
+  control: true,
+  /** Whether offers carry the audio level extmap line. */
+  levelLines: false,
+  /** Whether setLocalDescription refuses an offer that was edited. */
+  refuseEdits: false,
+};
 
 class FakePC {
   config: RTCConfiguration;
@@ -85,8 +95,15 @@ class FakePC {
     return this.transceivers;
   }
 
+  /** Every offer the browser made, as made. */
+  offers: string[] = [];
+
   async createOffer() {
-    return { type: "offer", sdp: `offer-${this.transceivers.length}` };
+    const sdp = engine.levelLines
+      ? `offer-${this.transceivers.length}\r\na=extmap:1 urn:ietf:params:rtp-hdrext:sdes:mid\r\na=extmap:2 ${AUDIO_LEVEL}\r\n`
+      : `offer-${this.transceivers.length}`;
+    this.offers.push(sdp);
+    return { type: "offer", sdp };
   }
 
   async createAnswer() {
@@ -98,6 +115,13 @@ class FakePC {
       this.rollbacks += 1;
       this.signalingState = "stable";
       return;
+    }
+    if (
+      engine.refuseEdits &&
+      desc.type === "offer" &&
+      desc.sdp !== this.offers.at(-1)
+    ) {
+      throw new Error("InvalidModificationError");
     }
     for (const t of this.transceivers) {
       if (t.mid === null) t.mid = String(this.nextMid++);
@@ -155,6 +179,11 @@ function fakeTransceiver(
       t.headerExtensions = exts;
     },
   };
+  if (!engine.control) {
+    const bare = t as Partial<FakeTransceiver>;
+    delete bare.getHeaderExtensionsToNegotiate;
+    delete bare.setHeaderExtensionsToNegotiate;
+  }
   return t;
 }
 
@@ -261,6 +290,12 @@ async function settle(sfu: RecordSfu): Promise<void> {
 }
 
 describe("RecordSfu", () => {
+  beforeEach(() => {
+    engine.control = true;
+    engine.levelLines = false;
+    engine.refuseEdits = false;
+  });
+
   it("opens one connection to the media server with the room's ICE servers", () => {
     const { pc } = setup();
     expect(pc().config).toEqual({
@@ -646,6 +681,59 @@ describe("RecordSfu", () => {
     ).toEqual(["p_bea:audio", "p_bea:video"]);
     expect(remote).toHaveBeenCalledWith("p_bea", expect.anything());
     expect(video).toHaveBeenCalledWith("p_bea", expect.anything());
+  });
+
+  it("drops the level header from every offer where the engine can't (#6557)", async () => {
+    engine.control = false;
+    engine.levelLines = true;
+    const e2ee = {
+      peerConfig: {},
+      attachSender: vi.fn<SfuE2ee["attachSender"]>(() => true),
+      attachReceiver: vi.fn<SfuE2ee["attachReceiver"]>(() => true),
+    };
+    const { sfu, pc, calls } = setup({ e2ee });
+    sfu.setLocalStream(micStream().stream);
+    await settle(sfu);
+    const sent = String(calls.find(([op]) => op === "publish")?.[1].offer);
+    expect(sent).not.toContain(AUDIO_LEVEL);
+    expect(sent).toContain("sdes:mid");
+    // The camera's offer describes the mic again: still without it.
+    sfu.setLocalVideo({
+      track: { kind: "video", enabled: true } as unknown as MediaStreamTrack,
+      caps: { maxBitrateBps: 500_000, maxFramerate: 15, maxHeight: 360 },
+    });
+    await settle(sfu);
+    expect(pc().localDescription?.sdp).not.toContain(AUDIO_LEVEL);
+    expect(calls.filter(([op]) => op === "publish")).toHaveLength(2);
+  });
+
+  it("an engine that refuses the edit sends its own offer (#6557)", async () => {
+    engine.control = false;
+    engine.levelLines = true;
+    engine.refuseEdits = true;
+    const e2ee = {
+      peerConfig: {},
+      attachSender: vi.fn<SfuE2ee["attachSender"]>(() => true),
+      attachReceiver: vi.fn<SfuE2ee["attachReceiver"]>(() => true),
+    };
+    const { sfu, calls, errors } = setup({ e2ee });
+    sfu.setLocalStream(micStream().stream);
+    await settle(sfu);
+    expect(errors).not.toHaveBeenCalled();
+    expect(String(calls.find(([op]) => op === "publish")?.[1].offer)).toContain(
+      AUDIO_LEVEL,
+    );
+  });
+
+  it("unencrypted, offers are sent as the browser made them", async () => {
+    engine.control = false;
+    engine.levelLines = true;
+    const { sfu, calls } = setup();
+    sfu.setLocalStream(micStream().stream);
+    await settle(sfu);
+    expect(String(calls.find(([op]) => op === "publish")?.[1].offer)).toContain(
+      AUDIO_LEVEL,
+    );
   });
 
   it("a track encryption can't be put on is neither sent nor played (#6557)", async () => {
