@@ -568,14 +568,23 @@ describe("CommandPaletteView", () => {
       expect(search).not.toHaveFocus();
     });
 
-    it("does not open a field on an unavailable command", async () => {
+    it("remaps the key of a command that cannot run now", async () => {
       const user = userEvent.setup();
-      renderPalette({
-        commands: [{ ...at(COMMANDS, 1), disabledReason: "Needs a selection" }],
+      const { props } = renderPalette({
+        commands: [
+          { ...at(COMMANDS, 1), disabledReason: "Needs a selection." },
+        ],
       });
       await waitForDialogFocus();
-      await user.keyboard("{ArrowDown}{Tab}");
-      expect(screen.queryByLabelText("Remap Blade cut")).toBeNull();
+      await user.keyboard("{ArrowDown}");
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Blade cut is unavailable: Needs a selection. Tab remaps",
+      );
+      await user.keyboard("{Tab}B{Enter}");
+      expect(props.onRemap).toHaveBeenCalledExactlyOnceWith(
+        "edit.bladeCut",
+        "B",
+      );
     });
 
     it("commits a typed key when Tab leaves the field", async () => {

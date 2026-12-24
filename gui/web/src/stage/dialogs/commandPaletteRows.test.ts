@@ -427,3 +427,28 @@ describe("paletteEntries", () => {
     ).toEqual([]);
   });
 });
+
+describe("palette search over the live catalog", () => {
+  beforeEach(() => {
+    registerDawCommands();
+    useDawStore.getState().hydrate("/tmp/p.json", minimalProject());
+  });
+
+  const found = (query: string) =>
+    searchPaletteCommands(rowsNow(), query).map((r) => r.id);
+
+  it.each(["level", "levels"])("finds what sets a level for %s", (query) => {
+    expect(found(query).sort()).toEqual([
+      "edit.inspect",
+      "export.deliverables",
+      "track.duckUnderSpeech",
+    ]);
+  });
+
+  it.each(["shortcut", "shortcuts", "keyboard shortcuts"])(
+    "finds where shortcuts are for %s",
+    (query) => {
+      expect(found(query).sort()).toEqual(["help.guides", "settings.open"]);
+    },
+  );
+});
