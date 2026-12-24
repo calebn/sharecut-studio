@@ -74,7 +74,7 @@ def _corrupting(broker: FakeBroker, monkeypatch: pytest.MonkeyPatch, seq: int, t
         data = fetch(ref, name, max_bytes)
         if name == part_object_name(seq) and left[0]:
             left[0] -= 1
-            return b"\x00" + data[1:]
+            return bytes([data[0] ^ 1]) + data[1:]
         return data
 
     monkeypatch.setattr(broker, "fetch", corrupt)
@@ -102,7 +102,7 @@ def test_the_brokers_own_bytes_that_do_not_open_are_read_twice(
 ) -> None:
     broker = FakeBroker()
     ref, manifest, _ = run(broker, upload, generation, tmp_path / "unused.wav")
-    tampered = b"\x00" + upload.parts[1][1:]
+    tampered = bytes([upload.parts[1][0] ^ 1]) + upload.parts[1][1:]
     broker.attempts[ref].objects[part_object_name(1)] = tampered
     broker.attempts[ref].digests[part_object_name(1)] = type(
         broker.attempts[ref].digests[part_object_name(1)]
