@@ -42,13 +42,27 @@ vi.mock("../desktop/useDesktopCloseGuard", () => ({
   useDesktopCloseGuard: () => undefined,
 }));
 
-vi.mock("./monitor/useRecordMonitor", () => ({
-  useRecordMonitor: vi.fn(() => ({
-    hearing: false,
-    remoteCount: 0,
-    error: null,
-  })),
+const idleMonitor = vi.hoisted(() => () => ({
+  hearing: false,
+  remoteCount: 0,
+  error: null,
 }));
+
+vi.mock("./monitor/useRecordMonitor", () => ({
+  useRecordMonitor: vi.fn(idleMonitor),
+}));
+
+/** `undefined`: the real `detectE2eeMode` (jsdom can't transform frames). */
+const frameE2ee = vi.hoisted(() => ({ mode: undefined as string | undefined }));
+
+vi.mock("./e2ee/liveE2ee", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./e2ee/liveE2ee")>();
+  return {
+    ...real,
+    detectE2eeMode: (...args: Parameters<typeof real.detectE2eeMode>) =>
+      frameE2ee.mode ?? real.detectE2eeMode(...args),
+  };
+});
 
 vi.mock("./keeper/useKeeperCapture", async (importActual) => {
   const actual =
@@ -1079,6 +1093,47 @@ describe("useGuestRoom", () => {
             .map((row) => (row as { payload?: unknown }).payload),
         ).toEqual([{ kind: "cant", reason: "no-link-keys" }]),
       );
+    });
+
+    it("tells the host, once joined, when its browser refused to encrypt a track (#6557)", async () => {
+      // A link with the room's keys, in a browser that passes the check.
+      const key = "A".repeat(43);
+      window.history.replaceState(null, "", `#e2ee=${key}.${key}`);
+      frameE2ee.mode = "script";
+      let refused = false;
+      vi.mocked(useRecordMonitor).mockImplementation(
+        () =>
+          ({ ...idleMonitor(), refused }) as unknown as ReturnType<
+            typeof useRecordMonitor
+          >,
+      );
+      try {
+        const { rerender } = await heldRoom();
+        act(() => sockets[0]?.onopen?.());
+        act(() => hello(sockets[0]));
+        const cants = () =>
+          first(sockets)
+            .commands("E2ee")
+            .map((row) => (row as { payload?: unknown }).payload);
+        await waitFor(() =>
+          expect(
+            vi.mocked(useRecordMonitor).mock.calls.at(-1)?.[0].e2ee,
+          ).toBeTruthy(),
+        );
+        expect(cants()).toEqual([]);
+        // The monitor met a refusal: the host hears of it.
+        refused = true;
+        rerender();
+        await waitFor(() =>
+          expect(cants()).toEqual([{ kind: "cant", reason: "encrypt-failed" }]),
+        );
+      } finally {
+        vi.mocked(useRecordMonitor).mockImplementation(
+          idleMonitor as unknown as typeof useRecordMonitor,
+        );
+        frameE2ee.mode = undefined;
+        window.history.replaceState(null, "", "#");
+      }
     });
 
     it("sends nothing more once the room shows the decline, however many snapshots follow", async () => {

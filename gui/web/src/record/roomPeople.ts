@@ -34,6 +34,7 @@ export type CantHearMarks = Readonly<Record<string, CantHearReason>>;
 const CANT_HEAR_ORDER: readonly CantHearReason[] = [
   "no-link-keys",
   "unsupported",
+  "encrypt-failed",
 ];
 
 function cantHearOf(

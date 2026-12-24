@@ -3,6 +3,7 @@ import { MIX_MINUS_RAMP_S, MixMinusGraph } from "../../audio/mixMinus";
 import { errorMessage } from "../../utils/apiError";
 import { audioContextCtor } from "../../utils/audio";
 import { liveE2eeKey, MESH_E2EE_ON } from "../e2ee/liveSetup";
+import { E2eeRefusedError } from "../e2ee/refused";
 import type { RecordRole, RecordSnapshot } from "../types";
 import type { CantHearReason } from "./e2eeBus";
 import { detachE2eRemote, injectE2eRemote, recordE2eEnabled } from "./e2eHook";
@@ -70,6 +71,14 @@ const NO_IDS: readonly string[] = [];
 /** Who says their page can't hear the room, and why, by participant id. */
 export type CantHearMarks = Readonly<Record<string, CantHearReason>>;
 const NO_MARKS: CantHearMarks = {};
+
+/**
+ * How long the host keeps an `encrypt-failed` mark that isn't said again:
+ * three of the page's reports (`HELLO_KEEPALIVE_MS`, every 5 seconds while it
+ * holds). That page still says hello (its keys are fine), so a hello can't
+ * clear it; silence does.
+ */
+export const CANT_HEAR_LAPSE_MS = 15_000;
 
 /** True when the browser's AudioContext can route to a chosen speaker. */
 export function outputSelectable(): boolean {
@@ -141,6 +150,7 @@ type MonitorObservation =
   | { kind: "ice-diagnostics"; diagnostics: MeshIceDiagnostics }
   | { kind: "stale-links"; ids: readonly string[] }
   | { kind: "cant-hear"; marks: CantHearMarks }
+  | { kind: "refused"; refused: boolean }
   | { kind: "failure"; message: string };
 
 class MonitorResources {
@@ -159,6 +169,8 @@ class MonitorResources {
   private readonly staleLinks = new Set<string>();
   /** The host only: people whose page says it can't hear the room, and why (#6557). */
   private readonly cantHear = new Map<string, CantHearReason>();
+  /** The host only: when each `encrypt-failed` mark lapses, unless said again. */
+  private readonly cantHearLapse = new Map<string, number>();
 
   constructor(
     inputs: MonitorInputs,
@@ -173,8 +185,12 @@ class MonitorResources {
   }
 
   private markLinkKeys(participantId: string, ok: boolean): void {
-    // Any hello says their page can hear, or try to: no longer "can't".
-    this.forgetCantHear([participantId]);
+    // A hello says their page has keys and a browser that can encrypt: no
+    // longer "can't", unless its browser refused a track since (it still
+    // says hello then).
+    if (this.cantHear.get(participantId) !== "encrypt-failed") {
+      this.forgetCantHear([participantId]);
+    }
     if (ok !== this.staleLinks.has(participantId)) return;
     if (ok) this.staleLinks.delete(participantId);
     else this.staleLinks.add(participantId);
@@ -185,6 +201,7 @@ class MonitorResources {
     if (this.staleLinks.delete(participantId)) {
       this.observe({ kind: "stale-links", ids: [...this.staleLinks] });
     }
+    this.lapseCantHear(participantId, reason);
     if (this.cantHear.get(participantId) === reason) return;
     this.cantHear.set(participantId, reason);
     this.observe({
@@ -193,9 +210,25 @@ class MonitorResources {
     });
   }
 
+  /** An `encrypt-failed` mark goes once its page stops saying it. */
+  private lapseCantHear(participantId: string, reason: CantHearReason): void {
+    window.clearTimeout(this.cantHearLapse.get(participantId));
+    this.cantHearLapse.delete(participantId);
+    if (reason !== "encrypt-failed") return;
+    const timer = window.setTimeout(() => {
+      this.cantHearLapse.delete(participantId);
+      this.forgetCantHear([participantId]);
+    }, CANT_HEAR_LAPSE_MS);
+    this.cantHearLapse.set(participantId, timer);
+  }
+
   private forgetCantHear(ids: Iterable<string>): void {
     let changed = false;
-    for (const id of ids) changed = this.cantHear.delete(id) || changed;
+    for (const id of ids) {
+      window.clearTimeout(this.cantHearLapse.get(id));
+      this.cantHearLapse.delete(id);
+      changed = this.cantHear.delete(id) || changed;
+    }
     if (changed) {
       this.observe({
         kind: "cant-hear",
@@ -337,6 +370,7 @@ class MonitorResources {
     const ctx = new Ctor();
     this.ctx = ctx;
     this.observe({ kind: "context-opened" });
+    this.observe({ kind: "refused", refused: false });
     const graph = new MixMinusGraph(ctx, { localId });
     this.graph = graph;
     const gone = this.goneTimers;
@@ -365,6 +399,10 @@ class MonitorResources {
         }
       },
       onError: (err) => {
+        // A track encryption refused: still neither sent nor played (#6557).
+        if (!cancelled && err instanceof E2eeRefusedError) {
+          this.observe({ kind: "refused", refused: true });
+        }
         this.observe({
           kind: "failure",
           message: errorMessage(err, "signal failed"),
@@ -556,6 +594,8 @@ export function useRecordMonitor({
   staleLinks: readonly string[];
   /** The host only, in an encrypted room: people whose page says it can't hear the room, and why. */
   cantHear: CantHearMarks;
+  /** This browser refused to encrypt a track since the room last started (nothing of it sent or played). */
+  refused: boolean;
   outputSupported: boolean;
   /** Counts each AudioContext opened, so the speaker pick is applied to a new one. */
   contextGeneration: number;
@@ -574,6 +614,7 @@ export function useRecordMonitor({
   );
   const [staleLinks, setStaleLinks] = useState<readonly string[]>(NO_IDS);
   const [cantHear, setCantHear] = useState<CantHearMarks>(NO_MARKS);
+  const [refused, setRefused] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [contextGeneration, setContextGeneration] = useState(0);
   const [attempt, setAttempt] = useState(0);
@@ -599,6 +640,7 @@ export function useRecordMonitor({
           switch (event.kind) {
             case "inactive":
               setRemoteCount(0);
+              setRefused(false);
               setLevels((prev) => (Object.keys(prev).length === 0 ? prev : {}));
               setIceDiagnostics((prev) =>
                 prev.viaRelay ||
@@ -629,6 +671,9 @@ export function useRecordMonitor({
               setCantHear(
                 Object.keys(event.marks).length === 0 ? NO_MARKS : event.marks,
               );
+              break;
+            case "refused":
+              setRefused(event.refused);
               break;
             case "failure":
               setError(event.message);
@@ -724,6 +769,7 @@ export function useRecordMonitor({
     iceDiagnostics,
     staleLinks,
     cantHear,
+    refused,
     outputSupported: outputSelectable(),
     contextGeneration,
     setSinkId: monitor.setSinkId,

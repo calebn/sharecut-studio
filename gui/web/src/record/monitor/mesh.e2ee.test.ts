@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameE2ee } from "../e2ee/liveE2ee";
+import { E2eeRefusedError } from "../e2ee/refused";
 import { RecordMesh, type RecordMeshOpts } from "./mesh";
 import { MeshSeal } from "./meshE2ee";
 import type { LiveVideoSendCaps } from "./meshVideo";
@@ -492,6 +493,9 @@ describe("RecordMesh with end-to-end encryption (#6557)", () => {
     expect(camera?.sender.track).toBeNull();
     expect(camera?.direction).toBe("recvonly");
     expect(onError).toHaveBeenCalledTimes(2);
+    expect(
+      onError.mock.calls.every(([err]) => err instanceof E2eeRefusedError),
+    ).toBe(true);
     // A new mic or camera doesn't put a track back, nor try again.
     await mesh.handleSignal(answer());
     mesh.setLocalStream(
@@ -525,6 +529,9 @@ describe("RecordMesh with end-to-end encryption (#6557)", () => {
     expect(onRemoteVideo).not.toHaveBeenCalled();
     expect(e2ee.attachReceiver).toHaveBeenCalledTimes(2);
     expect(onError).toHaveBeenCalledTimes(2);
+    expect(
+      onError.mock.calls.every(([err]) => err instanceof E2eeRefusedError),
+    ).toBe(true);
     mesh.dispose();
   });
 
@@ -541,6 +548,9 @@ describe("RecordMesh with end-to-end encryption (#6557)", () => {
     expect(mic?.sender.track?.kind).toBe("audio");
     expect(camera?.sender.track).toBeNull();
     expect(onError).toHaveBeenCalledTimes(1);
+    expect(
+      onError.mock.calls.every(([err]) => err instanceof E2eeRefusedError),
+    ).toBe(true);
     // Refused for good on this connection.
     mesh.setLocalVideo({ track: track("video"), caps });
     await flush();

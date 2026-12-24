@@ -49,9 +49,11 @@ export function liveE2eeApplies(
 
 /**
  * Why this page can't hear an encrypted room: its link has no keys, or its
- * browser can't encrypt. Recording on the device carries on either way.
+ * browser can't encrypt. Recording on the device carries on either way. Both
+ * are known before Join; a refusal once in the room (`encrypt-failed`) is the
+ * monitor's to find (`useRecordMonitor`'s `refused`).
  */
-export type LiveE2eeLock = CantHearReason;
+export type LiveE2eeLock = Exclude<CantHearReason, "encrypt-failed">;
 
 /**
  * What the live room needs for encryption. `required` means the room's live

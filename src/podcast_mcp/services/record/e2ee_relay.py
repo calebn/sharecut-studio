@@ -3,8 +3,8 @@
 A person's ``hello`` (their exchange key and its proof with the link secret) goes to
 the host alone; the host's ``key`` (the room key sealed for one person) goes to that
 person alone. A person whose page can't hear the room says ``cant`` to the host alone,
-with why (its browser can't encrypt, or its link has no keys), so the host can tell
-them what to do. Like ``Signal``, these are never persisted. The server only checks
+with why (its browser can't encrypt, its link has no keys, or its browser refused to
+encrypt a track once in the room), so the host can tell them what to do. Like ``Signal``, these are never persisted. The server only checks
 their shape and who may send which: it can't read a sealed key, and the host checks
 every proof and the person checks every signature (``docs/record-sfu.md``,
 "Privacy").
@@ -50,8 +50,9 @@ class E2eeHello(BaseModel):
     proof: B64u
 
 
-#: Why a page can't hear an encrypted room: its browser can't encrypt, or its link has no keys.
-CantReason = Literal["unsupported", "no-link-keys"]
+#: Why a page can't hear an encrypted room: its browser can't encrypt, its link has no
+#: keys, or its browser refused to encrypt a track once in the room.
+CantReason = Literal["unsupported", "no-link-keys", "encrypt-failed"]
 
 
 class E2eeCant(BaseModel):

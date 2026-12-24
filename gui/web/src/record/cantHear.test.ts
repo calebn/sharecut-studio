@@ -64,6 +64,19 @@ describe("people whose page can't hear the room (#6557)", () => {
     );
   });
 
+  it("says when someone's browser refused to encrypt once in the room", () => {
+    expect(cantHearCopy("encrypt-failed", ["Maya"], true)).toBe(
+      "Live audio with Maya stopped: their browser couldn't encrypt it. They can still record. Ask them to update it or switch to a current Chrome, Edge, Firefox or Safari.",
+    );
+    expect(cantHearCopy("encrypt-failed", ["Maya", "Bo"], true)).toBe(
+      "Live audio with Maya and Bo stopped: their browsers couldn't encrypt it. They can still record. Ask them to update or switch to a current Chrome, Edge, Firefox or Safari.",
+    );
+    // A producer among them isn't recorded.
+    expect(cantHearCopy("encrypt-failed", ["Maya", "Rosa"], false)).toBe(
+      "Live audio with Maya and Rosa stopped: their browsers couldn't encrypt it. Ask them to update or switch to a current Chrome, Edge, Firefox or Safari.",
+    );
+  });
+
   it("groups them by reason, by name, leaving out the host and anyone not listed", () => {
     const people = roomPeople(snapshot, { youId: "p_host" });
     expect(
@@ -77,6 +90,16 @@ describe("people whose page can't hear the room (#6557)", () => {
     ).toEqual([
       { reason: "no-link-keys", names: ["Bo"], recorded: true },
       { reason: "unsupported", names: ["Maya", "Rosa"], recorded: false },
+    ]);
+    expect(
+      cantHearGroups(people, {
+        p_maya: "encrypt-failed",
+        p_rosa: "encrypt-failed",
+        p_bo: "unsupported",
+      }),
+    ).toEqual([
+      { reason: "unsupported", names: ["Bo"], recorded: true },
+      { reason: "encrypt-failed", names: ["Maya", "Rosa"], recorded: false },
     ]);
     expect(cantHearGroups(people, {})).toEqual([]);
     expect(cantHearIdGroups({ p_maya: "unsupported" })).toEqual([
@@ -113,6 +136,7 @@ describe("people whose page can't hear the room (#6557)", () => {
       cantHear: [
         { reason: "no-link-keys", names: ["Bo"], recorded: true },
         { reason: "unsupported", names: ["Maya"], recorded: true },
+        { reason: "encrypt-failed", names: ["Rosa"], recorded: false },
       ],
     });
     const { top, rest } = sortRoomAlerts(alerts);
@@ -122,6 +146,7 @@ describe("people whose page can't hear the room (#6557)", () => {
       staleLinkCopy(["Ade"]),
       cantHearCopy("no-link-keys", ["Bo"], true),
       cantHearCopy("unsupported", ["Maya"], true),
+      cantHearCopy("encrypt-failed", ["Rosa"], false),
       LIVE_KEYS_TEMPORARY_COPY,
     ]);
     expect(ROOM_ALERT_TEXT["guest-cant-hear"].state).toBe("needs-you");

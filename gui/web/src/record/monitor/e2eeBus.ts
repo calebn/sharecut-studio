@@ -8,10 +8,17 @@
 
 /**
  * Why a person's page can't hear the room (`cant`): its browser can't
- * encrypt, or its link has no keys. The same as `CantHearReason` in
+ * encrypt, its link has no keys, or its browser refused to encrypt a track
+ * once in the room. The same as `CantHearReason` in
  * `system/roomAlertModel.ts`, kept here so this module imports nothing.
  */
-export type CantHearReason = "unsupported" | "no-link-keys";
+export type CantHearReason = "unsupported" | "no-link-keys" | "encrypt-failed";
+
+const CANT_HEAR_REASONS: ReadonlySet<unknown> = new Set<CantHearReason>([
+  "unsupported",
+  "no-link-keys",
+  "encrypt-failed",
+]);
 
 export type RecordE2ee =
   | {
@@ -59,7 +66,7 @@ export function isRecordE2ee(msg: unknown): msg is RecordE2ee {
     return typeof row.public_key === "string" && typeof row.proof === "string";
   }
   if (row.kind === "cant") {
-    return row.reason === "unsupported" || row.reason === "no-link-keys";
+    return CANT_HEAR_REASONS.has(row.reason);
   }
   return (
     row.kind === "key" &&

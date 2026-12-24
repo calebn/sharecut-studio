@@ -24,6 +24,7 @@ import {
   sealsWhatWasAgreed,
   withoutAudioLevels,
 } from "../e2ee/liveE2ee";
+import { E2eeRefusedError } from "../e2ee/refused";
 
 type Media = "audio" | "video";
 
@@ -116,7 +117,9 @@ export class MeshSeal {
       return true;
     }
     this.refused.add(sender);
-    this.onError(new Error("encryption could not be put on the track"));
+    this.onError(
+      new E2eeRefusedError("encryption could not be put on the track"),
+    );
     return false;
   }
 
@@ -145,7 +148,9 @@ export class MeshSeal {
       return true;
     }
     this.shut.add(receiver);
-    this.onError(new Error("encryption could not be put on a track"));
+    this.onError(
+      new E2eeRefusedError("encryption could not be put on a track"),
+    );
     return false;
   }
 
@@ -164,7 +169,9 @@ export class MeshSeal {
       this.refused.add(sender);
       await emptyQuietly(sender);
       this.onError(
-        new Error("the other browser agreed a codec encryption can't seal"),
+        new E2eeRefusedError(
+          "the other browser agreed a codec encryption can't seal",
+        ),
       );
     }
   }

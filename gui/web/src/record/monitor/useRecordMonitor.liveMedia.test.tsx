@@ -1,12 +1,14 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { at } from "../../test/at";
+import { E2eeRefusedError } from "../e2ee/refused";
 import type { RecordSnapshot } from "../types";
+import type { CantHearReason } from "./e2eeBus";
 import type { LiveChannel } from "./liveChannel";
 import type { LiveE2eeSetup, SendE2ee } from "./liveKeys";
 import { setLiveVideoWants } from "./liveVideoBridge";
 import type { RecordSfuOpts } from "./sfu";
-import { useRecordMonitor } from "./useRecordMonitor";
+import { CANT_HEAR_LAPSE_MS, useRecordMonitor } from "./useRecordMonitor";
 
 const fixture = vi.hoisted(() => ({
   meshes: 0,
@@ -17,7 +19,7 @@ const fixture = vi.hoisted(() => ({
     setup: LiveE2eeSetup;
     send: SendE2ee;
     onLinkKeys?: (id: string, ok: boolean) => void;
-    onCantHear?: (id: string, reason: "unsupported" | "no-link-keys") => void;
+    onCantHear?: (id: string, reason: CantHearReason) => void;
   }[],
 }));
 
@@ -134,6 +136,10 @@ beforeEach(() => {
   fixture.keys.length = 0;
   meshE2ee.on = undefined;
   vi.clearAllMocks();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 type Props = {
@@ -507,6 +513,94 @@ it("forgets who can't hear when the room starts again (#6557)", () => {
   expect(result.current.cantHear).toEqual({});
   // The old room's word is no news.
   act(() => first.onCantHear?.("peer", "unsupported"));
+  expect(result.current.cantHear).toEqual({});
+  unmount();
+});
+
+it("says when this browser refuses to encrypt a track, until the room starts again (#6557)", () => {
+  const props = {
+    liveMedia: "sfu" as const,
+    sendLive: vi.fn(() => true),
+    e2ee: personSetup("A"),
+    sendE2ee: vi.fn(() => true),
+  };
+  const { rerender, result, unmount } = renderMonitor(props);
+  const sfu = at(fixture.sfus, 0);
+  expect(result.current.refused).toBe(false);
+  // Any other failure is no refusal.
+  act(() => sfu.onError?.(new Error("the media server sent no answer")));
+  expect(result.current.refused).toBe(false);
+  act(() =>
+    sfu.onError?.(
+      new E2eeRefusedError("encryption could not be put on the track"),
+    ),
+  );
+  expect(result.current.refused).toBe(true);
+  expect(result.current.error).toBe("encryption could not be put on the track");
+  // A new start has new senders and receivers, which may take it.
+  rerender({ ...props, e2ee: personSetup("B") });
+  expect(result.current.refused).toBe(false);
+  // The old connection's word is no news.
+  act(() => sfu.onError?.(new E2eeRefusedError("late")));
+  expect(result.current.refused).toBe(false);
+  unmount();
+});
+
+it("keeps a refused browser's mark through its hellos, until it stops saying so, leaves or the room starts again (#6557)", () => {
+  vi.useFakeTimers();
+  const props = {
+    liveMedia: "sfu" as const,
+    sendLive: vi.fn(() => true),
+    e2ee: personSetup("A"),
+    sendE2ee: vi.fn(() => true),
+  };
+  const { rerender, result, unmount } = renderMonitor(props);
+  const keys = at(fixture.keys, 0);
+  act(() => keys.onCantHear?.("peer", "encrypt-failed"));
+  expect(result.current.cantHear).toEqual({ peer: "encrypt-failed" });
+  // That page still says hello: its keys are fine, its browser isn't.
+  act(() => keys.onLinkKeys?.("peer", true));
+  expect(result.current.cantHear).toEqual({ peer: "encrypt-failed" });
+  // Said again in time, it stays.
+  act(() => {
+    vi.advanceTimersByTime(CANT_HEAR_LAPSE_MS - 1);
+  });
+  act(() => keys.onCantHear?.("peer", "encrypt-failed"));
+  act(() => {
+    vi.advanceTimersByTime(CANT_HEAR_LAPSE_MS - 1);
+  });
+  expect(result.current.cantHear).toEqual({ peer: "encrypt-failed" });
+  // Not said again: it lapses.
+  act(() => {
+    vi.advanceTimersByTime(1);
+  });
+  expect(result.current.cantHear).toEqual({});
+  // A reason known before joining never lapses; a hello clears it.
+  act(() => keys.onCantHear?.("peer", "unsupported"));
+  act(() => {
+    vi.advanceTimersByTime(CANT_HEAR_LAPSE_MS * 2);
+  });
+  expect(result.current.cantHear).toEqual({ peer: "unsupported" });
+  act(() => keys.onCantHear?.("peer", "encrypt-failed"));
+  // Leaving clears it at once.
+  const gone = {
+    ...snapshot,
+    participants: snapshot.participants.map((person) => ({
+      ...person,
+      connected: false,
+    })),
+  };
+  rerender({ ...props, room: gone });
+  expect(result.current.cantHear).toEqual({});
+  rerender({ ...props, room: snapshot });
+  act(() => keys.onCantHear?.("peer", "encrypt-failed"));
+  expect(result.current.cantHear).toEqual({ peer: "encrypt-failed" });
+  // So does the room starting again.
+  rerender({ ...props, e2ee: personSetup("B") });
+  expect(result.current.cantHear).toEqual({});
+  act(() => {
+    vi.advanceTimersByTime(CANT_HEAR_LAPSE_MS * 2);
+  });
   expect(result.current.cantHear).toEqual({});
   unmount();
 });

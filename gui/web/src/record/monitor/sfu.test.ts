@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { E2eeRefusedError } from "../e2ee/refused";
 import { type LiveOp, type LiveReply, LiveRequestError } from "./liveChannel";
 import {
   CAMERA_TRACK,
@@ -794,7 +795,11 @@ describe("RecordSfu", () => {
     expect(calls.filter(([op]) => op === "publish")).toHaveLength(0);
     const sent = pc().transceivers.find((t) => t.sender);
     expect(sent?.stopped).toBe(true);
-    expect(errors).toHaveBeenCalled();
+    expect(errors.mock.calls.length).toBeGreaterThan(0);
+    // Each a refusal, which the guest's page tells the host (#6557).
+    expect(
+      errors.mock.calls.every(([err]) => err instanceof E2eeRefusedError),
+    ).toBe(true);
     expect(e2ee.attachReceiver).toHaveBeenCalled();
     expect(remote).not.toHaveBeenCalled();
     // Forgotten and closed on the server, so the next word pulls it again.
@@ -817,7 +822,11 @@ describe("RecordSfu", () => {
     });
     await settle(sfu);
     expect(remote).not.toHaveBeenCalled();
-    expect(errors).toHaveBeenCalled();
+    expect(errors.mock.calls.length).toBeGreaterThan(0);
+    // Each a refusal, which the guest's page tells the host (#6557).
+    expect(
+      errors.mock.calls.every(([err]) => err instanceof E2eeRefusedError),
+    ).toBe(true);
   });
 
   it("a codec encryption can't seal is taken back, not sent as silence (#6557)", async () => {
@@ -833,7 +842,11 @@ describe("RecordSfu", () => {
     expect(calls.filter(([op]) => op === "publish")).toHaveLength(1);
     expect(calls.filter(([op]) => op === "close")).toHaveLength(1);
     expect(pc().transceivers[0]?.stopped).toBe(true);
-    expect(errors).toHaveBeenCalled();
+    expect(errors.mock.calls.length).toBeGreaterThan(0);
+    // Each a refusal, which the guest's page tells the host (#6557).
+    expect(
+      errors.mock.calls.every(([err]) => err instanceof E2eeRefusedError),
+    ).toBe(true);
     // Not published again on the next change, and the camera still goes out.
     sfu.setLocalVideo({
       track: { kind: "video", enabled: true } as unknown as MediaStreamTrack,

@@ -323,6 +323,9 @@ describe("recordBadge", () => {
       recordBadge(room, { ...source, cantHear: { p_a: "unsupported" } }),
     ).toMatchObject({ kind: "live", alert: true });
     expect(
+      recordBadge(room, { ...source, cantHear: { p_a: "encrypt-failed" } }),
+    ).toMatchObject({ kind: "live", alert: true });
+    expect(
       recordBadge(room, {
         ...source,
         away: false,

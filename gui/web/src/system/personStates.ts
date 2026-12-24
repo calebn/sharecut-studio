@@ -50,6 +50,9 @@ export const ROOM_TILE_TEXT = {
     "can't hear the room, their browser can't encrypt live audio",
   cantHearBrowserTitle:
     "Can't hear the room: their browser can't encrypt live audio. Ask them to update it or switch to a current Chrome, Edge, Firefox or Safari.",
+  cantHearEncrypt: "live audio stopped, their browser couldn't encrypt it",
+  cantHearEncryptTitle:
+    "Live audio stopped: their browser couldn't encrypt it. Ask them to update it or switch to a current Chrome, Edge, Firefox or Safari.",
   invite: "Invite",
   devices: "Devices",
 } as const;

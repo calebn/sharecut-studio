@@ -172,11 +172,18 @@ export function cantHearMark(reason: CantHearReason): {
   text: string;
   title: string;
 } {
-  return reason === "no-link-keys"
+  if (reason === "no-link-keys") {
+    return {
+      icon: "unlink",
+      text: ROOM_TILE_TEXT.cantHearLink,
+      title: ROOM_TILE_TEXT.cantHearLinkTitle,
+    };
+  }
+  return reason === "encrypt-failed"
     ? {
-        icon: "unlink",
-        text: ROOM_TILE_TEXT.cantHearLink,
-        title: ROOM_TILE_TEXT.cantHearLinkTitle,
+        icon: "ear-off",
+        text: ROOM_TILE_TEXT.cantHearEncrypt,
+        title: ROOM_TILE_TEXT.cantHearEncryptTitle,
       }
     : {
         icon: "ear-off",

@@ -85,9 +85,11 @@ export function staleLinkCopy(names: readonly string[]): string {
 
 /**
  * Why a person's page can't hear an encrypted room (#6557): its browser can't
- * encrypt, or its link has no keys. The page tells the host (`cant`).
+ * encrypt, or its link has no keys (both known before Join), or its browser
+ * refused to encrypt a track once in the room (`encrypt-failed`). The page
+ * tells the host (`cant`).
  */
-export type CantHearReason = "unsupported" | "no-link-keys";
+export type CantHearReason = "unsupported" | "no-link-keys" | "encrypt-failed";
 
 /**
  * The host's row for people whose page says it can't hear the room (#6557),
@@ -107,6 +109,12 @@ export function cantHearCopy(
       : `${who} can't hear the room: their links are incomplete. Copy them from Invite and send them again.`;
   }
   const still = recorded ? " They can still record." : "";
+  if (reason === "encrypt-failed") {
+    // Either way round: their audio to the room, or the room's to them.
+    return one
+      ? `Live audio with ${who} stopped: their browser couldn't encrypt it.${still} Ask them to update it or switch to a current Chrome, Edge, Firefox or Safari.`
+      : `Live audio with ${who} stopped: their browsers couldn't encrypt it.${still} Ask them to update or switch to a current Chrome, Edge, Firefox or Safari.`;
+  }
   return one
     ? `${who} can't hear the room: their browser can't encrypt live audio.${still} Ask them to update it or switch to a current Chrome, Edge, Firefox or Safari.`
     : `${who} can't hear the room: their browsers can't encrypt live audio.${still} Ask them to update or switch to a current Chrome, Edge, Firefox or Safari.`;
