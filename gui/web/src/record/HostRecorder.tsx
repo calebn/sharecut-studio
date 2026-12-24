@@ -1,11 +1,7 @@
 import { type ReactNode, useEffect } from "react";
 import { useDesktopCloseGuard } from "../desktop/useDesktopCloseGuard";
 import { useDawStore } from "../state/dawStore";
-import {
-  LIVE_E2EE_HOST_ERROR,
-  liveLockCopy,
-  useHostLiveE2ee,
-} from "./e2ee/liveSetup";
+import { hostLiveError, useHostLiveE2ee } from "./e2ee/liveSetup";
 import { HostRoomProvider, KeeperBusyContext } from "./hostRoomContext";
 import { useRecordHostStore } from "./hostStore";
 import { sendRecordHostCommand } from "./hostWire";
@@ -78,12 +74,7 @@ export function HostRecorder({
       micPending: hostKeeper.micPending,
       micStatus: hostKeeper.micStatus,
       hearing: hostMonitor.hearing,
-      // A browser that can't encrypt says so; keys that couldn't be had (tried again by
-      // itself) show as the room not heard.
-      monitorError:
-        (hostE2ee.lock && liveLockCopy(hostE2ee.lock)) ??
-        hostMonitor.error ??
-        (hostE2ee.failed ? LIVE_E2EE_HOST_ERROR : null),
+      monitorError: hostLiveError(hostE2ee, hostMonitor.error),
       stream: hostKeeper.stream,
       micLost: hostKeeper.micLost,
       onRetryMic: hostKeeper.retryMic,

@@ -2036,7 +2036,10 @@ fine." (**Retry**), in a room whose live media is end-to-end encrypted
 through the media server either "This link is incomplete, so you can't hear the room. Recording is fine. Ask the host for the link again." (the link they opened has no keys) or
 "You can't hear the room in this browser. Recording is fine. To hear it, use a current Chrome, Edge, Firefox or Safari." (the browser can't encrypt; a producer's copy leaves out "Recording is
 fine."), in the neutral *unavailable* tone with no action, below Muted, while recording on the device carries on (#6557; encryption isn't
-turned on yet, see [record-sfu.md](record-sfu.md)), "You're clipping. Move back a little." (after the third clip in 30 s)
+turned on yet, see [record-sfu.md](record-sfu.md); the host's Record stage
+has rows of the same kind for an app or browser that can't encrypt and for
+keys that last only until a reload, none of which dots the Record badge),
+"You're clipping. Move back a little." (after the third clip in 30 s)
 and "You're muted." (after 10 s of speech while muted). Hidden screen-reader lines
 announce "Recording in full quality on this device.", "Hearing the room.", joins, leaves
 and other people's new comments. On a desktop-width guest or producer page, Comments
