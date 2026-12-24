@@ -2,12 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMountedRef } from "../../hooks/useMountedRef";
 import { useSingleFlight } from "../../hooks/useSingleFlight";
 import { errorMessage, isAbortError } from "../../utils/apiError";
+import { ROOM_TONE_TAKE_INDEX } from "../inbox/wire";
 import {
   canReclaimKeeperSegment,
   createKeeperReclaimTracker,
   reclaimKeeperWav,
 } from "../keeper/reclaim";
-import { type ByteSink, createOpfsSink } from "../keeper/store";
+import {
+  type ByteSink,
+  createOpfsSink,
+  roomToneWavPath,
+} from "../keeper/store";
 import type { RecordRecoveryBootstrap } from "../recordBootstrap";
 import { type TakeShortfall, takeShortfalls } from "../recoveryShortfall";
 import type { SegmentAckRow } from "../saveStatus";
@@ -46,6 +51,14 @@ export type RecoveryPhase =
   | "link-ended"
   | "error";
 
+/** A recording file this device holds, named as the guest inbox names it. */
+export type LocalSegment = { takeIndex: number; segmentIndex: number };
+
+const ROOM_TONE_SEGMENT: LocalSegment = {
+  takeIndex: ROOM_TONE_TAKE_INDEX,
+  segmentIndex: 0,
+};
+
 export type RecoveryUploadState = {
   phase: RecoveryPhase;
   sentBytes: number;
@@ -53,6 +66,8 @@ export type RecoveryUploadState = {
   etaSeconds: number | null;
   hasLocalCopy: boolean;
   localSegmentCount: number;
+  /** The files behind that count, and room tone while it may be here. */
+  localSegments: readonly LocalSegment[];
   errorDetail: string | null;
   downloadBusy: boolean;
   downloadError: string | null;
@@ -62,6 +77,8 @@ export type RecoveryUploadState = {
 export type RecoveryUploadControls = RecoveryUploadState & {
   /** Takes the host holds in full that still lack audio; empty unless saved. */
   shortfalls: TakeShortfall[];
+  /** The one sink of this page, opened on first use. */
+  openSink: () => Promise<ByteSink>;
   pause: () => void;
   resume: () => void;
   retry: () => void;
@@ -72,6 +89,23 @@ const DEFAULT_OFFLINE_POLL_MS = 4000;
 const DEFAULT_VERIFY_POLL_MS = 1500;
 const MIN_ETA_BYTES = 256 * 1024;
 const MIN_ETA_ELAPSED_MS = 1000;
+
+/** A file that cannot be read may still be there. */
+async function hasRoomTone(
+  sink: ByteSink,
+  sessionId: string,
+  participantId: string,
+): Promise<boolean> {
+  const path = roomToneWavPath(sessionId, participantId);
+  try {
+    const found = sink.readBlob
+      ? await sink.readBlob(path)
+      : await sink.read(path);
+    return found !== null;
+  } catch {
+    return true;
+  }
+}
 
 export function computeEtaSeconds(
   transferredSinceStart: number,
@@ -116,7 +150,7 @@ export function useRecoveryUpload(
   const mountedRef = useMountedRef();
   const { busy: downloadBusy, run: runDownload } = useSingleFlight();
   const reclaimTracker = useRef(createKeeperReclaimTracker());
-  const sinkRef = useRef<ByteSink | null>(null);
+  const sinkRef = useRef<Promise<ByteSink> | null>(null);
   const maxTakeRef = useRef<number>(
     bootstrap.takes.reduce((max, take) => Math.max(max, take.take_index), -1),
   );
@@ -141,8 +175,11 @@ export function useRecoveryUpload(
     etaSeconds: null,
     hasLocalCopy: false,
     localSegmentCount: 0,
+    localSegments: [],
     errorDetail: null,
   }));
+  // Room tone has no scan: assume it is here until a read finds none.
+  const [roomTone, setRoomTone] = useState(true);
 
   // Status rows fetched for this bootstrap; a new bootstrap starts from its own rows.
   const [fetchedRows, setFetchedRows] = useState<{
@@ -161,13 +198,18 @@ export function useRecoveryUpload(
     [injectedTransport, token, bootstrap.participant_id],
   );
 
-  const openSink = useCallback(async (): Promise<ByteSink> => {
+  const openSink = useCallback((): Promise<ByteSink> => {
     if (sinkRef.current) return sinkRef.current;
-    const sink = sinkFactory
-      ? await sinkFactory()
-      : await createOpfsSink({ verifyWritable: false });
-    sinkRef.current = sink;
-    return sink;
+    const opening = (async () =>
+      sinkFactory
+        ? sinkFactory()
+        : createOpfsSink({ verifyWritable: false }))();
+    sinkRef.current = opening;
+    // A failed open is tried again, or Retry could never read storage.
+    opening.catch(() => {
+      if (sinkRef.current === opening) sinkRef.current = null;
+    });
+    return opening;
   }, [sinkFactory]);
 
   useEffect(() => {
@@ -294,7 +336,13 @@ export function useRecoveryUpload(
         return;
       }
 
+      const tone = await hasRoomTone(
+        sink,
+        bootstrap.session_id,
+        bootstrap.participant_id,
+      );
       if (cancelled) return;
+      setRoomTone(tone);
       maxTakeRef.current = Math.max(bootstrapMaxTake, scan.maxTakeIndex);
 
       const computeLocalFlags = (segments: readonly ScannedKeeperSegment[]) => {
@@ -317,9 +365,14 @@ export function useRecoveryUpload(
           unrecoverable.some(
             (seg) => seg.byteLength > RECORD_UPLOAD_WAV_HEADER,
           );
-        const localSegmentCount =
-          complete.length + recoverable.length + unrecoverable.length;
+        const localSegments: LocalSegment[] = [
+          ...complete,
+          ...recoverable,
+          ...unrecoverable,
+        ].map(({ takeIndex, segmentIndex }) => ({ takeIndex, segmentIndex }));
+        const localSegmentCount = localSegments.length;
         return {
+          localSegments,
           complete,
           recoverable,
           unrecoverable,
@@ -386,6 +439,7 @@ export function useRecoveryUpload(
             phase: "link-ended",
             hasLocalCopy: local.hasLocalCopy,
             localSegmentCount: local.localSegmentCount,
+            localSegments: local.localSegments,
             etaSeconds: null,
             errorDetail: null,
           }));
@@ -404,6 +458,7 @@ export function useRecoveryUpload(
             phase: alreadySaved ? "saved" : "host-offline",
             hasLocalCopy: local.hasLocalCopy,
             localSegmentCount: local.localSegmentCount,
+            localSegments: local.localSegments,
             etaSeconds: null,
             errorDetail: null,
           }));
@@ -417,6 +472,7 @@ export function useRecoveryUpload(
           phase: "error",
           hasLocalCopy: local.hasLocalCopy,
           localSegmentCount: local.localSegmentCount,
+          localSegments: local.localSegments,
           etaSeconds: null,
           errorDetail: errorMessage(err),
         }));
@@ -435,6 +491,7 @@ export function useRecoveryUpload(
           phase: "error",
           hasLocalCopy: true,
           localSegmentCount: local.localSegmentCount,
+          localSegments: local.localSegments,
           etaSeconds: null,
           errorDetail: recoveryWriteError,
         }));
@@ -493,6 +550,7 @@ export function useRecoveryUpload(
               etaSeconds: null,
               hasLocalCopy: false,
               localSegmentCount: 0,
+              localSegments: [],
               errorDetail: null,
             });
             return;
@@ -510,6 +568,7 @@ export function useRecoveryUpload(
             etaSeconds: null,
             hasLocalCopy: local.hasLocalCopy,
             localSegmentCount: local.localSegmentCount,
+            localSegments: local.localSegments,
             errorDetail:
               reasons.join(" ") ||
               "Part of this device's recording couldn't be read automatically. Save a local copy and send it to the host.",
@@ -528,6 +587,7 @@ export function useRecoveryUpload(
             etaSeconds: null,
             hasLocalCopy: false,
             localSegmentCount: 0,
+            localSegments: [],
             errorDetail: null,
           });
           return;
@@ -539,6 +599,7 @@ export function useRecoveryUpload(
           etaSeconds: null,
           hasLocalCopy: local.hasLocalCopy,
           localSegmentCount: local.localSegmentCount,
+          localSegments: local.localSegments,
           errorDetail: null,
         });
         return;
@@ -584,6 +645,7 @@ export function useRecoveryUpload(
         etaSeconds: null,
         hasLocalCopy: true,
         localSegmentCount: local.localSegmentCount,
+        localSegments: local.localSegments,
         errorDetail: null,
       });
 
@@ -635,6 +697,7 @@ export function useRecoveryUpload(
                 etaSeconds,
                 hasLocalCopy: true,
                 localSegmentCount: local.localSegmentCount,
+                localSegments: local.localSegments,
                 errorDetail: null,
               }));
             },
@@ -708,6 +771,7 @@ export function useRecoveryUpload(
             etaSeconds: null,
             hasLocalCopy: false,
             localSegmentCount: 0,
+            localSegments: [],
             errorDetail: null,
           });
         } else if (allVerified) {
@@ -718,6 +782,7 @@ export function useRecoveryUpload(
             etaSeconds: null,
             hasLocalCopy: false,
             localSegmentCount: 0,
+            localSegments: [],
             errorDetail: null,
           });
         } else {
@@ -813,8 +878,18 @@ export function useRecoveryUpload(
     [state.phase, bootstrap.takes, knownRows, bootstrap.participant_id],
   );
 
+  const localSegments = useMemo(
+    () =>
+      roomTone
+        ? [...state.localSegments, ROOM_TONE_SEGMENT]
+        : state.localSegments,
+    [state.localSegments, roomTone],
+  );
+
   return {
     ...state,
+    localSegments,
+    openSink,
     shortfalls,
     downloadBusy,
     downloadError: downloadFeedback.error,
