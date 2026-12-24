@@ -331,7 +331,7 @@ transcribe:
   language: en
   # false = reuse stored transcripts (and keep hand edits); true = re-run ASR.
   # Run-only: CLI --force, MCP/GUI force_transcribe. Changed audio re-runs, except
-  # edited transcripts in unattended runs, which are refused.
+  # edited transcripts in unattended or reviewed agent runs, which are refused.
   overwrite: false
   # Whisper invents text over silence (#521). faster-whisper's built-in Silero VAD
   # (same model as tighten.vad) skips non-speech before decoding.
