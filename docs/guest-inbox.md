@@ -1,12 +1,12 @@
 # Guest inbox: encrypted upload staging for a closed Studio
 
-Status: slices 1 to 3 and 4a of #5268. This page is the design and the byte contract. The pure engine, the browser guest client and Studio's [pickup](#pickup-studio) service with its key and capability stores exist, each with its tests. No broker or broker adapter exists, and no build constructs the pickup service or creates a key. There is no worker, command, tool or screen for it. The [recovery page](#recovery-page) can run the client, but its screen is dormant in every build and no audio is staged anywhere today.
+Status: slices 1 to 3 and 4a of #5268, and cipher suite 2 (post-quantum, #6557). This page is the design and the byte contract. The pure engine, the browser guest client and Studio's [pickup](#pickup-studio) service with its key and capability stores exist, each with its tests. No broker or broker adapter exists, and no build constructs the pickup service or creates a key. There is no worker, command, tool or screen for it. The [recovery page](#recovery-page) can run the client, but its screen is dormant in every build and no audio is staged anywhere today.
 
 ## Goal and non-goals
 
 A paid host's guest finishes sending a lossless take while the host's Studio is closed. The broker (a later slice) holds only ciphertext, never decides "Saved", and writes nothing to the cloud for a host without entitlement.
 
-Not in these slices: presign or bucket I/O, Cloudflare keys, billing, video, push or email, any UI. The guest client adds two web runtime dependencies, `@hpke/core` and `@hpke/dhkem-x25519`. Not changed: the relay. The direct upload path does change: uploads take a lock that holds across processes, and a file [pickup](#pickup-studio) holds is not acked until it is sent whole.
+Not in these slices: presign or bucket I/O, Cloudflare keys, billing, video, push or email, any UI. The guest client adds two web runtime dependencies, `@hpke/core` and `@hpke/dhkem-x25519`; suite 2 uses `@noble/post-quantum`, which the live rooms already depend on. Not changed: the relay. The direct upload path does change: uploads take a lock that holds across processes, and a file [pickup](#pickup-studio) holds is not acked until it is sent whole.
 
 How this relates to existing docs:
 
@@ -18,8 +18,8 @@ How this relates to existing docs:
 
 | Party | Holds | Can do | Cannot do |
 |---|---|---|---|
-| Guest page | `link_secret`, `capability_id`, `inbox_pk`, `recovery_pk` (from the link fragment), a content key `ck` per envelope | Encrypt, stage, withdraw, compute a Saved proof | Act as another participant, open another guest's envelope |
-| Broker | Ciphertext, opaque ids, sizes, timing, `sha256(cap_token)`, the `saved_commit` in each header | Enforce caps, quota, TTL and its revocation snapshot; delay, hide or delete | Read audio, forge origin, produce a Saved proof |
+| Guest page | `link_secret`, `capability_id` and the two public keys (suite 1) or their SHA-256 pins (suite 2) from the link fragment, a content key `ck` per envelope | Encrypt, stage, withdraw, compute a Saved proof | Act as another participant, open another guest's envelope |
+| Broker | Ciphertext, opaque ids, sizes, timing, `sha256(cap_token)`, the `saved_commit` in each header, a suite 2 link's two public keys | Enforce caps, quota, TTL and its revocation snapshot; delay, hide or delete; withhold a suite 2 link's keys | Read audio, forge origin, produce a Saved proof, swap a suite 2 link's keys |
 | Studio | `inbox_root`, `link_root`, `recovery_pk` | Decrypt, verify, land, mint `saved_mac` | Recover audio if both `inbox_root` and the recovery code are lost |
 | Host with the recovery code | `recovery_seed` | Open any envelope and re-derive every link secret after Studio is lost | |
 
@@ -29,24 +29,34 @@ The broker origin is fixed by app configuration and never read from a link.
 
 `P` is `sharecut/inbox/v1/`. `HKDF` is HKDF-SHA256 with an empty salt and 32 bytes of output.
 
-- `inbox_root` (32 random bytes per workspace). `inbox_sk = HKDF(inbox_root, P"kem/x25519")`. Studio stores the root and `recovery_pk`.
-- `recovery_seed` (32 random bytes, shown once). `recovery_sk = HKDF(recovery_seed, P"recovery/x25519")`. Required before the inbox can be turned on, so a lost laptop does not lose staged audio.
+- `inbox_root` (32 random bytes per workspace). Suite 1: `inbox_sk = HKDF(inbox_root, P"kem/x25519")`. Suite 2: the X-Wing decapsulation key `inbox_seed = HKDF(inbox_root, P"kem/xwing")`. Studio stores the root and the recovery public keys.
+- `recovery_seed` (32 random bytes, shown once). Suite 1: `recovery_sk = HKDF(recovery_seed, P"recovery/x25519")`. Suite 2: `recovery_xwing_seed = HKDF(recovery_seed, P"recovery/xwing")`. Required before the inbox can be turned on, so a lost laptop does not lose staged audio.
 - `link_root = HKDF(recovery_seed, P"link-root" || inbox_key_id)`. Studio computes it at setup while the seed is in memory and stores it beside `inbox_root`.
 - `link_secret = HKDF(link_root, P"link" || capability_id || participant_id)`. One link, one capability, one participant. The guest holds it in the link fragment. Pickup derives it from the participant the manifest claims, so a guest who claims someone else fails the origin MAC.
 - `take_ref = HMAC-SHA256(HKDF(link_secret, P"take-ref"), u8 length || session_id || u32 take_index)[0:16]`. The guest and Studio both compute it; the broker sees an opaque value. An offline guest can compute its own.
 - Subkeys of `link_secret`: `cap_token` (`P"token"`, the broker stores only its hash), `k_eid` (`P"envelope-id"`), `k_origin` (`P"origin"`), `k_saved` (`P"saved"`). The broker never sees `link_secret`.
 - `ck` (32 random bytes per envelope). One envelope is one keeper segment (one take, one segment, one file). `ck` is never an AES key itself; see Parts and Manifest.
-- Key id: `sha256(public key)[0:8]`.
+- Key id: `sha256(public key)[0:8]`, over the 32-byte X25519 key or the 1216-byte X-Wing key. `link_root` is keyed by the inbox key id, so a suite 2 link's secrets differ from a suite 1 link's under the same seed.
 
-The recovery code alone re-derives `link_root`, every `link_secret` and every `take_ref`, so a new Studio can verify origin and mint `saved_mac` without anything extra stored at the broker. Pairing a second Studio sends it `inbox_root` and `link_root`.
+The recovery code alone re-derives both suites' recovery keys, `link_root`, every `link_secret` and every `take_ref`, so a new Studio can open, verify origin and mint `saved_mac` without anything extra stored at the broker. Pairing a second Studio sends it `inbox_root` and `link_root`.
 
-Cipher suite 1 is RFC 9180 HPKE base mode, single shot: DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM. Content is AES-256-GCM. Suite 2 (hybrid X25519 plus ML-KEM-768) is reserved and would derive from the same root and seed. Nothing in this slice implements it.
+Cipher suite 1 is RFC 9180 HPKE base mode, single shot: DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM. Cipher suite 2 is the same HPKE with the X-Wing KEM in place of DHKEM; see [Suite 2](#suite-2-post-quantum). Content is AES-256-GCM in both. New links are suite 2 only.
 
 Recovery code: the 32-byte seed as 52 Crockford base32 characters plus 4 checksum characters (first 20 bits of `sha256(seed)`), shown as 14 groups of 4. Decoding refuses non-ASCII text, ignores case, spaces and hyphens, maps `O` to `0` and `I`/`L` to `1`, and refuses a bad checksum or non-zero padding bits.
 
 ## Link fragment
 
-The guest link carries `#ib=` followed by base64url (no padding, 151 characters) of 113 bytes:
+The guest link carries `#ib=` followed by base64url (no padding, 151 characters) of 113 bytes. Studio mints version 2 only (`pin_fragment` in `guest_inbox_suite2.py`, `MINT_SUITE` = 2):
+
+| Offset | Length | Field |
+|---|---|---|
+| 0 | 1 | `fragment_version` = 2 |
+| 1 | 32 | `link_secret` |
+| 33 | 16 | `capability_id` |
+| 49 | 32 | `inbox_pk_sha256` = `sha256(inbox_pk)`, an X-Wing key of 1216 bytes |
+| 81 | 32 | `recovery_pk_sha256` = `sha256(recovery_pk)` |
+
+Version 1 is suite 1 and is still parsed, so a link minted before suite 2 reads the same as before:
 
 | Offset | Length | Field |
 |---|---|---|
@@ -56,19 +66,21 @@ The guest link carries `#ib=` followed by base64url (no padding, 151 characters)
 | 49 | 32 | `inbox_pk` (X25519) |
 | 81 | 32 | `recovery_pk` (X25519) |
 
-Fragments never reach the relay or broker, so the public keys and the capability id are pinned over the channel the host used to send the link, and the broker cannot swap them.
+Any other version byte, length or a non-canonical encoding is `inbox_bad_fragment`. Fragments never reach the relay or broker, so the public keys (version 1) or their pins (version 2) and the capability id are fixed over the channel the host used to send the link, and the broker cannot swap them.
+
+Two X-Wing keys are 2432 bytes, 3243 characters of base64url, which is too long for a link that is pasted into chat, mail or a text message, where long links get cut or wrapped. So version 2 carries a SHA-256 pin of each key and keeps the 151-character length. The guest fetches the keys from an untrusted source, the broker, which holds them from Studio's registration (see [Broker contract](#broker-contract)), and uses them only after `checkedPublicKeys` (`checked_public_keys` in Python) finds that each hashes to its pin; a mismatch is `inbox_key_pin_mismatch` and nothing is stored. SHA-256 is collision and second-preimage resistant at the 128-bit post-quantum level, so the pin is as strong as carrying the key. Keys once fetched and checked are stored with the link, so a reload does not ask again.
 
 ## Byte layouts
 
-All integers are big-endian. Parsers are strict: unknown magic, version or suite, non-zero reserved bytes, trailing bytes, or an out-of-range value is a `CodedValueError` with a stable `inbox_*` code. Binary parsers accept `bytes`, `bytearray` or `memoryview` and refuse anything else with a coded error. The two text parsers, `parse_fragment` and `decode_recovery_code`, take `str` and refuse `None` or bytes with `inbox_bad_fragment` and `inbox_bad_recovery_code`. A session id over 128 characters, `.` or `..`, a participant id that is not `p_` plus letters and digits, or a value of the wrong type is refused with a coded error; the manifest codec and the key derivations each name their own code. The engine's `apply` and gates never raise for a malformed part arrival: a non-integer sequence or length is `part_invalid`. A header with a suite other than 1 cannot be encoded (`inbox_unknown_suite`); suite 2 is reserved. A digest that is not 32 bytes is `part_invalid`, at presign and when a part arrives.
+All integers are big-endian. Parsers are strict: unknown magic, version or suite, non-zero reserved bytes, trailing bytes, or an out-of-range value is a `CodedValueError` with a stable `inbox_*` code. Binary parsers accept `bytes`, `bytearray` or `memoryview` and refuse anything else with a coded error. The two text parsers, `parse_fragment` and `decode_recovery_code`, take `str` and refuse `None` or bytes with `inbox_bad_fragment` and `inbox_bad_recovery_code`. A session id over 128 characters, `.` or `..`, a participant id that is not `p_` plus letters and digits, or a value of the wrong type is refused with a coded error; the manifest codec and the key derivations each name their own code. The engine's `apply` and gates never raise for a malformed part arrival: a non-integer sequence or length is `part_invalid`. A header of a suite other than 1 or 2 can be neither parsed nor encoded (`inbox_unknown_suite`), and a header whose length is not its suite's is `inbox_bad_header`. A digest that is not 32 bytes is `part_invalid`, at presign and when a part arrives.
 
-### Envelope header `h.bin` (clear, 276 bytes)
+### Envelope header `h.bin` (clear, 276 bytes in suite 1, 2452 in suite 2)
 
 | Offset | Length | Field |
 |---|---|---|
 | 0 | 4 | magic `SCIB` |
 | 4 | 1 | `format_version` = 1 |
-| 5 | 1 | `suite_id` = 1 |
+| 5 | 1 | `suite_id`, 1 or 2 |
 | 6 | 2 | reserved = 0 |
 | 8 | 16 | `envelope_id` |
 | 24 | 16 | `capability_id` |
@@ -78,10 +90,11 @@ All integers are big-endian. Parsers are strict: unknown magic, version or suite
 | 68 | 8 | `inbox_key_id` |
 | 76 | 8 | `recovery_key_id` |
 | 84 | 32 | `saved_commit` = `sha256(saved_mac)` |
-| 116 | 80 | `wrap_inbox` = HPKE to `inbox_pk` (32 B `enc`, 32 B key, 16 B tag) |
-| 196 | 80 | `wrap_recovery` = HPKE to `recovery_pk` |
+| 116 | W | `wrap_inbox` = HPKE to `inbox_pk` |
+| 116 + W | W | `wrap_recovery` = HPKE to `recovery_pk` |
 
-- `header_core` is bytes 0 to 115. HPKE `info` is `P"wrap" || sha256(header_core)`. `header_hash` is `sha256` of all 276 bytes.
+- A wrap is `enc || ct || tag`: in suite 1, W = 80 (32 B X25519 `enc`, 32 B key, 16 B tag); in suite 2, W = 1168 (1120 B X-Wing ciphertext as `enc`, 32 B key, 16 B tag). The suite byte alone fixes the length, so there is no new `format_version`: bytes 0 to 115 are the same in both suites, and the parser reads the suite, then requires exactly `116 + 2W` bytes.
+- `header_core` is bytes 0 to 115, the suite byte and both key ids among them. HPKE `info` is `P"wrap" || sha256(header_core)`. `header_hash` is `sha256` of the whole header, both wraps included, so the part keys, the manifest key, the origin MAC and the attempt id all bind the suite.
 - `saved_commit` lets anyone holding the header, including the broker, check a Saved proof without being able to make one. The guest computes it, because it holds `link_secret`.
 - `part_count = ceil((wav_byte_length - 44) / 2,880,000)`. It is derived, never stored. At 512 MiB it is 187, so the 256-part cap in the ingest path is implied by the byte cap.
 - The header carries no `session_id`, `participant_id`, `take_index`, `file_sha256` or plaintext digest. The broker sees only the opaque `take_ref` and the segment index.
@@ -121,9 +134,39 @@ A room tone take carries no join offset or clipping and lands only in segment 0,
 - `saved_mac = HMAC-SHA256(k_saved, "saved" || envelope_id || file_sha256)`. Studio mints it after durable landing; the broker only relays it. A mac is accepted only when `sha256(mac)` equals the header's `saved_commit`.
 - Object keys: `inbox/{workspace_ref}/{capability_id_hex}/{envelope_id_hex}/{header_hash_hex}/{h.bin | m.bin | p{seq:05d}.bin}`. `workspace_ref` must match `[A-Za-z0-9_-]{1,64}`.
 
+## Suite 2 (post-quantum)
+
+Suite 2 protects staged audio against an adversary who records the ciphertext now and breaks X25519 later with a quantum computer. It is hybrid: the content key stays secret while either ML-KEM-768 or X25519 holds, so a flaw found in the young ML-KEM still leaves the classical guarantee of suite 1.
+
+**KEM.** X-Wing (draft-connolly-cfrg-xwing-kem), ML-KEM-768 and X25519 joined by a SHA3-256 combiner:
+
+- The decapsulation key is a 32-byte seed. `SHAKE256(seed, 96)` gives the ML-KEM-768 seed `d || z` (bytes 0 to 63, `ML-KEM.KeyGen_internal(d, z)`) and the X25519 secret key (bytes 64 to 95).
+- Public key `pk_M || pk_X`, 1184 + 32 = 1216 bytes. Ciphertext `ct_M || ct_X`, 1088 + 32 = 1120 bytes, where `ct_X` is a fresh ephemeral X25519 public key.
+- Shared secret `SHA3-256(ss_M || ss_X || ct_X || pk_X || "\.//^\")`, the label being the six bytes `5c 2e 2f 2f 5e 5c`.
+
+`xwing_expand` and `xwing_combine` in `guest_inbox_suite2.py` spell this out in the standard library, so the tests can rebuild the KEM from ML-KEM-768 and X25519 and show the libraries agree.
+
+**Wrap.** RFC 9180 HPKE, base mode, single shot, with the X-Wing KEM as an HPKE KEM: KEM id `0x647A` (X-Wing's HPKE codepoint, `MLKEM768-X25519` in draft-ietf-hpke-pq and in `cryptography`), KDF HKDF-SHA256 (`0x0001`), AEAD AES-256-GCM (`0x0002`). X-Wing's output is used directly as HPKE's `shared_secret`, so the key schedule's `suite_id` is `"HPKE" || 0x647A || 0x0001 || 0x0002`, `info` is `P"wrap" || sha256(header_core)` as in suite 1, the AAD is empty and the plaintext is `ck`. The wrap is `enc (1120) || ct (32) || tag (16)`. Python uses `cryptography`'s own HPKE (`KEM.MLKEM768_X25519` in the locked 51.0.1), with the keys built from the expanded seed. The browser uses `@hpke/core`'s `CipherSuite` with an X-Wing KEM object (`xwing.ts`) over `@noble/post-quantum`'s `ml_kem768_x25519`, which is X-Wing. HPKE already binds the KEM id, the ciphertext and (through X-Wing) both component keys, so no extra transcript is needed; the header binds the rest.
+
+**Keys.** Both recipients derive from the same root and seed as suite 1, under their own labels: `HKDF(inbox_root, P"kem/xwing")` and `HKDF(recovery_seed, P"recovery/xwing")` are the two X-Wing seeds. The recovery code therefore recovers suite 2 with nothing new to keep.
+
+**Where the guest gets the keys.** Studio registers a suite 2 capability with `suite_id` = 2 and both public keys (`checked_capability` refuses a suite 2 capability without keys, keys whose ids are not the capability's, or keys on a suite 1 capability). The broker answers the guest's `keys` call with `inbox_pk || recovery_pk` (`capability_public_keys`), and the guest checks both against the link's pins before storing them. The host could serve the same bytes while online, but the broker is the one origin the guest can reach while Studio is closed. A broker that withholds the keys stops the inbox for that link, which it could do anyway by refusing uploads; it cannot substitute keys.
+
+**No downgrade.** A suite 2 link never produces or accepts a suite 1 envelope:
+
+1. Studio mints version 2 fragments only, and registers the capability as suite 2.
+2. In the guest, the fragment version fixes the suite. A version 2 link stores only X-Wing keys, and `makeHeader` takes the suite from the keys: X-Wing keys give a suite 2 header, X25519 keys a suite 1 header, and a mixed pair is refused (`inbox_unknown_suite`). There is no path that wraps to an X-Wing key classically, and the Python `make_header` refuses keys that are not the cipher's suite.
+3. The broker refuses, at intent and at every presign, a header whose suite is not its capability's (`unknown_suite`, from `in_scope` and `scope_refusal`), before anything is reserved or staged. The guest reads that refusal as stuck.
+4. Pickup runs the same `in_scope`, so such an envelope is `scope_mismatch`. Without a capability row, `link_root` is keyed by the header's inbox key id, so a suite 1 header made with a suite 2 link's secret fails the origin MAC.
+5. `unwrap_content_key` refuses a cipher of another suite than the header's.
+
+The suite byte sits in `header_core`, so changing it breaks both wraps, the part and manifest keys and the origin MAC.
+
+**Suite 1** stays in both parsers and in the cipher port, so an envelope or link from before suite 2 can still be read. No code in this repository mints a suite 1 link, and none was ever minted, because the Studio mint is a later slice.
+
 ## Capability
 
-An opaque capability that Studio registers with the broker while online: `capability_id`, `sha256(cap_token)`, `workspace_ref`, the `take_ref` set, a per-take segment cap, `max_bytes` and the two key ids. Its expiry lives in the broker's state and is at most 168 hours after the moment of registration or renewal (`register` and `renew` take the current time, so a requested expiry later than that maximum cannot extend it). Registering a capability the broker already knows keeps its revocations, closed attempts and reservations and only renews the expiry, so a re-register cannot reopen a closed header. Renewing an expired link stays allowed, because a host back from a long trip needs it. Studio extends the expiry in place while it is online and the session still owes audio, and the host can press Renew. There is no renewal while Studio is closed.
+An opaque capability that Studio registers with the broker while online: `capability_id`, `sha256(cap_token)`, `workspace_ref`, the `take_ref` set, a per-take segment cap, `max_bytes` and the two key ids. It also names its one cipher suite and, for suite 2, carries both public keys (see [Suite 2](#suite-2-post-quantum)). Its expiry lives in the broker's state and is at most 168 hours after the moment of registration or renewal (`register` and `renew` take the current time, so a requested expiry later than that maximum cannot extend it). Registering a capability the broker already knows keeps its revocations, closed attempts and reservations and only renews the expiry, so a re-register cannot reopen a closed header. Renewing an expired link stays allowed, because a host back from a long trip needs it. Studio extends the expiry in place while it is online and the session still owes audio, and the host can press Renew. There is no renewal while Studio is closed.
 
 Where several revocations cover one take, the broker names the earliest of the final ones (`removed`, `consent`, `tombstone`, `guest_withdrew`), and only without one the earliest of the rest.
 
@@ -259,7 +302,7 @@ Disclosure, shown before the first byte: "Your recording is sent encrypted to te
 
 ## Broker contract
 
-The guest client reaches the broker through one port, `InboxBroker` in `gui/web/src/record/inbox/broker.ts`: `intent`, `presign`, `put`, `complete`, `status` and `withdraw`. `link_secret` never appears in it. A broker must keep these promises:
+The guest client reaches the broker through one port, `InboxBroker` in `gui/web/src/record/inbox/broker.ts`: `intent`, `presign`, `put`, `complete`, `status`, `withdraw` and `keys`. `link_secret` never appears in it. `keys`, authenticated by `cap_token` like the others, answers a suite 2 capability's `inbox_pk || recovery_pk` as 4864 lowercase hex characters (`decodeKeys`); anything else, a refusal included, leaves the link unopened (`InboxKeysUnavailableError`), and the page tries again later. A broker must keep these promises:
 
 - Every call can be repeated. `complete` past `Uploading` answers `ok` with the current state. `complete` with a gap answers `ok` with an `uploading` snapshot, and the client sends what is missing.
 - The state in a reply is the state after `Tick`. `next` is what `decide_intent` answers for a fresh header of the same shape.
@@ -343,7 +386,7 @@ A direct room tone revoke (`revoke_room_tone`, which a retake calls) is recorded
 1. No `link_root` held for the header's `inbox_key_id`: review (`no_key`).
 2. Origin MAC, `envelope_id`, `take_ref` or `saved_commit` wrong: refuse (`bad_origin`).
 3. A part or file digest wrong after decrypt: refuse (`bad_digest`) after two fetches, else review (`refetch`).
-4. Capability id, `take_ref` set, segment cap or key ids wrong, or a room tone outside segment 0 or longer than the room tone ingest limit: refuse (`scope_mismatch`).
+4. Suite, capability id, `take_ref` set, segment cap or key ids wrong, or a room tone outside segment 0 or longer than the room tone ingest limit: refuse (`scope_mismatch`).
 5. Participant removed, take discarded, or any revocation in scope except a link revocation: refuse; a revocation kind the engine does not know: review (`unknown_refusal`).
 6. No capability row: review (`recovered`).
 7. Session unknown: review (`unknown_session`).
@@ -378,6 +421,9 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 - Two recipients per envelope (inbox key and recovery key) rather than a broker-held recovery blob, so nothing secret sits at the broker.
 - Broker-registered opaque capability rather than a signed token, because the broker keeps per-capability state anyway and the guest has no trust root for a signing key.
 - Link secrets derive from the recovery seed per participant, rather than being random per link, so a guest cannot sign as someone else and a rebuilt Studio can still verify origin.
+- Suite 2 is X-Wing used as an HPKE KEM rather than a hand-made hybrid wrap: both sides' libraries already speak it (`cryptography`'s HPKE with `MLKEM768_X25519`, and `@hpke/core` with `@noble/post-quantum`'s X-Wing), so the construction stays the standard one and Python and the browser can be checked against each other.
+- Version 2 links pin the X-Wing keys by SHA-256 instead of carrying them, so a link stays 151 characters after `#ib=`; the broker serves the keys and cannot swap them.
+- One suite per link and per capability, chosen at mint, with suite 1 kept only for reading; the suite byte selects the wrap length, so the header keeps `format_version` 1.
 
 ## Requirements for later slices
 
@@ -390,6 +436,10 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 - Studio, before launch: a host override for `recovered` and `landed_different`. No verdict accepts them, so that audio can only expire. The same override has to cover a held file: a land conflict, or room tone waiting for the host.
 - Guest client wiring: Withdraw, which the direct route must honor first.
 - Guest client: the suite must open every test envelope with both the inbox and the recovery key.
+- Studio mint: mint with `pin_fragment` only, register the capability as suite 2 with both keys, and keep the X-Wing seeds (or `inbox_root`) in the key store.
+- Broker: serve `keys` under `cap_token`, from the keys Studio registered and nothing else, for as long as the capability exists.
+- Studio pickup: pick the cipher by the header's suite and the secret key by its key id, and never open a header with a key of another suite.
+- Audit lane: check X-Wing against the draft's own test vectors, which were not available offline here.
 - Guest client wiring: the live room page uploads the same files and publishes no hold, so it does not stop another tab's inbox.
 - Link fragment: the inbox reads everything after `#ib=` as its fragment, so it cannot yet share a link's fragment with the live room's keys.
 
@@ -408,19 +458,22 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 11. Stolen Studio key. It opens every envelope staged under that root, and the key store also holds `link_root`, so a thief can forge origin and Saved for links under that key. Staged data has no forward secrecy. Bounded by delete-on-Saved and the 14 day TTL. The key store is a 0600 file today; an OS keychain, with an optional passphrase fallback, belongs to a later slice. Rotating needs the recovery code entered once; the code does not change.
 12. Lost Studio and lost recovery code. Staged ciphertext is unrecoverable. A staged envelope closes as `key_retired`, or as `expired` when no retire event ever arrives, and an unfinished one closes as `abandoned`. The broker cannot tell the guest about an event it never receives.
 13. Broker metadata. The broker sees opaque ids, sizes (so duration), segment counts and timing.
-14. Harvest now, decrypt later. Suite 1 is classical. Suite 2 is reserved.
+14. Harvest now, decrypt later. Closed for suite 2: the content key is wrapped with X-Wing, and every other secret (`link_secret`, the MACs, AES-256-GCM) is symmetric. A suite 1 envelope stays classical; none exists, since no link was ever minted.
 15. JavaScript X25519 timing. The HPKE library carries its own copy of the noble X25519 curve code (in `@hpke/common`), and JavaScript BigInt arithmetic is not constant-time; the guest key is ephemeral and single use, so exposure is one wrap.
 16. Guest memory. Closed in slice 2: the guest hashes a WAV in one pass, one part at a time, in a worker. Time and memory on a phone are not measured.
 17. Not run on devices. The browser suite ran in Chromium and in Playwright's WebKit. iOS 15.2, Apple's Safari 17 and Firefox are still unproven, and CI does not run that suite.
-18. Not audited. The HPKE library (`@hpke/core`, `@hpke/dhkem-x25519`) has not been audited. The composition is standard (HPKE, per-part AES-GCM with a counter and last-part flag, HKDF and HMAC key separation), but the framing and key derivation are ours and need an audit-lane review before any real key ships.
+18. Not audited. The HPKE library (`@hpke/core`, `@hpke/dhkem-x25519`) has not been audited, nor has the X-Wing KEM object in `xwing.ts` that plugs `@noble/post-quantum` into it. Python and the browser are tied to each other by cross-language vectors (below), and the browser's X-Wing is `@noble/post-quantum`'s, which its authors test against the draft's vectors; the draft's own vectors are not in this repository. The composition is standard (HPKE, per-part AES-GCM with a counter and last-part flag, HKDF and HMAC key separation), but the framing and key derivation are ours and need an audit-lane review before any real key ships.
 19. Safari storage eviction. Safari can delete a site's script-written storage after about 7 days of browser use without a visit to it. That is a published WebKit policy, not something tested here, and it falls inside the 14 day window. A guest who loses it loses the local copy and the upload state; what is already staged stays at the broker.
 20. Copied episode. A copy shares session ids, so whichever copy is open at pickup receives the audio.
 21. Durability on macOS. `fsync` does not flush the drive cache, so a power cut right after a landing can lose a file whose Saved proof was already sent.
+22. JavaScript ML-KEM timing. `@noble/post-quantum` is plain JavaScript, so its ML-KEM and X25519 are not guaranteed constant-time. As with risk 15, the guest's only secret in the KEM is a single-use encapsulation, so exposure is one wrap.
+23. Pinned keys. A version 2 link carries pins, not keys, so the guest needs the broker once per link to fetch them. A broker that is down or withholds them keeps the inbox off for that link; it cannot make the guest use other keys.
 
 ## What is verified here
 
 - The engine is pure: no I/O, no network, no cipher implementation. The cipher is a port; tests supply one built from `cryptography` HPKE and AES-GCM, and a binding test double for layout checks.
-- The fixtures in `tests/fixtures/guest_inbox/` tie the Python engine and the browser client together. `scripts/export_guest_inbox_fixtures.py` writes `suite1_vector.json`, `receipts.json`, `constants.json`, `broker_traces.json` and `wire_rejects.json` (`--check` compares); `cfrg_hpke_x25519_aes256gcm.json` is the CFRG test vector for this HPKE suite (RFC 9180); `ts_sealed.json` is sealed by the browser code and opened by `tests/test_guest_inbox_ts_sealed.py`.
+- The fixtures in `tests/fixtures/guest_inbox/` tie the Python engine and the browser client together. `scripts/export_guest_inbox_fixtures.py` writes `suite1_vector.json`, `suite2_vector.json`, `receipts.json`, `constants.json`, `broker_traces.json` and `wire_rejects.json` (`--check` compares); `cfrg_hpke_x25519_aes256gcm.json` is the CFRG test vector for the suite 1 HPKE suite (RFC 9180); `ts_sealed.json` and `ts_sealed_suite2.json` are sealed by the browser code and opened by `tests/test_guest_inbox_ts_sealed.py` with both keys.
+- Suite 2 (`tests/test_guest_inbox_suite2.py`, `suite2.test.ts`, `xwing.test.ts`, `inbox.suite2.test.ts`): `cryptography`'s HPKE KEM is X-Wing rebuilt by hand from ML-KEM-768, X25519 and SHA3-256 plus the RFC 9180 key schedule; X-Wing vectors cross both ways (`suite2_vector.json` holds encapsulations Python made, which the browser opens; `xwing_ts.json` holds deterministic ones the browser made, which Python opens); the suite 2 vector opens with both keys and reseals byte for byte in both languages; the recovery code alone re-derives the recovery key and opens it; fragment version 2 and the 2452-byte header are parsed strictly; keys that miss their pins are refused; a suite 2 capability refuses a suite 1 header and the reverse, and a guest given a suite 1 link under a suite 2 capability stages nothing; flipping any bound header byte breaks the wraps, the parts and the origin MAC. The wraps and Python's encapsulations are random, so the export keeps the committed ones while they still open.
 - `tests/fixtures/guest_inbox/suite1_vector.json` freezes one three-part envelope. The test unwraps it with both the inbox and recovery keys, re-seals every part and the manifest and compares digests, decrypts, rebuilds the 44-byte header and checks `file_sha256`. Where `cryptography` lacks HPKE it skips with a stated reason, except in CI, where it fails. The wraps in the vector come from one run, because HPKE uses a fresh ephemeral key each time; everything else is reproduced from fixed inputs. The guest TypeScript suite passes the same file.
 - Pickup runs against `tests/guest_inbox_fake_broker.py`, a fake over the engine's `apply`. `tests/test_guest_inbox_pickup_service.py`, `_races.py` and `_faults.py` cover the verdict paths, resumption after a crash, races with direct uploads and failing broker calls; the key, capability, facts, download and cipher modules have their own `tests/test_guest_inbox_*.py`.
 - The state machine, gates, receipts, seal and open helpers and pickup verdicts are covered by `tests/test_guest_inbox.py`, `tests/test_guest_inbox_capability.py`, `tests/test_guest_inbox_receipt.py` (which also checks that the receipt table above is the engine's output), `tests/test_guest_inbox_invariants.py`, `tests/test_guest_inbox_wire.py`, `tests/test_guest_inbox_seal.py` and `tests/test_guest_inbox_pickup.py`.
@@ -438,6 +491,7 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 ## Code map
 
 - `src/podcast_mcp/engines/guest_inbox_wire.py`: ids, constants, header and manifest codecs, fragment and recovery code, nonces, key derivations, MACs, object keys.
+- `src/podcast_mcp/engines/guest_inbox_suite2.py`: suite 2's X-Wing seed expansion and combiner, key derivation, the public keys and their pin check, and `pin_fragment`, the suite 2 mint.
 - `src/podcast_mcp/engines/guest_inbox_ports.py`: `HostInboxEntitlement`, `DenyAllEntitlement`, `InboxPresigner`, `InboxCipher`.
 - `src/podcast_mcp/engines/guest_inbox_capability.py`: capability, revocation union, reservations, registration and renewal, `decide_intent`.
 - `src/podcast_mcp/engines/guest_inbox.py`: state machine, the presign gate and the `request_*` entry points.
@@ -448,4 +502,4 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 - `src/podcast_mcp/services/record/inbox/`: `pickup` (the pass), `download`, `facts`, `keys`, `capabilities`, `private_json`, `cipher` and `outcomes`.
 - `src/podcast_mcp/services/record/`: `upload_verified` (the store step), `upload_lock` and `acked_landing`.
 - `gui/web/src/record/`: `useGuestInbox` runs the client behind `RecordRecoveryView`, `inboxSurface` decides what the page says and `GuestInboxPanel` shows the card and rows.
-- `gui/web/src/record/inbox/`: the guest client. `brokerSource` returns the page's broker (none yet) and `browserDeps` assembles the client in a browser; `pageHold` publishes a tab's hold without a client. `wire`, `keys`, `hpke` and `seal` are the byte contract; `policy` holds the reason classes, `receipt` the words and `view` which of them a row shows; `broker` the port and its decoder; `attemptStore` and `records` the database, `reduce`, `order` and `renewal` the rules for one attempt; `source`, `digest.worker`, `digestClient` and `prepare` turn files into attempts; `plan` decides what happens next; `loop`, `effects`, `world` and `memory` run it, with `send`, `release` and `schedule`; `presence` combines what the tabs see; `ports` and `inbox` are the edge.
+- `gui/web/src/record/inbox/`: the guest client. `brokerSource` returns the page's broker (none yet) and `browserDeps` assembles the client in a browser; `pageHold` publishes a tab's hold without a client. `wire`, `keys`, `hpke`, `xwing` and `seal` are the byte contract; `policy` holds the reason classes, `receipt` the words and `view` which of them a row shows; `broker` the port and its decoder; `attemptStore` and `records` the database, `reduce`, `order` and `renewal` the rules for one attempt; `source`, `digest.worker`, `digestClient` and `prepare` turn files into attempts; `plan` decides what happens next; `loop`, `effects`, `world` and `memory` run it, with `send`, `release` and `schedule`; `presence` combines what the tabs see; `ports` and `inbox` are the edge.

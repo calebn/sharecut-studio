@@ -167,8 +167,11 @@ browser as well.
     3.13-b18, pinned in `contracts/ios-runtime.json`) carries OpenSSL 3.5.9
     with X25519MLKEM768 in its default groups anyway, as the release's
     `VERSIONS` file and its `_ssl` module show.
-  - Guest inbox (`docs/guest-inbox.md`): suite 1 is X25519 HPKE, classical;
-    suite 2 (hybrid X25519 and ML-KEM-768) is reserved, not built.
+  - Guest inbox (`docs/guest-inbox.md`): suite 2 wraps each envelope's key
+    with HPKE over X-Wing (ML-KEM-768 and X25519), built in the engine and the
+    guest client, and new links are suite 2 only. Suite 1 (X25519, classical)
+    is kept for reading, and a suite 2 link or capability refuses it. The inbox
+    itself is still dormant: no broker or Studio mint exists yet.
   - The link secret in the invite link's fragment is symmetric (HMAC-SHA256),
     which a quantum computer doesn't break; the link itself travels however
     the host sends it.
