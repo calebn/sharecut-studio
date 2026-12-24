@@ -8,7 +8,10 @@ import { COMMANDS } from "../../commands/catalog";
 import { registerCommand } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { resetTouchSeenForTests } from "../../hooks/useTouchCapable";
-import { getKeymapOverride } from "../../keymap/remaps";
+import {
+  _resetKeymapOverridesForTests,
+  getKeymapOverride,
+} from "../../keymap/remaps";
 import { useRecordHostStore } from "../../record/hostStore";
 import { submitHostRecordTransport } from "../../record/hostTransport";
 import { shareProjectKey } from "../../shareMode";
@@ -238,6 +241,64 @@ describe("CommandPalette", () => {
     expect(getKeymapOverride("view.fit")).toEqual(["Q"]);
     await user.keyboard("{Tab}Q{Backspace}{Enter}");
     expect(getKeymapOverride("view.fit")).toBeUndefined();
+  });
+
+  describe("a remap typed as a chord", () => {
+    beforeEach(() => _resetKeymapOverridesForTests());
+    afterEach(() => _resetKeymapOverridesForTests());
+
+    async function remap(row: string, typed: string) {
+      const user = userEvent.setup();
+      renderPalette();
+      await waitForDialogFocus();
+      await user.type(screen.getByRole("combobox"), row);
+      const name = new RegExp(`^${row} (Edit|Transport)`);
+      for (
+        let i = 0;
+        i < 8 &&
+        !screen.getByRole("option", { name }).matches('[aria-selected="true"]');
+        i++
+      ) {
+        await user.keyboard("{ArrowDown}");
+      }
+      await user.keyboard("{Tab}");
+      await user.type(
+        screen.getByRole("textbox", { name: `Remap ${row}` }),
+        `${typed}{Enter}`,
+      );
+    }
+
+    it.each([
+      ["Split", "edit.split", "z", "z", "view.zoomToSelection"],
+      ["Split", "edit.split", "Shift+Z", "Z", "view.zoomToSelection"],
+      ["Split", "edit.split", " shift + z ", "z", "view.zoomToSelection"],
+      ["Split", "edit.split", "Mod+Shift+Z", "Z", "view.zoomToSelection"],
+      ["Split", "edit.split", "Shift+space", "space", "transport.togglePlay"],
+      ["Split", "edit.split", "Mod++", "+", "view.zoomIn"],
+      ["Split at playhead", "edit.bladeCut", "e", "e", "export.deliverables"],
+      ["Split at playhead", "edit.bladeCut", "Ctrl+C", "C", "edit.copy"],
+    ])(
+      "refuses a taken chord: %s (%s) typed %j",
+      async (row, id, typed, key, holder) => {
+        await remap(row, typed);
+        expect(getKeymapOverride(id)).toBeUndefined();
+        expect(useDawStore.getState().statusAnnouncement).toBe(
+          `${key} is already ${COMMANDS[holder]?.label}`,
+        );
+      },
+    );
+
+    it.each([
+      ["Split at playhead", "edit.bladeCut", "r", "r"],
+      ["Split", "edit.split", "v", "v"],
+      ["Split", "edit.split", "Shift+Q", "Q"],
+    ])(
+      "accepts a free chord: %s (%s) typed %j",
+      async (row, id, typed, key) => {
+        await remap(row, typed);
+        expect(getKeymapOverride(id)).toEqual([key]);
+      },
+    );
   });
 
   describe("on a project with cameras", () => {
