@@ -228,8 +228,8 @@ test("guest video reaches the host, and only then may the page close", async ({
       await expect.poll(files, { timeout: 60_000 }).toBeGreaterThanOrEqual(2);
 
       await guestNet.drop();
-      await ensureHostRecordCommand(host, projectPath, "Pause", "paused");
       await guest.reload();
+      await ensureHostRecordCommand(host, projectPath, "Pause", "paused");
       guestNet.restore();
       const reconnectMic = guest.getByRole("button", { name: "Reconnect mic" });
       await reconnectMic.click({ timeout: 60_000 });
