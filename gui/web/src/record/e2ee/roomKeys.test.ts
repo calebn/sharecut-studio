@@ -16,6 +16,7 @@ import {
   linkAuthKey,
   newLinkSecret,
   proveExchangeKey,
+  toB64u,
   wrapRoomKey,
 } from "./roomKeyWrap";
 
@@ -328,7 +329,8 @@ describe("room keys through the host (#6557)", () => {
       await room();
     await host.start();
     await join("p_bea");
-    const bad = "AAAA";
+    // Full length, so it passes the parser, but no point on the curve.
+    const bad = `${"A".repeat(87)}.${toB64u(new Uint8Array(1184))}`;
     const proof = await proveExchangeKey(
       bad,
       { roomId: "room_1", participantId: "p_eve" },

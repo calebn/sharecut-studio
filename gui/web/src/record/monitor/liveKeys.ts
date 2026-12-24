@@ -73,8 +73,24 @@ const realSchedule: Schedule = (fn, ms) => {
 
 /** The newest epoch each room's host reached in this page, so a rebuilt connection goes above it. */
 const lastEpochs = new Map<string, number>();
-/** A person's exchange key per room and seat, kept across rebuilt connections, so a seal sealed for the last one still opens. */
+/** A person's exchange key per room and seat, kept across rebuilt connections, so a seal sealed for the last one still opens; another room's is wiped. */
 const exchangeKeys = new Map<string, Promise<ExchangeKeys>>();
+
+/**
+ * Drops, and wipes, the exchange keys of every other room and seat: only the
+ * one this page now sits in may need them again (its ML-KEM secret key sits
+ * in page memory).
+ */
+function forgetOtherSeats(seat: string): void {
+  for (const [other, keys] of exchangeKeys) {
+    if (other === seat) continue;
+    exchangeKeys.delete(other);
+    void keys.then(
+      (held) => held.kemSecret.fill(0),
+      () => undefined,
+    );
+  }
+}
 
 export function startLiveKeys(deps: LiveKeysDeps): LiveKeys {
   let stopped = false;
@@ -188,6 +204,7 @@ function personKeys(
   let stopped = false;
   let cancelHello: () => void = () => undefined;
   const seat = JSON.stringify([setup.roomId, deps.localId]);
+  forgetOtherSeats(seat);
   const ownKeys = exchangeKeys.get(seat) ?? generateExchangeKeys();
   if (!exchangeKeys.has(seat)) {
     exchangeKeys.set(seat, ownKeys);
