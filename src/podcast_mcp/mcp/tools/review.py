@@ -410,7 +410,7 @@ def update_listen_link_tool(
 ) -> str:
     """Repin an existing Deliver Listen link (*token*) to the current export (or *version_id*).
 
-    At agent review `required` (the default) an assistant is refused (`actor_not_permitted`); the host does this in Studio.
+    At agent review `required` (the default) an assistant is refused (`actor_not_permitted`): the host uses Update link in Studio for the current export; a chosen *version_id* is the host's from the command line.
     """
     from podcast_mcp.services.collaboration import ShareService
     from podcast_mcp.services.jobs import current_job_manager
@@ -420,7 +420,8 @@ def update_listen_link_tool(
         refuse_host_agent(
             "update_listen_link_tool",
             "ask the host to use Update link on the Listen link in Studio "
-            "(Deliver, or the Invite sheet)",
+            "(Deliver, or the Invite sheet) for the current export; a chosen version_id is "
+            "the host's from the command line",
         )
     jobs = current_job_manager()
     return to_json(

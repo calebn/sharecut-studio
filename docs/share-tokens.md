@@ -1277,7 +1277,7 @@ be judged as a guest. At `required` it is also refused `record_start_tool`, `rec
 `record_room_tone_tool`, `record_guests_see_notes_tool` with `enabled=true`,
 `cancel_export_tool`, `record_discard_take_tool`, `update_listen_link_tool`, and
 `publish_review_version_tool` unless `set_active=false` and existing links that follow the latest
-version would not play the new one, which takes an active version or an episode with none; at `off`
+version would not play the new one, which takes an active version, or an episode with no versions yet; at `off`
 those run. An episode's first version may be published with `set_active=false`; a link the host
 makes later starts on it. The publish check runs before the mix is
 encoded, so if the host clears the active version during the encode, those links play the new
