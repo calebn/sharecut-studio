@@ -742,7 +742,9 @@ def list_record_sessions(
             "target_kind": target,
             "takes": takes,
             "participants": with_video(people, typed_snap, videos, tombstoned),
-            "removed_people": removed_people(typed_snap, videos, tombstoned),
+            "removed_people": with_labels(
+                removed_people(typed_snap, videos, tombstoned), typed_snap
+            ),
             "landed": sid in landed_ids or session_landed_before(project, sid),
             "ended_at": _ended_at(live_rows),
         }

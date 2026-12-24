@@ -69,6 +69,7 @@ describe("EndedSessionCard", () => {
         {
           participant_id: "p_sam",
           display_name: "Sam",
+          display_label: "Sam (2)",
           recorded_until: [{ take_index: 1, recording_ms: 724_000 }],
           video: {
             ...video,
@@ -85,7 +86,7 @@ describe("EndedSessionCard", () => {
       "Camera video: 24:00 saved, 5:00 still to arrive.1:30 of camera video goes on the timeline once their audio is there.",
     );
     expect(at(rows, 1)).toHaveTextContent(
-      "Sam (removed)Stopped being recorded 12:04 into take 2.Camera video: 24:00 saved.1:00 of camera video was not kept, because it includes time they had not agreed to be recorded.",
+      "Sam (2) (removed)Stopped being recorded 12:04 into take 2.Camera video: 24:00 saved.1:00 of camera video was not kept, because it includes time they had not agreed to be recorded.",
     );
     expect(within(at(rows, 1)).queryByRole("button")).toBeNull();
     expect(screen.getByText(/1 person/)).toBeInTheDocument();

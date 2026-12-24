@@ -3404,6 +3404,7 @@ export interface RecoveryLinkSummary {
 export interface RemovedPerson {
   participant_id: string;
   display_name: string;
+  display_label?: string;
   recorded_until: Array<RecordedUntil>;
   video: SessionVideo | null;
 }
