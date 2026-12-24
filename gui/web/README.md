@@ -390,9 +390,10 @@ Mobile transcript touch E2E should wait for an indexed word chip
 CDP touch events. The first unindexed chip can be a temporary turn-level
 placeholder while the transcript hydrates.
 
-Vitest's `node` project runs 16 explicitly listed pure edit and timeline utility
-test files without DOM setup. Its `jsdom` project runs the remaining tests with
-[`src/test/setup.ts`](src/test/setup.ts). Both projects inherit four worker
+Vitest's `node` project runs an explicit list of pure test files without DOM
+setup, its `inbox` project runs `src/record/inbox/**/*.test.ts` without DOM
+setup and with a 60 s timeout, and its `jsdom` project runs the remaining tests
+with [`src/test/setup.ts`](src/test/setup.ts). All three inherit four worker
 threads from [`vitest.config.ts`](vitest.config.ts).
 
 `src/utils/useStableCallback.test.tsx` scans production `.ts` and `.tsx` files
