@@ -1,90 +1,167 @@
-import { renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  LIVE_NO_LINK_KEYS_COPY,
+  LIVE_UNSUPPORTED_COPY,
+} from "../../system/roomAlertModel";
 
-const keys = vi.hoisted(() => ({
-  fingerprint: "F".repeat(43),
-  linkSecret: new Uint8Array(32).fill(7),
-  identity: null,
-  persisted: true,
+const fake = vi.hoisted(() => ({
+  keys: {
+    fingerprint: "F".repeat(43),
+    linkSecret: new Uint8Array(32).fill(7),
+    identity: null,
+    persisted: true,
+  },
+  mode: "script" as "script" | "legacy" | "none",
+  failures: 0,
 }));
 
 vi.mock("./hostRoomKeys", () => ({
   hostRoomKeys: vi.fn(async (sessionId: string) => {
     if (sessionId === "s_broken") throw new Error("no keys");
-    return keys;
+    if (fake.failures > 0) {
+      fake.failures -= 1;
+      throw new Error("not yet");
+    }
+    return fake.keys;
   }),
 }));
+vi.mock("./liveE2ee", () => ({ detectE2eeMode: () => fake.mode }));
 
 import {
+  HOST_KEYS_RETRY_MS,
   LIVE_E2EE_ON,
   liveE2eeKey,
   personLiveE2ee,
   useHostLiveE2ee,
+  withLiveLock,
 } from "./liveSetup";
 
 const linkKeys = {
   hostFingerprint: "H".repeat(43),
   linkSecret: new Uint8Array(32).fill(3),
 };
+const OFF = {
+  setup: null,
+  required: false,
+  blocked: false,
+  lock: null,
+  failed: false,
+};
+
+beforeEach(() => {
+  fake.mode = "script";
+  fake.failures = 0;
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("what the live room needs for encryption (#6557)", () => {
-  it("is off until people without keys are told", () => {
+  it("is off until it's turned on for everyone", () => {
     expect(LIVE_E2EE_ON).toBe(false);
-    expect(personLiveE2ee("s_1", "sfu", null)).toEqual({
-      setup: null,
-      blocked: false,
-    });
+    expect(personLiveE2ee("s_1", "sfu", null)).toEqual(OFF);
   });
 
   it("gives a person the keys from their link, through the media server only", () => {
     const state = personLiveE2ee("s_1", "sfu", linkKeys, true);
-    expect(state.blocked).toBe(false);
+    expect(state).toMatchObject({ required: true, blocked: false, lock: null });
     expect(state.setup).toEqual({
       role: "person",
       roomId: "s_1",
       hostFingerprint: linkKeys.hostFingerprint,
       linkSecret: linkKeys.linkSecret,
     });
-    expect(personLiveE2ee("s_1", "mesh", linkKeys, true)).toEqual({
-      setup: null,
-      blocked: false,
-    });
+    expect(personLiveE2ee("s_1", "mesh", linkKeys, true)).toEqual(OFF);
   });
 
-  it("holds a person's live media back when their link has no keys", () => {
-    expect(personLiveE2ee("s_1", "sfu", null, true)).toEqual({
+  it("holds a person's live media back, saying why, when they can't take part", () => {
+    expect(personLiveE2ee("s_1", "sfu", null, true)).toMatchObject({
       setup: null,
+      required: true,
       blocked: true,
+      lock: "no-link-keys",
     });
-    expect(personLiveE2ee(null, "sfu", linkKeys, true).blocked).toBe(true);
+    expect(personLiveE2ee(null, "sfu", linkKeys, true)).toMatchObject({
+      blocked: true,
+      lock: null,
+    });
+    fake.mode = "none";
+    expect(personLiveE2ee("s_1", "sfu", linkKeys, true)).toMatchObject({
+      blocked: true,
+      lock: "unsupported",
+    });
   });
 
   it("gives the host the room's kept keys, holding live media back until then", async () => {
     const { result } = renderHook(() => useHostLiveE2ee("s_1", "sfu", true));
-    expect(result.current).toEqual({ setup: null, blocked: true });
+    expect(result.current).toMatchObject({
+      setup: null,
+      required: true,
+      blocked: true,
+    });
     await waitFor(() => expect(result.current.blocked).toBe(false));
-    expect(result.current.setup).toEqual({ role: "host", roomId: "s_1", keys });
+    expect(result.current.setup).toEqual({
+      role: "host",
+      roomId: "s_1",
+      keys: fake.keys,
+    });
   });
 
-  it("keeps the host's live media held back when the keys can't be had", async () => {
-    const { result } = renderHook(() =>
-      useHostLiveE2ee("s_broken", "sfu", true),
+  it("never gives the host an older room's keys for a new room", async () => {
+    const { result, rerender } = renderHook(
+      ({ room }: { room: string }) => useHostLiveE2ee(room, "sfu", true),
+      { initialProps: { room: "s_1" } },
     );
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(result.current).toEqual({ setup: null, blocked: true });
+    await waitFor(() => expect(result.current.blocked).toBe(false));
+    rerender({ room: "s_2" });
+    expect(result.current).toMatchObject({ setup: null, blocked: true });
+    await waitFor(() => expect(result.current.setup?.roomId).toBe("s_2"));
+  });
+
+  it("tells the host when the keys can't be had, and tries again by itself", async () => {
+    vi.useFakeTimers();
+    fake.failures = 1;
+    const { result } = renderHook(() => useHostLiveE2ee("s_1", "sfu", true));
+    await act(async () => {});
+    expect(result.current).toMatchObject({
+      setup: null,
+      blocked: true,
+      failed: true,
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(HOST_KEYS_RETRY_MS);
+    });
+    expect(result.current).toMatchObject({ blocked: false, failed: false });
+  });
+
+  it("locks the host out of an encrypted room in a browser that can't encrypt", () => {
+    fake.mode = "none";
+    const { result } = renderHook(() => useHostLiveE2ee("s_1", "sfu", true));
+    expect(result.current).toMatchObject({
+      blocked: true,
+      lock: "unsupported",
+    });
   });
 
   it("asks nothing of the host browser to browser, or while off", () => {
     expect(
       renderHook(() => useHostLiveE2ee("s_1", "mesh", true)).result.current,
-    ).toEqual({
-      setup: null,
-      blocked: false,
-    });
+    ).toEqual(OFF);
     expect(
-      renderHook(() => useHostLiveE2ee("s_1", "sfu", false)).result.current
-        .blocked,
-    ).toBe(false);
+      renderHook(() => useHostLiveE2ee("s_1", "sfu", false)).result.current,
+    ).toEqual(OFF);
+  });
+
+  it("puts a guest's reason in their monitor's error, as the alert prints it", () => {
+    const monitor = { error: null, hearing: false };
+    expect(withLiveLock(monitor, null)).toBe(monitor);
+    expect(withLiveLock(monitor, "no-link-keys").error).toBe(
+      LIVE_NO_LINK_KEYS_COPY,
+    );
+    expect(withLiveLock(monitor, "unsupported").error).toBe(
+      LIVE_UNSUPPORTED_COPY,
+    );
   });
 
   it("names each setup so a new one starts the room again", () => {

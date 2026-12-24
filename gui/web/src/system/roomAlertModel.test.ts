@@ -24,6 +24,7 @@ describe("ROOM_ALERT_PRIORITY", () => {
       "host-offline",
       "guest-cant-record",
       "monitor-failed",
+      "live-locked",
       "room-tone",
       "room-tone-capturing",
       "clipping",

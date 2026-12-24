@@ -2032,7 +2032,11 @@ on this device."; it gives way to "Saving stopped." and a producer gets none. Se
 left or dropped while this page is connected and a take is live, paused or reconnecting;
 in the lobby or after Stop nothing is being recorded here and the host's tile already
 reads Left, so no alert is raised), "You can't hear the room. Recording is
-fine." (**Retry**), "You're clipping. Move back a little." (after the third clip in 30 s)
+fine." (**Retry**), in a room whose live media is end-to-end encrypted
+through the media server either "This link is missing its key, so you can't hear the room. Recording is fine. Ask the host for the link again." (the link they opened has no keys) or
+"This browser can't hear this room. Recording is fine. To hear it, open the link in a current Chrome, Edge, Firefox or Safari." (the browser can't encrypt), in the neutral *unavailable* tone with no
+action, while recording on the device carries on (#6557; encryption isn't
+turned on yet, see [record-sfu.md](record-sfu.md)), "You're clipping. Move back a little." (after the third clip in 30 s)
 and "You're muted." (after 10 s of speech while muted). Hidden screen-reader lines
 announce "Recording in full quality on this device.", "Hearing the room.", joins, leaves
 and other people's new comments. On a desktop-width guest or producer page, Comments

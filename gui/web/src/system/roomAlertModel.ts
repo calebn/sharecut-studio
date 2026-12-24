@@ -16,6 +16,7 @@ export const ROOM_ALERT_PRIORITY = [
   "host-offline",
   "guest-cant-record",
   "monitor-failed",
+  "live-locked",
   "room-tone",
   "room-tone-capturing",
   "clipping",
@@ -38,6 +39,14 @@ type RoomAlertText = {
 
 export const CONNECTION_LOST_PAUSED_COPY =
   "Lost connection to the room. Your recording is kept on this device.";
+
+/** A guest's link has no keys for the room's encrypted live media (#6557). */
+export const LIVE_NO_LINK_KEYS_COPY =
+  "This link is missing its key, so you can't hear the room. Recording is fine. Ask the host for the link again.";
+
+/** A guest's browser can't encrypt live media (#6557). */
+export const LIVE_UNSUPPORTED_COPY =
+  "This browser can't hear this room. Recording is fine. To hear it, open the link in a current Chrome, Edge, Firefox or Safari.";
 
 export const MIC_CHECK_FAILED_COPY =
   "Still no audio: unmute or reconnect your microphone, then Check mic again.";
@@ -89,6 +98,10 @@ export const ROOM_ALERT_TEXT: Record<RoomAlertKind, RoomAlertText> = {
     state: "failed",
     title: "You can't hear the room. Recording is fine.",
     action: "Retry",
+  },
+  "live-locked": {
+    state: "unavailable",
+    title: "You can't hear the room on this page. Recording is fine.",
   },
   "room-tone": {
     state: "needs-you",
@@ -170,6 +183,7 @@ export function roomAlertTitle({
     kind === "generic" ||
     kind === "connection-lost" ||
     kind === "notice" ||
+    kind === "live-locked" ||
     kind === "room-tone" ||
     kind === "room-tone-capturing"
   )

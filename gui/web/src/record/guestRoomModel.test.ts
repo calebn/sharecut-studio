@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { roomAlertTitle } from "../system/roomAlertModel";
+import {
+  LIVE_NO_LINK_KEYS_COPY,
+  LIVE_UNSUPPORTED_COPY,
+  type RoomAlertInput,
+  roomAlertTitle,
+} from "../system/roomAlertModel";
 import { roomPillRendering } from "../system/roomPhase";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import {
@@ -442,6 +447,31 @@ describe("guestRoomAlerts", () => {
       guestRoomAlerts({ ...noAudio, micCheckFailed: true })[0],
     ).toMatchObject({ kind: "no-audio", checkFailed: true });
     expect(guestRoomAlerts({ ...source, micCheckFailed: true })).toEqual([]);
+  });
+
+  it("says why a page can't hear an encrypted room, with no Retry (#6557)", () => {
+    const retryMonitor = vi.fn();
+    const [locked] = guestRoomAlerts(
+      { ...source, monitorError: LIVE_NO_LINK_KEYS_COPY },
+      { retryMonitor },
+    );
+    expect(locked).toEqual({
+      kind: "live-locked",
+      message: LIVE_NO_LINK_KEYS_COPY,
+    });
+    expect(roomAlertTitle(locked as RoomAlertInput)).toBe(
+      LIVE_NO_LINK_KEYS_COPY,
+    );
+    expect(
+      guestRoomAlerts({ ...source, monitorError: LIVE_UNSUPPORTED_COPY })[0],
+    ).toEqual({ kind: "live-locked", message: LIVE_UNSUPPORTED_COPY });
+    // Any other monitor failure keeps its Retry.
+    expect(
+      guestRoomAlerts(
+        { ...source, monitorError: "ICE failed" },
+        { retryMonitor },
+      )[0],
+    ).toEqual({ kind: "monitor-failed", onAction: retryMonitor });
   });
 
   it("carries a recovery notice as a done row", () => {
