@@ -790,8 +790,7 @@ On a pull request CI runs the `main-smoke` job (the critical-path specs named in
 (each `npm run test:e2e -- e2e/<spec> e2e/<spec> ...` with its
 specs from `gui/web/e2e/shard-plan.json`) and the
 compatibility suite as two complete engine jobs (`compat-chromium`,
-`compat-webkit`, each `npm run test:e2e:compat -- --project=<engine>`), and
-a `video-upload` job (`npm run test:e2e:video-upload`, Chromium). On a
+`compat-webkit`, each `npm run test:e2e:compat -- --project=<engine>`), and a `video-upload` job (`npm run test:e2e:video-upload`). On a
 release-please pull request it runs every WebKit compat spec in three shards
 (`compat-webkit-1of3` through `compat-webkit-3of3`, each
 `--project=webkit --shard=i/3`) and no Chromium compat. All of them run
