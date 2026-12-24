@@ -105,6 +105,9 @@ export function covers(
 }
 
 const HEADING = "Recordings to send";
+const NOT_SENT = "Some of what is on this device has not been sent.";
+const MISSING_ELSEWHERE =
+  "The host is still missing part of your recording. If you also recorded in another browser or on another device, open this link there.";
 const WAITING_HOST = "Waiting for host to come online";
 
 function offline(
@@ -152,7 +155,7 @@ function offline(
       : surface(
           HEADING,
           WAITING_HOST,
-          "Some of what is on this device has not been sent. Keep this browser's data and keep this tab open.",
+          `${NOT_SENT} Keep this browser's data and keep this tab open.`,
         );
   }
   return surface(
@@ -191,25 +194,45 @@ export function surfaceOf({
     };
   }
   if (phase === "different-browser") {
+    const unsent = localSegments.some(
+      (file) =>
+        file.takeIndex !== ROOM_TONE_TAKE_INDEX && !covers(rows, [file]),
+    );
+    if (unsent) {
+      return {
+        heading: HEADING,
+        statusLine: "Not everything has been sent",
+        body: `${NOT_SENT} Keep this browser's data. ${MISSING_ELSEWHERE}`,
+        showPause: false,
+      };
+    }
     const sent = rows.some((row) => row.kind === "keeper" && stored(row));
     if (!sent || snapshot.blocked || !covers(rows, localSegments)) return null;
     return {
       heading: HEADING,
       statusLine: "Nothing waiting to send",
-      body: "This browser has sent everything it holds. The host is still missing part of your recording. If you also recorded in another browser or on another device, open this link there.",
+      body: `This browser has sent everything it holds. ${MISSING_ELSEWHERE}`,
       showPause: false,
     };
   }
   if (phase === "saved") {
-    /* This page's direct route never sends room tone. */
-    const tone = localSegments.filter(
+    /* What the direct route did not take: room tone, which it never sends. */
+    if (
+      !localSegments.length ||
+      (!snapshot.blocked && covers(rows, localSegments))
+    ) {
+      return null;
+    }
+    const toneOnly = localSegments.every(
       (file) => file.takeIndex === ROOM_TONE_TAKE_INDEX,
     );
-    if (!tone.length || (!snapshot.blocked && covers(rows, tone))) return null;
+    const doubt = toneOnly
+      ? "This page can't confirm that the room tone on this device was sent."
+      : NOT_SENT;
     return {
       heading: "Saved to project",
       statusLine: null,
-      body: `${savedLead} This page can't confirm that the room tone on this device was sent. Keep this browser's data.`,
+      body: `${savedLead} ${doubt} Keep this browser's data.`,
       showPause: false,
     };
   }

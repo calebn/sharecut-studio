@@ -66,7 +66,10 @@ export type RecoveryUploadState = {
   etaSeconds: number | null;
   hasLocalCopy: boolean;
   localSegmentCount: number;
-  /** The files behind that count, and room tone while it may be here. */
+  /**
+   * The files here that the direct route has not confirmed, and room tone while
+   * it may be here.
+   */
   localSegments: readonly LocalSegment[];
   errorDetail: string | null;
   downloadBusy: boolean;
@@ -365,14 +368,23 @@ export function useRecoveryUpload(
           unrecoverable.some(
             (seg) => seg.byteLength > RECORD_UPLOAD_WAV_HEADER,
           );
+        const named = ({ takeIndex, segmentIndex }: ScannedKeeperSegment) => ({
+          takeIndex,
+          segmentIndex,
+        });
         const localSegments: LocalSegment[] = [
           ...complete,
           ...recoverable,
           ...unrecoverable,
-        ].map(({ takeIndex, segmentIndex }) => ({ takeIndex, segmentIndex }));
+        ].map(named);
         const localSegmentCount = localSegments.length;
+        /* Audio no route can send: still here once all the rest is saved. */
+        const stranded: LocalSegment[] = unrecoverable
+          .filter((seg) => seg.byteLength > RECORD_UPLOAD_WAV_HEADER)
+          .map(named);
         return {
           localSegments,
+          stranded,
           complete,
           recoverable,
           unrecoverable,
@@ -550,7 +562,7 @@ export function useRecoveryUpload(
               etaSeconds: null,
               hasLocalCopy: false,
               localSegmentCount: 0,
-              localSegments: [],
+              localSegments: local.stranded,
               errorDetail: null,
             });
             return;
@@ -587,7 +599,7 @@ export function useRecoveryUpload(
             etaSeconds: null,
             hasLocalCopy: false,
             localSegmentCount: 0,
-            localSegments: [],
+            localSegments: local.stranded,
             errorDetail: null,
           });
           return;
@@ -599,7 +611,7 @@ export function useRecoveryUpload(
           etaSeconds: null,
           hasLocalCopy: local.hasLocalCopy,
           localSegmentCount: local.localSegmentCount,
-          localSegments: local.localSegments,
+          localSegments: local.stranded,
           errorDetail: null,
         });
         return;
@@ -771,7 +783,7 @@ export function useRecoveryUpload(
             etaSeconds: null,
             hasLocalCopy: false,
             localSegmentCount: 0,
-            localSegments: [],
+            localSegments: local.stranded,
             errorDetail: null,
           });
         } else if (allVerified) {
@@ -782,7 +794,7 @@ export function useRecoveryUpload(
             etaSeconds: null,
             hasLocalCopy: false,
             localSegmentCount: 0,
-            localSegments: [],
+            localSegments: local.stranded,
             errorDetail: null,
           });
         } else {

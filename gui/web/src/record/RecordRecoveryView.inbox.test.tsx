@@ -29,7 +29,9 @@ import {
 } from "../test/inbox/scenarios";
 import type { InboxDeps } from "./inbox/inbox";
 import { COPY_SAVED, COPY_WAITING_PICKUP } from "./inbox/receipt";
+import { keeperMetaPath } from "./keeper/store";
 import { RecordRecoveryView } from "./RecordRecoveryView";
+import type { RecordRecoveryBootstrap } from "./recordBootstrap";
 import {
   memoryUploadTransport,
   type RecordUploadPutArgs,
@@ -67,7 +69,7 @@ async function run(r: Rig, ms = 0): Promise<void> {
 }
 
 /** A direct route that is away until the test says otherwise. */
-function switchable() {
+function switchable(row: { landed?: boolean } = {}) {
   const real = memoryUploadTransport();
   const transport = {
     online: false,
@@ -76,7 +78,11 @@ function switchable() {
       const { segments } = await real.status();
       const participant_id = recoveryBootstrap.participant_id;
       return {
-        segments: segments.map((row) => ({ ...row, participant_id })),
+        segments: segments.map((sent) => ({
+          ...sent,
+          ...row,
+          participant_id,
+        })),
       };
     },
     put: (args: RecordUploadPutArgs) => real.put(args),
@@ -91,6 +97,7 @@ function mount(
     hash?: string;
     openInbox?: OpenInbox;
     transport?: RecordUploadTransport;
+    bootstrap?: RecordRecoveryBootstrap;
   } = {},
 ) {
   window.location.hash = page.hash ?? `ib=${fragmentOf(LINK)}`;
@@ -101,7 +108,7 @@ function mount(
   };
   return render(
     <RecordRecoveryView
-      bootstrap={recoveryBootstrap}
+      bootstrap={page.bootstrap ?? recoveryBootstrap}
       token="recover-tok"
       uploadOptions={options}
       inboxBroker={r.broker}
@@ -296,4 +303,39 @@ describe("RecordRecoveryView with the guest inbox", () => {
     ).toEqual([]);
     expect(screen.queryByText("Take 1")).toBeNull();
   });
+
+  it.each([
+    {
+      claim: "everything this browser holds was sent",
+      takes: [
+        ...recoveryBootstrap.takes,
+        { take_index: 1, recording_ms: 1000, stopped_wall_ms: 2000 },
+      ],
+    },
+    { claim: "the tab can close", takes: recoveryBootstrap.takes },
+  ])(
+    "does not claim $claim beside a damaged segment the direct route left",
+    async ({ takes }) => {
+      const r = rig();
+      await seedKeeper(r.sink);
+      const damaged = await seedKeeper(r.sink, { segmentIndex: 1 });
+      await r.sink.write(
+        keeperMetaPath(damaged.wavPath),
+        new TextEncoder().encode("{broken"),
+      );
+      const transport = switchable({ landed: false });
+      mount(r, {}, { transport, bootstrap: { ...recoveryBootstrap, takes } });
+      await accept(r);
+      await run(r, HOUR);
+      transport.online = true;
+      await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await waitFor(() =>
+        expect(body()).toMatch(/on this device has not been sent/),
+      );
+      await run(r, HOUR);
+      expect(body()).toMatch(/Keep this browser's data/);
+      expect(body()).not.toMatch(CLOSE);
+      expect(body()).not.toMatch(/sent everything it holds/);
+    },
+  );
 });

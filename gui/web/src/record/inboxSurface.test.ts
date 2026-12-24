@@ -111,10 +111,7 @@ describe("surfaceOf says a tab can close only on evidence", () => {
             expect(local.every((f) => sent(items, f))).toBe(true);
           }
           /* Null on the saved page means today's "You can close this tab". */
-          const unsentTone = local.some(
-            (f) => f.takeIndex === ROOM_TONE_TAKE_INDEX && !sent(items, f),
-          );
-          if (phase === "saved" && unsentTone) {
+          if (phase === "saved" && local.some((f) => !sent(items, f))) {
             savedCaveat += 1;
             expect(surface?.body).not.toMatch(CLOSE);
             expect(surface).not.toBeNull();
