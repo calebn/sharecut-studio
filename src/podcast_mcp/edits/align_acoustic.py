@@ -15,7 +15,7 @@ from podcast_mcp.edits.align_plan import (
     UNCONFIRMED_HOLD,
     ClipAlignPlan,
 )
-from podcast_mcp.engines.align import ACOUSTIC_MIN_PEAK_Z
+from podcast_mcp.engines.align import ACOUSTIC_MIN_PEAK_Z, ROBUST_CLIP_SIGMA
 from podcast_mcp.engines.play_audit import probe_wav_duration_sec
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.engines.transcript_align import raise_if_cancelled
@@ -190,6 +190,7 @@ def acoustic_clip_offset(
                     sample_rate=sample_rate,
                     reference=reference,
                     source=source,
+                    clip_sigma=ROBUST_CLIP_SIGMA,
                 )
             except (OSError, ValueError, CalledProcessError):
                 n_decode_error += 1
