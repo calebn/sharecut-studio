@@ -30,10 +30,29 @@ def episode_init(
 @episode_app.command("cat")
 def episode_cat(
     project: Path = typer.Option(..., "--project", help="episode.sharecut"),
+    snapshot: str | None = typer.Option(
+        None,
+        "--snapshot",
+        help="History entry or saved snapshot id (history list): print that file as stored",
+    ),
 ) -> None:
-    """Print the project as readable JSON, transcripts included (the file itself is compact)."""
-    from podcast_mcp.project.io import open_project
+    """Print the project as readable JSON, transcripts included (the file itself is compact).
 
+    With --snapshot, print one history or saved snapshot instead. Its words stay references,
+    so it reads even when objects/ is incomplete.
+    """
+    from podcast_mcp.project.io import open_project, resolve_project_path
+    from podcast_mcp.project.store import stored_snapshot_document
+
+    if snapshot is not None:
+        try:
+            document = stored_snapshot_document(resolve_project_path(project), snapshot)
+        except (OSError, ValueError) as exc:
+            reason = " ".join(str(exc).split())
+            typer.echo(f"Cannot read snapshot {snapshot}: {reason}", err=True)
+            raise typer.Exit(1) from exc
+        typer.echo(json.dumps(document, indent=2))
+        return
     _, loaded = open_project(project)
     typer.echo(json.dumps(loaded.model_dump(mode="json", by_alias=True), indent=2))
 

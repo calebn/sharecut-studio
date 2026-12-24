@@ -454,3 +454,51 @@ def test_an_edit_whose_snapshot_is_over_the_cap_writes_nothing(tmp_path: Path) -
     assert _blobs(workspace) == blobs
     assert ws.path.read_bytes() == project_bytes
     assert (workspace / "history" / "index.json").read_bytes() == index
+
+
+def _cat(workspace: Path, snapshot_id: str):
+    return CliRunner().invoke(
+        app,
+        ["episode", "cat", "--project", str(workspace / PROJECT), "--snapshot", snapshot_id],
+    )
+
+
+def test_cat_prints_a_step_and_a_saved_snapshot_without_reading_words(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    ws.record_snapshot("first", force=True)
+    saved = HistoryService(ws).save_snapshot("keep")
+    workspace = ws.path.parent
+    entry = ws.project.history.entries[-1]
+    shutil.rmtree(workspace / OBJECTS_DIRNAME)
+    for snapshot_id, relative in (
+        (entry.id, entry.snapshot_file),
+        (saved.id, f"history/saved/{saved.id}.json"),
+    ):
+        result = _cat(workspace, snapshot_id)
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.output) == snapshot_document(workspace / relative)
+        assert result.output.startswith('{\n  "version": "2.31"')
+    plain = workspace / entry.snapshot_file
+    plain.write_bytes(zlib.decompress(plain.read_bytes()))
+    assert json.loads(_cat(workspace, entry.id).output) == snapshot_document(plain)
+
+
+@pytest.mark.parametrize("damage", ["unknown", "a path", "damaged", "missing"])
+def test_cat_refuses_a_snapshot_it_cannot_read_in_one_line(tmp_path: Path, damage: str) -> None:
+    ws = _workspace(tmp_path)
+    ws.record_snapshot("first", force=True)
+    entry = ws.project.history.entries[-1]
+    snapshot_id = entry.id
+    if damage == "unknown":
+        snapshot_id = "0" * 12
+    elif damage == "a path":
+        snapshot_id = entry.snapshot_file
+    elif damage == "damaged":
+        (ws.path.parent / entry.snapshot_file).write_bytes(b"not a snapshot")
+    else:
+        (ws.path.parent / entry.snapshot_file).unlink()
+    result = _cat(ws.path.parent, snapshot_id)
+    assert result.exit_code == 1
+    assert result.stderr.startswith(f"Cannot read snapshot {snapshot_id}: ")
+    assert result.stderr.count("\n") == 1
+    assert result.stdout == ""
