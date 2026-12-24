@@ -117,13 +117,14 @@ export function createLoop(
     }
   };
 
-  /** A withdrawn take, a lost lease: the upload stops at once. */
+  /** A withdrawn take, a lost lease, the host back: the upload stops at once. */
   const abortStale = (stored: Stored): void => {
     const upload = running.get("upload");
     if (upload?.effect.kind !== "upload") return;
     const { frozen } = upload.effect.attempt;
     const key = withdrawalKey(stored.guest, frozen.takeIndex);
-    if (!leader || stored.withdrawals.has(key)) upload.abort.abort();
+    const stale = !leader || stored.withdrawals.has(key);
+    if (stale || presence.get("hostReachable")) upload.abort.abort();
   };
 
   /** False when the folder cannot be listed just now. */

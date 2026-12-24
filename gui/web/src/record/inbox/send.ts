@@ -98,6 +98,8 @@ export async function driveAttempt(
     check();
     const reply = await make();
     if (reply.kind === "unreachable") {
+      /* A call this run aborted is not the broker being silent. */
+      check();
       throw new Stop({
         kind: "unreachable",
         retryAfterMs: reply.retryAfterMs,
@@ -243,6 +245,7 @@ export async function driveAttempt(
       : { kind: "staged" };
   } catch (error) {
     if (error instanceof Stop) return error.result;
+    if (signal.aborted) return { kind: "held" };
     if (error instanceof SourceChangedError) {
       await deps.sourceChanged(headerHash);
       return { kind: "idle" };
