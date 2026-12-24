@@ -5,7 +5,7 @@ shape: ``tracks`` (``media_path`` defaults to ``raw/<id>.wav``), ``sources``, an
 clip rows ``[id, timeline_start, source_start, source_end, source_id?, steps?, drift_ppm?]``
 (4 to 7 wide): ``source_id`` is used by the trim and roll limit contracts and
 ``steps`` (``[[at, delta_sec], ...]``, see ``contract_timing``) by those two as
-well; ``drift_ppm`` (#5589) by the ripple contract. The Vitest suites build the same project in
+well; ``drift_ppm`` (#5589) by the ripple and trim limit contracts. The Vitest suites build the same project in
 ``gui/web/src/test/contractProject.ts``.
 """
 
@@ -46,7 +46,9 @@ def contract_project(
     return p
 
 
-def contract_timing(steps: list[list[float]] | None, drift_ppm: float = 0.0) -> ClipTiming | None:
+def contract_timing(
+    steps: list[list[float]] | None = None, drift_ppm: float = 0.0
+) -> ClipTiming | None:
     """A clip's timing map from contract ``[at, delta_sec]`` rows and drift (None = untimed).
 
     A skip (``delta_sec < 0``) needs the quiet span the server requires; the contract

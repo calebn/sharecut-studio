@@ -36,7 +36,7 @@ def test_trim_edge_limits(case: dict) -> None:
                 timeline_start=ts,
                 source_start=ss,
                 source_end=se,
-                timing=contract_timing(rest[0] if rest else None),
+                timing=contract_timing(*rest),
             )
             for cid, ts, ss, se, source_id, *rest in case["clips"]
         ],

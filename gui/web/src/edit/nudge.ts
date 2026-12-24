@@ -23,6 +23,7 @@ import type {
 } from "../types/project";
 import { dbToLinear, FADER_MIN_DB, linearToDb } from "../utils/audio";
 import type { TrimEdge } from "../utils/clipEdgePreview";
+import { clipTimeScale } from "../utils/clipTiming";
 import {
   clampEnvelopeValue,
   findVolumeEnvelope,
@@ -237,7 +238,10 @@ export function nudgeAxis(
               ? clip.source_end
               : clip.source_start,
         // A ripple trim keeps the clip's start in place: only the end moves.
-        at: (v) => (out ? clip.timeline_end + (v - clip.source_end) : null),
+        at: (v) =>
+          out
+            ? clip.timeline_end + (v - clip.source_end) * clipTimeScale(clip)
+            : null,
         mover: out
           ? {
               kind: "clip",
