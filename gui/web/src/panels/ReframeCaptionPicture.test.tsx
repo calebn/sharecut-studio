@@ -80,7 +80,7 @@ describe("ReframeCaptionPicture", () => {
     expect(screen.getByRole("img")).toHaveAttribute("src", "blob:2");
   });
 
-  it("is drawn again in new colors, and stays through any other change", async () => {
+  it("is drawn again in new colors or a new font, and stays through any other change", async () => {
     const own = { text: "#112233", box: "#445566", highlight: "#778899" };
     await act(async () => moveProgram({ colors: own }));
     render(picture(5));
@@ -92,6 +92,12 @@ describe("ReframeCaptionPicture", () => {
       expect(screen.getByRole("img")).toHaveAttribute("src", "blob:2"),
     );
     expect(drawCaptionPicture).toHaveBeenCalledTimes(2);
+    await act(async () =>
+      moveProgram({ colors: { ...own, text: "#FF0000" }, font: "nunito" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("img")).toHaveAttribute("src", "blob:3"),
+    );
   });
 
   it("draws a style only with the lines it has in that style", async () => {

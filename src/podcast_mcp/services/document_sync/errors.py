@@ -94,6 +94,7 @@ CODED_PAYLOAD_TYPES = frozenset(
         "SetCameraFraming",
         "SetCaptions",
         "SetVideoColors",
+        "SetVideoFont",
         "SetOutputs",
     }
 )

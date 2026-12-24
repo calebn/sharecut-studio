@@ -16,7 +16,7 @@ from podcast_mcp.edits.program_direct import (
 from podcast_mcp.engines.camera_frame import CameraFrame, Hole, Picture
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Director, EpisodeProject
-from podcast_mcp.models.video import Aspect, FrameBox, ShotSource
+from podcast_mcp.models.video import Aspect, FrameBox, ShotSource, VideoFont
 from podcast_mcp.services.document.read_only_open import open_read_only
 from podcast_mcp.services.media import ProgramEditOutcome, ProgramMode
 from podcast_mcp.util.coded_error import CodedValueError
@@ -107,6 +107,7 @@ class ProgramView(BaseModel):
     unreviewed_ids: list[str]
     captions: ProgramCaptionsView
     colors: ProgramColorsView
+    font: VideoFont
     outputs: list[ProgramOutputView]
 
 
@@ -192,6 +193,7 @@ def program_view(project: EpisodeProject) -> ProgramView:
             box=program.colors.box,
             highlight=program.colors.highlight,
         ),
+        font=program.font,
         outputs=[
             ProgramOutputView(aspect=o.aspect, fps_num=o.fps_num, fps_den=o.fps_den)
             for o in program.outputs

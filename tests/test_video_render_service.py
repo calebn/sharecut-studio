@@ -3111,6 +3111,19 @@ def test_video_render_lower_third_ass_overlays_and_cache(
     )
     assert r4.chunks_rendered == 1 and r4.cache_hits == 0
 
+    ws.project.timeline.program.font = "bebas_neue"
+    save_project(ws.project, ws.path)
+    captured_ass.clear()
+    r5 = svc.render_project_video(
+        ws,
+        probe=_HW_PROBE,
+        runner=_capture_runner,
+        ffmpeg_bin="ffmpeg",
+    )
+    assert r5.chunks_rendered == 1 and r5.cache_hits == 0
+    assert "Style: LowerThird,Bebas Neue," in captured_ass[0]
+    ws.project.timeline.program.font = "inter"
+
     # Social clip with burn_captions=False STILL burns lower thirds cleanly,
     # and burn_captions=True merges [V4+ Styles] LowerThird + [Events] Layer 1 above caption Layer 0
     ws.project.transcript_data.per_track[0].words = [

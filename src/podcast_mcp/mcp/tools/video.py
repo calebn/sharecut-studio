@@ -25,6 +25,7 @@ _PICTURE_COMMANDS: dict[str, DocumentCommandType] = {
     "frame_camera": "SetCameraFraming",
     "captions": "SetCaptions",
     "colors": "SetVideoColors",
+    "font": "SetVideoFont",
     "outputs": "SetOutputs",
 }
 
@@ -126,7 +127,7 @@ def video_overlay_tool(
 
 def video_picture_tool(
     project_path: str,
-    action: Literal["frame_shot", "frame_camera", "captions", "colors", "outputs"],
+    action: Literal["frame_shot", "frame_camera", "captions", "colors", "font", "outputs"],
     shot_id: str | None = None,
     camera_id: str | None = None,
     framing: dict[str, object] | None = None,
@@ -210,7 +211,7 @@ def register(mcp: MCPServer) -> None:
     mcp.tool(
         description=(
             "Change how the finished picture looks: the crop of a shot or a camera, the "
-            "captions, their colors and the export frame rates. Read them with video_program_tool action "
+            "captions, their colors and font, and the export frame rates. Read them with video_program_tool action "
             "show. framing is one crop box: aspect (16:9, 9:16 or 1:1), cx and cy (the center, "
             "0 to 1 across and down, default 0.5) and zoom (1 or more, default 1). action "
             "frame_shot: shot_id and framing, or clear with the aspect whose crop to remove; a "
@@ -220,7 +221,9 @@ def register(mcp: MCPServer) -> None:
             "with any of enabled, style_id (default, bold in capitals, or clean on a see-through box) "
             "and max_lines; the rest stay. action colors: look, an object with any of text (name "
             "titles and captions), box (behind them) and highlight (the word being said, where "
-            "captions mark it), each #RRGGBB, or clear true for the usual ones. action outputs: "
+            "captions mark it), each #RRGGBB, or clear true for the usual ones. action font: "
+            "look with font, for name titles and captions: inter (the usual one), nunito (round), "
+            "source_serif or bebas_neue (tall, only capitals). action outputs: "
             "outputs, a list of {aspect, fps_num, fps_den} to export at (30000 over 1001 is "
             "29.97); 4:5 exports use the rate of 9:16; the aspects left out keep theirs, or clear "
             "true for the presets' own rates again. Host-only; an "

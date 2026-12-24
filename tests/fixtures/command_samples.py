@@ -394,6 +394,7 @@ SAMPLES: dict[str, Sample] = {
     "SetCameraFraming": _static(camera_id="camA", clear=True),
     "SetCaptions": _static(enabled=True),
     "SetVideoColors": _static(text="#112233"),
+    "SetVideoFont": _static(font="nunito"),
     "SetOutputs": _static(outputs=[{"aspect": "16:9", "fps_num": 25}]),
     "SetTrackMedia": _static(track_id="a", rel_path="raw/b.wav"),
     "ImportMediaBatch": _static(batch_id="00000000", items=[{"stage_id": "00000000/00000001"}]),

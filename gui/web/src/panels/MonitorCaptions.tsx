@@ -43,6 +43,7 @@ export function MonitorCaptions({
     JSON.stringify([
       s.project?.video?.captions.style_id,
       s.project?.video?.colors,
+      s.project?.video?.font,
     ]),
   );
   const moment = useCaptionMoment(cues, playheadSec);

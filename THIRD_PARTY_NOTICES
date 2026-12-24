@@ -90,10 +90,14 @@ Fonts (gui/web/)
 
 Fonts (src/podcast_mcp/fonts/)
 
-  Inter Bold 4.0  https://github.com/rsms/inter  SIL Open Font License 1.1 (OFL-1.1)
+  Inter Bold 4.0            https://github.com/rsms/inter
+  Nunito Bold 3.602         https://github.com/googlefonts/nunito
+  Source Serif 4 Bold 4.004 https://github.com/adobe-fonts/source-serif
+  Bebas Neue 2.000          https://github.com/dharmatype/Bebas-Neue
 
-  Draws captions and name titles in videos. License text in
-  src/podcast_mcp/fonts/OFL.txt.
+  All SIL Open Font License 1.1 (OFL-1.1), as Google Fonts and rsms publish them.
+  They draw captions and name titles in videos. License text and copyright
+  lines in src/podcast_mcp/fonts/OFL.txt.
 
 GPL-compatible Python runtime dependencies
 

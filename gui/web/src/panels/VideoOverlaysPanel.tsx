@@ -34,6 +34,7 @@ import { ClipStartField } from "./ClipStartField";
 import { LowerThirdTextFields } from "./LowerThirdTextFields";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoColorsField } from "./VideoColorsField";
+import { VideoFontField } from "./VideoFontField";
 
 const SECTION_LABEL = "Video overlays";
 
@@ -297,6 +298,7 @@ export function VideoOverlaysPanelView({
         </Button>
       </div>
 
+      <VideoFontField />
       <VideoColorsField />
 
       {model.overlays.length > 0 ? (

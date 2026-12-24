@@ -17,6 +17,7 @@ from podcast_mcp.services.media import (
     apply_captions,
     apply_colors,
     apply_director_params,
+    apply_font,
     apply_move_overlay,
     apply_outputs,
     apply_pin_edit,
@@ -223,6 +224,10 @@ def set_captions(ws: ProjectWorkspace, p: dict[str, Any]) -> PictureEditReply:
 def set_video_colors(ws: ProjectWorkspace, p: dict[str, Any]) -> PictureEditReply:
     changes = {k: v for k, v in p.items() if k != "clear" and v is not None}
     return _edit_picture(ws, "video colors", lambda project: apply_colors(project, changes), p)
+
+
+def set_video_font(ws: ProjectWorkspace, p: dict[str, Any]) -> PictureEditReply:
+    return _edit_picture(ws, "video font", lambda project: apply_font(project, p["font"]), p)
 
 
 def set_outputs(ws: ProjectWorkspace, p: dict[str, Any]) -> PictureEditReply:

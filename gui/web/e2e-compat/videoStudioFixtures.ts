@@ -140,6 +140,7 @@ export const DEFAULT_STUDIO_PROGRAM: ProgramView = {
   unreviewed_ids: ["shot-1"],
   captions: { enabled: true, style_id: "default", max_lines: 2 },
   colors: { text: "#FFFFFF", box: "#0F172A", highlight: "#FFD400" },
+  font: "inter",
   outputs: [],
 };
 

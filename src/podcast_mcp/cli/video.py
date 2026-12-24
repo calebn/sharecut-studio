@@ -400,6 +400,16 @@ def video_colors_cmd(
     )
 
 
+@video_app.command("font")
+def video_font_cmd(
+    font: str = typer.Argument(..., help="inter, nunito, source_serif or bebas_neue"),
+    project: Path = typer.Option(..., "--project"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Set the font of the show's name titles and captions."""
+    _picture_edit(project, "SetVideoFont", "font changed", json_out, {"font": font})
+
+
 def _output_rate(text: str) -> dict[str, object]:
     aspect, _, rate = text.partition("=")
     num, _, den = rate.partition("/")

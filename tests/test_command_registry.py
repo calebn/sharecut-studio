@@ -377,6 +377,7 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
     "SetCameraFraming": ("SetCameraFramingPayload", "video.set_camera_framing", "host", "hold"),
     "SetCaptions": ("SetCaptionsPayload", "video.set_captions", "host", "hold"),
     "SetVideoColors": ("SetVideoColorsPayload", "video.set_video_colors", "host", "hold"),
+    "SetVideoFont": ("SetVideoFontPayload", "video.set_video_font", "host", "hold"),
     "SetOutputs": ("SetOutputsPayload", "video.set_outputs", "host", "hold"),
     "ApplyAutoEdits": ("ApplyAutoEditsPayload", "edits.apply_auto_edits", "editor", "hold"),
     "ProposeTighten": (
@@ -541,7 +542,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 143
+    assert len(SNAPSHOT) == 144
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))
@@ -1057,7 +1058,14 @@ def test_the_overlays_panel_sends_every_overlay_command(command_type: str) -> No
 
 @pytest.mark.parametrize(
     "command_type",
-    ["SetShotFraming", "SetCameraFraming", "SetCaptions", "SetVideoColors", "SetOutputs"],
+    [
+        "SetShotFraming",
+        "SetCameraFraming",
+        "SetCaptions",
+        "SetVideoColors",
+        "SetVideoFont",
+        "SetOutputs",
+    ],
 )
 def test_the_video_panels_send_framing_captions_and_outputs(command_type: str) -> None:
     assert COMMANDS[command_type].gui is GUI_SENT

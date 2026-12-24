@@ -22,8 +22,9 @@ from podcast_mcp.engines.video_captions import (
     format_ass_timestamp,
     text_width,
 )
+from podcast_mcp.engines.video_fonts import VIDEO_FONTS
 from podcast_mcp.models.episode import EpisodeProject
-from podcast_mcp.models.video import Overlay, VideoColors
+from podcast_mcp.models.video import Overlay, VideoColors, VideoFont
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._lower_third_name import lower_third_name
 from podcast_mcp.services.media._lower_third_stack import TitleBox, stacked_lifts
@@ -35,7 +36,6 @@ _ASS_BRACE_RE = re.compile(r"\{[^}]*\}")
 _KARAOKE_TAG_RE = re.compile(r"(\\(?:kf|ko|k))(\d+)", re.IGNORECASE)
 _CTL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _LT_EPS = 1e-9
-_LT_FONT = "Inter"
 _LT_BOX_OPACITY = 0.9
 _ALIGN_NUM = {"left": 1, "center": 2, "right": 3}
 _DEFAULT_FADE_MS = 250
@@ -66,6 +66,7 @@ class ResolvedLowerThird:
     pos_x: int | None = None
     pos_y: int | None = None
     fade_ms: int = _DEFAULT_FADE_MS
+    font: VideoFont = "inter"
 
     @property
     def keep_clear(self) -> KeepClear:
@@ -222,17 +223,22 @@ class _TitleText:
     height: int
 
 
-def _title_text(name: str, subtitle: str | None, *, height: int, width: int) -> _TitleText:
+def _title_text(
+    name: str, subtitle: str | None, font: VideoFont, *, height: int, width: int
+) -> _TitleText:
     """The name with a smaller line under it, each made small enough to fit in *width*."""
+    face = VIDEO_FONTS[font]
     full = _title_font_size(height)
     size = min(full, int(width / text_width(name)))
-    tag = "" if size == full else f"{{\\fs{size}}}"
-    text = tag + escape_ass_text(name)
-    wide, tall = size * text_width(name), size
+    lines = [(name, size)]
     if subtitle:
-        under = min(round(size * 0.72), int(width / text_width(subtitle)))
-        text += f"\\N{{\\fs{under}}}{escape_ass_text(subtitle)}"
-        wide, tall = max(wide, under * text_width(subtitle)), tall + under
+        lines.append((subtitle, min(round(size * 0.72), int(width / text_width(subtitle)))))
+    tags = face.line_tags(lines, full)
+    text = "\\N".join(
+        tag + escape_ass_text(line) for tag, (line, _) in zip(tags, lines, strict=True)
+    )
+    wide = max(text_width(line) * line_size for line, line_size in lines)
+    tall = sum(face.for_line(line).size(line_size) for line, line_size in lines)
     around = 2 * _title_padding(height)
     return _TitleText(text, math.ceil(wide) + around, tall + around)
 
@@ -298,7 +304,9 @@ def _title_alone(
         pos_y = max(safe_top + rect.height // 2, min(safe_bot, round(ch * box.cy)))
         align = 2
     room = cw - 2 * side if pos_x is None else 2 * (min(pos_x, cw - pos_x) - side)
-    drawn = _title_text(lower_third_name(project, ov), ov.subtitle, height=ch, width=room)
+    font = project.timeline.program.font
+    name = lower_third_name(project, ov)
+    drawn = _title_text(name, ov.subtitle, font, height=ch, width=room)
     title = ResolvedLowerThird(
         overlay_id=ov.id,
         speaker_ref=ov.ref,
@@ -313,6 +321,7 @@ def _title_alone(
         margin_v=max(0, ch - rect.y - rect.height),
         pos_x=pos_x,
         pos_y=pos_y,
+        font=font,
     )
     if box is not None:
         return title, None
@@ -395,6 +404,7 @@ def chunk_lower_third_cache_key(
                 f"{lt.alignment_num},{lt.margin_l},{lt.margin_r},{lt.margin_v}",
                 "" if lt.pos_x is None else f"{lt.pos_x},{lt.pos_y}",
                 str(lt.fade_ms),
+                lt.font,
             )
         )
     return hashlib.sha256("\0".join(tokens).encode("utf-8")).hexdigest()
@@ -421,6 +431,7 @@ def chunk_caption_cache_key(
 
 def _format_lower_third_style_line(
     colors: VideoColors,
+    font: VideoFont,
     *,
     width: int,
     height: int,
@@ -433,7 +444,8 @@ def _format_lower_third_style_line(
         canvas_height=height,
         alignment="left",
     )
-    font_size = _title_font_size(height)
+    face = VIDEO_FONTS[font]
+    font_size = face.size(_title_font_size(height))
     padding_px = _title_padding(height)
     text = hex_to_ass_color(colors.text)
     box = hex_to_ass_color(colors.box, opacity=_LT_BOX_OPACITY)
@@ -441,9 +453,9 @@ def _format_lower_third_style_line(
     mr = max(0, width - rect.x - rect.width)
     mv = max(0, height - rect.y - rect.height)
     return (
-        f"Style: LowerThird,{_LT_FONT},{font_size},{text},{text},{box},{box},"
+        f"Style: LowerThird,{face.family},{font_size},{text},{text},{box},{box},"
         # Style 4 draws one box around all of the text, with the shadow as its padding.
-        f"-1,0,0,0,100,100,0,0,4,0,{padding_px},1,{ml},{mr},{mv},1"
+        f"{-1 if face.bold else 0},0,0,0,100,100,0,0,4,0,{padding_px},1,{ml},{mr},{mv},1"
     )
 
 
@@ -497,7 +509,10 @@ def build_chunk_ass_text(
     if base_caption_ass is None and not events:
         return None
     width, height, aspect = geometry
-    style_line = _format_lower_third_style_line(colors, width=width, height=height, aspect=aspect)
+    font = lower_thirds[0].font if lower_thirds else "inter"
+    style_line = _format_lower_third_style_line(
+        colors, font, width=width, height=height, aspect=aspect
+    )
     if base_caption_ass is None:
         doc_lines = [
             "[Script Info]\nTitle: ShareCut Overlays",

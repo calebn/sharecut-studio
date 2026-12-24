@@ -287,6 +287,10 @@ class VideoColors(SparseModel):
     highlight: HexColor = "#FFD400"
 
 
+#: The font of name titles and captions, one of those that come with ShareCut.
+VideoFont = Literal["inter", "nunito", "source_serif", "bebas_neue"]
+
+
 class ProgramOutput(SparseModel):
     id: EntityId
     aspect: Aspect
@@ -309,6 +313,7 @@ class Program(SparseModel):
     overlays: list[Overlay] = Field(default_factory=list)
     captions: CaptionSettings = Field(default_factory=CaptionSettings)
     colors: VideoColors = Field(default_factory=VideoColors)
+    font: VideoFont = "inter"
     outputs: list[ProgramOutput] = Field(default_factory=list)
 
     _serialize_wire = model_serializer(mode="wrap")(

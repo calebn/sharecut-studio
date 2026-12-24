@@ -6008,6 +6008,30 @@
       }
     },
     {
+      "id": "daw.video.font",
+      "label": "Title and caption font",
+      "effect": "project",
+      "service": "video_reframe.apply_font (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video font",
+        "mcp": [
+          "video_picture_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "Rare setup for a show; Video studio Overlays and Reframe tabs, CLI and MCP"
+      },
+      "tooltip": "Pick the font of the show's name titles and captions",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.video.outputs",
       "label": "Export frame rates",
       "effect": "project",

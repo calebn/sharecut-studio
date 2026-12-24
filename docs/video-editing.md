@@ -695,7 +695,7 @@ replaces unlocked shots, so without the pin the director could drop a crop someo
 Clearing a crop leaves the pin, and an unpin hands the shot back to the director.
 `SetCameraFraming` sets the one crop that a camera's shots without their own use, and pins
 nothing. `SetCaptions` changes any of `enabled`, `style_id` and `max_lines` and keeps the
-rest. `SetVideoColors` does the same for `program.colors`. `SetOutputs` sets the frame rate of the aspects it names and keeps the others, or clears
+rest. `SetVideoColors` does the same for `program.colors`. `SetVideoFont` sets `program.font`. `SetOutputs` sets the frame rate of the aspects it names and keeps the others, or clears
 them all; an export takes
 the rate of its preset's aspect, and an aspect not listed uses the preset's own rate. 4:5 takes the rate of 9:16.
 **Frame rate** in the Export panel saves it for the aspect of the preset beside it, and marks
@@ -1109,7 +1109,7 @@ burns them in (`panels/MonitorCaptions.tsx`, #6037). `GET /api/video/captions/cu
 each one is up, with the times of the export's own script, and
 `POST /api/video/captions/picture` draws one as a see-through frame with the same libass and
 fonts (`services/media/video_caption_pictures.py`). So the text, its breaks, place and font
-match the export without a second text engine in the browser. Both use the Inter font that comes with ShareCut (`podcast_mcp/fonts/video`,
+match the export without a second text engine in the browser. Both use the fonts that come with ShareCut (`podcast_mcp/fonts/video`,
 `ass_filter`), so captions and name titles look the same on every computer; other scripts, such
 as Japanese, still use the computer's own fonts. The next caption is drawn before
 its moment, one at a time, and one that a drag only passed is skipped. **Overlays** in the monitor hides captions too.
@@ -1252,6 +1252,11 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   10% in a title, 35% in `clean` captions. Letters outside a box get a dark outline, or a
   white one when the text itself is dark (`with_caption_colors`). A color is part of the key
   of each piece with a title or caption, so a change makes only those again.
+- **The show's font (#6045):** `program.font` is one font for name titles and captions: `inter`
+  (the usual one), `nunito`, `source_serif` or `bebas_neue`. `engines/video_fonts.py` says how
+  much larger than Inter each is set, so that its letters look about as large, and which
+  letters it draws. A line with any other letter, such as Russian in Bebas Neue, is drawn in Inter. The font is
+  in the same keys as the colors.
 - **Captions (#6037):** an episode export burns them in while `captions.enabled` is on, and a
   social clip when its own **Burn captions** is. A piece without words keeps its key, so
   turning captions on makes only the pieces with words again

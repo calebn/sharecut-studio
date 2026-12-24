@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 from dataclasses import replace
 from pathlib import Path
+from typing import get_args
 
 import numpy as np
 import pytest
@@ -23,10 +24,12 @@ from podcast_mcp.engines.video_captions import (
     raised_margins,
     render_ass,
     render_srt,
+    text_width,
 )
+from podcast_mcp.engines.video_fonts import VIDEO_FONTS
 from podcast_mcp.engines.video_reframe import AspectRatio
 from podcast_mcp.models import CaptionSettings, load_project, save_project
-from podcast_mcp.models.video import VideoColors
+from podcast_mcp.models.video import VideoColors, VideoFont
 from podcast_mcp.services.media.video_caption_pictures import draw_caption_picture
 from podcast_mcp.services.media.video_export import plan_project_video_export
 from podcast_mcp.services.media.video_reframe import render_project_captions
@@ -149,6 +152,43 @@ def test_every_look_is_drawn_in_its_size_and_color(tmp_path: Path) -> None:
         high[look] = rows.max() - rows.min()
     assert drawn[None] == drawn["default"]
     assert high["clean"] < high["default"] < high["bold"]
+
+
+@needs_text_ffmpeg
+def test_letters_look_as_large_in_every_font_and_lines_fit_the_estimate(tmp_path: Path) -> None:
+    ws = _setup_video_ws(tmp_path / "ep")
+    style = default_caption_style("9:16")
+    line = "Hundun is little"
+    high = {}
+    for font in get_args(VideoFont):
+        ws.project.timeline.program.font = font
+        alpha = _rgba(draw_caption_picture(ws.project, "9:16", [line]))[..., 3]
+        rows, columns = (np.flatnonzero(alpha.any(axis=axis)) for axis in (1, 0))
+        high[font] = rows.max() - rows.min()
+        wide = columns.max() - columns.min() - 2 * style.outline_px
+        assert wide <= text_width(line) * style.font_size, font
+    for font, tall in high.items():
+        assert tall == pytest.approx(high["inter"], rel=0.15), font
+
+
+@pytest.mark.parametrize("name", ["Jose\u0301", "Zoé\u202fÅström", "Nguyễn"])
+def test_a_name_keeps_the_font_however_its_accents_are_typed(name: str) -> None:
+    face = VIDEO_FONTS["nunito"]
+    assert face.for_line(name) is face
+
+
+def test_the_font_makes_every_piece_with_captions_again(tmp_path: Path) -> None:
+    ws = _setup_video_ws(tmp_path / "ep")
+    program = ws.project.timeline.program
+
+    def digests(*, captions: bool, font: VideoFont) -> list[str]:
+        program.captions = CaptionSettings(enabled=captions)
+        program.font = font
+        plan = plan_project_video_export(ws, probe=_HW_PROBE)
+        return [chunk.captions_digest for chunk in plan.chunks]
+
+    assert digests(captions=True, font="nunito") != digests(captions=True, font="inter")
+    assert digests(captions=False, font="nunito") == digests(captions=False, font="inter")
 
 
 @pytest.mark.parametrize("look", ["default", "bold", "clean"])

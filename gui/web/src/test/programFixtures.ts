@@ -60,6 +60,7 @@ export function programView(overrides: Partial<ProgramView> = {}): ProgramView {
       .map((s) => s.id),
     captions: { enabled: false, style_id: null, max_lines: 2 },
     colors: USUAL_VIDEO_COLORS,
+    font: "inter",
     outputs: [],
     ...overrides,
   };

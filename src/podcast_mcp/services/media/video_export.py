@@ -331,13 +331,13 @@ def _build_window_chunk(
             eff_crop = f"{fk}|gap" if is_gap else fk
             spans.append(_vo.ChunkShotSpan(sid, src_a, src_b, first.id, "single", eff_crop))
     ovs = []
-    colors = project.timeline.program.colors
+    colors, font = project.timeline.program.colors, project.timeline.program.font
     for ov in sorted(project.timeline.program.overlays, key=lambda o: (o.z, o.start, o.id)):
         if ov.end <= s0 + 1e-9 or ov.start >= s1 - 1e-9:
             continue
         fk = _framing_key(ov.framing, preset.aspect)
         look = (ov.id, ov.kind, ov.ref, ov.z, fk, ov.source_start, ov.name, ov.subtitle, ov.align)
-        own = (colors.text, colors.box) if ov.kind == "lower_third" else ()
+        own = (colors.text, colors.box, font) if ov.kind == "lower_third" else ()
         od = hashlib.sha256("\0".join(map(str, (*look, *own))).encode()).hexdigest()
         ovs.append(
             _vo.ChunkOverlaySpec(
@@ -352,6 +352,7 @@ def _build_window_chunk(
             "max_lines": cap.max_lines,
             # Only this look draws the box, and an episode marks no word.
             "colors": (colors.text, colors.box) if cap.style_id == "clean" else colors.text,
+            "font": font,
             "words": words,
         }
         raw_cap = json.dumps(pl, sort_keys=True, separators=(",", ":")).encode()

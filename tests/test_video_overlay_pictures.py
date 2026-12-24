@@ -163,7 +163,7 @@ def test_name_titles_up_together_stand_one_above_the_other(episode: Path, aspect
 
 def test_the_line_under_a_long_name_stays_smaller_than_the_name() -> None:
     text = _title_text(
-        "Professor Alexandria Montgomery-Fitzgerald", "Host", height=1920, width=864
+        "Professor Alexandria Montgomery-Fitzgerald", "Host", "inter", height=1920, width=864
     ).text
     name, under = (int(size) for size in re.findall(r"\\fs(\d+)", text))
     assert under < name < 56

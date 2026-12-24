@@ -10,10 +10,10 @@ import { type CaptionsDraft, captionToShow } from "../video/captionPreview";
 import type { AspectRatio } from "../video/compositorLayout";
 import { createDrawnPictures } from "../video/drawnPictures";
 
-/** A caption, and the saved colors that it is drawn in. */
-type ColoredCaption = {
+/** A caption, and the saved colors and font that it is drawn in. */
+type StyledCaption = {
   readonly caption: CaptionPicture;
-  readonly colors: string;
+  readonly look: string;
 };
 
 export type ReframeCaptionPictureProps = {
@@ -39,13 +39,15 @@ export function ReframeCaptionPicture({
     [maxLines, styleId],
   );
   const read = useCaptionCues(projectPath, aspect, tried);
-  const colors = useDawStore((s) => JSON.stringify(s.project?.video?.colors));
+  const look = useDawStore((s) =>
+    JSON.stringify([s.project?.video?.colors, s.project?.video?.font]),
+  );
   const pictures = useMemo(
     () =>
-      createDrawnPictures<ColoredCaption>({
+      createDrawnPictures<StyledCaption>({
         draw: ({ caption }, signal) =>
           drawCaptionPicture(projectPath, aspect, caption, signal),
-        keyOf: (colored) => JSON.stringify(colored),
+        keyOf: (styled) => JSON.stringify(styled),
         // The last picture stays until the next one is drawn.
         groupOf: () => "caption",
       }),
@@ -53,12 +55,12 @@ export function ReframeCaptionPicture({
   );
   useEffect(() => () => pictures.clear(), [pictures]);
 
-  const shown = useMemo<ColoredCaption | null>(() => {
+  const shown = useMemo<StyledCaption | null>(() => {
     if (!read?.cues || read.tried === null) return null;
     const { style_id, max_lines } = read.tried;
     const { lines, margin_v } = captionToShow(read.cues, fromSec, max_lines);
-    return { caption: { lines, margin_v, style_id }, colors };
-  }, [colors, fromSec, read]);
+    return { caption: { lines, margin_v, style_id }, look };
+  }, [look, fromSec, read]);
   useEffect(() => {
     if (shown !== null) pictures.want([shown]);
   }, [pictures, shown]);

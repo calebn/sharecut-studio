@@ -336,6 +336,7 @@ export interface ProgramView {
   unreviewed_ids: Array<string>;
   captions: ProgramCaptionsView;
   colors: ProgramColorsView;
+  font: "inter" | "nunito" | "source_serif" | "bebas_neue";
   outputs: Array<ProgramOutputView>;
 }
 

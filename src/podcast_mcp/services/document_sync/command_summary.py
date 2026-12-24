@@ -5,6 +5,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from podcast_mcp.engines.video_fonts import VIDEO_FONTS
 from podcast_mcp.models.video import FrameBox
 
 MAX_TEXT = 160
@@ -320,6 +321,11 @@ def describe_set_video_colors(payload: Mapping[str, Any]) -> Summary:
         f"{part} {payload[part]}" for part in ("text", "box", "highlight") if payload.get(part)
     ]
     line = f"Set the video colors: {', '.join(named)}" if named else "Use the usual video colors"
+    return Summary(line, None, ())
+
+
+def describe_set_video_font(payload: Mapping[str, Any]) -> Summary:
+    line = f"Set the font of titles and captions: {VIDEO_FONTS[payload['font']].family}"
     return Summary(line, None, ())
 
 

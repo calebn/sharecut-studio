@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.33" },
+    "version": { "const": "2.34" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -303,6 +303,10 @@
         "overlays": { "type": "array", "items": { "$ref": "#/$defs/Overlay" } },
         "captions": { "$ref": "#/$defs/CaptionSettings" },
         "colors": { "$ref": "#/$defs/VideoColors" },
+        "font": {
+          "description": "The font of name titles and captions; inter when absent (format 2.34).",
+          "enum": ["inter", "nunito", "source_serif", "bebas_neue"]
+        },
         "outputs": { "type": "array", "items": { "$ref": "#/$defs/ProgramOutput" } }
       }
     },

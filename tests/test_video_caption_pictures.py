@@ -20,15 +20,21 @@ from tests.text_ffmpeg import needs_text_ffmpeg
 from tests.video_master_fixtures import trust_planted_master
 
 from podcast_mcp.engines.ffmpeg._video_args_common import ass_filter
+from podcast_mcp.engines.video_caption_looks import with_caption_font
 from podcast_mcp.engines.video_captions import (
     CaptionChunkConfig,
+    CaptionCue,
+    CaptionLine,
     CaptionWord,
     KeepClear,
     build_caption_cues,
     default_caption_style,
     raised_margins,
+    render_ass,
 )
+from podcast_mcp.engines.video_fonts import VIDEO_FONTS
 from podcast_mcp.models import EpisodeProject, Overlay, TranscriptWord, load_project, save_project
+from podcast_mcp.models.video import VideoFont
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import _video_render_captions as captions
 from podcast_mcp.services.media import (
@@ -152,22 +158,68 @@ def test_the_picture_in_the_app_matches_what_an_export_burns_in(tmp_path: Path) 
     assert match is not None and float(match.group(1)) >= 0.97
 
 
-@needs_text_ffmpeg
-def test_captions_use_the_font_that_comes_with_the_app(project_path: Path, tmp_path: Path) -> None:
-    script = tmp_path / "a.ass"
-    script.write_text(render_project_captions(ProjectWorkspace.open(project_path)).text)
+def _fonts_used(script: Path) -> str:
+    """What libass says of the fonts of *script* on a computer without a single font."""
     argv = ["ffmpeg", "-f", "lavfi", "-i", "color=s=1920x1080:d=1", "-vf", ass_filter(script)]
-    # A computer without a single font.
-    config = tmp_path / "fonts.conf"
+    config = script.with_name("fonts.conf")
     config.write_text("<fontconfig></fontconfig>")
-    log = subprocess.run(
+    return subprocess.run(
         [*argv, "-ss", "0.3", "-frames:v", "1", "-f", "null", "-"],
         env={**os.environ, "FONTCONFIG_FILE": str(config)},
         capture_output=True,
         check=True,
         text=True,
     ).stderr
+
+
+@needs_text_ffmpeg
+@pytest.mark.parametrize(
+    ("font", "found"),
+    [
+        ("inter", "(Inter, 700, 0) -> Inter-Bold"),
+        ("nunito", "(Nunito, 700, 0) -> Nunito-Bold"),
+        ("source_serif", "(Source Serif 4, 700, 0) -> SourceSerif4-Bold"),
+        ("bebas_neue", "(Bebas Neue, 400, 0) -> BebasNeue-Regular"),
+    ],
+)
+def test_captions_use_the_fonts_that_come_with_the_app(
+    project_path: Path, tmp_path: Path, font: VideoFont, found: str
+) -> None:
+    ws = ProjectWorkspace.open(project_path)
+    ws.project.timeline.program.font = font
+    script = tmp_path / "a.ass"
+    script.write_text(render_project_captions(ws).text)
+    assert found in _fonts_used(script)
+
+
+def _script_of(tmp_path: Path, font: VideoFont, *lines: str) -> Path:
+    said = tuple(CaptionLine((CaptionWord(line, 0.0, 1.0),)) for line in lines)
+    script = tmp_path / "a.ass"
+    style = with_caption_font(default_caption_style("16:9"), font)
+    script.write_text(render_ass((CaptionCue(1, 0.0, 1.0, said),), style), encoding="utf-8")
+    return script
+
+
+@needs_text_ffmpeg
+@pytest.mark.parametrize("font", ["nunito", "source_serif", "bebas_neue"])
+def test_a_font_has_every_letter_that_it_says_it_draws(tmp_path: Path, font: VideoFont) -> None:
+    face = VIDEO_FONTS[font]
+    letters = [chr(code) for code in range(0x21, 0x2123) if chr(code).isprintable()]
+    drawn = "".join(letter for letter in letters if face.for_line(letter) is face)
+    log = _fonts_used(_script_of(tmp_path, font, drawn))
+    assert f"({face.family}," in log
+    assert "not found" not in log
+
+
+@needs_text_ffmpeg
+def test_a_line_with_a_letter_that_the_font_lacks_is_in_inter(tmp_path: Path) -> None:
+    script = _script_of(tmp_path, "bebas_neue", "Директор", "Director")
+    log = _fonts_used(script)
     assert "(Inter, 700, 0) -> Inter-Bold" in log
+    assert "(Bebas Neue, 400, 0) -> BebasNeue-Regular" in log
+    assert "not found" not in log
+    script.write_text(script.read_text(encoding="utf-8").replace("Inter", "Bebas Neue"))
+    assert "not found" in _fonts_used(script)
 
 
 def test_a_picture_outside_the_frame_is_refused(project_path: Path) -> None:
