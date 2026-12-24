@@ -29,6 +29,7 @@ from podcast_mcp.engines.guest_inbox import (
 from podcast_mcp.engines.guest_inbox_host_port import BrokerDenied, BrokerError, BrokerUnavailable
 from podcast_mcp.engines.guest_inbox_wire import (
     ROOM_TONE_TAKE_INDEX,
+    encode_header,
     part_object_name,
     sha256,
 )
@@ -48,7 +49,7 @@ from podcast_mcp.services.record.inbox.outcomes import (
     Waiting,
 )
 from podcast_mcp.services.record.landing import RecordLandingError, RecordLandingService
-from podcast_mcp.services.record.upload import RecordUploadStore
+from podcast_mcp.services.record.upload import RecordUploadError, RecordUploadStore
 from podcast_mcp.util.coded_error import HostSetupError
 from test_record_landing import _cmd
 
@@ -424,3 +425,69 @@ def _fail_call(broken: str) -> Callable[..., None]:
 
 def _disk_error(*_args: object) -> None:
     raise OSError("disk")
+
+
+@pytest.mark.parametrize(
+    ("change", "want"),
+    [("object_gone", Deferred("object_gone")), ("upload_busy", Deferred("upload_refused"))],
+)
+def test_a_missing_object_or_a_busy_upload_waits(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, change: str, want: Deferred
+) -> None:
+    ref = rig.stage()
+    if change == "object_gone":
+        del rig.broker.attempts[ref].objects[part_object_name(0)]
+    else:
+
+        def busy(*_args: object) -> None:
+            raise RecordUploadError("upload in progress")
+
+        monkeypatch.setattr(pickup_module, "store_verified_file", busy)
+
+    assert rig.pickup() == [want]
+    assert refusals(rig) == [] and rig.staged_files() == []
+
+
+@pytest.mark.parametrize(
+    ("damage", "want"),
+    [("transfer", InReview("refetch")), ("content", InReview("no_key"))],
+)
+def test_a_manifest_that_cannot_be_read_is_reviewed(rig: Rig, damage: str, want: InReview) -> None:
+    ref = rig.stage()
+    attempt = rig.broker.attempts[ref]
+    bad = b"\x00" * len(attempt.objects["m.bin"])
+    attempt.objects["m.bin"] = bad
+    if damage == "content":
+        attempt.digests["m.bin"] = PartStaged(len(bad), sha256(bad))
+
+    assert rig.pickup() == [want]
+    assert refusals(rig) == []
+
+
+def test_a_listing_under_the_wrong_name_waits(rig: Rig) -> None:
+    ref = rig.stage()
+    rig.broker.attempts[ref].header = encode_header(rig.seal(ck=b"z" * 32).header)
+
+    assert rig.pickup() == [Deferred("listing_damaged")]
+
+
+def test_a_bed_the_host_already_holds_waits_for_the_host(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.stage(take_index=ROOM_TONE_TAKE_INDEX)
+
+    def hold(service: RecordLandingService) -> dict:
+        upload = rig.uploader()
+        [row] = upload.room_tone_status(session_id=rig.session_id)
+        upload.mark_land_held(
+            session_id=rig.session_id,
+            participant_id=rig.guest,
+            file_sha256=row["file_sha256"],
+            reason="room_tone_replace_needed",
+        )
+        return {"clips": []}
+
+    monkeypatch.setattr(RecordLandingService, "land", hold)
+
+    assert rig.pickup() == [Waiting("room_tone_host")]
+    assert not any(isinstance(e, HostLanded | HostNeedsReview) for _r, e in rig.broker.reports)
