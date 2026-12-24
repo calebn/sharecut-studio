@@ -530,7 +530,8 @@ A dropped room connection closes the monitor, so a reconnect opens a new media c
 the page replaces itself after 30 s of silence leaves the monitor and its audio graph running; once the
 new socket has joined, only the media connection is rebuilt, with a new `peer`, and it publishes and
 lists again. With encryption on, the rebuilt connection keeps the room keys it holds, and a person says
-hello again at once, so a key change missed while the socket was silent is sealed for them again. The record
+hello again at once, so a key change missed while the socket was silent is sealed for them again. A
+browser-to-browser room keeps its connections, and a person with encryption on says hello at once there too. The record
 socket hands `Live` replies and `LiveTracks` events to `record/monitor/liveBus.ts` as it
 hands `Signal` frames to `signalBus.ts`. The audio mix, levels and camera tiles are the same
 either way.

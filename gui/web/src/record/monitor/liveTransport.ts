@@ -160,7 +160,10 @@ function meshTransport(opts: LiveTransportOpts): LiveTransport {
     },
     updateIceServers: (servers, expiresAtMs) =>
       mesh.updateIceServers?.(servers, expiresAtMs),
-    relink: () => false,
+    relink: () => {
+      sealed?.hello();
+      return false;
+    },
     getDiagnostics: () => mesh.getDiagnostics?.(),
     dispose: () => {
       unsubscribe();
