@@ -962,7 +962,7 @@ async def test_publish_review_version_without_a_mix_returns_the_no_mix_code(mini
     async with Client(mcp_server.mcp) as client:
         result = await client.call_tool(
             "publish_review_version_tool",
-            {"project_path": str(minimal_project), "label": "v1"},
+            {"project_path": str(minimal_project), "label": "v1", "set_active": False},
         )
     assert result.is_error is True
     assert result.structured_content["ok"] is False
@@ -984,7 +984,7 @@ async def test_publish_review_version_with_a_stale_mix_returns_the_stale_mix_cod
         async with Client(mcp_server.mcp) as client:
             result = await client.call_tool(
                 "publish_review_version_tool",
-                {"project_path": str(minimal_project), "label": "v1"},
+                {"project_path": str(minimal_project), "label": "v1", "set_active": False},
             )
     assert result.is_error is True
     assert result.structured_content == {

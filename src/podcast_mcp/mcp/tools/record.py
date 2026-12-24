@@ -110,8 +110,14 @@ def record_land_tool(project_path: str) -> str:
 
 
 def record_discard_take_tool(project_path: str, take_index: int) -> str:
-    """Delete a terminal take (refused while its full-quality recordings are still saving to the project)."""
-    return to_json(_ctrl(project_path).discard_take(take_index))
+    """Delete a terminal take (refused while its full-quality recordings are still saving to the project). At agent review `required` (the default) an assistant is refused (`actor_not_permitted`)."""
+    ctrl = _ctrl_refusing_held_agent(
+        project_path,
+        "record_discard_take_tool",
+        "ask the host to discard the take; Studio has no button for it yet, so the host does it "
+        "from the command line",
+    )
+    return to_json(ctrl.discard_take(take_index))
 
 
 def record_tracks_tool(project_path: str) -> str:

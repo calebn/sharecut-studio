@@ -13,7 +13,8 @@ from podcast_mcp.mcp.tools.review_approval import (
     review_approval_status_tool,
 )
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration import ReviewService
+from podcast_mcp.services.collaboration import ReviewService, effective_review_version_id
+from podcast_mcp.services.pipeline import agent_is_held
 
 
 def publish_review_version_tool(
@@ -29,8 +30,18 @@ def publish_review_version_tool(
     Refuses a project with no mix yet (code no_mix: Refresh first), a premix
     that's stale vs the project (Refresh first) or a master not mastered from
     the current premix (export first).
+
+    At agent review `required` (the default) an assistant is refused unless `set_active=false` and links would not play the new version.
     """
     ws = ProjectWorkspace.open(project_path)
+    if agent_is_held(ws.project):
+        followed = effective_review_version_id(ws.project, {"follow_latest": True})
+        if set_active or followed != (ws.project.review.active_version_id or ""):
+            refuse_host_agent(
+                "publish_review_version_tool when review links would play the new version",
+                "pass set_active=false while a version is active, then call "
+                "set_active_review_version_tool, which waits for the host in Studio's Review Queue",
+            )
     return to_json(ReviewService(ws).publish(label=label, prefer=prefer, set_active=set_active))
 
 
@@ -397,11 +408,20 @@ def update_listen_link_tool(
     version_id: str = "",
     public_base_url: str = "http://127.0.0.1:8765",
 ) -> str:
-    """Repin an existing Deliver Listen link (*token*) to the current export (or *version_id*)."""
+    """Repin an existing Deliver Listen link (*token*) to the current export (or *version_id*).
+
+    At agent review `required` (the default) an assistant is refused (`actor_not_permitted`); the host does this in Studio.
+    """
     from podcast_mcp.services.collaboration import ShareService
     from podcast_mcp.services.jobs import current_job_manager
 
     ws = ProjectWorkspace.open(project_path)
+    if agent_is_held(ws.project):
+        refuse_host_agent(
+            "update_listen_link_tool",
+            "ask the host to use Update link on the Listen link in Studio "
+            "(Deliver, or the Invite sheet)",
+        )
     jobs = current_job_manager()
     return to_json(
         ShareService(ws).update_listen_link(
