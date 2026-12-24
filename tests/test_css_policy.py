@@ -42,6 +42,9 @@ _VIEWPORT_MEDIA = re.compile(
     re.DOTALL,
 )
 _FONT_62 = re.compile(r"font-size\s*:\s*62\.5%")
+_FONT_SUBSET_IMPORT = re.compile(
+    r"@fontsource/(?P<family>[\w-]+)/latin-(?P<ext>ext-)?(?P<face>\d+[\w-]*)\.css"
+)
 _IMPORTANT = re.compile(r"!important", re.IGNORECASE)
 _LAYER = re.compile(r"@layer\b")
 _JS_STYLE_COLOR = re.compile(
@@ -318,6 +321,36 @@ def test_js_inline_space_flags_gap_and_radius() -> None:
     assert not _JS_STYLE_SPACE.search('gap: "var(--space-1)"')
     assert not _JS_STYLE_SPACE.search('padding: "var(--space-2)"')
     assert not _JS_STYLE_SPACE.search("padding: 0")
+
+
+def _latin_ext_after_latin(text: str) -> list[str]:
+    """Fontsource `latin-ext-*` imports that follow their `latin-*` twin."""
+    latin: set[tuple[str, str]] = set()
+    late: list[str] = []
+    for match in _FONT_SUBSET_IMPORT.finditer(_blank_comments(text)):
+        face = (match["family"], match["face"])
+        if not match["ext"]:
+            latin.add(face)
+        elif face in latin:
+            late.append("{}/latin-ext-{}".format(*face))
+    return late
+
+
+def test_latin_ext_fonts_are_imported_before_latin() -> None:
+    # The per-subset files carry no unicode-range: the last face declared is tried first.
+    late = {
+        str(path.relative_to(ROOT)): found
+        for path in _css_files()
+        if (found := _latin_ext_after_latin(path.read_text(encoding="utf-8")))
+    }
+    assert not late, f"import latin-ext before latin: {late}"
+
+
+def test_latin_ext_order_scan() -> None:
+    latin = '@import "@fontsource/x/latin-400.css";\n'
+    ext = '@import "@fontsource/x/latin-ext-400.css";\n'
+    assert _latin_ext_after_latin(ext + latin) == []
+    assert _latin_ext_after_latin(latin + ext) == ["x/latin-ext-400"]
 
 
 def _py_files() -> list[Path]:
