@@ -1077,8 +1077,9 @@ file. The `video-{n}.json` stays, so the number is not used again.
   inode, so disk damage that changes none of them is not seen. It does not prove
   a backup, a picture that decodes, or a disk that lasts. The bucket copy is
   already gone, so the host's disk may hold the only copy.
-- **Host undo.** An Undo made after the delete takes the video out of the
-  project and leaves its file under `media/video_segments/`; Redo puts it back.
+- **Host undo or discard.** An Undo made after the delete takes the video out of
+  the project and leaves its file under `media/video_segments/`; Redo puts it
+  back. Discard take leaves the file there too, and Undo puts it back.
 - **Files that stay.** The checks need the guest's page in the room with its
   join link live. A guest who leaves, or a host who ends the room, before the
   video has landed leaves the files on the device. So do segments of another
