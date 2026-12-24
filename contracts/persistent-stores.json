@@ -716,7 +716,7 @@
       "literals": [
         "debleed"
       ],
-      "note": "De-bleed stems and restored audio."
+      "note": "De-bleed stems, restored audio, and the pre-room-tone stage kept until the room-tone run."
     },
     {
       "id": "proxy-media",

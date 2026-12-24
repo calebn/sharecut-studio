@@ -190,7 +190,7 @@ track got, which the apply step reads (plus restored blends
 under `artifacts/debleed/restored/<track_id>_<hash>.wav` when a clip carries active `bleed_restore` spans)
 and records metadata in `timeline.tracks[].debleed` (`TrackDebleed`) and
 `timeline.tracks[].debleed_disabled` in the existing episode project and history
-snapshots. While it runs it also holds unnamed scratch files in the same folder (raw, processed and 8 kHz audio); they are never persisted and vanish on exit or crash. Loading a pre-`2.13` project strips retired `transcript_gate`,
+snapshots. While it runs it also holds unnamed scratch files in the same folder (raw, processed and 8 kHz audio); they are never persisted and vanish on exit or crash. A run made before the transcripts are reconciled also keeps `hybrid_stage.f32`, the audio from just before room-tone replacement, so the run that adds room tone starts from it and then deletes it ([audio-engineering.md § Pre-compression hybrid acoustic de-bleed](audio-engineering.md#decision-pre-compression-hybrid-acoustic-de-bleed-5631)). It is derived, safe to delete, and nothing in the project file names it. Loading a pre-`2.13` project strips retired `transcript_gate`,
 `transcript_gate_scope`, `off_speaker_mute_regions`, and `retained_bleed_alignments`
 fields on upgrade.
 
@@ -405,7 +405,7 @@ registry backup's and the desktop app's own folders.
 | `level-profiles` | project | `artifacts/level_profiles/**` | `engines/level_profile.py` | derived | yes | no | yes | Windowed level measurements and source caches. |
 | `room-tone-pools` | project | `artifacts/room_tone_pools/**` | `engines/room_tone.py` | derived | yes | no | yes | Candidate room-tone pools per track. |
 | `track-evidence` | project | `artifacts/track_evidence/**` | `engines/evidence_records.py` | derived | yes | no | yes | Bounded ring of per-track evidence records. |
-| `debleed` | project | `artifacts/debleed/**` | `engines/debleed_pipeline.py` | derived | yes | no | yes | De-bleed stems and restored audio. |
+| `debleed` | project | `artifacts/debleed/**` | `engines/debleed_pipeline.py` | derived | yes | no | yes | De-bleed stems, restored audio, and the pre-room-tone stage kept until the room-tone run. |
 | `proxy-media` | project | `artifacts/proxy/**` | `services/media/proxy_media.py` | derived | yes | no | yes | Browser proxy chunks for source media. |
 | `proxy-original` | project | `artifacts/proxy-original/**` | `services/media/proxy_original.py` | derived | yes | no | yes | Original-quality proxy artifacts, each with a descriptor.json written last. |
 | `video-cache` | project | `artifacts/video/**` | `engines/video_cache.py` | derived | yes | no | yes | Video analysis and render cache with a manifest. |
