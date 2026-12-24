@@ -4,19 +4,24 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+import stat
 from pathlib import Path
 
 import pytest
 from tests.guest_inbox_rig import PCM, Rig, make_rig
 
+from podcast_mcp.engines.guest_inbox import GuestWithdrew
 from podcast_mcp.engines.guest_inbox_host_port import AttemptRef, BrokerUnavailable, Page
 from podcast_mcp.gui.routes.record_upload_http import (
     RecordUploadPartMeta,
     complete_record_upload_part_file,
 )
+from podcast_mcp.services.record import upload_verified
 from podcast_mcp.services.record.inbox import pickup as pickup_module
+from podcast_mcp.services.record.inbox.outcomes import SavedToProject
 from podcast_mcp.services.record.landing import RecordLandingService
 from podcast_mcp.services.record.upload import sha256_hex
+from podcast_mcp.util.wav import pcm_wav_header
 
 DAY_NS = 86_400 * 10**9
 
@@ -126,6 +131,37 @@ def test_cleanup_leaves_what_the_direct_route_stored(rig: Rig) -> None:
     assert [row["file_ack"] for row in rig.segments()] == [True]
 
 
+@pytest.mark.parametrize("step", ["_write_rows", "_publish"], ids=["before_rows", "after_rows"])
+def test_a_store_cut_short_leaves_nothing_a_withdrawal_misses(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    ref = rig.stage()
+    with monkeypatch.context() as patch:
+        patch.setattr(upload_verified, step, die)
+        with pytest.raises(Died):
+            rig.pickup()
+    rig.broker.apply(ref, GuestWithdrew())
+
+    rig.pickup()
+
+    assert nothing_stored(rig)
+
+
+def test_a_store_cut_short_is_finished_by_the_next_pass(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.stage()
+    with monkeypatch.context() as patch:
+        patch.setattr(upload_verified, "_publish", die)
+        with pytest.raises(Died):
+            rig.pickup()
+
+    assert rig.pickup() == [SavedToProject()]
+
+    assert wav_path(rig).read_bytes() == pcm_wav_header(len(PCM)) + PCM
+    assert len(rig.clips()) == 1
+
+
 def send_over_the_route(rig: Rig, tmp_path: Path, data: bytes, *, seq: int, final: bool) -> dict:
     part = tmp_path / "part"
     part.write_bytes(data)
@@ -166,6 +202,17 @@ def test_sending_a_held_file_over_the_route_lands_it(
     assert ack["landed"] and len(rig.clips()) == 1
 
 
+def test_sending_a_held_file_whose_wav_is_gone_stores_and_lands_it(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    hold(rig, monkeypatch)
+    wav_path(rig).unlink()
+
+    ack = send_over_the_route(rig, tmp_path, PCM, seq=0, final=True)
+
+    assert ack["file_ack"] and ack["landed"]
+
+
 def test_a_held_delete_that_fails_keeps_every_row(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -185,3 +232,13 @@ def test_a_held_delete_that_fails_keeps_every_row(
     assert store.parts(
         session_id=rig.session_id, take_index=0, participant_id=rig.guest, segment_index=0
     )
+
+
+def test_a_picked_up_wav_has_the_mode_of_a_direct_one(rig: Rig) -> None:
+    rig.stage()
+    assert rig.pickup() == [SavedToProject()]
+    picked_up = stat.S_IMODE(wav_path(rig).stat().st_mode)
+    probe = wav_path(rig).with_name("probe")
+    probe.touch(mode=0o666)
+
+    assert picked_up == stat.S_IMODE(probe.stat().st_mode)
