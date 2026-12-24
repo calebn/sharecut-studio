@@ -2034,9 +2034,8 @@ in the lobby or after Stop nothing is being recorded here and the host's tile al
 reads Left, so no alert is raised), "You can't hear the room. Recording is
 fine." (**Retry**), in a room whose live media is end-to-end encrypted
 through the media server either "This link is incomplete, so you can't hear the room. Recording is fine. Ask the host for the link again." (the link they opened has no keys) or
-"You can't hear the room in this browser. Recording is fine. To hear it, use a current Chrome, Edge, Firefox or Safari." (the browser can't encrypt; a producer's leave out "Recording is
-fine."), in the neutral *unavailable* tone with no action, below every row
-that asks for something, while recording on the device carries on (#6557; encryption isn't
+"You can't hear the room in this browser. Recording is fine. To hear it, use a current Chrome, Edge, Firefox or Safari." (the browser can't encrypt; a producer's copy leaves out "Recording is
+fine."), in the neutral *unavailable* tone with no action, below Muted, while recording on the device carries on (#6557; encryption isn't
 turned on yet, see [record-sfu.md](record-sfu.md)), "You're clipping. Move back a little." (after the third clip in 30 s)
 and "You're muted." (after 10 s of speech while muted). Hidden screen-reader lines
 announce "Recording in full quality on this device.", "Hearing the room.", joins, leaves

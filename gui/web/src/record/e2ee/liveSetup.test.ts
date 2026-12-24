@@ -148,6 +148,9 @@ describe("what the live room needs for encryption (#6557)", () => {
     rerender({ room: "s_1" });
     expect(result.current).toMatchObject({ blocked: true, failed: false });
     await waitFor(() => expect(result.current.blocked).toBe(false));
+    // Back to the first room: its old failure isn't shown before it's tried again.
+    rerender({ room: "s_broken" });
+    expect(result.current).toMatchObject({ blocked: true, failed: false });
   });
 
   it("locks the host out of an encrypted room in a browser that can't encrypt", () => {
