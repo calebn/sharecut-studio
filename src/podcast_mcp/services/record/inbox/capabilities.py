@@ -30,6 +30,16 @@ _VERSION = 1
 _PREFIX = "inbox_capability"
 
 
+class CapabilityKeyMissing(HostSetupError):
+    """A readable row whose key generation is not on this computer."""
+
+    code = "inbox_capability_no_key"
+
+    def __init__(self, message: str, session_id: str) -> None:
+        super().__init__(message)
+        self.session_id = session_id
+
+
 @dataclass(frozen=True)
 class CapabilityRow:
     """What slice 2 writes before it hands a link out."""
@@ -101,9 +111,7 @@ class FileCapabilities:
             takes = tuple(int(take) for take in data["takes"])
             generation = self._keys.generation(inbox_key_id)
             if generation is None:
-                raise HostSetupError(
-                    f"{path} names a key that is not here", code=f"{_PREFIX}_no_key"
-                )
+                raise CapabilityKeyMissing(f"{path} names a key that is not here", session_id)
             secret = link_secret_for(generation.link_root, capability_id, participant_id)
             capability = InboxCapability(
                 capability_id=capability_id,

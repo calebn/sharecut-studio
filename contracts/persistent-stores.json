@@ -1231,7 +1231,8 @@
       "copied_on_move": "n/a",
       "literals": [
         "keys.json",
-        "keys.lock"
+        "keys.lock",
+        "pickup.lock"
       ],
       "note": "Guest inbox keys and capability rows (mode 0600). No shipped build writes them yet (#5268)."
     },
