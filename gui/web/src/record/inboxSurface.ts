@@ -108,6 +108,18 @@ export function covers(
   });
 }
 
+/** Every file here is waiting or saved, so the page may say the tab can close. */
+export function allStored(
+  snapshot: InboxSnapshot,
+  files: readonly LocalSegment[],
+): boolean {
+  const rows = snapshot.items;
+  return !snapshot.blocked && covers(rows, files) && rows.every(stored);
+}
+
+export const HELD_ELSEWHERE =
+  "Another tab for this recording is holding sending, so nothing is sent from this tab yet. Close your other tabs for this link, or resume sending in a paused one, so your recording can be sent.";
+
 const HEADING = "Recordings to send";
 const NOT_SENT = "Some of what is on this device has not been sent.";
 const MISSING_ELSEWHERE =
@@ -141,7 +153,7 @@ function offline(
       true,
     );
   }
-  const covered = covers(rows, files);
+  const covered = allStored(snapshot, files);
   if (covered && rows.every((row) => row.receipt.phase === "saved")) {
     return surface(
       "Nothing to send",

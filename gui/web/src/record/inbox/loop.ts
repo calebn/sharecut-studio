@@ -24,6 +24,7 @@ import {
   blockedItems,
   type InboxItem,
   itemsOf,
+  linkInForce,
   needsAcceptance,
   UNREACHABLE_AFTER_MS,
 } from "./view";
@@ -35,6 +36,8 @@ export type InboxSnapshot = {
   needsAcceptance: AcceptancePrompt | null;
   leader: boolean;
   blocked: boolean;
+  /** An accepted link sends nothing from here: another tab is holding it. */
+  heldElsewhere: boolean;
 };
 
 const SILENT: SendingStatus = {
@@ -277,6 +280,10 @@ export function createLoop(
         needsAcceptance: needsAcceptance(stored.links),
         leader,
         blocked: false,
+        heldElsewhere:
+          linkInForce(stored.links) !== null &&
+          page.hostReachable &&
+          !deps.hostReachable.get(),
       });
       blockedStep = 0;
       for (const wait of planned.waits) {

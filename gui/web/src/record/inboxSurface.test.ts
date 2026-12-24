@@ -68,6 +68,7 @@ function snapshotOf(
     items,
     needsAcceptance: null,
     leader: true,
+    heldElsewhere: false,
     blocked: false,
     ...over,
   };

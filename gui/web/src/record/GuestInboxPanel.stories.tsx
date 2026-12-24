@@ -85,3 +85,8 @@ export const SendAgain: Story = {
     ],
   },
 };
+
+/** Nothing to list yet: another tab has to let go first. */
+export const HeldElsewhere: Story = {
+  args: { held: true },
+};

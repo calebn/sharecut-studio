@@ -405,6 +405,48 @@ describe("RecordRecoveryView with the guest inbox", () => {
     release();
   });
 
+  it("says another tab is holding sending, and moves focus there", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    const locks = new FakeLocks();
+    const room = r.client({
+      ...tabs(r, locks),
+      hostReachable: { get: () => true, subscribe: () => () => {} },
+    });
+    await room.start();
+    await r.settle();
+
+    mount(r, tabs(r, locks));
+    await userEvent.click(await screen.findByRole("button", SEND));
+    const heading = await screen.findByRole("heading", {
+      name: "Recordings on this link",
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
+    const note = /Another tab for this recording is holding sending/;
+    expect(within(heading.parentElement!).getByText(note)).toBeVisible();
+    expect(screen.getByRole("status").textContent).toMatch(note);
+
+    room.stop();
+    await run(r, HOUR);
+    await waitFor(() => expect(screen.queryAllByText(note)).toHaveLength(0));
+    expect(r.broker.envelopes.size).toBeGreaterThan(0);
+  });
+
+  it("does not ask to keep the tab beside a page that says it can close", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    mount(r);
+    await userEvent.click(await screen.findByRole("button", SEND));
+    await run(r, HOUR);
+    await waitFor(() => expect(body()).toMatch(CLOSE));
+    act(() => {
+      window.location.hash = `ib=${fragmentOf(swapped())}`;
+    });
+    await screen.findByText(/not the one you agreed to/);
+    expect(body()).toMatch(CLOSE);
+    expect(screen.queryByText(/Or keep this tab open/)).toBeNull();
+  });
+
   it.each([
     ["a recording", (sink: ByteSink) => seedKeeper(sink, { seed: 9 })],
     ["room tone", (sink: ByteSink) => seedRoomTone(sink, 2400)],

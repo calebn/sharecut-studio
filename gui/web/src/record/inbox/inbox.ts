@@ -46,6 +46,7 @@ export function createGuestInbox(deps: InboxDeps) {
     needsAcceptance: null,
     leader: false,
     blocked: false,
+    heldElsewhere: false,
   };
 
   const publish = (next: InboxSnapshot): void => {
