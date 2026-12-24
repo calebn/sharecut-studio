@@ -64,7 +64,8 @@ def filter_record_event_for_guest(
     role: str,
 ) -> Mapping[str, Any] | None:
     """Filter a record-plane event for the receiving socket's role and participant id."""
-    if event.get("type") == "Signal" and event.get("to") != participant_id:
+    # Signals and encryption key messages reach their one recipient only.
+    if event.get("type") in ("Signal", "E2ee") and event.get("to") != participant_id:
         return None
     stripped = _strip_lease_keys(event)
     if role != "guest":

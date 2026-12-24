@@ -39,6 +39,7 @@ from podcast_mcp.services.record.commands import (
     RecordCommand,
     authorize_record_command,
 )
+from podcast_mcp.services.record.e2ee_relay import RELAYED_FANOUTS as _RELAYED
 from podcast_mcp.services.record.event_filter import (
     _MARKER_BODY as _MARKER_BODY,
 )
@@ -67,7 +68,6 @@ from podcast_mcp.services.record.reducer import (
     prepare_host_rejoin,
 )
 from podcast_mcp.services.record.service_results import RecordSnapshotWire
-from podcast_mcp.services.record.signal import fanout_record_signal
 from podcast_mcp.services.record.signal_results import RecordSignalEcho
 from podcast_mcp.services.record.state import (
     HOST_HEARTBEAT_STALE_MS,
@@ -114,7 +114,7 @@ class InviteClosure(StrEnum):
 LEASE_IN_USE_GRACE_S = 15.0
 _SID_TTL_S = 0.5
 _SEQ = itertools.count(1)
-RECORD_WS_COMMAND_TYPES: frozenset[str] = COMMAND_TYPES | {"Signal", live_media.LIVE_COMMAND}
+RECORD_WS_COMMAND_TYPES: frozenset[str] = COMMAND_TYPES | {*_RELAYED, live_media.LIVE_COMMAND}
 _STORE_LOCK = threading.Lock()
 _AUTHORITIES: dict[str, tuple[threading.RLock, set[tuple[str, str]]]] = {}
 _LIVE_SERVICES: dict[str, weakref.WeakSet[RecordSessionService]] = {}
@@ -661,8 +661,9 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         payload: dict[str, Any],
         role: RecordRole,
         capabilities: list[str] | None,
+        fanout: Callable[..., RecordSignalEcho],
     ) -> RecordSignalEcho:
-        """Authorize and fan out a Signal against one room membership decision."""
+        """Authorize and fan out a Signal or E2ee key message for one room member (#6557)."""
         with operation(self._workspace), self._authority_lock:
             snap = self._model()
             person = find_participant(snap, participant_id)
@@ -675,7 +676,7 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
             roster_ids = {
                 target.participant_id for target in snap.participants if not target.removed
             }
-            return fanout_record_signal(
+            return fanout(
                 self._hub_key,
                 from_id=participant_id,
                 payload=payload,
@@ -1173,7 +1174,7 @@ def route_record_ws_message(
         raise CodedValueError("invalid client sequence", code="invalid_record_request") from exc
     if command_type not in RECORD_WS_COMMAND_TYPES:
         raise CodedValueError("unknown record command type", code="invalid_record_request")
-    if command_type == "Signal":
+    if command_type in _RELAYED:
         if not participant_id:
             raise CodedValueError("join_first", code="invalid_record_request")
         raw_payload = msg.get("payload")
@@ -1184,6 +1185,7 @@ def route_record_ws_message(
             payload=payload,
             role=role,
             capabilities=capabilities,
+            fanout=_RELAYED[command_type],
         )
         return echo, client_seq + 1
     if command_type == live_media.LIVE_COMMAND:

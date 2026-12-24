@@ -25,5 +25,5 @@ class RecordSignalWire(TypedDict):
 class RecordSignalEcho(TypedDict):
     plane: Literal["record"]
     type: Literal["Echo"]
-    command_type: Literal["Signal"]
+    command_type: Literal["Signal", "E2ee"]
     participant_id: str

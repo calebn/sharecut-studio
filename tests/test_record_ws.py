@@ -328,7 +328,7 @@ def test_signal_and_removal_share_one_room_decision(
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event, Thread, current_thread
 
-    from podcast_mcp.services.record import service as service_mod
+    from podcast_mcp.services.record.signal import fanout_record_signal
 
     ws, room, _client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
     svc = RecordSessionService(ws.project, session_id=room["session_id"])
@@ -365,13 +365,10 @@ def test_signal_and_removal_share_one_room_decision(
 
     monkeypatch.setattr(svc, "_model", paused_model)
     sent: list[str] = []
-    real_fanout = service_mod.fanout_record_signal
 
     def fanout(*args, **kwargs):
         sent.append(kwargs["from_id"])
-        return real_fanout(*args, **kwargs)
-
-    monkeypatch.setattr(service_mod, "fanout_record_signal", fanout)
+        return fanout_record_signal(*args, **kwargs)
 
     def signal():
         nonlocal signal_thread
@@ -382,6 +379,7 @@ def test_signal_and_removal_share_one_room_decision(
             payload={"to": bea["participant_id"], "candidate": {"candidate": "candidate"}},
             role="guest",
             capabilities=["monitor"],
+            fanout=fanout,
         )
 
     def remove():
@@ -409,6 +407,7 @@ def test_signal_and_removal_share_one_room_decision(
             payload={"to": ava["participant_id"], "candidate": {"candidate": "candidate"}},
             role="guest",
             capabilities=["monitor"],
+            fanout=fanout_record_signal,
         )
 
 
