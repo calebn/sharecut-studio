@@ -8,6 +8,13 @@ import {
   resetViewport,
   trackInterruptSignals,
 } from "../test/pageInterrupts";
+import {
+  bubble,
+  hoverOver,
+  pointAway,
+  restOn,
+  withTooltips,
+} from "../test/tooltip";
 import { Seam } from "./Seam";
 
 const cut = {
@@ -17,6 +24,8 @@ const cut = {
   detail: "2.4 s removed",
   onSelect: () => undefined,
 } as const;
+
+withTooltips();
 
 describe("Seam as a diamond", () => {
   it("names the seam and selects it on click", async () => {
@@ -58,40 +67,36 @@ describe("Seam as a diamond", () => {
   it("shows the label and detail while the pointer is over it", () => {
     render(<Seam {...cut} />);
     const button = screen.getByRole("button");
-    fireEvent.pointerEnter(button, { pointerType: "mouse" });
-    expect(screen.getByRole("tooltip")).toHaveTextContent(
-      "Cut at 12:04.32.4 s removed",
-    );
-    fireEvent.pointerLeave(button, { pointerType: "mouse" });
-    expect(screen.queryByRole("tooltip")).toBeNull();
+    restOn(button);
+    expect(bubble()).toHaveTextContent("Cut at 12:04.32.4 s removed");
+    pointAway();
+    expect(bubble()).toBeNull();
   });
 
   it("never opens a tip for a touch", () => {
     render(<Seam {...cut} />);
-    fireEvent.pointerEnter(screen.getByRole("button"), {
-      pointerType: "touch",
-    });
-    expect(screen.queryByRole("tooltip")).toBeNull();
+    hoverOver(screen.getByRole("button"), "touch");
+    expect(bubble()).toBeNull();
   });
 
   it("closes the tip on Escape and opens it again after the pointer leaves", () => {
     render(<Seam {...cut} />);
     const button = screen.getByRole("button");
-    fireEvent.pointerEnter(button, { pointerType: "mouse" });
+    restOn(button);
     fireEvent.keyDown(button, { key: "Escape" });
-    expect(screen.queryByRole("tooltip")).toBeNull();
-    fireEvent.pointerLeave(button, { pointerType: "mouse" });
-    fireEvent.pointerEnter(button, { pointerType: "mouse" });
-    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    expect(bubble()).toBeNull();
+    pointAway();
+    restOn(button);
+    expect(bubble()).not.toBeNull();
   });
 
   it("opens the tip for keyboard focus", async () => {
     const user = userEvent.setup();
     render(<Seam {...cut} />);
     await user.tab();
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Cut at 12:04.3");
+    expect(bubble()).toHaveTextContent("Cut at 12:04.3");
     await user.tab();
-    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(bubble()).toBeNull();
   });
 });
 
@@ -123,7 +128,7 @@ describe("Seam as a text pill", () => {
     expect(screen.getByRole("button")).toHaveAccessibleDescription(
       "so, um, you know",
     );
-    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(bubble()).toBeNull();
   });
 
   it("names a diamond with its detail, and by its label alone without one", () => {
@@ -137,20 +142,14 @@ describe("Seam as a text pill", () => {
 
   it("shows the cut words on hover", () => {
     render(<Seam {...pill} />);
-    fireEvent.pointerEnter(screen.getByRole("button"), {
-      pointerType: "mouse",
-    });
-    expect(screen.getByRole("tooltip")).toHaveTextContent(
-      "Cut 2.4 sso, um, you know",
-    );
+    restOn(screen.getByRole("button"));
+    expect(bubble()).toHaveTextContent("Cut 2.4 sso, um, you know");
   });
 
   it("has no tip when it does not know the words", () => {
     render(<Seam {...pill} words={undefined} />);
-    fireEvent.pointerEnter(screen.getByRole("button"), {
-      pointerType: "mouse",
-    });
-    expect(screen.queryByRole("tooltip")).toBeNull();
+    restOn(screen.getByRole("button"));
+    expect(bubble()).toBeNull();
   });
 
   it("selects on click", async () => {
@@ -287,11 +286,11 @@ describe("Seam pill rolling", () => {
       />,
     );
     const hit = screen.getByRole("button");
-    fireEvent.pointerEnter(hit, { pointerType: "mouse" });
-    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    restOn(hit);
+    expect(bubble()).not.toBeNull();
     const right = edge(container, "right");
     fireEvent.pointerDown(right, { pointerId: 1, button: 0, clientX: 100 });
-    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(bubble()).toBeNull();
     fireEvent.pointerMove(right, { pointerId: 1, clientX: 130 });
     fireEvent.keyDown(hit, { key: "Escape" });
     fireEvent.pointerUp(right, { pointerId: 1 });
@@ -310,15 +309,15 @@ describe("Seam pill rolling", () => {
       </div>,
     );
     const hit = screen.getByRole("button");
-    fireEvent.pointerEnter(hit, { pointerType: "mouse" });
+    restOn(hit);
     const right = edge(document.body, "right");
     fireEvent.pointerDown(right, { pointerId: 1, button: 0, clientX: 100 });
     if (fireEvent.mouseDown(right, { button: 0 }))
       act(() => screen.getByTestId("pane").focus());
     expect(hit).toHaveFocus();
-    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(bubble()).toBeNull();
     act(() => screen.getByTestId("pane").focus());
-    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(bubble()).toBeNull();
     act(() => hit.focus());
     fireEvent.pointerMove(right, { pointerId: 1, clientX: 130 });
     fireEvent.keyDown(hit, { key: "Escape" });

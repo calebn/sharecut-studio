@@ -6,7 +6,10 @@ import { THEME_OPTIONS, THEME_STORAGE_KEY } from "../src/hooks/useTheme";
 import { themePreferenceFromGlobals } from "../src/storybook/docsThemeGlobal";
 import { StudioDocsContainer } from "../src/storybook/StudioDocsContainer";
 import { StudioStoryTheme } from "../src/storybook/StudioStoryTheme";
+import { installTooltips } from "../src/ui/tooltip";
 import { writeLocal } from "../src/utils/storage";
+
+installTooltips();
 
 const preview: Preview = {
   parameters: {

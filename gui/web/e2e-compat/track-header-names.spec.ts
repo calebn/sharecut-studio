@@ -72,7 +72,7 @@ const soloOf = (button: Locator) =>
   });
 const levelOf = (button: Locator) =>
   trackHeaderOf(button).getByRole("spinbutton", { name: `${LONG} level` });
-const tooltip = (page: Page) => page.getByRole("tooltip");
+const tooltip = (page: Page) => page.locator(".ui-tip");
 
 const clipState = (name: Locator) =>
   name.evaluate((el) => ({
@@ -206,7 +206,7 @@ test.describe("short touch lane 932x432", () => {
 test.describe("desktop 1280x800", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test("a cut name's tip opens at 400 ms beside the header, clear of its Mute and Solo, stays open along a one-pixel walk, and Escape closes it", async ({
+  test("a cut name's tip opens at 500 ms beside the header, clear of its Mute and Solo, stays open along a one-pixel walk, and Escape closes it", async ({
     page,
   }) => {
     await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
@@ -215,11 +215,11 @@ test.describe("desktop 1280x800", () => {
     const button = longButton(page);
     const name = await box(nameOf(button));
     await page.mouse.move(name.x + name.width / 2, name.y + name.height / 2);
-    await page.clock.runFor(399);
+    await page.clock.runFor(499);
     await expect(tooltip(page)).toHaveCount(0);
     await page.clock.runFor(1);
     await expect(tooltip(page)).toBeVisible();
-    await expect(tooltip(page).locator(".sys-tip-title")).toHaveText(LONG);
+    await expect(tooltip(page).locator(".ui-tip-text")).toHaveText(LONG);
     const main = await box(button);
     const header = await box(trackHeaderOf(button));
     const tip = await box(tooltip(page));

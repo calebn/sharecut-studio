@@ -3,12 +3,11 @@ import {
   type CSSProperties,
   type MouseEvent,
   type ReactNode,
-  useCallback,
 } from "react";
 import { SPACE_PLAYS } from "../keymap/typing";
-import { HoverTip } from "./HoverTip";
+import { TIP_AREA, tip } from "../ui/tip";
+import { closeTip } from "../ui/tooltip";
 import { SystemIcon } from "./SystemIcon";
-import { useHoverTip } from "./useHoverTip";
 
 type MarkerKindProps =
   | {
@@ -150,15 +149,6 @@ export function Marker(props: MarkerProps) {
     children,
   } = props;
   const to = props.kind === "stack" ? undefined : props.to;
-  const { open, id, anchor, setAnchor, handlers, dismiss } =
-    useHoverTip<HTMLButtonElement>();
-  const assignButtonRef = useCallback(
-    (element: HTMLButtonElement | null) => {
-      setAnchor(element);
-      buttonRef?.(element);
-    },
-    [setAnchor, buttonRef],
-  );
   const lines = tipLines(props);
   const style = {
     "--sys-marker-at": at,
@@ -180,22 +170,29 @@ export function Marker(props: MarkerProps) {
         props.kind === "comment" && props.audioRemoved ? "true" : undefined
       }
       style={style}
-      {...handlers}
+      {...(lines ? TIP_AREA : {})}
     >
       <button
-        ref={assignButtonRef}
+        ref={buttonRef}
         type="button"
         className="sys-marker-hit"
         {...(props.kind === "stack" ? {} : { ...SPACE_PLAYS })}
         aria-label={nameOf(props)}
         aria-pressed={props.kind === "stack" ? undefined : selected}
         aria-haspopup={props.kind === "stack" ? "true" : undefined}
-        aria-describedby={lines && open ? id : undefined}
+        {...tip(
+          lines && {
+            text: lines.title,
+            detail: lines.time,
+            side: "above",
+            drawnOnly: true,
+          },
+        )}
         {...buttonProps}
         onKeyDown={(event) => {
           buttonProps?.onKeyDown?.(event);
           if (event.defaultPrevented && event.key.startsWith("Arrow")) {
-            dismiss();
+            closeTip(event.currentTarget);
           }
         }}
         onClick={onSelect}
@@ -203,17 +200,6 @@ export function Marker(props: MarkerProps) {
         <Glyph {...props} />
       </button>
       {children}
-      {lines && open ? (
-        <HoverTip
-          id={id}
-          anchor={anchor}
-          onDismiss={dismiss}
-          onGone={handlers.onPointerLeave}
-        >
-          <span className="sys-tip-title">{lines.title}</span>
-          <span className="sys-tip-detail">{lines.time}</span>
-        </HoverTip>
-      ) : null}
     </span>
   );
 }

@@ -351,7 +351,7 @@ test.describe("Seam roll from the sheet", () => {
     const pill = page.locator("[data-seam-id]").first();
     await pill.scrollIntoViewIfNeeded();
     const hit = pill.locator(".sys-seam-hit");
-    const tip = page.getByRole("tooltip");
+    const tip = page.locator(".ui-tip");
     await hit.hover();
     await expect(tip).toBeVisible();
     const box = await pill

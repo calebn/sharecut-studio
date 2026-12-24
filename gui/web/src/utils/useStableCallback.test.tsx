@@ -435,7 +435,6 @@ describe("stable callback source governance", () => {
       "system/Envelope.tsx:move",
       "system/Envelope.tsx:press",
       "system/Envelope.tsx:up",
-      "system/HoverTip.tsx:close",
       "system/InspectorSheet.tsx:finish",
       "system/InspectorSheet.tsx:fit",
       "system/InspectorSheet.tsx:measureName",

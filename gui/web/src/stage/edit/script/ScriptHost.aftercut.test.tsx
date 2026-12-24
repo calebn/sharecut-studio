@@ -22,6 +22,7 @@ import {
   scriptWord,
   seedScript,
 } from "../../../test/scriptHostKit";
+import { bubble, withTooltips } from "../../../test/tooltip";
 import type { EditBoundaryView, HistoryEntryId } from "../../../types/project";
 import { closeOverlay, noteMenuOpen, openOverlay } from "../../../ui/modalGate";
 import { registerAfterCutNav } from "./afterCutNav";
@@ -210,6 +211,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+withTooltips();
+
 describe("Tab after a words cut", () => {
   it("steps through the other occurrences and ends when none are left", async () => {
     const user = await startCut();
@@ -363,7 +366,7 @@ describe("Tab after a words cut", () => {
     expect(tab().defaultPrevented).toBe(false);
   });
 
-  it("closes an unselected seam tooltip on the first Escape and ends the chain on the next", async () => {
+  it("closes an unselected seam tooltip and ends the chain on one Escape", async () => {
     const user = await startCut();
     act(() => {
       cutAway([0, 1], "h1");
@@ -400,14 +403,12 @@ describe("Tab after a words cut", () => {
     });
     seam.focus();
     await user.hover(seam);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("you know");
+    await waitFor(() => expect(bubble()).toHaveTextContent("you know"));
     expect(state().selection).toBeNull();
     expect(state().afterCut).not.toBeNull();
 
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("tooltip")).toBeNull();
-    expect(state().afterCut).not.toBeNull();
-    await user.keyboard("{Escape}");
+    expect(bubble()).toBeNull();
     expect(state().afterCut).toBeNull();
     expect(seam).toHaveFocus();
     expect(tab().defaultPrevented).toBe(false);

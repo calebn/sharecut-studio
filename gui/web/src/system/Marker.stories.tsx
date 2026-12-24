@@ -5,6 +5,7 @@ import {
   portaledOverlayParameters,
   viewportStoryParameters,
 } from "../storybook/storyLayout";
+import { pointAt, shownTip } from "../test/storyTip";
 import { Marker, type MarkerProps } from "./Marker";
 
 const noop = () => undefined;
@@ -145,14 +146,12 @@ export const ProposedAndApproved: Story = {
 export const Hover: Story = {
   render: () => <Lane markers={all} />,
   play: async ({ canvasElement }) => {
-    await userEvent.hover(
+    await pointAt(
       within(canvasElement).getByRole("button", {
         name: "Chapter Cold open, 0:00",
       }),
     );
-    await expect(within(document.body).getByRole("tooltip")).toHaveTextContent(
-      "Cold open0:00",
-    );
+    await expect(await shownTip()).toHaveTextContent("Cold open0:00");
   },
 };
 

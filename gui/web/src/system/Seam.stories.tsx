@@ -5,6 +5,7 @@ import {
   portaledOverlayParameters,
   viewportStoryParameters,
 } from "../storybook/storyLayout";
+import { pointAt, shownTip } from "../test/storyTip";
 import { Seam, type SeamProps } from "./Seam";
 
 const noop = () => undefined;
@@ -136,12 +137,10 @@ export const Selected: Story = {
 export const Hover: Story = {
   render: () => <Lane marks={kinds} />,
   play: async ({ canvasElement }) => {
-    await userEvent.hover(
+    await pointAt(
       within(canvasElement).getByRole("button", { name: /^Cut at 4:10\.2/ }),
     );
-    await expect(within(document.body).getByRole("tooltip")).toHaveTextContent(
-      "2.4 s removed",
-    );
+    await expect(await shownTip()).toHaveTextContent("2.4 s removed");
   },
 };
 
@@ -203,8 +202,8 @@ export const TextPill: Story = {
 export const TextPillHover: Story = {
   render: () => <Paragraph />,
   play: async ({ canvasElement }) => {
-    await userEvent.hover(within(canvasElement).getByRole("button"));
-    await expect(within(document.body).getByRole("tooltip")).toHaveTextContent(
+    await pointAt(within(canvasElement).getByRole("button"));
+    await expect(await shownTip()).toHaveTextContent(
       "so, um, you know what I mean",
     );
   },

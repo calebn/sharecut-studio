@@ -702,9 +702,6 @@ export async function inspectSelection(page: Page): Promise<void> {
   // The frame can fold or unfold the dock a few frames after the selection
   // lands (WebKit, short landscape), so look again until the click goes through.
   await expect(async () => {
-    // In a folded frame a marker's hover tip can hang over the Tools button.
-    const tip = page.getByRole("tooltip");
-    if (await tip.isVisible()) await page.keyboard.press("Escape");
     const folded = await openToolsIfFolded(page, inspect);
     try {
       await inspect.click({ timeout: 2000 });

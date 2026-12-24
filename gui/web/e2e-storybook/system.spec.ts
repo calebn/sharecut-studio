@@ -2322,7 +2322,7 @@ test("System/Marker a chapter's span leaves the lane under it to the marker bene
   );
   expect(hit).toMatch(/^Comment by Maya/);
   await page.mouse.move(x, box.y + box.height / 2);
-  await expect(page.getByRole("tooltip")).not.toContainText("Intro");
+  await expect(page.locator(".ui-tip")).not.toContainText("Intro");
 });
 
 test("System/Seam a coarse text pill leaves the lines around it to the text", async ({
@@ -3768,7 +3768,7 @@ test("System/MarkerLane a chapter's title is cut off at the next marker, and a m
   if (!a || !b) throw new Error("Markers did not render");
   expect(a.x + a.width).toBeLessThanOrEqual(b.x + 0.5);
   await maya.hover();
-  await expect(page.getByRole("tooltip")).toContainText("0:09.0");
+  await expect(page.locator(".ui-tip")).toContainText("0:09.0");
 });
 
 test("System/MarkerLane under a coarse pointer a marker's touch area is 44 px wide and exactly the lane tall, and never reaches the ruler, the lanes or a neighbour", async ({
