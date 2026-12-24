@@ -422,6 +422,7 @@ describe("video send queue reclaim", () => {
     await h.queue.reclaim("0:0", deps);
     expect(reclaim).toHaveBeenCalledTimes(1);
     expect(h.only()).toMatchObject({ device });
+    expect(h.queue.reclaimable()).toHaveLength(device === "held" ? 1 : 0);
   });
 
   it("confirms with a fresh row and stops once the entry changes", async () => {

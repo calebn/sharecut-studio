@@ -144,12 +144,8 @@ export function useVideoSendQueue(params: {
     const run = async () => {
       const queue = queueRef.current;
       const { signal } = abortRef.current;
-      const scope = latest.current.scopeKey;
       if (!queue) return;
-      const mayRun = () =>
-        latest.current.roomStopped &&
-        latest.current.scopeKey === scope &&
-        queueRef.current === queue;
+      const mayRun = () => latest.current.roomStopped;
       const rows = async () => {
         const { uploader } = latest.current;
         if (!uploader) throw new Error("no video uploader");

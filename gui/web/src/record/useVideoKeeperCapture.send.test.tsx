@@ -558,7 +558,13 @@ describe("guest video reclaim", () => {
     expect(fs.exists(mp4(0))).toBe(true);
   });
 
-  it("keeps the file when the scope changes during the check", async () => {
+  it.each([
+    ["the scope changes", { participantId: "p2" }],
+    [
+      "the scope changes as sending turns off",
+      { participantId: "p2", enabled: false },
+    ],
+  ])("keeps the file when %s during the check", async (_, next) => {
     const fs = disk();
     const source = seed(fs, "sent");
     const host = server();
@@ -575,7 +581,7 @@ describe("guest video reclaim", () => {
     });
     const hook = mount(fs, host.make(), stopped);
     await waitFor(() => expect(asked).toBe(2));
-    hook.rerender({ ...stopped, participantId: "p2" });
+    hook.rerender({ ...stopped, ...next });
     await act(async () => {
       answer();
     });
