@@ -22,6 +22,7 @@ import {
 import {
   isButtonActivation,
   isChoiceControlArrow,
+  isScrollRegionKey,
   isScrubValue,
   isSpacePlaysKey,
   isTypingTarget,
@@ -76,7 +77,8 @@ function handedOnEscape(e: KeyboardEvent): boolean {
  * A Scrub value (a `[role="spinbutton"]` span, `isScrubValue`) owns every key
  * but Escape while it has focus, as a text field does. A radio keeps the bare
  * arrow keys and a SegmentedControl segment keeps Up and Down
- * (`isChoiceControlArrow`).
+ * (`isChoiceControlArrow`). A toast message that scrolls keeps its scroll keys
+ * (`isScrollRegionKey`).
  *
  * When several keymap rows share a key (Backspace track or clip;
  * Escape follow or selection), try each match in the order
@@ -148,7 +150,8 @@ export function useDawKeymapListener(): void {
         isTypingTarget(e.target) ||
         (e.key !== "Escape" && isScrubValue(e.target)) ||
         isButtonActivation(e) ||
-        isChoiceControlArrow(e)
+        isChoiceControlArrow(e) ||
+        isScrollRegionKey(e)
       ) {
         return;
       }

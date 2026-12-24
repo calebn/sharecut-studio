@@ -64,6 +64,29 @@ export function isScrubValue(el: EventTarget | null): boolean {
 
 const VERTICAL_ARROWS = new Set(["ArrowUp", "ArrowDown"]);
 
+const SCROLL_KEYS = new Set([
+  ...VERTICAL_ARROWS,
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+  " ",
+]);
+
+/**
+ * A toast message that scrolls is a keyboard stop, and keeps the bare keys that
+ * scroll it. Shift+Space stays the Hear chord.
+ */
+export function isScrollRegionKey(e: KeyboardEvent): boolean {
+  return (
+    e.target instanceof HTMLElement &&
+    e.target.matches('.ui-toast-message[tabindex="0"]') &&
+    !hasCommandModifier(e) &&
+    !e.shiftKey &&
+    SCROLL_KEYS.has(e.key)
+  );
+}
+
 /**
  * A focused choice control keeps the bare arrow keys its choices would use:
  * all four on a radio, which moves among its group, and Up and Down on a
