@@ -132,22 +132,26 @@ browser as well.
   already recorded, it only matters while the room is live, and ML-DSA would
   add about 3.3 KB to every seal. ML-KEM comes from `@noble/post-quantum`,
   pinned at 0.8.0 (MIT, about 7 KB gzipped for ML-KEM; self-audited at 0.6.1,
-  not yet independently audited; 0.8.1 rewrote its Keccak code two days before
-  this change, so it waits). Web Crypto's own ML-KEM is behind a pref in
-  Firefox 157 and in trial in Chrome, so it can take over once browsers ship
-  it by default. The ML-KEM secret key sits in page memory, as WebCrypto can't
-  hold one non-extractable yet. What else carries private audio or keys, and
-  whether it is post-quantum:
+  not yet independently audited, per its README). 0.8.1 (Dec 22, 2026)
+  replaced its Keccak code; move up once a later release has been out for a
+  few weeks, or to Web Crypto's own ML-KEM once browsers turn it on by
+  default (as of Dec 2026 it is behind the `dom.webcrypto.encapsulation.enabled`
+  pref in Firefox 157, per MDN's release notes, and in trial in Chrome). The
+  ML-KEM secret key sits in page memory, as Web Crypto can't hold one
+  non-extractable yet; the page keeps it for the room it sits in and wipes
+  another room's. What else carries private audio or keys, and whether it is
+  post-quantum (as of Dec 2026):
   - Browser to browser (rooms of up to 4) and each hop to the media server:
     DTLS-SRTP, whose key exchange the browser picks. Firefox 158 stopped
-    offering ML-KEM in WebRTC DTLS by default; nothing confirms Chrome or
-    Safari offer it. Only browsers can change this. Through the media server,
+    offering ML-KEM in WebRTC DTLS by default (Mozilla bug 2047968); nothing
+    confirms Chrome or Safari offer it. Only browsers can change this. Through the media server,
     each frame is also encrypted end to end under the hybrid keys, so that
     path is post-quantum; browser to browser, DTLS-SRTP is the only layer, so
     a room of up to 4 is not.
   - Pages, the record WebSocket and recording uploads to the relay: TLS, which
-    the relay's Caddy (`caddy:2-alpine`) offers X25519MLKEM768 on, and which
-    Chrome and Edge 131+, Firefox 132+ (desktop) and Safari 26+ use by default.
+    the relay's Caddy (`caddy:2-alpine`, no `curves` override) offers
+    X25519MLKEM768 on, and which Chrome and Edge 131+, Firefox 132+ (desktop)
+    and Safari 26+ use by default (Cloudflare's post-quantum support list).
     The relay ends TLS and can read uploads and the WebSocket, as before.
   - The host's tunnel to the relay: TLS from the host's Python, post-quantum
     only when its OpenSSL is 3.5 or later; not checked for each build.

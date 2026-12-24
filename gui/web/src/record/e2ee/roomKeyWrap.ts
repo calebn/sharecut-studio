@@ -181,7 +181,12 @@ function splitExchangeKey(publicKey: string): {
   kemKey: Uint8Array;
 } {
   const [point, kem, ...rest] = publicKey.split(".");
-  if (point === undefined || kem === undefined || rest.length > 0) {
+  if (
+    point === undefined ||
+    kem === undefined ||
+    rest.length > 0 ||
+    point.length !== POINT_CHARS
+  ) {
     throw new TypeError("not an exchange key");
   }
   const kemKey = fromB64u(kem);
@@ -434,7 +439,7 @@ async function sealingKey(
   const bits = new Uint8Array(
     await crypto.subtle.deriveBits({ name: "ECDH", public: other }, own, 256),
   );
-  // Both secrets, the classical one first, as TLS's X25519MLKEM768 joins them.
+  // Both secrets, the classical one first, as TLS's SecP256r1MLKEM768 joins them.
   const ikm = new Uint8Array(bits.byteLength + p.kemSecret.byteLength);
   ikm.set(bits);
   ikm.set(p.kemSecret, bits.byteLength);
