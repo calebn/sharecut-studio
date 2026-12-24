@@ -1,0 +1,131 @@
+"""The host's inbox keys, one generation per ``inbox_key_id``. The recovery seed never comes here."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Protocol
+
+from podcast_mcp.engines.guest_inbox_wire import LABEL_INBOX_KEM, KeyId, hkdf_sha256, key_id
+from podcast_mcp.services.record.inbox.cipher import public_key_of
+from podcast_mcp.services.record.inbox.private_json import (
+    FILE_MODE,
+    checksum,
+    guest_inbox_dir,
+    private_dir,
+    read_private_json,
+)
+from podcast_mcp.util.atomic_json import write_json_atomic
+from podcast_mcp.util.coded_error import HostSetupError
+from podcast_mcp.util.file_locks import hold_shared_file_lock
+
+KEYS_FILENAME = "keys.json"
+_VERSION = 1
+_PREFIX = "inbox_keys"
+_LOCK_TIMEOUT_SEC = 10.0
+_SECRET_LENGTHS = {"inbox_root": 32, "link_root": 32, "recovery_pk": 32}
+
+
+@dataclass(frozen=True)
+class InboxKeyGeneration:
+    key_id: KeyId
+    inbox_root: bytes = field(repr=False)
+    link_root: bytes = field(repr=False)
+    recovery_pk: bytes
+
+    @property
+    def inbox_sk(self) -> bytes:
+        return hkdf_sha256(self.inbox_root, LABEL_INBOX_KEM)
+
+
+class HostInboxKeys(Protocol):
+    def is_set_up(self) -> bool: ...
+
+    def generation(self, key_id: KeyId) -> InboxKeyGeneration | None: ...
+
+
+def _inbox_key_id(inbox_root: bytes) -> KeyId:
+    return key_id(public_key_of(hkdf_sha256(inbox_root, LABEL_INBOX_KEM)))
+
+
+def _damaged(path: Path) -> HostSetupError:
+    return HostSetupError(f"{path} is damaged", code=f"{_PREFIX}_damaged")
+
+
+def _parse_generation(path: Path, name: str, row: Any) -> InboxKeyGeneration:
+    try:
+        if row["check"] != checksum(row):
+            raise _damaged(path)
+        values = {key: bytes.fromhex(row[key]) for key in _SECRET_LENGTHS}
+    except (KeyError, TypeError, ValueError):
+        raise _damaged(path) from None
+    if any(len(values[key]) != size for key, size in _SECRET_LENGTHS.items()):
+        raise _damaged(path)
+    derived = _inbox_key_id(values["inbox_root"])
+    if derived.hex() != name:
+        raise _damaged(path)
+    return InboxKeyGeneration(derived, **values)
+
+
+class FileInboxKeys:
+    """``keys.json`` (mode 0600). Nothing here creates a key by itself, and nothing repairs one."""
+
+    def __init__(self, folder: Path | None = None) -> None:
+        self.folder = folder or guest_inbox_dir()
+        self.path = self.folder / KEYS_FILENAME
+
+    def _load(self) -> Mapping[str, Any] | None:
+        data = read_private_json(self.path, _PREFIX)
+        if data is None:
+            return None
+        version = data.get("version")
+        if isinstance(version, int) and version > _VERSION:
+            raise HostSetupError(
+                f"{self.path} was written by a newer version", code=f"{_PREFIX}_newer"
+            )
+        if version != _VERSION or not isinstance(data.get("generations"), dict):
+            raise _damaged(self.path)
+        return data
+
+    def is_set_up(self) -> bool:
+        return self._load() is not None
+
+    def generation(self, key_id: KeyId) -> InboxKeyGeneration | None:
+        data = self._load()
+        if data is None:
+            return None
+        row = data["generations"].get(key_id.hex())
+        return None if row is None else _parse_generation(self.path, key_id.hex(), row)
+
+    def add(self, inbox_root: bytes, link_root: bytes, recovery_pk: bytes) -> InboxKeyGeneration:
+        """Add a generation and make it current. An existing generation is never changed."""
+        made = InboxKeyGeneration(_inbox_key_id(inbox_root), inbox_root, link_root, recovery_pk)
+        private_dir(self.folder)
+        with hold_shared_file_lock(self.folder / "keys.lock", timeout=_LOCK_TIMEOUT_SEC):
+            data = self._load()
+            generations = {} if data is None else dict(data["generations"])
+            name = made.key_id.hex()
+            if name in generations:
+                if _parse_generation(self.path, name, generations[name]) != made:
+                    raise HostSetupError(
+                        "that inbox key already has other secrets", code=f"{_PREFIX}_exists"
+                    )
+                return made
+            row: dict[str, Any] = {
+                "inbox_root": inbox_root.hex(),
+                "link_root": link_root.hex(),
+                "recovery_pk": recovery_pk.hex(),
+                "created_ns": time.time_ns(),
+            }
+            row["check"] = checksum(row)
+            generations[name] = row
+            write_json_atomic(
+                self.path,
+                {"version": _VERSION, "current": name, "generations": generations},
+                mode=FILE_MODE,
+            )
+            if self.generation(made.key_id) != made:
+                raise _damaged(self.path)
+        return made
