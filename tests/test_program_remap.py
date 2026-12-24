@@ -23,7 +23,13 @@ from podcast_mcp.edits.program_remap import (
     remap_program_for_replace,
     shift_program_for_insert,
 )
-from podcast_mcp.edits.timeline_ops import insert_gap, move_segment
+from podcast_mcp.edits.timeline_ops import (
+    copy_segment,
+    duplicate_segment,
+    insert_gap,
+    move_segment,
+    paste_segment,
+)
 from podcast_mcp.engines.camera_frame import CameraFrame, Hole
 from podcast_mcp.engines.mute_regions import add_source_mute
 from podcast_mcp.engines.session_timeline import SessionTimeline
@@ -257,11 +263,26 @@ def test_choke_points_move_the_program_for_insert_and_replace() -> None:
     assert spans_of(project.timeline.program) == [("a", 0.0, 11.0), ("b", 11.0, 21.0)]
 
 
-def test_move_segment_drops_the_origin_shots_and_leaves_the_destination_uncovered() -> None:
+def test_move_segment_drops_the_origin_shots_and_covers_the_destination() -> None:
     program = program_of(shot("a", 0.0, 10.0), shot("b", 10.0, 20.0), shot("c", 20.0, 30.0))
     project = dual_lane_project(program)
     move_segment(project, 10.0, 20.0, 25.0, defaults=load_defaults())
-    assert spans_of(project.timeline.program) == [("a", 0.0, 10.0), ("c", 10.0, 20.0)]
+    assert spans_of(project.timeline.program) == [("a", 0.0, 10.0), ("c", 10.0, 30.0)]
+
+
+def test_a_duplicate_a_paste_and_a_trim_that_adds_time_shift_the_program() -> None:
+    program = program_of(shot("a", 0.0, 10.0), shot("b", 10.0, 20.0))
+    duplicated = dual_lane_project(program)
+    duplicate_segment(duplicated, 2.0, 4.0, 10.0, defaults=load_defaults())
+    pasted = dual_lane_project(program)
+    extracts = copy_segment(pasted, 2.0, 4.0)["extracts"]
+    paste_segment(pasted, 10.0, 2.0, extracts, mode=EditMode.RIPPLE, defaults=load_defaults())
+    for project in (duplicated, pasted):
+        assert spans_of(project.timeline.program) == [("a", 0.0, 12.0), ("b", 12.0, 22.0)]
+    trimmed = dual_lane_project(program)
+    trim(trimmed, "h1", "in", 5.0, EditMode.RIPPLE)
+    trim(trimmed, "h1", "in", 3.0, EditMode.RIPPLE)
+    assert spans_of(trimmed.timeline.program) == [("a", 2.0, 7.0), ("b", 7.0, 17.0)]
 
 
 def test_an_empty_program_is_left_untouched_by_every_hook() -> None:

@@ -17,10 +17,12 @@ from podcast_mcp.edits.interval_remap import (
     remap_interval_for_replace,
     start_after_insert,
 )
+from podcast_mcp.edits.ripple import TrimPlan
 from podcast_mcp.engines.envelope_fades import shift_fade_point_id
 from podcast_mcp.models import (
     ChapterMarker,
     EditDecision,
+    EditMode,
     EnvelopePoint,
     EpisodeProject,
     TimelineComment,
@@ -218,6 +220,94 @@ def shift_review_anchors_for_insert(
         for ch in project.editorial.chapters
     ]
     sync_comment_anchors(project)
+
+
+def move_review_anchors_with_segment(
+    project: EpisodeProject, start: float, end: float, insert_at: float
+) -> None:
+    """Follow ``[start, end)`` to ``insert_at``, a time on the timeline without it (mutates project).
+
+    A chapter in the segment moves with it, and so does a comment that no live source anchor places.
+    """
+    offset = insert_at - start
+    if abs(offset) <= _EPS:
+        sync_comment_anchors(project)
+        return
+
+    def inside(at: float, until: float | None = None) -> bool:
+        return start - _EPS <= at < end - _EPS and (until is None or until <= end + _EPS)
+
+    def landed(at: float) -> float:
+        if inside(at):
+            return max(0.0, at + offset)
+        left = at - (end - start) if at >= end - _EPS else at
+        return start_after_insert(left, insert_at, end - start)
+
+    before = project.review.comments
+    carried = [
+        c.model_copy(
+            update={
+                "timeline_start": landed(c.timeline_start),
+                "timeline_end": None if c.timeline_end is None else c.timeline_end + offset,
+                "timeline_spans": [
+                    RangeInterval(start=span.start + offset, end=span.end + offset)
+                    for span in c.timeline_spans
+                ],
+            }
+        )
+        for c in before
+        if (not c.source_anchors or c.audio_removed) and inside(c.timeline_start, c.timeline_end)
+    ]
+    carried_ids = {c.id for c in carried}
+    project.review.comments = [c for c in before if c.id not in carried_ids]
+    chapters = project.editorial.chapters
+    times = [landed(ch.time) for ch in chapters]
+    dropped = collapse_shared_seconds(chapters, times)
+    project.editorial.chapters = []
+    remap_review_anchors_for_cuts(project, [(start, end)])
+    shift_review_anchors_for_insert(project, insert_at, end - start)
+    project.editorial.chapters = sorted(
+        (
+            ch.model_copy(update={"time": at})
+            for index, (ch, at) in enumerate(zip(chapters, times, strict=True))
+            if index not in dropped
+        ),
+        key=lambda ch: ch.time,
+    )
+    after = {c.id: c for c in [*project.review.comments, *carried]}
+    project.review.comments = [
+        after[c.id].model_copy(
+            update={
+                "time_mentions": [
+                    m.model_copy(update={"timeline_sec": landed(m.timeline_sec)})
+                    for m in c.time_mentions
+                ]
+            }
+        )
+        for c in before
+        if c.id in after
+    ]
+    sync_comment_anchors(project)
+
+
+def follow_trim(project: EpisodeProject, plan: TrimPlan) -> None:
+    """Move comments, chapters and the video program with a trim's timeline (mutates project).
+
+    A chapter at 0 stays there when the episode's start is dragged out: it marks the start.
+    """
+    if plan.removal is not None:
+        remap_review_anchors_for_cuts(project, list(plan.removal.spans))
+    elif plan.mode is EditMode.RIPPLE and plan.delta > 0:
+        opening = plan.edge == "in" and plan.instant <= _EPS
+        first = [ch.time <= _EPS for ch in project.editorial.chapters]
+        shift_review_anchors_for_insert(project, plan.instant, plan.delta)
+        if opening:
+            project.editorial.chapters = [
+                ch.model_copy(update={"time": 0.0}) if at_zero else ch
+                for ch, at_zero in zip(project.editorial.chapters, first, strict=True)
+            ]
+    else:
+        sync_comment_anchors(project)
 
 
 def _decision_tracks_match(

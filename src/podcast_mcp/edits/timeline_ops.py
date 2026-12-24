@@ -14,6 +14,8 @@ from podcast_mcp.edits.clip_fades import ClipFadeEdit
 from podcast_mcp.edits.clipping_regions import clip_clipping_payload, clip_clipping_truncated
 from podcast_mcp.edits.comment_anchors import sync_comment_anchors, sync_comments_after_punch
 from podcast_mcp.edits.comment_remap import (
+    follow_trim,
+    move_review_anchors_with_segment,
     remap_review_anchors_for_cuts,
     shift_review_anchors_for_insert,
 )
@@ -446,16 +448,14 @@ def move_segment(
             source_end,
             edge_fade=RangeEdgeFade.cut(split_micro_fade_ms(defaults)),
         )
-    # Clip-only ripple: keep transcript words (source clocks). Moving remaps
-    # them via the new clip placements; deleting words would orphan the audio.
+    # Clip-only ripple: the words are on source clocks, so they follow their clips.
     ripple_remove_clips(project, [(source_start, source_end)], tracks, defaults=defaults)
-    remap_review_anchors_for_cuts(project, [(source_start, source_end)])
     insert_gap(project, insert_point, duration, defaults=defaults)
     for tid in tracks:
         clips = clips_for_track(project, tid)
         merged = place_clips_at(clips, extracted_by_track[tid], insert_point)
         set_track_clips(project, tid, merged)
-    remap_review_anchors_for_cuts(project, [])
+    move_review_anchors_with_segment(project, source_start, source_end, insert_point)
     update_timeline_duration(project)
     return change_summary(
         project,
@@ -806,7 +806,7 @@ def duplicate_segment(
             source_end,
             edge_fade=RangeEdgeFade.cut(split_micro_fade_ms(defaults)),
         )
-    insert_gap(project, insert_at, duration, defaults=defaults)
+    insert_gap(project, insert_at, duration, defaults=defaults, shift_anchors=True)
     for tid in tracks:
         clips = clips_for_track(project, tid)
         merged = place_clips_at(clips, extracted_by_track[tid], insert_at)
@@ -1025,6 +1025,7 @@ def paste_segment(
     if mode is EditMode.RIPPLE:
         affected = ripple_track_ids(project, by_track)
         ripple_insert_clips(project, insert_at, duration, affected, defaults=defaults)
+        shift_review_anchors_for_insert(project, insert_at, duration)
     else:
         affected = sorted(by_track)
         overwritten = {tid: clips_for_track(project, tid) for tid in affected}
@@ -1178,8 +1179,7 @@ def _write_trim_clip_edge(
 ) -> dict[str, Any]:
     """Apply a :func:`~podcast_mcp.edits.ripple.plan_trim` plan on an unpublished candidate.
 
-    Rippling trims move every scope track by the same amount, so the episode stays in
-    sync; a gap trim moves only the grabbed edge.
+    A rippling trim moves every scope track alike; a gap trim moves only the grabbed edge.
     """
     clip = next(c for c in project.clips if c.id == plan.clip_id)
     previous = (clip.source_start, clip.source_end, clip.timeline_start, clip.timeline_end)
@@ -1192,7 +1192,7 @@ def _write_trim_clip_edge(
             clips_before,
             edited_track_ids=plan.removal.edited_track_ids,
         )
-    remap_review_anchors_for_cuts(project, list(plan.removal.spans) if plan.removal else [])
+    follow_trim(project, plan)
     clip = next(c for c in project.clips if c.id == plan.clip_id)
     clip_ids = [move.clip_id for move in plan.moves]
     archive_timeline_op(

@@ -593,7 +593,7 @@ enforced-by:
 - docs-sync: decision-video
 - tests/test_program_remap.py::test_cut_before_inside_after_and_straddle
 - tests/test_program_remap.py::test_insert_at_an_abutting_boundary_extends_the_earlier_shot
-- tests/test_program_remap.py::test_move_segment_drops_the_origin_shots_and_leaves_the_destination_uncovered
+- tests/test_program_remap.py::test_move_segment_drops_the_origin_shots_and_covers_the_destination
 - tests/test_video_property.py::test_random_edits_keep_the_picture_on_the_flash_frame
 - tests/test_program_direct.py::test_a_one_word_cut_re_cuts_only_the_window_around_it
 - tests/test_program_direct.py::test_pinned_reviewed_and_open_comment_shots_never_change
@@ -629,17 +629,19 @@ Built in VID-03: every cut, insert and replace remaps the stored shots and
 overlays by time alone, through `edits/program_remap.py`, so a hole, a mute and a
 gap-mode punch leave the Program as it was. An insert that lands where one shot
 ends and the next begins extends the earlier shot and shifts the later one, so
-inserted audio is never an uncovered gap. Three limits stay, the same as for
-comments: `move_segment` cuts the Program at the origin and does not shift it at
-the destination, so the destination stays uncovered; a ripple trim that extends a
-clip, `duplicate_segment` and `paste_segment` do not remap the Program.
+inserted audio is never an uncovered gap. A duplicate, a ripple paste and a ripple
+trim that drags an edge out are inserts too. One limit stays: `move_segment` cuts the
+Program at the origin and opens it at the destination, so the shots of the moved
+part itself are gone and a shot at the destination covers it. Time added before the
+first shot or after the last one has no stored shot; there the picture falls back as
+in any hole.
 
 Built in VID-09 slice 3: after every cut, insert and replace the director re-cuts
 the seam plus and minus the re-cut window (`recut_window_sec`, 12 s by default) in
 the same undo step, through `edits/program_direct.py`. The director never
 re-cuts pinned, reviewed or open-comment shots. Resolving a comment frees its shot, and the
-picture there changes only at the next edit in that window. The three remap
-limits above still stand, so a move re-cuts only at its origin. The director has
+picture there changes only at the next edit in that window. A move re-cuts at its
+origin and its destination. The director has
 two modes, auto and manual, stored as `Director.enabled` with no format change;
 pinning in auto already is the assisted case. `PinShot`, `UnpinShots`,
 `SetShotAngle` and `MarkShotsReviewed` steer the picture by hand. A pin may omit `end`: it then runs to the next cut, which the server works out when it applies the pin, after any pin queued before it (the end of the shot under `start`, else the next shot's start, else the episode end). Every reply carries `shot_id`, the shot a pin made (or the matching pin it already had) or an angle changed. In auto a pin
