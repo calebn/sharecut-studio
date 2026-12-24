@@ -1324,12 +1324,14 @@ guest's own tile show it; other guests do not. It clears when the guest says the
 is no longer live. It is a display choice, not a privacy boundary: the room's snapshot carries
 every participant's answer (`roomPeople.ts`).
 
-In a room whose live media is end-to-end encrypted through the media server, the host's tile for
-a guest whose link has no keys for the room (copied in another browser, or before a reload whose
-keys weren't kept) carries a broken-link glyph titled "Can't hear the room: their link is out of
-date. Copy it from Invite and send it again.", and "can't hear the room, their link is out of date"
-in its accessible name. That guest can still record. The mark clears when a link that checks out
-arrives, when they leave, or when the room's connection starts again (`docs/record-sfu.md`).
+In a room whose live media is end-to-end encrypted through the media server, a guest whose link
+is out of date (its keys are for another copy of the room: copied in another browser, or before a
+reload whose keys weren't kept) can record but can't hear the room. The host's Alert slot names
+them ("Maya can't hear the room: their link is out of date. Copy it from Invite and send it
+again."), and their tile carries a broken-link glyph with the same words as its title and "can't
+hear the room, their link is out of date" in its accessible name. The mark clears when a link that
+checks out arrives, when they leave, or when the room's connection stops or starts again
+(`docs/record-sfu.md`).
 
 Surfaces: the Join sheet's microphone row, the person's own room tile and the
 host Record stage. The room-full Cover never calls `getUserMedia`, so it has no

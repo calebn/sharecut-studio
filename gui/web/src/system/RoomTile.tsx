@@ -240,11 +240,11 @@ function LiveTile(props: LiveProps) {
               title="Not wearing headphones"
             />
           ) : null}
-          {props.noLinkKeys ? (
+          {props.staleLink ? (
             <SystemIcon
               name="unlink"
               size={16}
-              title={ROOM_TILE_TEXT.noLinkKeysTitle}
+              title={ROOM_TILE_TEXT.staleLinkTitle}
             />
           ) : null}
           {props.listener ? (

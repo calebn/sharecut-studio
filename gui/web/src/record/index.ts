@@ -180,7 +180,7 @@ export {
   showsRecoveryStatus,
 } from "./recoveryModel";
 export { roomAlerts } from "./roomAlerts";
-export { HOST_PARTICIPANT_ID, roomPeople } from "./roomPeople";
+export { HOST_PARTICIPANT_ID, roomPeople, staleLinkNames } from "./roomPeople";
 export { type RoomToneDelivery, type RoomToneStatus } from "./roomTone";
 export {
   ROOM_TONE_ASKED_TOAST,

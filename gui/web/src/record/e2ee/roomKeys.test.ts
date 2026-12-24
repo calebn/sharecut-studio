@@ -298,6 +298,31 @@ describe("room keys through the host (#6557)", () => {
     expect(seals.filter(([id]) => id === "p_ava")).toHaveLength(1);
   });
 
+  it("a hello checked across a leave tells nothing, good or bad", async () => {
+    const { host, join, hellos, badHellos, goodHellos } = await room();
+    await host.start();
+    await join("p_ava");
+    goodHellos.length = 0;
+    void host.onHello("p_ava", hellos.get("p_ava"));
+    host.onLeave("p_ava");
+    void host.onHello("p_eve", {
+      type: "E2eeHello",
+      public_key: "x",
+      proof: "y",
+    });
+    host.onLeave("p_eve");
+    await flush();
+    expect(goodHellos).toEqual([]);
+    expect(badHellos).toEqual([]);
+    // The same bad hello with no leave is told.
+    await host.onHello("p_eve", {
+      type: "E2eeHello",
+      public_key: "x",
+      proof: "y",
+    });
+    expect(badHellos).toEqual(["p_eve"]);
+  });
+
   it("a proven key that isn't a real point is refused, and rotations go on", async () => {
     const { host, hostSide, join, time, errors, badHellos, authKey } =
       await room();

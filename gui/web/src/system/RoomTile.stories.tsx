@@ -124,9 +124,9 @@ export const NotWearingHeadphones: Story = {
   },
 };
 
-/** The host's view of a guest whose link has no keys for the room (#6557). */
-export const NoLinkKeys: Story = {
-  args: { ...LIVE, noLinkKeys: true },
+/** The host's view of a guest whose link is out of date (#6557). */
+export const StaleLink: Story = {
+  args: { ...LIVE, staleLink: true },
   play: async ({ canvasElement }) => {
     await expect(
       within(canvasElement).getByTitle(/Copy it from Invite and send it again/),

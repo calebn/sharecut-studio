@@ -210,13 +210,14 @@ export class RoomKeyHost {
         ctx,
         this.opts.authKey,
       );
-      if (!ok || !(await isExchangeKey(hello.public_key))) {
-        this.opts.onBadHello?.(participantId);
-        return;
-      }
+      const good = ok && (await isExchangeKey(hello.public_key));
       // They left while this was checked: only a later hello brings them back.
       const leftSince = (this.leaves.get(participantId) ?? 0) !== leftBefore;
       if (this.stopped || leftSince) return;
+      if (!good) {
+        this.opts.onBadHello?.(participantId);
+        return;
+      }
       this.opts.onGoodHello?.(participantId);
       this.people.set(participantId, hello.public_key);
       if (this.roomKey) await this.seal(participantId, hello.public_key);
