@@ -173,7 +173,7 @@ describe("RecordStage live video wiring (VID-16 Slice 2)", () => {
       recordSnapshot({
         session_id: "host-room-1",
         state: "recording",
-        capabilities: ["join", "monitor", "comment", "video"],
+        video_enabled: true,
         participants: [
           recordParticipant({
             participant_id: "p_host",
@@ -205,7 +205,7 @@ describe("RecordStage live video wiring (VID-16 Slice 2)", () => {
       snapshot: recordSnapshot({
         session_id: "host-room-1b",
         state: "recording",
-        capabilities: ["join", "monitor", "comment"],
+        video_enabled: false,
         participants: [
           recordParticipant({
             participant_id: "p_host",
@@ -237,7 +237,7 @@ describe("RecordStage live video wiring (VID-16 Slice 2)", () => {
       recordSnapshot({
         session_id: "host-room-2",
         state: "recording",
-        capabilities: ["join", "monitor", "comment", "video"],
+        video_enabled: true,
         participants: [
           recordParticipant({
             participant_id: "p_host",
@@ -275,7 +275,7 @@ describe("RecordStage live video wiring (VID-16 Slice 2)", () => {
       recordSnapshot({
         session_id: "host-room-3",
         state: "recording",
-        capabilities: ["join", "monitor", "comment", "video"],
+        video_enabled: true,
         participants: [
           recordParticipant({
             participant_id: "p_host",
@@ -307,7 +307,7 @@ describe("RecordStage live video wiring (VID-16 Slice 2)", () => {
       recordSnapshot({
         session_id: "host-room-4",
         state: "recording",
-        capabilities: ["join", "monitor", "comment", "video"],
+        video_enabled: true,
         participants: [
           recordParticipant({
             participant_id: "p_host",

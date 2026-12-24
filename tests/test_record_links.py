@@ -992,12 +992,12 @@ def test_concurrent_mints_leave_one_usable_room(
     release = threading.Event()
     calls: list[int] = []
 
-    def gated(project, session_id, target=None):
+    def gated(project, session_id, target=None, **kwargs):
         calls.append(1)
         if len(calls) == 1:
             inside.set()
             assert release.wait(10)
-        return real_begin(project, session_id, target)
+        return real_begin(project, session_id, target, **kwargs)
 
     monkeypatch.setattr(record_pkg, "begin_record_session", gated)
     results: dict[str, dict] = {}

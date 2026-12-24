@@ -185,8 +185,8 @@ _CHILD = textwrap.dedent(
         if name == "A":
             orig = rec.begin_record_session
 
-            def paused(project, sid, target):
-                result = orig(project, sid, target)
+            def paused(project, sid, target, **kwargs):
+                result = orig(project, sid, target, **kwargs)
                 print("minted", flush=True)
                 sys.stdin.readline()  # the parent releases A once B finished or is blocked on A
                 return result

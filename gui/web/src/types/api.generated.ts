@@ -3202,6 +3202,7 @@ export interface RecordSnapshotResponse {
   guests_see_notes: boolean;
   pre_roll?: RecordPreRollRoundResponse | null;
   pre_roll_enabled: boolean;
+  video_enabled: boolean;
   recording_ms: number;
   countdown_left_ms: number;
   pre_roll_left_ms: number;
@@ -3246,6 +3247,7 @@ export interface RecordStateResponse {
   guests_see_notes: boolean;
   pre_roll?: RecordPreRollRoundResponse | null;
   pre_roll_enabled: boolean;
+  video_enabled: boolean;
   recording_ms: number;
   countdown_left_ms: number;
   pre_roll_left_ms: number;

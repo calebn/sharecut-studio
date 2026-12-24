@@ -212,6 +212,7 @@ class RecordSnapshot(BaseModel):
     #: Optional on read: an older build ignores both fields and drops them on its next write.
     pre_roll: PreRollRound | None = None
     pre_roll_enabled: bool = True
+    video_enabled: bool = False
 
 
 def recorded_cap() -> int:
