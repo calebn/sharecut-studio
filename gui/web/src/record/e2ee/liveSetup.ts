@@ -15,9 +15,10 @@ import type { RoomLinkKeys } from "./roomLink";
 
 /**
  * Whether live media through the media server is end-to-end encrypted
- * (#6557). Off until it is turned on for everyone; see docs/record-sfu.md.
+ * (#6557); on for every media server room. The join sheet's Details
+ * (`mediaServerLine`) says so, so the two change together.
  */
-export const LIVE_E2EE_ON: boolean = false;
+export const LIVE_E2EE_ON: boolean = true;
 
 /**
  * Why this page can't hear an encrypted room: its link has no keys, or its

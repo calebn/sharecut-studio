@@ -115,10 +115,10 @@ hop, but the server operator could see and hear the live monitor.
   could read WebSocket frames) never sees the room key in the clear. Keys carry
   a key ID, and a rotation (when someone leaves) keeps the old and new keys
   valid together for a few seconds, so nobody hears a gap.
-- Until E2EE is in, the join sheet (`mediaServerLine` in
-  `system/joinSheetModel.ts`, in Details) and the privacy lines in
-  recording-session.md say that live video and audio pass through the media
-  server, which could see and hear them.
+- The join sheet (`mediaServerLine` in `system/joinSheetModel.ts`, in
+  Details) and the privacy lines in recording-session.md say that live audio
+  and video pass through the media server encrypted end to end, so it can't
+  see or hear them. Before encryption was on, they said the server could.
 - The full-quality recording never passes through the SFU.
 - **Built so far (slice 6, part 1):** the crypto core, not yet wired to the
   media server connection. `record/e2ee/frameCrypto.ts` derives a key for
@@ -256,7 +256,7 @@ hop, but the server operator could see and hear the live monitor.
   encryption is on, live media through the media server doesn't start until
   the page has its keys, so it never sends plain media; a person whose link
   has none hears nothing live (they can still record). All of this sits
-  behind `LIVE_E2EE_ON`, which stays off for now.
+  behind `LIVE_E2EE_ON` (on since slice 6, part 10).
 - **Built so far (slice 6, part 6):** never plain, and people are told why.
   `useRecordMonitor` takes `e2eeRequired`: in an encrypted room, a start
   through the media server without the setup it was keyed for opens nothing
@@ -295,7 +295,15 @@ hop, but the server operator could see and hear the live monitor.
   RTP, so its sections keep what the server agreed. An engine that refuses
   an edited description sets its own, and the header goes out as before;
   nothing yet reports that.
-  Still to come: turning it on and changing the notice.
+- **Built so far (slice 6, part 10):** on. `LIVE_E2EE_ON` is true, so every
+  media server room is end-to-end encrypted; rooms without a media server are
+  browser to browser as before. The join sheet's Details now says the live
+  audio and video go through Cloudflare encrypted end to end, so Cloudflare
+  can't see or hear them.
+  Still to check with a real Cloudflare app, before anyone relies on it: the
+  10-person room test, and in Safari that the microphone sends no audio level
+  header after a pull (an engine may take its extensions from the server's
+  offer rather than from the edited answer).
 
 ## Hosting
 

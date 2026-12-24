@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mediaServerLine } from "../../system/joinSheetModel";
 import {
   LIVE_KEYS_TEMPORARY_COPY,
   LIVE_NO_LINK_KEYS_COPY,
@@ -65,9 +66,12 @@ afterEach(() => {
 });
 
 describe("what the live room needs for encryption (#6557)", () => {
-  it("is off until it's turned on for everyone", () => {
-    expect(LIVE_E2EE_ON).toBe(false);
-    expect(personLiveE2ee("s_1", "sfu", null)).toEqual(OFF);
+  it("is on for every media server room, as the join sheet says", () => {
+    expect(LIVE_E2EE_ON).toBe(true);
+    // The Details line promises it; the two change together.
+    expect(mediaServerLine("Maya")).toContain("encrypted end to end");
+    expect(personLiveE2ee("s_1", "sfu", null)).toMatchObject({ blocked: true });
+    expect(personLiveE2ee("s_1", "mesh", null)).toEqual(OFF);
   });
 
   it("gives a person the keys from their link, through the media server only", () => {
