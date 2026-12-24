@@ -53,14 +53,21 @@ const loaded = new WeakMap<KeyStore, Map<string, HostRoomKeys>>();
 /**
  * This room's keys: the ones kept for it, or new ones kept from now on. One
  * load per room at a time in this page, so two callers never make two sets.
- * Two host tabs opened at once could still each make one; the later write wins.
+ * Two host tabs opened at once could each make one; the one whose write
+ * lost takes the kept set when it reads it back.
  */
 export function hostRoomKeys(
   sessionId: string,
   store: KeyStore = idbStore,
 ): Promise<HostRoomKeys> {
   const have = loaded.get(store)?.get(sessionId);
-  if (have) return Promise.resolve(have);
+  // A copy of the secret, so a caller that wipes its bytes can't wipe them for the next link.
+  if (have) {
+    return Promise.resolve({
+      ...have,
+      linkSecret: new Uint8Array(have.linkSecret),
+    });
+  }
   const held = pending.get(sessionId);
   if (held) return held;
   const loading = loadOrMake(sessionId, store);
@@ -69,7 +76,8 @@ export function hostRoomKeys(
     (keys) => {
       pending.delete(sessionId);
       const mine = loaded.get(store) ?? new Map<string, HostRoomKeys>();
-      loaded.set(store, mine.set(sessionId, keys));
+      const own = { ...keys, linkSecret: new Uint8Array(keys.linkSecret) };
+      loaded.set(store, mine.set(sessionId, own));
     },
     () => pending.delete(sessionId),
   );
@@ -82,20 +90,14 @@ async function loadOrMake(
 ): Promise<HostRoomKeys> {
   const key = `live-e2ee:${sessionId}`;
   let kept: unknown;
+  let readable = true;
   try {
     kept = await store.get(key);
   } catch {
-    kept = undefined; // no database: keys for this page only
+    // Keys for this page only, and never written over ones that may be kept.
+    readable = false;
   }
-  if (isStored(kept)) {
-    const identity = { signingKey: kept.signingKey, publicKey: kept.publicKey };
-    return {
-      identity,
-      fingerprint: await hostFingerprint(kept.publicKey),
-      linkSecret: new Uint8Array(kept.linkSecret),
-      persisted: true,
-    };
-  }
+  if (isStored(kept)) return fromStored(kept);
   const identity = await generateHostIdentity();
   const linkSecret = newLinkSecret();
   const stored: Stored = {
@@ -105,17 +107,33 @@ async function loadOrMake(
     linkSecret,
   };
   let persisted = false;
-  try {
-    await store.set(key, stored);
-    persisted = isStored(await store.get(key));
-  } catch {
-    // Kept for this page only; links made now stop working after a reload.
+  if (readable) {
+    try {
+      await store.set(key, stored);
+      const back = await store.get(key);
+      // Another tab made this room's keys at the same moment and its write won: use those.
+      if (isStored(back) && back.publicKey !== stored.publicKey) {
+        return fromStored(back);
+      }
+      persisted = isStored(back);
+    } catch {
+      // Kept for this page only; links made now stop working after a reload.
+    }
   }
   return {
     identity,
     fingerprint: await hostFingerprint(identity.publicKey),
     linkSecret,
     persisted,
+  };
+}
+
+async function fromStored(kept: Stored): Promise<HostRoomKeys> {
+  return {
+    identity: { signingKey: kept.signingKey, publicKey: kept.publicKey },
+    fingerprint: await hostFingerprint(kept.publicKey),
+    linkSecret: new Uint8Array(kept.linkSecret),
+    persisted: true,
   };
 }
 

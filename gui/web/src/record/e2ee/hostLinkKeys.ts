@@ -44,7 +44,7 @@ export async function shareWithLiveKeys<T extends HostShareRow>(
     (share.kind == null && share.record_role != null);
   // No keys are made for a link nobody can join by.
   if (!record || !share.url || !sessionId) return share;
-  if (!share.usable || share.revoked === true) return share;
+  if (!share.usable || share.invite_closed) return share;
   return { ...share, url: await withLiveKeys(share.url, sessionId) };
 }
 

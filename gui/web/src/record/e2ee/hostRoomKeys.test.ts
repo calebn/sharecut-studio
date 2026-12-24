@@ -51,6 +51,55 @@ describe("the host's keys for a room (#6557)", () => {
     expect(later.persisted).toBe(false);
   });
 
+  it("never writes over kept keys it couldn't read", async () => {
+    const store = memoryStore();
+    const first = await hostRoomKeys("s_5", store);
+    const kept = store.data.get("live-e2ee:s_5");
+    let fail = true;
+    const flaky: KeyStore = {
+      get: async (key) => {
+        if (fail) throw new Error("busy");
+        return store.get(key);
+      },
+      set: (key, value) => store.set(key, value),
+    };
+    const pageOnly = await hostRoomKeys("s_5", flaky);
+    expect(pageOnly.persisted).toBe(false);
+    expect(store.data.get("live-e2ee:s_5")).toBe(kept);
+    fail = false;
+    const reloaded = await hostRoomKeys("s_5", { ...store });
+    expect(reloaded.fingerprint).toBe(first.fingerprint);
+  });
+
+  it("takes the other tab's keys when its write won", async () => {
+    const store = memoryStore();
+    const theirs = await hostRoomKeys("s_6", memoryStore());
+    const racing: KeyStore = {
+      get: (key) => store.get(key),
+      set: async (key, value) => {
+        await store.set(key, value);
+        // The other tab's write lands right after ours.
+        const other = store.data.get(key) as Record<string, unknown>;
+        store.data.set(key, {
+          ...other,
+          publicKey: theirs.identity.publicKey,
+          signingKey: theirs.identity.signingKey,
+        });
+      },
+    };
+    const mine = await hostRoomKeys("s_6", racing);
+    expect(mine.fingerprint).toBe(theirs.fingerprint);
+    expect(mine.persisted).toBe(true);
+  });
+
+  it("hands each caller its own copy of the link secret", async () => {
+    const store = memoryStore();
+    const first = await hostRoomKeys("s_7", store);
+    first.linkSecret.fill(0);
+    const again = await hostRoomKeys("s_7", store);
+    expect(again.linkSecret.some((b) => b !== 0)).toBe(true);
+  });
+
   it("starts epochs from the clock, above any a host reached before", () => {
     const now = Date.UTC(2026, 11, 24, 6, 0, 0);
     expect(epochNow(now)).toBe((now - Date.UTC(2026, 0, 1)) / 1000);
