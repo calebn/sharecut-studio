@@ -148,7 +148,7 @@ def test_publish_names_tracks_in_the_room_and_announces_them():
             "plane": "record",
             "type": "LiveTracks",
             "participant_id": "p_ava",
-            "tracks": ["cam", "mic"],
+            "tracks": {"mic": 1, "cam": 2},
         }
     ]
     echo = _publish(room, "p_ava", "mic")
@@ -156,7 +156,7 @@ def test_publish_names_tracks_in_the_room_and_announces_them():
     assert echo["sdp_type"] == "answer" and echo["sdp"] == "v=0 answer"
     # One media server session per person, kept across publishes.
     assert [c[0] for c in sfu.calls].count("new_session") == 1
-    assert room.published() == {"p_ava": ["cam", "mic"]}
+    assert room.published() == {"p_ava": {"mic": 3, "cam": 2}}
 
 
 def test_pull_never_shows_a_session_id_and_answer_layer_close_follow():
@@ -185,7 +185,7 @@ def test_pull_never_shows_a_session_id_and_answer_layer_close_follow():
     room.handle("p_bea", "producer", {"op": "close", "mids": ["101"]})
     assert sfu.calls[-1] == ("close", ("sess2", ["101"]))
     listed = room.handle("p_bea", "producer", {"op": "list"})
-    assert listed["published"] == {"p_ava": ["cam", "mic"]}
+    assert listed["published"] == {"p_ava": {"mic": 1, "cam": 2}}
 
 
 def test_closing_your_own_track_tells_the_room():
@@ -193,7 +193,7 @@ def test_closing_your_own_track_tells_the_room():
     room = LiveRoom(HUB, sfu)
     _publish(room, "p_ava", "mic", "cam")
     events = _events(lambda: room.handle("p_ava", "guest", {"op": "close", "mids": ["1"]}))
-    assert events[-1]["tracks"] == ["mic"]
+    assert list(events[-1]["tracks"]) == ["mic"]
     with pytest.raises(CodedValueError) as foreign:
         room.handle("p_ava", "guest", {"op": "close", "mids": ["999"]})
     assert foreign.value.code == "invalid_record_request"
@@ -289,7 +289,7 @@ def test_a_person_who_leaves_is_dropped_and_their_tracks_close_in_the_background
         "plane": "record",
         "type": "LiveTracks",
         "participant_id": "p_ava",
-        "tracks": [],
+        "tracks": {},
     }
     assert sfu.closed.wait(5)
     assert ("close", ("sess1", ["0"])) in sfu.calls
@@ -447,7 +447,7 @@ def test_guests_publish_and_pull_over_the_record_socket(minimal_project, sample_
                 "plane": "record",
                 "type": "LiveTracks",
                 "participant_id": pid_a,
-                "tracks": ["mic"],
+                "tracks": {"mic": 1},
             }
             _live(b, {"op": "pull", "tracks": [{"participant_id": pid_a, "name": "mic"}]}, 2)
             pulled = _until(b, lambda m: m.get("command_type") == "Live")
@@ -510,9 +510,9 @@ def test_leaving_the_room_closes_their_live_tracks(minimal_project, sample_wav, 
             pid_a = _join(a, "Ava")
             _live(a, {"op": "publish", "offer": "v=0", "tracks": [{"mid": "0", "name": "mic"}]}, 2)
             _until(a, lambda m: m.get("command_type") == "Live")
-            _until(b, lambda m: m.get("type") == "LiveTracks" and m["tracks"] == ["mic"])
+            _until(b, lambda m: m.get("type") == "LiveTracks" and list(m["tracks"]) == ["mic"])
             a.close(code=4100)  # the person chose Leave: no reconnect hold
-        told = _until(b, lambda m: m.get("type") == "LiveTracks" and m["tracks"] == [])
+        told = _until(b, lambda m: m.get("type") == "LiveTracks" and m["tracks"] == {})
         assert told["participant_id"] == pid_a
     assert sfu.closed.wait(5)
     assert ("close", ("sess1", ["0"])) in sfu.calls
@@ -527,7 +527,7 @@ def test_a_new_browser_connection_gets_a_new_media_server_session():
     assert [c[0] for c in sfu.calls].count("new_session") == 1
     events = _events(lambda: room.handle("p_ava", "guest", pub, connection_id="c2"))
     # The old connection's tracks stopped, then the new ones started, on a new session.
-    assert [e["tracks"] for e in events] == [[], ["mic"]]
+    assert [list(e["tracks"]) for e in events] == [[], ["mic"]]
     assert [c[0] for c in sfu.calls].count("new_session") == 2
     assert sfu.closed.wait(5)
     assert ("close", ("sess1", ["0"])) in sfu.calls
@@ -599,7 +599,7 @@ def test_the_newest_connection_takes_over_and_an_older_one_changes_nothing():
     room.handle("p_host", "host", pub, connection_id="tab1")
     # Another tab only looking does not take over.
     assert room.handle("p_host", "host", {"op": "list"}, connection_id="tab2")["published"] == {
-        "p_host": ["mic"]
+        "p_host": {"mic": 1}
     }
     with pytest.raises(RecordStateError, match="stale_connection"):
         room.handle("p_host", "host", {"op": "answer", "answer": "v=0"}, connection_id="tab2")
@@ -630,7 +630,19 @@ def test_a_restarted_monitor_on_the_same_socket_gets_a_new_session():
     # Another socket that only looks takes nothing over.
     room.handle("p_ava", "guest", {**pub, "peer": "pc4"}, connection_id="c1")
     room.handle("p_ava", "guest", {"op": "list", "peer": "pcx"}, connection_id="c9")
-    assert room.published() == {"p_ava": ["mic"]}
+    assert list(room.published()["p_ava"]) == ["mic"]
+
+
+def test_a_republished_track_never_reuses_a_revision():
+    room = LiveRoom(HUB, FakeSfu())
+    seen = []
+    for _ in range(2):
+        events = _events(lambda: _publish(room, "p_ava", "mic"))
+        seen.append(events[-1]["tracks"]["mic"])
+    room.drop("p_ava")
+    _publish(room, "p_ava", "mic")
+    seen.append(room.published()["p_ava"]["mic"])
+    assert seen == sorted(set(seen))
 
 
 def test_publishing_is_capped_and_a_moved_track_closes_its_old_one():
@@ -663,7 +675,7 @@ def test_a_close_that_finishes_after_a_drop_announces_nothing():
 
     sfu.close_tracks = close_then_dropped  # type: ignore[method-assign]
     events = _events(lambda: room.handle("p_ava", "guest", {"op": "close", "mids": ["1"]}))
-    assert [e["tracks"] for e in events] == [[]]
+    assert [e["tracks"] for e in events] == [{}]
 
 
 def test_a_removed_persons_tracks_cannot_be_pulled():
@@ -753,7 +765,7 @@ def test_removing_someone_drops_their_live_tracks_at_once(
         ),
         now_wall_ms=0,
     )
-    assert live_media.live_room(svc._hub_key, svc.session_id).published() == {pid: ["mic"]}
+    assert live_media.live_room(svc._hub_key, svc.session_id).published() == {pid: {"mic": 1}}
     svc.submit(
         RecordCommand.parse(
             command_type="RemoveParticipant",

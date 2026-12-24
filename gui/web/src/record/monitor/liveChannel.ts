@@ -30,14 +30,16 @@ export type LiveReply = {
   sdp?: string;
   renegotiate?: boolean;
   tracks?: LiveTrack[];
-  published?: Record<string, string[]>;
+  published?: Record<string, LiveRevisions>;
 };
+
+export type LiveRevisions = Record<string, number>;
 
 export type LiveTracksEvent = {
   type: "LiveTracks";
   plane?: "record";
   participant_id: string;
-  tracks: string[];
+  tracks: LiveRevisions;
 };
 
 /** A request the host or the media server refused; `code` names why. */
@@ -69,8 +71,10 @@ export function isLiveTracks(msg: unknown): msg is LiveTracksEvent {
   return (
     row.type === "LiveTracks" &&
     typeof row.participant_id === "string" &&
-    Array.isArray(row.tracks) &&
-    row.tracks.every((name) => typeof name === "string")
+    !!row.tracks &&
+    typeof row.tracks === "object" &&
+    !Array.isArray(row.tracks) &&
+    Object.values(row.tracks).every((revision) => typeof revision === "number")
   );
 }
 

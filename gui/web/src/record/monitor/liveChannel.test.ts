@@ -27,10 +27,10 @@ describe("LiveChannel", () => {
   it("matches each reply to its request, in any order", async () => {
     const { ch, sent } = channel();
     const first = ch.request("list");
-    const second = ch.request("pull", { tracks: [] });
+    const second = ch.request("pull", { tracks: {} });
     expect(sent).toEqual([
       { op: "list", request_id: "r1", peer: "pc1" },
-      { op: "pull", tracks: [], request_id: "r2", peer: "pc1" },
+      { op: "pull", tracks: {}, request_id: "r2", peer: "pc1" },
     ]);
     expect(
       ch.handleFrame({
@@ -48,19 +48,19 @@ describe("LiveChannel", () => {
         command_type: "Live",
         op: "list",
         request_id: "r1",
-        published: { p_ava: ["mic"] },
+        published: { p_ava: { mic: 1 } },
       }),
     ).toBe(true);
     await expect(second).resolves.toMatchObject({ sdp: "v=0" });
     await expect(first).resolves.toMatchObject({
-      published: { p_ava: ["mic"] },
+      published: { p_ava: { mic: 1 } },
     });
     expect(ch.waiting).toBe(0);
   });
 
   it("rejects a refused request with its code and the guest's words", async () => {
     const { ch } = channel();
-    const req = ch.request("pull", { tracks: [] });
+    const req = ch.request("pull", { tracks: {} });
     ch.handleFrame({
       type: "Echo",
       command_type: "Live",
@@ -139,13 +139,13 @@ describe("isLiveTracks", () => {
       isLiveTracks({
         type: "LiveTracks",
         participant_id: "p_a",
-        tracks: ["mic"],
+        tracks: { mic: 1 },
       }),
     ).toBe(true);
     expect(
       isLiveTracks({ type: "LiveTracks", participant_id: "p_a", tracks: [1] }),
     ).toBe(false);
-    expect(isLiveTracks({ type: "LiveTracks", tracks: [] })).toBe(false);
+    expect(isLiveTracks({ type: "LiveTracks", tracks: {} })).toBe(false);
     expect(isLiveTracks("LiveTracks")).toBe(false);
   });
 });

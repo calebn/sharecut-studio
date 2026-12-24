@@ -34,6 +34,7 @@ import {
   type LiveChannel,
   type LiveReply,
   LiveRequestError,
+  type LiveRevisions,
   type LiveTrack,
   type LiveTracksEvent,
 } from "./liveChannel";
@@ -69,7 +70,7 @@ export type RecordSfuOpts = {
   makeStream?: (tracks: MediaStreamTrack[]) => MediaStream;
 };
 
-type Received = { peerId: string; name: string };
+type Received = { peerId: string; name: string; revision?: number };
 
 /** What the connection needs of `LiveE2ee`. */
 export type SfuE2ee = FrameE2ee;
@@ -101,7 +102,7 @@ export class RecordSfu {
   /** Tracks the server agreed a codec for that encryption can't seal. */
   private readonly refusedCodec = new Set<string>();
   /** What each other person publishes, as the room last said. */
-  private readonly offered = new Map<string, Set<string>>();
+  private readonly offered = new Map<string, Map<string, number>>();
   /** Who is in the room; tracks of anyone else are never pulled. */
   private roster: Set<string> | null = null;
   private readonly audioOf = new Set<string>();
@@ -137,8 +138,8 @@ export class RecordSfu {
     this.publishLocal();
     return this.enqueue(async () => {
       const reply = await this.channel.request("list");
-      for (const [peerId, names] of Object.entries(reply.published ?? {})) {
-        if (peerId !== this.localId) this.offered.set(peerId, new Set(names));
+      for (const [peerId, tracks] of Object.entries(reply.published ?? {})) {
+        if (peerId !== this.localId) this.offer(peerId, tracks);
       }
       for (const peerId of this.offered.keys()) await this.syncPeer(peerId);
     });
@@ -180,8 +181,12 @@ export class RecordSfu {
   /** Someone's published tracks changed. */
   handleLiveTracks(event: LiveTracksEvent): void {
     if (this.closed || event.participant_id === this.localId) return;
-    this.offered.set(event.participant_id, new Set(event.tracks));
+    this.offer(event.participant_id, event.tracks);
     void this.enqueue(() => this.syncPeer(event.participant_id));
+  }
+
+  private offer(peerId: string, tracks: LiveRevisions): void {
+    this.offered.set(peerId, new Map(Object.entries(tracks)));
   }
 
   /**
@@ -441,17 +446,17 @@ export class RecordSfu {
   private async syncPeer(peerId: string): Promise<void> {
     const inRoom = this.roster === null || this.roster.has(peerId);
     const rid = this.cameraRid(peerId);
-    const wanted = new Set(
-      inRoom ? (this.offered.get(peerId) ?? new Set<string>()) : [],
-    );
+    const wanted = new Map(inRoom ? this.offered.get(peerId) : []);
     if (rid === null) wanted.delete(CAMERA_TRACK);
     const have = new Map<string, string>(); // name -> mid
+    const stopped: Array<[string, string]> = [];
     for (const [mid, got] of this.received) {
-      if (got.peerId === peerId) have.set(got.name, mid);
+      if (got.peerId !== peerId) continue;
+      if (wanted.get(got.name) === got.revision) have.set(got.name, mid);
+      else stopped.push([got.name, mid]);
     }
-    const stopped = [...have].filter(([name]) => !wanted.has(name));
     if (stopped.length > 0) await this.stopReceiving(peerId, stopped);
-    const missing = [...wanted].filter((name) => !have.has(name));
+    const missing = [...wanted.keys()].filter((name) => !have.has(name));
     if (this.wants === null) {
       // Nothing says which layer: everything in one pull, at the server's default.
       if (missing.length > 0) await this.receive(peerId, missing);
@@ -481,6 +486,7 @@ export class RecordSfu {
     rid?: string,
   ): Promise<boolean> {
     let reply: LiveReply;
+    const revisions = this.offered.get(peerId);
     try {
       reply = await this.channel.request("pull", {
         tracks: names.map((name) => ({ participant_id: peerId, name })),
@@ -495,7 +501,7 @@ export class RecordSfu {
     }
     // Known before the offer lands, so each arriving track finds its person.
     const mids = (reply.tracks ?? []).map((track) =>
-      this.noteReceived(track, peerId),
+      this.noteReceived(track, peerId, revisions?.get(track.name)),
     );
     if (reply.sdp_type !== "offer" || !reply.sdp) return mids.length > 0;
     try {
@@ -522,11 +528,16 @@ export class RecordSfu {
     return true;
   }
 
-  private noteReceived(track: LiveTrack, peerId: string): string | null {
+  private noteReceived(
+    track: LiveTrack,
+    peerId: string,
+    revision: number | undefined,
+  ): string | null {
     if (!track.mid) return null;
     this.received.set(track.mid, {
       peerId: track.participant_id ?? peerId,
       name: track.name,
+      revision,
     });
     return track.mid;
   }

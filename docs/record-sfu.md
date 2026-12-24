@@ -489,14 +489,16 @@ payload's `op` is one of:
 - `answer`: the browser's `answer` to that offer.
 - `layer`: `mid` and `rid`, to switch a received camera between layers.
 - `close`: `mids` the person publishes or receives.
-- `list`: `published`, every person's published track names.
+- `list`: `published`, every person's published track names, each with its revision.
 
 A person publishes at most 8 tracks and receives at most 64. The newest browser
 connection to publish or pull takes over a person's media server session (a reload, a
 reconnect, another host tab); an older connection can still `list` but changes nothing.
 
 When someone's published tracks change, the room gets a `LiveTracks` event
-(`participant_id`, `tracks`), so the others pull or drop them. A person who leaves for good is
+(`participant_id`, `tracks` as name to revision), so the others pull or drop them. Each publish
+gives its track a new revision, so a receiver pulls a republished track again even when the
+name is unchanged or the empty event in between was still queued. A person who leaves for good is
 forgotten, the room hears an empty `LiveTracks`, and their tracks close on the media server in
 the background. Nobody is sent a media server session id: a pull names a person and a track,
 and the host looks the session up. Refusal codes: `live_media_off` (no media server, the

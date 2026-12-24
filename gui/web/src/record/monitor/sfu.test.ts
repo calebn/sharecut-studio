@@ -397,7 +397,7 @@ describe("RecordSfu", () => {
           ? {
               type: "Echo",
               command_type: "Live",
-              published: { p_ava: ["cam", "mic"], p_me: ["mic"] },
+              published: { p_ava: { cam: 1, mic: 1 }, p_me: { mic: 1 } },
             }
           : (undefined as unknown as LiveReply),
     });
@@ -427,14 +427,14 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic", "cam"],
+      tracks: { mic: 1, cam: 1 },
     });
     await settle(sfu);
     expect(calls.filter(([op]) => op === "pull")).toHaveLength(1);
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     });
     await settle(sfu);
     expect(video).toHaveBeenLastCalledWith("p_bea", null);
@@ -442,7 +442,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: [],
+      tracks: {},
     });
     await settle(sfu);
     expect(gone).toHaveBeenCalledWith("p_bea");
@@ -450,7 +450,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_me",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     });
     await settle(sfu);
     expect(calls.filter(([op]) => op === "pull")).toHaveLength(1);
@@ -458,20 +458,66 @@ describe("RecordSfu", () => {
 
   it("pulls a republished microphone when the empty update lands while busy (#6511)", async () => {
     const { sfu, calls, remote } = setup();
-    const say = (tracks: string[]) =>
+    const say = (tracks: Record<string, number>) =>
       sfu.handleLiveTracks({
         type: "LiveTracks",
         participant_id: "p_bea",
         tracks,
       });
-    say(["mic"]);
+    say({ mic: 1 });
     await settle(sfu);
-    say([]);
-    say(["mic"]);
+    say({});
+    say({ mic: 2 });
     await settle(sfu);
     expect(calls.filter(([op]) => op === "pull")).toHaveLength(2);
     expect(calls).toContainEqual(["close", { mids: ["101"] }]);
     expect(remote).toHaveBeenCalledTimes(2);
+  });
+
+  it("pulls a track again when it is republished under the same name (#6511)", async () => {
+    const { sfu, calls, gone, video } = setup();
+    const say = (tracks: Record<string, number>) =>
+      sfu.handleLiveTracks({
+        type: "LiveTracks",
+        participant_id: "p_bea",
+        tracks,
+      });
+    const pulled = () =>
+      calls
+        .filter(([op]) => op === "pull")
+        .map(([, f]) =>
+          (f.tracks as Array<{ name: string }>).map((x) => x.name),
+        );
+    say({ mic: 1 });
+    await settle(sfu);
+    say({ mic: 1, cam: 2 });
+    await settle(sfu);
+    say({ mic: 3, cam: 2 });
+    await settle(sfu);
+    say({ mic: 3, cam: 4 });
+    await settle(sfu);
+    expect(pulled()).toEqual([["mic"], ["cam"], ["mic"], ["cam"]]);
+    expect(calls.filter(([op]) => op === "close")).toEqual([
+      ["close", { mids: ["101"] }],
+      ["close", { mids: ["102"] }],
+    ]);
+    expect(gone).toHaveBeenCalledTimes(1);
+    expect(video).toHaveBeenCalledTimes(3);
+  });
+
+  it("pulls a camera again on its tile's layer when it is republished (#6511)", async () => {
+    const { sfu, calls } = setup();
+    sfu.setVideoWants(new Map([["p_bea", "small"]]));
+    for (const cam of [1, 2]) {
+      sfu.handleLiveTracks({
+        type: "LiveTracks",
+        participant_id: "p_bea",
+        tracks: { cam },
+      });
+      await settle(sfu);
+    }
+    const pulls = calls.filter(([op]) => op === "pull");
+    expect(pulls.map(([, f]) => f.rid)).toEqual([LAYER_SMALL, LAYER_SMALL]);
   });
 
   it("someone who leaves the roster is dropped, and nobody outside it is pulled", async () => {
@@ -479,7 +525,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     });
     await settle(sfu);
     sfu.syncPeers(["p_me"]);
@@ -488,7 +534,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_cal",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     });
     await settle(sfu);
     expect(calls.filter(([op]) => op === "pull")).toHaveLength(1);
@@ -504,7 +550,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     });
     await settle(sfu);
     expect(errors).not.toHaveBeenCalled();
@@ -524,14 +570,14 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     });
     await settle(sfu);
     expect(errors).toHaveBeenCalledTimes(1);
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     });
     await settle(sfu);
     expect(calls.filter(([op]) => op === "pull")).toHaveLength(2);
@@ -554,7 +600,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["cam"],
+      tracks: { cam: 1 },
     });
     await settle(sfu);
     await sfu.setLayer("p_bea", LAYER_SMALL);
@@ -573,7 +619,7 @@ describe("RecordSfu", () => {
       sfu.handleLiveTracks({
         type: "LiveTracks",
         participant_id: id,
-        tracks: ["mic", "cam"],
+        tracks: { mic: 1, cam: 1 },
       });
     }
     await settle(sfu);
@@ -593,7 +639,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic", "cam"],
+      tracks: { mic: 1, cam: 1 },
     });
     await settle(sfu);
     const camMid = "102"; // the camera, pulled after the microphone
@@ -632,7 +678,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic", "cam"],
+      tracks: { mic: 1, cam: 1 },
     });
     await settle(sfu);
     sfu.setVideoWants(null);
@@ -656,7 +702,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["cam"],
+      tracks: { cam: 1 },
     });
     const real = pc().setRemoteDescription.bind(pc());
     pc().setRemoteDescription = async (desc) => {
@@ -698,7 +744,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic", "cam"],
+      tracks: { mic: 1, cam: 1 },
     });
     await settle(sfu);
     expect(e2ee.attachSender.mock.calls.map((c) => [c[1], c[2]])).toEqual([
@@ -747,7 +793,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     });
     await settle(sfu);
     const answer = calls.find(([op]) => op === "answer")?.[1].answer;
@@ -807,7 +853,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     });
     await settle(sfu);
     expect(calls.filter(([op]) => op === "publish")).toHaveLength(0);
@@ -836,7 +882,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     });
     await settle(sfu);
     expect(remote).not.toHaveBeenCalled();
@@ -900,7 +946,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     });
     await settle(sfu);
     const mid = pc().transceivers.find((t) => !t.sender)?.mid;
@@ -917,7 +963,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic", "cam"],
+      tracks: { mic: 1, cam: 1 },
     });
     await settle(sfu);
     sfu.dispose();
@@ -928,7 +974,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_cal",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     });
     await settle(sfu);
     expect(calls.length).toBe(before);
@@ -955,7 +1001,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     });
     await settle(sfu);
     sfu.setLocalStream(micStream().stream);
@@ -978,7 +1024,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     });
     await settle(sfu);
     expect(errors).toHaveBeenCalledTimes(1);
@@ -986,7 +1032,7 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     });
     await settle(sfu);
     expect(calls.filter(([op]) => op === "pull")).toHaveLength(2);
@@ -998,13 +1044,13 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     });
     await settle(sfu);
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: [],
+      tracks: {},
     });
     await settle(sfu);
     expect(pc().transceivers.find((t) => t.mid === "101")?.stopped).toBe(true);
@@ -1027,12 +1073,12 @@ describe("RecordSfu", () => {
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_bea",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     });
     sfu.handleLiveTracks({
       type: "LiveTracks",
       participant_id: "p_cal",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     });
     sfu.dispose();
     release();
