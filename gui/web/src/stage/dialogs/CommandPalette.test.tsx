@@ -345,6 +345,16 @@ describe("CommandPalette", () => {
       );
     });
 
+    it("refuses More's default once Playback speed was moved onto it without Shift", async () => {
+      setKeymapOverride("edit.more", ["Q"]);
+      setKeymapOverride("transport.cyclePlaybackSpeed", ["."]);
+      await restore("More");
+      expect(getKeymapOverride("edit.more")).toEqual(["Q"]);
+      expectNotice(
+        ". is already Playback speed. Change that key first, then restore",
+      );
+    });
+
     it.each([
       ["Split", "edit.split"],
       ["Mute", "edit.mute"],

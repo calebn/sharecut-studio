@@ -992,7 +992,7 @@ function shiftCompatible(
 /**
  * A remapped command that holds one of this command's default chords, so that
  * going back to `key` would put both on it. Chords the two already share by
- * default (C, M, Escape) do not count.
+ * default (C, M, Escape) do not count while the holder keeps its default Shift rule.
  */
 export function defaultKeyHolder(
   commandId: string,
@@ -1009,6 +1009,7 @@ export function defaultKeyHolder(
       modifierOf(cmd) === modifierOf(target) &&
       getKeymapOverride(cmd.id) !== undefined &&
       !(
+        shiftRequired(cmd) === cmd.requireShift &&
         cmd.keys.some((k) => k.toUpperCase() === key.toUpperCase()) &&
         shiftCompatible(shift, cmd.requireShift)
       ) &&
