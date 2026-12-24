@@ -63,7 +63,7 @@ stateDiagram-v2
 | **Mint** | `claim_with_mint_retry`: coolname slug → `claim_active` under `BEGIN IMMEDIATE`; remint on reservation race; then write project sidecar; `last_used_at = created_at` |
 | **Guest use** | `lookup_share` checks the active registry row on each request, touches `last_used_at` (throttle **1 hour**), and reads the project `shares.json` row with the registry row's `id` directly for current access policy. The project JSON need not be parsed for this lookup |
 | **Demote** | On revoke, or when the host-chosen `expires_at` has passed → move to cooldown with `reserved_until = now + 365d`, counted from when the link ends, not from its last use (single transaction). Idle time never demotes a link |
-| **Restorable revoke** | `ShareService.revoke(token, restorable_for=seconds)` and `revoke_room(session_id, restorable_for=seconds)` kill the link at once but keep it restorable. See [Restorable revoke](#restorable-revoke). Without `restorable_for` (every internal caller, MCP and the CLI) a revoke stays final, as above |
+| **Restorable revoke** | `ShareService.revoke(token, restorable_for=seconds)` and `revoke_room(session_id, restorable_for=seconds)` kill the link at once but keep it restorable. See [Restorable revoke](#restorable-revoke). Without `restorable_for` (every internal caller and the CLI) a revoke stays final, as above |
 | **Create rollback** | Sidecar write failure → `release_claim` (delete active, **no** cooldown) so flaky disk does not burn coolnames |
 | **Registry-only record link** | An active record row with no sidecar row (a process stopped between the claim and the sidecar write, or a row lost since) still opens but shows in no host listing. Minting a record room and ending a room demote it to cooldown like a revoke (`end_registry_only_share`, #2329); a restorable end ends it for good too, since it has no row to restore it from. Review links are left alone unless marked `deliver_listen`, which **Crash repair** heals into the sidecar |
 | **Remint** | Allowed only if token absent from active and (absent from cooldown or `reserved_until` passed) |
@@ -72,7 +72,7 @@ stateDiagram-v2
 ### Clocks
 
 - `SHARE_COOLDOWN_DAYS = 365` (`services/collaboration/share_registry.py`): how long a slug stays reserved after its link ends. It never limits how long a live link works
-- Expiry: optional ISO `expires_at` on the share row, chosen by the host (CLI `--expires-at`, MCP `expires_at`, the shares API). Unset means the link never expires
+- Expiry: optional ISO `expires_at` on the share row, chosen by the host (CLI `--expires-at`, the shares API). Unset means the link never expires
 - `last_used_at`: display only ("last opened ..."), never part of usability. A link idle for years still opens
 - Touch throttle: `LAST_USED_TOUCH_MIN_INTERVAL = 1h` (avoids write storms on poll)
 
@@ -107,7 +107,7 @@ were revoked. There is no per-link Extend. Product copy says links do not expire
 and calls revoking **Stop sharing** ([communication
 philosophy](communication-philosophy.md#terminology)). The Invite sheet has no
 expiry control (owner decision in #1027): `expires_at` stays opt-in on the CLI
-and MCP, and the section shows a date only on a link that has one. Its copy says
+and the shares API, and the section shows a date only on a link that has one. Its copy says
 links don't expire, and Stop sharing turns a link off, and End room turns a room off (the Record stage header's End room for the current room, Invite's for an earlier one). The sheet asks for a restorable revoke (`restorable:
 true`): the link dies at once and a toast offers Undo for the server's window
 (`restore_ms`), which calls the restore route ([Restorable
@@ -192,7 +192,7 @@ A restorable End of a room reports `not_restorable`, the count of ended links th
 bring back (registry-only links, #2329). A retried End reports the stored count only while the
 Undo window is open (it is kept on the parked sidecar rows and cleared on restore or finalize);
 the count is a best effort if that sidecar write fails. A final revoke has no Undo, and every
-link in `revoked` is ended for good: the CLI and MCP results omit the field, and the HTTP
+link in `revoked` is ended for good: the CLI result omits the field, and the HTTP
 response reports `not_restorable: 0`. The GUI says so in the End
 and Undo toasts; counts only, never tokens.
 
@@ -424,7 +424,7 @@ invites when `PODCAST_VIDEO` is enabled or fails closed with 403
 (both final; MCP `revoke_record_room_tool` is refused to every assistant; the service can also revoke a room restorably,
 see [Restorable revoke](#restorable-revoke), and a room minted inside that window leaves the
 old room pending, so restoring it answers `record_room_conflict`). Remint is refused while the active room is
-`recording` or `paused` (`RecordStateError`, HTTP 409, CLI non-zero, MCP error:
+`recording` or `paused` (`RecordStateError`, HTTP 409, CLI non-zero:
 "A take is open (REC/PAUSED). Stop it before minting a new room."). Stop the
 take first. A successful remint revokes every guest and producer token of the
 earlier rooms, the host's current room included, with no Undo. Land rollbacks
@@ -1269,9 +1269,10 @@ be judged as a guest. At `required` it is also refused `record_start_tool`, `rec
 `record_room_tone_tool`, `record_guests_see_notes_tool` with `enabled=true`, and
 `cancel_export_tool`; at `off` those run. It may always pause a link, turn guest notes off, and
 call `record_pause_tool`, `record_stop_tool`, `record_marker_tool` and `record_pre_roll_tool`,
-because none of these captures or publishes. These limits are a default the
+because none of these starts a capture or makes a link. A marker's `body` is free text, though, and
+guests see an agent's own wording while **Guests see comments** is on. These limits are a default the
 owner can still change. They cover host MCP tools only: until PR 10 the CLI twins and Studio's HTTP
-routes run as the host. The tools listed below that repin or publish a version can still change
+share and record routes are not limited. The tools listed below that repin or publish a version can still change
 what an existing link plays.
 
 `pipeline_run` and `pipeline_set_config_tool` are still not held, but at `required` an agent

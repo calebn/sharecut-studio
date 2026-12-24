@@ -61,7 +61,7 @@ converges to it every `POLL_SEC` (2 s). The first matching row wins:
 
 Links are the project's usable share tokens: not revoked and not past an expiry the
 host chose. The supervisor reads them from the share registry and `shares.json` each
-tick, so a link minted from the GUI, a handed-off CLI, the host MCP or another process
+tick, so a link minted from the GUI, a handed-off CLI or another process
 is picked up with no hook in the share layer. A change sends one `register` frame on
 the live session (`TunnelClient.readvertise`): the relay replaces the advertisement
 and guests on other links keep their streams. The supervisor counts a link set as
@@ -995,7 +995,7 @@ Do this once.
 
    Creating a review link with live proxy playback and signed proxy URLs probes the bucket
    with a `GET` and `Origin: <public_base_url>`. If the bucket blocks that origin,
-   `podcast review share` and MCP share creation report the warning and suggested rule.
+   `podcast review share` reports the warning and suggested rule.
    For an Editor link the Invite sheet says in plain words that guests' audio comes through
    this computer and links to [Proxy media](#proxy-media-sharecut-studio-view). Viewer and
    Commenter links that serve a frozen published timeline play its review mix and skip the proxy warning.
