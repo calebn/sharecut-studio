@@ -338,6 +338,7 @@ def _fake_dsp(monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, threadi
         _hash: Any,
         _sr: Any,
         _step: Any = None,
+        _reuse: Any = None,
     ) -> tuple[str, dict[str, None]]:
         entered.set()
         assert gate.wait(30)
