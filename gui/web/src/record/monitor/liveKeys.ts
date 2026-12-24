@@ -55,6 +55,12 @@ export type LiveKeysDeps = {
   sink: RoomKeySink;
   send: SendE2ee;
   onError: (err: unknown) => void;
+  /**
+   * The host only: whether a person's link has this room's keys, as each
+   * hello is checked. `false` is theirs alone (an old link, or one copied in
+   * another browser); they can record but can't hear the room.
+   */
+  onLinkKeys?: (participantId: string, ok: boolean) => void;
   schedule?: Schedule;
   /** Test seam: the clock the host's first epoch starts from. */
   nowMs?: () => number;
@@ -76,9 +82,12 @@ export function startLiveKeys(deps: LiveKeysDeps): LiveKeys {
   const report = (err: unknown): void => {
     if (!stopped) deps.onError(err);
   };
+  const linkKeys = (participantId: string, ok: boolean): void => {
+    if (!stopped) deps.onLinkKeys?.(participantId, ok);
+  };
   const keys =
     deps.setup.role === "host"
-      ? hostKeys(deps, deps.setup, report)
+      ? hostKeys(deps, deps.setup, report, linkKeys)
       : personKeys(deps, deps.setup, report);
   return {
     syncPeers: (ids) => keys.syncPeers(ids),
@@ -93,6 +102,7 @@ function hostKeys(
   deps: LiveKeysDeps,
   setup: Extract<LiveE2eeSetup, { role: "host" }>,
   report: (err: unknown) => void,
+  linkKeys: (participantId: string, ok: boolean) => void,
 ): LiveKeys {
   let stopped = false;
   const firstEpoch = Math.max(
@@ -121,6 +131,8 @@ function hostKeys(
             deps.send({ kind: "key", to, wrapped: msg.wrapped });
           },
           onError: report,
+          onBadHello: (id) => linkKeys(id, false),
+          onGoodHello: (id) => linkKeys(id, true),
           schedule: deps.schedule,
         });
       } catch (err) {

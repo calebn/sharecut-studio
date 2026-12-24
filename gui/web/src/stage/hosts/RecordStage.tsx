@@ -22,7 +22,6 @@ import {
   announceRoomToneAsks,
   COMMENTS_CLOSED_REASON,
   canOfferLink,
-  clippingFromRows,
   clippingGate,
   copyForMicStatus,
   deviceMic,
@@ -43,6 +42,7 @@ import {
   MIC_RETRY_LABEL,
   MIC_SAVED_DEVICE_MISSING_COPY,
   noteItems,
+  peerClipCounts,
   RECORD_ROOM_RECONNECTING_COPY,
   type RecordSessionSummary,
   recoveryInstructions,
@@ -556,21 +556,11 @@ function RecordStageBody({
     segments: room.hostSegments,
   });
   const peerLevels = useRecordHostStore((s) => s.peerLevels);
-  const peerClipped = useMemo(() => {
-    const counts: Record<string, number> = {};
-    const rows = room.hostSegments ?? [];
-    if (!snapshot || rows.length === 0) return counts;
-    for (const person of snapshot.participants) {
-      if (person.participant_id === host?.participant_id) continue;
-      const found = clippingFromRows(
-        rows,
-        snapshot.take_index,
-        person.participant_id,
-      );
-      if (found) counts[person.participant_id] = found.regions.length;
-    }
-    return counts;
-  }, [room.hostSegments, snapshot, host?.participant_id]);
+  const peerNoLinkKeys = useRecordHostStore((s) => s.peerNoLinkKeys);
+  const peerClipped = useMemo(
+    () => peerClipCounts(room.hostSegments, snapshot, host?.participant_id),
+    [room.hostSegments, snapshot, host?.participant_id],
+  );
   const people = roomPeople(snapshot, {
     youId: HOST_PARTICIPANT_ID,
     youLevel: level,
@@ -579,6 +569,7 @@ function RecordStageBody({
     clipped: room.takeClipping?.regions.length ?? 0,
     peerLevels,
     peerClipped,
+    peerNoLinkKeys,
     seesHeadphones: true,
   });
   const mutedSpeech = useMutedSpeech(cap.stream ?? null, {

@@ -13,7 +13,11 @@ const fixture = vi.hoisted(() => ({
   sfus: [] as RecordSfuOpts[],
   sfuCalls: [] as unknown[][],
   addRemote: vi.fn(),
-  keys: [] as { setup: LiveE2eeSetup; send: SendE2ee }[],
+  keys: [] as {
+    setup: LiveE2eeSetup;
+    send: SendE2ee;
+    onLinkKeys?: (id: string, ok: boolean) => void;
+  }[],
 }));
 
 vi.mock("../e2ee/liveE2ee", () => ({
@@ -22,7 +26,7 @@ vi.mock("../e2ee/liveE2ee", () => ({
   },
 }));
 vi.mock("./liveKeys", () => ({
-  startLiveKeys: (deps: { setup: LiveE2eeSetup; send: SendE2ee }) => {
+  startLiveKeys: (deps: (typeof fixture.keys)[number]) => {
     fixture.keys.push(deps);
     return { syncPeers() {}, stop() {} };
   },
@@ -232,6 +236,35 @@ it("encrypts through the media server with the setup it was given (#6557)", () =
   });
   expect(fixture.sfus).toHaveLength(2);
   expect(at(fixture.keys, 1).setup).toEqual(personSetup("B"));
+  unmount();
+});
+
+it("tells who can't hear the room because their link has no keys, while it runs (#6557)", () => {
+  const sendLive = vi.fn(() => true);
+  const { rerender, result, unmount } = renderMonitor({
+    liveMedia: "sfu",
+    sendLive,
+    e2ee: personSetup("A"),
+    sendE2ee: vi.fn(() => true),
+  });
+  const linkKeys = at(fixture.keys, 0).onLinkKeys;
+  expect(result.current.noLinkKeys).toEqual([]);
+  act(() => linkKeys?.("peer", false));
+  expect(result.current.noLinkKeys).toEqual(["peer"]);
+  // A new link that checks out takes the mark off.
+  act(() => linkKeys?.("peer", true));
+  expect(result.current.noLinkKeys).toEqual([]);
+  act(() => linkKeys?.("peer", false));
+  // The room started again: the old one's word is no news, and the mark goes.
+  rerender({
+    liveMedia: "sfu",
+    sendLive,
+    e2ee: personSetup("B"),
+    sendE2ee: vi.fn(() => true),
+  });
+  expect(result.current.noLinkKeys).toEqual([]);
+  act(() => linkKeys?.("peer", false));
+  expect(result.current.noLinkKeys).toEqual([]);
   unmount();
 });
 

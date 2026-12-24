@@ -74,6 +74,8 @@ export type LiveTransportOpts = {
   /** Media server only: end-to-end encryption, with `sendE2ee` to carry its keys. */
   e2ee?: LiveE2eeSetup;
   sendE2ee?: SendE2ee;
+  /** The host only: whether each person's link has the room's keys. */
+  onLinkKeys?: (participantId: string, ok: boolean) => void;
 };
 
 export function createLiveTransport(opts: LiveTransportOpts): LiveTransport {
@@ -162,6 +164,7 @@ function sfuTransport(
           sink: crypto,
           send: opts.sendE2ee,
           onError: opts.onError,
+          onLinkKeys: opts.onLinkKeys,
         });
       }
       unsubscribe = subscribeRecordLive((msg) => {

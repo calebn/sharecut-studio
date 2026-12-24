@@ -64,6 +64,19 @@ describe("RoomTile states in words", () => {
     expect(roomTileLabel(live({}))).toBe("Maya Okafor");
   });
 
+  it("names a guest whose link has no keys for the room, and draws the glyph (#6557)", () => {
+    const props = live({ noLinkKeys: true });
+    expect(roomTileLabel(props)).toBe(
+      "Maya Okafor, can't hear the room, their link is out of date",
+    );
+    render(<RoomTile {...props} />);
+    expect(
+      within(screen.getByRole("group")).getByTitle(
+        "Can't hear the room: their link is out of date. Copy it from Invite and send it again.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("names the host after the name, live or away", () => {
     expect(roomTileLabel(live({ host: true }))).toBe("Maya Okafor, host");
     expect(

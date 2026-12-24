@@ -1,7 +1,13 @@
 import type { SystemIconName } from "./icons";
 
 export type PersonTileState =
-  "waiting" | "joined" | "declined" | "lost" | "weak" | "saving" | "saved";
+  | "waiting"
+  | "joined"
+  | "declined"
+  | "lost"
+  | "weak"
+  | "saving"
+  | "saved";
 
 /** Glyph and plain text for each state; the text is always printed. */
 export const PERSON_STATES: Record<
@@ -38,6 +44,10 @@ export const ROOM_TILE_TEXT = {
   host: "host",
   you: "you",
   notWearingHeadphones: "not wearing headphones",
+  // The host's view of a guest whose link has no keys for the room (#6557).
+  noLinkKeys: "can't hear the room, their link is out of date",
+  noLinkKeysTitle:
+    "Can't hear the room: their link is out of date. Copy it from Invite and send it again.",
   invite: "Invite",
   devices: "Devices",
 } as const;

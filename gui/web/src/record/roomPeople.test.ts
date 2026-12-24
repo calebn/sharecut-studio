@@ -220,3 +220,20 @@ describe("roomPeople with two people of one name", () => {
     ]);
   });
 });
+
+describe("roomPeople whose link has no keys (#6557)", () => {
+  it("marks the live guests the host's monitor names, never you or someone away", () => {
+    const away = recordParticipant({
+      participant_id: "p_away",
+      display_name: "Ade",
+      connected: false,
+    });
+    const people = roomPeople(
+      recordSnapshot({ participants: [host, maya, bo, away] }),
+      { youId: "p_host", peerNoLinkKeys: ["p_maya", "p_host", "p_away"] },
+    );
+    expect(
+      people.filter((person) => person.noLinkKeys).map((p) => p.person.name),
+    ).toEqual(["Maya"]);
+  });
+});

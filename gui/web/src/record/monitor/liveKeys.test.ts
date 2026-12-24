@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { hostRoomKeys, type KeyStore } from "../e2ee/hostRoomKeys";
 import type { RoomKeySink, Schedule } from "../e2ee/roomKeys";
+import { newLinkSecret } from "../e2ee/roomKeyWrap";
 import { emitRecordE2ee, type RecordE2ee } from "./e2eeBus";
 import {
   HELLO_KEEPALIVE_MS,
@@ -70,10 +71,11 @@ let rooms = 0;
 const AT_500 = Date.UTC(2026, 0, 1) + 500_000;
 
 /** A host and one person, their messages carried as the record socket would. */
-async function room(roomId = `s_${++rooms}`) {
+async function room(roomId = `s_${++rooms}`, personSecret?: Uint8Array) {
   const time = fakeTime();
   const keys = await hostRoomKeys(roomId, store);
   const errors: unknown[] = [];
+  const linkKeys: Array<[string, boolean]> = [];
   const hostSide = sink();
   const personSide = sink();
   const sent: Array<Record<string, unknown>> = [];
@@ -95,6 +97,7 @@ async function room(roomId = `s_${++rooms}`) {
         return true;
       },
       onError: (e) => errors.push(e),
+      onLinkKeys: (id, ok) => linkKeys.push([id, ok]),
       schedule: time.schedule,
     });
   const host = startHost();
@@ -106,7 +109,7 @@ async function room(roomId = `s_${++rooms}`) {
       role: "person",
       roomId,
       hostFingerprint: keys.fingerprint,
-      linkSecret: keys.linkSecret,
+      linkSecret: personSecret ?? keys.linkSecret,
     },
     localId: "p_ava",
     sink: personSide.sink,
@@ -127,7 +130,17 @@ async function room(roomId = `s_${++rooms}`) {
   });
   running.push(person);
   await flush();
-  return { host, person, hostSide, personSide, sent, errors, time, startHost };
+  return {
+    host,
+    person,
+    hostSide,
+    personSide,
+    sent,
+    errors,
+    linkKeys,
+    time,
+    startHost,
+  };
 }
 
 describe("the key exchange beside the media server connection (#6557)", () => {
@@ -226,6 +239,32 @@ describe("the key exchange beside the media server connection (#6557)", () => {
     await time.advance(HELLO_KEEPALIVE_MS * 3);
     expect(errors).toHaveLength(1);
     expect(sent).toEqual([]);
+  });
+
+  it("tells the host whose link has the room's keys", async () => {
+    const { linkKeys, errors } = await room();
+    expect(linkKeys).toEqual([["p_ava", true]]);
+    expect(errors).toEqual([]);
+  });
+
+  it("an old link is that person's alone: the host is told, and nothing fails", async () => {
+    const { linkKeys, personSide, errors, time } = await room(
+      undefined,
+      newLinkSecret(),
+    );
+    expect(linkKeys).toEqual([["p_ava", false]]);
+    expect(personSide.log).toEqual([]);
+    expect(errors).toEqual([]);
+    await time.advance(HELLO_RETRY_MS);
+    expect(linkKeys.every(([, ok]) => !ok)).toBe(true);
+  });
+
+  it("tells the host nothing once stopped", async () => {
+    const { host, linkKeys, time } = await room(undefined, newLinkSecret());
+    host.stop();
+    const before = linkKeys.length;
+    await time.advance(HELLO_KEEPALIVE_MS * 2);
+    expect(linkKeys.length).toBe(before);
   });
 
   it("stops saying hello once stopped", async () => {

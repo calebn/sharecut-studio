@@ -99,6 +99,7 @@ async function room(wrap?: typeof wrapRoomKey) {
   const fingerprint = await hostFingerprint(identity.publicKey);
   const errors: unknown[] = [];
   const badHellos: string[] = [];
+  const goodHellos: string[] = [];
   const hostSide = sink();
   const guests = new Map<string, RoomKeyGuest>();
   const hellos = new Map<string, KeyHello>();
@@ -114,6 +115,7 @@ async function room(wrap?: typeof wrapRoomKey) {
     },
     onError: (e) => errors.push(e),
     onBadHello: (id) => badHellos.push(id),
+    onGoodHello: (id) => goodHellos.push(id),
     schedule: time.schedule,
     now: time.now,
     wrap,
@@ -145,6 +147,7 @@ async function room(wrap?: typeof wrapRoomKey) {
     time,
     errors,
     badHellos,
+    goodHellos,
     guests,
     hellos,
     seals,
@@ -165,13 +168,22 @@ describe("room keys through the host (#6557)", () => {
   });
 
   it("someone without the link secret is never sealed a key", async () => {
-    const { host, join, errors, badHellos } = await room();
+    const { host, join, errors, badHellos, goodHellos } = await room();
     await host.start();
     const stranger = await join("p_eve", await linkAuthKey(newLinkSecret()));
     expect(stranger.log).toEqual([]);
     // Theirs alone: told apart, never a failure of the host's room.
     expect(badHellos).toEqual(["p_eve"]);
+    expect(goodHellos).toEqual([]);
     expect(errors).toEqual([]);
+  });
+
+  it("a person whose hello checks out is told apart from a bad one", async () => {
+    const { host, join, badHellos, goodHellos } = await room();
+    await host.start();
+    await join("p_ava");
+    expect(goodHellos).toEqual(["p_ava"]);
+    expect(badHellos).toEqual([]);
   });
 
   it("a hello before the first key is sealed once the key is made", async () => {

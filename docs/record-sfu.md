@@ -314,8 +314,15 @@ browser as well.
   a pull (an engine may take its extensions from the server's offer rather
   than from the edited answer); and that the desktop app's webview on each
   platform can encrypt (if not, its host can't hear a media server room).
-  Still to come: a mark on the host's tile for a guest whose link has no keys
-  for this room (`onBadHello`), so the host knows to send it again.
+- **Built so far (slice 6, part 11):** the host's tile for a guest whose
+  hello didn't check out carries a broken-link glyph titled "Can't hear the
+  room: their link is out of date. Copy it from Invite and send it again.",
+  and "can't hear the room, their link is out of date" in its accessible
+  name. `RoomKeyHost` says each hello's outcome (`onBadHello`,
+  `onGoodHello`); the host's monitor keeps the marks (`noLinkKeys`) and drops
+  one when that person's next hello checks out, when they leave the room, and
+  when the room's connection stops or starts again. Only the host sees it:
+  only the host checks hellos. A guest with such a link still records.
 
 ## Hosting
 

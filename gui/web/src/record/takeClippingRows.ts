@@ -1,5 +1,6 @@
 import { type TakeClipping, takeRelativeMs } from "./keeper/clipRegions";
 import type { SegmentAckRow } from "./saveStatus";
+import type { RecordSnapshot } from "./types";
 
 /** One person's clipping in one take, from the spans their uploaded segments carried; null when none. */
 export function clippingFromRows(
@@ -35,4 +36,24 @@ export function clippingFromRows(
     known: true,
     ...(truncated ? { truncated: true } : {}),
   };
+}
+
+/** Each other person's clip count in the current take, from their uploaded segments; the host's own is left out. */
+export function peerClipCounts(
+  rows: readonly SegmentAckRow[] | null | undefined,
+  snapshot: RecordSnapshot | null,
+  hostId: string | undefined,
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  if (!snapshot || !rows?.length) return counts;
+  for (const person of snapshot.participants) {
+    if (person.participant_id === hostId) continue;
+    const found = clippingFromRows(
+      rows,
+      snapshot.take_index,
+      person.participant_id,
+    );
+    if (found) counts[person.participant_id] = found.regions.length;
+  }
+  return counts;
 }
