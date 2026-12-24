@@ -275,14 +275,19 @@ hop, but the server operator could see and hear the live monitor.
   "You can't hear the room" while the page tries again; links copied then go
   out without keys, the same failure. The first two rows rank after every
   other row and don't dot the stage bar's Record badge.
-- **Built so far (slice 6, part 8):** speaking levels stay private. How loud
+- **Built so far (slice 6, part 8):** no audio level header. How loud
   someone's audio is travels in an RTP header extension beside the encrypted
-  frame (`ssrc-audio-level`, and `csrc-audio-level`), which would tell the
-  media server when each person speaks. With encryption, `RecordSfu` leaves
-  both out of the microphone's negotiation (`hideAudioLevels`, through
-  `setHeaderExtensionsToNegotiate`). An engine without that control still
-  sends them; the room's own speaking levels are measured on each page from
-  the decrypted audio, so nothing in the app needs them.
+  frame (`ssrc-audio-level`, and `csrc-audio-level`), which would hand the
+  media server each person's level, packet by packet. With encryption,
+  `RecordSfu` leaves both out of the microphone's negotiation
+  (`hideAudioLevels`, through `setHeaderExtensionsToNegotiate`); a stopped
+  extension stays out of later answers too. This hides the level header, not
+  speech itself: packet sizes, timing and RTCP byte counts still show the
+  server roughly when someone talks. An engine without that control still
+  sends the header. The room's own speaking levels are measured on each page
+  from the decrypted audio, so nothing in the app needs it.
+  Before turning it on: check after negotiation that the header was left out
+  (or drop its line from the offer where the engine has no control).
   Still to come: turning it on and changing the notice.
 
 ## Hosting
