@@ -148,7 +148,6 @@ async def test_an_agent_cannot_resume_a_paused_take_by_default(room: Path) -> No
 @pytest.mark.asyncio
 async def test_an_agent_can_mark_pause_and_stop_the_hosts_take(room: Path) -> None:
     await _ok(room, "record_pre_roll_tool", enabled=False)
-    await _ok(room, "record_target_tool", target="start")
     _ctrl(room).start()
     await _ok(room, "record_marker_tool")
     await _ok(room, "record_pause_tool")

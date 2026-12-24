@@ -421,7 +421,7 @@ invites when `PODCAST_VIDEO` is enabled or fails closed with 403
 `video_disabled` when off, never on `recovery`, and is preserved by
 `replace_closed_record_invite` / `POST /api/shares/record/{source_token}/replace`); end it with
 `podcast review revoke-share --session-id` / `POST /api/shares/rooms/{session_id}/revoke`
-/ MCP `revoke_record_room_tool` (host only; an assistant is refused) (all final; the service can also revoke a room restorably,
+(both final; MCP `revoke_record_room_tool` is refused to every assistant; the service can also revoke a room restorably,
 see [Restorable revoke](#restorable-revoke), and a room minted inside that window leaves the
 old room pending, so restoring it answers `record_room_conflict`). Remint is refused while the active room is
 `recording` or `paused` (`RecordStateError`, HTTP 409, CLI non-zero, MCP error:
@@ -1268,8 +1268,8 @@ refused (`actor_not_permitted`) `create_review_share_tool` (the Listen link incl
 be judged as a guest. At `required` it is also refused `record_start_tool`, `record_resume_tool`,
 `record_room_tone_tool`, `record_guests_see_notes_tool` with `enabled=true`, and
 `cancel_export_tool`; at `off` those run. It may always pause a link, turn guest notes off, and
-call `record_pause_tool`, `record_stop_tool`, `record_marker_tool`, `record_pre_roll_tool` and
-`record_target_tool`, because none of these captures or publishes. These limits are a default the
+call `record_pause_tool`, `record_stop_tool`, `record_marker_tool` and `record_pre_roll_tool`,
+because none of these captures or publishes. These limits are a default the
 owner can still change. They cover host MCP tools only: until PR 10 the CLI twins and Studio's HTTP
 routes run as the host. The tools listed below that repin or publish a version can still change
 what an existing link plays.
@@ -1324,9 +1324,10 @@ versions, landing and takes, and storage sync:
 `episode_create`, `model_download`, `pipeline_set_config_tool`, `feed_write`,
 `export_social_clips_tool`, `kit_save_tool`, `segment_save_tool`,
 `update_listen_link_tool`, `set_active_review_version_tool`,
-`publish_review_version_tool`, `clear_review_approval_tool`, `record_land_tool`,
-`record_discard_take_tool`, `record_assign_track_tool`, `storage_sync_tool` and
-`storage_restore_tool`. `storage_sync_tool` is an outward upload of
+`publish_review_version_tool`, `clear_review_approval_tool`, `record_target_tool`,
+`record_land_tool`, `record_discard_take_tool`, `record_assign_track_tool`,
+`storage_sync_tool` and `storage_restore_tool`. `record_target_tool` with `target="start"` makes
+the room's session, when it lands, move everything already in the episode later. `storage_sync_tool` is an outward upload of
 the audio originals that writes its ledger under `artifacts/` (and, to re-adopt a freed original,
 the project's `storage.remote` record), and `storage_restore_tool` puts back originals this
 computer lacks and clears `released` on the record of a freed one, so both are jobs and not
