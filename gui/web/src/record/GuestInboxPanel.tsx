@@ -133,9 +133,9 @@ export function GuestInboxPanel({
 }: GuestInboxPanelProps) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [accepted, setAccepted] = useState(false);
   const focusNext = useRef(false);
-  const showRows = rows.length > 0 || accepted;
+  /* The direct route can speak for every file, which leaves no rows. */
+  const showRows = rows.length > 0;
 
   /* The card goes away with its button: focus moves to what it started. */
   useEffect(() => {
@@ -148,7 +148,6 @@ export function GuestInboxPanel({
     focusNext.current = true;
     try {
       await onAccept(linkKey);
-      setAccepted(true);
     } catch (error) {
       focusNext.current = false;
       throw error;
