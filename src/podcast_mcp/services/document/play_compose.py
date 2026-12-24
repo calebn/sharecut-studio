@@ -321,11 +321,11 @@ class _PlayCompose(_PlayStems):
     def play_selected_range(
         self, target: ExactRangeTarget, *, full_mix_path: Path | None = None
     ) -> Path:
-        from podcast_mcp.edits.range_target import resolve_range
+        from podcast_mcp.edits.range_target import resolve_range, selected_ranges
         from podcast_mcp.services.media import render_range_audio
 
         with self.ws.transaction() as project:
-            target = resolve_range(project, target)
+            target = resolve_range(project, *selected_ranges(project, [target]))
             current = snapshot_project(project)
         digest = short_digest(json.dumps(target.model_dump(mode="json"), sort_keys=True))
         context = "full-mix" if full_mix_path is not None else "selected-tracks"

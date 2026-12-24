@@ -12,6 +12,7 @@ from podcast_mcp.config.defaults import DEFAULT_MICRO_FADE_MS, EffectiveConfig, 
 from podcast_mcp.edits import clip_auto_reduction as clip_ar
 from podcast_mcp.edits.clip_copy_timing import clip_timing_payload, pasted_timing
 from podcast_mcp.edits.clip_fades import ClipFadeEdit
+from podcast_mcp.edits.clip_range_seal import studio_clip_fields
 from podcast_mcp.edits.clipping_regions import clip_clipping_payload, clip_clipping_truncated
 from podcast_mcp.edits.comment_anchors import sync_comment_anchors, sync_comments_after_punch
 from podcast_mcp.edits.comment_remap import (
@@ -1349,11 +1350,7 @@ def list_clips(
         prev = prev_by_track.get(c.track_id)
         prev_by_track[c.track_id] = c
         timed = (
-            {
-                "timing_steps": len(c.timing.steps),
-                "timing_summary": c.timing.summary(),
-                **({"timing": c.timing.row_payload(micro_fade_ms)} if include_timing_steps else {}),
-            }
+            {"timing_steps": len(c.timing.steps), "timing_summary": c.timing.summary()}
             if c.timing is not None
             else {}
         )
@@ -1382,6 +1379,7 @@ def list_clips(
                 "clipping_regions": clip_clipping_payload(src, c.source_start, c.source_end),
                 "clipping_truncated": clip_clipping_truncated(src, c.source_end),
                 **timed,
+                **(studio_clip_fields(c, micro_fade_ms) if include_timing_steps else {}),
             }
         )
     return {

@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from podcast_mcp.config.defaults import EffectiveConfig, mix_peak_ceiling_db
-from podcast_mcp.edits.range_target import resolve_range
+from podcast_mcp.edits.range_target import resolve_range, selected_ranges
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.export.audio import specs_from_extensions, write_audio_formats
@@ -120,7 +120,7 @@ class BounceService:
                     "Exact range cannot be combined with track_ids or start/end",
                     code="bounce_range_conflict",
                 )
-            resolve_range(project, req.exact_range)
+            resolve_range(project, *selected_ranges(project, [req.exact_range]))
         ids = req.exact_range.track_ids if req.exact_range is not None else req.track_ids
         wanted = set(ids) if ids is not None else None
         if wanted is not None:

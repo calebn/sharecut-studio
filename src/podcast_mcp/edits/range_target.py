@@ -10,6 +10,7 @@ from contextlib import suppress
 from functools import cached_property
 from pathlib import Path
 
+from podcast_mcp.edits.clip_range_seal import UNSENT_CLIP_FIELDS, clip_range_seal
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.models import (
     Clip,
@@ -159,6 +160,40 @@ def range_geometry(
         ),
         key=lambda c: c.id,
     )
+
+
+def selected_ranges(
+    project: EpisodeProject, targets: Sequence[ExactRangeTarget]
+) -> list[ExactRangeTarget]:
+    """``targets`` as a client sent them, with the clip fields it does not send filled in.
+
+    A client that knows of such fields adds the :func:`clip_range_seal` of each selected clip
+    that has one to its track's media seal: ``<media>+<seal>.<seal>``, by clip id. They are
+    filled in from ``project`` while those seals still hold. Otherwise the target stays as it
+    was sent, and :func:`resolve_range` refuses it.
+    """
+    current = {clip.id: clip for clip in project.clips}
+
+    def filled(clip: Clip) -> Clip:
+        now = current[clip.id]
+        missing = [f for f in UNSENT_CLIP_FIELDS if f not in clip.model_fields_set]
+        return clip.model_copy(update={field: getattr(now, field) for field in missing}, deep=True)
+
+    def with_unsent(target: ExactRangeTarget) -> ExactRangeTarget:
+        media_seals = dict(target.media_seals)
+        lanes = set()
+        for track_id, sent in target.media_seals.items():
+            media, sealed, seals = sent.partition("+")
+            if not sealed:
+                continue
+            ids = sorted(c.id for c in target.clips if c.track_id == track_id and c.id in current)
+            if seals == ".".join(filter(None, (clip_range_seal(current[i]) for i in ids))):
+                media_seals[track_id] = media
+                lanes.add(track_id)
+        clips = [filled(c) if c.track_id in lanes and c.id in current else c for c in target.clips]
+        return target.model_copy(update={"clips": clips, "media_seals": media_seals})
+
+    return [with_unsent(target) for target in targets]
 
 
 def resolve_range(project: EpisodeProject, target: ExactRangeTarget) -> ExactRangeTarget:

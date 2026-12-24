@@ -9,7 +9,7 @@ from typing_extensions import TypedDict
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.cut_application import apply_ranges, assess_offer
 from podcast_mcp.edits.edit_author import current_queued_under
-from podcast_mcp.edits.range_target import resolve_range
+from podcast_mcp.edits.range_target import resolve_range, selected_ranges
 from podcast_mcp.models import (
     CutIntent,
     EditDecision,
@@ -66,7 +66,7 @@ def edit_selected_range(
     scope = "session" if action == "cut" and mode is EditMode.RIPPLE else "selected_tracks"
     _refuse_overlapping(targets)
     edits: list[EditDecision] = []
-    for n, target in enumerate(targets):
+    for n, target in enumerate(selected_ranges(project, targets)):
         if propose:
             target = resolve_range(project, target)
         if not target.clips:
