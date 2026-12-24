@@ -2,13 +2,15 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../ui";
 import type { InboxItem } from "./inbox/inbox";
 import { WAV_HEADER_LEN } from "./inbox/wire";
-import { formatMegabytes, rowLabel } from "./inboxSurface";
+import { formatMegabytes, HELD_ELSEWHERE, rowLabel } from "./inboxSurface";
 
 type ConsentRequest = {
   /** The link the disclosure on screen is for. */
   linkKey: string;
   keysChanged: boolean;
   disclosure: string;
+  /** The page is saying the tab can close, so the card may not ask to stay. */
+  allSent?: boolean;
 };
 
 function ConsentCard({
@@ -47,9 +49,11 @@ function ConsentCard({
       <p id={textId} className="sys-recovery-inbox-note">
         {request.disclosure}
       </p>
-      <p className="sys-recovery-inbox-note">
-        Or keep this tab open and wait for the host.
-      </p>
+      {request.allSent ? null : (
+        <p className="sys-recovery-inbox-note">
+          Or keep this tab open and wait for the host.
+        </p>
+      )}
       {failed ? (
         <p className="sys-recovery-feedback sys-tone-danger" role="alert">
           Couldn't save your choice. Try again.
@@ -119,6 +123,8 @@ function Row({
 export type GuestInboxPanelProps = {
   consent: ConsentRequest | null;
   rows: readonly InboxItem[];
+  /** Something is left to send, and another tab is holding it. */
+  held?: boolean;
   onAccept: (linkKey: string) => Promise<void>;
   onSendAgain: (attemptId: string) => Promise<void>;
 };
@@ -126,6 +132,7 @@ export type GuestInboxPanelProps = {
 export function GuestInboxPanel({
   consent,
   rows,
+  held,
   onAccept,
   onSendAgain,
 }: GuestInboxPanelProps) {
@@ -133,7 +140,7 @@ export function GuestInboxPanel({
   const heading = useRef<HTMLHeadingElement>(null);
   const focusNext = useRef(false);
   /* The direct route can speak for every file, which leaves no rows. */
-  const showRows = rows.length > 0;
+  const showSection = rows.length > 0 || held;
 
   /* The card goes away with its button: focus moves to what it started. */
   useEffect(() => {
@@ -152,7 +159,7 @@ export function GuestInboxPanel({
     }
   };
 
-  if (!consent && !showRows) return null;
+  if (!consent && !showSection) return null;
   return (
     <div className="sys-recovery-inbox">
       {consent ? (
@@ -162,7 +169,7 @@ export function GuestInboxPanel({
           onAccept={accept}
         />
       ) : null}
-      {showRows ? (
+      {showSection ? (
         <section aria-labelledby={headingId}>
           <h2
             id={headingId}
@@ -172,6 +179,9 @@ export function GuestInboxPanel({
           >
             Recordings on this link
           </h2>
+          {held ? (
+            <p className="sys-recovery-inbox-note">{HELD_ELSEWHERE}</p>
+          ) : null}
           <ul className="sys-recovery-rows">
             {rows.map((row) => (
               <Row

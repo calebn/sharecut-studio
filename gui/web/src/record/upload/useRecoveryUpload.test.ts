@@ -179,9 +179,7 @@ describe("Pause while a saved file is being reclaimed", () => {
         useRecoveryUpload(bootstrap, "tok", ahead),
       );
       await waitFor(() => expect(host.puts).toBeGreaterThan(0));
-      await waitFor(() =>
-        expect(first.result.current.phase).toBe("verifying"),
-      );
+      await waitFor(() => expect(first.result.current.phase).toBe("verifying"));
       first.unmount();
     }
     const reclaimAt = when === "before sending" ? 1 : 2;
@@ -191,7 +189,9 @@ describe("Pause while a saved file is being reclaimed", () => {
     });
     let held = false;
     const hold =
-      <A extends unknown[], R>(read: (path: string, ...rest: A) => Promise<R>) =>
+      <A extends unknown[], R>(
+        read: (path: string, ...rest: A) => Promise<R>,
+      ) =>
       async (path: string, ...rest: A) => {
         if (path === wavPath && statuses >= reclaimAt) {
           held = true;

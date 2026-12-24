@@ -7,7 +7,10 @@ import { GuestInboxPanel } from "./GuestInboxPanel";
 import type { InboxBroker } from "./inbox/broker";
 import { inboxBroker as shippedBroker } from "./inbox/brokerSource";
 import {
+  allStored,
+  covers,
   formatMegabytes,
+  HELD_ELSEWHERE,
   hostAway,
   rowLabel,
   rowsFor,
@@ -271,8 +274,14 @@ export function RecordRecoveryView({
           linkKey: prompt.linkKey,
           keysChanged: prompt.keysChanged,
           disclosure: inbox.disclosure.text,
+          allSent: allStored(inbox.snapshot, localSegments),
         }
       : null;
+  const held =
+    inbox.kind === "on" &&
+    away &&
+    inbox.snapshot.heldElsewhere &&
+    !covers(inbox.snapshot.items, localSegments);
   const heading = short?.heading ?? surface?.heading ?? phaseHeading(phase);
   const episodeName = bootstrap.episode.name.trim();
 
@@ -320,6 +329,7 @@ export function RecordRecoveryView({
     short?.heading ?? surface?.statusLine ?? phaseAnnouncementText(phase),
     ...rows.map((row) => `${rowLabel(row, rows)}: ${row.receipt.text}`),
     ...(consent ? ["You can send without waiting for the host."] : []),
+    ...(held ? [HELD_ELSEWHERE] : []),
   ]);
   const onRetry = () => {
     retry();
@@ -384,6 +394,7 @@ export function RecordRecoveryView({
           <GuestInboxPanel
             consent={consent}
             rows={rows}
+            held={held}
             onAccept={inbox.accept}
             onSendAgain={inbox.sendAgain}
           />
