@@ -1,8 +1,3 @@
-/**
- * Runs the guest inbox behind the recovery page: whether it is on at all, its
- * life and its snapshot. It holds no wording.
- */
-
 import {
   useCallback,
   useEffect,

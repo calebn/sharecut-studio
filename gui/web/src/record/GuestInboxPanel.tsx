@@ -1,12 +1,10 @@
-/** The guest inbox's consent card and its rows, from props alone. */
-
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../ui";
 import type { InboxItem } from "./inbox/inbox";
 import { WAV_HEADER_LEN } from "./inbox/wire";
 import { formatMegabytes, rowLabel } from "./inboxSurface";
 
-export type ConsentRequest = {
+type ConsentRequest = {
   /** The link the disclosure on screen is for. */
   linkKey: string;
   keysChanged: boolean;

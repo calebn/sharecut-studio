@@ -2221,7 +2221,6 @@ html:not([data-shell="phone"], [data-shell="tablet"])
   padding-inline: var(--space-5);
 }
 
-/* The guest inbox's card and rows, shown only once a broker exists. */
 .sys-recovery-inbox {
   display: flex;
   flex-direction: column;

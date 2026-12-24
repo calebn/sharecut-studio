@@ -1,5 +1,3 @@
-/** Where the recovery page gets its broker. */
-
 import type { InboxBroker } from "./broker";
 
 /**
