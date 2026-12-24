@@ -51,6 +51,7 @@ export type LiveTransport = {
     servers: RTCIceServer[] | undefined,
     expiresAtMs: number | null,
   ): void;
+  relink(): boolean;
   /** Mesh only: each pair's route, for the connection details panel. */
   getDiagnostics(): MeshIceDiagnostics | undefined;
   dispose(): void;
@@ -158,6 +159,7 @@ function meshTransport(opts: LiveTransportOpts): LiveTransport {
     },
     updateIceServers: (servers, expiresAtMs) =>
       mesh.updateIceServers?.(servers, expiresAtMs),
+    relink: () => false,
     getDiagnostics: () => mesh.getDiagnostics?.(),
     dispose: () => {
       unsubscribe();
@@ -172,60 +174,99 @@ function sfuTransport(
   opts: LiveTransportOpts,
   sendLive: (payload: Record<string, unknown>) => boolean | undefined,
 ): LiveTransport {
-  const channel = new LiveChannel({
-    send: (payload) => {
-      if (sendLive(payload) === false) {
-        throw new Error("The room's connection is down.");
-      }
-    },
-  });
+  let localStream = opts.localStream;
+  let localVideo: LocalLiveVideo = null;
+  let videoWants: ReadonlyMap<string, LiveVideoWant> | null = null;
+  let sendEnabled = true;
+  let peerIds: string[] | null = null;
+  let iceServers = opts.iceServers;
   const sealed = liveCrypto(opts, true);
-  const sfu = new RecordSfu({
-    e2ee: sealed?.crypto,
-    localId: opts.localId,
-    role: opts.role,
-    localStream: opts.localStream,
-    channel,
-    iceServers: opts.iceServers,
-    onRemoteTrack: opts.onRemoteTrack,
-    onRemoteGone: opts.onRemoteGone,
-    onRemoteVideo: opts.onRemoteVideo,
-    // A request that met a closed socket says nothing new: the room reopens
-    // the media connection when it reconnects.
-    onError: (err) => {
-      if (!(err instanceof LiveRequestError && err.code === LIVE_CLOSED_CODE)) {
-        opts.onError(err);
-      }
-    },
-  });
+  const connect = () => {
+    const channel = new LiveChannel({
+      send: (payload) => {
+        if (sendLive(payload) === false) {
+          throw new Error("The room's connection is down.");
+        }
+      },
+    });
+    const sfu = new RecordSfu({
+      e2ee: sealed?.crypto,
+      localId: opts.localId,
+      role: opts.role,
+      localStream,
+      channel,
+      iceServers,
+      onRemoteTrack: opts.onRemoteTrack,
+      onRemoteGone: opts.onRemoteGone,
+      onRemoteVideo: opts.onRemoteVideo,
+      // A request that met a closed socket says nothing new: the room reopens
+      // the media connection when it reconnects.
+      onError: (err) => {
+        if (
+          !(err instanceof LiveRequestError && err.code === LIVE_CLOSED_CODE)
+        ) {
+          opts.onError(err);
+        }
+      },
+    });
+    return { channel, sfu };
+  };
+  let media = connect();
+  const close = () => {
+    media.channel.dispose();
+    media.sfu.dispose();
+  };
   let unsubscribe = (): void => undefined;
   return {
     start: () => {
       sealed?.start();
       unsubscribe = subscribeRecordLive((msg) => {
-        if (!channel.handleFrame(msg) && isLiveTracks(msg)) {
-          sfu.handleLiveTracks(msg);
+        if (!media.channel.handleFrame(msg) && isLiveTracks(msg)) {
+          media.sfu.handleLiveTracks(msg);
         }
       });
-      void sfu.start();
+      void media.sfu.start();
     },
-    setLocalStream: (stream) => sfu.setLocalStream(stream),
-    setLocalVideo: (video) => sfu.setLocalVideo(video),
-    setVideoWants: (wants) => sfu.setVideoWants(wants),
-    setSendEnabled: (enabled) => sfu.setSendEnabled(enabled),
+    setLocalStream: (stream) => {
+      localStream = stream;
+      media.sfu.setLocalStream(stream);
+    },
+    setLocalVideo: (video) => {
+      localVideo = video;
+      media.sfu.setLocalVideo(video);
+    },
+    setVideoWants: (wants) => {
+      videoWants = wants;
+      media.sfu.setVideoWants(wants);
+    },
+    setSendEnabled: (enabled) => {
+      sendEnabled = enabled;
+      media.sfu.setSendEnabled(enabled);
+    },
     syncPeers: (peers) => {
-      const ids = peers.map((peer) => peer.id);
-      sealed?.syncPeers(ids);
-      sfu.syncPeers(ids);
+      peerIds = peers.map((peer) => peer.id);
+      sealed?.syncPeers(peerIds);
+      media.sfu.syncPeers(peerIds);
     },
     // The media server connection keeps the servers it opened with.
-    updateIceServers: () => undefined,
+    updateIceServers: (servers) => {
+      iceServers = servers ?? iceServers;
+    },
+    relink: () => {
+      close();
+      media = connect();
+      media.sfu.setSendEnabled(sendEnabled);
+      media.sfu.setLocalVideo(localVideo);
+      media.sfu.setVideoWants(videoWants);
+      if (peerIds) media.sfu.syncPeers(peerIds);
+      void media.sfu.start();
+      return true;
+    },
     getDiagnostics: () => undefined,
     dispose: () => {
       unsubscribe();
       sealed?.stopKeys();
-      channel.dispose();
-      sfu.dispose();
+      close();
       sealed?.dispose();
     },
   };

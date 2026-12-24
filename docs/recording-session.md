@@ -2790,10 +2790,14 @@ command log, and skipped while another frame is being written. The guest page
 - After 30 s with no frame it closes that socket and reconnects with the usual
   backoff. The new socket reads as connected only once a frame arrives.
 
-Silence alone does not stop talkback or live video, because peers connect to each
-other directly: the page keeps both through the 10 s warning and its own 30 s
-socket replacement, and stops them when the network or the server closes a room
-socket.
+Silence alone does not stop talkback or live video, because neither travels over
+the room socket: the page keeps its media connections through the 10 s warning and
+its own 30 s socket replacement, and closes them when the network or the server
+closes a room socket. In a mesh room the same peer connections carry on. In a
+media server room the host ties each media session to the socket that asks for
+it, so once the replacement socket has joined, the page opens a new media
+connection, publishes and lists again, and audio and video pause briefly while it
+does ([record-sfu.md](record-sfu.md#the-live-command)).
 
 The page judges silence only after it has received a `Keepalive`, so a host
 that sends none is never misread. It counts one-second timer ticks rather than
