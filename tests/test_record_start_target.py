@@ -871,7 +871,8 @@ def test_closing_a_gap_clamps_what_straddles_or_sits_inside_it() -> None:
     assert [c.time for c in project.editorial.chapters] == [5.0, 6.0]
     [decision] = project.editorial.edit_decisions
     assert (decision.start, decision.end) == (5.0, 5.2)
-    assert [pt.time for pt in project.mix.automation_envelopes[0].points] == [5.0, 6.0]
+    # The point inside the gap goes with it: the level is the same without it.
+    assert [pt.time for pt in project.mix.automation_envelopes[0].points] == [6.0]
     for c in project.comments:
         assert c.timeline_end is None or c.timeline_end > c.timeline_start
 

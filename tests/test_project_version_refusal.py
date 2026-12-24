@@ -15,7 +15,7 @@ from podcast_mcp.models.project_format import (
 )
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 
-NEWER = ["99.0", "2.32", "2.31.0"]
+NEWER = ["99.0", "2.33", "2.32.0"]
 UNSUPPORTED = ["two", None, "2.1.5"]
 COMMAND = {
     "client_id": "c",
@@ -123,7 +123,7 @@ def test_a_healthy_shell_read_is_unchanged(minimal_project):
 
 def test_an_integer_version_is_capped_like_a_text_one(minimal_project):
     digits = "7" * 4000
-    minimal_project.write_text(minimal_project.read_text().replace('"2.31"', digits, 1))
+    minimal_project.write_text(minimal_project.read_text().replace('"2.32"', digits, 1))
     with TestClient(create_app(served_project=minimal_project), raise_server_exceptions=False) as c:
         response = c.get("/api/document/state", params={"path": str(minimal_project)})
     assert response.status_code == 400
@@ -137,6 +137,6 @@ def test_a_build_one_format_behind_refuses_a_file_this_build_saved(minimal_proje
     from podcast_mcp.models import project_format
 
     saved = json.loads(minimal_project.read_text())
-    assert saved["version"] == project_format.SUPPORTED_PROJECT_VERSION == "2.31"
+    assert saved["version"] == project_format.SUPPORTED_PROJECT_VERSION == "2.32"
     monkeypatch.setattr(project_format, "SUPPORTED_PROJECT_VERSION", "2.26")
     _expected_detail(minimal_project, "project_version_newer")

@@ -39,6 +39,7 @@ from podcast_mcp.models.session_records import (
 from podcast_mcp.models.social import SocialClipCandidate
 from podcast_mcp.models.timeline import (
     AutomationEnvelope,
+    AutomationPoint,
     ChapterMarker,
     Clip,
     ClipJoinMode,
@@ -316,8 +317,31 @@ class AnchorBefore(BaseModel):
     source: SourceEdge | None = None
 
 
+class SeamLevels(BaseModel):
+    """One track's volume curve over the span a ripple cut took out.
+
+    ``points`` lay inside it, times relative to the cut, and ``first`` and ``last`` are the
+    levels at its two ends. ``level_out`` and ``level_in`` are the levels of the audio just
+    outside it, before and after. ``after`` names the points at the seam that came from the cut's end.
+    With ``decision_id`` it is the curve of a volume change that was waiting for approval.
+    """
+
+    track_id: str
+    parameter: str = "volume"
+    points: list[AutomationPoint] = Field(default_factory=list)
+    first: float = Field(allow_inf_nan=False)
+    last: float = Field(allow_inf_nan=False)
+    level_out: float = Field(allow_inf_nan=False)
+    level_in: float = Field(allow_inf_nan=False)
+    after: list[str] = Field(default_factory=list)
+    decision_id: str | None = None
+
+
 class ReinsertClips(BaseModel):
-    """Inverse of a ripple cut: open the span again and put the removed material back."""
+    """Inverse of a ripple cut: open the span again and put the removed material back.
+
+    ``levels`` is None for a cut made before volume points moved with their audio.
+    """
 
     kind: Literal["reinsert_clips"] = "reinsert_clips"
     duration_sec: float = Field(gt=0, allow_inf_nan=False)
@@ -325,6 +349,7 @@ class ReinsertClips(BaseModel):
     anchors: list[AnchorBefore] = Field(default_factory=list)
     edges: list[EdgeFade] = Field(default_factory=list)
     pad: ReinsertPad | None = None
+    levels: list[SeamLevels] | None = None
 
 
 class UnmuteSpan(BaseModel):

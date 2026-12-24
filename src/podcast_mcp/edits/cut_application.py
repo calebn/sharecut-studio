@@ -1477,14 +1477,15 @@ def _publish_approval(
 ) -> int:
     # Measure cut chapter drops before pending ops can add new chapters with the same title.
     dropped = dropped_chapter_titles(published.editorial.chapters, project.editorial.chapters)
-    applied_ids |= _pending_ops.apply_pending_ops(project, pending, defaults, held_out)
-
+    # A cut moved a waiting volume change with the audio, into a new decision.
+    now = {e.id: e for e in project.edit_decisions}
+    moved = {e.id: now[e.id] for e in pending}
+    applied_ids |= _pending_ops.apply_pending_ops(project, [*moved.values()], defaults, held_out)
     before = len(project.edit_decisions)
     project.edit_decisions = [e for e in project.edit_decisions if e.id not in applied_ids]
-    applied_decisions = [e for e in published.edit_decisions if e.id in applied_ids]
-    receipts = cut_effects.complete_effect_receipts(published, project, applied_decisions)
-    if receipts:
-        raise ScopeChangedAtApproval.for_project(published, receipts, applied_decisions)
+    applied = [moved.get(e.id, e) for e in published.edit_decisions if e.id in applied_ids]
+    if receipts := cut_effects.complete_effect_receipts(published, project, applied):
+        raise ScopeChangedAtApproval.for_project(published, receipts, applied)
     if dropped_chapters_out is not None:
         dropped_chapters_out.extend(dropped)
     adopt_cut_copy(published, project)

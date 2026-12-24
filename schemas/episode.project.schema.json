@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.31" },
+    "version": { "const": "2.32" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -1108,6 +1108,21 @@
         "offset_from_seam": { "type": "number", "default": 0 }
       }
     },
+    "SeamLevels": {
+      "type": "object",
+      "required": ["track_id", "first", "last", "level_out", "level_in"],
+      "properties": {
+        "track_id": { "type": "string" },
+        "parameter": { "type": "string", "default": "volume" },
+        "points": { "type": "array", "items": { "$ref": "#/$defs/AutomationPoint" }, "default": [] },
+        "first": { "type": "number" },
+        "last": { "type": "number" },
+        "level_out": { "type": "number" },
+        "level_in": { "type": "number" },
+        "after": { "type": "array", "items": { "type": "string" }, "default": [] },
+        "decision_id": { "type": ["string", "null"], "default": null }
+      }
+    },
     "AnchorBefore": {
       "type": "object",
       "required": ["kind", "index", "start"],
@@ -1143,7 +1158,11 @@
         "tracks": { "type": "array", "items": { "$ref": "#/$defs/TrackSeam" }, "default": [] },
         "anchors": { "type": "array", "items": { "$ref": "#/$defs/AnchorBefore" }, "default": [] },
         "edges": { "type": "array", "items": { "$ref": "#/$defs/EdgeFade" }, "default": [] },
-        "pad": { "oneOf": [{ "$ref": "#/$defs/ReinsertPad" }, { "type": "null" }], "default": null }
+        "pad": { "oneOf": [{ "$ref": "#/$defs/ReinsertPad" }, { "type": "null" }], "default": null },
+        "levels": {
+          "oneOf": [{ "type": "array", "items": { "$ref": "#/$defs/SeamLevels" } }, { "type": "null" }],
+          "default": null
+        }
       }
     },
     "UnmuteSource": {

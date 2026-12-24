@@ -17,7 +17,6 @@ from podcast_mcp.edits.comment_remap import (
     shift_pending_decisions_for_insert,
     shift_review_anchors_for_insert,
 )
-from podcast_mcp.edits.envelopes import shift_envelopes_for_insert
 from podcast_mcp.edits.interval_remap import end_after_insert, start_after_insert
 from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_remove_clips
 from podcast_mcp.engines.ranges import SPAN_EPS_S
@@ -60,17 +59,13 @@ def shift_keyed_state_for_insert(
     project: EpisodeProject,
     at_sec: float,
     span_s: float,
-    track_ids: Collection[str],
     *,
     except_suggestion_id: str | None = None,
 ) -> None:
-    """Move the timeline times stored outside clips, comments and decisions (a negative span closes).
+    """Move the times of edit-log records and pending session anchors (a negative span closes).
 
-    Level automation and alignment records of ``track_ids``, every edit-log record, and the cached
-    times of the other pending sessions' anchors. Source-keyed state follows its clips.
+    Clips and volume points move with the ripple itself; source-keyed state follows its clips.
     """
-    tracks = set(track_ids)
-    shift_envelopes_for_insert(project, at_sec, span_s, tracks)
     editorial = project.editorial
     editorial.edit_log = [
         record.model_copy(
@@ -105,9 +100,7 @@ def _move_keyed_state(
     kept = {c.id: c for c in project.review.comments if c.id in keep_comment_ids}
     shift_review_anchors_for_insert(project, at_sec, span_s)
     shift_pending_decisions_for_insert(project, at_sec, span_s, set(track_ids))
-    shift_keyed_state_for_insert(
-        project, at_sec, span_s, track_ids, except_suggestion_id=except_suggestion_id
-    )
+    shift_keyed_state_for_insert(project, at_sec, span_s, except_suggestion_id=except_suggestion_id)
     if kept:
         project.review.comments = [kept.get(c.id, c) for c in project.review.comments]
 

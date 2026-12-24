@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from podcast_mcp.models.timeline import TimelineSection, Track
     from podcast_mcp.models.transcript import TranscriptWord
 
-SUPPORTED_PROJECT_VERSION = "2.31"
+SUPPORTED_PROJECT_VERSION = "2.32"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -95,6 +95,10 @@ def _add_chapter_anchor_audio(data: dict[str, Any]) -> None:
 def _replace_legacy_bleed_with_precompression_debleed(data: dict[str, Any]) -> None:
     """2.12 to 2.13: drop legacy transcript-gate / off-speaker / retained-bleed fields (#5631)."""
     strip_legacy_bleed_fields(data)
+
+
+def _add_seam_levels(data: dict[str, Any]) -> None:
+    """2.31 to 2.32: ``ReinsertClips.levels`` is new; absent means the cut moved no volume points."""
 
 
 def _add_saved_snapshots(data: dict[str, Any]) -> None:
@@ -170,6 +174,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     # The change is in file bytes, not shape: history snapshot files are compressed. A 2.30
     # build's object sweep would read one as naming no words, so it must refuse the project.
     "2.30": ("2.31", _additive_only),
+    "2.31": ("2.32", _add_seam_levels),
 }
 
 

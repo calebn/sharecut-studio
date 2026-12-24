@@ -85,7 +85,7 @@ SECTION_COPIES: Mapping[str, Callable[[Any], Any]] = {
     "timeline": timeline_copy,  # clips and tracks are edited in place
     "editorial": _editorial_copy,  # edit_log appends, chapters are replaced
     "transcript_data": _transcripts_copy,  # words are replaced, archived words appended
-    "mix": _shared,
+    "mix": _shared,  # a ripple swaps in a new section, it never writes this one
     "render": _shared,
     "social": _shared,
     "feed": _shared,

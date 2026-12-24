@@ -27,7 +27,7 @@ from podcast_mcp.edits.edit_reasons import (
     NL_DUCKING_REASON,
     NL_ENVELOPE_REASON,
 )
-from podcast_mcp.edits.envelopes import shift_envelopes_for_insert
+from podcast_mcp.edits.envelope_ripple import open_levels
 from podcast_mcp.edits.pending_ops import (
     PENDING_OP_TYPES,
     apply_pending_op,
@@ -515,7 +515,7 @@ def test_backward_compat_project_store_loads_legacy_decisions_without_proposal_f
     project_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
 
     loaded = ProjectStore(project_path).load()
-    assert loaded.version == "2.31"
+    assert loaded.version == "2.32"
     (dec,) = loaded.edit_decisions
     assert dec.id == "old_cut"
     assert dec.chapter_proposal is None
@@ -703,6 +703,11 @@ def test_shift_pending_decisions_for_insert_and_replace_keep_proposals_in_lockst
     defaults = load_defaults()
     project = ws.project
 
+    def live() -> list[tuple[str, float, float]]:
+        env = project.volume_envelope_for("music")
+        assert env is not None
+        return [(p.id, p.time, p.value) for p in env.points]
+
     # Seed an existing music envelope including a fade-addressed point id
     fade_id = fade_point_id("out1", 20.0, 0.0)
     project.mix.automation_envelopes = [
@@ -739,11 +744,11 @@ def test_shift_pending_decisions_for_insert_and_replace_keep_proposals_in_lockst
 
     # Single-track insert on "music" at 10.0 (+5.0s):
     # - ADD_CHAPTER must NOT shift because "host" did not move
-    # - SET_ENVELOPE points + expected_points shift in lockstep with shift_envelopes_for_insert
-    # - APPLY_DUCKING expected_points shifts in lockstep too
+    # - SET_ENVELOPE points + expected_points move with the saved curve (open_levels)
+    # - APPLY_DUCKING expected_points moves with it too
     project.timeline.duration_sec = 35.0
     project.timeline.clips[1] = project.timeline.clips[1].model_copy(update={"timeline_start": 5.0})
-    shift_envelopes_for_insert(project, 10.0, 5.0, {"music"})
+    open_levels(project, 10.0, 5.0, {"music"})
     shift_pending_decisions_for_insert(project, 10.0, 5.0, {"music"})
 
     by_id = {d.id: d for d in project.edit_decisions}
@@ -758,31 +763,36 @@ def test_shift_pending_decisions_for_insert_and_replace_keep_proposals_in_lockst
     assert env_after_single.start == 2.0
     assert env_after_single.end == 23.0
     assert env_after_single.envelope_proposal is not None
-    assert [(p.id, p.time, p.value) for p in env_after_single.envelope_proposal.points] == [
+    # The ramp keeps its level on both sides of the opened time.
+    assert [
+        (p.id, p.time, pytest.approx(p.value)) for p in env_after_single.envelope_proposal.points
+    ] == [
         ("u0", 2.0, 0.9),
+        ("seam:0", 10.0, 0.6),
+        ("seam:1", 15.0, 0.6),
         ("u1", 23.0, 0.3),
     ]
     shifted_fade_id = fade_point_id("out1", 25.0, 0.0)
+    assert [(i, t) for i, t, _ in live()] == [
+        ("base_0", 2.0),
+        ("seam:0", 10.0),
+        ("seam:1", 15.0),
+        (shifted_fade_id, 25.0),
+    ]
     assert env_after_single.envelope_proposal.expected_points is not None
     assert [
         (p.id, p.time, p.value) for p in env_after_single.envelope_proposal.expected_points
-    ] == [
-        ("base_0", 2.0, 1.0),
-        (shifted_fade_id, 25.0, 0.0),
-    ]
+    ] == live()
     duck_after_single = by_id[duck_dec.id]
     assert duck_after_single.ducking_proposal is not None
     assert duck_after_single.ducking_proposal.expected_points is not None
     assert [
         (p.id, p.time, p.value) for p in duck_after_single.ducking_proposal.expected_points
-    ] == [
-        ("base_0", 2.0, 1.0),
-        (shifted_fade_id, 25.0, 0.0),
-    ]
+    ] == live()
 
     # All-track insert at 10.0 (+10.0s) shifts ADD_CHAPTER AND chapter_proposal in lockstep
     project.timeline.duration_sec = 45.0
-    shift_envelopes_for_insert(project, 10.0, 10.0, {"host", "music"})
+    open_levels(project, 10.0, 10.0, {"host", "music"})
     shift_pending_decisions_for_insert(project, 10.0, 10.0, {"host", "music"})
 
     by_id = {d.id: d for d in project.edit_decisions}
@@ -801,6 +811,7 @@ def test_shift_pending_decisions_for_insert_and_replace_keep_proposals_in_lockst
     assert by_id[ch_dec.id].chapter_proposal.time == 30.0
     assert by_id[env_dec.id].end == 33.0  # untouched by host-only replace
 
+    open_levels(project, 15.0, 4.0, {"host", "music"})
     shift_pending_decisions_for_replace(
         project, to_sec=15.0, delta=4.0, track_ids={"host", "music"}
     )
@@ -811,30 +822,22 @@ def test_shift_pending_decisions_for_insert_and_replace_keep_proposals_in_lockst
     assert by_id[ch_dec.id].chapter_proposal.time == 34.0
     assert by_id[ch_dec.id].chapter_proposal.end == 39.0
     assert by_id[env_dec.id].envelope_proposal is not None
-    assert [p.time for p in by_id[env_dec.id].envelope_proposal.points] == [2.0, 37.0]
+    assert [p.time for p in by_id[env_dec.id].envelope_proposal.points if p.id.startswith("u")] == [
+        2.0,
+        37.0,
+    ]
 
-    # Sync project envelope with the replace shift and approve both chapter & envelope cleanly
+    # Both still match the curve they were made against, so both approve
     project.timeline.duration_sec = 49.0
     project.timeline.clips[1] = project.timeline.clips[1].model_copy(
         update={"timeline_start": 19.0}
     )
-    project.mix.automation_envelopes = [
-        AutomationEnvelope(
-            track_id="music",
-            points=[
-                AutomationPoint(id="base_0", time=2.0, value=1.0),
-                AutomationPoint(id=fade_point_id("out1", 39.0, 0.0), time=39.0, value=0.0),
-            ],
-        )
-    ]
     assert approve_edits(project, [ch_dec.id, env_dec.id], defaults=defaults) == 2
     assert [(c.time, c.title) for c in project.chapters] == [(34.0, "Segment Two")]
     ch_log = next(r for r in project.editorial.edit_log if r.operation == "add_chapter")
     assert ch_log.timeline_start == 34.0
     assert ch_log.timeline_end == 39.0
-    updated_env = project.volume_envelope_for("music")
-    assert updated_env is not None
-    assert [(p.id, p.time, p.value) for p in updated_env.points] == [
+    assert [point for point in live() if point[0].startswith("u")] == [
         ("u0", 2.0, 0.9),
         ("u1", 37.0, 0.3),
     ]

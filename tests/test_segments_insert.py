@@ -2297,7 +2297,8 @@ def test_ripple_insert_splitting_dialogue_shifts_dialogue_envelope_and_fade_ids(
 
     assert _envelope_points(project, "host") == [
         ("user-before", 1.0, 0.8),
-        (shift_fade_point_id(pristine_at, 2.0, 4.0, 1.0), 4.0, 1.0),
+        # The step at 2.0 opens with the timeline: the level before it stays on the old audio.
+        (pristine_at, 2.0, 1.0),
         ("user-at", 4.0, 0.6),
         (shift_fade_point_id(pristine_after, 6.0, 8.0, 1.0), 8.0, 1.0),
         (non_pristine, 9.0, 0.5),
@@ -2342,6 +2343,9 @@ def test_ripple_insert_scopes_envelope_shifts_to_affected_tracks_only(
 
     assert _envelope_points(project, "jingles") == [
         ("jingle-before", 1.0, 0.7),
+        # The ramp keeps its level on both sides of the inserted time.
+        ("seam:0", 4.0, pytest.approx(0.925)),
+        ("seam:1", 6.0, pytest.approx(0.925)),
         (shift_fade_point_id(jingle_fade, 5.0, 7.0, 1.0), 7.0, 1.0),
     ]
     assert _envelope_points(project, "bed") == [
@@ -2418,6 +2422,8 @@ def test_insert_saved_segment_envelope_shifts_round_trip_through_undo_and_redo(
 
     expected_after_host = [
         ("user-before", 1.0, 0.8),
+        # The ramp still ends at 0.6 where the old audio stops.
+        ("seam:0", 2.0, 0.6),
         ("user-at", 4.0, 0.6),
         (shift_fade_point_id(pristine_fade, 6.0, 8.0, 1.0), 8.0, 1.0),
         (non_pristine, 9.0, 0.5),
