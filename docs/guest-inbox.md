@@ -289,12 +289,12 @@ The guest client reaches the broker through one port, `InboxBroker` in `gui/web/
 
 ## Recovery page
 
-`RecordRecoveryView` offers the inbox only when `inboxBroker()` returns a broker, the link's page has a take and the address carries `#ib=`. `inboxBroker()` returns null, so every shipped build shows the page as before and imports no client code. The page cannot open while Studio is closed, so the inbox helps only a page that loaded while the host was up and then lost it: at mount it loads the client and hashes once in the worker, while the host can still serve both.
+`RecordRecoveryView` offers the inbox only when `inboxBroker()` returns a broker, the link's page has a take and the address carries `#ib=`. `inboxBroker()` returns null, so every shipped build shows the page as before and imports no client code. The page cannot open while Studio is closed, so the inbox helps only a page that loaded while the host was up and then lost it. At mount it loads the client and hashes once in the worker, while the host can still serve both.
 
 - **Consent.** With the host away and a local copy present, a card shows the disclosure whole. **Send to temporary storage** accepts the link on screen. Nothing reaches the broker before that.
 - **Hold.** The inbox does not send while the page is sending, verifying or paused, or while a visible tab rests in any other phase but Waiting for host. A hidden resting tab holds nothing.
 - **Rows.** One per recording, with the receipt words above. The saved page shows no take rows, and a sending page none that would contradict it.
-- **Closing the tab.** The page says it only when every local file, room tone included, has a row and every row for it is Waiting for host to pick up or Saved. A doubt keeps the tab: the page's own saved copy drops the line too while room tone on the device has no such row, because this page's direct route never sends room tone.
+- **Closing the tab.** The page says it only when every local file, room tone included, has a row and every row for it is Waiting for host to pick up or Saved. Any doubt keeps the tab open. This page's direct route never sends room tone, so the saved page also drops the line while room tone on the device has no such row.
 
 ## Entitlement and the no-cloud-write rule
 

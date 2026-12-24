@@ -1,5 +1,3 @@
-/** Inbox rows as the screen gets them, for tests and stories. */
-
 import type { InboxItem } from "../../record/inbox/inbox";
 import {
   COPY_SAVED,

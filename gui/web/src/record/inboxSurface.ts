@@ -162,7 +162,7 @@ function offline(
   );
 }
 
-export type SurfaceInput = {
+type SurfaceInput = {
   phase: RecoveryPhase;
   hold: boolean;
   snapshot: InboxSnapshot;

@@ -1,5 +1,3 @@
-/** The recovery page wired to a real client, a fake broker and a fake clock. */
-
 import type { InboxDeps } from "../../record/inbox/inbox";
 import type { RecordRecoveryBootstrap } from "../../record/recordBootstrap";
 import type { RecordUploadTransport } from "../../record/upload/transport";
