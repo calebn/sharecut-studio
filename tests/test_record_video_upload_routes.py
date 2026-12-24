@@ -487,6 +487,7 @@ def test_complete_and_status_report_the_row(room: VideoRoom) -> None:
                 "reason": None,
                 "file_sha256": sha(PAYLOAD),
                 "byte_length": len(PAYLOAD),
+                "kept": False,
             }
         ]
     }
@@ -688,5 +689,5 @@ def test_a_guest_video_uploads_resumes_and_lands(
         while later.process_once():
             pass
         [item] = built.status().json()["segments"]
-        assert (item["state"], item["landed"]) == ("landed", True)
+        assert (item["state"], item["landed"], item["kept"]) == ("landed", True, True)
         assert built.client.head_object(built.row().object_key) is None

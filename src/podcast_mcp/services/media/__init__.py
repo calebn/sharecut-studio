@@ -400,6 +400,7 @@ if TYPE_CHECKING:
         render_project_social_clip,
         render_project_video,
     )
+    from podcast_mcp.services.media.video_segment_files import landed_segment_paths
     from podcast_mcp.services.media.video_segment_landing import (
         CameraContinuityAuditResult,
         LandVideoSegmentResult,
@@ -675,6 +676,7 @@ __all__ = [
     "inspect_native_capture_backend",
     "is_reserved_raw_path",
     "land_video_segment",
+    "landed_segment_paths",
     "list_profiles",
     "list_project_overlays",
     "live_key",
