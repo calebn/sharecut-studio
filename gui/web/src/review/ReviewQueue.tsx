@@ -16,6 +16,7 @@ import {
   UNREADABLE_NOTE,
 } from "../stage/frame/attentionLabel";
 import type { DecisionCardProps } from "../system/DecisionCard";
+import type { DecisionKind } from "../system/decisionKinds";
 import { QueueRow, type QueueRowProps } from "../system/QueueRow";
 import { Skeleton } from "../system/Skeleton";
 import { StatusRow } from "../system/StatusRow";
@@ -34,7 +35,9 @@ import {
 } from "../ui";
 import { isUnavailable, useDisabledReasonNote } from "../ui/disabledReason";
 import type { ModelNeeded } from "../utils/apiError";
+import { useStableCallback } from "../utils/useStableCallback";
 import type { ConflictSuggestion } from "./conflictRows";
+import { OpenRow } from "./OpenRow";
 import { RefineGateWaiver } from "./RefineGateWaiver";
 import { type BulkProgress, BulkRow, GroupHeader } from "./ReviewGroupHeader";
 
@@ -600,6 +603,13 @@ export function ReviewQueue({
       : `${items.length} ${quietNoun(items)}`;
   const reason = useDisabledReasonNote(guest ? undefined : findMoreDisabled);
 
+  const pick = useStableCallback((id: string, kind: DecisionKind) => {
+    onSelect(id);
+    if (kind === "comment") onPlayComment?.(id);
+  });
+  const verb = useStableCallback((id: string) => onVerb?.(id));
+  const keep = useStableCallback((id: string) => onKeep?.(id));
+
   const queueRef = useRef<HTMLElement>(null);
   const revealedFor = useRef<string | null>(null);
   const revealKey = `${selectedId}|${effectiveFilter}|${speaker}|${sort}`;
@@ -816,11 +826,6 @@ export function ReviewQueue({
     progress
   );
 
-  const activate = (item: ReviewItem) => {
-    onSelect(item.id);
-    if (item.kind === "comment") onPlayComment?.(item.id);
-  };
-
   const renderItem = (item: ReviewItem, running?: BulkProgress) => {
     const { row, check, card } = content(item);
     const selected = item.id === selectedId;
@@ -845,32 +850,25 @@ export function ReviewQueue({
         </div>
       );
     }
+    const canKeep = !(
+      !canDecide ||
+      unavailableWord ||
+      running ||
+      item.running ||
+      (guest && item.kind === "comment")
+    );
     return (
-      <QueueRow
+      <OpenRow
         key={item.id}
+        id={item.id}
         kind={item.kind}
         {...row}
         selected={selected}
-        onSelect={() => activate(item)}
-        onVerb={
-          !canDecide ||
-          unavailableWord ||
-          running ||
-          item.running ||
-          item.blocked ||
-          (guest && item.kind === "comment")
-            ? undefined
-            : () => onVerb?.(item.id)
-        }
-        onKeep={
-          !canDecide ||
-          unavailableWord ||
-          running ||
-          item.running ||
-          (guest && item.kind === "comment")
-            ? undefined
-            : () => onKeep?.(item.id)
-        }
+        canVerb={canKeep && !item.blocked}
+        canKeep={canKeep}
+        onPick={pick}
+        onVerb={verb}
+        onKeep={keep}
       />
     );
   };
@@ -1048,7 +1046,9 @@ export function ReviewQueue({
                   }}
                   selected={item.id === selectedId}
                   onSelect={
-                    item.kind === "comment" ? () => activate(item) : undefined
+                    item.kind === "comment"
+                      ? () => pick(item.id, item.kind)
+                      : undefined
                   }
                 />
               ))
