@@ -995,19 +995,14 @@ def paste_segment(
         shift_review_anchors_for_insert(project, insert_at, duration, track_ids=affected)
     else:
         affected = sorted(by_track)
-        overwritten = {tid: clips_for_track(project, tid) for tid in affected}
-        for tid, clips in overwritten.items():
-            set_track_clips(
-                project,
-                tid,
-                punch_timeline_range_from_clips(
+    with words_follow_clips(project, set(by_track)):
+        for tid, extracted in by_track.items():
+            clips = clips_for_track(project, tid)
+            if mode is not EditMode.RIPPLE:
+                clips = punch_timeline_range_from_clips(
                     clips, insert_at, insert_at + duration, defaults=defaults
-                ),
-            )
-        apply_batch_transcript_removes(project, [(insert_at, insert_at + duration)], overwritten)
-    for tid, extracted in by_track.items():
-        merged = place_clips_at(clips_for_track(project, tid), extracted, insert_at)
-        set_track_clips(project, tid, merged)
+                )
+            set_track_clips(project, tid, place_clips_at(clips, extracted, insert_at))
     sync_comment_anchors(project)
     update_timeline_duration(project)
     return change_summary(

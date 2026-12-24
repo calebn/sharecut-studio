@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.engines.clips_ops import punch_timeline_range_from_clips
 from podcast_mcp.engines.room_tone import OwnQuietSample, Sample
 from podcast_mcp.engines.transcript_sync import (
     apply_batch_transcript_removes,
@@ -142,6 +143,7 @@ def test_strip_silence_transcript_drop_stays_in_source_coords() -> None:
 
     p = _project_with_clip_and_words()
     p.transcripts[0].words.append(TranscriptWord(text="cut", start=2.5, end=3.5))
+    p.timeline.clips = punch_timeline_range_from_clips(p.clips, 2.0, 4.0, defaults=load_defaults())
     apply_source_transcript_removes(p, {"host": [(2.0, 4.0)]})
     words = {w.text: w.start for w in p.transcripts[0].words}
     assert words == {"a": 0.0, "b": 5.0}

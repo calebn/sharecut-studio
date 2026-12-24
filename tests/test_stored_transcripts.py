@@ -264,8 +264,10 @@ def test_restoring_cut_words_leaves_the_word_blob_byte_identical() -> None:
     project.transcript_data.per_track = [transcript]
     before = pack_transcript(transcript)
 
+    whole, project.timeline.clips = project.timeline.clips, []
     apply_source_transcript_removes(project, {"host": [(2.0, 4.1)]})
     assert pack_transcript(project.transcript_data.per_track[0]).archived
+    project.timeline.clips = whole
     with words_follow_clips(project, {"host"}):
         pass  # every clip still plays: only the words come back
 

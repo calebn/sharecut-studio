@@ -62,6 +62,13 @@ def _episode(path, *, word: TranscriptWord | None = None):
     return project
 
 
+def _take_words(project, start: float, end: float) -> None:
+    """Archive the words over a source span, as a cut of it does, and leave the clips whole."""
+    clips, project.clips = project.clips, []
+    apply_source_transcript_removes(project, {"host": [(start, end)]})
+    project.clips = clips
+
+
 def test_archive_defaults_empty_and_rejects_negative_ordinal():
     assert Transcript.model_validate({"track_id": "host", "words": []}).archived_words == []
     with pytest.raises(ValidationError):
@@ -296,8 +303,8 @@ def test_restore_preserves_equal_start_order_across_repeated_cuts(minimal_projec
         TranscriptWord(text="third", start=8, end=8.3),
         TranscriptWord(text="fourth", start=8, end=9.5),
     ]
-    apply_source_transcript_removes(project, {"host": [(8.5, 9)]})
-    apply_source_transcript_removes(project, {"host": [(8.25, 8.3)]})
+    _take_words(project, 8.5, 9)
+    _take_words(project, 8.25, 8.3)
     assert [entry.ordinal for entry in project.transcripts[0].archived_words] == [1, 3, 2]
     with words_follow_clips(project, {"host"}):
         pass  # every clip still plays: only the words come back
@@ -316,7 +323,7 @@ def test_restore_uses_source_time_after_active_token_count_changes(minimal_proje
         TranscriptWord(text="cut", start=8, end=9),
         TranscriptWord(text="after", start=18, end=19),
     ]
-    apply_source_transcript_removes(project, {"host": [(5, 15)]})
+    _take_words(project, 5, 15)
     project.transcripts[0].words[0:1] = [
         TranscriptWord(text="one", start=2, end=2.2),
         TranscriptWord(text="two", start=2.2, end=2.5),
@@ -495,7 +502,7 @@ def test_archive_keeps_source_coverage_continuous_at_a_positive_timing_step(mini
             "timing": {"steps": [{"at": step_at, "delta_sec": 2.0}]},
         }
     )
-    project.clips = [clip]
+    project.clips = []  # the cut took the whole clip
     transcript = project.transcripts[0]
     transcript.words = [TranscriptWord(text="point", start=step_at, end=step_at)]
     apply_batch_transcript_removes(
