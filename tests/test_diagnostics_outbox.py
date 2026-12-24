@@ -41,6 +41,7 @@ from podcast_mcp.services.support.diagnostics_outbox import (
 )
 from podcast_mcp.util import host_platform
 from podcast_relay import reports
+from polling import wait_for
 
 RELAY_URL = "https://relay.example.test"
 
@@ -809,7 +810,10 @@ def test_host_outbox_routes_and_worker_lifespan_no_thread_leaks(
         assert zip_res.status_code == 200
         assert zip_res.headers["content-type"] == "application/zip"
 
-        # Retry endpoint works.
+        # Retry endpoint works once the worker's own first try has failed: while it sends, retry is a 409.
+        assert wait_for(
+            lambda: client.get("/api/diagnostics/outbox").json()["entries"][0]["last_error_code"]
+        )
         retried = client.post(f"/api/diagnostics/outbox/{entry_id}/retry")
         assert retried.status_code == 200
 
