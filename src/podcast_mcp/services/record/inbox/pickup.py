@@ -299,7 +299,6 @@ class InboxPickup:
         return self._receive(attempt, scope, opened)
 
     def _unclaimed(self, attempt: _Attempt) -> PickupOutcome:
-        """No capability row: only the manifest can say whose this is."""
         if not isinstance(attempt.listed.state, _STAGED):
             return Unmatched()
         generation = self._keys.generation(attempt.header.inbox_key_id)
@@ -378,7 +377,6 @@ class InboxPickup:
         return snap is not None and snap.state in _OPEN_TAKE
 
     def _receive(self, attempt: _Attempt, scope: CapabilityScope, opened: _Opened) -> PickupOutcome:
-        """Preflight, download, verify, then store and land."""
         verdict = self._verdict(attempt, scope, opened)
         if isinstance(verdict, AlreadyLanded):
             return self._prove(attempt, scope, opened.generation)
@@ -459,7 +457,6 @@ class InboxPickup:
         generation: InboxKeyGeneration,
         key: SegmentKey,
     ) -> PickupOutcome:
-        """Land a stored file, after one more look at the host's facts."""
         held = self._held(attempt, scope, generation)
         if isinstance(held, Refuse | Review):
             return self._act(attempt, held)

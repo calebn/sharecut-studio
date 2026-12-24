@@ -37,10 +37,11 @@ def session_state(project: EpisodeProject, session_id: str) -> RecordSnapshot | 
     if not session_summaries_readable(project):
         raise FactsUnreadable("the record session summaries cannot be read")
     state = load_session_recovery_state(project, session_id)
-    # The room store answers an unknown id with an empty lobby, which hides the summary.
-    if state is not None and (state[0].takes or state[0].participants):
-        return state[0]
-    return saved_session_snapshot(project, session_id)
+    snapshot = None if state is None else state[0]
+    is_empty_lobby = snapshot is not None and not (snapshot.takes or snapshot.participants)
+    if snapshot is None or is_empty_lobby:
+        return saved_session_snapshot(project, session_id)
+    return snapshot
 
 
 def load_facts(
