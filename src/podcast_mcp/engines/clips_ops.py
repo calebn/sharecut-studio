@@ -334,13 +334,16 @@ def remove_timeline_range_from_clips(
         return clips
     duration = timeline_end - timeline_start
     out: list[Clip] = []
+
+    def closed(moved: Clip) -> float:
+        # Rounding can leave the first clip a hair before 0, and such a project can't be saved.
+        return max(moved.timeline_start - duration, 0.0)
+
     for clip in clips:
         tl_end = clip.timeline_end
         if clip_clear_of_range(clip, timeline_start, timeline_end):
             if clip.timeline_start >= timeline_end - 1e-9:
-                out.append(
-                    shell_copy_clip(clip, {"timeline_start": clip.timeline_start - duration})
-                )
+                out.append(shell_copy_clip(clip, {"timeline_start": closed(clip)}))
             else:
                 out.append(clip)
             continue
@@ -354,21 +357,13 @@ def remove_timeline_range_from_clips(
             out.append(before)
 
         if timeline_end <= working.timeline_start + 1e-9:
-            out.append(
-                working.model_copy(
-                    deep=True, update={"timeline_start": working.timeline_start - duration}
-                )
-            )
+            out.append(working.model_copy(deep=True, update={"timeline_start": closed(working)}))
             continue
 
         tl_end = working.timeline_end
         if tl_end > timeline_end + 1e-9:
             _, after = split_clip_at(working, timeline_end, defaults=defaults)
-            out.append(
-                after.model_copy(
-                    deep=True, update={"timeline_start": after.timeline_start - duration}
-                )
-            )
+            out.append(after.model_copy(deep=True, update={"timeline_start": closed(after)}))
     return sorted(out, key=lambda c: c.timeline_start)
 
 
@@ -483,7 +478,7 @@ def extract_clips_in_timeline_range(
                 track_id=clip.track_id,
                 source_start=src_start,
                 source_end=src_end,
-                timeline_start=placed_at - timeline_start,
+                timeline_start=max(placed_at - timeline_start, 0.0),
                 source_id=clip.source_id,
                 fade_in_ms=cut_ms if cut_in else clip.fade_in_ms,
                 fade_out_ms=cut_ms if cut_out else clip.fade_out_ms,

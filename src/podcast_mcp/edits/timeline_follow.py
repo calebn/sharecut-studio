@@ -111,7 +111,7 @@ def _carried(start: float, end: float, insert_at: float) -> _Move:
 
     def span(left: float, right: float) -> tuple[float, float] | None:
         if left >= start - _EPS and right <= end + _EPS:
-            return left + insert_at - start, right + insert_at - start
+            return max(left + insert_at - start, 0.0), right + insert_at - start
         rest = closed.span(left, right)
         return None if rest is None else opened.span(*rest)
 
