@@ -40,7 +40,7 @@ from podcast_mcp.util.coded_error import (
     CodedValueError,
 )
 from podcast_mcp.util.workspace_admission import operation, project_ref
-from podcast_mcp.util.workspace_paths import resolve_within
+from podcast_mcp.util.workspace_paths import resolve_under_workspace, resolve_within
 
 log = logging.getLogger(__name__)
 
@@ -166,12 +166,28 @@ def _silent_proxy_manifest(ws: ProjectWorkspace) -> Mapping[str, Any]:
     }
 
 
-def _snapshot_proxy_manifest(ws: ProjectWorkspace, directory: Path) -> Mapping[str, Any]:
+def _recording_missing(project: EpisodeProject) -> bool:
+    stored = [t.media.path for t in project.tracks if t.media]
+    stored += [
+        source.path
+        for c in project.clips
+        if c.source_id and (source := project.source_by_id(c.source_id))
+    ]
+    return any(not resolve_under_workspace(project, path).is_file() for path in stored)
+
+
+def _snapshot_proxy_manifest(ws: ProjectWorkspace, directory: Path) -> Mapping[str, Any] | None:
+    """The manifest to freeze, or ``None`` when a missing recording stops the live build too."""
     from podcast_mcp.services.media import ensure_proxy_manifest
 
     if not _has_source_audio(ws.project):
         return _silent_proxy_manifest(ws)
-    generation = ensure_proxy_manifest(ws)
+    try:
+        generation = ensure_proxy_manifest(ws)
+    except FileNotFoundError:
+        if not _recording_missing(ws.project):
+            raise
+        return None
     artifacts = [*generation.tracks.values(), *generation.artifacts.values()]
     _preserve_proxy_chunks(ws, directory, artifacts)
     return {
