@@ -2,15 +2,25 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Sequence
+from itertools import pairwise
 
-from podcast_mcp.engines.session_timeline import SessionTimeline, map_timeline_spans_over_clips
+from podcast_mcp.engines.session_timeline import (
+    SessionTimeline,
+    TimelineSourceSpan,
+    map_timeline_spans_over_clips,
+)
 from podcast_mcp.models import CommentSourceAnchor, EpisodeProject, TrackRole
 from podcast_mcp.models.editorial import RangeInterval
+from podcast_mcp.util.intervals import intersect_intervals
 from podcast_mcp.util.timebase import SourceSec
 
 _EPS = 1e-6
 _PT_PROBE = 2e-6
+# Neighbouring pieces of one place meet at a cut, give or take a rounding error.
+_TOUCH_SEC = 0.01
+_REPLAY_SEC = 0.005
 
 
 def current_project_revision(project: EpisodeProject) -> str:
@@ -173,27 +183,87 @@ def anchor_interval_to_sources(
     return []
 
 
+def nearest_place_spans(
+    tl: SessionTimeline, anchor: CommentSourceAnchor, at: Sequence[tuple[float, float]]
+) -> list[tuple[float, float]]:
+    """Where a span anchor plays, without the copies that play away from ``at``.
+
+    ``at`` holds the comment's own times, already moved by the edit that calls for this. A place
+    away from them still counts when it plays seconds that no nearer place does: that part of the
+    comment's audio was moved, not copied.
+    """
+    if anchor.source_end is None:
+        return []
+    pieces = tl.source_pieces(
+        anchor.track_id,
+        anchor.source_start,
+        anchor.source_end,
+        source_ids=(anchor.source_id,),
+        selected=True,
+    )
+    if all(b.source_start >= a.source_end - _REPLAY_SEC for a, b in pairwise(pieces)):
+        return [(float(piece.timeline_start), float(piece.timeline_end)) for piece in pieces]
+    places: list[list[TimelineSourceSpan]] = []
+    for piece in pieces:
+        last = places[-1][-1] if places else None
+        if (
+            last is not None
+            and piece.timeline_start <= last.timeline_end + _TOUCH_SEC
+            and piece.source_start >= last.source_end - _REPLAY_SEC
+        ):
+            places[-1].append(piece)
+        else:
+            places.append([piece])
+
+    at = sorted(at)
+
+    def away(place: list[TimelineSourceSpan]) -> float:
+        """Seconds from ``at`` to a place, below 0 where they overlap."""
+        return min(
+            max(piece.timeline_start - end, start - piece.timeline_end)
+            for piece in place
+            for next_at in [bisect_left(at, (piece.timeline_end,))]
+            for start, end in at[max(0, next_at - 1) : next_at + 1]
+        )
+
+    def sources(place: list[TimelineSourceSpan]) -> list[tuple[float, float]]:
+        return [(float(piece.source_start), float(piece.source_end)) for piece in place]
+
+    kept: list[TimelineSourceSpan] = []
+    ranked = sorted((away(place), index) for index, place in enumerate(places))
+    for seconds, index in ranked:
+        again = 0.0
+        if seconds >= -_EPS:
+            again = sum(
+                b - a for a, b in intersect_intervals(sources(places[index]), sources(kept))
+            )
+        if again <= _REPLAY_SEC:
+            kept.extend(places[index])
+    return [(float(piece.timeline_start), float(piece.timeline_end)) for piece in kept]
+
+
 def resolve_point_anchors(
-    tl: SessionTimeline, anchors: Sequence[CommentSourceAnchor]
-) -> list[float]:
-    """Resolve point ``source_anchors`` (empty or zero-length ``source_end``) to timeline sec."""
+    tl: SessionTimeline, anchors: Sequence[CommentSourceAnchor], near: float
+) -> float | None:
+    """The timeline second nearest ``near`` that plays a point anchor (no positive length)."""
     point_hits: list[float] = []
     for anchor in anchors:
         if anchor.source_end is not None and anchor.source_end > anchor.source_start + _EPS:
             continue
         pt = SourceSec(anchor.source_start)
-        mapped_pt = tl.map_selected_source_span(
-            anchor.track_id, anchor.source_id, pt, SourceSec(float(pt) + _PT_PROBE)
-        )
-        if mapped_pt:
-            point_hits.append(round(float(mapped_pt[0][0]), 6))
-        else:
-            back_pt = tl.map_selected_source_span(
+        hits = [
+            float(start)
+            for start, _end in tl.map_selected_source_span(
+                anchor.track_id, anchor.source_id, pt, SourceSec(float(pt) + _PT_PROBE)
+            )
+        ] or [
+            float(end)
+            for _start, end in tl.map_selected_source_span(
                 anchor.track_id,
                 anchor.source_id,
                 SourceSec(max(0.0, float(pt) - _PT_PROBE)),
                 pt,
             )
-            if back_pt:
-                point_hits.append(round(float(back_pt[-1][1]), 6))
-    return point_hits
+        ]
+        point_hits.extend(round(hit, 6) for hit in hits)
+    return min(point_hits, key=lambda hit: (round(abs(hit - near), 6), hit), default=None)

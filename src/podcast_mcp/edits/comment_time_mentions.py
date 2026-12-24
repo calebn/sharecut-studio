@@ -106,9 +106,8 @@ def resolve_comment_time_mentions(
         if not mention.source_anchors:
             resolved.append(mention)
             continue
-        hits = resolve_point_anchors(tl, mention.source_anchors)
-        if hits:
-            new_sec = round(min(hits), 6)
+        new_sec = resolve_point_anchors(tl, mention.source_anchors, mention.timeline_sec)
+        if new_sec is not None:
             if mention.audio_removed or mention.timeline_sec != new_sec:
                 resolved.append(
                     mention.model_copy(update={"timeline_sec": new_sec, "audio_removed": False})
@@ -175,9 +174,8 @@ def reanchor_mentions_for_replace(
         if not (mention.source_anchors or mention.audio_removed):
             out.append(mention)
             continue
-        hits = resolve_point_anchors(tl, mention.source_anchors) if mention.source_anchors else []
-        if hits:
-            new_sec = round(min(hits), 6)
+        new_sec = resolve_point_anchors(tl, mention.source_anchors, mention.timeline_sec)
+        if new_sec is not None:
             out.append(
                 mention.model_copy(update={"timeline_sec": new_sec, "audio_removed": False})
                 if mention.audio_removed or mention.timeline_sec != new_sec

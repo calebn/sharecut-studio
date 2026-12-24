@@ -21,6 +21,7 @@ from podcast_mcp.edits.comments import (
     resolve_comment,
     update_comment,
 )
+from podcast_mcp.edits.reinsert import apply_reinsert
 from podcast_mcp.edits.timeline_ops import (
     _write_punch_delete,
     copy_segment,
@@ -38,6 +39,7 @@ from podcast_mcp.models import (
     EditMode,
     EpisodeProject,
     MediaAsset,
+    ReinsertClips,
     SourceRecording,
     Track,
     TrackRole,
@@ -1063,3 +1065,123 @@ def test_cli_mcp_and_guest_parity_for_live_comments_and_audio_removed_only(
         (None, "0:04", pytest.approx(4.0)),
         (reply_mcp["reply"]["id"], "0:14", pytest.approx(12.0)),
     ]
+
+
+def test_a_comment_stays_where_it_was_put_when_its_audio_is_copied(tmp_path: Path) -> None:
+    defaults = load_defaults()
+    p = _project(tmp_path)
+    add_comment(
+        p, body="louder", author="h", timeline_start=6.0, timeline_end=8.0, comment_id="range"
+    )
+    add_comment(p, body="cough, again at 0:07", author="h", timeline_start=7.5, comment_id="point")
+
+    # The end of the range and both seconds go to the opening too.
+    duplicate_segment(p, 7.0, 9.0, 0.0, defaults=defaults)
+
+    span, point = list_comments(p)
+    assert (span.timeline_start, span.timeline_end) == pytest.approx((8.0, 10.0))
+    assert span.timeline_spans == []
+    assert point.timeline_start == pytest.approx(9.5)
+    assert point.time_mentions[0].timeline_sec == pytest.approx(9.0)
+
+    # A comment put on the copy stays on the copy, and both stay put when read again.
+    add_comment(p, body="teaser", author="h", timeline_start=0.5, comment_id="teaser")
+    insert_gap(p, 4.0, 1.0, defaults=defaults, shift_anchors=True)
+    assert [c.timeline_start for c in list_comments(p)] == pytest.approx([0.5, 9.0, 10.5])
+
+
+def test_a_comment_over_moved_audio_still_shows_both_places(tmp_path: Path) -> None:
+    p = _project(tmp_path)
+    add_comment(p, body="x", author="h", timeline_start=2.0, timeline_end=4.0, comment_id="c")
+    move_segment(p, 3.0, 5.0, 12.0, defaults=load_defaults())
+    assert [(s.start, s.end) for s in p.review.comments[0].timeline_spans] == [
+        pytest.approx((2.0, 3.0)),
+        pytest.approx((10.0, 11.0)),
+    ]
+
+
+def test_a_comment_inside_a_copied_part_moves_along_with_it(tmp_path: Path) -> None:
+    defaults = load_defaults()
+    p = _project(tmp_path)
+    add_comment(p, body="x", author="h", timeline_start=6.0, timeline_end=7.0, comment_id="c")
+    duplicate_segment(p, 6.0, 7.0, 0.0, defaults=defaults)
+    move_segment(p, 6.5, 8.5, 11.0, defaults=defaults)
+    comment = p.review.comments[0]
+    assert (comment.timeline_start, comment.timeline_end) == pytest.approx((9.5, 10.5))
+
+
+def _comments_around(p: EpisodeProject) -> None:
+    add_comment(
+        p, body="louder", author="h", timeline_start=6.0, timeline_end=7.0, comment_id="range"
+    )
+    add_comment(p, body="cough at 0:06", author="h", timeline_start=6.5, comment_id="point")
+
+
+def _places(p: EpisodeProject) -> list[tuple[float, float | None, list[float]]]:
+    return [
+        (
+            round(c.timeline_start, 3),
+            None if c.timeline_end is None else round(c.timeline_end, 3),
+            [round(m.timeline_sec, 3) for m in c.time_mentions],
+        )
+        for c in list_comments(p)
+    ]
+
+
+def test_moving_another_part_does_not_throw_a_comment_onto_the_copy(tmp_path: Path) -> None:
+    defaults = load_defaults()
+    p = _project(tmp_path, duration=20.0)
+    _comments_around(p)
+    duplicate_segment(p, 6.0, 7.0, 9.0, defaults=defaults)
+    # Three seconds from after the comments to before them: the copy is at 12 then.
+    move_segment(p, 15.0, 18.0, 2.0, defaults=defaults)
+    assert _places(p) == [(9.0, 10.0, []), (9.5, None, [9.0])]
+
+
+@pytest.mark.parametrize("copy_at", [0.0, 14.0])
+def test_restore_brings_a_comment_home_from_the_copy_it_followed(
+    tmp_path: Path, copy_at: float
+) -> None:
+    defaults = load_defaults()
+    p = _project(tmp_path, duration=20.0)
+    _comments_around(p)
+    duplicate_segment(p, 5.0, 8.0, copy_at, defaults=defaults)
+    before = _places(p)
+    moved = 3.0 if copy_at == 0.0 else 0.0
+
+    ripple_cut(p, 5.0 + moved, 8.0 + moved)
+    assert _places(p) != before
+    record = p.editorial.edit_log[-1]
+    assert isinstance(record.inverse, ReinsertClips)
+    apply_reinsert(p, record, record.inverse, defaults=defaults)
+
+    assert _places(p) == before
+
+
+def test_restore_leaves_a_comment_that_got_new_times_on_the_copy(tmp_path: Path) -> None:
+    defaults = load_defaults()
+    p = _project(tmp_path, duration=20.0)
+    add_comment(p, body="x", author="h", timeline_start=5.0, timeline_end=8.0, comment_id="c")
+    duplicate_segment(p, 5.0, 8.0, 14.0, defaults=defaults)
+    ripple_cut(p, 5.0, 8.0)
+    update_comment(p, "c", timeline_start=12.0, timeline_end=13.0)
+    record = p.editorial.edit_log[-1]
+    assert isinstance(record.inverse, ReinsertClips)
+    apply_reinsert(p, record, record.inverse, defaults=defaults)
+    assert _places(p) == [(15.0, 16.0, [])]
+
+
+def test_restore_keeps_a_comment_with_a_gap_at_its_place(tmp_path: Path) -> None:
+    defaults = load_defaults()
+    p = _project(tmp_path, duration=20.0)
+    add_comment(p, body="x", author="h", timeline_start=12.0, timeline_end=14.0, comment_id="c")
+    insert_gap(p, 12.6, 1.0, defaults=defaults, shift_anchors=True)
+    duplicate_segment(p, 11.0, 16.0, 8.0, defaults=defaults)
+    before = _places(p)
+
+    ripple_cut(p, 1.0, 7.0)
+    record = p.editorial.edit_log[-1]
+    assert isinstance(record.inverse, ReinsertClips)
+    apply_reinsert(p, record, record.inverse, defaults=defaults)
+
+    assert _places(p) == before == [(17.0, 20.0, [])]
