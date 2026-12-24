@@ -14,7 +14,7 @@ import {
   minimalProject,
   sampleTrack,
 } from "../test/fixtures";
-import type { AppliedEditRecord, ClipRow } from "../types/project";
+import type { AppliedEditRecord, ClipRow, ProjectView } from "../types/project";
 import { ApiError } from "../utils/apiError";
 import {
   hearAcross,
@@ -875,6 +875,41 @@ describe("restoreCutWords", () => {
         message: "Kept 2 words. 1 cut word can only come back through History.",
         undo: "h-some",
       });
+    });
+
+    it.each([
+      {
+        name: "names the sound when the restored cut only nicked a word",
+        index: 0,
+        message:
+          "Restored 2.0 s. 1 cut word can only come back through History.",
+      },
+      {
+        name: "says a cut stayed that only nicked a word",
+        index: 1,
+        message:
+          "Kept 2 words. Another cut can only come back through History.",
+      },
+    ])("$name", async ({ index, message }) => {
+      const selection = loadMixed([
+        removal("ready", 4, 6),
+        historyOnly("hist", 10, 12),
+      ]);
+      const project = useDawStore.getState().project as ProjectView;
+      const row = project.edit_boundaries?.[index];
+      const word = project.transcript?.utterances?.[0]?.words?.[index];
+      if (!row || !word) throw new Error("Missing cut or word");
+      const nicked = {
+        text: word.text,
+        start: row.cutaway_source_start - 1,
+        end: row.cutaway_source_start + 0.1,
+      };
+      Object.assign(word, nicked, { timeline_start: nicked.start });
+      row.cutaway_word_ids = [
+        { ...nicked, track_id: TRACK, source_id: null, word_index: -1 - index },
+      ];
+      await restoreCutWords(selection);
+      expect(useDawStore.getState().feedbackToast?.message).toBe(message);
     });
 
     it("tells a guest the leftover cut cannot be put back from there", async () => {

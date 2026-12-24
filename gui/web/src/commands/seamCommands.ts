@@ -7,6 +7,7 @@ import {
 } from "../api";
 import { refreshDocumentProject } from "../document/applyDocumentUpdate";
 import { appliedMuteRestorePlan } from "../edit/appliedMute";
+import { goneCutWords } from "../edit/cutWords";
 import { cutSeamsInWords } from "../edit/editSelection";
 import { appliedJoinLength } from "../edit/joinRender";
 import { rollJoinInterval } from "../edit/rollLimits";
@@ -391,7 +392,11 @@ export async function restoreCutWords(
   }
   const recordIds = new Set<string>(plan.ids);
   const words = new Set<string>();
-  for (const row of project.edit_boundaries ?? []) {
+  const gone = goneCutWords(
+    project.transcript?.utterances ?? [],
+    project.edit_boundaries ?? [],
+  );
+  for (const [row, goneWords] of gone) {
     const holds = seamsOnTrack(project, row.track_id).some(
       (seam) =>
         seam.id === row.id &&
@@ -399,25 +404,33 @@ export async function restoreCutWords(
         seam.records.some((record) => recordIds.has(record.id)),
     );
     if (!holds) continue;
-    for (const word of row.cutaway_word_ids) {
+    for (const word of goneWords) {
       words.add(`${word.track_id}:${word.source_id ?? ""}:${word.word_index}`);
     }
   }
-  const skipped = plan.skipped.reduce(
-    (sum, seam) =>
-      sum +
-      (project.edit_boundaries ?? [])
-        .filter((row) => row.id === seam.id)
-        .reduce((n, row) => n + row.cutaway_word_ids.length, 0),
-    0,
-  );
+  const skippedIds = new Set<string>(plan.skipped.map((seam) => seam.id));
+  let skipped = 0;
+  for (const [row, goneWords] of gone) {
+    if (skippedIds.has(row.id)) skipped += goneWords.length;
+  }
+  const restoredSec = plan.restored.reduce((sum, s) => sum + s.removedSec, 0);
+  let message = toastCopy("edit.wordsKept", words.size, plan.trackCount);
+  if (plan.skipped.length > 0) {
+    message = toastCopy(
+      "edit.wordsKeptSome",
+      words.size,
+      skipped,
+      audience,
+      restoredSec,
+    );
+  } else if (words.size === 0) {
+    message = toastCopy("edit.seamRestored", restoredSec, plan.trackCount);
+  }
   const result = await runRestoreIds(
     projectPath,
     projectEpoch,
     plan.ids,
-    skipped > 0
-      ? toastCopy("edit.wordsKeptSome", words.size, skipped, audience)
-      : toastCopy("edit.wordsKept", words.size, plan.trackCount),
+    message,
     false,
   );
   if (result.status === "ok")

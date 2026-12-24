@@ -2,6 +2,9 @@ import { chapterTitle } from "./chapterTitle";
 import { plural } from "./format";
 import { MIX_FAILED_HINT, MIX_FAILED_LABEL } from "./staleRender";
 
+const restoredText = (removedSec: number) =>
+  removedSec > 0 ? `Restored ${removedSec.toFixed(1)} s` : "Restored cut";
+
 type ToastEntry = string | ((...args: never[]) => string);
 
 /**
@@ -108,18 +111,19 @@ export const TOAST_COPY = {
     kept: number,
     skipped: number,
     audience: "host" | "guest",
+    restoredSec = 0,
   ) => {
-    const head = kept === 1 ? "Kept 1 word" : `Kept ${kept} words`;
-    const cut = skipped === 1 ? "1 cut word" : `${skipped} cut words`;
+    let head = kept === 1 ? "Kept 1 word" : `Kept ${kept} words`;
+    if (kept === 0) head = restoredText(restoredSec);
+    let cut = skipped === 1 ? "1 cut word" : `${skipped} cut words`;
+    if (skipped === 0) cut = "Another cut";
     return audience === "guest"
       ? `${head}. ${cut} can't be put back from here.`
       : `${head}. ${cut} can only come back through History.`;
   },
   "edit.seamRestored": (removedSec: number, trackCount: number) => {
-    const length = removedSec > 0 ? `${removedSec.toFixed(1)} s` : "cut";
-    return trackCount > 1
-      ? `Restored ${length} on ${trackCount} tracks`
-      : `Restored ${length}`;
+    const restored = restoredText(removedSec);
+    return trackCount > 1 ? `${restored} on ${trackCount} tracks` : restored;
   },
   "edit.nothingBeforeCaret": "Nothing before the caret in this turn",
   "edit.selectedWord": (wordText: string) =>

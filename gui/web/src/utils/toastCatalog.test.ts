@@ -410,6 +410,15 @@ describe("toastCatalog", () => {
     );
   });
 
+  it("names the sound when Keep brought back no whole word", () => {
+    expect(toastCopy("edit.wordsKeptSome", 0, 1, "host", 2)).toBe(
+      "Restored 2.0 s. 1 cut word can only come back through History.",
+    );
+    expect(toastCopy("edit.wordsKeptSome", 2, 0, "guest")).toBe(
+      "Kept 2 words. Another cut can't be put back from here.",
+    );
+  });
+
   it("keeps every static TOAST_COPY entry non-empty and trimmed", () => {
     for (const [key, entry] of Object.entries(TOAST_COPY)) {
       if (typeof entry !== "string") continue;

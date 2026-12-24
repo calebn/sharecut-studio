@@ -921,6 +921,63 @@ describe("Keep", () => {
     });
   });
 
+  const nicked = { text: "right", start: 3.4, end: 4.1 };
+  it.each([
+    {
+      name: "a nicked word that still plays",
+      still: true,
+      um: true,
+      message: "Kept 1 word",
+    },
+    {
+      name: "a nicked word that is gone",
+      still: false,
+      um: true,
+      message: "Kept 2 words",
+    },
+    {
+      name: "only a nicked word",
+      still: true,
+      um: false,
+      message: "Restored 2.0 s",
+    },
+  ])(
+    "counts what the cut took out with $name",
+    async ({ still, um, message }) => {
+      vi.mocked(api.restoreAppliedEdit).mockResolvedValueOnce(
+        "h-keep" as never,
+      );
+      const project = editFixtureProject();
+      const [turn] = project.transcript?.utterances ?? [];
+      if (still) {
+        turn?.words?.push({ ...nicked, word_index: 5, timeline_start: 3.4 });
+      }
+      host(EDIT_SELECTIONS.cutWords, {
+        project: {
+          ...project,
+          edit_boundaries: project.edit_boundaries?.map((row) =>
+            row.id === "eb:a:b"
+              ? {
+                  ...row,
+                  cutaway_word_ids: [
+                    {
+                      ...nicked,
+                      track_id: MIRA,
+                      source_id: null,
+                      word_index: -6,
+                    },
+                    ...(um ? row.cutaway_word_ids : []),
+                  ],
+                }
+              : row,
+          ),
+        },
+      });
+      expect(await execute("edit.keep")).toEqual({ status: "ok" });
+      expect(useDawStore.getState().feedbackToast).toMatchObject({ message });
+    },
+  );
+
   it("says there is nothing to keep on words that are only muted", async () => {
     host(EDIT_SELECTIONS.mutedWords);
     expect(await execute("edit.keep")).toEqual({
