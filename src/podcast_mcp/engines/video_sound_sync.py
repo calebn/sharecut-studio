@@ -63,6 +63,8 @@ _USUAL_DRIFT = 100e-6
 _PLACE_WINDOW_SEC = 2.0
 _PLACE_CLEAR = 1.5
 _LOBE_SEC = 0.010
+# The most of the lead that is held at once to look between the two sides of a jump.
+_BETWEEN_PIECE_SEC = 300.0
 _FADE_SEC = 0.1
 
 
@@ -207,6 +209,7 @@ class _Window:
     found: bool
     lead_rms: float
     camera_rms: float
+    length_sec: float
 
     def start(self, slope: float) -> float:
         """Where the line of *slope* through this window begins."""
@@ -250,7 +253,7 @@ def _walk(
         found = z > 0.0
         if found:
             heard_at.append(offset)
-        out.append(_Window(middle, offset, found, _rms(near), _rms(heard)))
+        out.append(_Window(middle, offset, found, _rms(near), _rms(heard), window))
     return out
 
 
@@ -471,6 +474,75 @@ def _place_step(
     return (low + high) / 2.0
 
 
+def _around_step(
+    lead: Sound, camera: Sound, at_sec: float, offsets: tuple[float, float], loud: float
+) -> tuple[list[_Window], bool]:
+    """Short windows around the jump at *at_sec*: the part between *offsets* that they show,
+    or whether the camera hears something there, louder than *loud*, that nothing explains."""
+    size, pad = _PLACE_WINDOW_SEC, _FINE_RADIUS_SEC
+    low, high = offsets
+    middles = [at_sec + k * size / 4.0 for k in range(-6, 7)]
+    heard = [camera.read(middle - size / 2.0, size, _FINE_RATE) for middle in middles]
+    # How clear, at what offset and how loud in the lead each window was found at best.
+    best = [(0.0, 0.0, 0.0)] * len(middles)
+    pieces = max(1, math.ceil((high - low) / _BETWEEN_PIECE_SEC))
+    for a, b in itertools.pairwise(map(float, np.linspace(low, high, pieces + 1))):
+        near = lead.read(
+            middles[0] - size / 2.0 + a - pad,
+            middles[-1] - middles[0] + size + b - a + 2 * pad,
+            _FINE_RATE,
+        )
+        reach = round((b - a + 2 * pad) * _FINE_RATE)
+        for k, middle in enumerate(middles):
+            begin = round((middle - middles[0]) * _FINE_RATE)
+            piece = near[begin : begin + reach + heard[k].size]
+            lag, clear = _lag(piece, heard[k], reach)
+            if clear > best[k][0]:
+                best[k] = (clear, a - pad + lag / _FINE_RATE, _rms(piece))
+    between: list[_Window] = []
+    unexplained = longest = 0
+    for middle, sound, (clear, offset, lead_rms) in zip(middles, heard, best, strict=True):
+        explained = clear >= _FINE_MIN_Z and low - _STEP_SEC <= offset <= high + _STEP_SEC
+        if explained and low + _STEP_SEC < offset < high - _STEP_SEC:
+            between.append(_Window(middle, offset, True, lead_rms, _rms(sound), size))
+        unexplained = 0 if explained or _rms(sound) <= loud else unexplained + 1
+        longest = max(longest, unexplained)
+    agreeing = (
+        [b for b in between if abs(a.offset_sec - b.offset_sec) <= _FINE_AGREE_SEC] for a in between
+    )
+    part = max(agreeing, key=len, default=[])
+    if len(part) > 1:
+        return part, False
+    # Up to two windows in a row can lie across one jump and match on neither side of it.
+    return [], longest > 2
+
+
+def _steps(
+    lead: Sound, camera: Sound, line: _Line, check: Callable[[], None]
+) -> tuple[tuple[SyncStep, ...], bool]:
+    """Where the offset jumps, with the parts that are too short for the windows of the grid,
+    and whether the sound on both sides of every jump accounts for what the camera hears."""
+    parts, offsets = list(line.parts), list(line.offsets)
+    steps: list[SyncStep] = []
+    placed = True
+    while len(steps) + 1 < len(parts):
+        check()
+        k = len(steps)
+        low, high = parts[k][-1], parts[k + 1][0]
+        between = (low.at_sec - low.length_sec / 2.0, high.at_sec + high.length_sec / 2.0)
+        ends = (low.offset_sec, high.offset_sec)
+        at_sec = _place_step(lead, camera, between, ends)
+        loud = _LOUD_SHARE * min(low.camera_rms, high.camera_rms)
+        part, unexplained = _around_step(lead, camera, at_sec, ends, loud)
+        if part:
+            parts.insert(k + 1, part)
+            offsets.insert(k + 1, float(np.median([row.start(line.slope) for row in part])))
+        else:
+            placed = placed and not unexplained
+            steps.append(SyncStep(at_sec, offsets[k + 1] - offsets[k]))
+    return tuple(steps), placed
+
+
 def _loud(windows: Sequence[_Window], kept: Sequence[_Window]) -> int:
     """How many windows have sound on both sides, as those that matched do."""
     if not kept:
@@ -541,15 +613,7 @@ def sync_from_sound(
         for row in part
         if abs(row.start(line.slope) - start) <= _FINE_AGREE_SEC
     ]
-    # A window can lie across a jump and match on either side of it.
-    half = window / 2.0
-    steps = []
-    for k, (before, after) in enumerate(itertools.pairwise(line.parts)):
-        check()
-        low, high = before[-1], after[0]
-        between = (low.at_sec - half, high.at_sec + half)
-        at_sec = _place_step(lead, camera, between, (low.offset_sec, high.offset_sec))
-        steps.append(SyncStep(at_sec, line.offsets[k + 1] - line.offsets[k]))
+    steps, placed_all = _steps(lead, camera, line, check)
     offset = line.offsets[0]
     # Those that were added to find a jump don't count.
     windows = [row for row in placed if row.at_sec in set(grid)]
@@ -557,9 +621,11 @@ def sync_from_sound(
     # How many times more windows agree than would by chance.
     chance = _FINE_AGREE_SEC / _FINE_RADIUS_SEC
     confidence = min(_MAX_CONFIDENCE, len(kept) / (chance * len(windows)))
-    if matcher.gave_up or len(kept) < max(
-        min(3, len(windows)), _MIN_LOUD_SHARE * _loud(windows, kept)
+    if (
+        matcher.gave_up
+        or not placed_all
+        or len(kept) < max(min(3, len(windows)), _MIN_LOUD_SHARE * _loud(windows, kept))
     ):
         confidence = 0.0
     detail = f"{len(kept)} of {len(windows)} windows agree ({offset:+.4f} s)."
-    return result(offset, confidence, detail, line.slope * 1e6, tuple(steps))
+    return result(offset, confidence, detail, line.slope * 1e6, steps)
