@@ -13,6 +13,7 @@ class UploadFileRow(TypedDict):
     clipping_truncated: bool
     landed: bool
     land_failed: bool
+    held: bool
 
 
 class UploadStatus(TypedDict):

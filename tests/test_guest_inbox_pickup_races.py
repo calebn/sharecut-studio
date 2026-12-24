@@ -16,6 +16,7 @@ from podcast_mcp.engines.guest_inbox import (
     GuestWithdrew,
     HostFetched,
     NeedsReview,
+    Revoked,
     Saved,
 )
 from podcast_mcp.engines.guest_inbox_capability import Revocation
@@ -33,6 +34,7 @@ from podcast_mcp.services.record.inbox.outcomes import (
     SavedToProject,
 )
 from podcast_mcp.services.record.landing import RecordLandingError, RecordLandingService
+from podcast_mcp.services.record.upload import sha256_hex
 from podcast_mcp.util.wav import pcm_wav_header
 from test_record_landing import _cmd
 
@@ -464,3 +466,39 @@ def test_room_tone_sent_after_a_revoke_is_picked_up(rig: Rig) -> None:
     rig.stage(**ROOM_TONE)
 
     assert rig.pickup() == [SavedToProject()]
+
+
+def test_an_envelope_the_broker_closed_as_refused_is_not_landed(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref = rig.stage()
+
+    def revoke_at_the_broker() -> None:
+        rig.broker.apply(ref, Revoked(Revocation("consent", rig.broker.now_ns, 1)))
+
+    before_the_land(monkeypatch, revoke_at_the_broker)
+
+    assert rig.pickup() == [Deferred("not_staged")]
+    land_direct(rig)
+
+    assert rig.clips() == []
+    assert rig.segments() == []
+
+
+def test_a_direct_part_of_a_held_file_is_not_acked_as_the_file(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.stage()
+    die_before_the_land(rig, monkeypatch)
+
+    ack = rig.uploader().ingest_part(
+        session_id=rig.session_id,
+        take_index=0,
+        participant_id=rig.guest,
+        segment_index=0,
+        part_seq=0,
+        data=PCM,
+        digest=sha256_hex(PCM),
+    )
+
+    assert not ack["file_ack"]

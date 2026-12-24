@@ -139,6 +139,7 @@ def test_hints_are_pinned():
         "clipping_truncated": bool,
         "landed": bool,
         "land_failed": bool,
+        "held": bool,
     }
     assert typing.get_type_hints(UploadStatus) == {
         "session_id": str,

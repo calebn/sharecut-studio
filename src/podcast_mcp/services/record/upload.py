@@ -638,7 +638,7 @@ class RecordUploadStore(LandMarks):
                 """
                 SELECT file_sha256, byte_length, expected_parts, acked_ns,
                        join_offset_ms, clipping_regions, clipping_truncated,
-                       landed_ns, land_failed_ns
+                       landed_ns, land_failed_ns, inbox_hold
                 FROM record_upload_files
                 WHERE session_id = ? AND take_index = ? AND participant_id = ?
                   AND segment_index = ? AND acked_ns IS NOT NULL
@@ -661,6 +661,7 @@ class RecordUploadStore(LandMarks):
             "clipping_truncated": bool(row["clipping_truncated"]),
             "landed": landed is not None,
             "land_failed": row["land_failed_ns"] is not None,
+            "held": row["inbox_hold"] is not None and landed is None,
         }
 
     def tombstoned_takes(self, session_id: str) -> set[int]:
@@ -1208,7 +1209,7 @@ class RecordUploadService:
             "participant_id": pid,
             "segment_index": segment,
             "part_seq": seq,
-            "file_ack": bool(newly_acked or existing),
+            "file_ack": bool(newly_acked or (existing and not existing["held"])),
             "landed": bool(existing and existing.get("landed")),
             "land_failed": bool(existing and existing.get("land_failed")),
             "newly_acked": newly_acked,
@@ -1340,7 +1341,13 @@ class RecordUploadService:
         revoked_ns = self._store.room_tone_revoked_ns(key[0], key[2])
         if revoked_ns is None or completed_ns > revoked_ns:
             return False
-        return self._store.direct_file_sha256((*key[:3], ROOM_TONE_SEGMENT_INDEX)) != file_sha256
+        row = self._store.file_row(
+            session_id=key[0],
+            take_index=key[1],
+            participant_id=key[2],
+            segment_index=ROOM_TONE_SEGMENT_INDEX,
+        )
+        return row is None or row["held"] or row["file_sha256"] != file_sha256
 
     def claim_hold(self, key: tuple[str, int, str, int], file_sha256: str, envelope: str) -> None:
         self._store.claim_hold(key, file_sha256, envelope)
