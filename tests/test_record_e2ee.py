@@ -303,10 +303,12 @@ def test_a_guest_cannot_seal_a_key(minimal_project, sample_wav, tmp_workspace, m
 def test_a_room_minted_outside_studio_on_a_media_server_says_its_links_carry_no_keys(
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ):
+    from podcast_mcp.services.collaboration import record_share
     from podcast_mcp.services.record import live_media
 
     monkeypatch.delenv("PODCAST_LIVE_MEDIA_PROVIDER", raising=False)
     live_media.reset_live_media_for_tests()
+    monkeypatch.setattr(record_share, "MESH_E2EE_ON", False)
     _ws, room, _client = _room(minimal_project, sample_wav)
     assert "live_keys_note" not in room
     monkeypatch.setenv("PODCAST_LIVE_MEDIA_PROVIDER", "cloudflare")
@@ -316,6 +318,22 @@ def test_a_room_minted_outside_studio_on_a_media_server_says_its_links_carry_no_
     _ws, room, _client = _room(minimal_project, sample_wav)
     assert "Invite sheet" in room["live_keys_note"]
     assert "won't hear the room" in room["live_keys_note"]
+
+
+def test_a_browser_to_browser_room_says_so_too_once_it_is_encrypted(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    from podcast_mcp.services.collaboration import record_share
+    from podcast_mcp.services.record import live_media
+
+    monkeypatch.delenv("PODCAST_LIVE_MEDIA_PROVIDER", raising=False)
+    live_media.reset_live_media_for_tests()
+    monkeypatch.setattr(record_share, "MESH_E2EE_ON", True)
+    assert record_share.live_keys_note() == record_share.LIVE_KEYS_NOTE
+    _ws, room, _client = _room(minimal_project, sample_wav)
+    assert "Invite sheet" in room["live_keys_note"]
+    # It no longer says the media server: it holds for every room.
+    assert "media server" not in room["live_keys_note"]
 
 
 def test_the_cli_says_a_room_on_a_media_server_needs_studio_links(capsys, monkeypatch):
