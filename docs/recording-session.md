@@ -967,8 +967,9 @@ and the bucket already holds most of the take if the device loses its copy.
   holds it until `sealed` is written, also after the panel unmounts, or until it
   stops without sealing that segment. A lock that no record takes over is held
   until the writer closes. Writing a record runs beside capture, so a failed
-  write loses only the record. Host rooms write no records but take the lock. A
-  custom writer and the memory fallback do neither. Resume
+  write loses only the record. A guest room whose build cannot upload writes no
+  records but still takes the lock. A custom writer and the memory fallback do
+  neither. Resume
   (`keeper/videoSegmentResume.ts`) reads the records only when an `uploader` is
   passed.
 
