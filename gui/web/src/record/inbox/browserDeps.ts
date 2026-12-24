@@ -24,6 +24,8 @@ export type OpenInboxArgs = {
   sink: () => Promise<ByteSink>;
   sessionId: string;
   participantId: string;
+  /** The name this page's hold is already published under. */
+  tab: string;
   hostReachable: Signal;
   filesChanged: Subscribable;
   /** What follows the page's `#ib=`. It is a secret: never log it. */
@@ -56,6 +58,7 @@ export async function openBrowserInbox(
     ),
     sessionId: args.sessionId,
     participantId: args.participantId,
+    tab: args.tab,
     online,
     visible,
     capturing: { get: () => false, subscribe: () => () => {} },

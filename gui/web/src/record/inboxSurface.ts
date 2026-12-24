@@ -59,15 +59,20 @@ export function rowsFor(
   items: readonly InboxItem[],
 ): readonly InboxItem[] {
   if (phase === "saved") return items.filter((row) => row.kind !== "keeper");
+  /* Here the inbox is held: a row still "Uploading" is from before it was. */
+  const still =
+    phase === "sending" || phase === "verifying" || phase === "paused"
+      ? items.filter((row) => row.receipt.phase !== "uploading")
+      : items;
   if (phase === "sending" || phase === "verifying") {
-    return items.filter(
+    return still.filter(
       (row) =>
         row.kind !== "keeper" ||
         row.receipt.phase !== "waiting_for_host" ||
         !row.receipt.offersLocalSave,
     );
   }
-  return items;
+  return still;
 }
 
 export function rowLabel(row: InboxItem, rows: readonly InboxItem[]): string {
@@ -182,6 +187,16 @@ function offline(
   );
 }
 
+/** The saved page while it cannot say the tab may close. */
+export function unconfirmedSaved(savedLead: string): Surface {
+  return {
+    heading: "Saved to project",
+    statusLine: null,
+    body: `${savedLead} ${UNCONFIRMED} Keep this browser's data.`,
+    showPause: false,
+  };
+}
+
 type SurfaceInput = {
   phase: RecoveryPhase;
   hold: boolean;
@@ -240,18 +255,7 @@ export function surfaceOf({
     ) {
       return null;
     }
-    const toneOnly = localSegments.every(
-      (file) => file.takeIndex === ROOM_TONE_TAKE_INDEX,
-    );
-    const doubt = toneOnly
-      ? "This page can't confirm that the room tone on this device was sent."
-      : UNCONFIRMED;
-    return {
-      heading: "Saved to project",
-      statusLine: null,
-      body: `${savedLead} ${doubt} Keep this browser's data.`,
-      showPause: false,
-    };
+    return unconfirmedSaved(savedLead);
   }
   return null;
 }

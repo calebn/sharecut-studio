@@ -35,6 +35,8 @@ export type InboxDeps = {
   channel: (() => InboxChannel) | null;
   sessionId: string;
   participantId: string;
+  /** This page's name among the tabs; one is made up when absent. */
+  tab?: string;
   online: Signal;
   /** These three are this tab's own; the client adds what other tabs hold. */
   visible: Signal;

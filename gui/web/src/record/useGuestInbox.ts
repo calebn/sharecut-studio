@@ -19,6 +19,8 @@ export type OpenInbox = (args: OpenInboxArgs) => Promise<GuestInbox | null>;
 
 export type GuestInboxView =
   | { kind: "off" }
+  /** This page has a link for the inbox, and no client to answer for it yet. */
+  | { kind: "pending" }
   | {
       kind: "on";
       snapshot: InboxSnapshot;
@@ -40,6 +42,19 @@ function subscribeVisibility(changed: () => void): () => void {
   document.addEventListener("visibilitychange", changed);
   return () => document.removeEventListener("visibilitychange", changed);
 }
+
+function subscribeHash(changed: () => void): () => void {
+  window.addEventListener("hashchange", changed);
+  return () => window.removeEventListener("hashchange", changed);
+}
+
+const hasLink = (): boolean => window.location.hash.startsWith(PREFIX);
+
+/** Tells this page's locks from another tab's. */
+const newTabName = (): string =>
+  Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
 
 const pageVisible = (): boolean => document.visibilityState === "visible";
 
@@ -93,6 +108,8 @@ export function useGuestInbox({
   const next = nextHold(hold, phase, visible);
   if (next !== hold) setHold(next);
 
+  const linked = useSyncExternalStore(subscribeHash, hasLink);
+  const [tab] = useState(newTabName);
   const [reachable] = useState(() => createFlag(true));
   const [files] = useState(() => createFlag(false));
   useEffect(() => reachable.set(next), [reachable, next]);
@@ -131,7 +148,12 @@ export function useGuestInbox({
     void import("./inbox/pageHold")
       .then(({ publishPageHold }) => {
         if (cancelled) return;
-        release = publishPageHold(sessionId, participantId, reachable.signal);
+        release = publishPageHold(
+          sessionId,
+          participantId,
+          reachable.signal,
+          tab,
+        );
       })
       .catch(() => {
         holdFailed.current = true;
@@ -140,7 +162,7 @@ export function useGuestInbox({
       cancelled = true;
       release?.();
     };
-  }, [enabled, sessionId, participantId, reachable, holdTry]);
+  }, [enabled, sessionId, participantId, reachable, tab, holdTry]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -174,6 +196,7 @@ export function useGuestInbox({
           sink: openSink,
           sessionId,
           participantId,
+          tab,
           hostReachable: reachable.signal,
           filesChanged: files.signal,
           fragment: fragment.slice(PREFIX.length),
@@ -206,7 +229,7 @@ export function useGuestInbox({
       running?.stop();
       setClient(null);
     };
-  }, [enabled, sessionId, participantId, reachable, files]);
+  }, [enabled, sessionId, participantId, reachable, files, tab]);
 
   useEffect(() => {
     if (!hostAnswers) return;
@@ -229,7 +252,9 @@ export function useGuestInbox({
     await client?.tryNow();
   }, [client]);
 
-  if (!client || !snapshot) return { kind: "off" };
+  if (!client || !snapshot) {
+    return { kind: enabled && linked ? "pending" : "off" };
+  }
   const disclosure = client.disclosure(HOST_NAME);
   return {
     kind: "on",

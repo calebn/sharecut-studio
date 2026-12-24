@@ -15,7 +15,13 @@ export type PageFacts = Record<PageFact, boolean>;
 
 type PresenceDeps = Pick<
   InboxDeps,
-  "locks" | "channel" | "sessionId" | "participantId" | "random" | PageFact
+  | "locks"
+  | "channel"
+  | "sessionId"
+  | "participantId"
+  | "random"
+  | "tab"
+  | PageFact
 >;
 
 /** The channel the tabs of one guest tell each other on. */
@@ -29,7 +35,9 @@ export function inboxChannelName(
 export function createPresence(deps: PresenceDeps, changed: () => void) {
   const { locks } = deps;
   const prefix = `sharecut-guest-inbox-page:${deps.sessionId}:${deps.participantId}:`;
-  const tab = toHex(deps.random(8));
+  /* A page may hold through two of these: it must not see itself as two. */
+  const tab = deps.tab ?? toHex(deps.random(8));
+  const instance = toHex(deps.random(4));
   const mine = new Map<PageFact, AbortController>();
   const others = new Set<PageFact>();
   /** Other tabs' locks this one is queued behind, and those since let go. */
@@ -46,13 +54,17 @@ export function createPresence(deps: PresenceDeps, changed: () => void) {
     /* A new name each time, so one let go is never taken again. */
     holds += 1;
     locks
-      .request(`${prefix}${fact}:${tab}:${holds}`, { signal }, async () => {
-        if (signal.aborted) return;
-        announce(deps.channel);
-        await new Promise((resolve) =>
-          signal.addEventListener("abort", resolve, { once: true }),
-        );
-      })
+      .request(
+        `${prefix}${fact}:${tab}:${instance}:${holds}`,
+        { signal },
+        async () => {
+          if (signal.aborted) return;
+          announce(deps.channel);
+          await new Promise((resolve) =>
+            signal.addEventListener("abort", resolve, { once: true }),
+          );
+        },
+      )
       .then(() => announce(deps.channel))
       .catch(() => undefined);
   };

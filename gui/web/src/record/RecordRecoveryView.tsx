@@ -15,6 +15,7 @@ import {
   rowLabel,
   rowsFor,
   surfaceOf,
+  unconfirmedSaved,
 } from "./inboxSurface";
 import type { RecordRecoveryBootstrap } from "./recordBootstrap";
 import { shortfallSentence, type TakeShortfall } from "./recoveryShortfall";
@@ -254,6 +255,12 @@ export function RecordRecoveryView({
   const titleRef = useRef<HTMLHeadingElement>(null);
   const short =
     phase === "saved" && shortfalls.length > 0 ? shortCopy(shortfalls) : null;
+  const savedLead =
+    short?.lead ??
+    "Your full-quality recording is saved to the host's project.";
+  /* Until the client can answer for a file, the page claims nothing of it. */
+  const unanswered =
+    inbox.kind === "pending" && phase === "saved" && localSegments.length > 0;
   const surface =
     inbox.kind === "on"
       ? surfaceOf({
@@ -261,11 +268,11 @@ export function RecordRecoveryView({
           hold: inbox.hold,
           snapshot: inbox.snapshot,
           localSegments,
-          savedLead:
-            short?.lead ??
-            "Your full-quality recording is saved to the host's project.",
+          savedLead,
         })
-      : null;
+      : unanswered
+        ? unconfirmedSaved(savedLead)
+        : null;
   const away = inbox.kind === "on" && hostAway(phase, inbox.hold);
   const rows = inbox.kind === "on" ? rowsFor(phase, inbox.snapshot.items) : [];
   const prompt =

@@ -308,9 +308,86 @@ describe("RecordRecoveryView with the guest inbox", () => {
     await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(status()).toBe(SHORT_SAVED));
     /* This page sends no room tone, so it cannot say the tab may close. */
-    await waitFor(() => expect(body()).toMatch(/room tone on this device/));
+    await waitFor(() =>
+      expect(body()).toMatch(/can't confirm that everything/),
+    );
     expect(body()).not.toMatch(CLOSE);
   });
+
+  it("never counts its own page hold as another tab, over drops and returns", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    const locks = new FakeLocks();
+    stubLocks(locks);
+    let online = true;
+    let drop = () => {};
+    const transport: RecordUploadTransport = {
+      status: () =>
+        online ? Promise.resolve({ segments: [] }) : hostAway.status(),
+      put: () =>
+        new Promise((_, reject) => {
+          drop = () => reject(new TypeError("offline"));
+        }),
+    };
+    const earlier = r.client(tabs(r, locks));
+    await openAndAccept(earlier);
+    earlier.stop();
+    let blamed = false;
+    const seen = new MutationObserver(() => {
+      blamed ||= /Another tab/.test(document.body.textContent ?? "");
+    });
+    seen.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+    mount(r, tabs(r, locks), { transport });
+    for (let turn = 0; turn < 3; turn += 1) {
+      await waitFor(() => expect(status()).toMatch(/^Sending/));
+      await waitFor(async () =>
+        expect((await locks.held()).join()).toContain(":hostReachable:"),
+      );
+      await run(r, HOUR);
+      online = false;
+      drop();
+      await waitFor(() => expect(screen.getByText("Take 1")).toBeVisible());
+      await run(r, HOUR);
+      online = true;
+      await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    }
+    seen.disconnect();
+    expect(blamed).toBe(false);
+  });
+
+  it.each([
+    ["is still loading", () => new Promise<never>(() => {})],
+    ["cannot load", () => Promise.reject(new Error("no chunk"))],
+    ["is not supported", () => Promise.resolve(null)],
+  ])(
+    "never says the tab can close over room tone while the client %s",
+    async (_, open) => {
+      const r = rig();
+      await seedKeeper(r.sink);
+      await seedRoomTone(r.sink);
+      let claimed = false;
+      const seen = new MutationObserver(() => {
+        claimed ||= CLOSE.test(document.body.textContent ?? "");
+      });
+      seen.observe(document.body, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+      const transport = switchable();
+      transport.online = true;
+      mount(r, {}, { openInbox: open, transport });
+      await waitFor(() => expect(status()).toBe(SHORT_SAVED));
+      await run(r, HOUR);
+      seen.disconnect();
+      expect(claimed).toBe(false);
+      expect(body()).toMatch(/can't confirm that everything/);
+    },
+  );
 
   it("leaves the file to the direct route when the host returns mid-send", async () => {
     const r = rig();
