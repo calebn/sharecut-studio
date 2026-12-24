@@ -121,6 +121,7 @@ def _ami(folder: Path) -> ProjectWorkspace:
     return ProjectWorkspace.open(folder / "ep" / AMI_BLEED_PROJECT.name)
 
 
+@pytest.mark.timeout(300)
 @pytest.mark.parametrize("build", [_v2, _late_track, _three_tracks, _ami])
 def test_the_second_run_reuses_the_first_and_writes_the_same_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, build: Callable[[Path], ProjectWorkspace]
