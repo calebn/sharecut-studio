@@ -1,5 +1,13 @@
-import { type KeyboardEvent, type MouseEvent, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useResizeObserver } from "../ui/useResizeObserver";
+import { EMPTY_ARR } from "../utils/empty";
 import { clamp } from "../utils/math";
 import { formatTimeShort, playheadNudgeStepSec } from "../utils/time";
 import { bucketPeaks } from "./peakBuckets";
@@ -34,6 +42,63 @@ export type OverviewStripProps = {
 
 const PAGE_STEP_SEC = 10;
 
+function peakBars(peaks: readonly number[]): ReactNode {
+  if (peaks.length === 0)
+    return (
+      <rect
+        className="sys-overview-peak"
+        x={0}
+        y={0.48}
+        width={1}
+        height={0.04}
+      />
+    );
+  return peaks.map((peak, index) => (
+    <rect
+      // biome-ignore lint/suspicious/noArrayIndexKey: fixed order
+      key={index}
+      className="sys-overview-peak"
+      x={index + 0.15}
+      y={(1 - peak) / 2}
+      width={0.7}
+      height={Math.max(peak, 0.04)}
+    />
+  ));
+}
+
+/** Comments as dots over the strip, every other tick as a line in the drawing. */
+function tickMarks(
+  ticks: readonly OverviewTick[],
+  count: number,
+): { lines: ReactNode[]; dots: ReactNode[] } {
+  const lines: ReactNode[] = [];
+  const dots: ReactNode[] = [];
+  for (const tick of ticks) {
+    const key = `${tick.kind}-${tick.at}-${tick.current ? "now" : ""}`;
+    if (tick.kind === "comment")
+      dots.push(
+        <span
+          key={key}
+          className={`sys-overview-dot${tick.current ? " is-current" : ""}`}
+          style={{ insetInlineStart: `${tick.at * 100}%` }}
+        />,
+      );
+    else
+      lines.push(
+        <line
+          key={key}
+          className={`sys-overview-tick sys-overview-tick--${tick.kind}${tick.current ? " is-current" : ""}`}
+          x1={tick.at * count}
+          x2={tick.at * count}
+          y1={0}
+          y2={1}
+          vectorEffect="non-scaling-stroke"
+        />,
+      );
+  }
+  return { lines, dots };
+}
+
 /**
  * A whole-episode miniature. With `onSeek` it is a slider: a click or a drag
  * seeks, Escape puts a drag back, the arrows step by seconds.
@@ -41,11 +106,11 @@ const PAGE_STEP_SEC = 10;
  */
 export function OverviewStrip({
   height,
-  peaks = [],
+  peaks = EMPTY_ARR,
   playhead,
   viewport,
   selection,
-  ticks = [],
+  ticks = EMPTY_ARR,
   label,
   onSeek,
   onScrub,
@@ -75,10 +140,18 @@ export function OverviewStrip({
     const box = entries[entries.length - 1]?.contentRect;
     if (box) setWidthPx(Math.round(box.width));
   });
-  const drawn = widthPx > 0 ? bucketPeaks(peaks, widthPx) : peaks;
+  const drawn = useMemo(
+    () => (widthPx > 0 ? bucketPeaks(peaks, widthPx) : peaks),
+    [peaks, widthPx],
+  );
   const count = Math.max(drawn.length, 1);
-  const lines = ticks.filter((tick) => tick.kind !== "comment");
-  const dots = ticks.filter((tick) => tick.kind === "comment");
+  // Kept while only the playhead moves: a long episode has a bar for every
+  // pixel and a tick for each of a thousand suggestions.
+  const bars = useMemo(() => peakBars(drawn), [drawn]);
+  const { lines, dots } = useMemo(
+    () => tickMarks(ticks, count),
+    [ticks, count],
+  );
   const click = (event: MouseEvent<HTMLElement>) => {
     if (grab.consumeClick(event)) return;
     onSeek?.(pointerRatio(root.current, event.clientX));
@@ -142,46 +215,10 @@ export function OverviewStrip({
               height={1}
             />
           ) : null}
-          {drawn.length === 0 ? (
-            <rect
-              className="sys-overview-peak"
-              x={0}
-              y={0.48}
-              width={1}
-              height={0.04}
-            />
-          ) : (
-            drawn.map((peak, index) => (
-              <rect
-                // biome-ignore lint/suspicious/noArrayIndexKey: fixed order
-                key={index}
-                className="sys-overview-peak"
-                x={index + 0.15}
-                y={(1 - peak) / 2}
-                width={0.7}
-                height={Math.max(peak, 0.04)}
-              />
-            ))
-          )}
-          {lines.map((tick) => (
-            <line
-              key={`${tick.kind}-${tick.at}-${tick.current ? "now" : ""}`}
-              className={`sys-overview-tick sys-overview-tick--${tick.kind}${tick.current ? " is-current" : ""}`}
-              x1={tick.at * count}
-              x2={tick.at * count}
-              y1={0}
-              y2={1}
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
+          {bars}
+          {lines}
         </svg>
-        {dots.map((tick) => (
-          <span
-            key={`${tick.kind}-${tick.at}-${tick.current ? "now" : ""}`}
-            className={`sys-overview-dot${tick.current ? " is-current" : ""}`}
-            style={{ insetInlineStart: `${tick.at * 100}%` }}
-          />
-        ))}
+        {dots}
         {viewport ? (
           <span
             className="sys-overview-viewport"
