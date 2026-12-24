@@ -954,7 +954,81 @@ export function keysWithDoubtfulRemap(
       .map(normalizeRemapKey)
       .filter((k) => k && k !== key && !remapMayNotFire(commandId, k));
   const current = working(effectiveKeys(target));
-  return [...(current.length ? current : working(target.keys)), key];
+  const fallback = () =>
+    working(target.keys).filter((k) => !defaultKeyHolder(commandId, k));
+  return [...(current.length ? current : fallback()), key];
+}
+
+/** Whether `cmd`'s live chord fires on `key` under the Shift rule `shift`. */
+function holdsChord(
+  cmd: KeymapCommand,
+  key: string,
+  shift: boolean | undefined,
+): boolean {
+  const wanted = key.toUpperCase();
+  const keys = effectiveKeys(cmd);
+  if (cmd.shiftedGlyph && !getKeymapOverride(cmd.id)) {
+    keys.push(cmd.shiftedGlyph);
+  }
+  return keys.some(
+    (k) =>
+      k.toUpperCase() === wanted &&
+      shiftCompatible(
+        shift,
+        cmd.shiftKeys?.includes(k) ? true : shiftRequired(cmd),
+      ),
+  );
+}
+
+function shiftCompatible(
+  a: boolean | undefined,
+  b: boolean | undefined,
+): boolean {
+  return a === undefined || b === undefined || a === b;
+}
+
+/**
+ * A remapped command that holds one of this command's default chords, so that
+ * going back to `key` would put both on it. Chords the two already share by
+ * default (C, M, Escape) do not count.
+ */
+export function defaultKeyHolder(
+  commandId: string,
+  key: string,
+): KeymapCommand | undefined {
+  const target = keymapCommandById(commandId);
+  if (!target) {
+    return undefined;
+  }
+  const shift = target.shiftKeys?.includes(key) ? true : target.requireShift;
+  return KEYMAP_COMMANDS.find(
+    (cmd) =>
+      cmd.id !== commandId &&
+      modifierOf(cmd) === modifierOf(target) &&
+      getKeymapOverride(cmd.id) !== undefined &&
+      !(
+        cmd.keys.some((k) => k.toUpperCase() === key.toUpperCase()) &&
+        shiftCompatible(shift, cmd.requireShift)
+      ) &&
+      holdsChord(cmd, key, shift),
+  );
+}
+
+/** The first default key of a remapped command that another command holds now. */
+export function restoreConflict(
+  commandId: string,
+): { key: string; holder: KeymapCommand } | undefined {
+  const target = keymapCommandById(commandId);
+  if (!target || !getKeymapOverride(commandId)) {
+    return undefined;
+  }
+  for (const key of [...target.keys, target.shiftedGlyph]) {
+    const holder = key ? defaultKeyHolder(commandId, key) : undefined;
+    if (key && holder) {
+      return { key, holder };
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -971,24 +1045,13 @@ export function remapConflict(
   if (!target || !key) {
     return undefined;
   }
-  const wanted = key.toUpperCase();
   const shift = remapShift(target, key);
-  return KEYMAP_COMMANDS.find((cmd) => {
-    if (cmd.id === commandId || modifierOf(cmd) !== modifierOf(target)) {
-      return false;
-    }
-    const keys = effectiveKeys(cmd);
-    if (cmd.shiftedGlyph && !getKeymapOverride(cmd.id)) {
-      keys.push(cmd.shiftedGlyph);
-    }
-    return keys.some((k) => {
-      const theirs = cmd.shiftKeys?.includes(k) ? true : shiftRequired(cmd);
-      return (
-        k.toUpperCase() === wanted &&
-        (shift === undefined || theirs === undefined || shift === theirs)
-      );
-    });
-  });
+  return KEYMAP_COMMANDS.find(
+    (cmd) =>
+      cmd.id !== commandId &&
+      modifierOf(cmd) === modifierOf(target) &&
+      holdsChord(cmd, key, shift),
+  );
 }
 
 type MatchableKeyEvent = Pick<

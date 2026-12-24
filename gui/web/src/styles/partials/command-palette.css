@@ -791,7 +791,15 @@ html[data-shell="phone"]
   outline-offset: var(--focus-ring-offset);
 }
 
+/* A bare text link, given the height of a control. */
+.help-support-link > a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--control-height);
+}
+
 @media (pointer: coarse) {
+  .help-support-link > a,
   .help-action-link,
   .help-report-actions .ui-control,
   .help-offline-offer .ui-control {

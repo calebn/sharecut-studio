@@ -18,6 +18,7 @@ import {
   titleWithShortcut,
 } from "./registry";
 import { _resetKeymapOverridesForTests, setKeymapOverride } from "./remaps";
+import { formatChordsInText } from "./shortcutDisplay";
 
 function keyEvent(
   partial: Partial<
@@ -1233,5 +1234,16 @@ describe("Program keys", () => {
     expect(keymapByCategory().video.map((c) => c.id)).toContain("video.wide");
     expect(remapConflict("edit.inspect", "1")?.id).toBe("video.switchAngle");
     expect(keymapCommandById("video.switchAngle")?.remappable).toBe(false);
+  });
+});
+
+describe("chords written in prose", () => {
+  it.each([
+    [true, "⇧S solos; ⌘K splits; ⌘1–5"],
+    [false, "Shift+S solos; Ctrl+K splits; Ctrl+1–5"],
+  ])("takes the platform form (apple: %s)", (apple, shown) => {
+    expect(
+      formatChordsInText("Shift+S solos; Mod+K splits; Mod+1–5", apple),
+    ).toBe(shown);
   });
 });

@@ -30,6 +30,17 @@ export function formatDisplayShortcutParts(
   return apple ? mapped.join("") : mapped.join("+");
 }
 
+/** Catalog chords written in prose (`Mod+K`) in the platform's form (⌘K, Ctrl+K). */
+export function formatChordsInText(text: string, apple: boolean): string {
+  return text.replace(/\b(?:(?:Mod|Shift|Alt)\+)+(?=\S)/g, (chord) => {
+    const modifiers = formatDisplayShortcutParts(
+      chord.split("+").filter(Boolean),
+      apple,
+    );
+    return apple ? modifiers : `${modifiers}+`;
+  });
+}
+
 export function formatAriaShortcutParts(
   parts: readonly string[],
   apple: boolean,
