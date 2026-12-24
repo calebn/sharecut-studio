@@ -4,18 +4,22 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools.review import create_review_share_tool
 from podcast_mcp.models import load_project, save_project
+from podcast_mcp.project.io import copy_relocated_workspace
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
+from podcast_mcp.services.collaboration.review_versions import NoMixError
 from podcast_mcp.services.collaboration.share import (
     ShareService,
     open_share_workspace,
     share_project_view,
 )
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 def _seed_premix(minimal_project, sample_wav):
@@ -187,3 +191,59 @@ def test_host_share_freeze_pins_the_link_to_the_current_version(
     assert frozen_view["link_follows_latest"] is False
     assert frozen_view["newer_version"] == {"id": second["id"], "label": "Intro fix"}
     assert share_project_view(following["token"])["review_version"]["id"] == second["id"]
+
+
+def _copy_without_artifacts(ws, dest):
+    """A duplicated or downloaded project: the versions travel, artifacts/ does not."""
+    copied = copy_relocated_workspace(ws.path, dest)
+    return ProjectWorkspace.open(copied)
+
+
+def _guest_audio_status(token):
+    return TestClient(create_app()).get(f"/api/review/{token}/audio").status_code
+
+
+def test_new_link_on_a_copy_without_review_audio_publishes_a_new_share_mix(
+    minimal_project, sample_wav, tmp_workspace, tmp_path
+):
+    ws = _seed_premix(minimal_project, sample_wav)
+    first = ReviewService(ws).publish(label="Rough cut")
+    copy = _copy_without_artifacts(ws, tmp_path / "copy")
+    with pytest.raises(NoMixError):
+        ShareService(copy).create_for_host()
+
+    copy.project.artifacts_dir().mkdir(parents=True, exist_ok=True)
+    (copy.project.artifacts_dir() / "premix.wav").write_bytes(sample_wav.read_bytes())
+    link = ShareService(copy).create_for_host()
+
+    assert _guest_audio_status(link["token"]) == 200
+    copy.reload()
+    assert [v.label for v in copy.project.review.versions] == ["Rough cut", "Share mix"]
+    assert link["review_version_id"] != first["id"]
+
+
+def test_new_link_skips_an_active_version_without_audio(minimal_project, sample_wav, tmp_workspace):
+    ws = _seed_premix(minimal_project, sample_wav)
+    first = ReviewService(ws).publish(label="Rough cut")
+    second = _publish_second(ws, "Intro fix")
+    ReviewService(ws).set_active(first["id"])
+    ws.reload()
+    (ws.project.workspace_path() / first["audio_relpath"]).unlink()
+
+    link = ShareService(ws).create_for_host()
+
+    assert link["review_version_id"] == second["id"]
+    assert _guest_audio_status(link["token"]) == 200
+
+
+def test_new_link_still_refuses_a_version_outside_review_artifacts(
+    minimal_project, sample_wav, tmp_workspace
+):
+    ws = _seed_premix(minimal_project, sample_wav)
+    ReviewService(ws).publish(label="Rough cut")
+    ws.reload()
+    ws.project.review.versions[0].audio_relpath = "artifacts/premix.wav"
+    save_project(ws.project, ws.path)
+
+    with pytest.raises(CodedValueError, match="must stay under"):
+        ShareService(ws).create_for_host()

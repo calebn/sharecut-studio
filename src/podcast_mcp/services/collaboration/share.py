@@ -61,7 +61,7 @@ from podcast_mcp.services.collaboration.review_shares import (
     touch_share_last_used_for_workspace,
     validate_expires_at,
 )
-from podcast_mcp.services.collaboration.review_versions import get_version
+from podcast_mcp.services.collaboration.review_versions import get_version, has_version_audio
 from podcast_mcp.services.collaboration.share_capabilities import (
     CAP_MCP,
     CAP_PLAY,
@@ -278,15 +278,12 @@ class RecordStaleLinksError(CodedError):
         )
 
 
-def _latest_review_version_id(versions: Sequence[dict[str, Any]]) -> str | None:
-    dated = [v for v in versions if v.get("id")]
-    if not dated:
-        return None
-
-    def sort_key(v: dict[str, Any]) -> str:
-        return str(v.get("created_at") or v.get("published_at") or "")
-
-    return str(max(dated, key=sort_key)["id"])
+def _start_version_on_disk(project: EpisodeProject) -> str | None:
+    """The active version if its mix is on disk, else the newest version whose mix is."""
+    active = project.review.active_version_id
+    newest_first = sorted(project.review.versions, key=lambda v: v.created_at, reverse=True)
+    ordered = sorted(newest_first, key=lambda v: v.id != active)
+    return next((v.id for v in ordered if has_version_audio(project, v.id)), None)
 
 
 def present_share(
@@ -531,20 +528,24 @@ class ShareService:
     def resolve_start_version(self, review_version_id: str | None = None) -> str:
         """Name the version a new link starts on: the one given, else the active one.
 
-        Falls back to the newest version, then publishes a "Share mix" when the
-        project has none.
+        Only a version whose mix is on disk qualifies: the active one, else the
+        newest, else a newly published "Share mix". The choice is made active when a
+        follow-latest link would otherwise serve a different version.
         """
         from podcast_mcp.services.collaboration.review import ReviewService
 
         if review_version_id:
             return str(review_version_id)
         self.ws.reload()
-        version_id = self.ws.project.review.active_version_id
+        version_id = _start_version_on_disk(self.ws.project)
         if not version_id:
-            version_id = _latest_review_version_id(ReviewService(self.ws).list_versions())
-        if not version_id:
-            version_id = str(ReviewService(self.ws).publish(label="Share mix")["id"])
-        return str(version_id)
+            return str(ReviewService(self.ws).publish(label="Share mix")["id"])
+        followed = effective_review_version_id(
+            self.ws.project, {"follow_latest": True, "review_version_id": version_id}
+        )
+        if followed != version_id:
+            ReviewService(self.ws).set_active(version_id)
+        return version_id
 
     def _is_active_usable_room(self, session_id: str) -> bool:
         from podcast_mcp.services.record import (
