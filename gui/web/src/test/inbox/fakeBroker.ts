@@ -4,9 +4,11 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { pcmWavHeader } from "../../audio/wavHeader";
 import {
   type Auth,
+  decodeKeys,
   decodePresigned,
   decodeReply,
   type InboxBroker,
+  type KeysReply,
   type PresignedPut,
   type PutResult,
   type Reply,
@@ -27,7 +29,11 @@ import {
   parseHeader,
   partCount,
   ROOM_TONE_TAKE_INDEX,
+  SUITE_1,
+  SUITE_2,
+  suiteOfPublicKey,
   toHex,
+  wrapLen,
 } from "../../record/inbox/wire";
 import {
   apply,
@@ -84,6 +90,8 @@ export class FakeBroker implements InboxBroker {
   presignRefusal: string | null = null;
   /** Makes every put answer this without storing. */
   putAnswer: PutResult | null = null;
+  /** Hands out these bytes as a suite 2 link's keys, as a lying broker would. */
+  keysOverride: Uint8Array | null = null;
   readonly log: { method: string; values: unknown[] }[] = [];
   readonly bucket = new Map<string, Uint8Array>();
   private readonly digests = new WeakMap<Uint8Array, string>();
@@ -99,6 +107,7 @@ export class FakeBroker implements InboxBroker {
 
   register(link: LinkKeys, takes = 10): void {
     const id = toHex(link.capabilityId);
+    const suite = suiteOfPublicKey(link.inboxPk);
     const takeRefs = [...Array(takes).keys(), ROOM_TONE_TAKE_INDEX].map(
       (take) => toHex(takeRefFor(link.linkSecret, link.sessionId, take)),
     );
@@ -114,6 +123,14 @@ export class FakeBroker implements InboxBroker {
         max_bytes: 10 ** 10,
         inbox_key_id: toHex(keyId(link.inboxPk)),
         recovery_key_id: toHex(keyId(link.recoveryPk)),
+        ...(suite === SUITE_2
+          ? {
+              suite_id: SUITE_2,
+              public_keys_hex: toHex(
+                concatBytes(link.inboxPk, link.recoveryPk),
+              ),
+            }
+          : {}),
       },
     });
   }
@@ -346,6 +363,20 @@ export class FakeBroker implements InboxBroker {
     );
   }
 
+  async keys(auth: Auth): Promise<KeysReply> {
+    this.record("keys", [auth.capabilityId, auth.capToken]);
+    if (this.offline) return { kind: "unreachable", retryAfterMs: null };
+    const { cap } = this.authorize(auth);
+    if (this.keysOverride) {
+      return decodeKeys({ kind: "ok", publicKeys: toHex(this.keysOverride) });
+    }
+    return decodeKeys(
+      cap.public_keys_hex
+        ? { kind: "ok", publicKeys: cap.public_keys_hex }
+        : { kind: "refused", refused: { reason: "unknown_suite" } },
+    );
+  }
+
   private record(method: string, values: unknown[]): void {
     this.log.push({ method, values });
   }
@@ -431,10 +462,11 @@ export class FakeBroker implements InboxBroker {
   ): Reply<T> {
     const stored = this.envelopes.get(attempt);
     const view = stored ? stateView(stored.envelope) : null;
+    const blank = new Uint8Array(wrapLen(header.suiteId ?? SUITE_1));
     const fresh = encodeHeader({
       ...header,
-      wrapInbox: new Uint8Array(80),
-      wrapRecovery: new Uint8Array(80),
+      wrapInbox: blank,
+      wrapRecovery: blank,
     });
     const next = decideIntent(
       this.entitlement,

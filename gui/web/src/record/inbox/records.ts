@@ -11,6 +11,10 @@ export type LinkRecord = {
   key: string;
   capabilityId: string;
   linkSecret: Uint8Array;
+  /**
+   * X25519 (32 bytes) for a version 1 link, X-Wing (1216 bytes) for a version 2
+   * one, checked against its pins. The keys' length is the suite it seals in.
+   */
   inboxPk: Uint8Array;
   recoveryPk: Uint8Array;
   sessionId: string;
