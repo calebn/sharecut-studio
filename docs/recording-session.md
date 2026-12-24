@@ -3040,6 +3040,7 @@ ordering.
 |------|-----|
 | Roster, consent, take clock, `pauses[]`, `host_offline_since_wall_ms`, `host_last_beat_wall_ms`, live `pause_reason` | `RecordSessionService` + pure `apply_record_command` reducer; hub key `record:{workspace}`. `pause_reason: "host_reconnect"` is stored on the `PauseEntry` (pause log) and mirrored on the snapshot while that pause is open. Each take also stores `consented_participant_ids` (see "Locked for the lobby PR" below). |
 | WebRTC Signal | Ephemeral hub fanout (`type: "Signal"`); never written to `record_commands` |
+| Live encryption keys | `E2ee` command, ephemeral hub fanout (`type: "E2ee"`) to one recipient: a person's `hello` to `p_host`, the host's sealed `key` to that person (#6557, record-sfu.md "Privacy"); never written to `record_commands` |
 | Host Start/Pause/Resume/Stop/RoomToneCountdown/SetTarget/SetGuestsSeeNotes | HTTP `POST /api/record/command` (not the session WS; Signal burst must not block transport); producers with `comment` may also send `SetGuestsSeeNotes` over `/api/rec/{token}/ws` |
 | Participant leases | `RecordParticipantStore` (`record_participant_leases`: participant id, session id, share id, lease hash, expiry); Echo-only plaintext lease |
 | Live comments | `record_live_comments` in the same sqlite (`sync.db`); PK `(session_id, comment_id)`, nullable `visibility TEXT` (`"everyone"`, `"hosts"`, or `NULL`) |

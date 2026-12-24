@@ -204,10 +204,19 @@ hop, but the server operator could see and hear the live monitor.
   switched after `stop`. A hello's proof never changes, so a relay could replay
   one after a leave; only the person who left can open the seals that follows,
   which is the limit on a shared link already described.
-  Still to come: the record WebSocket carrying `E2eeHello` from each person to
-  the host and `E2eeKey` back to that person alone, the host keeping its
+- **Built so far (slice 6, part 3, second half):** the record WebSocket carries
+  them. `services/record/e2ee_relay.py` takes an `E2ee` command: a `hello`
+  (exchange key and proof, base64url, 400 characters at most each) from anyone
+  who hears the room goes to `p_host` alone; a `key` (the sealed room key, epoch
+  0 to 2³² − 1, key id under 256) only the host may send, to one person in the
+  room. The hub event `{type:"E2ee"}` reaches only its `to`, like a `Signal`,
+  and neither is stored. The server checks only shape and who may send which;
+  it can't open a seal.
+  Still to come: the host keeping its
   signing key and link secret for the room (so a reload doesn't break the
-  links) and adding the fragment to the links it copies, keeping a browser with
+  links) and adding the fragment to the links it copies, both pages sending and
+  answering these messages (a person repeats the hello until a key arrives, as
+  a full queue can drop one), keeping a browser with
   mode `"none"` out of an encrypted room, then turning it on and changing the
   notice.
 

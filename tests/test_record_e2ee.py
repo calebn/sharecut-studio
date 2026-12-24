@@ -1,0 +1,183 @@
+"""Encryption key messages on the record hub (#6557): one recipient each, never stored."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from urllib.parse import quote
+
+import pytest
+from fastapi.testclient import TestClient
+
+from podcast_mcp.gui.server import create_app
+from podcast_mcp.models import load_project, save_project
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.record.commands import RecordAuthzError
+from podcast_mcp.services.record.e2ee_relay import fanout_record_e2ee
+from podcast_mcp.services.record.event_filter import filter_record_event_for_guest
+from podcast_mcp.services.record.service import reset_record_runtime_for_tests
+from podcast_mcp.services.session_sync.log import cached_sync_store
+from podcast_mcp.services.session_sync.service import sync_db_path
+from podcast_mcp.util.coded_error import CodedValueError
+
+POINT = "B" + "A" * 86
+PROOF = "c" * 43
+
+
+def _hello() -> dict:
+    return {"kind": "hello", "public_key": POINT, "proof": PROOF}
+
+
+def _seal(to: str, epoch: int = 1) -> dict:
+    return {
+        "kind": "key",
+        "to": to,
+        "wrapped": {
+            "epoch": epoch,
+            "keyId": epoch % 256,
+            "ephemeral": POINT,
+            "iv": "aaaaaaaaaaaaaaaa",
+            "sealed": "s" * 64,
+            "host": POINT,
+            "signature": "g" * 86,
+        },
+    }
+
+
+def _room(minimal_project, sample_wav):
+    reset_record_runtime_for_tests()
+    proj = load_project(minimal_project)
+    art = Path(proj.workspace_dir) / "artifacts"
+    art.mkdir(parents=True, exist_ok=True)
+    (art / "premix.wav").write_bytes(sample_wav.read_bytes())
+    save_project(proj, minimal_project)
+    ws = ProjectWorkspace.open(minimal_project)
+    room = ShareService(ws).create_record_room()
+    return ws, room, TestClient(create_app())
+
+
+def _join(wsock, name: str) -> str:
+    wsock.send_json(
+        {
+            "type": "Record",
+            "command_type": "Join",
+            "payload": {"display_name": name},
+            "client_seq": 1,
+        }
+    )
+    pid = _drain_until(wsock, lambda m: m.get("type") == "Echo")["participant_id"]
+    _drain_until(wsock, lambda m: m.get("type") == "Snapshot")
+    return pid
+
+
+def _drain_until(wsock, predicate, *, n: int = 40):
+    for _ in range(n):
+        msg = wsock.receive_json()
+        if predicate(msg):
+            return msg
+    raise AssertionError("expected message not received")
+
+
+def _send(wsock, payload: dict, seq: int) -> None:
+    wsock.send_json(
+        {"type": "Record", "command_type": "E2ee", "payload": payload, "client_seq": seq}
+    )
+
+
+def test_each_key_message_reaches_its_one_recipient():
+    hello = {"plane": "record", "type": "E2ee", "from": "p_a", "to": "p_host"}
+    assert filter_record_event_for_guest(hello, participant_id="p_b", role="guest") is None
+    assert filter_record_event_for_guest(hello, participant_id="p_host", role="host")
+    seal = {"plane": "record", "type": "E2ee", "from": "p_host", "to": "p_a"}
+    assert filter_record_event_for_guest(seal, participant_id="p_b", role="producer") is None
+    assert filter_record_event_for_guest(seal, participant_id="p_a", role="guest")
+
+
+def test_who_may_send_which():
+    with pytest.raises(CodedValueError, match="join_first"):
+        fanout_record_e2ee("record:x", from_id="", payload=_hello(), role="guest")
+    with pytest.raises(RecordAuthzError):
+        fanout_record_e2ee(
+            "record:x", from_id="p_a", payload=_hello(), role="guest", capabilities=["comment"]
+        )
+    with pytest.raises(RecordAuthzError):
+        fanout_record_e2ee("record:x", from_id="p_host", payload=_hello(), role="host")
+    with pytest.raises(RecordAuthzError):
+        fanout_record_e2ee(
+            "record:x", from_id="p_a", payload=_seal("p_b"), role="guest", capabilities=["monitor"]
+        )
+    with pytest.raises(CodedValueError, match="unknown_peer"):
+        fanout_record_e2ee(
+            "record:x", from_id="p_host", payload=_seal("p_z"), role="host", roster_ids={"p_a"}
+        )
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"kind": "hello", "public_key": POINT},
+        {"kind": "hello", "public_key": POINT, "proof": PROOF, "extra": 1},
+        {"kind": "hello", "public_key": "not base64url!", "proof": PROOF},
+        {"kind": "hello", "public_key": "A" * 401, "proof": PROOF},
+        {**_seal("p_a"), "wrapped": {**_seal("p_a")["wrapped"], "epoch": -1}},
+        {**_seal("p_a"), "wrapped": {**_seal("p_a")["wrapped"], "epoch": 2**32}},
+        {**_seal("p_a"), "wrapped": {**_seal("p_a")["wrapped"], "keyId": 256}},
+        {**_seal("p_a"), "wrapped": {**_seal("p_a")["wrapped"], "epoch": "1"}},
+        {**_seal("p_a"), "to": ""},
+    ],
+)
+def test_malformed_messages_are_refused(payload):
+    with pytest.raises(CodedValueError, match="invalid e2ee payload"):
+        fanout_record_e2ee("record:x", from_id="p_host", payload=payload, role="host")
+
+
+def test_a_hello_reaches_the_host_and_the_seal_comes_back_to_that_person_alone(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws, room, client = _room(minimal_project, sample_wav)
+    token = room["guest"]["token"]
+    url = (
+        f"/api/host/ws?document_client_id=doc-test&path={quote(str(ws.path))}"
+        "&client_id=host-a&role=viewer&label=Host"
+    )
+    with client.websocket_connect(url) as host:
+        _drain_until(host, lambda m: m.get("plane") == "record" and m.get("snapshot") is not None)
+        with (
+            client.websocket_connect(f"/api/rec/{token}/ws?name=Ava") as ava,
+            client.websocket_connect(f"/api/rec/{token}/ws?name=Bea") as bea,
+        ):
+            pid_ava = _join(ava, "Ava")
+            pid_bea = _join(bea, "Bea")
+            _send(ava, _hello(), 2)
+            ack = _drain_until(ava, lambda m: m.get("command_type") == "E2ee")
+            assert ack["type"] == "Echo"
+            got = _drain_until(host, lambda m: m.get("type") == "E2ee", n=60)
+            assert got["from"] == pid_ava
+            assert got["to"] == "p_host"
+            assert got["public_key"] == POINT
+            _send(host, _seal(pid_ava), 9)
+            seal = _drain_until(ava, lambda m: m.get("type") == "E2ee")
+            assert seal["from"] == "p_host"
+            assert seal["wrapped"]["epoch"] == 1
+            # Bea hears nothing of it: her next message is her own echo.
+            _send(bea, _hello(), 2)
+            mine = _drain_until(bea, lambda m: m.get("type") in ("E2ee", "Echo"))
+            assert mine["type"] == "Echo"
+            assert pid_bea != pid_ava
+            store = cached_sync_store(sync_db_path(ws.project), table_prefix="record_")
+            assert "E2ee" not in [row["type"] for row in store.commands_after(0)]
+
+
+def test_a_guest_cannot_seal_a_key(minimal_project, sample_wav, tmp_workspace, monkeypatch):
+    _ws, room, client = _room(minimal_project, sample_wav)
+    token = room["guest"]["token"]
+    with (
+        client.websocket_connect(f"/api/rec/{token}/ws?name=Ava") as ava,
+        client.websocket_connect(f"/api/rec/{token}/ws?name=Bea") as bea,
+    ):
+        _join(ava, "Ava")
+        pid_bea = _join(bea, "Bea")
+        _send(ava, _seal(pid_bea), 2)
+        err = _drain_until(ava, lambda m: m.get("type") == "Error")
+        assert err["code"] in ("forbidden", "invalid_state")
