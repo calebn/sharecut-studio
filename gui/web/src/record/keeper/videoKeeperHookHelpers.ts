@@ -1,3 +1,4 @@
+import { e2eVideoRotateSec } from "../monitor/e2eHook";
 import type { GuestVideoUploader } from "../upload/videoSegmentUpload";
 import type { TrackedSegments } from "../useVideoSendQueue";
 import {
@@ -252,6 +253,7 @@ export function createConfiguredKeeperRuntime(params: {
         ? activeAdapter.persistStorage()
         : Promise.resolve(false),
     pacer: params.pacer,
+    rotateSec: e2eVideoRotateSec(),
     peer: params.peer,
     channel: params.channel,
     onSegmentOpened: params.onSegmentOpened,
