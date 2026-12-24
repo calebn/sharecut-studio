@@ -14,12 +14,12 @@ Pause observation and finite-effect controls live in `tests/test_pause_observati
 
 The accepted-mute regression in `tests/test_source_remove_geometry.py` covers track and session removals at nonzero placement with unrelated speech. It checks exact archives, survivor placement, cache rates and recording profiles, temporary-render cleanup, and sample-for-sample equality between a source query and its BEFORE timeline window. Repeated plays and hard-linked recording aliases must not share mute evidence or hide removed source multiplicity.
 
-Vitest uses four worker threads and two inline projects in
-`gui/web/vitest.config.ts`. The `node` project runs an explicit list of 19 pure
+Vitest uses four worker threads and three inline projects in
+`gui/web/vitest.config.ts`. The `node` project runs an explicit list of pure
 edit, timeline, time and audio test files without DOM setup, including
-`src/audio/proxyMath.test.ts` and `src/audio/wavHeader.encode.test.ts`. The
-`jsdom` project runs the remaining frontend tests with `src/test/setup.ts`. Both
-projects use the same list to keep their file sets disjoint, and jsdom retains Vitest's default exclusions. The thread
+`src/audio/proxyMath.test.ts` and `src/audio/wavHeader.encode.test.ts`. The `inbox` project runs
+`src/record/inbox/**/*.test.ts` without DOM setup and with a 60 s test timeout. The `jsdom` project runs the
+remaining frontend tests with `src/test/setup.ts`. It excludes the other two projects' files and retains Vitest's default exclusions. The thread
 pool keeps file isolation and bounded parallelism after fork workers stalled on a macOS host with endpoint scanning.
 Keep a separate Playwright browser run for real-browser checks.
 
