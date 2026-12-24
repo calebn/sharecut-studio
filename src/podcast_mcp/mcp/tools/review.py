@@ -446,6 +446,8 @@ def set_review_share_paused_tool(
 
     paused: True to freeze the link on a snapshot while keeping comments live;
     False to resume live sync without rotating or revoking the link.
+    A pause whose audio cannot be saved fails with share_pause_audio_unavailable
+    and leaves the link as it was.
 
     An assistant may pause; this tool refuses it `paused=false` at either agent review setting.
     """

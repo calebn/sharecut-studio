@@ -10,6 +10,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from filelock import Timeout
+
 from podcast_mcp.models import EpisodeProject, workspace_artifacts_dir
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import share_results as _sr
@@ -31,7 +33,12 @@ from podcast_mcp.services.collaboration.share_registry import (
     utc_now,
 )
 from podcast_mcp.util.atomic_json import copy_file_atomic, write_json_atomic
-from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedKeyError, CodedValueError
+from podcast_mcp.util.coded_error import (
+    CodedError,
+    CodedFileNotFoundError,
+    CodedKeyError,
+    CodedValueError,
+)
 from podcast_mcp.util.workspace_admission import operation, project_ref
 from podcast_mcp.util.workspace_paths import resolve_within
 
@@ -62,6 +69,12 @@ class PausedViewUnavailableError(CodedValueError):
     """Paused snapshot for a paused share link is missing or unreadable (HTTP 409)."""
 
     code = "paused_review_view_unavailable"
+
+
+class SharePauseAudioError(CodedValueError):
+    """Pause refused because the link's audio could not be frozen (HTTP 409)."""
+
+    code = "share_pause_audio_unavailable"
 
 
 def is_share_paused(row: Mapping[str, Any]) -> bool:
@@ -132,22 +145,34 @@ def _preserve_proxy_chunks(ws: ProjectWorkspace, directory: Path, artifacts: Seq
         seen.add((tid, proxy_hash))
         dst_dir = resolve_within(proxy_root, f"{tid}/{proxy_hash}")
         for idx in range(int(art.chunk_count)):
-            try:
-                src = accepted_proxy_chunk_path(ws, tid, idx, expected_hash=proxy_hash)
-            except (CodedValueError, FileNotFoundError, OSError):
-                continue
-            if src.is_file():
-                _copy_snapshot_file(src, dst_dir / f"{idx:05d}.mp3")
+            src = accepted_proxy_chunk_path(ws, tid, idx, expected_hash=proxy_hash)
+            _copy_snapshot_file(src, dst_dir / f"{idx:05d}.mp3")
 
 
-def _snapshot_proxy_manifest(ws: ProjectWorkspace, directory: Path) -> Mapping[str, Any] | None:
+def _has_source_audio(project: EpisodeProject) -> bool:
+    return any(t.media for t in project.tracks) or any(c.source_id for c in project.clips)
+
+
+def _silent_proxy_manifest(ws: ProjectWorkspace) -> Mapping[str, Any]:
+    """The frozen manifest of an episode with no recording to play."""
+    from podcast_mcp.services.media.proxy_variants import project_basis
+
+    basis = project_basis(ws.project, ws.effective_config())
+    return {
+        "revision": "",
+        "project_basis": basis.model_dump(mode="json"),
+        "tracks": {},
+        "artifacts": {},
+        "occurrences": {},
+    }
+
+
+def _snapshot_proxy_manifest(ws: ProjectWorkspace, directory: Path) -> Mapping[str, Any]:
     from podcast_mcp.services.media import ensure_proxy_manifest
 
-    try:
-        generation = ensure_proxy_manifest(ws)
-    except (CodedValueError, FileNotFoundError, OSError):
-        log.debug("Skipping proxy manifest capture for paused snapshot", exc_info=True)
-        return None
+    if not _has_source_audio(ws.project):
+        return _silent_proxy_manifest(ws)
+    generation = ensure_proxy_manifest(ws)
     artifacts = [*generation.tracks.values(), *generation.artifacts.values()]
     _preserve_proxy_chunks(ws, directory, artifacts)
     return {
@@ -197,22 +222,43 @@ def capture_paused_snapshot(
     if directory.exists():
         shutil.rmtree(directory, ignore_errors=True)
     directory.mkdir(parents=True, exist_ok=True)
-    dumped, _ = dump_projection_locked(ws, projection=ViewProjection.FULL.value, audience="guest")
-    snapshot = build_timeline_snapshot(dumped, ws.project)
-    review_version_id = effective_review_version_id(ws.project, row)
-    proxy_manifest = _snapshot_proxy_manifest(ws, directory)
-    has_premix = _snapshot_premix_audio(ws, directory)
-    write_json_atomic(directory / TIMELINE_SNAPSHOT_NAME, dict(snapshot))
-    write_json_atomic(
-        directory / PAUSED_META_NAME,
-        {
-            "format": PAUSED_SNAPSHOT_FORMAT,
-            "paused_at": paused_at,
-            "review_version_id": review_version_id,
-            "has_premix": has_premix,
-            "proxy_manifest": proxy_manifest,
-        },
-    )
+    try:
+        dumped, _ = dump_projection_locked(
+            ws, projection=ViewProjection.FULL.value, audience="guest"
+        )
+        snapshot = build_timeline_snapshot(dumped, ws.project)
+        review_version_id = effective_review_version_id(ws.project, row)
+        proxy_manifest = _snapshot_proxy_manifest(ws, directory)
+        has_premix = _snapshot_premix_audio(ws, directory)
+        write_json_atomic(directory / TIMELINE_SNAPSHOT_NAME, dict(snapshot))
+        write_json_atomic(
+            directory / PAUSED_META_NAME,
+            {
+                "format": PAUSED_SNAPSHOT_FORMAT,
+                "paused_at": paused_at,
+                "review_version_id": review_version_id,
+                "has_premix": has_premix,
+                "proxy_manifest": proxy_manifest,
+            },
+        )
+    except BaseException as exc:
+        shutil.rmtree(directory, ignore_errors=True)
+        # A busy project (``filelock.Timeout``, an ``OSError``) keeps its own retry answer.
+        if isinstance(exc, Timeout) or not isinstance(
+            exc, (CodedError, OSError, RuntimeError, ValueError)
+        ):
+            raise
+        log.debug("Could not freeze the audio of share %s", share_id, exc_info=True)
+        # Only a coded message is written for the host; others can carry paths.
+        reason = (
+            str(exc)
+            if isinstance(exc, CodedError)
+            else "Check that its recordings are on this computer and the disk has space, then try again."
+        )
+        raise SharePauseAudioError(
+            "Couldn't pause sharing: the audio for this link couldn't be saved, "
+            f"so the link was not changed. {reason}"
+        ) from exc
     return directory
 
 
@@ -278,7 +324,10 @@ def paused_proxy_manifest_for(
     *,
     token: str,
 ) -> Mapping[str, Any] | None:
-    """Serve the frozen proxy manifest recorded when the live link paused (if any)."""
+    """The frozen proxy manifest of a paused link, or ``None`` when live.
+
+    A paused snapshot with no manifest is unavailable: it never falls back to live audio.
+    """
     if not is_share_paused(row):
         return None
     meta = paused_meta_for(row, ws)
@@ -286,7 +335,7 @@ def paused_proxy_manifest_for(
         raise PausedViewUnavailableError("The paused snapshot of this link cannot be read.")
     raw_manifest = meta.get("proxy_manifest")
     if not isinstance(raw_manifest, Mapping):
-        return None
+        raise PausedViewUnavailableError("The paused snapshot of this link has no saved audio.")
     raw_tracks = raw_manifest.get("tracks")
     raw_artifacts = raw_manifest.get("artifacts")
     raw_occurrences = raw_manifest.get("occurrences")
@@ -360,7 +409,7 @@ def paused_proxy_chunk_path(
         raise PausedViewUnavailableError("The paused snapshot of this link cannot be read.")
     raw_manifest = meta.get("proxy_manifest")
     if not isinstance(raw_manifest, Mapping):
-        return accepted_proxy_chunk_path(ws, track_id, chunk_idx, expected_hash=proxy_hash)
+        raise PausedViewUnavailableError("The paused snapshot of this link has no saved audio.")
     has_track, desc = _find_paused_descriptor(raw_manifest, track_id, proxy_hash)
     if desc is None:
         if has_track:
