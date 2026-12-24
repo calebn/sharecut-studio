@@ -25,6 +25,7 @@ import {
   clickHostTransport,
   createRecordRoom,
   ensureHostRecordCommand,
+  expectNoGuestJoining,
   fillDisplayNameField,
   HOST_PARTICIPANT_ID,
   hostRecordSnapshot,
@@ -3147,6 +3148,7 @@ test.describe("two people with the same name", () => {
             ).toHaveCount(1);
           }
 
+          await expectNoGuestJoining(roomDlg);
           await clickHostTransport(
             host!,
             roomDlg.getByRole("button", { name: "Record", exact: true }),

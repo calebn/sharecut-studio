@@ -8,6 +8,7 @@ import { expectPlaybackAdvancesThenHolds, playButton } from "../e2e/playback";
 import {
   clickHostTransport,
   createRecordRoom,
+  expectHostSeesJoined,
   HOST_PARTICIPANT_ID,
   joinAsGuest,
   landedTrackPeakOrPending,
@@ -89,6 +90,7 @@ test.describe("core flow", () => {
 
             await markSharecutE2e(guest);
             await joinAsGuest(guest, room.guest.token, "Ava");
+            await expectHostSeesJoined(host, roomDlg, "Ava");
 
             const start = roomDlg.getByRole("button", {
               name: "Record",

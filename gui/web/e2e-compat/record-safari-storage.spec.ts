@@ -9,6 +9,7 @@ import {
 import {
   clickHostTransport,
   createRecordRoom,
+  expectHostSeesJoined,
   expectRoomAlert,
   fillDisplayNameField,
   HOST_PARTICIPANT_ID,
@@ -224,6 +225,7 @@ test.describe("recording without createWritable", () => {
           await guest.getByRole("button", { name: "Join and record" }).click();
           await expect(roomPill(guest)).toHaveText(/^Waiting for .+ to start$/);
 
+          await expectHostSeesJoined(host, roomDlg, "Ava");
           await clickHostTransport(
             host,
             roomDlg.getByRole("button", { name: "Record", exact: true }),
@@ -308,6 +310,7 @@ test.describe("recording without createWritable", () => {
             "this engine must offer OPFS sync access handles in workers",
           ).toBe(true);
           await joinAsGuest(guest, room.guest.token, "Ava");
+          await expectHostSeesJoined(host, roomDlg, "Ava");
           await clickHostTransport(
             host,
             roomDlg.getByRole("button", { name: "Record", exact: true }),

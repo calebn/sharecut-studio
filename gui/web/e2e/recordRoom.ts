@@ -606,6 +606,20 @@ export async function expectNoGuestJoining(room: Locator): Promise<void> {
   await expect(room.getByRole("group", { name: /, Joining…/ })).toHaveCount(0);
 }
 
+/**
+ * Wait until the host's room shows the guest *name* past "Joining…". The guest
+ * page says it has joined before the host hears of it, and Record pressed in
+ * between asks whether to start without them instead of sending Start.
+ */
+export async function expectHostSeesJoined(
+  host: Page,
+  room: Locator,
+  name: string,
+): Promise<void> {
+  await expect(roomTile(host, name).first()).toBeVisible();
+  await expectNoGuestJoining(room);
+}
+
 export async function startHostTake(
   host: Page,
   room: Locator,
