@@ -77,7 +77,8 @@ export function groupPaletteCommands(
 
 /**
  * Every query word must appear in the label, description, a catalog keyword,
- * the category or the shortcut. Labels that start with the query rank first,
+ * the category or the shortcut; a plural that appears in no command reads as
+ * its singular. Labels that start with the query rank first,
  * then labels with a word starting with it, then other label, keyword,
  * category or shortcut matches, and description-only matches last; within each
  * tier, commands that can run come before ones that cannot.
@@ -90,10 +91,7 @@ export function searchPaletteCommands(
   if (!q) {
     return [...commands];
   }
-  const words = q.split(/\s+/);
-  const firstWord = words[0] ?? q;
-  const ranked: { command: PaletteCommand; rank: number; index: number }[] = [];
-  commands.forEach((command, index) => {
+  const texts = commands.map((command) => {
     const label = command.label.toLowerCase();
     const named = [
       label,
@@ -105,6 +103,21 @@ export function searchPaletteCommands(
       command.shortcut?.toLowerCase() ?? "",
     ].join(" ");
     const haystack = `${named} ${command.description?.toLowerCase() ?? ""}`;
+    return { label, named, haystack };
+  });
+  const words = q
+    .split(/\s+/)
+    .map((word) =>
+      word.length > 3 &&
+      word.endsWith("s") &&
+      !texts.some((t) => t.haystack.includes(word))
+        ? word.slice(0, -1)
+        : word,
+    );
+  const firstWord = words[0] ?? q;
+  const ranked: { command: PaletteCommand; rank: number; index: number }[] = [];
+  commands.forEach((command, index) => {
+    const { label, named, haystack } = texts[index]!;
     if (!words.every((word) => haystack.includes(word))) {
       return;
     }

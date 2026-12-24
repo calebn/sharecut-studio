@@ -73,8 +73,8 @@ export interface CommandPaletteViewProps {
 
 /**
  * Store-free command palette: search every runnable command by name, description,
- * keyword, category or shortcut, run it, and read or remap its keys. Tab on a keyed row
- * opens its key field in place. Open via ?, app menu → Help, or the header's Commands
+ * keyword, category or shortcut, run it, and read or remap its keys. Tab on a keyed row,
+ * unavailable ones included, opens its key field in place. Open via ?, app menu → Help, or the header's Commands
  * and shortcuts button or its menu row.
  *
  * Search is a combobox over a listbox of commands. The rule is the last pointer: after a mouse or pen focus starts in Search; on a touch-first screen before any pointer event, or after a touch, it starts on Close, so no on-screen keyboard covers the list, and a tap on Search moves it there. While Search has focus,
@@ -263,7 +263,6 @@ export function CommandPaletteView({
       e.key === "Tab" &&
       !e.shiftKey &&
       active?.kind === "command" &&
-      !isUnavailable(active.command.disabledReason) &&
       active.command.defaultKey != null
     ) {
       e.preventDefault();
@@ -284,7 +283,11 @@ export function CommandPaletteView({
       ? `Enter: ${active.entry.verb} ${active.entry.srLabel ?? active.entry.label}`
       : activeReason === undefined
         ? `Enter runs ${active.command.label}${active.command.defaultKey != null ? ". Tab remaps" : ""}`
-        : `${active.command.label} is unavailable: ${activeReason}`;
+        : `${active.command.label} is unavailable: ${
+            active.command.defaultKey != null
+              ? `${activeReason.replace(/\.$/, "")}. Tab remaps`
+              : activeReason
+          }`;
   const status = [
     searching
       ? `${total} ${extra > 0 ? (total === 1 ? "result" : "results") : total === 1 ? "command" : "commands"}`

@@ -49,7 +49,11 @@ const NO_CLIENTS: SessionClient[] = [];
 const NO_PEOPLE: ReturnType<typeof selectPersonIdentities> = new Map();
 const NO_GESTURES: readonly never[] = [];
 
-function applyRemap(id: string, typed: string): string | undefined {
+function applyRemap(
+  id: string,
+  typed: string,
+  scope?: "home",
+): string | undefined {
   const key = normalizeRemapKey(typed);
   if (!key) {
     if (typed) {
@@ -57,8 +61,11 @@ function applyRemap(id: string, typed: string): string | undefined {
     }
     const taken = restoreConflict(id);
     if (taken) {
+      const listed = paletteCommands(buildCommandContext(), scope).some(
+        (command) => command.id === taken.holder.id,
+      );
       return toastCopy(
-        "palette.restoreConflict",
+        listed ? "palette.restoreConflict" : "palette.restoreConflictUnlisted",
         taken.key,
         taken.holder.label,
       );
@@ -276,7 +283,7 @@ export function CommandPalette({
         );
       }}
       onRemap={(id, typed) => {
-        const notice = applyRemap(id, typed);
+        const notice = applyRemap(id, typed, scope);
         keymapChanged();
         if (notice) {
           useDawStore.getState().announceStatus(notice);
