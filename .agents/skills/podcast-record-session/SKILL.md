@@ -30,7 +30,7 @@ use the same path). Comments land as ordinary `review.comments[]` at
 
 ## Harness
 
-**What an assistant may do** (a refusal is `actor_not_permitted`; ask the host, who does it in Studio):
+**What an assistant may do** (a refusal is `actor_not_permitted`; ask the host, who does it in Studio (discard: from the command line)):
 
 - At either agent review setting: never make or end a room (`create_record_room_tool`,
   `revoke_record_room_tool`).
@@ -45,7 +45,8 @@ use the same path). Comments land as ordinary `review.comments[]` at
   host asks. At `required` it waits for the host: the reply is `pending_host_approval`, so stop
   and do not retry.
 - At `required` `record_discard_take_tool` is refused; Studio has no button for discard, so the
-  host does it from the command line. At `off` it runs, and since it deletes a take, call it only
+  host does it from the command line. Do not run `podcast record discard-take` to get past a
+  refusal. At `off` it runs, and since it deletes a take, call it only
   when the host asks.
 - `record_target_tool` runs too, but change the target only when the host asks: with `start`, the
   session moves everything already in the episode later when it lands.
