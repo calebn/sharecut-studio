@@ -33,6 +33,8 @@ type RecordBadgeSource = {
   mutedSpeech: boolean;
   /** Alerts are the Record stage's own to show; away from it they earn a dot. */
   away: boolean;
+  /** Guests whose link is out of date, so they can't hear the room (#6557). */
+  staleLinks?: readonly string[];
 };
 
 const IDLE: RecordBadge = { kind: "idle" };
@@ -87,10 +89,13 @@ export function recordBadge(
         clipping: clippingGate(room.takeClipping?.regions ?? []),
         mutedSpeech: source.mutedSpeech,
         micCheckFailed: room.capture.micCheckFailed,
+        // Only whether there are any counts here, so ids stand in for names.
+        staleLinks: source.staleLinks,
       },
       { recover: NO_ACTION },
-      // A live-locked row only informs (why the room can't be heard, or that its
-      // keys won't last a reload); it asks nothing of the host.
+      // A live-locked row only informs (why the host can't hear the room, or that
+      // its keys won't last a reload); it asks nothing of the host. A guest whose
+      // link is out of date does, so that row dots.
     ).some((row) => row.kind !== "live-locked");
   if (source.dropped && (state === "recording" || state === "paused")) {
     return { kind: "reconnecting", alert };
