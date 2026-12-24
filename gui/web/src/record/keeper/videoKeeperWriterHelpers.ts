@@ -19,6 +19,7 @@ import {
   type VideoOpfsWriter,
   type VideoSegmentStorageBackend,
 } from "./videoOpfsWriter";
+import { createSegmentClaims, type SegmentClaims } from "./videoSegmentClaims";
 import {
   createSegmentRecorder,
   type SegmentFacts,
@@ -43,6 +44,7 @@ export type VideoRecoveryDescriptor = {
 export type SegmentRecordStore = {
   readonly openDir: () => Promise<FileSystemDirectoryHandle>;
   readonly lockName: (segmentIndex: number) => string;
+  readonly claims?: Pick<SegmentClaims, "take">;
 };
 
 export type OwnedOpfsWriter = {
@@ -192,6 +194,7 @@ export async function openOwnedOpfsWriterEntry(params: {
   } = params;
   let backend: VideoSegmentStorageBackend;
   let records: SegmentRecordStore | null = null;
+  let claims: SegmentClaims | undefined;
   if (storageBackend !== undefined) {
     backend = storageBackend;
   } else {
@@ -216,7 +219,7 @@ export async function openOwnedOpfsWriterEntry(params: {
       root: resolvedRoot,
     });
     const root = resolvedRoot;
-    records = {
+    const store = {
       openDir: () =>
         opfsDirHandle(
           root,
@@ -228,7 +231,7 @@ export async function openOwnedOpfsWriterEntry(params: {
           ],
           true,
         ),
-      lockName: (segmentIndex) =>
+      lockName: (segmentIndex: number) =>
         videoSegmentLockName(
           validSessionId,
           takeIndex,
@@ -236,9 +239,11 @@ export async function openOwnedOpfsWriterEntry(params: {
           segmentIndex,
         ),
     };
+    claims = createSegmentClaims(store);
+    records = { ...store, claims };
   }
   return {
-    writer: createVideoOpfsWriter(backend),
+    writer: createVideoOpfsWriter(backend, claims),
     key: writerKey,
     takeIndex,
     inFlightReads: new Set(),
@@ -347,9 +352,15 @@ export function createSegmentRecordKeeper(
     recorder ??= createSegmentRecorder(store.openDir());
     return recorder;
   };
+  const lockSegment = (segmentIndex: number) => {
+    const release = store.claims?.take(segmentIndex);
+    return release
+      ? { granted: Promise.resolve(), release }
+      : holdLock(store.lockName(segmentIndex));
+  };
   return {
     opened: ({ segmentIndex, startSec, rung }: OpenedSegment): void => {
-      const lock = holdLock(store.lockName(segmentIndex));
+      const lock = lockSegment(segmentIndex);
       const written = lock.granted.then(() =>
         ensureRecorder().opened({
           v: 1,
@@ -364,7 +375,7 @@ export function createSegmentRecordKeeper(
     sealed: (segment: SealedSegmentDescriptor): SegmentOutcomeRecord => {
       const open = unsealed.get(segment.segmentIndex);
       unsealed.delete(segment.segmentIndex);
-      const lock = open ? null : holdLock(store.lockName(segment.segmentIndex));
+      const lock = open ? null : lockSegment(segment.segmentIndex);
       const identity = {
         v: 1,
         take: takeIndex,

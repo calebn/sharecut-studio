@@ -14,6 +14,7 @@
 
 import { assertSafePart, KEEPER_OPFS_ROOT, opfsFileHandle } from "./opfsPath";
 import type { VideoWriterSink } from "./videoKeeperRuntime";
+import type { SegmentClaims } from "./videoSegmentClaims";
 
 export type VideoSegmentFileHandle = {
   readonly writeAt: (offsetBytes: number, bytes: Uint8Array) => Promise<void>;
@@ -318,6 +319,7 @@ export function createCrashableVideoStorage(): CrashableVideoStorage {
 
 export function createVideoOpfsWriter(
   backend: VideoSegmentStorageBackend,
+  claims?: SegmentClaims,
 ): VideoOpfsWriter {
   const segments = new Map<number, SegmentState>();
 
@@ -338,28 +340,39 @@ export function createVideoOpfsWriter(
     return state;
   };
 
+  const openEmpty = async (idx: number): Promise<boolean> => {
+    const prev = segments.get(idx);
+    if (prev) {
+      await prev.queue;
+      if ((await prev.handle.size()) > 0) return false;
+      await prev.handle.close();
+      segments.delete(idx);
+    }
+    const handle = await backend.openSegmentFile(idx);
+    if ((await handle.size()) > 0) {
+      await handle.close();
+      return false;
+    }
+    segments.set(idx, {
+      handle,
+      writtenBytes: 0,
+      durableBytes: 0,
+      queue: Promise.resolve(),
+    });
+    return true;
+  };
+
   return {
     open: async (segmentIndex) => {
       for (let idx = assertSegmentIndex(segmentIndex); ; idx += 1) {
-        const prev = segments.get(idx);
-        if (prev) {
-          await prev.queue;
-          if ((await prev.handle.size()) > 0) continue;
-          await prev.handle.close();
-          segments.delete(idx);
+        if (claims && !(await claims.claim(idx))) continue;
+        try {
+          if (await openEmpty(idx)) return idx;
+        } catch (error) {
+          claims?.release(idx);
+          throw error;
         }
-        const handle = await backend.openSegmentFile(idx);
-        if ((await handle.size()) > 0) {
-          await handle.close();
-          continue;
-        }
-        segments.set(idx, {
-          handle,
-          writtenBytes: 0,
-          durableBytes: 0,
-          queue: Promise.resolve(),
-        });
-        return idx;
+        claims?.release(idx);
       }
     },
     append: async (segmentIndex, data) => {
@@ -456,6 +469,7 @@ export function createVideoOpfsWriter(
         await state.handle.close();
       }
       segments.clear();
+      claims?.releaseAll();
     },
   };
 }
