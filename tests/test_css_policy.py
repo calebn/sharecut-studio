@@ -324,7 +324,6 @@ def test_js_inline_space_flags_gap_and_radius() -> None:
 
 
 def _latin_ext_after_latin(text: str) -> list[str]:
-    """Fontsource `latin-ext-*` imports that follow their `latin-*` twin."""
     latin: set[tuple[str, str]] = set()
     late: list[str] = []
     for match in _FONT_SUBSET_IMPORT.finditer(_blank_comments(text)):
