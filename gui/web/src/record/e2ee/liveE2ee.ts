@@ -119,6 +119,52 @@ export function preferE2eeCodecs(
   }
 }
 
+/** RTP header extensions that carry how loud the audio is, outside the encryption. */
+const LEVEL_EXTENSIONS: ReadonlySet<string> = new Set([
+  "urn:ietf:params:rtp-hdrext:ssrc-audio-level",
+  "urn:ietf:params:rtp-hdrext:csrc-audio-level",
+]);
+
+type HeaderExtensionControl = {
+  getHeaderExtensionsToNegotiate?: () => Array<{
+    uri: string;
+    direction: RTCRtpTransceiverDirection;
+  }>;
+  setHeaderExtensionsToNegotiate?: (
+    extensions: Array<{ uri: string; direction: RTCRtpTransceiverDirection }>,
+  ) => void;
+};
+
+/**
+ * Keeps the speaking level of encrypted audio from the media server. The
+ * level travels in an RTP header extension beside the frame, so encryption
+ * doesn't cover it, and it would tell the server when each person speaks.
+ * True when the engine let it be left out of the negotiation; engines without
+ * header extension control still send it (docs/record-sfu.md).
+ */
+export function hideAudioLevels(transceiver: object): boolean {
+  const control = transceiver as HeaderExtensionControl;
+  if (
+    typeof control.getHeaderExtensionsToNegotiate !== "function" ||
+    typeof control.setHeaderExtensionsToNegotiate !== "function"
+  ) {
+    return false;
+  }
+  try {
+    const extensions = control.getHeaderExtensionsToNegotiate();
+    control.setHeaderExtensionsToNegotiate(
+      extensions.map((ext) =>
+        LEVEL_EXTENSIONS.has(ext.uri)
+          ? { ...ext, direction: "stopped" as RTCRtpTransceiverDirection }
+          : ext,
+      ),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export class LiveE2ee {
   readonly mode: E2eeMode;
   private readonly worker: Worker | null = null;

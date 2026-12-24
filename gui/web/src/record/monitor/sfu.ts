@@ -19,7 +19,7 @@
  * and a camera the screen doesn't show is never pulled.
  */
 
-import { preferE2eeCodecs } from "../e2ee/liveE2ee";
+import { hideAudioLevels, preferE2eeCodecs } from "../e2ee/liveE2ee";
 import { SFU_SMALL_LAYER_DIVISOR } from "../keeper/liveVideoPolicy";
 import type { LiveVideoWant } from "../keeper/sfuReceivePolicy";
 import type { RecordRole } from "../types";
@@ -287,6 +287,7 @@ export class RecordSfu {
     let pinned = false;
     try {
       if (this.e2ee) pinned = preferE2eeCodecs(transceiver, media);
+      if (this.e2ee && media === "audio") hideAudioLevels(transceiver);
       if (
         this.e2ee &&
         !this.e2ee.attachSender(transceiver.sender, media, pinned)
