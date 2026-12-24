@@ -39,25 +39,35 @@ export function rebaseReading(
 ) {
   if (position.kind === "scroll" || position.turns === model.turns)
     return position;
+  // With the top word cut off, holding it still would let a reflow above the
+  // lines they read move them: hold the first word shown whole.
+  const whole = position.offset < 0 ? drawnAlternate(alternates, model) : null;
+  if (whole) return { ...position, ...whole, turns: model.turns };
   if (end) {
     const found = findSelectionEnd(model, end);
     if (found.kind === "wait") {
-      for (const alternate of alternates ?? []) {
-        const visible = findSelectionEnd(model, alternate.end, "layout");
-        if (visible.kind === "at" && visible.unique)
-          return {
-            ...position,
-            index: visible.index,
-            offset: alternate.offset,
-            turns: model.turns,
-          };
-      }
-      return found;
+      const visible = drawnAlternate(alternates, model);
+      return visible
+        ? { ...position, ...visible, turns: model.turns }
+        : found;
     }
     if (found.kind === "at" && found.unique)
       return { ...position, index: found.index, turns: model.turns };
   }
   return replacementPosition(position, model.turns);
+}
+
+/** The first of the other words in view that the new transcript draws. */
+function drawnAlternate(
+  alternates: GuestBookmark["alternates"],
+  model: GuestScriptModel,
+): { index: number; offset: number } | null {
+  for (const alternate of alternates ?? []) {
+    const found = findSelectionEnd(model, alternate.end, "layout");
+    if (found.kind === "at" && found.unique)
+      return { index: found.index, offset: alternate.offset };
+  }
+  return null;
 }
 
 function replacementPosition(
