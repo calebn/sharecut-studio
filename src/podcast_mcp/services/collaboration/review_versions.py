@@ -378,10 +378,7 @@ def version_audio_path(project: EpisodeProject, version_id: str) -> Path:
 
 
 def has_version_audio(project: EpisodeProject, version_id: str) -> bool:
-    """Whether the frozen mix.wav is on disk; a path escaping artifacts/review/ still raises.
-
-    Duplicated and downloaded projects carry the versions without their files.
-    """
+    """Whether the frozen mix.wav is on disk; a path escaping artifacts/review/ still raises."""
     try:
         version_audio_path(project, version_id)
     except CodedFileNotFoundError:
