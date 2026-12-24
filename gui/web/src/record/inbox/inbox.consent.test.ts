@@ -33,6 +33,24 @@ function gate(): { wait: Promise<void>; open: () => void } {
   return { wait, open };
 }
 
+describe("accepting and the browser's storage answer", () => {
+  it("starts sending while persist() is still unanswered", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    const client = r.client({
+      persist: () => new Promise<boolean>(() => {}),
+    });
+    await client.start();
+    let accepted = false;
+    void openAndAccept(client).then(() => {
+      accepted = true;
+    });
+    await r.settle();
+    expect(accepted).toBe(true);
+    expect(view(r)).toEqual({ kind: "staged" });
+  });
+});
+
 describe("1: a withdrawal stays in its own room", () => {
   it.each([
     ["session", { sessionId: "sess-other" }],
