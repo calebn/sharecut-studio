@@ -6,6 +6,7 @@ import tracemalloc
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines import debleed_envelope, debleed_hybrid, debleed_similarity
@@ -48,13 +49,17 @@ def _peak_bytes(tmp_path: Path, seconds: int) -> int:
             tracemalloc.stop()
 
 
-def test_peak_python_memory_is_flat_in_episode_length(tmp_path: Path, monkeypatch) -> None:
+def _skip_block_processing(monkeypatch: pytest.MonkeyPatch) -> None:
     def identity(_ctx, tracks) -> HybridDebleedResult:
         return HybridDebleedResult(
             tracks=dict(tracks), stage2_regime="spectral_only", couplings={}, spectral_reports=()
         )
 
     monkeypatch.setattr(debleed_hybrid, "run_hybrid_block", identity)
+
+
+def test_peak_python_memory_is_flat_in_episode_length(tmp_path: Path, monkeypatch) -> None:
+    _skip_block_processing(monkeypatch)
     for module in (debleed_envelope, debleed_similarity):
         monkeypatch.setattr(module, "ram_bounded_workers", lambda _items, _bytes: 1)
     short_sec, long_sec = 60, 240
@@ -62,6 +67,31 @@ def test_peak_python_memory_is_flat_in_episode_length(tmp_path: Path, monkeypatc
     long = _peak_bytes(tmp_path, long_sec)
     added_samples = (long_sec - short_sec) * RATE * TRACKS
     assert long - short < GROWTH_SHARE * RAW_BYTES_PER_SAMPLE * added_samples, (short, long)
+
+
+def test_threaded_analysis_memory_grows_within_the_workers_budgets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """How many pairs overlap varies by run, so the limit is what the threads budgeted for."""
+    _skip_block_processing(monkeypatch)
+    budgets: list[int] = []
+
+    def four_threads(items: int, bytes_per_worker: int) -> int:
+        workers = min(4, items)
+        budgets.append(workers * bytes_per_worker)
+        return workers
+
+    for module in (debleed_envelope, debleed_similarity):
+        monkeypatch.setattr(module, "ram_bounded_workers", four_threads)
+    short = _peak_bytes(tmp_path, 60)
+    short_budgets = budgets.copy()
+    budgets.clear()
+    long = _peak_bytes(tmp_path, 240)
+
+    # Couplings then directions: the stages run one after the other, so the larger one counts.
+    assert len(budgets) == len(short_budgets) == 2
+    allowed = max(b - a for a, b in zip(short_budgets, budgets, strict=True))
+    assert long - short <= allowed, (short, long, allowed)
 
 
 def _stage_peak_bytes(tmp_path: Path, seconds: int) -> int:
