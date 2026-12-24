@@ -7,12 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  createHostShare,
-  type HostRevoked,
-  listHostShares,
-  replaceHostRecordInvite,
-} from "../../api";
+import { createHostShare, type HostRevoked } from "../../api";
 import { execute } from "../../commands/execute";
 import type { ExecuteResult } from "../../commands/types";
 import { useHasFeature } from "../../extensions/FeaturesContext";
@@ -23,7 +18,9 @@ import {
 import {
   END_ROOM_UNCHECKED_REASON,
   earlierRoomEndable,
+  listSharesWithLiveKeys,
   RECORD_END_RUNNING,
+  replaceInviteWithLiveKeys,
   useHostRoomReader,
   useRecordHostStore,
 } from "../../record";
@@ -306,7 +303,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       if (!isCurrent(scope)) return;
       const mine = ++loadGeneration.current;
       try {
-        const data = await listHostShares(scope.projectPath);
+        const data = await listSharesWithLiveKeys(scope.projectPath);
         if (mine !== loadGeneration.current || !isCurrent(scope)) return;
         setRows(data.shares);
         setLoaded(true);
@@ -709,7 +706,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       const scope = scopeNow();
       const owner = begin(scope);
       if (!owner) return;
-      const made = replaceHostRecordInvite(scope.projectPath, sourceToken);
+      const made = replaceInviteWithLiveKeys(scope.projectPath, sourceToken);
       const turn = beginCopy();
       const copying = copyWhenMade(
         made,

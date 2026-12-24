@@ -235,10 +235,17 @@ hop, but the server operator could see and hear the live monitor.
   reload would leave people refusing its seals until it is right). The keys
   say whether they were kept, so the host can be warned when links would stop
   working after a reload; two host tabs opened at once could each make keys.
-  Still to come: the host adding the fragment to the links it copies and a
-  person's page reading it, the room passing the setup to the transport,
-  keeping a browser with mode `"none"` out of an encrypted room, then turning
-  it on and changing the notice.
+- **Built so far (slice 6, part 4):** the host's record links carry the keys.
+  Wherever the host's app lists, copies or makes a room's guest and producer
+  links (the Invite sheet's list and its new or replaced invites, Copy guest
+  link, a new room), `record/e2ee/hostLinkKeys.ts` adds that room's
+  `#e2ee=<fingerprint>.<secret>` to the link, from the keys kept for the room;
+  review links and links without a room are left as they are, and a link whose
+  keys can't be had is given unchanged. Links made before this still work for
+  everything but the encrypted live media.
+  Still to come: a person's page reading the fragment, the room passing the
+  setup to the transport, keeping a browser with mode `"none"` out of an
+  encrypted room, then turning it on and changing the notice.
 
 ## Hosting
 
