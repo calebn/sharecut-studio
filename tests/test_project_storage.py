@@ -34,7 +34,7 @@ def test_a_project_saved_by_the_previous_version_opens_as_local(tmp_path: Path) 
     path = _copy(tmp_path)
     assert json.loads(path.read_text(encoding="utf-8"))["version"] == "2.20"
     project = load_project(path)
-    assert project.version == "2.33"
+    assert project.version == "2.34"
     assert project.storage is None
     assert stored_mode(project.storage) is LOCAL
     assert effective_mode(project.storage, ceiling=VAULT) is LOCAL
@@ -45,7 +45,7 @@ def test_a_project_without_storage_saves_without_the_key(tmp_path: Path) -> None
     save_project(load_project(path))
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert "storage" not in saved
-    assert saved["version"] == "2.33"
+    assert saved["version"] == "2.34"
     assert "storage" not in json.loads(load_project(path).model_dump_json())
 
 

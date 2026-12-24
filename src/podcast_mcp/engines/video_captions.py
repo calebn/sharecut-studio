@@ -17,6 +17,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, TypeVar
 
+from podcast_mcp.engines.video_fonts import INTER, VideoFontFace
 from podcast_mcp.engines.video_reframe import AspectRatio, parse_aspect_ratio
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -216,9 +217,9 @@ class CaptionStyle:
     aspect: AspectRatio = "16:9"
     play_res_x: int = 1920
     play_res_y: int = 1080
-    font_name: str = "Inter"
+    font: VideoFontFace = INTER
+    #: As for Inter. ``font`` knows the size at which it looks as large.
     font_size: int = 58
-    bold: bool = True
     primary_color: str = "&H00FFFFFF"
     secondary_color: str = "&H00B8B8B8"
     highlight_color: str = "&H0000D4FF"
@@ -242,7 +243,7 @@ class CaptionStyle:
     def __post_init__(self) -> None:
         parsed_aspect = parse_aspect_ratio(self.aspect)
         _require_ass_field_token(self.name, "CaptionStyle.name")
-        _require_ass_field_token(self.font_name, "CaptionStyle.font_name")
+        _require_ass_field_token(self.font.family, "CaptionStyle.font")
         for k in ("play_res_x", "play_res_y", "font_size", "max_chars_per_line", "max_lines"):
             _require_int(getattr(self, k), f"CaptionStyle.{k}", minimum=1)
         for k in _ASS_COLOR_ATTRS:
@@ -257,7 +258,7 @@ class CaptionStyle:
             raise _invalid("CaptionStyle horizontal margins must be smaller than play_res_x")
         if self.margin_v >= self.play_res_y or self.margin_top >= self.play_res_y:
             raise _invalid("CaptionStyle vertical margins must be smaller than play_res_y")
-        for k in ("bold", "highlight_active_word", "uppercase", "boxed"):
+        for k in ("highlight_active_word", "uppercase", "boxed"):
             if not isinstance(getattr(self, k), bool):
                 raise _invalid(f"CaptionStyle.{k} must be bool")
         object.__setattr__(self, "aspect", parsed_aspect)
@@ -281,7 +282,6 @@ def default_caption_style(
     height: int | None = None,
     *,
     highlight_active_word: bool = False,
-    font_name: str = "Inter",
     alignment: int = 2,
 ) -> CaptionStyle:
     """Build an aspect-aware safe-area caption style scaled to ``(width, height)``."""
@@ -297,7 +297,6 @@ def default_caption_style(
         aspect=parsed,
         play_res_x=res_x,
         play_res_y=res_y,
-        font_name=font_name,
         font_size=max(12, round(short_edge * font_frac)),
         outline_px=round(max(1.0, 3.0 * scale), 2),
         shadow_px=round(max(0.5, 1.5 * scale), 2),
@@ -478,7 +477,9 @@ def format_vtt_timestamp(seconds: float) -> str:
 
 def escape_ass_text(text: str) -> str:
     """Escape untrusted text so it can never inject ASS override tags or line breaks."""
-    escaped = _normalize_word_text(text).replace("\\", f"\\{_WORD_JOINER}")
+    # Composed, as ``VideoFontFace.for_line`` looks for its letters.
+    composed = unicodedata.normalize("NFC", _normalize_word_text(text))
+    escaped = composed.replace("\\", f"\\{_WORD_JOINER}")
     return escaped.replace("{", "[").replace("}", "]")
 
 
@@ -508,7 +509,7 @@ def _char_width(char: str) -> float:
 
 
 def text_width(text: str) -> float:
-    """About how wide Inter Bold draws *text*, in font sizes, rather too wide than too narrow."""
+    """About how wide *text* is in font sizes, rather too wide than too narrow in all our fonts."""
     return sum(map(_char_width, text)) or 1.0
 
 
@@ -523,13 +524,9 @@ def _ass_word(word: CaptionWord, style: CaptionStyle) -> str:
 def _line_tags(cue: CaptionCue, style: CaptionStyle) -> tuple[str, ...]:
     """Makes a line smaller that would pass the margins, such as a long web address."""
     room = style.play_res_x - style.margin_l - style.margin_r
-    sizes = [
-        max(1, min(style.font_size, int(room / text_width(_shown(line.text, style)))))
-        for line in cue.lines
-    ]
-    if min(sizes) == style.font_size:
-        return ("",) * len(sizes)
-    return tuple(f"{{\\fs{size}}}" for size in sizes)
+    lines = [_shown(line.text, style) for line in cue.lines]
+    sizes = [max(1, min(style.font_size, int(room / text_width(line)))) for line in lines]
+    return style.font.line_tags(list(zip(lines, sizes, strict=True)), style.font_size)
 
 
 def _format_ass_highlight_payload(
@@ -594,7 +591,8 @@ def raised_margins(
     # Whether a cue moves goes by the most lines any of them has, so that short and long ones
     # take turns at one height while a title is up.
     lines = max((len(cue.lines) for cue in cues), default=0)
-    height = math.ceil(lines * style.font_size * _LINE_HEIGHT + style.edge_px)
+    line_height = style.font.size(style.font_size) * _LINE_HEIGHT
+    height = math.ceil(lines * line_height + style.edge_px)
     return tuple(_raised_margin(cue, style, areas, height) for cue in cues)
 
 
@@ -638,7 +636,7 @@ def render_ass(
     safe_title = _normalize_word_text(title) or "ShareCut Captions"
     primary_col = st.highlight_color if st.highlight_active_word else st.primary_color
     secondary_col = st.primary_color if st.highlight_active_word else st.secondary_color
-    bold_flag = -1 if st.bold else 0
+    bold_flag = -1 if st.font.bold else 0
     # Border style 4 draws one box around all lines, with the shadow as its padding.
     border = f"4,0,{st.shadow_px:g}" if st.boxed else f"1,{st.outline_px:g},{st.shadow_px:g}"
 
@@ -648,7 +646,7 @@ def render_ass(
         f"PlayResX: {st.play_res_x}\nPlayResY: {st.play_res_y}",
         f"\n[V4+ Styles]\nFormat: {_ASS_STYLE_FIELDS}",
         (
-            f"Style: {st.name},{st.font_name},{st.font_size},{primary_col},{secondary_col},"
+            f"Style: {st.name},{st.font.family},{st.font.size(st.font_size)},{primary_col},{secondary_col},"
             f"{st.outline_color},{st.back_color},{bold_flag},0,0,0,100,100,0,0,"
             f"{border},{st.alignment},"
             f"{st.margin_l},{st.margin_r},{st.effective_margin_v},1"

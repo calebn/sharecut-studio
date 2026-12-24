@@ -165,6 +165,7 @@ def test_framing_captions_and_outputs_reach_the_program_view(tmp_path: Path) -> 
         ("SetCameraFraming", {"camera_id": "camA", "framing": box}),
         ("SetCaptions", {"enabled": True}),
         ("SetVideoColors", {"text": "#FFEE00"}),
+        ("SetVideoFont", {"font": "nunito"}),
         ("SetOutputs", {"outputs": [{"aspect": "9:16", "fps_num": 25}]}),
     ]
     for seq, (kind, payload) in enumerate(steps, start=1):

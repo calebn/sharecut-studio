@@ -91,7 +91,7 @@ class TestCaptionStyleValidation:
         err = _refusal(lambda: CaptionStyle(play_res_y=100, **{field: 100}))
         assert "vertical margins must be smaller than play_res_y" in str(err)
 
-    @pytest.mark.parametrize("field", ["bold", "highlight_active_word", "uppercase", "boxed"])
+    @pytest.mark.parametrize("field", ["highlight_active_word", "uppercase", "boxed"])
     def test_rejects_non_bool_flags(self, field: str) -> None:
         err = _refusal(lambda: CaptionStyle(**{field: 1}))
         assert f"CaptionStyle.{field} must be bool" in str(err)

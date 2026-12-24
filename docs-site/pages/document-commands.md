@@ -148,6 +148,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetTranscriptWordTiming` | `end` (number), `expected_token` (string), `start` (number), `target` (object) | — |
 | `SetTranscriptWordsIgnored` | `end_word_index` (integer), `ignored` (boolean), `start_word_index` (integer), `track_id` (string) | `expected_text` (string \| null), `source_id` (string \| null) |
 | `SetVideoColors` | — | `box` (string \| null), `clear` (boolean), `highlight` (string \| null), `text` (string \| null) |
+| `SetVideoFont` | `font` (inter \| nunito \| source_serif \| bebas_neue) | — |
 | `ShortenWordGaps` | — | `max_gap_sec` (number), `override_audio_checks` (boolean), `use_inaudible_opt` (boolean \| null) |
 | `SkipSessionSuggestion` | `suggestion_id` (string) | — |
 | `SplitAtTime` | `at_time` (number) | `extra_at_times` (array \| null), `reason` (string \| null), `track_ids` (array \| null) |
@@ -175,7 +176,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 
-_Generated 143 command types._
+_Generated 144 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

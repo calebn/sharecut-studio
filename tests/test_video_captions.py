@@ -28,6 +28,7 @@ from podcast_mcp.engines.video_captions import (
     render_srt,
     render_vtt,
 )
+from podcast_mcp.engines.video_fonts import VideoFontFace
 from podcast_mcp.engines.video_reframe import ASPECT_RATIO_VALUES, AspectRatio
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -295,7 +296,7 @@ class TestDigestAndInvalidContracts:
         assert exc.value.code == "invalid_arguments"
 
         with pytest.raises(CodedValueError) as exc:
-            CaptionStyle(font_name="Inter,Evil")
+            CaptionStyle(font=VideoFontFace("Inter,Evil"))
         assert exc.value.code == "invalid_arguments"
 
         with pytest.raises(CodedValueError) as exc:

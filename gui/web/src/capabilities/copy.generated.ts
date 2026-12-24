@@ -747,6 +747,10 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Title and caption colors",
     tooltip: "Pick the colors of the show's name titles and captions",
   },
+  "daw.video.font": {
+    label: "Title and caption font",
+    tooltip: "Pick the font of the show's name titles and captions",
+  },
   "daw.video.outputs": {
     label: "Export frame rates",
     tooltip: "Set the frame rate each aspect exports at",

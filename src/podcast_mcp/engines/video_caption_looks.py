@@ -8,6 +8,8 @@ from dataclasses import replace
 from typing import Final
 
 from podcast_mcp.engines.video_captions import CaptionStyle
+from podcast_mcp.engines.video_fonts import VIDEO_FONTS
+from podcast_mcp.models.video import VideoFont
 from podcast_mcp.util.coded_error import CodedValueError
 
 _HEX_RE = re.compile(r"\A#([0-9A-Fa-f]{6})([0-9A-Fa-f]{2})?\Z")
@@ -80,6 +82,11 @@ def _is_dark(hex_color: str) -> bool:
     return 0.299 * red + 0.587 * green + 0.114 * blue < 110
 
 
+def with_caption_font(style: CaptionStyle, font: VideoFont) -> CaptionStyle:
+    """*style* in a font that ShareCut brings, with letters that look as large."""
+    return replace(style, font=VIDEO_FONTS[font])
+
+
 def with_caption_colors(
     style: CaptionStyle, *, text: str, box: str, highlight: str
 ) -> CaptionStyle:
@@ -95,4 +102,4 @@ def with_caption_colors(
     )
 
 
-__all__ = ["hex_to_ass_color", "with_caption_colors", "with_caption_look"]
+__all__ = ["hex_to_ass_color", "with_caption_colors", "with_caption_font", "with_caption_look"]

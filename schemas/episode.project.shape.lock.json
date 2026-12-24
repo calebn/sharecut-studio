@@ -1,5 +1,5 @@
 {
-  "project_version": "2.33",
+  "project_version": "2.34",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -1304,7 +1304,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.33",
+              "default": "2.34",
               "type": "string"
             }
           },
@@ -2189,7 +2189,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.33",
+              "default": "2.34",
               "type": "string"
             }
           },
@@ -3001,6 +3001,16 @@
             },
             "director": {
               "$ref": "#/$defs/Director"
+            },
+            "font": {
+              "default": "inter",
+              "enum": [
+                "inter",
+                "nunito",
+                "source_serif",
+                "bebas_neue"
+              ],
+              "type": "string"
             },
             "outputs": {
               "items": {
@@ -5096,7 +5106,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.33",
+              "default": "2.34",
               "type": "string"
             }
           },
@@ -7681,7 +7691,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.33",
+              "default": "2.34",
               "type": "string"
             }
           },
@@ -8566,7 +8576,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.33",
+              "default": "2.34",
               "type": "string"
             }
           },
@@ -9378,6 +9388,16 @@
             },
             "director": {
               "$ref": "#/$defs/Director"
+            },
+            "font": {
+              "default": "inter",
+              "enum": [
+                "inter",
+                "nunito",
+                "source_serif",
+                "bebas_neue"
+              ],
+              "type": "string"
             },
             "outputs": {
               "items": {
@@ -11569,7 +11589,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.33",
+              "default": "2.34",
               "type": "string"
             }
           },

@@ -13,6 +13,7 @@ from podcast_mcp.services.document_sync.command_summary import (
     describe_framing,
     describe_set_outputs,
     describe_set_video_colors,
+    describe_set_video_font,
 )
 from podcast_mcp.services.document_sync.handlers import video
 
@@ -158,6 +159,16 @@ VIDEO_COMMAND_SPECS: dict[str, CommandSpec] = {
         cli=named("podcast video colors"),
         agent=HOLD,
         describe=describe_set_video_colors,
+    ),
+    "SetVideoFont": CommandSpec(
+        payload=p.SetVideoFontPayload,
+        handler=video.set_video_font,
+        host_only_reason=_PICTURE_HOST_ONLY,
+        gui=GUI_SENT,
+        mcp=named("video_picture_tool"),
+        cli=named("podcast video font"),
+        agent=HOLD,
+        describe=describe_set_video_font,
     ),
     "SetOutputs": CommandSpec(
         payload=p.SetOutputsPayload,

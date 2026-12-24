@@ -14,7 +14,11 @@ from typing import Any
 
 import numpy as np
 
-from podcast_mcp.engines.video_caption_looks import with_caption_colors, with_caption_look
+from podcast_mcp.engines.video_caption_looks import (
+    with_caption_colors,
+    with_caption_font,
+    with_caption_look,
+)
 from podcast_mcp.engines.video_captions import (
     CaptionChunkConfig,
     CaptionCue,
@@ -49,6 +53,7 @@ from podcast_mcp.models.video import (
     ProgramOutput,
     Shot,
     VideoColors,
+    VideoFont,
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_reframe_sample import (
@@ -72,6 +77,7 @@ __all__ = [
     "apply_camera_framing",
     "apply_captions",
     "apply_colors",
+    "apply_font",
     "apply_outputs",
     "auto_reframe_camera",
     "render_project_captions",
@@ -184,6 +190,15 @@ def apply_colors(project: EpisodeProject, changes: Mapping[str, Any]) -> bool:
     wanted = VideoColors.model_validate({**kept, **changes})
     changed = program.colors != wanted
     program.colors = wanted
+    return changed
+
+
+def apply_font(project: EpisodeProject, font: VideoFont) -> bool:
+    """Set the font of the show's name titles and captions."""
+    _require_video(project)
+    program = project.timeline.program
+    changed = program.font != font
+    program.font = font
     return changed
 
 
@@ -362,9 +377,10 @@ def program_caption_style(
     )
     # Its name in the script stays: FFmpeg draws a style named "default" as its own.
     style = replace(style, max_lines=cfg.max_lines)
-    colors = project.timeline.program.colors
+    program = project.timeline.program
+    colors = program.colors
     return with_caption_colors(
-        with_caption_look(style, cfg.style_id),
+        with_caption_look(with_caption_font(style, program.font), cfg.style_id),
         text=colors.text,
         box=colors.box,
         highlight=colors.highlight,

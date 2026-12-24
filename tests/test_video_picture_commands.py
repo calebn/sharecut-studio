@@ -31,6 +31,7 @@ EDITS: list[tuple[str, dict[str, Any], str]] = [
     ("SetCaptions", {"enabled": True, "style_id": "bold", "max_lines": 3}, "captions"),
     ("SetOutputs", {"outputs": RATES}, "outputs"),
     ("SetVideoColors", {"text": "#FFEE00", "highlight": "#00FF88"}, "video colors"),
+    ("SetVideoFont", {"font": "source_serif"}, "video font"),
 ]
 COMMANDS = [(command, payload) for command, payload, _ in EDITS]
 
@@ -244,6 +245,8 @@ def _box(**changes: Any) -> dict[str, Any]:
         ("SetVideoColors", {"text": "red"}, "invalid_payload"),
         ("SetVideoColors", {"text": "#FFF"}, "invalid_payload"),
         ("SetVideoColors", {"text": "#FFFFFF", "clear": True}, "invalid_payload"),
+        ("SetVideoFont", {}, "invalid_payload"),
+        ("SetVideoFont", {"font": "papyrus"}, "invalid_payload"),
         ("SetOutputs", {}, "invalid_payload"),
         ("SetOutputs", {"outputs": []}, "invalid_payload"),
         ("SetOutputs", {"outputs": RATES, "clear": True}, "invalid_payload"),
@@ -284,6 +287,7 @@ def test_an_audio_only_project_is_refused(
         (*COMMANDS[2], "Set captions (enabled True, style_id bold, max_lines 3)"),
         (*COMMANDS[3], "Export 9:16 at 29.97 fps, 16:9 at 25 fps"),
         (*COMMANDS[4], "Set the video colors: text #FFEE00, highlight #00FF88"),
+        (*COMMANDS[5], "Set the font of titles and captions: Source Serif 4"),
     ],
 )
 def test_an_agent_edit_says_what_it_does_and_waits_for_the_host(
@@ -339,6 +343,7 @@ def test_the_mcp_tools_change_and_show_the_picture(tmp_path: Path) -> None:
     _tool(path, "frame_camera", camera_id="camB", framing={"aspect": "16:9", "zoom": 2})
     _tool(path, "captions", look={"enabled": True})
     _tool(path, "colors", look={"box": "#102030"})
+    _tool(path, "font", look={"font": "nunito"})
     _tool(path, "outputs", outputs=RATES)
 
     shown = json.loads(video_program_tool(str(path), "show"))
@@ -352,6 +357,7 @@ def test_the_mcp_tools_change_and_show_the_picture(tmp_path: Path) -> None:
     ]
     assert shown["captions"] == {"enabled": True, "style_id": None, "max_lines": 2}
     assert shown["colors"] == {"text": "#FFFFFF", "box": "#102030", "highlight": "#FFD400"}
+    assert shown["font"] == "nunito"
     assert shown["outputs"] == [RATES[0], {**RATES[1], "fps_den": 1}]
 
     _tool(path, "frame_shot", shot_id="s1", clear="9:16")
@@ -392,6 +398,9 @@ def test_the_cli_changes_the_picture(tmp_path: Path) -> None:
     assert load_project(path).timeline.program.colors == VideoColors(text="#FFEE00", box="#102030")
     assert _cli(path, "colors", "--clear") == "colors changed\n"
     assert _cli(path, "colors", "--clear") == "unchanged\n"
+    assert _cli(path, "font", "source_serif") == "font changed\n"
+    assert load_project(path).timeline.program.font == "source_serif"
+    assert _cli(path, "font", "source_serif") == "unchanged\n"
     reply = json.loads(_cli(path, "outputs", "16:9=25", "9:16=30000/1001", "--json"))
     assert reply["changed"] is True
     outputs = load_project(path).timeline.program.outputs

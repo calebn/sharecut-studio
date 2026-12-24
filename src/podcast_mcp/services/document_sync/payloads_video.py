@@ -14,6 +14,7 @@ from podcast_mcp.models.video import (
     HexColor,
     LowerThirdAlign,
     OverlayKind,
+    VideoFont,
 )
 from podcast_mcp.services.document_sync.proposal_payloads import DocumentCommandEnvelope
 
@@ -389,6 +390,15 @@ class SetVideoColorsPayload(BaseModel):
         return self
 
 
+class SetVideoFontPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    font: VideoFont = Field(
+        description="The font of name titles and captions. inter is the usual one, nunito is "
+        "round, source_serif has serifs, and bebas_neue is tall and only has capitals."
+    )
+
+
 class SetProgramModeCommand(DocumentCommandEnvelope):
     type: Literal["SetProgramMode"] = "SetProgramMode"
     payload: SetProgramModePayload
@@ -464,6 +474,11 @@ class SetVideoColorsCommand(DocumentCommandEnvelope):
     payload: SetVideoColorsPayload
 
 
+class SetVideoFontCommand(DocumentCommandEnvelope):
+    type: Literal["SetVideoFont"] = "SetVideoFont"
+    payload: SetVideoFontPayload
+
+
 class SetOutputsCommand(DocumentCommandEnvelope):
     type: Literal["SetOutputs"] = "SetOutputs"
     payload: SetOutputsPayload
@@ -485,5 +500,6 @@ VideoCommand = (
     | SetCameraFramingCommand
     | SetCaptionsCommand
     | SetVideoColorsCommand
+    | SetVideoFontCommand
     | SetOutputsCommand
 )

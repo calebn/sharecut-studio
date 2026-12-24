@@ -118,6 +118,7 @@ export type DocumentCommandType =
   | "SetTranscriptWordTiming"
   | "SetTranscriptWordsIgnored"
   | "SetVideoColors"
+  | "SetVideoFont"
   | "ShortenWordGaps"
   | "SkipSessionSuggestion"
   | "SplitAtTime"
@@ -264,6 +265,7 @@ export const DocumentCommand = {
   SetTranscriptWordTiming: "SetTranscriptWordTiming",
   SetTranscriptWordsIgnored: "SetTranscriptWordsIgnored",
   SetVideoColors: "SetVideoColors",
+  SetVideoFont: "SetVideoFont",
   ShortenWordGaps: "ShortenWordGaps",
   SkipSessionSuggestion: "SkipSessionSuggestion",
   SplitAtTime: "SplitAtTime",
@@ -1410,6 +1412,11 @@ export interface SetVideoColorsPayload {
   clear?: boolean;
 }
 
+export interface SetVideoFontPayload {
+  /** The font of name titles and captions. inter is the usual one, nunito is round, source_serif has serifs, and bebas_neue is tall and only has capitals. */
+  font: "inter" | "nunito" | "source_serif" | "bebas_neue";
+}
+
 export interface ShortenWordGapsPayload {
   max_gap_sec?: number;
   use_inaudible_opt?: boolean | null;
@@ -1791,6 +1798,7 @@ export type DocumentCommandPayloads = {
   SetTranscriptWordTiming: SetTranscriptWordTimingPayload;
   SetTranscriptWordsIgnored: SetTranscriptWordsIgnoredPayload;
   SetVideoColors: SetVideoColorsPayload;
+  SetVideoFont: SetVideoFontPayload;
   ShortenWordGaps: ShortenWordGapsPayload;
   SkipSessionSuggestion: SkipSessionSuggestionPayload;
   SplitAtTime: SplitAtTimePayload;

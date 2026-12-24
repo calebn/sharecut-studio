@@ -17593,6 +17593,133 @@
       "title": "SetVideoColorsPayload",
       "type": "object"
     },
+    "SetVideoFontCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/SetVideoFontPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "SetVideoFont",
+          "default": "SetVideoFont",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "SetVideoFontCommand",
+      "type": "object"
+    },
+    "SetVideoFontPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "font": {
+          "description": "The font of name titles and captions. inter is the usual one, nunito is round, source_serif has serifs, and bebas_neue is tall and only has capitals.",
+          "enum": [
+            "inter",
+            "nunito",
+            "source_serif",
+            "bebas_neue"
+          ],
+          "title": "Font",
+          "type": "string"
+        }
+      },
+      "required": [
+        "font"
+      ],
+      "title": "SetVideoFontPayload",
+      "type": "object"
+    },
     "ShortenWordGapsCommand": {
       "properties": {
         "causation_id": {
@@ -21891,6 +22018,7 @@
       "SetTranscriptWordTiming": "#/$defs/SetTranscriptWordTimingCommand",
       "SetTranscriptWordsIgnored": "#/$defs/SetTranscriptWordsIgnoredCommand",
       "SetVideoColors": "#/$defs/SetVideoColorsCommand",
+      "SetVideoFont": "#/$defs/SetVideoFontCommand",
       "ShortenWordGaps": "#/$defs/ShortenWordGapsCommand",
       "SkipSessionSuggestion": "#/$defs/SkipSessionSuggestionCommand",
       "SplitAtTime": "#/$defs/SplitAtTimeCommand",
@@ -22226,6 +22354,9 @@
     },
     {
       "$ref": "#/$defs/SetVideoColorsCommand"
+    },
+    {
+      "$ref": "#/$defs/SetVideoFontCommand"
     },
     {
       "$ref": "#/$defs/SetOutputsCommand"

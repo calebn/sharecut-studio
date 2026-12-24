@@ -85,7 +85,7 @@ export function useOverlayPictures({
     const transport = useDawStore.getState();
     const { project } = transport;
     const paused = !pictureRuns(transport);
-    const colors = JSON.stringify(project?.video?.colors);
+    const look = JSON.stringify([project?.video?.colors, project?.video?.font]);
     const { now, next } = overlaysAround(bundle.overlays, sec);
     const item = (
       overlay: VideoOverlay,
@@ -94,7 +94,7 @@ export function useOverlayPictures({
       id: overlay.overlayId,
       look: [
         reloadEpoch,
-        overlay.kind === "lower_third" ? colors : "",
+        overlay.kind === "lower_third" ? look : "",
         bundle.looks[overlay.overlayId] ?? "",
       ].join(" "),
       atSec:
