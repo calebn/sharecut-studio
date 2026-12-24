@@ -340,16 +340,19 @@ async function openSheet() {
 describe("removing a bucket", () => {
   const remove = () => screen.findByRole("button", { name: "Remove studio" });
 
-  it("waits for a running copy", async () => {
-    panel = storagePanel({
-      job: { id: "job-1", kind: "storage_sync", verify_only: false },
-    });
-    await openSheet();
-    expect(await remove()).toBeDisabled();
-    expect(await remove()).toHaveAccessibleDescription(
-      "Wait for the current copy, or stop it.",
-    );
-  });
+  it.each(["storage_sync", "storage_restore"] as const)(
+    "waits for a running %s job",
+    async (kind) => {
+      panel = storagePanel({
+        job: { id: "job-1", kind, verify_only: false },
+      });
+      await openSheet();
+      expect(await remove()).toBeDisabled();
+      expect(await remove()).toHaveAccessibleDescription(
+        "Wait for this to finish, or stop it.",
+      );
+    },
+  );
 
   it("waits until originals only in it are back", async () => {
     panel = storagePanel({ files: gone(2) });
@@ -396,6 +399,9 @@ describe("checking copies", () => {
       "Checked 5 of 6 originals.",
     );
     expect(check({ status: "cancelled" })).toBe("Stopped checking.");
+    expect(
+      check({ status: "ok", result: { stopped_for_recording: true } }),
+    ).toBe("Stopped checking because the recording room is in use.");
   });
 
   it("says the bucket couldn't be reached", () => {
@@ -578,4 +584,64 @@ it("names the name, not the bucket, when the name is taken", async () => {
       "You already have a bucket called backup. Choose another name.",
     ),
   ).toBeVisible();
+});
+
+describe("a transfer's progress line", () => {
+  it.each([
+    ["storage_sync", "Copying 2 of 6 · 1.1 GB of 4.1 GB", "Copying 2 of 6"],
+    [
+      "storage_restore",
+      "Fetching original 1 of 2: a.wav, 1.0 of 4.0 MB",
+      "Fetching original 1 of 2: a.wav",
+    ],
+  ] as const)(
+    "shows the bytes of a %s job without announcing them",
+    async (kind, message, spoken) => {
+      panel = storagePanel({
+        files: gone(1),
+        job: { id: "job-1", kind, verify_only: false },
+      });
+      jobs.wait.mockImplementation(
+        (_id: string, opts: { onJob: (job: PipelineJobSnapshot) => void }) => {
+          opts.onJob(snapshot({ kind, message }));
+          return new Promise(() => {});
+        },
+      );
+      const dialog = await openSheet();
+      const shown = await within(dialog).findByText(message);
+      expect(shown.closest('[role="status"], [aria-live]')).toBeNull();
+      expect(
+        within(dialog)
+          .getAllByRole("status")
+          .map((node) => node.textContent),
+      ).toContain(spoken);
+    },
+  );
+});
+
+it("says it is switching once the bucket has passed its check", async () => {
+  const user = userEvent.setup();
+  panel = localPanel();
+  const read = fetch;
+  vi.stubGlobal("fetch", (input: RequestInfo, init?: RequestInit) =>
+    input === "/api/project/storage/mode"
+      ? new Promise<Response>(() => {})
+      : read(input, init),
+  );
+  await openSheet();
+  await user.click(
+    await screen.findByRole("radio", {
+      name: "On this computer and in your bucket",
+    }),
+  );
+  const form = screen.getByRole("form", { name: "Connect a bucket" });
+  await user.type(within(form).getByLabelText("Endpoint"), "https://nas.test");
+  await user.type(within(form).getByLabelText("Bucket"), "nas");
+  await user.type(within(form).getByLabelText("Access key ID"), "a");
+  await user.type(within(form).getByLabelText("Secret access key"), "b");
+  await user.click(within(form).getByRole("button", { name: "Connect" }));
+  expect(
+    await within(form).findByText("Switching to your bucket…"),
+  ).toBeVisible();
+  expect(within(form).queryByText("Checking the bucket…")).toBeNull();
 });

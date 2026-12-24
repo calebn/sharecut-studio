@@ -17,7 +17,7 @@ type Props = {
   replacing?: StorageBucketResponse;
   initialName?: string;
   /** Resolves with the line to show when the check or save fails, else null. */
-  onSave: (input: BucketInput) => Promise<string | null>;
+  onSave: (input: BucketInput, switching: () => void) => Promise<string | null>;
   onCancel: () => void;
 };
 
@@ -40,7 +40,8 @@ export function BucketForm({
     replacing?.name ?? (initialName || null),
   );
   const name = typedName ?? bucket.toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
-  const [checking, setChecking] = useState(false);
+  const [waiting, setWaiting] = useState<"check" | "switch" | null>(null);
+  const checking = waiting !== null;
   const [error, setError] = useState<string | null>(null);
   const keyId = useRef<HTMLInputElement>(null);
   const secret = useRef<HTMLInputElement>(null);
@@ -57,17 +58,20 @@ export function BucketForm({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (checking) return;
-    setChecking(true);
+    setWaiting("check");
     setError(null);
-    const failure = await onSave({
-      name,
-      endpoint_url: endpoint,
-      region,
-      bucket,
-      access_key_id: keyId.current?.value ?? "",
-      secret_access_key: secret.current?.value ?? "",
-      replace: replacing !== undefined,
-    });
+    const failure = await onSave(
+      {
+        name,
+        endpoint_url: endpoint,
+        region,
+        bucket,
+        access_key_id: keyId.current?.value ?? "",
+        secret_access_key: secret.current?.value ?? "",
+        replace: replacing !== undefined,
+      },
+      () => setWaiting("switch"),
+    );
     if (failure === null) {
       for (const input of [keyId.current, secret.current]) {
         if (input) input.value = "";
@@ -76,7 +80,7 @@ export function BucketForm({
       return;
     }
     setError(failure);
-    setChecking(false);
+    setWaiting(null);
   };
 
   return (
@@ -180,7 +184,9 @@ export function BucketForm({
       <InlineError message={error} />
       {checking ? (
         <p className="settings-sheet-help" role="status">
-          Checking the bucket…
+          {waiting === "switch"
+            ? "Switching to your bucket…"
+            : "Checking the bucket…"}
         </p>
       ) : null}
       <div className="storage-sheet-actions">

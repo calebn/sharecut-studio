@@ -9,7 +9,10 @@ import type { PipelineJobSnapshot } from "../types/pipeline";
 import { Button, InlineConfirm, InlineError } from "../ui";
 import { useDisabledReasonNote } from "../ui/disabledReason";
 import { plural } from "../utils/format";
-import { pipelineProgressPercent } from "../utils/pipelineProgress";
+import {
+  jobPhaseLine,
+  pipelineProgressPercent,
+} from "../utils/pipelineProgress";
 import { BucketForm } from "./BucketForm";
 import {
   fileReason,
@@ -30,11 +33,11 @@ import type { StorageJobKind, StorageOutcome } from "./storageRuns";
 export const STORAGE_TITLE = "Storage";
 const HERE_LABEL = "On this computer";
 const HERE_HELP =
-  "Originals stay in the episode folder. Nothing is copied to a bucket.";
+  "Originals stay on this computer. Nothing is copied to a bucket.";
 const BUCKET_LABEL = "On this computer and in your bucket";
 const EMPTY_BUCKETS =
-  "Use any S3-compatible bucket, such as Cloudflare R2, Backblaze B2 or AWS S3. It works on every plan.";
-const JOB_OPEN = "Wait for the current copy, or stop it.";
+  "Use any S3-compatible bucket, such as Cloudflare R2, Backblaze B2 or AWS S3.";
+const JOB_OPEN = storageCodeCopy("storage_job_running");
 const CONNECT_ELSEWHERE_FIRST =
   "Connect a bucket on the computer that runs ShareCut first.";
 
@@ -71,8 +74,15 @@ export type StorageSheetProps = {
   onCopy: (verifyOnly: boolean) => void;
   onStop: () => void;
   onFetch: () => void;
-  /** Resolves with the line to show on failure, else null. `use` also switches to it. */
-  onSave: (input: BucketInput, use: boolean) => Promise<string | null>;
+  /**
+   * Resolves with the line to show on failure, else null. `use` also switches to
+   * it, and `switching` runs once the check has passed and the switch begins.
+   */
+  onSave: (
+    input: BucketInput,
+    use: boolean,
+    switching: () => void,
+  ) => Promise<string | null>;
   onRemove: (name: string) => void;
   onCheck: (name: string) => void;
 };
@@ -296,6 +306,18 @@ function Ending({ outcome }: { outcome: StorageOutcome }) {
   );
 }
 
+/** A running job's line. Its byte count moves all the time, so only the rest is announced. */
+function RunLine({ text }: { text: string }) {
+  return (
+    <>
+      <p className="storage-sheet-line">{text}</p>
+      <span className="sr-only" role="status">
+        {jobPhaseLine(text)}
+      </span>
+    </>
+  );
+}
+
 function CopiesSection({
   panel,
   run,
@@ -326,9 +348,11 @@ function CopiesSection({
     <Section label="Copies">
       {copying ? (
         <>
-          <p className="storage-sheet-line" role="status">
-            {run.job?.message ?? `Starting the ${checking ? "check" : "copy"}…`}
-          </p>
+          <RunLine
+            text={
+              run.job?.message ?? `Starting the ${checking ? "check" : "copy"}…`
+            }
+          />
           <span
             className="storage-sheet-bar"
             role="progressbar"
@@ -421,9 +445,7 @@ function SpaceSection({
     <Section label="Space on this computer">
       {fetching ? (
         <>
-          <p className="storage-sheet-line" role="status">
-            {run.job?.message ?? "Getting originals back"}
-          </p>
+          <RunLine text={run.job?.message ?? "Getting originals back"} />
           <div className="storage-sheet-actions">
             <Button onClick={onStop}>Stop</Button>
           </div>
@@ -620,7 +642,9 @@ function BucketsSection({
           key={form.kind === "replace" ? form.bucket.name : "add"}
           replacing={form.kind === "replace" ? form.bucket : undefined}
           initialName={form.kind === "add" ? form.name : undefined}
-          onSave={(input) => onSave(input, form.kind === "add" && form.use)}
+          onSave={(input, switching) =>
+            onSave(input, form.kind === "add" && form.use, switching)
+          }
           onCancel={() => setForm(null)}
         />
       ) : (
