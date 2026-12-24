@@ -47,14 +47,16 @@ describe("Deliver wide layout", () => {
   it("is region Deliver with a rail, an Output bench and an Export foot", async () => {
     const { container } = renderWide();
     expect(screen.getByRole("region", { name: "Deliver" })).toBeVisible();
-    expect(
-      screen.getByRole("heading", { level: 1, name: "Deliver" }),
-    ).toBeTruthy();
     expect(within(rail()).getAllByRole("listitem")).toHaveLength(5);
     expect(screen.getByRole("region", { name: "Export" })).toBeVisible();
     expect(screen.getAllByRole("button", { name: /^Export$/ })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /Review/ })).toBeNull();
     await expectNoA11yViolations(container);
+  });
+
+  it("renders no h1 of its own: the App header's is the page's", () => {
+    renderWide();
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
   });
 
   it("latches the default and never moves it when Next changes", () => {

@@ -2,7 +2,6 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useCallback,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -50,7 +49,6 @@ export function DeliverWide({
   onBackToOrigin,
   busy,
 }: Props) {
-  const titleId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const benchFocus = useDawStore((s) => s.deliverView.benchFocus);
   const rowFocus = useDawStore((s) => s.deliverView.rowFocus);
@@ -114,12 +112,9 @@ export function DeliverWide({
     <section
       ref={wideRef}
       className="dv-wide"
-      aria-labelledby={titleId}
+      aria-label="Deliver"
       aria-busy={busy || undefined}
     >
-      <h1 id={titleId} className="sr-only">
-        Deliver
-      </h1>
       <div ref={railScroll} className="dv-rail">
         <div className="dv-rail-list">
           {readiness}
