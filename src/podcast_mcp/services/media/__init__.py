@@ -113,7 +113,6 @@ if TYPE_CHECKING:
         is_reserved_raw_path,
         record_raw_path,
         reserved_raw_paths,
-        unique_raw_path,
         write_upload_chunk,
     )
     from podcast_mcp.services.media.media_store_results import (
@@ -752,7 +751,6 @@ __all__ = [
     "sync_cameras_from_sound",
     "sync_project",
     "tile_bytes",
-    "unique_raw_path",
     "upload_review_version_to_object_store",
     "validate_batch_id",
     "verify_and_assemble_streamed_download",

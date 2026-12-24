@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import shutil
 import time
 import uuid
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import IO
 
@@ -15,6 +16,18 @@ from podcast_mcp.engines.ffmpeg import (
     MAX_PROBED_AUDIO_EXTENT_SEC,
     FFmpegEngine,
     LateMpegAudioError,
+)
+from podcast_mcp.engines.media_names import (
+    claim_path,
+    create_empty,
+    fill_claimed,
+    numbered_names,
+)
+from podcast_mcp.engines.media_names import (
+    is_reserved_raw_path as is_reserved_raw_path,
+)
+from podcast_mcp.engines.media_names import (
+    reserved_raw_paths as reserved_raw_paths,
 )
 from podcast_mcp.engines.track_media import is_regenerated_path
 from podcast_mcp.models.episode import EpisodeProject, workspace_artifacts_dir
@@ -78,40 +91,37 @@ def safe_audio_filename(name: str) -> str:
     return f"{stem}{suffix}"
 
 
-def reserved_raw_paths(project: EpisodeProject) -> set[str]:
-    """Stored paths a new file must not take: a freed original's file is absent, not gone."""
-    tracks = {track.media.path for track in project.tracks if track.media is not None}
-    return tracks | {source.path for source in project.sources}
-
-
-def is_reserved_raw_path(rel: str, reserved: Collection[str]) -> bool:
-    # Names that differ only by case are one file on default APFS and NTFS.
-    wanted = rel.casefold()
-    return any(path.replace("\\", "/").casefold() == wanted for path in reserved)
-
-
-def unique_raw_path(workspace_dir: Path, filename: str, reserved: Collection[str]) -> Path:
+def claim_raw_path(
+    workspace_dir: Path,
+    filename: str,
+    reserved: Collection[str],
+    *,
+    create: Callable[[Path], object] = create_empty,
+) -> Path:
+    """Take a free ``raw/`` name for ``filename`` by creating the file there."""
     raw = workspace_dir / "raw"
     raw.mkdir(parents=True, exist_ok=True)
-    safe = safe_audio_filename(filename)
-    stem = Path(safe).stem
-    suffix = Path(safe).suffix
-    candidate = raw / safe
-    i = 2
-    while candidate.exists() or is_reserved_raw_path(f"raw/{candidate.name}", reserved):
-        candidate = raw / f"{stem}_{i}{suffix}"
-        i += 1
-    return candidate
+    names = numbered_names(raw, safe_audio_filename(filename))
+    return claim_path(workspace_dir, names, reserved, create=create)
 
 
 def record_raw_path(project: EpisodeProject, source_id: str, sha256: str | None) -> Path:
-    """A raw path for a recorded segment. A freed file's own bytes may go back to its path."""
-    reserved = reserved_raw_paths(project)
+    """Take the raw path for a recorded segment by creating the file there.
+
+    Landing a lost file again regenerates it at its own path, unless a bucket copy of other
+    bytes holds that path.
+    """
+    workspace_dir = Path(project.workspace_dir)
     source = project.source_by_id(source_id)
-    remote = None if source is None or source.storage is None else source.storage.remote
-    if source is not None and remote is not None and remote.sha256 == sha256:
-        reserved.discard(source.path)
-    return unique_raw_path(Path(project.workspace_dir), f"{source_id}.wav", reserved)
+    if source is not None:
+        remote = None if source.storage is None else source.storage.remote
+        own = workspace_dir / source.path
+        if (remote is None or remote.sha256 == sha256) and own.parent == workspace_dir / "raw":
+            own.parent.mkdir(parents=True, exist_ok=True)
+            with contextlib.suppress(FileExistsError):
+                create_empty(own)
+                return own
+    return claim_raw_path(workspace_dir, f"{source_id}.wav", reserved_raw_paths(project))
 
 
 def ensure_audio_in_workspace(
@@ -125,8 +135,10 @@ def ensure_audio_in_workspace(
     if resolved.is_relative_to(ws) and not is_regenerated_path(ws, resolved):
         rel = str(resolved.relative_to(ws)).replace("\\", "/")
         return resolved, rel
-    dest = unique_raw_path(ws, resolved.name, reserved)
-    copy_file_atomic(resolved, dest)
+    dest = fill_claimed(
+        claim_raw_path(ws, resolved.name, reserved),
+        lambda claimed: copy_file_atomic(resolved, claimed),
+    )
     rel = str(dest.relative_to(ws)).replace("\\", "/")
     return dest, rel
 
@@ -188,8 +200,10 @@ def write_complete_upload(
         raise CodedValueError(f"upload exceeds {limit} bytes", code="upload_too_large")
     if not data:
         raise CodedValueError("empty upload", code="empty_upload")
-    dest = unique_raw_path(workspace_dir, filename, reserved)
-    write_bytes_atomic(dest, data)
+    dest = fill_claimed(
+        claim_raw_path(workspace_dir, filename, reserved),
+        lambda claimed: write_bytes_atomic(claimed, data),
+    )
     return _finalize_upload(workspace_dir, dest)
 
 
@@ -209,14 +223,16 @@ def write_complete_upload_from_parts(
         raise CodedValueError(f"upload exceeds {limit} bytes", code="upload_too_large")
     if total <= 0:
         raise CodedValueError("empty upload", code="empty_upload")
-    dest = unique_raw_path(workspace_dir, filename, reserved)
 
     def fill(out: IO[bytes]) -> None:
         for part in part_paths:
             with part.open("rb") as src:
                 shutil.copyfileobj(src, out, length=1024 * 1024)
 
-    atomic_write(dest, fill)
+    dest = fill_claimed(
+        claim_raw_path(workspace_dir, filename, reserved),
+        lambda claimed: atomic_write(claimed, fill),
+    )
     return _finalize_upload(workspace_dir, dest)
 
 

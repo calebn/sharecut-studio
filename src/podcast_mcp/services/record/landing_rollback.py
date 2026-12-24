@@ -152,7 +152,7 @@ def revert_registration(project: EpisodeProject, prior: PriorRegistration) -> bo
 
     A no-op (returns False) unless ``project.sources[prior.source_id]`` still points
     at ``prior.rel`` — the raw path the stale copy overwrote. That path check tells
-    generations apart for per-segment sources (``unique_raw_path``) and for new
+    generations apart for per-segment sources (``record_raw_path``) and for new
     room-tone beds (``{pid}-{sha12}.wav``). A legacy ``{pid}.wav`` bed shares one path,
     so the caller must first confirm the on-disk bed still holds the stale bytes
     (``RecordLandingService._rollback_stale`` does). Raw files are never deleted here;

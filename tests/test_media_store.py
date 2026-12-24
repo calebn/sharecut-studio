@@ -17,9 +17,9 @@ from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.media.media_store import (
     _finalize_upload,
+    claim_raw_path,
     gui_media_chunk_max_bytes,
     safe_audio_filename,
-    unique_raw_path,
     write_complete_upload,
     write_upload_chunk,
 )
@@ -477,16 +477,11 @@ def test_guest_upload_media_mcp_requires_edit(
     assert "error" in bad_b64
 
 
-def test_unique_raw_path_increments_on_collision(minimal_project, sample_wav):
+def test_claim_raw_path_takes_a_new_name_each_time(minimal_project):
     ws = ProjectWorkspace.open(minimal_project)
     root = ws.project.workspace_path()
-    first = unique_raw_path(root, "take.wav", ())
-    first.write_bytes(sample_wav.read_bytes())
-    second = unique_raw_path(root, "take.wav", ())
-    second.write_bytes(sample_wav.read_bytes())
-    third = unique_raw_path(root, "take.wav", ())
-    assert second.name == "take_2.wav"
-    assert third.name == "take_3.wav"
+    names = [claim_raw_path(root, "take.wav", ()).name for _ in range(3)]
+    assert names == ["take.wav", "take_2.wav", "take_3.wav"]
 
 
 def test_write_complete_rejects_empty_and_oversize(minimal_project, monkeypatch):

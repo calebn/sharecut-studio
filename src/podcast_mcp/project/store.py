@@ -30,6 +30,7 @@ from podcast_mcp.models.history import (
     SavedSnapshot,
 )
 from podcast_mcp.models.project_format import snapshot_editable_state
+from podcast_mcp.models.storage_carry import without_rows_no_edit_made
 from podcast_mcp.project.invariants import validate_project_invariants
 from podcast_mcp.project.object_sweep import snapshots_dir_in_workspace, sweep_if_due
 from podcast_mcp.project.snapshot_objects import (
@@ -342,24 +343,24 @@ def read_history_snapshot(project: EpisodeProject, entry: HistoryEntry) -> Proje
     return read_snapshot_file(path, project.workspace_path(), entry.snapshot_file)
 
 
-def read_history_snapshot_normalized(
-    project: EpisodeProject, entry: HistoryEntry
-) -> dict[str, Any]:
-    """Normalized comparison dict for ``entry``'s snapshot on disk.
-
-    A missing or corrupt file raises the same ``OSError`` / ``ValueError`` as
-    :func:`read_history_snapshot`. The words are compared by reference, so no blob is read.
-    """
-    return _normalize_snapshot_dict(snapshot_json_dict(read_history_snapshot(project, entry)))
-
-
 def history_snapshot_matches(
     project: EpisodeProject, entry: HistoryEntry, snapshot: ProjectStateSnapshot
 ) -> bool:
     """Whether ``entry``'s snapshot file on disk holds the same undoable state as ``snapshot``."""
-    return read_history_snapshot_normalized(project, entry) == _normalize_snapshot_dict(
-        snapshot_json_dict(snapshot)
+    return _same_as_live(
+        snapshot_json_dict(read_history_snapshot(project, entry)), snapshot_json_dict(snapshot)
     )
+
+
+def _same_as_live(saved: dict[str, Any], live: dict[str, Any]) -> bool:
+    return _normalize_snapshot_dict(saved) == _normalize_snapshot_dict(
+        without_rows_no_edit_made(saved, live)
+    )
+
+
+def snapshot_matches_live(saved: ProjectStateSnapshot, live: ProjectStateSnapshot) -> bool:
+    """Whether the project's state ``live`` holds no edit since ``saved``."""
+    return _same_as_live(snapshot_json_dict(saved), snapshot_json_dict(live))
 
 
 def snapshots_equal(a: ProjectStateSnapshot, b: ProjectStateSnapshot) -> bool:
@@ -398,13 +399,13 @@ def match_history_to_project(project: EpisodeProject, history: ProjectHistory) -
         return HistoryMatch.NO_CURRENT_ENTRY
     entry = history.entries[history.cursor]
     try:
-        saved = read_history_snapshot_normalized(project, entry)
+        saved = snapshot_json_dict(read_history_snapshot(project, entry))
     except (OSError, ValueError):  # ValueError includes pydantic.ValidationError
         log.warning(
             "History snapshot %s is missing or unreadable", entry.snapshot_file, exc_info=True
         )
         return HistoryMatch.SNAPSHOT_UNREADABLE
-    if saved == _normalize_snapshot_dict(snapshot_editable_state(project)[0]):
+    if _same_as_live(saved, snapshot_editable_state(project)[0]):
         return HistoryMatch.MATCHES
     return HistoryMatch.STATE_DIFFERS
 

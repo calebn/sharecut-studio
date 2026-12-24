@@ -928,7 +928,7 @@ def test_history_snapshot_cache_invalidates_on_disk_modify_corrupt_and_delete(mi
 
     from podcast_mcp.models.history import ProjectStateSnapshot
     from podcast_mcp.project.store import (
-        read_history_snapshot_normalized,
+        read_history_snapshot,
         snapshots_equal,
     )
 
@@ -941,8 +941,7 @@ def test_history_snapshot_cache_invalidates_on_disk_modify_corrupt_and_delete(mi
 
     # Warm match hits cache and agrees with project.
     assert match_history_to_project(proj, proj.history) is HistoryMatch.MATCHES
-    cached_norm = read_history_snapshot_normalized(proj, entry)
-    assert cached_norm["meta"]["name"] == proj.name
+    assert read_history_snapshot(proj, entry).meta["name"] == proj.name
 
     # Out-of-band modification of the snapshot file invalidates cache -> STATE_DIFFERS.
     disk_data = snapshot_document(snap_path)

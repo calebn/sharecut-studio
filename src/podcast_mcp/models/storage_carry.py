@@ -14,6 +14,23 @@ def with_remote_copy(sources: Sequence[SourceRecording]) -> list[SourceRecording
     return [s for s in sources if s.storage is not None and s.storage.remote is not None]
 
 
+def without_rows_no_edit_made(saved: dict[str, Any], live: dict[str, Any]) -> dict[str, Any]:
+    """``live`` editable state without the source rows that are no change from ``saved``.
+
+    A history move carries a row with a bucket copy into a snapshot that lacks it, and a sync
+    gives earlier imports their rows (``src_`` ids). Recording either as an edit would drop redo.
+    An edit that adds a source changes a track, clip or camera as well.
+    """
+    held = {source["id"] for source in saved.get("sources", [])}
+    rows = [
+        source
+        for source in live.get("sources", [])
+        if source["id"] in held
+        or not (source["id"].startswith("src_") or (source.get("storage") or {}).get("remote"))
+    ]
+    return {**live, "sources": rows}
+
+
 def keep_remote_copies(
     current: Sequence[SourceRecording], snapshot_sources: Sequence[dict[str, Any]]
 ) -> list[SourceRecording]:

@@ -20,6 +20,7 @@ from podcast_mcp.engines.alignment_audit import (
     vad_speech_intervals,
 )
 from podcast_mcp.engines.clips_ops import clips_for_track
+from podcast_mcp.engines.media_names import NameClaims, reserved_raw_paths
 from podcast_mcp.engines.session_timeline import (
     clip_source_to_timeline_shift,
     clip_timeline_overlap_to_source,
@@ -59,7 +60,7 @@ from podcast_mcp.services.media.ingest_results import (
     VerifyPayload,
     VerifySegment,
 )
-from podcast_mcp.services.media.ingest_sources import consolidated_sources
+from podcast_mcp.services.media.ingest_sources import consolidated_sources, earlier_outputs
 from podcast_mcp.services.media.waveform import schedule_track_waveforms
 from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
 from podcast_mcp.util.binaries import resolve_ffmpeg_pair
@@ -265,7 +266,10 @@ class IngestService:
             manifest,
             audio_dir,
             raw_dir,
-            reserved=[s.path for s in with_remote_copy(self.ws.project.sources)],
+            names=NameClaims(
+                reserved_raw_paths(self.ws.project),
+                earlier_outputs(self.ws.project.sources, _track_id),
+            ),
             analysis_start_sec=analysis_start_sec,
             analysis_duration_sec=analysis_duration_sec,
             extract_start_sec=extract_start_sec,

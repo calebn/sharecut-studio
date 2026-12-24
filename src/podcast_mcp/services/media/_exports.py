@@ -105,7 +105,6 @@ MODULE_BY_NAME: dict[str, str] = {
     "parse_stage_id": "import_staging",
     "publish_staged_items": "import_staging",
     "validate_batch_id": "import_staging",
-    "unique_raw_path": "media_store",
     "record_raw_path": "media_store",
     "reserved_raw_paths": "media_store",
     "is_reserved_raw_path": "media_store",

@@ -20,6 +20,7 @@ from podcast_mcp.engines.ffmpeg import (
     FFmpegEngine,
     LateMpegAudioError,
 )
+from podcast_mcp.engines.media_names import create_empty, fill_claimed
 from podcast_mcp.models import MediaAsset
 from podcast_mcp.models.episode import workspace_artifacts_dir
 from podcast_mcp.services.media.media_store_results import UploadChunkStaged
@@ -408,21 +409,23 @@ def load_staged_item(workspace_dir: Path, batch_id: str, stage_id: str) -> Stage
 def _publish_one_file(
     workspace_dir: Path, item: StagedMediaItem, reserved: Collection[str]
 ) -> Path:
-    from podcast_mcp.services.media.media_store import unique_raw_path
+    from podcast_mcp.services.media.media_store import claim_raw_path
 
     ws = workspace_dir.expanduser().resolve()
-    for _ in range(16):
-        dest = unique_raw_path(ws, item.filename, reserved)
+    linked: list[Path] = []
+
+    def link_or_claim(dest: Path) -> None:
         try:
             os.link(item.audio_path, dest)
-            return dest
+            linked.append(dest)
         except FileExistsError:
-            continue
+            raise
         except OSError:
-            copy_file_atomic(item.audio_path, dest)
-            return dest
-    dest = unique_raw_path(ws, item.filename, reserved)
-    copy_file_atomic(item.audio_path, dest)
+            create_empty(dest)
+
+    dest = claim_raw_path(ws, item.filename, reserved, create=link_or_claim)
+    if not linked:
+        fill_claimed(dest, lambda claimed: copy_file_atomic(item.audio_path, claimed))
     return dest
 
 
