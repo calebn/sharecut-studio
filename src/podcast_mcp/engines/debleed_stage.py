@@ -78,16 +78,16 @@ def save_stage(folder: Path, key: str, stage: HybridStage, poll: Callable[[], No
     ids = list(stage.tracks)
     total = stage.tracks[ids[0]].size
     size = len(ids) * total * _DTYPE.itemsize
+    if any(t.size != total or t[0:0].dtype != np.float32 for t in stage.tracks.values()):
+        log.warning("de-bleed stage not kept: the tracks are not float32 of one length")
+        return
 
     def write(handle: IO[bytes]) -> None:
         digest = hashlib.blake2b(digest_size=16)
         for tid in ids:
             for lo, hi in iter_spans(total, COPY_CHUNK):
                 poll()
-                chunk = stage.tracks[tid][lo:hi]
-                if chunk.dtype != np.float32 or chunk.size != hi - lo:
-                    raise ValueError(f"de-bleed stage track {tid} is not float32 of one length")
-                data = np.ascontiguousarray(chunk, dtype=_DTYPE).data
+                data = np.ascontiguousarray(stage.tracks[tid][lo:hi], dtype=_DTYPE).data
                 digest.update(data)
                 handle.write(data)
         trailer = json.dumps(
@@ -111,7 +111,7 @@ def save_stage(folder: Path, key: str, stage: HybridStage, poll: Callable[[], No
             log.info("de-bleed stage not kept: too little free space near %s", folder)
             return
         atomic_write(folder / STAGE_NAME, write)
-    except (OSError, ValueError):
+    except OSError:
         log.warning("de-bleed stage not kept in %s", folder, exc_info=True)
 
 
