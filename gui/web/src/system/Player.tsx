@@ -19,6 +19,7 @@ import { unavailableReason } from "../ui/disabledReason";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { formatPlaybackSpeed } from "../utils/playbackSpeedPref";
 import { SKIP_SEC } from "../utils/time";
+import { DockComment } from "./DockComment";
 import { HistoryButtons, type HistoryButtonsProps } from "./HistoryButtons";
 import { OverviewStrip, type OverviewTick } from "./OverviewStrip";
 import { PlayerChapters } from "./PlayerChapters";
@@ -581,20 +582,12 @@ function Dock(
           </div>
           <SpeedButton speed={props.speed} reasonId={props.speedReasonId} />
           {props.onComment ? (
-            <button
-              type="button"
-              className="sys-listen-dock-comment"
-              aria-label={`Comment at ${time}`}
-              title={`Comment at ${time}`}
-              onClick={props.commentUnavailable ? undefined : props.onComment}
-              aria-disabled={props.commentUnavailable || undefined}
-              aria-describedby={
-                props.commentUnavailable && status ? props.statusId : undefined
-              }
-            >
-              <SystemIcon name="message-square" size={16} />
-              <span className="sys-listen-dock-comment-label">Comment</span>
-            </button>
+            <DockComment
+              time={time}
+              unavailable={props.commentUnavailable}
+              statusId={status ? props.statusId : undefined}
+              onComment={props.onComment}
+            />
           ) : null}
         </div>
       </div>

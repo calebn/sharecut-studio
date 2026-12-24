@@ -74,3 +74,10 @@
 .gl-row > svg {
   flex: none;
 }
+
+/* The dock's Comment while the project loads; over its own hover. */
+.sys-listen-dock .sys-listen-dock-comment[aria-disabled="true"] {
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
+}
