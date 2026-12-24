@@ -1482,7 +1482,10 @@ class RecordUploadService:
             and existing["file_sha256"] == file_sha256
             and (kind != UPLOAD_KIND_ROOM_TONE or dest.is_file())
         ):
-            self.drop_part_files(session_id, take_index, participant_id, segment_index, kind=kind)
+            if dest.is_file() or existing["landed"]:
+                self.drop_part_files(
+                    session_id, take_index, participant_id, segment_index, kind=kind
+                )
             return False
         parts = self._store.parts(
             session_id=session_id,
