@@ -33,6 +33,7 @@
     "profile:compare": "vite-node scripts/profile-compare.ts",
     "profile:summary": "vite-node scripts/profile-summary.ts"
   },
+  "//": "@noble/post-quantum is pinned at 0.8.0, skipping 0.8.1, which replaced its Keccak code on Dec 22, 2026. Move up once a later release has been out for a few weeks, or drop it when browsers turn on Web Crypto's own ML-KEM by default (docs/record-sfu.md, Post-quantum).",
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@fontsource/ibm-plex-sans": "^5.3.1",
