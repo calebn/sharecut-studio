@@ -5,6 +5,7 @@
  * the same way, so the audio graph, levels and camera tiles never know which.
  */
 
+import { LiveE2ee } from "../e2ee/liveE2ee";
 import type { LiveVideoWant } from "../keeper/sfuReceivePolicy";
 import type { RecordRole } from "../types";
 import { subscribeRecordLive } from "./liveBus";
@@ -14,6 +15,12 @@ import {
   LiveChannel,
   LiveRequestError,
 } from "./liveChannel";
+import {
+  type LiveE2eeSetup,
+  type LiveKeys,
+  type SendE2ee,
+  startLiveKeys,
+} from "./liveKeys";
 import {
   type IceServerRefreshResult,
   type MeshIceDiagnostics,
@@ -64,6 +71,9 @@ export type LiveTransportOpts = {
   iceExpiresAtMs?: number | null;
   refreshIceServers?: () => Promise<IceServerRefreshResult | null>;
   onCandidatePath?: (path: PeerCandidatePath) => void;
+  /** Media server only: end-to-end encryption, with `sendE2ee` to carry its keys. */
+  e2ee?: LiveE2eeSetup;
+  sendE2ee?: SendE2ee;
 };
 
 export function createLiveTransport(opts: LiveTransportOpts): LiveTransport {
@@ -122,7 +132,9 @@ function sfuTransport(
       }
     },
   });
+  const crypto = opts.e2ee && opts.sendE2ee ? new LiveE2ee(opts.localId) : null;
   const sfu = new RecordSfu({
+    e2ee: crypto ?? undefined,
     localId: opts.localId,
     role: opts.role,
     localStream: opts.localStream,
@@ -140,8 +152,18 @@ function sfuTransport(
     },
   });
   let unsubscribe = (): void => undefined;
+  let keys: LiveKeys | null = null;
   return {
     start: () => {
+      if (crypto && opts.e2ee && opts.sendE2ee) {
+        keys = startLiveKeys({
+          setup: opts.e2ee,
+          localId: opts.localId,
+          sink: crypto,
+          send: opts.sendE2ee,
+          onError: opts.onError,
+        });
+      }
       unsubscribe = subscribeRecordLive((msg) => {
         if (!channel.handleFrame(msg) && isLiveTracks(msg)) {
           sfu.handleLiveTracks(msg);
@@ -153,14 +175,20 @@ function sfuTransport(
     setLocalVideo: (video) => sfu.setLocalVideo(video),
     setVideoWants: (wants) => sfu.setVideoWants(wants),
     setSendEnabled: (enabled) => sfu.setSendEnabled(enabled),
-    syncPeers: (peers) => sfu.syncPeers(peers.map((peer) => peer.id)),
+    syncPeers: (peers) => {
+      const ids = peers.map((peer) => peer.id);
+      keys?.syncPeers(ids);
+      sfu.syncPeers(ids);
+    },
     // The media server connection keeps the servers it opened with.
     updateIceServers: () => undefined,
     getDiagnostics: () => undefined,
     dispose: () => {
       unsubscribe();
+      keys?.stop();
       channel.dispose();
       sfu.dispose();
+      crypto?.dispose();
     },
   };
 }

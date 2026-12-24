@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { epochNow, hostRoomKeys, type KeyStore } from "./hostRoomKeys";
+import { hostFingerprint } from "./roomKeyWrap";
+
+function memoryStore(): KeyStore & { data: Map<string, unknown> } {
+  const data = new Map<string, unknown>();
+  return {
+    data,
+    get: async (key) => data.get(key),
+    set: async (key, value) => {
+      data.set(key, value);
+    },
+  };
+}
+
+describe("the host's keys for a room (#6557)", () => {
+  it("makes them once and gives the same ones back after a reload", async () => {
+    const store = memoryStore();
+    const first = await hostRoomKeys("s_1", store);
+    const again = await hostRoomKeys("s_1", store);
+    expect(again.fingerprint).toBe(first.fingerprint);
+    expect(again.linkSecret).toEqual(first.linkSecret);
+    expect(first.fingerprint).toBe(
+      await hostFingerprint(first.identity.publicKey),
+    );
+    expect(first.identity.signingKey.extractable).toBe(false);
+    const other = await hostRoomKeys("s_2", store);
+    expect(other.fingerprint).not.toBe(first.fingerprint);
+  });
+
+  it("makes new ones when what was kept is malformed or the store fails", async () => {
+    const store = memoryStore();
+    store.data.set("live-e2ee:s_1", { v: 1, publicKey: "x" });
+    const made = await hostRoomKeys("s_1", store);
+    expect(made.linkSecret.byteLength).toBe(32);
+    const broken: KeyStore = {
+      get: async () => {
+        throw new Error("no database");
+      },
+      set: async () => {
+        throw new Error("no database");
+      },
+    };
+    const pageOnly = await hostRoomKeys("s_1", broken);
+    expect(pageOnly.fingerprint).toHaveLength(43);
+  });
+
+  it("starts epochs from the clock, above any a host reached before", () => {
+    const now = Date.UTC(2026, 11, 24, 6, 0, 0);
+    expect(epochNow(now)).toBe((now - Date.UTC(2026, 0, 1)) / 1000);
+    expect(epochNow(Date.UTC(2025, 0, 1))).toBe(1);
+    // A host rotating every two seconds from a start can't pass a later start.
+    const start = epochNow(now);
+    const rotationsInAnHour = 3600 / 2;
+    expect(start + rotationsInAnHour).toBeLessThan(epochNow(now + 3_600_000));
+  });
+});

@@ -128,6 +128,7 @@ export {
   MIC_RETRY_LABEL,
   MIC_SAVED_DEVICE_MISSING_COPY,
 } from "./micPermission";
+export { emitRecordE2ee, isRecordE2ee } from "./monitor/e2eeBus";
 export { emitRecordLive, isRecordLiveFrame } from "./monitor/liveBus";
 export {
   setLocalLiveVideo,

@@ -214,13 +214,25 @@ hop, but the server operator could see and hear the live monitor.
   it can't open a seal. A full socket queue drops `Signal` rows first but not
   these, since a lost seal costs more than a lost ICE candidate; they share the
   guest command rate limit, so a person's repeated hello must stay slow.
-  Still to come: the host keeping its
-  signing key and link secret for the room (so a reload doesn't break the
-  links) and adding the fragment to the links it copies, both pages sending and
-  answering these messages (a person repeats the hello until a key arrives, as
-  a full queue can drop one), keeping a browser with
-  mode `"none"` out of an encrypted room, then turning it on and changing the
-  notice.
+- **Built so far (slice 6, part 3, third half):** the key exchange beside
+  the media server connection, not yet turned on. With an `e2ee` setup and a
+  way to send `E2ee` commands, `createLiveTransport` puts `LiveE2ee` on the
+  connection and runs `monitor/liveKeys.ts`: the host's `RoomKeyHost` hears
+  each hello from the socket (`monitor/e2eeBus.ts`, which holds the newest
+  message per sender until someone listens) and starts a new key when someone
+  is gone from the room's peers; a person's `RoomKeyGuest` says hello every
+  2.5 seconds until a key arrives, then every 5, so a host that reloaded, or
+  that took a dropped connection for a leave, seals them the current key within
+  seconds. `record/e2ee/hostRoomKeys.ts` keeps the host's signing key (as a
+  key, not extractable) and link secret per room in IndexedDB, so links already
+  sent keep working after a reload; epochs start from the clock in seconds
+  since 2026, so a reloaded host starts above any epoch it reached before
+  without a counter (a clock set back would leave people refusing its seals
+  until it is right).
+  Still to come: the host adding the fragment to the links it copies and a
+  person's page reading it, the room passing the setup to the transport,
+  keeping a browser with mode `"none"` out of an encrypted room, then turning
+  it on and changing the notice.
 
 ## Hosting
 
