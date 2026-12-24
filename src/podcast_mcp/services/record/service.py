@@ -478,6 +478,7 @@ def begin_record_session(
     project: EpisodeProject,
     session_id: str,
     target: SessionTarget | str | dict[str, Any] | None = None,
+    with_video: bool = False,
 ) -> None:
     """Start a new room: wipe the previous record command log and snapshot.
 
@@ -507,6 +508,7 @@ def begin_record_session(
         authority, _removed_ids = _authority_for(project)
         with authority:
             fresh = empty_record_snapshot(session_id, room_target)
+            fresh.video_enabled = with_video
             # The Quiet please setting is sticky per project: the next room inherits it.
             fresh.pre_roll_enabled = previous.get("pre_roll_enabled") is not False
             store.reset(fresh.model_dump(), guard=guard)

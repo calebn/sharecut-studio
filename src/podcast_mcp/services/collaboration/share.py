@@ -873,7 +873,7 @@ class ShareService:
                     expires_at=expires_at,
                     with_video=with_video,
                 )
-                begin_record_session(self.ws.project, session_id, target)
+                begin_record_session(self.ws.project, session_id, target, with_video=with_video)
             except Exception:
                 self._rollback_room(session_id)
                 raise

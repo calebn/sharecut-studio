@@ -168,6 +168,7 @@ class RecordSnapshotResponse(BaseModel):
     guests_see_notes: bool
     pre_roll: RecordPreRollRoundResponse | None = None
     pre_roll_enabled: bool
+    video_enabled: bool
     recording_ms: int
     countdown_left_ms: int
     pre_roll_left_ms: int
