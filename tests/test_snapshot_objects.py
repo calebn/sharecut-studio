@@ -34,6 +34,7 @@ from podcast_mcp.project.transcript_objects import hydrate_section
 from podcast_mcp.project.upgrade import upgrade_workspace
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.history import HistoryService
+from podcast_mcp.services.document_sync import submit_host_history_command
 from podcast_mcp.util.coded_error import CodedValueError
 from test_stored_project import _blobs, _workspace
 
@@ -411,6 +412,17 @@ def test_plain_and_compressed_snapshots_replay_together(release: str, tmp_path: 
     _replay(workspace)
     ws = ProjectWorkspace.open(workspace / PROJECT)
     ws.mutate("before new", "after new", lambda p: setattr(p.meta, "name", "Mixed"))
+    saved = ws.project.history.snapshots[0]
+    target = HistoryManager(ProjectStore(ws.path)).target(
+        ws.project, entry_id=None, snapshot_id=saved.id
+    )
+    submit_host_history_command(
+        ws.path,
+        "RestoreHistory",
+        {"target": {"snapshot_id": saved.id}, "expected_head_id": ws.project.history.head_id()},
+    )
+    assert _word_texts(load_project(ws.path)) == _snapshot_texts(target.snapshot)
+    assert load_project(ws.path).meta.name != "Mixed"
     mixed = _snapshot_files(workspace)
     assert any(not data.startswith(b"{") for data in mixed.values())
     kept = set(old) & set(mixed)
