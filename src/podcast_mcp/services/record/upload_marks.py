@@ -232,13 +232,24 @@ class LandMarks:
 
     def delete_held(self, key: tuple[str, int, str, int], part_seqs: list[int]) -> None:
         """Delete the named part rows of a held segment, then its file row."""
-        where = "session_id = ? AND take_index = ? AND participant_id = ? AND segment_index = ?"
         with store_access(self._workspace_ref, self._lock):
             for seq in part_seqs:
                 self._conn.execute(
-                    f"DELETE FROM record_upload_parts WHERE {where} AND part_seq = ?", (*key, seq)
+                    """
+                    DELETE FROM record_upload_parts
+                    WHERE session_id = ? AND take_index = ? AND participant_id = ?
+                      AND segment_index = ? AND part_seq = ?
+                    """,
+                    (*key, seq),
                 )
-            self._conn.execute(f"DELETE FROM record_upload_files WHERE {where}", key)
+            self._conn.execute(
+                """
+                DELETE FROM record_upload_files
+                WHERE session_id = ? AND take_index = ? AND participant_id = ?
+                  AND segment_index = ?
+                """,
+                key,
+            )
 
     def note_room_tone_revoked(self, session_id: str, participant_id: str) -> None:
         with store_access(self._workspace_ref, self._lock):
