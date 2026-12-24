@@ -203,7 +203,7 @@ def test_a_tampered_part_is_refused_only_when_the_broker_holds_those_bytes(
 ) -> None:
     ref = rig.stage()
     original = rig.broker.attempts[ref].objects[part_object_name(0)]
-    tamper(rig, ref, b"\x00" + original[1:], broker_agrees=broker_agrees)
+    tamper(rig, ref, bytes([original[0] ^ 1]) + original[1:], broker_agrees=broker_agrees)
 
     want = Refused("bad_digest") if broker_agrees else InReview("refetch")
     assert rig.pickup() == [want]
