@@ -272,15 +272,18 @@ export function utteranceTimelineSpans(u: CombinedUtterance): TimelineSpan[] {
   return [];
 }
 
+/**
+ * Where the row is read. A row that also plays in a copied part, such as a teaser,
+ * has spans outside `timeline_start` and `timeline_end`.
+ */
 export function utteranceTimelineStart(u: CombinedUtterance): number | null {
-  const first = utteranceTimelineSpans(u)[0];
-  return first ? first.start : null;
+  const spans = utteranceTimelineSpans(u);
+  return spans.length ? (u.timeline_start ?? spans[0]!.start) : null;
 }
 
 export function utteranceTimelineEnd(u: CombinedUtterance): number | null {
   const spans = utteranceTimelineSpans(u);
-  const last = spans[spans.length - 1];
-  return last ? last.end : null;
+  return spans.length ? (u.timeline_end ?? spans.at(-1)!.end) : null;
 }
 
 /** True when playhead lies in any surviving timeline span (half-open). */

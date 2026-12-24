@@ -30,7 +30,7 @@
     "engines/transcribe.py": 1280,
     "engines/waveform_pyramid.py": 882,
     "feed/fields.py": 1388,
-    "gui/mapper.py": 982,
+    "gui/mapper.py": 876,
     "gui/routes/review_share.py": 1290,
     "mcp/tools/timeline.py": 1023,
     "pipeline/meta.py": 1093,

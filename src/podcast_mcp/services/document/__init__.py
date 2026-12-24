@@ -171,6 +171,7 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.document.kit_apply import KitApplyReport, submit_kit_apply
     from podcast_mcp.services.document.kit_offer import report_kit_offer
+    from podcast_mcp.services.document.lane_recordings import LaneRecording, LaneRecordings
     from podcast_mcp.services.document.media_import import (
         plan_media_import_batch,
         rollback_uncommitted_raw_files,
@@ -415,6 +416,8 @@ __all__ = [
     "JoinRankerVerdict",
     "JoinTrainResult",
     "KitApplyReport",
+    "LaneRecording",
+    "LaneRecordings",
     "ListedFiles",
     "MoveClipsResult",
     "MoveSegmentResult",
@@ -674,6 +677,8 @@ _MODULE_BY_NAME = {
     "PENDING_PREVIEW_PAD_DEFAULT_SEC": "play_pending",
     "PENDING_PREVIEW_PAD_MAX_SEC": "play_pending",
     "PENDING_PREVIEW_PAD_MIN_SEC": "play_pending",
+    "LaneRecording": "lane_recordings",
+    "LaneRecordings": "lane_recordings",
     "PendingEditTimelineRow": "pending_mapper",
     "PendingPreviewSpan": "play_pending",
     "map_pending_edits_to_timeline": "pending_mapper",

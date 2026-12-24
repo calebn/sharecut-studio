@@ -62,6 +62,25 @@ describe("utterance timeline helpers", () => {
     expect(utteranceTimelineEnd(row)).toBe(12);
   });
 
+  it("reads a row that also plays in a teaser at its own start", () => {
+    const row = u({
+      start: 400,
+      end: 403,
+      timeline_start: 405,
+      timeline_end: 408,
+      timeline_spans: [
+        { start: 1, end: 4 },
+        { start: 405, end: 408 },
+      ],
+      text: "never tell the bank",
+    });
+    expect(utteranceTimelineStart(row)).toBe(405);
+    expect(utteranceTimelineEnd(row)).toBe(408);
+    expect(utteranceSeekSec(row)).toBe(405);
+    expect(isUtteranceActive(row, 2)).toBe(true);
+    expect(isUtteranceActive(row, 406)).toBe(true);
+  });
+
   it("returns null for unmapped (no source fallback)", () => {
     const row = u({
       start: 10,
