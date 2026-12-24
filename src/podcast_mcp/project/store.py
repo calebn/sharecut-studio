@@ -124,18 +124,16 @@ def remove_saved_snapshot(project: EpisodeProject, snapshot_id: str) -> None:
 def stored_snapshot_document(project_file: Path, snapshot_id: str) -> Any:
     """The JSON of a history step or saved snapshot, as stored: no blob is read.
 
-    ``snapshot_id`` is looked up in ``history/index.json``, never used as a path.
+    ``snapshot_id`` is looked up in the project file's ``history``, never used as a path.
     ``OSError`` / ``ValueError`` when the id is unknown or a file cannot be read.
     """
-    workspace = project_file.parent
-    history = read_history_index(workspace / "history" / "index.json")
-    files: dict[str, str] = {}
-    if history is not None:
-        files.update((entry.id, entry.snapshot_file) for entry in history.entries)
-        files.update((saved.id, saved.snapshot_file) for saved in history.snapshots)
+    data = load_json_object(project_file) or {}
+    history = ProjectHistory.model_validate(data.get("history") or {})
+    files = {entry.id: entry.snapshot_file for entry in history.entries}
+    files.update((saved.id, saved.snapshot_file) for saved in history.snapshots)
     if snapshot_id not in files:
         raise ValueError("no history entry or saved snapshot has that id")
-    return read_snapshot_document(workspace / files[snapshot_id])
+    return read_snapshot_document(project_file.parent / files[snapshot_id])
 
 
 def snapshot_from_project(project: EpisodeProject) -> ProjectStateSnapshot:

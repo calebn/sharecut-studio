@@ -492,6 +492,22 @@ def test_cat_prints_a_step_and_a_saved_snapshot_without_reading_words(tmp_path: 
     assert json.loads(_cat(workspace, entry.id).output) == snapshot_document(plain)
 
 
+def test_cat_finds_a_step_and_a_saved_snapshot_without_the_history_index(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    ws.record_snapshot("first", force=True)
+    saved = HistoryService(ws).save_snapshot("keep")
+    workspace = ws.path.parent
+    entry = ws.project.history.entries[-1]
+    (workspace / "history" / "index.json").unlink()
+    for snapshot_id, relative in (
+        (entry.id, entry.snapshot_file),
+        (saved.id, f"history/saved/{saved.id}.json"),
+    ):
+        result = _cat(workspace, snapshot_id)
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.output) == snapshot_document(workspace / relative)
+
+
 @pytest.mark.parametrize("damage", ["unknown", "a path", "damaged", "missing"])
 def test_cat_refuses_a_snapshot_it_cannot_read_in_one_line(tmp_path: Path, damage: str) -> None:
     ws = _workspace(tmp_path)
