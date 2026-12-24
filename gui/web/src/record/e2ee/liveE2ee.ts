@@ -166,18 +166,33 @@ export function hideAudioLevels(transceiver: object): boolean {
 }
 
 /**
- * An offer without the audio level header extensions, for an engine that
- * has no control over which extensions it negotiates: their `a=extmap` lines
- * are taken out, so the answer can't agree them either.
+ * A description without the audio level header extensions on the audio this
+ * page sends, for an engine that has no control over which extensions it
+ * negotiates: their `a=extmap` lines are taken out of each `m=audio` section
+ * that sends (`sendonly` or `sendrecv`). Received audio sends no RTP, so its
+ * sections are left as the server agreed them.
  */
 export function withoutAudioLevels(sdp: string): string {
-  return sdp
-    .split(/(?<=\n)/)
-    .filter((line) => {
-      const match = /^a=extmap:\d+(?:\/\w+)?\s+(\S+)/.exec(line);
-      return !(match?.[1] && LEVEL_EXTENSIONS.has(match[1]));
+  const lines = sdp.split(/(?<=\n)/);
+  const sections: string[][] = [[]];
+  for (const line of lines) {
+    if (line.startsWith("m=")) sections.push([]);
+    sections[sections.length - 1]?.push(line);
+  }
+  return sections
+    .map((section) => {
+      const sends =
+        section[0]?.startsWith("m=audio") &&
+        section.some((line) => /^a=(?:sendonly|sendrecv)\s*$/.test(line));
+      return sends ? section.filter((line) => !isLevelExtmap(line)) : section;
     })
+    .flat()
     .join("");
+}
+
+function isLevelExtmap(line: string): boolean {
+  const match = /^a=extmap:\d+(?:\/\w+)?\s+(\S+)/.exec(line);
+  return Boolean(match?.[1] && LEVEL_EXTENSIONS.has(match[1]));
 }
 
 export class LiveE2ee {

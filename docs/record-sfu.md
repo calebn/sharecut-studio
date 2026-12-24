@@ -288,11 +288,13 @@ hop, but the server operator could see and hear the live monitor.
   it.
 - **Built so far (slice 6, part 9):** the same on every engine. Where the
   engine has no `setHeaderExtensionsToNegotiate`, `RecordSfu` takes the
-  header's `a=extmap` lines out of every offer it sets from then on
-  (`withoutAudioLevels`), the camera's included, since each offer describes
-  the microphone again; the server's answer can only agree what the offer
-  had. An engine that refuses the edited offer sets its own, and the header
-  goes out as before.
+  header's `a=extmap` lines out of the sending audio sections of every offer
+  and answer it sets from then on (`withoutAudioLevels`): the camera's offers
+  and the answers to the server's pull offers describe the microphone again,
+  and the engine doesn't remember an earlier edit. Received audio sends no
+  RTP, so its sections keep what the server agreed. An engine that refuses
+  an edited description sets its own, and the header goes out as before;
+  nothing yet reports that.
   Still to come: turning it on and changing the notice.
 
 ## Hosting

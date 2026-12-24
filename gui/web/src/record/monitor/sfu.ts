@@ -303,7 +303,7 @@ export class RecordSfu {
       ) {
         throw new Error("encryption could not be put on the track");
       }
-      await this.setLocalOffer(await this.pc.createOffer());
+      await this.setLocal(await this.pc.createOffer());
       const mid = transceiver.mid;
       const sdp = this.pc.localDescription?.sdp;
       if (!mid || !sdp) throw new Error("the browser gave the track no mid");
@@ -346,22 +346,25 @@ export class RecordSfu {
   }
 
   /**
-   * Sets an offer, without the audio level header where the engine couldn't
-   * leave it out itself; an engine that refuses the edit takes its own offer.
+   * Sets an offer or an answer, without the audio level header on the audio
+   * sent where the engine couldn't leave it out itself (an answer too: the
+   * engine doesn't remember an earlier edit, and the server's offer may
+   * describe the microphone again). An engine that refuses the edit takes
+   * its own description.
    */
-  private async setLocalOffer(offer: RTCSessionDescriptionInit): Promise<void> {
-    if (this.stripLevels && offer.sdp) {
+  private async setLocal(desc: RTCSessionDescriptionInit): Promise<void> {
+    if (this.stripLevels && desc.sdp && desc.type !== "rollback") {
       try {
         await this.pc.setLocalDescription({
-          type: "offer",
-          sdp: withoutAudioLevels(offer.sdp),
+          type: desc.type,
+          sdp: withoutAudioLevels(desc.sdp),
         });
         return;
       } catch {
         // Refused: the level header goes out as before (docs/record-sfu.md).
       }
     }
-    await this.pc.setLocalDescription(offer);
+    await this.pc.setLocalDescription(desc);
   }
 
   private async rollback(): Promise<void> {
@@ -504,8 +507,7 @@ export class RecordSfu {
     if (reply.sdp_type !== "offer" || !reply.sdp) return mids.length > 0;
     try {
       await this.pc.setRemoteDescription({ type: "offer", sdp: reply.sdp });
-      const answer = await this.pc.createAnswer();
-      await this.pc.setLocalDescription(answer);
+      await this.setLocal(await this.pc.createAnswer());
       const sdp = this.pc.localDescription?.sdp;
       if (!sdp) throw new Error("the browser made no answer");
       await this.channel.request("answer", { answer: sdp });
