@@ -353,3 +353,22 @@ def test_peer_profile_prefetch_runs_four_on_the_floor_and_scales_with_cores(monk
         assert peer_profile_workers(10, max_workers=2) == 2
         monkeypatch.setattr(parallel, "available_ram_bytes", lambda: GB // 2)
         assert peer_profile_workers(10) == 4
+
+
+@pytest.mark.parametrize(
+    ("free", "cores", "items", "expected"),
+    [
+        (None, 16, 12, 1),
+        (100, 16, 12, 1),
+        (30_000, 16, 12, 2),
+        (10**12, 16, 12, 4),
+        (10**12, 16, 3, 3),
+        (10**12, 2, 12, 2),
+        (10**12, 16, 0, 1),
+    ],
+)
+def test_ram_bounded_workers(monkeypatch, free, cores, items, expected):
+    monkeypatch.setattr(parallel, "available_ram_bytes", lambda: free)
+    monkeypatch.setattr(parallel, "cpu_budget", lambda: cores)
+
+    assert parallel.ram_bounded_workers(items, 10_000) == expected
