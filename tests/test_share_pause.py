@@ -560,6 +560,7 @@ def test_pause_fails_and_leaves_the_link_live_when_audio_cannot_be_frozen(
     assert res.headers.get("X-Sharecut-Error-Code") == "share_pause_audio_unavailable"
     assert res.json()["detail"].startswith("Couldn't pause sharing")
     assert str(world.path.parent) not in res.json()["detail"]
+    assert "Proxy artifact" not in res.json()["detail"]
     assert not get_share_registry().get_active(token).get("paused")
     assert not share_project_view(token).get("sharing_paused")
     assert not paused_snapshot_dir(load_project(world.path), share_id).exists()
