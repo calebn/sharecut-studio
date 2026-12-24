@@ -72,6 +72,7 @@ from podcast_mcp.edits.session_corridor import SOUND_EDGE_TOL_SEC
 from podcast_mcp.edits.speech_energy_guard import SpeechEnergyGuardResult
 from podcast_mcp.edits.tighten_reasons import (
     is_acoustic_filler_reason,
+    is_part_of_pause_reason,
     is_pause_reason,
 )
 from podcast_mcp.edits.timeline_ops import LaneSample, LaneUnavailable, bind_pause_effects
@@ -1053,7 +1054,7 @@ def assess_held_pause(
     return HeldPause(
         effects,
         0.0
-        if manual
+        if manual or is_part_of_pause_reason(edit.reason)
         else air.silence_around(float(span[0]), float(span[1])) or pause_span.word_gap,
         observation_span,
     )

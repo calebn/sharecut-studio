@@ -11,8 +11,9 @@ import numpy as np
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.audio_cache import TrackAudioCache, track_window_reader
 from podcast_mcp.edits.inaudible_cuts import CutWordIndex
+from podcast_mcp.edits.pause_air import CLOCK_EPS_SEC, pause_air_runs
 from podcast_mcp.edits.room_model import BREATH_BELOW_SPEECH_DB
-from podcast_mcp.edits.session_air import PauseAirSkip, SessionAir, SessionSound
+from podcast_mcp.edits.session_air import PauseAirSkip, SessionAir
 from podcast_mcp.edits.sibilant import is_sibilant_audio, use_sibilant_profile
 from podcast_mcp.engines.align import load_mono_window
 from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC, LevelProfile, level_profile
@@ -24,7 +25,6 @@ from podcast_mcp.util.dsp import (
     frame_rms_db,
 )
 from podcast_mcp.util.process import CalledProcessError
-from podcast_mcp.util.timebase import SourceSec, TimelineSec
 from podcast_mcp.util.voicing import DEFAULT_PROBE_SEC, F0_MAX_HZ, F0_MIN_HZ
 from podcast_mcp.util.voicing import yin_voicing_probes_array as voicing_probes
 
@@ -48,8 +48,6 @@ _PITCH_FMAX_HZ = F0_MAX_HZ
 # -32.4 to -31 dBFS and found 1 of 26.
 _LEVEL_CONTEXT_SEC = 5.0
 _BREATH_ABOVE_FLOOR_DB = 9.5
-# Two clocks that agree to a microsecond are the same instant (clip placements are floats).
-_CLOCK_EPS_SEC = 1e-6
 
 
 @dataclass(frozen=True)
@@ -779,68 +777,6 @@ class PauseAir:
         return self.start, self.end
 
 
-def _subtract(runs: list[tuple[float, float]], sound: SessionSound) -> list[tuple[float, float]]:
-    """``runs`` with the stretch ``sound`` covers taken out."""
-    out: list[tuple[float, float]] = []
-    for lo, hi in runs:
-        if sound.hi <= lo + _CLOCK_EPS_SEC or sound.lo >= hi - _CLOCK_EPS_SEC:
-            out.append((lo, hi))
-            continue
-        if sound.lo > lo:
-            out.append((lo, sound.lo))
-        if sound.hi < hi:
-            out.append((sound.hi, hi))
-    return out
-
-
-def _off_sounds(lo: float, hi: float, sounds: Sequence[SessionSound]) -> tuple[float, float]:
-    """``[lo, hi)`` with each edge moved off any of ``sounds`` it sits inside.
-
-    An edge one sound moves can land in another, so they move together until settled.
-    """
-    moved = True
-    while moved and lo < hi:
-        moved = False
-        for sound in sounds:
-            if sound.lo + _CLOCK_EPS_SEC < lo < sound.hi - _CLOCK_EPS_SEC:
-                lo, moved = sound.hi, True
-            if sound.lo + _CLOCK_EPS_SEC < hi < sound.hi - _CLOCK_EPS_SEC:
-                hi, moved = sound.lo, True
-    return lo, hi
-
-
-def _air_runs(
-    region: tuple[float, float], sounds: Sequence[SessionSound]
-) -> list[tuple[float, float]]:
-    """The stretches of the session ``region`` a trim may take, longest first.
-
-    A sound that reaches 40 dB under its track's speech level stays whole and splits the
-    air; a quieter one goes whole when a stretch holds all of it and stays whole when it
-    crosses an edge, so a stretch's edges move off it.
-    """
-    runs = [region]
-    for sound in sounds:
-        if not sound.removable:
-            runs = _subtract(runs, sound)
-    removable = [s for s in sounds if s.removable]
-    settled = [_off_sounds(lo, hi, removable) for lo, hi in runs]
-    return sorted((r for r in settled if r[1] - r[0] > _CLOCK_EPS_SEC), key=lambda r: r[0] - r[1])
-
-
-def _own_span(
-    timeline: SessionTimeline, track_id: str, run: tuple[float, float]
-) -> tuple[float, float] | None:
-    """``run`` (session seconds) as a span of ``track_id``'s source seconds, or ``None`` when
-    approving that span would not remove exactly ``run``.
-
-    A source span removes whatever session time its seconds are played at, so a lane that
-    plays the same source twice, or a run that starts or ends where the lane plays nothing,
-    maps to a different window.
-    """
-    span = timeline.exact_timeline_source_span(track_id, TimelineSec(run[0]), TimelineSec(run[1]))
-    return (float(span[0]), float(span[1])) if span is not None else None
-
-
 def pause_air_span(
     project: EpisodeProject,
     track_id: str,
@@ -874,40 +810,23 @@ def pause_air_span(
     nothing left gives :attr:`PauseAirSkip.NO_AIR`. ``session_air`` is the run's, built once
     for every candidate; without one the call reads what it needs from ``audio_caches``
     and ``word_indexes``. Disabled handling returns the input without reading audio.
-    The result also says how long nobody speaks around the stretch (``PauseAir.silence_sec``),
-    which never changes the stretch. Source seconds.
     """
     if not (math.isfinite(start) and math.isfinite(end) and start < end):
         return PauseAirSkip.NO_AIR
     if not _breath_cfg(defaults)["enabled"]:
         return PauseAir(start, end)
-    timeline = (session_air.timeline if session_air else None) or SessionTimeline(project)
-    regions = timeline.map_source_span(track_id, SourceSec(start), SourceSec(end))
-    if not regions:
-        return PauseAirSkip.NO_AIR
     air = session_air or SessionAir(
         project, audio_caches=audio_caches, word_indexes=word_indexes, sample_rate=sample_rate
     )
-    sounds = air.sounds_in(float(regions[0][0]), float(regions[-1][1]), needs_speech=track_id)
-    if isinstance(sounds, PauseAirSkip):
-        return sounds
-    runs = sorted(
-        (
-            run
-            for region in regions
-            for run in _air_runs((float(region[0]), float(region[1])), sounds)
-        ),
-        key=lambda r: r[0] - r[1],
+    runs = pause_air_runs(air, air.timeline or SessionTimeline(project), track_id, start, end)
+    if isinstance(runs, PauseAirSkip):
+        return runs
+    run, span = runs[0]
+    return PauseAir(
+        start if abs(span[0] - start) < CLOCK_EPS_SEC else span[0],
+        end if abs(span[1] - end) < CLOCK_EPS_SEC else span[1],
+        air.silence_around(run[0], run[1]),
     )
-    for run in runs:
-        span = _own_span(timeline, track_id, run)
-        if span is not None:
-            return PauseAir(
-                start if abs(span[0] - start) < _CLOCK_EPS_SEC else span[0],
-                end if abs(span[1] - end) < _CLOCK_EPS_SEC else span[1],
-                air.silence_around(run[0], run[1]),
-            )
-    return PauseAirSkip.NO_AIR
 
 
 def _mostly_breath(

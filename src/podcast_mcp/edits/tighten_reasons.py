@@ -23,6 +23,8 @@ RESTART_RETAKE_REASON_PREFIX = f"{RESTART_REASON_PREFIX}retake:"
 PAUSE_REASON_PREFIX = "pause:"
 FILLER_REASON_PREFIX = "filler:"
 REPEATED_WORD_REASON_PREFIX = f"{REPETITION_REASON_PREFIX}word:"
+# One of several trims of the same pause: a sound in it splits its quiet.
+PART_OF_PAUSE_FLAG = "part"
 # Suffixes the proposer appends after a reason's own fields; the repeated word ends where one begins.
 _REASON_FLAGS = frozenset(
     {
@@ -48,6 +50,11 @@ def is_pause_reason(reason: str | None) -> bool:
 def is_filler_reason(reason: str | None) -> bool:
     """True for every filler proposal, acoustic runs included."""
     return (reason or "").startswith(FILLER_REASON_PREFIX)
+
+
+def is_part_of_pause_reason(reason: str | None) -> bool:
+    """True for one of several trims of the same pause."""
+    return is_pause_reason(reason) and PART_OF_PAUSE_FLAG in (reason or "").split(":")[2:]
 
 
 def pause_gap_sec(reason: str | None) -> float | None:

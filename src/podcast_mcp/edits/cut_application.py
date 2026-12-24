@@ -75,6 +75,7 @@ from podcast_mcp.edits.suggested_actions import SuggestedActionsResult, record_s
 from podcast_mcp.edits.tighten_reasons import (
     FILLER_REASON_PREFIX,
     PAUSE_REASON_PREFIX,
+    is_part_of_pause_reason,
     is_pause_reason,
 )
 from podcast_mcp.edits.timeline_ops import (
@@ -2228,13 +2229,9 @@ def inspect_source_remove(
         loss = float(span[1] - span[0]) - (edit.replace_gap_sec or 0.0)
         if loss <= 0:
             return CutScopeHold(edit.id, (), "pause_not_shorter")
-        heard = heard_pause_sec
+        heard = 0.0 if is_part_of_pause_reason(edit.reason) else heard_pause_sec
         if heard is None:
-            air = (
-                pause_air()
-                if pause_air is not None
-                else SessionAir(project, audio_caches=audio_caches)
-            )
+            air = pause_air() if pause_air else SessionAir(project, audio_caches=audio_caches)
             heard = air.silence_around(float(span[0]), float(span[1]))
         if heard is None:
             tid = _pending_ops.require_track_id(edit)

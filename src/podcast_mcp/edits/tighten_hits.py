@@ -19,6 +19,7 @@ from podcast_mcp.edits.cut_policy import review_kind, sound_kind
 from podcast_mcp.edits.tighten_reasons import (
     RESTART_PARTIAL_REASON_PREFIX,
     RESTART_RETAKE_REASON_PREFIX,
+    is_part_of_pause_reason,
     is_pause_reason,
     pause_gap_sec,
     reason_flags,
@@ -107,7 +108,9 @@ def why_line(decision: EditDecision, *, speaker_name: str | None) -> str | None:
         return "Filler word"
     if kind == "pause":
         gap = pause_gap_sec(decision.reason)
-        return None if gap is None else f"A {gap:.1f} s gap"
+        if gap is None:
+            return None
+        return f"{'Part of a' if is_part_of_pause_reason(decision.reason) else 'A'} {gap:.1f} s gap"
     if kind == "repetition":
         word = _plain(repeated_word(decision.reason))
         if word is None:

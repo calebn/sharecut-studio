@@ -17,6 +17,7 @@ from podcast_mcp.edits.filler_pacing import (
     pause_trim_is_imperceptible,
 )
 from podcast_mcp.edits.peer_copy_lag import PeerCopyLags
+from podcast_mcp.edits.session_air import SessionAir
 from podcast_mcp.edits.shared_pause import PauseClaim, shared_pause_twins
 from podcast_mcp.edits.tighten_intensity import with_tighten_intensity
 from podcast_mcp.edits.tighten_reasons import (
@@ -59,6 +60,7 @@ from podcast_mcp.edits.tighten.candidate import (
 from podcast_mcp.edits.tighten.collect import (
     _collect_candidates,
 )
+from podcast_mcp.edits.tighten.pause_trim import pause_stretches
 from podcast_mcp.edits.tighten.prepare import (
     analyze_candidates,
 )
@@ -248,7 +250,7 @@ def _resolve_analyzed_cuts(
         twins = shared_pause_twins(
             project,
             [
-                PauseClaim(result.track_id, result.start, result.end)
+                PauseClaim(result.track_id, result.start, result.end, candidate.yields)
                 if result is not None
                 and idx not in dropped
                 and candidate.cut_kind == "pause"
@@ -352,6 +354,8 @@ def analyze_fillers_and_pauses(
     )
     speaker_context = _speaker_cut_context(project) if candidates else None
     word_indexes = _word_indexes(project, candidates)
+    air = SessionAir(project, audio_caches=audio_caches, word_indexes=word_indexes)
+    candidates = pause_stretches(project, candidates, defaults, air, peer_indexes)
     results = analyze_candidates(
         project,
         candidates,
@@ -360,6 +364,7 @@ def analyze_fillers_and_pauses(
         speaker_context=speaker_context,
         peer_indexes=peer_indexes,
         word_indexes=word_indexes,
+        session_air=air,
         max_workers=1,
     )
     resolved = _resolve_analyzed_cuts(

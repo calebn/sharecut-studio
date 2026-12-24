@@ -41,6 +41,7 @@ from podcast_mcp.edits.tighten.candidate import (
 from podcast_mcp.edits.tighten.collect import (
     _collect_candidates,
 )
+from podcast_mcp.edits.tighten.pause_trim import pause_stretches
 from podcast_mcp.edits.tighten.prepare import (
     analyze_candidates,
 )
@@ -385,6 +386,7 @@ def propose_tighten_edits(
             project, audio_caches=audio_caches, word_indexes=word_indexes, timeline=timeline
         )
         cleanup.callback(session_air.release)
+        candidates = pause_stretches(project, candidates, cfg, session_air, peer_indexes)
         # Built here on the caller's thread (a pool worker would wait on the project lock
         # that ``mutate`` holds, #1471) and shared with the apply below, whose
         # cut-speech assessment would otherwise re-read each window from disk (#2364).

@@ -40,11 +40,32 @@ class Speaking:
         """The length of the stretch around ``[lo, hi)`` in which nobody speaks, from the end of
         the last span before it to the start of the first after; ``None`` when a span overlaps
         it or none follows."""
+        bounds = self.bounds_around(lo, hi)
+        return None if bounds is None else bounds[1] - bounds[0]
+
+    def bounds_around(self, lo: float, hi: float) -> tuple[float, float] | None:
+        """Where the stretch :meth:`gap_around` measures starts and ends."""
         before = int(np.searchsorted(self._ends, lo + CLOCK_EPS_SEC, side="right"))
         after = int(np.searchsorted(self._starts, hi - CLOCK_EPS_SEC, side="left"))
         if before != after or after >= self._starts.size:
             return None
-        return float(self._starts[after] - (self._ends[before - 1] if before else 0.0))
+        return float(self._ends[before - 1]) if before else 0.0, float(self._starts[after])
+
+    def quiet_within(
+        self, lo: float, hi: float
+    ) -> tuple[tuple[float, float], tuple[float, float] | None]:
+        """``[lo, hi)`` less any word across an edge of it, and the silence around that.
+
+        A transcript's word often runs a little past the voice, so air found in the sound can
+        reach into one. No silence when a word lies wholly inside, or nothing is left.
+        """
+        first = int(np.searchsorted(self._ends, lo + CLOCK_EPS_SEC, side="right"))
+        if first < self._starts.size and self._starts[first] <= lo:
+            lo = min(hi, float(self._ends[first]))
+        last = int(np.searchsorted(self._starts, hi - CLOCK_EPS_SEC, side="left")) - 1
+        if last >= 0 and self._ends[last] >= hi:
+            hi = max(lo, float(self._starts[last]))
+        return (lo, hi), self.bounds_around(lo, hi) if hi - lo > CLOCK_EPS_SEC else None
 
     def covers(self, times: np.ndarray) -> np.ndarray:
         if self._starts.size == 0:

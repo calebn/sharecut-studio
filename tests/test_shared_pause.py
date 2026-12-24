@@ -80,14 +80,32 @@ def test_a_chain_of_partial_overlaps_keeps_every_trim() -> None:
     assert shared_pause_twins(project, nested) == {1, 2}
 
 
-@pytest.mark.parametrize(("protrusion", "dropped"), [(0.0, {1}), (0.009, {1}), (0.02, set())])
-def test_a_twin_that_leaves_its_cover_by_more_than_a_frame_is_another_cut(
+@pytest.mark.parametrize(
+    ("protrusion", "dropped"), [(0.0, {1}), (0.009, {1}), (0.04, {1}), (0.06, set())]
+)
+def test_a_twin_that_leaves_its_cover_by_more_than_an_edge_can_differ_is_another_cut(
     protrusion, dropped
 ) -> None:
     project = _project(host=0.0, guest=0.0)
     claims = [_claim("host", 1.0, 3.0), _claim("guest", 1.5, 3.0 + protrusion)]
 
     assert shared_pause_twins(project, claims) == dropped
+
+
+def test_a_listeners_trim_goes_when_an_owner_takes_any_of_the_same_air() -> None:
+    """The listener's is the longer one and only partly covered, so it would stay as a twin."""
+    project = _project(host=0.0, guest=0.0, third=0.0)
+    listener = PauseClaim("guest", 1.0, 5.0, yields=True)
+    owner = _claim("host", 4.0, 5.5)
+
+    assert shared_pause_twins(project, [listener, owner]) == {0}
+    assert shared_pause_twins(project, [owner, listener]) == {1}
+    brief = PauseClaim("guest", 4.98, 5.4, yields=True)
+    assert shared_pause_twins(project, [brief, _claim("host", 3.0, 5.0)]) == {0}
+    # With no owner's trim there it stands, and of two listeners the longer does.
+    assert shared_pause_twins(project, [listener, _claim("host", 5.0, 6.0)]) == set()
+    shorter = PauseClaim("third", 1.5, 4.5, yields=True)
+    assert shared_pause_twins(project, [shorter, listener]) == {0}
 
 
 def test_trims_on_one_track_and_claims_that_are_not_session_pauses_are_left_alone() -> None:
