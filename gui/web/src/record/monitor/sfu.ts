@@ -99,6 +99,10 @@ export class RecordSfu {
   private readonly sending = new Map<string, RTCRtpTransceiver>();
   /** Tracks received from others, by transceiver mid. */
   private readonly received = new Map<string, Received>();
+  /** Mids whose receiver already carries the decrypting transform. */
+  private readonly sealed = new Set<string>();
+  /** Tracks the server agreed a codec for that encryption can't seal. */
+  private readonly refusedCodec = new Set<string>();
   /** What each other person publishes, as the room last said. */
   private readonly offered = new Map<string, Set<string>>();
   /** Who is in the room; tracks of anyone else are never pulled. */
@@ -208,6 +212,7 @@ export class RecordSfu {
     this.audioOf.clear();
     this.videoOf.clear();
     this.received.clear();
+    this.sealed.clear();
     this.layerOf.clear();
     try {
       this.pc.close();
@@ -234,12 +239,24 @@ export class RecordSfu {
   private publishLocal(): void {
     if (this.role === "producer") return; // producers only watch and listen
     void this.enqueue(async () => {
+      // Each on its own, so a refused microphone doesn't keep the camera off.
       const mic = this.localStream?.getAudioTracks()[0] ?? null;
-      await this.send(MIC_TRACK, mic);
+      await this.sendReporting(MIC_TRACK, mic);
       const camera = this.localVideo?.track ?? null;
-      await this.send(CAMERA_TRACK, camera);
+      await this.sendReporting(CAMERA_TRACK, camera);
       this.applySendEnabled();
     });
+  }
+
+  private async sendReporting(
+    name: string,
+    track: MediaStreamTrack | null,
+  ): Promise<void> {
+    try {
+      await this.send(name, track);
+    } catch (err) {
+      if (!this.closed) this.onError?.(err);
+    }
   }
 
   private async send(
@@ -259,6 +276,8 @@ export class RecordSfu {
       return;
     }
     if (!track) return;
+    // Refused once on this connection: publishing again would only flicker.
+    if (this.refusedCodec.has(name)) return;
     const transceiver = this.pc.addTransceiver(track, {
       direction: "sendonly",
       sendEncodings:
@@ -295,6 +314,7 @@ export class RecordSfu {
     }
     if (this.e2ee && !sealsWhatWasAgreed(transceiver.sender, media, pinned)) {
       // Every frame would be dropped: say so rather than send silence.
+      this.refusedCodec.add(name);
       await this.unpublish(name, transceiver);
       throw new Error("the media server agreed a codec encryption can't seal");
     }
@@ -464,7 +484,10 @@ export class RecordSfu {
     } catch (err) {
       // Forget them, so the next word from the room pulls them again.
       const held = mids.filter((mid): mid is string => mid !== null);
-      for (const mid of held) this.received.delete(mid);
+      for (const mid of held) {
+        this.received.delete(mid);
+        this.sealed.delete(mid);
+      }
       await this.rollback();
       if (held.length > 0) {
         await this.channel
@@ -492,6 +515,7 @@ export class RecordSfu {
     const mids = stopped.map(([, mid]) => mid);
     for (const mid of mids) {
       this.received.delete(mid);
+      this.sealed.delete(mid);
       // The server closes them without renegotiating, so stop them here too.
       const transceiver = this.pc
         .getTransceivers?.()
@@ -533,15 +557,22 @@ export class RecordSfu {
     const got = mid ? this.received.get(mid) : undefined;
     if (!mid || !got) return;
     const kind = ev.track.kind === "video" ? "video" : "audio";
-    if (this.e2ee && !this.attachReceiver(ev, got.peerId, kind)) {
-      // Never played; forgotten, so the next word from the room pulls it again.
-      this.received.delete(mid);
-      if (ev.transceiver) stopQuietly(ev.transceiver);
-      void this.channel
-        .request("close", { mids: [mid] })
-        .catch(() => undefined);
-      this.onError?.(new Error("encryption could not be put on a track"));
-      return;
+    if (this.e2ee && !this.sealed.has(mid)) {
+      if (!this.attachReceiver(ev, got.peerId, kind)) {
+        // Never played; forgotten, so the next word from the room pulls it again.
+        this.received.delete(mid);
+        if (ev.transceiver) stopQuietly(ev.transceiver);
+        // After the answer this arrived inside, so the server sees them in order.
+        void this.enqueue(() =>
+          this.channel.request("close", { mids: [mid] }).then(
+            () => undefined,
+            () => undefined,
+          ),
+        );
+        this.onError?.(new Error("encryption could not be put on a track"));
+        return;
+      }
+      this.sealed.add(mid);
     }
     const stream = this.makeStream([ev.track]);
     if (ev.track.kind === "audio") {

@@ -682,6 +682,51 @@ describe("RecordSfu", () => {
     expect(calls.filter(([op]) => op === "close")).toHaveLength(1);
     expect(pc().transceivers[0]?.stopped).toBe(true);
     expect(errors).toHaveBeenCalled();
+    // Not published again on the next change, and the camera still goes out.
+    sfu.setLocalVideo({
+      track: { kind: "video", enabled: true } as unknown as MediaStreamTrack,
+      caps: { maxBitrateBps: 500_000, maxFramerate: 15, maxHeight: 360 },
+    });
+    await settle(sfu);
+    expect(calls.filter(([op]) => op === "publish")).toHaveLength(2);
+    expect(e2ee.attachSender.mock.calls.at(-1)?.[1]).toBe("video");
+  });
+
+  it("an engine that doesn't name the agreed codec is trusted only if it was pinned (#6557)", async () => {
+    const e2ee = {
+      peerConfig: {},
+      attachSender: vi.fn<SfuE2ee["attachSender"]>(() => true),
+      attachReceiver: vi.fn<SfuE2ee["attachReceiver"]>(() => true),
+    };
+    const { sfu, calls, errors, pc } = setup({ e2ee });
+    pc().agreed.audio = "";
+    sfu.setLocalStream(micStream().stream);
+    await settle(sfu);
+    // jsdom has no capabilities, so nothing was pinned: refused.
+    expect(calls.filter(([op]) => op === "close")).toHaveLength(1);
+    expect(errors).toHaveBeenCalled();
+  });
+
+  it("a track that fires twice is decrypted once (#6557)", async () => {
+    const e2ee = {
+      peerConfig: {},
+      attachSender: vi.fn<SfuE2ee["attachSender"]>(() => true),
+      attachReceiver: vi.fn<SfuE2ee["attachReceiver"]>(() => true),
+    };
+    const { sfu, pc } = setup({ e2ee });
+    sfu.handleLiveTracks({
+      type: "LiveTracks",
+      participant_id: "p_bea",
+      tracks: ["mic"],
+    });
+    await settle(sfu);
+    const mid = pc().transceivers.find((t) => !t.sender)?.mid;
+    pc().ontrack?.({
+      transceiver: { mid },
+      receiver: { mid },
+      track: { kind: "audio", enabled: true },
+    });
+    expect(e2ee.attachReceiver).toHaveBeenCalledTimes(1);
   });
 
   it("closing tells the room everyone's tracks ended and stops all work", async () => {
