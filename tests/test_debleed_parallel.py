@@ -8,8 +8,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from podcast_mcp.engines import debleed_similarity
-from podcast_mcp.engines.debleed_envelope import PairBleedCoupling
+from podcast_mcp.engines import debleed_envelope, debleed_similarity
+from podcast_mcp.engines.debleed_envelope import (
+    PairBleedCoupling,
+    resolve_pair_couplings,
+)
 from podcast_mcp.engines.debleed_samples import SampleScratch
 from podcast_mcp.engines.debleed_similarity import resolve_pair_directions
 from podcast_mcp.engines.level_profile import track_profile
@@ -84,3 +87,44 @@ def test_threaded_directions_equal_serial(
     assert list(threaded.items()) == list(serial.items())
     assert threading.current_thread().name not in workers
     assert searchers == {threading.current_thread().name}
+
+
+@pytest.mark.parametrize(
+    ("n_tracks", "seconds"), [(2, 12.0), (4, 12.0), (2, 140.0)], ids=["two", "four", "long"]
+)
+def test_threaded_couplings_equal_serial(
+    n_tracks: int, seconds: float, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    arrays = _episode(n_tracks, seconds)
+    preset = {("t0", "t1"): 4.5} if n_tracks == 4 else {}
+    if n_tracks == 4:
+        arrays["t3"] = np.zeros_like(arrays["t3"])
+    total = min(arr.size for arr in arrays.values())
+    if seconds > 100:
+        assert total > 1 << 20
+    with SampleScratch(tmp_path) as scratch:
+        tracks = {}
+        for tid, arr in arrays.items():
+            tracks[tid] = scratch.allocate(arr.size, np.float32)
+            tracks[tid][0 : arr.size] = arr
+        profiles = {tid: track_profile(arr, SR) for tid, arr in arrays.items()}
+
+        def resolve(**kwargs):
+            return resolve_pair_couplings(
+                tracks,
+                SR,
+                profiles,
+                total,
+                pair_lags_ms=preset,
+                allocate=scratch.allocate,
+                **kwargs,
+            )
+
+        serial = resolve()
+        workers = _record_threads(monkeypatch, debleed_envelope, "_coupling_from_decimated")
+        threaded = resolve(parallel=True)
+
+    assert list(threaded.items()) == list(serial.items())
+    assert threading.current_thread().name not in workers
+    for pair, lag_ms in preset.items():
+        assert threaded[pair].lag_ms == lag_ms

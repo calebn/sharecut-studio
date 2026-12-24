@@ -33,6 +33,7 @@ from podcast_mcp.util.dsp import (
     DIGITAL_SILENCE_RMS,
     db_to_amplitude,
 )
+from podcast_mcp.util.parallel import map_in_order, ram_bounded_workers
 
 DEBLEED_MAX_LAG_SEC = 0.50
 COMB_FILTER_MAX_LAG_MS = 30.0
@@ -544,55 +545,66 @@ def resolve_pair_couplings(
     couplings: Mapping[tuple[str, str], PairBleedCoupling] | None = None,
     max_lag_sec: float = DEBLEED_MAX_LAG_SEC,
     allocate: Allocate = in_memory,
+    parallel: bool = False,
 ) -> dict[tuple[str, str], PairBleedCoupling]:
     """Resolve pairwise acoustic couplings for every ordered ``(victim, peer)`` track pair.
 
-    Each track is decimated once, however many pairs it takes part in.
+    Each track is decimated once, however many pairs it takes part in. With ``parallel``, pairs
+    are measured on threads; the result is the same, in the same order.
     """
     track_ids = list(tracks.keys())
-    resolved: dict[tuple[str, str], PairBleedCoupling] = {}
-    decimated: dict[str, tuple[Samples, int]] = {}
+    pairs = [(victim, peer) for victim in track_ids for peer in track_ids if victim != peer]
+    given: dict[tuple[str, str], PairBleedCoupling] = {}
+    measured: list[tuple[str, str]] = []
+    for pair in pairs:
+        victim_id, peer_id = pair
+        if pair_lags_ms is not None and pair in pair_lags_ms:
+            given[pair] = PairBleedCoupling(
+                victim_id=victim_id,
+                peer_id=peer_id,
+                lag_ms=float(pair_lags_ms[pair]),
+                peak_ncc=1.0,
+                z_score=10.0,
+                coherent=True,
+                waveform_coherent=True,
+                envelope_ncc=1.0,
+            )
+        elif couplings is not None and pair in couplings:
+            given[pair] = couplings[pair]
+        elif not profiles[victim_id].live or not profiles[peer_id].live:
+            given[pair] = PairBleedCoupling(victim_id, peer_id, None, 0.0, 0.0, False)
+        else:
+            measured.append(pair)
 
-    def _decimated(tid: str) -> tuple[Samples, int]:
+    # Decimation allocates scratch, which only this thread may do.
+    decimated: dict[str, tuple[Samples, int]] = {}
+    for tid in (tid for pair in measured for tid in pair):
         if tid not in decimated:
             used = head(tracks[tid], min(total_samples, tracks[tid].size))
             decimated[tid] = downsample_for_coupling(used, sample_rate, allocate=allocate)
-        return decimated[tid]
 
-    for victim_id in track_ids:
-        for peer_id in track_ids:
-            if victim_id == peer_id:
-                continue
-            pair = (victim_id, peer_id)
-            if pair_lags_ms is not None and pair in pair_lags_ms:
-                resolved[pair] = PairBleedCoupling(
-                    victim_id=victim_id,
-                    peer_id=peer_id,
-                    lag_ms=float(pair_lags_ms[pair]),
-                    peak_ncc=1.0,
-                    z_score=10.0,
-                    coherent=True,
-                    waveform_coherent=True,
-                    envelope_ncc=1.0,
-                )
-            elif couplings is not None and pair in couplings:
-                resolved[pair] = couplings[pair]
-            elif not profiles[victim_id].live or not profiles[peer_id].live:
-                resolved[pair] = PairBleedCoupling(victim_id, peer_id, None, 0.0, 0.0, False)
-            else:
-                v_ds, ds_sr = _decimated(victim_id)
-                p_ds, _ = _decimated(peer_id)
-                resolved[pair] = _coupling_from_decimated(
-                    v_ds,
-                    p_ds,
-                    ds_sr,
-                    profiles[victim_id],
-                    profiles[peer_id],
-                    victim_id=victim_id,
-                    peer_id=peer_id,
-                    max_lag_sec=max_lag_sec,
-                )
-    return resolved
+    def _measure(pair: tuple[str, str]) -> PairBleedCoupling:
+        victim_id, peer_id = pair
+        v_ds, ds_sr = decimated[victim_id]
+        p_ds, _ = decimated[peer_id]
+        return _coupling_from_decimated(
+            v_ds,
+            p_ds,
+            ds_sr,
+            profiles[victim_id],
+            profiles[peer_id],
+            victim_id=victim_id,
+            peer_id=peer_id,
+            max_lag_sec=max_lag_sec,
+        )
+
+    workers = 1
+    if parallel and measured:
+        longest = max(samples.size for samples, _ in decimated.values())
+        workers = ram_bounded_workers(len(measured), (128 << 20) + 4 * longest)
+    results = map_in_order(measured, _measure, max_workers=workers)
+    given.update(zip(measured, results, strict=True))
+    return {pair: given[pair] for pair in pairs}
 
 
 def block_starts(total_samples: int, block_len: int) -> list[int]:
