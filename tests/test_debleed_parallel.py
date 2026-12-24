@@ -1,0 +1,86 @@
+"""Global couplings and directions on threads equal the serial pass, order included (#6689)."""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from podcast_mcp.engines import debleed_similarity
+from podcast_mcp.engines.debleed_envelope import PairBleedCoupling
+from podcast_mcp.engines.debleed_samples import SampleScratch
+from podcast_mcp.engines.debleed_similarity import resolve_pair_directions
+from podcast_mcp.engines.level_profile import track_profile
+
+SR = 8000
+
+
+def _episode(n_tracks: int, seconds: float) -> dict[str, np.ndarray]:
+    rng = np.random.default_rng(6689)
+    n = int(seconds * SR)
+    own = []
+    for _ in range(n_tracks):
+        gate = np.repeat(rng.random(n // SR + 1) < 0.4, SR)[:n]
+        own.append((rng.standard_normal(n) * 0.1 * gate).astype(np.float32))
+    tracks = {}
+    for i in range(n_tracks):
+        mix = own[i] + (rng.standard_normal(n) * 0.001).astype(np.float32)
+        for j in range(n_tracks):
+            if j != i:
+                delay = 24 * (i + j)
+                mix[delay:] += 0.15 * own[j][:-delay]
+        tracks[f"t{i}"] = mix
+    return tracks
+
+
+def _couplings(tracks):
+    return {
+        (v, p): PairBleedCoupling(v, p, 3.0 * i, 0.5, 9.0, True)
+        for i, (v, p) in enumerate((v, p) for v in tracks for p in tracks if v != p)
+    }
+
+
+def _record_threads(monkeypatch, module, name: str) -> set[str]:
+    monkeypatch.setattr(module, "ram_bounded_workers", lambda items, _bytes: min(4, items))
+    seen: set[str] = set()
+    real = getattr(module, name)
+
+    def recording(*args, **kwargs):
+        seen.add(threading.current_thread().name)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(module, name, recording)
+    return seen
+
+
+@pytest.mark.parametrize("n_tracks", [2, 4])
+def test_threaded_directions_equal_serial(
+    n_tracks: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    arrays = _episode(n_tracks, 12.0)
+    if n_tracks == 4:
+        arrays["t3"] = np.zeros_like(arrays["t3"])
+    with SampleScratch(tmp_path) as scratch:
+        tracks = {}
+        for tid, arr in arrays.items():
+            tracks[tid] = scratch.allocate(arr.size, np.float32)
+            tracks[tid][0 : arr.size] = arr
+        profiles = {tid: track_profile(arr, SR) for tid, arr in arrays.items()}
+        couplings = _couplings(tracks)
+        serial = resolve_pair_directions(tracks, SR, profiles, couplings)
+        workers = _record_threads(monkeypatch, debleed_similarity, "pair_frames")
+        searchers: set[str] = set()
+        real_lag = debleed_similarity._fine_envelope_lag_ms
+
+        def lag(*args):
+            searchers.add(threading.current_thread().name)
+            return real_lag(*args)
+
+        monkeypatch.setattr(debleed_similarity, "_fine_envelope_lag_ms", lag)
+        threaded = resolve_pair_directions(tracks, SR, profiles, couplings, parallel=True)
+
+    assert list(threaded.items()) == list(serial.items())
+    assert threading.current_thread().name not in workers
+    assert searchers == {threading.current_thread().name}
