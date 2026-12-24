@@ -21,6 +21,7 @@ const fixture = vi.hoisted(() => ({
     onLinkKeys?: (id: string, ok: boolean) => void;
     onCantHear?: (id: string, reason: CantHearReason) => void;
   }[],
+  hellos: vi.fn(),
 }));
 
 /** `undefined`: the real `MESH_E2EE_ON`. */
@@ -44,7 +45,7 @@ vi.mock("../e2ee/liveE2ee", () => ({
 vi.mock("./liveKeys", () => ({
   startLiveKeys: (deps: (typeof fixture.keys)[number]) => {
     fixture.keys.push(deps);
-    return { syncPeers() {}, stop() {} };
+    return { syncPeers() {}, hello: fixture.hellos, stop() {} };
   },
 }));
 
@@ -149,11 +150,20 @@ type Props = {
   sendE2ee?: SendE2ee;
   e2eeRequired?: boolean;
   room?: RecordSnapshot;
+  relinks?: number;
 };
 
 function renderMonitor(initialProps: Props) {
   return renderHook(
-    ({ liveMedia, sendLive, e2ee, sendE2ee, e2eeRequired, room }: Props) =>
+    ({
+      liveMedia,
+      sendLive,
+      e2ee,
+      sendE2ee,
+      e2eeRequired,
+      room,
+      relinks,
+    }: Props) =>
       useRecordMonitor({
         enabled: true,
         localId: "me",
@@ -167,6 +177,7 @@ function renderMonitor(initialProps: Props) {
         e2ee,
         sendE2ee,
         e2eeRequired,
+        relinks,
       }),
     { initialProps },
   );
@@ -309,6 +320,35 @@ it("forgets an out-of-date link once that person leaves the room (#6557)", () =>
   };
   rerender({ ...props, room: gone });
   expect(result.current.staleLinks).toEqual([]);
+  unmount();
+});
+
+it("keeps encryption and asks for the key again when it replaces the media connection", () => {
+  const sendLive = vi.fn(() => true);
+  const first = vi.fn(() => true);
+  const second = vi.fn(() => true);
+  const props = {
+    liveMedia: "sfu" as const,
+    sendLive,
+    e2ee: personSetup("A"),
+  };
+  const { rerender, unmount } = renderMonitor({ ...props, sendE2ee: first });
+
+  rerender({
+    ...props,
+    e2ee: personSetup("A"),
+    sendE2ee: second,
+    relinks: 1,
+  });
+
+  expect(fixture.sfus).toHaveLength(2);
+  expect(at(fixture.sfus, 1).e2ee).toBe(at(fixture.sfus, 0).e2ee);
+  expect(at(fixture.sfus, 1).e2ee).toBeDefined();
+  expect(fixture.keys).toHaveLength(1);
+  expect(fixture.hellos).toHaveBeenCalledTimes(1);
+  at(fixture.keys, 0).send({ kind: "hello" });
+  expect(first).not.toHaveBeenCalled();
+  expect(second).toHaveBeenCalledWith({ kind: "hello" });
   unmount();
 });
 

@@ -261,6 +261,7 @@ describe("useGuestRoom", () => {
   beforeEach(() => {
     joinedAs = {};
     holdOpen = false;
+    window.location.hash = "";
     sockets = [];
     socketUrls = [];
     stubSocket();
@@ -506,6 +507,45 @@ describe("useGuestRoom", () => {
     unmount();
   });
 
+  it("keeps the encryption setup through a replaced room socket", async () => {
+    vi.stubGlobal(
+      "RTCRtpSender",
+      class {
+        createEncodedStreams() {}
+      },
+    );
+    window.location.hash = `e2ee=${"A".repeat(43)}.${"A".repeat(43)}`;
+    stubFetch({
+      ...guestBootstrap,
+      room: { ...guestBootstrap.room, live_media: "sfu" },
+    });
+    const inputs = () => vi.mocked(useRecordMonitor).mock.lastCall?.[0];
+    const { unmount } = renderHook(() => useGuestRoom("guest-tok"));
+    await waitFor(() => expect(inputs()?.enabled).toBe(true));
+    const setup = inputs()?.e2ee;
+    expect(setup).toMatchObject({ role: "person", roomId: "room1" });
+    vi.useFakeTimers();
+    const tick = (seconds: number) =>
+      act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
+    await act(async () => {
+      sockets[0]?.emit({ type: "Keepalive" });
+    });
+
+    holdOpen = true;
+    await tick(32);
+    expect(sockets).toHaveLength(2);
+    expect(inputs()).toMatchObject({ enabled: true, e2ee: setup });
+
+    await act(async () => {
+      sockets[1]?.onopen?.();
+    });
+    await tick(0);
+    expect(inputs()).toMatchObject({ enabled: true, e2ee: setup, relinks: 1 });
+    inputs()?.sendE2ee?.({ kind: "hello" });
+    expect(sockets[1]?.commands("E2ee")).toHaveLength(1);
+    unmount();
+  });
+
   it("publishes and lists again on the socket that replaces a silent one in a media server room", async () => {
     const actual = await vi.importActual<
       typeof import("./monitor/useRecordMonitor")
@@ -540,7 +580,6 @@ describe("useGuestRoom", () => {
         return ctx;
       }),
     );
-    e2ee.on = true;
     vi.stubGlobal(
       "RTCRtpSender",
       class {
