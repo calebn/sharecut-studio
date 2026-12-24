@@ -1,13 +1,7 @@
 import type { SystemIconName } from "./icons";
 
 export type PersonTileState =
-  | "waiting"
-  | "joined"
-  | "declined"
-  | "lost"
-  | "weak"
-  | "saving"
-  | "saved";
+  "waiting" | "joined" | "declined" | "lost" | "weak" | "saving" | "saved";
 
 /** Glyph and plain text for each state; the text is always printed. */
 export const PERSON_STATES: Record<
