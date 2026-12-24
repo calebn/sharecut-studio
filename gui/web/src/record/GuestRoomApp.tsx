@@ -819,7 +819,7 @@ function GuestRoomSession({
         ) : null}
       </div>
       <LeaveUnsentDialog
-        open={leavePromptOpen && leaveAsk !== null}
+        open={leavePromptOpen}
         {...videoLeaveWords(leaveAsk, video.asks && video.summary.pageOnly)}
         onFinishSending={handleFinishSending}
         onLeaveLater={handleLeaveLater}
