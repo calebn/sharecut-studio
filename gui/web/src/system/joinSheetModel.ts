@@ -235,6 +235,14 @@ export function consentLine(host: string, videoCapable = false): string {
   return `You'll be recorded in full quality on this device. It saves to ${owner} project when the take ends.`;
 }
 
+/**
+ * In a media server room (#6557), for the Details disclosure: until live media
+ * is encrypted end to end, the server could see and hear it.
+ */
+export function mediaServerLine(host: string): string {
+  return `While you talk, the room's live audio and video go through Cloudflare, the media server ${possessive(hostName(host))} room uses, which could see and hear them. Your full-quality recording never goes through it.`;
+}
+
 export type JoinTake = "recording" | "paused";
 
 export function lateTakeLine(host: string, take: JoinTake): string {

@@ -115,9 +115,10 @@ hop, but the server operator could see and hear the live monitor.
   could read WebSocket frames) never sees the room key in the clear. Keys carry
   a key ID, and a rotation (when someone leaves) keeps the old and new keys
   valid together for a few seconds, so nobody hears a gap.
-- Until E2EE is in, the join sheet (`system/joinSheetModel.ts`) and the privacy
-  lines in recording-session.md must say that live video and audio pass
-  through the media server.
+- Until E2EE is in, the join sheet (`mediaServerLine` in
+  `system/joinSheetModel.ts`, in Details) and the privacy lines in
+  recording-session.md say that live video and audio pass through the media
+  server, which could see and hear them.
 - The full-quality recording never passes through the SFU.
 
 ## Hosting

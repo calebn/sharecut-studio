@@ -11,6 +11,7 @@ import {
   joinProducerModel,
   lateTakeLine,
   listenersLine,
+  mediaServerLine,
   micRow,
   STORAGE_BLOCKED_TEXT,
   storageSeenLine,
@@ -560,4 +561,13 @@ describe("joinGuestModel headphones rule", () => {
       expect(model.headphonesNote).toBeNull();
     },
   );
+});
+
+describe("mediaServerLine (#6557)", () => {
+  it("names the media server and the host, and keeps the recording out of it", () => {
+    expect(mediaServerLine("Maya Okafor")).toBe(
+      "While you talk, the room's live audio and video go through Cloudflare, the media server Maya's room uses, which could see and hear them. Your full-quality recording never goes through it.",
+    );
+    expect(mediaServerLine("")).toContain("the host's room uses");
+  });
 });

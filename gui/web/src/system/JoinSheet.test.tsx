@@ -199,6 +199,18 @@ describe("JoinSheet guest", () => {
     ).toBeInTheDocument();
   });
 
+  it("says in Details that live media goes through the media server, only in such a room (#6557)", async () => {
+    const { rerender } = render(<Harness {...READY} mediaServer />);
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(
+      screen.getByText(
+        /the room's live audio and video go through Cloudflare, the media server .* room uses, which could see and hear them\. Your full-quality recording never goes through it\./,
+      ),
+    ).toBeInTheDocument();
+    rerender(<Harness {...READY} />);
+    expect(screen.queryByText(/go through Cloudflare/)).toBeNull();
+  });
+
   it("shows video-aware consent copy and Details when videoCapable is true and passes axe", async () => {
     const { container } = render(<Harness {...READY} videoCapable />);
     expect(
