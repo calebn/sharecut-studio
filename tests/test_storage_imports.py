@@ -15,26 +15,32 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
 from podcast_mcp.ingest.consolidate import AlignmentResult, ConsolidateResult, SpeakerAlignment
+from podcast_mcp.ingest.manifest import IngestManifest, SpeakerGroup
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import pipeline as mcp_pipeline
 from podcast_mcp.mcp.tools import storage as storage_tools
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, StorageTarget
 from podcast_mcp.models.timeline import SourceRecording
+from podcast_mcp.models.video import MediaStorage, RemoteCopy
+from podcast_mcp.project.snapshot_objects import encode_snapshot, read_snapshot_document
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EpisodeService, HistoryService
 from podcast_mcp.services.document_sync.handlers.media_import import commit_media_import_batch
 from podcast_mcp.services.media import (
+    media_store,
     storage_release,
     storage_restore,
     storage_sync,
     write_upload_chunk,
 )
 from podcast_mcp.services.media.ingest import IngestService
+from podcast_mcp.services.media.media_store import record_raw_path
 from podcast_mcp.services.media.storage_profiles import ByoCredentials, ByoProfile, ByoProfileStore
 from podcast_mcp.services.media.storage_restore import restore_local
 from podcast_mcp.services.media.storage_sync import sync_project
+from podcast_mcp.services.pipeline import PipelineService
 
 runner = CliRunner()
 BATCH = "beefbeefbeef"
@@ -375,16 +381,162 @@ def test_ingest_consolidate_keeps_the_record_of_a_freed_import(
     assert _file(episode, rel).read_bytes() == data
 
 
-def test_consolidate_writes_beside_a_copied_original_not_over_it(
-    tmp_path: Path, sample_wav: Path
+def _consolidate(path: Path, audio: Path, speaker: str = "alice") -> str:
+    """``ingest consolidate`` of one tape for ``speaker``; the raw path it extracted to."""
+    service = IngestService(ProjectWorkspace.open(path))
+    result = service.consolidate_to_dialogue_tracks(
+        IngestManifest(speakers=[SpeakerGroup(name=speaker, sources=[audio.name])]), audio.parent
+    )
+    service.apply_consolidated_tracks(result)
+    return _media(path, speaker)
+
+
+@pytest.mark.parametrize("copied", ["not copied", "freed"])
+def test_consolidate_never_overwrites_an_imported_file(
+    copied: str,
+    episode: Path,
+    tmp_path: Path,
+    sample_wav: Path,
+    profiles: ByoProfileStore,
+    store: MemStore,
 ) -> None:
-    from podcast_mcp.ingest.consolidate import unreserved_output
+    first = _add(episode, "host", _wav(tmp_path, sample_wav, "alice.wav"))
+    if copied == "freed":
+        _copy_and_free(episode, profiles, store)
+    second = _add(episode, "guest", _wav(tmp_path, sample_wav, "alice.wav", tail=b"\0\0"))
+    data = _file(episode, second).read_bytes()
+    assert (first, second) == ("raw/alice.wav", "raw/alice_2.wav")
 
-    out = tmp_path / "raw"
-    out.mkdir()
+    out = _consolidate(episode, _wav(tmp_path, sample_wav, "tape.wav"))
 
-    assert unreserved_output(out, "alice.wav", ["raw/Alice.wav"]).name == "alice_2.wav"
-    assert unreserved_output(out, "alice.wav", ["raw/bob.wav"]).name == "alice.wav"
+    assert out not in (first, second)
+    assert _file(episode, second).read_bytes() == data
+
+
+def test_consolidate_run_again_rewrites_its_own_output(
+    episode: Path, tmp_path: Path, sample_wav: Path
+) -> None:
+    tape = _wav(tmp_path, sample_wav, "tape.wav")
+    first = _consolidate(episode, tape)
+
+    assert _consolidate(episode, tape) == first == "raw/alice.wav"
+
+
+def test_consolidate_leaves_a_file_no_source_names(
+    episode: Path, tmp_path: Path, sample_wav: Path
+) -> None:
+    kept = _file(episode, "raw/alice.wav")
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.write_bytes(b"mine")
+
+    assert _consolidate(episode, _wav(tmp_path, sample_wav, "tape.wav")) == "raw/alice_2.wav"
+    assert kept.read_bytes() == b"mine"
+
+
+def _render(path: Path) -> None:
+    PipelineService(ProjectWorkspace.open(path)).render_preview()
+
+
+def _can_redo(path: Path) -> bool:
+    return HistoryService(ProjectWorkspace.open(path)).status().can_redo
+
+
+@pytest.mark.parametrize("rows", ["from import", "from backfill", "backfilled after the undo"])
+def test_a_render_after_undo_keeps_redo(
+    rows: str,
+    episode: Path,
+    tmp_path: Path,
+    sample_wav: Path,
+    profiles: ByoProfileStore,
+    store: MemStore,
+) -> None:
+    _add(episode, "guest", _wav(tmp_path, sample_wav, "guest.wav"))
+    rel = _add(episode, "host", _wav(tmp_path, sample_wav, "host.wav", tail=b"\0\0"))
+    data = _file(episode, rel).read_bytes()
+    if rows != "from import":
+        _forget_rows_everywhere(episode)
+    if rows == "backfilled after the undo":
+        HistoryService(ProjectWorkspace.open(episode)).undo()
+        assert sync_project(str(episode)).wire()["failed"] == 0
+    else:
+        _copy_and_free(episode, profiles, store)
+        HistoryService(ProjectWorkspace.open(episode)).undo()
+    history = _history(episode)
+
+    _render(episode)
+
+    assert _history(episode) == history
+    assert _can_redo(episode)
+    HistoryService(ProjectWorkspace.open(episode)).redo()
+    assert _media(episode, "host") == rel
+    _play(episode)
+    assert _file(episode, rel).read_bytes() == data
+
+
+@pytest.mark.parametrize("how", ["add", "upload"])
+def test_an_import_that_races_another_of_the_same_name_keeps_both_files(
+    how: str,
+    episode: Path,
+    tmp_path: Path,
+    sample_wav: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mine = _wav(tmp_path, sample_wav, "host.wav")
+    theirs = _wav(tmp_path, sample_wav, "host.wav", tail=b"\0\0")
+    name = "copy_file_atomic" if how == "add" else "write_bytes_atomic"
+    real = getattr(media_store, name)
+    raced: list[str] = []
+
+    def other_import_first(*args: Any) -> Any:
+        monkeypatch.setattr(media_store, name, real)
+        raced.append(_add(episode, "a", theirs))
+        return real(*args)
+
+    monkeypatch.setattr(media_store, name, other_import_first)
+
+    if how == "add":
+        second = _add(episode, "b", mine)
+    else:
+        ws = ProjectWorkspace.open(episode)
+        second = write_upload_chunk(
+            ws.project.workspace_path(),
+            filename=mine.name,
+            data=mine.read_bytes(),
+            upload_id=None,
+            chunk_index=0,
+            total_chunks=1,
+            reserved=_reserved(ws),
+        )["rel_path"]
+
+    [first] = raced
+    assert first != second
+    assert _file(episode, first).read_bytes() == theirs.read_bytes()
+    assert _file(episode, second).read_bytes() == mine.read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("freed_sha", "expected"),
+    [(None, "rec_a.wav"), ("a" * 64, "rec_a.wav"), ("b" * 64, "rec_a_2.wav")],
+    ids=["never freed", "same bytes", "other bytes"],
+)
+def test_a_lost_recording_lands_again_at_its_own_path(
+    freed_sha: str | None, expected: str, episode: Path
+) -> None:
+    project = load_project(episode)
+    storage = None
+    if freed_sha is not None:
+        remote = RemoteCopy(
+            profile="studio",
+            key="k",
+            sha256=freed_sha,
+            size_bytes=1,
+            verified_at="2026-01-01T00:00:00+00:00",
+            released=True,
+        )
+        storage = MediaStorage(mode="copy", sha256=freed_sha, size_bytes=1, remote=remote)
+    project.sources = [SourceRecording(id="rec_a", path="raw/rec_a.wav", storage=storage)]
+
+    assert record_raw_path(project, "rec_a", "a" * 64).name == expected
 
 
 def _unregister(path: Path) -> None:
@@ -395,6 +547,15 @@ def _unregister(path: Path) -> None:
 
 def _history(path: Path) -> list[str]:
     return [e.id for e in load_project(path).history.entries]
+
+
+def _forget_rows_everywhere(path: Path) -> None:
+    """The project as a build without import rows left it: none in the file or its history."""
+    _unregister(path)
+    for snapshot in (path.parent / "history" / "snapshots").glob("*.json"):
+        data = read_snapshot_document(snapshot)
+        data["sources"] = []
+        snapshot.write_bytes(encode_snapshot(json.dumps(data).encode()))
 
 
 def _files(path: Path) -> Any:
