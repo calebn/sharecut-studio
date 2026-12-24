@@ -23,14 +23,15 @@ def kept_segments(ws: ProjectWorkspace, rows: Sequence[VideoSegmentRow]) -> set[
     if not landed or take_live(ws.project):
         return set()
     paths = landed_segment_paths(ws.project, ws.path.parent)
-    kept: set[VideoSegmentKey] = set()
+    kept: dict[VideoSegmentKey, tuple[str, int, str]] = {}
     spent = 0.0
     for row in landed:
         if spent >= HASH_BUDGET_S:
             break
         digest = row.sha256.lower()
         take_id = video_take_id(row.session_id, row.take_index, row.participant_id)
-        path = paths.get((take_id, row.segment_index, digest))
+        held = (take_id, row.segment_index, digest)
+        path = paths.get(held)
         if path is None:
             continue
         try:
@@ -42,5 +43,11 @@ def kept_segments(ws: ProjectWorkspace, rows: Sequence[VideoSegmentRow]) -> set[
         except (OSError, ValueError):
             continue
         if found == digest:
-            kept.add(row.key)
-    return kept
+            kept[row.key] = held
+    if not kept:
+        return set()
+    project = ws.reload()
+    if take_live(project):
+        return set()
+    now = landed_segment_paths(project, ws.path.parent)
+    return {key for key, held in kept.items() if held in now and now[held] == paths[held]}

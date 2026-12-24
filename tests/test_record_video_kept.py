@@ -10,6 +10,7 @@ from tests.test_record_video_landing_worker import World, _history, landed_world
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_system_mutation
 from podcast_mcp.services.record import video_kept
+from podcast_mcp.services.record.landing import RecordLandingService
 from podcast_mcp.services.record.video_segment_store import VideoSegmentState
 from podcast_mcp.util import fingerprint
 
@@ -72,6 +73,37 @@ def test_an_undone_landing_is_not_kept_until_it_is_redone(world: World) -> None:
     assert kept(world) == set()
     _history(world, "redo")
     assert kept(world) == {0}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [lambda world: _history(world, "undo"), lambda world: world.start_take()],
+    ids=["undo", "a take starts"],
+)
+def test_a_change_during_the_hash_is_not_kept(
+    world: World, monkeypatch: pytest.MonkeyPatch, change: Any
+) -> None:
+    land(world)
+    hashed = count_hashes(monkeypatch, lambda: change(world))
+    assert kept(world) == set()
+    assert len(hashed) == 1
+
+
+def test_discarding_a_landed_take_leaves_its_file_for_undo(world: World) -> None:
+    land(world)
+    path = file_of(world)
+    data = path.read_bytes()
+    landed = world.media()
+    RecordLandingService(ProjectWorkspace.open(world.path)).delete_take(0)
+    world.drain(world.worker())
+    assert rows(world)[0].state is VideoSegmentState.DISCARDED
+    assert world.media() == []
+    assert kept(world) == set()
+    assert path.read_bytes() == data
+    _history(world, "undo")
+    world.drain(world.worker())
+    assert world.media() == landed
+    assert path.read_bytes() == data
 
 
 def test_a_removed_camera_is_not_kept(world: World) -> None:

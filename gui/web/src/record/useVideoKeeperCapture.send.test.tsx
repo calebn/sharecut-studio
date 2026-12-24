@@ -640,6 +640,41 @@ describe("guest video reclaim", () => {
     release();
   });
 
+  it.each(["a busy lock", "a failed second check"])(
+    "tries a kept segment again 60 seconds after %s",
+    async (cause) => {
+      vi.useFakeTimers();
+      const fs = disk();
+      const source = seed(fs, "sent");
+      let release: () => void = () => undefined;
+      if (cause === "a busy lock") {
+        void navigator.locks.request(
+          videoSegmentLockName("s1", 0, "p1", 0),
+          () =>
+            new Promise<void>((resolve) => {
+              release = resolve;
+            }),
+        );
+      }
+      const host = server();
+      let asked = 0;
+      host.answer(() => {
+        asked += 1;
+        if (cause !== "a busy lock" && asked === 2) throw new Error("offline");
+        return [landed(source)];
+      });
+      const hook = mount(fs, host.make(), stopped);
+      await ticks(0);
+      release();
+      await ticks(59_999);
+      expect(entries(hook)).toMatchObject([{ kept: true, device: "held" }]);
+      expect(fs.exists(mp4(0))).toBe(true);
+      await ticks(1);
+      expect(fs.exists(mp4(0))).toBe(false);
+      expect(entries(hook)).toMatchObject([{ device: "removed" }]);
+    },
+  );
+
   it("keeps checking until the host keeps it, then stops", async () => {
     vi.useFakeTimers();
     const fs = disk();
