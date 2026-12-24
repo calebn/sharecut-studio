@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -463,24 +463,11 @@ async def ingest_record_upload_request(
     request: Request,
     uploader: RecordUploadService,
     *,
-    session_id: str,
-    participant_id: str,
-    take_index: int,
-    segment_index: int,
-    part_seq: int,
-    sha256: str,
-    file_sha256: str | None,
-    final: bool,
-    expected_parts: int | None = None,
-    join_offset_ms: int | None = None,
-    workspace: ProjectWorkspace | None = None,
-    clip_scope: str | None = None,
-    kind: str | None = None,
-    clipping: str | None = None,
-    clipping_truncated: bool = False,
+    meta: RecordUploadPartMeta,
     before_ingest: Callable[[], None] | None = None,
 ) -> dict[str, Any] | JSONResponse:
-    parsed_kind = parse_upload_kind(kind)
+    """Read one part's capped body and ingest it; ``input_device`` comes from the request."""
+    parsed_kind = parse_upload_kind(meta.kind)
     limit = record_upload_body_limit(parsed_kind)
     try:
         data = await read_body_capped(request, limit)
@@ -492,22 +479,9 @@ async def ingest_record_upload_request(
         before_ingest()
     return await complete_record_upload_part(
         uploader,
-        meta=RecordUploadPartMeta(
-            session_id=session_id,
-            participant_id=participant_id,
-            take_index=take_index,
-            segment_index=segment_index,
-            part_seq=part_seq,
-            sha256=sha256,
-            file_sha256=file_sha256,
-            final=final,
-            expected_parts=expected_parts,
-            join_offset_ms=join_offset_ms,
-            workspace=workspace,
-            clip_scope=clip_scope,
+        meta=replace(
+            meta,
             kind=parsed_kind,
-            clipping=clipping,
-            clipping_truncated=clipping_truncated,
             input_device=parse_input_device(request.query_params.get("input_device")),
         ),
         data=data,

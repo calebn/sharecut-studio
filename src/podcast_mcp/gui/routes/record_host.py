@@ -31,6 +31,7 @@ from podcast_mcp.gui.routes.deps import (
 from podcast_mcp.gui.routes.record_upload_http import (
     ClippingParam,
     ClippingTruncatedParam,
+    RecordUploadPartMeta,
     UploadKindParam,
     ingest_record_upload_request,
 )
@@ -273,20 +274,22 @@ async def post_host_record_upload(
         return await ingest_record_upload_request(
             request,
             uploader,
-            session_id=session_id,
-            participant_id=HOST_PARTICIPANT_ID,
-            take_index=take_index,
-            segment_index=segment_index,
-            part_seq=part_seq,
-            sha256=sha256,
-            file_sha256=file_sha256,
-            final=final,
-            expected_parts=expected_parts,
-            join_offset_ms=join_offset_ms,
-            clipping=clipping,
-            clipping_truncated=clipping_truncated,
-            workspace=ws,
-            kind=kind,
+            meta=RecordUploadPartMeta(
+                session_id=session_id,
+                participant_id=HOST_PARTICIPANT_ID,
+                take_index=take_index,
+                segment_index=segment_index,
+                part_seq=part_seq,
+                sha256=sha256,
+                file_sha256=file_sha256,
+                final=final,
+                expected_parts=expected_parts,
+                join_offset_ms=join_offset_ms,
+                clipping=clipping,
+                clipping_truncated=clipping_truncated,
+                workspace=ws,
+                kind=kind,
+            ),
         )
     except RecordUploadError as exc:
         raise coded_exception_error(400, exc, code="record_upload_refused") from exc
