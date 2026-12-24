@@ -1071,7 +1071,9 @@ At faster speeds the picture runs at the speed of the sound, and in reverse it s
 (#6044). The server says with the file where each part of it sits in the show
 (`audio/previewPicture.ts`), so the after side skips what the edit takes out and stands still for
 the pause it puts there. When the file ends, the picture goes back to the playhead. A pickup's
-before and after leave it at the playhead.
+before and after leave it at the playhead. The lit camera, Wide or Grid button follows the
+picture, also while playing. A selected shot stays lit instead. A press, the shot list and the
+shot inspector still act at the playhead or the selection.
 
 Some browsers don't tell the delay, or tell it wrong. **Lip sync** under the monitor, and in the phone's video controls, moves
 the picture by up to 500 ms either way, and **Check** beeps and flashes once a second to

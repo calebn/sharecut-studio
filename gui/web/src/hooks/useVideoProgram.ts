@@ -6,6 +6,7 @@ import type {
   ProgramShotView,
   ProgramView,
 } from "../types/project.generated";
+import { pictureMomentAt } from "../video/pictureClock";
 import type { ProgramCommand } from "../video/programCommands";
 import { replyNotice, switchStateOf } from "../video/programEpisodeState";
 import { activeShotAt, shownCameraAt } from "../video/programPayloads";
@@ -199,8 +200,22 @@ export function useVideoProgram(
     () => shots.find((s) => s.id === (selectedId ?? playheadShotId)) ?? null,
     [selectedId, playheadShotId, shots],
   );
-  const shownCameraId = useDawStore((s) => shownCameraAt(view, s.playheadSec));
-  const activeCameraId = activeShot?.cam ?? shownCameraId;
+  const pictureShotId = useDawStore(
+    (s) =>
+      activeShotAt(s.project?.video?.shots ?? [], pictureMomentAt(s).sec)?.id ??
+      null,
+  );
+  const litShot = useMemo(
+    () =>
+      selectedId === null
+        ? (shots.find((s) => s.id === pictureShotId) ?? null)
+        : activeShot,
+    [activeShot, pictureShotId, selectedId, shots],
+  );
+  const shownCameraId = useDawStore((s) =>
+    shownCameraAt(view, pictureMomentAt(s).sec),
+  );
+  const activeCameraId = litShot?.cam ?? shownCameraId;
 
   const angleStrip = useMemo(
     () =>
@@ -209,10 +224,10 @@ export function useVideoProgram(
         cameras,
         switchState,
         activeCameraId,
-        activeLayout: activeShot ? layoutOf(activeShot.layout) : null,
+        activeLayout: litShot ? layoutOf(litShot.layout) : null,
         includeLayoutTiles: true,
       }),
-    [activeCameraId, activeShot, cameras, switchState, visible],
+    [activeCameraId, cameras, litShot, switchState, visible],
   );
 
   const toolbar = useMemo(
