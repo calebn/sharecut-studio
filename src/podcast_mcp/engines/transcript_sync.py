@@ -113,12 +113,17 @@ def rebuild_combined_if_inputs_moved(
 
 def _heard_spans(project: EpisodeProject, transcript: Transcript) -> list[tuple[float, float]]:
     """The parts of the transcript's recording that its clips play."""
+    clips = [clip for clip in project.clips if clip.track_id == transcript.track_id]
+    own = {
+        source_id
+        for source_id in {clip.source_id for clip in clips}  # a lookup can read the disk
+        if project.transcript_for_source(transcript.track_id, source_id) is transcript
+    }
     return merge_intervals(
         [
             (start, end)
-            for clip in project.clips
-            if clip.track_id == transcript.track_id
-            and project.transcript_for_source(clip.track_id, clip.source_id) is transcript
+            for clip in clips
+            if clip.source_id in own
             for start, end, _ in clip.virtual_pieces()
         ],
         gap=1e-9,
@@ -145,9 +150,10 @@ def apply_source_transcript_removes(
 ) -> None:
     """Archive words overlapping source-time removes; keep surviving times unchanged.
 
-    With ``edited_track_ids``, the tracks whose speech the cut means to remove, a word of
-    any other track that only lost an edge is still heard. It stays while more than half of
-    it plays on the project's clips, which are already cut.
+    The project's clips are already cut. A word that still plays whole, because its audio was
+    copied to another place, stays. With ``edited_track_ids``, the tracks whose speech the cut
+    means to remove, a word of any other track stays while more than half of it plays: it only
+    lost an edge.
     """
     if not removes_by_track:
         return
@@ -158,11 +164,13 @@ def apply_source_transcript_removes(
             continue
         sorted_removes = sorted(ranges, key=lambda r: r[0])
         bystander = edited_track_ids is not None and track_id not in edited_track_ids
-        heard = _heard_spans(project, tr) if bystander else []
+        needed = 0.5 + SPAN_EPS_S if bystander else 1 - 1e-9
+        heard = _heard_spans(project, tr)
         kept = []
         for ordinal, word in tr.active_words_with_ordinals():
-            if overlaps_remove_range(word.start, word.end, sorted_removes) and not (
-                bystander and _heard_share(word, heard) > 0.5
+            if (
+                overlaps_remove_range(word.start, word.end, sorted_removes)
+                and _heard_share(word, heard) < needed
             ):
                 tr.archived_words.append(ArchivedTranscriptWord(ordinal=ordinal, word=word))
             else:
