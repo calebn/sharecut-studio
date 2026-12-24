@@ -315,7 +315,7 @@ browser as well.
   be had it shows the existing "You can't hear the room" row and tries again
   every 10 seconds.
 - **Built so far (slice 6, part 7):** the host's rows. The host's Record stage
-  says "You can't hear the room here, because this app or browser can't encrypt live audio. Recording is fine." when its app or browser can't encrypt, and "The room's encryption keys can't be saved here. If this page reloads or closes, copy everyone's link again and send it." when the browser
+  says "You can't hear the room here, because this app or browser can't encrypt live audio. Recording is fine. To hear it, open ShareCut Studio in a current Chrome, Edge, Firefox or Safari on this computer, then send everyone's link again from Invite there." when its app or browser can't encrypt, and "The room's encryption keys can't be saved here. If this page reloads or closes, copy everyone's link again and send it." when the browser
   can't store the room's keys (`persisted` false), so links copied now stop
   working for live media after a reload. Keys that can't be had at all show as
   "You can't hear the room" while the page tries again; links copied then go

@@ -55,9 +55,14 @@ export const LIVE_UNSUPPORTED_COPY =
   "You can't hear the room in this browser. Recording is fine. To hear it, use a current Chrome, Edge, Firefox or Safari.";
 export const LIVE_UNSUPPORTED_LISTENER_COPY =
   "You can't hear the room in this browser. To hear it, use a current Chrome, Edge, Firefox or Safari.";
-/** The host's app or browser can't encrypt live media (#6557). */
+/**
+ * The host's app or browser can't encrypt live media (#6557). Studio is served
+ * on this computer, so a current browser opens it beside the app (on Linux the
+ * desktop app's WebKitGTK has WebRTC off, so its hosts always need one). That
+ * browser keeps its own room keys, so links copied in the app don't open there.
+ */
 export const LIVE_UNSUPPORTED_HOST_COPY =
-  "You can't hear the room here, because this app or browser can't encrypt live audio. Recording is fine.";
+  "You can't hear the room here, because this app or browser can't encrypt live audio. Recording is fine. To hear it, open ShareCut Studio in a current Chrome, Edge, Firefox or Safari on this computer, then send everyone's link again from Invite there.";
 /** The host's keys for the room last only until a reload (#6557). */
 export const LIVE_KEYS_TEMPORARY_COPY =
   "The room's encryption keys can't be saved here. If this page reloads or closes, copy everyone's link again and send it.";
