@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ctypes
 import subprocess
 import sys
@@ -97,7 +98,7 @@ def test_app_serves_where_there_is_no_malloc_trim(
         assert client.get("/api/health").status_code == 200
 
 
-def test_trims_repeat_while_serving_despite_a_failure_and_stop_with_the_app(
+def test_trims_repeat_while_serving_despite_a_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[int] = []
@@ -116,7 +117,53 @@ def test_trims_repeat_while_serving_despite_a_failure_and_stop_with_the_app(
 
     with TestClient(create_app()):
         assert third.wait(10)
-    third.clear()
 
-    assert not third.wait(0.1), "a trim ran after the app stopped"
     assert set(calls) == {0}
+
+
+def test_requests_are_served_while_a_trim_is_in_flight(monkeypatch: pytest.MonkeyPatch) -> None:
+    started, release, finished = threading.Event(), threading.Event(), threading.Event()
+    released_in_time: list[bool] = []
+
+    def slow_trim(_pad: int) -> int:
+        started.set()
+        released_in_time.append(release.wait(5))
+        finished.set()
+        return 1
+
+    monkeypatch.setattr(heap_trim, "_malloc_trim", lambda: slow_trim)
+    monkeypatch.setattr(heap_trim, "TRIM_INTERVAL_SEC", 0.01)
+
+    with TestClient(create_app()) as client:
+        assert started.wait(10)
+        assert client.get("/api/health").status_code == 200
+        release.set()
+        assert finished.wait(10)
+
+    assert released_in_time[0], "the request waited for the trim to give up"
+
+
+def test_no_trim_runs_after_exit_while_the_loop_lives(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+    first, again = threading.Event(), threading.Event()
+    limit = sys.maxsize
+
+    def trim(pad: int) -> int:
+        calls.append(pad)
+        first.set()
+        if len(calls) >= limit:
+            again.set()
+        return 1
+
+    monkeypatch.setattr(heap_trim, "_malloc_trim", lambda: trim)
+    monkeypatch.setattr(heap_trim, "TRIM_INTERVAL_SEC", 0.01)
+
+    async def scenario() -> None:
+        nonlocal limit
+        async with heap_trim.trimming():
+            assert await asyncio.to_thread(first.wait, 10)
+        # One trim may still be in its thread at exit; a second one means the task survived.
+        limit = len(calls) + 2
+        assert not await asyncio.to_thread(again.wait, 0.2), "trims went on after exit"
+
+    asyncio.run(scenario())
