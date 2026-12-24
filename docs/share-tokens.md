@@ -1195,6 +1195,7 @@ decided-by: calebn
 evidence:
 - owner, #3125 item 4: the host can do everything; agent (MCP) edits are credited to the agent and wait for host approval by default; guests do only what their role allows
 - #3125 part 9b: the limits on links, live recording and export cancel are a default, not an owner ruling; the owner can still override them
+- #3125 part 9c: refusing take discard, the Listen link update and a publish that review links would play is a default, not an owner ruling; the owner can still override it
 enforced-by:
 - tests/test_actor_policy_matrix.py::test_the_agent_column_drives_real_submits
 - tests/test_agent_review_policy.py::test_a_setting_that_flips_twice_is_a_retryable_conflict
@@ -1217,6 +1218,10 @@ enforced-by:
 - tests/test_agent_share_record_limits.py::test_an_agent_cannot_resume_a_paused_take_by_default
 - tests/test_agent_share_record_limits.py::test_an_agent_can_hide_guest_comments_but_not_show_them_by_default
 - tests/test_agent_share_record_limits.py::test_an_agent_cancels_the_hosts_export_only_with_agent_review_off
+- tests/test_agent_share_record_limits.py::test_an_agent_discards_a_take_only_with_agent_review_off
+- tests/test_agent_share_record_limits.py::test_an_agent_repins_a_listen_link_only_with_agent_review_off
+- tests/test_agent_share_record_limits.py::test_an_agent_cannot_publish_what_links_would_play
+- tests/test_agent_share_record_limits.py::test_an_agent_publishes_an_inactive_version_beside_the_active_one
 - tests/test_held_review_and_tracks.py::test_an_agent_call_waits_and_approval_applies_it_once_without_a_history_step
 - tests/test_held_review_and_tracks.py::test_another_reviewer_never_reads_whose_approval_was_cleared
 -->
@@ -1268,14 +1273,17 @@ refused (`actor_not_permitted`) `create_review_share_tool` (the Listen link incl
 `create_record_room_tool`, `revoke_record_room_tool`, and `set_review_share_paused_tool` with
 `paused=false`: a link reaches people outside the project, and an agent using an Editor link would
 be judged as a guest. At `required` it is also refused `record_start_tool`, `record_resume_tool`,
-`record_room_tone_tool`, `record_guests_see_notes_tool` with `enabled=true`, and
-`cancel_export_tool`; at `off` those run. It may always pause a link, turn guest notes off, and
+`record_room_tone_tool`, `record_guests_see_notes_tool` with `enabled=true`,
+`cancel_export_tool`, `record_discard_take_tool`, `update_listen_link_tool`, and
+`publish_review_version_tool` unless `set_active=false` and links that follow the latest version
+would not play the new one; at `off` those run. The publish check runs before the mix is
+encoded, so if the host clears the active version during the encode, those links play the new
+version. It may always pause a link, turn guest notes off, and
 call `record_pause_tool`, `record_stop_tool`, `record_marker_tool` and `record_pre_roll_tool`,
 because none of these starts a capture or makes a link. A marker's `body` is free text, though, and
 guests see an agent's own wording while **Guests see comments** is on. These limits are a default the
 owner can still change. They cover host MCP tools only: until PR 10 the CLI twins and Studio's HTTP
-share and record routes are not limited. The tools listed below that repin or publish a version can still change
-what an existing link plays.
+share and record routes are not limited.
 
 `pipeline_run` and `pipeline_set_config_tool` are still not held, but at `required` an agent
 cannot use them to get past a review. Its run treats both gates (`analysis.transcript_refine.mode`,
@@ -1326,8 +1334,7 @@ landing and takes, and storage sync:
 `ingest_verify_alignment_tool`, `transcribe_track`, `ingest_import_folder_tool`,
 `episode_create`, `model_download`, `pipeline_set_config_tool`, `feed_write`,
 `export_social_clips_tool`, `kit_save_tool`, `segment_save_tool`,
-`update_listen_link_tool`, `publish_review_version_tool`, `record_target_tool`,
-`record_land_tool`, `record_discard_take_tool`, `record_assign_track_tool`,
+`record_target_tool`, `record_land_tool`, `record_assign_track_tool`,
 `storage_sync_tool` and `storage_restore_tool`. `record_target_tool` with `target="start"` makes
 the room's session, when it lands, move everything already in the episode later. `storage_sync_tool` is an outward upload of
 the audio originals that writes its ledger under `artifacts/` (and, to re-adopt a freed original,

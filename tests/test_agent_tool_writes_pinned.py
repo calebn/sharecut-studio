@@ -65,11 +65,14 @@ AGENT_REFUSED_AT_REQUIRED_TOOLS = (
     "record_resume_tool",
     "record_room_tone_tool",
     "cancel_export_tool",
+    "record_discard_take_tool",
+    "update_listen_link_tool",
 )
 
 AGENT_ONE_WAY_TOOLS = (
     "set_review_share_paused_tool",
     "record_guests_see_notes_tool",
+    "publish_review_version_tool",
 )
 
 AGENT_HELD_TOOLS = (
@@ -112,11 +115,8 @@ AGENT_UNGATED_TOOLS = {
             "export_social_clips_tool",
             "kit_save_tool",
             "segment_save_tool",
-            "update_listen_link_tool",
-            "publish_review_version_tool",
             "record_target_tool",
             "record_land_tool",
-            "record_discard_take_tool",
             "record_assign_track_tool",
             "storage_sync_tool",
             "storage_restore_tool",

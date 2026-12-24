@@ -223,7 +223,8 @@ async def test_owner_mcp_tool_returns_the_refusal(minimal_project, sample_wav, m
 
     async with Client(mcp_server.mcp) as client:
         result = await client.call_tool(
-            "publish_review_version_tool", {"project_path": str(minimal_project), "label": "x"}
+            "publish_review_version_tool",
+            {"project_path": str(minimal_project), "label": "x", "set_active": False},
         )
 
     assert result.is_error
