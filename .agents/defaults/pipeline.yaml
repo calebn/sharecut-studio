@@ -428,7 +428,7 @@ analysis:
   transcript_mode: reconcile
   reconcile_on_render: true
   # Agent gate after precorrect: require | waive_unattended | off
-  # waive_unattended hard-blocks interactive/MCP; auto-waives when
+  # waive_unattended hard-blocks attended and reviewed agent runs; auto-waives when
   # PODCAST_BATCH=1 or `podcast pipeline run --unattended`.
   transcript_refine:
     mode: waive_unattended

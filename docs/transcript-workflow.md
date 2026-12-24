@@ -424,8 +424,9 @@ media re-transcribes automatically. Transcripts edited through `correct_word`,
 `correct_phrase`, `set_word_suppressed`, `set_word_automatic`, `set_words_ignored`, `verify_transcript`, a word action in `resolve_triage_item_tool` (keep, suppress or correct) or transcript
 cleanup are flagged `user_edited`. An unattended (Batch) run refuses to replace one, before
 any ASR, both when overwrite was requested and when its audio changed (its word
-times are stale); the error names each track and reason. Run attended to replace
-them with a warning, or use Studio Re-transcribe, which names the edited tracks and asks before replacing them.
+times are stale); the error names each track and reason. A host's run can be attended to replace
+them with a warning (an assistant's run cannot at `agent_review` `required`), or use Studio Re-transcribe,
+which names the edited tracks and asks before replacing them.
 
 **What counts as an edit:** `user_edited` is set by `TranscriptService` (`correct_word`,
 `correct_phrase`, `set_word_suppressed`, `set_word_automatic`, `set_words_ignored`, `verify_transcript`, transcript cleanup), and by `resolve_triage_item_tool` for keep, suppress and correct on a word,
@@ -598,7 +599,7 @@ Mode (`analysis.transcript_refine.mode` in pipeline.yaml):
 
 | Mode | Behavior |
 |------|----------|
-| `waive_unattended` (default) | Hard-fail interactive/MCP; auto-waive when `PODCAST_BATCH=1` or `--unattended` |
+| `waive_unattended` (default) | Hard-fail interactive/MCP; auto-waive when `PODCAST_BATCH=1` or `--unattended` (never in an assistant's `pipeline_run` at `agent_review` `required`) |
 | `require` | Always hard-fail until done/waived |
 | `off` | Skip the gate step |
 
