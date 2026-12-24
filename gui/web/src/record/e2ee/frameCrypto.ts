@@ -23,8 +23,8 @@
  *
  *   [readable prefix][ciphertext + 16-byte tag][IV (12)][prefix length (1)][key id (1)]
  *
- * A receiver keeps a replay window per encryptor, so the media server can't
- * play an earlier frame again. Everyone holds the room key, so a person in the
+ * A receiver keeps a replay window per encryptor (up to 32 per key), so the
+ * media server can't play an earlier frame again. Everyone holds the room key, so a person in the
  * room could forge another's frames, as with Jitsi and LiveKit; the media
  * server still sees frame sizes and timing.
  */
@@ -39,8 +39,13 @@ export const KEY_ID_MODULO = 256;
 const COUNTER_LIMIT = 2 ** 32;
 /** Frames this far behind the newest one from an encryptor still decrypt (late packets). */
 export const REPLAY_WINDOW = 128;
-/** Encryptors remembered per key: one per tab or page load that sent under it. */
-const MAX_SENDERS_PER_KEY = 16;
+/**
+ * Encryptors accepted per key: one per tab or page load that sends under it.
+ * Frames from more are refused, never let in by forgetting an older one,
+ * since a forgotten encryptor's frames could be played again. A rejoin
+ * rotates the key, so this is far more than a real room needs.
+ */
+export const MAX_SENDERS_PER_KEY = 32;
 const HKDF_SALT = new TextEncoder().encode("sharecut-live-e2ee-v1");
 
 /** The codecs whose frames can be sealed; anything else is refused. */
@@ -182,18 +187,26 @@ export function frameKeyId(frame: ArrayBuffer): number | null {
 type ReplayState = { newest: number; seen: Set<number> };
 
 /**
- * Decrypts the frames one person sends on one track, under whichever of their
- * keys a frame names. A rotation adds the new key before anyone sends under it
- * and drops the old one a few seconds later, so nobody hears a gap.
+ * Decrypts the frames one person sends of one kind of media, under whichever
+ * of their keys a frame names. A rotation adds the new key before anyone sends
+ * under it and drops the old one a few seconds later, so nobody hears a gap.
+ * Keep one for each person and kind for the whole room, not one per track, so
+ * a track the media server ends and offers again keeps its replay window.
  */
 export class FrameDecryptor {
   private readonly keys = new Map<number, CryptoKey>();
   private readonly replay = new Map<number, Map<string, ReplayState>>();
 
-  addKey(id: number, key: CryptoKey): void {
+  /**
+   * Holds `key` under `id`. A key already held under `id` stays, with its replay
+   * window, so a seal delivered again can't reset it: drop a key before its id
+   * comes round again. False when `id` was already held.
+   */
+  addKey(id: number, key: CryptoKey): boolean {
     checkKeyId(id);
-    if (this.keys.get(id) !== key) this.replay.delete(id);
+    if (this.keys.has(id)) return false;
     this.keys.set(id, key);
+    return true;
   }
 
   dropKey(id: number): void {
@@ -236,8 +249,11 @@ export class FrameDecryptor {
     } catch {
       return null; // changed, from another track, or a key that shares its id
     }
-    // Only a frame that decrypted moves the window, so junk can't push real frames out.
-    if (!this.fresh(id, salt, counter)) return null;
+    // Only a frame that decrypted moves the window, so junk can't push real
+    // frames out; checked again, as another frame may have landed meanwhile.
+    if (this.keys.get(id) !== key || !this.fresh(id, salt, counter)) {
+      return null;
+    }
     this.remember(id, salt, counter);
     const out = new Uint8Array(prefix + plain.byteLength);
     out.set(data.subarray(0, prefix), 0);
@@ -246,8 +262,9 @@ export class FrameDecryptor {
   }
 
   private fresh(id: number, salt: string, counter: number): boolean {
-    const state = this.replay.get(id)?.get(salt);
-    if (!state) return true;
+    const senders = this.replay.get(id);
+    const state = senders?.get(salt);
+    if (!state) return (senders?.size ?? 0) < MAX_SENDERS_PER_KEY;
     if (counter > state.newest) return true;
     return counter > state.newest - REPLAY_WINDOW && !state.seen.has(counter);
   }
@@ -260,10 +277,6 @@ export class FrameDecryptor {
     }
     let state = senders.get(salt);
     if (!state) {
-      if (senders.size >= MAX_SENDERS_PER_KEY) {
-        const oldest = senders.keys().next().value;
-        if (oldest !== undefined) senders.delete(oldest);
-      }
       state = { newest: counter, seen: new Set() };
       senders.set(salt, state);
     }

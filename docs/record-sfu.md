@@ -132,20 +132,27 @@ hop, but the server operator could see and hear the live monitor.
   codes, AV1 OBUs), so its frames are refused, never sent in the clear, and the
   transforms must prefer VP8 and leave RED off. The IV is 8 random bytes per
   encryptor and a 4-byte counter, and an encryptor stops after 2³² frames
-  rather than reuse one; a receiver keeps a 128-frame replay window per
-  encryptor. Each frame ends with its IV, the readable length and the key id,
+  rather than reuse one; a receiver keeps a 128-frame replay window for each
+  of up to 32 encryptors per key, refuses frames from more, and keeps the window
+  when a key is added again (one decryptor per person and kind for the room). Each frame ends with its IV, the readable length and the key id,
   so old and new keys both read during a rotation. Everyone holds the room key,
   so a person in the room could forge another's frames (as with Jitsi and
   LiveKit), and the media server still sees frame sizes, timing and any audio
   level header.
   `record/e2ee/roomKeyWrap.ts` seals the room key for each person: their
   browser's ECDH P-256 key pair (the private half is not extractable), a fresh
-  ephemeral key per seal, HKDF bound to the room, the person, the key id and
-  both public keys, then AES-GCM. Both directions are authenticated with a link
-  secret that the invite link will carry in its fragment, which browsers never
-  send to a server: the person proves their public key with it and the host
-  proves each seal with it, so a relay can neither swap keys nor hand out a
-  room key of its own. Still to come: the link secret in the invite links, the
+  ephemeral key per seal, HKDF bound to the room, the person, the epoch and
+  both public keys, then AES-GCM. The invite link will carry, in its fragment
+  (which browsers never send to a server), the fingerprint of the host's ECDSA
+  signing key and a link secret. The host signs every seal, so only the host
+  can hand out a room key; each seal carries a rising epoch, so an old one
+  can't roll the key back; and a person proves their public key with the link
+  secret, so a relay without the link can't swap it. Several guests share one
+  link, so the secret can't tell guests apart: someone holding the link who
+  also controls the relay could swap a person's key as they join, and a guest
+  who has left could stay in that way, rotation or not. Per-person links or a
+  short code compared out of band would close that. Still to come: the host
+  key and link secret in the invite links, the
   encoded-frame transforms (`RTCRtpScriptTransform`, and `createEncodedStreams`
   on older Chromium), the key messages through the host, rotation when someone
   leaves, then the notice change once it is on.
