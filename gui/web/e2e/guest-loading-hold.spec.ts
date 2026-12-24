@@ -520,7 +520,8 @@ for (const size of SIZES) {
       await withGuestLink(browser, size, async (_guest, _token, host) => {
         await installProbes(host);
         await host.reload();
-        await expect(host.locator(".stage-frame")).toBeVisible();
+        // The loading screen is a .stage-frame too: wait for the header itself.
+        await expect(host.locator(".sys-header-title")).toBeAttached();
         const probes = await readProbes(host);
         expect(probes.titles[0]?.text).toBe("Project");
       });
