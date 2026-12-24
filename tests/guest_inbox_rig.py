@@ -69,18 +69,19 @@ class Rig:
         return [outcome for _ref, outcome in result.results]
 
     def add_capability(self, takes: tuple[int, ...] = (0, ROOM_TONE_TAKE_INDEX)) -> None:
-        self.capabilities.add(
-            CapabilityRow(
-                capability_id=CAPABILITY,
-                workspace_ref="ws_main",
-                session_id=self.session_id,
-                participant_id=self.guest,
-                takes=takes,
-                max_segments_per_take=4,
-                max_bytes=10**10,
-                inbox_key_id=self.generation.key_id,
-                recovery_key_id=key_id(RECOVERY_PK),
-            )
+        self.capabilities.add(self.capability_row(takes))
+
+    def capability_row(self, takes: tuple[int, ...] = (0, ROOM_TONE_TAKE_INDEX)) -> CapabilityRow:
+        return CapabilityRow(
+            capability_id=CAPABILITY,
+            workspace_ref="ws_main",
+            session_id=self.session_id,
+            participant_id=self.guest,
+            takes=takes,
+            max_segments_per_take=4,
+            max_bytes=10**10,
+            inbox_key_id=self.generation.key_id,
+            recovery_key_id=key_id(RECOVERY_PK),
         )
 
     def seal(self, pcm: bytes = PCM, **kwargs) -> GuestUpload:
