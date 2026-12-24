@@ -30,6 +30,12 @@ describe("GuestInboxPanel", () => {
     expect(panel().container).toBeEmptyDOMElement();
   });
 
+  it("leaves out the heading once no row is left to list", () => {
+    const { props, rerender } = panel({ rows: [inboxRow()] });
+    rerender(<GuestInboxPanel {...props} rows={[]} />);
+    expect(screen.queryByRole("heading")).toBeNull();
+  });
+
   it("shows the whole disclosure and accepts the link it was shown for", async () => {
     const { props, container } = panel({ consent });
     expect(screen.getByText(consent.disclosure)).toBeVisible();
