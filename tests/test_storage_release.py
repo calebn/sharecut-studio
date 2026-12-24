@@ -1041,7 +1041,7 @@ def test_redo_of_sources_that_were_never_freed_heals_the_record_of_lost_files(
     empty = _history(project).save_snapshot("Empty").model_dump()
     go_to(with_sources)
     _sync(project, profiles, store)
-    go_to(empty)  # Drops the rows, none of which has a record yet.
+    go_to(empty)
     for lost in ("a.wav", "b.wav"):
         (_raw(project) / lost).unlink()
     go_to(with_sources)

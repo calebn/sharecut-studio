@@ -410,7 +410,6 @@ class IngestService:
             from podcast_mcp.engines.track_media import full_span_clip, refresh_timeline_duration
 
             ws_path = p.workspace_path().resolve()
-            # A source with a bucket copy stays: only its record says where the copy is.
             kept = with_remote_copy(p.sources)
             p.timeline.tracks = []
             p.timeline.clips = []
@@ -459,7 +458,7 @@ class IngestService:
                 else:
                     set_track_clips(p, tid, clips)
                 refresh_timeline_duration(p)
-            p.sources.extend(kept)  # Last, so nothing picks one up as a lane's recording.
+            p.sources.extend(kept)
             p.meta.ingest_alignment = align_meta or None
 
         from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
