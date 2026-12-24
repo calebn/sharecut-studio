@@ -27,6 +27,7 @@ Repo root:
 
 - `make test-web` — lint + format:check + typecheck + vitest + build (CI `frontend` job)
 - `make test-web-e2e` — E2E-flagged build + Playwright against `aligned_dialogue`, then the Chromium/WebKit compat matrix (CI runs the main shards and each complete compatibility engine concurrently on separate runners behind the `frontend-e2e` gate). Ordinary `npm run build` rejects emitted E2E hooks.
+- `npm run test:e2e:video-upload` — guest video into a fake bucket, Chromium with a fake camera (needs a `VITE_SHARECUT_E2E=1` build)
 - `npm run test:e2e:compat` — focused Chromium/WebKit compatibility matrix only (`npm run test:e2e:install` installs both engines)
 
 The seven direct compat axe owners and shared touch-affordance and Mix helpers
@@ -367,7 +368,7 @@ specs should protect layout/native input/media/storage/network seams or complete
 user outcomes. Before pruning a browser case, name its remaining coverage owner.
 See [Browser test scope and runtime](../../docs/testing.md#browser-test-scope-and-runtime)
 for placement rules and the CI `playwright-reports-<name>` timing artifacts
-(`main-<i>of<n>`, `compat-chromium`, `compat-webkit`; ordinary PRs run
+(`main-<i>of<n>`, `compat-chromium`, `compat-webkit`, `video-upload`; ordinary PRs run
 `main-smoke`, plus `compat-ui` (the compat reachability sweep) when they touch
 `src/system`, `src/stage*`, `src/styles` or `e2e*`; release-please PRs run the main and WebKit shards). Each suite's live project is shared, so Playwright requires one
 worker. CI splits the main suite into duration-balanced shards from
