@@ -585,8 +585,6 @@ def _profile_pairs(
     cfg: EchoConfig,
     levels: Mapping[str, np.ndarray],
 ) -> tuple[EchoPairProfile, ...]:
-    """Profile every directed pair, on threads, in ``permutations`` order."""
-
     def _profile(pair: tuple[str, str]) -> EchoPairProfile:
         a, b = pair
         return _profile_from_levels(

@@ -116,7 +116,6 @@ def shared_stem_pcm(
 def _echo_key(
     audio: Mapping[str, np.ndarray], voices: Mapping[str, float], sample_rate: int
 ) -> bytes:
-    """Digest of exactly what the default echo scan reads, in the order it reads it."""
     digest = hashlib.sha256(repr(sample_rate).encode())
     for track_id, samples in audio.items():
         header = (track_id, samples.dtype.str, samples.shape, float(voices[track_id]).hex())

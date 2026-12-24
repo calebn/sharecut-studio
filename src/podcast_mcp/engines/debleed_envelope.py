@@ -576,7 +576,6 @@ def resolve_pair_couplings(
         else:
             measured.append(pair)
 
-    # Decimation allocates scratch, which only this thread may do.
     decimated: dict[str, tuple[Samples, int]] = {}
     for tid in (tid for pair in measured for tid in pair):
         if tid not in decimated:

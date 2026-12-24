@@ -75,7 +75,6 @@ def spare_core_workers(
     return workers
 
 
-# Heavy NumPy analysis of one item on a thread; more than the 4-core floor was not measured.
 _MAX_RAM_BOUNDED_WORKERS = 4
 
 

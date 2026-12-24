@@ -1,5 +1,3 @@
-"""Global couplings and directions on threads equal the serial pass, order included (#6689)."""
-
 from __future__ import annotations
 
 import threading
