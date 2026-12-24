@@ -12,6 +12,10 @@ class RecordLandingError(CodedError, ValueError):
     code = "record_land_refused"
 
 
+class LandBusyError(RecordLandingError):
+    """Another process held this room's land lock past the wait."""
+
+
 class SessionSuggestionClosedError(RecordLandingError):
     """A land into a staged session that was accepted or skipped (``code`` ``session_suggestion_closed``)."""
 

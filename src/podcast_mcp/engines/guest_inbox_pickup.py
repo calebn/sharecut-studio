@@ -29,6 +29,9 @@ from podcast_mcp.engines.guest_inbox_wire import (
     take_ref_for,
 )
 
+SegmentKey = tuple[str, int, str, int]
+"""One keeper segment: session, take, participant, segment."""
+
 
 @dataclass(frozen=True)
 class HostFacts:
@@ -38,7 +41,7 @@ class HostFacts:
     tombstoned_takes: frozenset[tuple[str, int]]
     consented: frozenset[tuple[str, int, str]]
     revocations: tuple[Revocation, ...]
-    landed: Mapping[tuple[str, int, str, int], Sha256]
+    landed: Mapping[SegmentKey, Sha256]
 
 
 @dataclass(frozen=True)
