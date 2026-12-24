@@ -208,6 +208,8 @@ const SURFACE_GESTURES: Record<string, string> = {
     "crop drag: a pointer drag on the crop frame (useGrab) moves the crop and saves once on release, to the shot or with Shift to the camera; Escape, a cancel or a lost capture put it back, and the arrow keys with the two Save buttons do the same by key; it is not a timeline target",
   "ui/focusTooltip.ts":
     "a press anywhere hides the keyboard tooltip; it starts no gesture",
+  "ui/tooltip.ts":
+    "a press closes the tooltip and a hover opens it for a mouse or pen, never a touch; it starts no gesture and takes no capture",
   "ui/useOutsidePointerDown.ts":
     "a press outside an open popover closes it; it starts no gesture",
   "ui/Menu.tsx":

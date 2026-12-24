@@ -1,0 +1,45 @@
+/* The one tooltip (`data-tip`), drawn by ui/tooltip.ts for hover and keyboard focus. */
+
+.ui-tip {
+  position: fixed;
+  /* It shows as a manual popover: undo the popover box the browser adds. */
+  inset: auto;
+  margin: 0;
+  overflow: hidden;
+  z-index: calc(var(--z-command-palette) + 1);
+  display: flex;
+  flex-direction: column;
+  inline-size: max-content;
+  max-inline-size: min(20rem, calc(100vw - 1rem));
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-overlay);
+  box-shadow: var(--shadow-floating);
+  color: var(--color-text-on-overlay);
+  font-size: var(--font-size-small);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.ui-tip-text:not(:only-child) {
+  font-weight: 600;
+}
+
+.ui-tip-detail {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-tip {
+    animation: ui-tip-in var(--motion-hover) ease-out;
+  }
+}
+
+@keyframes ui-tip-in {
+  from {
+    opacity: 0;
+  }
+}
