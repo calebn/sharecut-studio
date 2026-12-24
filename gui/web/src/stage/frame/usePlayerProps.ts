@@ -446,6 +446,7 @@ export function usePlayerProps(
             keepPin: true,
           })
       : undefined,
+    commentUnavailable: project == null,
     onChapters:
       form === "dock" && chapters.length > 0 && !chaptersFillMiddle
         ? () => dispatchComposer({ type: "show", surface: "chapters" })

@@ -109,6 +109,8 @@ export type PlayerProps = {
     onMode: (mode: HearMode) => void;
   };
   onComment?: () => void;
+  /** The project has not loaded: Comment is aria-disabled and `status` is its description. */
+  commentUnavailable?: boolean;
   /** Phone Editor history actions. Both travel with the Player. */
   history?: HistoryButtonsProps;
   /** Dock only: opens the Chapters sheet. Absent when there are no chapters. */
@@ -584,7 +586,11 @@ function Dock(
               className="sys-listen-dock-comment"
               aria-label={`Comment at ${time}`}
               title={`Comment at ${time}`}
-              onClick={props.onComment}
+              onClick={props.commentUnavailable ? undefined : props.onComment}
+              aria-disabled={props.commentUnavailable || undefined}
+              aria-describedby={
+                props.commentUnavailable && status ? props.statusId : undefined
+              }
             >
               <SystemIcon name="message-square" size={16} />
               <span className="sys-listen-dock-comment-label">Comment</span>
