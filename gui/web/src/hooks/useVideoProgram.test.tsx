@@ -1,6 +1,15 @@
 import { act, renderHook } from "@testing-library/react";
 import { useLayoutEffect } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
+import { bindPlaybackClock } from "../audio/playbackClock";
 import { useDawStore } from "../state/dawStore";
 import type { DawStore } from "../state/types";
 import { minimalProject } from "../test/fixtures";
@@ -116,6 +125,8 @@ beforeEach(() => {
     playheadSec: 0,
     isPlaying: false,
     playheadSeekRevision: 0,
+    sourcePreview: null,
+    sourcePreviewPositionSec: null,
   });
   sent.mockReset();
   sent.mockResolvedValue(REPLY);
@@ -166,7 +177,7 @@ describe("useVideoProgram", () => {
     expect(lit()).toEqual(["cam-1"]);
   });
 
-  it("lights Wide while a Hear preview shows a wide shot", () => {
+  it("lights Grid while a Hear preview shows a 2-up shot", () => {
     const { result } = renderProgram(
       fakeTransport({ playheadSec: 2, isPlaying: false }),
       {
@@ -195,6 +206,80 @@ describe("useVideoProgram", () => {
     );
     expect(lit()).toContain("layout:grid");
     expect(lit()).not.toContain("cam-1");
+  });
+
+  it("lights the camera the picture comes to where a Hear preview is in a gap", () => {
+    const { result } = renderProgram(
+      fakeTransport({ playheadSec: 2, isPlaying: false }),
+      {
+        program: programView({
+          cameras: TWO_CAMERAS,
+          shots: [
+            programShot("shot-1", 0, 5, "cam-1"),
+            programShot("shot-2", 8, 10, "cam-2"),
+          ],
+        }),
+      },
+    );
+
+    act(() =>
+      useDawStore.getState().beginSourcePreview({
+        ownerId: "pending:cut",
+        media: { kind: "rendered", url: "blob:x" },
+        startSec: 0,
+        endSec: 4,
+        places: [{ atSec: 0, showSec: 6 }],
+      }),
+    );
+    expect(
+      result.current.angleStrip.items
+        .filter((item) => item.isActive)
+        .map((item) => item.id),
+    ).toEqual(["cam-2"]);
+  });
+
+  it("keeps a selected shot lit during a Hear preview", () => {
+    const { result } = renderProgram(
+      fakeTransport({ playheadSec: 2, isPlaying: false }),
+    );
+
+    act(() => {
+      useDawStore.getState().patchProgramSession({ studioOpen: true });
+      result.current.selectShot("shot-1");
+      useDawStore.getState().beginSourcePreview({
+        ownerId: "pending:cut",
+        media: { kind: "rendered", url: "blob:x" },
+        startSec: 0,
+        endSec: 4,
+        places: [{ atSec: 0, showSec: 6 }],
+      });
+    });
+    expect(
+      result.current.angleStrip.items
+        .filter((item) => item.isActive)
+        .map((item) => item.id),
+    ).toEqual(["cam-1"]);
+  });
+
+  it("changes the lit camera when the delayed sound reaches the next shot", () => {
+    onTestFinished(
+      bindPlaybackClock(
+        () => null,
+        () => ({ baseLatency: 0, outputLatency: 0.4 }) as AudioContext,
+      ),
+    );
+    const transport = fakeTransport({ playheadSec: 4, isPlaying: false });
+    const { result } = renderProgram(transport);
+    const lit = () =>
+      result.current.angleStrip.items
+        .filter((item) => item.isActive)
+        .map((item) => item.id);
+
+    act(() => useDawStore.setState({ isPlaying: true }));
+    transport.tick(5.2);
+    expect(lit()).toEqual(["cam-1"]);
+    transport.tick(5.6);
+    expect(lit()).toEqual(["cam-2"]);
   });
 
   it("stays inactive with no sends or storage reads when disabled, guest-scoped, blank or audio-only", () => {
