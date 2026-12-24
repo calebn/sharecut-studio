@@ -942,23 +942,29 @@ and the bucket already holds most of the take if the device loses its copy.
   segment, rung and start time, when the file opens, and `sealed`, with the byte
   length, duration and SHA-256, when the segment closes. The upload step writes
   `sent` when the host has accepted the upload, or `stopped` when it refuses the
-  segment for good; no build passes an uploader yet, so neither is written
-  today. A record holds no URL, key, lease or token. The keeper holds the Web
-  Lock `sharecut-video:{session}:{take}:{participant}:{n}` until `sealed` is
-  written, also after the panel unmounts, or until it stops without sealing that
-  segment. Writing runs beside capture, so a failed write or lock loses only the
-  record. Host rooms, a custom writer and the memory fallback write none, and
-  nothing reads the records yet.
+  segment for good. The status check writes `stopped` for a refused or discarded
+  segment and `sealed` again before a resend, and resume writes `sealed` for a
+  segment left `open`. A record holds no URL, key, lease or token. The keeper
+  holds the Web Lock `sharecut-video:{session}:{take}:{participant}:{n}` until
+  `sealed` is written, also after the panel unmounts, or until it stops without
+  sealing that segment. Writing runs beside capture, so a failed write or lock
+  loses only the record. Host rooms, a custom writer and the memory fallback
+  write none. Resume (`keeper/videoSegmentResume.ts`) reads the records only
+  when an `uploader` is passed.
 
-**Browser video keeper queue (client only; no upload handler is wired in the
-app yet).** `useVideoKeeperCapture` hands a sealed segment to its
-`uploadSegment` handler once, then runs the upload it returns one step per paced
-task, with the pacer's abort signal; a step sends at most one 16 MiB part, and
-one video task runs at a time. Audio queued during a part goes before the next
-part. A retry asks the host which parts are stored and sends only the missing
-ones. A retryable error that names a wait (`Retry-After`, as on a rate limit)
-pauses all of this device's video uploads, and after a rate limit the upload
-keeps what it already knows instead of asking again.
+**Browser video keeper queue (client only; no build passes an `uploader` yet, so
+nothing is sent).** With an `uploader`, `useVideoKeeperCapture` adds each sealed
+segment to one send queue (`keeper/videoSendQueue.ts`, run by
+`useVideoSendQueue`). The queue runs each upload one step per paced task, with
+the pacer's abort signal; a step sends at most one 16 MiB part, and one video
+task runs at a time. Audio queued during a part goes before the next part. A
+retry asks the host which parts are stored and sends only the missing ones. A
+retryable error that names a wait (`Retry-After`, as on a rate limit) pauses all
+of this device's video uploads, and after a rate limit the upload keeps what it
+already knows instead of asking again. The queue sends a segment again if the
+host's status reports it `failed`. After a reload, it also picks up unsent
+segments from the records on device storage, once the `uploader` has a
+`wakeKey`.
 
 - **Takes.** Queued, running and failed uploads carry over into the next take,
   and the old take's storage writer stays open until they finish. They end only
