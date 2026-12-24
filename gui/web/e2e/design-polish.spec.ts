@@ -185,6 +185,12 @@ test("Player zones never overlap across widths", async ({ page }) => {
   await page.evaluate(() => document.fonts.ready);
   for (const width of [320, 360, 390, 600, 900, 1100, 1280, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
+    // The shell follows a resize a render later; measured sooner, the zones are
+    // still the previous shell's.
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-shell",
+      width <= 767 ? "phone" : width <= 1194 ? "tablet" : "desktop",
+    );
     const zones = await page.evaluate(() =>
       [".sys-player-left", ".sys-player-center", ".sys-player-right"].map(
         (selector) => {
