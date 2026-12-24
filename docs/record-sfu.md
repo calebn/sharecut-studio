@@ -211,7 +211,9 @@ hop, but the server operator could see and hear the live monitor.
   0 to 2³² − 1, key id under 256) only the host may send, to one person in the
   room. The hub event `{type:"E2ee"}` reaches only its `to`, like a `Signal`,
   and neither is stored. The server checks only shape and who may send which;
-  it can't open a seal.
+  it can't open a seal. A full socket queue drops `Signal` rows first but not
+  these, since a lost seal costs more than a lost ICE candidate; they share the
+  guest command rate limit, so a person's repeated hello must stay slow.
   Still to come: the host keeping its
   signing key and link secret for the room (so a reload doesn't break the
   links) and adding the fragment to the links it copies, both pages sending and
