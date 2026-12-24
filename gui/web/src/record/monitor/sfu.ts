@@ -20,8 +20,10 @@
  */
 
 import {
+  type FrameE2ee,
   hideAudioLevels,
   preferE2eeCodecs,
+  sealsWhatWasAgreed,
   withoutAudioLevels,
 } from "../e2ee/liveE2ee";
 import { SFU_SMALL_LAYER_DIVISOR } from "../keeper/liveVideoPolicy";
@@ -69,19 +71,7 @@ export type RecordSfuOpts = {
 type Received = { peerId: string; name: string };
 
 /** What the connection needs of `LiveE2ee`. */
-export type SfuE2ee = {
-  readonly peerConfig: Partial<RTCConfiguration>;
-  attachSender(
-    sender: RTCRtpSender,
-    media: "audio" | "video",
-    codecPinned: boolean,
-  ): boolean;
-  attachReceiver(
-    receiver: RTCRtpReceiver,
-    peerId: string,
-    media: "audio" | "video",
-  ): boolean;
-};
+export type SfuE2ee = FrameE2ee;
 
 export class RecordSfu {
   private readonly localId: string;
@@ -613,26 +603,6 @@ export class RecordSfu {
       this.onRemoteVideo?.(got.peerId, stream);
     }
   }
-}
-
-const SEALABLE = { audio: "audio/opus", video: "video/vp8" } as const;
-
-/**
- * Whether the codec agreed for `sender` is the one the frame crypto seals. An
- * engine that doesn't say is trusted only if the codec was pinned beforehand.
- */
-function sealsWhatWasAgreed(
-  sender: RTCRtpSender,
-  media: "audio" | "video",
-  pinned: boolean,
-): boolean {
-  let mime: string | undefined;
-  try {
-    mime = sender.getParameters().codecs?.[0]?.mimeType;
-  } catch {
-    mime = undefined;
-  }
-  return mime ? mime.toLowerCase() === SEALABLE[media] : pinned;
 }
 
 function stopQuietly(transceiver: RTCRtpTransceiver): void {

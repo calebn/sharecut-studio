@@ -369,6 +369,25 @@ browser as well.
   when the room's connection stops or starts again. Only the host sees it:
   only the host checks hellos. A link with no keys at all never says hello;
   that guest's own page says the link is incomplete (part 6).
+- **Built so far (slice 7, part 1):** the mesh can encrypt each pair's
+  frames the same way, not yet turned on. `RecordMesh` takes the same `e2ee`
+  as `RecordSfu` (`FrameE2ee` in `record/e2ee/liveE2ee.ts`), and
+  `monitor/meshE2ee.ts` puts it on each browser-to-browser pair: every sender
+  (the microphone, the audio line of a first offer, a remote offer's line it
+  answers on, the camera) is narrowed to Opus or VP8 and sealed before the
+  offer that carries it, with the audio level header left out (or edited out
+  of each description, as part 9), and every receiver is opened before its
+  track plays. A sender it can't be put on, or whose agreed codec it can't
+  seal, carries no track on that connection again, and a receiver it can't be
+  put on is never played; each is reported. Each sender and receiver gets it
+  once, so renegotiation, ICE restarts, a new microphone or camera and a mute
+  keep it, and a rebuilt connection (or someone leaving and coming back) gets
+  it again on its new ones. `createLiveTransport` passes it, with the key
+  exchange, only while `MESH_E2EE_ON` (`record/e2ee/liveSetup.ts`) is true,
+  and it is false until each person's ability to transform frames is proven
+  to the others, so a browser that can't is never shut out of a room that
+  works today; `useRecordMonitor` still gives a browser-to-browser room no
+  setup. Until then rooms of up to 4 stay as they were, and not post-quantum.
 
 ## Hosting
 

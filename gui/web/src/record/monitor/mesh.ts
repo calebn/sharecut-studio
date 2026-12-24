@@ -7,9 +7,11 @@ import {
   resolveEffectiveIceServers,
   shouldRefreshIceServers,
 } from "../../utils/icePolicy";
+import type { FrameE2ee } from "../e2ee/liveE2ee";
 import type { RecordRole } from "../types";
-import { EarlySignals } from "./earlySignals";
+import { EarlySignals, flushPendingIce } from "./earlySignals";
 import { watchIceTransports } from "./iceTransports";
+import { carry, MeshSeal, meshSeal, opens, setLocal } from "./meshE2ee";
 import * as video from "./meshVideo";
 import { type EventListenerTarget, watchNetworkChange } from "./networkChange";
 import { isFromReplacedPc, isPairUp, PairWatch } from "./pairRecovery";
@@ -53,6 +55,8 @@ export type RecordMeshOpts = {
   /** Test-only option; never pass `"relay"` in production code. */
   iceTransportPolicy?: RTCIceTransportPolicy;
   createPeer?: PeerFactory;
+  /** Encrypts each pair's frames end to end (`meshE2ee.ts`). */
+  e2ee?: FrameE2ee;
 };
 
 type PeerSlot = {
@@ -83,6 +87,7 @@ export class RecordMesh {
   private readonly random: () => number;
   private readonly iceTransportPolicy?: RTCIceTransportPolicy;
   private readonly createPeer: PeerFactory;
+  private readonly seal: MeshSeal | null;
   private iceServers: RTCIceServer[];
   private iceExpiresAtMs: number | null;
   private refreshInFlight: Promise<void> | null = null;
@@ -127,6 +132,7 @@ export class RecordMesh {
     );
     this.createPeer =
       opts.createPeer ?? ((config) => new RTCPeerConnection(config));
+    this.seal = meshSeal(opts.e2ee, (err) => this.onError?.(err));
     this.unwatchNetwork = watchNetworkChange(this.onNetworkChange);
   }
 
@@ -199,7 +205,7 @@ export class RecordMesh {
         try {
           slot.pc.restartIce?.();
           const offer = await slot.pc.createOffer({ iceRestart: true });
-          await slot.pc.setLocalDescription(offer);
+          await setLocal(this.seal, slot.pc, offer);
           restarted = this.sendLocalDescription(peerId, slot);
           if (restarted) video.noteVideoOffered(slot);
         } catch (err) {
@@ -343,19 +349,17 @@ export class RecordMesh {
     this.paths.clear();
   }
 
-  private effectiveIceServers(): RTCIceServer[] {
-    return resolveEffectiveIceServers(
+  private buildPeerConfig(): RTCConfiguration {
+    const iceServers = resolveEffectiveIceServers(
       this.iceServers,
       this.iceExpiresAtMs,
       this.now(),
     );
-  }
-
-  private buildPeerConfig(): RTCConfiguration {
-    const iceServers = this.effectiveIceServers();
-    return this.iceTransportPolicy
-      ? { iceServers, iceTransportPolicy: this.iceTransportPolicy }
-      : { iceServers };
+    const config: RTCConfiguration = { ...this.seal?.peerConfig, iceServers };
+    if (this.iceTransportPolicy) {
+      config.iceTransportPolicy = this.iceTransportPolicy;
+    }
+    return config;
   }
 
   private async maybeRefreshIceServers(): Promise<void> {
@@ -524,7 +528,7 @@ export class RecordMesh {
       );
     };
     pc.ontrack = (ev) => {
-      if (this.closed || slot.dead) return;
+      if (this.closed || slot.dead || !opens(this.seal, ev, peerId)) return;
       if (ev.track?.kind === "video") {
         const emit = (v: MediaStream | null) => this.onRemoteVideo?.(peerId, v);
         video.watchRemoteVideo(slot, ev.track, () => !this.closed, emit);
@@ -584,14 +588,18 @@ export class RecordMesh {
     let attachedNew = false;
     const sender = video.audioSender(slot);
     if (sender) {
-      if (sender.track !== track) {
+      if (
+        sender.track !== track &&
+        (await carry(this.seal, slot.pc, sender, "audio"))
+      ) {
         attachedNew = sender.track == null;
         await sender.replaceTrack(track);
         this.applySendEnabled();
       }
       if (video.setSending(slot, sender, true)) attachedNew = true;
     } else {
-      slot.pc.addTrack(track, this.localStream);
+      const added = slot.pc.addTrack(track, this.localStream);
+      await carry(this.seal, slot.pc, added, "audio");
       this.applySendEnabled();
       attachedNew = true;
     }
@@ -599,6 +607,7 @@ export class RecordMesh {
       slot,
       this.localVideo,
       this.localVideoStream,
+      this.seal?.videoSealer(slot.pc),
     );
     return attachedNew || camera;
   }
@@ -655,7 +664,7 @@ export class RecordMesh {
       }
       if (!alreadyNegotiated) this.ensureAudioLine(slot);
       const offer = await slot.pc.createOffer();
-      await slot.pc.setLocalDescription(offer);
+      await setLocal(this.seal, slot.pc, offer);
       if (this.sendLocalDescription(peerId, slot)) video.noteVideoOffered(slot);
     } catch (err) {
       if (!this.closed && !slot.dead) this.onError?.(err);
@@ -666,7 +675,8 @@ export class RecordMesh {
 
   private ensureAudioLine(slot: PeerSlot): void {
     if (this.role === "producer" || video.audioSender(slot)) return;
-    slot.pc.addTransceiver("audio", { direction: "sendrecv" });
+    const added = slot.pc.addTransceiver("audio", { direction: "sendrecv" });
+    this.seal?.seal(slot.pc, added.sender, "audio", added);
   }
 
   private async applySignal(slot: PeerSlot, msg: RecordSignal): Promise<void> {
@@ -691,16 +701,17 @@ export class RecordMesh {
         if (this.closed || slot.dead) return;
       }
       await slot.pc.setRemoteDescription(msg.description);
-      await this.flushIce(slot);
+      await flushPendingIce(slot);
       if (msg.description.type === "offer") {
         await this.ensureSenders(slot);
         const answer = await slot.pc.createAnswer();
-        await slot.pc.setLocalDescription(answer);
+        await setLocal(this.seal, slot.pc, answer);
         this.sendLocalDescription(msg.from, slot);
       } else {
         video.noteVideoAnswered(slot);
         await this.ensureSenders(slot);
       }
+      await this.seal?.checkAgreed(slot.pc);
       if (video.offerOwed(slot)) void this.attachAndMaybeOffer(msg.from, slot);
       if (!this.closed && !slot.dead) {
         this.bindIceTransports(slot);
@@ -713,7 +724,7 @@ export class RecordMesh {
     if (msg.candidate) {
       slot.pendingIce.push(msg.candidate);
       while (slot.pendingIce.length > PENDING_ICE_MAX) slot.pendingIce.shift();
-      const flushed = await this.flushIce(slot);
+      const flushed = await flushPendingIce(slot);
       if (flushed && !this.closed && !slot.dead && this.isIceConnected(slot)) {
         void this.inspectPeerPath(msg.from, slot);
       }
@@ -730,19 +741,6 @@ export class RecordMesh {
       }),
     );
     return true;
-  }
-
-  private async flushIce(slot: PeerSlot): Promise<boolean> {
-    if (!slot.pc.remoteDescription || slot.dead) return false;
-    const queued = slot.pendingIce.splice(0);
-    for (const candidate of queued) {
-      try {
-        await slot.pc.addIceCandidate(candidate.candidate ? candidate : null);
-      } catch {
-        // outdated
-      }
-    }
-    return queued.length > 0;
   }
 
   private outbound(

@@ -21,6 +21,15 @@ import type { RoomLinkKeys } from "./roomLink";
 export const LIVE_E2EE_ON: boolean = true;
 
 /**
+ * Whether browser-to-browser rooms (up to 4) encrypt each pair's frames end to
+ * end the same way (`RecordMesh`'s `e2ee`, #6557). Off until each person's
+ * ability to transform frames is checked for every pair, so a browser that
+ * can't is never left out of a room that used to work; while off, nothing
+ * anyone sees changes and those rooms are not post-quantum.
+ */
+export const MESH_E2EE_ON: boolean = false;
+
+/**
  * Why this page can't hear an encrypted room: its link has no keys, or its
  * browser can't encrypt. Recording on the device carries on either way.
  */

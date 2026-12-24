@@ -6,6 +6,7 @@
  */
 
 import { LiveE2ee } from "../e2ee/liveE2ee";
+import { MESH_E2EE_ON } from "../e2ee/liveSetup";
 import type { LiveVideoWant } from "../keeper/sfuReceivePolicy";
 import type { RecordRole } from "../types";
 import { subscribeRecordLive } from "./liveBus";
@@ -71,7 +72,10 @@ export type LiveTransportOpts = {
   iceExpiresAtMs?: number | null;
   refreshIceServers?: () => Promise<IceServerRefreshResult | null>;
   onCandidatePath?: (path: PeerCandidatePath) => void;
-  /** Media server only: end-to-end encryption, with `sendE2ee` to carry its keys. */
+  /**
+   * End-to-end encryption, with `sendE2ee` to carry its keys: through the
+   * media server, and browser to browser once `MESH_E2EE_ON` is true.
+   */
   e2ee?: LiveE2eeSetup;
   sendE2ee?: SendE2ee;
   /** The host only: whether each person's link has the room's keys. */
@@ -84,8 +88,37 @@ export function createLiveTransport(opts: LiveTransportOpts): LiveTransport {
     : meshTransport(opts);
 }
 
+/** The frame encryption and its key exchange, for a transport that has keys. */
+function liveCrypto(opts: LiveTransportOpts, on: boolean) {
+  const { e2ee: setup, sendE2ee: send } = opts;
+  if (!on || !setup || !send) return null;
+  const crypto = new LiveE2ee(opts.localId);
+  let keys: LiveKeys | null = null;
+  return {
+    crypto,
+    start: () => {
+      keys = startLiveKeys({
+        setup,
+        localId: opts.localId,
+        sink: crypto,
+        send,
+        onError: opts.onError,
+        onLinkKeys: opts.onLinkKeys,
+      });
+    },
+    syncPeers: (ids: readonly string[]) => keys?.syncPeers(ids),
+    dispose: () => {
+      keys?.stop();
+      crypto.dispose();
+    },
+  };
+}
+
 function meshTransport(opts: LiveTransportOpts): LiveTransport {
+  // Off until each pair proves it can transform frames (`MESH_E2EE_ON`).
+  const sealed = liveCrypto(opts, MESH_E2EE_ON);
   const mesh = new RecordMesh({
+    e2ee: sealed?.crypto,
     localId: opts.localId,
     role: opts.role,
     localStream: opts.localStream,
@@ -103,6 +136,7 @@ function meshTransport(opts: LiveTransportOpts): LiveTransport {
   let unsubscribe = (): void => undefined;
   return {
     start: () => {
+      sealed?.start();
       unsubscribe = subscribeRecordSignal((msg) => {
         void mesh.handleSignal(msg).catch(opts.onError);
       });
@@ -112,13 +146,17 @@ function meshTransport(opts: LiveTransportOpts): LiveTransport {
     // Each mesh pair sends one picture sized for the room plan.
     setVideoWants: () => undefined,
     setSendEnabled: (enabled) => mesh.setSendEnabled(enabled),
-    syncPeers: (peers, selfGen) => mesh.syncPeers(peers, selfGen),
+    syncPeers: (peers, selfGen) => {
+      sealed?.syncPeers(peers.map((peer) => peer.id));
+      mesh.syncPeers(peers, selfGen);
+    },
     updateIceServers: (servers, expiresAtMs) =>
       mesh.updateIceServers?.(servers, expiresAtMs),
     getDiagnostics: () => mesh.getDiagnostics?.(),
     dispose: () => {
       unsubscribe();
       mesh.dispose();
+      sealed?.dispose();
     },
   };
 }
@@ -134,9 +172,9 @@ function sfuTransport(
       }
     },
   });
-  const crypto = opts.e2ee && opts.sendE2ee ? new LiveE2ee(opts.localId) : null;
+  const sealed = liveCrypto(opts, true);
   const sfu = new RecordSfu({
-    e2ee: crypto ?? undefined,
+    e2ee: sealed?.crypto,
     localId: opts.localId,
     role: opts.role,
     localStream: opts.localStream,
@@ -154,19 +192,9 @@ function sfuTransport(
     },
   });
   let unsubscribe = (): void => undefined;
-  let keys: LiveKeys | null = null;
   return {
     start: () => {
-      if (crypto && opts.e2ee && opts.sendE2ee) {
-        keys = startLiveKeys({
-          setup: opts.e2ee,
-          localId: opts.localId,
-          sink: crypto,
-          send: opts.sendE2ee,
-          onError: opts.onError,
-          onLinkKeys: opts.onLinkKeys,
-        });
-      }
+      sealed?.start();
       unsubscribe = subscribeRecordLive((msg) => {
         if (!channel.handleFrame(msg) && isLiveTracks(msg)) {
           sfu.handleLiveTracks(msg);
@@ -180,7 +208,7 @@ function sfuTransport(
     setSendEnabled: (enabled) => sfu.setSendEnabled(enabled),
     syncPeers: (peers) => {
       const ids = peers.map((peer) => peer.id);
-      keys?.syncPeers(ids);
+      sealed?.syncPeers(ids);
       sfu.syncPeers(ids);
     },
     // The media server connection keeps the servers it opened with.
@@ -188,10 +216,9 @@ function sfuTransport(
     getDiagnostics: () => undefined,
     dispose: () => {
       unsubscribe();
-      keys?.stop();
       channel.dispose();
       sfu.dispose();
-      crypto?.dispose();
+      sealed?.dispose();
     },
   };
 }

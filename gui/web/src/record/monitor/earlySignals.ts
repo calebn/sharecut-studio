@@ -31,3 +31,21 @@ export class EarlySignals {
     this.held.clear();
   }
 }
+
+/** Adds the ICE candidates held until the remote description was set. */
+export async function flushPendingIce(slot: {
+  readonly pc: RTCPeerConnection;
+  readonly pendingIce: RTCIceCandidateInit[];
+  readonly dead: boolean;
+}): Promise<boolean> {
+  if (!slot.pc.remoteDescription || slot.dead) return false;
+  const queued = slot.pendingIce.splice(0);
+  for (const candidate of queued) {
+    try {
+      await slot.pc.addIceCandidate(candidate.candidate ? candidate : null);
+    } catch {
+      // outdated
+    }
+  }
+  return queued.length > 0;
+}

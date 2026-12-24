@@ -195,6 +195,42 @@ function isLevelExtmap(line: string): boolean {
   return Boolean(match?.[1] && LEVEL_EXTENSIONS.has(match[1]));
 }
 
+/**
+ * What a connection needs of `LiveE2ee` to encrypt its frames: the media
+ * server's (`RecordSfu`) and each browser-to-browser pair's (`RecordMesh`).
+ */
+export type FrameE2ee = {
+  readonly peerConfig: Partial<RTCConfiguration>;
+  attachSender(
+    sender: RTCRtpSender,
+    media: LiveMedia,
+    codecPinned: boolean,
+  ): boolean;
+  attachReceiver(
+    receiver: RTCRtpReceiver,
+    peerId: string,
+    media: LiveMedia,
+  ): boolean;
+};
+
+/**
+ * Whether the codec agreed for `sender` is the one the frame crypto seals. An
+ * engine that doesn't say is trusted only if the codec was pinned beforehand.
+ */
+export function sealsWhatWasAgreed(
+  sender: RTCRtpSender,
+  media: LiveMedia,
+  pinned: boolean,
+): boolean {
+  let mime: string | undefined;
+  try {
+    mime = sender.getParameters().codecs?.[0]?.mimeType;
+  } catch {
+    mime = undefined;
+  }
+  return mime ? mime.toLowerCase() === PREFERRED[media] : pinned;
+}
+
 export class LiveE2ee {
   readonly mode: E2eeMode;
   private readonly worker: Worker | null = null;

@@ -40,6 +40,7 @@ import {
   LIVE_E2EE_HOST_ERROR,
   LIVE_E2EE_ON,
   liveE2eeKey,
+  MESH_E2EE_ON,
   personLiveE2ee,
   useHostLiveE2ee,
   withLiveLock,
@@ -72,6 +73,11 @@ describe("what the live room needs for encryption (#6557)", () => {
     expect(mediaServerLine("Maya")).toContain("encrypted end to end");
     expect(personLiveE2ee("s_1", "sfu", null)).toMatchObject({ blocked: true });
     expect(personLiveE2ee("s_1", "mesh", null)).toEqual(OFF);
+  });
+
+  it("keeps browser-to-browser rooms as they were until each pair is checked", () => {
+    // The mesh can encrypt each pair's frames, but waits on the capability check.
+    expect(MESH_E2EE_ON).toBe(false);
   });
 
   it("gives a person the keys from their link, through the media server only", () => {
