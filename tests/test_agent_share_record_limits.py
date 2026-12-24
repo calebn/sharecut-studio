@@ -61,6 +61,14 @@ def _shares(path: Path) -> list[dict[str, Any]]:
     return ShareService(ProjectWorkspace.open(path)).list()
 
 
+def _live_rooms(path: Path) -> set[str]:
+    return {
+        row["session_id"]
+        for row in _shares(path)
+        if row.get("kind") == "record" and not row["revoked"]
+    }
+
+
 def _ctrl(path: Path) -> RecordControlService:
     return RecordControlService(ProjectWorkspace.open(path))
 
@@ -98,78 +106,66 @@ def world(tmp_path: Path, tmp_workspace: Path) -> AlignedShareWorld:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("review", BOTH)
-async def test_an_agent_cannot_make_or_end_links(room: Path, review: AgentReview) -> None:
+async def test_an_agent_makes_and_ends_links(
+    room: Path, sample_wav: Path, review: AgentReview
+) -> None:
+    _seed_dialogue(ProjectWorkspace.open(room), sample_wav)
+    _record_current_export(ProjectWorkspace.open(room), sample_wav)
     _review(room, review)
-    before = _shares(room)
-    session_id = before[0]["session_id"]
-    await _refused(room, "create_review_share_tool")
-    await _refused(room, "create_review_share_tool", listen=True)
-    await _refused(room, "create_record_room_tool")
-    await _refused(room, "create_record_room_tool", land_first=True)
-    await _refused(room, "revoke_record_room_tool", session_id=session_id)
-    assert _shares(room) == before
-    assert len(before) == 2
+    old_room = _live_rooms(room)
+    await _ok(room, "create_review_share_tool")
+    assert [row for row in _shares(room) if row.get("kind") != "record"]
+    await _ok(room, "create_record_room_tool")
+    (new_room,) = _live_rooms(room)
+    assert {new_room} != old_room
+    await _ok(room, "revoke_record_room_tool", session_id=new_room)
+    assert _live_rooms(room) == set()
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("review", BOTH)
-async def test_an_agent_can_pause_a_link_but_not_resume_it(
+async def test_an_agent_makes_the_listen_link_but_cannot_repin_it_by_making_another(
+    minimal_project: Path, sample_wav: Path, review: AgentReview
+) -> None:
+    ws = ProjectWorkspace.open(minimal_project)
+    _seed_dialogue(ws, sample_wav)
+    _record_current_export(ws, sample_wav)
+    _review(minimal_project, review)
+    await _ok(minimal_project, "create_review_share_tool", listen=True)
+    before = _shares(minimal_project)
+    assert len(before) == 1
+    _record_current_export(ws, sample_wav, export_id="exp-2", finished_at="10:55", bytes_salt=b"v2")
+    await _ok(minimal_project, "create_review_share_tool", listen=True)
+    assert _shares(minimal_project) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("review", BOTH)
+async def test_an_agent_pauses_and_resumes_a_link(
     world: AlignedShareWorld, review: AgentReview
 ) -> None:
     _review(world.path, review)
     token = world.tokens["live"]
     await _ok(world.path, "set_review_share_paused_tool", token=token)
-    await _refused(world.path, "set_review_share_paused_tool", token=token, paused=False)
     assert [row["paused"] for row in _shares(world.path)] == [True]
+    await _ok(world.path, "set_review_share_paused_tool", token=token, paused=False)
+    assert [row["paused"] for row in _shares(world.path)] == [False]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("tool", "arguments"),
-    [
-        ("record_start_tool", {}),
-        ("record_start_tool", {"quiet_please": True}),
-        ("record_start_tool", {"without": ["p_guest"]}),
-        ("record_room_tone_tool", {}),
-    ],
-)
-async def test_an_agent_cannot_capture_from_the_lobby_by_default(
-    room: Path, tool: str, arguments: dict[str, Any]
-) -> None:
-    before = _room(room)
-    await _refused(room, tool, **arguments)
-    assert _room(room) == before
-
-
-@pytest.mark.asyncio
-async def test_an_agent_cannot_resume_a_paused_take_by_default(room: Path) -> None:
-    _ctrl(room).start()
-    _ctrl(room).pause()
-    before = _room(room)
-    await _refused(room, "record_resume_tool")
-    assert _room(room) == before
-
-
-@pytest.mark.asyncio
-async def test_an_agent_can_mark_pause_and_stop_the_hosts_take(room: Path) -> None:
+@pytest.mark.parametrize("review", BOTH)
+async def test_an_agent_runs_the_recording_session(room: Path, review: AgentReview) -> None:
+    _review(room, review)
     await _ok(room, "record_pre_roll_tool", enabled=False)
-    _ctrl(room).start()
+    await _ok(room, "record_room_tone_tool")
+    await _ok(room, "record_start_tool")
     await _ok(room, "record_marker_tool")
     await _ok(room, "record_pause_tool")
     assert _room(room)["state"] == "paused"
-    await _ok(room, "record_stop_tool")
-    assert _room(room)["state"] == "stopped"
-
-
-@pytest.mark.asyncio
-async def test_an_agent_runs_the_take_with_agent_review_off(room: Path) -> None:
-    _review(room, "off")
-    await _ok(room, "record_room_tone_tool")
-    await _ok(room, "record_start_tool")
-    await _ok(room, "record_pause_tool")
     await _ok(room, "record_resume_tool")
     assert _room(room)["state"] == "recording"
     await _ok(room, "record_stop_tool")
+    assert _room(room)["state"] == "stopped"
 
 
 @pytest.mark.asyncio
@@ -287,7 +283,26 @@ async def test_an_agent_publishes_the_first_version_inactive(world: AlignedShare
 
 
 @pytest.mark.asyncio
-async def test_a_start_with_no_room_is_refused_before_the_room_is_looked_for(
-    minimal_project: Path,
+async def test_a_link_an_agent_makes_publishes_the_first_review_version(
+    world: AlignedShareWorld,
 ) -> None:
-    await _refused(minimal_project, "record_start_tool")
+    _edit_review(world.path, versions=[], active_version_id=None)
+    await _refused(world.path, "publish_review_version_tool", label="Agent")
+    await _ok(world.path, "create_review_share_tool")
+    assert len(_versions(world.path)[0]) == 1
+    assert _served(world.path) == _versions(world.path)[0][0]
+
+
+@pytest.mark.asyncio
+async def test_a_listen_link_an_agent_makes_is_what_follow_links_play_with_no_active_version(
+    minimal_project: Path, sample_wav: Path
+) -> None:
+    ws = ProjectWorkspace.open(minimal_project)
+    _seed_dialogue(ws, sample_wav)
+    _record_current_export(ws, sample_wav)
+    await _ok(minimal_project, "create_review_share_tool")
+    _edit_review(minimal_project, active_version_id=None)
+    served = _served(minimal_project)
+    await _ok(minimal_project, "create_review_share_tool", listen=True)
+    assert _served(minimal_project) != served
+    assert _served(minimal_project) == _versions(minimal_project)[0][-1]

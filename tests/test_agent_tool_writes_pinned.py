@@ -55,22 +55,15 @@ AGENT_REFUSED_TOOLS = (
     "storage_set_mode_tool",
     "storage_release_tool",
     "storage_collect_tool",
-    "create_review_share_tool",
-    "create_record_room_tool",
-    "revoke_record_room_tool",
 )
 
 AGENT_REFUSED_AT_REQUIRED_TOOLS = (
-    "record_start_tool",
-    "record_resume_tool",
-    "record_room_tone_tool",
     "cancel_export_tool",
     "record_discard_take_tool",
     "update_listen_link_tool",
 )
 
 AGENT_ONE_WAY_TOOLS = (
-    "set_review_share_paused_tool",
     "record_guests_see_notes_tool",
     "publish_review_version_tool",
 )
@@ -144,6 +137,13 @@ AGENT_UNGATED_TOOLS = {
     **dict.fromkeys(("propose_grounded_copy_tool",), "proposal"),
     **dict.fromkeys(
         (
+            "create_review_share_tool",
+            "create_record_room_tool",
+            "revoke_record_room_tool",
+            "set_review_share_paused_tool",
+            "record_start_tool",
+            "record_resume_tool",
+            "record_room_tone_tool",
             "record_pause_tool",
             "record_stop_tool",
             "record_pre_roll_tool",
