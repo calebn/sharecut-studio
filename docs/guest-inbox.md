@@ -323,9 +323,9 @@ The authoritative list of refusal reasons is `RefusalReason` in `guest_inbox_cap
 3. `held_file` asks from the header, the capability row and stored digests whether the upload store already holds this exact file. Landed audio is proved at once (step 9). An `Uploading` or `Closed` attempt gets that Saved proof or nothing, and a withdrawn one gets nothing.
 4. An envelope whose session has a take recording or paused waits. After that, a stored file that has not landed goes to step 8 without a download.
 5. The manifest is fetched and the verdict runs on its digests. Only `Accept` goes on to fetch parts.
-6. Parts are checked against the broker's digests, decrypted in memory and written to one 0600 file under `artifacts/record/inbox-staging/`. Ciphertext is never written to disk. The finished file is hashed and the verdict runs again.
+6. Parts are checked against the broker's digests, decrypted in memory and written to one 0600 file under `artifacts/record/inbox-staging/`. Ciphertext is never written to disk. The finished file is hashed and the verdict runs again. Studio then reports `HostFetched`, and a `withdrawn` answer stops the pass for this envelope before anything is stored.
 7. Under the room's land lock the facts are read again and `store_verified_file` (`upload_verified.py`) stores the whole file. It never replaces stored audio, takes no discarded take and does not count against the live upload quota. Direct uploads and pickup share a lock per participant and kind that also holds across processes, so a newer direct file is either seen or waits.
-8. `land_acked` lands it, the same call the direct route uses.
+8. `HostFetched` is reported again, so a withdrawal since the last answer still stops it. Then `land_acked` lands it, the same call the direct route uses. A withdrawal after that answer is not seen, and `HostLanded` gives `Saved`.
 9. `held_file` runs once more and is the only source of `saved_mac`. Only a `Saved` answer to `HostLanded` counts.
 
 The guest's copy is released only by a landed row with the envelope's exact file digest, which includes a staged session suggestion, as on the direct route. A stored file that did not land keeps it (review `land_failed`), and so does room tone waiting for the host or the first take (no event). If the host keeps another room tone, the envelope expires.

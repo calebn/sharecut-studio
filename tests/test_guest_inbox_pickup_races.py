@@ -10,7 +10,13 @@ from pathlib import Path
 import pytest
 from tests.guest_inbox_rig import PCM, Rig, make_rig
 
-from podcast_mcp.engines.guest_inbox import Closed, NeedsReview, Saved
+from podcast_mcp.engines.guest_inbox import (
+    Closed,
+    GuestWithdrew,
+    HostFetched,
+    NeedsReview,
+    Saved,
+)
 from podcast_mcp.engines.guest_inbox_capability import Revocation
 from podcast_mcp.engines.guest_inbox_wire import ROOM_TONE_TAKE_INDEX, encode_header
 from podcast_mcp.models import load_project
@@ -174,6 +180,36 @@ def test_a_decision_after_landing_means_no_proof(
 
     assert outcome != SavedToProject()
     assert not isinstance(rig.broker.state(ref), Saved)
+
+
+@pytest.mark.parametrize("when", ["after_the_last_part", "before_land"])
+def test_a_guest_withdrawal_during_a_pass_keeps_the_audio_off_the_timeline(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    ref = rig.stage()
+
+    def withdraw() -> None:
+        rig.broker.apply(ref, GuestWithdrew())
+
+    if when == "before_land":
+        before_the_land(monkeypatch, withdraw)
+    else:
+
+        def fault(_call: str, _ref: object, event: object) -> None:
+            if isinstance(event, HostFetched):
+                rig.broker.before = None
+                withdraw()
+
+        rig.broker.before = fault
+
+    assert rig.pickup() == [Deferred("not_staged")]
+    assert rig.pickup() == [Deferred("not_staged")]
+
+    assert rig.clips() == []
+    assert when != "after_the_last_part" or rig.segments() == []
+    state = rig.broker.state(ref)
+    assert isinstance(state, Closed) and state.cause == "withdrawn"
+    assert rig.staged_files() == []
 
 
 def land_direct(rig: Rig) -> None:
