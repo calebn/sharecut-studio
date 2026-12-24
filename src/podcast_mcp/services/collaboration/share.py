@@ -279,7 +279,6 @@ class RecordStaleLinksError(CodedError):
 
 
 def _start_version_on_disk(project: EpisodeProject) -> str | None:
-    """The active version if its mix is on disk, else the newest version whose mix is."""
     active = project.review.active_version_id
     newest_first = sorted(project.review.versions, key=lambda v: v.created_at, reverse=True)
     ordered = sorted(newest_first, key=lambda v: v.id != active)

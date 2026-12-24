@@ -194,7 +194,6 @@ def test_host_share_freeze_pins_the_link_to_the_current_version(
 
 
 def _copy_without_artifacts(ws, dest):
-    """A duplicated or downloaded project: the versions travel, artifacts/ does not."""
     copied = copy_relocated_workspace(ws.path, dest)
     return ProjectWorkspace.open(copied)
 
