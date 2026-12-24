@@ -1,4 +1,4 @@
-"""The host's inbox keys, one generation per ``inbox_key_id``. The recovery seed never comes here."""
+"""The host's inbox keys, one generation per ``inbox_key_id``. The recovery seed is never stored here."""
 
 from __future__ import annotations
 

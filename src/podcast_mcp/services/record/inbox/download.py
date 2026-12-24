@@ -1,7 +1,7 @@
 """Fetch one envelope's objects and write its plaintext to a private staging file.
 
-Ciphertext is never written to disk. A transfer that differs from the broker's stored digest is
-the path's fault and is never held against the guest.
+Ciphertext is never written to disk. A transfer that differs from the broker's stored digest failed
+in transit, so the guest is never refused for it.
 """
 
 from __future__ import annotations

@@ -192,7 +192,7 @@ def _checked_header(listed: ListedAttempt) -> InboxHeader | None:
 
 
 class InboxPickup:
-    """Every port is required: nothing here creates keys, capabilities or a broker."""
+    """Every port is required. Nothing here creates keys, capabilities or a broker."""
 
     def __init__(
         self,
