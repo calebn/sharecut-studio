@@ -5,7 +5,8 @@ import type { InboxItem, InboxSnapshot } from "./inbox/inbox";
 import type { ReceiptPhase } from "./inbox/policy";
 import { ROOM_TONE_TAKE_INDEX } from "./inbox/wire";
 import { covers, nextHold, rowLabel, rowsFor, surfaceOf } from "./inboxSurface";
-import type { LocalSegment, RecoveryPhase } from "./upload/useRecoveryUpload";
+import type { LocalSegment } from "./upload/recoveryEvidence";
+import type { RecoveryPhase } from "./upload/useRecoveryUpload";
 
 const PHASES: RecoveryPhase[] = [
   "waiting-connection",

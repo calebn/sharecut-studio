@@ -7,7 +7,8 @@
 
 import type { InboxItem, InboxSnapshot } from "./inbox/inbox";
 import { ROOM_TONE_TAKE_INDEX } from "./inbox/wire";
-import type { LocalSegment, RecoveryPhase } from "./upload/useRecoveryUpload";
+import type { LocalSegment } from "./upload/recoveryEvidence";
+import type { RecoveryPhase } from "./upload/useRecoveryUpload";
 
 export type Surface = {
   heading: string;

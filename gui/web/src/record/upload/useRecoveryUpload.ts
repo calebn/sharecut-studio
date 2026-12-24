@@ -9,17 +9,12 @@ import {
 import { useMountedRef } from "../../hooks/useMountedRef";
 import { useSingleFlight } from "../../hooks/useSingleFlight";
 import { errorMessage, isAbortError } from "../../utils/apiError";
-import { ROOM_TONE_TAKE_INDEX } from "../inbox/wire";
 import {
   canReclaimKeeperSegment,
   createKeeperReclaimTracker,
   reclaimKeeperWav,
 } from "../keeper/reclaim";
-import {
-  type ByteSink,
-  createOpfsSink,
-  roomToneWavPath,
-} from "../keeper/store";
+import type { ByteSink } from "../keeper/store";
 import type { RecordRecoveryBootstrap } from "../recordBootstrap";
 import { type TakeShortfall, takeShortfalls } from "../recoveryShortfall";
 import type { SegmentAckRow } from "../saveStatus";
@@ -37,6 +32,13 @@ import {
   type ScannedKeeperSegment,
   scanParticipantKeepers,
 } from "./recovery";
+import {
+  computeLocalFlags,
+  hasRoomTone,
+  type LocalSegment,
+  ROOM_TONE_SEGMENT,
+  useKeeperSink,
+} from "./recoveryEvidence";
 import {
   ackedBytesForSegment,
   allRemoteTakesAcked,
@@ -57,14 +59,6 @@ export type RecoveryPhase =
   | "no-takes"
   | "link-ended"
   | "error";
-
-/** A recording file this device holds, named as the guest inbox names it. */
-export type LocalSegment = { takeIndex: number; segmentIndex: number };
-
-const ROOM_TONE_SEGMENT: LocalSegment = {
-  takeIndex: ROOM_TONE_TAKE_INDEX,
-  segmentIndex: 0,
-};
 
 export type RecoveryUploadState = {
   phase: RecoveryPhase;
@@ -99,23 +93,6 @@ const DEFAULT_OFFLINE_POLL_MS = 4000;
 const DEFAULT_VERIFY_POLL_MS = 1500;
 const MIN_ETA_BYTES = 256 * 1024;
 const MIN_ETA_ELAPSED_MS = 1000;
-
-/** A file that cannot be read may still be there. */
-async function hasRoomTone(
-  sink: ByteSink,
-  sessionId: string,
-  participantId: string,
-): Promise<boolean> {
-  const path = roomToneWavPath(sessionId, participantId);
-  try {
-    const found = sink.readBlob
-      ? await sink.readBlob(path)
-      : await sink.read(path);
-    return found !== null;
-  } catch {
-    return true;
-  }
-}
 
 export function computeEtaSeconds(
   transferredSinceStart: number,
@@ -160,7 +137,6 @@ export function useRecoveryUpload(
   const mountedRef = useMountedRef();
   const { busy: downloadBusy, run: runDownload } = useSingleFlight();
   const reclaimTracker = useRef(createKeeperReclaimTracker());
-  const sinkRef = useRef<Promise<ByteSink> | null>(null);
   const maxTakeRef = useRef<number>(
     bootstrap.takes.reduce((max, take) => Math.max(max, take.take_index), -1),
   );
@@ -208,19 +184,7 @@ export function useRecoveryUpload(
     [injectedTransport, token, bootstrap.participant_id],
   );
 
-  const openSink = useCallback((): Promise<ByteSink> => {
-    if (sinkRef.current) return sinkRef.current;
-    const opening = (async () =>
-      sinkFactory
-        ? sinkFactory()
-        : createOpfsSink({ verifyWritable: false }))();
-    sinkRef.current = opening;
-    // A failed open is tried again, or Retry could never read storage.
-    opening.catch(() => {
-      if (sinkRef.current === opening) sinkRef.current = null;
-    });
-    return opening;
-  }, [sinkFactory]);
+  const openSink = useKeeperSink(sinkFactory);
 
   useEffect(() => {
     if (bootstrap.takes.length === 0) {
@@ -363,53 +327,6 @@ export function useRecoveryUpload(
       if (cancelled) return;
       setRoomTone(tone);
       maxTakeRef.current = Math.max(bootstrapMaxTake, scan.maxTakeIndex);
-
-      const computeLocalFlags = (segments: readonly ScannedKeeperSegment[]) => {
-        const complete = segments.filter(
-          (seg) =>
-            seg.state === "complete" &&
-            seg.byteLength > RECORD_UPLOAD_WAV_HEADER,
-        );
-        const recoverable = segments.filter(
-          (seg) => seg.state === "recoverable" && seg.plan !== undefined,
-        );
-        const unrecoverable = segments.filter(
-          (seg) => seg.state === "unrecoverable",
-        );
-        const reclaimed = segments.filter((seg) => seg.state === "reclaimed");
-        const pruned = segments.filter((seg) => seg.state === "pruned");
-        const hasLocalCopy =
-          complete.length > 0 ||
-          recoverable.length > 0 ||
-          unrecoverable.some(
-            (seg) => seg.byteLength > RECORD_UPLOAD_WAV_HEADER,
-          );
-        const named = ({ takeIndex, segmentIndex }: ScannedKeeperSegment) => ({
-          takeIndex,
-          segmentIndex,
-        });
-        const localSegments: LocalSegment[] = [
-          ...complete,
-          ...recoverable,
-          ...unrecoverable,
-        ].map(named);
-        const localSegmentCount = localSegments.length;
-        /* Audio no route can send: still here once all the rest is saved. */
-        const stranded: LocalSegment[] = unrecoverable
-          .filter((seg) => seg.byteLength > RECORD_UPLOAD_WAV_HEADER)
-          .map(named);
-        return {
-          localSegments,
-          stranded,
-          complete,
-          recoverable,
-          unrecoverable,
-          reclaimed,
-          pruned,
-          hasLocalCopy,
-          localSegmentCount,
-        };
-      };
 
       let local = computeLocalFlags(scan.segments);
 
