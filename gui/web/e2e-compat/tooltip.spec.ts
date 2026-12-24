@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { postDocumentCommand } from "../e2e/documentCommand";
 import { e2eProjectPath } from "../e2e/env";
 import { newFinger } from "../e2e/finger";
 import {
@@ -7,7 +8,7 @@ import {
   removeRelocatedE2eProject,
 } from "../e2e/liveProject";
 import { switchE2eProject } from "../e2e/shareableProject";
-import { openProject } from "../e2e/stageNav";
+import { goToStage, openPanel, openProject } from "../e2e/stageNav";
 
 let projectPath: string;
 let workspaceDir: string;
@@ -31,6 +32,24 @@ test.afterEach(async () => {
   await switchE2eProject(e2eProjectPath);
   if (workspaceDir) removeRelocatedE2eProject(workspaceDir);
 });
+
+function addClipIdea() {
+  const project = JSON.parse(readFileSync(projectPath, "utf8")) as {
+    timeline: { tracks: { id: string }[] };
+    social: { clip_candidates: unknown[] };
+  };
+  project.social.clip_candidates = [
+    {
+      id: "e2e-idea",
+      track_id: project.timeline.tracks[0]?.id,
+      start: 18,
+      end: 24,
+      score: 0.8,
+      title_suggestion: "Best joke",
+    },
+  ];
+  writeFileSync(projectPath, `${JSON.stringify(project, null, 2)}\n`);
+}
 
 const tooltip = (page: Page) => page.locator(".ui-tip");
 const marker = (page: Page, title: string) =>
@@ -69,6 +88,19 @@ const described = (target: Locator) =>
     el.getAttribute("title"),
   ]);
 
+async function focusByKeyboard(page: Page, target: Locator) {
+  await target.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(target).toBeFocused();
+}
+
+async function boxOf(locator: Locator) {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error("no box");
+  return box;
+}
+
 async function hoverMatchesFocus(
   page: Page,
   scheme: "light" | "dark",
@@ -78,10 +110,7 @@ async function hoverMatchesFocus(
   await open(page);
   const opening = marker(page, "Opening");
 
-  await opening.focus();
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Tab");
-  await expect(opening).toBeFocused();
+  await focusByKeyboard(page, opening);
   await expect(tooltip(page)).toHaveCount(1);
   const byFocus = await drawn(page);
   await page.keyboard.press("Escape");
@@ -149,6 +178,51 @@ test.describe("desktop 1280x800", () => {
     await page.mouse.up();
   });
 
+  test("a focus bubble holds only for a pointer that came from its control", async ({
+    page,
+  }) => {
+    await open(page);
+    const opening = marker(page, "Opening");
+    await focusByKeyboard(page, opening);
+    await expect(tooltip(page)).toContainText("Opening");
+    const at = await centre(tooltip(page));
+    await page.evaluate(
+      ([x, y]) =>
+        document
+          .elementFromPoint(x as number, y as number)
+          ?.setAttribute("data-tip", "Under the bubble"),
+      [at.x, at.y],
+    );
+
+    await hover(page, opening);
+    await page.mouse.move(at.x, at.y, { steps: 6 });
+    await page.clock.runFor(1000);
+    await expect(tooltip(page)).toContainText("Opening");
+
+    await page.mouse.move(AWAY.x, AWAY.y);
+    await expect(tooltip(page)).toContainText("Opening");
+    await page.mouse.move(at.x, at.y);
+    await page.clock.runFor(500);
+    await expect(tooltip(page)).toHaveText("Under the bubble");
+  });
+
+  test("a marker the arrows leave and come back to shows its tip", async ({
+    page,
+  }) => {
+    addClipIdea();
+    await switchE2eProject(projectPath);
+    await open(page);
+    const idea = page.getByRole("button", { name: /^Clip idea Best joke,/ });
+    await focusByKeyboard(page, idea);
+    await page.keyboard.press("Enter");
+    await expect(idea).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Alt+ArrowRight");
+    await expect(idea).not.toBeFocused();
+    await page.keyboard.press("Alt+ArrowLeft");
+    await expect(idea).toBeFocused();
+    await expect(tooltip(page)).toContainText("Best joke");
+  });
+
   test("content moving under a still pointer opens nothing and takes an open tip with it", async ({
     page,
   }) => {
@@ -205,6 +279,41 @@ test.describe("desktop 1280x800", () => {
   });
 });
 
+test.describe("narrow window 1000x700", () => {
+  test.use({ viewport: { width: 1000, height: 700 } });
+
+  test("the tip of a 450-word cut stays inside the window", async ({
+    page,
+  }) => {
+    await open(page);
+    const interview = marker(page, "Interview");
+    await interview.evaluate(
+      (el, words) => el.setAttribute("data-tip-detail", words),
+      Array.from({ length: 450 }, (_, i) => `word${i % 10}`).join(" "),
+    );
+    await hover(page, interview);
+    await page.clock.runFor(500);
+    const box = await boxOf(tooltip(page));
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(1000);
+    expect(box.y + box.height).toBeLessThanOrEqual(700);
+  });
+});
+
+async function cutRange(page: Page) {
+  await page.request.post("/api/transcript/refine/waive", {
+    data: { path: projectPath, reason: "e2e tooltip" },
+  });
+  await postDocumentCommand(
+    page,
+    "e2e-tooltip",
+    "CutRange",
+    { start: 5, end: 15, mode: "ripple" },
+    projectPath,
+  );
+}
+
 test.describe("touch", () => {
   test.use({ viewport: { width: 1280, height: 800 }, hasTouch: true });
 
@@ -223,6 +332,39 @@ test.describe("touch", () => {
     await finger.up();
     await finger.tap(await centre(marker(page, "Interview")));
     await page.clock.runFor(600);
+    await expect(tooltip(page)).toHaveCount(0);
+  });
+});
+
+test.describe("touchscreen beside a mouse", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("holding and dragging a seam edge, with nothing focused, opens nothing", async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    await openProject(page, projectPath);
+    await cutRange(page);
+    await openProject(page, projectPath);
+    await goToStage(page, "edit");
+    await openPanel(page, "transcript");
+    const pill = page.locator("[data-seam-id]").first();
+    await pill.scrollIntoViewIfNeeded();
+    const finger = await newFinger(context, page, browserName);
+    const at = await centre(pill.locator('.sys-seam-edge[data-side="right"]'));
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement)
+        document.activeElement.blur();
+    });
+
+    await finger.down(at);
+    await expect(pill.locator(".sys-seam-hit")).toBeFocused();
+    await expect(tooltip(page)).toHaveCount(0);
+    await finger.move({ x: at.x + 40, y: at.y });
+    await expect(pill.locator(".sys-seam-readout")).toBeVisible();
+    await expect(tooltip(page)).toHaveCount(0);
+    await finger.up();
     await expect(tooltip(page)).toHaveCount(0);
   });
 });

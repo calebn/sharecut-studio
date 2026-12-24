@@ -6,11 +6,13 @@ export const REST_MS = 100;
 /** After leaving a drawn hover tip, a neighbour's opens at once for this long. */
 export const WARM_MS = 300;
 
-type Open = {
+type Shown = {
   at: "open";
   anchor: Element;
   by: "hover" | "focus";
   drawn: TipText;
+  /** The pointer is on this control or came from it, so the bubble holds its area. */
+  under: boolean;
 };
 
 type Phase =
@@ -21,14 +23,19 @@ type Phase =
       anchor: Element;
       since: number;
       openAt: number;
-      keep: Open | null;
+      keep: Shown | null;
     }
-  | Open
+  | Shown
   /** Pressed or Escaped. `under` is that the pointer has been on it, so leaving ends the mute. */
   | { at: "muted"; anchor: Element; under: boolean };
 
-/** `pressed` is the control last pressed: focus handed back to it opens nothing until Tab. */
-export type State = Phase & { pressed: Element | null };
+/**
+ * `quiet` is what a press left silent: focus handed back to it by script opens nothing. A touch can focus any
+ * control, so it leaves `"all"`. `navKey` is that the last input was a key that moves focus, which opens anyway.
+ */
+type Memory = { quiet: Element | "all" | null; navKey: boolean };
+
+export type State = Phase & Memory;
 
 export type TooltipEvent =
   /** The pointer really moved, onto this tip or onto none. */
@@ -41,24 +48,36 @@ export type TooltipEvent =
   | { type: "focus"; anchor: Element; drawn: TipText }
   | { type: "blur"; anchor: Element }
   | { type: "press"; anchor: Element | null; touch: boolean }
+  /** A component closes a control's tip from the keyboard. */
+  | { type: "close"; anchor: Element }
   | { type: "escape" }
-  | { type: "key"; tab: boolean; typedIn: Element | null }
+  | { type: "key"; nav: boolean; typedIn: Element | null }
   | { type: "changed"; anchor: Element; drawn: TipText | null }
   /** The control left the page or moved out from under the pointer. */
   | { type: "gone"; anchor: Element; now: number };
 
-export const IDLE: State = { at: "idle", warmUntil: 0, pressed: null };
+export const IDLE: State = {
+  at: "idle",
+  warmUntil: 0,
+  quiet: null,
+  navKey: false,
+};
+
+const memory = ({ quiet, navKey }: Memory): Memory => ({ quiet, navKey });
 
 function idle(state: State, warmUntil = 0): State {
-  return { at: "idle", warmUntil, pressed: state.pressed };
+  return { at: "idle", warmUntil, ...memory(state) };
+}
+
+function underPointer<T extends Shown>(shown: T, under: boolean): T {
+  return shown.under === under ? shown : { ...shown, under };
 }
 
 function move(
   state: State,
   { tip, now }: Extract<TooltipEvent, { type: "move" }>,
 ): State {
-  const { pressed } = state;
-  const arm = (keep: Open | null): State => {
+  const arm = (keep: Shown | null): State => {
     const { anchor } = tip!;
     return {
       at: "arming",
@@ -66,14 +85,20 @@ function move(
       since: now,
       openAt: now + HOVER_MS,
       keep,
-      pressed,
+      ...memory(state),
     };
   };
   const openNow = (): State => ({
     at: "open",
     by: "hover",
+    under: true,
     ...tip!,
-    pressed,
+    ...memory(state),
+  });
+  const restore = (keep: Shown, under: boolean): State => ({
+    ...keep,
+    under,
+    ...memory(state),
   });
   switch (state.at) {
     case "idle":
@@ -81,17 +106,20 @@ function move(
       return now < state.warmUntil ? openNow() : arm(null);
     case "arming": {
       const { keep } = state;
-      if (!tip) return keep ? { ...keep, pressed } : idle(state);
+      if (!tip) return keep ? restore(keep, false) : idle(state);
       if (tip.anchor === state.anchor) {
         const openAt = Math.max(state.since + HOVER_MS, now + REST_MS);
         return { ...state, openAt };
       }
-      if (tip.anchor === keep?.anchor) return { ...keep, pressed };
+      if (tip.anchor === keep?.anchor) return restore(keep, true);
       return arm(keep);
     }
     case "open":
       if (state.by === "focus") {
-        return tip && tip.anchor !== state.anchor ? arm(state) : state;
+        if (tip && tip.anchor !== state.anchor) {
+          return arm(underPointer(state, false));
+        }
+        return underPointer(state, tip !== null);
       }
       if (!tip) return idle(state, now + WARM_MS);
       return tip.anchor === state.anchor ? state : openNow();
@@ -108,15 +136,32 @@ export function step(state: State, event: TooltipEvent): State {
       return move(state, event);
     case "due": {
       if (state.at !== "arming" || event.now < state.openAt) return state;
-      const { anchor, keep, pressed } = state;
-      if (!event.drawn) return keep ? { ...keep, pressed } : idle(state);
-      return { at: "open", by: "hover", anchor, drawn: event.drawn, pressed };
+      const { anchor, keep } = state;
+      const { drawn } = event;
+      if (!drawn) return keep ? { ...keep, ...memory(state) } : idle(state);
+      return {
+        at: "open",
+        by: "hover",
+        under: true,
+        anchor,
+        drawn,
+        ...memory(state),
+      };
     }
     case "focus": {
       const { anchor, drawn } = event;
-      if (anchor === state.pressed) return state;
+      const silenced = state.quiet === "all" || state.quiet === anchor;
+      if (silenced && !state.navKey) return state;
       if (state.at === "open" && state.anchor === anchor) return state;
-      return { at: "open", by: "focus", anchor, drawn, pressed: state.pressed };
+      return {
+        at: "open",
+        by: "focus",
+        under: false,
+        anchor,
+        drawn,
+        quiet: silenced ? null : state.quiet,
+        navKey: state.navKey,
+      };
     }
     case "blur":
       // An Escaped focus tip the pointer never reached has nothing left to mute.
@@ -136,44 +181,71 @@ export function step(state: State, event: TooltipEvent): State {
       return state;
     case "press": {
       const { anchor, touch } = event;
-      if (touch) return { ...IDLE };
-      return anchor
-        ? { at: "muted", anchor, under: true, pressed: anchor }
-        : { ...IDLE };
+      const next = {
+        quiet: touch ? ("all" as const) : anchor,
+        navKey: false,
+      };
+      return anchor && !touch
+        ? { at: "muted", anchor, under: true, ...next }
+        : { at: "idle", warmUntil: 0, ...next };
     }
-    case "escape":
-      if (state.at === "open") {
-        const { anchor, by, pressed } = state;
-        return { at: "muted", anchor, under: by === "hover", pressed };
+    case "close": {
+      const { anchor } = event;
+      const next: Memory = {
+        quiet: state.quiet === "all" ? "all" : anchor,
+        navKey: false,
+      };
+      if (
+        (state.at === "open" || state.at === "arming") &&
+        state.anchor === anchor
+      ) {
+        return { at: "muted", anchor, under: true, ...next };
       }
-      return state.at === "arming" && state.keep
-        ? { ...state, keep: null }
-        : state;
+      if (state.at === "arming" && state.keep?.anchor === anchor) {
+        return { ...state, keep: null, ...next };
+      }
+      return { ...state, ...next };
+    }
+    case "escape": {
+      const next: Memory = { quiet: state.quiet, navKey: false };
+      if (state.at === "open" || state.at === "arming") {
+        const under = state.at === "arming" || state.under;
+        return { at: "muted", anchor: state.anchor, under, ...next };
+      }
+      return state.navKey ? { ...state, ...next } : state;
+    }
     case "key": {
-      if (event.tab) return { ...state, pressed: null };
+      const { nav: navKey, typedIn } = event;
       const typing =
         (state.at === "open" || state.at === "arming") &&
-        state.anchor === event.typedIn;
-      return typing
-        ? {
-            at: "muted",
-            anchor: state.anchor,
-            under: true,
-            pressed: state.pressed,
-          }
-        : state;
+        state.anchor === typedIn;
+      if (typing) {
+        return {
+          at: "muted",
+          anchor: state.anchor,
+          under: true,
+          quiet: state.quiet,
+          navKey,
+        };
+      }
+      return navKey === state.navKey ? state : { ...state, navKey };
     }
-    case "changed":
-      if (state.at !== "open" || state.anchor !== event.anchor) return state;
-      return event.drawn ? { ...state, drawn: event.drawn } : idle(state);
+    case "changed": {
+      const { anchor, drawn } = event;
+      if (state.at === "open" && state.anchor === anchor) {
+        return drawn ? { ...state, drawn } : idle(state);
+      }
+      if (state.at === "arming" && state.keep?.anchor === anchor) {
+        return { ...state, keep: drawn ? { ...state.keep, drawn } : null };
+      }
+      return state;
+    }
     case "gone":
       if (state.at === "open" && state.anchor === event.anchor) {
         return idle(state, state.by === "hover" ? event.now + WARM_MS : 0);
       }
       if (state.at === "arming" && state.anchor === event.anchor) {
-        return state.keep
-          ? { ...state.keep, pressed: state.pressed }
-          : idle(state);
+        return state.keep ? { ...state.keep, ...memory(state) } : idle(state);
       }
       if (state.at === "arming" && state.keep?.anchor === event.anchor) {
         return { ...state, keep: null };

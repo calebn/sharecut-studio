@@ -9,7 +9,6 @@
 import {
   type AnchorRect,
   besideReach,
-  inlineSizeCaps,
   placeAnchored,
   visualViewportBox,
 } from "./anchoredPlacement";
@@ -23,6 +22,15 @@ const MAX_REM = 20;
 
 const TEXT_ENTRY =
   "[role=textbox], [role=combobox], [role=searchbox], input:not([type=button],[type=submit],[type=reset],[type=checkbox],[type=radio],[type=range],[type=color],[type=file]), textarea, select, [contenteditable]:not([contenteditable=false])";
+
+const NAV_KEY = /^(Tab|Arrow(Up|Down|Left|Right)|Home|End|Page(Up|Down))$/;
+
+const TIP_ATTRIBUTES = [
+  "data-tip",
+  "data-tip-detail",
+  "data-tip-side",
+  "title",
+];
 
 type Point = { x: number; y: number };
 
@@ -82,6 +90,7 @@ function boxOf(anchor: Element): AnchorRect {
 class Tooltips {
   private state: State = IDLE;
   private bubble: Bubble | null = null;
+  private focusWatch: MutationObserver | null = null;
   private point: Point | null = null;
   private timer: number | undefined;
   private frame = 0;
@@ -105,6 +114,7 @@ class Tooltips {
     this.stopped.abort();
     this.view.clearTimeout(this.timer);
     this.state = IDLE;
+    this.focusWatch?.disconnect();
     this.remove();
   }
 
@@ -139,7 +149,9 @@ class Tooltips {
   private tipAt(target: Element, point: Point): Element | null {
     const open = this.bubble;
     const owner = tipOwner(target);
-    if (!open || owner === open.anchor) return owner;
+    if (!open || owner === open.anchor || !this.holds(open.anchor)) {
+      return owner;
+    }
     const anchor = this.placeRect(open);
     const drawn = open.element.getBoundingClientRect();
     const side = open.element.dataset.side ?? "";
@@ -147,6 +159,15 @@ class Tooltips {
     // A `TIP_BOX` holds its tip too: the way to it can cross the rest of the box.
     const box = open.anchor.closest("[data-tip-box]")?.getBoundingClientRect();
     return owner ?? (box && within(box, point) ? open.anchor : null);
+  }
+
+  private holds(anchor: Element): boolean {
+    const { state } = this;
+    const shown =
+      state.at === "open" ? state : state.at === "arming" ? state.keep : null;
+    return (
+      shown?.anchor === anchor && (shown.by === "hover" || shown.under === true)
+    );
   }
 
   /** The page moved under a still pointer and took `anchor` with it. */
@@ -200,18 +221,34 @@ class Tooltips {
       target instanceof this.view.Element && target.matches(TEXT_ENTRY)
         ? target
         : null;
-    this.send({ type: "key", tab: event.key === "Tab", typedIn });
+    this.send({ type: "key", nav: NAV_KEY.test(event.key), typedIn });
   };
 
   private readonly onFocus = (event: FocusEvent) => {
     const { target } = event;
     if (!(target instanceof this.view.Element)) return;
+    this.focusWatch?.disconnect();
     if (target.matches(TEXT_ENTRY) || !focusVisible(target)) return;
+    this.watchFocused(target);
     const drawn = focusTip(target);
     if (drawn) this.send({ type: "focus", anchor: target, drawn });
   };
 
+  /** A focused control can gain its tip later, as a track name does when a status arrives. */
+  private watchFocused(target: Element) {
+    let had = focusTip(target) !== null;
+    this.focusWatch = new this.view.MutationObserver(() => {
+      const drawn = focusTip(target);
+      if (drawn && !had && this.state.at === "idle") {
+        this.send({ type: "focus", anchor: target, drawn });
+      }
+      had = drawn !== null;
+    });
+    this.focusWatch.observe(target, { attributeFilter: TIP_ATTRIBUTES });
+  }
+
   private readonly onBlur = (event: FocusEvent) => {
+    this.focusWatch?.disconnect();
     if (event.target instanceof this.view.Element) {
       this.send({ type: "blur", anchor: event.target });
     }
@@ -261,14 +298,7 @@ class Tooltips {
       }
     }
     const watch = new this.view.MutationObserver(() => this.check());
-    watch.observe(anchor, {
-      attributeFilter: [
-        "data-tip",
-        "data-tip-detail",
-        "data-tip-side",
-        "title",
-      ],
-    });
+    watch.observe(anchor, { attributeFilter: TIP_ATTRIBUTES });
     // Some engines fire no focusout when a focused control is removed, so watch for it leaving the page.
     watch.observe(this.doc.body, { childList: true, subtree: true });
     this.bubble = {
@@ -350,31 +380,32 @@ class Tooltips {
     bubble.side = tip.side;
     element.style.maxHeight = "";
     element.style.maxWidth = "";
-    const size = { width: element.offsetWidth, height: element.offsetHeight };
     const gap = this.rootPx() / 2;
     const prefer = tip.side === "beside" ? "inline-end" : (tip.side ?? "below");
-    const placed = placeAnchored(
-      this.placeRect(bubble),
-      size,
-      visualViewportBox(),
-      {
-        margin: gap,
-        gap,
-        align: "center",
-        prefer,
-        rtl:
-          prefer === "inline-end" &&
-          this.view.getComputedStyle(anchor).direction === "rtl",
-      },
-    );
+    const rtl =
+      prefer === "inline-end" &&
+      this.view.getComputedStyle(anchor).direction === "rtl";
+    const measured = () => {
+      const size = { width: element.offsetWidth, height: element.offsetHeight };
+      const placed = placeAnchored(
+        this.placeRect(bubble),
+        size,
+        visualViewportBox(),
+        { margin: gap, gap, align: "center", prefer, rtl },
+      );
+      return { size, placed };
+    };
+    let { size, placed } = measured();
+    if (size.height > placed.maxHeight || size.width > placed.maxWidth) {
+      element.style.maxWidth = `${placed.maxWidth}px`;
+      ({ size, placed } = measured());
+      if (size.height > placed.maxHeight) {
+        element.style.maxHeight = `${placed.maxHeight}px`;
+      }
+    }
     element.style.left = `${placed.left}px`;
     element.style.top = `${placed.top}px`;
     element.dataset.side = placed.side;
-    const caps = inlineSizeCaps(placed, size);
-    if (caps) {
-      element.style.maxHeight = `${caps.maxHeight}px`;
-      element.style.maxWidth = `${caps.maxWidth}px`;
-    }
     bubble.placedFor = this.placedFor(bubble);
   }
 }
@@ -392,9 +423,7 @@ export function installTooltips(doc: Document = document): () => void {
   };
 }
 
-/** Closes `anchor`'s tip as a press on it would: it stays closed until the pointer leaves or Tab returns. */
+/** Closes `anchor`'s tip from the keyboard: it stays closed until the pointer leaves or a navigation key returns. */
 export function closeTip(anchor: Element): void {
-  installed
-    .get(anchor.ownerDocument)
-    ?.send({ type: "press", anchor, touch: false });
+  installed.get(anchor.ownerDocument)?.send({ type: "close", anchor });
 }
