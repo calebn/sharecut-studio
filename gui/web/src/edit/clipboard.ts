@@ -3,7 +3,7 @@
  * Not the OS clipboard — Correct-mode text fields keep native copy/paste.
  */
 
-import type { ClipMuteRegion, FadeCurve } from "../types/project";
+import type { ClipMuteRegion, ClipRow, FadeCurve } from "../types/project";
 
 /** Relative clip extract captured at copy/cut time (survives ripple-delete). */
 export type ClipboardExtract = {
@@ -21,6 +21,8 @@ export type ClipboardExtract = {
   join_in_mode?: string;
   auto_reduction?: boolean;
   mute_regions?: ClipMuteRegion[];
+  /** The clip's timing corrections and clock drift inside the copied span. */
+  timing?: Pick<NonNullable<ClipRow["timing"]>, "steps" | "drift_ppm">;
 };
 
 export type ClipboardPayload = {

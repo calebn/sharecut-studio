@@ -1,9 +1,19 @@
 {
-  "$comment": "Where a clip's trim edge may go: [lo, hi] in source seconds. gui/web/src/utils/trimLimits.ts trimEdgeLimits mirrors engines/clips_ops.trim_edge_limits, and every client clamp (a held strip nudge, a handle drag, a ripple peer) reads it. gui/web/src/utils/trimLimits.test.ts and tests/test_trim_edge_limits_contract.py both read these cases. Clips are [id, timeline_start, source_start, source_end, source_id, steps?, drift_ppm?] on the case's track (default host), source_id null = the track's own media; steps, when present, is [[at, delta_sec], ...] in source seconds (the clip's timing map; a negative delta is a skip, and the tests give it the quiet span the server requires). A timed clip's timeline length includes its deltas and its drift. A pair with lo > hi means no legal range and is pinned as is. A clip with no source_id plays the track media; a clip with one plays that source. Two clips play the same recording when their source_id matches or their files do (the host_t1 source is the host track's media file).",
+  "$comment": "Where a clip's trim edge may go: [lo, hi] in source seconds. gui/web/src/utils/trimLimits.ts trimEdgeLimits mirrors engines/clips_ops.trim_edge_limits, and every client clamp (a held strip nudge, a handle drag, a ripple peer) reads it. gui/web/src/utils/trimLimits.test.ts and tests/test_trim_edge_limits_contract.py both read these cases. Clips are [id, timeline_start, source_start, source_end, source_id, steps?, drift_ppm?] on the case's track (default host), source_id null = the track's own media; steps, when present, is [[at, delta_sec], ...] in source seconds (the clip's timing map; a negative delta is a skip, and the tests give it the quiet span the server requires). A timed clip's timeline length includes its deltas and its drift. A pair with lo > hi means no legal range and is pinned as is. A clip with no source_id plays the track media; a clip with one plays that source. Two clips play the same recording when their source_id matches or their files do (the host_t1 source is the host track's media file). copy_cases say what Copy takes from one clip that has a timing map: its source span, where it starts in the copied time, and the corrections and drift inside the span. gui/web/src/edit/selectionClipboard.ts extractClipsInRange (Studio) mirrors edits/timeline_ops.copy_segment (assistants, CLI); gui/web/src/edit/selectionClipboard.test.ts and tests/test_clip_copy_timing.py read them.",
   "constants": { "min_clip_span_sec": 0.05, "time_eps_sec": 1e-9 },
   "tracks": [
-    { "id": "host", "role": "dialogue", "media_path": "raw/host_t1.wav", "duration_sec": 600 },
-    { "id": "bare", "role": "dialogue", "media_path": "raw/bare.wav", "duration_sec": null }
+    {
+      "id": "host",
+      "role": "dialogue",
+      "media_path": "raw/host_t1.wav",
+      "duration_sec": 600
+    },
+    {
+      "id": "bare",
+      "role": "dialogue",
+      "media_path": "raw/bare.wav",
+      "duration_sec": null
+    }
   ],
   "sources": [
     { "id": "host_t1", "path": "raw/host_t1.wav", "duration_sec": 600 },
@@ -14,243 +24,406 @@
     {
       "name": "a lone clip's end may reach the end of its media",
       "clips": [["a", 0, 0, 10, null]],
-      "clip_id": "a", "edge": "out", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "ripple",
       "limits": [0.05, 600]
     },
     {
       "name": "a lone clip's start may reach the start of its media",
       "clips": [["a", 0, 4, 10, null]],
-      "clip_id": "a", "edge": "in", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "in",
+      "mode": "ripple",
       "limits": [0, 9.95]
     },
     {
       "name": "an end stops at the next clip's start in the same recording",
       "clips": [["a", 0, 0, 10, null], ["b", 12, 30, 40, null]],
-      "clip_id": "a", "edge": "out", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "ripple",
       "limits": [0.05, 30]
     },
     {
       "name": "an end does not stop at the next clip's start in another recording",
       "clips": [["a", 0, 0, 10, "host_t1"], ["b", 12, 5, 15, "host_t2"]],
-      "clip_id": "a", "edge": "out", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "ripple",
       "limits": [0.05, 600]
     },
     {
       "name": "an end stops at the end of its own source, not the track's media",
       "clips": [["a", 0, 40, 50, "host_t2"]],
-      "clip_id": "a", "edge": "out", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "ripple",
       "limits": [40.05, 60]
     },
     {
       "name": "a start stops at the previous clip's end in the same recording",
       "clips": [["a", 0, 0, 10, null], ["b", 12, 30, 40, null]],
-      "clip_id": "b", "edge": "in", "mode": "ripple",
+      "clip_id": "b",
+      "edge": "in",
+      "mode": "ripple",
       "limits": [10, 39.95]
     },
     {
       "name": "a start does not stop at the previous clip's end in another recording",
       "clips": [["a", 0, 20, 50, "host_t2"], ["b", 52, 30, 40, "host_t1"]],
-      "clip_id": "b", "edge": "in", "mode": "ripple",
+      "clip_id": "b",
+      "edge": "in",
+      "mode": "ripple",
       "limits": [0, 39.95]
     },
     {
       "name": "a source over the track's own media file is the same recording as that media",
       "clips": [["a", 0, 0, 10, null], ["b", 12, 30, 40, "host_t1"]],
-      "clip_id": "a", "edge": "out", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "ripple",
       "limits": [0.05, 30]
     },
     {
       "name": "two clips of one source share its recording",
       "clips": [["a", 0, 0, 20, "host_t2"], ["b", 25, 40, 55, "host_t2"]],
-      "clip_id": "a", "edge": "out", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "ripple",
       "limits": [0.05, 40]
     },
     {
       "name": "an unmeasured source may not grow past the clip's current end",
       "clips": [["a", 0, 0, 10, "unmeasured"]],
-      "clip_id": "a", "edge": "out", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "ripple",
       "limits": [0.05, 10]
     },
     {
       "name": "unmeasured track media may not grow past the clip's current end",
       "track": "bare",
       "clips": [["a", 0, 0, 10, null]],
-      "clip_id": "a", "edge": "out", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "ripple",
       "limits": [0.05, 10]
     },
     {
       "name": "a gap end also stops at the next clip on the timeline",
       "clips": [["a", 0, 0, 10, "host_t1"], ["b", 13, 0, 5, "host_t2"]],
-      "clip_id": "a", "edge": "out", "mode": "gap",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "gap",
       "limits": [0.05, 13]
     },
     {
       "name": "a gap end with nothing after it reaches the end of its media",
       "clips": [["a", 0, 0, 10, "host_t1"]],
-      "clip_id": "a", "edge": "out", "mode": "gap",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "gap",
       "limits": [0.05, 600]
     },
     {
       "name": "a gap end that touches the next clip cannot grow",
       "clips": [["a", 0, 0, 10, "host_t1"], ["b", 10, 0, 5, "host_t2"]],
-      "clip_id": "a", "edge": "out", "mode": "gap",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "gap",
       "limits": [0.05, 10]
     },
     {
       "name": "a gap start also stops at the previous clip on the timeline",
       "clips": [["a", 0, 0, 4, "host_t2"], ["b", 7, 20, 30, "host_t1"]],
-      "clip_id": "b", "edge": "in", "mode": "gap",
+      "clip_id": "b",
+      "edge": "in",
+      "mode": "gap",
       "limits": [17, 29.95]
     },
     {
       "name": "a gap start keeps the previous clip's source end when that is later",
       "clips": [["a", 0, 30, 55, null], ["b", 30, 56, 70, null]],
-      "clip_id": "b", "edge": "in", "mode": "gap",
+      "clip_id": "b",
+      "edge": "in",
+      "mode": "gap",
       "limits": [55, 69.95]
     },
     {
       "name": "a gap start with nothing before it stops at the timeline's start",
       "clips": [["a", 2, 5, 9, "host_t1"]],
-      "clip_id": "a", "edge": "in", "mode": "gap",
+      "clip_id": "a",
+      "edge": "in",
+      "mode": "gap",
       "limits": [3, 8.95]
     },
     {
       "name": "timed in edge stops before the first step",
       "clips": [["a", 0, 10, 20, null, [[15, 0.2]]]],
-      "clip_id": "a", "edge": "in", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "in",
+      "mode": "ripple",
       "limits": [0, 14.999999]
     },
     {
       "name": "timed out edge stops after the last step",
       "clips": [["a", 0, 10, 20, null, [[15, 0.2]]]],
-      "clip_id": "a", "edge": "out", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "ripple",
       "limits": [15.000001, 600]
     },
     {
       "name": "timed out edge stops after the last skip",
       "clips": [["a", 0, 10, 20, null, [[15, -0.5]]]],
-      "clip_id": "a", "edge": "out", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "ripple",
       "limits": [15.500001, 600]
     },
     {
       "name": "timed skip: in edge",
       "clips": [["a", 0, 10, 20, null, [[15, -0.5]]]],
-      "clip_id": "a", "edge": "in", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "in",
+      "mode": "ripple",
       "limits": [0, 14.999999]
     },
     {
       "name": "timed multi-step: first caps in, last floors out",
       "clips": [["a", 0, 10, 20, null, [[12, 0.1], [17, 0.1]]]],
-      "clip_id": "a", "edge": "in", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "in",
+      "mode": "ripple",
       "limits": [0, 11.999999]
     },
     {
       "name": "timed multi-step out",
       "clips": [["a", 0, 10, 20, null, [[12, 0.1], [17, 0.1]]]],
-      "clip_id": "a", "edge": "out", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "ripple",
       "limits": [17.000001, 600]
     },
     {
       "name": "multi-step, last is a skip",
       "clips": [["a", 0, 10, 20, null, [[12, 0.1], [17, -0.4]]]],
-      "clip_id": "a", "edge": "out", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "ripple",
       "limits": [17.400001, 600]
     },
     {
       "name": "first step at the clip start leaves the in edge fixed",
       "clips": [["a", 0, 10, 20, null, [[10.0000005, 0.2]]]],
-      "clip_id": "a", "edge": "in", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "in",
+      "mode": "ripple",
       "limits": [0, 10]
     },
     {
       "name": "skip ending at source end caps the out floor",
       "clips": [["a", 0, 10, 20, null, [[19.5, -0.5]]]],
-      "clip_id": "a", "edge": "out", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "ripple",
       "limits": [20, 600]
     },
     {
       "name": "skip past source end caps the out floor (tolerance)",
       "clips": [["a", 0, 10, 20, null, [[19.7, -0.3]]]],
-      "clip_id": "a", "edge": "out", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "ripple",
       "limits": [20, 600]
     },
     {
       "name": "out floor vs min span: step near start",
       "clips": [["a", 0, 10, 20, null, [[10.01, 0.2]]]],
-      "clip_id": "a", "edge": "out", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "ripple",
       "limits": [10.05, 600]
     },
     {
       "name": "inverted out: next clip start below clearance",
-      "clips": [["a", 0, 10, 20, null, [[15, -0.5]]], ["b", 12, 15.2, 25, null]],
-      "clip_id": "a", "edge": "out", "mode": "ripple",
+      "clips": [
+        ["a", 0, 10, 20, null, [[15, -0.5]]],
+        ["b", 12, 15.2, 25, null]
+      ],
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "ripple",
       "limits": [15.500001, 15.2]
     },
     {
       "name": "inverted in: previous end above clearance",
       "clips": [["p", -6, 5, 16, null], ["a", 0, 10, 20, null, [[15, 0.2]]]],
-      "clip_id": "a", "edge": "in", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "in",
+      "mode": "ripple",
       "limits": [16, 14.999999]
     },
     {
       "name": "in with prev, timed",
       "clips": [["p", -4, 5, 14, null], ["a", 0, 10, 20, null, [[15, 0.2]]]],
-      "clip_id": "a", "edge": "in", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "in",
+      "mode": "ripple",
       "limits": [14, 14.999999]
     },
     {
       "name": "untimed neighbour of timed clip",
-      "clips": [["a", 0, 10, 20, null, [[15, 0.2]]], ["b", 10.2, 100, 110, null]],
-      "clip_id": "b", "edge": "in", "mode": "ripple",
+      "clips": [
+        ["a", 0, 10, 20, null, [[15, 0.2]]],
+        ["b", 10.2, 100, 110, null]
+      ],
+      "clip_id": "b",
+      "edge": "in",
+      "mode": "ripple",
       "limits": [20, 109.95]
     },
     {
       "name": "timed neighbour: out edge of untimed",
       "clips": [["u", 0, 10, 20, null], ["t", 10, 30, 40, null, [[35, 0.2]]]],
-      "clip_id": "u", "edge": "out", "mode": "ripple",
+      "clip_id": "u",
+      "edge": "out",
+      "mode": "ripple",
       "limits": [10.05, 30]
     },
     {
       "name": "gap out: timed room counts the step's length",
       "clips": [["a", 5, 10, 20, null, [[15, 0.2]]], ["b", 17, 100, 110, null]],
-      "clip_id": "a", "edge": "out", "mode": "gap",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "gap",
       "limits": [15.000001, 21.8]
     },
     {
       "name": "gap out: skip shortens clip so room grows",
-      "clips": [["a", 5, 10, 20, null, [[15, -0.5]]], ["b", 17, 100, 110, null]],
-      "clip_id": "a", "edge": "out", "mode": "gap",
+      "clips": [
+        ["a", 5, 10, 20, null, [[15, -0.5]]],
+        ["b", 17, 100, 110, null]
+      ],
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "gap",
       "limits": [15.500001, 22.5]
     },
     {
       "name": "gap in: room before a timed clip",
       "clips": [["p", 0, 0, 2, null], ["a", 5, 10, 20, null, [[15, 0.2]]]],
-      "clip_id": "a", "edge": "in", "mode": "gap",
+      "clip_id": "a",
+      "edge": "in",
+      "mode": "gap",
       "limits": [7, 14.999999]
     },
     {
       "name": "gap in: preceding timed clip's length",
-      "clips": [["p", 0, 0, 2, null, [[1, 0.5]]], ["a", 5, 10, 20, null, [[15, 0.2]]]],
-      "clip_id": "a", "edge": "in", "mode": "gap",
+      "clips": [
+        ["p", 0, 0, 2, null, [[1, 0.5]]],
+        ["a", 5, 10, 20, null, [[15, 0.2]]]
+      ],
+      "clip_id": "a",
+      "edge": "in",
+      "mode": "gap",
       "limits": [7.5, 14.999999]
     },
     {
       "name": "gap out ripple equal: ripple mode same clips",
       "clips": [["a", 5, 10, 20, null, [[15, 0.2]]], ["b", 17, 100, 110, null]],
-      "clip_id": "a", "edge": "out", "mode": "ripple",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "ripple",
       "limits": [15.000001, 100]
     },
     {
       "name": "gap in: a stretched recording reaches 0 sooner",
       "clips": [["a", 5, 10, 20, null, null, 200]],
-      "clip_id": "a", "edge": "in", "mode": "gap",
+      "clip_id": "a",
+      "edge": "in",
+      "mode": "gap",
       "limits": [5.000999800039992, 19.95]
     },
     {
       "name": "gap out: a stretched recording reaches the next clip sooner",
       "clips": [["a", 5, 10, 20, null, null, 200], ["b", 30, 100, 110, null]],
-      "clip_id": "a", "edge": "out", "mode": "gap",
+      "clip_id": "a",
+      "edge": "out",
+      "mode": "gap",
       "limits": [10.05, 34.99500099980004]
+    }
+  ],
+  "copy_cases": [
+    {
+      "name": "untimed: no timing",
+      "clip": ["a", 5, 10, 20, null],
+      "range": [6, 8],
+      "extract": { "source": [11, 13], "at": 0 }
+    },
+    {
+      "name": "a hole inside the range stays",
+      "clip": ["a", 5, 10, 20, null, [[15, 0.2]]],
+      "range": [9, 12],
+      "extract": { "source": [14, 16.8], "at": 0, "steps": [[15, 0.2]] }
+    },
+    {
+      "name": "a skip inside the range stays",
+      "clip": ["a", 5, 10, 20, null, [[15, -0.5]]],
+      "range": [9, 12],
+      "extract": { "source": [14, 17.5], "at": 0, "steps": [[15, -0.5]] }
+    },
+    {
+      "name": "steps outside the range are left out",
+      "clip": ["a", 5, 10, 20, null, [[12, 0.2], [18, -0.1]]],
+      "range": [9.2, 11.2],
+      "extract": { "source": [14, 16], "at": 0 }
+    },
+    {
+      "name": "a range that starts in a hole starts at the next audio",
+      "clip": ["a", 5, 10, 20, null, [[15, 0.5]]],
+      "range": [10.2, 12],
+      "extract": { "source": [15, 16.5], "at": 0.3 }
+    },
+    {
+      "name": "a range that ends in a hole ends at the audio before it",
+      "clip": ["a", 5, 10, 20, null, [[15, 0.5]]],
+      "range": [8, 10.2],
+      "extract": { "source": [13, 15], "at": 0 }
+    },
+    {
+      "name": "drift scales the span and stays",
+      "clip": ["a", 5, 10, 20, null, null, 200],
+      "range": [7, 9],
+      "extract": {
+        "source": [11.99960008, 13.99920016],
+        "at": 0,
+        "drift_ppm": 200
+      }
+    },
+    {
+      "name": "drift and a step",
+      "clip": ["a", 0, 10, 20, null, [[15, 0.2]], 200],
+      "range": [4, 6],
+      "extract": {
+        "source": [13.99920016, 15.798840232],
+        "at": 0,
+        "steps": [[15, 0.2]],
+        "drift_ppm": 200
+      }
+    },
+    {
+      "name": "the clip starts inside the range",
+      "clip": ["a", 5, 10, 20, null, [[15, -0.5]]],
+      "range": [3, 14.5],
+      "extract": { "source": [10, 20], "at": 2, "steps": [[15, -0.5]] }
+    },
+    {
+      "name": "a range inside a hole copies nothing",
+      "clip": ["a", 5, 10, 20, null, [[15, 0.5]]],
+      "range": [10.1, 10.4],
+      "extract": null
     }
   ]
 }

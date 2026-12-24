@@ -10,6 +10,7 @@ _OPTIONAL_KEYS = (
     "fade_out_curve",
     "auto_reduction",
     "bleed_restore",
+    "timing",
 )
 
 
@@ -30,6 +31,7 @@ class ClipboardExtract(BaseModel):
     mute_regions: list[dict[str, Any]]
     auto_reduction: bool | None = None
     bleed_restore: dict[str, Any] | None = None
+    timing: dict[str, Any] | None = None
 
     @model_serializer(mode="wrap")
     def _drop_unset_optionals(self, handler: SerializerFunctionWrapHandler) -> Any:

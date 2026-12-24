@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from podcast_mcp.config.defaults import DEFAULT_MICRO_FADE_MS, EffectiveConfig, join_micro_fade_ms
 from podcast_mcp.edits import clip_auto_reduction as clip_ar
+from podcast_mcp.edits.clip_copy_timing import clip_timing_payload, pasted_timing
 from podcast_mcp.edits.clip_fades import ClipFadeEdit
 from podcast_mcp.edits.clipping_regions import clip_clipping_payload, clip_clipping_truncated
 from podcast_mcp.edits.comment_anchors import sync_comment_anchors, sync_comments_after_punch
@@ -30,10 +31,12 @@ from podcast_mcp.edits.join_modes import (
 )
 from podcast_mcp.edits.pad_binding import PadSeam, reusable_selection
 from podcast_mcp.edits.paste_values import (
+    PASTE_EDGE_TOLERANCE_SEC,
     PasteRejectedError,
     paste_number,
     pasted_fade_curve,
     pasted_gain_db,
+    pasted_mutes,
 )
 from podcast_mcp.edits.pause_excess import pause_excess
 from podcast_mcp.edits.reinsert import AnchorsHeld, capture_anchors, capture_seams
@@ -112,7 +115,6 @@ from podcast_mcp.models import (
     Clip,
     ClipBleedRestore,
     ClipJoinMode,
-    ClipMuteRegion,
     CutSpeech,
     EditMode,
     EpisodeProject,
@@ -860,6 +862,7 @@ def copy_segment(
             "join_in_mode": clip.join_in_mode.value,
             "mute_regions": mute_regions_payload(clip.mute_regions),
             **clip_ar.clip_copy_extras(clip),
+            **clip_timing_payload(clip),
         }
         for tid in tracks
         for clip in extract_clips_in_timeline_range(
@@ -870,8 +873,6 @@ def copy_segment(
 
 
 DEFAULT_SHORTEN_GAP_SEC = 0.35
-
-_PASTE_EDGE_TOLERANCE_SEC = 1e-3
 
 
 def _paste_source_limit(
@@ -885,7 +886,7 @@ def _paste_source_limit(
 
 
 def _clips_from_paste(
-    project: EpisodeProject, extracts: list[dict[str, Any]], *, mode: EditMode
+    project: EpisodeProject, extracts: list[dict[str, Any]], *, mode: EditMode, duration: float
 ) -> dict[str, list[Clip]]:
     roles = (
         (TrackRole.DIALOGUE, TrackRole.MUSIC, TrackRole.SFX)
@@ -918,7 +919,7 @@ def _clips_from_paste(
             src_start < 0
             or src_end <= src_start
             or relative_start < 0
-            or (limit is not None and src_end > limit + _PASTE_EDGE_TOLERANCE_SEC)
+            or (limit is not None and src_end > limit + PASTE_EDGE_TOLERANCE_SEC)
         ):
             raise PasteRejectedError(
                 "paste_bad_range",
@@ -930,15 +931,6 @@ def _clips_from_paste(
             join_mode = ClipJoinMode(str(raw.get("join_in_mode", ClipJoinMode.FADE.value)))
         except ValueError:
             join_mode = ClipJoinMode.FADE
-        parsed_mutes: list[ClipMuteRegion] = []
-        mute_raw = raw.get("mute_regions") or []
-        if isinstance(mute_raw, list):
-            for item in mute_raw:
-                try:
-                    parsed_mutes.append(ClipMuteRegion.model_validate(item))
-                except ValidationError:
-                    continue
-
         try:
             restore = (
                 ClipBleedRestore.model_validate(raw["bleed_restore"])
@@ -963,9 +955,10 @@ def _clips_from_paste(
                 fade_out_curve=pasted_fade_curve(raw, "fade_out_curve", index),
                 gain_db=pasted_gain_db(raw.get("gain_db")),
                 join_in_mode=join_mode,
-                mute_regions=mute_regions_overlapping(parsed_mutes, src_start, src_end),
+                mute_regions=mute_regions_overlapping(pasted_mutes(raw), src_start, src_end),
                 auto_reduction=clip_ar.pasted_auto_reduction(raw, index, PasteRejectedError),
                 bleed_restore=restore,
+                timing=pasted_timing(raw, index, (src_start, src_end), relative_start, duration),
             )
         )
     return by_track
@@ -993,7 +986,7 @@ def paste_segment(
         )
     by_track = {
         tid: clips
-        for tid, clips in _clips_from_paste(project, extracts, mode=mode).items()
+        for tid, clips in _clips_from_paste(project, extracts, mode=mode, duration=duration).items()
         if clips
     }
     if mode is EditMode.RIPPLE:
