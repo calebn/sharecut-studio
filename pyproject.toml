@@ -29,6 +29,8 @@ dependencies = [
     "certifi>=2024.2.2",
     # TypedDict for pydantic on Python 3.11 (typing.TypedDict is rejected below 3.12).
     "typing-extensions>=4.12",
+    # Guest inbox pickup opens suite 1 with RFC 9180 HPKE, which arrived in 47 (#5268).
+    "cryptography>=47; sys_platform != 'ios'",
 ]
 
 [project.optional-dependencies]
@@ -74,7 +76,7 @@ relay = [
     "uvicorn[standard]>=0.32.0",
     "websockets>=14.0",
     "starlette>=0.47.0",
-    "cryptography>=43",
+    "cryptography>=47",
 ]
 prosody = [
     # Praat in Python: F0/intensity/harmonicity contours, syllable-nucleus
@@ -95,7 +97,7 @@ all = [
     "boto3>=1.34.0",
     "botocore>=1.34.0",
     "starlette>=1.11.2",
-    "cryptography>=43",
+    "cryptography>=47",
     "praat-parselmouth>=0.4.7",
     "pyaaf2==1.7.1",
 ]

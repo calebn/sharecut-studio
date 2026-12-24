@@ -116,10 +116,10 @@ CI places pytest, browser, and extras temporary work in [private disk temporary 
 
 | Extra | Adds | When you need it |
 |-------|------|------------------|
-| *(core)* | typer, faster-whisper ≥ 1.1 (VAD, `hotwords`, `hallucination_silence_threshold`), PyAV ≥ 11 and < 19 (faster-whisper 1.2.1 passes `metadata_errors` to `av.open`, which PyAV 19 rejects), mcp ≥ 2.2 and < 3 (`mcp/args.py`, `mcp/tool_errors.py` and `gui/host_mcp.py` rely on SDK internals; their client tests catch drift on a minor bump), onnxruntime + huggingface-hub ≥ 2.0 (its `httpx2` HTTP stack; used by forced alignment when its optional model is installed), … | Always — `uv sync` with no extras |
+| *(core)* | typer, faster-whisper ≥ 1.1 (VAD, `hotwords`, `hallucination_silence_threshold`), PyAV ≥ 11 and < 19 (faster-whisper 1.2.1 passes `metadata_errors` to `av.open`, which PyAV 19 rejects), mcp ≥ 2.2 and < 3 (`mcp/args.py`, `mcp/tool_errors.py` and `gui/host_mcp.py` rely on SDK internals; their client tests catch drift on a minor bump), onnxruntime + huggingface-hub ≥ 2.0 (its `httpx2` HTTP stack; used by forced alignment when its optional model is installed), cryptography ≥ 47 (not on iOS; RFC 9180 HPKE for guest inbox pickup), … | Always — `uv sync` with no extras |
 | `dev` | pytest, coverage, mypy, basedpyright, ruff, bandit, vulture, deptry, pre-commit, pyaaf2 | Running `make test` / `make lint-py` / `make typecheck`, local `basedpyright` IDE feedback, check-only commit hooks, and AAF export tests |
 | `gui` | fastapi ≥0.116.1, starlette ≥0.47, anyio ≥4, uvicorn, httpx, boto3, websockets ≥14 | `podcast gui` / review share host |
-| `relay` | fastapi ≥0.116.1, starlette ≥0.47, uvicorn, websockets ≥14, cryptography ≥43 (Ed25519 lease signing) | `podcast-relay` edge process |
+| `relay` | fastapi ≥0.116.1, starlette ≥0.47, uvicorn, websockets ≥14, cryptography ≥47 (Ed25519 lease signing) | `podcast-relay` edge process |
 | `object-store` | boto3 | Optional S3-compatible review media (also pulled by `gui`) |
 | `prosody` | `praat-parselmouth` (Praat in Python; no torch) | `analyze_prosody` pipeline step / `audition_context` prosody window — [pipeline.md § Prosody profile](pipeline.md#prosody-profile) |
 | `aaf` | pyaaf2 1.7.1 | Experimental editable AAF export — [daw-editing.md § Experimental AAF export](daw-editing.md#experimental-editable-aaf-export) |
