@@ -3591,12 +3591,14 @@ def test_a_recheck_still_closes_the_look_when_building_the_frame_fails(
     calls = {"armed": False, "n": 0}
 
     def second_read_fails(self, share_id):
-        # The recheck reads the invite once to decide, then once to build the frame.
-        if calls["armed"] and threading.get_ident() != test_thread:
+        # The recheck that finds the invite closed reads it once to decide, then once to build
+        # the frame. Earlier rechecks, while the test is still closing it, don't count.
+        closed = original(self, share_id)
+        if closed and calls["armed"] and threading.get_ident() != test_thread:
             calls["n"] += 1
             if calls["n"] > 1:
                 raise RuntimeError("frame hook failed")
-        return original(self, share_id)
+        return closed
 
     monkeypatch.setattr(RecordSessionService, "invite_closed", second_read_fails)
     with _observe(client, room) as obs:
