@@ -736,6 +736,7 @@ function GuestRoomSession({
             videoEnabled={videoEnabledProp}
             bootstrapCapabilities={initialBootstrap.capabilities}
             bootstrapVideoEnabled={initialBootstrap.video_enabled}
+            uploader={room.videoUploader}
             onSendSummary={video.onSendSummary}
           />
         }
