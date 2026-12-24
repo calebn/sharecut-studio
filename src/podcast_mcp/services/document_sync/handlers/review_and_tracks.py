@@ -1,11 +1,12 @@
-"""Held writes to what review links play and to reviewers' approvals.
+"""Held writes to what review links play, reviewers' approvals and a person's recording track.
 
 The payload is the plan the host read, so a changed plan is refused.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import asdict
 from typing import Any
 
 from podcast_mcp.models import EpisodeProject
@@ -25,6 +26,41 @@ def _require_same(
 def _settle(ws: ProjectWorkspace, project: EpisodeProject) -> None:
     run_pending_epilogue(project)
     ws.save()
+
+
+def _write_in_command(
+    ws: ProjectWorkspace,
+    label: str,
+    fn: Callable[[EpisodeProject], object],
+    *,
+    operation: str,
+    params: dict[str, Any],
+) -> object:
+    """``submit_record_mutation`` inside a command: a second submit would journal twice."""
+    return ws.mutate(f"before {label}", f"after {label}", fn, operation=operation, params=params)
+
+
+def assign_record_track(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    from podcast_mcp.services.record import RecordSessionService, RecordTrackService
+
+    with ws.transaction() as project:
+        if RecordSessionService.active_session_id(project, bypass_cache=True) != p["session_id"]:
+            raise DocumentConflictError(
+                "The open record room changed after this was asked for.",
+                code="record_room_changed",
+            )
+        service = RecordTrackService(ws, p["session_id"])
+        plan = service.plan(p["participant_id"], p["track"])
+        _require_same(
+            p,
+            asdict(plan),
+            code="track_assignment_changed",
+            message="Who records where changed after this was asked for.",
+        )
+        result = service.assign(p["participant_id"], p["track"], write=_write_in_command)
+        if not plan.staged:
+            _settle(ws, ws.project)
+        return result
 
 
 def set_active_review_version(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:

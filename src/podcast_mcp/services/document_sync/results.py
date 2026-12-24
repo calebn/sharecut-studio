@@ -106,6 +106,7 @@ DocumentCommandType = Literal[
     "MoveLaneSpan",
     "SetActiveReviewVersion",
     "ClearReviewApproval",
+    "AssignRecordTrack",
     "SetProgramMode",
     "SetDirectorParams",
     "PinShot",

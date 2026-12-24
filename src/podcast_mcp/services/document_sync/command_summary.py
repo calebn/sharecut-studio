@@ -195,6 +195,19 @@ def describe_clear_review_approval(payload: Mapping[str, Any]) -> Summary:
     return Summary(_clip(f"Clear the approval of {who} (Undo cannot restore it)"), None, ())
 
 
+def describe_assign_record_track(payload: Mapping[str, Any]) -> Summary:
+    person, to = _name(payload.get("person")), _name(payload.get("to_track"))
+    old = _name(payload.get("from_track"))
+    if payload.get("staged"):
+        follows = "; the replace follows" if payload.get("follows") else ""
+        line = f'Move {person}\'s recordings from "{old}" to "{to}"{follows}'
+    elif payload.get("from_track_id") == payload.get("to_track_id"):
+        line = f'Keep {person}\'s recordings on "{to}" when they land'
+    else:
+        line = f'Put {person}\'s recordings on "{to}" when they land (now "{old}")'
+    return Summary(_clip(line), None, ())
+
+
 def describe_add_glossary_entry(payload: Mapping[str, Any]) -> Summary:
     heard, corrected = payload.get("heard"), payload.get("corrected")
     return Summary(_clip(f"Add to the word list: '{heard}' becomes '{corrected}'"), None, ())

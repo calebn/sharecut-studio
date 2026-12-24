@@ -1,9 +1,10 @@
-"""Choosing the active review version and clearing approvals wait for the host."""
+"""The active review version, approval clears and recording tracks wait for the host."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -20,10 +21,17 @@ from podcast_mcp.models import EpisodeProject, ReviewMixVersion, load_project, s
 from podcast_mcp.models.actor import without_actor
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration import LiveApprovalService, capabilities_for_role
+from podcast_mcp.services.collaboration import (
+    LiveApprovalService,
+    capabilities_for_role,
+)
+from podcast_mcp.services.collaboration.guest_scope import HOST_ONLY_COMMANDS
 from podcast_mcp.services.collaboration.live_approval_store import open_approval_store
+from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
 from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.record.control import RecordControlService
 from podcast_mcp.util.coded_error import CodedValueError
+from test_record_returning_people import INSERT, _room, _seed, _tracks
 
 CLAUDE = Implementation(name="claude-code", version="1")
 
@@ -269,7 +277,7 @@ async def test_another_reviewer_never_reads_whose_approval_was_cleared(tmp_path:
     assert "Dana Quill" in str(record.reason)
 
 
-@pytest.mark.parametrize("command_type", ["SetActiveReviewVersion", "ClearReviewApproval"])
+@pytest.mark.parametrize("command_type", sorted(HOST_ONLY_COMMANDS))
 def test_the_generic_tool_cannot_queue_these_with_made_up_names(
     svc: DocumentSyncService, command_type: str
 ) -> None:
@@ -278,3 +286,120 @@ def test_the_generic_tool_cannot_queue_these_with_made_up_names(
 
     assert refused.value.code == "document_command_not_generic"
     assert held_items(svc) == []
+
+
+@dataclass
+class Room:
+    path: Path
+    pid: str
+    ava_track: str
+
+
+def _ben_room(minimal_project: Path, sample_wav: Path, *, staged: bool) -> Room:
+    """Ava has a track from session 1; Ben is in the open room, his take staged or not."""
+    ws = _seed(minimal_project, sample_wav)
+    _room(ws, ["Ava"], land=True)
+    _, [pid] = _room(ws, ["Ben"], target=INSERT, land=staged)
+    (ava_track,) = [track for track, label in _tracks(ws).items() if label == "Ava"]
+    return Room(minimal_project, pid, ava_track)
+
+
+def _ben(room: Room) -> dict[str, Any]:
+    ctrl = RecordControlService(ProjectWorkspace.open(room.path))
+    (row,) = [m for m in ctrl.track_service().matches() if m["participant_id"] == room.pid]
+    return row
+
+
+async def _assign(room: Room, track: str) -> dict[str, Any]:
+    return await _call(room.path, "record_assign_track_tool", participant_id=room.pid, track=track)
+
+
+def _host_approves(room: Room, item_id: str) -> dict[str, Any]:
+    return host(DocumentSyncService.open(room.path), "ApproveEdits", ids=[item_id])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("staged", [True, False], ids=["staged", "not-landed"])
+async def test_a_track_move_waits_and_steps_history_only_once_takes_are_staged(
+    minimal_project: Path, sample_wav: Path, staged: bool
+) -> None:
+    room = _ben_room(minimal_project, sample_wav, staged=staged)
+    before = _ben(room)
+
+    reply = await _assign(room, room.ava_track)
+
+    assert reply["status"] == "pending_host_approval"
+    assert _ben(room) == before
+    steps = _steps(room.path)
+    _host_approves(room, reply["proposal_ids"][0])
+    assert _ben(room)["track_id"] == room.ava_track
+    assert _steps(room.path) == steps + (1 if staged else 0)
+    (record,) = load_project(room.path).editorial.edit_log
+    assert record.params["author"] == "agent:claude-code"
+    if staged:
+        svc = DocumentSyncService.open(room.path)
+        host(svc, "UndoHistory", expected_head_id=svc.ws.project.history.head_id())
+        assert _ben(room)["track_id"] == before["track_id"]
+
+
+@pytest.mark.asyncio
+async def test_with_agent_review_off_a_move_applies_with_the_match_reply(
+    minimal_project: Path, sample_wav: Path
+) -> None:
+    room = _ben_room(minimal_project, sample_wav, staged=True)
+    _edit(room.path, lambda p: setattr(p.meta, "agent_review", "off"))
+    steps = _steps(room.path)
+
+    reply = await _assign(room, room.ava_track)
+
+    assert reply == {**_ben(room), "changed": True}
+    assert _steps(room.path) == steps + 1
+
+
+@pytest.mark.asyncio
+async def test_keeping_a_track_queues_only_until_the_choice_is_stored(
+    minimal_project: Path, sample_wav: Path
+) -> None:
+    room = _ben_room(minimal_project, sample_wav, staged=False)
+
+    held = await _assign(room, "new")
+    _host_approves(room, held["proposal_ids"][0])
+    again = await _assign(room, "new")
+
+    assert held["status"] == "pending_host_approval"
+    assert again == {**_ben(room), "changed": False}
+    assert again["reason"] == "host_choice"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("meanwhile", "code"),
+    [("host-moves", "track_assignment_changed"), ("new-room", "record_room_changed")],
+)
+async def test_a_stale_track_move_stays_pending_and_changes_nothing(
+    minimal_project: Path, sample_wav: Path, meanwhile: str, code: str
+) -> None:
+    room = _ben_room(minimal_project, sample_wav, staged=False)
+    (item_id,) = (await _assign(room, room.ava_track))["proposal_ids"]
+    ws = ProjectWorkspace.open(room.path)
+    if meanwhile == "host-moves":
+        RecordControlService(ws).assign_track(room.pid, room.ava_track)
+        before = _ben(room)
+    else:
+        before = None
+        _room(ws, ["Cleo"])
+
+    result = _host_approves(room, item_id)
+
+    assert [h["code"] for h in result["held"]] == [code]
+    if before is not None:
+        assert _ben(room) == before
+
+
+@pytest.mark.parametrize("command_type", sorted(HOST_ONLY_COMMANDS))
+def test_a_guest_reads_an_approved_one_as_a_host_edit(command_type: str) -> None:
+    row = {"reason": "Ava and Dana", "params": {"command_type": command_type, "author": "x"}}
+
+    view = sanitize_guest_project_view({"applied_edits": {"records": [row]}})
+
+    assert view["applied_edits"]["records"] == [{"reason": "Edited by host", "params": {}}]

@@ -107,6 +107,7 @@ if TYPE_CHECKING:
         take_consent_bounds,
         take_recording_duration_ms,
     )
+    from podcast_mcp.services.record.track_choice import RecordTrackService
     from podcast_mcp.services.record.upload import (
         CLIPPING_MAX_REGIONS,
         CLIPPING_PARAM_MAX_CHARS,
@@ -259,6 +260,7 @@ __all__ = [
     "RecordSnapshotWire",
     "RecordStateError",
     "RecordTakeOpenError",
+    "RecordTrackService",
     "RecordUploadError",
     "RecordUploadService",
     "RecordedUntil",
@@ -385,6 +387,7 @@ _MODULE_BY_NAME = {
     "RecordLandingError": "landing",
     "RecordLandingService": "landing",
     "RecordTakeOpenError": "landing",
+    "RecordTrackService": "track_choice",
     "SessionSuggestionClosedError": "landing",
     "RECORDED_ROLES": "state",
     "RecordRole": "state",

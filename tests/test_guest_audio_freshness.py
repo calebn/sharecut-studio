@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import shutil
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -87,10 +87,13 @@ from podcast_mcp.services.media import (
     write_upload_chunk,
 )
 from podcast_mcp.services.media.speaker_plans import SpeakerPlanService
+from podcast_mcp.services.record import RecordTrackService
+from podcast_mcp.services.record.service import reset_record_runtime_for_tests
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state, unscoped
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.project_state import file_revision
 from test_combined_commit_contract import _ContractBackend, _speaker_seams
+from test_record_returning_people import _room
 from test_room_tone_extract import (
     FLOOR_DB,
     SPEECH_THEN_ROOM,
@@ -626,6 +629,13 @@ def _approval(rig: Rig, t: Target) -> None:
     )
 
 
+def _assign_payload(rig: Rig, t: Target) -> dict[str, Any]:
+    reset_record_runtime_for_tests()
+    room, [pid] = _room(rig.ws, ["Ben"], target={"kind": "insert", "at_sec": 1.0}, land=True)
+    service = RecordTrackService(rig.ws, room["session_id"])
+    return asdict(service.plan(pid, "guest"))
+
+
 def _session(rig: Rig, t: Target) -> None:
     """An insert and a replace suggestion, staged the way the record room leaves them."""
     shutil.copyfile(rig.root / "raw" / "host.wav", rig.root / "raw" / "take.wav")
@@ -1058,6 +1068,7 @@ CASES: dict[str, Case] = {
     "PrecorrectTranscript": _once(lambda r, t: {}, _precorrect_bleed, seams=_precorrect_seams),
     "SetJoinFadeLimit": _once(lambda r, t: {"ms": 100}),
     "SetAgentReview": _once(lambda r, t: {"mode": "off"}),
+    "AssignRecordTrack": _once(_assign_payload),
     "SetActiveReviewVersion": _once(
         lambda r, t: ReviewService.version_plan(r.ws.project, None),
     ),
@@ -1377,6 +1388,7 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "UndeleteSnapshot": Cannot(SNAPSHOT_ONLY),
     "ReorderTrack": Cannot("track order is no artifact's input"),
     "SetEnvelope": Cannot("the player applies volume envelopes over the artifacts"),
+    "AssignRecordTrack": Cannot("staged takes are not on the timeline"),
     "SetActiveReviewVersion": Cannot("chooses a frozen review mix; no artifact reads it"),
     "ClearReviewApproval": Cannot("approvals are a sidecar record; no artifact reads them"),
     "SetAgentReview": Cannot("a host setting the agent gate reads; no artifact reads it"),

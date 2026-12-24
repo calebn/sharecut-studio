@@ -499,6 +499,7 @@ def test_turning_agent_review_off_frees_only_what_it_held_or_proposed() -> None:
         "DeleteSocialClip",
         "RestoreClipBleed",
         "StampReviewGate",
+        "AssignRecordTrack",
         *NO_HISTORY_STEP,
     }
     for key, verdict_required in required.items():
@@ -506,7 +507,7 @@ def test_turning_agent_review_off_frees_only_what_it_held_or_proposed() -> None:
             assert off[key] is verdict_required
         elif key[0] == "EditSelectedRange":
             assert off[key] is Verdict.PROPOSE
-        elif key[0] in NO_HISTORY_STEP | {"StampReviewGate"}:
+        elif key[0] in NO_HISTORY_STEP | {"StampReviewGate", "AssignRecordTrack"}:
             assert off[key] is Verdict.ALLOW
         elif key[0] in explicit:
             assert off[key] is Verdict.ALLOW_OWN

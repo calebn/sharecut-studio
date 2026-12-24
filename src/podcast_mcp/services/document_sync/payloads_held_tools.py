@@ -236,6 +236,30 @@ class ClearReviewApprovalCommand(DocumentCommandEnvelope):
     payload: ClearReviewApprovalPayload
 
 
+class AssignRecordTrackPayload(BaseModel):
+    """The plan the host reads; it must still be the plan when it runs."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str = Field(min_length=1, max_length=_TEXT_MAX)
+    participant_id: str = Field(min_length=1, max_length=_TEXT_MAX)
+    person: str
+    track: str = Field(
+        min_length=1, max_length=_TEXT_MAX, description="An existing track id, or new."
+    )
+    from_track_id: str
+    from_track: str
+    to_track_id: str
+    to_track: str
+    staged: bool = Field(description="True moves takes; false only stores the choice.")
+    follows: bool = Field(description="The replace suggestion's covered track moves too.")
+
+
+class AssignRecordTrackCommand(DocumentCommandEnvelope):
+    type: Literal["AssignRecordTrack"] = "AssignRecordTrack"
+    payload: AssignRecordTrackPayload
+
+
 HeldToolCommand = (
     StampReviewGateCommand
     | SetTranscriptVocabularyCommand
@@ -249,4 +273,5 @@ HeldToolCommand = (
     | MoveLaneSpanCommand
     | SetActiveReviewVersionCommand
     | ClearReviewApprovalCommand
+    | AssignRecordTrackCommand
 )

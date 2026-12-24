@@ -93,6 +93,7 @@ AGENT_HELD_TOOLS = (
     "speaker_split_tool",
     "set_active_review_version_tool",
     "clear_review_approval_tool",
+    "record_assign_track_tool",
 )
 
 AGENT_UNGATED_TOOLS = {
@@ -117,7 +118,6 @@ AGENT_UNGATED_TOOLS = {
             "segment_save_tool",
             "record_target_tool",
             "record_land_tool",
-            "record_assign_track_tool",
             "storage_sync_tool",
             "storage_restore_tool",
         ),

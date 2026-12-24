@@ -345,6 +345,18 @@ SAMPLES: dict[str, Sample] = {
             {"share_id": "missing", "approved_at": "2026-01-01T00:00:00Z", "reviewer": "Dana"}
         ]
     ),
+    "AssignRecordTrack": _static(
+        session_id="missing",
+        participant_id="missing",
+        person="Ava",
+        track="new",
+        from_track_id="a",
+        from_track="a",
+        to_track_id="b",
+        to_track="b",
+        staged=False,
+        follows=False,
+    ),
     "ProposeCommand": _static(
         command_type="RenameProject",
         proposed_command_id="held-sample",

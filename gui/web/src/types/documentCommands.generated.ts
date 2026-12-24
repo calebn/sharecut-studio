@@ -22,6 +22,7 @@ export type DocumentCommandType =
   | "ApplyWordList"
   | "ApproveEdits"
   | "ApproveSocialClips"
+  | "AssignRecordTrack"
   | "ClearExtractedRoomToneBed"
   | "ClearFeedField"
   | "ClearReviewApproval"
@@ -167,6 +168,7 @@ export const DocumentCommand = {
   ApplyWordList: "ApplyWordList",
   ApproveEdits: "ApproveEdits",
   ApproveSocialClips: "ApproveSocialClips",
+  AssignRecordTrack: "AssignRecordTrack",
   ClearExtractedRoomToneBed: "ClearExtractedRoomToneBed",
   ClearFeedField: "ClearFeedField",
   ClearReviewApproval: "ClearReviewApproval",
@@ -461,6 +463,23 @@ export interface ApproveEditsPayload {
 /** Approve social clip candidates by id in one undo step. */
 export interface ApproveSocialClipsPayload {
   ids: Array<string>;
+}
+
+/** The plan the host reads; it must still be the plan when it runs. */
+export interface AssignRecordTrackPayload {
+  session_id: string;
+  participant_id: string;
+  person: string;
+  /** An existing track id, or new. */
+  track: string;
+  from_track_id: string;
+  from_track: string;
+  to_track_id: string;
+  to_track: string;
+  /** True moves takes; false only stores the choice. */
+  staged: boolean;
+  /** The replace suggestion's covered track moves too. */
+  follows: boolean;
 }
 
 export interface BleedRestoreTarget {
@@ -1676,6 +1695,7 @@ export type DocumentCommandPayloads = {
   ApplyWordList: ApplyWordListPayload;
   ApproveEdits: ApproveEditsPayload;
   ApproveSocialClips: ApproveSocialClipsPayload;
+  AssignRecordTrack: AssignRecordTrackPayload;
   ClearExtractedRoomToneBed: ClearExtractedRoomToneBedPayload;
   ClearFeedField: ClearFeedFieldPayload;
   ClearReviewApproval: ClearReviewApprovalPayload;

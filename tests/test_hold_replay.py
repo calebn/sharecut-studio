@@ -389,6 +389,7 @@ def test_the_held_list_of_a_settled_replay_joins_the_report(
 _NOT_REPLAYABLE_ON_THE_FIXTURE = {
     "AddOverlay": "the fixture has no video",
     "ApplyAutoEdits": "needs the transcript refine pass",
+    "AssignRecordTrack": "the fixture has no record room; tests/test_held_review_and_tracks.py",
     "ApplyDucking": "the fixture has no music track",
     "ApplySpeakerPlan": "needs a stored plan; tests/test_held_speaker_plans.py",
     "SplitSpeakers": "needs a stored plan; tests/test_held_speaker_split.py",
