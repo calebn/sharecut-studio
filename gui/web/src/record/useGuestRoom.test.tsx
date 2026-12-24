@@ -546,137 +546,162 @@ describe("useGuestRoom", () => {
     unmount();
   });
 
-  it("publishes and lists again on the socket that replaces a silent one in a media server room", async () => {
-    const actual = await vi.importActual<
-      typeof import("./monitor/useRecordMonitor")
-    >("./monitor/useRecordMonitor");
-    vi.mocked(useRecordMonitor).mockImplementation(actual.useRecordMonitor);
-    const node: () => unknown = () =>
-      new Proxy(
-        {
-          gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {} },
-        },
-        {
-          get: (target, key) =>
-            key in target ? target[key as "gain"] : () => node(),
-        },
-      );
-    const contexts: unknown[] = [];
-    vi.stubGlobal(
-      "AudioContext",
-      vi.fn(function () {
-        const ctx = new Proxy(
-          { currentTime: 0, destination: {}, resume: async () => undefined },
+  it.each([
+    ["publishes and lists again", false],
+    ["still tells the host of a refusal to encrypt", true],
+  ])(
+    "%s on the socket that replaces a silent one in a media server room",
+    async (_, refuses) => {
+      const actual = await vi.importActual<
+        typeof import("./monitor/useRecordMonitor")
+      >("./monitor/useRecordMonitor");
+      vi.mocked(useRecordMonitor).mockImplementation(actual.useRecordMonitor);
+      const node: () => unknown = () =>
+        new Proxy(
+          {
+            gain: {
+              value: 1,
+              setValueAtTime() {},
+              linearRampToValueAtTime() {},
+            },
+          },
           {
             get: (target, key) =>
-              key in target
-                ? target[key as "destination"]
-                : key === "close"
-                  ? async () => undefined
-                  : () => node(),
+              key in target ? target[key as "gain"] : () => node(),
           },
         );
-        contexts.push(ctx);
-        return ctx;
-      }),
-    );
-    vi.stubGlobal(
-      "RTCRtpSender",
-      class {
-        static getCapabilities() {
-          return { codecs: [{ mimeType: "audio/opus" }] };
-        }
-        createEncodedStreams() {}
-      },
-    );
-    window.location.hash = `e2ee=${"A".repeat(43)}.${"A".repeat(43)}`;
-    const peers: Array<{ closed: boolean; sealed: number; config: unknown }> =
-      [];
-    vi.stubGlobal(
-      "RTCPeerConnection",
-      vi.fn(function (config: unknown) {
-        const pc = {
-          config,
-          sealed: 0,
-          closed: false,
-          signalingState: "stable",
-          localDescription: { sdp: "sdp" },
-          addTransceiver: (track: unknown) => ({
-            mid: "0",
-            setCodecPreferences: () => undefined,
-            sender: {
-              track,
-              replaceTrack: async () => undefined,
-              createEncodedStreams: () => {
-                pc.sealed += 1;
-                return {
-                  readable: new ReadableStream(),
-                  writable: new WritableStream(),
-                };
-              },
+      const contexts: unknown[] = [];
+      vi.stubGlobal(
+        "AudioContext",
+        vi.fn(function () {
+          const ctx = new Proxy(
+            { currentTime: 0, destination: {}, resume: async () => undefined },
+            {
+              get: (target, key) =>
+                key in target
+                  ? target[key as "destination"]
+                  : key === "close"
+                    ? async () => undefined
+                    : () => node(),
             },
-          }),
-          createOffer: async () => ({ type: "offer", sdp: "sdp" }),
-          setLocalDescription: async () => undefined,
-          setRemoteDescription: async () => undefined,
-          close: () => {
-            pc.closed = true;
-          },
-        };
-        peers.push(pc);
-        return pc;
-      }),
-    );
-    joinedAs = { consented: true };
-    stubFetch({
-      ...guestBootstrap,
-      room: { ...guestBootstrap.room, live_media: "sfu" },
-    });
-    const { result, unmount } = renderHook(() => useGuestRoom("guest-tok"));
-    await waitFor(() => expect(result.current.me).not.toBeNull());
-    act(() => result.current.mic.request());
-    await waitFor(() =>
-      expect(sockets[0]?.liveOps()).toEqual(
+          );
+          contexts.push(ctx);
+          return ctx;
+        }),
+      );
+      vi.stubGlobal(
+        "RTCRtpSender",
+        class {
+          static getCapabilities() {
+            return { codecs: [{ mimeType: "audio/opus" }] };
+          }
+          createEncodedStreams() {}
+        },
+      );
+      window.location.hash = `e2ee=${"A".repeat(43)}.${"A".repeat(43)}`;
+      const peers: Array<{ closed: boolean; sealed: number; config: unknown }> =
+        [];
+      vi.stubGlobal(
+        "RTCPeerConnection",
+        vi.fn(function (config: unknown) {
+          const pc = {
+            config,
+            sealed: 0,
+            closed: false,
+            signalingState: "stable",
+            localDescription: { sdp: "sdp" },
+            addTransceiver: (track: unknown) => ({
+              mid: "0",
+              setCodecPreferences: () => undefined,
+              sender: {
+                track,
+                replaceTrack: async () => undefined,
+                createEncodedStreams: () => {
+                  pc.sealed += 1;
+                  if (refuses && peers.length === 1) throw new Error("refused");
+                  return {
+                    readable: new ReadableStream(),
+                    writable: new WritableStream(),
+                  };
+                },
+              },
+            }),
+            createOffer: async () => ({ type: "offer", sdp: "sdp" }),
+            setLocalDescription: async () => undefined,
+            setRemoteDescription: async () => undefined,
+            close: () => {
+              pc.closed = true;
+            },
+          };
+          peers.push(pc);
+          return pc;
+        }),
+      );
+      joinedAs = { consented: true };
+      stubFetch({
+        ...guestBootstrap,
+        room: { ...guestBootstrap.room, live_media: "sfu" },
+      });
+      const { result, unmount } = renderHook(() => useGuestRoom("guest-tok"));
+      await waitFor(() => expect(result.current.me).not.toBeNull());
+      act(() => result.current.mic.request());
+      await waitFor(() =>
+        expect(sockets[0]?.liveOps()).toEqual(
+          expect.arrayContaining(refuses ? ["list"] : ["list", "publish"]),
+        ),
+      );
+      await waitFor(() => expect(peers[0]?.sealed).toBe(1));
+      vi.useFakeTimers();
+      const tick = (seconds: number) =>
+        act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
+      await act(async () => {
+        sockets[0]?.emit({ type: "Keepalive" });
+      });
+      await tick(11);
+      expect(peers).toHaveLength(1);
+      expect(peers[0]?.closed).toBe(false);
+
+      holdOpen = true;
+      await tick(21);
+      expect(sockets).toHaveLength(2);
+      expect(peers[0]?.closed).toBe(false);
+
+      await act(async () => {
+        sockets[1]?.onopen?.();
+      });
+      await tick(0);
+      expect(sockets[1]?.liveOps()).toEqual(
         expect.arrayContaining(["list", "publish"]),
-      ),
-    );
-    vi.useFakeTimers();
-    const tick = (seconds: number) =>
-      act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
-    await act(async () => {
-      sockets[0]?.emit({ type: "Keepalive" });
-    });
-    await tick(11);
-    expect(peers).toHaveLength(1);
-    expect(peers[0]?.closed).toBe(false);
-
-    holdOpen = true;
-    await tick(21);
-    expect(sockets).toHaveLength(2);
-    expect(peers[0]?.closed).toBe(false);
-
-    await act(async () => {
-      sockets[1]?.onopen?.();
-    });
-    await tick(0);
-    expect(sockets[1]?.liveOps()).toEqual(
-      expect.arrayContaining(["list", "publish"]),
-    );
-    expect(peers).toHaveLength(2);
-    expect(peers[0]?.closed).toBe(true);
-    for (const peer of peers) {
-      expect(peer.config).toMatchObject({ encodedInsertableStreams: true });
-      expect(peer.sealed).toBe(1);
-    }
-    expect(result.current.liveLock).toBeNull();
-    vi.useRealTimers();
-    await waitFor(() =>
-      expect(sockets[1]?.commands("E2ee").length).toBeGreaterThan(0),
-    );
-    expect(peers[1]?.closed).toBe(false);
-    expect(contexts).toHaveLength(1);
-    unmount();
-  });
+      );
+      expect(peers).toHaveLength(2);
+      expect(peers[0]?.closed).toBe(true);
+      for (const peer of peers) {
+        expect(peer.config).toMatchObject({ encodedInsertableStreams: true });
+        expect(peer.sealed).toBe(1);
+      }
+      expect(result.current.liveLock).toBeNull();
+      const before = sockets[1]?.commands("E2ee").length;
+      await tick(5);
+      const cants = () =>
+        sockets[1]
+          ?.commands("E2ee")
+          .slice(before)
+          .map((row) => (row as { payload?: { kind?: string } }).payload)
+          .filter((payload) => payload?.kind === "cant");
+      expect(sockets[1]?.commands("E2ee").length).toBeGreaterThan(0);
+      if (refuses) {
+        expect(cants()).toContainEqual({
+          kind: "cant",
+          reason: "encrypt-failed",
+        });
+      } else {
+        expect(cants()).toEqual([]);
+      }
+      expect(peers[1]?.closed).toBe(false);
+      expect(contexts).toHaveLength(1);
+      unmount();
+    },
+  );
 
   it("reports a bootstrap failure", async () => {
     vi.stubGlobal(
