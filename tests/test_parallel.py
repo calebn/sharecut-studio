@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import dataclasses
+import threading
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from unittest.mock import patch
@@ -393,3 +395,43 @@ def test_ram_bounded_workers(monkeypatch, free, cores, items, expected):
     monkeypatch.setattr(parallel, "cpu_budget", lambda: cores)
 
     assert parallel.ram_bounded_workers(items, 10_000) == expected
+
+
+@pytest.mark.parametrize("worker_takes_it_first", [False, True])
+def test_map_in_order_runs_each_item_once_when_a_thread_cannot_start(
+    monkeypatch, worker_takes_it_first
+):
+    # ThreadPoolExecutor queues an item before it starts a thread for it, so the running
+    # worker can still take the item of a submit that raised.
+    real_start = threading.Thread.start
+    started: list[str] = []
+    second_item_running = threading.Event()
+    release = threading.Event()
+    runs: Counter[int] = Counter()
+
+    def start(thread):
+        if thread.name.startswith("ThreadPoolExecutor"):
+            started.append(thread.name)
+            if len(started) > 1:
+                if worker_takes_it_first:
+                    release.set()
+                    assert second_item_running.wait(5)
+                raise RuntimeError("can't start new thread")
+        real_start(thread)
+
+    def work(i: int) -> int:
+        runs[i] += 1
+        if i == 1:
+            second_item_running.set()
+        if i == 0:
+            # Hold the only worker until the failing submit has had its turn.
+            release.wait(5 if worker_takes_it_first else 0.2)
+        return i * 2
+
+    monkeypatch.setattr(threading.Thread, "start", start)
+    seen: list[int] = []
+
+    got = parallel.map_in_order(list(range(6)), work, max_workers=4, on_result=seen.append)
+
+    assert got == seen == [i * 2 for i in range(6)]
+    assert runs == dict.fromkeys(range(6), 1)
