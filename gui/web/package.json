@@ -23,6 +23,7 @@
     "cheatsheet:check": "vite-node scripts/generate-keymap-cheatsheet.ts --check",
     "test:e2e": "vite-node scripts/run-e2e.ts",
     "test:e2e:compat": "vite-node scripts/run-e2e.ts --config=playwright.compat.config.ts",
+    "test:e2e:video-upload": "vite-node scripts/run-e2e.ts --config=playwright.video-upload.config.ts",
     "test:e2e:install": "playwright install chromium webkit firefox",
     "test:stories": "vitest run --config vitest.stories.config.ts sweep.browser",
     "test:layout": "vitest run --config vitest.stories.config.ts layout.browser",

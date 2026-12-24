@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import http.client
+import urllib.error
 import urllib.request
 
 import pytest
 from tests.fake_s3_server import MIB, PROFILES, FakeS3Server, synthetic_bytes, synthetic_sha256
 
+from podcast_mcp.services.media import object_store_cors
 from podcast_mcp.services.media.bucket_setup import AdminCredentials, make_admin_client
+
+REAL_PUT_PREFLIGHT = object_store_cors._fetch_put_preflight_headers
 
 LIFECYCLE_FILTERED = {
     "Rules": [
@@ -119,3 +123,20 @@ def test_a_dropped_get_is_short() -> None:
         ):
             resp.read()
         assert server.count("GET", "/big") == 1
+
+
+def test_a_browser_origin_opens_the_bucket_to_that_page_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(object_store_cors, "_fetch_put_preflight_headers", REAL_PUT_PREFLIGHT)
+    probe = object_store_cors.probe_guest_put_cors
+    origin = "http://127.0.0.1:4173"
+    with FakeS3Server() as closed, FakeS3Server(browser_origin=origin) as opened:
+        shut = probe(f"{closed.endpoint_url}/fake-bucket/k", origin)
+        assert shut.status == "blocked"
+        url = f"{opened.endpoint_url}/fake-bucket/k"
+        assert probe(url, origin, request_header="content-md5").status == "ok"
+        with pytest.raises(urllib.error.HTTPError) as missing:
+            urllib.request.urlopen(url, timeout=30)
+        assert missing.value.headers["Access-Control-Allow-Origin"] == origin
+        assert missing.value.headers["Access-Control-Expose-Headers"] == "ETag"
