@@ -10,6 +10,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any, Literal, NamedTuple, Unpack
@@ -18,6 +19,8 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.models import EpisodeProject, record_artifacts_dir
 from podcast_mcp.services.record.state import ROOM_TONE_DURATION_SEC
+from podcast_mcp.services.record.upload_errors import RecordUploadError as RecordUploadError
+from podcast_mcp.services.record.upload_lock import ingest_lock
 from podcast_mcp.services.record.upload_marks import (
     ROOM_TONE_HELD_REASON as ROOM_TONE_HELD_REASON,
 )
@@ -35,6 +38,7 @@ from podcast_mcp.services.record.upload_marks import (
     LandMarks,
 )
 from podcast_mcp.services.record.upload_results import UploadFileRow, UploadPartAck, UploadStatus
+from podcast_mcp.services.record.upload_schema import FILE_COLUMN_MIGRATIONS, UPLOAD_SCHEMA
 from podcast_mcp.services.record.upload_sweep import (
     pending_record_upload_bytes,
     sweep_stale_record_uploads,
@@ -49,8 +53,6 @@ from podcast_mcp.services.session_sync import (
 )
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.body_limits import record_upload_max_part_bytes
-from podcast_mcp.util.coded_error import CodedError
-from podcast_mcp.util.keyed_lock import KeyedLocks
 from podcast_mcp.util.progress import progress_task
 from podcast_mcp.util.sqlite_open import close_sqlite_connection, sqlite_connection_finalizer
 from podcast_mcp.util.wav import pcm_wav_header
@@ -73,97 +75,9 @@ ROOM_TONE_MAX_PCM_BYTES = KEEPER_SAMPLE_RATE * 2 * ROOM_TONE_MAX_DURATION_SEC
 _SAFE_ID = re.compile(r"^p_[A-Za-z0-9]+$")
 _SAFE_SESSION = re.compile(r"^[A-Za-z0-9._-]+$")
 
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS record_upload_parts (
-  session_id TEXT NOT NULL,
-  take_index INTEGER NOT NULL,
-  participant_id TEXT NOT NULL,
-  segment_index INTEGER NOT NULL,
-  part_seq INTEGER NOT NULL,
-  sha256 TEXT NOT NULL,
-  byte_length INTEGER NOT NULL,
-  acked_ns INTEGER NOT NULL,
-  PRIMARY KEY (session_id, take_index, participant_id, segment_index, part_seq)
-);
-
-CREATE TABLE IF NOT EXISTS record_upload_files (
-  session_id TEXT NOT NULL,
-  take_index INTEGER NOT NULL,
-  participant_id TEXT NOT NULL,
-  segment_index INTEGER NOT NULL,
-  file_sha256 TEXT,
-  byte_length INTEGER,
-  expected_parts INTEGER,
-  acked_ns INTEGER,
-  join_offset_ms INTEGER,
-  clipping_regions TEXT,
-  clipping_truncated INTEGER,
-  landed_ns INTEGER,
-  land_failed_ns INTEGER,
-  land_conflict_reason TEXT,
-  input_device TEXT,
-  PRIMARY KEY (session_id, take_index, participant_id, segment_index)
-);
-
-CREATE TABLE IF NOT EXISTS record_room_tone_landed (
-  session_id TEXT NOT NULL,
-  participant_id TEXT NOT NULL,
-  file_sha256 TEXT NOT NULL,
-  input_device TEXT,
-  landed_ns INTEGER NOT NULL,
-  PRIMARY KEY (session_id, participant_id, file_sha256)
-);
-
-CREATE TABLE IF NOT EXISTS record_land_rollbacks (
-  session_id TEXT NOT NULL,
-  take_index INTEGER NOT NULL,
-  participant_id TEXT NOT NULL,
-  segment_index INTEGER NOT NULL,
-  file_sha256 TEXT NOT NULL,
-  raw_rel TEXT NOT NULL,
-  raw_revision TEXT NOT NULL,
-  prior_json TEXT NOT NULL,
-  deferred_ns INTEGER NOT NULL,
-  attempts INTEGER NOT NULL DEFAULT 0,
-  retry_after_ns INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (session_id, take_index, participant_id, segment_index, file_sha256)
-);
-
-CREATE TABLE IF NOT EXISTS record_take_tombstones (
-  session_id TEXT NOT NULL,
-  take_index INTEGER NOT NULL,
-  tombstoned_ns INTEGER NOT NULL,
-  PRIMARY KEY (session_id, take_index)
-);
-"""
-
-_FILE_COLUMN_MIGRATIONS: dict[str, str] = {
-    "join_offset_ms": "INTEGER",
-    "clipping_regions": "TEXT",
-    "clipping_truncated": "INTEGER",
-    "landed_ns": "INTEGER",
-    "expected_parts": "INTEGER",
-    "land_failed_ns": "INTEGER",
-    "land_conflict_reason": "TEXT",
-    "input_device": "TEXT",
-}
-
 
 class UploadPartExtras(TypedDict, total=False):
     input_device: str
-
-
-_INGEST_LOCKS: KeyedLocks[tuple[str, str, str], threading.Lock] = KeyedLocks(threading.Lock)
-
-
-def _ingest_lock(session_id: str, kind: str, participant_id: str) -> threading.Lock:
-    return _INGEST_LOCKS.get((session_id, kind, participant_id))
-
-
-class RecordUploadError(CodedError, ValueError):
-    """Reject a chunk or resume query."""
-
-    code = "record_upload_refused"
 
 
 def sha256_hex(data: bytes) -> str:
@@ -391,7 +305,7 @@ class RecordUploadStore(LandMarks):
             self._workspace_ref = admitted
             db_path.parent.mkdir(parents=True, exist_ok=True)
             self._lock = threading.RLock()
-            self._conn = connect_session_db(db_path, schema=_SCHEMA)
+            self._conn = connect_session_db(db_path, schema=UPLOAD_SCHEMA)
             self._connection_finalizer = sqlite_connection_finalizer(
                 self, self._conn, lock=self._lock
             )
@@ -401,7 +315,7 @@ class RecordUploadStore(LandMarks):
                         str(row["name"])
                         for row in self._conn.execute("PRAGMA table_info(record_upload_files)")
                     }
-                    for name, ddl in _FILE_COLUMN_MIGRATIONS.items():
+                    for name, ddl in FILE_COLUMN_MIGRATIONS.items():
                         if name not in existing:
                             self._conn.execute(
                                 f"ALTER TABLE record_upload_files ADD COLUMN {name} {ddl}"
@@ -1004,6 +918,11 @@ class RecordUploadService:
         self._root = record_dir / "uploads"
         self._acked = record_dir / "acked"
 
+    def ingest_lock(
+        self, session_id: str, kind: str, participant_id: str
+    ) -> AbstractContextManager[None]:
+        return ingest_lock(self._project.workspace_path(), session_id, kind, participant_id)
+
     def status(self, *, session_id: str, participant_id: str | None = None) -> UploadStatus:
         sid = parse_session_id(session_id)
         pid = parse_participant_id(participant_id) if participant_id else None
@@ -1067,7 +986,7 @@ class RecordUploadService:
         parse_upload_index(take_index, name="take_index")
         parse_upload_index(segment_index, name="segment_index")
         seq = parse_upload_index(part_seq, name="part_seq")
-        with operation(project_ref(self._project)), _ingest_lock(sid, upload_kind, pid):
+        with operation(project_ref(self._project)), self.ingest_lock(sid, upload_kind, pid):
             return self._ingest_part_locked(
                 sid=sid,
                 pid=pid,
@@ -1369,15 +1288,35 @@ class RecordUploadService:
     def revoke_room_tone(self, session_id: str, participant_id: str) -> None:
         sid = parse_session_id(session_id)
         pid = parse_participant_id(participant_id)
-        with operation(project_ref(self._project)), _ingest_lock(sid, UPLOAD_KIND_ROOM_TONE, pid):
+        with (
+            operation(project_ref(self._project)),
+            self.ingest_lock(sid, UPLOAD_KIND_ROOM_TONE, pid),
+        ):
             self._clear_room_tone(sid, pid)
 
+    def drop_part_files(
+        self,
+        session_id: str,
+        take_index: int,
+        participant_id: str,
+        segment_index: int,
+        *,
+        kind: str = UPLOAD_KIND_KEEPER,
+    ) -> None:
+        """Delete the part files of a segment whose whole file is stored."""
+        first = self._part_path(session_id, take_index, participant_id, segment_index, 0, kind=kind)
+        for path in first.parent.glob("*"):
+            if path.is_file():
+                path.unlink(missing_ok=True)
+
     def _drop_room_tone_parts(self, session_id: str, participant_id: str) -> None:
-        part_dir = self._root / session_id / "room_tone" / participant_id
-        if part_dir.is_dir():
-            for path in part_dir.rglob("*"):
-                if path.is_file():
-                    path.unlink(missing_ok=True)
+        self.drop_part_files(
+            session_id,
+            ROOM_TONE_TAKE_INDEX,
+            participant_id,
+            ROOM_TONE_SEGMENT_INDEX,
+            kind=UPLOAD_KIND_ROOM_TONE,
+        )
 
     def _clear_room_tone(self, session_id: str, participant_id: str) -> None:
         take = ROOM_TONE_TAKE_INDEX
@@ -1543,6 +1482,7 @@ class RecordUploadService:
             and existing["file_sha256"] == file_sha256
             and (kind != UPLOAD_KIND_ROOM_TONE or dest.is_file())
         ):
+            self.drop_part_files(session_id, take_index, participant_id, segment_index, kind=kind)
             return False
         parts = self._store.parts(
             session_id=session_id,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import hashlib
 import logging
 import time
 from collections.abc import Callable, Iterator
@@ -183,6 +184,15 @@ def grounded_copy_lock(workspace: Path, *, timeout: float = 10.0) -> Iterator[No
     """Serialize ``artifacts/deliver/grounded_copy.json`` writes across threads and processes."""
     with hold_shared_file_lock(grounded_copy_lock_path(workspace), timeout=timeout):
         yield
+
+
+def record_ingest_lock_path(
+    workspace_dir: Path, session_id: str, kind: str, participant_id: str
+) -> Path:
+    """Cross-process lock for one participant's uploads of one kind; the file holds no data."""
+    key = "\n".join((session_id, kind, participant_id)).encode()
+    name = f"ingest-{hashlib.sha256(key).hexdigest()[:16]}.lock"
+    return record_artifacts_dir(workspace_dir) / name
 
 
 def record_land_lock_path(workspace_dir: Path, session_id: str) -> Path:

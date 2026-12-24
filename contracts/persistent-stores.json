@@ -234,6 +234,7 @@
         "artifacts/peaks/.waveform.lock",
         "artifacts/play_cache/.cache.lock",
         "artifacts/deliver/.grounded_copy.lock",
+        "artifacts/record/ingest-*.lock",
         "artifacts/record/land-*.lock",
         "artifacts/record/room.lock",
         "artifacts/record/video-landing.lock"

@@ -17,7 +17,6 @@ from podcast_mcp.services.record.upload import (
     UPLOAD_KIND_ROOM_TONE,
     RecordUploadError,
     RecordUploadService,
-    _ingest_lock,
     parse_clipping_regions,
     parse_join_offset_ms,
     parse_participant_id,
@@ -236,7 +235,7 @@ def ingest_part_from_file(
     store = uploader._store
     with (
         operation(project_ref(uploader._project)),
-        _ingest_lock(norm.sid, norm.upload_kind, norm.pid),
+        uploader.ingest_lock(norm.sid, norm.upload_kind, norm.pid),
     ):
         if norm.declared_parts is not None:
             store.set_expected_parts(
