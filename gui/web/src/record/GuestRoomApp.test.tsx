@@ -677,6 +677,30 @@ describe("GuestRoomApp", () => {
     expect(screen.getByText(/through Cloudflare/)).toBeInTheDocument();
   });
 
+  it("says before Join that a link without keys won't hear an encrypted room, and joins to record (#6557)", async () => {
+    stubBootstrap({
+      ...guestBootstrap,
+      room: { ...guestBootstrap.room, live_media: "sfu" },
+    });
+    render(<GuestRoomApp token="guest-tok" />);
+    // The page has no keys in its address: known from the bootstrap and the link alone.
+    expect(
+      await screen.findByText(
+        "This link is incomplete, so you won't hear the room. You can still record. Ask the host for the link again.",
+      ),
+    ).toBeInTheDocument();
+    await readyToJoin(getUserMedia);
+    await userEvent.click(joinButton());
+    await screen.findByRole("button", { name: "Leave room" });
+  });
+
+  it("says nothing of the sort in a room that isn't encrypted", async () => {
+    stubBootstrap();
+    render(<GuestRoomApp token="guest-tok" />);
+    await screen.findByRole("heading", { name: "Join the room" });
+    expect(screen.queryByText(/won't hear the room/)).toBeNull();
+  });
+
   describe("people looking in", () => {
     const LINE = "Someone with the producer link is looking in";
     const polite = () =>

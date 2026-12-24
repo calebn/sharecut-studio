@@ -211,6 +211,33 @@ describe("JoinSheet guest", () => {
     expect(screen.queryByText(/through Cloudflare/)).toBeNull();
   });
 
+  it("says before Join when this page won't hear the encrypted room, and still joins to record (#6557)", async () => {
+    const onJoin = vi.fn();
+    const { container, rerender } = render(
+      <Harness {...READY} liveLock="unsupported" onJoin={onJoin} />,
+    );
+    const line = screen.getByText(
+      "You won't hear the room in this browser. You can still record. To hear it, update this browser or switch to a current Chrome, Edge, Firefox or Safari.",
+    );
+    // In the footer, before the primary, outside Details.
+    const join = primary("Join and record");
+    expect(
+      line.compareDocumentPosition(join) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(join).toBeEnabled();
+    await userEvent.click(join);
+    expect(onJoin).toHaveBeenCalledTimes(1);
+    await expectNoA11yViolations(container);
+    rerender(<Harness {...READY} liveLock="no-link-keys" onJoin={onJoin} />);
+    expect(
+      screen.getByText(
+        "This link is incomplete, so you won't hear the room. You can still record. Ask the host for the link again.",
+      ),
+    ).toBeInTheDocument();
+    rerender(<Harness {...READY} onJoin={onJoin} />);
+    expect(screen.queryByText(/won't hear the room/)).toBeNull();
+  });
+
   it("shows video-aware consent copy and Details when videoCapable is true and passes axe", async () => {
     const { container } = render(<Harness {...READY} videoCapable />);
     expect(
@@ -804,6 +831,27 @@ describe("JoinSheet producer", () => {
     expect(notesNaming(document.body)).toEqual([]);
     await userEvent.click(primary("Join to listen"));
     expect(onJoin).toHaveBeenCalledOnce();
+  });
+
+  it("says before Join to listen when this page won't hear the encrypted room (#6557)", async () => {
+    const LINE =
+      "You won't hear the room in this browser. To hear it, update this browser or switch to a current Chrome, Edge, Firefox or Safari.";
+    const { rerender } = render(
+      <Harness seat="producer" name="Rosa" liveLock="unsupported" />,
+    );
+    expect(screen.getByText(LINE)).toBeVisible();
+    expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
+      `You'll listen and comment. You won't be recorded. ${LINE}`,
+    );
+    expect(primary("Join to listen")).toBeEnabled();
+    await expectNoA11yViolations(document.body);
+    rerender(<Harness seat="producer" name="Rosa" liveLock="no-link-keys" />);
+    expect(
+      screen.getByText(
+        "This link is incomplete, so you won't hear the room. Ask the host for the link again.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/You can still record/)).toBeNull();
   });
 
   it("says the room can see someone is looking in, as part of the dialog's description", async () => {
