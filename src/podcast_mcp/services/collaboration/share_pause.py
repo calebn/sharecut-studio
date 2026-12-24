@@ -9,6 +9,7 @@ import shutil
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from filelock import Timeout
 
@@ -39,6 +40,7 @@ from podcast_mcp.util.coded_error import (
     CodedKeyError,
     CodedValueError,
 )
+from podcast_mcp.util.process import CalledProcessError, TimeoutExpired
 from podcast_mcp.util.workspace_admission import operation, project_ref
 from podcast_mcp.util.workspace_paths import resolve_under_workspace, resolve_within
 
@@ -234,20 +236,20 @@ def capture_paused_snapshot(
     from podcast_mcp.services.document_sync import ViewProjection, dump_projection_locked
 
     directory = paused_snapshot_dir(ws.project, share_id)
-    if directory.exists():
-        shutil.rmtree(directory, ignore_errors=True)
-    directory.mkdir(parents=True, exist_ok=True)
+    # An overlapping pause of the same link must not write into or remove this capture.
+    staging = directory.with_name(f".{directory.name}.{uuid4().hex}")
+    staging.mkdir(parents=True)
     try:
         dumped, _ = dump_projection_locked(
             ws, projection=ViewProjection.FULL.value, audience="guest"
         )
         snapshot = build_timeline_snapshot(dumped, ws.project)
         review_version_id = effective_review_version_id(ws.project, row)
-        proxy_manifest = _snapshot_proxy_manifest(ws, directory)
-        has_premix = _snapshot_premix_audio(ws, directory)
-        write_json_atomic(directory / TIMELINE_SNAPSHOT_NAME, dict(snapshot))
+        proxy_manifest = _snapshot_proxy_manifest(ws, staging)
+        has_premix = _snapshot_premix_audio(ws, staging)
+        write_json_atomic(staging / TIMELINE_SNAPSHOT_NAME, dict(snapshot))
         write_json_atomic(
-            directory / PAUSED_META_NAME,
+            staging / PAUSED_META_NAME,
             {
                 "format": PAUSED_SNAPSHOT_FORMAT,
                 "paused_at": paused_at,
@@ -256,20 +258,24 @@ def capture_paused_snapshot(
                 "proxy_manifest": proxy_manifest,
             },
         )
-    except BaseException as exc:
         shutil.rmtree(directory, ignore_errors=True)
+        staging.replace(directory)
+    except BaseException as exc:
+        shutil.rmtree(staging, ignore_errors=True)
         # A busy project (``filelock.Timeout``, an ``OSError``) keeps its own retry answer.
         if isinstance(exc, Timeout) or not isinstance(
-            exc, (CodedError, OSError, RuntimeError, ValueError)
+            exc,
+            (CodedError, OSError, RuntimeError, ValueError, CalledProcessError, TimeoutExpired),
         ):
             raise
         log.debug("Could not freeze the audio of share %s", share_id, exc_info=True)
         # Only a coded message is written for the host; others can carry paths.
-        reason = (
-            str(exc)
-            if isinstance(exc, CodedError)
-            else "Check that its recordings are on this computer and the disk has space, then try again."
-        )
+        if not isinstance(exc, CodedError):
+            reason = "Check that its recordings are on this computer and the disk has space, then try again."
+        elif exc.code == "proxy_artifact_damaged":
+            reason = "A saved piece of its audio is incomplete or damaged."
+        else:
+            reason = str(exc)
         raise SharePauseAudioError(
             "Couldn't pause sharing: the audio for this link couldn't be saved, "
             f"so the link was not changed. {reason}"
