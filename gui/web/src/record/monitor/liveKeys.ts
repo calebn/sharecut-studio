@@ -50,6 +50,7 @@ export const HOST_ID = "p_host";
 export type LiveKeys = {
   /** Who is in the room now; the host starts a new key when someone has gone. */
   syncPeers(ids: readonly string[]): void;
+  hello(): void;
   stop(): void;
 };
 
@@ -121,6 +122,7 @@ export function startLiveKeys(deps: LiveKeysDeps): LiveKeys {
       : personKeys(deps, deps.setup, report);
   return {
     syncPeers: (ids) => keys.syncPeers(ids),
+    hello: () => keys.hello(),
     stop: () => {
       stopped = true;
       keys.stop();
@@ -197,6 +199,7 @@ function hostKeys(
     void ready.then((host) => host?.onHello(msg.from, hello));
   });
   return {
+    hello: () => undefined,
     syncPeers: (ids) => {
       const next = new Set(ids);
       const gone = [...present].filter((id) => !next.has(id));
@@ -280,6 +283,11 @@ function personKeys(
   });
   return {
     syncPeers: () => undefined,
+    hello: () => {
+      void ready
+        .then((guest) => (stopped ? undefined : guest?.hello()))
+        .catch(report);
+    },
     stop: () => {
       stopped = true;
       cancelHello();
