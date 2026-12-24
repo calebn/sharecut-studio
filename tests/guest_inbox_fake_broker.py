@@ -1,0 +1,157 @@
+"""An in-memory broker over the engine's state machine, with a fake clock and fault hooks."""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from tests import guest_inbox_fixtures as fx
+
+from podcast_mcp.engines import guest_inbox as inbox
+from podcast_mcp.engines.guest_inbox_host_port import (
+    AttemptRef,
+    ClosedView,
+    HostEvent,
+    InboxStateView,
+    ListedAttempt,
+    ListedStateView,
+    NeedsReviewView,
+    ObjectGone,
+    Page,
+    PickedUpView,
+    SavedView,
+    StagedView,
+    UploadingView,
+)
+from podcast_mcp.engines.guest_inbox_wire import (
+    MANIFEST_OBJECT,
+    encode_header,
+    header_hash,
+    parse_header,
+    part_object_name,
+    sha256,
+)
+
+Fault = Callable[[str, "AttemptRef | None", "object | None"], None]
+
+
+def view_of(state: inbox.InboxState) -> InboxStateView:
+    if isinstance(state, inbox.Uploading):
+        return UploadingView()
+    if isinstance(state, inbox.Staged):
+        return StagedView(state.completed_ns, state.expires_ns)
+    if isinstance(state, inbox.PickedUp):
+        return PickedUpView(state.completed_ns, state.expires_ns)
+    if isinstance(state, inbox.NeedsReview):
+        return NeedsReviewView(state.completed_ns, state.expires_ns, state.reason)
+    if isinstance(state, inbox.Saved):
+        return SavedView()
+    return ClosedView(state.cause, state.detail)
+
+
+@dataclass
+class _Attempt:
+    header: bytes
+    state: inbox.InboxState
+    objects: dict[str, bytes] = field(default_factory=dict)
+    digests: dict[str, inbox.PartStaged] = field(default_factory=dict)
+
+
+class FakeBroker:
+    """``before`` runs ahead of every host call and ``after`` once it has taken effect."""
+
+    def __init__(self, *, page_size: int = 2) -> None:
+        self.now_ns = fx.NOW
+        self.page_size = page_size
+        self.attempts: dict[AttemptRef, _Attempt] = {}
+        self.fetched: list[tuple[AttemptRef, str]] = []
+        self.reports: list[tuple[AttemptRef, HostEvent]] = []
+        self.before: Fault | None = None
+        self.after: Fault | None = None
+        self._lock = threading.RLock()
+
+    # Guest side
+
+    def start(self, header: bytes) -> AttemptRef:
+        parsed = parse_header(header)
+        ref = AttemptRef(parsed.capability_id, parsed.envelope_id, header_hash(parsed))
+        self.attempts[ref] = _Attempt(header, inbox.start_envelope(parsed, self.now_ns))
+        return ref
+
+    def put(self, ref: AttemptRef, name: str, data: bytes) -> None:
+        attempt = self.attempts[ref]
+        digest = inbox.PartStaged(len(data), sha256(data))
+        event: inbox.InboxEvent = (
+            inbox.ManifestStaged(digest.ct_len, digest.ct_sha256)
+            if name == MANIFEST_OBJECT
+            else inbox.PartArrived(int(name[1:6]), digest.ct_len, digest.ct_sha256)
+        )
+        attempt.objects[name] = data
+        attempt.digests[name] = digest
+        self.apply(ref, event)
+
+    def stage(self, header: Any, manifest: bytes, parts: list[bytes]) -> AttemptRef:
+        ref = self.start(encode_header(header))
+        self.put(ref, MANIFEST_OBJECT, manifest)
+        for seq, data in enumerate(parts):
+            self.put(ref, part_object_name(seq), data)
+        self.apply(ref, inbox.Completed())
+        return ref
+
+    def apply(self, ref: AttemptRef, event: inbox.InboxEvent) -> InboxStateView | inbox.Rejected:
+        attempt = self.attempts[ref]
+        result = inbox.apply(attempt.state, event, self.now_ns)
+        if isinstance(result, inbox.Rejected):
+            return result
+        attempt.state = result
+        if inbox.may_delete_remote(result):
+            attempt.objects.clear()
+        return view_of(result)
+
+    def state(self, ref: AttemptRef) -> inbox.InboxState:
+        self.apply(ref, inbox.Tick())
+        return self.attempts[ref].state
+
+    # Host side
+
+    def list_attempts(self, cursor: str | None = None) -> Page:
+        self._hook(self.before, "list", None, cursor)
+        with self._lock:
+            listed: list[ListedAttempt] = []
+            for ref, attempt in self.attempts.items():
+                state = self.state(ref)
+                view = view_of(state)
+                if isinstance(view, SavedView):
+                    continue
+                listed.append(ListedAttempt(ref, attempt.header, view, dict(attempt.digests)))
+        start = int(cursor or 0)
+        end = start + self.page_size
+        page = Page(tuple(listed[start:end]), str(end) if end < len(listed) else None)
+        self._hook(self.after, "list", None, cursor)
+        return page
+
+    def fetch(self, ref: AttemptRef, name: str, max_bytes: int) -> bytes:
+        self._hook(self.before, "fetch", ref, name)
+        with self._lock:
+            data = self.attempts[ref].objects.get(name)
+            if data is None:
+                raise ObjectGone(f"no object {name}")
+            self.fetched.append((ref, name))
+        self._hook(self.after, "fetch", ref, name)
+        return data[: max_bytes + 1]
+
+    def report(self, ref: AttemptRef, event: HostEvent) -> InboxStateView | inbox.Rejected:
+        self._hook(self.before, "report", ref, event)
+        with self._lock:
+            answer: ListedStateView | SavedView | inbox.Rejected = self.apply(ref, event)
+            self.reports.append((ref, event))
+        self._hook(self.after, "report", ref, event)
+        return answer
+
+    def _hook(
+        self, hook: Fault | None, call: str, ref: AttemptRef | None, detail: object | None
+    ) -> None:
+        if hook is not None:
+            hook(call, ref, detail)
