@@ -61,7 +61,7 @@ from podcast_mcp.services.collaboration.review_shares import (
     touch_share_last_used_for_workspace,
     validate_expires_at,
 )
-from podcast_mcp.services.collaboration.review_versions import get_version, has_version_audio
+from podcast_mcp.services.collaboration.review_versions import get_version
 from podcast_mcp.services.collaboration.share_capabilities import (
     CAP_MCP,
     CAP_PLAY,
@@ -282,7 +282,7 @@ def _start_version_on_disk(project: EpisodeProject) -> str | None:
     active = project.review.active_version_id
     newest_first = sorted(project.review.versions, key=lambda v: v.created_at, reverse=True)
     ordered = sorted(newest_first, key=lambda v: v.id != active)
-    return next((v.id for v in ordered if has_version_audio(project, v.id)), None)
+    return next((v.id for v in ordered if _ll.has_version_audio(project, v.id)), None)
 
 
 def present_share(

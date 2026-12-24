@@ -34,7 +34,6 @@ from podcast_mcp.services.collaboration.review_versions import (
     attach_version,
     clean_created_version,
     discard_created_version,
-    has_version_audio,
     open_nofollow_dir,
     promote_staged_version,
     read_review_timeline_snapshot,
@@ -54,7 +53,7 @@ from podcast_mcp.services.collaboration.share_registry_listen import (
 )
 from podcast_mcp.services.collaboration.share_results import PresentedShare, ShareRegistryRow
 from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
-from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
+from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedKeyError, CodedValueError
 from podcast_mcp.util.project_state import project_commit_lock, project_state_lock
 from podcast_mcp.util.workspace_admission import operation, project_ref
 
@@ -81,6 +80,15 @@ def version_matches_export(version: ReviewMixVersion, evidence: ExportRenderEvid
     return (
         version.sha256 == evidence.mastered_sha256 and version.edit_head_id == evidence.edit_head_id
     )
+
+
+def has_version_audio(project: EpisodeProject, version_id: str) -> bool:
+    """Whether the frozen mix.wav is on disk; a path escaping artifacts/review/ still raises."""
+    try:
+        version_audio_path(project, version_id)
+    except CodedFileNotFoundError:
+        return False
+    return True
 
 
 def find_reusable_listen_version(
