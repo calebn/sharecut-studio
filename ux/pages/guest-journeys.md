@@ -383,7 +383,14 @@ flowchart TD
   record on the device, which an upload marks as sent or stopped. A guest's
   video pieces are sent toward the host's project as the take runs, behind their
   audio. When device storage works, the
-  camera panel gives the stored video size as "on this device". A browser with
+  camera panel gives the stored video size as "on this device". After the take,
+  once the host's project holds everything the guest sent, the panel reads "Your
+  video is in the project." (before that, "Your video has been sent."). The
+  guest's browser then deletes its copy of each piece, without asking, while the
+  page stays in the stopped room, and the line adds "The copy on this device was
+  removed to free space." once none is left. The size line drops "on this device"
+  as soon as one is gone. A guest who leaves before the host has placed the video
+  keeps the copy on the device. A browser with
   reduced recovery warns "Reduced recovery: a crash could lose about the last
   10 seconds." of video. While your full-quality recording is being written, a refresh
    or navigation asks for the browser's native leave confirmation; dismissing

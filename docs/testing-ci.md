@@ -203,7 +203,9 @@ video segments so a take has several. It holds the part uploads, drops the
 guest's connection, pauses the take, reloads the page, rejoins and stops, then
 chooses Leave and **Finish sending**, releases the parts, and checks that every
 segment reaches the host and that the page says it can be closed only after the
-release.
+release. It then waits for the video to land, checks that the MP4s leave device
+storage only after that, reloads and reads the line saying the copy was removed. A
+second case undoes the landing before the guest's page checks, and the files stay.
 
 The room-tone Accept browser scenario opts into a deterministic PCM harness in
 addition to the existing `e2e=1` and Playwright init flags. Headless Chromium's

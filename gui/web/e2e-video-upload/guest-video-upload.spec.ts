@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { postHistoryMove } from "../e2e/documentCommand";
 import {
   keeperSegmentWavBytes,
   ONE_SECOND_KEEPER_WAV_BYTES,
@@ -27,19 +28,47 @@ const ROTATE_SEC = 6;
 const CLOSE_PAGE = "You can close this page.";
 const SAVED_LINE = `Saved to project. ${CLOSE_PAGE}`;
 
+type Row = {
+  segment_index: number;
+  state: string;
+  kept: boolean;
+  byte_length: number;
+};
+
+type Removal = { name: string; row: Row | null };
+
 type Probe = Window & {
   __SHARECUT_E2E_VIDEO_ROTATE_SEC?: number;
   __videoAuth?: { participant: string; lease: string };
+  __videoRows?: Row[];
 };
 
-async function installGuestProbe(guest: Page) {
+async function installGuestProbe(guest: Page, hold: "puts" | "status") {
   await guest.addInitScript(
-    ({ rotateSec, closePage }) => {
+    ({ rotateSec, closePage, hold }) => {
       const probe = window as unknown as Probe;
       probe.__SHARECUT_E2E_VIDEO_ROTATE_SEC = rotateSec;
-      if (sessionStorage.getItem("e2e-hold-puts") === null) {
-        sessionStorage.setItem("e2e-hold-puts", "1");
+      if (sessionStorage.getItem(`e2e-hold-${hold}`) === null) {
+        sessionStorage.setItem(`e2e-hold-${hold}`, "1");
       }
+      const remove = FileSystemDirectoryHandle.prototype.removeEntry;
+      FileSystemDirectoryHandle.prototype.removeEntry = function (
+        name,
+        options,
+      ) {
+        const video = /^video-(\d+)\.mp4$/.exec(name);
+        if (video) {
+          const removals = JSON.parse(
+            sessionStorage.getItem("e2e-removals") ?? "[]",
+          );
+          const row = probe.__videoRows?.find(
+            (item) => item.segment_index === Number(video[1]),
+          );
+          removals.push({ name, row: row ?? null });
+          sessionStorage.setItem("e2e-removals", JSON.stringify(removals));
+        }
+        return remove.call(this, name, options);
+      };
       const real = window.fetch.bind(window);
       window.fetch = (input, init) => {
         const request = input instanceof Request ? input : null;
@@ -58,7 +87,16 @@ async function installGuestProbe(guest: Page) {
             probe.__videoAuth = { participant, lease };
           }
           headers.set("X-ShareCut-Relayed", "1");
-          return real(input, { ...init, headers });
+          const reads = url.pathname.endsWith("/video/segments");
+          if (reads && sessionStorage.getItem("e2e-hold-status") === "1") {
+            return Promise.reject(new TypeError("held by the test"));
+          }
+          return real(input, { ...init, headers }).then(async (response) => {
+            if (reads && response.ok) {
+              probe.__videoRows = (await response.clone().json()).segments;
+            }
+            return response;
+          });
         }
         if (
           url.origin !== location.origin &&
@@ -82,37 +120,69 @@ async function installGuestProbe(guest: Page) {
         characterData: true,
       });
     },
-    { rotateSec: ROTATE_SEC, closePage: CLOSE_PAGE },
+    { rotateSec: ROTATE_SEC, closePage: CLOSE_PAGE, hold },
   );
 }
 
 const closeSeenAt = (guest: Page) =>
   guest.evaluate(() => sessionStorage.getItem("e2e-close-seen"));
 
-async function videoFiles(
+async function videoSizes(
   guest: Page,
   sessionId: string,
   participantId: string,
-): Promise<number> {
+): Promise<Record<string, number>> {
   return guest.evaluate(
     async (parts) => {
+      const sizes: Record<string, number> = {};
       let dir = await navigator.storage.getDirectory();
       try {
         for (const part of parts) dir = await dir.getDirectoryHandle(part);
       } catch {
-        return 0;
+        return sizes;
       }
-      let count = 0;
       for await (const name of (
         dir as unknown as { keys(): AsyncIterable<string> }
       ).keys()) {
-        if (/^video-\d+\.mp4$/.test(name)) count += 1;
+        if (/^video-\d+\.mp4$/.test(name)) {
+          const handle = await dir.getFileHandle(name);
+          sizes[name] = (await handle.getFile()).size;
+        }
       }
-      return count;
+      return sizes;
     },
     ["Sharecut Recordings", sessionId, "0", participantId],
   );
 }
+
+const removals = (guest: Page): Promise<Removal[]> =>
+  guest.evaluate(() =>
+    JSON.parse(sessionStorage.getItem("e2e-removals") ?? "[]"),
+  );
+
+async function hostRows(
+  host: Page,
+  guest: Page,
+  token: string,
+): Promise<Row[]> {
+  const auth = await guest.evaluate(
+    () => (window as unknown as Probe).__videoAuth,
+  );
+  if (!auth) return [];
+  const res = await host.request.get(`/api/rec/${token}/video/segments`, {
+    headers: {
+      "X-Record-Participant": auth.participant,
+      "X-Record-Lease": auth.lease,
+    },
+  });
+  if (!res.ok()) return [];
+  return ((await res.json()) as { segments: Row[] }).segments;
+}
+
+const heldCopies = (sizes: Record<string, number>, rows: Row[]) =>
+  rows.filter(
+    (row) => sizes[`video-${row.segment_index}.mp4`] === row.byte_length,
+  ).length;
 
 test.beforeAll(async ({ browser }) => {
   const page = await browser.newPage();
@@ -143,14 +213,15 @@ test("guest video reaches the host, and only then may the page close", async ({
       expect(await boot.json()).toMatchObject({ video_enabled: true });
 
       await markSharecutE2e(guest);
-      await installGuestProbe(guest);
+      await installGuestProbe(guest, "puts");
       const guestNet = await installNetworkOutage(guest, {
         webSocket: /\/api\/rec\/[^/]+\/ws/,
       });
       await joinAsGuest(guest, room.guest.token, "Ava");
       const guestId = await recordParticipantId(host, projectPath, "Ava");
       const camera = guest.getByRole("button", { name: "Enable camera" });
-      const files = () => videoFiles(guest, room.session_id, guestId);
+      const sizes = () => videoSizes(guest, room.session_id, guestId);
+      const files = async () => Object.keys(await sizes()).length;
 
       await camera.click();
       await startHostTake(host, roomDlg, projectPath);
@@ -215,23 +286,7 @@ test("guest video reaches the host, and only then may the page close", async ({
         .poll(
           async () => {
             if (await retry.isVisible()) await retry.click();
-            const auth = await guest.evaluate(
-              () => (window as unknown as Probe).__videoAuth,
-            );
-            if (!auth) return "no video request yet";
-            const res = await host.request.get(
-              `/api/rec/${room.guest.token}/video/segments`,
-              {
-                headers: {
-                  "X-Record-Participant": auth.participant,
-                  "X-Record-Lease": auth.lease,
-                },
-              },
-            );
-            if (!res.ok()) return `status ${res.status()}`;
-            const { segments } = (await res.json()) as {
-              segments: { segment_index: number; state: string }[];
-            };
+            const segments = await hostRows(host, guest, room.guest.token);
             const states = segments.map((segment) => segment.state);
             const cutByReload = segments.some(
               (segment) => segment.segment_index === beforeRejoin - 1,
@@ -250,6 +305,96 @@ test("guest video reaches the host, and only then may the page close", async ({
         timeout: 90_000,
       });
       expect(Number(await closeSeenAt(guest))).toBeGreaterThan(releasedAt);
+
+      await expect
+        .poll(
+          async () => {
+            const rows = await hostRows(host, guest, room.guest.token);
+            const landed = rows.every(
+              (row) => row.state === "landed" && row.kept,
+            );
+            return landed ? heldCopies(await sizes(), rows) : "not landed";
+          },
+          { timeout: 180_000, intervals: [2_000] },
+        )
+        .toBe(0);
+      const removed = await removals(guest);
+      expect(removed.length).toBeGreaterThan(0);
+      for (const removal of removed) {
+        expect(removal.row, removal.name).toMatchObject({
+          state: "landed",
+          kept: true,
+        });
+      }
+
+      await guest.reload();
+      await expect(
+        guest.getByText(/Your video is in the project\./),
+      ).toBeVisible({ timeout: 90_000 });
+      expect(await removals(guest)).toEqual(removed);
+    });
+  }, switchE2eProject);
+});
+
+test("a host who undoes the landing first keeps the guest's files", async ({
+  browser,
+}) => {
+  test.setTimeout(420_000);
+  await withShareableProject(async (projectPath) => {
+    await withBrowserPages(browser, [LAPTOP, LAPTOP], async (pages) => {
+      const [host, guest] = pages as [Page, Page];
+      await markSharecutE2e(host);
+      await openProject(host, projectPath, { query: "&e2e=1" });
+      const room = await createRecordRoom(host, projectPath, undefined, {
+        withVideo: true,
+      });
+      const roomDlg = await openHostRecordRoom(host);
+      await markSharecutE2e(guest);
+      await installGuestProbe(guest, "status");
+      await joinAsGuest(guest, room.guest.token, "Ava");
+      const guestId = await recordParticipantId(host, projectPath, "Ava");
+      const sizes = () => videoSizes(guest, room.session_id, guestId);
+
+      await guest.getByRole("button", { name: "Enable camera" }).click();
+      await startHostTake(host, roomDlg, projectPath);
+      await expect
+        .poll(async () => Object.keys(await sizes()).length, {
+          timeout: 60_000,
+        })
+        .toBeGreaterThanOrEqual(2);
+      await stopHostTake(host, roomDlg, projectPath);
+      await waitForSegmentsAcked(host, projectPath, [guestId], {
+        timeout: 90_000,
+      });
+      const states = async () => {
+        const rows = await hostRows(host, guest, room.guest.token);
+        return [...new Set(rows.map((row) => `${row.state} ${row.kept}`))];
+      };
+      await expect
+        .poll(states, { timeout: 180_000, intervals: [2_000] })
+        .toEqual(["landed true"]);
+      await postHistoryMove(host, "e2e-undo", "UndoHistory", projectPath);
+      await expect.poll(states).toEqual(["landed false"]);
+      const before = await sizes();
+
+      await guest.evaluate(() =>
+        sessionStorage.setItem("e2e-hold-status", "0"),
+      );
+      await guest.reload();
+      await expect
+        .poll(
+          () =>
+            guest.evaluate(() =>
+              (window as unknown as Probe).__videoRows?.map((row) => row.kept),
+            ),
+          { timeout: 90_000 },
+        )
+        .toContain(false);
+      await expect(guest.getByText("Your video has been sent.")).toBeVisible({
+        timeout: 90_000,
+      });
+      expect(await removals(guest)).toEqual([]);
+      expect(await sizes()).toEqual(before);
     });
   }, switchE2eProject);
 });

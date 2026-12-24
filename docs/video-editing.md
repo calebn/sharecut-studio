@@ -908,10 +908,13 @@ segment is a playable fMP4 file on its own. It lands as one `CameraMedia` with
 its own `CameraSync` rows. Nothing is remuxed per take, so a rung change in the
 middle of a take is harmless. The device deletes each segment after its
 `file_ack` and `landed`, the rule the audio keeper follows today in
-`gui/web/src/record/keeper/reclaim.ts`. In steady state the device holds about
-the upload backlog. The host lands each segment after the take stops, on a
-recording camera that follows the speaker's track, and discarding a take drops
-its video with its audio.
+`gui/web/src/record/keeper/reclaim.ts`, and only while the host's project still
+holds the same bytes
+([recording-session.md § Freeing the guest's video copy](recording-session.md#freeing-the-guests-video-copy)).
+The host lands each segment after the take stops, so the device holds a take's
+segments at least that long. The host puts each one on a recording camera that
+follows the speaker's track, and discarding a take drops its video with its
+audio.
 
 ### Decision: Keepers never transit TURN
 
