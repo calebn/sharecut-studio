@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from pathlib import Path
 
@@ -9,8 +10,13 @@ import pytest
 from tests.guest_inbox_rig import PCM, Rig, make_rig
 
 from podcast_mcp.engines.guest_inbox_host_port import AttemptRef
+from podcast_mcp.gui.routes.record_upload_http import (
+    RecordUploadPartMeta,
+    complete_record_upload_part_file,
+)
 from podcast_mcp.services.record.inbox import pickup as pickup_module
 from podcast_mcp.services.record.landing import RecordLandingService
+from podcast_mcp.services.record.upload import sha256_hex
 
 DAY_NS = 86_400 * 10**9
 
@@ -69,6 +75,36 @@ def test_a_held_file_does_not_block_discarding_its_take(
 
     assert not wav_path(rig).exists()
     assert rig.clips() == []
+
+
+def send_over_the_route(rig: Rig, tmp_path: Path, data: bytes, *, seq: int, final: bool) -> dict:
+    part = tmp_path / "part"
+    part.write_bytes(data)
+    meta = RecordUploadPartMeta(
+        session_id=rig.session_id,
+        take_index=0,
+        participant_id=rig.guest,
+        segment_index=0,
+        part_seq=seq,
+        sha256=sha256_hex(data),
+        file_sha256=sha256_hex(rig.seal(data).wav) if final else None,
+        final=final,
+        expected_parts=None if final else 2,
+        join_offset_ms=None,
+        kind="keeper",
+        workspace=rig.workspace(),
+    )
+    return asyncio.run(complete_record_upload_part_file(rig.uploader(), meta=meta, part_path=part))
+
+
+def test_the_route_does_not_ack_a_part_of_a_held_file_as_the_file(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    hold(rig, monkeypatch, BIG)
+
+    ack = send_over_the_route(rig, tmp_path, BIG[:2_880_000], seq=0, final=False)
+
+    assert not ack["file_ack"]
 
 
 def test_a_held_delete_that_fails_keeps_every_row(
