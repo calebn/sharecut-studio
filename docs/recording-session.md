@@ -747,7 +747,7 @@ When the host configures an S3-compatible object store (`object_store:` in `rela
     - `presign` takes `take_index`, `segment_index`, `sha256`, `declared_bytes`, `start_session_sec`, `duration_sec`, `rung_id` (`4k60`, `4k30`, `1080p60`, `1080p30`, `720p30`, `360p30`) and up to 16 `{n, digest_b64}` parts; any other field is 422. It answers `{mode: "unavailable"}` on direct loopback, with no bucket, when signing fails or when the bucket's CORS does not allow `PUT` with the exact part header (`x-amz-checksum-sha256` or `Content-MD5`); no row is made. Otherwise it answers `mode: "direct"` with the row `state`, the checksum mode, the part size and count, the part numbers already stored and a presigned `PUT` with headers for each asked part that is not stored. A presign for a `failed` row with fewer than 3 attempts, or for an `expired` row whose purge is done, reopens it as `open` (with the same sha256 or another) and answers with parts. A `failed` row at 3 attempts is `video_attempts_exceeded`, and an `expired` row still owed a purge is `video_store_error`. Any other row past `open` answers its state with no parts for the same sha256 and size, and is `video_segment_conflict` for other bytes. A replacement aborts the old upload before the row changes.
     - `complete` re-checks the token, lease, consent and discard between listing the parts and completing them.
     - **Consent.** Both POSTs ask the landing rule below (`outside_consent`), with the declared start and length (`complete` reads them from the ledger row): a segment inside time the guest had agreed to is taken, also after a mid-take decline, and one that overlaps any other time is `record_consent_required` before a byte is sent. Everything after the last Decline counts as declined, past the end of a stopped take too; only someone who left in the final pause may run over that end, by the 0.5 s any measured length may. `complete` for a slot with no row is refused only for a guest who agreed to none of the take.
-    - `GET` returns the caller's own rows without paths, keys or upload ids, and never wakes the worker.
+    - `GET` returns the caller's own rows without paths, keys or upload ids, and never wakes the worker. Each row has `kept` (`services/record/video_kept.py`): true when the row is `landed`, no take is live, a camera in the current project holds that take, segment and SHA-256 in a file inside the project, and the file has the declared size and that SHA-256. A digest is cached while the file's size, times and inode are unchanged. Once one request has spent 5 s hashing, the rows left read `false` and a later request gets further.
     - Codes: 409 `take_discarded`, `video_segment_conflict`, `video_attempts_exceeded`, `video_parts_missing`, `video_upload_gone`, `video_object_rejected`; 413 `video_segment_too_large`, `video_quota_exceeded`; 503 with `Retry-After: 15` `video_store_error`.
     - A presigned part `PUT` lives up to 15 minutes after consent is withdrawn. The consent windows above still decide what is kept: `complete` finishes a segment inside time the guest had agreed to and refuses one that overlaps declined time. The worker completes an `open` row whose parts are all stored, or a `completing` row, unless the segment starts in declined time; a segment that only runs into declined time is refused once it is staged, as under Authority. A process death between a late Complete and the purge mark leaves an object until the bucket's 14-day rule. A project the Studio is not serving keeps its rows waiting.
 
@@ -759,7 +759,7 @@ When the host configures an S3-compatible object store (`object_store:` in `rela
   - **Land.** A segment that still waits for its audio is not hashed. The worker hashes the file before taking the room land lock (a second read is made before a mismatch is believed, and none when the segment is already in the project) and keeps the file's stat stamp from before that read, then holds `room_land_lock` for one segment only. The lead audio segment is the one whose span overlaps the video most (a tie goes to the later join; with no overlap the nearest, then the later join). It lands at once when a landed segment covers more than half of the video; otherwise it waits (`waiting_audio`) until every owed and acked segment of that person and take is landed, and it also waits while the chosen source has no clip. The track is the one holding most of that source's overlap. The camera is the first one already holding the take on that track, else `cam_rec_<track>`, `cam_rec_<track>_2` and so on, added in the same history step as its first segment; a camera that follows another track is never repointed, and no track or source is ever created. One sync anchor ties the first frame to the lead (`start - join` on the lead's clock), a first time below zero is moved into the anchor, and a measured length at most 0.5 s over the declared one uses the declared one. Inside the lock the stamp stands in for a second whole-file read (about 29 s for 4 GiB at 150 MB/s, which audio landing and Discard would wait for); a file whose stamp moved waits as `project_busy` and is hashed again on the next pass. Each landed segment is its own history entry, but one Undo takes back all the video of a take that landed with no other edit in between, cameras included, and Redo brings it all back; a segment that lands after another edit undoes on its own. An undone landing is never landed again.
   - **Backoff.** A fault while landing (busy project, locked database, full disk) defers the row and never counts as a refusal; only a refused segment or a project invariant failure sets `land_failed`. `disk_full`, `probe_tool_missing`, `probe_unreadable` and `store_unreachable` back off from 15 s doubling to 30 min; `waiting_audio` and `project_busy` from 15 s to 2 min; `take_open` is checked every poll. A deadline is an absolute epoch time in nanoseconds; rows last updated before the worker started, and a deadline more than 30 min ahead, are due at once.
   - **Discard.** Discarding a take drops only that take's segment media and sources, removes sync rows that led from its audio on every other camera file (an imported file stays, unsynced), drops a `cam_rec_*` camera that no shot names when this discard emptied it, or when it is already empty and follows a track the discard dropped, and keeps a camera's followed track (marked `timeline_empty` when it has no clip). Staged rows whose segment is already in the project are marked landed first, so an undo cannot restore a camera whose file was purged. Video not yet landed is purged and an undo does not bring it back; landed files stay for undo.
-  - **Not done yet.** Landing mid-take is not built. The host reads what became of a session's video on its card once the room has ended (**Camera video** under [Post-session upload recovery](#post-session-upload-recovery)), not while the room is open, and the guest is not told. The keeper should cut a segment when a guest leaves (#6521): the server dates a Decline when it arrives, so a cut made after the page hears of it still ends a little late, and that segment is refused.
+  - **Not done yet.** Landing mid-take is not built. The host reads what became of a session's video on its card once the room has ended (**Camera video** under [Post-session upload recovery](#post-session-upload-recovery)), not while the room is open. The guest is told only when the project holds everything they sent (see [Freeing the guest's video copy](#freeing-the-guests-video-copy)), not why something did not land. The keeper should cut a segment when a guest leaves (#6521): the server dates a Decline when it arrives, so a cut made after the page hears of it still ends a little late, and that segment is refused.
   - **Parts and ledger:** A segment is uploaded in fixed 16 MiB parts (`MULTIPART_PART_BYTES`); only the last part may be smaller, and `ObjectStoreClient.complete` refuses a part list that breaks that rule, because R2 needs equal parts. The store's `ListParts` is the ledger: after a dropped connection the uploader asks which part numbers the store holds and sends only the missing ones, and the host (not the guest) calls `complete`. A part whose presigned URL expired is re-presigned and sent again; video part URLs live 15 minutes (`VIDEO_PRESIGN_TTL_S`), audio stays at 600 s. `presign_upload_part` refuses a part number outside 1 to 10,000 and a part longer than 16 MiB.
   - **Per-part integrity:** Each part carries `x-amz-checksum-sha256` when the store echoes it back from `ListParts`, otherwise `Content-MD5`. `probe_part_checksum_mode` finds out with a throwaway multipart upload under `rec-uploads/.probe/` and aborts it. It answers `md5` only when the store takes the upload but does not echo the checksum, or refuses the SHA-256 algorithm with `NotImplemented`, `InvalidRequest`, `InvalidArgument` or `XAmzContentSHA256Mismatch`. Any other error (`AccessDenied`, a 5xx, a network failure) is raised and not cached, and `podcast relay bucket-check` prints it as `Part checksum: unknown (...)`; otherwise it prints `Part checksum: sha256` or `md5`.
   - **Keys and caps:** The video key is `rec-uploads/{session_id}/video/{participant_id}/{take_index}/{segment_index}-{sha256[:16]}.mp4` (`video_segment_object_key`; the audio key helper still refuses `video`). A video segment may be at most 4 GiB (`VIDEO_SEGMENT_MAX_BYTES`, at most 256 parts). The quota is counted in the segment ledger below, not in the bucket: `plan_video_multipart` only creates or resumes the upload for the key. The audio caps (256 parts, 512 MiB assembled, 1 GiB pending, 5 MiB per part) are unchanged.
@@ -1003,7 +1003,8 @@ and the bucket already holds most of the take if the device loses its copy.
   records but still takes the lock. A custom writer and the memory fallback do
   neither. Resume
   (`keeper/videoSegmentResume.ts`) reads the records only when an `uploader` is
-  passed.
+  passed. A `sent` record whose MP4 is gone is listed as sent, with no copy left
+  on the device.
 
 **Browser video keeper queue.** The guest room passes an `uploader`
 (`useGuestVideoUploader`) when the build can upload and the viewer is not a
@@ -1047,6 +1048,43 @@ segments from the records on device storage.
   enforcing either one blocks the parts to any other bucket host. The relay's is
   report-only unless `PODCAST_RELAY_CSP_ENFORCE=1`
   ([Guest page headers](host-online-relay.md#guest-page-headers)).
+
+### Freeing the guest's video copy
+
+A recorded guest's browser deletes a video
+segment's MP4 without asking, once the host's project holds those bytes
+(`keeper/videoSegmentReclaim.ts`). It is the only code that deletes a video
+file. The `video-{n}.json` stays, so the number is not used again.
+
+- **When.** After each status check, one segment at a time, only while the room
+  is stopped. A take that starts stops the work before the file is removed. The
+  checks run at page load, when the guest's lease returns, at Stop, and every
+  60 s while a sent segment has not landed or, with the room stopped, is not
+  `kept` or still waits to be freed.
+- **Checks.** The status row says `landed` and `kept` with the SHA-256 and byte
+  length the device recorded. Under the segment's Web Lock, taken only if free,
+  the record says `sent` for the same take, digest and length (a `sealed` one is
+  marked `sent` first), and the file has that length and, hashed again, that
+  digest. The browser then asks the host's status a second time, checks that the
+  file's size and modified time have not moved, and removes it.
+- **A check that fails keeps the file.** A record or file that does not match is
+  left alone until the page is loaded again. A busy lock, a status that no
+  longer says `kept`, a failed request or a failed removal is tried at a later
+  check. A browser without Web Locks never deletes.
+- **What safe means.** Just before the delete, the host's project refers to a
+  file with exactly the bytes this device sent, and the device file is exactly
+  those bytes. The host's digest is cached against the file's size, times and
+  inode, so disk damage that changes none of them is not seen. It does not prove
+  a backup, a picture that decodes, or a disk that lasts. The bucket copy is
+  already gone, so the host's disk may hold the only copy.
+- **Host undo.** An Undo made after the delete takes the video out of the
+  project and leaves its file under `media/video_segments/`; Redo puts it back.
+- **Files that stay.** The checks need the guest's page in the room with its
+  join link live. A guest who leaves, or a host who ends the room, before the
+  video has landed leaves the files on the device. So do segments of another
+  session or an earlier participant id, and a file longer than what was sent.
+- **Two tabs as one guest.** One tab can free a file the other still lists as
+  unsent. That tab says so until it is reloaded.
 
 ## Clock and landing on the timeline
 
