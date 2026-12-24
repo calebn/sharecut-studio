@@ -70,6 +70,7 @@ STAMPED = {
     "podcast_mcp/services/media/video_proxies.py",
     "podcast_mcp/services/media/video_segment_landing.py",
     "podcast_mcp/services/media/waveform.py",
+    "podcast_mcp/services/record/video_kept.py",
     "podcast_mcp/services/record/video_landing_land.py",
     "podcast_mcp/util/batch_scope.py",
     "podcast_mcp/util/model_manifest.py",
