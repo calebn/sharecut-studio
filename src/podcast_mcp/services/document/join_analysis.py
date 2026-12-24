@@ -19,6 +19,8 @@ from podcast_mcp.services.document.join_quality_results import (
 from podcast_mcp.services.document.join_results import JoinLabelResult, JoinTrainResult
 from podcast_mcp.services.document.service_base import WorkspaceService
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.tracks import dialogue_track_ids
+from podcast_mcp.util.workspace_paths import raise_if_track_freed
 
 
 class _JoinAnalysis(WorkspaceService):
@@ -50,6 +52,7 @@ class _JoinAnalysis(WorkspaceService):
             raise CodedValueError(
                 "provide join_sec, or cut_start and cut_end", code="join_target_required"
             )
+        raise_if_track_freed(self.ws.project, tid)
         existing = assess_existing_join(
             self.ws.project,
             tid,
@@ -60,6 +63,8 @@ class _JoinAnalysis(WorkspaceService):
         return JoinQualityReport.model_validate(existing.to_dict())
 
     def join_qa_sweep(self, *, track_id: str | None = None) -> JoinQualitySweep:
+        for tid in [track_id] if track_id else dialogue_track_ids(self.ws.project):
+            raise_if_track_freed(self.ws.project, tid)
         return JoinQualitySweep.model_validate(
             assess_project_joins(
                 self.ws.project, track_id=track_id, defaults=self.ws.effective_config()
