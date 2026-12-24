@@ -2,7 +2,8 @@
 
 A run whose transcripts are not reconciled yet stores what Stages 1 and 2 left behind, so the
 run that adds room tone starts from there. This module alone knows the file's name and layout:
-each track's float32 samples in order, a JSON trailer, then the trailer's length as 8 bytes.
+each track's float32 samples in order, a JSON trailer, the trailer's length as 8 bytes, then a
+digest of everything before it.
 Storing is optional: a file that is missing, damaged or made from other inputs only costs a
 full run.
 """
@@ -36,6 +37,8 @@ STAGE_NAME = "hybrid_stage.f32"
 _FORMAT = 1
 _DTYPE = np.dtype("<f4")
 _LENGTH_BYTES = 8
+_DIGEST_BYTES = 16
+_FOOTER_BYTES = _LENGTH_BYTES + _DIGEST_BYTES
 _MAX_TRAILER = 1 << 22
 _STALE_TEMP_SEC = 600.0
 
@@ -83,13 +86,16 @@ def save_stage(folder: Path, key: str, stage: HybridStage, poll: Callable[[], No
         return
 
     def write(handle: IO[bytes]) -> None:
-        digest = hashlib.blake2b(digest_size=16)
+        digest = hashlib.blake2b(digest_size=_DIGEST_BYTES)
+
+        def put(data: bytes | memoryview) -> None:
+            digest.update(data)
+            handle.write(data)
+
         for tid in ids:
             for lo, hi in iter_spans(total, COPY_CHUNK):
                 poll()
-                data = np.ascontiguousarray(stage.tracks[tid][lo:hi], dtype=_DTYPE).data
-                digest.update(data)
-                handle.write(data)
+                put(np.ascontiguousarray(stage.tracks[tid][lo:hi], dtype=_DTYPE).data)
         trailer = json.dumps(
             {
                 "format": _FORMAT,
@@ -100,11 +106,11 @@ def save_stage(folder: Path, key: str, stage: HybridStage, poll: Callable[[], No
                     [list(pair), _plain(coupling)] for pair, coupling in stage.couplings.items()
                 ],
                 "regime": stage.stage2_regime,
-                "sum": digest.hexdigest(),
             }
         ).encode()
-        handle.write(trailer)
-        handle.write(len(trailer).to_bytes(_LENGTH_BYTES, "little"))
+        put(trailer)
+        put(len(trailer).to_bytes(_LENGTH_BYTES, "little"))
+        handle.write(digest.digest())
 
     try:
         if shutil.disk_usage(folder).free < size + SPILL_HEADROOM_BYTES:
@@ -152,21 +158,17 @@ def load_stage(
                 (pair[0], pair[1]): PairBleedCoupling(**fields)
                 for pair, fields in trailer["couplings"]
             }
+            if not _intact(handle, size, poll):
+                log.warning("de-bleed stage in %s is damaged; running in full", folder)
+                return None
             handle.seek(0)
-            digest = hashlib.blake2b(digest_size=16)
             tracks: dict[str, MutableSamples] = {}
             for tid in track_ids:
                 out = tracks[tid] = allocate(total_samples, np.float32)
                 for lo, hi in iter_spans(total_samples, COPY_CHUNK):
                     poll()
                     data = handle.read((hi - lo) * _DTYPE.itemsize)
-                    if len(data) != (hi - lo) * _DTYPE.itemsize:
-                        return None
-                    digest.update(data)
                     out[lo:hi] = np.frombuffer(data, dtype=_DTYPE)
-            if digest.hexdigest() != trailer["sum"]:
-                log.warning("de-bleed stage in %s is damaged; running in full", folder)
-                return None
             return HybridStage(tracks, couplings, trailer["regime"])
     except FileNotFoundError:
         return None
@@ -175,13 +177,23 @@ def load_stage(
         return None
 
 
+def _intact(handle: IO[bytes], size: int, poll: Callable[[], None]) -> bool:
+    """Whether the file still matches its digest, checked before any of it is copied."""
+    handle.seek(0)
+    digest = hashlib.blake2b(digest_size=_DIGEST_BYTES)
+    for lo, hi in iter_spans(size - _DIGEST_BYTES, COPY_CHUNK * _DTYPE.itemsize):
+        poll()
+        digest.update(handle.read(hi - lo))
+    return handle.read(_DIGEST_BYTES) == digest.digest()
+
+
 def _read_trailer(handle: IO[bytes], size: int) -> dict[str, Any] | None:
     """The trailer when the file is exactly the samples it describes plus itself."""
-    if size < _LENGTH_BYTES:
+    if size < _FOOTER_BYTES:
         return None
-    handle.seek(size - _LENGTH_BYTES)
+    handle.seek(size - _FOOTER_BYTES)
     length = int.from_bytes(handle.read(_LENGTH_BYTES), "little")
-    samples = size - _LENGTH_BYTES - length
+    samples = size - _FOOTER_BYTES - length
     if not 0 < length <= _MAX_TRAILER or samples < 0:
         return None
     handle.seek(samples)
@@ -193,18 +205,15 @@ def _read_trailer(handle: IO[bytes], size: int) -> dict[str, Any] | None:
     return trailer
 
 
-def drop_stage(folder: Path) -> bool:
-    """Remove the stored stage and any temporary file a killed save left; ``True`` if it went.
+def drop_stage(folder: Path) -> None:
+    """Remove the stored stage and any temporary file a killed save left.
 
     A file that cannot be removed now is tried again by the next call.
     """
-    removed = False
     with contextlib.suppress(OSError):
         (folder / STAGE_NAME).unlink()
-        removed = True
     with contextlib.suppress(OSError):
         for temp in folder.glob(f".{STAGE_NAME}.*.tmp"):
             with contextlib.suppress(OSError):
                 if time.time() - temp.stat().st_mtime > _STALE_TEMP_SEC:
                     temp.unlink()
-    return removed

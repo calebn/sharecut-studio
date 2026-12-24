@@ -693,8 +693,7 @@ def run_debleed_dsp(
     try:
         require_space()
     except DiskSpaceShortError:
-        if not drop_stage(out_dir):
-            raise
+        drop_stage(out_dir)
         require_space()
     with SampleScratch(out_dir) as scratch:
         raw: dict[str, MutableSamples] = {}
@@ -718,11 +717,11 @@ def run_debleed_dsp(
             [(tid, shas[tid], starts_samples[tid]) for tid in raw],
             engine_rev=DEBLEED_ENGINE_REV,
         )
-        stage = (
-            load_stage(out_dir, key, list(raw), total_samples, scratch.allocate, hooks.poll)
-            if reuse and key is not None and reconciled_trs is not None
-            else None
-        )
+        stage = None
+        if reuse and key is not None and reconciled_trs is not None:
+            stage = load_stage(out_dir, key, list(raw), total_samples, scratch.allocate, hooks.poll)
+            if stage is None:
+                drop_stage(out_dir)
         if stage is None:
             stage = _run_stages(aligned, sr, raw_profiles, cfg, total_samples, scratch, hooks)
         if reconciled_trs is not None:
