@@ -44,6 +44,19 @@ const sent = (): SendEntry => ({
   ...facts,
   state: "sent",
   landed: false,
+  kept: false,
+  device: "held",
+});
+const inHost = (
+  device: "held" | "removed" | "fixed" = "held",
+  kept = true,
+): SendEntry => ({
+  ...base(),
+  ...facts,
+  state: "sent",
+  landed: true,
+  kept,
+  device,
 });
 const stopped = (code: string, durable = true): SendEntry => ({
   ...base(durable),
@@ -58,6 +71,17 @@ const of = (
 ) => videoSendSummary({ entries, checking }, paused);
 
 describe("videoSendSummary", () => {
+  it.each<[string, SendEntry[], boolean, "all" | "some" | "none"]>([
+    ["nothing", [], false, "all"],
+    ["all kept", [inHost(), inHost("fixed")], true, "all"],
+    ["one not kept", [inHost(), inHost("held", false)], false, "all"],
+    ["one still queued", [inHost("removed"), queued()], false, "none"],
+    ["one copy removed", [inHost("removed"), inHost()], true, "some"],
+    ["every copy removed", [inHost("removed")], true, "none"],
+  ])("reads %s", (_, entries, inProject, deviceCopy) => {
+    expect(of(entries)).toMatchObject({ inProject, deviceCopy });
+  });
+
   it("is none without an uploader or anything to send", () => {
     expect(videoSendSummary(null, null)).toEqual(NO_VIDEO_SEND);
     expect(of([])).toMatchObject({ phase: "none", unsentCount: 0 });

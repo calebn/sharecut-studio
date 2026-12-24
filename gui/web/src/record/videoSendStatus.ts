@@ -21,6 +21,8 @@ export type VideoSendSummary = {
   readonly percent: number;
   readonly unsentCount: number;
   readonly pageOnly: boolean;
+  readonly inProject: boolean;
+  readonly deviceCopy: "all" | "some" | "none";
 };
 
 export type VideoSendView = {
@@ -36,6 +38,8 @@ export const NO_VIDEO_SEND: VideoSendSummary = {
   percent: 0,
   unsentCount: 0,
   pageOnly: false,
+  inProject: false,
+  deviceCopy: "all",
 };
 
 export const VIDEO_SEND_UNKNOWN: VideoSendSummary = {
@@ -75,6 +79,21 @@ function phaseOf(
   return { phase: has("sent") ? "sent" : "none", reason: null };
 }
 
+function keptOf(
+  entries: readonly SendEntry[],
+): Pick<VideoSendSummary, "inProject" | "deviceCopy"> {
+  const sent = entries.filter((entry) => entry.state === "sent");
+  const removed = sent.filter((entry) => entry.device === "removed").length;
+  return {
+    inProject:
+      entries.length > 0 &&
+      sent.length === entries.length &&
+      sent.every((entry) => entry.kept),
+    deviceCopy:
+      removed === 0 ? "all" : removed === sent.length ? "none" : "some",
+  };
+}
+
 export function videoSendSummary(
   view: VideoSendView | null,
   paused: VideoPausedReason | null,
@@ -109,6 +128,7 @@ export function videoSendSummary(
     percent,
     unsentCount,
     pageOnly,
+    ...keptOf(view.entries),
   };
 }
 

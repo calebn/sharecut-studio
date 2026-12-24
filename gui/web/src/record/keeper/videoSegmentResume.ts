@@ -121,10 +121,17 @@ export async function resumeVideoSegments(
       const record = stored.kind === "record" ? stored.record : null;
       return { video, record: record?.take === take ? record : null };
     };
+    const lockName = videoSegmentLockName(
+      sessionId,
+      take,
+      participantId,
+      segment,
+    );
     const outcomeRecord = (identity: SegmentIdentity, facts: SegmentFacts) =>
       createSegmentOutcomeRecord({
         recorder: () => recorder,
         openDir,
+        lockName,
         identity,
         facts,
       });
@@ -144,7 +151,10 @@ export async function resumeVideoSegments(
       }
       queue.add(source, outcomeRecord(identity, facts), signal);
     };
-    const settle = async (record: VideoSegmentRecord | null): Promise<void> => {
+    const settle = async (
+      record: VideoSegmentRecord | null,
+      onDisk = true,
+    ): Promise<void> => {
       if (!record || record.state === "open") {
         unreadable();
         return;
@@ -157,8 +167,16 @@ export async function resumeVideoSegments(
       } else if (record.state === "stopped") {
         queue.settle({ ...entry, state: "stopped", code: record.code });
       } else {
+        const device = !onDisk ? "removed" : locks ? "held" : "fixed";
         queue.settle(
-          { ...entry, ...facts, state: "sent", landed: false },
+          {
+            ...entry,
+            ...facts,
+            state: "sent",
+            landed: false,
+            kept: false,
+            device,
+          },
           {
             source: null,
             record: outcomeRecord(identity, facts),
@@ -169,13 +187,7 @@ export async function resumeVideoSegments(
       }
     };
     const salvage = async (manager: LockManager): Promise<void> => {
-      const name = videoSegmentLockName(
-        sessionId,
-        take,
-        participantId,
-        segment,
-      );
-      const apply = await manager.request(name, { signal }, async () => {
+      const apply = await manager.request(lockName, { signal }, async () => {
         const { video, record } = await look();
         signal.throwIfAborted();
         if (!video?.size) {
@@ -195,7 +207,12 @@ export async function resumeVideoSegments(
     };
 
     const { video, record } = await look();
-    if (signal.aborted || !video?.size) return;
+    if (signal.aborted) return;
+    if (!video && record?.state === "sent") {
+      await settle(record, false);
+      return;
+    }
+    if (!video?.size) return;
     if (record?.state !== "open") {
       await settle(record);
     } else if (!locks) {

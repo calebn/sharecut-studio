@@ -150,6 +150,29 @@ describe("resumeVideoSegments", () => {
     expect(h.fs.log.filter((op) => op.startsWith("open "))).toEqual([]);
   });
 
+  it("lists a sent segment whose video was removed, and no other", async () => {
+    const h = setup();
+    const at = (segment: number, state: string) => ({
+      ...opened(0, segment),
+      ...facts,
+      state,
+      atMs: 1,
+      code: "take_discarded",
+    });
+    h.seed(0, 0, null, at(0, "sent"));
+    h.seed(0, 1, null, at(1, "sealed"));
+    h.seed(0, 2, null, at(2, "stopped"));
+    h.seed(0, 3, null, { ...opened(0, 3), state: "open" });
+    h.seed(0, 4, new Uint8Array(0), at(4, "sent"));
+    h.seed(0, 5, bytes, at(5, "sent"));
+    await h.resume();
+    expect(h.queue.entries()).toMatchObject([
+      { key: "0:0", state: "sent", device: "removed", kept: false },
+      { key: "0:5", state: "sent", device: "held", kept: false },
+    ]);
+    expect(h.sources).toEqual([]);
+  });
+
   it("leaves a segment the queue already has", async () => {
     const h = setup();
     h.seed(0, 0, bytes, { ...opened(0, 0), ...facts, state: "sealed" });

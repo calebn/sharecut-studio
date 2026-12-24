@@ -11,6 +11,7 @@ import {
   type SegmentUploadJob,
   scheduleSegmentUploadStep,
 } from "./videoKeeperWriterHelpers";
+import { hostKeeps, type ReclaimOutcome } from "./videoSegmentReclaim";
 import type { SegmentFacts } from "./videoSegmentRecord";
 import type { UploadTaskHandle, VideoUploadPacer } from "./videoUploadPacer";
 
@@ -24,6 +25,8 @@ export type SendSegment = {
   readonly durable: boolean;
 };
 
+export type DeviceCopy = "held" | "removed" | "fixed";
+
 export type SendEntry = SendSegment &
   (
     | { readonly state: "open" }
@@ -32,7 +35,12 @@ export type SendEntry = SendSegment &
         readonly storedBytes: number;
         readonly reason: "no_bucket" | "other" | null;
       } & SegmentFacts)
-    | ({ readonly state: "sent"; readonly landed: boolean } & SegmentFacts)
+    | ({
+        readonly state: "sent";
+        readonly landed: boolean;
+        readonly kept: boolean;
+        readonly device: DeviceCopy;
+      } & SegmentFacts)
     | { readonly state: "stopped"; readonly code: string }
   );
 
@@ -57,6 +65,15 @@ function factsOf(facts: SegmentFacts): SegmentFacts {
   return { bytes, durationSec, sha256 };
 }
 
+export type SentEntry = SendEntry & { readonly state: "sent" };
+
+const AFTER_RECLAIM: Record<ReclaimOutcome, DeviceCopy> = {
+  removed: "removed",
+  gone: "removed",
+  fixed: "fixed",
+  later: "held",
+};
+
 export function createVideoSendQueue(deps: {
   readonly pacer: () => VideoUploadPacer | null;
   readonly uploader: () => GuestVideoUploader;
@@ -73,6 +90,12 @@ export function createVideoSendQueue(deps: {
     entries.set(entry.key, entry);
     deps.onChange();
   };
+
+  const reclaimable = (): SentEntry[] =>
+    [...entries.values()].filter(
+      (entry): entry is SentEntry =>
+        entry.state === "sent" && entry.kept && entry.device === "held",
+    );
 
   const stopEntry = (entry: SendEntry, code: string): void => {
     put({ ...segmentOf(entry), state: "stopped", code });
@@ -124,11 +147,14 @@ export function createVideoSendQueue(deps: {
         const entry = unsentEntry(key);
         if (!entry) return;
         faults.delete(key);
+        const canDelete = backings.get(key)?.record && navigator.locks;
         put({
           ...segmentOf(entry),
           ...factsOf(entry),
           state: "sent",
           landed: false,
+          kept: false,
+          device: canDelete ? "held" : "fixed",
         });
       },
       onFailure: (failedJob, error) => {
@@ -270,13 +296,17 @@ export function createVideoSendQueue(deps: {
         ]),
       );
       for (const entry of before) {
-        if (entry.state !== "sent" || entry.landed) continue;
+        if (entry.state !== "sent") continue;
         if (entries.get(entry.key) !== entry) continue;
         const row = byKey.get(entry.key);
         if (row?.file_sha256 !== entry.sha256) continue;
-        if (row.state === "landed") {
-          put({ ...entry, landed: true });
-        } else if (row.state === "refused" || row.state === "discarded") {
+        const landed = entry.landed || row.state === "landed";
+        const kept = hostKeeps(row, entry);
+        if (landed !== entry.landed || kept !== entry.kept) {
+          put({ ...entry, landed, kept });
+        }
+        if (landed) continue;
+        if (row.state === "refused" || row.state === "discarded") {
           await backings.get(entry.key)?.record?.stopped(row.state);
           if (entries.get(entry.key) === entry) stopEntry(entry, row.state);
         } else if (row.state === "failed") {
@@ -286,6 +316,42 @@ export function createVideoSendQueue(deps: {
     },
 
     entries: (): readonly SendEntry[] => [...entries.values()],
+
+    reclaimable,
+
+    async reclaim(
+      key: string,
+      given: {
+        readonly rows: () => Promise<readonly VideoSegmentStatus[]>;
+        readonly mayRun: () => boolean;
+        readonly signal: AbortSignal;
+      },
+    ): Promise<void> {
+      const entry = reclaimable().find((candidate) => candidate.key === key);
+      const record = backings.get(key)?.record;
+      if (!entry || !record) return;
+      const current = (): SentEntry | null => {
+        const now = entries.get(key);
+        return now?.state === "sent" && now.sha256 === entry.sha256
+          ? now
+          : null;
+      };
+      const outcome = await record.reclaim({
+        confirm: async () => {
+          const rows = await given.rows();
+          const row = rows.find(
+            (candidate) =>
+              videoSendKey(candidate.take_index, candidate.segment_index) ===
+              key,
+          );
+          return hostKeeps(row, entry);
+        },
+        mayRun: () => given.mayRun() && current() !== null,
+        signal: given.signal,
+      });
+      const now = current();
+      if (now) put({ ...now, device: AFTER_RECLAIM[outcome] });
+    },
 
     reset(): void {
       generation += 1;

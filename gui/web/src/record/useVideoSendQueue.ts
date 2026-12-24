@@ -65,6 +65,7 @@ export function useVideoSendQueue(params: {
   const abortRef = useRef(new AbortController());
   const chainRef = useRef<Promise<void>>(Promise.resolve());
   const scanRound = useRef(0);
+  const reclaimRef = useRef<Promise<void>>(Promise.resolve());
 
   const chain = useCallback((work: () => Promise<void>) => {
     chainRef.current = chainRef.current.then(work).catch(() => undefined);
@@ -92,6 +93,7 @@ export function useVideoSendQueue(params: {
     abortRef.current.abort();
     abortRef.current = new AbortController();
     chainRef.current = Promise.resolve();
+    reclaimRef.current = Promise.resolve();
     const queue = queueRef.current;
     queueRef.current = null;
     if (queue) {
@@ -138,6 +140,29 @@ export function useVideoSendQueue(params: {
     }
   }, [ensureQueue]);
 
+  const runReclaim = useCallback(() => {
+    const run = async () => {
+      const queue = queueRef.current;
+      const { signal } = abortRef.current;
+      const scope = latest.current.scopeKey;
+      if (!queue) return;
+      const mayRun = () =>
+        latest.current.roomStopped &&
+        latest.current.scopeKey === scope &&
+        queueRef.current === queue;
+      const rows = async () => {
+        const { uploader } = latest.current;
+        if (!uploader) throw new Error("no video uploader");
+        return (await uploader.status(signal)).segments;
+      };
+      for (const { key } of queue.reclaimable()) {
+        if (signal.aborted || !mayRun()) return;
+        await queue.reclaim(key, { rows, mayRun, signal });
+      }
+    };
+    reclaimRef.current = reclaimRef.current.then(run).catch(() => undefined);
+  }, []);
+
   const reconcile = useCallback(async () => {
     const { signal } = abortRef.current;
     const queue = queueRef.current;
@@ -147,10 +172,11 @@ export function useVideoSendQueue(params: {
       const before = queue.entries();
       const { segments } = await uploader.status(signal);
       if (!signal.aborted) await queue.reconcile(segments, before);
+      if (!signal.aborted) runReclaim();
     } finally {
       if (!signal.aborted) setChecks((count) => count + 1);
     }
-  }, []);
+  }, [runReclaim]);
 
   const previousScope = useRef(scopeKey);
   useEffect(() => {
@@ -173,18 +199,21 @@ export function useVideoSendQueue(params: {
   }, [roomStopped, chain, reconcile]);
 
   const entries = store.scopeKey === scopeKey ? store.entries : NO_ENTRIES;
-  const unlanded = entries.some(
-    (entry) => entry.state === "sent" && !entry.landed,
+  const unsettled = entries.some(
+    (entry) =>
+      entry.state === "sent" &&
+      (!entry.landed ||
+        (roomStopped && (!entry.kept || entry.device === "held"))),
   );
   const checking = scannedScope !== scopeKey;
   useEffect(() => {
-    if (!ready || !(unlanded || checking)) return;
+    if (!ready || !(unsettled || checking)) return;
     const timer = setTimeout(() => {
       if (checking) chain(scan);
       chain(reconcile);
     }, RECHECK_MS);
     return () => clearTimeout(timer);
-  }, [ready, unlanded, checking, checks, chain, scan, reconcile]);
+  }, [ready, unsettled, checking, checks, chain, scan, reconcile]);
 
   const signal = useCallback(() => abortRef.current.signal, []);
 

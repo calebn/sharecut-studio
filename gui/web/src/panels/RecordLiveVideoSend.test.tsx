@@ -58,6 +58,26 @@ describe("RecordLiveVideoSend", () => {
     ],
     ["sent", { phase: "sent" }, "Your video has been sent."],
     [
+      "in the project",
+      { phase: "sent", inProject: true },
+      "Your video is in the project.",
+    ],
+    [
+      "in the project with some copies removed",
+      { phase: "sent", inProject: true, deviceCopy: "some" },
+      "Your video is in the project.",
+    ],
+    [
+      "in the project with no copy left",
+      { phase: "sent", inProject: true, deviceCopy: "none" },
+      "Your video is in the project. The copy on this device was removed to free space.",
+    ],
+    [
+      "removed, then undone by the host",
+      { phase: "sent", deviceCopy: "none" },
+      "Your video has been sent.",
+    ],
+    [
       "held",
       { phase: "held", reason: "other" },
       "Some video hasn't been sent yet. It is still on this device, and we'll keep trying while this page is open.",
