@@ -282,6 +282,7 @@ def apply_hybrid_debleed(
         pair_lags_ms=pair_lags_ms,
         max_lag_sec=cfg.spectral.max_lag_sec,
         allocate=allocate,
+        parallel=True,
     )
     global_dirs = resolve_pair_directions(
         full,
