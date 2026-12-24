@@ -3,8 +3,8 @@
 Status: **links + lobby/consent + local keepers + mix-minus + chunk upload +
 timeline landing + live comments + host live-room reconnect + room-tone beds shipped**. Owner row: [Beta plan § Journeys](../docs/beta-plan.md#journeys).
 Audio-first MVP; beta still requires a **host laptop online**. Mint `/rec/`
-URLs with `podcast review share --kind record` or the Invite sheet (the host MCP
-`create_record_room_tool` refuses an assistant). `build.capture`, `build.monitor`, and `build.upload`
+URLs with `podcast review share --kind record` (or the Invite sheet / MCP
+`create_record_room_tool`). `build.capture`, `build.monitor`, and `build.upload`
 are on. After file ACK, keepers copy into `raw/` as one clip per segment.
 Optional one-minute room-tone beds land at `raw/room-tone/{session}/{participant}-{sha12}.wav`
 (`sha12` is the first 12 hex digits of the bed's SHA-256, so a retake never overwrites the file
@@ -245,11 +245,11 @@ restore it from (#2329). The End response carries `not_restorable` (a count) and
 toast says "Room ended. 1 link can't be restored by Undo.", then "Room restored. 1 link
 stays ended; send a new invite." after Undo (no note when the room shows no Undo). A
 retried End reports the stored count only while the Undo window is open. A final revoke
-has no Undo: the CLI result omits the field and the HTTP response reports
+has no Undo: the CLI and MCP results omit the field and the HTTP response reports
 `not_restorable: 0`.
 If an old token cannot be revoked,
 the new room stays usable and the call fails with `record_stale_links` (GUI 409, CLI
-refusal), carrying the new session id and links and the old session ids still
+and MCP refusal), carrying the new session id and links and the old session ids still
 live; minting again retries the revoke, or revoke those session ids. When neither
 listing of the earlier rooms succeeds, the error carries `unverified: true` and an
 empty `stale_session_ids`: earlier links may still work, and minting again checks
@@ -308,13 +308,13 @@ ending a room (`revoke_room`) or minting a new one saves that session's `takes` 
 fails the end; an unreadable file is renamed aside to `*.corrupt-<ns>`; nothing is saved for a session with no takes or participants). A session with no link row sorts first. A session reads from the live snapshot when the store still holds it, else from
 that saved summary, else reports empty `takes` and `participants`.
 
-Every mint (`podcast review share --kind record`,
+Every mint (`podcast review share --kind record`, `create_record_room_tool`,
 `POST /api/shares/record`) returns the same fields, describing what the mint left
 behind that the server can see (recomputed after a land-first), and a plain `warning` ("1 stopped take in this
 room is not saved to the episode yet, and a new room leaves it behind...", plus "still
 saving", "never finished uploading" or "already accepted or skipped" when that applies).
 The CLI adds a `--land-first` hint only when land-first can go ahead.
-`--land-first` (CLI) or `land_first` (route body) lands the current room's
+`--land-first` (CLI), `land_first` (MCP tool and route body) lands the current room's
 finished recordings first, then mints; the result adds `landed_first` (the land result).
 A bad `target` or `expires_at` is refused before anything lands (a `replace` target is
 checked against the episode after the land, which can change its length).
@@ -417,7 +417,7 @@ before it ends the room. The Invite sheet has an **End room** only for an
 earlier room that is not the Record stage's current room and not the newest listed room, once the host's
 Record state is known; it ends that room at once without checking it for connected guests or unsaved takes, and the toast
 offers Undo for 10 s. The server does not enforce the save gate; the GUI does,
-and CLI revoke is unchanged (the host MCP `revoke_record_room_tool` refuses an assistant; the server guard is a follow-up, #4660
+and MCP and CLI revoke are unchanged (the server guard is a follow-up, #4660
 checklist). Ending a room calls the host route `POST /api/shares/rooms/{session_id}/revoke` with
 `restorable: true`, so the links die at once and the room's end-of-session work
 (summary, land cleanup) waits 10 s, and `POST
@@ -1465,7 +1465,7 @@ flag in its window has no timeline cue (only `list_clips` reports it).
 
 Host-only `RoomToneCountdown` (payload `{}`) tells every client "capture room tone now".
 It reaches the room through `POST /api/record/command`, `RecordControlService.room_tone_countdown()`,
-`podcast record room-tone` and `record_room_tone_tool` (`daw.record.roomTone`, command `record.roomTone`; the tool is refused for an assistant at the default).
+`podcast record room-tone` and `record_room_tone_tool` (`daw.record.roomTone`, command `record.roomTone`).
 Guests receive the result as the normal `Applied` snapshot; a guest sending it gets `forbidden`.
 
 | Rule | Behavior |
@@ -1559,7 +1559,7 @@ as accessible descriptions. One status announces the temporary wait. A
 take-specific reason takes priority, and normal help returns when the hold ends.
 The help keeps its existing space during the wait so the focused toggle stays in view.
 
-**CLI and MCP.** At the default agent review the host MCP refuses an assistant `record_start_tool`, `record_resume_tool`, `record_room_tone_tool` and `record_guests_see_notes_tool` with `enabled=true`, and at either setting `create_record_room_tool` and `revoke_record_room_tool` ([decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)). `RecordControlService.start(quiet_please=False, without=())` is immediate by
+**CLI and MCP.** The host MCP lets an assistant make and end rooms and start, resume and record room tone on its own (owner, 2026-12-24); at the default agent review it refuses `record_guests_see_notes_tool` with `enabled=true` and `record_discard_take_tool` ([decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)). `RecordControlService.start(quiet_please=False, without=())` is immediate by
 default; `podcast record start --quiet-please` and `record_start_tool(quiet_please=true)`
 announce `PreRoll`, sleep the remaining time and send `Start {expected_take_index: -1}`
 when the room is in the lobby with no take, the setting is on and no room-tone round is
@@ -1582,7 +1582,8 @@ within that duration.
 
 Every room has a `target`: where its session lands on the episode timeline. A room starts at `end` (the default); `start` puts the session at the front of the episode (see Sessions that start the episode below);
 `insert` and `replace` stage the session as a suggestion instead of landing it (see Staged sessions below). `begin_record_session`, `ShareService.create_record_room`
-(`POST /api/shares/record` `target`, `podcast review share --kind record --target`) take it, and every mint states it: a remint resets the room to the target it is given (default `end`)
+(`POST /api/shares/record` `target`, `podcast review share --kind record --target`, `create_record_room_tool`
+`target`) take it, and every mint states it: a remint resets the room to the target it is given (default `end`)
 and never inherits the previous room's choice.
 
 Host-only `SetTarget` (payload `{"target": {"kind": "end"}}`, or a bare `"end"` or `"start"` string, trimmed and lowercase only) changes it. It reaches the room through
@@ -2657,7 +2658,7 @@ cannot. Every button runs the same `record.*` command as Commands and shortcuts.
   guest link you can send." with **Create record room** (`record.createRoom`).
   It mints the guest and producer links in place, copies the guest link and
   loads the room; the same mint as the Invite sheet's **Create record links**, CLI
-  `podcast review share --kind record`.
+  `podcast review share --kind record` and MCP `create_record_room_tool`.
   When Edit parked a target (Record over words or a range), the stage shows
   that target first ("Replaces 12:04 to 16:40" and the selected words), the
   primary button is **Record without a guest** (`record.createRoom` with
@@ -2745,7 +2746,7 @@ cannot. Every button runs the same `record.*` command as Commands and shortcuts.
   GUI item only: the `record.roomTone` Commands and shortcuts command, `podcast record
   room-tone` and `record_room_tone_tool` are not gated by them and meet only the
   server's looser rules, so any of them can still start a second round or one
-  with no consented guest (an assistant at the default is refused the tool). A
+  with no consented guest. A
   started round is announced as "Room tone started. Quiet please."; a refusal
   shows in the Record stage alert. **Record 1 minute of room tone** is in the
   Devices sheet and works only in the lobby or after Stop; otherwise it is
@@ -2799,7 +2800,7 @@ not announced a second time. Elsewhere it is announced and stored in
 `useRecordHostStore.transportError` for the stage. The next record command clears it, and so
 does a project change.
 
-With no record room, Copy guest link and the Record commands in the command palette are disabled with "Create a record room first."; while the host's connection state is unknown they stay enabled and the server answers (Copy guest link asks the server for the room first, and says "Create a record room first." if there is none). "No room" is a positive answer, not silence: the host socket's first record-plane frame (the room's Snapshot, or `{"type": "Snapshot", "snapshot": null}` when the server's attach pass found no room, sent once per socket) settles it, and a record attach failure (`{"type": "Error", "code": "record_attach_failed"}`, also sent when the watch loop itself fails) keeps the status unknown. Until then, after a socket reopen, and after End room then Undo (until a record frame or a read confirms), the rows stay enabled. A room ended outside the GUI (the CLI, another tab) sends the null frame to the socket that had attached it, once per socket, as it does to a socket opened after the end. The client treats the null frame as settle-only and keeps a held snapshot, so the stale snapshot keeps the rows enabled until the server refuses with "no active record room".
+With no record room, Copy guest link and the Record commands in the command palette are disabled with "Create a record room first."; while the host's connection state is unknown they stay enabled and the server answers (Copy guest link asks the server for the room first, and says "Create a record room first." if there is none). "No room" is a positive answer, not silence: the host socket's first record-plane frame (the room's Snapshot, or `{"type": "Snapshot", "snapshot": null}` when the server's attach pass found no room, sent once per socket) settles it, and a record attach failure (`{"type": "Error", "code": "record_attach_failed"}`, also sent when the watch loop itself fails) keeps the status unknown. Until then, after a socket reopen, and after End room then Undo (until a record frame or a read confirms), the rows stay enabled. A room ended outside the GUI (MCP, the CLI, another tab) sends the null frame to the socket that had attached it, once per socket, as it does to a socket opened after the end. The client treats the null frame as settle-only and keeps a held snapshot, so the stale snapshot keeps the rows enabled until the server refuses with "no active record room".
 
 If the host record WebSocket drops after it has connected, while a take is
 recording or paused (`useRecordHostStore.dropped`; not before the first
@@ -3346,7 +3347,7 @@ physical-device or relay listening proof.
 | Hard tab kill | `keeper/syncWriterProtocol.test.ts`, `syncWriterClient.test.ts`, `syncWriter.worker.test.ts`, `opfsPath.test.ts` (in-place write, 2 s flush, fallback); `keeper/session.test.ts` recoverable-after-kill case; Playwright closed-tab test in `e2e/record-lobby.spec.ts` offers **Finish saving**. |
 | Silent PCM | `keeper/silenceWatchdog.test.ts`, `keeper/useKeeperCapture.test.ts`: ~5 s of zero or missing PCM while recording locally raises the no-audio alert (host and guest); quiet input, pause, and mute do not; real PCM or a successful Check mic clears it, a failed check does not; arms only once the tap is attached and re-arms when the tap reopens; a late tick restarts the window; a re-alarm after a healthy check keeps the Still no audio guidance; a suspended tap context is reported, not thrown (`keeper/graph.test.ts`). |
 | Microphone loss | Test-only ended track reference: stale ended events are ignored, listeners are cleaned up, devicechange refreshes devices without declaring loss by itself, retry reacquires explicitly; the open keeper segment finalizes and the next segment resumes at the current recording-clock offset. A browser test ends the guest track before joining, shows the sheet's microphone row with **Retry microphone**, and verifies retry; no warning appears after an intentional stop. |
-| Host reconnect | Last host conn drop during REC/PAUSED persists `host_offline_since_wall_ms` (Leave or last-socket pop). Join after ≥ 10 s while REC → `paused` + one `PauseEntry.pause_reason == "host_reconnect"`; Join below 10 s stays recording; already paused → no second entry; sidecar crash without Leave (empty `_HOST_CONNS`, same sqlite) still pauses; Resume clears live `pause_reason`; remint while REC/PAUSED is 409 / CLI non-zero; landing after that pause places clips abutting. Host keeper `resetKey` follows the open host-reconnect pause seq (Vitest), not WS `connected`; the Playwright US-2 scenario (`e2e/record-host-reconnect.spec.ts`) covers the clean-close path in the browser (closed host socket → Leave, Join below and after 10 s, remint 409, Resume, landing); the sidecar crash without Leave and a socket that closes long after the network died (stale heartbeat, `HOST_HEARTBEAT_STALE_MS`) stay pytest-only (`test_restart_without_leave_still_pauses_on_host_join`, `test_delayed_host_disconnect_uses_stale_beat_for_reconnect_threshold`); land drift report after that pause in `test_land_after_host_reconnect_pause_reports_drift`. |
+| Host reconnect | Last host conn drop during REC/PAUSED persists `host_offline_since_wall_ms` (Leave or last-socket pop). Join after ≥ 10 s while REC → `paused` + one `PauseEntry.pause_reason == "host_reconnect"`; Join below 10 s stays recording; already paused → no second entry; sidecar crash without Leave (empty `_HOST_CONNS`, same sqlite) still pauses; Resume clears live `pause_reason`; remint while REC/PAUSED is 409 / CLI non-zero / MCP error; landing after that pause places clips abutting. Host keeper `resetKey` follows the open host-reconnect pause seq (Vitest), not WS `connected`; the Playwright US-2 scenario (`e2e/record-host-reconnect.spec.ts`) covers the clean-close path in the browser (closed host socket → Leave, Join below and after 10 s, remint 409, Resume, landing); the sidecar crash without Leave and a socket that closes long after the network died (stale heartbeat, `HOST_HEARTBEAT_STALE_MS`) stay pytest-only (`test_restart_without_leave_still_pauses_on_host_join`, `test_delayed_host_disconnect_uses_stale_beat_for_reconnect_threshold`); land drift report after that pause in `test_land_after_host_reconnect_pause_reports_drift`. |
 | Landing | After ACK: `raw/` + one clip per **segment** per track at `join_offset_ms`; happy path skips `ingest suggest`; pad math unit-tested. Sample-count vs recording-clock on first overlapping file-acked pair: `|duration_error| > 50 ms` or missing `session_start` sets `align_fallback` hint (pipeline `align_tracks` after transcribe; not run at land). Unknown overlap / one recorded ACK → `drift_ms` null. Each land re-reads the saved project under the project lock before it mutates, so overlapping lands (ACK auto-land plus Land) never drop an earlier land's clips or comments (`test_land_on_stale_workspace_keeps_earlier_land`), and a land in another process waits on `artifacts/record/land-<session_id>.lock` (`test_land_waits_for_cross_process_land_lock`, `test_land_times_out_on_held_cross_process_land_lock`, `test_discard_waits_for_cross_process_land_lock`); a failed stale-ACK rollback is deferred, repaired for `track.media`, and retried by a later land once its backoff has passed (`test_failed_keeper_rollback_is_retried_before_next_land`, `test_retried_rollback_after_media_repair_restores_prior_media`, `test_failed_deferred_retry_backs_off`, `test_unreadable_deferred_rollback_is_kept_and_reported`, `test_rollback_runs_when_deferral_cannot_be_persisted`, `test_revoke_room_purges_deferred_rollbacks`, `test_purge_waits_for_in_flight_land_lock`, `test_crash_before_deferral_leaves_stale_registration`, `test_failed_room_tone_rollback_is_retried_on_next_land`, `test_deferred_rollback_dropped_when_generation_current_again`, `test_deferred_bed_rollback_without_revision_is_dropped_with_warning`, `test_corrupt_raw_revision_does_not_block_other_deferred_rows`); browser end-to-end in the Playwright US-1 scenario (`e2e/record-lobby.spec.ts`). |
 | Leave / rejoin | B leaves at T+300 s, rejoins at T+340 s (same `participant_id`): two segments, two clips on **one** track, second clip starts at 340 s ± 1 frame; no trailing pad on segment 1. A new device with the same display name returns to the same track (name match); the host can correct it. |
 | Pause / Resume | Host pauses at recording 60 s (wall 60 s), resumes at wall 70 s: every participant has segment 1 ending at 60 s and segment 2 starting at recording **60 s ± 1 frame** (clips abut, no gap, no zeros); keeper bytes written during the pause = **0**; PAUSED indicator asserted on all clients; a guest joining during the pause consents and gets `join_offset_ms` = 60 s; a late `pause` (or reconnect) truncates/discards samples ≥ `pause_wall_ms` from the versioned pause log; a drop that intersects a pause does **not** resume the same segment. Guest cannot trigger pause. |
@@ -3380,7 +3381,7 @@ Shipped in `feat/recording-links`:
 Locked for this PR (also in the implementation): two API namespaces
 (`/api/review/` vs `/api/rec/`); registry columns `kind`/`role`/`session_id`;
 CLI stays on `podcast review share`; MCP `create_record_room_tool` /
-`revoke_record_room_tool` (both refuse an assistant); record
+`revoke_record_room_tool`; record
 shares are **link-access only**.
 
 ## Next PR: recording lobby + consent (checklist)

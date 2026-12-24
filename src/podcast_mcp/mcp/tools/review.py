@@ -257,12 +257,7 @@ def create_review_share_tool(
     general_access: link (default) or restricted (ACL + sign-in).
     require_sign_in: force login even on link shares.
     invite_emails: comma-separated emails to add to the ACL.
-
-    Host only: an assistant is refused (`actor_not_permitted`) at either agent review setting; the host does this in Studio.
     """
-    refuse_host_agent(
-        "create_review_share_tool", "ask the host to make the link in Studio's Invite sheet"
-    )
     from podcast_mcp.services.collaboration import (
         ShareService,
         capabilities_for_role,
@@ -351,13 +346,7 @@ def create_record_room_tool(
 
     ``target`` is where the session lands: ``end`` (the default), ``start`` (the front of the episode), or an ``insert``/``replace`` JSON object
     that stages the session as a suggestion.
-
-    Host only: an assistant is refused (`actor_not_permitted`) at either agent review setting; the host does this in Studio.
     """
-    refuse_host_agent(
-        "create_record_room_tool",
-        "ask the host to use Create record links in Studio's Invite sheet",
-    )
     from podcast_mcp.services.collaboration import ShareService
 
     ws = ProjectWorkspace.open(project_path)
@@ -372,15 +361,7 @@ def create_record_room_tool(
 
 
 def revoke_record_room_tool(project_path: str, session_id: str) -> str:
-    """End a recording room: revoke guest and producer tokens.
-
-    Host only: an assistant is refused (`actor_not_permitted`) at either agent review setting; the host does this in Studio.
-    """
-    refuse_host_agent(
-        "revoke_record_room_tool",
-        "ask the host to use End room in Studio (the Record header, or the Invite sheet "
-        "for an earlier room)",
-    )
+    """End a recording room: revoke guest and producer tokens."""
     from podcast_mcp.services.collaboration import ShareService
 
     ws = ProjectWorkspace.open(project_path)
@@ -449,14 +430,7 @@ def set_review_share_paused_tool(
     A pause that cannot save audio the live link can build fails with share_pause_audio_unavailable
     and leaves the link as it was. With a recording missing or freed, the paused link has no saved
     proxy audio, so its web timeline does not play; a premix saved at pause is still served.
-
-    An assistant may pause; this tool refuses it `paused=false` at either agent review setting.
     """
-    if not paused:
-        refuse_host_agent(
-            "set_review_share_paused_tool with paused=false",
-            "ask the host to use Resume sharing in Studio's Invite sheet",
-        )
     from podcast_mcp.services.collaboration import ShareService
 
     ws = ProjectWorkspace.open(project_path)

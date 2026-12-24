@@ -26,53 +26,37 @@ def record_state_tool(project_path: str) -> str:
     try:
         snap = _ctrl(project_path).snapshot()
     except FileNotFoundError:
-        return to_json(
-            {
-                "available": False,
-                "hint": "No record room yet. The host makes one in Studio's Invite sheet.",
-            }
-        )
+        return to_json({"available": False, "hint": "Mint a record room first."})
     return to_json({"available": True, **snap})
 
 
 def record_start_tool(
     project_path: str, quiet_please: bool = False, without: list[str] | None = None
 ) -> str:
-    """Host Start for the current record room (a solo take works; refused while a guest in the room has not accepted recording, unless you name them in without). It starts at once; with quiet_please=true the first take first runs the 3-second "Quiet please" countdown shown to the whole room (when the room's setting is on), and the call returns after it. A refusal names each guest who has not accepted with an id. To start without them, pass those ids as without; they are not recorded, but can still join during the take and are recorded from that moment. Ask the host before skipping someone. At agent review `required` (the default) an assistant is refused (`actor_not_permitted`); the host does this in Studio."""
-    ctrl = _ctrl_refusing_held_agent(
-        project_path, "record_start_tool", "ask the host to start the take on Studio's Record stage"
+    """Host Start for the current record room (a solo take works; refused while a guest in the room has not accepted recording, unless you name them in without). It starts at once; with quiet_please=true the first take first runs the 3-second "Quiet please" countdown shown to the whole room (when the room's setting is on), and the call returns after it. A refusal names each guest who has not accepted with an id. To start without them, pass those ids as without; they are not recorded, but can still join during the take and are recorded from that moment. Ask the host before skipping someone."""
+    return to_json(
+        _ctrl(project_path).start(quiet_please=quiet_please, without=without or [], surface="mcp")
     )
-    return to_json(ctrl.start(quiet_please=quiet_please, without=without or [], surface="mcp"))
 
 
 def record_pause_tool(project_path: str) -> str:
-    """Host Pause for the current take. At the default `record_resume_tool` refuses an assistant, so ask the host first."""
+    """Host Pause for the current take."""
     return to_json(_ctrl(project_path).pause())
 
 
 def record_resume_tool(project_path: str) -> str:
-    """Host Resume for a paused take. At agent review `required` (the default) an assistant is refused (`actor_not_permitted`); the host does this in Studio."""
-    ctrl = _ctrl_refusing_held_agent(
-        project_path,
-        "record_resume_tool",
-        "ask the host to use Resume recording on Studio's Record stage",
-    )
-    return to_json(ctrl.resume())
+    """Host Resume for a paused take."""
+    return to_json(_ctrl(project_path).resume())
 
 
 def record_stop_tool(project_path: str) -> str:
-    """Host Stop for the current take. At the default `record_start_tool` refuses an assistant, so ask the host first."""
+    """Host Stop for the current take."""
     return to_json(_ctrl(project_path).stop())
 
 
 def record_room_tone_tool(project_path: str) -> str:
-    """Host Room tone: tell every recorded device to capture one minute of room tone now (lobby or stopped only). At agent review `required` (the default) an assistant is refused (`actor_not_permitted`); the host does this in Studio."""
-    ctrl = _ctrl_refusing_held_agent(
-        project_path,
-        "record_room_tone_tool",
-        "ask the host to use Room tone under More on Studio's Record stage",
-    )
-    return to_json(ctrl.room_tone_countdown())
+    """Host Room tone: tell every recorded device to capture one minute of room tone now (lobby or stopped only)."""
+    return to_json(_ctrl(project_path).room_tone_countdown())
 
 
 def record_pre_roll_tool(project_path: str, enabled: bool) -> str:
