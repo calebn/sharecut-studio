@@ -82,10 +82,10 @@ def main_play(
     def counts(lo: float, hi: float) -> bool:
         """Whether anything but air plays on the track from ``lo`` to ``hi``."""
         return hi > lo + _REPLAY_SEC and any(
-            _has_word(project, track_id, clip, lo, hi)
+            plays_word(project, track_id, clip, lo, hi)
             or (
                 min(hi, clip.timeline_end) - max(lo, clip.timeline_start) > _AIR_SEC
-                and not _is_room_tone(project, clip)
+                and not is_room_tone(project, clip)
             )
             for clip in timeline.clips_near(lo, hi)
             if clip.timeline_start < hi and clip.timeline_end > lo and plays_span(clip)
@@ -113,13 +113,14 @@ def main_play(
     return float(best.first), float(best.last)
 
 
-def _is_room_tone(project: EpisodeProject, clip: Clip) -> bool:
+def is_room_tone(project: EpisodeProject, clip: Clip) -> bool:
+    """Whether ``clip`` is a pad, by its source or by the edit that logged it."""
     return (clip.source_id or "").startswith(PAD_SOURCE_PREFIXES) or plays_logged_pad(
         clip, logged_pad_spans(project, clip.track_id)
     )
 
 
-def _has_word(project: EpisodeProject, track_id: str, clip: Clip, lo: float, hi: float) -> bool:
+def plays_word(project: EpisodeProject, track_id: str, clip: Clip, lo: float, hi: float) -> bool:
     """Whether the middle of a kept word of ``clip`` plays from ``lo`` to ``hi``."""
 
     def middle(word: TranscriptWord) -> float:

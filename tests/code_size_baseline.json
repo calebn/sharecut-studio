@@ -17,7 +17,7 @@
     "edits/inaudible_cuts.py": 888,
     "edits/join_continuity.py": 1039,
     "edits/speech_energy_guard.py": 1133,
-    "edits/timeline_ops.py": 1960,
+    "edits/timeline_ops.py": 1948,
     "engines/audio_audit.py": 1587,
     "engines/clips_ops.py": 1147,
     "engines/gate_fill.py": 813,
