@@ -5,8 +5,8 @@
  * forwards frames it cannot read.
  *
  * The room shares one secret, the room key. Each person encrypts each kind of
- * media under its own key derived from it (HKDF with the key id, their
- * participant id and "audio" or "video"), so no two people or tracks share a
+ * media under its own key derived from it (HKDF with the room key's epoch,
+ * their participant id and "audio" or "video"), so no two people or tracks share a
  * key, and a frame moved from one track to another fails to decrypt. A frame
  * keeps its first bytes readable (the VP8 header, the Opus table of contents),
  * as Jitsi and LiveKit do, so the media server can still find key frames and
@@ -132,7 +132,9 @@ export class FrameEncryptor {
   /**
    * The key frames go out under from now on; `null` pauses sending (a mute).
    * Only a new key starts a new IV space, so pausing and resuming under the
-   * same key doesn't use up the receivers' encryptor slots.
+   * same key doesn't use up the receivers' encryptor slots. "Same" is the same
+   * `CryptoKey` object: keep the one `senderKey` gave, as deriving it again
+   * makes a new object and so a new IV space and slot.
    */
   setKey(next: EpochKey | null): void {
     if (next) checkEpoch(next.epoch);
@@ -215,6 +217,8 @@ export class FrameDecryptor {
    * its replay window, so a seal delivered again can't reset it. A later epoch
    * whose key id comes round again (every 256) replaces an older one; an
    * earlier epoch than the one held for its id is refused. True when held.
+   * An equal epoch keeps the key already held even if `key` differs, so check
+   * a seal's key digest before adding (`unwrapRoomKey` does, given the latest).
    */
   addKey(epoch: number, key: CryptoKey): boolean {
     checkEpoch(epoch);

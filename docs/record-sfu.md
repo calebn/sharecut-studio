@@ -122,8 +122,8 @@ hop, but the server operator could see and hear the live monitor.
 - The full-quality recording never passes through the SFU.
 - **Built so far (slice 6, part 1):** the crypto core, not yet wired to the
   media server connection. `record/e2ee/frameCrypto.ts` derives a key for
-  each person's audio and for their video from the room key (HKDF with the key
-  id, their participant id and the kind), so a frame moved to another track
+  each person's audio and for their video from the room key (HKDF with its
+  epoch, their participant id and the kind), so a frame moved to another track
   fails, and seals each encoded frame with AES-GCM. The first bytes stay
   readable, as Jitsi and LiveKit do (a VP8 key frame's 10-byte header, a delta
   frame's 3, an Opus packet's 1), so the media server can still find key frames
@@ -159,12 +159,14 @@ hop, but the server operator could see and hear the live monitor.
   who has left could stay in that way, rotation or not. Per-person links or a
   short code compared out of band would close that. A person opens a seal only
   for the newest epoch they hold or later, and only with the same room key for
-  an epoch they already hold, so two host tabs can't split the room; the
-  person keeps that epoch and its key digest. As with any encryption in a
+  an epoch they already hold, so a second key for the same epoch (two host tabs,
+  say) is refused; that doesn't stop two tabs handing out different epochs,
+  so the host must make keys in one place. The person keeps the epoch and its
+  key digest, and a sender keeps the key object `senderKey` gave across a mute. As with any encryption in a
   browser page, whoever serves the page's code could read everything, so it
   protects against the media server, not against the operator of the app's own
   web server. Still to come: the host key and link secret in the invite links,
-  a limit on how fast the host rotates, the
+  a limit on how fast the host rotates (and how far an epoch may jump), the
   encoded-frame transforms (`RTCRtpScriptTransform`, and `createEncodedStreams`
   on older Chromium), the key messages through the host, rotation when someone
   leaves, then the notice change once it is on.
