@@ -4,9 +4,12 @@ import {
   type ExchangeKeys,
   fromB64u,
   generateExchangeKeys,
+  generateHostIdentity,
+  hostFingerprint,
   linkAuthKey,
   newLinkSecret,
   proveExchangeKey,
+  type SealTrust,
   toB64u,
   unwrapRoomKey,
   verifyExchangeKey,
@@ -16,12 +19,16 @@ import {
 
 const BEA = { roomId: "room1", participantId: "p_bea" };
 
-async function setup() {
-  const auth = await linkAuthKey(newLinkSecret());
+async function setup(epoch = 3) {
+  const host = await generateHostIdentity();
+  const trust: SealTrust = {
+    hostFingerprint: await hostFingerprint(host.publicKey),
+    latestEpoch: null,
+  };
   const bea = await generateExchangeKeys();
   const roomKey = newRoomKey();
-  const wrapped = await wrapRoomKey(roomKey, 3, bea.publicKey, BEA, auth);
-  return { auth, bea, roomKey, wrapped };
+  const wrapped = await wrapRoomKey(roomKey, epoch, bea.publicKey, BEA, host);
+  return { host, trust, bea, roomKey, wrapped };
 }
 
 function flipB64u(text: string): string {
@@ -31,32 +38,64 @@ function flipB64u(text: string): string {
 }
 
 describe("handing the room key to each person (#6557)", () => {
-  it("only the person it was sealed for opens it", async () => {
-    const { auth, bea, roomKey, wrapped } = await setup();
-    expect(await unwrapRoomKey(wrapped, bea, BEA, auth)).toEqual(roomKey);
+  it("only the person it was sealed for opens it, with its epoch and key id", async () => {
+    const { trust, bea, roomKey, wrapped } = await setup(259);
+    expect(wrapped.keyId).toBe(3); // 259 mod 256
+    const opened = await unwrapRoomKey(wrapped, bea, BEA, trust);
+    expect(opened).toEqual({ roomKey, epoch: 259, keyId: 3 });
     const cy = await generateExchangeKeys();
-    await expect(unwrapRoomKey(wrapped, cy, BEA, auth)).rejects.toThrow();
+    await expect(unwrapRoomKey(wrapped, cy, BEA, trust)).rejects.toThrow();
   });
 
-  it("the private half never leaves the browser", async () => {
+  it("the private halves never leave the browser", async () => {
     const bea = await generateExchangeKeys();
+    const host = await generateHostIdentity();
     expect(bea.privateKey.extractable).toBe(false);
+    expect(host.signingKey.extractable).toBe(false);
     expect(fromB64u(bea.publicKey).byteLength).toBe(65); // an uncompressed P-256 point
   });
 
-  it("a relay without the link secret can't hand anyone a room key of its own", async () => {
-    const { bea, auth } = await setup();
-    const relayAuth = await linkAuthKey(newLinkSecret());
+  it("only the host the link names can hand out a room key", async () => {
+    const { bea, trust } = await setup();
+    // Anyone else, the relay or a guest holding the link, signs with another key.
+    const other = await generateHostIdentity();
     const forged = await wrapRoomKey(
       newRoomKey(),
       3,
       bea.publicKey,
       BEA,
-      relayAuth,
+      other,
     );
-    await expect(unwrapRoomKey(forged, bea, BEA, auth)).rejects.toThrow(
+    await expect(unwrapRoomKey(forged, bea, BEA, trust)).rejects.toThrow(
       "not sealed by the host",
     );
+    // Naming the real host's key without its signature fails too.
+    const { host } = await setup();
+    const borrowed: WrappedRoomKey = { ...forged, host: host.publicKey };
+    await expect(
+      unwrapRoomKey(borrowed, bea, BEA, {
+        ...trust,
+        hostFingerprint: await hostFingerprint(host.publicKey),
+      }),
+    ).rejects.toThrow("not sealed by the host");
+  });
+
+  it("an older seal can't roll the room key back", async () => {
+    const { host, trust, bea } = await setup();
+    const old = await wrapRoomKey(newRoomKey(), 4, bea.publicKey, BEA, host);
+    const fresh = await wrapRoomKey(newRoomKey(), 5, bea.publicKey, BEA, host);
+    const held = { ...trust, latestEpoch: 5 };
+    await expect(unwrapRoomKey(old, bea, BEA, held)).rejects.toThrow(
+      "older room key",
+    );
+    await expect(unwrapRoomKey(fresh, bea, BEA, held)).resolves.toBeTruthy();
+    // A raised epoch with the old signature fails the signature.
+    await expect(
+      unwrapRoomKey({ ...old, epoch: 6, keyId: 6 }, bea, BEA, held),
+    ).rejects.toThrow("not sealed by the host");
+    await expect(
+      unwrapRoomKey({ ...fresh, keyId: 6 }, bea, BEA, held),
+    ).rejects.toThrow("key id");
   });
 
   it("the host takes a person's public key only with their proof", async () => {
@@ -64,7 +103,7 @@ describe("handing the room key to each person (#6557)", () => {
     const bea = await generateExchangeKeys();
     const proof = await proveExchangeKey(bea.publicKey, BEA, auth);
     expect(await verifyExchangeKey(bea.publicKey, proof, BEA, auth)).toBe(true);
-    // A relay swapping in its own key has no proof for it.
+    // A relay without the link swapping in its own key has no proof for it.
     const relay = await generateExchangeKeys();
     expect(await verifyExchangeKey(relay.publicKey, proof, BEA, auth)).toBe(
       false,
@@ -74,7 +113,6 @@ describe("handing the room key to each person (#6557)", () => {
     expect(
       await verifyExchangeKey(relay.publicKey, relayProof, BEA, auth),
     ).toBe(false);
-    // Nor is a proof made for one person good for another.
     expect(
       await verifyExchangeKey(
         bea.publicKey,
@@ -86,57 +124,62 @@ describe("handing the room key to each person (#6557)", () => {
     expect(await verifyExchangeKey(bea.publicKey, "!!", BEA, auth)).toBe(false);
   });
 
-  it("a seal moved to another room, person or key id won't open", async () => {
-    const { bea, auth, wrapped } = await setup();
+  it("a seal moved to another room or person won't open", async () => {
+    const { bea, trust, wrapped } = await setup();
     await expect(
-      unwrapRoomKey(wrapped, bea, { ...BEA, roomId: "room2" }, auth),
+      unwrapRoomKey(wrapped, bea, { ...BEA, roomId: "room2" }, trust),
     ).rejects.toThrow();
     await expect(
-      unwrapRoomKey(wrapped, bea, { ...BEA, participantId: "p_cy" }, auth),
-    ).rejects.toThrow();
-    await expect(
-      unwrapRoomKey({ ...wrapped, keyId: 4 }, bea, BEA, auth),
+      unwrapRoomKey(wrapped, bea, { ...BEA, participantId: "p_cy" }, trust),
     ).rejects.toThrow();
   });
 
   it("any changed field won't open", async () => {
-    const { bea, auth, wrapped } = await setup();
-    for (const field of ["ephemeral", "iv", "sealed", "mac"] as const) {
+    const { bea, trust, wrapped } = await setup();
+    for (const field of [
+      "ephemeral",
+      "iv",
+      "sealed",
+      "signature",
+      "host",
+    ] as const) {
       const changed: WrappedRoomKey = {
         ...wrapped,
         [field]: flipB64u(wrapped[field]),
       };
-      await expect(unwrapRoomKey(changed, bea, BEA, auth)).rejects.toThrow();
+      await expect(unwrapRoomKey(changed, bea, BEA, trust)).rejects.toThrow();
     }
   });
 
   it("a seal is bound to the key it was made for, not just its private half", async () => {
-    const { bea, auth, wrapped } = await setup();
+    const { bea, trust, wrapped } = await setup();
     const other: ExchangeKeys = {
       privateKey: bea.privateKey,
       publicKey: (await generateExchangeKeys()).publicKey,
     };
-    await expect(unwrapRoomKey(wrapped, other, BEA, auth)).rejects.toThrow();
+    await expect(unwrapRoomKey(wrapped, other, BEA, trust)).rejects.toThrow();
   });
 
   it("each seal uses a fresh ephemeral key", async () => {
-    const { auth, bea, roomKey } = await setup();
-    const a = await wrapRoomKey(roomKey, 3, bea.publicKey, BEA, auth);
-    const b = await wrapRoomKey(roomKey, 3, bea.publicKey, BEA, auth);
+    const { host, bea, roomKey } = await setup();
+    const a = await wrapRoomKey(roomKey, 3, bea.publicKey, BEA, host);
+    const b = await wrapRoomKey(roomKey, 3, bea.publicKey, BEA, host);
     expect(a.ephemeral).not.toBe(b.ephemeral);
     expect(a.sealed).not.toBe(b.sealed);
   });
 
   it("refuses bad input", async () => {
-    const { auth, bea } = await setup();
+    const { host, bea } = await setup();
     await expect(
-      wrapRoomKey(new Uint8Array(8), 3, bea.publicKey, BEA, auth),
+      wrapRoomKey(new Uint8Array(8), 3, bea.publicKey, BEA, host),
     ).rejects.toThrow(RangeError);
+    for (const epoch of [-1, 1.5, 2 ** 32]) {
+      await expect(
+        wrapRoomKey(newRoomKey(), epoch, bea.publicKey, BEA, host),
+      ).rejects.toThrow(RangeError);
+    }
     await expect(
-      wrapRoomKey(newRoomKey(), -1, bea.publicKey, BEA, auth),
-    ).rejects.toThrow(RangeError);
-    await expect(
-      wrapRoomKey(newRoomKey(), 3, "not a key!", BEA, auth),
+      wrapRoomKey(newRoomKey(), 3, "not a key!", BEA, host),
     ).rejects.toThrow();
     await expect(linkAuthKey(new Uint8Array(16))).rejects.toThrow(RangeError);
     expect(() => fromB64u("a+b")).toThrow(TypeError);

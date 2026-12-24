@@ -7,6 +7,7 @@ import {
   frameKeyId,
   type LiveMedia,
   liveCodecOf,
+  MAX_SENDERS_PER_KEY,
   newRoomKey,
   REPLAY_WINDOW,
   readablePrefixBytes,
@@ -162,6 +163,43 @@ describe("live frame encryption (#6557)", () => {
     const good = await seal(enc, OPUS);
     expect(await dec.decrypt(flip(new Uint8Array(good), 5))).toBeNull();
     expect(await dec.decrypt(good)).not.toBeNull();
+  });
+
+  it("too many encryptors under one key are refused, never let in by forgetting one", async () => {
+    const roomKey = newRoomKey();
+    const { enc, dec } = await pair(roomKey);
+    const first = await seal(enc, OPUS);
+    expect(await dec.decrypt(first)).not.toBeNull();
+    const key = await senderKey(roomKey, "p_ava", 1, "video");
+    for (let i = 1; i < MAX_SENDERS_PER_KEY; i += 1) {
+      const other = new FrameEncryptor();
+      other.setKey({ id: 1, key });
+      expect(await dec.decrypt(await seal(other, OPUS))).not.toBeNull();
+    }
+    const oneTooMany = new FrameEncryptor();
+    oneTooMany.setKey({ id: 1, key });
+    expect(await dec.decrypt(await seal(oneTooMany, OPUS))).toBeNull();
+    expect(await dec.decrypt(first)).toBeNull(); // still remembered
+  });
+
+  it("a key added again keeps its replay window", async () => {
+    const roomKey = newRoomKey();
+    const { enc, dec } = await pair(roomKey);
+    const sealed = await seal(enc, OPUS);
+    expect(await dec.decrypt(sealed)).not.toBeNull();
+    expect(dec.addKey(1, await senderKey(roomKey, "p_ava", 1, "video"))).toBe(
+      false,
+    );
+    expect(await dec.decrypt(sealed)).toBeNull();
+  });
+
+  it("a frame still decrypting when its key is dropped is dropped too", async () => {
+    const { enc, dec } = await pair();
+    const sealed = await seal(enc, OPUS);
+    const pending = dec.decrypt(sealed);
+    dec.dropKey(1);
+    expect(await pending).toBeNull();
+    expect(dec.hasKey(1)).toBe(false);
   });
 
   it("a rotation reads old and new frames while both keys are held, then only the new", async () => {

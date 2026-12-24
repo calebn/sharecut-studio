@@ -1,20 +1,29 @@
-import { checkKeyId, ROOM_KEY_BYTES } from "./frameCrypto";
+import { KEY_ID_MODULO, ROOM_KEY_BYTES } from "./frameCrypto";
 
 /**
- * Hands the room key to each person without anyone in between reading it or
- * slipping in a key of its own (#6557, docs/record-sfu.md "Keys").
+ * Hands the room key to each person so that nobody in between can read it, and
+ * only the host can hand one out (#6557, docs/record-sfu.md "Keys").
  *
  * Each person's browser makes an ECDH P-256 key pair whose private half never
  * leaves it, and sends the public half. The host seals the room key to it: a
  * fresh ephemeral key pair per seal, ECDH, HKDF bound to the room, the person,
- * the key id and both public keys, then AES-GCM.
+ * the epoch and both public keys, then AES-GCM.
  *
- * Both directions are also authenticated with the link secret, which the
- * invite link carries in its fragment: browsers never send a fragment to a
- * server, so the online relay never learns it. The person proves their public
- * key with it, and the host proves each seal with it, so a relay can neither
- * swap a person's key nor hand them a room key of its own. Anyone holding the
- * link can join the room anyway, so the secret adds no one who couldn't.
+ * The invite link carries two things in its fragment, which browsers never send
+ * to a server, so the online relay never learns them: the fingerprint of the
+ * host's signing key, and a link secret.
+ * - The host signs every seal (ECDSA P-256), and a person opens only a seal
+ *   signed by the key the link names, so neither the relay nor anyone else
+ *   holding the link can hand out a room key of their own.
+ * - Each seal carries a rising epoch, signed and bound in, and a person refuses
+ *   one older than the newest they hold, so an old seal can't roll the room key
+ *   back.
+ * - A person proves their public key with the link secret, which keeps a relay
+ *   that doesn't hold the link from swapping it. Several guests share one link,
+ *   so this can't tell guests apart: someone holding the link who also controls
+ *   the relay could swap the key of a person as they join, and a guest who has
+ *   left could stay in that way. Per-person links or a short code compared out
+ *   of band would close that.
  */
 
 const CURVE = { name: "ECDH", namedCurve: "P-256" } as const;
@@ -29,15 +38,61 @@ export type ExchangeKeys = {
   readonly publicKey: string;
 };
 
-/** A room key sealed for one person. Every field is base64url but `keyId`. */
+/** The host's signing key, made once per room; the link names its fingerprint. */
+export type HostIdentity = {
+  /** Stays in the host's browser: not extractable. */
+  readonly signingKey: CryptoKey;
+  /** The uncompressed public point, base64url. */
+  readonly publicKey: string;
+};
+
+/** A room key sealed for one person. The text fields are base64url. */
 export type WrappedRoomKey = {
+  /** Rises with every new room key; 0 to 2³² − 1. */
+  readonly epoch: number;
+  /** The id frames name this key by: `epoch` modulo 256. */
   readonly keyId: number;
   readonly ephemeral: string;
   readonly iv: string;
   readonly sealed: string;
-  /** The host's proof, made with the link secret. */
-  readonly mac: string;
+  /** The host's public signing key; its fingerprint must match the link's. */
+  readonly host: string;
+  readonly signature: string;
 };
+
+/** What a person checks a seal against: the link's host fingerprint and the newest epoch held. */
+export type SealTrust = {
+  readonly hostFingerprint: string;
+  readonly latestEpoch: number | null;
+};
+
+export type OpenedRoomKey = {
+  readonly roomKey: Uint8Array;
+  readonly epoch: number;
+  readonly keyId: number;
+};
+
+const SIGNING = { name: "ECDSA", namedCurve: "P-256" } as const;
+const SIGNATURE = { name: "ECDSA", hash: "SHA-256" } as const;
+const MAX_EPOCH = 2 ** 32 - 1;
+
+export async function generateHostIdentity(): Promise<HostIdentity> {
+  const pair = await crypto.subtle.generateKey(SIGNING, false, [
+    "sign",
+    "verify",
+  ]);
+  const raw = await crypto.subtle.exportKey("raw", pair.publicKey);
+  return {
+    signingKey: pair.privateKey,
+    publicKey: toB64u(new Uint8Array(raw)),
+  };
+}
+
+/** The SHA-256 of the host's public signing key, base64url, for the link's fragment. */
+export async function hostFingerprint(publicKey: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", fromB64u(publicKey));
+  return toB64u(new Uint8Array(digest));
+}
 
 /** Where a seal belongs; a seal made for another room, person or key id won't open. */
 export type WrapContext = {
@@ -109,18 +164,19 @@ export async function verifyExchangeKey(
   ]);
 }
 
-/** The host seals `roomKey` (key id `keyId`) for the holder of `publicKey`. */
+/** The host seals `roomKey` (epoch `epoch`) for the holder of `publicKey`, and signs it. */
 export async function wrapRoomKey(
   roomKey: Uint8Array,
-  keyId: number,
+  epoch: number,
   publicKey: string,
   ctx: WrapContext,
-  authKey: CryptoKey,
+  host: HostIdentity,
 ): Promise<WrappedRoomKey> {
   if (roomKey.byteLength !== ROOM_KEY_BYTES) {
     throw new RangeError("a room key is 32 bytes");
   }
-  checkKeyId(keyId);
+  checkEpoch(epoch);
+  const keyId = epoch % KEY_ID_MODULO;
   const recipient = await importPublic(publicKey);
   const ephemeral = await crypto.subtle.generateKey(CURVE, false, [
     "deriveBits",
@@ -129,7 +185,7 @@ export async function wrapRoomKey(
     new Uint8Array(await crypto.subtle.exportKey("raw", ephemeral.publicKey)),
   );
   const aes = await sealingKey(ephemeral.privateKey, recipient, {
-    keyId,
+    epoch,
     ctx,
     ephemeral: ephemeralB64,
     recipient: publicKey,
@@ -146,75 +202,115 @@ export async function wrapRoomKey(
     ),
   );
   const ivB64 = toB64u(iv);
-  const mac = await sign(
-    authKey,
-    sealFields(ctx, keyId, ephemeralB64, publicKey, ivB64, sealed),
+  const fields = sealFields(ctx, {
+    epoch,
+    ephemeral: ephemeralB64,
+    recipient: publicKey,
+    iv: ivB64,
+    sealed,
+    host: host.publicKey,
+  });
+  const signature = toB64u(
+    new Uint8Array(
+      await crypto.subtle.sign(SIGNATURE, host.signingKey, encode(fields)),
+    ),
   );
-  return { keyId, ephemeral: ephemeralB64, iv: ivB64, sealed, mac };
+  return {
+    epoch,
+    keyId,
+    ephemeral: ephemeralB64,
+    iv: ivB64,
+    sealed,
+    host: host.publicKey,
+    signature,
+  };
 }
 
 /**
- * Opens a seal made for this browser by the host; throws when the host's proof
- * fails, or the seal was made for anything else or changed.
+ * Opens a seal made for this browser and signed by the host the link names;
+ * throws when the signature, the epoch, the room, the person or any field is
+ * not what it should be.
  */
 export async function unwrapRoomKey(
   wrapped: WrappedRoomKey,
   own: ExchangeKeys,
   ctx: WrapContext,
-  authKey: CryptoKey,
-): Promise<Uint8Array> {
-  checkKeyId(wrapped.keyId);
-  const proven = await verify(
-    authKey,
-    wrapped.mac,
-    sealFields(
-      ctx,
-      wrapped.keyId,
-      wrapped.ephemeral,
-      own.publicKey,
-      wrapped.iv,
-      wrapped.sealed,
-    ),
+  trust: SealTrust,
+): Promise<OpenedRoomKey> {
+  checkEpoch(wrapped.epoch);
+  if (wrapped.keyId !== wrapped.epoch % KEY_ID_MODULO) {
+    throw new RangeError("the key id doesn't match the epoch");
+  }
+  if (trust.latestEpoch !== null && wrapped.epoch < trust.latestEpoch) {
+    throw new RangeError("an older room key than the one held");
+  }
+  if ((await hostFingerprint(wrapped.host)) !== trust.hostFingerprint) {
+    throw new Error("the room key was not sealed by the host");
+  }
+  const hostKey = await crypto.subtle.importKey(
+    "raw",
+    fromB64u(wrapped.host),
+    SIGNING,
+    false,
+    ["verify"],
   );
-  if (!proven) throw new Error("the room key was not sealed by the host");
+  const fields = sealFields(ctx, {
+    epoch: wrapped.epoch,
+    ephemeral: wrapped.ephemeral,
+    recipient: own.publicKey,
+    iv: wrapped.iv,
+    sealed: wrapped.sealed,
+    host: wrapped.host,
+  });
+  const signed = await crypto.subtle.verify(
+    SIGNATURE,
+    hostKey,
+    fromB64u(wrapped.signature),
+    encode(fields),
+  );
+  if (!signed) throw new Error("the room key was not sealed by the host");
   const ephemeral = await importPublic(wrapped.ephemeral);
   const aes = await sealingKey(own.privateKey, ephemeral, {
-    keyId: wrapped.keyId,
+    epoch: wrapped.epoch,
     ctx,
     ephemeral: wrapped.ephemeral,
     recipient: own.publicKey,
     usages: ["decrypt"],
   });
-  const plain = new Uint8Array(
+  const roomKey = new Uint8Array(
     await crypto.subtle.decrypt(
       { name: "AES-GCM", iv: fromB64u(wrapped.iv) },
       aes,
       fromB64u(wrapped.sealed),
     ),
   );
-  if (plain.byteLength !== ROOM_KEY_BYTES) {
+  if (roomKey.byteLength !== ROOM_KEY_BYTES) {
     throw new RangeError("the sealed room key has the wrong size");
   }
-  return plain;
+  return { roomKey, epoch: wrapped.epoch, keyId: wrapped.keyId };
 }
 
 function sealFields(
   ctx: WrapContext,
-  keyId: number,
-  ephemeral: string,
-  recipient: string,
-  iv: string,
-  sealed: string,
+  f: {
+    epoch: number;
+    ephemeral: string;
+    recipient: string;
+    iv: string;
+    sealed: string;
+    host: string;
+  },
 ): unknown[] {
   return [
     "host",
     ctx.roomId,
     ctx.participantId,
-    keyId,
-    ephemeral,
-    recipient,
-    iv,
-    sealed,
+    f.epoch,
+    f.ephemeral,
+    f.recipient,
+    f.iv,
+    f.sealed,
+    f.host,
   ];
 }
 
@@ -222,7 +318,7 @@ async function sealingKey(
   own: CryptoKey,
   other: CryptoKey,
   p: {
-    keyId: number;
+    epoch: number;
     ctx: WrapContext;
     ephemeral: string;
     recipient: string;
@@ -247,7 +343,7 @@ async function sealingKey(
         JSON.stringify([
           p.ctx.roomId,
           p.ctx.participantId,
-          p.keyId,
+          p.epoch,
           p.ephemeral,
           p.recipient,
         ]),
@@ -261,12 +357,18 @@ async function sealingKey(
 }
 
 async function sign(key: CryptoKey, fields: unknown[]): Promise<string> {
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(JSON.stringify(fields)),
-  );
+  const mac = await crypto.subtle.sign("HMAC", key, encode(fields));
   return toB64u(new Uint8Array(mac));
+}
+
+function encode(fields: unknown[]): Uint8Array<ArrayBuffer> {
+  return new TextEncoder().encode(JSON.stringify(fields));
+}
+
+function checkEpoch(epoch: number): void {
+  if (!Number.isInteger(epoch) || epoch < 0 || epoch > MAX_EPOCH) {
+    throw new RangeError("an epoch is a whole number from 0 to 2^32 - 1");
+  }
 }
 
 async function verify(
@@ -280,12 +382,7 @@ async function verify(
   } catch {
     return false;
   }
-  return crypto.subtle.verify(
-    "HMAC",
-    key,
-    given,
-    new TextEncoder().encode(JSON.stringify(fields)),
-  );
+  return crypto.subtle.verify("HMAC", key, given, encode(fields));
 }
 
 async function importPublic(b64u: string): Promise<CryptoKey> {
