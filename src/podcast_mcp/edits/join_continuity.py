@@ -76,7 +76,6 @@ from podcast_mcp.util.dsp import (
 from podcast_mcp.util.process import DEVNULL, run
 from podcast_mcp.util.tracks import dialogue_track_ids
 from podcast_mcp.util.wav import open_wav
-from podcast_mcp.util.workspace_paths import raise_if_freed, resolve_under_workspace
 
 Verdict = Literal["pass", "review", "fail"]
 
@@ -563,17 +562,6 @@ def _worst_placement(
     return worst
 
 
-def _raise_if_a_recording_is_freed(project: EpisodeProject, track_id: str) -> None:
-    """A join scored without its audio reads as a bad join, so refuse a freed recording."""
-    track = project.track_by_id(track_id)
-    stored = [track.media.path] if track is not None and track.media is not None else []
-    for clip in clips_for_track(project, track_id):
-        if clip.source_id and (source := project.source_by_id(clip.source_id)) is not None:
-            stored.append(source.path)
-    for path in stored:
-        raise_if_freed(project, resolve_under_workspace(project, path), f"track {track_id}")
-
-
 def _resolve_source_samples(
     project: EpisodeProject,
     track_id: str,
@@ -907,7 +895,6 @@ def _assess_existing_join(
 ) -> JoinContinuityReport:
     cfg = config or JoinContinuityConfig.from_defaults(defaults)
     if samples is None:
-        _raise_if_a_recording_is_freed(project, track_id)
         # First: an unmeasured profile decodes the recording, which join_samples then reuses.
         cfg = cfg.at_levels(track_level_profile(project, track_id))
         samples = join_samples(project, track_id, cfg.sample_rate, _resolve_source_samples)
@@ -978,7 +965,6 @@ def assess_project_joins(
         joins = abutting_splice_joins(clips_for_track(project, tid))
         if not joins:
             continue
-        _raise_if_a_recording_is_freed(project, tid)
         samples = _resolve_source_samples(project, tid, cfg.sample_rate)
         track_cfg = cfg.at_levels(track_level_profile(project, tid))
         natural_p95 = (

@@ -104,6 +104,19 @@ def raise_if_freed(project: EpisodeProject, path: Path, owner: str) -> None:
             raise missing_source_error(source, owner, path)
 
 
+def raise_if_track_freed(project: EpisodeProject, track_id: str) -> None:
+    """Refuse when any recording the track plays is freed, for a reader that scores silence."""
+    track = project.track_by_id(track_id)
+    stored = [track.media.path] if track is not None and track.media is not None else []
+    for clip in project.clips:
+        if clip.track_id != track_id or not clip.source_id:
+            continue
+        if (source := project.source_by_id(clip.source_id)) is not None:
+            stored.append(source.path)
+    for path in stored:
+        raise_if_freed(project, resolve_under_workspace(project, path), f"track {track_id}")
+
+
 def source_audio_path(
     project: EpisodeProject, track: Track, source_id: str | None, *, owner: str
 ) -> Path:
