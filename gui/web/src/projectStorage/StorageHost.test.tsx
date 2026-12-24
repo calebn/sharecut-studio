@@ -645,3 +645,37 @@ it("says it is switching once the bucket has passed its check", async () => {
   ).toBeVisible();
   expect(within(form).queryByText("Checking the bucket…")).toBeNull();
 });
+
+const IMPORTED =
+  "Imported audio isn't copied to the bucket yet. 2 files stay only on this computer.";
+
+describe("imported audio", () => {
+  const two = { count: 2, bytes: 200 };
+  const none = { count: 0, bytes: 0 };
+
+  it("is named instead of saying there are no recordings", async () => {
+    panel = storagePanel({
+      files: { here: none, copied: none, imported: two },
+    });
+    const dialog = await openSheet();
+    expect(within(dialog).getByText("Nothing to copy yet.")).toBeVisible();
+    expect(within(dialog).getByText(IMPORTED)).toBeVisible();
+    expect(within(dialog).queryByText("No recordings yet.")).toBeNull();
+    expect(
+      within(dialog).queryByRole("button", { name: "Copy now" }),
+    ).toBeNull();
+  });
+
+  it("is left out of the all-copied line", async () => {
+    panel = storagePanel({ files: { here: none, imported: two } });
+    const dialog = await openSheet();
+    expect(within(dialog).getByText("4 originals copied")).toBeVisible();
+    expect(within(dialog).getByText(IMPORTED)).toBeVisible();
+  });
+
+  it("is named before a bucket is chosen", async () => {
+    panel = localPanel({ files: { here: none, imported: two } });
+    const dialog = await openSheet();
+    expect(within(dialog).getByText(IMPORTED)).toBeVisible();
+  });
+});

@@ -43,6 +43,7 @@ export function storagePanel({
         cloud_only: tally(),
         missing: tally(),
         outside: tally(),
+        imported: tally(),
         video: tally(),
         freeable_bytes: 2 * GB,
         last_checked_at: null,

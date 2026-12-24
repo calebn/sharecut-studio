@@ -21,7 +21,7 @@ from podcast_mcp.cli.main import app
 from podcast_mcp.mcp.tools import storage as storage_tools
 from podcast_mcp.models import EpisodeProject, load_project, save_project
 from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, StorageTarget
-from podcast_mcp.models.timeline import SourceRecording
+from podcast_mcp.models.timeline import Clip, MediaAsset, SourceRecording, Track
 from podcast_mcp.models.video import MediaStorage, VideoStreamInfo
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app.move_project import move_episode_folder
@@ -481,3 +481,68 @@ def test_cli_and_mcp_report_the_same_summary(synced: Path) -> None:
     assert json.loads(as_json.output) == _status(synced)
     size = len(ALPHA) + len(BRAVO)
     assert f"Originals: 2 copied. {size} bytes can be freed." in text.output
+
+
+def _import_audio(project: Path, track_id: str, data: bytes) -> Path:
+    """A track with media and no source, as Import audio and ``episode add-track`` leave it."""
+    name = f"{track_id}.wav"
+    (_raw(project) / name).write_bytes(data)
+    made = load_project(project)
+    made.tracks.append(Track(id=track_id, label=track_id, media=MediaAsset(path=f"raw/{name}")))
+    save_project(made, project)
+    return _raw(project) / name
+
+
+def _status_line(project: Path) -> str:
+    return CliRunner().invoke(app, ["storage", "status", str(project)]).output
+
+
+def test_status_counts_imported_audio_no_source_covers(synced: Path) -> None:
+    _import_audio(synced, "guest", b"guest" * 10)
+
+    files = _status(synced)["files"]
+
+    assert files["imported"] == {"count": 1, "bytes": 50}
+    assert files["copied"]["count"] == 2
+    assert "2 copied, 1 imported, not copied." in _status_line(synced)
+    assert (
+        "Imported audio isn't copied to the bucket yet. 1 file stays only on this computer."
+        in _status_line(synced)
+    )
+
+
+def test_status_counts_a_missing_import_as_missing(synced: Path) -> None:
+    _import_audio(synced, "guest", b"guest").unlink()
+
+    files = _status(synced)["files"]
+
+    assert (files["imported"]["count"], files["missing"]["count"]) == (0, 1)
+
+
+def test_status_counts_no_import_for_audio_a_source_covers(synced: Path) -> None:
+    made = load_project(synced)
+    first, second = made.sources[0], made.sources[1]
+    second.video = VideoStreamInfo(codec="h264", width=2, height=2, fps_num=30, duration_sec=1.0)
+    made.tracks.extend(
+        [
+            # The same file as a source, and a video file.
+            Track(id="same", label="same", media=MediaAsset(path=first.path)),
+            Track(id="video", label="video", media=MediaAsset(path=second.path)),
+            # Consolidated ingest: every clip reads a source, not the track's mixdown.
+            Track(id="mixed", label="mixed", media=MediaAsset(path="artifacts/mixed.wav")),
+        ]
+    )
+    made.clips.append(
+        Clip(
+            id="c1",
+            track_id="mixed",
+            source_id=first.id,
+            source_start=0,
+            source_end=1,
+            timeline_start=0,
+        )
+    )
+    save_project(made, synced)
+
+    assert _status(synced)["files"]["imported"]["count"] == 0
+    assert "Imported audio" not in _status_line(synced)
