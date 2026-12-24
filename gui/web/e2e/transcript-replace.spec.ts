@@ -438,22 +438,25 @@ test("floating ActionBar with Show selection stays clear of FindBar Replace row 
       bar.getByRole("button", { name: "Show selection" }),
     ).toBeVisible();
 
-    const overlap = await page.evaluate(() => {
-      const findEl = document.querySelector(".sys-edit-find");
-      const toolbar = [...document.querySelectorAll('[role="group"]')].find(
-        (el) => el.getAttribute("aria-label") === "Selection actions",
-      );
-      if (!toolbar || !findEl) return null;
-      const a = toolbar.getBoundingClientRect();
-      const b = findEl.getBoundingClientRect();
-      return (
-        a.left < b.right &&
-        a.right > b.left &&
-        a.top < b.bottom &&
-        a.bottom > b.top
-      );
-    });
-    expect(overlap).toBe(false);
+    // "Show selection" widens the bar for a moment before the placer caps its
+    // width and moves it clear: judge where it comes to rest.
+    const overlap = () =>
+      page.evaluate(() => {
+        const findEl = document.querySelector(".sys-edit-find");
+        const toolbar = [...document.querySelectorAll('[role="group"]')].find(
+          (el) => el.getAttribute("aria-label") === "Selection actions",
+        );
+        if (!toolbar || !findEl) return null;
+        const a = toolbar.getBoundingClientRect();
+        const b = findEl.getBoundingClientRect();
+        return (
+          a.left < b.right &&
+          a.right > b.left &&
+          a.top < b.bottom &&
+          a.bottom > b.top
+        );
+      });
+    await expect.poll(overlap).toBe(false);
     await expectPageAxeClean(page, ".edit-workspace");
   });
 });
