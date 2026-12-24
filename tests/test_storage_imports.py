@@ -1,0 +1,457 @@
+"""Imported audio is an original like a recording: copied, freed, fetched back, never overwritten."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from tests.test_storage_release import _release, _sync
+from tests.test_storage_restore import KEY_ID, SECRET, MemStore
+from typer.testing import CliRunner
+
+from podcast_mcp.cli.main import app
+from podcast_mcp.ingest.consolidate import AlignmentResult, ConsolidateResult, SpeakerAlignment
+from podcast_mcp.mcp import server as mcp_server
+from podcast_mcp.mcp.tools import pipeline as mcp_pipeline
+from podcast_mcp.mcp.tools import storage as storage_tools
+from podcast_mcp.models import load_project, save_project
+from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, StorageTarget
+from podcast_mcp.models.timeline import SourceRecording
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import EpisodeService, HistoryService
+from podcast_mcp.services.document_sync.handlers.media_import import commit_media_import_batch
+from podcast_mcp.services.media import (
+    storage_release,
+    storage_restore,
+    storage_sync,
+    write_upload_chunk,
+)
+from podcast_mcp.services.media.ingest import IngestService
+from podcast_mcp.services.media.storage_profiles import ByoCredentials, ByoProfile, ByoProfileStore
+from podcast_mcp.services.media.storage_restore import restore_local
+from podcast_mcp.services.media.storage_sync import sync_project
+
+runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def _dispatcher_grant() -> Iterator[None]:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        yield
+
+
+@pytest.fixture
+def store() -> MemStore:
+    return MemStore()
+
+
+@pytest.fixture
+def profiles(tmp_path: Path, store: MemStore, monkeypatch: pytest.MonkeyPatch) -> ByoProfileStore:
+    made = ByoProfileStore(tmp_path / "profiles")
+    made.add(
+        ByoProfile("studio", "https://s3.example.test", "auto", "media"),
+        ByoCredentials(KEY_ID, SECRET),
+    )
+    for module in (storage_sync, storage_restore, storage_release):
+        monkeypatch.setattr(module, "ByoProfileStore", lambda: made)
+        monkeypatch.setattr(module, "ObjectStoreClient", lambda _config: store)
+    return made
+
+
+def _hybrid(path: Path) -> None:
+    made = load_project(path)
+    made.storage = ProjectStorage(
+        mode=ProjectStorageMode.HYBRID, target=StorageTarget.BYO, byo_profile="studio"
+    )
+    save_project(made, path)
+
+
+@pytest.fixture
+def episode(tmp_path: Path, profiles: ByoProfileStore) -> Path:
+    path = Path(mcp_server.episode_create(str(tmp_path / "ws")))
+    _hybrid(path)
+    return path
+
+
+def _wav(tmp_path: Path, sample_wav: Path, name: str, tail: bytes = b"") -> Path:
+    """A playable file called ``name``; ``tail`` makes its bytes differ from the sample's."""
+    folder = tmp_path / f"in{len(list(tmp_path.glob('in*')))}"
+    folder.mkdir()
+    out = folder / name
+    out.write_bytes(sample_wav.read_bytes() + tail)
+    return out
+
+
+def _add(path: Path, track: str, audio: Path) -> str:
+    EpisodeService(ProjectWorkspace.open(path)).add_track(track, str(audio))
+    return _media(path, track)
+
+
+def _media(path: Path, track: str) -> str:
+    made = load_project(path)
+    found = made.track_by_id(track)
+    assert found is not None and found.media is not None
+    return found.media.path
+
+
+def _sources(path: Path) -> list[SourceRecording]:
+    return load_project(path).sources
+
+
+def _file(path: Path, rel: str) -> Path:
+    return load_project(path).workspace_path() / rel
+
+
+def _reserved(ws: ProjectWorkspace) -> set[str]:
+    from podcast_mcp.services.media.media_store import reserved_raw_paths
+
+    return reserved_raw_paths(ws.project)
+
+
+def _batch(path: Path, audio: Path, track: str) -> str:
+    ws = ProjectWorkspace.open(path)
+    staged = write_upload_chunk(
+        ws.project.workspace_path(),
+        filename=audio.name,
+        data=audio.read_bytes(),
+        upload_id=None,
+        chunk_index=0,
+        total_chunks=1,
+        stage_only=True,
+        batch_id="batch-imports-1",
+        reserved=_reserved(ws),
+    )
+    commit_media_import_batch(
+        ws,
+        batch_id="batch-imports-1",
+        items=[{"stage_id": staged["stage_id"], "track_id": track}],
+    )
+    return _media(path, track)
+
+
+def _set_media(path: Path, audio: Path, track: str) -> str:
+    EpisodeService(ProjectWorkspace.open(path)).set_track_media(track, str(audio))
+    return _media(path, track)
+
+
+def _copy_and_free(path: Path, profiles: ByoProfileStore, store: MemStore) -> None:
+    assert _sync(path, profiles, store).wire()["failed"] == 0
+    assert _release(path, profiles, store).wire()["released"] >= 1
+
+
+def _restore(path: Path) -> None:
+    assert restore_local(str(path)).wire()["failed"] == 0
+
+
+@pytest.mark.parametrize("how", ["add", "set", "batch"])
+def test_an_import_registers_one_source_and_leaves_clips_alone(
+    how: str, episode: Path, tmp_path: Path, sample_wav: Path
+) -> None:
+    audio = _wav(tmp_path, sample_wav, "host.wav")
+    if how == "add":
+        rel = _add(episode, "host", audio)
+    elif how == "set":
+        EpisodeService(ProjectWorkspace.open(episode)).add_empty_track("host")
+        rel = _set_media(episode, audio, "host")
+    else:
+        rel = _batch(episode, audio, "host")
+
+    [row] = _sources(episode)
+    assert (row.path, row.id.startswith("src_"), row.storage) == (rel, True, None)
+    assert row.duration_sec and row.sample_rate and row.channels
+    assert [clip.source_id for clip in load_project(episode).clips] == [None]
+
+
+def test_importing_the_same_file_in_the_project_adds_no_second_row(
+    episode: Path, tmp_path: Path, sample_wav: Path
+) -> None:
+    rel = _add(episode, "host", _wav(tmp_path, sample_wav, "host.wav"))
+
+    _set_media(episode, _file(episode, rel), "host")
+
+    assert [s.path for s in _sources(episode)] == [rel]
+
+
+@pytest.mark.parametrize("folder", ["artifacts", "export"])
+def test_audio_imported_from_a_regenerated_folder_is_copied_into_raw(
+    folder: str, episode: Path, sample_wav: Path
+) -> None:
+    derived = _file(episode, f"{folder}/mix.wav")
+    derived.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(sample_wav, derived)
+
+    rel = _add(episode, "host", derived)
+
+    assert rel == "raw/mix.wav"
+    assert [s.path for s in _sources(episode)] == ["raw/mix.wav"]
+
+
+def _play(path: Path) -> None:
+    result = runner.invoke(
+        app,
+        ["play", "--source", "track:host", "--start", "0", "--end", "1", "--dry-run"]
+        + ["--project", str(path)],
+    )
+    assert result.exit_code == 0, result.output
+
+
+def _bounce(path: Path) -> None:
+    assert not mcp_pipeline.bounce_audio_tool(str(path), formats=["wav"]).startswith("Error")
+
+
+@pytest.mark.parametrize("render", [_play, _bounce], ids=["play", "bounce"])
+def test_a_freed_import_is_fetched_back_byte_for_byte_before_a_render(
+    render: Callable[[Path], None],
+    episode: Path,
+    tmp_path: Path,
+    sample_wav: Path,
+    profiles: ByoProfileStore,
+    store: MemStore,
+) -> None:
+    rel = _add(episode, "host", _wav(tmp_path, sample_wav, "host.wav"))
+    data = _file(episode, rel).read_bytes()
+    _copy_and_free(episode, profiles, store)
+    assert not _file(episode, rel).exists()
+
+    render(episode)
+
+    assert _file(episode, rel).read_bytes() == data
+    assert store.downloads
+
+
+@pytest.mark.parametrize("how", ["add", "batch", "upload"])
+def test_a_freed_originals_name_is_never_reused(
+    how: str,
+    episode: Path,
+    tmp_path: Path,
+    sample_wav: Path,
+    profiles: ByoProfileStore,
+    store: MemStore,
+) -> None:
+    first = _add(episode, "host", _wav(tmp_path, sample_wav, "host.wav"))
+    first_bytes = _file(episode, first).read_bytes()
+    _copy_and_free(episode, profiles, store)
+    other = _wav(tmp_path, sample_wav, "Host.wav", tail=b"\0\0\0\0")
+
+    if how == "add":
+        second = _add(episode, "guest", other)
+    elif how == "batch":
+        second = _batch(episode, other, "guest")
+    else:
+        ws = ProjectWorkspace.open(episode)
+        out = write_upload_chunk(
+            ws.project.workspace_path(),
+            filename="Host.wav",
+            data=other.read_bytes(),
+            upload_id=None,
+            chunk_index=0,
+            total_chunks=1,
+            reserved=_reserved(ws),
+        )
+        second = out["rel_path"]
+
+    assert second.casefold() != first.casefold()
+    assert not _file(episode, first).exists()
+    _restore(episode)
+    assert _file(episode, first).read_bytes() == first_bytes
+
+
+def test_reimporting_a_freed_original_keeps_both_restorable(
+    episode: Path,
+    tmp_path: Path,
+    sample_wav: Path,
+    profiles: ByoProfileStore,
+    store: MemStore,
+) -> None:
+    audio = _wav(tmp_path, sample_wav, "host.wav")
+    first = _add(episode, "host", audio)
+    _copy_and_free(episode, profiles, store)
+
+    second = _add(episode, "again", audio)
+    _copy_and_free(episode, profiles, store)
+    _restore(episode)
+
+    assert first != second
+    assert _file(episode, first).read_bytes() == _file(episode, second).read_bytes()
+    assert _file(episode, first).read_bytes() == audio.read_bytes()
+
+
+def _remote_released(path: Path, rel: str) -> list[bool]:
+    return [
+        s.storage.remote.released
+        for s in _sources(path)
+        if s.path == rel and s.storage is not None and s.storage.remote is not None
+    ]
+
+
+def test_undo_and_redo_around_an_import_keep_its_bucket_record(
+    episode: Path,
+    tmp_path: Path,
+    sample_wav: Path,
+    profiles: ByoProfileStore,
+    store: MemStore,
+) -> None:
+    rel = _add(episode, "host", _wav(tmp_path, sample_wav, "host.wav"))
+    data = _file(episode, rel).read_bytes()
+    _copy_and_free(episode, profiles, store)
+
+    HistoryService(ProjectWorkspace.open(episode)).undo()
+    assert load_project(episode).track_by_id("host") is None
+    assert _remote_released(episode, rel) == [True]
+
+    HistoryService(ProjectWorkspace.open(episode)).redo()
+    assert _media(episode, "host") == rel
+    assert _remote_released(episode, rel) == [True]
+
+    _play(episode)
+    assert _file(episode, rel).read_bytes() == data
+
+
+def test_after_undoing_a_freed_import_a_new_import_takes_another_name(
+    episode: Path,
+    tmp_path: Path,
+    sample_wav: Path,
+    profiles: ByoProfileStore,
+    store: MemStore,
+) -> None:
+    rel = _add(episode, "host", _wav(tmp_path, sample_wav, "host.wav"))
+    data = _file(episode, rel).read_bytes()
+    _copy_and_free(episode, profiles, store)
+    HistoryService(ProjectWorkspace.open(episode)).undo()
+
+    second = _add(episode, "guest", _wav(tmp_path, sample_wav, "host.wav", tail=b"\0\0"))
+
+    assert second != rel
+    _restore(episode)
+    assert _file(episode, rel).read_bytes() == data
+
+
+def _consolidated(path: Path, sample_wav: Path, speaker: str) -> ConsolidateResult:
+    out = _file(path, f"raw/{speaker}.wav")
+    shutil.copyfile(sample_wav, out)
+    aligned = AlignmentResult(reference=out, source=out, offset_sec=0.0, correlation_peak=1.0)
+    return ConsolidateResult(
+        speaker_tracks={speaker: out},
+        alignments=[SpeakerAlignment(name=speaker, reference=out, sources=[aligned])],
+        cross_speaker_offsets={},
+    )
+
+
+def test_ingest_consolidate_keeps_the_record_of_a_freed_import(
+    episode: Path,
+    tmp_path: Path,
+    sample_wav: Path,
+    profiles: ByoProfileStore,
+    store: MemStore,
+) -> None:
+    rel = _add(episode, "host", _wav(tmp_path, sample_wav, "host.wav", tail=b"\0\0"))
+    data = _file(episode, rel).read_bytes()
+    _copy_and_free(episode, profiles, store)
+
+    IngestService(ProjectWorkspace.open(episode)).apply_consolidated_tracks(
+        _consolidated(episode, sample_wav, "alice")
+    )
+
+    assert _remote_released(episode, rel) == [True]
+    ids = [s.id for s in _sources(episode)]
+    assert len(ids) == len(set(ids)) == 2
+    _restore(episode)
+    assert _file(episode, rel).read_bytes() == data
+
+
+def test_consolidate_writes_beside_a_copied_original_not_over_it(
+    tmp_path: Path, sample_wav: Path
+) -> None:
+    from podcast_mcp.ingest.consolidate import unreserved_output
+
+    out = tmp_path / "raw"
+    out.mkdir()
+
+    assert unreserved_output(out, "alice.wav", ["raw/Alice.wav"]).name == "alice_2.wav"
+    assert unreserved_output(out, "alice.wav", ["raw/bob.wav"]).name == "alice.wav"
+
+
+def _unregister(path: Path) -> None:
+    made = load_project(path)
+    made.sources = []
+    save_project(made, path)
+
+
+def _history(path: Path) -> list[str]:
+    return [e.id for e in load_project(path).history.entries]
+
+
+def _files(path: Path) -> Any:
+    return json.loads(storage_tools.storage_status_tool(str(path)))["files"]
+
+
+def test_sync_registers_audio_imported_before_imports_had_sources(
+    episode: Path,
+    tmp_path: Path,
+    sample_wav: Path,
+    profiles: ByoProfileStore,
+    store: MemStore,
+) -> None:
+    rel = _add(episode, "host", _wav(tmp_path, sample_wav, "host.wav"))
+    data = _file(episode, rel).read_bytes()
+    _unregister(episode)
+    history = _history(episode)
+    assert (_files(episode)["here"]["count"], "imported" in _files(episode)) == (1, False)
+
+    assert sync_project(str(episode), verify_only=True).wire()["items"] == []
+    assert _sources(episode) == []
+
+    assert sync_project(str(episode)).wire()["uploaded"] == 1
+    assert [s.path for s in _sources(episode)] == [rel]
+    assert _history(episode) == history
+    saved = load_project(episode).model_dump_json()
+    assert sync_project(str(episode)).wire()["already_stored"] == 1
+    assert load_project(episode).model_dump_json() == saved
+
+    assert _release(episode, profiles, store).wire()["released"] == 1
+    _play(episode)
+    assert _file(episode, rel).read_bytes() == data
+
+
+def test_history_still_moves_both_ways_after_a_backfill(
+    episode: Path,
+    tmp_path: Path,
+    sample_wav: Path,
+    profiles: ByoProfileStore,
+    store: MemStore,
+) -> None:
+    rel = _add(episode, "host", _wav(tmp_path, sample_wav, "host.wav"))
+    _unregister(episode)
+    _copy_and_free(episode, profiles, store)
+
+    HistoryService(ProjectWorkspace.open(episode)).undo()
+    assert load_project(episode).track_by_id("host") is None
+    HistoryService(ProjectWorkspace.open(episode)).redo()
+
+    assert _media(episode, "host") == rel
+    assert _remote_released(episode, rel) == [True]
+
+
+def test_backfill_leaves_missing_and_outside_audio_unregistered_and_reported(
+    episode: Path, tmp_path: Path, sample_wav: Path, profiles: ByoProfileStore
+) -> None:
+    gone = _add(episode, "gone", _wav(tmp_path, sample_wav, "gone.wav"))
+    _add(episode, "away", _wav(tmp_path, sample_wav, "away.wav"))
+    _unregister(episode)
+    _file(episode, gone).unlink()
+    made = load_project(episode)
+    away = made.track_by_id("away")
+    assert away is not None and away.media is not None
+    away.media.path = str(_wav(tmp_path, sample_wav, "outside.wav"))
+    save_project(made, episode)
+
+    assert sync_project(str(episode)).wire()["items"] == []
+
+    assert _sources(episode) == []
+    files = _files(episode)
+    assert (files["missing"]["count"], files["outside"]["count"]) == (1, 1)
