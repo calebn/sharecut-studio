@@ -3,13 +3,7 @@ import type { SendEntry } from "./keeper/videoSendQueue";
 import type { VideoPausedReason } from "./keeper/videoUploadPacer";
 
 export type VideoSendPhase =
-  | "none"
-  | "checking"
-  | "waiting"
-  | "sending"
-  | "held"
-  | "stopped"
-  | "sent";
+  "none" | "checking" | "waiting" | "sending" | "held" | "stopped" | "sent";
 
 export type VideoSendSummary = {
   readonly phase: VideoSendPhase;
