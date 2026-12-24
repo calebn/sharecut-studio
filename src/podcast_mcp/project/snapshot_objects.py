@@ -67,6 +67,14 @@ def decode_snapshot(raw: bytes) -> bytes:
         raise ValueError(f"history snapshot file {exc}") from exc
 
 
+def decode_whole_snapshot(raw: bytes) -> bytes:
+    """``decode_snapshot`` that also raises ``ValueError`` for a cut plain file."""
+    data = decode_snapshot(raw)
+    if is_plain_snapshot(raw):
+        _JSON.validate_json(data)
+    return data
+
+
 def read_snapshot_document(path: Path) -> Any:
     """The JSON the snapshot file at ``path`` holds, as stored. ``OSError`` / ``ValueError``."""
     return json.loads(decode_snapshot(read_bytes_shared(path)))

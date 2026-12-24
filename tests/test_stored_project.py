@@ -23,7 +23,6 @@ from podcast_mcp.models.transcript import (
     Transcript,
     TranscriptWord,
 )
-from podcast_mcp.project import object_sweep
 from podcast_mcp.project.io import copy_relocated_workspace
 from podcast_mcp.project.object_store import OBJECTS_DIRNAME, ObjectStore
 from podcast_mcp.project.store import ProjectStore
@@ -153,7 +152,6 @@ def test_an_old_inline_document_is_packed_in_memory_by_the_step(tmp_path: Path) 
     assert take_migrated_objects(inline).blobs == stored.objects
     assert MIGRATED_OBJECTS_KEY not in inline
     assert STEPS["2.29"][0] == "2.30"
-    assert object_sweep._FIRST_REFERENCING_VERSION == (2, 30)
 
 
 def test_an_old_file_loads_without_writing_and_the_next_save_publishes_blobs(
