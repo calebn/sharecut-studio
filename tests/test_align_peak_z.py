@@ -14,9 +14,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from bleed_helpers import delay, write_wav
 from podcast_mcp.edits.align_acoustic import acoustic_clip_offset
 from podcast_mcp.engines.align import AlignmentResult, estimate_offset_from_arrays
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from script_loader import load_script
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "lab_bleed"
 # Clips whose two tracks share audible bleed. caleb_direct is left out: its bleed is too
@@ -106,3 +108,40 @@ def test_peak_z_separates_a_delayed_copy_from_independent_noise() -> None:
     assert bleed.peak_z is not None and bleed.peak_z > 10.0
     assert bleed.offset_sec == pytest.approx(0.1, abs=1 / rate)
     assert unrelated.peak_z is not None and unrelated.peak_z < 10.0
+
+
+@pytest.fixture(scope="module")
+def gated_takes() -> tuple[np.ndarray, np.ndarray]:
+    """Two 240 s gated-mic takes of different speakers, built from the speech fixtures."""
+    bench = load_script("benchmark_cross_speaker_offsets")
+    rng = np.random.default_rng(1)
+    host, guest = (
+        bench.track(rng, bench._speech(takes), 240.0, fresh=False, gated=True)
+        for takes in (bench.REFERENCE_TAKES, bench.OTHER_TAKES)
+    )
+    return host, guest
+
+
+def test_unrelated_long_takes_confirm_no_offset(
+    gated_takes: tuple[np.ndarray, np.ndarray], tmp_path: Path
+) -> None:
+    ref, src = tmp_path / "host.wav", tmp_path / "guest.wav"
+    for path, samples in zip((ref, src), gated_takes, strict=True):
+        write_wav(path, samples)
+
+    assert acoustic_clip_offset(ref, src) is None
+
+
+def test_bleed_30_db_down_still_confirms(
+    gated_takes: tuple[np.ndarray, np.ndarray], tmp_path: Path
+) -> None:
+    host, guest = gated_takes
+    ref, src = tmp_path / "host.wav", tmp_path / "guest.wav"
+    write_wav(ref, host)
+    write_wav(src, guest + delay(host, 0.2) * 10 ** (-30 / 20))
+
+    found = acoustic_clip_offset(ref, src)
+
+    assert found is not None
+    # The guest mic hears the host 0.2 s late, so its clip moves 0.2 s earlier.
+    assert found.offset_sec == pytest.approx(-0.2, abs=0.02)
