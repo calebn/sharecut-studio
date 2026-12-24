@@ -6,7 +6,7 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.transcript_sync import rebuild_combined
-from podcast_mcp.export.transcript import ReadableTranscriptTimingError
+from podcast_mcp.export.transcript import ReadableTranscriptTimingError, render_readable_format
 from podcast_mcp.models import (
     Clip,
     CombinedTranscript,
@@ -665,3 +665,42 @@ def test_timing_unavailable_marks_only_readable_listing_stale(minimal_project: P
         ("readable.txt", False),
     ]
     assert Path(readable.path).exists() and Path(detailed.path).exists()
+
+
+@pytest.mark.parametrize("gap", [0.0, 0.8])
+@pytest.mark.parametrize("cut", [None, (1.1, 1.15)], ids=["split", "nicked by a cut"])
+def test_a_word_divided_between_two_clips_is_written_once(
+    minimal_project: Path, cut: tuple[float, float] | None, gap: float
+) -> None:
+    ws = _workspace(minimal_project)
+    project = load_project(ws.path)
+    project.transcripts = [
+        Transcript(
+            track_id="host", words=[_word("Before", 0), _word("divided", 1), _word("it.", 2)]
+        )
+    ]
+    left, right = cut or (1.1, 1.1)
+    project.clips = [
+        Clip(id="left", track_id="host", source_start=0, source_end=left, timeline_start=0),
+        Clip(
+            id="right", track_id="host", source_start=right, source_end=3, timeline_start=left + gap
+        ),
+    ]
+
+    assert render_readable_format(project) == "Readable sample\n\nhost  0:00\nBefore divided it.\n"
+
+
+def test_a_word_cut_short_in_two_places_is_written_in_both(
+    minimal_project: Path,
+) -> None:
+    ws = _workspace(minimal_project)
+    project = load_project(ws.path)
+    project.transcripts = [
+        Transcript(track_id="host", words=[_word("One", 0), _word("two", 1), _word("three", 2)])
+    ]
+    project.clips = [
+        Clip(id="end", track_id="host", source_start=1.2, source_end=3, timeline_start=0),
+        Clip(id="opening", track_id="host", source_start=0, source_end=1.1, timeline_start=5),
+    ]
+
+    assert "two three One two" in render_readable_format(project)
