@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+import logging
 import shutil
 import threading
 from collections.abc import Callable, Iterator
@@ -19,6 +20,7 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.speaker_split import SplitMediaIdentity
 from podcast_mcp.edits.range_target import RangeInterval, build_range_target
 from podcast_mcp.engines.models import registry
 from podcast_mcp.export.daw_format import DawFormat
@@ -27,10 +29,11 @@ from podcast_mcp.ingest.manifest import IngestManifest, SpeakerGroup
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import pipeline as mcp_pipeline
 from podcast_mcp.mcp.tools import play as mcp_play
+from podcast_mcp.mcp.tools import speaker as mcp_speaker
 from podcast_mcp.mcp.tools.clips import export_social_clips_tool
 from podcast_mcp.mcp.tools.segments import segment_save_tool
 from podcast_mcp.models import Transcript, TranscriptWord, load_project, save_project
-from podcast_mcp.models.actor import without_actor
+from podcast_mcp.models.actor import AgentSlug, HostAgent, HostPerson, acting_as, without_actor
 from podcast_mcp.models.episode import SourceRecording
 from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, StorageTarget
 from podcast_mcp.project.store import WriteGrantKind, write_grant
@@ -40,6 +43,7 @@ from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.document import ClipService, HistoryService, TranscriptService
 from podcast_mcp.services.document import transcript as transcript_service
+from podcast_mcp.services.document_sync import submit_host_command_result
 from podcast_mcp.services.document.boundary import (
     TrimBoundaryEdit,
     TrimBoundaryTarget,
@@ -49,10 +53,13 @@ from podcast_mcp.services.jobs import JobManager, shared_job_manager
 from podcast_mcp.services.media import (
     IngestService,
     SocialClipRequest,
+    RestoreUnderLockError,
     SourceRestoringError,
+    SpeakerPlanService,
     SpeakerService,
     VideoExportRequest,
     restore_freed,
+    speaker_plans,
     storage_release,
     storage_restore,
     storage_sync,
@@ -232,9 +239,31 @@ def _consolidate(path: Path) -> None:
 
 
 def _undo_and_rerender(path: Path) -> None:
-    ws = ProjectWorkspace.open(path)
-    ClipService(ws).add_manual(track_id="host", start=0.1, end=1.0)
-    HistoryService(ProjectWorkspace.open(path)).undo(rerender=True)
+    ClipService(ProjectWorkspace.open(path)).add_manual(track_id="host", start=0.1, end=1.0)
+    _cli("undo", "--rerender")(path)
+
+
+def _redo_and_rerender(path: Path) -> None:
+    ClipService(ProjectWorkspace.open(path)).add_manual(track_id="host", start=0.1, end=1.0)
+    _cli("undo")(path)
+    _cli("redo", "--rerender")(path)
+
+
+def _profiled(call: Callable[[str], Any]) -> Callable[[Path], Any]:
+    """Enroll while the original is here, free it again, then run ``call``."""
+
+    def run(path: Path) -> None:
+        _speaker_words(path)
+        SpeakerService(ProjectWorkspace.open(path)).enroll()
+        profiles = storage_release.ByoProfileStore()
+        store = storage_release.ObjectStoreClient(None)
+        _sync(path, profiles, store)
+        assert _release(path, profiles, store).wire()["released"] == 1
+        store.downloads.clear()
+        reply = call(str(path))
+        assert "could not score" not in reply and '"profiles": []' not in reply, reply
+
+    return run
 
 
 RENDERS: dict[str, Callable[[Path], Any]] = {
@@ -252,6 +281,25 @@ RENDERS: dict[str, Callable[[Path], Any]] = {
     "speaker gate-track": _gate_track,
     "ingest consolidate": _consolidate,
     "history undo with rerender": _undo_and_rerender,
+    "history redo with rerender": _redo_and_rerender,
+    "mcp speaker score": _profiled(lambda p: mcp_speaker.speaker_score_tool(p, "host", 0.1, 0.9)),
+    "mcp speaker compare": _profiled(
+        lambda p: mcp_speaker.speaker_compare_window_tool(p, 0.1, 0.9)
+    ),
+    "mcp speaker compare pair": _profiled(
+        lambda p: mcp_speaker.speaker_compare_pair_tool(p, "host", 0.1, 0.9, "host", 1.1, 1.9)
+    ),
+    "mcp speaker label": _profiled(lambda p: mcp_speaker.speaker_label_tool(p, "host", 0.1, 0.9)),
+    "cli speaker label apply": _profiled(
+        lambda p: runner.invoke(
+            app,
+            ["speaker", "label", "--track", "host", "--start", "0.1", "--end", "0.9", "--apply"]
+            + ["--project", p],
+            catch_exceptions=False,
+        ).output
+    ),
+    "mcp speaker gate": _profiled(lambda p: mcp_speaker.speaker_gate_track_tool(p)),
+    "mcp speaker attribute": _profiled(lambda p: mcp_speaker.speaker_attribute_tool(p)),
     "mcp bounce": _mcp(lambda p: mcp_pipeline.bounce_audio_tool(p, formats=["wav"])),
     "mcp export": _mcp(lambda p: mcp_pipeline.export_audio_tool(p)),
     "mcp render_preview": _mcp(lambda p: mcp_pipeline.render_preview(p)),
@@ -333,11 +381,12 @@ def test_join_quality_says_the_original_is_freed_instead_of_scoring_silence(
 
 @pytest.mark.parametrize("name", sorted(RENDERS))
 def test_a_render_entry_point_restores_the_freed_original_first(
-    name: str, freed: Freed, store: MemStore
+    name: str, freed: Freed, store: MemStore, caplog: pytest.LogCaptureFixture
 ) -> None:
     RENDERS[name](freed[0])
 
     _restored(freed, store)
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == []
 
 
 def test_a_project_with_nothing_freed_never_touches_the_network(
@@ -1085,3 +1134,153 @@ async def test_an_agent_run_restores_originals_before_checking_edited_transcript
     assert not reply.is_error, reply.content[0].text
     _restored(freed, store)
     assert load_project(path).transcripts[0].words[0].text == "HAND"
+
+
+def _extract_bed(path: Path) -> Any:
+    return submit_host_command_result(path, "ExtractRoomToneBed", {"track_id": "host"})
+
+
+def _undo_rerender_command(path: Path) -> Any:
+    result = runner.invoke(app, ["undo", "--rerender", "--project", str(path)])
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+@pytest.mark.parametrize("command", [_extract_bed, _undo_rerender_command])
+def test_a_command_during_a_running_restore_waits_without_holding_the_project(
+    command: Callable[[Path], Any], freed: Freed, store: MemStore
+) -> None:
+    path = freed[0]
+    ClipService(ProjectWorkspace.open(path)).add_manual(track_id="host", start=0.1, end=1.0)
+    downloading, go = threading.Event(), threading.Event()
+    real = store.download_file
+
+    def slow(key: str, dest: Any) -> None:
+        downloading.set()
+        assert go.wait(30)
+        real(key, dest)
+
+    store.download_file = slow  # type: ignore[method-assign]
+    with pytest.raises(SourceRestoringError):
+        restore_freed(ProjectWorkspace.open(path), wait=False)
+    assert downloading.wait(30)
+    done: list[BaseException | None] = []
+
+    def run() -> None:
+        try:
+            with acting_as(HostPerson("cli", "test")):
+                command(path)
+        except BaseException as exc:
+            done.append(exc)
+        else:
+            done.append(None)
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(1)
+    try:
+        assert worker.is_alive()
+        with ProjectWorkspace.open(path).transaction():
+            pass
+    finally:
+        go.set()
+    worker.join(30)
+
+    assert done == [None]
+    _restored(freed, store)
+
+
+def test_restore_refuses_to_run_under_the_project_lock(freed: Freed, store: MemStore) -> None:
+    ws = ProjectWorkspace.open(freed[0])
+
+    with ws.transaction(), pytest.raises(RestoreUnderLockError):
+        restore_freed(ws)
+
+    _untouched(freed, store)
+
+
+@pytest.mark.parametrize("command_type", ["UndoHistory", "ExtractRoomToneBed"])
+def test_the_studio_command_route_answers_503_then_applies(
+    command_type: str, freed: Freed, store: MemStore
+) -> None:
+    path = freed[0]
+    ClipService(ProjectWorkspace.open(path)).add_manual(track_id="host", start=0.1, end=1.0)
+    head = load_project(path).history.head_id()
+    payload = (
+        {"rerender": True, "expected_head_id": head}
+        if command_type == "UndoHistory"
+        else {"track_id": "host"}
+    )
+    body = {
+        "type": command_type,
+        "payload": payload,
+        "client_id": "tab",
+        "role": "viewer",
+        "command_id": "once",
+        "client_seq": 1,
+    }
+    with TestClient(create_app(served_project=path)) as client:
+        first = client.post("/api/document/command", params={"path": str(path)}, json=body)
+        assert load_project(path).history.head_id() == head
+        _settle()
+        done = client.post("/api/document/command", params={"path": str(path)}, json=body)
+
+    assert first.status_code == 503, first.text
+    assert first.headers["X-Sharecut-Error-Code"] == "source_restoring"
+    assert done.status_code == 200, done.text
+    _restored(freed, store)
+
+
+def test_approving_a_held_bed_extraction_fetches_before_the_replay(
+    freed: Freed, store: MemStore
+) -> None:
+    path = freed[0]
+    with acting_as(HostAgent(AgentSlug("bot"), "bot")), pytest.raises(CodedError):
+        _extract_bed(path)
+    _untouched(freed, store)
+    held = [e.id for e in load_project(path).edit_decisions if e.command_proposal is not None]
+
+    with acting_as(HostPerson("cli", "test")):
+        result = submit_host_command_result(path, "ApproveEdits", {"ids": held})
+
+    assert result["approved_ids"] == held, result
+    _restored(freed, store)
+
+
+def test_a_split_plan_records_the_recording_it_fetched(
+    freed: Freed, store: MemStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = freed[0]
+    made = load_project(path)
+    made.tracks[0].media.path = "raw/orig.wav"
+    save_project(made)
+    monkeypatch.setattr(
+        SpeakerService,
+        "attribute_split",
+        lambda self, *a, **k: (
+            restore_freed(self.ws),
+            (["a", "b"], SplitMediaIdentity.capture(self.ws.project.tracks[0].media), None),
+        )[1],
+    )
+    monkeypatch.setattr(speaker_plans, "SplitPlan", lambda **fields: fields)
+
+    plan = SpeakerPlanService(ProjectWorkspace.open(path)).split_plan("host", speaker_count=2)
+
+    assert plan["recording"] is not None
+    _restored(freed, store)
+
+
+def test_join_quality_reads_a_recording_linked_from_outside_the_project(
+    tmp_path: Path, sample_wav: Path
+) -> None:
+    path = Path(mcp_server.episode_create(str(tmp_path / "linked")))
+    mcp_server.track_add(str(path), "host", str(sample_wav), role="dialogue")
+    linked = path.parent / load_project(path).tracks[0].media.path
+    linked.unlink()
+    linked.symlink_to(sample_wav)
+
+    result = runner.invoke(
+        app, ["edit", "join-quality", "--track", "host", "--join", "1.0", "--project", str(path)]
+    )
+
+    assert result.exit_code == 0, result.output

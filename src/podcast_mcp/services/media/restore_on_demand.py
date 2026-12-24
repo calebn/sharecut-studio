@@ -59,6 +59,10 @@ class SourceRestoringError(CodedError):
         self.job_id = job_id
 
 
+class RestoreUnderLockError(RuntimeError):
+    """``restore_freed`` was called while this thread held a project or render lock."""
+
+
 def _missing(project: EpisodeProject) -> set[str]:
     missing: set[str] = set()
     for path in released_paths(project):
@@ -200,4 +204,4 @@ def restore_freed(
     return ws.reload()
 
 
-__all__ = ["SourceRestoringError", "restore_freed", "run_restore_job"]
+__all__ = ["RestoreUnderLockError", "SourceRestoringError", "restore_freed", "run_restore_job"]
