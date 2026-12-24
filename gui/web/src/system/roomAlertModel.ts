@@ -53,6 +53,12 @@ export const LIVE_UNSUPPORTED_COPY =
   "You can't hear the room in this browser. Recording is fine. To hear it, use a current Chrome, Edge, Firefox or Safari.";
 export const LIVE_UNSUPPORTED_LISTENER_COPY =
   "You can't hear the room in this browser. To hear it, use a current Chrome, Edge, Firefox or Safari.";
+/** The host's app or browser can't encrypt live media (#6557). */
+export const LIVE_UNSUPPORTED_HOST_COPY =
+  "You can't hear the room here. Recording is fine. Update this app or browser to hear it.";
+/** The host's keys for the room last only until a reload (#6557). */
+export const LIVE_KEYS_TEMPORARY_COPY =
+  "This browser can't save the room's encryption keys, so if you reload this page, send everyone their link again.";
 
 export const MIC_CHECK_FAILED_COPY =
   "Still no audio: unmute or reconnect your microphone, then Check mic again.";

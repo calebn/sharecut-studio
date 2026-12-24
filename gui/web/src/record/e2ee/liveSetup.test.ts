@@ -1,9 +1,11 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  LIVE_KEYS_TEMPORARY_COPY,
   LIVE_NO_LINK_KEYS_COPY,
   LIVE_NO_LINK_KEYS_LISTENER_COPY,
   LIVE_UNSUPPORTED_COPY,
+  LIVE_UNSUPPORTED_HOST_COPY,
   LIVE_UNSUPPORTED_LISTENER_COPY,
 } from "../../system/roomAlertModel";
 
@@ -30,8 +32,11 @@ vi.mock("./hostRoomKeys", () => ({
 }));
 vi.mock("./liveE2ee", () => ({ detectE2eeMode: () => fake.mode }));
 
+import type { HostRoomKeys } from "./hostRoomKeys";
 import {
   HOST_KEYS_RETRY_MS,
+  hostLiveError,
+  LIVE_E2EE_HOST_ERROR,
   LIVE_E2EE_ON,
   liveE2eeKey,
   personLiveE2ee,
@@ -188,6 +193,38 @@ describe("what the live room needs for encryption (#6557)", () => {
       LIVE_UNSUPPORTED_LISTENER_COPY,
     );
     expect(LIVE_NO_LINK_KEYS_LISTENER_COPY).not.toContain("Recording");
+  });
+
+  it("gives the host's room alert the reason it can't hear, or a warning about its keys", () => {
+    const host = (persisted: boolean) => ({
+      setup: {
+        role: "host" as const,
+        roomId: "s_1",
+        keys: { ...fake.keys, persisted } as unknown as HostRoomKeys,
+      },
+      required: true,
+      blocked: false,
+      lock: null,
+      failed: false,
+    });
+    expect(hostLiveError(OFF, null)).toBeNull();
+    expect(hostLiveError(OFF, "ICE failed")).toBe("ICE failed");
+    expect(
+      hostLiveError(
+        { ...OFF, required: true, blocked: true, lock: "unsupported" },
+        null,
+      ),
+    ).toBe(LIVE_UNSUPPORTED_HOST_COPY);
+    expect(
+      hostLiveError(
+        { ...OFF, required: true, blocked: true, failed: true },
+        null,
+      ),
+    ).toBe(LIVE_E2EE_HOST_ERROR);
+    expect(hostLiveError(host(true), null)).toBeNull();
+    expect(hostLiveError(host(false), null)).toBe(LIVE_KEYS_TEMPORARY_COPY);
+    // The monitor's own failure comes before the warning.
+    expect(hostLiveError(host(false), "ICE failed")).toBe("ICE failed");
   });
 
   it("names each setup so a new one starts the room again", () => {

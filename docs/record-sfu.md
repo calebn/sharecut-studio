@@ -268,8 +268,15 @@ hop, but the server operator could see and hear the live monitor.
   browser can't encrypt gets the browser row too; when the host's keys can't
   be had it shows the existing "You can't hear the room" row and tries again
   every 10 seconds.
-  Still to come: telling the host when its links can't carry keys or the keys
-  won't last a reload, then turning it on and changing the notice.
+- **Built so far (slice 6, part 7):** the host's rows. The host's Record stage
+  says "You can't hear the room here. Recording is fine. Update this app or browser to hear it." when its app or browser can't encrypt, and "This browser can't save the room's encryption keys, so if you reload this page, send everyone their link again." when the browser
+  can't store the room's keys (`persisted` false), so links copied now stop
+  working for live media after a reload. Keys that can't be had at all show as
+  "You can't hear the room" while the page tries again; links copied then go
+  out without keys, the same failure. None of these rows dots the stage bar's
+  Record badge.
+  Still to come: keeping speaking levels from the media server (the audio
+  level header extension), then turning it on and changing the notice.
 
 ## Hosting
 

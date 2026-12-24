@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import {
+  LIVE_KEYS_TEMPORARY_COPY,
   LIVE_NO_LINK_KEYS_COPY,
   LIVE_NO_LINK_KEYS_LISTENER_COPY,
   LIVE_UNSUPPORTED_COPY,
+  LIVE_UNSUPPORTED_HOST_COPY,
   LIVE_UNSUPPORTED_LISTENER_COPY,
 } from "../../system/roomAlertModel";
 import type { LiveE2eeSetup } from "../monitor/liveKeys";
@@ -80,6 +82,23 @@ export function liveLockCopy(lock: LiveE2eeLock, producer = false): string {
     return producer ? LIVE_NO_LINK_KEYS_LISTENER_COPY : LIVE_NO_LINK_KEYS_COPY;
   }
   return producer ? LIVE_UNSUPPORTED_LISTENER_COPY : LIVE_UNSUPPORTED_COPY;
+}
+
+/**
+ * The host's monitor error for the room's encryption, ahead of or after the
+ * monitor's own: an app or browser that can't encrypt says so (no Retry);
+ * keys that couldn't be had (tried again by itself) read as the room not
+ * heard; keys that last only until a reload say to send the links again.
+ */
+export function hostLiveError(
+  state: LiveE2eeState,
+  monitorError: string | null,
+): string | null {
+  if (state.lock) return LIVE_UNSUPPORTED_HOST_COPY;
+  if (monitorError) return monitorError;
+  if (state.failed) return LIVE_E2EE_HOST_ERROR;
+  const keys = state.setup?.role === "host" ? state.setup.keys : null;
+  return keys && !keys.persisted ? LIVE_KEYS_TEMPORARY_COPY : null;
 }
 
 /** A string that changes whenever the setup does, so the live room starts again. */

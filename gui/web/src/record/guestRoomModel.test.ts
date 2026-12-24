@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
+  LIVE_KEYS_TEMPORARY_COPY,
   LIVE_NO_LINK_KEYS_COPY,
   LIVE_UNSUPPORTED_COPY,
   type RoomAlertInput,
@@ -465,6 +466,10 @@ describe("guestRoomAlerts", () => {
     expect(
       guestRoomAlerts({ ...source, monitorError: LIVE_UNSUPPORTED_COPY })[0],
     ).toEqual({ kind: "live-locked", message: LIVE_UNSUPPORTED_COPY });
+    // The host's own rows are the same kind of row.
+    expect(
+      guestRoomAlerts({ ...source, monitorError: LIVE_KEYS_TEMPORARY_COPY })[0],
+    ).toEqual({ kind: "live-locked", message: LIVE_KEYS_TEMPORARY_COPY });
     // Any other monitor failure keeps its Retry.
     expect(
       guestRoomAlerts(

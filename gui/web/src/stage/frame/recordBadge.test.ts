@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HostRoom, RecordSnapshot } from "../../record";
+import { LIVE_UNSUPPORTED_HOST_COPY } from "../../system/roomAlertModel";
 import { recordBadge } from "./recordBadge";
 
 const guest = (id: string, extra: object = {}) => ({
@@ -271,6 +272,25 @@ describe("recordBadge", () => {
     expect(
       recordBadge(roomOf({ participants: [guest("a")] }, failing), source),
     ).toEqual({ kind: "alert" });
+  });
+
+  it("puts no dot on a row that only says why the room can't be heard (#6557)", () => {
+    const room = roomOf(
+      { state: "recording" },
+      { capture: { monitorError: LIVE_UNSUPPORTED_HOST_COPY } },
+    );
+    expect(recordBadge(room, source)).toMatchObject({
+      kind: "live",
+      alert: false,
+    });
+    const failed = roomOf(
+      { state: "recording" },
+      { capture: { monitorError: "ICE failed" } },
+    );
+    expect(recordBadge(failed, source)).toMatchObject({
+      kind: "live",
+      alert: true,
+    });
   });
 
   it("dots the badge for muted speech, not for a mute alone", () => {
