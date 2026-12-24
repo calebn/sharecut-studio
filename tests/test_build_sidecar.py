@@ -567,7 +567,7 @@ def test_managed_cpython_executable_passes_flags(monkeypatch) -> None:
     assert "uvicorn" in mod.FREEZE_SMOKE
 
 
-def test_freeze_refuses_an_openssl_older_than_35(tmp_path: Path) -> None:
+def test_freeze_refuses_an_openssl_older_than_35() -> None:
     """Post-quantum TLS for the host's tunnel needs OpenSSL 3.5 (#6557)."""
     mod = _load_build_sidecar()
     import ssl
