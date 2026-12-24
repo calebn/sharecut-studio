@@ -84,6 +84,7 @@ jobs:
         with:
           name: gui-web-dist
           path: gui/web/dist
+          retention-days: 1
 
   # Full `tauri build` needs platform runners + icons; scaffold + light Rust hygiene.
   # Same script as `make test-desktop` / scripts/desktop/check_desktop.sh (clippy/tests --lib only).
@@ -261,6 +262,7 @@ jobs:
         with:
           name: ffmpeg-native-${{ matrix.os }}
           path: ${{ runner.temp }}/sharecut-runtime/ffmpeg
+          retention-days: 1
 
   ffmpeg-linux-newer-host:
     needs: [changes, ffmpeg-native-payload]

@@ -30,6 +30,7 @@ JOB_WRITE_ALLOWLIST: dict[tuple[str, str], frozenset[str]] = {
     ("promote.yml", "nightly-alert"): frozenset({"issues"}),
     ("release-desktop-build.yml", "bundle"): frozenset({"actions"}),
     ("release-desktop.yml", "build"): frozenset({"actions"}),
+    ("release-desktop.yml", "cleanup-artifacts"): frozenset({"actions"}),
     ("storybook.yml", "deploy"): frozenset({"pages", "id-token"}),
 }
 

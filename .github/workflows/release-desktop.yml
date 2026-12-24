@@ -1,8 +1,8 @@
 # Public run artifacts are downloadable by any signed-in GitHub user, so the private
 # provider wheel FILE is fetched inside the prepare job and never uploaded as a run
 # artifact; the extension credentials and object key stay in one step. The frozen
-# provider runtime does appear in the one-day prepared-sidecar artifact and in the
-# installers, which are published anyway.
+# provider runtime does appear in the prepared-sidecar artifact and in the installers,
+# so artifacts live one day and cleanup-artifacts deletes them when the build ends.
 name: release-desktop
 
 on:
@@ -101,3 +101,47 @@ jobs:
       WINDOWS_SIGN_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGN_CERT_PASSWORD }}
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+  # Deletes this run's artifacts once the called workflow (smoke jobs included) is
+  # over. The sidecar and smoke harness always go; installers stay only for a
+  # successful signed or updater-signed build, for the operator to publish.
+  cleanup-artifacts:
+    name: cleanup-artifacts
+    needs: [guard, build]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - name: Delete run artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          SIGN: ${{ inputs.sign }}
+          SIGN_UPDATER: ${{ inputs.sign_updater }}
+        run: |
+          set -euo pipefail
+          keep_installers=false
+          if [[ "$BUILD_RESULT" == "success" && ( "$SIGN" == "true" || "$SIGN_UPDATER" == "true" ) ]]; then
+            keep_installers=true
+          fi
+          # List every page before deleting, so deletions cannot shift the pages.
+          artifacts="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" \
+            --jq '.artifacts[] | [.id, .name] | @tsv')"
+          failed=0
+          while IFS=$'\t' read -r id name; do
+            [[ -n "$id" ]] || continue
+            case "$name" in
+              prepared-extension-sidecar-*|packaged-cli-smoke-harness) ;;
+              *)
+                if [[ "$keep_installers" == "true" ]]; then
+                  echo "keeping ${name}"
+                  continue
+                fi
+                ;;
+            esac
+            echo "deleting ${name}"
+            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}" || failed=1
+          done <<<"$artifacts"
+          exit "$failed"
