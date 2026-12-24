@@ -165,6 +165,21 @@ export function hideAudioLevels(transceiver: object): boolean {
   }
 }
 
+/**
+ * An offer without the audio level header extensions, for an engine that
+ * has no control over which extensions it negotiates: their `a=extmap` lines
+ * are taken out, so the answer can't agree them either.
+ */
+export function withoutAudioLevels(sdp: string): string {
+  return sdp
+    .split(/(?<=\n)/)
+    .filter((line) => {
+      const match = /^a=extmap:\d+(?:\/\w+)?\s+(\S+)/.exec(line);
+      return !(match?.[1] && LEVEL_EXTENSIONS.has(match[1]));
+    })
+    .join("");
+}
+
 export class LiveE2ee {
   readonly mode: E2eeMode;
   private readonly worker: Worker | null = null;

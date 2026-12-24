@@ -283,11 +283,16 @@ hop, but the server operator could see and hear the live monitor.
   (`hideAudioLevels`, through `setHeaderExtensionsToNegotiate`); a stopped
   extension stays out of later answers too. This hides the level header, not
   speech itself: packet sizes, timing and RTCP byte counts still show the
-  server roughly when someone talks. An engine without that control still
-  sends the header. The room's own speaking levels are measured on each page
-  from the decrypted audio, so nothing in the app needs it.
-  Before turning it on: check after negotiation that the header was left out
-  (or drop its line from the offer where the engine has no control).
+  server roughly when someone talks. The room's own speaking levels are
+  measured on each page from the decrypted audio, so nothing in the app needs
+  it.
+- **Built so far (slice 6, part 9):** the same on every engine. Where the
+  engine has no `setHeaderExtensionsToNegotiate`, `RecordSfu` takes the
+  header's `a=extmap` lines out of every offer it sets from then on
+  (`withoutAudioLevels`), the camera's included, since each offer describes
+  the microphone again; the server's answer can only agree what the offer
+  had. An engine that refuses the edited offer sets its own, and the header
+  goes out as before.
   Still to come: turning it on and changing the notice.
 
 ## Hosting

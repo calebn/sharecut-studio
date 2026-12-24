@@ -19,7 +19,11 @@
  * and a camera the screen doesn't show is never pulled.
  */
 
-import { hideAudioLevels, preferE2eeCodecs } from "../e2ee/liveE2ee";
+import {
+  hideAudioLevels,
+  preferE2eeCodecs,
+  withoutAudioLevels,
+} from "../e2ee/liveE2ee";
 import { SFU_SMALL_LAYER_DIVISOR } from "../keeper/liveVideoPolicy";
 import type { LiveVideoWant } from "../keeper/sfuReceivePolicy";
 import type { RecordRole } from "../types";
@@ -89,6 +93,8 @@ export class RecordSfu {
   private readonly onError?: (err: unknown) => void;
   private readonly makeStream: (tracks: MediaStreamTrack[]) => MediaStream;
   private readonly e2ee: SfuE2ee | null;
+  /** Encrypted, on an engine that couldn't leave the audio level header out by itself. */
+  private stripLevels = false;
   private readonly pc: RTCPeerConnection;
   private chain: Promise<void> = Promise.resolve();
   private closed = false;
@@ -287,15 +293,17 @@ export class RecordSfu {
     let pinned = false;
     try {
       if (this.e2ee) pinned = preferE2eeCodecs(transceiver, media);
-      if (this.e2ee && media === "audio") hideAudioLevels(transceiver);
+      if (this.e2ee && media === "audio" && !hideAudioLevels(transceiver)) {
+        // No control over the extensions: every offer from now on drops them.
+        this.stripLevels = true;
+      }
       if (
         this.e2ee &&
         !this.e2ee.attachSender(transceiver.sender, media, pinned)
       ) {
         throw new Error("encryption could not be put on the track");
       }
-      const offer = await this.pc.createOffer();
-      await this.pc.setLocalDescription(offer);
+      await this.setLocalOffer(await this.pc.createOffer());
       const mid = transceiver.mid;
       const sdp = this.pc.localDescription?.sdp;
       if (!mid || !sdp) throw new Error("the browser gave the track no mid");
@@ -335,6 +343,25 @@ export class RecordSfu {
     } catch (err) {
       if (!(err instanceof LiveRequestError)) throw err;
     }
+  }
+
+  /**
+   * Sets an offer, without the audio level header where the engine couldn't
+   * leave it out itself; an engine that refuses the edit takes its own offer.
+   */
+  private async setLocalOffer(offer: RTCSessionDescriptionInit): Promise<void> {
+    if (this.stripLevels && offer.sdp) {
+      try {
+        await this.pc.setLocalDescription({
+          type: "offer",
+          sdp: withoutAudioLevels(offer.sdp),
+        });
+        return;
+      } catch {
+        // Refused: the level header goes out as before (docs/record-sfu.md).
+      }
+    }
+    await this.pc.setLocalDescription(offer);
   }
 
   private async rollback(): Promise<void> {
