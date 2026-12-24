@@ -10,6 +10,7 @@ import {
   KEYMAP_COMMANDS,
   keymapByCategory,
   keymapCommandById,
+  keysWithDoubtfulRemap,
   matchKeymapCommand,
   matchKeymapCommands,
   remapConflict,
@@ -489,6 +490,7 @@ describe("remap checks", () => {
     ["edit.split", ">", undefined],
     ["edit.addChapter", "F10", "create.menu"],
     ["edit.split", "F10", undefined],
+    ["edit.split", "?", "ui.toggleCommandPalette"],
     ["create.menu", "t", "view.toggleScript"],
     ["create.menu", "F10", undefined],
   ])("checks %s on %j", (id, key, holder) => {
@@ -527,6 +529,76 @@ describe("remap checks", () => {
     ["view.fit", "?", false],
   ])("says whether %s on %j may not fire", (id, key, warned) => {
     expect(remapMayNotFire(id, key)).toBe(warned);
+  });
+});
+
+describe("a remap that may not fire", () => {
+  beforeEach(() => _resetKeymapOverridesForTests());
+  afterEach(() => _resetKeymapOverridesForTests());
+
+  function chordsThatFire(id: string): string[] {
+    const fired: string[] = [];
+    for (const row of KEYMAP_COMMANDS.filter((c) => c.id === id)) {
+      for (const key of row.keys) {
+        for (let bits = 0; bits < 8; bits++) {
+          const mods = {
+            ctrlKey: (bits & 1) !== 0,
+            altKey: (bits & 2) !== 0,
+            shiftKey: (bits & 4) !== 0,
+          };
+          const event = keyEvent({
+            key: key === "Space" ? " " : key,
+            code: key === "Space" || key === " " ? "Space" : "",
+            ...mods,
+          });
+          if (matchKeymapCommands(event, false).some((c) => c.id === id)) {
+            fired.push(`${key} ${bits}`);
+          }
+        }
+      }
+    }
+    return fired;
+  }
+
+  const doubtful = [
+    ...new Set(
+      KEYMAP_COMMANDS.filter(
+        (c) => c.keys.length > 0 && c.remappable !== false,
+      ).map((c) => c.id),
+    ),
+  ].flatMap((id) =>
+    ["1", "?"]
+      .filter((key) => remapMayNotFire(id, key))
+      .map((key) => [id, key] as const),
+  );
+
+  it("covers commands that add Shift and commands that exclude it", () => {
+    expect(doubtful).toEqual(
+      expect.arrayContaining([
+        ["history.redo", "1"],
+        ["edit.hear", "1"],
+        ["edit.copy", "?"],
+      ]),
+    );
+  });
+
+  it.each(doubtful)(
+    "leaves %s firing on its old chords after adding %j",
+    (id, key) => {
+      const before = chordsThatFire(id);
+      expect(before).not.toEqual([]);
+      setKeymapOverride(id, keysWithDoubtfulRemap(id, key));
+      expect(chordsThatFire(id)).toEqual(before);
+    },
+  );
+
+  it("holds both keys against other commands", () => {
+    setKeymapOverride(
+      "history.redo",
+      keysWithDoubtfulRemap("history.redo", "1"),
+    );
+    expect(remapConflict("track.deselectAll", "z")?.id).toBe("history.redo");
+    expect(remapConflict("track.deselectAll", "1")?.id).toBe("history.redo");
   });
 });
 

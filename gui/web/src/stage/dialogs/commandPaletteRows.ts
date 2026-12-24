@@ -23,9 +23,9 @@ import {
 } from "../../commands/rangeActions";
 import type { CommandDef } from "../../commands/types";
 import {
-  displayShortcutFor,
   KEYMAP_CATEGORY_ORDER,
   keymapCommandById,
+  shortcutChoicesFor,
 } from "../../keymap/registry";
 import { HISTORY_PREVIEW_REASON } from "../../state/historyPreviewSlice";
 import type { SystemIconName } from "../../system/icons";
@@ -129,7 +129,7 @@ export function paletteCommands(
         label: def.label,
         category: def.category,
         ...(def.keywords ? { keywords: def.keywords } : {}),
-        shortcut: displayShortcutFor(def.id) ?? null,
+        shortcut: shortcutChoicesFor(def.id).join(" or ") || null,
         ...(keyed ? { defaultKey: keyed.keys[0] } : {}),
         ...(keyed?.remappable === false ? { fixedKeys: true as const } : {}),
         ...(keyed?.collision ? { note: keyed.collision } : {}),

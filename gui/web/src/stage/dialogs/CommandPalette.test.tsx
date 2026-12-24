@@ -8,6 +8,7 @@ import { COMMANDS } from "../../commands/catalog";
 import { registerCommand } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { resetTouchSeenForTests } from "../../hooks/useTouchCapable";
+import { matchKeymapCommand } from "../../keymap/registry";
 import {
   _resetKeymapOverridesForTests,
   getKeymapOverride,
@@ -318,12 +319,61 @@ describe("CommandPalette", () => {
       );
     }
 
-    it("saves a key that Shift may keep from firing, and warns", async () => {
+    const fires = (key: string) =>
+      matchKeymapCommand(
+        {
+          key,
+          code: "",
+          ctrlKey: true,
+          metaKey: false,
+          altKey: false,
+          shiftKey: true,
+        },
+        false,
+      )?.id;
+    const row = () =>
+      screen.getByRole("option", { name: /^Deselect all tracks/ });
+
+    it("replaces the key on an ordinary remap, with no warning", async () => {
+      await typeRemap("Y");
+      expect(getKeymapOverride("track.deselectAll")).toEqual(["Y"]);
+      expect(useDawStore.getState().statusAnnouncement).toBeFalsy();
+      expect(fires("Y")).toBe("track.deselectAll");
+      expect(fires("A")).toBeUndefined();
+    });
+
+    it("keeps the working key beside one that Shift may keep from firing", async () => {
       await typeRemap("1");
-      expect(getKeymapOverride("track.deselectAll")).toEqual(["1"]);
       expect(useDawStore.getState().statusAnnouncement).toBe(
-        "Deselect all tracks now uses 1, but with its Shift rule that key may not fire on this keyboard. To restore the default, press Tab on its row, then Enter",
+        "Deselect all tracks keeps Ctrl+Shift+A, also takes Ctrl+Shift+1, which may not fire with its Shift rule on this keyboard",
       );
+      expect(row()).toHaveTextContent("Ctrl+Shift+A or Ctrl+Shift+1");
+      expect(fires("A")).toBe("track.deselectAll");
+      expect(fires("1")).toBe("track.deselectAll");
+
+      vi.resetModules();
+      const reloaded = await import("../../keymap/remaps");
+      expect(reloaded.getKeymapOverride("track.deselectAll")).toEqual([
+        "A",
+        "1",
+      ]);
+
+      await userEvent.keyboard("{Tab}Y{Enter}");
+      expect(getKeymapOverride("track.deselectAll")).toEqual(["Y"]);
+      expect(fires("A")).toBeUndefined();
+      expect(fires("1")).toBeUndefined();
+    });
+
+    it("keeps a remapped key, and swaps out the earlier doubtful one", async () => {
+      setKeymapOverride("track.deselectAll", ["Y", "2"]);
+      await typeRemap("1");
+      expect(getKeymapOverride("track.deselectAll")).toEqual(["Y", "1"]);
+    });
+
+    it("falls back to the default beside a lone doubtful key", async () => {
+      setKeymapOverride("track.deselectAll", ["2"]);
+      await typeRemap("1");
+      expect(getKeymapOverride("track.deselectAll")).toEqual(["A", "1"]);
     });
 
     it("restores the default on a half-typed chord", async () => {

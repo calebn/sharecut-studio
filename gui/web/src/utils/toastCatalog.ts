@@ -252,8 +252,8 @@ export const TOAST_COPY = {
   "overlay.trimmed": "Trimmed overlay",
   "palette.shortcutConflict": (key: string, label: string) =>
     `${key} is already ${label}`,
-  "palette.shortcutMayNotFire": (key: string, label: string) =>
-    `${label} now uses ${key}, but with its Shift rule that key may not fire on this keyboard. To restore the default, press Tab on its row, then Enter`,
+  "palette.shortcutMayNotFire": (label: string, kept: string, added: string) =>
+    `${label} keeps ${kept}, also takes ${added}, which may not fire with its Shift rule on this keyboard`,
   "pending.appliedFallback": "Applied the suggestion",
   "pending.nothingApplied": "Nothing was applied",
   "pending.savedOffline": "Saved. It sends when you reconnect.",
