@@ -335,6 +335,8 @@ The guest's copy is released only by a landed row with the envelope's exact file
 
 A refusal deletes the remote copy, so Studio never refuses on the strength of something it cannot read. An unreadable key file or project store, or a broker that does not answer, ends the pass. A damaged capability row or key generation, a listing fault or a busy lock leaves that envelope for a later pass. A session without that person or keeper take counts as unknown. Room tone counts as consented when the person consented to any take that was not discarded.
 
+A direct room tone revoke (`revoke_room_tone`, which a retake calls) is recorded with its time. A bed the broker completed at or before it is refused (`guest_withdrew`) unless the direct route has stored those bytes again. A bed whose upload completes after the revoke is not caught, so the guest client must also withdraw the envelope on a retake.
+
 `pickup_verdict` decides from plain data and takes the first match:
 
 1. No `link_root` held for the header's `inbox_key_id`: review (`no_key`).

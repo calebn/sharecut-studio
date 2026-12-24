@@ -1306,6 +1306,21 @@ class RecordUploadService:
             self.ingest_lock(sid, UPLOAD_KIND_ROOM_TONE, pid),
         ):
             self._clear_room_tone(sid, pid)
+            self._store.note_room_tone_revoked(sid, pid)
+
+    def room_tone_revoked(
+        self, key: tuple[str, int, str, int], file_sha256: str, completed_ns: int
+    ) -> bool:
+        """Whether a bed the guest inbox completed at *completed_ns* was revoked here since.
+
+        Never so for bytes the direct route has stored again.
+        """
+        if key[1] != ROOM_TONE_TAKE_INDEX:
+            return False
+        revoked_ns = self._store.room_tone_revoked_ns(key[0], key[2])
+        if revoked_ns is None or completed_ns > revoked_ns:
+            return False
+        return self._store.direct_file_sha256((*key[:3], ROOM_TONE_SEGMENT_INDEX)) != file_sha256
 
     def claim_hold(self, key: tuple[str, int, str, int], file_sha256: str, envelope: str) -> None:
         self._store.claim_hold(key, file_sha256, envelope)

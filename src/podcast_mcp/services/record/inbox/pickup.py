@@ -106,6 +106,7 @@ from podcast_mcp.services.record.upload import (
     RecordUploadService,
 )
 from podcast_mcp.services.record.upload_verified import (
+    BedRevoked,
     StoreConflict,
     TakeDiscarded,
     VerifiedFileSpec,
@@ -375,13 +376,18 @@ class InboxPickup:
             None if scope is None else scope.capability,
             opened.key,
         )
-        return pickup_verdict(
+        verdict = pickup_verdict(
             opened.envelope,
             facts,
             observed or ObservedPlaintext(manifest.part_sha256, manifest.file_sha256),
             {attempt.header.inbox_key_id: opened.generation.link_root},
             attempt.completed_ns,
         )
+        if isinstance(verdict, Accept | AlreadyLanded) or verdict == Review("landed_different"):
+            digest = manifest.file_sha256.hex()
+            if attempt.uploader.room_tone_revoked(opened.key, digest, attempt.completed_ns):
+                return Refuse("guest_withdrew")
+        return verdict
 
     def _held(
         self, attempt: _Attempt, scope: CapabilityScope, generation: InboxKeyGeneration
@@ -398,7 +404,11 @@ class InboxPickup:
             scope.capability,
             key,
         )
-        return held_file(attempt.header, scope, facts, generation.link_root, attempt.completed_ns)
+        held = held_file(attempt.header, scope, facts, generation.link_root, attempt.completed_ns)
+        digest = held.file_sha256.hex() if isinstance(held, HeldFile) else ""
+        if attempt.uploader.room_tone_revoked(key, digest, attempt.completed_ns):
+            return Refuse("guest_withdrew")
+        return held
 
     def _take_open(self, attempt: _Attempt, session_id: str) -> bool:
         snap = session_state(attempt.workspace.project, session_id)
@@ -460,13 +470,16 @@ class InboxPickup:
                     return self._act(attempt, verdict)
                 if self._take_open(attempt, session_id):
                     return Deferred("take_open")
-                stored = store_verified_file(attempt.uploader, _file_spec(opened), staged)
+                spec = _file_spec(opened, attempt.completed_ns)
+                stored = store_verified_file(attempt.uploader, spec, staged)
         except LandBusyError:
             return Deferred("land_busy")
         if isinstance(stored, StoreConflict):
             return self._review(attempt, "landed_different")
         if isinstance(stored, TakeDiscarded):
             return self._act(attempt, Refuse("take_discarded"))
+        if isinstance(stored, BedRevoked):
+            return self._act(attempt, Refuse("guest_withdrew"))
         return None
 
     def _withdrawn(self, attempt: _Attempt) -> bool:
@@ -549,7 +562,7 @@ class InboxPickup:
         return InReview(reason)
 
 
-def _file_spec(opened: _Opened) -> VerifiedFileSpec:
+def _file_spec(opened: _Opened, completed_ns: int) -> VerifiedFileSpec:
     header, manifest = opened.envelope.header, opened.envelope.manifest
     key = opened.key
     if manifest.kind == "room_tone":
@@ -560,6 +573,7 @@ def _file_spec(opened: _Opened) -> VerifiedFileSpec:
         file_sha256=manifest.file_sha256,
         part_sha256=manifest.part_sha256,
         envelope=header.envelope_id.hex(),
+        completed_ns=completed_ns,
         part_lengths=tuple(
             end - start
             for start, end in (

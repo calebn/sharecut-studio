@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -430,3 +431,36 @@ def test_sending_held_audio_directly_releases_it(rig: Rig, monkeypatch: pytest.M
     land_direct(rig)
 
     assert landed_audio(rig) == [pcm_wav_header(len(PCM)) + PCM]
+
+
+@pytest.mark.parametrize("when", ["before", "during_download", "before_store", "before_land"])
+def test_a_revoked_room_tone_is_never_brought_back(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    rig.broker.now_ns = time.time_ns()
+    ref = rig.stage(**ROOM_TONE)
+
+    def revoke() -> None:
+        rig.uploader().revoke_room_tone(rig.session_id, rig.guest)
+
+    if when == "before":
+        revoke()
+    elif when == "during_download":
+        during_download(rig, revoke)
+    elif when == "before_store":
+        before_the_store(monkeypatch, revoke)
+    else:
+        before_the_land(monkeypatch, revoke)
+
+    assert rig.pickup() == [Refused("guest_withdrew")]
+
+    assert rig.uploader().room_tone_status(session_id=rig.session_id) == []
+    assert isinstance(rig.broker.state(ref), Closed)
+
+
+def test_room_tone_sent_after_a_revoke_is_picked_up(rig: Rig) -> None:
+    rig.uploader().revoke_room_tone(rig.session_id, rig.guest)
+    rig.broker.now_ns = time.time_ns()
+    rig.stage(**ROOM_TONE)
+
+    assert rig.pickup() == [SavedToProject()]
