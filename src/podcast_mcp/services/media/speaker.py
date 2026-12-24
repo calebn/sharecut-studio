@@ -301,7 +301,6 @@ class SpeakerService:
         progress: ProgressReporter | None = None,
     ) -> Mapping[str, Any]:
         ctx = self._load_context()
-
         restore_freed(self.ws)
 
         def mutate(p: EpisodeProject) -> Mapping[str, Any]:
