@@ -456,6 +456,24 @@ describe("RecordSfu", () => {
     expect(calls.filter(([op]) => op === "pull")).toHaveLength(1);
   });
 
+  it("pulls a republished microphone when the empty update lands while busy (#6511)", async () => {
+    const { sfu, calls, remote } = setup();
+    const say = (tracks: string[]) =>
+      sfu.handleLiveTracks({
+        type: "LiveTracks",
+        participant_id: "p_bea",
+        tracks,
+      });
+    say(["mic"]);
+    await settle(sfu);
+    say([]);
+    say(["mic"]);
+    await settle(sfu);
+    expect(calls.filter(([op]) => op === "pull")).toHaveLength(2);
+    expect(calls).toContainEqual(["close", { mids: ["101"] }]);
+    expect(remote).toHaveBeenCalledTimes(2);
+  });
+
   it("someone who leaves the roster is dropped, and nobody outside it is pulled", async () => {
     const { sfu, calls, gone } = setup();
     sfu.handleLiveTracks({
