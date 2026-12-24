@@ -7,6 +7,7 @@ from collections.abc import Collection
 from podcast_mcp.edits.comment_anchor_points import (
     anchor_interval_to_sources,
     current_project_revision,
+    nearest_place_spans,
     resolve_point_anchors,
 )
 from podcast_mcp.edits.comment_time_mentions import (
@@ -14,13 +15,13 @@ from podcast_mcp.edits.comment_time_mentions import (
     resolve_comment_time_mentions,
 )
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.models import EpisodeProject, TimelineComment
+from podcast_mcp.models import CommentTimeMention, EpisodeProject, TimelineComment
 from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.util.intervals import merge_intervals
-from podcast_mcp.util.timebase import SourceSec
 
 __all__ = [
     "anchor_interval_to_sources",
+    "comment_back_home",
     "comments_with_resolved_anchors",
     "current_project_revision",
     "reanchor_comments_for_replace",
@@ -32,6 +33,7 @@ __all__ = [
 
 _EPS = 1e-6
 _MERGE_EPS = 1e-6
+_HOME_EPS = 2e-3
 
 
 def resolve_comment_from_anchors(
@@ -56,25 +58,18 @@ def resolve_comment_from_anchors(
     if not comment.source_anchors:
         return comment.model_copy(update=mention_patch) if mention_patch else comment
 
-    point_hits = resolve_point_anchors(tl, comment.source_anchors)
-    span_hits: list[tuple[float, float]] = []
+    at = [(float(span.start), float(span.end)) for span in comment.timeline_spans] or [
+        (comment.timeline_start, comment.timeline_end or comment.timeline_start)
+    ]
+    point_hit = resolve_point_anchors(tl, comment.source_anchors, comment.timeline_start)
+    span_hits = [
+        (round(start, 6), round(end, 6))
+        for anchor in comment.source_anchors
+        for start, end in nearest_place_spans(tl, anchor, at)
+        if end > start + _EPS
+    ]
 
-    for anchor in comment.source_anchors:
-        if anchor.source_end is None or anchor.source_end <= anchor.source_start + _EPS:
-            continue
-        mapped_spans = tl.map_selected_source_span(
-            anchor.track_id,
-            anchor.source_id,
-            SourceSec(anchor.source_start),
-            SourceSec(anchor.source_end),
-        )
-        for tl_start, tl_end in mapped_spans:
-            s_val = round(float(tl_start), 6)
-            e_val = round(float(tl_end), 6)
-            if e_val > s_val + _EPS:
-                span_hits.append((s_val, e_val))
-
-    if not point_hits and not span_hits:
+    if point_hit is None and not span_hits:
         return comment.model_copy(
             update={
                 "timeline_end": None,
@@ -114,16 +109,51 @@ def resolve_comment_from_anchors(
             }
         )
 
-    new_pt = round(min(point_hits), 6)
     return comment.model_copy(
         update={
-            "timeline_start": new_pt,
+            "timeline_start": point_hit,
             "timeline_end": None,
             "timeline_spans": [],
             "audio_removed": False,
             **mention_patch,
         }
     )
+
+
+def comment_back_home(
+    project: EpisodeProject, comment: TimelineComment, start: float, end: float | None
+) -> TimelineComment:
+    """A comment whose own place a cut took whole, back at ``start`` to ``end``.
+
+    Meanwhile it was pinned at the seam, or it followed another play of its audio, and so did the
+    times typed in it. It stays as it is if someone changed its times.
+    """
+    tl = SessionTimeline(project)
+
+    def mention_home(mention: CommentTimeMention) -> CommentTimeMention:
+        sec = mention.timeline_sec + start - comment.timeline_start
+        hit = resolve_point_anchors(tl, mention.source_anchors, sec)
+        if hit is None or abs(hit - sec) > _HOME_EPS:
+            return mention
+        return mention.model_copy(update={"timeline_sec": hit})
+
+    home = resolve_comment_from_anchors(
+        project,
+        comment.model_copy(
+            update={
+                "timeline_start": start,
+                "timeline_end": end,
+                "timeline_spans": [],
+                "time_mentions": [mention_home(m) for m in comment.time_mentions],
+            }
+        ),
+        timeline=tl,
+    )
+    back = (
+        abs(home.timeline_start - start) <= _HOME_EPS
+        and abs((home.timeline_end or home.timeline_start) - (end or start)) <= _HOME_EPS
+    )
+    return home if back and not home.audio_removed else comment
 
 
 def sync_comment_anchors(project: EpisodeProject) -> None:

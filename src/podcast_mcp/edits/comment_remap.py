@@ -66,6 +66,12 @@ def remap_comments_for_cut(
                 update={
                     "timeline_start": remapped.start,
                     "timeline_end": remapped.end,
+                    "timeline_spans": [
+                        RangeInterval(start=span.start, end=span.end)
+                        for old in c.timeline_spans
+                        if (span := remap_interval_for_cut(old.start, old.end, cut_start, cut_end))
+                        and span.end is not None
+                    ],
                     "time_mentions": mentions,
                 }
             )
@@ -110,14 +116,17 @@ def remap_review_anchors_for_cuts(
     cuts: list[tuple[float, float]],
     *,
     collapse: bool = True,
+    sync: bool = True,
 ) -> None:
     """Apply successive cut remaps to comments and chapters (mutates project).
 
     Cuts are absolute times on the pre-batch timeline. Apply right-to-left so
     each cut's coordinates remain valid after later (higher) cuts are applied.
+    ``sync=False`` leaves the last step to a caller that has more to move.
     """
     if not cuts:
-        sync_comment_anchors(project)
+        if sync:
+            sync_comment_anchors(project)
         return
     from podcast_mcp.edits.program_remap import remap_project_program_for_cuts
 
@@ -129,7 +138,8 @@ def remap_review_anchors_for_cuts(
         chapters = remap_chapters_for_cut(chapters, cut_start, cut_end, collapse=collapse)
     project.review.comments = comments
     project.editorial.chapters = chapters
-    sync_comment_anchors(project)
+    if sync:
+        sync_comment_anchors(project)
 
 
 def _shifted_range(
@@ -183,10 +193,13 @@ def shift_review_anchors_for_insert(
     project: EpisodeProject,
     at_time: float,
     duration_sec: float,
+    *,
+    sync: bool = True,
 ) -> None:
     """Move comments (with their spans) and chapters for a gap opened at ``at_time`` (mutates project).
 
     An interval starting at or after the point moves; one the point falls inside grows.
+    ``sync=False`` leaves the last step to a caller that has more to move.
     """
     from podcast_mcp.edits.program_remap import shift_project_program_for_insert
 
@@ -219,7 +232,8 @@ def shift_review_anchors_for_insert(
         ch.model_copy(update={"time": start_after_insert(ch.time, at_time, duration_sec)})
         for ch in project.editorial.chapters
     ]
-    sync_comment_anchors(project)
+    if sync:
+        sync_comment_anchors(project)
 
 
 def move_review_anchors_with_segment(
@@ -227,7 +241,7 @@ def move_review_anchors_with_segment(
 ) -> None:
     """Follow ``[start, end)`` to ``insert_at``, a time on the timeline without it (mutates project).
 
-    A chapter in the segment moves with it, and so does a comment that no live source anchor places.
+    A chapter in the segment moves with it, and so does a comment.
     """
     offset = insert_at - start
     if abs(offset) <= _EPS:
@@ -256,7 +270,7 @@ def move_review_anchors_with_segment(
             }
         )
         for c in before
-        if (not c.source_anchors or c.audio_removed) and inside(c.timeline_start, c.timeline_end)
+        if inside(c.timeline_start, c.timeline_end)
     ]
     carried_ids = {c.id for c in carried}
     project.review.comments = [c for c in before if c.id not in carried_ids]
@@ -264,8 +278,8 @@ def move_review_anchors_with_segment(
     times = [landed(ch.time) for ch in chapters]
     dropped = collapse_shared_seconds(chapters, times)
     project.editorial.chapters = []
-    remap_review_anchors_for_cuts(project, [(start, end)])
-    shift_review_anchors_for_insert(project, insert_at, end - start)
+    remap_review_anchors_for_cuts(project, [(start, end)], sync=False)
+    shift_review_anchors_for_insert(project, insert_at, end - start, sync=False)
     project.editorial.chapters = sorted(
         (
             ch.model_copy(update={"time": at})

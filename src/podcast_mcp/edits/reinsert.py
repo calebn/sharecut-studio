@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.comment_anchors import sync_comment_anchors
+from podcast_mcp.edits.comment_anchors import comment_back_home, sync_comment_anchors
 from podcast_mcp.edits.comment_remap import chapter_fates_for_cut, shift_review_anchors_for_insert
 from podcast_mcp.edits.interval_remap import remap_interval_for_cut
 from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_track_ids
@@ -465,6 +465,7 @@ def _restore_anchors(project: EpisodeProject, inverse: ReinsertClips, at: float)
     """
     review, editorial = project.review, project.editorial
     moved_comments: list[tuple[AnchorBefore, int, bool, bool]] = []
+    cut_whole: list[tuple[AnchorBefore, int]] = []
     moved_chapters: list[tuple[AnchorBefore, int]] = []
     claimed: set[int] = set()
     comment_index = {c.id: i for i, c in enumerate(review.comments)}
@@ -476,6 +477,13 @@ def _restore_anchors(project: EpisodeProject, inverse: ReinsertClips, at: float)
             if i is None:
                 continue
             comment = review.comments[i]
+            if (
+                comment.source_anchors
+                and remap_interval_for_cut(anchor.start, anchor.end, 0.0, inverse.duration_sec)
+                is None
+            ):
+                cut_whole.append((anchor, i))
+                continue
             # Each end is judged alone: a later cut may have moved the other one.
             start_here = abs(comment.timeline_start - (at + anchor.post_start)) <= _ANCHOR_EPS
             end_here = (
@@ -503,13 +511,15 @@ def _restore_anchors(project: EpisodeProject, inverse: ReinsertClips, at: float)
         if i is not None:
             claimed.add(i)
             moved_chapters.append((anchor, i))
-    spans = {c.id: c.timeline_spans for c in review.comments}
     before_times = [ch.time for ch in editorial.chapters]
-    shift_review_anchors_for_insert(project, at, inverse.duration_sec)
-    for comment in review.comments:
-        comment.timeline_spans = spans[comment.id]
+    shift_review_anchors_for_insert(project, at, inverse.duration_sec, sync=False)
+    for anchor, i in cut_whole:
+        end = None if anchor.end is None else at + anchor.end
+        review.comments[i] = comment_back_home(project, review.comments[i], at + anchor.start, end)
     for anchor, i, start_here, end_here in moved_comments:
-        update: dict[str, float | None] = {}
+        update: dict[str, object] = {}
+        if review.comments[i].source_anchors:  # read again below, from the times back home
+            update["timeline_spans"] = []
         if start_here:
             update["timeline_start"] = at + anchor.start
         if end_here:
