@@ -128,6 +128,9 @@
   --ruler-height: 24px;
   /* stylelint-disable-next-line meowtec/no-px -- user-approved: canvas marker lane height */
   --marker-lane-height: 48px;
+  /* The row of camera shots (timeline/ShotLane.tsx), while Edit has one:
+     shot-lane.css sets its height. */
+  --shot-lane-height: 0rem;
   /* Clip top inset inside a lane: the top gutter the Seam diamond fills, so its
      hit box clears the fade corners. The bottom inset stays 8 px, so a
      clip loses 4 px of height, not 8. px like --lane-height, so both hold at
@@ -146,11 +149,12 @@
   --stage-lane-min: 22rem;
   --stage-script-floor: 12rem;
   /* Edit stacked over the Script: the timeline keeps the ruler, one marker row
-     (the same height as the ruler) and two lanes, so a pin, a clip and its band
+     (the same height as the ruler), the camera shots and two lanes, so a pin, a clip and its band
      stay clear of the corner controls over the lanes' foot. */
   --stage-stacked-lanes-min: calc(
     2 *
     var(--ruler-height) +
+    var(--shot-lane-height) +
     2 *
     var(--lane-height)
   );
@@ -172,6 +176,7 @@
   --stage-stacked-lanes-want: calc(
     2 *
     var(--ruler-height) +
+    var(--shot-lane-height) +
     3 *
     var(--lane-height)
   );
@@ -180,7 +185,7 @@
   /* What the Edit stage keeps above an open inspector sheet so the page still
      reads as the page: the app header (a phone's sheet starts below it, so
      bottom-sheet.css zeroes --sheet-header-clearance there), the row the surface switch and Mix
-     share (a control and its padding), the ruler and the marker lane.
+     share (a control and its padding), the ruler, the camera shots and the marker lane.
      Where those two rows stack (a container under 22rem, as at large text),
      bottom-sheet.css counts the second row too. */
   --sheet-edit-row: calc(var(--control-height) + 2 * var(--space-1));
@@ -189,6 +194,7 @@
     var(--sheet-header-clearance) +
     var(--sheet-edit-row) +
     var(--ruler-height) +
+    var(--shot-lane-height) +
     var(--marker-lane-height)
   );
   /* What a pin or a clip needs on top of that to stay in reach of the next

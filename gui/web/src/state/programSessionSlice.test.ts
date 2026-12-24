@@ -22,10 +22,13 @@ describe("programSession slice", () => {
       gridLayout: null,
       reviewShotId: null,
       reviewRoster: [],
+      timelineShotId: null,
       inFlightShotIds: [],
       studioOpen: false,
       editPictureShown: false,
       studioIntent: null,
+      previewBuild: [],
+      timelineReloads: 0,
     });
   });
 

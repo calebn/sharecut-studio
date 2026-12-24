@@ -1,4 +1,5 @@
 import { useDawStore } from "../state/dawStore";
+import type { LinkedReveal } from "../types/project";
 import {
   allReviewedText,
   directorShotIds,
@@ -19,15 +20,22 @@ import type { ExecuteResult } from "./types";
 
 const OK: ExecuteResult = { status: "ok" };
 
-function showShot(shotId: string): void {
+/** Moves the review to a shot. An Inspector that is open on the review goes with it. */
+export function reviewShot(shotId: string, reveal: LinkedReveal | null): void {
   const live = useDawStore.getState();
-  const shot = live.project?.video?.shots.find((entry) => entry.id === shotId);
-  if (!shot) return;
   const before = live.programSession?.reviewShotId;
   const following = before != null && live.inspectorKey === `shot:${before}`;
-  live.patchProgramSession({ reviewShotId: shotId });
-  live.setSelection({ kind: "shot", id: shotId }, null);
+  live.patchProgramSession({ reviewShotId: shotId, timelineShotId: null });
+  live.setSelection({ kind: "shot", id: shotId }, reveal);
   if (following) live.setInspectorOpen(true);
+}
+
+function showShot(shotId: string): void {
+  const shot = useDawStore
+    .getState()
+    .project?.video?.shots.find((entry) => entry.id === shotId);
+  if (!shot) return;
+  reviewShot(shotId, null);
   void seekTransport(Math.max(0, shot.start - REVIEW_LEAD_SEC), null).then(
     () => {
       if (!useDawStore.getState().isPlaying) {

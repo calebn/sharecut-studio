@@ -85,6 +85,7 @@ import { Playhead } from "./Playhead";
 import { ProsodyStatusAnnouncer } from "./ProsodyStatusAnnouncer";
 import { PrecisionLayer } from "./precision/PrecisionLayer";
 import { RecordingOverlay, RecordingScrollExtent } from "./RecordingOverlay";
+import { ShotLane } from "./ShotLane";
 import {
   seekOnTimeline,
   selectChapterOnTimeline,
@@ -107,6 +108,7 @@ import {
 import { TimelinePhysicalOverlays } from "./TimelinePhysicalOverlays";
 import { TimelinePresence } from "./TimelinePresence";
 import { TimelineRuler } from "./TimelineRuler";
+import { TimelineSkeleton } from "./TimelineSkeleton";
 import { TrackLane } from "./TrackLane";
 import {
   type LaneFit,
@@ -116,7 +118,6 @@ import {
   TimelineGestureProvider,
   TimelineMetricsProvider,
   useGestureStable,
-  useTimelineMetrics,
 } from "./timelineMetrics";
 import { attachTimelineZoomGestures } from "./timelineZoomGestures";
 import { useActiveLane } from "./useActiveLane";
@@ -126,6 +127,7 @@ import {
   useFixedPlayheadScroll,
 } from "./useFixedPlayheadScroll";
 import { useRangeGesture } from "./useRangeGesture";
+import { useShotLaneHeight } from "./useShotLaneHeight";
 import { useSplitAtPointer } from "./useSplitAtPointer";
 import { revealPlayhead, TimelineFollow } from "./useTimelineFollow";
 import { useTimelineHitRouting } from "./useTimelineHitRouting";
@@ -181,9 +183,6 @@ const selectTimelineProject = (s: DawState) => {
 };
 
 export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
-  // Before a project loads this view provides no metrics, so its skeleton and
-  // any header column beside or inside it read the same ambient defaults.
-  const loadingMetrics = useTimelineMetrics();
   const {
     projectPath,
     zoomPxPerSec,
@@ -495,7 +494,10 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     [shortRemPx, touchLanes],
   );
   const markerRowHeightPx = markerRowHeight(remPx);
-  const liveMarkerLaneHeightPx = markerLaneHeight(liveRows, remPx);
+  const shotLaneHeightPx = useShotLaneHeight(remPx, shortTouchScreen);
+  // Everything between the ruler and the tracks: camera shots, then markers.
+  const liveMarkerLaneHeightPx =
+    shotLaneHeightPx + markerLaneHeight(liveRows, remPx);
   const trackCount = project?.tracks.length ?? 0;
   const [fittedLaneHeight, setFittedLaneHeight] = useState(LANE_HEIGHT);
   const fittedLaneHeightRef = useRef(LANE_HEIGHT);
@@ -549,8 +551,9 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     () => ({
       laneHeight: fittedLaneHeight,
       markerLaneHeightPx: liveMarkerLaneHeightPx,
+      shotLaneHeightPx,
     }),
-    [fittedLaneHeight, liveMarkerLaneHeightPx],
+    [fittedLaneHeight, liveMarkerLaneHeightPx, shotLaneHeightPx],
   );
   const { value: layout, hold: holdLayout } = useGestureStable(liveLayout);
   const { laneHeight, markerLaneHeightPx } = layout;
@@ -833,18 +836,7 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
           >
             {headerSlot}
             <div className="timeline-time" style={{ minInlineSize: "100%" }}>
-              <div className="timeline-skeleton" aria-hidden>
-                {/* Ruler + marker room, as the header chrome beside it reserves. */}
-                <div
-                  className="timeline-skeleton-chrome"
-                  style={{
-                    height: RULER_HEIGHT + loadingMetrics.markerLaneHeight,
-                  }}
-                />
-                {[0, 1, 2].map((i) => (
-                  <div key={i} className="lane-row timeline-skeleton-lane" />
-                ))}
-              </div>
+              <TimelineSkeleton />
             </div>
           </div>
         </div>
@@ -940,6 +932,12 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
                     fixedPlayhead={fixedPlayhead}
                     onSeek={seekFromRuler}
                     onFit={fitFromRuler}
+                  />
+                  <ShotLane
+                    heightPx={layout.shotLaneHeightPx}
+                    width={width}
+                    pxPerSec={zoomPxPerSec}
+                    endSec={sessionSec}
                   />
                   <div
                     ref={hitRootRef}

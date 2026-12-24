@@ -1137,6 +1137,25 @@ show and hide it, and this browser remembers. It sits in the Script's column, so
 a hidden Script back. It takes at most 40% of the window's height. A narrow window, a narrow
 tablet and a phone show none and leave out the chip, and while the Video studio is open only the studio's monitor plays.
 
+The Edit timeline has a row of the show's camera shots between the ruler and the markers
+(`timeline/ShotLane.tsx`, #6035), on every screen but a phone held sideways. Each shot has its
+camera's name, a line in the colour of the track that camera follows, a pin where it is pinned, and
+pictures from the filmstrips of the cameras really on screen (`video/shotLane.ts`,
+`hooks/useShotLanePictures.ts`). The row starts no build of its own: it draws the filmstrips that are
+ready, and more of them while the picture or the Video studio has the host prepare the previews. It
+has no pictures at a zoom where the cameras could have more than 24 filmstrip sheets on screen, as on
+a long show zoomed out.
+
+A press selects the shot and goes to its start, and 1 to 9, W, G and the Inspector act on it until
+Esc, another selection or leaving Edit (`timelineShotId` in the Program session). While switches are
+reviewed, a press moves the review to that shot. The row is one Tab stop, on the shot at the
+playhead. Shots under 4 px wide, or 24 px on a touch screen, are drawn as one stretch until you zoom
+in, and a stretch without a picture is hatched.
+
+Inside the timeline the row counts as part of the marker lane's height (`--marker-lane-height`).
+Outside it, `--shot-lane-height` on the root is the row's height while there is one, and the stacked
+stage and the Inspector sheet add it to what they keep clear.
+
 On a computer or tablet the host's Review shows the same picture above the Queue
 (`panels/HostReviewPicture.tsx`, #6044; both draw `panels/ShowPicture.tsx`), without the camera
 buttons. **Hide picture** and **Show picture** there are Review's own, and this browser remembers.
@@ -1340,7 +1359,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 - **Previews links still show (#6044):** a published or paused link can show a camera file the
   edit no longer has. `ReviewService.shared_picture_files` names those files (a link that was turned off counts while Undo is open), and the cache
   neither clears them, nor counts them as reclaimable, nor drops them to make room.
-- **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `avSyncCorrection`, `captionCues`, `drawnPictures`, `frameSourceTiers`, `mapReviewShareToPicture`, `monitorFrame`, `monitorSlotMedia`, `phoneEditControls`, `pictureClock`, `pictureNudge`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `shownPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
+- **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `avSyncCorrection`, `captionCues`, `drawnPictures`, `frameSourceTiers`, `mapReviewShareToPicture`, `monitorFrame`, `monitorSlotMedia`, `phoneEditControls`, `pictureClock`, `pictureNudge`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `shotLane`, `shownPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
 
 ## Cross-browser compatibility matrix
 

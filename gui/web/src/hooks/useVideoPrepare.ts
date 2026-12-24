@@ -5,6 +5,7 @@ import {
   startVideoPrepare,
   type VideoCameraPrepareResponse,
 } from "../api";
+import { useDawStore } from "../state/dawStore";
 import { errorMessage, isAbortError } from "../utils/apiError";
 
 const FIRST_POLL_MS = 1000;
@@ -43,6 +44,17 @@ type Run = {
   readonly cameras: readonly VideoCameraPrepareResponse[];
   readonly error: string | null;
 };
+
+/** The timeline draws the filmstrips of a build that another surface started. */
+function shareBuild(
+  projectPath: string,
+  previewBuild: readonly VideoCameraPrepareResponse[],
+): void {
+  const { programSession, patchProgramSession } = useDawStore.getState();
+  if (programSession?.hostPath === projectPath) {
+    patchProgramSession({ previewBuild });
+  }
+}
 
 function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -102,6 +114,7 @@ export function useVideoPrepare({
       while (!signal.aborted) {
         if (cameras) {
           setRun({ key, cameras, error: null });
+          shareBuild(projectPath, cameras);
           for (const row of cameras) {
             // A manifest that will not load is retried by the next answer.
             await latest.current.onProgress(row, signal).catch(() => undefined);
@@ -163,6 +176,7 @@ export function useVideoPrepare({
       .then((cameras) => {
         cancels.current += 1;
         setRun({ key, cameras, error: null });
+        shareBuild(projectPath, cameras);
       })
       // Still building, and Cancel is still there to press again.
       .catch(() => undefined)

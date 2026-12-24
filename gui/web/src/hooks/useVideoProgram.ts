@@ -49,6 +49,14 @@ const NO_PROGRAM: ProgramView = {
   outputs: [],
 };
 
+/** The shot at the playhead. Renders only when that changes. */
+export function usePlayheadShotId(): string | null {
+  return useDawStore(
+    (s) =>
+      activeShotAt(s.project?.video?.shots ?? [], s.playheadSec)?.id ?? null,
+  );
+}
+
 export type UseVideoProgramOptions = {
   readonly enabled: boolean;
   readonly projectPath: string;
@@ -192,10 +200,7 @@ export function useVideoProgram(
     [view, visible],
   );
 
-  const playheadShotId = useDawStore(
-    (s) =>
-      activeShotAt(s.project?.video?.shots ?? [], s.playheadSec)?.id ?? null,
-  );
+  const playheadShotId = usePlayheadShotId();
   const activeShot = useMemo(
     () => shots.find((s) => s.id === (selectedId ?? playheadShotId)) ?? null,
     [selectedId, playheadShotId, shots],

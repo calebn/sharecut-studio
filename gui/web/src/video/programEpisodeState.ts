@@ -44,7 +44,7 @@ const NO_CHANGE_NOTICE: Readonly<
   review: "Already reviewed.",
 };
 
-const cameraName = (cam: ProgramCameraView, index: number): string =>
+export const cameraName = (cam: ProgramCameraView, index: number): string =>
   cam.label.trim() || `Camera ${String(index + 1)}`;
 
 const syncingNotice = (cam: ProgramCameraView, index: number): string =>

@@ -1,4 +1,5 @@
 import type { StateCreator } from "zustand";
+import type { VideoCameraPrepareResponse } from "../types/api.generated";
 import type { ProgramGridLayout, ProgramLivePin } from "../types/programSwitch";
 import type { DawStore } from "./types";
 
@@ -18,12 +19,18 @@ export type ProgramSession = Readonly<{
   gridLayout: ProgramGridLayout | null;
   reviewShotId: string | null;
   reviewRoster: readonly string[];
+  /** The shot pressed on the timeline: it stays selected while Edit shows it. */
+  timelineShotId: string | null;
   /** One entry per command still being sent. */
   inFlightShotIds: readonly string[];
   studioOpen: boolean;
   /** Edit draws the picture above the Script now. */
   editPictureShown: boolean;
   studioIntent: StudioIntent | null;
+  /** The host's last answer on the previews it builds, one row per camera file. */
+  previewBuild: readonly VideoCameraPrepareResponse[];
+  /** Goes up when someone asks where the show uses each camera again. */
+  timelineReloads: number;
 }>;
 
 export interface ProgramSessionSliceState {
@@ -42,10 +49,13 @@ export function emptyProgramSession(hostPath: string): ProgramSession {
     gridLayout: null,
     reviewShotId: null,
     reviewRoster: [],
+    timelineShotId: null,
     inFlightShotIds: [],
     studioOpen: false,
     editPictureShown: false,
     studioIntent: null,
+    previewBuild: [],
+    timelineReloads: 0,
   };
 }
 

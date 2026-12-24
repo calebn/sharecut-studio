@@ -203,6 +203,7 @@ html .bottom-sheet-root:has(> .bottom-sheet[data-over-header]) {
       2 *
       var(--sheet-edit-row) +
       var(--ruler-height) +
+      var(--shot-lane-height) +
       var(--marker-lane-height)
     );
     --sheet-lane-clearance: calc(

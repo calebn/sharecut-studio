@@ -19,6 +19,13 @@ const DEFAULT_ROOT_FONT_PX = 16;
 export function markerRowHeight(rootFontPx = DEFAULT_ROOT_FONT_PX): number {
   return (MARKER_ROW_HEIGHT / DEFAULT_ROOT_FONT_PX) * rootFontPx;
 }
+/** Height of the row of camera shots in CSS px at a 16 px root (2.5 rem). */
+const SHOT_LANE_HEIGHT = 40;
+
+/** {@link SHOT_LANE_HEIGHT} scaled to the live root font size. */
+export function shotLaneHeight(rootFontPx: number): number {
+  return (SHOT_LANE_HEIGHT / DEFAULT_ROOT_FONT_PX) * rootFontPx;
+}
 /** Tallest a lane grows when few tracks fill the stage. */
 export const MAX_FIT_LANE_HEIGHT = 240;
 /**
