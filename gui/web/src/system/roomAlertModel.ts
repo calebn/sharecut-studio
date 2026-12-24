@@ -16,11 +16,11 @@ export const ROOM_ALERT_PRIORITY = [
   "host-offline",
   "guest-cant-record",
   "monitor-failed",
-  "live-locked",
   "room-tone",
   "room-tone-capturing",
   "clipping",
   "muted",
+  "live-locked",
   "connecting",
   "generic",
 ] as const;
@@ -40,13 +40,19 @@ type RoomAlertText = {
 export const CONNECTION_LOST_PAUSED_COPY =
   "Lost connection to the room. Your recording is kept on this device.";
 
-/** A guest's link has no keys for the room's encrypted live media (#6557). */
+/**
+ * Why a page can't hear a room whose live media is end-to-end encrypted
+ * (#6557): its link has no keys, or its browser can't encrypt. A producer
+ * isn't recorded, so theirs don't say "Recording is fine."
+ */
 export const LIVE_NO_LINK_KEYS_COPY =
-  "This link is missing its key, so you can't hear the room. Recording is fine. Ask the host for the link again.";
-
-/** A guest's browser can't encrypt live media (#6557). */
+  "This link is incomplete, so you can't hear the room. Recording is fine. Ask the host for the link again.";
+export const LIVE_NO_LINK_KEYS_LISTENER_COPY =
+  "This link is incomplete, so you can't hear the room. Ask the host for the link again.";
 export const LIVE_UNSUPPORTED_COPY =
-  "This browser can't hear this room. Recording is fine. To hear it, open the link in a current Chrome, Edge, Firefox or Safari.";
+  "You can't hear the room in this browser. Recording is fine. To hear it, use a current Chrome, Edge, Firefox or Safari.";
+export const LIVE_UNSUPPORTED_LISTENER_COPY =
+  "You can't hear the room in this browser. To hear it, use a current Chrome, Edge, Firefox or Safari.";
 
 export const MIC_CHECK_FAILED_COPY =
   "Still no audio: unmute or reconnect your microphone, then Check mic again.";

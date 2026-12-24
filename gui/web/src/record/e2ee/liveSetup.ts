@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import {
   LIVE_NO_LINK_KEYS_COPY,
+  LIVE_NO_LINK_KEYS_LISTENER_COPY,
   LIVE_UNSUPPORTED_COPY,
+  LIVE_UNSUPPORTED_LISTENER_COPY,
 } from "../../system/roomAlertModel";
 import type { LiveE2eeSetup } from "../monitor/liveKeys";
 import type { LiveMediaMode } from "../monitor/liveTransport";
@@ -66,11 +68,18 @@ export function canEncryptLive(): boolean {
 export function withLiveLock<T extends { error: string | null }>(
   monitor: T,
   lock: LiveE2eeLock | null,
+  producer = false,
 ): T {
   if (!lock) return monitor;
-  const error =
-    lock === "no-link-keys" ? LIVE_NO_LINK_KEYS_COPY : LIVE_UNSUPPORTED_COPY;
-  return { ...monitor, error };
+  return { ...monitor, error: liveLockCopy(lock, producer) };
+}
+
+/** The sentence a page that can't hear an encrypted room prints. */
+export function liveLockCopy(lock: LiveE2eeLock, producer = false): string {
+  if (lock === "no-link-keys") {
+    return producer ? LIVE_NO_LINK_KEYS_LISTENER_COPY : LIVE_NO_LINK_KEYS_COPY;
+  }
+  return producer ? LIVE_UNSUPPORTED_LISTENER_COPY : LIVE_UNSUPPORTED_COPY;
 }
 
 /** A string that changes whenever the setup does, so the live room starts again. */
@@ -99,7 +108,9 @@ export function useHostLiveE2ee(
     let again: ReturnType<typeof setTimeout> | undefined;
     hostRoomKeys(room).then(
       (keys) => {
-        if (current) setSetup({ role: "host", roomId: room, keys });
+        if (!current) return;
+        setSetup({ role: "host", roomId: room, keys });
+        setFailedRoom(null);
       },
       () => {
         // No keys: the room stays blocked rather than sending plain media,
@@ -134,8 +145,9 @@ export function personLiveE2ee(
   on: boolean = LIVE_E2EE_ON,
 ): LiveE2eeState {
   if (!on || liveMedia !== "sfu") return OFF;
-  if (!canEncryptLive()) return lockedBy("unsupported");
+  // The link first: a new browser wouldn't help a link without keys.
   if (!linkKeys) return lockedBy("no-link-keys");
+  if (!canEncryptLive()) return lockedBy("unsupported");
   if (!sessionId) {
     return {
       setup: null,

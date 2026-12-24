@@ -2,7 +2,9 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   LIVE_NO_LINK_KEYS_COPY,
+  LIVE_NO_LINK_KEYS_LISTENER_COPY,
   LIVE_UNSUPPORTED_COPY,
+  LIVE_UNSUPPORTED_LISTENER_COPY,
 } from "../../system/roomAlertModel";
 
 const fake = vi.hoisted(() => ({
@@ -91,6 +93,8 @@ describe("what the live room needs for encryption (#6557)", () => {
       blocked: true,
       lock: "unsupported",
     });
+    // A link without keys comes first: a new browser wouldn't help it.
+    expect(personLiveE2ee("s_1", "sfu", null, true).lock).toBe("no-link-keys");
   });
 
   it("gives the host the room's kept keys, holding live media back until then", async () => {
@@ -135,6 +139,17 @@ describe("what the live room needs for encryption (#6557)", () => {
     expect(result.current).toMatchObject({ blocked: false, failed: false });
   });
 
+  it("forgets a failure once the host moves to another room", async () => {
+    const { result, rerender } = renderHook(
+      ({ room }: { room: string }) => useHostLiveE2ee(room, "sfu", true),
+      { initialProps: { room: "s_broken" } },
+    );
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    rerender({ room: "s_1" });
+    expect(result.current).toMatchObject({ blocked: true, failed: false });
+    await waitFor(() => expect(result.current.blocked).toBe(false));
+  });
+
   it("locks the host out of an encrypted room in a browser that can't encrypt", () => {
     fake.mode = "none";
     const { result } = renderHook(() => useHostLiveE2ee("s_1", "sfu", true));
@@ -162,6 +177,14 @@ describe("what the live room needs for encryption (#6557)", () => {
     expect(withLiveLock(monitor, "unsupported").error).toBe(
       LIVE_UNSUPPORTED_COPY,
     );
+    // A producer isn't recorded, so theirs don't say recording is fine.
+    expect(withLiveLock(monitor, "no-link-keys", true).error).toBe(
+      LIVE_NO_LINK_KEYS_LISTENER_COPY,
+    );
+    expect(withLiveLock(monitor, "unsupported", true).error).toBe(
+      LIVE_UNSUPPORTED_LISTENER_COPY,
+    );
+    expect(LIVE_NO_LINK_KEYS_LISTENER_COPY).not.toContain("Recording");
   });
 
   it("names each setup so a new one starts the room again", () => {

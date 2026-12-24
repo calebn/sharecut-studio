@@ -610,7 +610,7 @@ export function useGuestRoom(
     storageRequired,
     retryStorage,
     keeper,
-    monitor: withLiveLock(monitor, liveE2ee.lock),
+    monitor: withLiveLock(monitor, liveE2ee.lock, producer),
     liveMedia,
     output,
     upload,

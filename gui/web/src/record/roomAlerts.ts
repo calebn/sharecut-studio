@@ -1,6 +1,8 @@
 import {
   LIVE_NO_LINK_KEYS_COPY,
+  LIVE_NO_LINK_KEYS_LISTENER_COPY,
   LIVE_UNSUPPORTED_COPY,
+  LIVE_UNSUPPORTED_LISTENER_COPY,
   type RoomAlertInput,
 } from "../system/roomAlertModel";
 import {
@@ -39,7 +41,9 @@ export type RoomAlertActions = {
 
 const LIVE_LOCKS: ReadonlySet<string> = new Set([
   LIVE_NO_LINK_KEYS_COPY,
+  LIVE_NO_LINK_KEYS_LISTENER_COPY,
   LIVE_UNSUPPORTED_COPY,
+  LIVE_UNSUPPORTED_LISTENER_COPY,
 ]);
 
 export function roomAlerts(
