@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 from podcast_mcp.config.runtime import live_media_settings
 from podcast_mcp.services.app import ProjectWorkspace
@@ -166,17 +166,23 @@ def live_media_mode() -> Literal["mesh", "sfu"]:
     return "sfu" if live_media_settings().uses_media_server else "mesh"
 
 
+#: Whether browser-to-browser rooms (up to 4) are end-to-end encrypted too, as the web
+#: app's ``MESH_E2EE_ON`` (``record/e2ee/liveSetup.ts``) says; the two change together.
+MESH_E2EE_ON: Final = False
+
 LIVE_KEYS_NOTE = (
-    "Live audio and video in this room go through the media server encrypted end to end, "
+    "Live audio and video in this room are encrypted end to end, "
     "and only links copied from ShareCut Studio's Invite sheet carry the room's keys. "
     "Send guests those links: with the links in this result, they can record but won't hear the room."
 )
 
 
 def live_keys_note() -> str | None:
-    """For a room minted outside Studio's browser (an agent, the CLI) on a media server: its links
-    carry no keys, which live in the host's browser (#6557, docs/record-sfu.md)."""
-    return LIVE_KEYS_NOTE if live_media_mode() == "sfu" else None
+    """For a room minted outside Studio's browser (an agent, the CLI) whose live media is
+    end-to-end encrypted: its links carry no keys, which live in the host's browser (#6557,
+    docs/record-sfu.md). Every media server room is; browser-to-browser rooms while
+    ``MESH_E2EE_ON``."""
+    return LIVE_KEYS_NOTE if MESH_E2EE_ON or live_media_mode() == "sfu" else None
 
 
 def record_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapPayload:
