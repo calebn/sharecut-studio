@@ -115,6 +115,7 @@ function liveCrypto(opts: LiveTransportOpts, on: boolean) {
       });
     },
     syncPeers: (ids: readonly string[]) => keys?.syncPeers(ids),
+    hello: () => keys?.hello(),
     stopKeys: () => keys?.stop(),
     dispose: () => crypto.dispose(),
   };
@@ -260,6 +261,7 @@ function sfuTransport(
       media.sfu.setVideoWants(videoWants);
       if (peerIds) media.sfu.syncPeers(peerIds);
       void media.sfu.start();
+      sealed?.hello();
       return true;
     },
     getDiagnostics: () => undefined,
