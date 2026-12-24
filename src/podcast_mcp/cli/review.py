@@ -15,6 +15,7 @@ from podcast_mcp.cli.cut_speech import (
     override_audio_checks_option,
     require_cut_applied,
 )
+from podcast_mcp.cli.record import echo_live_keys_note, echo_stale_record_room
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
     RecordStaleLinksError,
@@ -309,6 +310,7 @@ def _cli_create_record_share(
                 expires_at=expires_at,
             )
             typer.echo(json.dumps(row, indent=2))
+            echo_live_keys_note({})
             typer.echo(f"\nShare URL: {row['url']}", err=True)
             return
         room = ShareService(ws).create_record_room(
@@ -318,23 +320,7 @@ def _cli_create_record_share(
             land_first=land_first,
         )
     except RecordStaleLinksError as exc:
-        typer.echo(json.dumps(exc.room, indent=2))
-        if exc.unverified:
-            earlier = (
-                "Earlier rooms could not be checked. Their invite links may still work. "
-                "Run podcast review list-shares --project PROJECT to find their session IDs."
-            )
-        else:
-            stale_ids = ", ".join(exc.stale_session_ids)
-            earlier = f"Earlier rooms may still have working links: {stale_ids}."
-        typer.echo(
-            f"Error: New record room {exc.session_id} is ready. {earlier} "
-            "To end an earlier room, run podcast review revoke-share "
-            "--project PROJECT --session-id SESSION_ID. "
-            "Replace PROJECT with the project file and SESSION_ID with an earlier room's ID. "
-            f"Creating another room ends every room it can, including this one. (code {exc.code})",
-            err=True,
-        )
+        echo_stale_record_room(exc)
         raise typer.Exit(1) from None
     except (KeyError, ValueError) as exc:
         typer.echo(str(exc), err=True)
@@ -351,6 +337,7 @@ def _cli_create_record_share(
         if warning["code"] not in warned:
             warned.add(warning["code"])
             typer.echo(f"\nWarning: {warning.get('message') or warning['code']}", err=True)
+    echo_live_keys_note(room)
     guest_url = room["guest"]["url"]
     producer_url = room["producer"]["url"]
     typer.echo(f"\nGuest URL: {guest_url}", err=True)

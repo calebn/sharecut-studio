@@ -97,8 +97,8 @@ either way: 9 videos in, about 3.5 Mbps at 360p.
 
 ## Privacy
 
-Browser to browser, live audio and video are encrypted between browsers, and
-the TURN relay cannot decrypt them (recording-session.md, "cannot decrypt").
+Browser to browser, live audio and video are encrypted end to end, and the
+TURN relay cannot decrypt them (recording-session.md, "cannot decrypt").
 An SFU on its own ends that encryption at the server: the media is encrypted
 on each hop, but without end-to-end encryption the server operator could see
 and hear the live monitor. That is why each frame is now encrypted in the
@@ -300,9 +300,10 @@ browser as well.
 - **Built so far (slice 6, part 10):** on. A bad hello (a link copied in
   another browser, or before a reload whose keys weren't kept) is that
   person's alone (`onBadHello`), never a failure of the host's room. A room
-  minted outside Studio's browser (an agent or the CLI) on a media server
+  minted outside Studio's browser (the MCP tool or the CLI) on a media server
   carries no keys in its links, so the mint result says to send the links
-  from Studio's Invite sheet (`live_keys_note`). `LIVE_E2EE_ON` is true, so every
+  from Studio's Invite sheet (`live_keys_note`; the CLI prints it, a re-invite
+  too). `LIVE_E2EE_ON` is true, so every
   media server room is end-to-end encrypted; rooms without a media server are
   browser to browser as before. The join sheet's Details now says the live
   audio and video go through Cloudflare encrypted end to end, so Cloudflare

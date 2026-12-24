@@ -169,7 +169,7 @@ def live_media_mode() -> Literal["mesh", "sfu"]:
 LIVE_KEYS_NOTE = (
     "Live audio and video in this room go through the media server encrypted end to end, "
     "and only links copied from ShareCut Studio's Invite sheet carry the room's keys. "
-    "Send guests those links: with these, they can record but won't hear the room."
+    "Send guests those links: with the links in this result, they can record but won't hear the room."
 )
 
 
