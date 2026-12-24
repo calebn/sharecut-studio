@@ -202,16 +202,20 @@ function keptEdgeKeys(
   boundaries: readonly EditBoundaryView[],
 ): ReadonlySet<string> {
   const candidates = new Set<string>();
+  // The candidates' start times, so only a word that could match gets a key.
+  const starts = new Set<number>();
   for (const boundary of boundaries) {
     for (const word of boundary.cutaway_word_ids) {
-      if (crossesCutawayEdge(word, boundary))
-        candidates.add(cutWordKey(cutawayRef(word), word.text, word));
+      if (!crossesCutawayEdge(word, boundary)) continue;
+      candidates.add(cutWordKey(cutawayRef(word), word.text, word));
+      starts.add(word.start);
     }
   }
   const kept = new Set<string>();
   if (candidates.size === 0) return kept;
   for (const utterance of utterances) {
     for (const word of utterance.words ?? []) {
+      if (!starts.has(word.start)) continue;
       if (word.word_index == null || wordSeek(word) == null) continue;
       const target = word.timing_target;
       const ref = target
@@ -352,16 +356,20 @@ export function buildScriptBase(
       })),
       boundaries,
     );
-    // Later positions first, so earlier insertions keep their word offsets.
-    for (const placement of [...placements].reverse()) {
-      drafts[placement.turnIndex]?.words.splice(
-        placement.afterWordIndex + 1,
-        0,
-        ...cutWordsOf(
-          placement.boundary,
-          previews.get(placement.boundary) ?? [],
-        ),
-      );
+    // The placements come in order, so each turn is copied once, however many
+    // cuts it holds.
+    for (let at = 0; at < placements.length; ) {
+      const { turnIndex } = placements[at]!;
+      const draft = drafts[turnIndex]!;
+      const shown: DraftWord[] = [];
+      let from = 0;
+      for (; placements[at]?.turnIndex === turnIndex; at++) {
+        const { boundary, afterWordIndex } = placements[at]!;
+        for (; from <= afterWordIndex; from++) shown.push(draft.words[from]!);
+        shown.push(...cutWordsOf(boundary, previews.get(boundary) ?? []));
+      }
+      for (; from < draft.words.length; from++) shown.push(draft.words[from]!);
+      draft.words = shown;
     }
   }
 
@@ -469,19 +477,18 @@ export function buildScriptBase(
           cutLast.set(cutKey, index);
         }
       }
-      words.push({
+      const shown: ScriptWord = {
         index,
         key: repeat === 0 ? base : `${base}~${repeat + 1}`,
         text: word.text,
-        ...(wordIndex != null && !word.cut
-          ? { anchor: anchorOf(wordIndex) }
-          : {}),
-        ...(word.mark ? { mark: word.mark } : {}),
-        ...(word.lowConfidence ? { lowConfidence: true } : {}),
-        ...(word.hallucination ? { hallucination: true } : {}),
-        ...(word.locked ? { locked: true } : {}),
-        ...(word.muted ? { muted: true } : {}),
-      });
+      };
+      if (wordIndex != null && !word.cut) shown.anchor = anchorOf(wordIndex);
+      if (word.mark) shown.mark = word.mark;
+      if (word.lowConfidence) shown.lowConfidence = true;
+      if (word.hallucination) shown.hallucination = true;
+      if (word.locked) shown.locked = true;
+      if (word.muted) shown.muted = true;
+      words.push(shown);
     }
     const startSec = draft.startSec ?? turnStart;
     const pauseBefore =
