@@ -37,8 +37,8 @@ async function installGuestProbe(guest: Page) {
     ({ rotateSec, closePage }) => {
       const probe = window as unknown as Probe;
       probe.__SHARECUT_E2E_VIDEO_ROTATE_SEC = rotateSec;
-      if (sessionStorage.getItem("fu8-held") === null) {
-        sessionStorage.setItem("fu8-held", "1");
+      if (sessionStorage.getItem("e2e-hold-puts") === null) {
+        sessionStorage.setItem("e2e-hold-puts", "1");
       }
       const real = window.fetch.bind(window);
       window.fetch = (input, init) => {
@@ -63,7 +63,7 @@ async function installGuestProbe(guest: Page) {
         if (
           url.origin !== location.origin &&
           init?.method === "PUT" &&
-          sessionStorage.getItem("fu8-held") === "1"
+          sessionStorage.getItem("e2e-hold-puts") === "1"
         ) {
           return Promise.reject(new TypeError("held by the test"));
         }
@@ -71,10 +71,10 @@ async function installGuestProbe(guest: Page) {
       };
       new MutationObserver(() => {
         if (
-          sessionStorage.getItem("fu8-close-seen") === null &&
+          sessionStorage.getItem("e2e-close-seen") === null &&
           document.body?.textContent?.includes(closePage)
         ) {
-          sessionStorage.setItem("fu8-close-seen", String(Date.now()));
+          sessionStorage.setItem("e2e-close-seen", String(Date.now()));
         }
       }).observe(document, {
         childList: true,
@@ -87,7 +87,7 @@ async function installGuestProbe(guest: Page) {
 }
 
 const closeSeenAt = (guest: Page) =>
-  guest.evaluate(() => sessionStorage.getItem("fu8-close-seen"));
+  guest.evaluate(() => sessionStorage.getItem("e2e-close-seen"));
 
 async function videoFiles(
   guest: Page,
@@ -207,7 +207,7 @@ test("guest video reaches the host, and only then may the page close", async ({
       expect(await closeSeenAt(guest)).toBeNull();
 
       const releasedAt = await guest.evaluate(() => {
-        sessionStorage.setItem("fu8-held", "0");
+        sessionStorage.setItem("e2e-hold-puts", "0");
         return Date.now();
       });
       const retry = guest.getByRole("button", { name: "Try again" });
