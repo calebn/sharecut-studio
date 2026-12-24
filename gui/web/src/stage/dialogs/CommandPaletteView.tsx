@@ -73,9 +73,9 @@ export interface CommandPaletteViewProps {
 
 /**
  * Store-free command palette: search every runnable command by name, description,
- * keyword, category or shortcut, run it, and read or remap its keys. Tab on a keyed row,
- * unavailable ones included, opens its key field in place. Open via ?, app menu → Help, or the header's Commands
- * and shortcuts button or its menu row.
+ * keyword, category or shortcut, run it, and read or remap its keys. Tab on a keyed
+ * row, unavailable ones included, opens its key field in place. Open via ?, app menu →
+ * Help, or the header's Commands and shortcuts button or its menu row.
  *
  * Search is a combobox over a listbox of commands. The rule is the last pointer: after a mouse or pen focus starts in Search; on a touch-first screen before any pointer event, or after a touch, it starts on Close, so no on-screen keyboard covers the list, and a tap on Search moves it there. While Search has focus,
  * the arrow keys move the active command (`aria-activedescendant`), unavailable
@@ -215,6 +215,8 @@ export function CommandPaletteView({
       null)
     : null;
   const activeDomId = active ? optionId(active.key) : undefined;
+  const tabRemaps =
+    active?.kind === "command" && active.command.defaultKey != null;
 
   useEffect(() => {
     if (activeDomId) {
@@ -259,12 +261,7 @@ export function CommandPaletteView({
     } else if (e.key === "Enter" && active) {
       e.preventDefault();
       runRow(active);
-    } else if (
-      e.key === "Tab" &&
-      !e.shiftKey &&
-      active?.kind === "command" &&
-      active.command.defaultKey != null
-    ) {
+    } else if (e.key === "Tab" && !e.shiftKey && active && tabRemaps) {
       e.preventDefault();
       // The dialog's Tab trap must not also move focus.
       e.stopPropagation();
@@ -282,9 +279,9 @@ export function CommandPaletteView({
     : active.kind === "entry"
       ? `Enter: ${active.entry.verb} ${active.entry.srLabel ?? active.entry.label}`
       : activeReason === undefined
-        ? `Enter runs ${active.command.label}${active.command.defaultKey != null ? ". Tab remaps" : ""}`
+        ? `Enter runs ${active.command.label}${tabRemaps ? ". Tab remaps" : ""}`
         : `${active.command.label} is unavailable: ${
-            active.command.defaultKey != null
+            tabRemaps
               ? `${activeReason.replace(/\.$/, "")}. Tab remaps`
               : activeReason
           }`;
