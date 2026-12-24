@@ -12,6 +12,7 @@ from podcast_mcp.engines import debleed_hybrid
 from podcast_mcp.engines.debleed_hybrid import HybridDebleedResult, apply_hybrid_debleed
 from podcast_mcp.engines.debleed_pipeline import debleed_config_from_defaults
 from podcast_mcp.engines.debleed_samples import MutableSamples, SampleScratch, iter_spans
+from podcast_mcp.engines.debleed_stage import HybridStage, load_stage, save_stage
 
 RATE = 48000
 TRACKS = 2
@@ -57,5 +58,28 @@ def test_peak_python_memory_is_flat_in_episode_length(tmp_path: Path, monkeypatc
     short_sec, long_sec = 60, 240
     short = _peak_bytes(tmp_path, short_sec)
     long = _peak_bytes(tmp_path, long_sec)
+    added_samples = (long_sec - short_sec) * RATE * TRACKS
+    assert long - short < GROWTH_SHARE * RAW_BYTES_PER_SAMPLE * added_samples, (short, long)
+
+
+def _stage_peak_bytes(tmp_path: Path, seconds: int) -> int:
+    with SampleScratch(tmp_path) as scratch:
+        stage = HybridStage(_fill(scratch, seconds, seed=1), {}, "spectral_only")
+        tracemalloc.start()
+        try:
+            save_stage(tmp_path, "k", stage, lambda: None)
+            loaded = load_stage(
+                tmp_path, "k", list(stage.tracks), seconds * RATE, scratch.allocate, lambda: None
+            )
+            assert loaded is not None
+            return tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+
+def test_storing_and_loading_the_stage_is_flat_in_episode_length(tmp_path: Path) -> None:
+    short_sec, long_sec = 60, 240
+    short = _stage_peak_bytes(tmp_path, short_sec)
+    long = _stage_peak_bytes(tmp_path, long_sec)
     added_samples = (long_sec - short_sec) * RATE * TRACKS
     assert long - short < GROWTH_SHARE * RAW_BYTES_PER_SAMPLE * added_samples, (short, long)
