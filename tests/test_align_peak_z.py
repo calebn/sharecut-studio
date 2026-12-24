@@ -112,7 +112,6 @@ def test_peak_z_separates_a_delayed_copy_from_independent_noise() -> None:
 
 @pytest.fixture(scope="module")
 def gated_takes() -> tuple[np.ndarray, np.ndarray]:
-    """Two 240 s gated-mic takes of different speakers, built from the speech fixtures."""
     bench = load_script("benchmark_cross_speaker_offsets")
     rng = np.random.default_rng(1)
     host, guest = (
@@ -143,5 +142,4 @@ def test_bleed_30_db_down_still_confirms(
     found = acoustic_clip_offset(ref, src)
 
     assert found is not None
-    # The guest mic hears the host 0.2 s late, so its clip moves 0.2 s earlier.
     assert found.offset_sec == pytest.approx(-0.2, abs=0.02)
