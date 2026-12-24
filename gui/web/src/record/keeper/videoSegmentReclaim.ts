@@ -56,7 +56,7 @@ async function reclaimLocked(deps: ReclaimDeps): Promise<ReclaimOutcome> {
     const stored = await readVideoSegmentRecord(dir, identity.segment);
     if (stored.kind !== "record") return null;
     const { record } = stored;
-    return (record.state === "sent" || record.state === "sealed") &&
+    return record.state !== "open" &&
       record.take === identity.take &&
       record.sha256 === facts.sha256 &&
       record.bytes === facts.bytes
