@@ -376,9 +376,11 @@ flowchart TD
   page during a take adds a new piece without replacing the earlier ones. If the
   room's build can upload, each piece kept on device storage also gets a small
   record on the device, which an upload marks as sent or stopped; uploading
-  is not switched on yet, so nothing is sent. A browser with reduced recovery
-  warns "Reduced recovery: a crash could lose about the last 10 seconds." of
-  video. While your full-quality recording is being written, a refresh
+  is not switched on yet, so nothing is sent. The camera panel heads the stored
+  video size "On this device", or "Held on this page only" when the video is
+  held only in the browser's memory. A browser with reduced recovery warns
+  "Reduced recovery: a crash could lose about the last 10 seconds." of video.
+  While your full-quality recording is being written, a refresh
    or navigation asks for the browser's native leave confirmation; dismissing
    it keeps the guest in the live take. Browsers require prior page activation
    before they may show that prompt, and they control its wording. PAUSED does
