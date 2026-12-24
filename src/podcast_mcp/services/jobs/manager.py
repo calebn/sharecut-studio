@@ -29,7 +29,6 @@ from podcast_mcp.services.jobs.job import (
     JobKind,
     JobOrigin,
     JobSlotBusyError,
-    cancelled_copy,
     short_fail_message,
 )
 from podcast_mcp.services.jobs.job_results import JobSnapshot
@@ -553,7 +552,7 @@ class JobManager:
             with job._lock:
                 if job.cancel_requested:
                     job.status = "cancelled"
-                    job.message = cancelled_copy(job.kind)
+                    job.message = job.cancelled_message()
                 elif not result.get("ok", False):
                     job.status = "error"
                     first = next(
@@ -589,7 +588,7 @@ class JobManager:
             with job._lock:
                 if job.cancel_requested:
                     job.status = "cancelled"
-                    job.message = cancelled_copy(job.kind)
+                    job.message = job.cancelled_message()
                 else:
                     job.status = "error"
                     job.error = job.message = "The download could not be completed."
@@ -740,7 +739,7 @@ class JobManager:
                 with job._lock:
                     if job.stopped:
                         job.status = "cancelled"
-                        job.message = cancelled_copy(job.kind)
+                        job.message = job.cancelled_message()
                         if result is not None:
                             job.result = (
                                 {
@@ -776,7 +775,7 @@ class JobManager:
                         job.record_coded_failure(exc)
                         job.error_model = exc.payload() if isinstance(exc, ModelMissing) else None
                     job.message = (
-                        cancelled_copy(job.kind) if cancelled else (short or failure_text(exc))
+                        job.cancelled_message() if cancelled else (short or failure_text(exc))
                     )
                     if job.steps and job.steps[-1].status == "running":
                         job.steps[-1].status = "error"
@@ -821,7 +820,7 @@ class JobManager:
             return job.cancel_requested
 
         if job.cancel_requested:
-            raise CancelledProgress(cancelled_copy(job.kind))
+            raise CancelledProgress(job.cancelled_message())
         if job.kind == "storage_restore":
             return run_restore(ws, job, cancel_check)
         if job.kind == "bounce":
