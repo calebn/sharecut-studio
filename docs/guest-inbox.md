@@ -1,12 +1,12 @@
 # Guest inbox: encrypted upload staging for a closed Studio
 
-Status: slices 1 to 3 of #5268. This page is the design and the byte contract. The pure engine and the browser guest client ship with it, each with its tests. The [recovery page](#recovery-page) can run the client, but no broker, host key store or pickup job exists yet, so the screen is dormant in every build and no audio is staged anywhere today.
+Status: slices 1 to 3 and 4a of #5268. This page is the design and the byte contract. The pure engine, the browser guest client and Studio's [pickup](#pickup-studio) service with its key and capability stores exist, each with its tests. No broker or broker adapter exists, and no build constructs the pickup service or creates a key: there is no worker, command, tool or screen for it. The [recovery page](#recovery-page) can run the client, but its screen is dormant in every build and no audio is staged anywhere today.
 
 ## Goal and non-goals
 
 A paid host's guest finishes sending a lossless take while the host's Studio is closed. The broker (a later slice) holds only ciphertext, never decides "Saved", and writes nothing to the cloud for a host without entitlement.
 
-Not in these slices: presign or bucket I/O, Cloudflare keys, billing, video, push or email, any UI. The guest client adds two web runtime dependencies, `@hpke/core` and `@hpke/dhkem-x25519`. Not changed: the relay, the direct upload path and `docs/recording-session.md`.
+Not in these slices: presign or bucket I/O, Cloudflare keys, billing, video, push or email, any UI. The guest client adds two web runtime dependencies, `@hpke/core` and `@hpke/dhkem-x25519`. Not changed: the relay and what the direct upload path does for a guest.
 
 How this relates to existing docs:
 
@@ -269,6 +269,14 @@ The guest client reaches the broker through one port, `InboxBroker` in `gui/web/
 - `status` and `withdraw` keep working after the link has expired or been revoked, for as long as an envelope or its tombstone exists. A link lives 168 hours and staged audio 14 days, so without this a guest could neither withdraw nor learn of Saved.
 - Errors and logs never contain the fragment, `link_secret`, `cap_token`, `ck` or a presigned URL.
 
+The host side is `HostBroker` in `guest_inbox_host_port.py`: `list_attempts`, `fetch` and `report`. It has no delete call, so the broker deletes, and only at `Saved` or `Closed`. A broker must keep these promises to Studio:
+
+- A listed state is the state after `Tick`. Listed lengths and digests are computed by the broker or verified by the store at PUT, never a guest's claim.
+- The listing includes `Uploading` attempts and unsaved `Closed` tombstones. A tombstone keeps the 276-byte header as long as guest `status` answers; without it, a crash followed by expiry loses the Saved proof for good.
+- `report` is idempotent by value `(ref, event)` and returns the resulting state, so a lost reply is settled by reporting again. There are no event ids.
+- `fetch` and `report` need the host's authenticated channel. `fetch` is safe to call from several threads.
+- A call that does not answer raises `BrokerUnavailable`, `BrokerDenied` or `ObjectGone`. None of them becomes an event.
+
 ## Guest client
 
 `createGuestInbox` in `gui/web/src/record/inbox/inbox.ts`. It has no React. Only the [recovery page](#recovery-page) uses it.
@@ -306,13 +314,29 @@ An entitlement grants only when its reason is `ok`; every other reason, includin
 
 The authoritative list of refusal reasons is `RefusalReason` in `guest_inbox_capability.py`. A presign for a part or the manifest whose digest differs from the one already staged is `part_conflict`, and a manifest object is bounded at the largest sealed manifest.
 
-## Pickup (Studio, later slice)
+## Pickup (Studio)
+
+`InboxPickup.pickup_once` (`services/record/inbox/pickup.py`) makes one pass over the broker's listing into the open project. Nothing constructs it yet. It keeps no ledger: the listing and the project's upload store say where each envelope stands, so a pass after a crash resumes there. Its results are the types in `outcomes.py`. Only one pass runs per computer, and without a key file the broker is not asked. Keepers go before room tone. For each attempt:
+
+1. The listing must agree with itself (header hash, ids, object names and lengths), else the attempt waits and nothing is reported.
+2. Ownership. With a capability row the project must have its session, else nothing is downloaded or reported. With no row, the manifest is opened if a key fits, and only a project that has that session reports on it. Opening one episode never stamps another's audio.
+3. `held_file` asks from the header, the capability row and stored digests whether the upload store already holds this exact file. Landed audio is proved at once (step 9). An `Uploading` or `Closed` attempt gets that Saved proof or nothing, and a withdrawn one gets nothing.
+4. An envelope whose session has a take recording or paused waits. After that, a stored file that has not landed goes to step 8 without a download.
+5. The manifest is fetched and the verdict runs on its digests. Only `Accept` goes on to fetch parts.
+6. Parts are checked against the broker's digests, decrypted in memory and written to one 0600 file under `artifacts/record/inbox-staging/`. Ciphertext is never written to disk. The finished file is hashed and the verdict runs again.
+7. Under the room's land lock the facts are read again and `store_verified_file` (`upload_verified.py`) stores the whole file. It never replaces stored audio, takes no discarded take and does not count against the live upload quota. Direct uploads and pickup share a lock per participant and kind that also holds across processes, so a newer direct file is either seen or waits.
+8. `land_acked` lands it, the same call the direct route uses.
+9. `held_file` runs once more and is the only source of `saved_mac`. Only a `Saved` answer to `HostLanded` counts.
+
+The guest's copy is released only by a landed row with the envelope's exact file digest, which includes a staged session suggestion, as on the direct route. A stored file that did not land keeps it (review `land_failed`), and so does room tone waiting for the host or the first take (no event). If the host keeps another room tone, the envelope expires.
+
+A refusal deletes the remote copy, so what cannot be read refuses nothing. An unreadable key file or project store and a broker that does not answer end the pass; a damaged capability row or key generation, a listing fault or a busy lock leaves that envelope for a later pass. A session without that person or keeper take counts as unknown. Room tone counts as consented when the person consented to any take that was not discarded.
 
 `pickup_verdict` decides from plain data and takes the first match:
 
 1. No `link_root` held for the header's `inbox_key_id`: review (`no_key`).
 2. Origin MAC, `envelope_id`, `take_ref` or `saved_commit` wrong: refuse (`bad_origin`).
-3. A part or file digest wrong after decrypt: refuse (`bad_digest`).
+3. A part or file digest wrong after decrypt: refuse (`bad_digest`) after two fetches, else review (`refetch`).
 4. Capability id, `take_ref` set, segment cap or key ids wrong, or a room tone outside segment 0 or longer than the room tone ingest limit: refuse (`scope_mismatch`).
 5. Participant removed, take discarded, or any revocation in scope except a link revocation: refuse; a revocation kind the engine does not know: review (`unknown_refusal`).
 6. No capability row: review (`recovered`).
@@ -320,12 +344,16 @@ The authoritative list of refusal reasons is `RefusalReason` in `guest_inbox_cap
 8. Not on the consent roster: refuse (`consent_withdrawn`).
 9. The same file digest already landed: `AlreadyLanded` with the `saved_mac`.
 10. Link revoked at or before completion: refuse (`link_revoked`).
-11. Another digest landed under the same key: review (`landed_different`).
+11. The store holds another file digest under the same key, or any part that differs from the manifest or lies past its part count, landed or not: review (`landed_different`).
 12. Otherwise accept.
 
 With no capability row (Studio was rebuilt from the recovery code), steps 2 and 3 return review (`recovered_unverified`) instead of refusing, and step 4 is skipped, so a missing capability row never refuses an envelope by itself. The recovery code proves who sent an envelope and for which take; it does not restore consent, removals or revocations, so a recovered envelope goes to the host for review unless the host's own removal or discard facts already apply, in which case it is refused. Step 9 comes before step 10 because the audio is already in the project, so the Saved proof is true.
 
-`cipher_failure_verdict` covers parts that do not decrypt. `tried_key_ids` holds the inbox and recovery key ids whose wraps Studio tried without getting a readable envelope. It refuses (`undecryptable`) only when both of the header's keys were tried and two fetches failed. With one key untried the verdict is review, so the remote copy survives: `no_key`, or `recovered_unverified` when there is no capability row. The digest check at step 3 also waits for two failed fetches (`refetch`). The engine trusts `mismatched_fetches`, so the pickup slice must prove that a second fetch really happened and compare it with the digest the broker stored. A damaged header or manifest (step 2) is not covered by this rule.
+A transfer that differs from the broker's digest is tried once more; twice gives review (`refetch`), never a refusal. A part that matches the broker's digest on two fetches and still does not open, under a manifest whose origin holds, is `bad_digest`, so the guest can send again. A wrap or manifest that does not open is review (`no_key`): Studio holds no recovery private key, so it tries the inbox wrap alone. `cipher_failure_verdict`, which refuses `undecryptable` only after both keys were tried, has no caller yet.
+
+### Studio storage
+
+Keys and capability rows live in `guest-inbox/` under the config folder, not in the episode ([persistence.md](persistence.md)). `keys.json` holds one generation per `inbox_key_id` (`inbox_root`, `link_root`, `recovery_pk`); the recovery seed never enters it. Each capability has one write-once file naming its session, participant and takes. Files are 0600 in a 0700 folder. On POSIX a file that others can read is refused. Every row carries a checksum, because a damaged `link_root` would otherwise refuse good envelopes, and a damaged file is reported, never repaired. Host revocations come through the `HostInboxRevocations` port, which has no implementation yet. The production cipher is `Suite1Cipher` (`cipher.py`); iOS builds ship without `cryptography` and have no pickup.
 
 ## Time limits
 
@@ -351,7 +379,8 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 - Broker: every presigned PUT is create-only. After an envelope closes, the broker deletes its objects and deletes again once the last issued URL has expired (900 seconds).
 - Broker: store `saved_commit` with a closed envelope; without it a later Saved proof is ignored.
 - Broker: only the host's authenticated channel may send host events. The broker writes `h.bin` itself from the intent body.
-- Studio pickup: try every usable wrap, and test that a second mismatch comes from a real second fetch compared with the digest the broker stored.
+- Studio, before any link is handed out: write its capability file first.
+- Studio, before launch: a host override for `recovered` and `landed_different`. No verdict accepts them, so that audio can only expire.
 - Guest client wiring: Withdraw, which the direct route must honor first.
 - Guest client: the suite must open every test envelope with both the inbox and the recovery key.
 - Guest client wiring: the live room page uploads the same files and publishes no hold, so it does not stop another tab's inbox.
@@ -369,7 +398,7 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 8. After recovery. The recovery code proves who sent an envelope and for which take. It does not restore consent, removals or revocations, so a recovered envelope goes to the host for review unless the host's own removal or discard facts already apply.
 9. Presigned URLs. A URL issued just before a revocation works for up to 900 seconds. The bytes cost storage and are normally refused at pickup.
 10. Late landing. If an envelope expires after the host fetched it but before it landed, the guest sees Expired until a Saved proof arrives. The page asks again every 15 minutes while it is open and visible.
-11. Stolen Studio key. It opens every envelope staged under that root, and the key store also holds `link_root`, so a thief can forge origin and Saved for links under that key. Staged data has no forward secrecy. Bounded by delete-on-Saved and the 14 day TTL. The key store (OS keychain, with a 0600 file and optional passphrase fallback where no keychain exists) belongs to a later slice. Rotating needs the recovery code entered once; the code does not change.
+11. Stolen Studio key. It opens every envelope staged under that root, and the key store also holds `link_root`, so a thief can forge origin and Saved for links under that key. Staged data has no forward secrecy. Bounded by delete-on-Saved and the 14 day TTL. The key store is a 0600 file today; an OS keychain, with an optional passphrase fallback, belongs to a later slice. Rotating needs the recovery code entered once; the code does not change.
 12. Lost Studio and lost recovery code. Staged ciphertext is unrecoverable. A staged envelope closes as `key_retired`, or as `expired` when no retire event ever arrives, and an unfinished one closes as `abandoned`. The broker cannot tell the guest about an event it never receives.
 13. Broker metadata. The broker sees opaque ids, sizes (so duration), segment counts and timing.
 14. Harvest now, decrypt later. Suite 1 is classical. Suite 2 is reserved.
@@ -378,22 +407,25 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 17. Not run on devices. The browser suite ran in Chromium and in Playwright's WebKit. iOS 15.2, Apple's Safari 17 and Firefox are still unproven, and CI does not run that suite.
 18. Not audited. The HPKE library (`@hpke/core`, `@hpke/dhkem-x25519`) has not been audited. The composition is standard (HPKE, per-part AES-GCM with a counter and last-part flag, HKDF and HMAC key separation), but the framing and key derivation are ours and need an audit-lane review before any real key ships.
 19. Safari storage eviction. Safari can delete a site's script-written storage after about 7 days of browser use without a visit to it. That is a published WebKit policy, not something tested here, and it falls inside the 14 day window. A guest who loses it loses the local copy and the upload state; what is already staged stays at the broker.
+20. Copied episode. A copy shares session ids, so whichever copy is open at pickup receives the audio.
+21. Durability on macOS. `fsync` does not flush the drive cache, so a power cut right after a landing can lose a file whose Saved proof was already sent.
 
 ## What is verified here
 
 - The engine is pure: no I/O, no network, no cipher implementation. The cipher is a port; tests supply one built from `cryptography` HPKE and AES-GCM, and a binding test double for layout checks.
 - The fixtures in `tests/fixtures/guest_inbox/` tie the Python engine and the browser client together. `scripts/export_guest_inbox_fixtures.py` writes `suite1_vector.json`, `receipts.json`, `constants.json`, `broker_traces.json` and `wire_rejects.json` (`--check` compares); `cfrg_hpke_x25519_aes256gcm.json` is the CFRG test vector for this HPKE suite (RFC 9180); `ts_sealed.json` is sealed by the browser code and opened by `tests/test_guest_inbox_ts_sealed.py`.
 - `tests/fixtures/guest_inbox/suite1_vector.json` freezes one three-part envelope. The test unwraps it with both the inbox and recovery keys, re-seals every part and the manifest and compares digests, decrypts, rebuilds the 44-byte header and checks `file_sha256`. Where `cryptography` lacks HPKE it skips with a stated reason, except in CI, where it fails. The wraps in the vector come from one run, because HPKE uses a fresh ephemeral key each time; everything else is reproduced from fixed inputs. The guest TypeScript suite passes the same file.
+- Pickup runs against `tests/guest_inbox_fake_broker.py`, a fake over the engine's `apply`. `tests/test_guest_inbox_pickup_service.py`, `_races.py` and `_faults.py` cover the verdict paths, resumption after a crash, races with direct uploads and failing broker calls; the key, capability, facts, download and cipher modules have their own `tests/test_guest_inbox_*.py`.
 - The state machine, gates, receipts, seal and open helpers and pickup verdicts are covered by `tests/test_guest_inbox.py`, `tests/test_guest_inbox_capability.py`, `tests/test_guest_inbox_receipt.py` (which also checks that the receipt table above is the engine's output), `tests/test_guest_inbox_invariants.py`, `tests/test_guest_inbox_wire.py`, `tests/test_guest_inbox_seal.py` and `tests/test_guest_inbox_pickup.py`.
 - The guest client is tested under `gui/web/src/record/inbox/` against an in-memory broker and bucket (`gui/web/src/test/inbox/`) held to the engine by `broker_traces.json`, driven only by a fake clock and user actions. A sweep fails the broker, file-read and database calls of a send one at a time. `inbox.model.test.ts` runs random sequences (fast-check) of three guests sharing one browser, with faults, and checks the safety rules after every step and progress once the faults stop; a failure prints its seed, and `INBOX_MODEL_SEED` and `INBOX_MODEL_RUNS` repeat or lengthen a run. `view.reach.test.ts` walks the broker's rules and `reduce` to every record one upload can leave, two endings at once or one other trouble at a time, with the replies that parts sent together with a refused presign can still bring, and holds each row, connected, silent, offline, reloaded and with the database blocked, to what the broker last said. `view.siblings.test.ts` does the same for a file beside another that was answered, and for a file with no upload. `inbox.browser.test.tsx` runs the committed vector, the IndexedDB race, the tab lock, the hashing worker, and two tabs over the browser's own locks and channel in Chromium and WebKit: `npx vitest run --config vitest.stories.config.ts src/record/inbox/inbox.browser.test.tsx` from `gui/web`. CI does not run that command.
-- Not verified: acceptance on two real devices (one guest, one host), any real broker, any real presign, any Studio key storage, create-only PUT support at the object store, and the browsers named in risk 17.
+- Not verified: acceptance on two real devices (one guest, one host), any real broker, any real presign, any Studio key setup, create-only PUT support at the object store, and the browsers named in risk 17.
 
 ## Later slices
 
-1. Broker endpoints (ACC-06): intent, envelope create, presign, complete, status, withdraw; host register, extend, revoke, list, fetch, landed, refused, retire key, delete. A Durable Object per capability runs the engine's rules, mirrored by the golden vector and the test list. Turnstile on intent.
-2. Host keys and capability mint in Studio: key store, recovery code setup and confirmation, mint at recovery link creation, a revocation outbox written in the same transaction as the host action, renewal on open. `cryptography` becomes an explicit core dependency here.
+1. Broker endpoints (ACC-06): intent, envelope create, presign, complete, status, withdraw; host register, extend, revoke, list, fetch, report, retire key. A Durable Object per capability runs the engine's rules, mirrored by the golden vector and the test list. Turnstile on intent.
+2. Host keys and capability mint in Studio: key store, recovery code setup and confirmation, adding a key to the store, mint at recovery link creation, a revocation outbox written in the same transaction as the host action, renewal on open, rotation, keychain.
 3. Guest client wiring (the client and the [recovery page](#recovery-page) screen are built): the real broker adapter, the host's name in the disclosure, Withdraw, and a device matrix for the golden vector.
-4. Studio pickup: list, fetch, decrypt, `pickup_verdict`, feed `ingest_part` per part with the manifest's final-part fields, then `mark_file` and landing; delete only after durable landing.
+4. Studio pickup wiring, with the real broker: the adapter, a worker, MCP and CLI status and pickup twins, manifest rows and a skill (the [pickup](#pickup-studio) service is built).
 5. Host inbox UI: durable activity rows, an `inbox` field on recovery rows (no new recovery status value), a "what will be deleted and when" list, Needs attention for a missing key.
 
 ## Code map
@@ -404,6 +436,9 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 - `src/podcast_mcp/engines/guest_inbox.py`: state machine, the presign gate and the `request_*` entry points.
 - `src/podcast_mcp/engines/guest_inbox_receipt.py`: the one receipt function, the words and the disclosure.
 - `src/podcast_mcp/engines/guest_inbox_seal.py`: header, part and manifest seal and open through the cipher port.
-- `src/podcast_mcp/engines/guest_inbox_pickup.py`: Studio pickup verdicts.
+- `src/podcast_mcp/engines/guest_inbox_pickup.py`: Studio pickup verdicts and `held_file`.
+- `src/podcast_mcp/engines/guest_inbox_host_port.py`: the broker as Studio sees it.
+- `src/podcast_mcp/services/record/inbox/`: `pickup` (the pass), `download`, `facts`, `keys`, `capabilities`, `private_json`, `cipher` and `outcomes`.
+- `src/podcast_mcp/services/record/`: `upload_verified` (the store step), `upload_lock` and `acked_landing`.
 - `gui/web/src/record/`: `useGuestInbox` runs the client behind `RecordRecoveryView`, `inboxSurface` decides what the page says and `GuestInboxPanel` shows the card and rows.
 - `gui/web/src/record/inbox/`: the guest client. `brokerSource` returns the page's broker (none yet) and `browserDeps` assembles the client in a browser; `pageHold` publishes a tab's hold without a client. `wire`, `keys`, `hpke` and `seal` are the byte contract; `policy` holds the reason classes, `receipt` the words and `view` which of them a row shows; `broker` the port and its decoder; `attemptStore` and `records` the database, `reduce`, `order` and `renewal` the rules for one attempt; `source`, `digest.worker`, `digestClient` and `prepare` turn files into attempts; `plan` decides what happens next; `loop`, `effects`, `world` and `memory` run it, with `send`, `release` and `schedule`; `presence` combines what the tabs see; `ports` and `inbox` are the edge.
