@@ -7,7 +7,7 @@ import {
   type LiveReply,
   LiveRequestError,
 } from "./liveChannel";
-import { startLiveKeys } from "./liveKeys";
+import { HELLO_RETRY_MS, startLiveKeys } from "./liveKeys";
 import { createLiveTransport, type LiveTransportOpts } from "./liveTransport";
 import type { RecordMeshOpts } from "./mesh";
 import type { RecordSfuOpts } from "./sfu";
@@ -302,6 +302,38 @@ describe("createLiveTransport", () => {
       opts({ e2ee: personSetup(keys.fingerprint, keys.linkSecret) }),
     );
     expect(at(made.meshes, 1).opts.e2ee).toBeUndefined();
+  });
+
+  it("says hello for the room key again as soon as it replaces the media connection", async () => {
+    const { hostRoomKeys } = await import("../e2ee/hostRoomKeys");
+    const keys = await hostRoomKeys("s_2", {
+      get: async () => undefined,
+      set: async () => undefined,
+    });
+    const sendE2ee = vi.fn(() => true);
+    const transport = createLiveTransport(
+      opts({
+        mode: "sfu",
+        localId: "p_bea",
+        sendLive: () => true,
+        e2ee: {
+          role: "person",
+          roomId: "s_2",
+          hostFingerprint: keys.fingerprint,
+          linkSecret: keys.linkSecret,
+        },
+        sendE2ee,
+      }),
+    );
+    transport.start();
+    await vi.waitFor(() => expect(sendE2ee).toHaveBeenCalled());
+    sendE2ee.mockClear();
+    transport.relink();
+    await vi.waitFor(() => expect(sendE2ee).toHaveBeenCalled(), {
+      timeout: HELLO_RETRY_MS / 2,
+    });
+    expect(first(first(sendE2ee.mock.calls))).toMatchObject({ kind: "hello" });
+    transport.dispose();
   });
 
   it("keeps the media connection encrypted when it replaces it", () => {
