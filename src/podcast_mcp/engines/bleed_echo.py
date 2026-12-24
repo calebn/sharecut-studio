@@ -51,6 +51,7 @@ from podcast_mcp.engines.play_audit import stem_is_fresh
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.dsp import frame_rms_db
+from podcast_mcp.util.parallel import map_in_order, ram_bounded_workers
 from podcast_mcp.util.project_state import FileRevision, file_revision
 from podcast_mcp.util.tracks import dialogue_track_ids, existing_stem_path
 
@@ -584,8 +585,11 @@ def _profile_pairs(
     cfg: EchoConfig,
     levels: Mapping[str, np.ndarray],
 ) -> tuple[EchoPairProfile, ...]:
-    return tuple(
-        _profile_from_levels(
+    """Profile every directed pair, on threads, in ``permutations`` order."""
+
+    def _profile(pair: tuple[str, str]) -> EchoPairProfile:
+        a, b = pair
+        return _profile_from_levels(
             audio[a],
             audio[b],
             *_pair_levels(levels, a, b),
@@ -596,8 +600,11 @@ def _profile_pairs(
             gap_db=voices[b] - voices[a],
             cfg=cfg,
         )
-        for a, b in permutations(audio, 2)
-    )
+
+    pairs = list(permutations(audio, 2))
+    longest = max((samples.size for samples in audio.values()), default=0)
+    workers = ram_bounded_workers(len(pairs), (128 << 20) + 10 * longest)
+    return tuple(map_in_order(pairs, _profile, max_workers=workers))
 
 
 def _drop_open_reverse(
