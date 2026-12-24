@@ -21,13 +21,28 @@ import type { RoomLinkKeys } from "./roomLink";
 export const LIVE_E2EE_ON: boolean = true;
 
 /**
- * Whether browser-to-browser rooms (up to 4) encrypt each pair's frames end to
- * end the same way (`RecordMesh`'s `e2ee`, #6557). Off until each person's
- * ability to transform frames is checked for every pair, so a browser that
- * can't is never left out of a room that used to work; while off, nothing
- * anyone sees changes and those rooms are not post-quantum.
+ * Whether browser-to-browser rooms (up to 4) are end-to-end encrypted the
+ * same way (`RecordMesh`'s `e2ee`, #6557). Once on, there is no fallback, as
+ * through the media server: a browser that can't transform frames, or a link
+ * without the room's keys, hears nothing live (it can still record), so the
+ * relay has no plain path to force a room down to. While off, those rooms
+ * rest on the browsers' DTLS alone and are not post-quantum.
  */
 export const MESH_E2EE_ON: boolean = false;
+
+/**
+ * Whether this room's live media must be end-to-end encrypted: through the
+ * media server while `on` (`LIVE_E2EE_ON`), browser to browser while `meshOn`
+ * (`MESH_E2EE_ON`). Such a room never starts plain: a page without the keys,
+ * or whose browser can't encrypt, hears nothing live (it can still record).
+ */
+export function liveE2eeApplies(
+  liveMedia: LiveMediaMode,
+  on: boolean = LIVE_E2EE_ON,
+  meshOn: boolean = MESH_E2EE_ON,
+): boolean {
+  return liveMedia === "sfu" ? on : meshOn;
+}
 
 /**
  * Why this page can't hear an encrypted room: its link has no keys, or its
@@ -36,8 +51,8 @@ export const MESH_E2EE_ON: boolean = false;
 export type LiveE2eeLock = "no-link-keys" | "unsupported";
 
 /**
- * What the live room needs for encryption. `required` means live media
- * through the media server must be encrypted; `blocked` means it must not
+ * What the live room needs for encryption. `required` means the room's live
+ * media must be encrypted (`liveE2eeApplies`); `blocked` means it must not
  * start, because this page has no keys for the room (yet) or can't use them.
  * `failed` is the host's: its keys couldn't be had (it tries again by itself).
  */
@@ -124,8 +139,9 @@ export function useHostLiveE2ee(
   sessionId: string | null,
   liveMedia: LiveMediaMode,
   on: boolean = LIVE_E2EE_ON,
+  meshOn: boolean = MESH_E2EE_ON,
 ): LiveE2eeState {
-  const required = on && liveMedia === "sfu";
+  const required = liveE2eeApplies(liveMedia, on, meshOn);
   const supported = required && canEncryptLive();
   const room = supported ? sessionId : null;
   const [setup, setSetup] = useState<LiveE2eeSetup | null>(null);
@@ -172,8 +188,9 @@ export function personLiveE2ee(
   liveMedia: LiveMediaMode,
   linkKeys: RoomLinkKeys | null,
   on: boolean = LIVE_E2EE_ON,
+  meshOn: boolean = MESH_E2EE_ON,
 ): LiveE2eeState {
-  if (!on || liveMedia !== "sfu") return OFF;
+  if (!liveE2eeApplies(liveMedia, on, meshOn)) return OFF;
   // The link first: a new browser wouldn't help a link without keys.
   if (!linkKeys) return lockedBy("no-link-keys");
   if (!canEncryptLive()) return lockedBy("unsupported");

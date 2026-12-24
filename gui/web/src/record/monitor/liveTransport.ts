@@ -74,9 +74,10 @@ export type LiveTransportOpts = {
   onCandidatePath?: (path: PeerCandidatePath) => void;
   /**
    * End-to-end encryption, with `sendE2ee` to carry its keys: through the
-   * media server, and browser to browser once `MESH_E2EE_ON` is true and the
-   * monitor (`useRecordMonitor`) passes a setup for mesh rooms too; today it
-   * passes one only to the media server.
+   * media server, and browser to browser while `MESH_E2EE_ON` is true. The
+   * monitor (`useRecordMonitor`'s `e2eeFor`) starts no transport at all for
+   * a room that must be encrypted and has no setup here, so neither path
+   * sends or plays plain media in such a room.
    */
   e2ee?: LiveE2eeSetup;
   sendE2ee?: SendE2ee;
@@ -115,7 +116,8 @@ function liveCrypto(opts: LiveTransportOpts, on: boolean) {
 }
 
 function meshTransport(opts: LiveTransportOpts): LiveTransport {
-  // Off until each pair proves it can transform frames (`MESH_E2EE_ON`).
+  // Ignored while browser-to-browser encryption is off (`MESH_E2EE_ON`); the
+  // monitor then starts nothing in a room that must be encrypted.
   const sealed = liveCrypto(opts, MESH_E2EE_ON);
   const mesh = new RecordMesh({
     e2ee: sealed?.crypto,

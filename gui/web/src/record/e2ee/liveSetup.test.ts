@@ -39,6 +39,7 @@ import {
   hostLiveError,
   LIVE_E2EE_HOST_ERROR,
   LIVE_E2EE_ON,
+  liveE2eeApplies,
   liveE2eeKey,
   MESH_E2EE_ON,
   personLiveE2ee,
@@ -72,7 +73,7 @@ describe("what the live room needs for encryption (#6557)", () => {
     // The Details line promises it; the two change together.
     expect(mediaServerLine("Maya")).toContain("encrypted end to end");
     expect(personLiveE2ee("s_1", "sfu", null)).toMatchObject({ blocked: true });
-    expect(personLiveE2ee("s_1", "mesh", null)).toEqual(OFF);
+    expect(personLiveE2ee("s_1", "mesh", null, true, false)).toEqual(OFF);
   });
 
   it("keeps browser-to-browser rooms as they were until each pair is checked", () => {
@@ -89,7 +90,53 @@ describe("what the live room needs for encryption (#6557)", () => {
       hostFingerprint: linkKeys.hostFingerprint,
       linkSecret: linkKeys.linkSecret,
     });
-    expect(personLiveE2ee("s_1", "mesh", linkKeys, true)).toEqual(OFF);
+    expect(personLiveE2ee("s_1", "mesh", linkKeys, true, false)).toEqual(OFF);
+  });
+
+  it("applies to browser-to-browser rooms once that is on, the same way (#6557)", () => {
+    expect(liveE2eeApplies("sfu", true, false)).toBe(true);
+    expect(liveE2eeApplies("sfu", false, true)).toBe(false);
+    expect(liveE2eeApplies("mesh", true, false)).toBe(false);
+    expect(liveE2eeApplies("mesh", false, true)).toBe(true);
+    const state = personLiveE2ee("s_1", "mesh", linkKeys, true, true);
+    expect(state).toMatchObject({ required: true, blocked: false, lock: null });
+    expect(state.setup).toEqual({
+      role: "person",
+      roomId: "s_1",
+      hostFingerprint: linkKeys.hostFingerprint,
+      linkSecret: linkKeys.linkSecret,
+    });
+    // No fallback: without keys, or in a browser that can't, nothing live.
+    expect(personLiveE2ee("s_1", "mesh", null, true, true)).toMatchObject({
+      setup: null,
+      required: true,
+      blocked: true,
+      lock: "no-link-keys",
+    });
+    fake.mode = "none";
+    expect(personLiveE2ee("s_1", "mesh", linkKeys, true, true)).toMatchObject({
+      required: true,
+      blocked: true,
+      lock: "unsupported",
+    });
+  });
+
+  it("gives the host its kept keys for a browser-to-browser room once that is on (#6557)", async () => {
+    const { result } = renderHook(() =>
+      useHostLiveE2ee("s_1", "mesh", true, true),
+    );
+    expect(result.current).toMatchObject({ required: true, blocked: true });
+    await waitFor(() => expect(result.current.blocked).toBe(false));
+    expect(result.current.setup).toEqual({
+      role: "host",
+      roomId: "s_1",
+      keys: fake.keys,
+    });
+    fake.mode = "none";
+    expect(
+      renderHook(() => useHostLiveE2ee("s_1", "mesh", true, true)).result
+        .current,
+    ).toMatchObject({ required: true, blocked: true, lock: "unsupported" });
   });
 
   it("holds a person's live media back, saying why, when they can't take part", () => {
@@ -179,7 +226,8 @@ describe("what the live room needs for encryption (#6557)", () => {
 
   it("asks nothing of the host browser to browser, or while off", () => {
     expect(
-      renderHook(() => useHostLiveE2ee("s_1", "mesh", true)).result.current,
+      renderHook(() => useHostLiveE2ee("s_1", "mesh", true, false)).result
+        .current,
     ).toEqual(OFF);
     expect(
       renderHook(() => useHostLiveE2ee("s_1", "sfu", false)).result.current,

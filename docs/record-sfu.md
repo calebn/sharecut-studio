@@ -391,8 +391,11 @@ browser as well.
   exchange, only while `MESH_E2EE_ON` (`record/e2ee/liveSetup.ts`) is true,
   and it is false until each person's ability to transform frames is proven
   to the others, so a browser that can't is never shut out of a room that
-  works today; `useRecordMonitor` still gives a browser-to-browser room no
-  setup. Until then rooms of up to 4 stay as they were, and not post-quantum.
+  works today. `useRecordMonitor` gives a browser-to-browser room the setup
+  while it is on, and, like a media server room, starts nothing in one that
+  must be encrypted but has no setup for it (`liveE2eeApplies` in
+  `record/e2ee/liveSetup.ts` says which rooms must be). Until then rooms of up
+  to 4 stay as they were, and not post-quantum.
 
 ## Hosting
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useInsertionEffect, useState } from "react";
 import { MIX_MINUS_RAMP_S, MixMinusGraph } from "../../audio/mixMinus";
 import { errorMessage } from "../../utils/apiError";
 import { audioContextCtor } from "../../utils/audio";
-import { liveE2eeKey } from "../e2ee/liveSetup";
+import { liveE2eeKey, MESH_E2EE_ON } from "../e2ee/liveSetup";
 import type { RecordRole, RecordSnapshot } from "../types";
 import { detachE2eRemote, injectE2eRemote, recordE2eEnabled } from "./e2eHook";
 import type { LiveE2eeSetup, SendE2ee } from "./liveKeys";
@@ -43,13 +43,12 @@ type Args = {
   /** Sends a media server `Live` command; `false` when the socket is down. */
   sendLive?: (payload: Record<string, unknown>) => boolean | undefined;
   /**
-   * End-to-end encryption, with `sendE2ee` to carry its keys. Today the setup
-   * reaches only the media server (`e2eeFor`); browser-to-browser rooms get
-   * none, even once `MESH_E2EE_ON` is on, until this passes it there too.
+   * End-to-end encryption, with `sendE2ee` to carry its keys: through the
+   * media server, and browser to browser while `MESH_E2EE_ON` is on (`e2eeFor`).
    */
   e2ee?: LiveE2eeSetup | null;
   sendE2ee?: SendE2ee;
-  /** The room is encrypted: through the media server it never starts without the setup. */
+  /** The room is encrypted: it never starts without the setup it was keyed for. */
   e2eeRequired?: boolean;
   iceServers?: RTCIceServer[];
   iceExpiresAtMs?: number | null;
@@ -126,6 +125,8 @@ type Acquisition = Pick<Args, "enabled" | "localId" | "role"> & {
   /** Changes with the encryption setup, so a new one starts the room again. */
   e2eeKey: string;
   e2eeRequired: boolean;
+  /** Which senders `e2eeFor` can use, so one that appears starts the room again. */
+  wired: string;
 };
 type MonitorObservation =
   | { kind: "inactive" }
@@ -222,18 +223,20 @@ class MonitorResources {
   }
 
   /**
-   * The encryption setup for a new transport: media server only, and only the
-   * one this start is for. Null when the room must be encrypted and this start
-   * has no setup for it, so nothing starts rather than sending plain media.
+   * The encryption setup for a new transport, only the one this start is for.
+   * Null when the room must be encrypted and this start can't encrypt it (no
+   * setup for it, no way to send its keys, or browser to browser while the
+   * mesh's encryption is off), so nothing starts rather than plain media.
    */
   private e2eeFor(
     liveMedia: LiveMediaMode,
     e2eeKey: string,
     required: boolean,
   ): { e2ee?: LiveE2eeSetup; sendE2ee?: SendE2ee } | null {
-    if (liveMedia !== "sfu") return {};
-    const { e2ee, sendE2ee } = this.inputs;
-    if (!e2ee || !sendE2ee || liveE2eeKey(e2ee) !== e2eeKey) {
+    const { e2ee, sendE2ee, sendLive } = this.inputs;
+    // Without `sendLive` a media server room falls back to the mesh.
+    const sealable = (liveMedia === "sfu" && !!sendLive) || MESH_E2EE_ON;
+    if (!sealable || !e2ee || !sendE2ee || liveE2eeKey(e2ee) !== e2eeKey) {
       return required ? null : {};
     }
     return { e2ee, sendE2ee: (payload) => this.inputs.sendE2ee?.(payload) };
@@ -510,7 +513,7 @@ export function useRecordMonitor({
   viaRelay: boolean;
   /** Sanitized candidate-type and quality diagnostics per peer (never credentials or IPs). */
   iceDiagnostics: MeshIceDiagnostics;
-  /** The host only, on a media server: people whose link is out of date (its keys are for another copy of the room), so they can't hear it. */
+  /** The host only, in an encrypted room: people whose link is out of date (its keys are for another copy of the room), so they can't hear it. */
   staleLinks: readonly string[];
   outputSupported: boolean;
   /** Counts each AudioContext opened, so the speaker pick is applied to a new one. */
@@ -534,6 +537,7 @@ export function useRecordMonitor({
   const [attempt, setAttempt] = useState(0);
   const sessionId = snapshot?.session_id ?? null;
   const e2eeKey = liveE2eeKey(e2ee);
+  const wired = `${Boolean(sendLive)}:${Boolean(sendE2ee)}`;
   const [monitor] = useState(
     () =>
       new MonitorResources(
@@ -631,6 +635,7 @@ export function useRecordMonitor({
         liveMedia,
         e2eeKey,
         e2eeRequired,
+        wired,
       }),
     [
       monitor,
@@ -641,6 +646,7 @@ export function useRecordMonitor({
       liveMedia,
       e2eeKey,
       e2eeRequired,
+      wired,
       attempt,
     ],
   );

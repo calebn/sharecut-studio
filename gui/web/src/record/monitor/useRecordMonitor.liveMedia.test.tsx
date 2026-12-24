@@ -20,6 +20,19 @@ const fixture = vi.hoisted(() => ({
   }[],
 }));
 
+/** `undefined`: the real `MESH_E2EE_ON`. */
+const meshE2ee = vi.hoisted(() => ({ on: undefined as boolean | undefined }));
+
+vi.mock("../e2ee/liveSetup", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../e2ee/liveSetup")>();
+  return {
+    ...real,
+    get MESH_E2EE_ON() {
+      return meshE2ee.on ?? real.MESH_E2EE_ON;
+    },
+  };
+});
+
 vi.mock("../e2ee/liveE2ee", () => ({
   LiveE2ee: class {
     dispose() {}
@@ -118,6 +131,7 @@ beforeEach(() => {
   fixture.sfus.length = 0;
   fixture.sfuCalls.length = 0;
   fixture.keys.length = 0;
+  meshE2ee.on = undefined;
   vi.clearAllMocks();
 });
 
@@ -291,7 +305,8 @@ it("forgets an out-of-date link once that person leaves the room (#6557)", () =>
   unmount();
 });
 
-it("never encrypts browser to browser, or without a setup", () => {
+it("never encrypts browser to browser while that is off, or without a setup", () => {
+  meshE2ee.on = false;
   const sendLive = vi.fn(() => true);
   const sendE2ee = vi.fn(() => true);
   const { unmount } = renderMonitor({
@@ -335,15 +350,7 @@ it("never opens an encrypted room through the media server without its setup", (
     e2eeRequired: true,
   });
   expect(fixture.sfus).toHaveLength(0);
-  // Browser to browser is never encrypted, so it opens as before.
-  rerender({
-    liveMedia: "mesh",
-    sendLive,
-    e2ee: null,
-    sendE2ee,
-    e2eeRequired: true,
-  });
-  expect(fixture.meshes).toBe(1);
+  expect(fixture.meshes).toBe(0);
   // Through the media server again, now with the setup: encrypted.
   rerender({
     liveMedia: "sfu",
@@ -354,5 +361,96 @@ it("never opens an encrypted room through the media server without its setup", (
   });
   expect(fixture.sfus).toHaveLength(1);
   expect(at(fixture.sfus, 0).e2ee).toBeDefined();
+  unmount();
+});
+
+it("encrypts browser to browser too while that is on (#6557)", () => {
+  meshE2ee.on = true;
+  const sendLive = vi.fn(() => true);
+  const sendE2ee = vi.fn(() => true);
+  const { rerender, unmount } = renderMonitor({
+    liveMedia: "mesh",
+    sendLive,
+    e2ee: personSetup("A"),
+    sendE2ee,
+    e2eeRequired: true,
+  });
+  expect(fixture.meshes).toBe(1);
+  expect(fixture.keys).toHaveLength(1);
+  expect(at(fixture.keys, 0).setup).toEqual(personSetup("A"));
+  // Key messages go out on the sender the latest render committed.
+  const later = vi.fn(() => true);
+  rerender({
+    liveMedia: "mesh",
+    sendLive,
+    e2ee: personSetup("A"),
+    sendE2ee: later,
+    e2eeRequired: true,
+  });
+  at(fixture.keys, 0).send({ kind: "hello" });
+  expect(later).toHaveBeenCalledWith({ kind: "hello" });
+  expect(sendE2ee).not.toHaveBeenCalled();
+  unmount();
+});
+
+it("never opens an encrypted browser-to-browser room without its setup (#6557)", () => {
+  meshE2ee.on = true;
+  const sendLive = vi.fn(() => true);
+  const sendE2ee = vi.fn(() => true);
+  const { rerender, unmount } = renderMonitor({
+    liveMedia: "mesh",
+    sendLive,
+    e2ee: null,
+    sendE2ee,
+    e2eeRequired: true,
+  });
+  expect(fixture.meshes).toBe(0);
+  // Without a way to send its key messages, nothing either.
+  rerender({
+    liveMedia: "mesh",
+    sendLive,
+    e2ee: personSetup("A"),
+    sendE2ee: undefined,
+    e2eeRequired: true,
+  });
+  expect(fixture.meshes).toBe(0);
+  unmount();
+});
+
+it("opens nothing in a browser-to-browser room meant to be encrypted while that is off (#6557)", () => {
+  // It could only go plain; nothing asks for this today, but nothing sends plain media if it did.
+  meshE2ee.on = false;
+  const { unmount } = renderMonitor({
+    liveMedia: "mesh",
+    sendLive: vi.fn(() => true),
+    e2ee: personSetup("A"),
+    sendE2ee: vi.fn(() => true),
+    e2eeRequired: true,
+  });
+  expect(fixture.meshes).toBe(0);
+  expect(fixture.keys).toHaveLength(0);
+  unmount();
+});
+
+it("treats a media server room with no way to reach the server as browser to browser (#6557)", () => {
+  meshE2ee.on = false;
+  const { unmount } = renderHook(() =>
+    useRecordMonitor({
+      enabled: true,
+      localId: "me",
+      role: "guest",
+      snapshot,
+      localStream: null,
+      muted: false,
+      send: vi.fn(),
+      liveMedia: "sfu",
+      e2ee: personSetup("A"),
+      sendE2ee: vi.fn(() => true),
+      e2eeRequired: true,
+    }),
+  );
+  // It would fall back to a plain mesh, so it opens nothing.
+  expect(fixture.meshes).toBe(0);
+  expect(fixture.sfus).toHaveLength(0);
   unmount();
 });
