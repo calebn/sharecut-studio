@@ -32,6 +32,15 @@ export type PresignedPut = {
   expiresMs: number;
 };
 export type PutResult = "stored" | "exists" | "expired" | "failed";
+/**
+ * A suite 2 link's public keys, `inbox_pk || recovery_pk` (2432 bytes), as the
+ * broker holds them from Studio's registration. They are checked against the
+ * link's pins before any use, so the broker cannot swap them.
+ */
+export type KeysReply =
+  | { kind: "ok"; publicKeys: Uint8Array }
+  | { kind: "refused"; refused: Refused }
+  | { kind: "unreachable"; retryAfterMs: number | null };
 
 export interface InboxBroker {
   intent(
@@ -63,6 +72,7 @@ export interface InboxBroker {
     takeRef: Uint8Array,
     signal: AbortSignal,
   ): Promise<Reply<null>>;
+  keys(auth: Auth, signal: AbortSignal): Promise<KeysReply>;
 }
 
 /** What the reply must be about. `attempt` is null for a take-wide answer. */
@@ -174,6 +184,22 @@ export function decodePresigned(value: unknown): PresignedPut | undefined {
 }
 
 const UNREADABLE = { kind: "unreachable", retryAfterMs: null } as const;
+
+/** What a `keys` reply says. Only the length is checked here; the pins later. */
+export function decodeKeys(value: unknown): KeysReply {
+  const raw = fields(value);
+  if (raw?.kind === "ok") {
+    const hex = raw.publicKeys;
+    return typeof hex === "string" && /^([0-9a-f]{2}){2432}$/.test(hex)
+      ? { kind: "ok", publicKeys: fromHex(hex) }
+      : UNREADABLE;
+  }
+  if (raw?.kind === "refused") {
+    const refused = decodeRefused(raw.refused);
+    return refused ? { kind: "refused", refused } : UNREADABLE;
+  }
+  return UNREADABLE;
+}
 /** However long a broker asks, the client looks again within this. */
 const MAX_RETRY_AFTER_MS = 15 * 60_000;
 

@@ -6,14 +6,15 @@
 
 import { sha256 } from "@noble/hashes/sha2.js";
 import { wrapContentKey } from "./hpke";
+import { capTokenFor, checkedPublicKeys, constantTimeEqual } from "./keys";
 import { createLoop, type InboxSnapshot, type Loop } from "./loop";
 import { announce, type InboxDeps } from "./ports";
 import { disclosureText } from "./receipt";
 import type { LinkRecord } from "./records";
 import {
   concatBytes,
-  InboxFormatError,
   isPinned,
+  type PinnedLinkFragment,
   parseFragment,
   toHex,
 } from "./wire";
@@ -31,6 +32,16 @@ export function inboxSupported(scope: typeof globalThis = globalThis): boolean {
     scope.indexedDB !== undefined &&
     scope.navigator?.storage?.getDirectory !== undefined
   );
+}
+
+/** The broker could not hand over a suite 2 link's keys, or refused to. */
+export class InboxKeysUnavailableError extends Error {
+  readonly code = "inbox_keys_unavailable";
+
+  constructor() {
+    super("the link's keys could not be fetched");
+    this.name = "InboxKeysUnavailableError";
+  }
 }
 
 function disclosureOf(hostName: string): {
@@ -92,20 +103,49 @@ export function createGuestInbox(deps: InboxDeps) {
         link.participantId === deps.participantId,
     );
 
+  /**
+   * A suite 2 link pins its keys; the broker holds them. Keys already fetched
+   * and checked for this link are reused, so a reload need not reach it.
+   */
+  const pinnedKeys = async (
+    parsed: PinnedLinkFragment,
+  ): Promise<{ inboxPk: Uint8Array; recoveryPk: Uint8Array }> => {
+    const known = (await ours()).find(
+      (row) =>
+        row.capabilityId === toHex(parsed.capabilityId) &&
+        constantTimeEqual(row.linkSecret, parsed.linkSecret),
+    );
+    if (known) {
+      try {
+        return checkedPublicKeys(
+          parsed,
+          concatBytes(known.inboxPk, known.recoveryPk),
+        );
+      } catch {
+        /* Another key set of the same capability: ask the broker. */
+      }
+    }
+    const auth = {
+      capabilityId: parsed.capabilityId,
+      capToken: capTokenFor(parsed.linkSecret),
+    };
+    const reply = await deps.broker.keys(auth, new AbortController().signal);
+    if (reply.kind !== "ok") throw new InboxKeysUnavailableError();
+    return checkedPublicKeys(parsed, reply.publicKeys);
+  };
+
   return {
     /**
      * Remembers a link, refusing a key nothing can be wrapped to, and returns
      * what accepting it takes. Nothing is sent under it until it is accepted.
+     * A version 2 link's keys come from the broker and must match its pins.
      */
     async openLink(fragment: string): Promise<string> {
       const parsed = parseFragment(fragment);
-      if (isPinned(parsed)) {
-        throw new InboxFormatError(
-          "inbox_bad_fragment",
-          "a version 2 link's keys cannot be fetched yet",
-        );
-      }
-      const { linkSecret, inboxPk, recoveryPk } = parsed;
+      const { linkSecret } = parsed;
+      const { inboxPk, recoveryPk } = isPinned(parsed)
+        ? await pinnedKeys(parsed)
+        : parsed;
       const trial = deps.random(32);
       const info = new Uint8Array(0);
       await wrapContentKey(inboxPk, info, trial);

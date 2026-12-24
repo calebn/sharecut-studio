@@ -81,6 +81,8 @@ export function createEffects(context: EffectContext) {
       complete: async (...args) => note(await deps.broker.complete(...args)),
       withdraw: async (...args) => note(await deps.broker.withdraw(...args)),
       status: async (...args) => (await deps.broker.status(...args)).map(note),
+      /* Only `openLink` asks for keys, before any upload. */
+      keys: (...args) => deps.broker.keys(...args),
       put: async (...args) => {
         const result = await deps.broker.put(...args);
         if (result === "failed") {
