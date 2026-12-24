@@ -954,12 +954,14 @@ export function keysWithDoubtfulRemap(
       .map(normalizeRemapKey)
       .filter((k) => k && k !== key && !remapMayNotFire(commandId, k));
   const current = working(effectiveKeys(target));
-  const fallback = () =>
-    working(target.keys).filter((k) => !defaultKeyHolder(commandId, k));
-  return [...(current.length ? current : fallback()), key];
+  return [
+    ...(current.length
+      ? current
+      : working(target.keys).filter((k) => !defaultKeyHolder(commandId, k))),
+    key,
+  ];
 }
 
-/** Whether `cmd`'s live chord fires on `key` under the Shift rule `shift`. */
 function holdsChord(
   cmd: KeymapCommand,
   key: string,

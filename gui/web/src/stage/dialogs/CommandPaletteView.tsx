@@ -201,7 +201,6 @@ export function CommandPaletteView({
   const listed = !remapping && rows.length > 0;
   const rowDisabled = (row: Row) =>
     row.kind === "command" && isUnavailable(row.command.disabledReason);
-  // Typing an unavailable command's whole name arms it, so Enter never runs a weaker match instead.
   const top = rows[0];
   const namedTop =
     top?.kind === "command" &&

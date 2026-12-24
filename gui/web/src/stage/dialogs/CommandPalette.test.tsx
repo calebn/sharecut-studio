@@ -303,7 +303,6 @@ describe("CommandPalette", () => {
     );
   });
 
-  /** A live line inside the dialog: the shell behind it is inert. */
   function expectNotice(text: string) {
     expect(within(screen.getByRole("dialog")).getByText(text)).toHaveAttribute(
       "aria-live",
@@ -348,7 +347,6 @@ describe("CommandPalette", () => {
 
     it.each([
       ["Split", "edit.split"],
-      // M is shared with the room's mic mute by default.
       ["Mute", "edit.mute"],
     ])("restores %s when its default is free", async (row, id) => {
       setKeymapOverride(id, ["Q"]);
@@ -438,7 +436,6 @@ describe("CommandPalette", () => {
     });
 
     it("leaves a default another command took with that command", async () => {
-      // A base build stored a lone doubtful key, then let Redo take Mod+Shift+A.
       setKeymapOverride("track.deselectAll", ["2"]);
       setKeymapOverride("history.redo", ["A"]);
       await typeRemap("1");
