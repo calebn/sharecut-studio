@@ -192,6 +192,50 @@ class MoveLaneSpanCommand(DocumentCommandEnvelope):
     payload: MoveLaneSpanPayload
 
 
+class ReviewVersionRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=_TEXT_MAX)
+    label: str
+
+
+class SetActiveReviewVersionPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version_id: str | None = Field(
+        max_length=_TEXT_MAX, description="The version to make active; null clears the choice."
+    )
+    active_version_id: str | None = Field(max_length=_TEXT_MAX)
+    plays_now: ReviewVersionRef | None = Field(
+        description="What links that follow the latest version play now."
+    )
+    plays_after: ReviewVersionRef | None
+
+
+class SetActiveReviewVersionCommand(DocumentCommandEnvelope):
+    type: Literal["SetActiveReviewVersion"] = "SetActiveReviewVersion"
+    payload: SetActiveReviewVersionPayload
+
+
+class PinnedApproval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    share_id: str = Field(min_length=1, max_length=_TEXT_MAX)
+    approved_at: str = Field(min_length=1, max_length=64)
+    reviewer: str
+
+
+class ClearReviewApprovalPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    approvals: list[PinnedApproval] = Field(min_length=1, max_length=_LIST_MAX)
+
+
+class ClearReviewApprovalCommand(DocumentCommandEnvelope):
+    type: Literal["ClearReviewApproval"] = "ClearReviewApproval"
+    payload: ClearReviewApprovalPayload
+
+
 HeldToolCommand = (
     StampReviewGateCommand
     | SetTranscriptVocabularyCommand
@@ -203,4 +247,6 @@ HeldToolCommand = (
     | ApplySpeakerPlanCommand
     | SplitSpeakersCommand
     | MoveLaneSpanCommand
+    | SetActiveReviewVersionCommand
+    | ClearReviewApprovalCommand
 )

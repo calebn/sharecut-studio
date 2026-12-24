@@ -58,7 +58,12 @@ from podcast_mcp.models.timeline import SourceRecording, TrackRole
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.project.transcript_context import SpeakerIdConfig, TranscriptContext
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration import sanitize_guest_document_event
+from podcast_mcp.services.collaboration import (
+    LiveApprovalService,
+    ReviewService,
+    sanitize_guest_document_event,
+)
+from podcast_mcp.services.collaboration.live_approval_store import open_approval_store
 from podcast_mcp.services.document import (
     FeedService,
     TranscriptService,
@@ -608,6 +613,19 @@ def _segment_update_payload(rig: Rig, _target: Target) -> dict[str, Any]:
     return {"clip_id": clip.id, "version": second.version, "expected_revision": preview.revision}
 
 
+def _approval(rig: Rig, t: Target) -> None:
+    store = open_approval_store(rig.ws.project)
+    assert store is not None
+    store.upsert(
+        share_id="sh_1",
+        reviewer_label="Dana",
+        reviewer_role="commenter",
+        approved_edit_head_id="h",
+        approved_audio_digest="d",
+        approved_at="2026-01-01T00:00:00Z",
+    )
+
+
 def _session(rig: Rig, t: Target) -> None:
     """An insert and a replace suggestion, staged the way the record room leaves them."""
     shutil.copyfile(rig.root / "raw" / "host.wav", rig.root / "raw" / "take.wav")
@@ -1040,6 +1058,12 @@ CASES: dict[str, Case] = {
     "PrecorrectTranscript": _once(lambda r, t: {}, _precorrect_bleed, seams=_precorrect_seams),
     "SetJoinFadeLimit": _once(lambda r, t: {"ms": 100}),
     "SetAgentReview": _once(lambda r, t: {"mode": "off"}),
+    "SetActiveReviewVersion": _once(
+        lambda r, t: ReviewService.version_plan(r.ws.project, None),
+    ),
+    "ClearReviewApproval": _once(
+        lambda r, t: {"approvals": LiveApprovalService.active_approvals(r.ws)}, _approval
+    ),
     "StampReviewGate": _once(
         lambda r, t: {
             "gate": "refine",
@@ -1353,6 +1377,8 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "UndeleteSnapshot": Cannot(SNAPSHOT_ONLY),
     "ReorderTrack": Cannot("track order is no artifact's input"),
     "SetEnvelope": Cannot("the player applies volume envelopes over the artifacts"),
+    "SetActiveReviewVersion": Cannot("chooses a frozen review mix; no artifact reads it"),
+    "ClearReviewApproval": Cannot("approvals are a sidecar record; no artifact reads them"),
     "SetAgentReview": Cannot("a host setting the agent gate reads; no artifact reads it"),
     "SetJoinFadeLimit": Cannot("caps only fades the automatic join writers pick later"),
     "SetTrackFader": Cannot("the player applies the mix fader"),

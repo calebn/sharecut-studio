@@ -394,6 +394,8 @@ _NOT_REPLAYABLE_ON_THE_FIXTURE = {
     "SplitSpeakers": "needs a stored plan; tests/test_held_speaker_split.py",
     "ApplyWordList": "the fixture has no word list",
     "ClearExtractedRoomToneBed": "changes nothing on the fixture",
+    "ClearReviewApproval": "the fixture has no approval; tests/test_held_review_and_tracks.py",
+    "SetActiveReviewVersion": "writes no History step; tests/test_held_review_and_tracks.py",
     "CutRange": "needs the transcript refine pass",
     "DeleteSnapshot": "changes nothing on the fixture",
     "FillRoomTone": "nothing to fill",

@@ -104,6 +104,8 @@ DocumentCommandType = Literal[
     "ApplySpeakerPlan",
     "SplitSpeakers",
     "MoveLaneSpan",
+    "SetActiveReviewVersion",
+    "ClearReviewApproval",
     "SetProgramMode",
     "SetDirectorParams",
     "PinShot",

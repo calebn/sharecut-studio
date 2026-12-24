@@ -455,6 +455,29 @@
         "host_person": "allow"
       }
     },
+    "ClearReviewApproval": {
+      "agent": {
+        "rule": "hold"
+      },
+      "agent_off": {
+        "reason": "applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it",
+        "rule": "allow"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
     "CorrectTranscriptPhrase": {
       "agent": {
         "rule": "hold"
@@ -1585,6 +1608,29 @@
       "verdicts_off": {
         "guest_commenter": "allow",
         "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
+    "SetActiveReviewVersion": {
+      "agent": {
+        "rule": "hold"
+      },
+      "agent_off": {
+        "reason": "applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it",
+        "rule": "allow"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
         "guest_viewer": "refuse",
         "host_agent": "allow",
         "host_person": "allow"

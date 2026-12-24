@@ -36,6 +36,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.live_approval_store import (
     ReviewApprovalStore,
     StoredApprovalRow,
+    approval_changed,
     open_approval_store,
 )
 from podcast_mcp.services.collaboration.review_shares import (
@@ -506,6 +507,27 @@ class LiveApprovalService:
             "approvals": status["approvals"],
             "cleared": cleared,
         }
+
+    @staticmethod
+    def active_approvals(ws: ProjectWorkspace, share_id: str | None = None) -> list[dict[str, str]]:
+        """The rows ``host_clear`` would revoke now, as ``clear_pinned`` pins."""
+        target = (share_id or "").strip() or None
+        store = _store_for(ws.project, create=False)
+        return [
+            {"share_id": r.share_id, "approved_at": r.approved_at, "reviewer": r.reviewer_label}
+            for r in (store.list_active() if store is not None else [])
+            if target is None or r.share_id == target
+        ]
+
+    @staticmethod
+    def clear_pinned(ws: ProjectWorkspace, pins: Sequence[Mapping[str, str]]) -> int:
+        now = datetime.now(UTC).isoformat()
+        store = _store_for(ws.project, create=False)
+        if store is None:
+            raise approval_changed()
+        cleared = store.revoke_exact(pins, revoked_at=now)
+        _publish_approval_changed(ws, at=now)
+        return cleared
 
     @staticmethod
     def guest_status(token: str) -> GuestLiveApprovalResult:

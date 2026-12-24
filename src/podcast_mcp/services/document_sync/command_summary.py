@@ -8,6 +8,7 @@ from typing import Any
 from podcast_mcp.models.video import FrameBox
 
 MAX_TEXT = 160
+MAX_NAME = 40
 SPAN_KEYS: tuple[tuple[str, str], ...] = (
     ("start", "end"),
     ("start_sec", "end_sec"),
@@ -164,6 +165,34 @@ def describe_set_transcript_vocabulary(payload: Mapping[str, Any]) -> Summary:
     shown = ", ".join([*terms, *names])
     tail = "; terms not listed are removed"
     return Summary(_clip(f"{line} ({shown}){tail}" if shown else f"{line}{tail}"), None, ())
+
+
+def _name(value: object) -> str:
+    text = " ".join(str(value).split())
+    return text if len(text) <= MAX_NAME else text[: MAX_NAME - 1] + "…"
+
+
+def _version(ref: Mapping[str, Any] | None) -> str:
+    return f'"{_name(ref["label"])}"' if ref else ""
+
+
+def describe_set_active_review_version(payload: Mapping[str, Any]) -> Summary:
+    now, after = _version(payload.get("plays_now")), _version(payload.get("plays_after"))
+    was = f" (now {now})" if now else ""
+    if payload.get("version_id"):
+        line = f"Play {after} on review links that follow the latest version{was}"
+    else:
+        newest = f"; links that follow the latest play the newest, {after}" if after else ""
+        line = f"Clear the chosen review version{newest}{was}"
+    return Summary(_clip(line), None, ())
+
+
+def describe_clear_review_approval(payload: Mapping[str, Any]) -> Summary:
+    names = [_name(row.get("reviewer")) for row in payload.get("approvals") or []]
+    if len(names) > 3:
+        names = [*names[:2], f"{len(names) - 2} more"]
+    who = f"{', '.join(names[:-1])} and {names[-1]}" if len(names) > 1 else "".join(names)
+    return Summary(_clip(f"Clear the approval of {who} (Undo cannot restore it)"), None, ())
 
 
 def describe_add_glossary_entry(payload: Mapping[str, Any]) -> Summary:

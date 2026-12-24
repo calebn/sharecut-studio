@@ -462,6 +462,18 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
         "host",
         "hold",
     ),
+    "SetActiveReviewVersion": (
+        "SetActiveReviewVersionPayload",
+        "review_and_tracks.set_active_review_version",
+        "host",
+        "hold/allow",
+    ),
+    "ClearReviewApproval": (
+        "ClearReviewApprovalPayload",
+        "review_and_tracks.clear_review_approval",
+        "host",
+        "hold/allow",
+    ),
     "SetRecordSessionName": (
         "SetRecordSessionNamePayload",
         "episode.set_record_session_name",
@@ -523,7 +535,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 140
+    assert len(SNAPSHOT) == 142
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))

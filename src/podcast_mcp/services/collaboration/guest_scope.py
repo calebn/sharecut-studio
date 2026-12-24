@@ -4,13 +4,23 @@ from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.edits.comments import comments_for_view
+from podcast_mcp.edits.edit_reasons import GUEST_HOST_EDIT_REASON
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import agent_slug_of
 from podcast_mcp.util.coded_error import CodedKeyError
 
 HELD_COMMAND_ROW = "command"
 HOST_ONLY_EVENT_TYPE = "ExternalMutate"
-_MASKED_EVENT_TYPES = frozenset({"ProposeCommand", "SetAgentReview"})
+HOST_ONLY_COMMANDS = frozenset({"SetActiveReviewVersion", "ClearReviewApproval"})
+"""Held commands whose summary names reviewers or host choices no share link reads."""
+_MASKED_EVENT_TYPES = frozenset({"ProposeCommand", "SetAgentReview"}) | HOST_ONLY_COMMANDS
+
+
+def guest_applied_row(row: Mapping[str, Any]) -> Mapping[str, Any]:
+    params = row.get("params")
+    if isinstance(params, Mapping) and params.get("command_type") in HOST_ONLY_COMMANDS:
+        return {**row, "reason": GUEST_HOST_EDIT_REASON, "params": {}}
+    return row
 
 
 def hidden_from_guests(row: object) -> bool:

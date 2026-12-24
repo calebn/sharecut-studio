@@ -35,6 +35,8 @@ REFUSED = {
     "SetAgentReview",
     "ApplySpeakerPlan",
     "SplitSpeakers",
+    "SetActiveReviewVersion",
+    "ClearReviewApproval",
 }
 
 
@@ -69,6 +71,8 @@ def test_every_registry_type_is_submittable_or_has_a_reasoned_refusal() -> None:
                 "SetAgentReview": "podcast episode set-agent-review",
                 "ApplySpeakerPlan": "speaker tools",
                 "SplitSpeakers": "speaker_split_tool",
+                "SetActiveReviewVersion": "set_active_review_version_tool",
+                "ClearReviewApproval": "clear_review_approval_tool",
             }[command_type] in row.refusal
 
 

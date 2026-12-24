@@ -3456,6 +3456,125 @@
         "title": "ClearFeedFieldPayload",
         "type": "object"
       },
+      "ClearReviewApprovalCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/ClearReviewApprovalPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "ClearReviewApproval",
+            "default": "ClearReviewApproval",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "ClearReviewApprovalCommand",
+        "type": "object"
+      },
+      "ClearReviewApprovalPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "approvals": {
+            "items": {
+              "$ref": "#/components/schemas/PinnedApproval"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Approvals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "approvals"
+        ],
+        "title": "ClearReviewApprovalPayload",
+        "type": "object"
+      },
       "Clip": {
         "properties": {
           "auto_reduction": {
@@ -12812,6 +12931,34 @@
         "title": "Pinned",
         "type": "object"
       },
+      "PinnedApproval": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_at": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Approved At",
+            "type": "string"
+          },
+          "reviewer": {
+            "title": "Reviewer",
+            "type": "string"
+          },
+          "share_id": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Share Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "share_id",
+          "approved_at",
+          "reviewer"
+        ],
+        "title": "PinnedApproval",
+        "type": "object"
+      },
       "PlanCounts": {
         "additionalProperties": false,
         "description": "What a plan changes, by track name, as the host reads it.",
@@ -18032,6 +18179,27 @@
         "title": "ReviewProjectViewResponse",
         "type": "object"
       },
+      "ReviewVersionRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "ReviewVersionRef",
+        "type": "object"
+      },
       "RippleDeleteTextCommand": {
         "properties": {
           "causation_id": {
@@ -18798,6 +18966,165 @@
           "by"
         ],
         "title": "SetActionDonePayload",
+        "type": "object"
+      },
+      "SetActiveReviewVersionCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/SetActiveReviewVersionPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "SetActiveReviewVersion",
+            "default": "SetActiveReviewVersion",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "SetActiveReviewVersionCommand",
+        "type": "object"
+      },
+      "SetActiveReviewVersionPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "active_version_id": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Version Id"
+          },
+          "plays_after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewVersionRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plays_now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewVersionRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What links that follow the latest version play now."
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version to make active; null clears the choice.",
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "version_id",
+          "active_version_id",
+          "plays_now",
+          "plays_after"
+        ],
+        "title": "SetActiveReviewVersionPayload",
         "type": "object"
       },
       "SetAgentReviewCommand": {
@@ -30585,6 +30912,7 @@
                     "ApproveSocialClips": "#/components/schemas/ApproveSocialClipsCommand",
                     "ClearExtractedRoomToneBed": "#/components/schemas/ClearExtractedRoomToneBedCommand",
                     "ClearFeedField": "#/components/schemas/ClearFeedFieldCommand",
+                    "ClearReviewApproval": "#/components/schemas/ClearReviewApprovalCommand",
                     "CorrectTranscriptPhrase": "#/components/schemas/CorrectTranscriptPhraseCommand",
                     "CorrectTranscriptWord": "#/components/schemas/CorrectTranscriptWordCommand",
                     "CrossfadeJoins": "#/components/schemas/CrossfadeJoinsCommand",
@@ -30642,6 +30970,7 @@
                     "SaveSnapshot": "#/components/schemas/SaveSnapshotCommand",
                     "SelectSessionTake": "#/components/schemas/SelectSessionTakeCommand",
                     "SetActionDone": "#/components/schemas/SetActionDoneCommand",
+                    "SetActiveReviewVersion": "#/components/schemas/SetActiveReviewVersionCommand",
                     "SetAgentReview": "#/components/schemas/SetAgentReviewCommand",
                     "SetCameraFraming": "#/components/schemas/SetCameraFramingCommand",
                     "SetCaptions": "#/components/schemas/SetCaptionsCommand",
@@ -31044,6 +31373,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/MoveLaneSpanCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SetActiveReviewVersionCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ClearReviewApprovalCommand"
                   },
                   {
                     "$ref": "#/components/schemas/SetAgentReviewCommand"
