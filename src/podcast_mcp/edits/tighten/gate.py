@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from podcast_mcp.edits import cut_safety
@@ -146,17 +147,18 @@ def _gate_cut_edges(
             return shrunk
         plan = shrunk
     cut_start, cut_end = plan.start, plan.end
+    peers = partial(_peer_audio_caches, project, track_id, checks.peer_scoped, audio_caches)
+    words = word_index or CutWordIndex.from_transcript(
+        project.transcript_for_source(track_id, None), track_id
+    )
     voiced_flag: str | None = None
     if audio_cache is not None and candidate.cut_kind != "pause":
         voiced = cut_safety.assess_voiced_edges(
             cut_start,
             cut_end,
             audio_cache=audio_cache,
-            word_index=word_index
-            or CutWordIndex.from_transcript(
-                project.transcript_for_source(track_id, None), track_id
-            ),
-            peer_caches=_peer_audio_caches(project, track_id, checks.peer_scoped, audio_caches),
+            word_index=words,
+            peer_caches=peers(cut_start, cut_end),
             selected_start=candidate.start,
             selected_end=candidate.end,
             pause=candidate.cut_kind == "pause",
@@ -208,11 +210,8 @@ def _gate_cut_edges(
                 cut_start,
                 cut_end,
                 audio_cache=audio_cache,
-                word_index=word_index
-                or CutWordIndex.from_transcript(
-                    project.transcript_for_source(track_id, None), track_id
-                ),
-                peer_caches=_peer_audio_caches(project, track_id, checks.peer_scoped, audio_caches),
+                word_index=words,
+                peer_caches=peers(cut_start, cut_end),
                 selected_start=candidate.start,
                 selected_end=candidate.end,
                 pause=candidate.cut_kind == "pause",
@@ -292,11 +291,8 @@ def _gate_cut_edges(
             cut_start,
             cut_end,
             audio_cache=audio_cache,
-            word_index=word_index
-            or CutWordIndex.from_transcript(
-                project.transcript_for_source(track_id, None), track_id
-            ),
-            peer_caches=_peer_audio_caches(project, track_id, checks.peer_scoped, audio_caches),
+            word_index=words,
+            peer_caches=peers(cut_start, cut_end),
             selected_start=candidate.start,
             selected_end=candidate.end,
             pause=candidate.cut_kind == "pause",

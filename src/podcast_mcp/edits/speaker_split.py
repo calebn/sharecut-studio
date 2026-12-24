@@ -17,6 +17,7 @@ moment already carries the bed, so a fill adds another copy of it to the mix.
 
 from __future__ import annotations
 
+import math
 import uuid
 from bisect import bisect_right
 from collections.abc import Iterator, Mapping, Sequence
@@ -24,17 +25,28 @@ from dataclasses import dataclass
 from typing import Any
 
 from podcast_mcp.edits.edit_log import RANGE_MUTE_SOURCE_SPANS, history_only_mute_spans
+from podcast_mcp.edits.tighten_reasons import is_pause_reason
 from podcast_mcp.edits.timeline_ops import mute_room_tone_fill
 from podcast_mcp.engines.clips_ops import clips_for_track, new_clip_id
 from podcast_mcp.engines.mute_regions import add_source_mute, merge_mute_regions
 from podcast_mcp.engines.render_invalidations import record_invalidation
 from podcast_mcp.engines.session_timeline import SessionTimeline, audible_source_duration
 from podcast_mcp.engines.speaker_split import SpeakerAttribution
+from podcast_mcp.engines.split_lanes import (
+    SPLIT_FADE_MS,
+    nominal_mute_span,
+    owned_spans,
+    split_for_track,
+    split_lane_ids,
+)
 from podcast_mcp.engines.track_ids import slug_track_id
 from podcast_mcp.models import (
     ArchivedTranscriptWord,
     Clip,
     ClipMuteRegion,
+    EditDecision,
+    EditDecisionType,
+    EditTimebase,
     EpisodeProject,
     MediaAsset,
     ReinsertClips,
@@ -57,8 +69,6 @@ from podcast_mcp.util.timebase import SourceSec
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 CROSSTALK_MODES: tuple[SpeakerSplitCrosstalk, ...] = ("owner", "both", "lane")
-SPLIT_FADE_MS = 20
-"""Hand-over fade: long enough not to click, short next to a syllable."""
 LOW_CONFIDENCE = 0.5
 """A turn below this confidence is reported as one the attribution is unsure of."""
 CROSSTALK_LANE_NAME = "crosstalk"
@@ -91,31 +101,12 @@ class SplitMediaIdentity:
         return media.path == self.path and media.duration_sec == self.duration_sec
 
 
-def _split_lane_ids(split: SpeakerSplit) -> set[str]:
-    lanes = set(split.lanes)
-    if split.crosstalk_lane is not None:
-        lanes.add(split.crosstalk_lane)
-    return lanes
-
-
 def _lane_media_duration(project: EpisodeProject, lane_id: str) -> float:
     track = project.track_by_id(lane_id)
     if track is not None and track.media is not None and track.media.duration_sec is not None:
         return float(track.media.duration_sec)
     clips = clips_for_track(project, lane_id)
     return max((clip.source_end for clip in clips), default=0.0)
-
-
-def split_for_track(project: EpisodeProject, track_id: str) -> SpeakerSplit | None:
-    """The split ``track_id`` is a lane of, if any."""
-    return next(
-        (
-            split
-            for split in project.editorial.speaker_splits
-            if track_id in split.lanes or track_id == split.crosstalk_lane
-        ),
-        None,
-    )
 
 
 def split_lane_audio_sec(
@@ -136,25 +127,6 @@ def split_lane_audio_sec(
     )
 
 
-def _turn_owners(split: SpeakerSplit, turn: SpeakerTurnRecord) -> list[str]:
-    if turn.crosstalk and split.crosstalk_lane is not None:
-        return [split.crosstalk_lane]
-    if split.crosstalk_mode == "both":
-        return turn.speakers
-    return turn.speakers[:1]
-
-
-def owned_spans(split: SpeakerSplit) -> dict[str, list[Span]]:
-    """Source spans each lane plays, from the split's turns and crosstalk mode."""
-    owned: dict[str, list[Span]] = {lane: [] for lane in split.lanes}
-    if split.crosstalk_lane is not None:
-        owned[split.crosstalk_lane] = []
-    for turn in split.turns:
-        for lane in _turn_owners(split, turn):
-            owned[lane].append((turn.start_s, turn.end_s))
-    return {lane: merge_intervals(spans) for lane, spans in owned.items()}
-
-
 def mute_spans(owned: Sequence[Span], duration: float) -> list[Span]:
     """Where a lane owning ``owned`` is muted within ``[0, duration)``."""
     return subtract_intervals([(0.0, duration)], owned) if duration > 0 else []
@@ -171,15 +143,6 @@ def _mute_region(span: Span, duration: float, fade_ms: int) -> ClipMuteRegion:
         fade_out_ms=0 if at_start else fade_ms,
         fade_in_ms=0 if at_end else fade_ms,
     )
-
-
-def _nominal_mute_span(region: ClipMuteRegion) -> Span:
-    """Undo the centred-fade expansion so leftover rebuild can use ``_mute_region``."""
-    start = region.start_s + region.fade_out_ms / 2000.0
-    end = region.end_s - region.fade_in_ms / 2000.0
-    if end <= start + 1e-9:
-        return (region.start_s, region.end_s)
-    return (start, end)
 
 
 def _lowered_leftovers(
@@ -222,7 +185,7 @@ def _rebuild_leftover_mutes(
         if region.gain_db is not None:
             leftovers.extend(_lowered_leftovers(region, start, end, fade_ms))
             continue
-        for span in subtract_intervals([_nominal_mute_span(region)], [(start, end)]):
+        for span in subtract_intervals([nominal_mute_span(region)], [(start, end)]):
             if span[1] <= span[0] + 1e-9:
                 continue
             leftover = _mute_region(span, duration, fade_ms)
@@ -339,6 +302,95 @@ def _share_unmutes(project: EpisodeProject, lane: str, owned: Mapping[str, Seque
                 record.track_ids.append(span.track_id)
 
 
+def _live_words(project: EpisodeProject, lane: str) -> list[TranscriptWord]:
+    transcript = project.transcript_for_source(lane, None)
+    return [word for word in transcript.words if not word.suppressed] if transcript else []
+
+
+def _waiting_lanes(
+    project: EpisodeProject, edit: EditDecision, owned: Mapping[str, Sequence[Span]]
+) -> list[str]:
+    """The lanes that a waiting cut or mute is about, the one with most of its audio first."""
+
+    def has_sec(lane: str) -> float:
+        return sum(hi - lo for lo, hi in intersect_intervals([(edit.start, edit.end)], owned[lane]))
+
+    lanes = sorted((lane for lane in owned if has_sec(lane) > 0), key=has_sec, reverse=True)
+    if is_pause_reason(edit.reason):
+        # A pause is read between two words of the lane it is on.
+        both_sides = [
+            lane
+            for lane in [*lanes, *(lane for lane in owned if lane not in lanes)]
+            if any(word.end <= edit.start for word in _live_words(project, lane))
+            and any(word.start >= edit.end for word in _live_words(project, lane))
+        ]
+        return both_sides[:1] or lanes[:1]
+    if edit.scope != "track" and edit.type != EditDecisionType.MUTE:
+        return lanes[:1]  # The other lanes ripple along.
+    # A lane can play words that another lane's transcript has: crosstalk.
+    said = [
+        middle
+        for lane in owned
+        for word in _live_words(project, lane)
+        if edit.start <= (middle := _midpoint(word)) < edit.end
+    ]
+    return [
+        lane
+        for lane in lanes
+        if lane == lanes[0] or any(lo <= at < hi for at in said for lo, hi in owned[lane])
+    ]
+
+
+def _share_waiting(
+    project: EpisodeProject,
+    lane: str,
+    owned: Mapping[str, Sequence[Span]],
+    *,
+    within: Span = (0.0, math.inf),
+) -> None:
+    """Put the cuts and mutes that wait on ``lane`` on the lane that ``owned`` gives the audio.
+
+    Only those that touch ``within``.
+
+    One that acts on its own track alone and takes words that several lanes play becomes one
+    suggestion for each, unless that lane has it already.
+    """
+    own = project.equivalent_source_ids(lane, None)
+    ids = {edit.id for edit in project.edit_decisions}
+
+    def on(track_id: str, edit: EditDecision) -> tuple[object, ...]:
+        return track_id, edit.type, edit.scope, edit.start, edit.end, edit.reason
+
+    there = {on(e.track_id, e) for e in project.edit_decisions if e.track_id and not e.applied}
+    shared: list[EditDecision] = []
+    for edit in project.edit_decisions:
+        shared.append(edit)
+        if (
+            edit.applied
+            or edit.track_id != lane
+            or not (edit.start < within[1] and within[0] < edit.end)
+            or edit.source_id not in own
+            or edit.timebase != EditTimebase.SOURCE
+            or edit.type not in (EditDecisionType.REMOVE, EditDecisionType.MUTE)
+        ):
+            continue
+        owners = [
+            owner
+            for owner in _waiting_lanes(project, edit, owned)
+            if owner == lane or on(owner, edit) not in there
+        ]
+        for owner in owners[1:]:
+            new_id = f"{edit.id}_{owner}"
+            if new_id in ids:
+                new_id = f"{edit.id}_{uuid.uuid4().hex[:8]}"
+            ids.add(new_id)
+            copy = {"id": new_id, "track_id": owner}
+            shared.append(edit.model_copy(deep=True, update=copy))
+        if owners:
+            edit.track_id = owners[0]
+    project.edit_decisions = shared
+
+
 def _copy_lane(
     project: EpisodeProject, source: Track, lane_id: str, name: str, position: int
 ) -> None:
@@ -433,6 +485,31 @@ def _transfer_transcript_words(
     return sum(not cut for _, cut in moving)
 
 
+def _moved_turns(split: SpeakerSplit, move: LaneSpanMove) -> list[SpeakerTurnRecord]:
+    """``split``'s turns once ``move.to_lane`` has the moved span instead of ``move.from_lane``."""
+    source, target = move.from_lane, move.to_lane
+
+    def speakers(turn: SpeakerTurnRecord) -> list[str]:
+        if target == split.crosstalk_lane:
+            other = next(lane for lane in split.lanes if lane != source)
+            return turn.speakers if turn.crosstalk else [source, other]
+        if split.crosstalk_mode == "both":
+            swapped = [target if lane == source else lane for lane in turn.speakers]
+            return list(dict.fromkeys([*swapped, target]))
+        if turn.crosstalk and source != split.crosstalk_lane:
+            return [target, *(lane for lane in turn.speakers if lane != target)]
+        return [target]
+
+    turns: list[SpeakerTurnRecord] = []
+    for turn in split.turns:
+        span = (turn.start_s, turn.end_s)
+        moved = intersect_intervals([span], [(move.source_start, move.source_end)])
+        for lo, hi in sorted([*moved, *subtract_intervals([span], moved)]):
+            who = speakers(turn) if (lo, hi) in moved else turn.speakers
+            turns.append(turn.model_copy(update={"start_s": lo, "end_s": hi, "speakers": who}))
+    return turns
+
+
 def move_lane_span(
     project: EpisodeProject,
     move: LaneSpanMove,
@@ -448,7 +525,7 @@ def move_lane_span(
             "source and target lane must differ", code="speaker_move_lane_span_same_lane"
         )
     split = split_for_track(project, move.from_lane)
-    siblings = _split_lane_ids(split) if split is not None else set()
+    siblings = split_lane_ids(split) if split is not None else set()
     if split is None or move.from_lane not in siblings or move.to_lane not in siblings:
         raise CodedValueError(
             "both lanes must belong to the same speaker split",
@@ -471,6 +548,8 @@ def move_lane_span(
     stays = subtract_intervals([(0.0, ends)], [(start, end)])
     _share_unmutes(project, move.from_lane, {move.from_lane: stays, move.to_lane: [(start, end)]})
     words_moved = _transfer_transcript_words(project, move.from_lane, move.to_lane, start, end)
+    split.turns = _moved_turns(split, move)
+    _share_waiting(project, move.from_lane, owned_spans(split), within=(start, end))
     record_invalidation(project, track_ids=[move.from_lane, move.to_lane])
     return {
         "from_lane": move.from_lane,
@@ -620,6 +699,7 @@ def split_track_by_speaker(
                     region = region.model_copy(update={"fill": fill})
                 add_source_mute(clip, region)
     _split_transcripts(project, split, track_id)
+    _share_waiting(project, track_id, owned)
     project.editorial.speaker_splits.append(split)
     record_invalidation(project, track_ids=[*lanes, *([crosstalk_lane] if crosstalk_lane else [])])
     crosstalk = split.crosstalk_spans()

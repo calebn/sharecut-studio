@@ -6,7 +6,7 @@ build on these types and checks."""
 from __future__ import annotations
 
 import math
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
@@ -26,6 +26,7 @@ from podcast_mcp.engines.session_timeline import (
     clip_timeline_overlap_to_source,
     origin_track_id_for_clip,
 )
+from podcast_mcp.engines.split_lanes import is_sibling_copy, split_siblings, without_given
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.engines.track_media import full_span_clip
 from podcast_mcp.models import (
@@ -383,6 +384,24 @@ def pad_sample_range(sample: dict[str, Any]) -> tuple[float, float] | None:
     return lo, hi
 
 
+def _placements_of(
+    project: EpisodeProject, track_id: str, media: Path, images: Sequence[TimelineClipSpan]
+) -> list[TimelineClipSpan]:
+    """The ``images`` that play ``track_id``'s recording, less its split siblings' copies."""
+    siblings = split_siblings(project, track_id)
+    placements = []
+    for image in images:
+        clip_track = project.track_by_id(image.clip.track_id)
+        if clip_track is None or is_sibling_copy(image.clip, siblings):
+            continue
+        try:
+            if same_recording(resolve_clip_audio_path(project, clip_track, image.clip), media):
+                placements.append(image)
+        except (CodedError, OSError, ValueError):
+            continue
+    return placements
+
+
 def original_pause_support(
     project: EpisodeProject,
     track_id: str,
@@ -424,17 +443,7 @@ def original_pause_support(
                 )
             ]
         images.extend(lane)
-    same_media = []
-    for image in images:
-        clip = image.clip
-        clip_track = project.track_by_id(clip.track_id)
-        if clip_track is None:
-            continue
-        try:
-            if same_recording(resolve_clip_audio_path(project, clip_track, clip), media):
-                same_media.append(image)
-        except (CodedError, OSError, ValueError):
-            continue
+    same_media = _placements_of(project, track_id, media, images)
     for track in project.tracks:
         bed_source = project.source_by_id(room_tone_source_id(track.id))
         if track.room_tone is not None and bed_source is not None:
@@ -511,10 +520,12 @@ def original_pause_support(
             for other in same_media
             if other.clip is not clip and not _inside_known_pad(other.clip, known_pads)
         ]
-        excluded = [
+        silenced = [
             (region.start_s, region.end_s)
             for region in [*clip.mute_regions, *ignored.for_clip(clip)]
-        ] + duplicated
+        ]
+        # What a speaker split gave to another lane still plays there.
+        excluded = without_given(project, track_id, silenced) + duplicated
         for lo, hi in subtract_intervals(
             [
                 (
@@ -548,23 +559,29 @@ def original_pause_support(
 def pause_neighbours(
     project: EpisodeProject, track_id: str, start: float, end: float
 ) -> tuple[TranscriptWord | None, TranscriptWord | None]:
-    """The kept words a pause sits between, from the transcript with no source id."""
-    transcript = project.transcript_for_source(track_id, None)
-    words = (
-        [w for w in transcript.words if not w.suppressed and not w.ignored and w.end > w.start]
-        if transcript
-        else []
-    )
-    before = max(
-        (w for w in words if w.end <= start + 1e-6),
-        key=lambda w: w.end,
-        default=None,
-    )
-    after = min(
-        (w for w in words if w.start >= end - 1e-6),
-        key=lambda w: w.start,
-        default=None,
-    )
+    """The kept words a pause sits between, from the transcript with no source id.
+
+    A lane of a speaker split that says nothing on one side of the pause has the next word
+    that another lane of the split says there: they are one recording.
+    """
+
+    def around(lanes: Iterable[str]) -> tuple[TranscriptWord | None, TranscriptWord | None]:
+        words = [
+            word
+            for lane in lanes
+            if (transcript := project.transcript_for_source(lane, None)) is not None
+            for word in transcript.words
+            if not word.suppressed and not word.ignored and word.end > word.start
+        ]
+        return (
+            max((w for w in words if w.end <= start + 1e-6), key=lambda w: w.end, default=None),
+            min((w for w in words if w.start >= end - 1e-6), key=lambda w: w.start, default=None),
+        )
+
+    before, after = around([track_id])
+    if before is None or after is None:
+        others = around(sorted(split_siblings(project, track_id)))
+        before, after = before or others[0], after or others[1]
     return before, after
 
 

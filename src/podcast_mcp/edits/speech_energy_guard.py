@@ -40,6 +40,7 @@ from podcast_mcp.engines.clips_ops import (
 from podcast_mcp.engines.lane_window import (
     Placement,
     SampleRun,
+    carried_spans,
     lane_clip_placements,
     lane_placements,
     read_samples,
@@ -939,7 +940,7 @@ def measure_peer_speech(
 
         span_owner_mean = owner_raw(refs, windowed=False)
         span_owner_loudest: list[float | None] | None = None
-        for index, (tl_start, tl_end) in enumerate(checked):
+        for index, (tl_start, tl_end) in carried_spans(project, tid, checked, min_overlap):
             rms = measure_timeline_rms_db(
                 project,
                 tid,

@@ -26,7 +26,9 @@ from podcast_mcp.edits.voiced_runs import (
     VoicedRun,
     voiced_runs,
 )
+from podcast_mcp.edits.windowed_source_cache import carried_cache
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
+from podcast_mcp.engines.split_lanes import given_spans
 from podcast_mcp.models import (
     EpisodeProject,
     Transcript,
@@ -55,12 +57,19 @@ class _AcousticPeers:
 
     caches: Mapping[str, TrackAudioCache]
     lags: PeerCopyLags
+    given: Mapping[str, list[tuple[float, float]]] = field(default_factory=dict)
+    """Per track, what its speaker split gave to another lane; its file still holds the sound."""
     _voiced_cache: dict[tuple[str, tuple[int, int] | None], tuple[VoicedRun, ...]] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
     _lock: threading.Lock = field(
         default_factory=threading.Lock, init=False, repr=False, compare=False
     )
+
+    def given_away(self, track_id: str, run: tuple[float, float]) -> bool:
+        """Whether another lane of ``track_id``'s split carries ``run``'s midpoint."""
+        middle = (run[0] + run[1]) / 2
+        return any(lo <= middle < hi for lo, hi in self.given.get(track_id, ()))
 
     def peer_voiced_runs(
         self, peer_id: str, cache: TrackAudioCache, start: float, end: float
@@ -119,7 +128,7 @@ def _peer_voiced_at(
             lo - _PEER_VOICE_CONTEXT_SEC,
             hi + _PEER_VOICE_CONTEXT_SEC,
         ):
-            if run[1] <= lo or run[0] >= hi:
+            if run[1] <= lo or run[0] >= hi or peers.given_away(peer_id, run):
                 continue
             own_db = rms_db(
                 own_cache.window(run[0] + copy, run[1] + copy),
@@ -233,6 +242,8 @@ def _collect_acoustic_candidates(
         lo, hi = gap_start + _ACOUSTIC_EDGE_MARGIN_SEC, gap_end - _ACOUSTIC_EDGE_MARGIN_SEC
         own_runs: list[AcousticGapRun] = []
         for run in runs:
+            if peers is not None and peers.given_away(track_id, (run.start, run.end)):
+                continue
             if peers is not None and _peer_voiced_at(
                 track_id, audio_cache, peers, run.start, run.end, defaults
             ):
@@ -311,6 +322,7 @@ def _add_acoustic_candidates(
             _AcousticPeers(
                 _peer_cache_map(project, transcript.track_id, audio_caches),
                 copy_lags if copy_lags is not None else PeerCopyLags(project),
+                {tid: given_spans(project, tid) for tid in dialogue_track_ids(project)},
             )
             if project is not None
             else None
@@ -347,8 +359,13 @@ def _peer_audio_caches(
     track_id: str,
     peer_scoped: bool,
     audio_caches: Mapping[str, TrackAudioCache] | None,
+    start: float,
+    end: float,
 ) -> list[TrackAudioCache]:
-    """The other dialogue tracks' decodes, when a ripple removes their audio too."""
+    """What the other dialogue tracks carry around ``[start, end)``, when a ripple cuts them too."""
     if not peer_scoped:
         return []
-    return list(_peer_cache_map(project, track_id, audio_caches).values())
+    return [
+        carried_cache(project, peer_id, start, end, cache)
+        for peer_id, cache in _peer_cache_map(project, track_id, audio_caches).items()
+    ]

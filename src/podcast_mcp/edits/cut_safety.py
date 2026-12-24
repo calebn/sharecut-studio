@@ -36,6 +36,7 @@ from podcast_mcp.edits.breath_detect import (
 from podcast_mcp.edits.cut_effects import (
     CutAudioEffect,
     PadEffect,
+    heard_at_join,
     pause_edge_clips,
 )
 from podcast_mcp.edits.cut_placement import (
@@ -93,6 +94,7 @@ from podcast_mcp.engines.level_profile import (
 from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
 from podcast_mcp.engines.room_tone import OwnQuietSample
 from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.split_lanes import split_siblings
 from podcast_mcp.models import (
     Clip,
     CutSpeech,
@@ -611,7 +613,6 @@ def complete_effect_acoustics(
         if edit_id not in manual_ids and isinstance(pause, CutRejected)
     ]
     paused = {hold.edit_id for hold in pause_holds}
-
     joins: dict[str, str] = {}
     heard_caches: dict[str, TrackAudioCache] = {}
     source_caches: dict[Path, TrackAudioCache] = {}
@@ -632,12 +633,12 @@ def complete_effect_acoustics(
                 if edit is None:
                     join_subjects[edit_id] = None
                     continue
-                recording = recording_audio_path(
-                    project, pending_ops.require_track_id(edit), edit.source_id
-                ).resolve(strict=True)
+                tid = pending_ops.require_track_id(edit)
+                recording = recording_audio_path(project, tid, edit.source_id).resolve(strict=True)
+                siblings = split_siblings(project, tid)
                 placements: list[tuple[str, float]] = []
                 unresolved_placement = False
-                for effect in effects:
+                for effect in (e for e in effects if e.track_id not in siblings):
                     if (
                         edit_id not in effect.contributors
                         or effect.envelope is not None
@@ -691,21 +692,14 @@ def complete_effect_acoustics(
             else join or effect.join
         )
         try:
-            if _effect_has_accepted_mute(project, effect):
-                tid = effect.track_id
-                if (tc := heard_caches.get(tid)) is None:
-                    h = track_evidence.heard(
-                        project, tid, defaults, plain=effect.before_plain_graph
-                    )
-                    tc = heard_caches[tid] = TrackAudioCache(h.jump, h.waveform)
+            share = None if effect.mutes() else measured
+            if effect.is_handed_over(project):
                 source_cache = recording_cache(effect.recording)
-                b = effect.before
-                cache = _source_clock_cache(
-                    tc,
-                    0.0 if b is None else b.offset_at(effect.start),
-                    recording_profile=(source_cache.jump.profile, source_cache.waveform.profile),
-                )
-                share = None
+                at = (effect.track_id, effect.start, effect.end)
+                cache = windowed_source_cache.carried_cache(project, *at, source_cache)
+            elif effect.mutes():
+                source_cache = recording_cache(effect.recording)
+                cache = _heard_cache(project, effect, heard_caches, source_cache, defaults)
             else:
                 cache = windowed_source_cache.effect_source_cache(
                     project,
@@ -714,7 +708,6 @@ def complete_effect_acoustics(
                     source_caches=source_caches,
                     full=recording_cache,
                 )
-                share = measured
             held, cache = windowed_source_cache.assess_effect_with_fallback(
                 project,
                 effect,
@@ -769,6 +762,7 @@ def complete_effect_acoustics(
                 continue
             join_scored.update(quality_ids)
             try:
+                heard = heard_at_join(project, effect, cache, recording_cache)
                 report = assess_proposed_cut(
                     project,
                     effect.track_id,
@@ -777,7 +771,7 @@ def complete_effect_acoustics(
                     timebase="source",
                     defaults=defaults,
                     config=JoinContinuityConfig.from_defaults(defaults),
-                    audio_caches={effect.track_id: cache},
+                    audio_caches={effect.track_id: heard},
                 )
                 if report.verdict != "pass":
                     joins.update(
@@ -830,14 +824,22 @@ def complete_effect_acoustics(
     ]
 
 
-def _effect_has_accepted_mute(project: EpisodeProject, effect: CutAudioEffect) -> bool:
-    before = effect.before
-    if before is None:
-        return False
-    return any(
-        before.source.src_start + mute.start < effect.end
-        and effect.start < before.source.src_start + mute.end
-        for mute in before.source.mute_spans
+def _heard_cache(
+    project: EpisodeProject,
+    effect: CutAudioEffect,
+    heard: dict[str, TrackAudioCache],
+    source: TrackAudioCache,
+    defaults: dict[str, Any],
+) -> TrackAudioCache:
+    """The track of ``effect`` as heard, its mutes included, on the effect's source clock."""
+    tid, before = effect.track_id, effect.before
+    if (cache := heard.get(tid)) is None:
+        audio = track_evidence.heard(project, tid, defaults, plain=effect.before_plain_graph)
+        cache = heard[tid] = TrackAudioCache(audio.jump, audio.waveform)
+    return _source_clock_cache(
+        cache,
+        0.0 if before is None else before.offset_at(effect.start),
+        recording_profile=(source.jump.profile, source.waveform.profile),
     )
 
 
