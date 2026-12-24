@@ -19,6 +19,7 @@
  * and a camera the screen doesn't show is never pulled.
  */
 
+import { preferE2eeCodecs } from "../e2ee/liveE2ee";
 import { SFU_SMALL_LAYER_DIVISOR } from "../keeper/liveVideoPolicy";
 import type { LiveVideoWant } from "../keeper/sfuReceivePolicy";
 import type { RecordRole } from "../types";
@@ -52,11 +53,31 @@ export type RecordSfuOpts = {
   onError?: (err: unknown) => void;
   iceServers?: RTCIceServer[];
   createPeer?: SfuPeerFactory;
+  /**
+   * End-to-end encryption for every track sent and received. A track it can't
+   * be put on is neither sent nor played.
+   */
+  e2ee?: SfuE2ee;
   /** Test seam: browsers build a `MediaStream`. */
   makeStream?: (tracks: MediaStreamTrack[]) => MediaStream;
 };
 
 type Received = { peerId: string; name: string };
+
+/** What the connection needs of `LiveE2ee`. */
+export type SfuE2ee = {
+  readonly peerConfig: Partial<RTCConfiguration>;
+  attachSender(
+    sender: RTCRtpSender,
+    media: "audio" | "video",
+    codecPinned: boolean,
+  ): boolean;
+  attachReceiver(
+    receiver: RTCRtpReceiver,
+    peerId: string,
+    media: "audio" | "video",
+  ): boolean;
+};
 
 export class RecordSfu {
   private readonly localId: string;
@@ -67,6 +88,7 @@ export class RecordSfu {
   private readonly onRemoteVideo?: RemoteVideoListener;
   private readonly onError?: (err: unknown) => void;
   private readonly makeStream: (tracks: MediaStreamTrack[]) => MediaStream;
+  private readonly e2ee: SfuE2ee | null;
   private readonly pc: RTCPeerConnection;
   private chain: Promise<void> = Promise.resolve();
   private closed = false;
@@ -98,11 +120,13 @@ export class RecordSfu {
     this.onRemoteVideo = opts.onRemoteVideo;
     this.onError = opts.onError;
     this.makeStream = opts.makeStream ?? ((tracks) => new MediaStream(tracks));
+    this.e2ee = opts.e2ee ?? null;
     const createPeer =
       opts.createPeer ?? ((config) => new RTCPeerConnection(config));
     this.pc = createPeer({
       iceServers: opts.iceServers ?? [],
       bundlePolicy: "max-bundle",
+      ...this.e2ee?.peerConfig,
     });
     this.pc.ontrack = (ev) => this.onTrack(ev);
   }
@@ -241,6 +265,13 @@ export class RecordSfu {
         name === CAMERA_TRACK ? this.cameraLayers(track) : undefined,
     });
     try {
+      if (this.e2ee) {
+        const media = name === CAMERA_TRACK ? "video" : "audio";
+        const pinned = preferE2eeCodecs(transceiver, media);
+        if (!this.e2ee.attachSender(transceiver.sender, media, pinned)) {
+          throw new Error("encryption could not be put on the track");
+        }
+      }
       const offer = await this.pc.createOffer();
       await this.pc.setLocalDescription(offer);
       const mid = transceiver.mid;
@@ -482,6 +513,10 @@ export class RecordSfu {
     const mid = ev.transceiver?.mid;
     const got = mid ? this.received.get(mid) : undefined;
     if (!got) return;
+    const kind = ev.track.kind === "video" ? "video" : "audio";
+    if (this.e2ee && !this.e2ee.attachReceiver(ev.receiver, got.peerId, kind)) {
+      return; // can't be decrypted here, so never played
+    }
     const stream = this.makeStream([ev.track]);
     if (ev.track.kind === "audio") {
       this.audioOf.add(got.peerId);

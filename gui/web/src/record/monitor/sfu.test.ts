@@ -6,6 +6,7 @@ import {
   LAYER_SMALL,
   MIC_TRACK,
   RecordSfu,
+  type SfuE2ee,
 } from "./sfu";
 
 type FakeTrack = { kind: "audio" | "video"; enabled: boolean };
@@ -110,6 +111,7 @@ class FakePC {
         this.transceivers.push(fakeTransceiver(mid, null, "recvonly"));
         this.ontrack?.({
           transceiver: { mid },
+          receiver: { mid },
           track: { kind, enabled: true },
         });
       }
@@ -144,7 +146,11 @@ type Handler = (
 ) => LiveReply | Error;
 
 function setup(
-  opts: { role?: "guest" | "producer" | "host"; handler?: Handler } = {},
+  opts: {
+    role?: "guest" | "producer" | "host";
+    handler?: Handler;
+    e2ee?: SfuE2ee;
+  } = {},
 ) {
   const calls: Array<[LiveOp, Record<string, unknown>]> = [];
   let pc: FakePC | null = null;
@@ -206,6 +212,7 @@ function setup(
     onRemoteVideo: video,
     onError: errors,
     iceServers: [{ urls: "turn:relay.example" }],
+    e2ee: opts.e2ee,
     createPeer: (config) => {
       pc = new FakePC(config);
       return pc as unknown as RTCPeerConnection;
@@ -573,6 +580,63 @@ describe("RecordSfu", () => {
       rid: LAYER_SMALL,
     });
     expect(calls.filter(([op]) => op === "layer")).toHaveLength(0);
+  });
+
+  it("with encryption, every track sent and received carries it (#6557)", async () => {
+    const e2ee = {
+      peerConfig: {
+        encodedInsertableStreams: true,
+      } as Partial<RTCConfiguration>,
+      attachSender: vi.fn<SfuE2ee["attachSender"]>(() => true),
+      attachReceiver: vi.fn<SfuE2ee["attachReceiver"]>(() => true),
+    };
+    const { sfu, pc, video, remote } = setup({ e2ee });
+    expect(
+      (pc().config as { encodedInsertableStreams?: boolean })
+        .encodedInsertableStreams,
+    ).toBe(true);
+    sfu.setLocalStream(micStream().stream);
+    sfu.setLocalVideo({
+      track: { kind: "video", enabled: true } as unknown as MediaStreamTrack,
+      caps: { maxBitrateBps: 500_000, maxFramerate: 15, maxHeight: 360 },
+    });
+    sfu.handleLiveTracks({
+      type: "LiveTracks",
+      participant_id: "p_bea",
+      tracks: ["mic", "cam"],
+    });
+    await settle(sfu);
+    expect(e2ee.attachSender.mock.calls.map((c) => [c[1], c[2]])).toEqual([
+      ["audio", false],
+      ["video", false],
+    ]);
+    expect(
+      e2ee.attachReceiver.mock.calls
+        .map((c) => `${c[1]}:${c[2]}`)
+        .sort((x, y) => x.localeCompare(y)),
+    ).toEqual(["p_bea:audio", "p_bea:video"]);
+    expect(remote).toHaveBeenCalledWith("p_bea", expect.anything());
+    expect(video).toHaveBeenCalledWith("p_bea", expect.anything());
+  });
+
+  it("a track encryption can't be put on is neither sent nor played (#6557)", async () => {
+    const e2ee = {
+      peerConfig: {},
+      attachSender: vi.fn<SfuE2ee["attachSender"]>(() => false),
+      attachReceiver: vi.fn<SfuE2ee["attachReceiver"]>(() => false),
+    };
+    const { sfu, calls, errors, remote } = setup({ e2ee });
+    sfu.setLocalStream(micStream().stream);
+    sfu.handleLiveTracks({
+      type: "LiveTracks",
+      participant_id: "p_bea",
+      tracks: ["mic"],
+    });
+    await settle(sfu);
+    expect(calls.filter(([op]) => op === "publish")).toHaveLength(0);
+    expect(errors).toHaveBeenCalled();
+    expect(e2ee.attachReceiver).toHaveBeenCalled();
+    expect(remote).not.toHaveBeenCalled();
   });
 
   it("closing tells the room everyone's tracks ended and stops all work", async () => {

@@ -165,11 +165,26 @@ hop, but the server operator could see and hear the live monitor.
   key digest, and a sender keeps the key object `senderKey` gave across a mute. As with any encryption in a
   browser page, whoever serves the page's code could read everything, so it
   protects against the media server, not against the operator of the app's own
-  web server. Still to come: the host key and link secret in the invite links,
-  a limit on how fast the host rotates (and how far an epoch may jump), the
-  encoded-frame transforms (`RTCRtpScriptTransform`, and `createEncodedStreams`
-  on older Chromium), the key messages through the host, rotation when someone
-  leaves, then the notice change once it is on.
+  web server.
+- **Built so far (slice 6, part 2):** the transforms, not yet turned on.
+  `record/e2ee/liveKeyring.ts` holds a browser's room keys by epoch, one
+  encryptor per kind of media it sends and one decryptor per person and kind
+  for the whole room, and seals and opens each encoded frame in place; a frame
+  it can't seal or open is dropped. A new key is added for reading first and
+  senders move to it only on `setSendEpoch`; the first frames from someone new
+  wait for their key, so a first key frame isn't lost. `record/e2ee/liveE2ee.ts`
+  puts it on the media server connection: engines with `RTCRtpScriptTransform`
+  run it in `liveCrypto.worker.ts`, where posted room keys are moved, not
+  copied; older Chromium uses `createEncodedStreams` on the page, with the
+  connection made `encodedInsertableStreams`; an engine with neither attaches
+  nothing (`mode` `"none"`). Senders are narrowed to VP8 or Opus (no audio RED)
+  with `setCodecPreferences`. `RecordSfu` takes it as `e2ee`, and a track it
+  can't be put on is neither published nor played. Nothing passes `e2ee` yet.
+  Still to come: the host key and link secret in the invite links, a limit on
+  how fast the host rotates (and how far an epoch may jump), the key messages
+  through the host, rotation when someone leaves, keeping a browser with mode
+  `"none"` out of an encrypted room, then turning it on and changing the
+  notice.
 
 ## Hosting
 
