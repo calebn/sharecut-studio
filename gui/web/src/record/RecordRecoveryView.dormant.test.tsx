@@ -131,6 +131,20 @@ describe("the dormant recovery page", () => {
     expect(broker.log).toEqual([]);
   });
 
+  it("takes no lock and opens no channel without a broker", async () => {
+    const request = vi.fn(async () => {});
+    const channel = vi.fn();
+    vi.stubGlobal("navigator", {
+      userAgent: window.navigator.userAgent,
+      onLine: true,
+      locks: { request, query: async () => ({ held: [] }) },
+    });
+    vi.stubGlobal("BroadcastChannel", channel);
+    for (const name of Object.keys(PAGES)) await page(name, { hash: GOOD });
+    expect(request).not.toHaveBeenCalled();
+    expect(channel).not.toHaveBeenCalled();
+  });
+
   it("loads no client code unless asked, and ships no fake", () => {
     const shipped = walkTsFiles(SRC_ROOT)
       .map((file) => [srcRelative(file), file] as const)
@@ -153,6 +167,7 @@ describe("the dormant recovery page", () => {
     expect(seen).toContain("record/useGuestInbox");
     expect(seen).not.toContain("record/inbox/inbox");
     expect(seen).not.toContain("record/inbox/browserDeps");
+    expect(seen).not.toContain("record/inbox/pageHold");
     expect(edges).toContainEqual({
       from: "record/useGuestInbox",
       to: "record/inbox/browserDeps",
