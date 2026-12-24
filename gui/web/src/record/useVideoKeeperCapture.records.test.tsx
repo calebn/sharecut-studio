@@ -140,11 +140,12 @@ describe("useVideoKeeperCapture segment records", () => {
     const released: string[] = [];
     vi.spyOn(locks, "request").mockImplementation(((
       name: string,
-      run: () => unknown,
+      options: LockOptions,
+      run: (lock: Lock | null) => unknown,
     ) => {
       held.push(name);
-      return request(name, {}, async () => {
-        await run();
+      return request(name, options, async (lock) => {
+        await run(lock);
         released.push(name);
       });
     }) as typeof locks.request);
@@ -266,7 +267,12 @@ describe("useVideoKeeperCapture segment records", () => {
 
   it("never blocks a fragment on a failing record write or a lock that is never granted", async () => {
     vi.stubGlobal("navigator", {
-      locks: { request: () => new Promise(() => undefined) },
+      locks: {
+        request: (_name: string, options: unknown) =>
+          typeof options === "function"
+            ? new Promise(() => undefined)
+            : Promise.reject(new Error("denied")),
+      },
     });
     const fs = createFakeSyncOpfs({ writable: true });
     const hook = mount(fs);

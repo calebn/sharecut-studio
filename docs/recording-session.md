@@ -940,11 +940,15 @@ and the bucket already holds most of the take if the device loses its copy.
   browser emits one fragment per keyframe interval (about 5 s in Chrome with a
   20 fps camera), whatever the 2 s timeslice asks. A recording that is not
   fragmented MP4 reports an error instead of saving unplayable bytes.
-- **Never overwritten.** Opening a segment skips every index that already holds
-  bytes and takes the next empty one, so a reload or a camera restart during a
-  take keeps the earlier files. A gap left by an empty segment is filled, so
-  segment numbers are not always in time order. The segment's start time is what
-  places it.
+- **Never overwritten.** Opening a segment takes the next index that is free. It
+  skips one that already holds bytes, so a reload or a camera restart during a
+  take keeps the earlier files. A room with device storage also skips an index
+  whose `video-{n}.json` says `sealed`, `sent` or `stopped`, or can't be read,
+  even when its MP4 is gone, and an index whose segment lock someone else holds,
+  so two tabs never write one file. An empty MP4 with no record, or an `open`
+  one, is used again. Without Web Locks the record is still read but tabs are not
+  kept apart. Segment numbers can have gaps and are not always in time order. The
+  segment's start time is what places it.
 - **K2 is off.** The WebCodecs tier stores raw encoder chunks until it has an
   MP4 muxer, so it is not selected. Those browsers use `MediaRecorder` (K3), or
   record audio only (K4). K3 tells the guest "Reduced recovery: a crash could
@@ -957,13 +961,16 @@ and the bucket already holds most of the take if the device loses its copy.
   `sent` when the host has accepted the upload, or `stopped` when it refuses the
   segment for good. The status check writes `stopped` for a refused or discarded
   segment and `sealed` again before a resend, and resume writes `sealed` for a
-  segment left `open`. A record holds no URL, key, lease or token. The keeper
-  holds the Web Lock `sharecut-video:{session}:{take}:{participant}:{n}` until
-  `sealed` is written, also after the panel unmounts, or until it stops without
-  sealing that segment. Writing runs beside capture, so a failed write or lock
-  loses only the record. Host rooms, a custom writer and the memory fallback
-  write none. Resume (`keeper/videoSegmentResume.ts`) reads the records only
-  when an `uploader` is passed.
+  segment left `open`. A record holds no URL, key, lease or token. The writer
+  takes the Web Lock `sharecut-video:{session}:{take}:{participant}:{n}` before
+  it opens the file (`keeper/videoSegmentClaims.ts`), without waiting. The keeper
+  holds it until `sealed` is written, also after the panel unmounts, or until it
+  stops without sealing that segment. A lock that no record takes over is held
+  until the writer closes. Writing a record runs beside capture, so a failed
+  write loses only the record. Host rooms write no records but take the lock. A
+  custom writer and the memory fallback do neither. Resume
+  (`keeper/videoSegmentResume.ts`) reads the records only when an `uploader` is
+  passed.
 
 **Browser video keeper queue.** The guest room passes an `uploader`
 (`useGuestVideoUploader`) when the build can upload and the viewer is not a

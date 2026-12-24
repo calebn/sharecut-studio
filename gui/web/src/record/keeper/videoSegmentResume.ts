@@ -10,11 +10,10 @@ import {
 } from "./videoKeeperWriterHelpers";
 import {
   createSegmentRecorder,
-  parseVideoSegmentRecord,
+  readVideoSegmentRecord,
   type SegmentFacts,
   type SegmentIdentity,
   type VideoSegmentRecord,
-  videoSegmentRecordName,
 } from "./videoSegmentRecord";
 import {
   type SendSegment,
@@ -118,13 +117,8 @@ export async function resumeVideoSegments(
     };
     const look = async () => {
       const video = await fileIn(dir, videoSegmentFileName(segment));
-      const json = await fileIn(dir, videoSegmentRecordName(segment));
-      const record = json
-        ? parseVideoSegmentRecord(
-            new TextDecoder().decode(await json.arrayBuffer()),
-            segment,
-          )
-        : null;
+      const stored = await readVideoSegmentRecord(dir, segment);
+      const record = stored.kind === "record" ? stored.record : null;
       return { video, record: record?.take === take ? record : null };
     };
     const outcomeRecord = (identity: SegmentIdentity, facts: SegmentFacts) =>

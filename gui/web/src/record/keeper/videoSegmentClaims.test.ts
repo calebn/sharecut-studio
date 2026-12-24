@@ -48,6 +48,20 @@ async function writerOn(
   return entry!;
 }
 
+function mainThread(dir: FileSystemDirectoryHandle): FileSystemDirectoryHandle {
+  return Object.assign(Object.create(dir), {
+    getDirectoryHandle: async (
+      name: string,
+      opts?: FileSystemGetDirectoryOptions,
+    ) => mainThread(await dir.getDirectoryHandle(name, opts)),
+    getFileHandle: async (name: string, opts?: FileSystemGetFileOptions) =>
+      Object.assign(await dir.getFileHandle(name, opts), {
+        createSyncAccessHandle: undefined,
+      }),
+    removeEntry: (name: string) => dir.removeEntry(name),
+  }) as FileSystemDirectoryHandle;
+}
+
 const lockFree = (segment: number) =>
   navigator.locks.request(
     lockName(segment),
@@ -123,8 +137,8 @@ describe("a guest video segment index", () => {
     const first = await writerOn(fs);
     const second = await writerOn(fs);
 
-    const a = await first.writer.open(0, "avc1");
-    const b = await second.writer.open(0, "avc1");
+    const a = (await first.writer.open(0, "avc1")) as number;
+    const b = (await second.writer.open(0, "avc1")) as number;
     await first.writer.append(a, new Uint8Array([1, 1, 1]));
     await second.writer.append(b, new Uint8Array([2, 2]));
     await first.writer.flush(a);
@@ -139,7 +153,7 @@ describe("a guest video segment index", () => {
 
   it("is skipped by the same page once its MP4 was removed", async () => {
     const fs = createFakeSyncOpfs({ writable: true });
-    const entry = await writerOn(fs);
+    const entry = await writerOn(fs, mainThread(fs.root));
     await entry.writer.open(0, "avc1");
     await record(entry, 0, new Uint8Array([1, 2, 3]));
     await waitFor(async () => expect(await lockFree(0)).toBe(true));

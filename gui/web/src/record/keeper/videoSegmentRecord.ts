@@ -83,6 +83,35 @@ export function parseVideoSegmentRecord(
   return null;
 }
 
+export type StoredRecord =
+  | { readonly kind: "missing" }
+  | { readonly kind: "unreadable" }
+  | { readonly kind: "record"; readonly record: VideoSegmentRecord };
+
+export async function readVideoSegmentRecord(
+  dir: FileSystemDirectoryHandle,
+  segment: number,
+): Promise<StoredRecord> {
+  let handle: FileSystemFileHandle;
+  try {
+    handle = await dir.getFileHandle(videoSegmentRecordName(segment));
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "NotFoundError") {
+      return { kind: "missing" };
+    }
+    throw error;
+  }
+  let text: string;
+  try {
+    const file = await handle.getFile();
+    text = new TextDecoder().decode(await file.arrayBuffer());
+  } catch {
+    return { kind: "unreadable" };
+  }
+  const record = parseVideoSegmentRecord(text, segment);
+  return record ? { kind: "record", record } : { kind: "unreadable" };
+}
+
 export function createSegmentRecorder(
   dir: FileSystemDirectoryHandle | PromiseLike<FileSystemDirectoryHandle>,
 ) {
