@@ -8,11 +8,15 @@ shifted or remapped. Consumers that need timeline positions map through
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from bisect import bisect_right
+from collections.abc import Collection, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
+from itertools import islice
+from operator import itemgetter
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.engines.ranges import SPAN_EPS_S, clamp_spans, overlaps_remove_range
+from podcast_mcp.engines.ranges import SPAN_EPS_S, overlaps_remove_range
 from podcast_mcp.engines.session_timeline import (
     map_timeline_spans_over_clips,
     word_source_span,
@@ -32,6 +36,8 @@ from podcast_mcp.models.words_revision import set_words
 from podcast_mcp.util.intervals import merge_intervals
 
 MergeWord = tuple[float, float, str, bool]
+# By transcript and ordinal, from 0 to 1.
+WordShares = dict[tuple[TranscriptKey, int], float]
 MergeTranscript = tuple[str, str | None, str, tuple[MergeWord, ...]]
 
 
@@ -119,10 +125,15 @@ def _heard_spans(project: EpisodeProject, transcript: Transcript) -> list[tuple[
     )
 
 
-def _mostly_heard(word: TranscriptWord, heard: list[tuple[float, float]]) -> bool:
-    """Whether more than half of ``word`` plays."""
+def _heard_share(word: TranscriptWord, heard: list[tuple[float, float]]) -> float:
+    """How much of ``word`` plays, from 0 to 1, where ``heard`` spans are in order and apart."""
     start, end = word_source_span(word.start, word.end)
-    return 2 * sum(hi - lo for lo, hi in clamp_spans(heard, start, end)) > end - start
+    total = 0.0
+    for lo, hi in islice(heard, bisect_right(heard, start, key=itemgetter(1)), None):
+        if lo >= end:
+            break
+        total += min(hi, end) - max(lo, start)
+    return total / (end - start)
 
 
 def apply_source_transcript_removes(
@@ -151,7 +162,7 @@ def apply_source_transcript_removes(
         kept = []
         for ordinal, word in tr.active_words_with_ordinals():
             if overlaps_remove_range(word.start, word.end, sorted_removes) and not (
-                bystander and _mostly_heard(word, heard)
+                bystander and _heard_share(word, heard) > 0.5
             ):
                 tr.archived_words.append(ArchivedTranscriptWord(ordinal=ordinal, word=word))
             else:
@@ -190,49 +201,60 @@ def timeline_removes_by_transcript(
     return ranges
 
 
-def archived_words_now_heard(
-    project: EpisodeProject, track_ids: set[str]
-) -> set[tuple[TranscriptKey, int]]:
-    """The archived words, by transcript and ordinal, of which more than half plays."""
-    return {
-        ((tr.track_id, tr.source_id), entry.ordinal)
-        for tr in project.transcripts
-        if tr.track_id in track_ids and tr.archived_words
-        for heard in [_heard_spans(project, tr)]
-        for entry in tr.archived_words
-        if _mostly_heard(entry.word, heard)
-    }
+def word_shares(project: EpisodeProject, track_ids: set[str]) -> WordShares:
+    """How much of each word plays, archived words too."""
+    shares: WordShares = {}
+    for tr in project.transcripts:
+        if tr.track_id not in track_ids:
+            continue
+        heard = _heard_spans(project, tr)
+        archived = [(entry.ordinal, entry.word) for entry in tr.archived_words]
+        for ordinal, word in [*tr.active_words_with_ordinals(), *archived]:
+            shares[(tr.track_id, tr.source_id), ordinal] = _heard_share(word, heard)
+    return shares
 
 
-def restore_archived_words(
-    project: EpisodeProject,
-    track_ids: set[str],
-    *,
-    heard_before: set[tuple[TranscriptKey, int]] | None = None,
-) -> None:
-    """Restore archived words only when their entire source span is playable again.
+@contextmanager
+def words_follow_clips(project: EpisodeProject, track_ids: set[str]) -> Iterator[None]:
+    """Archive the words that a change of these tracks' clips takes, and restore what it gives back.
 
-    With ``heard_before``, the :func:`archived_words_now_heard` from before a cut's audio
-    came back, a word that is only now heard returns too. An earlier cut took its edge.
+    A word goes when it loses sound and half of it or less still plays. It comes back when it
+    gets sound back and more than half of it plays again, or when all of it plays.
     """
-    back: set[tuple[TranscriptKey, int]] = set()
-    if heard_before is not None:
-        back = archived_words_now_heard(project, track_ids) - heard_before
+    before = word_shares(project, track_ids)
+    yield
+    after = word_shares(project, track_ids)
+    for tr in project.transcripts:
+        if tr.track_id not in track_ids:
+            continue
+        kept = []
+        for ordinal, word in tr.active_words_with_ordinals():
+            key = (tr.track_id, tr.source_id), ordinal
+            if after[key] <= min(0.5, before[key] - SPAN_EPS_S):
+                tr.archived_words.append(ArchivedTranscriptWord(ordinal=ordinal, word=word))
+            else:
+                kept.append(word)
+        if len(kept) < len(tr.words):
+            set_words(tr, kept)
+    back = {
+        key
+        for key, share in after.items()
+        if share > max(0.5, before[key] + SPAN_EPS_S) or share >= 1 - 1e-9
+    }
+    _restore_words(project, track_ids, back)
+
+
+def _restore_words(
+    project: EpisodeProject, track_ids: set[str], back: set[tuple[TranscriptKey, int]]
+) -> None:
     for transcript in project.transcripts:
         if transcript.track_id not in track_ids or not transcript.archived_words:
             continue
-        coverage = _heard_spans(project, transcript)
+        key = (transcript.track_id, transcript.source_id)
         restored: list[ArchivedTranscriptWord] = []
         remaining: list[ArchivedTranscriptWord] = []
         for archived in transcript.archived_words:
-            word = archived.word
-            word_start, word_end = word_source_span(word.start, word.end)
-            if ((transcript.track_id, transcript.source_id), archived.ordinal) in back or any(
-                start <= word_start + 1e-9 and end >= word_end - 1e-9 for start, end in coverage
-            ):
-                restored.append(archived)
-            else:
-                remaining.append(archived)
+            (restored if (key, archived.ordinal) in back else remaining).append(archived)
         if restored:
             set_words(
                 transcript,

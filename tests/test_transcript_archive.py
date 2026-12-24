@@ -15,7 +15,7 @@ from podcast_mcp.edits.timeline_ops import (
 )
 from podcast_mcp.engines.transcript_sync import (
     apply_source_transcript_removes,
-    restore_archived_words,
+    words_follow_clips,
 )
 from podcast_mcp.gui.mapper import map_edit_boundaries
 from podcast_mcp.models import (
@@ -102,16 +102,73 @@ def test_archive_preserves_word_metadata_across_save_and_restoration(minimal_pro
     assert len(loaded.transcripts[0].archived_words) == 1
 
 
-def test_partial_source_exposure_does_not_restore_word(minimal_project):
+def test_a_trim_brings_a_word_back_once_more_than_half_of_it_plays(minimal_project):
     project = _episode(minimal_project, word=TranscriptWord(text="partial", start=7.5, end=9.5))
     ripple_cut(project, 8, 9, use_inaudible_opt=False)
     assert [entry.word.text for entry in project.transcripts[0].archived_words] == ["partial"]
     (join,) = map_edit_boundaries(project)
-    trim(project, join["right_clip_id"], "in", 8.5)
+    trim(project, join["right_clip_id"], "in", 9.2)
     assert project.transcripts[0].words == []
-    assert len(project.transcripts[0].archived_words) == 1
-    trim(project, join["right_clip_id"], "in", 8)
+    trim(project, join["right_clip_id"], "in", 8.5)
     assert [w.text for w in project.transcripts[0].words] == ["partial"]
+    assert project.transcripts[0].archived_words == []
+
+
+@pytest.mark.parametrize("mode", list(EditMode))
+def test_trimming_the_ends_of_an_episode_takes_the_words_there(minimal_project, mode):
+    """No cut shows them at an end, so they stayed in the Script as words with no time."""
+    project = _episode(minimal_project)
+    texts = ("hello", "nicked", "kept", "tail", "bye")
+    spans = ((1, 2), (3, 4), (10, 11), (20, 21), (28, 29))
+    words = [TranscriptWord(text=t, start=a, end=b) for t, (a, b) in zip(texts, spans, strict=True)]
+    project.transcripts[0].words = words
+
+    trim(project, "full", "in", 3.2, mode)
+    trim(project, "full", "out", 20.3, mode)
+
+    (transcript,) = project.transcripts
+    assert [w.text for w in transcript.words] == ["nicked", "kept"]
+    assert sorted(entry.ordinal for entry in transcript.archived_words) == [0, 3, 4]
+
+    trim(project, "full", "out", 28.4, mode)
+    assert [w.text for w in transcript.words] == ["nicked", "kept", "tail"]
+    trim(project, "full", "out", 30.0, mode)
+    trim(project, "full", "in", 0.0, mode)
+    assert [w.text for w in transcript.words] == list(texts)
+
+
+def test_a_ripple_trim_takes_and_returns_the_words_of_every_track_it_trims(minimal_project):
+    project = _two_people(minimal_project, [TranscriptWord(text="hi", start=1.0, end=2.0)])
+    assert _guest_words(project) == ["hi"]
+
+    trim(project, "full", "in", 3.0)
+    assert _guest_words(project) == []
+
+    trim(project, "full", "in", 0.0)
+    assert _guest_words(project) == ["hi"]
+
+
+def test_a_trim_leaves_a_word_that_already_had_no_sound(minimal_project):
+    """Only the words a trim takes go: this one was in a part the clip's timing skips."""
+    project = _episode(minimal_project, word=TranscriptWord(text="skipped", start=5.2, end=5.6))
+    project.clips = [_timed_clip(source_end=18.0)]
+
+    trim(project, "timed", "out", 17.0)
+
+    assert [w.text for w in project.transcripts[0].words] == ["skipped"]
+
+
+def test_a_roll_takes_the_words_it_covers_and_returns_them(minimal_project):
+    project = _episode(minimal_project, word=TranscriptWord(text="rolled", start=9.2, end=9.8))
+    ripple_cut(project, 10.0, 12.0, use_inaudible_opt=False)
+    (join,) = map_edit_boundaries(project)
+    left, right = join["left_clip_id"], join["right_clip_id"]
+
+    roll_clip_join(project, left, right, -1.0, defaults=load_defaults())
+    assert project.transcripts[0].words == []
+
+    roll_clip_join(project, left, right, 1.0, defaults=load_defaults())
+    assert [w.text for w in project.transcripts[0].words] == ["rolled"]
 
 
 @pytest.mark.parametrize(
@@ -175,9 +232,10 @@ def test_each_span_of_a_cut_keeps_the_nicked_words_of_those_it_does_not_name_the
     assert _guest_words(project) == ["nicked"]
 
 
-def test_restoring_a_cut_brings_back_a_word_an_earlier_cut_nicked(minimal_project):
+@pytest.mark.parametrize("second", [(7.4, 9.45), (6.0, 7.6)], ids=["most", "nick"])
+def test_restoring_a_cut_brings_back_a_word_an_earlier_cut_nicked(minimal_project, second):
     project = _two_people(minimal_project, [TranscriptWord(text="nicked", start=7.5, end=9.5)])
-    for track, start, end in (("host", 9.45, 12.0), ("guest", 7.4, 9.45)):
+    for track, start, end in (("host", 9.45, 12.0), ("guest", *second)):
         removal = RippleRemoval.of([TrackExtent(track, start, end)])
         _write_ripple_delete(project, removal, defaults=load_defaults())
     assert _guest_words(project) == []
@@ -241,7 +299,8 @@ def test_restore_preserves_equal_start_order_across_repeated_cuts(minimal_projec
     apply_source_transcript_removes(project, {"host": [(8.5, 9)]})
     apply_source_transcript_removes(project, {"host": [(8.25, 8.3)]})
     assert [entry.ordinal for entry in project.transcripts[0].archived_words] == [1, 3, 2]
-    restore_archived_words(project, {"host"})
+    with words_follow_clips(project, {"host"}):
+        pass  # every clip still plays: only the words come back
     assert [w.text for w in project.transcripts[0].words] == [
         "first",
         "second",
@@ -263,7 +322,8 @@ def test_restore_uses_source_time_after_active_token_count_changes(minimal_proje
         TranscriptWord(text="two", start=2.2, end=2.5),
         TranscriptWord(text="three", start=2.5, end=3),
     ]
-    restore_archived_words(project, {"host"})
+    with words_follow_clips(project, {"host"}):
+        pass  # every clip still plays: only the words come back
     assert [w.text for w in project.transcripts[0].words] == [
         "one",
         "two",

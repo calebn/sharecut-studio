@@ -95,8 +95,8 @@ from podcast_mcp.engines.track_media import full_span_clip
 from podcast_mcp.engines.transcript_sync import (
     apply_batch_transcript_removes,
     apply_source_transcript_removes,
-    restore_archived_words,
     timeline_removes_by_transcript,
+    words_follow_clips,
 )
 from podcast_mcp.models import (
     CLIP_GAIN_MAX_DB,
@@ -1183,7 +1183,8 @@ def _write_trim_clip_edge(
     """
     clip = next(c for c in project.clips if c.id == plan.clip_id)
     previous = (clip.source_start, clip.source_end, clip.timeline_start, clip.timeline_end)
-    clips_before = apply_trim_geometry(project, plan, defaults=defaults)
+    with words_follow_clips(project, {move.track_id for move in plan.moves}):
+        clips_before = apply_trim_geometry(project, plan, defaults=defaults)
     if plan.removal is not None:
         apply_batch_transcript_removes(
             project,
@@ -1192,7 +1193,6 @@ def _write_trim_clip_edge(
             edited_track_ids=plan.removal.edited_track_ids,
         )
     remap_review_anchors_for_cuts(project, list(plan.removal.spans) if plan.removal else [])
-    restore_archived_words(project, {move.track_id for move in plan.moves})
     clip = next(c for c in project.clips if c.id == plan.clip_id)
     clip_ids = [move.clip_id for move in plan.moves]
     archive_timeline_op(
@@ -1299,9 +1299,9 @@ def roll_clip_join(
     old_left_end = left.source_end
     old_right_start = right.source_start
     old_right_tl = right.timeline_start
-    roll_clip_join_bounds(project, left_clip_id, right_clip_id, delta_sec)
+    with words_follow_clips(project, {left.track_id}):
+        roll_clip_join_bounds(project, left_clip_id, right_clip_id, delta_sec)
     sync_comment_anchors(project)
-    restore_archived_words(project, {left.track_id})
     left = next(c for c in project.clips if c.id == left_clip_id)
     right = next(c for c in project.clips if c.id == right_clip_id)
     archive_timeline_op(
