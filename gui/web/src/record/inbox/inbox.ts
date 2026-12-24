@@ -34,6 +34,12 @@ export function inboxSupported(scope: typeof globalThis = globalThis): boolean {
   );
 }
 
+/**
+ * How long `openLink` waits for a suite 2 link's keys: the 30 s the broker
+ * adapter allows any call (docs/guest-inbox.md, Broker contract).
+ */
+export const KEYS_DEADLINE_MS = 30_000;
+
 /** The broker could not hand over a suite 2 link's keys, or refused to. */
 export class InboxKeysUnavailableError extends Error {
   readonly code = "inbox_keys_unavailable";
@@ -129,8 +135,28 @@ export function createGuestInbox(deps: InboxDeps) {
       capabilityId: parsed.capabilityId,
       capToken: capTokenFor(parsed.linkSecret),
     };
-    const reply = await deps.broker.keys(auth, new AbortController().signal);
-    if (reply.kind !== "ok") throw new InboxKeysUnavailableError();
+    const controller = new AbortController();
+    let timer: unknown;
+    const late = new Promise<"late">((resolve) => {
+      timer = clock.setTimeout(() => {
+        controller.abort();
+        resolve("late");
+      }, KEYS_DEADLINE_MS);
+    });
+    let reply: Awaited<ReturnType<typeof deps.broker.keys>> | "late";
+    try {
+      reply = await Promise.race([
+        deps.broker.keys(auth, controller.signal),
+        late,
+      ]);
+    } catch {
+      reply = "late";
+    } finally {
+      clock.clearTimeout(timer);
+    }
+    if (reply === "late" || reply.kind !== "ok") {
+      throw new InboxKeysUnavailableError();
+    }
     return checkedPublicKeys(parsed, reply.publicKeys);
   };
 

@@ -9,7 +9,6 @@ from typing import Literal
 from podcast_mcp.engines.guest_inbox_ports import EntitlementDecision
 from podcast_mcp.engines.guest_inbox_suite2 import PublicKeys, encode_public_keys
 from podcast_mcp.engines.guest_inbox_wire import (
-    SUITE_1,
     SUITE_2,
     TAG_LEN,
     WAV_HEADER_LEN,
@@ -72,9 +71,10 @@ class InboxCapability:
     max_bytes: int
     inbox_key_id: KeyId
     recovery_key_id: KeyId
-    # The one suite its headers may use. Studio registers suite 2 with both X-Wing keys, which
-    # the broker hands to the guest; a suite 1 capability carries its keys in the link itself.
-    suite_id: SuiteId = SUITE_1
+    # The one suite its headers may use, with no default: a stored capability that lost it must
+    # not read as suite 1. Studio registers suite 2 with both X-Wing keys, which the broker hands
+    # to the guest; a suite 1 capability carries its keys in the link itself.
+    suite_id: SuiteId
     public_keys: PublicKeys | None = None
 
 
@@ -95,6 +95,15 @@ def checked_capability(cap: InboxCapability) -> InboxCapability:
     elif keys is not None:
         raise CodedValueError("a suite 1 link carries its own keys", code="inbox_bad_keys")
     return cap
+
+
+def capability_refusal(cap: InboxCapability) -> Refused | None:
+    """Every decision checks the capability first and refuses a malformed one (fail closed)."""
+    try:
+        checked_capability(cap)
+    except CodedValueError as exc:
+        return Refused("unknown_suite" if exc.code == "inbox_unknown_suite" else "key_mismatch")
+    return None
 
 
 def capability_public_keys(cap: InboxCapability) -> bytes | None:
@@ -135,6 +144,18 @@ class IntentGrant:
     reservation: int
     part_count: int
     cap_state: CapabilityState
+
+
+def register_capability(
+    cap: InboxCapability,
+    now_ns: int,
+    requested_not_after_ns: int,
+    existing: CapabilityState | None = None,
+) -> CapabilityState:
+    """How the broker registers (or re-registers) a capability: it is checked first, so a
+    capability without a known suite, or a suite 2 one without matching keys, never lands."""
+    checked_capability(cap)
+    return register(now_ns, requested_not_after_ns, existing)
 
 
 def register(
@@ -202,6 +223,9 @@ def entitlement_refusal(decision: EntitlementDecision) -> Refused | None:
 def in_scope(cap: InboxCapability, header: InboxHeader) -> Refused | None:
     # No downgrade: a header of any suite but the capability's is refused, so a suite 2 link
     # never stages a suite 1 envelope.
+    refusal = capability_refusal(cap)
+    if refusal:
+        return refusal
     if header.suite_id != cap.suite_id:
         return Refused("unknown_suite")
     if (
@@ -223,6 +247,9 @@ def revocation_refusal(cap_state: CapabilityState, header: InboxHeader) -> Refus
 def scope_refusal(
     cap: InboxCapability, cap_state: CapabilityState, header: InboxHeader, now_ns: int
 ) -> Refused | None:
+    refusal = capability_refusal(cap)
+    if refusal:
+        return refusal
     if header.suite_id != cap.suite_id:
         return Refused("unknown_suite")
     if now_ns >= cap_state.not_after_ns:
@@ -238,7 +265,8 @@ def decide_intent(
     now_ns: int,
 ) -> IntentGrant | Refused:
     refusal = (
-        revocation_refusal(cap_state, header)
+        capability_refusal(cap)
+        or revocation_refusal(cap_state, header)
         or entitlement_refusal(decision)
         or scope_refusal(cap, cap_state, header, now_ns)
     )

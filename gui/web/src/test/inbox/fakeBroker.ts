@@ -363,7 +363,7 @@ export class FakeBroker implements InboxBroker {
     );
   }
 
-  async keys(auth: Auth): Promise<KeysReply> {
+  async keys(auth: Auth, _signal?: AbortSignal): Promise<KeysReply> {
     this.record("keys", [auth.capabilityId, auth.capToken]);
     if (this.offline) return { kind: "unreachable", retryAfterMs: null };
     const { cap } = this.authorize(auth);

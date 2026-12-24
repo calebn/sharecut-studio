@@ -66,6 +66,9 @@ class ReferenceCipher:
         hpke = _hpke()
         self._suite = hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.AES_256_GCM)
 
+    def public_key(self, recipient_sk: bytes) -> bytes:
+        return public_key_of(recipient_sk)
+
     def wrap(self, recipient_pk: bytes, info: bytes, ck: bytes) -> bytes:
         from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
 

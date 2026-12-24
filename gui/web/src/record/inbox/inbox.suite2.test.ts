@@ -6,7 +6,7 @@ import { unwrapContentKey } from "../../test/inbox/hostOpen";
 import { SESSION, seedKeeper } from "../../test/inbox/keeperRig";
 import { DISCLOSURE_SHA, LINK, type Rig } from "../../test/inbox/rig";
 import { calls, item, setupRigs } from "../../test/inbox/scenarios";
-import { InboxKeysUnavailableError } from "./inbox";
+import { InboxKeysUnavailableError, KEYS_DEADLINE_MS } from "./inbox";
 import { COPY_WAITING_PICKUP, HINT_STUCK } from "./receipt";
 import {
   concatBytes,
@@ -141,5 +141,40 @@ describe("a suite 2 link", () => {
     expect(r.broker.envelopes.size).toBe(0);
     expect(item(inbox).receipt).toMatchObject({ hint: HINT_STUCK });
     expect(toHex(sha256(LINK.inboxPk))).not.toBe(toHex(sha256(PQ.inboxPk)));
+  });
+});
+
+describe("a broker that never answers for the keys", () => {
+  it("gives up after the deadline and aborts the call", async () => {
+    const r = pqRig();
+    let signal: AbortSignal | undefined;
+    r.broker.keys = (_auth, given) => {
+      signal = given;
+      return new Promise(() => {});
+    };
+    const inbox = r.client();
+    const opening = inbox.openLink(pinnedFragment());
+    const outcome = opening.then(
+      () => "opened",
+      (error: unknown) => error,
+    );
+    await r.pause();
+    r.clock.advance(KEYS_DEADLINE_MS - 1);
+    await r.pause();
+    expect((signal as AbortSignal | undefined)?.aborted).toBe(false);
+    r.clock.advance(1);
+    expect(await outcome).toBeInstanceOf(InboxKeysUnavailableError);
+    expect((signal as AbortSignal | undefined)?.aborted).toBe(true);
+    expect(await inbox.store.links()).toEqual([]);
+  });
+
+  it("treats a call that throws as unavailable", async () => {
+    const r = pqRig();
+    r.broker.keys = async () => {
+      throw new Error("network");
+    };
+    await expect(r.client().openLink(pinnedFragment())).rejects.toBeInstanceOf(
+      InboxKeysUnavailableError,
+    );
   });
 });
