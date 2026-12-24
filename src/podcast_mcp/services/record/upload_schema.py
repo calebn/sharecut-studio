@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS record_upload_files (
   land_failed_ns INTEGER,
   land_conflict_reason TEXT,
   input_device TEXT,
+  inbox_hold TEXT,
   PRIMARY KEY (session_id, take_index, participant_id, segment_index)
 );
 
@@ -75,4 +76,5 @@ FILE_COLUMN_MIGRATIONS: dict[str, str] = {
     "land_failed_ns": "INTEGER",
     "land_conflict_reason": "TEXT",
     "input_device": "TEXT",
+    "inbox_hold": "TEXT",
 }

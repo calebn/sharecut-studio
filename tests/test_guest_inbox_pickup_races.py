@@ -18,6 +18,7 @@ from podcast_mcp.engines.guest_inbox import (
     Saved,
 )
 from podcast_mcp.engines.guest_inbox_capability import Revocation
+from podcast_mcp.engines.guest_inbox_host_port import AttemptRef
 from podcast_mcp.engines.guest_inbox_wire import ROOM_TONE_TAKE_INDEX, encode_header
 from podcast_mcp.models import load_project
 from podcast_mcp.project.store import WriteGrantKind, write_grant
@@ -30,7 +31,7 @@ from podcast_mcp.services.record.inbox.outcomes import (
     Refused,
     SavedToProject,
 )
-from podcast_mcp.services.record.landing import RecordLandingService
+from podcast_mcp.services.record.landing import RecordLandingError, RecordLandingService
 from podcast_mcp.util.wav import pcm_wav_header
 from test_record_landing import _cmd
 
@@ -276,3 +277,156 @@ def test_a_staged_suggestion_releases_the_guest_copy_and_keeps_its_audio(
     key = (rig.session_id, 0, rig.guest, 0)
     assert rig.uploader().acked_wav(*key).read_bytes() == pcm_wav_header(len(PCM)) + PCM
     assert audio and audio[0].stat().st_size > len(PCM)
+
+
+def link_revoke(rig: Rig) -> None:
+    rig.revocations.facts.append(Revocation("link", 0, 1))
+
+
+def guest_withdraws(rig: Rig, ref: AttemptRef) -> None:
+    rig.broker.apply(ref, GuestWithdrew())
+
+
+STOPS = ["withdraw", "discard", "removal", "consent", "link"]
+
+
+def stop(rig: Rig, ref: AttemptRef, how: str) -> None:
+    if how == "withdraw":
+        guest_withdraws(rig, ref)
+    else:
+        acts = {"discard": discard, "removal": remove, "consent": withdraw_consent}
+        acts.get(how, link_revoke)(rig)
+
+
+class Died(BaseException):
+    """The process dies: nothing catches it."""
+
+
+def die_before_the_land(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    def dies(*_args: object) -> None:
+        raise Died
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pickup_module.InboxPickup, "_land", dies)
+        with pytest.raises(Died):
+            rig.pickup()
+
+
+def landed_audio(rig: Rig) -> list[bytes]:
+    project = load_project(rig.project_file)
+    paths = {source.id: source.path for source in project.sources}
+    return [(project.workspace_path() / paths[c.source_id]).read_bytes() for c in rig.clips()]
+
+
+@pytest.mark.parametrize("how", STOPS)
+def test_stopped_audio_is_not_landed_by_a_later_landing(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    ref = rig.stage()
+    with monkeypatch.context() as patch:
+        before_the_land(patch, lambda: stop(rig, ref, how))
+        rig.pickup()
+
+    land_direct(rig)
+
+    assert rig.clips() == []
+    assert [row for row in rig.segments() if row["file_ack"]] == []
+    assert not rig.uploader().acked_wav(rig.session_id, 0, rig.guest, 0).exists()
+
+
+def test_the_next_envelope_does_not_bring_a_withdrawn_one_with_it(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    withdrawn = rig.stage()
+    rig.stage(OTHER, segment_index=1)
+    land = pickup_module.InboxPickup._land
+    first = [True]
+
+    def racing(*args: object):
+        if first.pop() if first else False:
+            guest_withdraws(rig, withdrawn)
+        return land(*args)
+
+    monkeypatch.setattr(pickup_module.InboxPickup, "_land", racing)
+
+    assert rig.pickup() == [Deferred("not_staged"), SavedToProject()]
+
+    land_direct(rig)
+    assert landed_audio(rig) == [pcm_wav_header(len(OTHER)) + OTHER]
+
+
+@pytest.mark.parametrize("how", STOPS)
+def test_audio_stored_before_a_crash_stays_off_the_timeline(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    ref = rig.stage()
+    die_before_the_land(rig, monkeypatch)
+    stop(rig, ref, how)
+
+    land_direct(rig)
+    assert rig.clips() == []
+
+    rig.pickup()
+    land_direct(rig)
+
+    assert rig.clips() == []
+    assert not rig.uploader().acked_wav(rig.session_id, 0, rig.guest, 0).exists()
+
+
+def test_a_crash_before_the_land_leaves_audio_only_pickup_can_land(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.stage()
+    die_before_the_land(rig, monkeypatch)
+
+    land_direct(rig)
+    assert rig.clips() == []
+
+    assert rig.pickup() == [SavedToProject()]
+    assert len(rig.clips()) == 1
+    assert list(rig.uploader()._root.rglob("*.part")) == []
+
+
+def test_a_failed_land_withdrawn_later_is_never_landed(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref = rig.stage()
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise RecordLandingError("no room on the timeline")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(RecordLandingService, "land", refuse)
+        assert rig.pickup() == [InReview("land_failed")]
+    guest_withdraws(rig, ref)
+
+    rig.pickup()
+    land_direct(rig)
+
+    assert rig.clips() == []
+    assert rig.segments() == []
+
+
+@pytest.mark.parametrize("how", ["withdraw", "consent"])
+def test_stopping_an_envelope_keeps_what_the_direct_route_stored(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    ref = rig.stage()
+    rig.direct_upload()
+    before_the_land(monkeypatch, lambda: stop(rig, ref, how))
+    rig.pickup()
+
+    assert rig.uploader().acked_wav(rig.session_id, 0, rig.guest, 0).is_file()
+    assert [row["file_ack"] for row in rig.segments()] == [True]
+
+
+def test_sending_held_audio_directly_releases_it(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    ref = rig.stage()
+    die_before_the_land(rig, monkeypatch)
+
+    rig.direct_upload()
+    guest_withdraws(rig, ref)
+    rig.pickup()
+    land_direct(rig)
+
+    assert landed_audio(rig) == [pcm_wav_header(len(PCM)) + PCM]

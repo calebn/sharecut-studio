@@ -109,6 +109,7 @@ from podcast_mcp.services.record.upload_verified import (
     StoreConflict,
     TakeDiscarded,
     VerifiedFileSpec,
+    discard_held,
     store_verified_file,
 )
 from podcast_mcp.util.coded_error import CodedValueError, HostSetupError
@@ -118,6 +119,7 @@ from podcast_mcp.util.workspace_admission import operation, project_ref
 log = logging.getLogger(__name__)
 
 _MAX_PAGES = 1_000
+_STOPPED = ("withdrawn", "refused", "key_retired")
 _OPEN_TAKE = ("recording", "paused")
 _STAGED = StagedView | PickedUpView | NeedsReviewView
 
@@ -269,6 +271,8 @@ class InboxPickup:
             return Deferred("listing_damaged")
         attempt = _Attempt(listed, header, workspace, uploader)
         try:
+            if isinstance(listed.state, ClosedView) and listed.state.cause in _STOPPED:
+                discard_held(uploader, header.envelope_id.hex())
             return self._by_ownership(attempt)
         except _KeyUnreadable as exc:
             log.error("inbox key: %s", exc)
@@ -472,7 +476,10 @@ class InboxPickup:
         envelope into ``Saved``.
         """
         answer = self._broker.report(attempt.listed.ref, HostFetched())
-        return isinstance(answer, ClosedView) and answer.cause == "withdrawn"
+        withdrawn = isinstance(answer, ClosedView) and answer.cause == "withdrawn"
+        if withdrawn:
+            discard_held(attempt.uploader, attempt.header.envelope_id.hex())
+        return withdrawn
 
     def _land(
         self,
@@ -490,9 +497,12 @@ class InboxPickup:
             if self._withdrawn(attempt):
                 return Deferred("not_staged")
             room_tone = key[1] == ROOM_TONE_TAKE_INDEX
+            envelope = attempt.header.envelope_id.hex()
+            releasing = RecordUploadService(attempt.workspace.project, release=envelope)
+            releasing.claim_hold(key, held.file_sha256.hex(), envelope)
             outcome = land_acked(
                 attempt.workspace,
-                attempt.uploader,
+                releasing,
                 key,
                 held.file_sha256.hex(),
                 UPLOAD_KIND_ROOM_TONE if room_tone else "keeper",
@@ -524,6 +534,7 @@ class InboxPickup:
 
     def _act(self, attempt: _Attempt, verdict: PickupVerdict) -> PickupOutcome:
         if isinstance(verdict, Refuse):
+            discard_held(attempt.uploader, attempt.header.envelope_id.hex())
             self._broker.report(attempt.listed.ref, HostRefused(verdict.kind))
             return Refused(verdict.kind)
         assert isinstance(verdict, Review)
@@ -548,6 +559,7 @@ def _file_spec(opened: _Opened) -> VerifiedFileSpec:
         kind=manifest.kind,
         file_sha256=manifest.file_sha256,
         part_sha256=manifest.part_sha256,
+        envelope=header.envelope_id.hex(),
         part_lengths=tuple(
             end - start
             for start, end in (

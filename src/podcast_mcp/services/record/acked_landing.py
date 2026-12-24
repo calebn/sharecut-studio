@@ -99,6 +99,7 @@ def land_acked(
 
     try:
         landing = RecordLandingService(workspace, session_id=session_id)
+        landing.release = uploader.release
         landed = landing.land()
         rows = (
             uploader.room_tone_status(session_id=session_id)

@@ -35,7 +35,8 @@ class LandMarks:
             cursor = self._conn.execute(
                 """
                 UPDATE record_upload_files
-                SET landed_ns = ?, land_failed_ns = NULL, land_conflict_reason = NULL
+                SET landed_ns = ?, land_failed_ns = NULL, land_conflict_reason = NULL,
+                  inbox_hold = NULL
                 WHERE session_id = ? AND take_index = ? AND participant_id = ?
                   AND segment_index = ? AND (? IS NULL OR file_sha256 = ?)
                 """,
@@ -184,3 +185,57 @@ class LandMarks:
                 ),
             )
             return cursor.rowcount == 1
+
+    # A held row is one guest inbox pickup stored and has not landed. Listings show it as not
+    # acked, so no landing but that envelope's own can take it.
+
+    def claim_hold(self, key: tuple[str, int, str, int], file_sha256: str, envelope: str) -> None:
+        """Move a held row to the envelope now landing it. An unheld row stays unheld."""
+        with store_access(self._workspace_ref, self._lock):
+            self._conn.execute(
+                """
+                UPDATE record_upload_files SET inbox_hold = ?
+                WHERE session_id = ? AND take_index = ? AND participant_id = ?
+                  AND segment_index = ? AND file_sha256 = ? AND inbox_hold IS NOT NULL
+                """,
+                (envelope, *key, file_sha256),
+            )
+
+    def release_hold(
+        self,
+        session_id: str,
+        take_index: int,
+        participant_id: str,
+        segment_index: int,
+        file_sha256: str,
+    ) -> None:
+        with store_access(self._workspace_ref, self._lock):
+            self._conn.execute(
+                """
+                UPDATE record_upload_files SET inbox_hold = NULL
+                WHERE session_id = ? AND take_index = ? AND participant_id = ?
+                  AND segment_index = ? AND file_sha256 = ?
+                """,
+                (session_id, take_index, participant_id, segment_index, file_sha256),
+            )
+
+    def held_by(self, envelope: str) -> list[tuple[str, int, str, int]]:
+        with store_access(self._workspace_ref, self._lock):
+            rows = self._conn.execute(
+                """
+                SELECT session_id, take_index, participant_id, segment_index
+                FROM record_upload_files WHERE inbox_hold = ? AND landed_ns IS NULL
+                """,
+                (envelope,),
+            ).fetchall()
+        return [(str(r[0]), int(r[1]), str(r[2]), int(r[3])) for r in rows]
+
+    def delete_held(self, key: tuple[str, int, str, int], part_seqs: list[int]) -> None:
+        """Delete the named part rows of a held segment, then its file row."""
+        where = "session_id = ? AND take_index = ? AND participant_id = ? AND segment_index = ?"
+        with store_access(self._workspace_ref, self._lock):
+            for seq in part_seqs:
+                self._conn.execute(
+                    f"DELETE FROM record_upload_parts WHERE {where} AND part_seq = ?", (*key, seq)
+                )
+            self._conn.execute(f"DELETE FROM record_upload_files WHERE {where}", key)

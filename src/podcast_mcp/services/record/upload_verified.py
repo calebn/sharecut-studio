@@ -15,6 +15,7 @@ from podcast_mcp.services.record.upload import (
     ROOM_TONE_MAX_PCM_BYTES,
     ROOM_TONE_SEGMENT_INDEX,
     ROOM_TONE_TAKE_INDEX,
+    UPLOAD_KIND_KEEPER,
     UPLOAD_KIND_ROOM_TONE,
     RecordUploadError,
     RecordUploadService,
@@ -48,6 +49,8 @@ class VerifiedFileSpec:
     file_sha256: Sha256
     part_sha256: tuple[Sha256, ...]
     part_lengths: tuple[int, ...]
+    envelope: str
+    """Holds the rows this store writes until that envelope's pickup lands them."""
     join_offset_ms: int | None = None
     clipping: str | None = None
     clipping_truncated: bool = False
@@ -192,7 +195,37 @@ def _write_rows(
             input_device=parse_input_device(spec.input_device)
             if spec.kind == UPLOAD_KIND_ROOM_TONE
             else None,
+            inbox_hold=spec.envelope,
         )
+
+
+def discard_held(uploader: RecordUploadService, envelope: str) -> None:
+    """Delete what pickup stored for *envelope* and has not landed.
+
+    A file the direct route stored or re-sent is not held, so it is never touched.
+    """
+    store = uploader._store
+    with operation(project_ref(uploader._project)):
+        for key in store.held_by(envelope):
+            session_id, take_index, participant_id, segment_index = key
+            kind = (
+                UPLOAD_KIND_ROOM_TONE if take_index == ROOM_TONE_TAKE_INDEX else UPLOAD_KIND_KEEPER
+            )
+            with uploader.ingest_lock(session_id, kind, participant_id):
+                if key not in store.held_by(envelope):
+                    continue
+                uploader._acked_path(*key, kind=kind).unlink(missing_ok=True)
+                gone = [
+                    int(part["part_seq"])
+                    for part in store.parts(
+                        session_id=session_id,
+                        take_index=take_index,
+                        participant_id=participant_id,
+                        segment_index=segment_index,
+                    )
+                    if not uploader._part_path(*key, int(part["part_seq"]), kind=kind).is_file()
+                ]
+                store.delete_held(key, gone)
 
 
 def store_verified_file(
@@ -219,6 +252,7 @@ def store_verified_file(
         have_file = held is not None and held.file_sha256 is not None
         if held is not None and have_file and (held.landed or dest.is_file()):
             outcome: StoreOutcome = AlreadyStored()
+            uploader._store.claim_hold(spec.key, spec.file_sha256.hex(), spec.envelope)
         else:
             if staged.stat().st_size != byte_length:
                 raise RecordUploadError("staged file has the wrong length")
