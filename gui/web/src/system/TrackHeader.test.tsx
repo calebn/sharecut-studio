@@ -779,15 +779,19 @@ describe("TrackHeader name tip and focus handed back", () => {
     expect(nameTip()).toBe(true);
   });
 
-  it("shows the tip on the next keyboard focus after a tap moved the focus away", () => {
+  it("shows the tip on the next keyboard focus after a tap moved the focus away", async () => {
     focusVisible();
     stubClipped(true);
+    const user = userEvent.setup();
     setup(movesFocusAway);
     fireEvent.pointerDown(select(LONG), { pointerType: "touch" });
     act(() => select(LONG).focus());
     fireEvent.click(select(LONG), { detail: 1 });
     expect(select(LONG)).not.toHaveFocus();
     act(() => select(LONG).focus());
+    expect(nameTip()).toBe(false);
+    await user.tab();
+    await user.tab({ shift: true });
     expect(nameTip()).toBe(true);
   });
 
