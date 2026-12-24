@@ -27,9 +27,13 @@ from podcast_mcp.services.collaboration import (
 )
 from podcast_mcp.services.collaboration.guest_scope import HOST_ONLY_COMMANDS
 from podcast_mcp.services.collaboration.live_approval_store import open_approval_store
-from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+from podcast_mcp.services.collaboration.share import (
+    sanitize_guest_document_event,
+    sanitize_guest_project_view,
+)
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.record.control import RecordControlService
+from podcast_mcp.services.session_sync import get_hub
 from podcast_mcp.util.coded_error import CodedValueError
 from test_record_returning_people import INSERT, _room, _seed, _tracks
 
@@ -238,6 +242,37 @@ async def test_undo_leaves_the_chosen_version_alone(svc: DocumentSyncService) ->
     assert load_project(path).review.active_version_id == "v2"
 
 
+@pytest.mark.asyncio
+async def test_the_card_tells_two_versions_with_one_name_apart(svc: DocumentSyncService) -> None:
+    path = Path(svc.ws.path)
+    _edit(path, lambda p: [setattr(v, "label", "Same") for v in p.review.versions])
+
+    await _call(path, "set_active_review_version_tool", version_id="v2")
+
+    svc.ws.reload()
+    (item,) = held_items(svc)
+    assert item.reason == (
+        'Play another version named "Same" (v2) on review links that follow the latest version '
+        '(now "Same")'
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_approved_clear_tells_open_studio_tabs(
+    svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = Path(svc.ws.path)
+    _approve_as(path, "sh_dana", "Dana")
+    (item_id,) = (await _call(path, "clear_review_approval_tool"))["proposal_ids"]
+    sent: list[object] = []
+    monkeypatch.setattr(get_hub(), "publish", lambda _key, event: sent.append(event["type"]))
+    svc.ws.reload()
+
+    host(svc, "ApproveEdits", ids=[item_id])
+
+    assert "ReviewApprovalChanged" in sent
+
+
 def _view_text(value: object) -> str:
     return json.dumps(value)
 
@@ -342,6 +377,24 @@ async def test_a_track_move_waits_and_steps_history_only_once_takes_are_staged(
 
 
 @pytest.mark.asyncio
+async def test_the_card_says_a_returning_person_goes_to_a_new_track(
+    minimal_project: Path, sample_wav: Path
+) -> None:
+    ws = _seed(minimal_project, sample_wav)
+    _room(ws, ["Ava"], land=True)
+    (ava_track,) = [track for track, label in _tracks(ws).items() if label == "Ava"]
+    replace = {"kind": "replace", "from_sec": 0.1, "to_sec": 0.3, "track_ids": [ava_track]}
+    _, [pid] = _room(ws, ["Ava"], target=replace, land=True)
+
+    await _assign(Room(minimal_project, pid, ava_track), "new")
+
+    (item,) = held_items(DocumentSyncService.open(minimal_project))
+    assert item.reason == (
+        'Move Ava\'s recordings from "Ava" to a new track "Ava"; the replace follows'
+    )
+
+
+@pytest.mark.asyncio
 async def test_with_agent_review_off_a_move_applies_with_the_match_reply(
     minimal_project: Path, sample_wav: Path
 ) -> None:
@@ -402,3 +455,5 @@ def test_a_guest_reads_an_approved_one_as_a_host_edit(command_type: str) -> None
     view = sanitize_guest_project_view({"applied_edits": {"records": [row]}})
 
     assert view["applied_edits"]["records"] == [{"reason": "Edited by host", "params": {}}]
+    event = {"type": "Applied", "command": {"type": command_type, "role": "host"}}
+    assert sanitize_guest_document_event(event)["command"]["type"] == "ExternalMutate"

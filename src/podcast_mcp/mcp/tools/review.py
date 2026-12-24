@@ -31,7 +31,7 @@ def publish_review_version_tool(
     that's stale vs the project (Refresh first) or a master not mastered from
     the current premix (export first).
 
-    At agent review `required` (the default) an assistant is refused unless `set_active=false` and links would not play the new version.
+    At agent review `required` (the default) an assistant is refused unless `set_active=false` and existing links would not play the new version.
     """
     ws = ProjectWorkspace.open(project_path)
     if agent_is_held(ws.project):
