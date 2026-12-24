@@ -376,7 +376,9 @@ flowchart TD
    host's camera is live only: guests see it, and no video of it is saved. With video on, a browser that cannot use device storage shows
   the video size as "not saved to device", never as saved. The camera
   recording is kept as MP4 pieces that each play on their own, and reloading the
-  page during a take adds a new piece without replacing the earlier ones. If the
+  page during a take adds a new piece without replacing the earlier ones. A
+  second tab on the same device records its own pieces too, where the browser
+  supports Web Locks. If the
   room's build can upload, each piece kept on device storage also gets a small
   record on the device, which an upload marks as sent or stopped. A guest's
   video pieces are sent toward the host's project as the take runs, behind their
