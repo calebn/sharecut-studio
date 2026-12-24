@@ -53,6 +53,18 @@ class ReviewActiveResult(TypedDict):
     active_version_id: str | None
 
 
+class ReviewVersionRef(TypedDict):
+    id: str
+    label: str
+
+
+class ReviewVersionPlan(TypedDict):
+    version_id: str | None
+    active_version_id: str | None
+    plays_now: ReviewVersionRef | None
+    plays_after: ReviewVersionRef | None
+
+
 class ReviewVersionResult(TypedDict):
     id: str
     label: str

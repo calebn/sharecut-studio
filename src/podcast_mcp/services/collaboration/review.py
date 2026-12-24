@@ -29,6 +29,8 @@ from podcast_mcp.services.collaboration.review_versions import (
 )
 from podcast_mcp.services.collaboration.share_results import (
     ReviewActiveResult,
+    ReviewVersionPlan,
+    ReviewVersionRef,
     ReviewVersionResult,
     ReviewVersionView,
 )
@@ -232,13 +234,13 @@ class ReviewService:
             log.warning("Could not clean uncommitted review version %s", created_dir, exc_info=True)
 
     @staticmethod
-    def version_plan(project: EpisodeProject, version_id: str | None) -> dict[str, Any]:
+    def version_plan(project: EpisodeProject, version_id: str | None) -> ReviewVersionPlan:
         """What choosing ``version_id`` (None clears) does to links that follow the latest."""
         if version_id:
             get_version(project, version_id)
         versions = {v.id: v for v in project.review.versions}
 
-        def ref(vid: str) -> dict[str, str] | None:
+        def ref(vid: str) -> ReviewVersionRef | None:
             return {"id": vid, "label": versions[vid].label} if vid in versions else None
 
         newest = project.review.versions[-1].id if versions else ""
