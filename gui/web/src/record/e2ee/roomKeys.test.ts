@@ -301,26 +301,24 @@ describe("room keys through the host (#6557)", () => {
 
   it("a hello checked across a leave tells nothing, good or bad", async () => {
     const { host, join, hellos, badHellos, goodHellos } = await room();
+    // Full length, so it passes the parser, but with no valid proof.
+    const forged = {
+      type: "E2eeHello",
+      public_key: `${"A".repeat(87)}.${toB64u(new Uint8Array(1184))}`,
+      proof: "y",
+    };
     await host.start();
     await join("p_ava");
     goodHellos.length = 0;
     void host.onHello("p_ava", hellos.get("p_ava"));
     host.onLeave("p_ava");
-    void host.onHello("p_eve", {
-      type: "E2eeHello",
-      public_key: "x",
-      proof: "y",
-    });
+    void host.onHello("p_eve", forged);
     host.onLeave("p_eve");
     await flush();
     expect(goodHellos).toEqual([]);
     expect(badHellos).toEqual([]);
     // The same bad hello with no leave is told.
-    await host.onHello("p_eve", {
-      type: "E2eeHello",
-      public_key: "x",
-      proof: "y",
-    });
+    await host.onHello("p_eve", forged);
     expect(badHellos).toEqual(["p_eve"]);
   });
 
