@@ -162,6 +162,16 @@ export const CantHearLink: Story = {
   },
 };
 
+/** The host's view of a guest whose browser refused to encrypt a track once in the room (#6557). */
+export const CantHearEncrypt: Story = {
+  args: { ...LIVE, cantHear: "encrypt-failed" },
+  play: async ({ canvasElement }) => {
+    await expect(
+      tileByName(canvasElement, /browser couldn't encrypt it/),
+    ).toBeVisible();
+  },
+};
+
 export const Clipping: Story = {
   args: {
     ...LIVE,

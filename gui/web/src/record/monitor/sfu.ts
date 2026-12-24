@@ -26,6 +26,7 @@ import {
   sealsWhatWasAgreed,
   withoutAudioLevels,
 } from "../e2ee/liveE2ee";
+import { E2eeRefusedError } from "../e2ee/refused";
 import { SFU_SMALL_LAYER_DIVISOR } from "../keeper/liveVideoPolicy";
 import type { LiveVideoWant } from "../keeper/sfuReceivePolicy";
 import type { RecordRole } from "../types";
@@ -291,7 +292,7 @@ export class RecordSfu {
         this.e2ee &&
         !this.e2ee.attachSender(transceiver.sender, media, pinned)
       ) {
-        throw new Error("encryption could not be put on the track");
+        throw new E2eeRefusedError("encryption could not be put on the track");
       }
       await this.setLocal(await this.pc.createOffer());
       const mid = transceiver.mid;
@@ -315,7 +316,9 @@ export class RecordSfu {
       // Every frame would be dropped: say so rather than send silence.
       this.refusedCodec.add(name);
       await this.unpublish(name, transceiver);
-      throw new Error("the media server agreed a codec encryption can't seal");
+      throw new E2eeRefusedError(
+        "the media server agreed a codec encryption can't seal",
+      );
     }
     this.sending.set(name, transceiver);
   }
@@ -589,7 +592,9 @@ export class RecordSfu {
             () => undefined,
           ),
         );
-        this.onError?.(new Error("encryption could not be put on a track"));
+        this.onError?.(
+          new E2eeRefusedError("encryption could not be put on a track"),
+        );
         return;
       }
       this.sealed.add(mid);

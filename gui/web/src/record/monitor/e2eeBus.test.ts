@@ -28,7 +28,7 @@ describe("the record socket's encryption messages (#6557)", () => {
         wrapped: {},
       }),
     ).toBe(true);
-    for (const reason of ["unsupported", "no-link-keys"]) {
+    for (const reason of ["unsupported", "no-link-keys", "encrypt-failed"]) {
       expect(
         isRecordE2ee({
           type: "E2ee",
@@ -43,6 +43,14 @@ describe("the record socket's encryption messages (#6557)", () => {
       null,
       { type: "E2ee", from: "a", to: "b", kind: "cant" },
       { type: "E2ee", from: "a", to: "b", kind: "cant", reason: "other" },
+      { type: "E2ee", from: "a", to: "b", kind: "cant", reason: "has" },
+      {
+        type: "E2ee",
+        from: "a",
+        to: "b",
+        kind: "cant",
+        reason: "encrypt_failed",
+      },
       { type: "Signal", from: "a", to: "b" },
       { type: "E2ee", from: "a", to: "b", kind: "hello" },
       { type: "E2ee", from: "a", to: "b", kind: "key", wrapped: null },

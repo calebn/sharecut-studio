@@ -4,7 +4,7 @@ import { useDesktopCloseGuard } from "../desktop/useDesktopCloseGuard";
 import type { HeadphonesChoice } from "../system/joinSheetModel";
 import { readRecordName, writeRecordName } from "../utils/recordNamePref";
 import { readLocal, removeLocal, writeLocal } from "../utils/storage";
-import { useLiveLockReport } from "./e2ee/liveLockReport";
+import { cantHearReport, useLiveLockReport } from "./e2ee/liveLockReport";
 import { personLiveE2ee, withLiveLock } from "./e2ee/liveSetup";
 import { readRoomLinkKeys } from "./e2ee/roomLink";
 import { tookAnyTake } from "./guestTakeRoster";
@@ -357,13 +357,6 @@ export function useGuestRoom(
   );
   const monitorReady =
     !!bootstrap?.build.monitor && !!me && connected && !accessEnded;
-  // The host hears why this page can't hear the room, and names them (#6557);
-  // only once joined, as a page that only looks in is nobody yet.
-  useLiveLockReport(
-    liveE2ee.lock,
-    monitorReady && socketMode === "join" && echoed,
-    (payload) => send("E2ee", payload),
-  );
   const monitor = useRecordMonitor({
     enabled: monitorReady && !liveE2ee.blocked,
     localId: me?.participant_id ?? null,
@@ -381,6 +374,15 @@ export function useGuestRoom(
     iceExpiresAtMs: liveBootstrap?.ice_expires_at_ms ?? null,
     refreshIceServers: refreshGuestIceServers,
   });
+  // The host hears why this page can't hear the room, and names them (#6557):
+  // what it knew before joining, or a track its browser refused to encrypt
+  // since the room last started. Only once joined, as a page that only looks
+  // in is nobody yet.
+  useLiveLockReport(
+    cantHearReport(liveE2ee.lock, monitor.refused),
+    monitorReady && socketMode === "join" && echoed,
+    (payload) => send("E2ee", payload),
+  );
   const output = useOutputDevice(monitor);
   const uploadParticipantId = me?.participant_id;
   const uploadTransport = useMemo(() => {

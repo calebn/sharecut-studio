@@ -98,6 +98,16 @@ describe("RoomTile states in words", () => {
         "Can't hear the room: their link is incomplete. Copy it from Invite and send it again.",
       ),
     ).toBeInTheDocument();
+    const refused = live({ cantHear: "encrypt-failed" });
+    expect(roomTileLabel(refused)).toBe(
+      "Maya Okafor, live audio stopped, their browser couldn't encrypt it",
+    );
+    rerender(<RoomTile {...refused} />);
+    expect(
+      within(screen.getByRole("group")).getByTitle(
+        "Live audio stopped: their browser couldn't encrypt it. Ask them to update it or switch to a current Chrome, Edge, Firefox or Safari.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("names the host after the name, live or away", () => {

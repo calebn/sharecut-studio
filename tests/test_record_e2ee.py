@@ -130,8 +130,9 @@ def test_who_may_send_which():
         )
 
 
-def test_who_may_say_they_cant_hear_the_room():
-    cant = {"kind": "cant", "reason": "unsupported"}
+@pytest.mark.parametrize("reason", ["unsupported", "encrypt-failed"])
+def test_who_may_say_they_cant_hear_the_room(reason: str) -> None:
+    cant = {"kind": "cant", "reason": reason}
     with pytest.raises(CodedValueError, match="join_first"):
         fanout_record_e2ee("record:x", from_id="", payload=cant, role="guest")
     # Only to the host, and only from someone who would hear the room.
@@ -145,7 +146,7 @@ def test_who_may_say_they_cant_hear_the_room():
         echo = fanout_record_e2ee(
             "record:x",
             from_id="p_a",
-            payload={"kind": "cant", "reason": "no-link-keys"},
+            payload=cant,
             role=role,
             capabilities=["monitor"],
             roster_ids={"p_a", "p_host"},
@@ -153,7 +154,10 @@ def test_who_may_say_they_cant_hear_the_room():
         assert echo["command_type"] == "E2ee"
 
 
-def test_a_cant_reaches_the_host_alone_with_its_reason(monkeypatch):
+@pytest.mark.parametrize("reason", ["unsupported", "no-link-keys", "encrypt-failed"])
+def test_a_cant_reaches_the_host_alone_with_its_reason(
+    monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
     from podcast_mcp.services.record import e2ee_relay
 
     published: list[tuple[str, dict]] = []
@@ -166,7 +170,7 @@ def test_a_cant_reaches_the_host_alone_with_its_reason(monkeypatch):
     fanout_record_e2ee(
         "record:x",
         from_id="p_a",
-        payload={"kind": "cant", "reason": "unsupported"},
+        payload={"kind": "cant", "reason": reason},
         role="guest",
         capabilities=["monitor"],
     )
@@ -179,7 +183,7 @@ def test_a_cant_reaches_the_host_alone_with_its_reason(monkeypatch):
                 "from": "p_a",
                 "to": "p_host",
                 "kind": "cant",
-                "reason": "unsupported",
+                "reason": reason,
             },
         )
     ]
@@ -191,6 +195,8 @@ def test_a_cant_reaches_the_host_alone_with_its_reason(monkeypatch):
         {"kind": "cant"},
         {"kind": "cant", "reason": "other"},
         {"kind": "cant", "reason": "Unsupported"},
+        {"kind": "cant", "reason": "encrypt_failed"},
+        {"kind": "cant", "reason": "encrypt-failed "},
         {"kind": "cant", "reason": ["unsupported"]},
         {"kind": "cant", "reason": "unsupported", "to": "p_b"},
         {"kind": "cant", "reason": "unsupported", "detail": "x"},

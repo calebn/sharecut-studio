@@ -161,7 +161,12 @@ browser as well.
     Windows), and a fresh freeze, as release builds always make, refuses an
     OpenSSL older than 3.5 (`TLS_SMOKE` in `scripts/build_sidecar.py`). The
     iOS app's Python and `podcast tunnel` from a source install use whatever
-    OpenSSL they were built with.
+    OpenSSL they were built with. The iOS app holds no tunnel at all
+    (`host_platform.current().can_host_tunnel` is false there,
+    `docs/host-online-relay.md`), and its Python (BeeWare Python-Apple-support
+    3.13-b18, pinned in `contracts/ios-runtime.json`) carries OpenSSL 3.5.9
+    with X25519MLKEM768 in its default groups anyway, as the release's
+    `VERSIONS` file and its `_ssl` module show.
   - Guest inbox (`docs/guest-inbox.md`): suite 1 is X25519 HPKE, classical;
     suite 2 (hybrid X25519 and ML-KEM-768) is reserved, not built.
   - The link secret in the invite link's fragment is symmetric (HMAC-SHA256),
@@ -415,10 +420,20 @@ browser as well.
   names them in a *needs-you* `guest-cant-hear` row per reason, with a dot
   on the Record badge away from the stage and an ear-off or broken-link
   glyph on their tile; the mark goes when they say hello, leave, or the room
-  starts again. This covers what a page knows before it joins; a browser
-  that passes the check but then refuses a transform, or a pair that agrees
-  a codec that can't be sealed, shows only that person an error, and the
-  host isn't told yet. Nothing checks a `cant` but its shape: the relay could forge
+  starts again. A browser that passes the check but then refuses a
+  transform (a sender or receiver it can't be put on, mesh or media server),
+  or a pair or media server that agrees a codec that can't be sealed, still
+  sends and plays nothing of that track; each such refusal is an
+  `E2eeRefusedError` (`record/e2ee/refused.ts`), which sets the monitor's
+  `refused` until the room starts again (a Retry, new keys, or a rejoin), and
+  while it is set the page says `"reason": "encrypt-failed"` on the same
+  5-second cadence. The host shows it in its own `guest-cant-hear` row ("Live
+  audio with Maya stopped: their browser couldn't encrypt it.", since it may
+  be their audio to the room or the room's to them) with the same badge dot
+  and an ear-off glyph. That page still says hello, as its keys are fine, so
+  a hello doesn't clear this mark; it goes when they leave, when the host's
+  room starts again, or 15 seconds after their page last said it
+  (`CANT_HEAR_LAPSE_MS`). Nothing checks a `cant` but its shape: the relay could forge
   one, which only makes the host show that warning, and it holds back no
   key. A host whose app or browser can't encrypt is told to open ShareCut
   Studio in a current browser on the same computer, send the links again
