@@ -8,6 +8,7 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import ripple
+from podcast_mcp.edits.reinsert import apply_reinsert
 from podcast_mcp.edits.ripple import apply_trim_geometry, plan_trim
 from podcast_mcp.edits.timeline_ops import split_clips_at
 from podcast_mcp.engines import clips_ops
@@ -22,6 +23,7 @@ from podcast_mcp.engines.clips_ops import (
 )
 from podcast_mcp.models import Clip, EditMode, EpisodeProject, MediaAsset, Track
 from podcast_mcp.util.coded_error import CodedValueError
+from test_timeline_follow import _ripple_cut as ripple_cut
 
 _DEFAULTS = load_defaults()
 
@@ -423,3 +425,25 @@ def test_a_trim_with_no_legal_range_is_refused_with_a_clear_error() -> None:
         plan_trim(project, "a", "out", 35.0, EditMode.RIPPLE)
     assert excinfo.value.code == "trim_no_legal_range"
     assert (clip.source_start, clip.source_end) == (10, 40)
+
+
+@pytest.mark.parametrize("span", [(110.5, 111.5), (110.0, 111.0), (110.0, 112.0)])
+def test_a_cut_inside_a_hole_saves_and_restore_opens_the_hole_again(
+    span: tuple[float, float],
+) -> None:
+    host = Clip(id="h", track_id="host", source_start=0, source_end=60, timeline_start=100)
+    project = _project([host, _clip(_STEPS, id="g", track_id="guest")])
+    project.timeline.tracks.append(
+        Track(id="guest", label="Guest", media=MediaAsset(path="raw/guest.wav", duration_sec=300.0))
+    )
+    ripple_cut(project, *span)
+    length = span[1] - span[0]
+    assert _played(*clips_ops.clips_for_track(project, "guest")) == [
+        (10, 20, 100),
+        (20, 30, 112 - length),
+        (31, 40, 122 - length),
+    ]
+    [record] = project.editorial.edit_log
+    apply_reinsert(project, record, record.inverse, defaults=_DEFAULTS)
+    guest = _played(*clips_ops.clips_for_track(project, "guest"))
+    assert guest == _played(_clip(_STEPS))
