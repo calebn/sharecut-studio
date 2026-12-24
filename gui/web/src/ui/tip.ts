@@ -37,7 +37,6 @@ export const TIP_AREA = { "data-tip-area": "" } as const;
 /** A bubble for a control in here is placed against this box, not the control. */
 export const TIP_BOX = { "data-tip-box": "" } as const;
 
-/** The element's own tip. */
 export function readTip(element: Element): TipText | null {
   const text = element.getAttribute("data-tip");
   if (!text?.trim()) return null;

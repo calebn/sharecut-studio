@@ -31,9 +31,7 @@ type Bubble = {
   anchor: Element;
   by: "hover" | "focus";
   side: TipText["side"];
-  /** Where the pointer was when a hover tip opened. */
   at: Point | null;
-  /** What it was last placed against, to tell when its control moved. */
   placedFor: string;
   watch: MutationObserver;
 };
@@ -47,11 +45,13 @@ function focusVisible(element: Element): boolean {
   }
 }
 
-/** What a focused control's tip says: its own, or its `title`. */
 function focusTip(element: Element): TipText | null {
   const title = element.getAttribute("title")?.trim();
   return readTip(element) ?? (title ? { text: title } : null);
 }
+
+const tipFor = (element: Element, by: "hover" | "focus") =>
+  by === "focus" ? focusTip(element) : readTip(element);
 
 const within = (rect: AnchorRect, { x, y }: Point) =>
   rect.right > rect.left &&
@@ -60,7 +60,6 @@ const within = (rect: AnchorRect, { x, y }: Point) =>
   y >= rect.top &&
   y <= rect.bottom;
 
-/** The bubble and the gap between it and its control. */
 function reach(anchor: AnchorRect, bubble: DOMRect, side: string): AnchorRect {
   if (bubble.width === 0) return bubble;
   if (side.startsWith("inline")) return besideReach(anchor, bubble);
@@ -232,12 +231,12 @@ class Tooltips {
     const lines = [
       ["ui-tip-text", wanted.drawn.text],
       ["ui-tip-detail", wanted.drawn.detail],
-    ];
+    ] as const;
     bubble.element.replaceChildren(
       ...lines.flatMap(([className, text]) => {
         if (!text) return [];
         const line = this.doc.createElement("span");
-        line.className = className!;
+        line.className = className;
         line.dir = "auto";
         line.textContent = text;
         return [line];
@@ -292,7 +291,6 @@ class Tooltips {
     this.bubble = null;
   }
 
-  /** The control changed, left the page, or lost a focus that reported no blur. */
   private check() {
     const bubble = this.bubble;
     if (!bubble) return;
@@ -304,7 +302,7 @@ class Tooltips {
       this.send({ type: "gone", anchor, now: this.view.performance.now() });
       return;
     }
-    const drawn = by === "focus" ? focusTip(anchor) : readTip(anchor);
+    const drawn = tipFor(anchor, by);
     const lines = [...bubble.element.children].map((line) => line.textContent);
     const same =
       drawn !== null && lines[0] === drawn.text && lines[1] === drawn.detail;
@@ -321,14 +319,12 @@ class Tooltips {
       this.send({ type: "gone", anchor: bubble.anchor, now });
       return;
     }
-    const drawn = bubble.by === "focus" ? focusTip : readTip;
-    const tip = drawn(bubble.anchor);
+    const tip = tipFor(bubble.anchor, bubble.by);
     if (tip && this.placedFor(bubble) !== bubble.placedFor) {
       this.place(bubble, tip);
     }
   };
 
-  /** What the bubble hangs from: the pointer for a hover over a large control, else the control or its box. */
   private placeRect(bubble: Bubble): AnchorRect {
     const rect = bubble.anchor.getBoundingClientRect();
     if (bubble.side === "beside") return boxOf(bubble.anchor);

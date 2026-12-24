@@ -79,44 +79,33 @@ describe("isTextClipped", () => {
 describe("useClippedText", () => {
   beforeEach(() => stubResizeObserver());
 
-  function setup(active: boolean, text: string, metrics: Metrics) {
+  function setup(text: string, metrics: Metrics) {
     const { element, apply } = measured(metrics);
     const ref = { current: element };
     const view = renderHook(
-      (props: { active: boolean; text: string }) =>
-        useClippedText(ref, props.active, props.text),
-      { initialProps: { active, text } },
+      (props: { text: string }) => useClippedText(ref, props.text),
+      { initialProps: { text } },
     );
     return { element, apply, ...view };
   }
 
-  it("watches nothing while inactive", () => {
-    const { result } = setup(false, "A", { ...FITS, scrollWidth: 300 });
-    expect(FakeResizeObserver.all).toHaveLength(0);
-    expect(result.current).toBe(false);
-  });
-
-  it("measures and watches one element while active, and lets go after", () => {
-    const { result, rerender } = setup(true, "A", {
-      ...FITS,
-      scrollWidth: 300,
-    });
+  it("measures and watches one element, and lets go on unmount", () => {
+    const { result, unmount } = setup("A", { ...FITS, scrollWidth: 300 });
     expect(result.current).toBe(true);
     expect(FakeResizeObserver.all).toHaveLength(1);
     expect(FakeResizeObserver.all[0]?.disconnected).toBe(false);
-    rerender({ active: false, text: "A" });
+    unmount();
     expect(FakeResizeObserver.all[0]?.disconnected).toBe(true);
-    expect(result.current).toBe(false);
   });
 
   it("measures again on a resize and on a text change", () => {
-    const { result, apply, element, rerender } = setup(true, "A", FITS);
+    const { result, apply, element, rerender } = setup("A", FITS);
     expect(result.current).toBe(false);
     apply({ ...FITS, scrollWidth: 300 });
     act(() => FakeResizeObserver.of(element).fire(element));
     expect(result.current).toBe(true);
     apply(FITS);
-    rerender({ active: true, text: "B" });
+    rerender({ text: "B" });
     expect(result.current).toBe(false);
   });
 });

@@ -42,7 +42,6 @@ async function centre(locator: Locator) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-/** A spot with no tipped control under it, well away from the marker lane. */
 const AWAY = { x: 640, y: 700 };
 
 async function hover(page: Page, target: Locator) {

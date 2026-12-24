@@ -122,7 +122,7 @@ export const TrackHeader = memo(function TrackHeader({
   const phone = form === "phone";
   const fromControl = useRef(false);
   const nameRef = useRef<HTMLSpanElement>(null);
-  const cut = useClippedText(nameRef, true, name);
+  const cut = useClippedText(nameRef, name);
   const nameTip: TipSpec | undefined =
     reorder === undefined && (cut || shownStatus !== undefined)
       ? { text: name, detail: shownStatus, side: "beside", drawnOnly: true }
