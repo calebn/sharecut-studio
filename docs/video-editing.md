@@ -819,8 +819,9 @@ Cam 2 (Sam) · Active speaker", counts by position among the director's switches
 unreviewed switch at or after the playhead, selects it, seeks 1.5 s before it and plays. Right
 never marks; **Mark reviewed** sends one `MarkShotsReviewed` and moves on.
 
-A shot selection lives only while review is on it, an open Shot inspector shows it or the
-Video studio is open; ending review or closing the studio hands the keys back to live
+A shot selection lives only while review is on it, an open Shot inspector shows it, the
+Video studio is open, or it was pressed in the timeline's row of camera shots and Edit is open;
+ending review or closing the studio hands the keys back to live
 switching. When an edit replaces the shot and keeps the
 episode's length, an open Inspector moves to the shot now in its place; otherwise the
 selection is dropped. The Video studio hides the Inspector's shot while it is open. Selecting a shot
@@ -1150,7 +1151,8 @@ A press selects the shot and goes to its start, and 1 to 9, W, G and the Inspect
 Esc, another selection or leaving Edit (`timelineShotId` in the Program session). While switches are
 reviewed, a press moves the review to that shot. The row is one Tab stop, on the shot at the
 playhead. Shots under 4 px wide, or 24 px on a touch screen, are drawn as one stretch until you zoom
-in, and a stretch without a picture is hatched.
+in, and a stretch without a picture is hatched. The first press of a shot shows a coach tip once: the
+number keys with a mouse, the double-tap with a finger.
 
 Inside the timeline the row counts as part of the marker lane's height (`--marker-lane-height`).
 Outside it, `--shot-lane-height` on the root is the row's height while there is one, and the stacked

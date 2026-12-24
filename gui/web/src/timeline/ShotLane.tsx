@@ -1,4 +1,12 @@
-import { type CSSProperties, type MouseEvent, memo, useMemo } from "react";
+import {
+  type CSSProperties,
+  type MouseEvent,
+  memo,
+  type RefObject,
+  useMemo,
+  useState,
+} from "react";
+import { buildCommandContext, evaluateWhen } from "../commands/context";
 import { runPointerCommand } from "../commands/pointer";
 import { reviewShot } from "../commands/videoReview";
 import {
@@ -13,6 +21,7 @@ import { useHostVideoProjectPath } from "../panels/useHostVideoProjectPath";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import { SystemIcon } from "../system/SystemIcon";
+import { useCoachTip } from "../system/useCoachTip";
 import type { ProgramShotView, ProgramView } from "../types/project.generated";
 import { COARSE_POINTER_MQ } from "../utils/handheldScreen";
 import { clientXToTimelineSec } from "../utils/timelinePointer";
@@ -29,6 +38,7 @@ import {
 } from "../video/shotLane";
 import { laneColor } from "./laneColors";
 import { seekOnTimeline, selectOnTimeline } from "./selectOnTimeline";
+import { TimelineCoachHint } from "./TrimHint";
 import { useLaneViewportWindow } from "./useLaneViewportWindow";
 
 /** Narrower than this, a name is only its first letter. */
@@ -65,6 +75,42 @@ function pressShot(
   if (event.detail < 2) selectShot(shot);
   else if (event.detail === 2)
     runPointerCommand("edit.inspect", { open: true });
+}
+
+/** What a pressed shot is for, said once under the first one: its keys, or the double-tap. */
+function useShotTip() {
+  const keys = useCoachTip("shotKeys");
+  const tap = useCoachTip("shotTap");
+  const [at, setAt] = useState<{
+    readonly anchor: RefObject<Element>;
+    readonly point: { readonly x: number; readonly y: number };
+  } | null>(null);
+  const tip = keys.shown ? keys : tap;
+  return {
+    teach: ({ currentTarget, clientX }: MouseEvent) => {
+      const { left, height } = currentTarget.getBoundingClientRect();
+      setAt({
+        anchor: { current: currentTarget },
+        point: { x: clientX - left, y: height },
+      });
+      if (evaluateWhen("programKeysActive", buildCommandContext()).ok) {
+        keys.show();
+      }
+      tap.show();
+    },
+    hint:
+      tip.shown && at ? (
+        <TimelineCoachHint
+          {...at}
+          hint={{
+            text: tip.text,
+            shown: true,
+            onDismiss: tip.dismiss,
+            onRelease: tip.release,
+          }}
+        />
+      ) : null,
+  };
 }
 
 type ShotLaneProps = {
@@ -158,6 +204,8 @@ function ShotLaneRow({
   }, [program.cameras, tracks]);
 
   const [sheetWidthPx, sheetHeightPx] = sheetSizePx(heightPx);
+  const { teach, hint } = useShotTip();
+  const reviewing = useDawStore((s) => s.programSession?.reviewShotId != null);
   const styleOf = ({ leftPx, widthPx, cam }: LaneShot) =>
     ({
       left: leftPx,
@@ -177,7 +225,17 @@ function ShotLaneRow({
         className="shot-lane-seek"
         role="presentation"
         onClick={(event) => {
-          const { scrollLeft } = useDawStore.getState();
+          const { scrollLeft, selection, programSession } =
+            useDawStore.getState();
+          // The first press of a double-tap can move its shot from under the finger.
+          if (
+            event.detail === 2 &&
+            selection?.kind === "shot" &&
+            selection.id === programSession?.timelineShotId
+          ) {
+            runPointerCommand("edit.inspect", { open: true });
+            return;
+          }
           const { clientX, currentTarget } = event;
           seekOnTimeline(
             clientXToTimelineSec(
@@ -258,12 +316,17 @@ function ShotLaneRow({
             tabIndex={shot.id === tabStopId ? 0 : -1}
             title={name}
             {...SPACE_PLAYS}
-            onClick={(event) => pressShot(event, shot)}
+            onClick={(event) => {
+              pressShot(event, shot);
+              // A review shows the keys of its shot by itself.
+              if (event.detail === 1 && !reviewing) teach(event);
+            }}
           >
             {label}
           </button>
         );
       })}
+      {hint}
     </div>
   );
 }

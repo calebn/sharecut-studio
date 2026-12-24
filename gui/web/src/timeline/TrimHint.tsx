@@ -90,9 +90,11 @@ export function TimelineCoachHint({
     const rect = target.getBoundingClientRect();
     const x = rect.left + (point?.x ?? 0);
     const y = rect.top + (point?.y ?? 0);
-    // Markers are in the routed region too, just above the visible tracks.
-    // Keep their cue beneath the marker lane rather than covering its buttons.
-    const tapY = target.closest(".marker-lane") ? Math.max(y, view.top) : y;
+    // Markers and camera shots are just above the visible tracks. Keep their
+    // cue beneath the marker lane rather than covering its buttons.
+    const tapY = target.closest(".marker-lane, .shot-lane")
+      ? Math.max(y, view.top)
+      : y;
     const layout = {
       clip: point ? { left: x, right: x, top: tapY, bottom: tapY } : rect,
       view,

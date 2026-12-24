@@ -18,7 +18,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("coach tips", () => {
-  it("holds the six lines the spec and the phone Script name", () => {
+  it("holds the lines the spec, the phone Script and the camera shots name", () => {
     expect(COACH_TIPS).toEqual({
       trim: "Drag the edges to trim",
       selectionHandles: "Drag the handles to adjust",
@@ -26,6 +26,8 @@ describe("coach tips", () => {
       rangeToggle: "Drag across a lane to select",
       holdToChoose: "Hold to choose between overlapping items",
       selectWord: "Touch and hold a word to select it",
+      shotKeys: "Press 1 to 9 to change this shot's camera",
+      shotTap: "Double-tap a shot to change its camera",
     });
   });
 

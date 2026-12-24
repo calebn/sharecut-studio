@@ -6,7 +6,9 @@ export type CoachTipId =
   | "undo"
   | "rangeToggle"
   | "holdToChoose"
-  | "selectWord";
+  | "selectWord"
+  | "shotKeys"
+  | "shotTap";
 
 export const COACH_TIPS: Record<CoachTipId, string> = {
   trim: "Drag the edges to trim",
@@ -15,7 +17,12 @@ export const COACH_TIPS: Record<CoachTipId, string> = {
   rangeToggle: "Drag across a lane to select",
   holdToChoose: "Hold to choose between overlapping items",
   selectWord: "Touch and hold a word to select it",
+  shotKeys: "Press 1 to 9 to change this shot's camera",
+  shotTap: "Double-tap a shot to change its camera",
 };
+
+/** Teaches keys, so it is for a mouse or trackpad. Every other tip teaches a finger. */
+export const KEY_TIP: CoachTipId = "shotKeys";
 
 export type CoachTipOwner = symbol;
 
