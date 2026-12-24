@@ -93,6 +93,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.mocked(execute).mockImplementation(actualExecute);
+  _resetKeymapOverridesForTests();
   useDawStore.setState({ selection: null, stage: "edit" });
   disposeHandle?.();
   disposeHandle = null;
@@ -286,6 +287,25 @@ it("leaves the scroll keys to a focused toast message that scrolls, so the selec
   }
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
   expect(execute).not.toHaveBeenCalled();
+
+  setKeymapOverride("transcript.findReplace", ["End"]);
+  for (const [init, id] of [
+    [{ key: "ArrowLeft" }, "navigation.nudgePlayheadBack"],
+    [{ key: "ArrowRight" }, "navigation.nudgePlayheadForward"],
+    [{ key: " ", code: "Space", shiftKey: true }, "edit.hear"],
+    [{ key: "End", ctrlKey: true }, "transcript.findReplace"],
+    [{ key: "k", code: "KeyK" }, "transport.stop"],
+  ] as const) {
+    vi.mocked(execute).mockClear();
+    fireEvent.keyDown(message, init);
+    await waitFor(() =>
+      expect(execute, id).toHaveBeenCalledWith(
+        id,
+        expect.anything(),
+        expect.anything(),
+      ),
+    );
+  }
 });
 
 it("consumes a denied focused fade arrow without moving the playhead", async () => {
