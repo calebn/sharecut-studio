@@ -27,7 +27,7 @@ from podcast_mcp.engines.clips_ops import (
     slice_timeline_range_from_clips,
     update_timeline_duration,
 )
-from podcast_mcp.engines.transcript_sync import restore_archived_words
+from podcast_mcp.engines.transcript_sync import archived_words_now_heard, restore_archived_words
 from podcast_mcp.models import (
     AnchorBefore,
     AppliedEditRecord,
@@ -390,6 +390,8 @@ def apply_reinsert(
     if isinstance(located, SeamConflict):
         raise CodedValueError(located.message, code=located.code)
     at, ripple = located.time, located.ripple_tracks
+    tracks = {*record.track_ids, *(seam.track_id for seam in inverse.tracks)}
+    heard_before = archived_words_now_heard(project, tracks)
     if inverse.pad is not None:
         pad_start = at + inverse.pad.offset_from_seam
         padded = set(dialogue_track_ids(project))
@@ -422,9 +424,7 @@ def apply_reinsert(
             place_clips_at(clips_for_track(project, seam.track_id), pieces, at),
         )
     _restore_fades(project, inverse.edges, at, inverse.duration_sec)
-    restore_archived_words(
-        project, {*record.track_ids, *(seam.track_id for seam in inverse.tracks)}
-    )
+    restore_archived_words(project, tracks, heard_before=heard_before)
     _restore_anchors(project, inverse, at)
     update_timeline_duration(project)
 

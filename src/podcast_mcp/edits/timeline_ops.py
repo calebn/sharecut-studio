@@ -243,7 +243,9 @@ def _write_ripple_delete(
         bounds = [(start, end)]
         comments, chapters = project.review.comments, project.editorial.chapters
         clips_before = ripple_remove_clips(project, bounds, tracks, defaults=defaults)
-        apply_batch_transcript_removes(project, bounds, clips_before)
+        apply_batch_transcript_removes(
+            project, bounds, clips_before, edited_track_ids=removal.named_in(start, end)
+        )
         collapse = not pad_follows or start != removal.spans[0][0]
         if remap_anchors:
             remap_review_anchors_for_cuts(project, bounds, collapse=collapse)
@@ -1183,7 +1185,12 @@ def _write_trim_clip_edge(
     previous = (clip.source_start, clip.source_end, clip.timeline_start, clip.timeline_end)
     clips_before = apply_trim_geometry(project, plan, defaults=defaults)
     if plan.removal is not None:
-        apply_batch_transcript_removes(project, list(plan.removal.spans), clips_before)
+        apply_batch_transcript_removes(
+            project,
+            list(plan.removal.spans),
+            clips_before,
+            edited_track_ids=plan.removal.edited_track_ids,
+        )
     remap_review_anchors_for_cuts(project, list(plan.removal.spans) if plan.removal else [])
     restore_archived_words(project, {move.track_id for move in plan.moves})
     clip = next(c for c in project.clips if c.id == plan.clip_id)

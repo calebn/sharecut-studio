@@ -101,6 +101,10 @@ class RippleRemoval:
     def edited_track_ids(self) -> frozenset[str]:
         return frozenset(e.track_id for e in self.selected)
 
+    def named_in(self, start: float, end: float) -> frozenset[str]:
+        """The tracks with something selected in ``[start, end)``."""
+        return frozenset(e.track_id for e in self.selected if e.start < end and e.end > start)
+
     def unselected_on(self, track_id: str, start: float, end: float) -> list[tuple[float, float]]:
         """Parts of ``[start, end)`` that ``track_id``'s selected extents do not cover."""
         return subtract_intervals(
