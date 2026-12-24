@@ -632,8 +632,8 @@ def trim_edge_limits(
 
     Expansion stops at the neighbouring clip's source on the same track (and at the
     media end when known); contraction keeps ``_MIN_CLIP_SPAN_SEC`` of the clip. A gap
-    trim moves only this edge, so it also stops at the next clip on the timeline (out)
-    or the previous clip's end or timeline 0 (in).
+    trim moves only this edge, so it also stops at the next clip on the timeline (out) or the
+    previous clip's end or timeline 0 (in), measured at the rate a drifting recorder plays.
     """
     if edge not in ("in", "out"):
         raise CodedValueError(
@@ -658,7 +658,7 @@ def trim_edge_limits(
             ]
             if following:
                 room = min(following) - clip.timeline_end
-                hi = min(hi, clip.source_end + max(0.0, room))
+                hi = min(hi, clip.source_end + max(0.0, room) / clip.time_scale)
         return max(clip.source_start + _MIN_CLIP_SPAN_SEC, _last_step_clearance(clip)), hi
     lo = (
         max(0.0, float(prev.source_end))
@@ -671,7 +671,7 @@ def trim_edge_limits(
             default=0.0,
         )
         room = clip.timeline_start - preceding
-        lo = max(lo, clip.source_start - max(0.0, room))
+        lo = max(lo, clip.source_start - max(0.0, room) / clip.time_scale)
     return lo, min(clip.source_end - _MIN_CLIP_SPAN_SEC, _first_step_clearance(clip))
 
 

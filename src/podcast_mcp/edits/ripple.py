@@ -252,9 +252,11 @@ def _trim_edge_lane(
                 changes["source_start"] = move.source_sec
                 if mode is EditMode.GAP:
                     moved = move.source_sec - clip.source_start
-                    changes["timeline_start"] = (
-                        clip.timeline_start + move.source_sec - clip.source_start
-                    ) + moved * (clip.time_scale - 1.0)
+                    start = (clip.timeline_start + move.source_sec - clip.source_start) + moved * (
+                        clip.time_scale - 1.0
+                    )
+                    # An edge dragged all the way to 0 can round to a hair before it.
+                    changes["timeline_start"] = start if start < -_EPS else max(start, 0.0)
         elif mode is EditMode.RIPPLE and _follows_edge(anchor, clip):
             start = clip.timeline_start + delta
             if clip.timeline_start >= -_EPS and start < -_EPS:
@@ -323,7 +325,7 @@ def plan_trim(
         peer_lo, peer_hi = trim_edge_limits(project, peer, edge, EditMode.RIPPLE)
         # A peer that cannot move its own edge as far takes the span instead.
         if peer_lo - _EPS <= peer_target <= peer_hi + _EPS:
-            moves.append(EdgeMove(peer.id, tid, peer_target))
+            moves.append(EdgeMove(peer.id, tid, min(max(peer_target, peer_lo), peer_hi)))
     removal = None
     if delta < 0:
         start, end = (instant + delta, instant) if edge == "out" else (instant, instant - delta)

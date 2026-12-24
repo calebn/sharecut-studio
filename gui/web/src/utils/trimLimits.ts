@@ -11,6 +11,7 @@
 import { MIN_EDGE_SPAN_SEC, TIME_EPS_SEC } from "../types/limits.generated";
 import type { ClipRow } from "../types/project";
 import { type EditMode, type TrimEdge } from "./clipEdgePreview";
+import { clipTimeScale } from "./clipTiming";
 import { sameRecording } from "./recordingIdentity";
 import { firstStepClearance, lastStepClearance } from "./stepClearance";
 
@@ -28,6 +29,7 @@ export interface TrimLimits {
  * Expansion stops at the neighbour's source when it is the same recording, and at
  * the clip's own recording's end when that is known. A gap trim moves only this
  * edge, so it also stops at the next clip in time (out) or the previous one (in).
+ * That room is timeline time, which a drifting recorder plays at its own rate.
  */
 export function trimEdgeLimits(
   lane: readonly ClipRow[],
@@ -58,7 +60,10 @@ export function trimEdgeLimits(
       }
       if (hasFollowing) {
         const room = minFollowing - clip.timeline_end;
-        hi = Math.min(hi, clip.source_end + Math.max(0, room));
+        hi = Math.min(
+          hi,
+          clip.source_end + Math.max(0, room) / clipTimeScale(clip),
+        );
       }
     }
     return {
@@ -84,7 +89,10 @@ export function trimEdgeLimits(
       }
     }
     const room = clip.timeline_start - maxPreceding;
-    lo = Math.max(lo, clip.source_start - Math.max(0, room));
+    lo = Math.max(
+      lo,
+      clip.source_start - Math.max(0, room) / clipTimeScale(clip),
+    );
   }
   return {
     lo,
