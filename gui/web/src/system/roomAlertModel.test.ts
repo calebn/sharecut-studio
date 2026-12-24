@@ -28,9 +28,9 @@ describe("ROOM_ALERT_PRIORITY", () => {
       "room-tone-capturing",
       "clipping",
       "muted",
-      "live-locked",
       "connecting",
       "generic",
+      "live-locked",
     ]);
   });
 

@@ -4,6 +4,7 @@ import {
   LIVE_KEYS_TEMPORARY_COPY,
   LIVE_NO_LINK_KEYS_COPY,
   LIVE_UNSUPPORTED_COPY,
+  LIVE_UNSUPPORTED_HOST_COPY,
   type RoomAlertInput,
   roomAlertTitle,
 } from "../system/roomAlertModel";
@@ -470,6 +471,12 @@ describe("guestRoomAlerts", () => {
     expect(
       guestRoomAlerts({ ...source, monitorError: LIVE_KEYS_TEMPORARY_COPY })[0],
     ).toEqual({ kind: "live-locked", message: LIVE_KEYS_TEMPORARY_COPY });
+    expect(
+      guestRoomAlerts({
+        ...source,
+        monitorError: LIVE_UNSUPPORTED_HOST_COPY,
+      })[0],
+    ).toEqual({ kind: "live-locked", message: LIVE_UNSUPPORTED_HOST_COPY });
     // Any other monitor failure keeps its Retry.
     expect(
       guestRoomAlerts(

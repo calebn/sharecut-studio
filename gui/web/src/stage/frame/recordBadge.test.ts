@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { HostRoom, RecordSnapshot } from "../../record";
-import { LIVE_UNSUPPORTED_HOST_COPY } from "../../system/roomAlertModel";
+import {
+  LIVE_KEYS_TEMPORARY_COPY,
+  LIVE_UNSUPPORTED_HOST_COPY,
+} from "../../system/roomAlertModel";
 import { recordBadge } from "./recordBadge";
 
 const guest = (id: string, extra: object = {}) => ({
@@ -282,6 +285,14 @@ describe("recordBadge", () => {
     expect(recordBadge(room, source)).toMatchObject({
       kind: "live",
       alert: false,
+    });
+    const temporary = roomOf(
+      { participants: [guest("a")] },
+      { capture: { monitorError: LIVE_KEYS_TEMPORARY_COPY } },
+    );
+    expect(recordBadge(temporary, source)).toEqual({
+      kind: "waiting",
+      count: 1,
     });
     const failed = roomOf(
       { state: "recording" },
