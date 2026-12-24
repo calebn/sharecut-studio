@@ -6,7 +6,7 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import cut_policy
 from podcast_mcp.edits.cut_speech import assess_cut_speech, cut_speech_params
 from podcast_mcp.edits.edit_log import archive_decision
-from podcast_mcp.edits.range_target import remap_pending_ranges, resolve_range
+from podcast_mcp.edits.range_target import resolve_range
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, ripple_track_ids
 from podcast_mcp.edits.timeline_ops import RippledSpan
 from podcast_mcp.models import CutSpeech, EditDecision, EpisodeProject
@@ -45,9 +45,7 @@ def plan_range_ripples(
 
 
 def record_range_ripples(
-    published: EpisodeProject,
     candidate: EpisodeProject,
-    edits: list[EditDecision],
     plan: RipplePlan,
     spans: list[RippledSpan],
 ) -> None:
@@ -76,10 +74,3 @@ def record_range_ripples(
             inverse=span.inverse,
         )
         record.decision_ids = [edit.id for edit in owners]
-    remap_pending_ranges(
-        published,
-        candidate,
-        [(s.start, s.end) for s in spans],
-        frozenset(e.id for e in edits),
-        frozenset(lanes),
-    )

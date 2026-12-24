@@ -9,7 +9,7 @@ typed conflict, naming the applied edit that removed the audio when one did.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from podcast_mcp.config.defaults import EffectiveConfig
@@ -19,6 +19,7 @@ from podcast_mcp.edits.envelope_ripple import cut_levels, restore_levels
 from podcast_mcp.edits.interval_remap import remap_interval_for_cut
 from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_track_ids
 from podcast_mcp.edits.seam_lanes import SRC_EPS, SeamLanes, SourceSide
+from podcast_mcp.edits.timeline_follow import follow_restore, range_seals, seal_waiting_ranges
 from podcast_mcp.engines.clips_ops import (
     clips_for_track,
     new_clip_id,
@@ -392,6 +393,7 @@ def apply_reinsert(
         raise CodedValueError(located.message, code=located.code)
     at, ripple = located.time, located.ripple_tracks
     tracks = {*record.track_ids, *(seam.track_id for seam in inverse.tracks)}
+    seals = range_seals(project)
     with words_follow_clips(project, tracks):
         if inverse.pad is not None:
             pad_start = at + inverse.pad.offset_from_seam
@@ -410,7 +412,9 @@ def apply_reinsert(
                     ),
                 )
             # The cut moved anchors with the pad; they go back to the clock the cut recorded them on.
-            shift_review_anchors_for_insert(project, pad_start + inverse.pad.sec, -inverse.pad.sec)
+            shift_review_anchors_for_insert(
+                project, pad_start + inverse.pad.sec, -inverse.pad.sec, track_ids=ripple
+            )
         ripple_insert_clips(
             project, at, inverse.duration_sec, ripple, defaults=defaults, levels=False
         )
@@ -431,7 +435,9 @@ def apply_reinsert(
                 place_clips_at(clips_for_track(project, seam.track_id), pieces, at),
             )
         _restore_fades(project, inverse.edges, at, inverse.duration_sec)
-    _restore_anchors(project, inverse, at)
+    _restore_anchors(project, inverse, at, ripple)
+    follow_restore(project, at, at + inverse.duration_sec)
+    seal_waiting_ranges(project, seals)
     update_timeline_duration(project)
 
 
@@ -463,7 +469,9 @@ def _restore_fades(
             clip.join_in_mode = edge.join_in_mode or ClipJoinMode.FADE
 
 
-def _restore_anchors(project: EpisodeProject, inverse: ReinsertClips, at: float) -> None:
+def _restore_anchors(
+    project: EpisodeProject, inverse: ReinsertClips, at: float, track_ids: Collection[str]
+) -> None:
     """Move anchors across the reopened span and return the ones the cut dropped or clamped.
 
     An anchor the cut moved is put back only while it still sits where the cut left it, so a
@@ -519,7 +527,9 @@ def _restore_anchors(project: EpisodeProject, inverse: ReinsertClips, at: float)
             claimed.add(i)
             moved_chapters.append((anchor, i))
     before_times = [ch.time for ch in editorial.chapters]
-    shift_review_anchors_for_insert(project, at, inverse.duration_sec, sync=False)
+    shift_review_anchors_for_insert(
+        project, at, inverse.duration_sec, sync=False, track_ids=track_ids
+    )
     for anchor, i in cut_whole:
         end = None if anchor.end is None else at + anchor.end
         review.comments[i] = comment_back_home(project, review.comments[i], at + anchor.start, end)

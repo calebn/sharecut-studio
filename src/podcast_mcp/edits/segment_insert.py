@@ -16,7 +16,6 @@ from typing import Any, NamedTuple
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.chapter_rules import chapter_in_second, chapter_title, time_taken_message
 from podcast_mcp.edits.comment_remap import (
-    shift_pending_decisions_for_insert,
     shift_review_anchors_for_insert,
 )
 from podcast_mcp.edits.interval_remap import start_after_insert
@@ -277,8 +276,7 @@ def insert_segment(
     if placement == "ripple":
         affected = ripple_track_ids(project, by_track)
         ripple_insert_clips(project, at, duration, affected, defaults=defaults)
-        shift_review_anchors_for_insert(project, at, duration)
-        shift_pending_decisions_for_insert(project, at, duration, set(affected))
+        shift_review_anchors_for_insert(project, at, duration, track_ids=affected)
     for track_id, placed in by_track.items():
         set_track_clips(
             project, track_id, place_clips_at(clips_for_track(project, track_id), placed, at)

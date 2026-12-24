@@ -6,26 +6,22 @@ aligned with what guests hear after material is removed or opened.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from podcast_mcp.edits.chapter_rules import collapse_shared_seconds
 from podcast_mcp.edits.comment_anchors import sync_comment_anchors
 from podcast_mcp.edits.comment_time_mentions import remap_removed_mentions_for_cut
 from podcast_mcp.edits.interval_remap import (
     end_after_insert,
+    moved_by_segment,
     remap_interval_for_cut,
     remap_interval_for_replace,
     start_after_insert,
 )
 from podcast_mcp.edits.ripple import TrimPlan
-from podcast_mcp.models import (
-    ChapterMarker,
-    EditDecision,
-    EditMode,
-    EpisodeProject,
-    TimelineComment,
-)
-from podcast_mcp.models.editorial import CutSpeech, RangeInterval
+from podcast_mcp.edits.timeline_follow import follow_cuts, follow_move, follow_opened_time
+from podcast_mcp.models import ChapterMarker, EditMode, EpisodeProject, TimelineComment
+from podcast_mcp.models.editorial import RangeInterval
 
 _EPS = 1e-9
 
@@ -115,12 +111,14 @@ def remap_review_anchors_for_cuts(
     *,
     collapse: bool = True,
     sync: bool = True,
+    track_ids: Collection[str] | None = None,
 ) -> None:
-    """Apply successive cut remaps to comments and chapters (mutates project).
+    """Apply successive cut remaps to comments, chapters and waiting suggestions (mutates project).
 
     Cuts are absolute times on the pre-batch timeline. Apply right-to-left so
     each cut's coordinates remain valid after later (higher) cuts are applied.
-    ``sync=False`` leaves the last step to a caller that has more to move.
+    ``sync=False`` leaves the last step to a caller that has more to move. ``track_ids``
+    are the tracks that rippled (:mod:`timeline_follow`).
     """
     if not cuts:
         if sync:
@@ -136,6 +134,7 @@ def remap_review_anchors_for_cuts(
         chapters = remap_chapters_for_cut(chapters, cut_start, cut_end, collapse=collapse)
     project.review.comments = comments
     project.editorial.chapters = chapters
+    follow_cuts(project, cuts, track_ids)
     if sync:
         sync_comment_anchors(project)
 
@@ -146,37 +145,6 @@ def _shifted_range(
     start = start_after_insert(span.start, at_time, duration_sec)
     end = end_after_insert(span.start, span.end, at_time, duration_sec)
     return RangeInterval(start=start, end=end) if end > start + _EPS else None
-
-
-def _shifted_cut_speech(speech: CutSpeech, at_time: float, duration_sec: float) -> CutSpeech:
-    """Move a decision's recorded cut speech (timeline clock) with the decision."""
-    spans = [r for s in speech.spans if (r := _shifted_range(s, at_time, duration_sec))]
-    if not spans:
-        return speech
-    tracks = [
-        track.model_copy(
-            update={
-                "words": [
-                    word.model_copy(
-                        update={
-                            "timeline_start": start_after_insert(
-                                word.timeline_start, at_time, duration_sec
-                            ),
-                            "timeline_end": end_after_insert(
-                                word.timeline_start, word.timeline_end, at_time, duration_sec
-                            ),
-                        }
-                    )
-                    for word in track.words
-                ],
-                "sound_spans": [
-                    r for s in track.sound_spans if (r := _shifted_range(s, at_time, duration_sec))
-                ],
-            }
-        )
-        for track in speech.tracks
-    ]
-    return speech.model_copy(update={"spans": spans, "tracks": tracks})
 
 
 def _shifted_comment_end(c: TimelineComment, at_time: float, duration_sec: float) -> float | None:
@@ -193,11 +161,13 @@ def shift_review_anchors_for_insert(
     duration_sec: float,
     *,
     sync: bool = True,
+    track_ids: Collection[str] | None = None,
 ) -> None:
-    """Move comments (with their spans) and chapters for a gap opened at ``at_time`` (mutates project).
+    """Move comments, chapters and waiting suggestions for a gap opened at ``at_time`` (mutates project).
 
     An interval starting at or after the point moves; one the point falls inside grows.
-    ``sync=False`` leaves the last step to a caller that has more to move.
+    ``sync=False`` leaves the last step to a caller that has more to move. ``track_ids``
+    are the tracks that rippled (:mod:`timeline_follow`).
     """
     from podcast_mcp.edits.program_remap import shift_project_program_for_insert
 
@@ -230,6 +200,7 @@ def shift_review_anchors_for_insert(
         ch.model_copy(update={"time": start_after_insert(ch.time, at_time, duration_sec)})
         for ch in project.editorial.chapters
     ]
+    follow_opened_time(project, at_time, duration_sec, track_ids)
     if sync:
         sync_comment_anchors(project)
 
@@ -239,10 +210,11 @@ def move_review_anchors_with_segment(
 ) -> None:
     """Follow ``[start, end)`` to ``insert_at``, a time on the timeline without it (mutates project).
 
-    A chapter in the segment moves with it, and so does a comment.
+    A chapter in the segment moves with it, and so does a comment or a waiting suggestion.
     """
     offset = insert_at - start
     if abs(offset) <= _EPS:
+        follow_move(project, start, end, insert_at)
         sync_comment_anchors(project)
         return
 
@@ -250,10 +222,7 @@ def move_review_anchors_with_segment(
         return start - _EPS <= at < end - _EPS and (until is None or until <= end + _EPS)
 
     def landed(at: float) -> float:
-        if inside(at):
-            return max(0.0, at + offset)
-        left = at - (end - start) if at >= end - _EPS else at
-        return start_after_insert(left, insert_at, end - start)
+        return moved_by_segment(at, start, end, insert_at)
 
     before = project.review.comments
     carried = [
@@ -276,8 +245,10 @@ def move_review_anchors_with_segment(
     times = [landed(ch.time) for ch in chapters]
     dropped = collapse_shared_seconds(chapters, times)
     project.editorial.chapters = []
-    remap_review_anchors_for_cuts(project, [(start, end)], sync=False)
-    shift_review_anchors_for_insert(project, insert_at, end - start, sync=False)
+    # What follows the audio itself goes in one step below, not through these two.
+    remap_review_anchors_for_cuts(project, [(start, end)], sync=False, track_ids=())
+    shift_review_anchors_for_insert(project, insert_at, end - start, sync=False, track_ids=())
+    follow_move(project, start, end, insert_at)
     project.editorial.chapters = sorted(
         (
             ch.model_copy(update={"time": at})
@@ -303,16 +274,16 @@ def move_review_anchors_with_segment(
 
 
 def follow_trim(project: EpisodeProject, plan: TrimPlan) -> None:
-    """Move comments, chapters and the video program with a trim's timeline (mutates project).
+    """Move everything a time is written on with a trim's timeline (mutates project).
 
     A chapter at 0 stays there when the episode's start is dragged out: it marks the start.
     """
     if plan.removal is not None:
-        remap_review_anchors_for_cuts(project, list(plan.removal.spans))
+        remap_review_anchors_for_cuts(project, list(plan.removal.spans), track_ids=plan.track_ids)
     elif plan.mode is EditMode.RIPPLE and plan.delta > 0:
         opening = plan.edge == "in" and plan.instant <= _EPS
         first = [ch.time <= _EPS for ch in project.editorial.chapters]
-        shift_review_anchors_for_insert(project, plan.instant, plan.delta)
+        shift_review_anchors_for_insert(project, plan.instant, plan.delta, track_ids=plan.track_ids)
         if opening:
             project.editorial.chapters = [
                 ch.model_copy(update={"time": 0.0}) if at_zero else ch
@@ -320,79 +291,6 @@ def follow_trim(project: EpisodeProject, plan: TrimPlan) -> None:
             ]
     else:
         sync_comment_anchors(project)
-
-
-def _decision_tracks_match(
-    project: EpisodeProject, edit: EditDecision, track_ids: set[str]
-) -> bool:
-    edit_tracks = set(edit.track_ids or ([edit.track_id] if edit.track_id else []))
-    if not edit_tracks:
-        all_tracks = {track.id for track in project.tracks}
-        return bool(all_tracks) and all_tracks <= track_ids
-    return edit_tracks <= track_ids
-
-
-def shift_pending_decisions_for_insert(
-    project: EpisodeProject,
-    at_time: float,
-    duration_sec: float,
-    track_ids: set[str],
-) -> None:
-    """Move pending timeline-timebase edit decisions for a gap opened on ``track_ids`` (mutates project).
-
-    Only decisions whose tracks are all among them move (episode-wide markers move only when
-    every project track moves); an interval starting at or after the point moves and one the
-    point falls inside grows. A source-timebase decision follows its clips, but its
-    ``source_timeline_span`` witness (a timeline-clock placement check) moves with them; a
-    recorded ``cut_speech`` moves with either kind. Exact ranges are re-checked at approval,
-    and applied records stay.
-    """
-    project.editorial.edit_decisions = [
-        _shifted_decision(edit, at_time, duration_sec)
-        if _decision_tracks_match(project, edit, track_ids)
-        else edit
-        for edit in project.editorial.edit_decisions
-    ]
-
-
-def _shifted_decision(edit: EditDecision, at_time: float, duration_sec: float) -> EditDecision:
-    # A waiting volume change moves with the curve it replaces (envelope_ripple).
-    if edit.applied or edit.exact_range is not None or edit.envelope_proposal is not None:
-        return edit
-    update: dict[str, object] = {}
-    if edit.timebase == "timeline":
-        new_start = max(start_after_insert(edit.start, at_time, duration_sec), 0.0)
-        raw_end = (
-            end_after_insert(edit.start, edit.end, at_time, duration_sec)
-            if edit.end > edit.start
-            else start_after_insert(edit.end, at_time, duration_sec)
-        )
-        update["start"] = new_start
-        update["end"] = max(raw_end, new_start)
-        if edit.chapter_proposal is not None:
-            chapter = edit.chapter_proposal
-            prop_time = max(start_after_insert(chapter.time, at_time, duration_sec), 0.0)
-            if chapter.end is not None:
-                raw_prop_end = (
-                    end_after_insert(chapter.time, chapter.end, at_time, duration_sec)
-                    if chapter.end > chapter.time
-                    else start_after_insert(chapter.end, at_time, duration_sec)
-                )
-                prop_end: float | None = max(raw_prop_end, prop_time)
-            else:
-                prop_end = None
-            update["chapter_proposal"] = chapter.model_copy(
-                update={"time": prop_time, "end": prop_end}
-            )
-            update["start"] = prop_time
-            update["end"] = prop_end if prop_end is not None else prop_time
-    elif edit.source_timeline_span is not None:
-        witness = _shifted_range(edit.source_timeline_span, at_time, duration_sec)
-        if witness is not None:
-            update["source_timeline_span"] = witness
-    if edit.cut_speech is not None:
-        update["cut_speech"] = _shifted_cut_speech(edit.cut_speech, at_time, duration_sec)
-    return edit.model_copy(update=update) if update else edit
 
 
 def remap_review_anchors_for_replace(
@@ -458,64 +356,3 @@ def remap_review_anchors_for_replace(
         if index not in drop
     ]
     return clamped
-
-
-def _movable_decision(project: EpisodeProject, edit: EditDecision, track_ids: set[str]) -> bool:
-    return (
-        not edit.applied
-        and edit.timebase == "timeline"
-        and edit.exact_range is None
-        and _decision_tracks_match(project, edit, track_ids)
-    )
-
-
-def pending_decisions_in_range(
-    project: EpisodeProject, from_sec: float, to_sec: float, track_ids: set[str]
-) -> list[str]:
-    """Ids of pending timeline decisions on ``track_ids`` that overlap the inside of the range."""
-    found: list[str] = []
-    for edit in project.editorial.edit_decisions:
-        if not _movable_decision(project, edit, track_ids):
-            continue
-        if edit.end > edit.start:
-            overlaps = edit.start < to_sec - _EPS and edit.end > from_sec + _EPS
-        else:
-            overlaps = from_sec + _EPS < edit.start < to_sec - _EPS
-        if overlaps:
-            found.append(edit.id)
-    return found
-
-
-def _shifted_decision_for_replace(
-    project: EpisodeProject, edit: EditDecision, to_sec: float, delta: float, track_ids: set[str]
-) -> EditDecision:
-    if edit.envelope_proposal is not None or not _movable_decision(project, edit, track_ids):
-        return edit
-    if edit.start >= to_sec - _EPS:
-        new_start = max(edit.start + delta, 0.0)
-        new_end = max(edit.end + delta, new_start)
-        update: dict[str, object] = {"start": new_start, "end": new_end}
-        if edit.chapter_proposal is not None:
-            chapter = edit.chapter_proposal
-            prop_time = max(chapter.time + delta, 0.0)
-            prop_end = max(chapter.end + delta, prop_time) if chapter.end is not None else None
-            update["chapter_proposal"] = chapter.model_copy(
-                update={"time": prop_time, "end": prop_end}
-            )
-            update["start"] = prop_time
-            update["end"] = prop_end if prop_end is not None else prop_time
-        return edit.model_copy(update=update)
-
-    if edit.ducking_proposal is not None and edit.end >= to_sec - _EPS:
-        return edit.model_copy(update={"end": max(edit.end + delta, edit.start)})
-    return edit
-
-
-def shift_pending_decisions_for_replace(
-    project: EpisodeProject, to_sec: float, delta: float, track_ids: set[str]
-) -> None:
-    """Move pending timeline decisions on ``track_ids`` that start at or after ``to_sec`` by ``delta``."""
-    project.editorial.edit_decisions = [
-        _shifted_decision_for_replace(project, edit, to_sec, delta, track_ids)
-        for edit in project.editorial.edit_decisions
-    ]

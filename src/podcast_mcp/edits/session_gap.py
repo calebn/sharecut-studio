@@ -14,7 +14,6 @@ from collections.abc import Collection
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.comment_remap import (
-    shift_pending_decisions_for_insert,
     shift_review_anchors_for_insert,
 )
 from podcast_mcp.edits.interval_remap import end_after_insert, start_after_insert
@@ -98,8 +97,7 @@ def _move_keyed_state(
     except_suggestion_id: str | None,
 ) -> None:
     kept = {c.id: c for c in project.review.comments if c.id in keep_comment_ids}
-    shift_review_anchors_for_insert(project, at_sec, span_s)
-    shift_pending_decisions_for_insert(project, at_sec, span_s, set(track_ids))
+    shift_review_anchors_for_insert(project, at_sec, span_s, track_ids=track_ids)
     shift_keyed_state_for_insert(project, at_sec, span_s, except_suggestion_id=except_suggestion_id)
     if kept:
         project.review.comments = [kept.get(c.id, c) for c in project.review.comments]
