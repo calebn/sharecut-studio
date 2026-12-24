@@ -318,13 +318,21 @@ def test_ci_runs_both_browser_suites_on_dispatch_on_every_passing_engine() -> No
     include = planned_include("workflow_dispatch")
     assert planned_include("push") == [], "a push to develop must not start browser suites"
     engines = compat_ci_engines(include)
-    main_entries = [entry for entry in include if not entry["name"].startswith("compat")]
+    video = {
+        "name": "video-upload",
+        "command": "npm run test:e2e:video-upload",
+        "browser": "chromium",
+    }
+    main_entries = [
+        entry for entry in include if not entry["name"].startswith("compat") and entry != video
+    ]
     shards = [MAIN_SHARD_RE.match(entry["command"]) for entry in main_entries]
     assert all(shards), f"main shards must run `{MAIN_COMMAND} -- e2e/<spec> ...`: {include}"
     count = len(shards)
     assert [entry["name"] for entry in include] == [
         *(f"main-{i}of{count}" for i in range(1, count + 1)),
         *(f"compat-{engine}" for engine in engines),
+        video["name"],
     ]
     assert len({entry["name"] for entry in include}) == len(include)
     assert all(entry.get("browser") == "chromium" for entry in main_entries), (
@@ -406,7 +414,7 @@ def test_release_pull_requests_run_every_webkit_compat_spec_in_complete_shards()
     assert [entry["name"] for entry in include if entry not in compat] == [
         entry["name"]
         for entry in planned_include("workflow_dispatch")
-        if not entry["name"].startswith("compat")
+        if entry["name"].startswith("main-")
     ]
     shard_re = re.compile(rf"^{COMPAT_COMMAND} -- --project=webkit --shard=(\d+)/(\d+)$")
     shards = [shard_re.match(entry["command"]) for entry in compat]
