@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections.abc import Collection
 from dataclasses import dataclass, field
+from itertools import pairwise
 
 from podcast_mcp.engines.camera_frame import PAD_SOURCE_PREFIXES
 from podcast_mcp.engines.room_tone_pads import logged_pad_spans, plays_logged_pad
@@ -135,3 +136,57 @@ def _has_word(project: EpisodeProject, track_id: str, clip: Clip, lo: float, hi:
             if not words[index].suppressed:
                 return True
     return False
+
+
+def main_line(
+    timeline: SessionTimeline, track_id: str, *, source_ids: Collection[str | None]
+) -> SessionTimeline | None:
+    """The episode with only the clips that play a recording forwards, or ``None`` if all do.
+
+    Of a track that repeats a part or plays it out of order, this is the chain of clips that
+    never goes back in the recording and plays the most of it: the episode without its teaser.
+    ``source_ids`` name one recording, since another one counts its own seconds.
+    """
+    project = timeline.project
+    lane = sorted(
+        (
+            clip
+            for clip in project.clips
+            if clip.source_id in source_ids and clip_plays_lane(project, clip, track_id)
+        ),
+        key=lambda clip: (clip.timeline_start, clip.source_start),
+    )
+    if all(b.source_start >= a.source_end - _REPLAY_SEC for a, b in pairwise(lane)):
+        return None
+    # The best chain up to each source second: `ends` rise, and so do the seconds they play.
+    ends: list[float] = []
+    chains: list[tuple[float, int]] = []
+    before: list[int] = []
+    for index, clip in enumerate(lane):
+        at = bisect_right(ends, clip.source_start + _REPLAY_SEC)
+        heard, previous = chains[at - 1] if at else (0.0, -1)
+        heard += clip.source_end - clip.source_start
+        before.append(previous)
+        at = bisect_left(ends, clip.source_end)
+        if at < len(ends) and ends[at] == clip.source_end and chains[at][0] >= heard:
+            continue
+        if at and chains[at - 1][0] >= heard:
+            continue
+        last = at
+        while last < len(ends) and chains[last][0] <= heard:
+            last += 1
+        ends[at:last] = [clip.source_end]
+        chains[at:last] = [(heard, index)]
+    kept, index = set(), chains[-1][1]
+    while index >= 0:
+        kept.add(id(lane[index]))
+        index = before[index]
+    return SessionTimeline(
+        project.model_copy(
+            update={
+                "timeline": project.timeline.model_copy(
+                    update={"clips": [clip for clip in lane if id(clip) in kept]}
+                )
+            }
+        )
+    )

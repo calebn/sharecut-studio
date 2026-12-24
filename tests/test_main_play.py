@@ -16,10 +16,11 @@ from podcast_mcp.edits.timeline_ops import (
     plan_ripple_delete,
     plan_ripple_delete_text,
 )
-from podcast_mcp.edits.transcript_search import search_transcript
+from podcast_mcp.edits.transcript_search import combined_transcript_dict, search_transcript
 from podcast_mcp.engines.lane_words import lane_transcripts, word_timeline_window
-from podcast_mcp.engines.main_play import main_play, source_span_timeline_bounds
+from podcast_mcp.engines.main_play import main_line, main_play, source_span_timeline_bounds
 from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.gui.mapper import map_transcript_utterances_to_timeline
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
@@ -256,3 +257,69 @@ def test_a_search_hit_and_a_clip_idea_never_span_two_plays(project):
         assert match.timeline_end - match.timeline_start == pytest.approx(2.9)
     for clip in propose_social_clips(project, defaults=defaults):
         assert clip.end - clip.start < 5
+
+
+def test_the_script_reads_a_copied_line_where_the_words_around_it_play(project):
+    """A click on a word of the body plays the body, not the teaser at the start."""
+    before = _script(project)
+    duplicate_segment(project, 399.0, 404.0, 0.0, defaults=load_defaults())
+    assert _script(project) == [
+        (round(start + 5.0, 3), round(end + 5.0, 3), [round(at + 5.0, 3) for at in words])
+        for start, end, words in before
+    ]
+
+
+def test_the_script_reads_a_line_that_plays_only_in_the_teaser_there(project):
+    _pieces(project, (400.0, 403.0), (0.0, 390.0), (500.0, 510.0))
+    assert _script(project)[1] == (0.0, 2.9, [0.0, 0.5, 1.0, 1.5, 2.0, 2.5])
+
+
+def test_the_script_row_of_a_line_torn_apart_starts_in_the_main_line(project):
+    move_segment(project, 400.0, 401.0, 0.0, defaults=load_defaults())
+    assert _script(project)[1] == (401.0, 402.9, [0.0, 0.5, 401.0, 401.5, 402.0, 402.5])
+
+
+def test_a_second_take_without_a_transcript_leaves_the_script_alone(project):
+    """The longer take counts its own seconds: it says nothing about where these words play."""
+    before = [(start, words) for start, _, words in _script(project)]
+    project.sources = [SourceRecording(id="take-b", path="raw/b.wav", duration_sec=1200.0)]
+    project.timeline.clips.append(
+        Clip(
+            id="b",
+            track_id="host",
+            source_id="take-b",
+            source_start=0.0,
+            source_end=1200.0,
+            timeline_start=600.0,
+        )
+    )
+    assert [(start, words) for start, _, words in _script(project)] == before
+
+
+def _script(project) -> list[tuple[float, float, list[float]]]:
+    view = map_transcript_utterances_to_timeline(project, combined_transcript_dict(project))
+    return [
+        (
+            round(row["timeline_start"], 3),
+            round(row["timeline_end"], 3),
+            [round(word["timeline_start"], 3) for word in row["words"]],
+        )
+        for row in view["utterances"]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("pieces", "kept"),
+    [
+        ([(0.0, 5.0), (5.0, 9.0)], None),
+        ([(3.0, 4.0), (0.0, 9.0)], [(0.0, 9.0)]),
+        ([(5.0, 9.0), (0.0, 5.0)], [(0.0, 5.0)]),
+        ([(0.0, 2.0), (6.0, 9.0), (2.0, 4.0), (4.0, 6.0)], [(0.0, 2.0), (2.0, 4.0), (4.0, 6.0)]),
+        ([(0.0, 3.0), (0.0, 3.0), (3.0, 5.0)], [(0.0, 3.0), (3.0, 5.0)]),
+    ],
+)
+def test_the_main_line_is_the_longest_part_that_plays_forwards(project, pieces, kept):
+    _pieces(project, *pieces)
+    line = main_line(SessionTimeline(project), "host", source_ids={None})
+    found = line and [(clip.source_start, clip.source_end) for clip in line.project.clips]
+    assert found == kept

@@ -12,7 +12,6 @@ from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     SourceSpanMapper,
-    origin_resolver,
     word_source_span,
 )
 from podcast_mcp.engines.utterance_runs import (
@@ -32,6 +31,7 @@ from podcast_mcp.models import (
     Transcript,
 )
 from podcast_mcp.services.collaboration import GuestWords
+from podcast_mcp.services.document import LaneRecording, LaneRecordings
 from podcast_mcp.services.document import (
     map_pending_edits_to_timeline as map_pending_edits_to_timeline,
 )
@@ -54,130 +54,16 @@ def _raw_word_intervals(words: Sequence[Any]) -> HalfOpenIntervalIndex:
     return HalfOpenIntervalIndex.build(word_source_span(w.start, w.end) for w in words)
 
 
-@dataclass(frozen=True)
-class _Recording:
-    """The recording a combined row's words come from, and the clips that play it.
-
-    On a lane holding one recording, ``placements`` is ``None`` and words map through
-    every clip of the track's media. On a lane holding several takes, each take's words
-    map only through that take's own clips (the clip ``source_id`` values that name
-    it): mapped through the whole lane, a take's source second also lands wherever
-    another take plays the same second, and the transcript lights up rows far from the
-    playhead.
-    """
-
-    track_id: str
-    transcript: Transcript | None
-    placements: frozenset[str | None] | None = None
-
-    @property
-    def source_id(self) -> str | None:
-        return self.transcript.source_id if self.transcript else None
-
-    @property
-    def words_key(self) -> tuple[str, str | None]:
-        """Identity of the transcript word list this recording reads."""
-        return (self.track_id, self.source_id)
-
-    @property
-    def key(self) -> tuple[str, str | None, bool]:
-        """Identity for caches: the transcript and whether words map per take."""
-        return (self.track_id, self.source_id, self.placements is not None)
-
-    def map_words(
-        self, timeline: SessionTimeline, words: Sequence[tuple[float, float]]
-    ) -> list[list[tuple[TimelineSec, TimelineSec]]]:
-        if self.placements is not None:
-            return timeline.map_placements_word_spans(self.track_id, self.placements, words)
-        return timeline.map_word_spans(self.track_id, words)
-
-
-class _LaneRecordings:
-    def __init__(self, project: EpisodeProject) -> None:
-        self._project = project
-        self._lanes: dict[str, list[_Recording]] = {}
-        self._by_row_key: dict[tuple[str, Any], _Recording] = {}
-        self._origin_of = origin_resolver(project)
-
-    def _clip_plays_lane(self, clip: Clip, track_id: str) -> bool:
-        if self._origin_of(clip) == track_id:
-            return True
-        return clip.source_id is not None and any(
-            tr.track_id == track_id and tr.source_id == clip.source_id
-            for tr in self._project.transcripts
-        )
-
-    def lane(self, track_id: str) -> list[_Recording]:
-        cached = self._lanes.get(track_id)
-        if cached is None:
-            # One recording can sit under several clip source_id spellings, and a clip
-            # moved to another lane still plays this lane's recording, so group the
-            # clips that play it by the transcript they resolve to.
-            placements: dict[int, tuple[Transcript, set[str | None]]] = {}
-            for clip in self._project.clips:
-                if not self._clip_plays_lane(clip, track_id):
-                    continue
-                transcript = self._project.transcript_for_source(track_id, clip.source_id)
-                if transcript is not None:
-                    placements.setdefault(id(transcript), (transcript, set()))[1].add(
-                        clip.source_id
-                    )
-            if len(placements) > 1:
-                cached = [
-                    _Recording(track_id, transcript, frozenset(source_ids))
-                    for transcript, source_ids in placements.values()
-                ]
-            else:
-                cached = [_Recording(track_id, self._project.transcript_for_track(track_id))]
-            self._lanes[track_id] = cached
-        return cached
-
-    def primary(self, track_id: str) -> _Recording:
-        return self.lane(track_id)[0]
-
-    def for_row(self, row: Mapping[str, Any]) -> _Recording:
-        track_id = str(row.get("track_id", ""))
-        source_id = row.get("source_id")
-        cache_key = (track_id, source_id)
-        cached = self._by_row_key.get(cache_key)
-        if cached is not None:
-            return cached
-        transcript = self._project.transcript_for_source(track_id, source_id)
-        lane = self.lane(track_id)
-        if len(lane) == 1 and lane[0].transcript is transcript:
-            rec = lane[0]
-        elif (
-            transcript is not None
-            and transcript.source_id is None
-            and not any(self._clip_plays_lane(clip, track_id) for clip in self._project.clips)
-        ):
-            rec = _Recording(track_id, transcript)
-        else:
-            placements = frozenset(
-                clip.source_id
-                for clip in self._project.clips
-                if transcript is not None
-                and self._clip_plays_lane(clip, track_id)
-                and self._project.transcript_for_source(track_id, clip.source_id) is transcript
-            )
-            rec = _Recording(track_id, transcript, placements)
-        self._by_row_key[cache_key] = rec
-        return rec
-
-    def for_source(self, track_id: str, source_id: str | None) -> _Recording:
-        return self.for_row({"track_id": track_id, "source_id": source_id})
-
-
 def _mapped_word_index(
     project: EpisodeProject,
     timeline: SessionTimeline,
     track_id: str,
-    recording: _Recording | None = None,
+    recording: LaneRecording | None = None,
     is_unsure: Callable[[Any], bool] | None = None,
     *,
     intervals: HalfOpenIntervalIndex | None = None,
 ) -> _MappedWordIndex:
-    recording = recording or _Recording(track_id, project.transcript_for_track(track_id))
+    recording = recording or LaneRecording(track_id, project.transcript_for_track(track_id))
     tr = recording.transcript
     words = tr.words if tr is not None else []
     mapped = recording.map_words(timeline, [(w.start, w.end) for w in words])
@@ -392,7 +278,7 @@ def _suppressed_only_rows(
     timeline: SessionTimeline,
     sources_with_rows: set[tuple[str, str | None]],
     word_indexes: dict[tuple[str, str | None, bool], _MappedWordIndex],
-    recordings: _LaneRecordings,
+    recordings: LaneRecordings,
     *,
     include_words: bool,
     is_unsure: Callable[[Any], bool] | None = None,
@@ -427,11 +313,11 @@ def _suppressed_only_rows(
         if not words or not all(bool(w.suppressed) for w in words):
             continue
         speaker = utterance_speaker(project, track_id)
-        map_span = timeline.source_span_mapper(track_id, source_ids=recording.placements)
+        mappers = recording.span_mappers(timeline)
         for run in utterance_runs(words):
             run_words = words[run.start : run.stop]
             row = _mapped_row(
-                map_span,
+                mappers,
                 {
                     "track_id": track_id,
                     "source_id": source_id,
@@ -576,15 +462,23 @@ def guest_transcript(
     return {**transcript, "utterances": slim}
 
 
-def _mapped_row(map_span: SourceSpanMapper, utterance: Mapping[str, Any]) -> dict[str, Any]:
-    """Utterance row with timeline clocks, ``words`` dropped (padded like a zero-length word, #752)."""
+def _mapped_row(
+    mappers: tuple[SourceSpanMapper, SourceSpanMapper | None], utterance: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Utterance row with timeline clocks, ``words`` dropped (padded like a zero-length word, #752).
+
+    The row starts and ends on the episode's main line where a part of it also plays elsewhere.
+    """
     track_id = str(utterance.get("track_id", ""))
     source_start = float(utterance.get("start", 0.0))
     source_end = float(utterance.get("end", 0.0))
-    timeline_spans = timeline_span_dicts(map_span(*word_source_span(source_start, source_end)))
+    map_span, main_span = mappers
+    span = word_source_span(source_start, source_end)
+    timeline_spans = timeline_span_dicts(map_span(*span))
     mappable = bool(timeline_spans)
-    timeline_start = timeline_spans[0]["start"] if timeline_spans else None
-    timeline_end = timeline_spans[-1]["end"] if timeline_spans else None
+    read = (timeline_span_dicts(main_span(*span)) if main_span else []) or timeline_spans
+    timeline_start = read[0]["start"] if read else None
+    timeline_end = read[-1]["end"] if read else None
     row: dict[str, Any] = {
         **utterance,
         "track_id": track_id,
@@ -667,10 +561,12 @@ def map_transcript_utterances_to_timeline(
     if not isinstance(utterances, list):
         return transcript
     timeline = SessionTimeline(project)
-    recordings = _LaneRecordings(project)
+    recordings = LaneRecordings(project)
     rows: list[dict[str, Any]] = []
-    row_recordings: list[_Recording] = []
-    span_mappers: dict[tuple[str, frozenset[str | None] | None], SourceSpanMapper] = {}
+    row_recordings: list[LaneRecording] = []
+    span_mappers: dict[
+        tuple[str, frozenset[str | None] | None], tuple[SourceSpanMapper, SourceSpanMapper | None]
+    ] = {}
     raw_words: dict[tuple[str, str | None], Sequence[Any]] = {}
     summaries: dict[tuple[str, str | None], TrackWordSummary] = {}
     for utterance in utterances:
@@ -679,9 +575,7 @@ def map_transcript_utterances_to_timeline(
         recording = recordings.for_row(utterance)
         placement_key = (recording.track_id, recording.placements)
         if placement_key not in span_mappers:
-            span_mappers[placement_key] = timeline.source_span_mapper(
-                recording.track_id, source_ids=recording.placements
-            )
+            span_mappers[placement_key] = recording.span_mappers(timeline)
         rows.append(_mapped_row(span_mappers[placement_key], utterance))
         if recording.words_key not in raw_words:
             tr = recording.transcript
