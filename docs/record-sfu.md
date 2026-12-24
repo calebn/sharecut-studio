@@ -122,6 +122,40 @@ browser as well.
   and video pass through the media server encrypted end to end, so it can't
   see or hear them. Before encryption was on, they said the server could.
 - The full-quality recording never passes through the SFU.
+- **Post-quantum.** The room key reaches each person through a hybrid key
+  exchange, ECDH P-256 and ML-KEM-768 (FIPS 203) together, both secrets into
+  one HKDF, so someone who records a room's key messages today and breaks
+  P-256 with a quantum computer later still can't open them, and a flaw found
+  in ML-KEM still leaves P-256. Frames use AES-256-GCM under HKDF-SHA256 keys
+  from a 32-byte room key, which a quantum computer doesn't break in practice.
+  The host's seal signature stays ECDSA P-256: forging it later opens nothing
+  already recorded, it only matters while the room is live, and ML-DSA would
+  add about 3.3 KB to every seal. ML-KEM comes from `@noble/post-quantum`,
+  pinned at 0.8.0 (MIT, about 7 KB gzipped for ML-KEM; self-audited at 0.6.1,
+  not yet independently audited; 0.8.1 rewrote its Keccak code two days before
+  this change, so it waits). Web Crypto's own ML-KEM is behind a pref in
+  Firefox 157 and in trial in Chrome, so it can take over once browsers ship
+  it by default. The ML-KEM secret key sits in page memory, as WebCrypto can't
+  hold one non-extractable yet. What else carries private audio or keys, and
+  whether it is post-quantum:
+  - Browser to browser (rooms of up to 4) and each hop to the media server:
+    DTLS-SRTP, whose key exchange the browser picks. Firefox 158 stopped
+    offering ML-KEM in WebRTC DTLS by default; nothing confirms Chrome or
+    Safari offer it. Only browsers can change this. Through the media server,
+    each frame is also encrypted end to end under the hybrid keys, so that
+    path is post-quantum; browser to browser, DTLS-SRTP is the only layer, so
+    a room of up to 4 is not.
+  - Pages, the record WebSocket and recording uploads to the relay: TLS, which
+    the relay's Caddy (`caddy:2-alpine`) offers X25519MLKEM768 on, and which
+    Chrome and Edge 131+, Firefox 132+ (desktop) and Safari 26+ use by default.
+    The relay ends TLS and can read uploads and the WebSocket, as before.
+  - The host's tunnel to the relay: TLS from the host's Python, post-quantum
+    only when its OpenSSL is 3.5 or later; not checked for each build.
+  - Guest inbox (`docs/guest-inbox.md`): suite 1 is X25519 HPKE, classical;
+    suite 2 (hybrid X25519 and ML-KEM-768) is reserved, not built.
+  - The link secret in the invite link's fragment is symmetric (HMAC-SHA256),
+    which a quantum computer doesn't break; the link itself travels however
+    the host sends it.
 - **Built so far (slice 6, part 1):** the crypto core, not yet wired to the
   media server connection. `record/e2ee/frameCrypto.ts` derives a key for
   each person's audio and for their video from the room key (HKDF with its
@@ -148,9 +182,10 @@ browser as well.
   LiveKit), and the media server still sees frame sizes, timing and any audio
   level header.
   `record/e2ee/roomKeyWrap.ts` seals the room key for each person: their
-  browser's ECDH P-256 key pair (the private half is not extractable), a fresh
-  ephemeral key per seal, HKDF bound to the room, the person, the epoch and
-  both public keys, then AES-GCM. The invite link will carry, in its fragment
+  browser's ECDH P-256 key pair (the private half is not extractable) and,
+  since the post-quantum change, an ML-KEM-768 key pair beside it, a fresh
+  ephemeral key and a fresh encapsulation per seal, HKDF bound to the room,
+  the person, the epoch, both public keys and the ciphertext, then AES-GCM. The invite link will carry, in its fragment
   (which browsers never send to a server), the fingerprint of the host's ECDSA
   signing key and a link secret. The host signs every seal, so only the host
   can hand out a room key; each seal carries a rising epoch, so an old one

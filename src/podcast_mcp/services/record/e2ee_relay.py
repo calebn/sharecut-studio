@@ -25,20 +25,26 @@ from podcast_mcp.util.coded_error import CodedValueError
 
 E2EE_COMMAND: Final = "E2ee"
 E2EE_EVENT = "E2ee"
-#: The longest base64url field a hello or a seal carries (a P-256 point is 87).
+#: The longest of a seal's other base64url fields (a P-256 point is 87).
 E2EE_FIELD_MAX_CHARS = 400
 _MAX_EPOCH = 2**32 - 1
+#: A person's exchange key: a P-256 point (65 bytes), a dot, an ML-KEM-768 public key (1184 bytes).
+_EXCHANGE_KEY = r"^[A-Za-z0-9_-]{87}\.[A-Za-z0-9_-]{1579}$"
+#: The ML-KEM-768 ciphertext (1088 bytes) a seal carries.
+_KEM_CIPHERTEXT = r"^[A-Za-z0-9_-]{1451}$"
 
 B64u = Annotated[
     str,
     StringConstraints(min_length=1, max_length=E2EE_FIELD_MAX_CHARS, pattern=r"^[A-Za-z0-9_-]+$"),
 ]
+ExchangeKey = Annotated[str, StringConstraints(pattern=_EXCHANGE_KEY)]
+KemCiphertext = Annotated[str, StringConstraints(pattern=_KEM_CIPHERTEXT)]
 
 
 class E2eeHello(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["hello"]
-    public_key: B64u
+    public_key: ExchangeKey
     proof: B64u
 
 
@@ -47,6 +53,7 @@ class E2eeWrapped(BaseModel):
     epoch: int = Field(ge=0, le=_MAX_EPOCH, strict=True)
     keyId: int = Field(ge=0, le=255, strict=True)
     ephemeral: B64u
+    kem: KemCiphertext
     iv: B64u
     sealed: B64u
     host: B64u

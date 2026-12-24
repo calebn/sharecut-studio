@@ -1,5 +1,6 @@
 import { checkEpoch, newRoomKey } from "./frameCrypto";
 import {
+  EXCHANGE_KEY_CHARS,
   type ExchangeKeys,
   generateExchangeKeys,
   type HostIdentity,
@@ -403,11 +404,21 @@ function parseHello(msg: unknown): KeyHello | null {
   if (!isRecord(msg) || msg.type !== "E2eeHello") return null;
   const { public_key, proof } = msg;
   if (typeof public_key !== "string" || typeof proof !== "string") return null;
-  if (public_key.length > 200 || proof.length > 200) return null;
+  if (public_key.length > EXCHANGE_KEY_CHARS || proof.length > 200) return null;
   return { type: "E2eeHello", public_key, proof };
 }
 
-const SEAL_TEXT = ["ephemeral", "iv", "sealed", "host", "signature"] as const;
+/** The longest text field a seal carries: the ML-KEM-768 ciphertext is 1451. */
+const SEAL_FIELD_MAX_CHARS = 1451;
+
+const SEAL_TEXT = [
+  "ephemeral",
+  "kem",
+  "iv",
+  "sealed",
+  "host",
+  "signature",
+] as const;
 
 function parseSeal(msg: unknown): WrappedRoomKey | null {
   if (!isRecord(msg) || msg.type !== "E2eeKey" || !isRecord(msg.wrapped)) {
@@ -417,12 +428,13 @@ function parseSeal(msg: unknown): WrappedRoomKey | null {
   if (typeof w.epoch !== "number" || typeof w.keyId !== "number") return null;
   for (const field of SEAL_TEXT) {
     const v = w[field];
-    if (typeof v !== "string" || v.length > 400) return null;
+    if (typeof v !== "string" || v.length > SEAL_FIELD_MAX_CHARS) return null;
   }
   return {
     epoch: w.epoch,
     keyId: w.keyId,
     ephemeral: w.ephemeral as string,
+    kem: w.kem as string,
     iv: w.iv as string,
     sealed: w.sealed as string,
     host: w.host as string,

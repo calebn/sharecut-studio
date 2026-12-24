@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { newRoomKey } from "./frameCrypto";
 import {
+  EXCHANGE_KEY_CHARS,
   type ExchangeKeys,
   fromB64u,
   generateExchangeKeys,
   generateHostIdentity,
   hostFingerprint,
+  isExchangeKey,
   linkAuthKey,
   newLinkSecret,
   proveExchangeKey,
@@ -53,7 +55,36 @@ describe("handing the room key to each person (#6557)", () => {
     const host = await generateHostIdentity();
     expect(bea.privateKey.extractable).toBe(false);
     expect(host.signingKey.extractable).toBe(false);
-    expect(fromB64u(bea.publicKey).byteLength).toBe(65); // an uncompressed P-256 point
+    const [point = "", kem = ""] = bea.publicKey.split(".");
+    expect(fromB64u(point).byteLength).toBe(65); // an uncompressed P-256 point
+    expect(fromB64u(kem).byteLength).toBe(1184); // an ML-KEM-768 public key
+    expect(bea.publicKey).toHaveLength(EXCHANGE_KEY_CHARS);
+  });
+
+  it("needs both halves of the hybrid to open: P-256 and ML-KEM-768", async () => {
+    const { bea, trust, wrapped } = await setup();
+    const stranger = await generateExchangeKeys();
+    // Someone who broke P-256 (holds its private half) still lacks ML-KEM's.
+    const pointOnly: ExchangeKeys = { ...bea, kemSecret: stranger.kemSecret };
+    await expect(
+      unwrapRoomKey(wrapped, pointOnly, BEA, trust),
+    ).rejects.toThrow();
+    // And a flaw in ML-KEM alone still leaves P-256.
+    const kemOnly: ExchangeKeys = { ...bea, privateKey: stranger.privateKey };
+    await expect(unwrapRoomKey(wrapped, kemOnly, BEA, trust)).rejects.toThrow();
+    expect((await unwrapRoomKey(wrapped, bea, BEA, trust)).epoch).toBe(3);
+  });
+
+  it("an exchange key needs a valid ML-KEM-768 half", async () => {
+    const bea = await generateExchangeKeys();
+    const [point = "", kem = ""] = bea.publicKey.split(".");
+    expect(await isExchangeKey(bea.publicKey)).toBe(true);
+    expect(await isExchangeKey(point)).toBe(false);
+    expect(await isExchangeKey(`${point}.${kem.slice(0, -8)}`)).toBe(false);
+    // FIPS 203's key check: a coefficient that isn't reduced is refused.
+    const unreduced = toB64u(new Uint8Array(1184).fill(0xff));
+    expect(await isExchangeKey(`${point}.${unreduced}`)).toBe(false);
+    expect(await isExchangeKey(`${point}.${kem}.${kem}`)).toBe(false);
   });
 
   it("only the host the link names can hand out a room key", async () => {
@@ -158,6 +189,7 @@ describe("handing the room key to each person (#6557)", () => {
     const { bea, trust, wrapped } = await setup();
     for (const field of [
       "ephemeral",
+      "kem",
       "iv",
       "sealed",
       "signature",
@@ -175,6 +207,7 @@ describe("handing the room key to each person (#6557)", () => {
     const { bea, trust, wrapped } = await setup();
     const other: ExchangeKeys = {
       privateKey: bea.privateKey,
+      kemSecret: bea.kemSecret,
       publicKey: (await generateExchangeKeys()).publicKey,
     };
     await expect(unwrapRoomKey(wrapped, other, BEA, trust)).rejects.toThrow();
@@ -185,6 +218,7 @@ describe("handing the room key to each person (#6557)", () => {
     const a = await wrapRoomKey(roomKey, 3, bea.publicKey, BEA, host);
     const b = await wrapRoomKey(roomKey, 3, bea.publicKey, BEA, host);
     expect(a.ephemeral).not.toBe(b.ephemeral);
+    expect(a.kem).not.toBe(b.kem);
     expect(a.sealed).not.toBe(b.sealed);
   });
 
