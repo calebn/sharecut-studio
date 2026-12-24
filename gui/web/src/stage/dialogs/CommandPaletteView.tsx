@@ -55,7 +55,8 @@ export interface CommandPaletteViewProps {
   commands: readonly PaletteCommand[];
   onClose: () => void;
   onRun: (id: string) => void;
-  onRemap: (id: string, trimmedKey: string) => void;
+  /** Stores a typed key; a returned line says why nothing changed or what else happened. */
+  onRemap: (id: string, trimmedKey: string) => string | undefined;
   /** Projects, People and Chapters rows (see `paletteEntries`); none by default. */
   entries?: readonly PaletteEntry[];
   /** Touch gesture rows that work here (`paletteGestures` on a touch-capable device); none by default. */
@@ -104,6 +105,7 @@ export function CommandPaletteView({
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const [remapRowKey, setRemapRowKey] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | undefined>();
   const [wasOpen, setWasOpen] = useState(open);
   const [searchFirst, setSearchFirst] = useState(focusSearchOnOpen);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -116,6 +118,7 @@ export function CommandPaletteView({
     if (open) {
       setQuery("");
       setRemapRowKey(null);
+      setNotice(undefined);
       setPicked(null);
       setSearchFirst(focusSearchOnOpen);
     }
@@ -198,8 +201,17 @@ export function CommandPaletteView({
   const listed = !remapping && rows.length > 0;
   const rowDisabled = (row: Row) =>
     row.kind === "command" && isUnavailable(row.command.disabledReason);
+  // Typing an unavailable command's whole name arms it, so Enter never runs a weaker match instead.
+  const top = rows[0];
+  const namedTop =
+    top?.kind === "command" &&
+    top.command.label.replace(/…$/, "").toLowerCase() ===
+      query.trim().toLowerCase()
+      ? top
+      : undefined;
   const active = !remapping
     ? (rows.find((r) => r.key === picked) ??
+      namedTop ??
       (searching ? rows.find((r) => !rowDisabled(r)) : undefined) ??
       null)
     : null;
@@ -225,7 +237,7 @@ export function CommandPaletteView({
 
   function finishRemap(trimmedKey: string | undefined, refocusSearch: boolean) {
     if (remapRow?.kind === "command" && trimmedKey !== undefined) {
-      onRemap(remapRow.command.id, trimmedKey);
+      setNotice(onRemap(remapRow.command.id, trimmedKey));
     }
     setRemapRowKey(null);
     if (refocusSearch) {
@@ -258,6 +270,7 @@ export function CommandPaletteView({
       e.preventDefault();
       // The dialog's Tab trap must not also move focus.
       e.stopPropagation();
+      setNotice(undefined);
       setRemapRowKey(active.key);
     }
   }
@@ -306,6 +319,16 @@ export function CommandPaletteView({
       title={COMMANDS_AND_SHORTCUTS}
       panelClassName="command-palette-dialog"
       initialFocusRef={searchFirst ? searchRef : undefined}
+      // Always mounted, so a screen reader hears the line that fills it.
+      footer={
+        <p
+          className="command-palette-notice"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          {notice}
+        </p>
+      }
     >
       <input
         ref={searchRef}
@@ -325,6 +348,7 @@ export function CommandPaletteView({
         onChange={(e) => {
           setQuery(e.target.value);
           setPicked(null);
+          setNotice(undefined);
         }}
         onKeyDown={onSearchKeyDown}
       />

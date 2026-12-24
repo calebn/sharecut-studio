@@ -844,7 +844,7 @@ export function HelpDialogView({
             </div>
           ) : null}
           {issueHref ? (
-            <p>
+            <p className="help-support-link">
               <a
                 href={fallbackHref ?? undefined}
                 target="_blank"

@@ -252,6 +252,17 @@ export const TOAST_COPY = {
   "overlay.trimmed": "Trimmed overlay",
   "palette.shortcutConflict": (key: string, label: string) =>
     `${key} is already ${label}`,
+  "palette.restoreConflict": (key: string, label: string) =>
+    `${key} is already ${label}. Change that key first, then restore`,
+  "palette.shortcutNoKey": (typed: string) =>
+    `${typed} has no key, so nothing changed`,
+  "palette.shortcutOnlyDoubtful": (
+    label: string,
+    added: string,
+    key: string,
+    holder: string,
+  ) =>
+    `${label} takes ${added}, which may not fire with its Shift rule on this keyboard. ${key} is already ${holder}`,
   "palette.shortcutMayNotFire": (label: string, kept: string, added: string) =>
     `${label} keeps ${kept}, also takes ${added}, which may not fire with its Shift rule on this keyboard`,
   "pending.appliedFallback": "Applied the suggestion",

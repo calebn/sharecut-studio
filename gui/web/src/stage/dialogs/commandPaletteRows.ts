@@ -27,12 +27,14 @@ import {
   keymapCommandById,
   shortcutChoicesFor,
 } from "../../keymap/registry";
+import { formatChordsInText } from "../../keymap/shortcutDisplay";
 import { HISTORY_PREVIEW_REASON } from "../../state/historyPreviewSlice";
 import type { SystemIconName } from "../../system/icons";
 import { STAGES, VERBS, type VerbDef } from "../../system/verbs";
 import type { ChapterMarker, SavedSnapshotView } from "../../types/project";
 import { chapterTitle } from "../../utils/chapterTitle";
 import { unavailableReason } from "../../utils/disabledReason";
+import { isApplePlatform } from "../../utils/platform";
 import { formatTimeShort } from "../../utils/time";
 import type {
   PaletteCommand,
@@ -132,7 +134,11 @@ export function paletteCommands(
         shortcut: shortcutChoicesFor(def.id).join(" or ") || null,
         ...(keyed ? { defaultKey: keyed.keys[0] } : {}),
         ...(keyed?.remappable === false ? { fixedKeys: true as const } : {}),
-        ...(keyed?.collision ? { note: keyed.collision } : {}),
+        ...(keyed?.collision
+          ? {
+              note: formatChordsInText(keyed.collision, isApplePlatform()),
+            }
+          : {}),
         ...(COMMAND_DESCRIPTIONS[def.id]
           ? { description: COMMAND_DESCRIPTIONS[def.id] }
           : {}),

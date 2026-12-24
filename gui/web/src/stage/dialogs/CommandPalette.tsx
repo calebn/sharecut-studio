@@ -23,6 +23,7 @@ import {
   keysWithDoubtfulRemap,
   remapConflict,
   remapMayNotFire,
+  restoreConflict,
   shortcutChoicesFor,
 } from "../../keymap/registry";
 import {
@@ -47,6 +48,56 @@ import { type PaletteEntry, paletteGestures } from "./paletteSearch";
 const NO_CLIENTS: SessionClient[] = [];
 const NO_PEOPLE: ReturnType<typeof selectPersonIdentities> = new Map();
 const NO_GESTURES: readonly never[] = [];
+
+/**
+ * Stores a typed remap ("" restores the default) and returns what the person
+ * has to be told: why nothing changed, or what a doubtful key did.
+ */
+function applyRemap(id: string, typed: string): string | undefined {
+  const key = normalizeRemapKey(typed);
+  if (!key) {
+    if (typed) {
+      return toastCopy("palette.shortcutNoKey", typed);
+    }
+    const taken = restoreConflict(id);
+    if (taken) {
+      return toastCopy(
+        "palette.restoreConflict",
+        taken.key,
+        taken.holder.label,
+      );
+    }
+    clearKeymapOverride(id);
+    return undefined;
+  }
+  const conflict = remapConflict(id, key);
+  if (conflict) {
+    return toastCopy("palette.shortcutConflict", key, conflict.label);
+  }
+  if (!remapMayNotFire(id, key)) {
+    setKeymapOverride(id, [key]);
+    return undefined;
+  }
+  setKeymapOverride(id, keysWithDoubtfulRemap(id, key));
+  const label = keymapCommandById(id)?.label ?? id;
+  const chords = shortcutChoicesFor(id);
+  const added = chords.at(-1) ?? key;
+  const taken = chords.length === 1 ? restoreConflict(id) : undefined;
+  return taken
+    ? toastCopy(
+        "palette.shortcutOnlyDoubtful",
+        label,
+        added,
+        taken.key,
+        taken.holder.label,
+      )
+    : toastCopy(
+        "palette.shortcutMayNotFire",
+        label,
+        chords.slice(0, -1).join(" or "),
+        added,
+      );
+}
 
 /**
  * Command palette (Commands and shortcuts): every runnable catalog command,
@@ -229,40 +280,13 @@ export function CommandPalette({
         );
       }}
       onRemap={(id, typed) => {
-        const key = normalizeRemapKey(typed);
-        if (!key) {
-          clearKeymapOverride(id);
-          keymapChanged();
-          return;
-        }
-        const conflict = remapConflict(id, key);
-        if (conflict) {
-          useDawStore
-            .getState()
-            .announceStatus(
-              toastCopy("palette.shortcutConflict", key, conflict.label),
-            );
-          return;
-        }
-        const doubtful = remapMayNotFire(id, key);
-        setKeymapOverride(
-          id,
-          doubtful ? keysWithDoubtfulRemap(id, key) : [key],
-        );
+        const notice = applyRemap(id, typed);
         keymapChanged();
-        if (doubtful) {
-          const chords = shortcutChoicesFor(id);
-          useDawStore
-            .getState()
-            .announceStatus(
-              toastCopy(
-                "palette.shortcutMayNotFire",
-                keymapCommandById(id)?.label ?? id,
-                chords.slice(0, -1).join(" or "),
-                chords.at(-1) ?? key,
-              ),
-            );
+        if (notice) {
+          // The toast shows after the dialog closes; the dialog shows it now.
+          useDawStore.getState().announceStatus(notice);
         }
+        return notice;
       }}
     />
   );
