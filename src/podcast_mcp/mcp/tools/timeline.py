@@ -67,7 +67,10 @@ def strip_silence_tool(
     over_voice_floor_db: float = DEFAULT_STRIP_OVER_VOICE_FLOOR_DB,
     min_duration_sec: float = DEFAULT_STRIP_MIN_DURATION_SEC,
 ) -> str:
-    """Rebuild a track from speech islands between detected silences.
+    """Take the silences out of one track and close it up; the other tracks do not move.
+
+    It works on the clips as they stand: earlier cuts stay cut, and clips keep their gain,
+    clock correction and own fades. ``min_duration_sec`` counts what still plays of a silence.
 
     Silence is audio under the track's own audibility floor (its voice floor) plus
     ``over_voice_floor_db``. A track whose voice does not stand out of its room has no

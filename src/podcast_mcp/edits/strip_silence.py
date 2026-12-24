@@ -1,56 +1,65 @@
 from __future__ import annotations
 
-from pathlib import Path
+from bisect import bisect_left, bisect_right
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.inaudible_cuts import recommend_micro_fades
-from podcast_mcp.engines.clips_ops import (
-    new_clip_id,
-    set_track_clips,
-    update_timeline_duration,
-)
+from podcast_mcp.edits.cut_application import implicit_full_span_clips
+from podcast_mcp.edits.ripple import ripple_remove_clips
+from podcast_mcp.engines.clips_ops import clips_for_track, set_track_clips
 from podcast_mcp.engines.level_profile import (
     PROFILE_SAMPLE_RATE,
     file_frame_levels_db,
     file_level_profile,
 )
-from podcast_mcp.engines.ranges import merge_timeline_ranges, subtract_ranges_from_intervals
+from podcast_mcp.engines.ranges import SPAN_EPS_S, merge_timeline_ranges
+from podcast_mcp.engines.session_timeline import source_span_on_timeline
 from podcast_mcp.engines.silence import SilenceInterval, quiet_intervals
-from podcast_mcp.engines.transcript_sync import apply_source_transcript_removes
-from podcast_mcp.models import Clip, ClipJoinMode, EpisodeProject, FadeCurve
+from podcast_mcp.engines.transcript_sync import words_follow_clips
+from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.intervals import subtract_intervals
+from podcast_mcp.util.tracks import recording_audio_path
 
 
-def _kept_source_ranges(
-    duration: float,
-    silences: list[SilenceInterval],
-    keep_padding_sec: float,
+def _heard_silences(
+    clips: Iterable[Clip], silences: Mapping[str | None, Sequence[SilenceInterval]]
 ) -> list[tuple[float, float]]:
-    """Return speech islands after subtracting silence (padding stays as retained air).
+    """Timeline spans where ``clips`` play silence, joined across a cut that kept both sides of it.
 
-    Padding is taken from the *interior* of each silence interval so short speech
-    between nearby silences is never dropped. Silences shorter than
-    ``2 * keep_padding_sec`` emit no remove and stay fully retained.
+    Clips on a track may overlap, so a span counts only while none of them is sounding.
     """
-    if duration <= 0:
-        return []
-    if not silences:
-        return [(0.0, duration)]
-    removes: list[tuple[float, float]] = []
-    for s in silences:
-        a = max(0.0, s.start + keep_padding_sec)
-        b = min(duration, s.end - keep_padding_sec)
-        if b > a + 1e-9:
-            removes.append((a, b))
-    removes = merge_timeline_ranges(removes)
-    if not removes:
-        return [(0.0, duration)]
-    return [
-        (a, b)
-        for a, b in subtract_ranges_from_intervals([(0.0, duration)], removes)
-        if b > a + 1e-6
-    ]
+    quiet: list[tuple[float, float]] = []
+    sounding: list[tuple[float, float]] = []
+    for clip in clips:
+        runs = silences[clip.source_id]
+        first = bisect_right(runs, clip.source_start, key=lambda run: run.end)
+        after = bisect_left(runs, clip.source_end, key=lambda run: run.start)
+        of_clip = [
+            span
+            for run in runs[first:after]
+            for span in source_span_on_timeline(
+                clip, max(run.start, clip.source_start), min(run.end, clip.source_end)
+            )
+        ]
+        played = source_span_on_timeline(clip, clip.source_start, clip.source_end)
+        quiet += of_clip
+        sounding += subtract_intervals(played, of_clip)
+    # Rounding can leave a sliver of sound at a clip edge, so what it split is joined again.
+    return merge_timeline_ranges(subtract_intervals(merge_timeline_ranges(quiet), sounding))
+
+
+def _without_padding(
+    silences: Iterable[tuple[float, float]], keep_padding_sec: float
+) -> list[tuple[float, float]]:
+    """What strip removes: each silence less the air kept at both of its ends.
+
+    Padding comes from inside the silence, so short speech between two silences is never
+    touched. A silence no longer than twice the padding stays whole.
+    """
+    padded = [(start + keep_padding_sec, end - keep_padding_sec) for start, end in silences]
+    return [(start, end) for start, end in padded if end > start + 1e-9]
 
 
 DEFAULT_STRIP_OVER_VOICE_FLOOR_DB = 0.0
@@ -66,7 +75,7 @@ def strip_silence(
     keep_padding_sec: float = 0.05,
     defaults: EffectiveConfig,
 ) -> dict[str, Any]:
-    """Rebuild a track from speech islands between detected silences.
+    """Take the silences a track plays out of it and close it up; other tracks stay put.
 
     Silence is 10 ms frames under the recording's own audibility floor
     (``LevelProfile.audibility_floor_db``) plus ``over_voice_floor_db``, read from the same
@@ -74,8 +83,12 @@ def strip_silence(
     recording with no live audio is silence end to end, and one whose voice does not
     stand out of its room (no contrast) has no silence to strip.
 
-    Strip keeps speech islands as-is (no ``optimize_source_cut_range``). Micro-fades
-    still apply at rebuilt joins via ``recommend_micro_fades``.
+    It works on the clips as they stand, so what an earlier cut took stays out, and clips keep
+    their gain, clock correction and own fades. ``min_duration_sec`` counts what still plays of
+    a silence, across a cut too. A track with no clip of its own plays its whole recording.
+
+    Strip keeps speech islands as they are (no ``optimize_source_cut_range``); the joins it
+    makes get micro-fades.
     """
     track = project.track_by_id(track_id)
     if not track or not track.media:
@@ -84,58 +97,33 @@ def strip_silence(
             code="track_has_no_media" if track else "track_not_found",
         )
 
-    src = Path(track.media.path)
-    if not src.is_absolute():
-        src = project.workspace_path() / src
-
     from podcast_mcp.engines.ffmpeg import FFmpegEngine
 
-    duration = FFmpegEngine().probe(src).require_duration_sec()
-    levels = file_frame_levels_db(src, PROFILE_SAMPLE_RATE)
-    floor_db = file_level_profile(src, levels=levels).audibility_floor_db
-    silences = quiet_intervals(
-        levels, under_db=floor_db + over_voice_floor_db, min_duration_sec=min_duration_sec
-    )
-    kept = _kept_source_ranges(duration, silences, keep_padding_sec)
+    def silences_of(source_id: str | None) -> list[SilenceInterval]:
+        src = recording_audio_path(project, track_id, source_id, from_project=True)
+        FFmpegEngine().probe(src).require_duration_sec()
+        levels = file_frame_levels_db(src, PROFILE_SAMPLE_RATE)
+        floor_db = file_level_profile(src, levels=levels).audibility_floor_db
+        return quiet_intervals(levels, under_db=floor_db + over_voice_floor_db, min_duration_sec=0)
 
-    timeline_cursor = 0.0
-    new_clips: list[Clip] = []
-    fades = recommend_micro_fades(defaults=defaults)
-    for src_start, src_end in kept:
-        new_clips.append(
-            Clip(
-                id=new_clip_id(),
-                track_id=track_id,
-                source_start=src_start,
-                source_end=src_end,
-                timeline_start=timeline_cursor,
-                fade_in_ms=fades["fade_in_ms"] if timeline_cursor > 0 else 0,
-                fade_out_ms=fades["fade_out_ms"],
-                fade_in_curve=FadeCurve.LINEAR,
-                fade_out_curve=FadeCurve.LINEAR,
-                join_in_mode=ClipJoinMode.FADE,
-            )
-        )
-        timeline_cursor += src_end - src_start
+    clips = clips_for_track(project, track_id) or implicit_full_span_clips(project, [track_id])
+    silences = {source_id: silences_of(source_id) for source_id in {c.source_id for c in clips}}
+    heard = [
+        (start, end)
+        for start, end in _heard_silences(clips, silences)
+        if end - start >= min_duration_sec - SPAN_EPS_S
+    ]
+    removes = _without_padding(heard, keep_padding_sec)
+    if removes:
+        set_track_clips(project, track_id, clips)
+        with words_follow_clips(project, {track_id}):
+            ripple_remove_clips(project, removes, [track_id], defaults=defaults)
+        clips = clips_for_track(project, track_id)
 
-    set_track_clips(project, track_id, new_clips)
-    update_timeline_duration(project)
-    # Words stay in source coordinates; drop only those in removed source ranges.
-    removed_ranges: list[tuple[float, float]] = []
-    cursor = 0.0
-    for src_start, src_end in kept:
-        if src_start > cursor + 1e-6:
-            removed_ranges.append((cursor, src_start))
-        cursor = max(cursor, src_end)
-    if cursor < duration - 1e-6:
-        removed_ranges.append((cursor, duration))
-    apply_source_transcript_removes(project, {track_id: removed_ranges})
-
-    removed_sec = duration - sum(e - s for s, e in kept)
     return {
         "track_id": track_id,
-        "silence_intervals": len(silences),
-        "clips_created": len(new_clips),
-        "removed_sec": removed_sec,
+        "silence_intervals": len(heard),
+        "clips_created": len(clips),
+        "removed_sec": sum(end - start for start, end in removes),
         "timeline_duration_sec": project.timeline.duration_sec,
     }

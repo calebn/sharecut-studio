@@ -49,8 +49,8 @@ def new_clip_id() -> str:
 def split_micro_fade_ms(defaults: EffectiveConfig) -> int:
     """The fade a split or a range cut gives the new edge it makes inside a clip.
 
-    ``inaudible_cuts.micro_fade_ms``, floored at 1 ms as ``recommend_micro_fades`` floors it,
-    so a zero or negative setting never leaves a hard edge where the clip used to play on.
+    ``inaudible_cuts.micro_fade_ms``, floored at 1 ms, so a zero or negative setting
+    never leaves a hard edge where the clip used to play on.
     """
     return max(1, join_micro_fade_ms(defaults))
 

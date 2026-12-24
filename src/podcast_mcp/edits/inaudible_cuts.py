@@ -879,10 +879,3 @@ def optimize_timeline_cut_range(
         optimized.confidence,
         optimized.details,
     )
-
-
-def recommend_micro_fades(
-    config: InaudibleCutConfig | None = None, *, defaults: EffectiveConfig
-) -> dict[str, int]:
-    fade = max(1, (config or InaudibleCutConfig.from_defaults(defaults=defaults)).micro_fade_ms)
-    return {"fade_in_ms": fade, "fade_out_ms": fade}

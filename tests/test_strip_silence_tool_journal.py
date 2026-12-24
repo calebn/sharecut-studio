@@ -78,7 +78,7 @@ def test_a_call_that_finds_no_silence_still_journals_and_sets_last_command(tmp_p
     assert reply["silence_intervals"] == 0
     assert _journal(path) == ["StripSilence"]
     assert _last_command(path).type == "StripSilence"
-    assert [e["label"] for e in _entries(path)] == ["before strip silence", "after strip silence"]
+    assert [e["label"] for e in _entries(path)] == ["before strip silence"]
 
 
 def _bare_path(tmp_path: Path) -> str:
