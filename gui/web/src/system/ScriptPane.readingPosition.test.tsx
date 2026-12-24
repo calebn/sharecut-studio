@@ -313,6 +313,21 @@ describe("ScriptPane reading position", () => {
     });
   });
 
+  it("names the first word shown whole when the top word is cut off", () => {
+    scriptGeometry();
+    const { body, captured } = setup(null, false, undefined, false);
+    body.scrollTop = 614;
+    fireEvent.wheel(body, { deltaY: 614 });
+    fireEvent.scroll(body);
+
+    expect(captured()).toMatchObject({
+      index: 30,
+      offset: -14,
+      visibleAlternates: expect.arrayContaining([{ index: 31, offset: 6 }]),
+    });
+    expect(captured()).toHaveProperty("visibleAlternates.0.index", 31);
+  });
+
   it("marks the hand-scroll registry when a live user scroll is captured", () => {
     scriptGeometry();
     const { body } = setup(null, false, undefined, false);

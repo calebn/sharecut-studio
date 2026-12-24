@@ -128,3 +128,53 @@ it("only identifies a word drawn by the model where the pane measured it", () =>
     captureReading(at(0, turnsOf(["other", "ghost"])), model).end,
   ).toBeNull();
 });
+
+function spoken(...names: string[]) {
+  return guestScriptOf(
+    names.map((text, i) => ({
+      kind: "live" as const,
+      utterance: {
+        track_id: `track-${text}`,
+        source_id: `source-${text}`,
+        speaker: text,
+        text,
+        start: i * 10,
+        end: i * 10 + 1,
+        words: [
+          {
+            text,
+            start: i * 10,
+            end: i * 10 + 1,
+            timeline_start: i * 10,
+            timeline_end: i * 10 + 1,
+            word_index: 0,
+          },
+        ],
+      },
+    })),
+  );
+}
+
+describe("a new transcript under a reader whose top word is cut off", () => {
+  const rebasedFrom = (offset: number) => {
+    const before = spoken("ghost", "antonia");
+    const after = spoken("ghost", "antonia");
+    const bookmark = captureReading(
+      {
+        ...at(0, before.turns),
+        offset,
+        visibleAlternates: [{ index: 1, offset: 46 }],
+      },
+      before,
+    );
+    return rebaseReading(bookmark, after);
+  };
+
+  it("holds the first word shown whole, so a reflow above it does not move it", () => {
+    expect(rebasedFrom(-24)).toMatchObject({ index: 1, offset: 46 });
+  });
+
+  it("holds the top word when the pane shows it whole", () => {
+    expect(rebasedFrom(0)).toMatchObject({ index: 0, offset: 0 });
+  });
+});
