@@ -19,10 +19,11 @@ from __future__ import annotations
 
 import uuid
 from bisect import bisect_right
-from collections.abc import Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from podcast_mcp.edits.edit_log import RANGE_MUTE_SOURCE_SPANS, history_only_mute_spans
 from podcast_mcp.edits.timeline_ops import mute_room_tone_fill
 from podcast_mcp.engines.clips_ops import clips_for_track, new_clip_id
 from podcast_mcp.engines.mute_regions import add_source_mute, merge_mute_regions
@@ -31,20 +32,26 @@ from podcast_mcp.engines.session_timeline import SessionTimeline, audible_source
 from podcast_mcp.engines.speaker_split import SpeakerAttribution
 from podcast_mcp.engines.track_ids import slug_track_id
 from podcast_mcp.models import (
+    ArchivedTranscriptWord,
     Clip,
     ClipMuteRegion,
     EpisodeProject,
     MediaAsset,
+    ReinsertClips,
+    SourceEdge,
     SpeakerSplit,
     SpeakerSplitCrosstalk,
     SpeakerTurnRecord,
     Track,
+    TrackSeam,
     Transcript,
     TranscriptWord,
+    UnmuteSource,
+    UnmuteSpan,
 )
 from podcast_mcp.models.words_revision import set_words
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.intervals import merge_intervals, subtract_intervals
+from podcast_mcp.util.intervals import intersect_intervals, merge_intervals, subtract_intervals
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.timebase import SourceSec
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
@@ -235,10 +242,107 @@ def _unique_track_id(project: EpisodeProject, wanted: str, taken: set[str]) -> s
     return candidate
 
 
+def _cuts(project: EpisodeProject) -> Iterator[ReinsertClips]:
+    for record in project.editorial.edit_log:
+        if isinstance(record.inverse, ReinsertClips):
+            yield record.inverse
+
+
+def _cut_clips(project: EpisodeProject, lane: str) -> list[Clip]:
+    """What cuts took out of ``lane``'s own recording, which Restore puts back."""
+    own = project.equivalent_source_ids(lane, None)
+    return [
+        clip
+        for cut in _cuts(project)
+        for seam in cut.tracks
+        if seam.track_id == lane
+        for clip in seam.removed
+        if clip.source_id in own
+    ]
+
+
+def _copy_cuts(
+    project: EpisodeProject, source_id: str, lane_id: str, copies: dict[str, str]
+) -> None:
+    """Let Restore bring back on ``lane_id`` what earlier cuts took from the lane it copies.
+
+    ``copies`` names the new lane's copy of each clip of ``source_id``. Audio of another
+    recording was never split, so it comes back on the first lane alone.
+    """
+    lane = {"track_id": lane_id}
+    own = project.equivalent_source_ids(source_id, None)
+
+    def copied(clip: Clip) -> Clip:
+        new_id = copies.setdefault(clip.id, new_clip_id())
+        return clip.model_copy(deep=True, update={**lane, "id": new_id})
+
+    def own_edge(edge: SourceEdge | None) -> SourceEdge | None:
+        return edge if edge is not None and edge.source_id in own else None
+
+    for cut in _cuts(project):
+        for seam in [seam for seam in cut.tracks if seam.track_id == source_id]:
+            removed = [copied(clip) for clip in seam.removed if clip.source_id in own]
+            pre, post = own_edge(seam.pre), own_edge(seam.post)
+            if removed or pre or post:
+                cut.tracks.append(TrackSeam(track_id=lane_id, pre=pre, post=post, removed=removed))
+        cut.edges += [
+            edge.model_copy(update=lane)
+            for edge in cut.edges
+            if edge.track_id == source_id and edge.source_id in own
+        ]
+        if cut.levels is not None:
+            cut.levels += [
+                levels.model_copy(deep=True, update=lane)
+                for levels in cut.levels
+                if levels.track_id == source_id
+            ]
+    for record in project.editorial.edit_log:
+        if not isinstance(record.inverse, ReinsertClips):
+            continue
+        if (pad := record.inverse.pad) is not None:
+            pad.clip_ids += [copies[i] for i in pad.clip_ids if i in copies]
+        if source_id in record.track_ids:
+            record.track_ids.append(lane_id)
+
+
+def _share_unmutes(project: EpisodeProject, lane: str, owned: Mapping[str, Sequence[Span]]) -> None:
+    """Hand each part of an earlier mute of ``lane`` to the lane that ``owned`` gives it.
+
+    Restore then opens it there, or, where the mute can only be undone in History, knows
+    that it still covers the audio there. Other recordings were never split and stay.
+    """
+    own = project.equivalent_source_ids(lane, None)
+
+    def shared(span: UnmuteSpan) -> list[UnmuteSpan]:
+        if span.track_id != lane or span.source_id not in own:
+            return [span]
+        return [
+            span.model_copy(update={"track_id": owner, "start": start, "end": end})
+            for owner, spans in owned.items()
+            for start, end in intersect_intervals([(span.start, span.end)], spans)
+            if end > start + 1e-9
+        ] or [span]
+
+    for record in project.editorial.edit_log:
+        unmute = record.inverse if isinstance(record.inverse, UnmuteSource) else None
+        written = unmute.spans if unmute is not None else history_only_mute_spans(record)
+        spans = [part for span in written for part in shared(span)]
+        if spans == written:
+            continue
+        if unmute is not None:
+            unmute.spans = spans
+        else:
+            rows = [span.model_dump(mode="json") for span in spans]
+            record.params = {**record.params, RANGE_MUTE_SOURCE_SPANS: rows}
+        for span in spans:
+            if span.track_id not in record.track_ids:
+                record.track_ids.append(span.track_id)
+
+
 def _copy_lane(
     project: EpisodeProject, source: Track, lane_id: str, name: str, position: int
 ) -> None:
-    """A new track playing ``source``'s media through copies of its clips and mix."""
+    """A new track playing ``source``'s media through copies of its clips, cuts and mix."""
     project.tracks.insert(
         position,
         source.model_copy(
@@ -246,10 +350,12 @@ def _copy_lane(
             update={"id": lane_id, "label": name, "speaker": name, "proxy": None},
         ),
     )
+    copies = {clip.id: new_clip_id() for clip in clips_for_track(project, source.id)}
     for clip in clips_for_track(project, source.id):
         project.clips.append(
-            clip.model_copy(deep=True, update={"id": new_clip_id(), "track_id": lane_id})
+            clip.model_copy(deep=True, update={"id": copies[clip.id], "track_id": lane_id})
         )
+    _copy_cuts(project, source.id, lane_id, copies)
     for chain in [c for c in project.processing_chains if c.track_id == source.id]:
         project.processing_chains.append(chain.model_copy(deep=True, update={"track_id": lane_id}))
     for env in [e for e in project.automation_envelopes if e.track_id == source.id]:
@@ -269,26 +375,62 @@ def _turn_records(attribution: SpeakerAttribution, lanes: list[str]) -> list[Spe
     ]
 
 
+def _all_words(transcript: Transcript) -> list[tuple[TranscriptWord, bool]]:
+    """Every word in order, with whether a cut took it."""
+    entries = [(ordinal, word, False) for ordinal, word in transcript.active_words_with_ordinals()]
+    entries += [(entry.ordinal, entry.word, True) for entry in transcript.archived_words]
+    return [(word, cut) for _, word, cut in sorted(entries, key=lambda entry: entry[0])]
+
+
+def _set_all_words(transcript: Transcript, words: Sequence[tuple[TranscriptWord, bool]]) -> None:
+    set_words(transcript, [word for word, cut in words if not cut])
+    transcript.archived_words = [
+        ArchivedTranscriptWord(ordinal=ordinal, word=word)
+        for ordinal, (word, cut) in enumerate(words)
+        if cut
+    ]
+
+
+def _midpoint(word: TranscriptWord) -> float:
+    return (word.start + max(word.end, word.start)) / 2.0
+
+
+def _source_spans(clips: Sequence[Clip]) -> list[Span]:
+    return merge_intervals([(clip.source_start, clip.source_end) for clip in clips])
+
+
+def _covers(spans: Sequence[Span], at: float) -> bool:
+    return any(start <= at < end for start, end in spans)
+
+
 def _transfer_transcript_words(
     project: EpisodeProject, from_lane: str, to_lane: str, start: float, end: float
 ) -> int:
+    """Move the words of the span, and those a cut took if ``to_lane`` can play them.
+
+    The count is of words in the Script.
+    """
     from_transcript = project.transcript_for_track(from_lane)
     if from_transcript is None:
         return 0
     to_transcript = project.transcript_for_track(to_lane)
     if to_transcript is None:
         return 0
-    moving: list[TranscriptWord] = []
-    staying: list[TranscriptWord] = []
-    for word in from_transcript.words:
-        mid = (word.start + max(word.end, word.start)) / 2.0
-        if start <= mid < end:
-            moving.append(word)
+    moving: list[tuple[TranscriptWord, bool]] = []
+    staying: list[tuple[TranscriptWord, bool]] = []
+    plays = _source_spans(clips_for_track(project, to_lane))
+    has = merge_intervals([*plays, *_source_spans(_cut_clips(project, to_lane))])
+    for word, cut in _all_words(from_transcript):
+        at = _midpoint(word)
+        if start <= at < end and (not cut or _covers(has, at)):
+            moving.append((word, cut and not _covers(plays, at)))
         else:
-            staying.append(word)
-    set_words(from_transcript, staying)
-    set_words(to_transcript, sorted([*to_transcript.words, *moving], key=lambda w: w.start))
-    return len(moving)
+            staying.append((word, cut))
+    _set_all_words(from_transcript, staying)
+    _set_all_words(
+        to_transcript, sorted([*_all_words(to_transcript), *moving], key=lambda w: w[0].start)
+    )
+    return sum(not cut for _, cut in moving)
 
 
 def move_lane_span(
@@ -314,10 +456,20 @@ def move_lane_span(
         )
     duration = _lane_media_duration(project, move.from_lane)
     region = _mute_region((start, end), duration, fade_ms)
+    to_cut = _cut_clips(project, move.to_lane)
+    has = _source_spans([*clips_for_track(project, move.to_lane), *to_cut])
     for clip in clips_for_track(project, move.from_lane):
         add_source_mute(clip, region)
-    for clip in clips_for_track(project, move.to_lane):
+    for clip in _cut_clips(project, move.from_lane):
+        # A lane that was split before splits shared their cuts can't play what this one lost.
+        moved = intersect_intervals([(start, end)], [(clip.source_start, clip.source_end)])
+        if not subtract_intervals(moved, has, epsilon=1e-6):
+            add_source_mute(clip, region)
+    for clip in [*clips_for_track(project, move.to_lane), *to_cut]:
         _rebuild_leftover_mutes(project, clip, start, end, duration, fade_ms)
+    ends = max(duration, end)
+    stays = subtract_intervals([(0.0, ends)], [(start, end)])
+    _share_unmutes(project, move.from_lane, {move.from_lane: stays, move.to_lane: [(start, end)]})
     words_moved = _transfer_transcript_words(project, move.from_lane, move.to_lane, start, end)
     record_invalidation(project, track_ids=[move.from_lane, move.to_lane])
     return {
@@ -341,24 +493,21 @@ def _split_transcripts(project: EpisodeProject, split: SpeakerSplit, track_id: s
     if original is None:
         return
     starts = [t.start_s for t in split.turns]
-    by_lane: dict[str, list[TranscriptWord]] = {lane: [] for lane in split.lanes}
-    for word in original.words:
-        mid = (word.start + max(word.end, word.start)) / 2.0
-        i = max(0, bisect_right(starts, mid) - 1)
-        by_lane[split.turns[i].speakers[0] if split.turns else track_id].append(word)
-    set_words(original, by_lane[track_id])
+    by_lane: dict[str, list[tuple[TranscriptWord, bool]]] = {lane: [] for lane in split.lanes}
+    for word, cut in _all_words(original):
+        i = max(0, bisect_right(starts, _midpoint(word)) - 1)
+        lane = split.turns[i].speakers[0] if split.turns else track_id
+        by_lane[lane].append((word, cut))
+    _set_all_words(original, by_lane[track_id])
     for lane in split.lanes:
         if lane == track_id:
             continue
-        project.transcripts.append(
-            Transcript.model_validate(
-                {
-                    **original.model_dump(exclude={"words", "archived_words"}),
-                    "track_id": lane,
-                    "words": [w.model_dump() for w in by_lane[lane]],
-                }
-            )
+        transcript = Transcript.model_validate(
+            {**original.model_dump(exclude={"words", "archived_words"}), "track_id": lane}
         )
+        words = [(word.model_copy(deep=True), cut) for word, cut in by_lane[lane]]
+        _set_all_words(transcript, words)
+        project.transcripts.append(transcript)
 
 
 def ensure_splittable(project: EpisodeProject, track_id: str) -> tuple[Track, str]:
@@ -457,11 +606,14 @@ def split_track_by_speaker(
 
     duration = attribution.duration
     muted_sec: dict[str, float] = {}
-    for lane, spans in owned_spans(split).items():
+    owned = owned_spans(split)
+    _share_unmutes(project, track_id, owned)
+    for lane, spans in owned.items():
         mutes = mute_spans(spans, duration)
         muted_sec[lane] = round(sum(e - s for s, e in mutes), 3)
-        for clip in clips_for_track(project, lane):
-            for span in mutes:
+        for clip in [*clips_for_track(project, lane), *_cut_clips(project, lane)]:
+            near = (clip.source_start - fade_ms / 1000.0, clip.source_end + fade_ms / 1000.0)
+            for span in [span for span in mutes if span[1] > near[0] and span[0] < near[1]]:
                 region = _mute_region(span, duration, fade_ms)
                 if room_tone_fill:
                     fill = mute_room_tone_fill(project, clip, *span)
