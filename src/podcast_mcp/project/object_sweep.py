@@ -17,9 +17,10 @@ snapshot purged, a tail cut or rollback that left a snapshot file behind) leaves
 
 A plain JSON snapshot with no ``version`` key, or one older than 2.30, holds no references
 and is not read past its first bytes. Any root that cannot be read or inflated aborts the
-sweep before it deletes any blob, and a history folder that is a link skips it: a link whose target is away (an
-unplugged drive) would read as no snapshots, and their blobs would go. Only ``episode.sharecut`` roots the sweep: a second project file in the folder (a
-backup copy) is not a root, and its blobs can be swept; keep backups with their ``objects/``.
+sweep before it deletes any blob, and a history folder that is a link skips it: a link whose
+target is away (an unplugged drive) would read as no snapshots, and their blobs would go.
+Only ``episode.sharecut`` roots the sweep: a second project file in the folder (a backup
+copy) is not a root, and its blobs can be swept; keep backups with their ``objects/``.
 The sweep runs at most once an hour, tracked by the modified time of
 ``artifacts/objects.swept`` (beside the commit lock; ``objects/`` holds only blobs).
 """
