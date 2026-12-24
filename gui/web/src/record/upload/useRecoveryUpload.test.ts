@@ -10,7 +10,7 @@ import { ApiError } from "../../utils/apiError";
 import { ROOM_TONE_TAKE_INDEX } from "../inbox/wire";
 import { type ByteSink, MemorySink, roomToneWavPath } from "../keeper/store";
 import type { RecordRecoveryBootstrap } from "../recordBootstrap";
-import type { RecordUploadTransport } from "./transport";
+import { memoryUploadTransport, type RecordUploadTransport } from "./transport";
 import { useRecoveryUpload } from "./useRecoveryUpload";
 
 const bootstrap: RecordRecoveryBootstrap = {
@@ -135,5 +135,82 @@ describe("Pause", () => {
     act(() => result.current.pause());
     await act(async () => asked.settle());
     expect(result.current.phase).toBe("paused");
+  });
+});
+
+describe("Pause while a saved file is being reclaimed", () => {
+  const oneTake = bootstrap.takes;
+  const twoTakes = [
+    ...oneTake,
+    { take_index: 1, recording_ms: 1000, stopped_wall_ms: 2000 },
+  ];
+
+  it.each([
+    ["saved", "before sending", oneTake],
+    ["different-browser", "before sending", twoTakes],
+    ["saved", "after sending", oneTake],
+    ["different-browser", "after sending", twoTakes],
+  ])("ends %s, reclaiming %s", async (phase, when, takes) => {
+    const sink = new MemorySink();
+    const { wavPath } = await seedKeeper(sink);
+    const host = memoryUploadTransport();
+    let statuses = 0;
+    const transport: RecordUploadTransport = {
+      status: async () => {
+        statuses += 1;
+        const { segments } = await host.status();
+        return {
+          segments: segments.map((row) => ({
+            ...row,
+            participant_id: PARTICIPANT,
+          })),
+        };
+      },
+      put: (args) => host.put(args),
+    };
+    if (when === "before sending") {
+      /* The host already holds it: send it once ahead of the page. */
+      const ahead = {
+        sinkFactory: async () => sink,
+        transport: { ...transport, status: () => host.status() },
+        verifyPollMs: 600_000,
+      };
+      const first = renderHook(() =>
+        useRecoveryUpload(bootstrap, "tok", ahead),
+      );
+      await waitFor(() => expect(host.puts).toBeGreaterThan(0));
+      await waitFor(() =>
+        expect(first.result.current.phase).toBe("verifying"),
+      );
+      first.unmount();
+    }
+    const reclaimAt = when === "before sending" ? 1 : 2;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let held = false;
+    const hold =
+      <A extends unknown[], R>(read: (path: string, ...rest: A) => Promise<R>) =>
+      async (path: string, ...rest: A) => {
+        if (path === wavPath && statuses >= reclaimAt) {
+          held = true;
+          await gate;
+        }
+        return read(path, ...rest);
+      };
+    sink.read = hold(sink.read.bind(sink));
+    sink.readBlob = hold(sink.readBlob.bind(sink));
+    const options = { sinkFactory: async () => sink, transport };
+    const page = { ...bootstrap, takes };
+    const { result } = renderHook(() =>
+      useRecoveryUpload(page, "tok", options),
+    );
+    await waitFor(() => expect(held).toBe(true));
+    act(() => result.current.pause());
+    expect(result.current.phase).toBe("paused");
+    release();
+    await waitFor(() => expect(result.current.phase).toBe(phase));
+    expect(await sink.read(wavPath)).toBeNull();
   });
 });
