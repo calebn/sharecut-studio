@@ -39,7 +39,7 @@ export const STORAGE_ERROR_COPY: Readonly<Record<string, Line>> = {
   storage_copy_elsewhere: ({ episode }) =>
     `A copy of ${episode || "another episode"} is running. Try again when it finishes.`,
   storage_hosted_unavailable: UNSUPPORTED_STORAGE,
-  storage_job_running: "Wait for the current copy, or stop it.",
+  storage_job_running: "Wait for this to finish, or stop it.",
   storage_keys_local_only: KEYS_ELSEWHERE,
   storage_profile_changed: "The bucket changed. Try again.",
   storage_profile_exists: (context) =>

@@ -378,6 +378,18 @@ describe("jobPhaseLine", () => {
     expect(jobPhaseLine("Rendering chunk 2 of 9")).toBe("Rendering chunk");
   });
 
+  it("drops a closing byte count, so a transfer is spoken once a file", () => {
+    expect(jobPhaseLine("Copying 2 of 6 · 1.1 GB of 4.1 GB")).toBe(
+      "Copying 2 of 6",
+    );
+    expect(jobPhaseLine("Checking 1 of 4 · 0.0 KB of 153.8 MB")).toBe(
+      "Checking 1 of 4",
+    );
+    expect(jobPhaseLine("Fetching original 1 of 2: a.wav, 1.0 of 4.0 MB")).toBe(
+      "Fetching original 1 of 2: a.wav",
+    );
+  });
+
   it("keeps a closing status word and a count inside other words", () => {
     expect(jobPhaseLine("Step 2 of 5 done")).toBe("Step 2 of 5 done");
     expect(jobPhaseLine("Built proxy (Intro 3 of 5)")).toBe(

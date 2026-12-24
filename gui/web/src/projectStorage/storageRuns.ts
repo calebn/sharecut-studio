@@ -110,7 +110,10 @@ export function storageOutcome(
       : plain(toastCopy("storage.gotBack"));
   }
   if (result.stopped_for_recording) {
-    return plain(toastCopy("storage.stoppedForRecording"));
+    const key = check
+      ? "storage.checkStoppedForRecording"
+      : "storage.stoppedForRecording";
+    return plain(toastCopy(key));
   }
   const total = result.total ?? 0;
   const stored = result.stored ?? 0;

@@ -106,7 +106,11 @@ function Storage({ projectPath }: { projectPath: string }) {
       verifyOnly,
     );
 
-  const save = async (input: BucketInput, use: boolean) => {
+  const save = async (
+    input: BucketInput,
+    use: boolean,
+    switching: () => void,
+  ) => {
     try {
       await saveStorageBucket(input);
     } catch (error) {
@@ -118,6 +122,7 @@ function Storage({ projectPath }: { projectPath: string }) {
       });
     }
     if (use) {
+      switching();
       await act("mode", "where", async () => {
         await setProjectStorageMode(projectPath, "hybrid", input.name);
         return undefined;

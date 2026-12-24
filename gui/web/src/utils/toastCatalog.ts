@@ -438,6 +438,8 @@ export const TOAST_COPY = {
     `Checked ${stored} of ${total} ${plural(total, "original")}.`,
   "storage.checking": "Checking copies",
   "storage.checkStopped": "Stopped checking.",
+  "storage.checkStoppedForRecording":
+    "Stopped checking because the recording room is in use.",
   "storage.checkUnreachable": (bucket: string) =>
     `Couldn't reach ${bucket}. Nothing changed.`,
   "storage.copyUnreachable": (bucket: string) =>
