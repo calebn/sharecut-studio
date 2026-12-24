@@ -957,19 +957,21 @@ nothing is sent).** With an `uploader`, `useVideoKeeperCapture` adds each sealed
 segment to one send queue (`keeper/videoSendQueue.ts`, run by
 `useVideoSendQueue`). The queue runs each upload one step per paced task, with
 the pacer's abort signal; a step sends at most one 16 MiB part, and one video
-task runs at a time. Audio queued during a part goes before the next part. A
-retry asks the host which parts are stored and sends only the missing ones. A
-retryable error that names a wait (`Retry-After`, as on a rate limit) pauses all
-of this device's video uploads, and after a rate limit the upload keeps what it
-already knows instead of asking again. The queue sends a segment again if the
-host's status reports it `failed`. After a reload, it also picks up unsent
-segments from the records on device storage, once the `uploader` has a
-`wakeKey`.
+task runs at a time. No video step starts while the guest's audio upload is
+active. The camera panel turns on `preemptActiveVideo`, so an audio upload that
+starts during a video step aborts that step, and the video runs it again after
+the audio without spending a retry. A retry asks the host which parts are stored
+and sends only the missing ones. A retryable error that names a wait
+(`Retry-After`, as on a rate limit) pauses all of this device's video uploads,
+and after a rate limit the upload keeps what it already knows instead of asking
+again. Once the `uploader` has a `wakeKey`, the queue sends a segment again if
+the host's status reports it `failed`, and after a reload it also picks up unsent
+segments from the records on device storage.
 
 - **Takes.** Queued, running and failed uploads carry over into the next take,
-  and the old take's storage writer stays open until they finish. They end only
-  when the video keeper is disabled or unmounted, or the session or participant
-  changes.
+  and the old take's storage writer stays open until they finish. A new take
+  does not cancel them; disabling or unmounting the video keeper, or a change of
+  session or participant, does.
 - **Clock.** A sealed segment's start and end are on the take recording clock
   (`recording_ms`, pauses excluded), read when capture starts, so a camera turned
   on mid-take or resumed after a pause does not restart at zero. A segment never
