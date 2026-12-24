@@ -72,8 +72,6 @@ class FakeBroker:
         self.after: Fault | None = None
         self._lock = threading.RLock()
 
-    # Guest side
-
     def start(self, header: bytes) -> AttemptRef:
         parsed = parse_header(header)
         ref = AttemptRef(parsed.capability_id, parsed.envelope_id, header_hash(parsed))
@@ -113,8 +111,6 @@ class FakeBroker:
     def state(self, ref: AttemptRef) -> inbox.InboxState:
         self.apply(ref, inbox.Tick())
         return self.attempts[ref].state
-
-    # Host side
 
     def list_attempts(self, cursor: str | None = None) -> Page:
         self._hook(self.before, "list", None, cursor)
