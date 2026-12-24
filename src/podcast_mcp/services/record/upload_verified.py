@@ -29,6 +29,7 @@ from podcast_mcp.services.record.upload import (
 )
 from podcast_mcp.services.session_sync import store_access
 from podcast_mcp.util.atomic_file import publish_completed_file
+from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.sqlite_tx import immediate_transaction
 from podcast_mcp.util.workspace_admission import operation, project_ref
 
@@ -259,6 +260,8 @@ def store_verified_file(
             session_id, take_index, participant_id, segment_index, kind=spec.kind
         )
         have_file = held is not None and held.file_sha256 is not None
+        if not have_file and dest.is_file() and sha256_file(dest) != spec.file_sha256.hex():
+            return StoreConflict()
         if held is not None and have_file and (held.landed or dest.is_file()):
             outcome: StoreOutcome = AlreadyStored()
             uploader._store.claim_hold(spec.key, spec.file_sha256.hex(), spec.envelope)
