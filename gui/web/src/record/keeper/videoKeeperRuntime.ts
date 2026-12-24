@@ -93,6 +93,7 @@ export type VideoKeeperRuntimeDeps = {
   readonly requestWakeLock: () => Promise<WakeLockHandle>;
   readonly requestStoragePersist: () => Promise<boolean>;
   readonly pacer: VideoUploadPacer;
+  readonly rotateSec?: number;
   readonly peer?: PeerConnectionLike;
   readonly channel?: DataChannelLike;
   readonly onSegmentOpened?: (segment: OpenedSegment) => void;
@@ -404,7 +405,8 @@ class VideoKeeperRuntimeImpl {
   private async flushNow(): Promise<void> {
     await this.commitPending();
     const journal = this.journal;
-    if (journal && journal.durableDurationSec >= Journal.SEGMENT_ROTATE_SEC) {
+    const rotateSec = this.deps.rotateSec ?? Journal.SEGMENT_ROTATE_SEC;
+    if (journal && journal.durableDurationSec >= rotateSec) {
       await this.seal("duration_cap", journal.rung, true);
     }
   }

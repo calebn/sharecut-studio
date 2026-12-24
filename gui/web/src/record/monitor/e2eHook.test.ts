@@ -1,14 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { detachE2eRemote, e2eRoomTonePcm, recordE2eEnabled } from "./e2eHook";
+import {
+  detachE2eRemote,
+  e2eRoomTonePcm,
+  e2eVideoRotateSec,
+  recordE2eEnabled,
+} from "./e2eHook";
 
 const e2eWindow = window as Window & {
   __SHARECUT_E2E?: boolean;
   __SHARECUT_E2E_ROOM_TONE_PCM?: boolean;
+  __SHARECUT_E2E_VIDEO_ROTATE_SEC?: unknown;
 };
 
 afterEach(() => {
   e2eWindow.__SHARECUT_E2E = undefined;
   e2eWindow.__SHARECUT_E2E_ROOM_TONE_PCM = undefined;
+  e2eWindow.__SHARECUT_E2E_VIDEO_ROTATE_SEC = undefined;
 });
 
 it("disconnects real remote sources even without a test oscillator", () => {
@@ -44,4 +51,16 @@ describe("recordE2eEnabled", () => {
     expect(pcm).toHaveLength(144_000);
     expect(pcm?.[0]).toBeCloseTo(0.001);
   });
+});
+
+it("gives a video rotate length only to an E2E page that asks for a positive one", () => {
+  e2eWindow.__SHARECUT_E2E_VIDEO_ROTATE_SEC = 6;
+  expect(e2eVideoRotateSec("?e2e=1")).toBeUndefined();
+  e2eWindow.__SHARECUT_E2E = true;
+  expect(e2eVideoRotateSec("")).toBeUndefined();
+  expect(e2eVideoRotateSec("?e2e=1")).toBe(6);
+  for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, "6"]) {
+    e2eWindow.__SHARECUT_E2E_VIDEO_ROTATE_SEC = bad;
+    expect(e2eVideoRotateSec("?e2e=1")).toBeUndefined();
+  }
 });

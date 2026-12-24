@@ -44,6 +44,20 @@ export function e2eRoomTonePcm(
   ).fill(0.001);
 }
 
+export function e2eVideoRotateSec(
+  search: string = window.location.search,
+): number | undefined {
+  if (!RECORD_E2E_BUILD || !recordE2eEnabled(search)) {
+    return undefined;
+  }
+  const value = (
+    window as unknown as { __SHARECUT_E2E_VIDEO_ROTATE_SEC?: unknown }
+  ).__SHARECUT_E2E_VIDEO_ROTATE_SEC;
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : undefined;
+}
+
 export function injectE2eRemote(
   ctx: AudioContext,
   graph: {

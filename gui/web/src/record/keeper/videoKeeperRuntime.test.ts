@@ -572,6 +572,20 @@ describe("segment rotation and pressure ladder", () => {
     expect(spaced).toBe(true);
   });
 
+  it("rotates at a shorter length when one is given", async () => {
+    const h = createHarness({ overrides: { rotateSec: 6 } });
+    await h.runtime.start();
+    await pushMany(h, 2);
+    expect(h.sealed).toHaveLength(0);
+    await h.push();
+    expect(h.sealed).toEqual([
+      expect.objectContaining({
+        rotationReason: "duration_cap",
+        durationSec: 6,
+      }),
+    ]);
+  });
+
   it("steps down monotonically, flushing pending bytes into each sealed segment", async () => {
     const h = createHarness();
     await h.runtime.start();
