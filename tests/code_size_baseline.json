@@ -11,7 +11,7 @@
     "cli/edit.py": 1466,
     "edits/audition_context.py": 1783,
     "edits/breath_detect.py": 907,
-    "edits/cut_application.py": 2272,
+    "edits/cut_application.py": 2270,
     "edits/cut_safety.py": 1305,
     "edits/inaudible_cuts.py": 888,
     "edits/join_continuity.py": 1039,

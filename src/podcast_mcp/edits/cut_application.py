@@ -19,7 +19,7 @@ from podcast_mcp.edits import (
     verdict_cache,
 )
 from podcast_mcp.edits import pending_ops as _pending_ops
-from podcast_mcp.edits.approval_batch import LeftWaiting, apply_splits, report_waiting
+from podcast_mcp.edits.approval_batch import LeftWaiting, apply_splits, as_moved, report_waiting
 from podcast_mcp.edits.audio_cache import TrackAudioCache
 from podcast_mcp.edits.audio_check_override import is_human_intent
 from podcast_mcp.edits.chapter_rules import dropped_chapter_titles
@@ -55,7 +55,7 @@ from podcast_mcp.edits.edit_log import archive_decision
 from podcast_mcp.edits.filler_pacing import filler_pad_mode, pause_trim_is_imperceptible
 from podcast_mcp.edits.join_modes import automatic_fade_ms, cap_fade_ms
 from podcast_mcp.edits.padded_cut import settle_padded_cut
-from podcast_mcp.edits.project_copy import adopt_cut_copy, cut_copy
+from podcast_mcp.edits.project_copy import cut_copy
 from podcast_mcp.edits.range_punch import archive_range_edits, write_range_edits
 from podcast_mcp.edits.range_ripple import (
     plan_range_ripples,
@@ -78,6 +78,7 @@ from podcast_mcp.edits.tighten_reasons import (
     is_part_of_pause_reason,
     is_pause_reason,
 )
+from podcast_mcp.edits.timeline_follow import publish_cut
 from podcast_mcp.edits.timeline_ops import (
     LaneSample,
     RippledSpan,
@@ -283,7 +284,7 @@ def apply_trim(
     )
     if held:
         raise ScopeChangedAtApproval.for_project(project, held, removal=plan.removal)
-    adopt_cut_copy(project, candidate)
+    publish_cut(project, candidate)
     return report
 
 
@@ -348,7 +349,7 @@ def apply_timeline_cut(
     )
     if receipts:
         raise ScopeChangedAtApproval.for_project(project, receipts, removal=request.removal)
-    adopt_cut_copy(project, candidate)
+    publish_cut(project, candidate)
     return report
 
 
@@ -1337,6 +1338,7 @@ def _apply_batch_remove(
     rules: _ApprovalRules,
 ) -> bool:
     previous = run.project
+    edit = as_moved(previous, [edit])[edit.id]
     read = verdict_cache.batch_cuts_read(
         previous,
         edit,
@@ -1469,6 +1471,7 @@ def _publish_approval(
     published: EpisodeProject,
     project: EpisodeProject,
     applied_ids: set[str],
+    splits: Sequence[EditDecision],
     pending: Sequence[EditDecision],
     *,
     defaults: EffectiveConfig,
@@ -1477,10 +1480,10 @@ def _publish_approval(
 ) -> int:
     # Measure cut chapter drops before pending ops can add new chapters with the same title.
     dropped = dropped_chapter_titles(published.editorial.chapters, project.editorial.chapters)
-    # A cut moved a waiting volume change with the audio, into a new decision.
-    now = {e.id: e for e in project.edit_decisions}
-    moved = {e.id: now[e.id] for e in pending}
-    applied_ids |= _pending_ops.apply_pending_ops(project, [*moved.values()], defaults, held_out)
+    moved = as_moved(project, [*splits, *pending])
+    applied_ids |= apply_splits(project, [moved[e.id] for e in splits], defaults=defaults)
+    waiting = [moved[e.id] for e in pending]
+    applied_ids |= _pending_ops.apply_pending_ops(project, waiting, defaults, held_out)
     before = len(project.edit_decisions)
     project.edit_decisions = [e for e in project.edit_decisions if e.id not in applied_ids]
     applied = [moved.get(e.id, e) for e in published.edit_decisions if e.id in applied_ids]
@@ -1488,7 +1491,7 @@ def _publish_approval(
         raise ScopeChangedAtApproval.for_project(published, receipts, applied)
     if dropped_chapters_out is not None:
         dropped_chapters_out.extend(dropped)
-    adopt_cut_copy(published, project)
+    publish_cut(published, project)
     return before - len(project.edit_decisions)
 
 
@@ -1523,17 +1526,15 @@ def approve_edits(
     commit locks and no in-place word writer (ASR silence, word alignment, transcription,
     word spans, clipped onsets) runs in the approve path.
     """
-
-    published = project
-    project = _cut_copy(project)
+    published, project = project, _cut_copy(project)
     to_apply = _playable_selection(project, ids, held_out)
-    applied_ids: set[str] = set()
     exact = [e for e in to_apply if e.exact_range is not None]
+    applied_ids = {e.id for e in exact}
     if exact:
         project = _range_candidate(
             project, exact, application_intent=application_intent, defaults=defaults
         )
-        applied_ids.update(edit.id for edit in exact)
+        to_apply = [*as_moved(project, to_apply).values()]
     pending = [e for e in to_apply if _pending_ops.is_pending_op(e)]
     to_apply = [e for e in to_apply if e.exact_range is None and not _pending_ops.is_pending_op(e)]
     # Mutes first (timeline-stable). Later removes first so earlier positions
@@ -1571,11 +1572,11 @@ def approve_edits(
         held_out=held_out,
         asked_out=asked_out,
     )
-    applied_ids |= apply_splits(project, splits, defaults=defaults)
     return _publish_approval(
         published,
         project,
         applied_ids,
+        splits,
         pending,
         defaults=defaults,
         held_out=held_out,
@@ -1778,7 +1779,7 @@ def apply_prefix_edits(
         raise ScopeChangedAtApproval.for_project(
             published, receipts, [e for e in published.edit_decisions if e.id in id_set]
         )
-    adopt_cut_copy(published, project)
+    publish_cut(published, project)
     return before - len(project.edit_decisions)
 
 
@@ -1834,7 +1835,7 @@ def _ripple_ranges(
         defaults=defaults,
         spans_out=spans,
     )
-    record_range_ripples(published, candidate, edits, plan, spans)
+    record_range_ripples(candidate, plan, spans)
     held = _completed_holds(
         base,
         candidate,
@@ -1910,12 +1911,9 @@ def apply_ranges(
     defaults: EffectiveConfig,
 ) -> None:
     candidate = _range_candidate(
-        project,
-        edits,
-        application_intent=application_intent,
-        defaults=defaults,
+        project, edits, application_intent=application_intent, defaults=defaults
     )
-    adopt_cut_copy(project, candidate)
+    publish_cut(project, candidate)
 
 
 @batch_scope()
@@ -2122,7 +2120,7 @@ def apply_lower(
     receipts = cut_effects.complete_effect_receipts(published, project, [decision])
     if receipts:
         return False
-    adopt_cut_copy(published, project)
+    publish_cut(published, project)
     return True
 
 
@@ -2172,7 +2170,7 @@ def apply_suggested_to_project(
         result.applied["leave"] = len(leave_ids)
     project.edit_decisions = [e for e in project.edit_decisions if e.id not in done]
     if not cut_ids:
-        adopt_cut_copy(published, project)
+        publish_cut(published, project)
         return
     before = {e.id for e in project.edit_decisions}
     stale = unplayed_pending_ids(project, set(cut_ids))
@@ -2204,7 +2202,7 @@ def apply_suggested_to_project(
     result.held.extend(h.edit_id for h in held)
     result.held.extend(i for i in cut_ids if i not in gone and i not in result.held)
 
-    adopt_cut_copy(published, project)
+    publish_cut(published, project)
 
 
 def inspect_source_remove(

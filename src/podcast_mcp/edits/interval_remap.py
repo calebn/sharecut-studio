@@ -68,6 +68,14 @@ def end_after_insert(start: float, end: float, at_time: float, duration_sec: flo
     return end + duration_sec if moved else end
 
 
+def moved_by_segment(time: float, start: float, end: float, insert_at: float) -> float:
+    """Where ``time`` lands when ``[start, end)`` moves to ``insert_at`` on the timeline without it."""
+    if start - _EPS <= time < end - _EPS:
+        return max(0.0, time + insert_at - start)
+    left = time - (end - start) if time >= end - _EPS else time
+    return start_after_insert(left, insert_at, end - start)
+
+
 def remap_interval_for_replace(
     start: float,
     end: float | None,

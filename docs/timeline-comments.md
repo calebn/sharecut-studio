@@ -260,6 +260,14 @@ Direct applied ripple cuts by range, transcript query, shortened gaps or clip de
 
 Every edit that adds time (Insert gap, Duplicate, a ripple paste, a ripple trim that drags an edge out, an inserted segment) moves the anchors at or after that point by the added time, a chapter at 0:00 included when the time goes in before it. Only when you drag the start of the episode out does a chapter at 0:00 stay there. Move segment takes the chapters and comments inside the moved part along.
 
+What waits for approval and saved social clips move the same way (`edits/timeline_follow.py`), because each of them points at audio and not at a time: a suggested chapter, split or selected range, an assistant's cut of one take (its `source_timeline_span`), and a social clip's start and end. So one suggestion can be approved after another, or after any other edit. The rules differ in a few places:
+
+- A suggestion moves only when every track it names moved. A suggested chapter names none and moves with the speakers.
+- A suggested chapter or split inside a cut waits at the seam. A split there is approved without a change, because the seam already is one. When Restore puts the cut audio back, it waits at the end of that audio; History Undo puts it back exactly.
+- A suggested range or cut whose own audio an edit changed stays where it was and is refused at approval. Restore of that edit makes it good again.
+- A cut inside a social clip shortens it, and its earlier export then lists as out of date. A cut that takes all of it removes the clip. Restore opens a clip that the cut was inside of, but one whose start or end was cut stays short; History Undo brings everything back.
+- A held command (`COMMAND` proposal) runs with the times it was sent with. Its row counts the changes made since.
+
 Agents do not need a separate remap call after tighten/NL ripple cuts.
 
 ## Public review share

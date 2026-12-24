@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.cut_placement import CutScopeHold
@@ -15,7 +16,10 @@ from podcast_mcp.edits.decisions import AskedEdits, HeldEdit
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval, speakers_by_track
 from podcast_mcp.edits.split_restorer import archive_split_decision
 from podcast_mcp.edits.timeline_ops import split_clips_at
+from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.models import EditDecision, EpisodeProject, SplitClipPair
+
+_EDGE_SEC = 1e-6
 
 
 @dataclass
@@ -70,6 +74,12 @@ def report_waiting(
         )
 
 
+def as_moved(project: EpisodeProject, edits: Iterable[EditDecision]) -> dict[str, EditDecision]:
+    """``edits`` by id as they wait now: a cut moves them with the audio, into new decisions."""
+    now = {e.id: e for e in project.edit_decisions}
+    return {e.id: now[e.id] for e in edits}
+
+
 def apply_splits(
     project: EpisodeProject, splits: Sequence[EditDecision], *, defaults: EffectiveConfig
 ) -> set[str]:
@@ -77,14 +87,30 @@ def apply_splits(
     for edit in sorted(splits, key=lambda e: e.start, reverse=True):
         tids = [t for t in (edit.track_ids or ([edit.track_id] if edit.track_id else [])) if t]
         split_pairs: list[SplitClipPair] = []
-        split_report = split_clips_at(
-            project,
-            float(edit.start),
-            tids,
-            record_log=False,
-            defaults=defaults,
-            pairs_out=split_pairs,
+        at = float(edit.start)
+        lanes = {tid: clips_for_track(project, tid) for tid in tids}
+        open_tids = [
+            tid
+            for tid, clips in lanes.items()
+            if any(c.timeline_start + _EDGE_SEC < at < c.timeline_end - _EDGE_SEC for c in clips)
+        ]
+        on_an_edge = any(
+            abs(edge - at) <= _EDGE_SEC
+            for clips in lanes.values()
+            for c in clips
+            for edge in (c.timeline_start, c.timeline_end)
         )
+        # A cut took the split's own spot: the seam it left is the split that was asked for.
+        split_report: Mapping[str, Any] = {"affected_tracks": tids}
+        if open_tids or not on_an_edge:
+            split_report = split_clips_at(
+                project,
+                at,
+                open_tids or tids,
+                record_log=False,
+                defaults=defaults,
+                pairs_out=split_pairs,
+            )
         archive_split_decision(project, edit, split_report, split_pairs)
         applied_ids.add(edit.id)
     return applied_ids

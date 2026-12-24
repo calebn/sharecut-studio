@@ -1763,7 +1763,7 @@ def test_saved_auto_restarts_after_fresh_scope_hold_without_duplicate_survivor(
     adopted_clips = []
     adopted_pending = []
     adopted_archives = []
-    adopt = decisions.adopt_cut_copy
+    adopt = decisions.publish_cut
 
     def observe_adoption(destination, candidate):
         adopted_clips.append([c.model_dump(mode="json") for c in candidate.clips])
@@ -1771,7 +1771,7 @@ def test_saved_auto_restarts_after_fresh_scope_hold_without_duplicate_survivor(
         adopted_archives.append([r.model_dump(mode="json") for r in candidate.editorial.edit_log])
         adopt(destination, candidate)
 
-    monkeypatch.setattr(decisions, "adopt_cut_copy", observe_adoption)
+    monkeypatch.setattr(decisions, "publish_cut", observe_adoption)
     observed_durations: set[float] = set()
 
     def scope(project, _track_id, start, _end, **_kwargs):

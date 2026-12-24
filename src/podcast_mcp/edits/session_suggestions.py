@@ -9,11 +9,7 @@ from typing import Any
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.audio_check_override import active_override
 from podcast_mcp.edits.comment_anchors import reanchor_comments_for_replace
-from podcast_mcp.edits.comment_remap import (
-    pending_decisions_in_range,
-    remap_review_anchors_for_replace,
-    shift_pending_decisions_for_replace,
-)
+from podcast_mcp.edits.comment_remap import remap_review_anchors_for_replace
 from podcast_mcp.edits.comments import add_comment
 from podcast_mcp.edits.cut_speech import (
     UnconfirmedCutSpeech,
@@ -25,6 +21,7 @@ from podcast_mcp.edits.insert_anchor import resolve_insert_anchor, resolve_range
 from podcast_mcp.edits.record_placement import place_room_tone, place_take_clip
 from podcast_mcp.edits.ripple import RippleRemoval, ripple_insert_clips, ripple_track_ids
 from podcast_mcp.edits.session_gap import open_session_gap
+from podcast_mcp.edits.timeline_follow import follow_replace, pending_decisions_in_range
 from podcast_mcp.edits.timeline_ops import plan_ripple_delete, ripple_delete_range
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.track_media import refresh_timeline_duration
@@ -653,7 +650,6 @@ def _apply_replace(
         if not m.audio_removed and from_sec - SPAN_EPS_S <= m.timeline_sec <= to_sec + SPAN_EPS_S
     }
     clamped = remap_review_anchors_for_replace(project, from_sec, to_sec, length)
-    shift_pending_decisions_for_replace(project, to_sec, delta, set(ripple_ids))
     ripple_delete_range(
         project,
         removal,
@@ -672,6 +668,7 @@ def _apply_replace(
         defaults=defaults,
     )
     ripple_insert_clips(project, from_sec, length, ripple_ids, defaults=defaults)
+    follow_replace(project, from_sec, to_sec, length, ripple_ids)
     unmoved = (
         sorted(
             {

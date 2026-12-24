@@ -11,10 +11,6 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.comment_remap import (
-    shift_pending_decisions_for_insert,
-    shift_pending_decisions_for_replace,
-)
 from podcast_mcp.edits.cut_application import approve_edits, assess_source_offer
 from podcast_mcp.edits.decisions import (
     HeldEdit,
@@ -44,6 +40,7 @@ from podcast_mcp.edits.pending_preview import (
 )
 from podcast_mcp.edits.source_removals import cut_label
 from podcast_mcp.edits.tighten_hits import why_line
+from podcast_mcp.edits.timeline_follow import follow_opened_time
 from podcast_mcp.engines.envelope_fades import fade_point_id
 from podcast_mcp.gui.mapper import map_pending_edits_to_timeline
 from podcast_mcp.models import (
@@ -379,7 +376,8 @@ def test_mixed_batch_approval_applies_atomically_and_rolls_back_on_error(tmp_pat
     )
     assert applied == 3
     assert ws.project.edit_decisions == []
-    assert [(c.time, c.title) for c in ws.project.chapters] == [(15.0, "After Um")]
+    # The cut before it took 0.4 seconds, and the chapter moved with the audio.
+    assert [(c.time, c.title) for c in ws.project.chapters] == [(14.6, "After Um")]
     assert ws.project.volume_envelope_for("music") is not None
     assert len(ws.project.editorial.edit_log) >= 3
 
@@ -696,7 +694,7 @@ def test_update_pending_and_assess_source_offer_guard_pending_ops(tmp_path: Path
     assert saved_by_id[env_dec.id].end == 12.0
 
 
-def test_shift_pending_decisions_for_insert_and_replace_keep_proposals_in_lockstep(
+def test_opened_time_keeps_proposals_in_lockstep(
     tmp_path: Path,
 ) -> None:
     ws = _seed_workspace(tmp_path)
@@ -749,7 +747,7 @@ def test_shift_pending_decisions_for_insert_and_replace_keep_proposals_in_lockst
     project.timeline.duration_sec = 35.0
     project.timeline.clips[1] = project.timeline.clips[1].model_copy(update={"timeline_start": 5.0})
     open_levels(project, 10.0, 5.0, {"music"})
-    shift_pending_decisions_for_insert(project, 10.0, 5.0, {"music"})
+    follow_opened_time(project, 10.0, 5.0, {"music"})
 
     by_id = {d.id: d for d in project.edit_decisions}
     ch_after_single = by_id[ch_dec.id]
@@ -793,7 +791,7 @@ def test_shift_pending_decisions_for_insert_and_replace_keep_proposals_in_lockst
     # All-track insert at 10.0 (+10.0s) shifts ADD_CHAPTER AND chapter_proposal in lockstep
     project.timeline.duration_sec = 45.0
     open_levels(project, 10.0, 10.0, {"host", "music"})
-    shift_pending_decisions_for_insert(project, 10.0, 10.0, {"host", "music"})
+    follow_opened_time(project, 10.0, 10.0, {"host", "music"})
 
     by_id = {d.id: d for d in project.edit_decisions}
     ch_after_all = by_id[ch_dec.id]
@@ -803,24 +801,22 @@ def test_shift_pending_decisions_for_insert_and_replace_keep_proposals_in_lockst
     assert ch_after_all.chapter_proposal.time == 30.0
     assert ch_after_all.chapter_proposal.end == 35.0
 
-    # Replace shift: single-track replace does not move ADD_CHAPTER; all-track replace does
-    shift_pending_decisions_for_replace(project, to_sec=15.0, delta=4.0, track_ids={"host"})
+    # A replace on the speakers moves ADD_CHAPTER, as it moves a saved chapter
+    follow_opened_time(project, 15.0, 4.0, {"host"})
     by_id = {d.id: d for d in project.edit_decisions}
-    assert by_id[ch_dec.id].start == 30.0
+    assert by_id[ch_dec.id].start == 34.0
     assert by_id[ch_dec.id].chapter_proposal is not None
-    assert by_id[ch_dec.id].chapter_proposal.time == 30.0
+    assert by_id[ch_dec.id].chapter_proposal.time == 34.0
     assert by_id[env_dec.id].end == 33.0  # untouched by host-only replace
 
     open_levels(project, 15.0, 4.0, {"host", "music"})
-    shift_pending_decisions_for_replace(
-        project, to_sec=15.0, delta=4.0, track_ids={"host", "music"}
-    )
+    follow_opened_time(project, 15.0, 4.0, {"host", "music"})
     by_id = {d.id: d for d in project.edit_decisions}
-    assert by_id[ch_dec.id].start == 34.0
-    assert by_id[ch_dec.id].end == 39.0
+    assert by_id[ch_dec.id].start == 38.0
+    assert by_id[ch_dec.id].end == 43.0
     assert by_id[ch_dec.id].chapter_proposal is not None
-    assert by_id[ch_dec.id].chapter_proposal.time == 34.0
-    assert by_id[ch_dec.id].chapter_proposal.end == 39.0
+    assert by_id[ch_dec.id].chapter_proposal.time == 38.0
+    assert by_id[ch_dec.id].chapter_proposal.end == 43.0
     assert by_id[env_dec.id].envelope_proposal is not None
     assert [p.time for p in by_id[env_dec.id].envelope_proposal.points if p.id.startswith("u")] == [
         2.0,
@@ -833,10 +829,10 @@ def test_shift_pending_decisions_for_insert_and_replace_keep_proposals_in_lockst
         update={"timeline_start": 19.0}
     )
     assert approve_edits(project, [ch_dec.id, env_dec.id], defaults=defaults) == 2
-    assert [(c.time, c.title) for c in project.chapters] == [(34.0, "Segment Two")]
+    assert [(c.time, c.title) for c in project.chapters] == [(38.0, "Segment Two")]
     ch_log = next(r for r in project.editorial.edit_log if r.operation == "add_chapter")
-    assert ch_log.timeline_start == 34.0
-    assert ch_log.timeline_end == 39.0
+    assert ch_log.timeline_start == 38.0
+    assert ch_log.timeline_end == 43.0
     assert [point for point in live() if point[0].startswith("u")] == [
         ("u0", 2.0, 0.9),
         ("u1", 37.0, 0.3),

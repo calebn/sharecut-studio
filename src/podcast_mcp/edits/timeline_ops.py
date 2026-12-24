@@ -258,7 +258,7 @@ def _write_ripple_delete(
         )
         collapse = not pad_follows or start != removal.spans[0][0]
         if remap_anchors:
-            remap_review_anchors_for_cuts(project, bounds, collapse=collapse)
+            remap_review_anchors_for_cuts(project, bounds, collapse=collapse, track_ids=tracks)
         per_track_source = seam_source_by_track(clips_before, start, end)
         inverse = None
         if restorable and remap_anchors:
@@ -1003,7 +1003,7 @@ def paste_segment(
     if mode is EditMode.RIPPLE:
         affected = ripple_track_ids(project, by_track)
         ripple_insert_clips(project, insert_at, duration, affected, defaults=defaults)
-        shift_review_anchors_for_insert(project, insert_at, duration)
+        shift_review_anchors_for_insert(project, insert_at, duration, track_ids=affected)
     else:
         affected = sorted(by_track)
         overwritten = {tid: clips_for_track(project, tid) for tid in affected}

@@ -21,6 +21,9 @@ bound and lifting the finger does not commit that drag.
 Keyboard focus on either waveform trim slider outlines its visible grip. The full
 slider remains available for mouse and touch input.
 
+A clip follows its audio through cuts, opened time and moves (see
+[Remap after ripple deletes](timeline-comments.md#remap-after-ripple-deletes)).
+
 The exported-files listing marks saved clip audio current when a candidate's
 `exported_path` names that file using the workspace-relative path recorded by the
 export writer. Changing a clip's start, end or title clears that reference, so an
