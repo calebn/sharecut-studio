@@ -398,8 +398,9 @@ evidence:
 - #4947 F1, owner approval cmsg_01JPrLKppEDPeYGwF77MLf6JLF25SYVP4zxPZmoM7TG2Pj: hold-to-choose tip on the first ambiguous tap
 - #4947 F8 follow-up to #5176: tablet action-bar overlap and large-text narrow-clip end-handle occlusion reproduced in real Chromium
 - #6509 EDIT-01: touch and hold selects a phone Script word in one step, so the phone Script names it once, and only where a word can be selected
+- #6035: a first-run coach mark for the camera shots, on the first press of one, because nothing on screen says that 1 to 9 change it. With a mouse it names the keys, the only tip that is not for a finger
 enforced-by:
-- gui/web/src/utils/coachTip.test.ts::holds the six lines the spec and the phone Script name
+- gui/web/src/utils/coachTip.test.ts::holds the lines the spec, the phone Script and the camera shots name
 - gui/web/src/timeline/hitRouting.test.ts::taps the winner on a release within the slop, while the pointer is live
 - gui/web/e2e/touch-chooser.spec.ts::the first ambiguous touch teaches the hold once without changing the tap
 - gui/web/src/system/useCoachTip.test.tsx::goes on the next press elsewhere and is remembered
@@ -413,9 +414,10 @@ enforced-by:
 - gui/web/src/timeline/ClipBlock.test.tsx::does not raise, and is not spent, where no spot shows all of it
 - gui/web/src/timeline/ClipBlock.test.tsx::lets go, unseen, when the clip starts to move, and stays gone after the drop
 - gui/web/src/timeline/trimHintPlace.test.ts::returns null when no spot shows the whole tip
+- gui/web/src/timeline/ShotLane.test.tsx::says once what a pressed shot is for, by the pointer in use (%s)
 - gui/web/src/timeline/trimHintPlace.test.ts::fits exactly against each edge of the view
 - gui/web/src/timeline/TrimHint.test.tsx::is placed again when the lanes scroll or the window resizes
-- gui/web/src/timeline/TrimHint.test.tsx::places a marker-lane chooser hint below the lane rather than hiding it
+- gui/web/src/timeline/TrimHint.test.tsx::places a hint for the %s below the marker lane rather than hiding it
 - gui/web/src/timeline/TrimHint.test.tsx::releases unseen rather than covering the entire end trim handle
 - gui/web/e2e/coach-tips-real-app.spec.ts::a tablet's floating Selection actions remain reachable at 200% text
 - gui/web/e2e/coach-tips-real-app.spec.ts::trim tip clears the moved floating controls on a tablet height change
@@ -435,10 +437,12 @@ region's transient UI without adding a gesture listener.
 | Drag the handles to adjust | the first touch selection in the Script | beside the end grip, in the pane's text |
 | Touch and hold a word to select it | the first time a phone Script has words and allows selection (never a view-only or comment-only link or a frozen review) | hung above the foot of the Script, clear of the dock; goes on the next press |
 | Two-finger tap to undo | the first toast that offers history Undo, on the phone shell only | at the header's inline end, below the stage's control bar, so no header control or the surface switch is covered |
+| Press 1 to 9 to change this shot's camera, or on touch Double-tap a shot to change its camera | the first press of a shot in the row of camera shots, outside a review | under the press, below the marker lane |
 | Drag across a lane to select | the first press that arms the Select range toggle, on the tablet and desktop shells | over the toggle |
 
-1. **Touch only.** `show()` does nothing unless the store's `pointerKind` is
-   `coarse`. A mouse or pen never sees a tip.
+1. **Touch only, but for one.** `show()` does nothing unless the store's
+   `pointerKind` is `coarse`. A mouse or pen sees only `KEY_TIP`, which teaches
+   the keys of a camera shot and never shows on touch.
 2. **One at a time.** The slot holds one tip and the instance that raised it. A
    raise while the slot is taken is dropped. The hold-to-choose, range and handles tips come
    again at the next qualifying event; the Undo tip is raised once per toast, so
@@ -463,7 +467,7 @@ region's transient UI without adding a gesture listener.
    docked Range sheet over the corner, so the range tip is not raised there and
    is not spent. The Undo tip covers no control (`e2e-storybook/coach-tip.spec.ts`).
    The trim tip is drawn on the screen, outside the clip, so no lane or the
-   ruler hides it. Both timeline tips avoid the actual selected trim strips,
+   ruler hides it. The timeline tips avoid the actual selected trim strips,
    reachable fade corners (including nonzero fades on unselected clips), the
    floating Edit corner and the Selection actions bar, not just the clip's
    nominal start edge. They are re-placed on lane or obstacle resize, scrolling,
@@ -477,7 +481,7 @@ region's transient UI without adding a gesture listener.
    its cue. The window still does not account for
    unrelated bottom sheets. Its close button hands
    focus back to the clip. The hold-to-choose tip shares the fixed timeline bubble
-   and hands focus back to the tapped control on close. A press on the bubble
+   and hands focus back to the tapped control on close, and so does a camera shot's. A press on the bubble
    stops there and never reaches the timeline.
 
 The owner can still narrow the Undo tip to the first Cut by changing

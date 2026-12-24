@@ -35,6 +35,7 @@ import {
   videoManifest,
   videoPrepareRow,
 } from "../test/videoMonitorFixtures";
+import { _resetCoachTipsForTests } from "../utils/coachTip";
 import { ShotLane } from "./ShotLane";
 import { TimelineView } from "./TimelineView";
 
@@ -116,10 +117,14 @@ describe("ShotLane", () => {
       timelineViewportWidth: 800,
       programSession: null,
       stage: "edit",
+      shellBreakpoint: "desktop",
+      pointerKind: "fine",
     });
   });
   afterEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+    _resetCoachTipsForTests();
     act(() =>
       useDawStore.setState({
         project: null,
@@ -236,6 +241,7 @@ describe("ShotLane", () => {
     fireEvent.click(shot(/^Guest/), { detail: 1 });
     expect(useDawStore.getState().programSession?.reviewShotId).toBe("s2");
     expect(selected()).toEqual({ kind: "shot", id: "s2" });
+    expect(screen.queryByRole("note")).toBeNull();
     // The Inspector goes with the review, and Enter is free to mark it reviewed.
     expect(useDawStore.getState().inspectorKey).toBe("shot:s2");
     expect(document.activeElement).toBe(document.body);
@@ -246,11 +252,43 @@ describe("ShotLane", () => {
 
   it("inspects the shot of the first press when the show moved under a double-tap", () => {
     registerDawCommands();
-    show();
+    const { container } = show();
     fireEvent.click(shot(/^Guest/), { detail: 1 });
     fireEvent.click(shot(/^Host and/), { detail: 2 });
     expect(selected()).toEqual({ kind: "shot", id: "s2" });
     expect(useDawStore.getState().inspectorKey).toBe("shot:s2");
+
+    act(() => useDawStore.getState().setInspectorOpen(false));
+    fireEvent.click(shot(/^Guest/), { detail: 1 });
+    const seek = container.querySelector(".shot-lane-seek");
+    if (!seek) throw new Error("no seek layer");
+    fireEvent.click(seek, { detail: 2 });
+    expect(selected()).toEqual({ kind: "shot", id: "s2" });
+    expect(useDawStore.getState().inspectorKey).toBe("shot:s2");
+  });
+
+  it.each([
+    ["fine", "Press 1 to 9 to change this shot's camera"],
+    ["coarse", "Double-tap a shot to change its camera"],
+  ] as const)(
+    "says once what a pressed shot is for, by the pointer in use (%s)",
+    (pointerKind, text) => {
+      useDawStore.setState({ pointerKind });
+      show();
+      fireEvent.click(shot(/^Guest/), { detail: 1 });
+      expect(screen.getByText(text)).toBeTruthy();
+      fireEvent.pointerDown(document.body);
+      expect(screen.queryByText(text)).toBeNull();
+      fireEvent.click(shot(/^Host, 0:00/), { detail: 1 });
+      expect(screen.queryByText(text)).toBeNull();
+    },
+  );
+
+  it("names no keys on a narrow window, where they do nothing", () => {
+    useDawStore.setState({ pointerKind: "fine", shellBreakpoint: "phone" });
+    show();
+    fireEvent.click(shot(/^Guest/), { detail: 1 });
+    expect(screen.queryByRole("note")).toBeNull();
   });
 
   it("is one Tab stop, on the shot at the playhead", () => {

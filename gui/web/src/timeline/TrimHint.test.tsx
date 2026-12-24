@@ -37,7 +37,7 @@ function Harness({
   withTrimHandles,
   withFadeCorners,
   point,
-  marker = false,
+  row,
 }: {
   onRelease?: () => void;
   withCorner?: boolean;
@@ -45,7 +45,7 @@ function Harness({
   withTrimHandles?: boolean;
   withFadeCorners?: boolean;
   point?: { x: number; y: number };
-  marker?: boolean;
+  row?: "marker-lane" | "shot-lane";
 }) {
   const clip = useRef<HTMLDivElement>(null);
   const hint = {
@@ -60,8 +60,9 @@ function Harness({
         {withCorner ? <div className="edit-corner" /> : null}
         {withBar ? <div className="sys-actions--floating" /> : null}
         <div className="timeline-scroll">
-          {marker ? (
-            <div className="marker-lane">
+          {row ? (
+            <div className={row}>
+              <div className="marker-lane" />
               <div ref={clip} className="clip-block" />
             </div>
           ) : (
@@ -170,13 +171,18 @@ describe("TrimHint", () => {
     expect(note().style.top).toBe("264px");
   });
 
-  it("places a marker-lane chooser hint below the lane rather than hiding it", () => {
-    boxes.clip = rect(100, 0, 120, 42);
-    const onRelease = vi.fn();
-    render(<Harness point={{ x: 10, y: 10 }} marker onRelease={onRelease} />);
-    expect(note().style.top).toBe("54px");
-    expect(onRelease).not.toHaveBeenCalled();
-  });
+  it.each(["marker-lane", "shot-lane"] as const)(
+    "places a hint for the %s below the marker lane rather than hiding it",
+    (row) => {
+      boxes.clip = rect(100, 0, 120, 42);
+      const onRelease = vi.fn();
+      render(
+        <Harness point={{ x: 10, y: 10 }} row={row} onRelease={onRelease} />,
+      );
+      expect(note().style.top).toBe("54px");
+      expect(onRelease).not.toHaveBeenCalled();
+    },
+  );
 
   it("is as wide as 15 rem, or as the window when that is narrower", () => {
     render(<Harness />);

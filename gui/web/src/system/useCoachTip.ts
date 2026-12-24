@@ -12,6 +12,7 @@ import {
   type CoachTipId,
   coachTipOwner,
   dismissCoachTip,
+  KEY_TIP,
   releaseCoachTip,
   showCoachTip,
   subscribeCoachTip,
@@ -49,7 +50,7 @@ export function useActingKeyDown(
 export type CoachTipControl = {
   text: string;
   shown: boolean;
-  /** Raise the tip. Ignored off touch, once seen, or while another is up. */
+  /** Raise the tip. Ignored with the other kind of pointer, once seen, or while another is up. */
   show: () => void;
   dismiss: () => void;
   /** Free the slot without marking the tip seen, for a tip whose target went away. */
@@ -70,7 +71,8 @@ export function useCoachTip(id: CoachTipId): CoachTipControl {
   const mounted = useRef(true);
   const show = useCallback(() => {
     if (!mounted.current) return;
-    if (useDawStore.getState().pointerKind !== "coarse") return;
+    const touch = useDawStore.getState().pointerKind === "coarse";
+    if (touch === (id === KEY_TIP)) return;
     showCoachTip(id, owner);
   }, [id, owner]);
   const dismiss = useCallback(() => dismissCoachTip(id), [id]);
