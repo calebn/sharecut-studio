@@ -466,10 +466,14 @@ with axe before the collected results are asserted.
 | hover at 500 ms draws the bubble keyboard focus draws, in light | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
 | hover at 500 ms draws the bubble keyboard focus draws, in dark | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
 | a neighbour opens at once, the bubble can be reached and takes no click | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
+| a focus bubble holds only for a pointer that came from its control | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
+| a marker the arrows leave and come back to shows its tip | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
 | content moving under a still pointer opens nothing and takes an open tip with it | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
 | a drag across a marker opens nothing | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
 | one Escape closes the focus tip and still reaches the dialog | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
+| the tip of a 450-word cut stays inside the window | `gui/web/e2e-compat/tooltip.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | a tap and a 600 ms hold open nothing | `gui/web/e2e-compat/tooltip.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| holding and dragging a seam edge, with nothing focused, opens nothing | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
 | 932x430: the edited lane stays beside the card and Time and Remove are in reach | `gui/web/e2e-compat/landscape-envelope-sheet.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | 932x430: Time, Level and Remove are visible with the lane, and with the keyboard up | `gui/web/e2e-compat/landscape-envelope-sheet.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | 932x430: Level and Remove run from inside the sheet | `gui/web/e2e-compat/landscape-envelope-sheet.spec.ts` | CSS / layout | Pass | Pass | Not run |
