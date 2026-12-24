@@ -700,15 +700,16 @@ def test_a_project_file_being_replaced_on_windows_is_read_a_moment_later(
         "snapshot": lambda: read_snapshot_file(held, minimal_project.parent, held.name),
         "scratch": lambda: rewrite_workspace_dir(held),
     }[reader]
-    real_read = Path.read_text
+    method = "read_bytes" if reader == "snapshot" else "read_text"
+    real_read = getattr(Path, method)
     refusals = [PermissionError(13, "Permission denied", str(held))] * 3
 
-    def read_text(self: Path, *args: Any, **kwargs: Any) -> str:
+    def held_read(self: Path, *args: Any, **kwargs: Any) -> Any:
         if self == held and refusals:
             raise refusals.pop()
         return real_read(self, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "read_text", read_text)
+    monkeypatch.setattr(Path, method, held_read)
     monkeypatch.setattr("podcast_mcp.util.atomic_file.time.sleep", lambda _s: None)
     with using(WINDOWS, real_syscalls=False):
         read()

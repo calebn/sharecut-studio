@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import zlib
 from pathlib import Path
 from unittest.mock import patch
 
@@ -28,7 +29,7 @@ def test_write_snapshot_bytes_and_mode_match_plain_write(minimal_project) -> Non
     rel = write_snapshot(project, snapshot, "entry-a")
     path = project.workspace_path() / rel
     expected = b"".join(snapshot_json_chunks(snapshot))
-    assert path.read_bytes() == expected
+    assert zlib.decompress(path.read_bytes()) == expected
     assert expected.startswith(b'{"version":"') and b"\n" not in expected
     plain = path.with_name("plain.json")
     plain.write_bytes(expected)

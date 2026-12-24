@@ -488,7 +488,7 @@ def test_info_command_json_flag_dumps_full_project(tmp_path):
     )
     assert result.exit_code == 0
     payload = json.loads(result.stdout)
-    assert payload["version"] == "2.30"
+    assert payload["version"] == "2.31"
     assert "timeline" in payload
     assert "document_sync" not in payload
 

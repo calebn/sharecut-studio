@@ -289,7 +289,7 @@ def test_a_compressed_snapshot_keeps_the_words_only_it_names(tmp_path: Path, fol
         zlib.compress(b'{"version":"2.31"}') + b"x",
         b"not a snapshot",
         b"",
-        zlib.compress(b"\0" * 4096),
+        zlib.compress(b"\0" * (128 * 1024)),
     ],
     ids=["cut", "trailing", "junk", "empty", "over-cap"],
 )
@@ -304,7 +304,7 @@ def test_an_unreadable_snapshot_aborts_the_sweep_and_the_commit_still_lands(
     bad = workspace / "history" / folder / "kept.json"
     bad.parent.mkdir(parents=True, exist_ok=True)
     bad.write_bytes(damaged)
-    monkeypatch.setattr(snapshot_objects, "MAX_OBJECT_BYTES", 2048)
+    monkeypatch.setattr(snapshot_objects, "MAX_OBJECT_BYTES", 64 * 1024)
     _age(workspace)
     before = _blobs(workspace)
     with pytest.raises(ObjectUnavailableError, match=r"kept\.json"):
