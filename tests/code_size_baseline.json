@@ -121,7 +121,6 @@
     "engines/timeline_render.py::placed_track_audio": 136,
     "export/episode.py::export_episode_deliverables": 134,
     "feed/fields.py::_optional_rows": 213,
-    "gui/routes/host.py::host_ws": 263,
     "gui/routes/record_share.py::record_ws": 312,
     "gui/routes/review_share.py::daw_ws": 266,
     "pipeline/steps.py::transcribe_tracks": 193,
