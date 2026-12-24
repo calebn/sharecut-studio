@@ -142,6 +142,50 @@ def test_a_copy_runs_beside_a_render_and_cancelling_one_leaves_the_other(
     assert again.status == "ok"
 
 
+@pytest.mark.parametrize(
+    "start",
+    [
+        lambda jobs, path: jobs.start_video_collect(path),
+        lambda jobs, path: jobs.start_video_sync(path, {}),
+        lambda jobs, path: jobs.start_video_import(path, {}),
+    ],
+    ids=["collect", "sync", "import"],
+)
+def test_a_copy_runs_beside_every_video_job_and_the_status_names_the_video_job(
+    project: Path,
+    slow: SlowStore,
+    monkeypatch: pytest.MonkeyPatch,
+    start: Callable[[JobManager, Path], Any],
+) -> None:
+    jobs = JobManager()
+    video_done = threading.Event()
+    execute = jobs._execute_job
+
+    def fake_execute(job: Any, reporter: Any) -> Any:
+        if job.kind == "storage_sync":
+            return execute(job, reporter)
+        assert video_done.wait(10)
+        return "Done", None
+
+    monkeypatch.setattr(jobs, "_execute_job", fake_execute)
+    slow.hold.set()
+    video = start(jobs, project)
+    copy = jobs.start_copy(project)
+    assert slow.started.wait(10)
+
+    status = jobs.status(str(project))
+    assert status["running_count"] == 2
+    assert status["job"] is not None and status["job"]["id"] == video.id
+    with pytest.raises(JobSlotBusyError, match="camera sync"):
+        jobs.start_video_sync(project, {})
+
+    jobs.cancel(copy.id)
+    jobs.wait(copy, timeout=10)
+    assert (copy.status, video.status) == ("cancelled", "running")
+    video_done.set()
+    jobs.wait(video, timeout=10)
+
+
 def test_a_finished_copy_says_how_it_ended_with_counts_only(project: Path, slow: SlowStore) -> None:
     jobs = JobManager()
 
