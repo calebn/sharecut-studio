@@ -53,7 +53,14 @@ export type CopiesView = {
 export function copiesView(files: Files): CopiesView {
   const { total, done, waitingBytes } = copyCounts(files);
   const originals = plural(total, "original");
-  if (total === 0) return { line: "No recordings yet.", action: null };
+  if (total === 0) {
+    const audio = [files.imported, files.missing, files.outside, files.video];
+    const none = audio.every((t) => t.count === 0);
+    return {
+      line: none ? "No recordings yet." : "Nothing to copy yet.",
+      action: null,
+    };
+  }
   if (files.failed.count > 0) {
     return {
       line: `${files.failed.count} ${plural(files.failed.count, "original")} couldn't be copied.`,
@@ -74,18 +81,29 @@ export function copiesView(files: Files): CopiesView {
     };
   }
   const when = checkedAt(files.last_checked_at);
-  const all =
+  const only =
     total === 1 ? "The original is copied" : `All ${total} originals copied`;
+  // Imported audio is not copied, so "all" would not be true beside it.
+  const all = files.imported.count > 0 ? `${total} ${originals} copied` : only;
   return {
     line: when ? `${all} · last checked ${when}` : all,
     action: { label: "Check copies", verifyOnly: true },
   };
 }
 
+/** Audio a track uses that no copy covers, or null when there is none. */
+export function importedNote(files: Files): string | null {
+  const { count } = files.imported;
+  if (count === 0) return null;
+  return `Imported audio isn't copied to the bucket yet. ${count} ${plural(count, "file")} ${count === 1 ? "stays" : "stay"} only on this computer.`;
+}
+
 /** The help lines under Copies, only the true ones. */
 export function copyNotes(files: Files, bucket: string): string[] {
   const notes: string[] = [];
   const { video, outside, missing } = files;
+  const imported = importedNote(files);
+  if (imported) notes.push(imported);
   if (video.count > 0) {
     notes.push(
       `Video isn't copied yet. ${video.count} video ${plural(video.count, "file")} ${video.count === 1 ? "stays" : "stay"} on this computer.`,

@@ -214,7 +214,20 @@ export const NoRecordings: Story = {
       },
     }),
   },
-  play: says("No recordings yet."),
+  play: says("Nothing to copy yet."),
+};
+
+export const ImportedAudio: Story = {
+  args: {
+    panel: storagePanel({
+      files: {
+        here: { count: 0, bytes: 0 },
+        copied: { count: 0, bytes: 0 },
+        imported: { count: 2, bytes: GB },
+      },
+    }),
+  },
+  play: says(/2 files stay only on this computer/),
 };
 
 export const OnlyInTheBucket: Story = {

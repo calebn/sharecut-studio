@@ -43,6 +43,7 @@ class FileState(StrEnum):
     CLOUD_ONLY = "cloud_only"
     MISSING = "missing"
     OUTSIDE = "outside"
+    IMPORTED = "imported"
 
 
 class FileTally(TypedDict):
@@ -58,6 +59,7 @@ class StorageFiles(TypedDict):
     cloud_only: FileTally
     missing: FileTally
     outside: FileTally
+    imported: FileTally
     video: FileTally
     freeable_bytes: int
     last_checked_at: str | None
@@ -192,10 +194,34 @@ def _original(
     return _present(size, entry, bucket, deletable=deletable)
 
 
+def _uncovered(project: EpisodeProject) -> dict[str, _Original]:
+    """Track audio no source covers, such as an imported file. Sync does not copy it yet."""
+    root = project.workspace_path()
+    covered = {(root / source.path).resolve() for source in project.sources}
+    found: dict[str, _Original] = {}
+    for track in project.tracks:
+        if track.media is None or (root / track.media.path).resolve() in covered:
+            continue
+        clips = [clip for clip in project.clips if clip.track_id == track.id]
+        if clips and all(clip.source_id for clip in clips):
+            continue
+        path = track.media.path
+        try:
+            local = resolve_under_workspace(project, path)
+        except ValueError:
+            found[path] = _Original(FileState.OUTSIDE, _size_of(root / path) or 0)
+            continue
+        size = _size_of(local)
+        found[path] = (
+            _Original(FileState.MISSING, 0) if size is None else _Original(FileState.IMPORTED, size)
+        )
+    return found
+
+
 def _originals(
     project: EpisodeProject, profiles: ByoProfileStore
 ) -> tuple[dict[str, _Original], list[int], list[str]]:
-    """Each audio original by path, the video sizes, and the ledger's warnings."""
+    """Each audio file by path, the video sizes, and the ledger's warnings."""
     entries, warnings = read_ledger(ledger_path(project))
     bucket = _bucket_of(project.storage, profiles)
     freed = released_paths(project)
@@ -211,6 +237,7 @@ def _originals(
         originals[path] = _original(
             project, path, sources, entries.get(path), path in freed, bucket
         )
+    originals.update(_uncovered(project))
     return originals, video, warnings
 
 
@@ -249,6 +276,7 @@ def summarize_files(
         "cloud_only": tally(FileState.CLOUD_ONLY),
         "missing": tally(FileState.MISSING),
         "outside": tally(FileState.OUTSIDE),
+        "imported": tally(FileState.IMPORTED),
         "video": {"count": len(video), "bytes": sum(video)},
         "freeable_bytes": sum(o.size for o in originals if o.freeable) if can_free else 0,
         "last_checked_at": max((o.checked_at for o in originals if o.checked_at), default=None),

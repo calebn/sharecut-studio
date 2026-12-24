@@ -39,7 +39,9 @@ def storage_status_tool(project_path: str) -> str:
     ``storage_secrets_not_private``, ``storage_profile_missing`` or ``storage_hosted_unavailable``.
     ``files`` puts each audio original in exactly one of ``here``, ``copied``, ``changed``,
     ``failed``, ``cloud_only``, ``missing`` and ``outside``, counts ``video`` apart (each
-    ``{count, bytes}``), and gives ``freeable_bytes`` and ``last_checked_at``. It hashes no file
+    ``{count, bytes}``), and gives ``freeable_bytes`` and ``last_checked_at``. ``imported`` is
+    track audio no source recording covers (Import audio, ``episode add-track``): sync does not
+    copy it yet, so it stays only on this computer. It hashes no file
     and calls no bucket, so a same-size edit of a copied file is not seen.
     ``stored_mode`` is what the project asks for (``local``, ``hybrid`` or ``vault``);
     ``effective_mode`` is the lesser of that and what this computer allows, computed and never
