@@ -7,6 +7,7 @@ import threading
 import time
 
 from podcast_mcp.services.session_sync import store_access
+from podcast_mcp.util.sqlite_tx import immediate_transaction
 from podcast_mcp.util.workspace_admission import WorkspaceRef
 
 ROOM_TONE_TAKE_INDEX = 2_147_483_647
@@ -232,7 +233,7 @@ class LandMarks:
 
     def delete_held(self, key: tuple[str, int, str, int], part_seqs: list[int]) -> None:
         """Delete the named part rows of a held segment, then its file row."""
-        with store_access(self._workspace_ref, self._lock):
+        with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
             for seq in part_seqs:
                 self._conn.execute(
                     """

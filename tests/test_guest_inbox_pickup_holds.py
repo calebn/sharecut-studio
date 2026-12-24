@@ -1,0 +1,81 @@
+"""A held file never blocks the host, outlives its envelope or survives a withdrawal (#5268)."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+from tests.guest_inbox_rig import PCM, Rig, make_rig
+
+from podcast_mcp.engines.guest_inbox_host_port import AttemptRef
+from podcast_mcp.services.record.inbox import pickup as pickup_module
+from podcast_mcp.services.record.landing import RecordLandingService
+
+DAY_NS = 86_400 * 10**9
+
+BIG = bytes(2_880_000) + PCM
+
+
+class Died(BaseException):
+    """The process dies: nothing catches it."""
+
+
+@pytest.fixture
+def rig(minimal_project: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
+    return make_rig(minimal_project, sample_wav, monkeypatch)
+
+
+def die(*_args: object, **_kwargs: object) -> None:
+    raise Died
+
+
+def hold(rig: Rig, monkeypatch: pytest.MonkeyPatch, pcm: bytes = PCM) -> AttemptRef:
+    """Pickup stores the file and the process dies before landing it."""
+    ref = rig.stage(pcm)
+    with monkeypatch.context() as patch:
+        patch.setattr(pickup_module.InboxPickup, "_land", die)
+        with pytest.raises(Died):
+            rig.pickup()
+    return ref
+
+
+def wav_path(rig: Rig) -> Path:
+    return rig.uploader().acked_wav(rig.session_id, 0, rig.guest, 0)
+
+
+def nothing_stored(rig: Rig) -> bool:
+    store = rig.uploader()._store
+    return (
+        not wav_path(rig).exists()
+        and store.parts(
+            session_id=rig.session_id, take_index=0, participant_id=rig.guest, segment_index=0
+        )
+        == []
+        and store.held_envelopes() == set()
+    )
+
+
+def discard_take(rig: Rig) -> None:
+    RecordLandingService(rig.workspace(), session_id=rig.session_id).delete_take(0)
+
+
+def test_a_held_delete_that_fails_keeps_every_row(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hold(rig, monkeypatch)
+    store = rig.uploader()._store
+    key = (rig.session_id, 0, rig.guest, 0)
+    store._conn.execute(
+        "CREATE TRIGGER stop BEFORE DELETE ON record_upload_files "
+        "BEGIN SELECT RAISE(ABORT, 'stop'); END"
+    )
+    try:
+        with pytest.raises(sqlite3.IntegrityError):
+            store.delete_held(key, [0])
+    finally:
+        store._conn.execute("DROP TRIGGER stop")
+
+    assert store.parts(
+        session_id=rig.session_id, take_index=0, participant_id=rig.guest, segment_index=0
+    )
