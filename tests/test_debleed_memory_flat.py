@@ -55,8 +55,6 @@ def test_peak_python_memory_is_flat_in_episode_length(tmp_path: Path, monkeypatc
         )
 
     monkeypatch.setattr(debleed_hybrid, "run_hybrid_block", identity)
-    # One pair at a time: each analysis thread holds one pair's frame scalars, so with threads
-    # the peak also varies with how many pairs overlap.
     for module in (debleed_envelope, debleed_similarity):
         monkeypatch.setattr(module, "ram_bounded_workers", lambda _items, _bytes: 1)
     short_sec, long_sec = 60, 240

@@ -331,7 +331,7 @@ def test_empty_echo_scan_is_reused_and_hits_check_cancellation(tmp_path: Path) -
     assert scan.call_count == 1
 
 
-@pytest.mark.parametrize("changed", ["buffer", "profile", "rate", "order", "unadmitted", "view"])
+@pytest.mark.parametrize("changed", ["buffer", "profile", "rate", "order", "same_content", "view"])
 def test_echo_scan_uses_current_inputs_even_after_a_run_fact(tmp_path: Path, changed: str) -> None:
     with (
         audibility_run_scope(),
@@ -351,7 +351,7 @@ def test_echo_scan_uses_current_inputs_even_after_a_run_fact(tmp_path: Path, cha
             later.caches["host"] = replace(host, sample_rate=16000)
         elif changed == "order":
             later.caches = {"guest": guest, "host": host}
-        elif changed == "unadmitted":
+        elif changed == "same_content":
             samples = np.frombuffer(host.samples.tobytes(), dtype=np.float32)
             later.caches["host"] = replace(host, samples=samples)
         elif changed == "view":
@@ -359,7 +359,7 @@ def test_echo_scan_uses_current_inputs_even_after_a_run_fact(tmp_path: Path, cha
             warmed.fill(0)
 
         later.echo_pairs()
-        assert scan.call_count == (1 if changed == "unadmitted" else 2)
+        assert scan.call_count == (1 if changed == "same_content" else 2)
         if changed == "view":
             assert scan.call_args.args[0]["host"] is warmed
 
