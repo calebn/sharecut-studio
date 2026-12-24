@@ -21,11 +21,14 @@ from podcast_mcp.services.session_sync.service import sync_db_path
 from podcast_mcp.util.coded_error import CodedValueError
 
 POINT = "B" + "A" * 86
+#: A P-256 point, a dot and an ML-KEM-768 public key (1184 bytes), as browsers send it.
+EXCHANGE_KEY = POINT + "." + "k" * 1579
+KEM = "m" * 1451
 PROOF = "c" * 43
 
 
 def _hello() -> dict:
-    return {"kind": "hello", "public_key": POINT, "proof": PROOF}
+    return {"kind": "hello", "public_key": EXCHANGE_KEY, "proof": PROOF}
 
 
 def _seal(to: str, epoch: int = 1) -> dict:
@@ -36,6 +39,7 @@ def _seal(to: str, epoch: int = 1) -> dict:
             "epoch": epoch,
             "keyId": epoch % 256,
             "ephemeral": POINT,
+            "kem": KEM,
             "iv": "aaaaaaaaaaaaaaaa",
             "sealed": "s" * 64,
             "host": POINT,
@@ -130,10 +134,18 @@ def test_who_may_send_which():
     "payload",
     [
         {},
-        {"kind": "hello", "public_key": POINT},
-        {"kind": "hello", "public_key": POINT, "proof": PROOF, "extra": 1},
+        {"kind": "hello", "public_key": EXCHANGE_KEY},
+        {"kind": "hello", "public_key": EXCHANGE_KEY, "proof": PROOF, "extra": 1},
         {"kind": "hello", "public_key": "not base64url!", "proof": PROOF},
-        {"kind": "hello", "public_key": "A" * 401, "proof": PROOF},
+        # A P-256 point alone, with no ML-KEM half, or a half of the wrong size.
+        {"kind": "hello", "public_key": POINT, "proof": PROOF},
+        {"kind": "hello", "public_key": EXCHANGE_KEY + "k", "proof": PROOF},
+        {"kind": "hello", "public_key": EXCHANGE_KEY + "\n", "proof": PROOF},
+        {**_seal("p_a"), "wrapped": {**_seal("p_a")["wrapped"], "kem": KEM[:-1]}},
+        {
+            **_seal("p_a"),
+            "wrapped": {k: v for k, v in _seal("p_a")["wrapped"].items() if k != "kem"},
+        },
         {**_seal("p_a"), "wrapped": {**_seal("p_a")["wrapped"], "epoch": -1}},
         {**_seal("p_a"), "wrapped": {**_seal("p_a")["wrapped"], "epoch": 2**32}},
         {**_seal("p_a"), "wrapped": {**_seal("p_a")["wrapped"], "keyId": 256}},
@@ -170,7 +182,7 @@ def test_a_hello_reaches_the_host_and_the_seal_comes_back_to_that_person_alone(
             got = _drain_until(host, lambda m: m.get("type") == "E2ee", n=60)
             assert got["from"] == pid_ava
             assert got["to"] == "p_host"
-            assert got["public_key"] == POINT
+            assert got["public_key"] == EXCHANGE_KEY
             _send(host, _seal(pid_ava), 9)
             seal = _drain_until(ava, lambda m: m.get("type") == "E2ee")
             assert seal["from"] == "p_host"
