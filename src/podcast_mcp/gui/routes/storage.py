@@ -48,7 +48,7 @@ from podcast_mcp.services.media import (
     remove_profile,
     set_mode,
 )
-from podcast_mcp.services.record import RecordSessionService
+from podcast_mcp.services.record import room_in_use
 from podcast_mcp.util.coded_error import CodedValueError
 
 router = APIRouter()
@@ -134,10 +134,8 @@ def _refuse_copy_elsewhere(jobs: JobManager, project_path: Path) -> None:
         )
 
 
-def _refuse_while_copying() -> NoReturn:
-    raise coded_http_error(
-        409, "Wait for the current copy, or stop it.", code="storage_job_running"
-    )
+def _refuse_while_storage_job() -> NoReturn:
+    raise coded_http_error(409, "Wait for this to finish, or stop it.", code="storage_job_running")
 
 
 def _require_keys_here(request: Request) -> None:
@@ -158,7 +156,7 @@ def project_storage(request: Request, response: Response, path: str = Query(...)
         "buckets": buckets,
         "secrets_file": None if store.secrets_problem() is None else str(store.secrets_path),
         "can_manage_keys": is_loopback_peer(request),
-        "recording_open": RecordSessionService.active_session_id(project) is not None,
+        "recording_open": room_in_use(project, bypass_cache=True),
         "job": _live_storage_job(_jobs(request), project_path),
         "other_copy": _other_copy(_jobs(request), project_path),
     }
@@ -168,7 +166,7 @@ def project_storage(request: Request, response: Response, path: str = Query(...)
 def project_storage_mode(body: ModeBody, request: Request) -> dict[str, bool]:
     project_path = resolve_project(body.path, request)
     if _live_storage_job(_jobs(request), project_path) is not None:
-        _refuse_while_copying()
+        _refuse_while_storage_job()
     with _refusals():
         result = set_mode(
             str(project_path),
@@ -223,7 +221,7 @@ def delete_bucket(name: str, request: Request, path: str = Query(...)) -> dict[s
     _refuse_copy_elsewhere(_jobs(request), project_path)
     live = [j for j in _jobs(request).status()["jobs"] if j["status"] in LIVE_JOB_STATUSES]
     if any(j.get("kind") in _STORAGE_KINDS for j in live):
-        _refuse_while_copying()
+        _refuse_while_storage_job()
     with _refusals():
         project = ProjectWorkspace.open(project_path, adopt=False).project
         only_there = (

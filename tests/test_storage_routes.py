@@ -16,6 +16,8 @@ from tests.test_storage_restore import ALPHA, BRAVO, _make
 
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.jobs import restore_job
 from podcast_mcp.services.media import (
     storage_connect,
@@ -24,6 +26,8 @@ from podcast_mcp.services.media import (
     storage_sync,
 )
 from podcast_mcp.services.media.storage_profiles import ByoCredentials, ByoProfile, ByoProfileStore
+from podcast_mcp.services.record.service import claim_connection, record_hub_key
+from podcast_mcp.services.record.state import HOST_PARTICIPANT_ID
 
 SENTINEL_ID = "AKIA-SENTINEL-ID-6124"
 SENTINEL = "sentinel-secret-6124-do-not-echo"
@@ -315,6 +319,19 @@ def test_a_copy_of_another_episode_is_named(
         assert response.status_code == 409, response.text
         assert response.headers["x-sharecut-error-code"] == "storage_copy_elsewhere"
         assert response.json()["detail"]["projects"] == [other.parent.name]
+
+
+def test_the_panel_holds_copy_only_while_the_room_is_in_use(
+    client: TestClient, project: Path
+) -> None:
+    ShareService(ProjectWorkspace.open(project)).create_record_room()
+    hub = record_hub_key(load_project(project))
+    # The host's own Studio tab joins the room as soon as a link exists.
+    claim_connection(HOST_PARTICIPANT_ID, "host-1", hub_key=hub)
+    assert _panel(client, project)["recording_open"] is False
+
+    claim_connection("p_guest", "conn-1", hub_key=hub)
+    assert _panel(client, project)["recording_open"] is True
 
 
 def test_get_originals_back_joining_a_narrower_fetch_still_gets_everything(
