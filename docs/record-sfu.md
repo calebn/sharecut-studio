@@ -121,22 +121,34 @@ hop, but the server operator could see and hear the live monitor.
   server, which could see and hear them.
 - The full-quality recording never passes through the SFU.
 - **Built so far (slice 6, part 1):** the crypto core, not yet wired to the
-  media server connection. `record/e2ee/frameCrypto.ts` derives each person's
-  AES-GCM key from the room key (HKDF with their participant id) and seals each
-  encoded frame; the first bytes stay readable, as Jitsi and LiveKit do (a VP8
-  key frame's 10-byte header, a delta frame's 3, an Opus packet's 1), so the
-  media server can still find key frames and switch layers, and those bytes are
-  authenticated. Each frame ends with its IV, the readable length and the key
-  id, so old and new keys both read during a rotation.
+  media server connection. `record/e2ee/frameCrypto.ts` derives a key for
+  each person's audio and for their video from the room key (HKDF with the key
+  id, their participant id and the kind), so a frame moved to another track
+  fails, and seals each encoded frame with AES-GCM. The first bytes stay
+  readable, as Jitsi and LiveKit do (a VP8 key frame's 10-byte header, a delta
+  frame's 3, an Opus packet's 1), so the media server can still find key frames
+  and switch layers; those bytes are authenticated. Only VP8 and Opus are
+  sealed: another codec's packetizer reads inside the frame (H.264 start
+  codes, AV1 OBUs), so its frames are refused, never sent in the clear, and the
+  transforms must prefer VP8 and leave RED off. The IV is 8 random bytes per
+  encryptor and a 4-byte counter, and an encryptor stops after 2³² frames
+  rather than reuse one; a receiver keeps a 128-frame replay window per
+  encryptor. Each frame ends with its IV, the readable length and the key id,
+  so old and new keys both read during a rotation. Everyone holds the room key,
+  so a person in the room could forge another's frames (as with Jitsi and
+  LiveKit), and the media server still sees frame sizes, timing and any audio
+  level header.
   `record/e2ee/roomKeyWrap.ts` seals the room key for each person: their
   browser's ECDH P-256 key pair (the private half is not extractable), a fresh
-  ephemeral key per seal, HKDF bound to the room, the person and the key id,
-  then AES-GCM. This keeps a listening relay out but not one that swaps the
-  public keys it carries; a short code compared out of band would close that.
-  Still to come: the encoded-frame transforms (`RTCRtpScriptTransform`, and
-  `createEncodedStreams` on older Chromium) with VP8 preferred, the key
-  messages through the host, rotation when someone leaves, then the notice
-  change once it is on.
+  ephemeral key per seal, HKDF bound to the room, the person, the key id and
+  both public keys, then AES-GCM. Both directions are authenticated with a link
+  secret that the invite link will carry in its fragment, which browsers never
+  send to a server: the person proves their public key with it and the host
+  proves each seal with it, so a relay can neither swap keys nor hand out a
+  room key of its own. Still to come: the link secret in the invite links, the
+  encoded-frame transforms (`RTCRtpScriptTransform`, and `createEncodedStreams`
+  on older Chromium), the key messages through the host, rotation when someone
+  leaves, then the notice change once it is on.
 
 ## Hosting
 

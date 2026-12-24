@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  FrameCounterExhausted,
   FrameDecryptor,
   FrameEncryptor,
+  type FrameInfo,
   frameKeyId,
+  type LiveMedia,
+  liveCodecOf,
   newRoomKey,
+  REPLAY_WINDOW,
   readablePrefixBytes,
   senderKey,
 } from "./frameCrypto";
@@ -11,25 +16,49 @@ import {
 const frame = (n: number, seed = 7): ArrayBuffer =>
   Uint8Array.from({ length: n }, (_, i) => (i * 31 + seed) % 256).buffer;
 
-async function pair(roomKey = newRoomKey(), sender = "p_ava", keyId = 1) {
+const OPUS: FrameInfo = { codec: "opus" };
+const VP8_KEY: FrameInfo = { codec: "vp8", keyFrame: true };
+const VP8_DELTA: FrameInfo = { codec: "vp8", keyFrame: false };
+
+async function pair(
+  roomKey = newRoomKey(),
+  sender = "p_ava",
+  keyId = 1,
+  media: LiveMedia = "video",
+) {
   const enc = new FrameEncryptor();
-  enc.setKey({ id: keyId, key: await senderKey(roomKey, sender, keyId) });
+  enc.setKey({
+    id: keyId,
+    key: await senderKey(roomKey, sender, keyId, media),
+  });
   const dec = new FrameDecryptor();
-  dec.addKey(keyId, await senderKey(roomKey, sender, keyId));
+  dec.addKey(keyId, await senderKey(roomKey, sender, keyId, media));
   return { enc, dec, roomKey };
+}
+
+async function seal(enc: FrameEncryptor, info: FrameInfo, n = 200) {
+  return (await enc.encrypt(frame(n), info)) as ArrayBuffer;
+}
+
+function flip(data: Uint8Array, at: number): ArrayBuffer {
+  const copy = data.slice();
+  copy[at] = (copy[at] ?? 0) ^ 1;
+  return copy.buffer;
 }
 
 describe("live frame encryption (#6557)", () => {
   it("a frame comes back as it was encoded", async () => {
-    const { enc, dec } = await pair();
-    for (const kind of ["audio", "video-key", "video-delta"] as const) {
+    const video = await pair();
+    const audio = await pair(video.roomKey, "p_ava", 1, "audio");
+    for (const [p, info] of [
+      [audio, OPUS],
+      [video, VP8_KEY],
+      [video, VP8_DELTA],
+    ] as const) {
       const plain = frame(1200);
-      const sealed = await enc.encrypt(plain, kind);
-      expect(sealed).not.toBeNull();
+      const sealed = (await p.enc.encrypt(plain, info)) as ArrayBuffer;
       expect(
-        new Uint8Array(
-          (await dec.decrypt(sealed as ArrayBuffer)) as ArrayBuffer,
-        ),
+        new Uint8Array((await p.dec.decrypt(sealed)) as ArrayBuffer),
       ).toEqual(new Uint8Array(plain));
     }
   });
@@ -38,9 +67,11 @@ describe("live frame encryption (#6557)", () => {
     const { enc } = await pair();
     const plain = new Uint8Array(frame(400));
     const sealed = new Uint8Array(
-      (await enc.encrypt(plain.buffer, "video-key")) as ArrayBuffer,
+      (await enc.encrypt(plain.buffer, VP8_KEY)) as ArrayBuffer,
     );
-    expect(readablePrefixBytes("video-key")).toBe(10);
+    expect(readablePrefixBytes(VP8_KEY)).toBe(10);
+    expect(readablePrefixBytes(VP8_DELTA)).toBe(3);
+    expect(readablePrefixBytes(OPUS)).toBe(1);
     expect(sealed.subarray(0, 10)).toEqual(plain.subarray(0, 10));
     expect(sealed.subarray(10, 40)).not.toEqual(plain.subarray(10, 40));
     // Prefix, ciphertext of the same length, a 16-byte tag, the 14-byte trailer.
@@ -48,78 +79,131 @@ describe("live frame encryption (#6557)", () => {
     expect(frameKeyId(sealed.buffer)).toBe(1);
   });
 
-  it("never repeats an IV, so equal frames never look alike", async () => {
+  it("only VP8 and Opus are sealed; any other codec is never sent", async () => {
+    expect(liveCodecOf("video/VP8")).toBe("vp8");
+    expect(liveCodecOf("audio/opus")).toBe("opus");
+    for (const mime of [
+      "video/H264",
+      "video/AV1",
+      "video/VP9",
+      "audio/red",
+      undefined,
+    ]) {
+      expect(liveCodecOf(mime)).toBeNull();
+    }
     const { enc } = await pair();
-    const a = new Uint8Array(
-      (await enc.encrypt(frame(64), "audio")) as ArrayBuffer,
-    );
-    const b = new Uint8Array(
-      (await enc.encrypt(frame(64), "audio")) as ArrayBuffer,
-    );
-    expect(a.subarray(-14, -2)).not.toEqual(b.subarray(-14, -2));
+    expect(await enc.encrypt(frame(100), null)).toBeNull();
+  });
+
+  it("never repeats an IV: 8 random bytes per encryptor and a counter", async () => {
+    const { enc } = await pair();
+    const a = new Uint8Array(await seal(enc, OPUS, 64));
+    const b = new Uint8Array(await seal(enc, OPUS, 64));
+    const ivA = a.subarray(-14, -2);
+    const ivB = b.subarray(-14, -2);
+    expect(ivA.subarray(0, 8)).toEqual(ivB.subarray(0, 8));
+    expect(new DataView(ivB.slice().buffer).getUint32(8)).toBe(1);
     expect(a).not.toEqual(b);
+    const other = await pair();
+    const c = new Uint8Array(await seal(other.enc, OPUS, 64));
+    expect(c.subarray(-14, -6)).not.toEqual(ivA.subarray(0, 8));
   });
 
-  it("refuses a frame whose readable header or body was changed", async () => {
-    const { enc, dec } = await pair();
-    const sealed = new Uint8Array(
-      (await enc.encrypt(frame(300), "video-key")) as ArrayBuffer,
+  it("stops rather than reuse an IV once the counter runs out", async () => {
+    const { enc } = await pair();
+    (enc as unknown as { counter: number }).counter = 2 ** 32;
+    await expect(enc.encrypt(frame(10), OPUS)).rejects.toThrow(
+      FrameCounterExhausted,
     );
-    const header = sealed.slice();
-    header[2] = (header[2] ?? 0) ^ 1;
-    expect(await dec.decrypt(header.buffer)).toBeNull();
-    const body = sealed.slice();
-    body[50] = (body[50] ?? 0) ^ 1;
-    expect(await dec.decrypt(body.buffer)).toBeNull();
   });
 
-  it("each person has their own key: another's frames don't read", async () => {
+  it("refuses a frame whose readable header, body or trailer was changed", async () => {
+    const { enc, dec } = await pair();
+    const sealed = new Uint8Array(await seal(enc, VP8_KEY, 300));
+    expect(await dec.decrypt(flip(sealed, 2))).toBeNull(); // header
+    expect(await dec.decrypt(flip(sealed, 50))).toBeNull(); // body
+    expect(await dec.decrypt(flip(sealed, sealed.byteLength - 2))).toBeNull(); // prefix length
+    expect(await dec.decrypt(flip(sealed, sealed.byteLength - 5))).toBeNull(); // IV
+  });
+
+  it("each person and each track has its own key", async () => {
     const roomKey = newRoomKey();
     const ava = await pair(roomKey, "p_ava");
     const bea = await pair(roomKey, "p_bea");
-    const sealed = (await ava.enc.encrypt(frame(200), "audio")) as ArrayBuffer;
+    const avaAudio = await pair(roomKey, "p_ava", 1, "audio");
+    const sealed = await seal(ava.enc, VP8_DELTA);
     expect(await bea.dec.decrypt(sealed)).toBeNull();
+    // A video frame moved onto the audio track doesn't read there.
+    expect(await avaAudio.dec.decrypt(sealed)).toBeNull();
     expect(await ava.dec.decrypt(sealed)).not.toBeNull();
+  });
+
+  it("a frame played again is dropped; a late one within the window still reads", async () => {
+    const { enc, dec } = await pair();
+    const first = await seal(enc, OPUS);
+    const second = await seal(enc, OPUS);
+    expect(await dec.decrypt(second)).not.toBeNull();
+    expect(await dec.decrypt(first)).not.toBeNull(); // late, not seen
+    expect(await dec.decrypt(first)).toBeNull(); // played again
+    expect(await dec.decrypt(second)).toBeNull();
+  });
+
+  it("a frame older than the window is dropped", async () => {
+    const { enc, dec } = await pair();
+    const old = await seal(enc, OPUS);
+    let last: ArrayBuffer = old;
+    for (let i = 0; i < REPLAY_WINDOW; i += 1) last = await seal(enc, OPUS);
+    expect(await dec.decrypt(last)).not.toBeNull();
+    expect(await dec.decrypt(old)).toBeNull();
+  });
+
+  it("a frame that fails to decrypt doesn't move the window", async () => {
+    const { enc, dec } = await pair();
+    const good = await seal(enc, OPUS);
+    expect(await dec.decrypt(flip(new Uint8Array(good), 5))).toBeNull();
+    expect(await dec.decrypt(good)).not.toBeNull();
   });
 
   it("a rotation reads old and new frames while both keys are held, then only the new", async () => {
     const roomKey = newRoomKey();
     const next = newRoomKey();
     const { enc, dec } = await pair(roomKey, "p_ava", 1);
-    const old = (await enc.encrypt(frame(100), "audio")) as ArrayBuffer;
-    dec.addKey(2, await senderKey(next, "p_ava", 2));
-    enc.setKey({ id: 2, key: await senderKey(next, "p_ava", 2) });
-    const fresh = (await enc.encrypt(frame(100), "audio")) as ArrayBuffer;
+    const old = await seal(enc, OPUS);
+    dec.addKey(2, await senderKey(next, "p_ava", 2, "video"));
+    enc.setKey({ id: 2, key: await senderKey(next, "p_ava", 2, "video") });
+    const fresh = await seal(enc, OPUS);
     expect(frameKeyId(fresh)).toBe(2);
     expect(await dec.decrypt(old)).not.toBeNull();
     expect(await dec.decrypt(fresh)).not.toBeNull();
     dec.dropKey(1);
+    expect(dec.hasKey(1)).toBe(false);
     expect(await dec.decrypt(old)).toBeNull();
-    expect(await dec.decrypt(fresh)).not.toBeNull();
   });
 
   it("sends nothing without a key, and reads nothing it has no key for", async () => {
     const enc = new FrameEncryptor();
-    expect(await enc.encrypt(frame(100), "audio")).toBeNull();
+    expect(enc.keyId).toBeNull();
+    expect(await enc.encrypt(frame(100), OPUS)).toBeNull();
     expect(await new FrameDecryptor().decrypt(frame(100))).toBeNull();
     expect(await new FrameDecryptor().decrypt(frame(10))).toBeNull();
   });
 
-  it("a frame shorter than its header is sealed whole as readable bytes", async () => {
+  it("a frame shorter than its header goes out readable but authenticated", async () => {
     const { enc, dec } = await pair();
     const tiny = frame(2);
-    const sealed = (await enc.encrypt(tiny, "video-key")) as ArrayBuffer;
+    const sealed = (await enc.encrypt(tiny, VP8_KEY)) as ArrayBuffer;
     expect(new Uint8Array((await dec.decrypt(sealed)) as ArrayBuffer)).toEqual(
       new Uint8Array(tiny),
     );
+    expect(await dec.decrypt(flip(new Uint8Array(sealed), 0))).toBeNull();
   });
 
   it("refuses a room key of the wrong size or a key id past a byte", async () => {
-    await expect(senderKey(new Uint8Array(16), "p_ava", 1)).rejects.toThrow(
-      RangeError,
-    );
-    await expect(senderKey(newRoomKey(), "p_ava", 256)).rejects.toThrow(
-      RangeError,
-    );
+    await expect(
+      senderKey(new Uint8Array(16), "p_ava", 1, "audio"),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      senderKey(newRoomKey(), "p_ava", 256, "audio"),
+    ).rejects.toThrow(RangeError);
   });
 });
