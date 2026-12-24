@@ -158,6 +158,19 @@ def test_a_track_that_is_silent_for_long_still_syncs() -> None:
     assert found.offset_sec == pytest.approx(20.0, abs=0.002)
 
 
+def test_a_camera_paused_where_the_track_is_silent_is_not_called_synced() -> None:
+    """The camera hears a guest there, so nothing in the track says how long each part is."""
+    guest = speech(300.0, seed=9)
+    host = LEAD.copy()
+    quiet = slice(round(100 * RATE), round(160 * RATE))
+    host[quiet] *= 0.01
+    both = host.copy()
+    both[quiet] += guest[quiet]
+    parts = [(10.0, 128.0), (131.0, 134.0), (137.0, 280.0)]  # two 3 s pauses, 3 s apart
+    camera = heard(np.concatenate([both[round(a * RATE) : round(b * RATE)] for a, b in parts]))
+    assert sync(host, camera).status == "unsynced"
+
+
 @pytest.mark.parametrize(
     "camera",
     [
