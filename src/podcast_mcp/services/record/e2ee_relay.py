@@ -2,7 +2,9 @@
 
 A person's ``hello`` (their exchange key and its proof with the link secret) goes to
 the host alone; the host's ``key`` (the room key sealed for one person) goes to that
-person alone. Like ``Signal``, these are never persisted. The server only checks
+person alone. A person whose page can't hear the room says ``cant`` to the host alone,
+with why (its browser can't encrypt, or its link has no keys), so the host can tell
+them what to do. Like ``Signal``, these are never persisted. The server only checks
 their shape and who may send which: it can't read a sealed key, and the host checks
 every proof and the person checks every signature (``docs/record-sfu.md``,
 "Privacy").
@@ -48,6 +50,23 @@ class E2eeHello(BaseModel):
     proof: B64u
 
 
+#: Why a page can't hear an encrypted room: its browser can't encrypt, or its link has no keys.
+CantReason = Literal["unsupported", "no-link-keys"]
+
+
+class E2eeCant(BaseModel):
+    """A person's page can't hear the room, and why (#6557).
+
+    Nothing checks it but its shape: the relay (or anyone who can send as that person)
+    could forge one, and all it does is make the host show a warning naming them. It
+    unlocks nothing and hides no hello.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["cant"]
+    reason: CantReason
+
+
 class E2eeWrapped(BaseModel):
     model_config = ConfigDict(extra="forbid")
     epoch: int = Field(ge=0, le=_MAX_EPOCH, strict=True)
@@ -67,10 +86,12 @@ class E2eeKey(BaseModel):
     wrapped: E2eeWrapped
 
 
-def _parse(payload: dict[str, Any]) -> E2eeHello | E2eeKey:
+def _parse(payload: dict[str, Any]) -> E2eeHello | E2eeCant | E2eeKey:
     try:
         if payload.get("kind") == "hello":
             return E2eeHello.model_validate(payload)
+        if payload.get("kind") == "cant":
+            return E2eeCant.model_validate(payload)
         return E2eeKey.model_validate(payload)
     except ValidationError as exc:
         raise CodedValueError("invalid e2ee payload", code="invalid_record_request") from exc
@@ -89,18 +110,19 @@ def fanout_record_e2ee(
     if not from_id:
         raise CodedValueError("join_first", code="invalid_record_request")
     message = _parse(payload or {})
-    if isinstance(message, E2eeHello):
-        # Anyone who hears the room says hello to the host; the host makes the keys.
+    if isinstance(message, E2eeHello | E2eeCant):
+        # Anyone who hears the room says hello to the host, or that they can't hear it;
+        # the host makes the keys.
         if role == "host":
             raise RecordAuthzError("the host makes the keys")
         if CAP_MONITOR not in list(capabilities or []):
             raise RecordAuthzError("monitor capability required")
         to_id = HOST_PARTICIPANT_ID
-        body: dict[str, Any] = {
-            "kind": "hello",
-            "public_key": message.public_key,
-            "proof": message.proof,
-        }
+        body: dict[str, Any] = (
+            {"kind": "hello", "public_key": message.public_key, "proof": message.proof}
+            if isinstance(message, E2eeHello)
+            else {"kind": "cant", "reason": message.reason}
+        )
     else:
         if role != "host":
             raise RecordAuthzError("only the host seals room keys")

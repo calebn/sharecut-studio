@@ -4,6 +4,7 @@ import type { SystemIconName } from "./icons";
 import { PersonAvatar, type PersonData } from "./Person";
 import { ROOM_TILE_TEXT } from "./personStates";
 import {
+  cantHearMark,
   clipCount,
   effectiveLive,
   type LiveProps,
@@ -245,6 +246,13 @@ function LiveTile(props: LiveProps) {
               name="unlink"
               size={16}
               title={ROOM_TILE_TEXT.staleLinkTitle}
+            />
+          ) : null}
+          {props.cantHear ? (
+            <SystemIcon
+              name={cantHearMark(props.cantHear).icon}
+              size={16}
+              title={cantHearMark(props.cantHear).title}
             />
           ) : null}
           {props.listener ? (

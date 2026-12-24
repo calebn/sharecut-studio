@@ -1,11 +1,13 @@
 import {
   type CaptureHealth,
+  cantHearIdGroups,
   clippingGate,
   type HostRoom,
   hostRoomPhase,
   recordingClockMs,
   roomAlerts,
 } from "../../record";
+import type { CantHearReason } from "../../system/roomAlertModel";
 import type { RecordBadge } from "../../system/StageBadgeViews";
 
 type RecordBadgeRoom = Pick<
@@ -35,6 +37,8 @@ type RecordBadgeSource = {
   away: boolean;
   /** Guests whose link is out of date, so they can't hear the room (#6557). */
   staleLinks?: readonly string[];
+  /** People whose page says it can't hear the room, and why, by id (#6557). */
+  cantHear?: Readonly<Record<string, CantHearReason>>;
 };
 
 const IDLE: RecordBadge = { kind: "idle" };
@@ -91,11 +95,12 @@ export function recordBadge(
         micCheckFailed: room.capture.micCheckFailed,
         // Only whether there are any counts here, so ids stand in for names.
         staleLinks: source.staleLinks,
+        cantHear: source.cantHear && cantHearIdGroups(source.cantHear),
       },
       { recover: NO_ACTION },
       // A live-locked row only informs (why the host can't hear the room, or that
       // its keys won't last a reload); it asks nothing of the host. A guest whose
-      // link is out of date does, so that row dots.
+      // link is out of date, or whose page can't hear the room, does, so those dot.
     ).some((row) => row.kind !== "live-locked");
   if (source.dropped && (state === "recording" || state === "paused")) {
     return { kind: "reconnecting", alert };

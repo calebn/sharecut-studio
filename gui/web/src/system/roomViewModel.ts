@@ -8,7 +8,7 @@ import {
 import type { PersonData } from "./Person";
 import type { RecordFace } from "./RecordButton";
 import type { DockSeat, LeaveExit, RecordDockMode } from "./RecordDock";
-import type { RoomAlertInput } from "./roomAlertModel";
+import type { CantHearReason, RoomAlertInput } from "./roomAlertModel";
 import { isGone, isRecorded } from "./roomGone";
 import {
   clockText,
@@ -48,6 +48,8 @@ export type RoomPerson = {
   notWearingHeadphones?: boolean;
   /** The host's view only: their link is out of date (its keys are for another copy of the room), so they can't hear it. */
   staleLink?: boolean;
+  /** The host's view only: their page says it can't hear the room, and why (#6557). */
+  cantHear?: CantHearReason;
   connection?: RoomConnection;
   clipped?: number;
   alert?: boolean;
@@ -187,6 +189,7 @@ export function tileProps(
     muted: entry.muted,
     notWearingHeadphones: entry.notWearingHeadphones,
     staleLink: entry.staleLink,
+    cantHear: entry.cantHear,
     connection: entry.connection,
     listener: entry.role === "producer",
     clipped: entry.clipped,

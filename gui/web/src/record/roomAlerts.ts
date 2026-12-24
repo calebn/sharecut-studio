@@ -1,4 +1,6 @@
 import {
+  type CantHearReason,
+  cantHearCopy,
   LIVE_KEYS_TEMPORARY_COPY,
   LIVE_NO_LINK_KEYS_COPY,
   LIVE_NO_LINK_KEYS_LISTENER_COPY,
@@ -31,6 +33,15 @@ export type RoomAlertSource = {
   micCheckFailed?: boolean;
   /** The host only: names of guests whose link is out of date, so they can't hear the room. */
   staleLinks?: readonly string[];
+  /** The host only: people whose page says it can't hear the room, one group per reason. */
+  cantHear?: readonly CantHearGroup[];
+};
+
+/** People who can't hear the room for one reason; `recorded` when every one of them is. */
+export type CantHearGroup = {
+  reason: CantHearReason;
+  names: readonly string[];
+  recorded: boolean;
 };
 
 export type RoomAlertActions = {
@@ -103,6 +114,15 @@ export function roomAlerts(
     alerts.push({
       kind: "guest-stale-link",
       message: staleLinkCopy(source.staleLinks),
+    });
+  }
+  for (const group of source.cantHear ?? []) {
+    if (group.names.length === 0) continue;
+    // Only the host can help: a new link, or a word about their browser.
+    alerts.push({
+      kind: "guest-cant-hear",
+      subject: group.reason,
+      message: cantHearCopy(group.reason, group.names, group.recorded),
     });
   }
   if (source.clipping && state === "recording") {

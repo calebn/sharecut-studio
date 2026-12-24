@@ -19,6 +19,7 @@ import {
 import {
   type LiveE2eeSetup,
   type LiveKeys,
+  type LiveKeysDeps,
   type SendE2ee,
   startLiveKeys,
 } from "./liveKeys";
@@ -83,6 +84,8 @@ export type LiveTransportOpts = {
   sendE2ee?: SendE2ee;
   /** The host only: whether each person's link has the room's keys. */
   onLinkKeys?: (participantId: string, ok: boolean) => void;
+  /** The host only: a person whose page can't hear the room, and why. */
+  onCantHear?: LiveKeysDeps["onCantHear"];
 };
 
 export function createLiveTransport(opts: LiveTransportOpts): LiveTransport {
@@ -107,6 +110,7 @@ function liveCrypto(opts: LiveTransportOpts, on: boolean) {
         send,
         onError: opts.onError,
         onLinkKeys: opts.onLinkKeys,
+        onCantHear: opts.onCantHear,
       });
     },
     syncPeers: (ids: readonly string[]) => keys?.syncPeers(ids),

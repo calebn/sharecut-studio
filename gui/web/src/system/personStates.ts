@@ -42,6 +42,14 @@ export const ROOM_TILE_TEXT = {
   staleLink: "can't hear the room, their link is out of date",
   staleLinkTitle:
     "Can't hear the room: their link is out of date. Copy it from Invite and send it again.",
+  // The host's view of a person whose page says it can't hear the room (#6557).
+  cantHearLink: "can't hear the room, their link is incomplete",
+  cantHearLinkTitle:
+    "Can't hear the room: their link is incomplete. Copy it from Invite and send it again.",
+  cantHearBrowser:
+    "can't hear the room, their browser can't encrypt live audio",
+  cantHearBrowserTitle:
+    "Can't hear the room: their browser can't encrypt live audio. Ask them to update it or switch to a current Chrome, Edge, Firefox or Safari.",
   invite: "Invite",
   devices: "Devices",
 } as const;

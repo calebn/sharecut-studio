@@ -10,7 +10,11 @@ import {
   generateExchangeKeys,
   linkAuthKey,
 } from "../e2ee/roomKeyWrap";
-import { type RecordE2ee, subscribeRecordE2ee } from "./e2eeBus";
+import {
+  type CantHearReason,
+  type RecordE2ee,
+  subscribeRecordE2ee,
+} from "./e2eeBus";
 
 /**
  * Runs the live room's key exchange beside the media server connection
@@ -61,6 +65,13 @@ export type LiveKeysDeps = {
    * another browser); they can record but can't hear the room.
    */
   onLinkKeys?: (participantId: string, ok: boolean) => void;
+  /**
+   * The host only: a person says their page can't hear the room, and why
+   * (`cant`, sent again every few seconds while it can't). Unchecked: the
+   * relay could forge one, which only makes the host show a warning naming
+   * them; it opens nothing and holds no key back.
+   */
+  onCantHear?: (participantId: string, reason: CantHearReason) => void;
   schedule?: Schedule;
   /** Test seam: the clock the host's first epoch starts from. */
   nowMs?: () => number;
@@ -101,9 +112,12 @@ export function startLiveKeys(deps: LiveKeysDeps): LiveKeys {
   const linkKeys = (participantId: string, ok: boolean): void => {
     if (!stopped) deps.onLinkKeys?.(participantId, ok);
   };
+  const cantHear = (participantId: string, reason: CantHearReason): void => {
+    if (!stopped) deps.onCantHear?.(participantId, reason);
+  };
   const keys =
     deps.setup.role === "host"
-      ? hostKeys(deps, deps.setup, report, linkKeys)
+      ? hostKeys(deps, deps.setup, report, linkKeys, cantHear)
       : personKeys(deps, deps.setup, report);
   return {
     syncPeers: (ids) => keys.syncPeers(ids),
@@ -119,6 +133,7 @@ function hostKeys(
   setup: Extract<LiveE2eeSetup, { role: "host" }>,
   report: (err: unknown) => void,
   linkKeys: (participantId: string, ok: boolean) => void,
+  cantHear: (participantId: string, reason: CantHearReason) => void,
 ): LiveKeys {
   let stopped = false;
   const firstEpoch = Math.max(
@@ -167,9 +182,13 @@ function hostKeys(
   );
   let present = new Set<string>();
   const unsubscribe = subscribeRecordE2ee((msg: RecordE2ee) => {
-    if (msg.kind !== "hello" || msg.to !== HOST_ID) return;
-    // Only someone the room lists now, so their leave is seen; they say hello again soon.
+    if (msg.kind === "key" || msg.to !== HOST_ID) return;
+    // Only someone the room lists now, so their leave is seen; they say it again soon.
     if (!present.has(msg.from)) return;
+    if (msg.kind === "cant") {
+      cantHear(msg.from, msg.reason);
+      return;
+    }
     const hello = {
       type: "E2eeHello",
       public_key: msg.public_key,

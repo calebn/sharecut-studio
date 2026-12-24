@@ -275,3 +275,54 @@ describe("the key exchange beside the media server connection (#6557)", () => {
     expect(sent.length).toBe(before);
   });
 });
+
+describe("a person whose page can't hear the room (#6557)", () => {
+  const cant = (
+    from: string,
+    reason: "unsupported" | "no-link-keys",
+    to = "p_host",
+  ): RecordE2ee => ({ type: "E2ee", from, to, kind: "cant", reason });
+
+  async function host() {
+    const keys = await hostRoomKeys(`s_${++rooms}`, store);
+    const heard: Array<[string, string]> = [];
+    const keysRun = startLiveKeys({
+      setup: { role: "host", roomId: `s_${rooms}`, keys },
+      nowMs: () => AT_500,
+      localId: "p_host",
+      sink: sink().sink,
+      send: () => true,
+      onError: () => undefined,
+      onCantHear: (id, reason) => heard.push([id, reason]),
+      schedule: fakeTime().schedule,
+    });
+    running.push(keysRun);
+    keysRun.syncPeers(["p_ava"]);
+    await flush();
+    return { keysRun, heard };
+  }
+
+  it("tells the host who can't hear it, and why", async () => {
+    const { heard } = await host();
+    emitRecordE2ee(cant("p_ava", "unsupported"));
+    emitRecordE2ee(cant("p_ava", "no-link-keys"));
+    expect(heard).toEqual([
+      ["p_ava", "unsupported"],
+      ["p_ava", "no-link-keys"],
+    ]);
+  });
+
+  it("hears only someone the room lists, saying it to the host", async () => {
+    const { heard } = await host();
+    emitRecordE2ee(cant("p_zed", "unsupported"));
+    emitRecordE2ee(cant("p_ava", "unsupported", "p_bea"));
+    expect(heard).toEqual([]);
+  });
+
+  it("tells the host nothing once stopped", async () => {
+    const { keysRun, heard } = await host();
+    keysRun.stop();
+    emitRecordE2ee(cant("p_ava", "unsupported"));
+    expect(heard).toEqual([]);
+  });
+});

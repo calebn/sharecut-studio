@@ -4,6 +4,7 @@ import { errorMessage } from "../../utils/apiError";
 import { audioContextCtor } from "../../utils/audio";
 import { liveE2eeKey, MESH_E2EE_ON } from "../e2ee/liveSetup";
 import type { RecordRole, RecordSnapshot } from "../types";
+import type { CantHearReason } from "./e2eeBus";
 import { detachE2eRemote, injectE2eRemote, recordE2eEnabled } from "./e2eHook";
 import type { LiveE2eeSetup, SendE2ee } from "./liveKeys";
 import {
@@ -65,6 +66,10 @@ const EMPTY_ICE_DIAGNOSTICS: MeshIceDiagnostics = {
 type SinkContext = { setSinkId?: (deviceId: string) => Promise<void> };
 
 const NO_IDS: readonly string[] = [];
+
+/** Who says their page can't hear the room, and why, by participant id. */
+export type CantHearMarks = Readonly<Record<string, CantHearReason>>;
+const NO_MARKS: CantHearMarks = {};
 
 /** True when the browser's AudioContext can route to a chosen speaker. */
 export function outputSelectable(): boolean {
@@ -135,6 +140,7 @@ type MonitorObservation =
   | { kind: "peer-levels"; levels: Record<string, number> }
   | { kind: "ice-diagnostics"; diagnostics: MeshIceDiagnostics }
   | { kind: "stale-links"; ids: readonly string[] }
+  | { kind: "cant-hear"; marks: CantHearMarks }
   | { kind: "failure"; message: string };
 
 class MonitorResources {
@@ -151,6 +157,8 @@ class MonitorResources {
   private readonly sourceGens = new Map<string, number>();
   /** The host only: people whose link is out of date: its keys are for another copy of the room (#6557). */
   private readonly staleLinks = new Set<string>();
+  /** The host only: people whose page says it can't hear the room, and why (#6557). */
+  private readonly cantHear = new Map<string, CantHearReason>();
 
   constructor(
     inputs: MonitorInputs,
@@ -165,14 +173,42 @@ class MonitorResources {
   }
 
   private markLinkKeys(participantId: string, ok: boolean): void {
+    // Any hello says their page can hear, or try to: no longer "can't".
+    this.forgetCantHear([participantId]);
     if (ok !== this.staleLinks.has(participantId)) return;
     if (ok) this.staleLinks.delete(participantId);
     else this.staleLinks.add(participantId);
     this.observe({ kind: "stale-links", ids: [...this.staleLinks] });
   }
 
-  /** Forgets everyone's link, or only who is gone from the room. */
+  private markCantHear(participantId: string, reason: CantHearReason): void {
+    if (this.staleLinks.delete(participantId)) {
+      this.observe({ kind: "stale-links", ids: [...this.staleLinks] });
+    }
+    if (this.cantHear.get(participantId) === reason) return;
+    this.cantHear.set(participantId, reason);
+    this.observe({
+      kind: "cant-hear",
+      marks: Object.fromEntries(this.cantHear),
+    });
+  }
+
+  private forgetCantHear(ids: Iterable<string>): void {
+    let changed = false;
+    for (const id of ids) changed = this.cantHear.delete(id) || changed;
+    if (changed) {
+      this.observe({
+        kind: "cant-hear",
+        marks: Object.fromEntries(this.cantHear),
+      });
+    }
+  }
+
+  /** Forgets everyone's link and why they can't hear, or only who is gone from the room. */
   private keepLinkKeys(present: ReadonlySet<string> = new Set()): void {
+    this.forgetCantHear(
+      [...this.cantHear.keys()].filter((id) => !present.has(id)),
+    );
     const gone = [...this.staleLinks].filter((id) => !present.has(id));
     if (gone.length === 0) return;
     for (const id of gone) this.staleLinks.delete(id);
@@ -336,6 +372,9 @@ class MonitorResources {
       },
       onLinkKeys: (id, ok) => {
         if (!cancelled) this.markLinkKeys(id, ok);
+      },
+      onCantHear: (id, reason) => {
+        if (!cancelled) this.markCantHear(id, reason);
       },
       onRemoteVideo: (peerId, stream) => {
         if (!cancelled) setRemoteLiveVideo(peerId, stream);
@@ -515,6 +554,8 @@ export function useRecordMonitor({
   iceDiagnostics: MeshIceDiagnostics;
   /** The host only, in an encrypted room: people whose link is out of date (its keys are for another copy of the room), so they can't hear it. */
   staleLinks: readonly string[];
+  /** The host only, in an encrypted room: people whose page says it can't hear the room, and why. */
+  cantHear: CantHearMarks;
   outputSupported: boolean;
   /** Counts each AudioContext opened, so the speaker pick is applied to a new one. */
   contextGeneration: number;
@@ -532,6 +573,7 @@ export function useRecordMonitor({
     EMPTY_ICE_DIAGNOSTICS,
   );
   const [staleLinks, setStaleLinks] = useState<readonly string[]>(NO_IDS);
+  const [cantHear, setCantHear] = useState<CantHearMarks>(NO_MARKS);
   const [error, setError] = useState<string | null>(null);
   const [contextGeneration, setContextGeneration] = useState(0);
   const [attempt, setAttempt] = useState(0);
@@ -582,6 +624,11 @@ export function useRecordMonitor({
               break;
             case "stale-links":
               setStaleLinks(event.ids.length === 0 ? NO_IDS : event.ids);
+              break;
+            case "cant-hear":
+              setCantHear(
+                Object.keys(event.marks).length === 0 ? NO_MARKS : event.marks,
+              );
               break;
             case "failure":
               setError(event.message);
@@ -676,6 +723,7 @@ export function useRecordMonitor({
     viaRelay: iceDiagnostics.viaRelay,
     iceDiagnostics,
     staleLinks,
+    cantHear,
     outputSupported: outputSelectable(),
     contextGeneration,
     setSinkId: monitor.setSinkId,

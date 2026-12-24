@@ -16,6 +16,7 @@ export const ROOM_ALERT_PRIORITY = [
   "host-offline",
   "guest-cant-record",
   "guest-stale-link",
+  "guest-cant-hear",
   "monitor-failed",
   "room-tone",
   "room-tone-capturing",
@@ -77,6 +78,35 @@ export function staleLinkCopy(names: readonly string[]): string {
     : `${who} can't hear the room: their links are out of date. Copy them from Invite and send them again.`;
 }
 
+/**
+ * Why a person's page can't hear an encrypted room (#6557): its browser can't
+ * encrypt, or its link has no keys. The page tells the host (`cant`).
+ */
+export type CantHearReason = "unsupported" | "no-link-keys";
+
+/**
+ * The host's row for people whose page says it can't hear the room (#6557),
+ * one row per reason. `recorded`: every one of them is recorded, so they can
+ * still record; a producer only listens.
+ */
+export function cantHearCopy(
+  reason: CantHearReason,
+  names: readonly string[],
+  recorded: boolean,
+): string {
+  const who = namesText(names);
+  const one = names.length === 1;
+  if (reason === "no-link-keys") {
+    return one
+      ? `${who} can't hear the room: their link is incomplete. Copy it from Invite and send it again.`
+      : `${who} can't hear the room: their links are incomplete. Copy them from Invite and send them again.`;
+  }
+  const still = recorded ? " They can still record." : "";
+  return one
+    ? `${who} can't hear the room: their browser can't encrypt live audio.${still} Ask them to update it or switch to a current Chrome, Edge, Firefox or Safari.`
+    : `${who} can't hear the room: their browsers can't encrypt live audio.${still} Ask them to update or switch to a current Chrome, Edge, Firefox or Safari.`;
+}
+
 export const MIC_CHECK_FAILED_COPY =
   "Still no audio: unmute or reconnect your microphone, then Check mic again.";
 
@@ -127,6 +157,10 @@ export const ROOM_ALERT_TEXT: Record<RoomAlertKind, RoomAlertText> = {
     state: "needs-you",
     title:
       "A guest can't hear the room: their link is out of date. Copy it from Invite and send it again.",
+  },
+  "guest-cant-hear": {
+    state: "needs-you",
+    title: "A guest can't hear the room.",
   },
   "monitor-failed": {
     state: "failed",
@@ -219,6 +253,7 @@ export function roomAlertTitle({
     kind === "notice" ||
     kind === "live-locked" ||
     kind === "guest-stale-link" ||
+    kind === "guest-cant-hear" ||
     kind === "room-tone" ||
     kind === "room-tone-capturing"
   )

@@ -24,6 +24,7 @@ describe("ROOM_ALERT_PRIORITY", () => {
       "host-offline",
       "guest-cant-record",
       "guest-stale-link",
+      "guest-cant-hear",
       "monitor-failed",
       "room-tone",
       "room-tone-capturing",

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  type CantHearReason,
   LIVE_KEYS_TEMPORARY_COPY,
   LIVE_NO_LINK_KEYS_COPY,
   LIVE_NO_LINK_KEYS_LISTENER_COPY,
@@ -48,7 +49,7 @@ export function liveE2eeApplies(
  * Why this page can't hear an encrypted room: its link has no keys, or its
  * browser can't encrypt. Recording on the device carries on either way.
  */
-export type LiveE2eeLock = "no-link-keys" | "unsupported";
+export type LiveE2eeLock = CantHearReason;
 
 /**
  * What the live room needs for encryption. `required` means the room's live

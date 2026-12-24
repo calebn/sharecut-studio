@@ -22,6 +22,7 @@ import {
   announceRoomToneAsks,
   COMMENTS_CLOSED_REASON,
   canOfferLink,
+  cantHearGroups,
   clippingGate,
   copyForMicStatus,
   deviceMic,
@@ -558,6 +559,7 @@ function RecordStageBody({
   });
   const peerLevels = useRecordHostStore((s) => s.peerLevels);
   const peerStaleLinks = useRecordHostStore((s) => s.peerStaleLinks);
+  const peerCantHear = useRecordHostStore((s) => s.peerCantHear);
   const peerClipped = useMemo(
     () => peerClipCounts(room.hostSegments, snapshot, host?.participant_id),
     [room.hostSegments, snapshot, host?.participant_id],
@@ -571,6 +573,7 @@ function RecordStageBody({
     peerLevels,
     peerClipped,
     peerStaleLinks,
+    peerCantHear,
     seesHeadphones: true,
   });
   const mutedSpeech = useMutedSpeech(cap.stream ?? null, {
@@ -594,6 +597,7 @@ function RecordStageBody({
       mutedSpeech,
       micCheckFailed: cap.micCheckFailed,
       staleLinks: staleLinkNames(people, peerStaleLinks),
+      cantHear: cantHearGroups(people, peerCantHear),
     },
     {
       retryMic: cap.onRetryMic,

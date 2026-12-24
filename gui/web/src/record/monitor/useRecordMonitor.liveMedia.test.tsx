@@ -17,6 +17,7 @@ const fixture = vi.hoisted(() => ({
     setup: LiveE2eeSetup;
     send: SendE2ee;
     onLinkKeys?: (id: string, ok: boolean) => void;
+    onCantHear?: (id: string, reason: "unsupported" | "no-link-keys") => void;
   }[],
 }));
 
@@ -452,5 +453,60 @@ it("treats a media server room with no way to reach the server as browser to bro
   // It would fall back to a plain mesh, so it opens nothing.
   expect(fixture.meshes).toBe(0);
   expect(fixture.sfus).toHaveLength(0);
+  unmount();
+});
+
+it("tells who says their page can't hear the room, and why, until it can or they leave (#6557)", () => {
+  const props = {
+    liveMedia: "sfu" as const,
+    sendLive: vi.fn(() => true),
+    e2ee: personSetup("A"),
+    sendE2ee: vi.fn(() => true),
+  };
+  const { rerender, result, unmount } = renderMonitor(props);
+  const keys = at(fixture.keys, 0);
+  expect(result.current.cantHear).toEqual({});
+  act(() => keys.onCantHear?.("peer", "unsupported"));
+  expect(result.current.cantHear).toEqual({ peer: "unsupported" });
+  // A link without keys is a stale link no more, and the other way round.
+  act(() => keys.onLinkKeys?.("peer", false));
+  expect(result.current.cantHear).toEqual({});
+  expect(result.current.staleLinks).toEqual(["peer"]);
+  act(() => keys.onCantHear?.("peer", "no-link-keys"));
+  expect(result.current.cantHear).toEqual({ peer: "no-link-keys" });
+  expect(result.current.staleLinks).toEqual([]);
+  // A hello that checks out clears it.
+  act(() => keys.onLinkKeys?.("peer", true));
+  expect(result.current.cantHear).toEqual({});
+  // So does leaving the room.
+  act(() => keys.onCantHear?.("peer", "unsupported"));
+  const gone = {
+    ...snapshot,
+    participants: snapshot.participants.map((person) => ({
+      ...person,
+      connected: false,
+    })),
+  };
+  rerender({ ...props, room: gone });
+  expect(result.current.cantHear).toEqual({});
+  unmount();
+});
+
+it("forgets who can't hear when the room starts again (#6557)", () => {
+  const props = {
+    liveMedia: "sfu" as const,
+    sendLive: vi.fn(() => true),
+    e2ee: personSetup("A"),
+    sendE2ee: vi.fn(() => true),
+  };
+  const { rerender, result, unmount } = renderMonitor(props);
+  const first = at(fixture.keys, 0);
+  act(() => first.onCantHear?.("peer", "unsupported"));
+  expect(result.current.cantHear).toEqual({ peer: "unsupported" });
+  rerender({ ...props, e2ee: personSetup("B") });
+  expect(result.current.cantHear).toEqual({});
+  // The old room's word is no news.
+  act(() => first.onCantHear?.("peer", "unsupported"));
+  expect(result.current.cantHear).toEqual({});
   unmount();
 });
