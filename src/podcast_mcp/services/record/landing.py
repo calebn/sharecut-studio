@@ -291,9 +291,8 @@ def remove_session_land_lock_file(workspace_dir: Path, session_id: str) -> None:
 def room_land_lock(workspace_dir: Path, session_id: str) -> Iterator[None]:
     """Hold one room's land lock: the in-process session lock, then the cross-process file lock.
 
-    Waits at most ``RECORD_LAND_LOCK_TIMEOUT_SEC`` for another process, then raises
-    ``RecordLandingError('land in progress')``. Only a timeout on entry becomes that
-    error; a filelock.Timeout raised inside the body propagates unchanged.
+    Waits at most ``RECORD_LAND_LOCK_TIMEOUT_SEC``, then raises ``LandBusyError``. Only a
+    timeout on entry becomes that error; one raised inside the body propagates unchanged.
     """
     with _LAND_LOCKS.get(session_id), ExitStack() as stack:
         try:
@@ -584,14 +583,12 @@ class RecordLandingService:
     def _land_guard(self) -> Iterator[None]:
         """Serialize land and discard for this room across threads and processes.
 
-        Workspace admission pins the episode before either room lock is taken.
-        The session lock orders threads. The room file lock orders processes
-        (GUI ACK auto-land vs. a CLI or MCP ``record land``), so each land's re-read
-        of the saved project sees the previous land's commit and landed marks (#503).
-        Waits at most ``RECORD_LAND_LOCK_TIMEOUT_SEC`` for another process, then raises
-        ``RecordLandingError('land in progress')`` so callers can retry. Exclusion relies
-        on OS advisory file locks, which network or synced filesystems may not honour (see
-        recording-session.md § Timeline landing).
+        Workspace admission pins the episode first. The session lock orders threads; the
+        room file lock orders processes (ACK auto-land vs. CLI or MCP ``record land``), so
+        each land re-reads the previous land's commit and landed marks (#503).
+        Waits at most ``RECORD_LAND_LOCK_TIMEOUT_SEC``, then raises ``LandBusyError`` to retry.
+        Network or synced filesystems may not honour the OS advisory file locks
+        (recording-session.md § Timeline landing).
         """
         project = self.workspace.project
         with (
