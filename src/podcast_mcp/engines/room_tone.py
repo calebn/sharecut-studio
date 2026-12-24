@@ -296,7 +296,7 @@ def room_tone_span(
     )
     if pooled is not None:
         return _after_bed(bed, pooled)
-    _warm_floors(project)  # the pick reads this track's floor and every peer's
+    _warm_floors(project)
     read = track_floor(track_audio_path(project, track_id))
     if isinstance(read, Unmeasured):
         return _after_bed(bed, SampleAbsent(read.cause))
@@ -663,10 +663,7 @@ POOL_WAIT_SEC = 900.0
 
 
 def _warm_floors(project: EpisodeProject) -> None:
-    """Measure every dialogue recording's floor side by side, so the picks that follow read them cached.
-
-    A pick reads its own floor and then each peer's, one at a time.
-    """
+    """Measure every dialogue recording's floor side by side, so the picks that follow read them cached."""
     paths: list[Path] = []
     for track in project.tracks:
         if track.role == TrackRole.DIALOGUE and track.media is not None:
