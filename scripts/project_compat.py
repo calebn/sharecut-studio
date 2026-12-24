@@ -26,7 +26,7 @@ from podcast_mcp.models.project_format import (
 )
 from podcast_mcp.models.render import RenderSection
 from podcast_mcp.project.history.manager import apply_snapshot_to_project
-from podcast_mcp.project.snapshot_objects import read_snapshot_file
+from podcast_mcp.project.snapshot_objects import decode_snapshot, read_snapshot_file
 from podcast_mcp.project.store import read_history_snapshot, snapshot_from_project
 from podcast_mcp.project.transcript_objects import StoredTranscripts
 from podcast_mcp.services.app import ProjectWorkspace
@@ -255,13 +255,14 @@ def assert_workspace(path: Path) -> None:
     )
     snapshots = {
         p.relative_to(path.parent).as_posix(): p
-        for p in (path.parent / "history/snapshots").rglob("*.json")
+        for folder in ("history/snapshots", "history/saved")
+        for p in (path.parent / folder).rglob("*.json")
     }
     for entry in history.entries:
         require(entry.snapshot_file in snapshots, f"Missing indexed snapshot {entry.snapshot_file}")
     concrete = snapshot_model()
     for name, file in snapshots.items():
-        raw = read_json(file)
+        raw = json.loads(decode_snapshot(file.read_bytes()))
         require(
             isinstance(raw, dict) and "timeline" in raw, f"{name}: snapshot is missing its timeline"
         )
@@ -479,11 +480,11 @@ def assert_upgrade(directory: Path) -> None:
             inventory(source / "raw") == inventory(output.parent / "raw"),
             "Upgrade changed source media bytes",
         )
-        require(
-            set(inventory(source / "history/snapshots"))
-            == set(inventory(output.parent / "history/snapshots")),
-            "Upgrade lost retained snapshots",
-        )
+        for folder in ("history/snapshots", "history/saved"):
+            require(
+                set(inventory(source / folder)) == set(inventory(output.parent / folder)),
+                "Upgrade lost retained snapshots",
+            )
 
 
 def check(root: Path, base: str, *, write_lock: bool = False) -> str:

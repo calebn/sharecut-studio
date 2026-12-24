@@ -8,15 +8,16 @@ snapshot purged, a tail cut or rollback that left a snapshot file behind) leaves
    blobs they alone named can be freed;
 2. marks every 64-hex sha256 quoted in the roots: the project file just written, the
    snapshots the history index names (plus any snapshot file it cannot prove orphaned) and
-   every ``history/saved`` file. The scan is over the raw bytes, so it does not depend on the
-   JSON shape; it also matches media hashes, which only keeps too much;
+   every ``history/saved`` file. The scan is over the JSON bytes (a compressed snapshot is
+   inflated first), so it does not depend on the JSON shape; it also matches media hashes,
+   which only keeps too much;
 3. deletes every unmarked blob whose modified time is older than ``GRACE_SEC``. The grace
    protects a writer that does not hold the lock (a blob is published before the file that
    names it), and ``ObjectStore.put`` refreshes the time of a blob it finds again.
 
-A snapshot with no ``version`` key, or one older than 2.30, holds no references and is not
-read past its first bytes. Any root that cannot be read aborts the sweep before it deletes
-anything, and a history folder that is a link skips it: a link whose target is away (an
+A plain JSON snapshot with no ``version`` key, or one older than 2.30, holds no references
+and is not read past its first bytes. Any root that cannot be read or inflated aborts the
+sweep before it deletes any blob, and a history folder that is a link skips it: a link whose target is away (an
 unplugged drive) would read as no snapshots, and their blobs would go. Only ``episode.sharecut`` roots the sweep: a second project file in the folder (a
 backup copy) is not a root, and its blobs can be swept; keep backups with their ``objects/``.
 The sweep runs at most once an hour, tracked by the modified time of
@@ -41,6 +42,7 @@ from podcast_mcp.project.object_store import (
     ObjectUnavailableError,
     unavailable_error,
 )
+from podcast_mcp.project.snapshot_objects import decode_snapshot
 from podcast_mcp.project.workspace_folders import HISTORY_FOLDERS, SNAPSHOTS_DIR, owned_folder
 
 log = logging.getLogger(__name__)
@@ -69,15 +71,16 @@ def referenced_hashes(data: bytes) -> set[str]:
 
 
 def _read_root(path: Path, *, snapshot: bool) -> bytes:
+    """The bytes of a root to scan for references; raises when they cannot all be read."""
     try:
         with path.open("rb") as handle:
-            if snapshot:
-                head = handle.read(_HEAD_BYTES)
-                if not _holds_references(head):
-                    return b""
-                return head + handle.read()
-            return handle.read()
-    except OSError as exc:
+            if not snapshot:
+                return handle.read()
+            head = handle.read(_HEAD_BYTES)
+            if head.lstrip().startswith(b"{") and not _holds_references(head):
+                return b""
+            return decode_snapshot(head + handle.read())
+    except (OSError, ValueError) as exc:
         raise unavailable_error(f"a root file could not be read: {path.name}") from exc
 
 
@@ -94,7 +97,10 @@ def _json_files(directory: Path) -> list[Path]:
         return sorted(
             p
             for p in directory.iterdir()
-            if p.suffix == ".json" and (p.is_file() or p.is_symlink())
+            # ``._<id>.json`` is macOS metadata beside a copied file, never a snapshot.
+            if p.suffix == ".json"
+            and not p.name.startswith(".")
+            and (p.is_file() or p.is_symlink())
         )
     except FileNotFoundError:
         return []
