@@ -26,7 +26,7 @@ from podcast_mcp.models.project_format import (
 )
 from podcast_mcp.models.render import RenderSection
 from podcast_mcp.project.history.manager import apply_snapshot_to_project
-from podcast_mcp.project.snapshot_objects import decode_snapshot, read_snapshot_file
+from podcast_mcp.project.snapshot_objects import read_snapshot_document, read_snapshot_file
 from podcast_mcp.project.store import read_history_snapshot, snapshot_from_project
 from podcast_mcp.project.transcript_objects import StoredTranscripts
 from podcast_mcp.services.app import ProjectWorkspace
@@ -262,7 +262,7 @@ def assert_workspace(path: Path) -> None:
         require(entry.snapshot_file in snapshots, f"Missing indexed snapshot {entry.snapshot_file}")
     concrete = snapshot_model()
     for name, file in snapshots.items():
-        raw = json.loads(decode_snapshot(file.read_bytes()))
+        raw = read_snapshot_document(file)
         require(
             isinstance(raw, dict) and "timeline" in raw, f"{name}: snapshot is missing its timeline"
         )

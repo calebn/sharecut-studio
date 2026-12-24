@@ -267,7 +267,7 @@ def test_a_compressed_snapshot_keeps_the_words_only_it_names(tmp_path: Path, fol
             _edit(ws, step)
     else:
         _edit(ws, 1)
-    _sweep(ws)  # drops the orphan snapshot files; the young blobs stay
+    _sweep(ws)
     other = "snapshots" if folder == "saved" else "saved"
     elsewhere = referenced_hashes(ws.path.read_bytes())
     for path in _snapshot_paths(workspace, other):
