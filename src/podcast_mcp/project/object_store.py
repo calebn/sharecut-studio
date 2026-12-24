@@ -56,17 +56,18 @@ def object_sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _inflate(blob: bytes) -> bytes:
+def inflate(blob: bytes, limit: int) -> bytes:
+    """The bytes of one complete zlib stream of at most ``limit`` bytes; else ``ValueError``."""
     inflater = zlib.decompressobj()
     try:
-        data = inflater.decompress(blob, MAX_OBJECT_BYTES + 1)
-        data += inflater.flush()
+        # No ``flush()``: it would inflate everything past the limit before the length check.
+        data = inflater.decompress(blob, limit + 1)
     except zlib.error as exc:
-        raise unavailable_error("an object is not valid compressed data") from exc
-    if len(data) > MAX_OBJECT_BYTES or inflater.unconsumed_tail or not inflater.eof:
-        raise unavailable_error("an object is too large or cut short")
+        raise ValueError("is not valid compressed data") from exc
+    if len(data) > limit or not inflater.eof:
+        raise ValueError("is too large or cut short")
     if inflater.unused_data:
-        raise unavailable_error("an object has data after its end")
+        raise ValueError("has data after its end")
     return data
 
 
@@ -132,7 +133,10 @@ class ObjectStore:
             return None
         except OSError as exc:
             raise unavailable_error("an object could not be read") from exc
-        data = _inflate(blob)
+        try:
+            data = inflate(blob, MAX_OBJECT_BYTES)
+        except ValueError as exc:
+            raise unavailable_error(f"an object {exc}") from exc
         if object_sha256(data) != sha256:
             raise unavailable_error("an object does not match its name")
         return data
