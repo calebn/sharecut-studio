@@ -60,6 +60,7 @@ const KEYDOWN_LISTENER_ALLOWLIST = new Set([
   "system/HoverTip.tsx",
   // Escape hides the keyboard tooltip without handling the key, so the keymap and dialogs still get it.
   "ui/focusTooltip.ts",
+  "ui/tooltip.ts",
   "system/useHoverTip.ts",
   "commands/governance.test.ts",
   "stage/edit/ScriptDivider.test.tsx",
