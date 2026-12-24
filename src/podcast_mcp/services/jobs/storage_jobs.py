@@ -17,7 +17,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import SyncResult, SyncStep, sync_project
 from podcast_mcp.services.record import room_in_use
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
-from podcast_mcp.util.progress import CancelledProgress, resolve_progress_task
+from podcast_mcp.util.progress import CancelledProgress, progress_task
 
 if TYPE_CHECKING:
     from podcast_mcp.services.jobs.job import Job
@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 
 RECORDING_OPEN = "Copy after the take stops and guests leave the recording room."
 STOPPED_FOR_RECORDING = "Stopped copying because the recording room is in use."
+CHECK_STOPPED_FOR_RECORDING = "Stopped checking because the recording room is in use."
 COPY_FAILED = "The copy could not run."
 _ROOM_CHECK_SEC = 1.0
 
@@ -88,7 +89,7 @@ def _outcome(result: SyncResult) -> tuple[str, dict[str, Any]]:
     return f"{done} {of}{_originals(total)}.", counts
 
 
-def run_storage_sync(job: Job, _reporter: JobProgressReporter) -> tuple[str, dict[str, Any]]:
+def run_storage_sync(job: Job, reporter: JobProgressReporter) -> tuple[str, dict[str, Any]]:
     ws = ProjectWorkspace.open(Path(job.project_path), adopt=False)
     verify_only = bool((job.config or {}).get("verify_only"))
     verb = "Checking" if verify_only else "Copying"
@@ -100,7 +101,8 @@ def run_storage_sync(job: Job, _reporter: JobProgressReporter) -> tuple[str, dic
     try:
         if job.cancel_requested:
             raise CancelledProgress("cancelled before it started")
-        with resolve_progress_task("storage-copy", f"{verb} originals") as task:
+        # boto3 reports sent bytes on its own threads, where no reporter is bound.
+        with progress_task("storage-copy", f"{verb} originals", reporter=reporter) as task:
 
             def report(step: SyncStep) -> None:
                 task.advance_to(
@@ -113,7 +115,8 @@ def run_storage_sync(job: Job, _reporter: JobProgressReporter) -> tuple[str, dic
     except CancelledProgress:
         if job.cancel_requested or not room.opened:
             raise
-        return STOPPED_FOR_RECORDING, {"stopped_for_recording": True}
+        stopped = CHECK_STOPPED_FOR_RECORDING if verify_only else STOPPED_FOR_RECORDING
+        return stopped, {"stopped_for_recording": True}
     except CodedError as exc:
         raise CodedValueError(COPY_FAILED, code=exc.code) from None
     except Exception as exc:

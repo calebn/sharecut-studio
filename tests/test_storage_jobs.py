@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import pytest
 from tests.test_storage_restore import ALPHA, BRAVO, KEY_ID, SECRET, MemStore, _make, profiles
 
+from podcast_mcp.config.runtime import ObjectStoreConfig
 from podcast_mcp.models import load_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
-from podcast_mcp.services.jobs import JobManager, JobSlotBusyError, storage_jobs
-from podcast_mcp.services.media import storage_sync
+from podcast_mcp.services.jobs import JobManager, JobSlotBusyError, restore_job, storage_jobs
+from podcast_mcp.services.jobs.job import Job
+from podcast_mcp.services.media import restore_on_demand, storage_restore, storage_sync
 from podcast_mcp.services.media.storage_profiles import ByoProfileStore
 from podcast_mcp.services.media.storage_summary import read_status
 from podcast_mcp.services.media.storage_sync import SyncStep, sync_project
@@ -23,13 +26,18 @@ from podcast_mcp.services.record.commands import RecordCommand
 from podcast_mcp.services.record.service import claim_connection, record_hub_key
 from podcast_mcp.services.record.state import HOST_PARTICIPANT_ID
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.object_store import ObjectStoreClient
 from podcast_mcp.util.progress import CancelledProgress
+from podcast_mcp.util.progress import task as task_module
 
 __all__ = ["profiles"]
 
 
 class SlowStore(MemStore):
-    """Sends a file in chunks and can hold at the first one until ``release`` is set."""
+    """Sends a file in chunks and can hold at the first one until ``release`` is set.
+
+    Like boto3, it reports each chunk from another thread than the caller's.
+    """
 
     def __init__(self) -> None:
         super().__init__()
@@ -48,17 +56,21 @@ class SlowStore(MemStore):
         on_bytes: Callable[[int], None] | None = None,
     ) -> None:
         data = local_path.read_bytes()
-        for start in range(0, len(data), 1000):
-            if on_bytes is not None:
-                on_bytes(len(data[start : start + 1000]))
-            self.started.set()
-            self.on_chunk()
-            if self.hold.is_set():
+        with ThreadPoolExecutor(max_workers=1) as transfer:
+
+            def sent(amount: int) -> None:
+                if on_bytes is not None:
+                    transfer.submit(on_bytes, amount).result()
+
+            for start in range(0, len(data), 1000):
+                sent(len(data[start : start + 1000]))
+                self.started.set()
+                self.on_chunk()
+                if self.hold.is_set():
+                    self.tick.wait(0.01)
+            while self.hold.is_set():
+                sent(0)
                 self.tick.wait(0.01)
-        while self.hold.is_set():
-            if on_bytes is not None:
-                on_bytes(0)
-            self.tick.wait(0.01)
         self.objects[object_key] = (data, dict(metadata or {}))
 
 
@@ -305,3 +317,116 @@ def test_a_check_says_it_was_a_check(project: Path, slow: SlowStore) -> None:
     check = jobs.wait(jobs.start_copy(project, verify_only=True), timeout=10)
 
     assert check.result is not None and check.result["verify_only"] is True
+
+
+# Past boto3's multipart threshold, so parts go out on its transfer threads.
+LARGE = bytes(range(256)) * (36 * 1024)
+
+
+class WatchedClient(ObjectStoreClient):
+    """The real client, noting the job's byte count after each chunk boto3 reports."""
+
+    def __init__(self, config: ObjectStoreConfig, watch: Callable[[], None]) -> None:
+        super().__init__(config)
+        self._watch = watch
+
+    def upload_file(self, local_path: Path, object_key: str, **kwargs: Any) -> None:
+        sent = kwargs.pop("on_bytes")
+
+        def on_bytes(amount: int) -> None:
+            sent(amount)
+            self._watch()
+
+        super().upload_file(local_path, object_key, on_bytes=on_bytes, **kwargs)
+
+
+@pytest.mark.parametrize("stop", [False, True], ids=["finishes", "stopped"])
+def test_a_multipart_copy_and_get_back_move_the_job_within_one_file(
+    tmp_workspace: Path,
+    profiles: ByoProfileStore,
+    monkeypatch: pytest.MonkeyPatch,
+    stop: bool,
+) -> None:
+    moto = pytest.importorskip("moto")
+    boto3 = pytest.importorskip("boto3")
+    monkeypatch.setattr(task_module, "PROGRESS_UPDATE_MIN_INTERVAL_SEC", 0.0)
+    config = ObjectStoreConfig(
+        "https://s3.us-east-1.amazonaws.com", "us-east-1", "media", "id", "secret"
+    )
+    project = _make(tmp_workspace, {"a.wav": LARGE})
+    jobs = JobManager()
+    running: list[Job] = []
+    seen: list[int] = []
+    begun = threading.Event()
+    threads: set[str] = set()
+
+    def watch() -> None:
+        begun.wait(10)
+        threads.add(threading.current_thread().name)
+        seen.append(running[0].current or 0)
+        if stop:
+            jobs.cancel(running[0].id)
+
+    for module in (storage_sync, storage_restore):
+        monkeypatch.setattr(module, "ObjectStoreClient", lambda _c: WatchedClient(config, watch))
+    for module in (storage_sync, storage_restore, restore_on_demand, restore_job):
+        monkeypatch.setattr(module, "ByoProfileStore", lambda: profiles)
+    with moto.mock_aws():
+        s3 = boto3.client("s3", region_name="us-east-1")
+        s3.create_bucket(Bucket="media")
+        running.append(jobs.start_copy(project))
+        begun.set()
+        job = jobs.wait(running[0], timeout=60)
+
+        assert threads and "MainThread" not in threads
+        assert any(0 < current < len(LARGE) for current in seen), seen[-5:]
+        if stop:
+            assert job.status == "cancelled"
+            assert s3.list_objects_v2(Bucket="media").get("KeyCount") == 0
+            return
+        assert (job.status, job.current) == ("ok", len(LARGE))
+
+        (load_project(project).workspace_path() / "raw" / "a.wav").unlink()
+        received: list[int] = []
+        report = restore_on_demand._report
+
+        def spy(task: Any, step: Any) -> None:
+            report(task, step)
+            received.append(jobs.status(str(project))["jobs"][0]["current"] or 0)
+
+        monkeypatch.setattr(restore_on_demand, "_report", spy)
+        fetch_id = jobs.start_restore(project, everything=True)
+        assert fetch_id is not None
+        fetch = jobs.get_job(fetch_id)
+        assert fetch is not None
+        assert jobs.wait(fetch, timeout=60).status == "ok"
+        assert any(0 < current < len(LARGE) for current in received), received[-5:]
+
+
+def test_a_copy_job_moves_within_a_file_when_another_thread_reports(
+    project: Path, slow: SlowStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(task_module, "PROGRESS_UPDATE_MIN_INTERVAL_SEC", 0.0)
+    jobs = JobManager()
+    seen: list[int] = []
+    slow.on_chunk = lambda: seen.append(jobs.status(str(project))["jobs"][0]["current"] or 0)
+
+    jobs.wait(jobs.start_copy(project), timeout=10)
+
+    assert any(0 < current < len(ALPHA) for current in seen), seen
+
+
+def test_a_check_stopped_by_the_room_says_it_stopped_checking(
+    project: Path, slow: SlowStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = JobManager()
+    jobs.wait(jobs.start_copy(project), timeout=10)
+    reads = iter([False])
+    monkeypatch.setattr(storage_jobs, "room_in_use", lambda _project, **_kw: next(reads, True))
+
+    check = jobs.wait(jobs.start_copy(project, verify_only=True), timeout=10)
+
+    assert (check.status, check.message) == (
+        "ok",
+        "Stopped checking because the recording room is in use.",
+    )
