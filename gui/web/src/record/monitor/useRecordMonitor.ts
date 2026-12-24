@@ -78,7 +78,7 @@ const NO_MARKS: CantHearMarks = {};
  * holds). That page still says hello (its keys are fine), so a hello can't
  * clear it; silence does.
  */
-export const CANT_HEAR_LAPSE_MS = 15_000;
+export const CANT_HEAR_LAPSE_MS = 20_000;
 
 /** True when the browser's AudioContext can route to a chosen speaker. */
 export function outputSelectable(): boolean {
@@ -198,7 +198,9 @@ class MonitorResources {
   }
 
   private markCantHear(participantId: string, reason: CantHearReason): void {
-    if (this.staleLinks.delete(participantId)) {
+    // A refusal in the room comes from a page that has keys, so it says
+    // nothing about the link; its own hello keeps the stale-link mark honest.
+    if (reason !== "encrypt-failed" && this.staleLinks.delete(participantId)) {
       this.observe({ kind: "stale-links", ids: [...this.staleLinks] });
     }
     this.lapseCantHear(participantId, reason);

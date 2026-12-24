@@ -100,12 +100,12 @@ describe("RoomTile states in words", () => {
     ).toBeInTheDocument();
     const refused = live({ cantHear: "encrypt-failed" });
     expect(roomTileLabel(refused)).toBe(
-      "Maya Okafor, live audio stopped, their browser couldn't encrypt it",
+      "Maya Okafor, live audio or video stopped, their browser couldn't encrypt it",
     );
     rerender(<RoomTile {...refused} />);
     expect(
       within(screen.getByRole("group")).getByTitle(
-        "Live audio stopped: their browser couldn't encrypt it. Ask them to update it or switch to a current Chrome, Edge, Firefox or Safari.",
+        "Live audio or video stopped: their browser couldn't encrypt it. Ask them to update it or switch to a current Chrome, Edge, Firefox or Safari.",
       ),
     ).toBeInTheDocument();
   });

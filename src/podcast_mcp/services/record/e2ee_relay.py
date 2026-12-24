@@ -4,10 +4,10 @@ A person's ``hello`` (their exchange key and its proof with the link secret) goe
 the host alone; the host's ``key`` (the room key sealed for one person) goes to that
 person alone. A person whose page can't hear the room says ``cant`` to the host alone,
 with why (its browser can't encrypt, its link has no keys, or its browser refused to
-encrypt a track once in the room), so the host can tell them what to do. Like ``Signal``, these are never persisted. The server only checks
-their shape and who may send which: it can't read a sealed key, and the host checks
-every proof and the person checks every signature (``docs/record-sfu.md``,
-"Privacy").
+encrypt a track once in the room), so the host can tell them what to do. Like
+``Signal``, these are never persisted. The server only checks their shape and who
+may send which: it can't read a sealed key, and the host checks every proof and the
+person checks every signature (``docs/record-sfu.md``, "Privacy").
 """
 
 from __future__ import annotations

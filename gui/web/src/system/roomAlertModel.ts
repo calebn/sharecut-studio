@@ -112,8 +112,8 @@ export function cantHearCopy(
   if (reason === "encrypt-failed") {
     // Either way round: their audio to the room, or the room's to them.
     return one
-      ? `Live audio with ${who} stopped: their browser couldn't encrypt it.${still} Ask them to update it or switch to a current Chrome, Edge, Firefox or Safari.`
-      : `Live audio with ${who} stopped: their browsers couldn't encrypt it.${still} Ask them to update or switch to a current Chrome, Edge, Firefox or Safari.`;
+      ? `Live audio or video with ${who} stopped: their browser couldn't encrypt it.${still} Ask them to update it or switch to a current Chrome, Edge, Firefox or Safari.`
+      : `Live audio or video with ${who} stopped: their browsers couldn't encrypt it.${still} Ask them to update or switch to a current Chrome, Edge, Firefox or Safari.`;
   }
   return one
     ? `${who} can't hear the room: their browser can't encrypt live audio.${still} Ask them to update it or switch to a current Chrome, Edge, Firefox or Safari.`
