@@ -65,9 +65,6 @@ describe("Deliver list-to-page layout", () => {
     writeDeliverOutput(WIDE_PATH, "clips");
     const { container } = renderStage({ layout: "phone" });
 
-    expect(
-      screen.getByRole("heading", { level: 1, name: "Deliver" }),
-    ).toBeTruthy();
     const rows = within(nav()).getAllByRole("button");
     expect(rows.some((el) => el.getAttribute("aria-current") === "true")).toBe(
       false,
@@ -76,6 +73,12 @@ describe("Deliver list-to-page layout", () => {
     expect(rowButton(/^Episode file,/)).toHaveAttribute("tabindex", "-1");
     expect(container.querySelector(".dv-dock .dv-export")).not.toBeNull();
     await expectNoA11yViolations(container);
+  });
+
+  it("renders no h1 of its own on the list page", () => {
+    renderStage({ layout: "phone" });
+    expect(screen.getByRole("region", { name: "Deliver" })).toBeVisible();
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
   });
 
   it("keeps a row tapped as soon as the list commits", async () => {
