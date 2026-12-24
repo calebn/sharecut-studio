@@ -34,6 +34,16 @@ SegmentKey = tuple[str, int, str, int]
 
 
 @dataclass(frozen=True)
+class StoredSegment:
+    """What the host's upload store holds for one segment."""
+
+    file_sha256: Sha256 | None
+    """None while only parts are here."""
+    part_sha256: Mapping[int, Sha256]
+    landed: bool
+
+
+@dataclass(frozen=True)
 class HostFacts:
     capability: InboxCapability | None
     known_sessions: frozenset[str]
