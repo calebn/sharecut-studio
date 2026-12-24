@@ -825,12 +825,6 @@ of the process. `edits/audio_cache.decode_track` (both rates of a raw track), th
 join sweeps' raw reads, and `join_continuity`'s source samples use it. A temp render, a processed stem
 and the ungated evidence render stay on `from_timeline_stem`, which keeps nothing.
 
-An approval decodes source audio only where its check reads it (#6503). A cut accepted by hand reads words, so it
-builds no whole source caches, and a replacement pad's fade reads the 8 kHz level cache alone
-(`edits/audio_cache.source_jump_caches`). The check's timeline levels read their raw recordings through this memo, side by
-side (`engines/pcm_cache.recording_samples`). An agent's approval still decodes every
-dialogue track at both rates, unless a check made earlier is reused.
-
 - **Key**: resolved path, device, inode, size, mtime, ctime, sample rate and the ffmpeg build. A change to
   any part is a miss; `ctime` catches a copy that restores size and mtime.
 - **No stale store**: the file is stat'd before and after a decode and stored only if the stamps match;
@@ -901,6 +895,12 @@ dialogue track at both rates, unless a check made earlier is reused.
   change another caller's audio; `speech_profile` is measured again per wrapper.
 - **Verify**: with `PODCAST_VERDICT_VERIFY=1` or `PODCAST_EVIDENCE_VERIFY=1` each hit decodes the file
   again outside any batch scope and fails unless the samples are bit-identical.
+
+An approval decodes source audio only where its check reads it (#6503). A cut accepted by hand reads words, so it
+builds no whole source caches, and a replacement pad's fade reads the 8 kHz level cache alone
+(`edits/audio_cache.source_jump_caches`). The check's timeline levels read their raw recordings through this memo, side by
+side (`engines/pcm_cache.recording_samples`). An agent's approval of a source removal
+with no hand-set edges still decodes every dialogue track at both rates, unless it reuses an earlier check.
 
 ### Keeping propose's track evidence until Approve (#2359)
 
