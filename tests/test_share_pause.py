@@ -495,7 +495,6 @@ def _break_damaged_piece(world: AlignedShareWorld, monkeypatch: pytest.MonkeyPat
 
 
 def _break_vanished_piece(world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A piece goes away after the manifest is built and before the pause copies it."""
     from podcast_mcp.services import media
 
     build = media.ensure_proxy_manifest
@@ -609,10 +608,9 @@ def test_pause_reports_a_busy_project_as_busy(
     assert not paused_snapshot_dir(load_project(world.path), share_id).exists()
 
 
-def test_a_paused_link_with_no_saved_audio_serves_no_live_audio(
+def test_a_link_paused_by_an_earlier_version_without_audio_serves_no_live_audio(
     world: AlignedShareWorld,
 ) -> None:
-    """A snapshot written before pause refused to go without audio (``proxy_manifest: null``)."""
     token = world.tokens["live_viewer"]
     share_id = str(get_share_registry().get_active(token)["id"])
     live = world.client.get(_api(world, "live_viewer", "daw/proxy/manifest")).json()
