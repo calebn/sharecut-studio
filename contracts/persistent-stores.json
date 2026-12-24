@@ -1217,6 +1217,25 @@
       "note": "Bring-your-own bucket profiles, their secrets (mode 0600) and the project files with freed originals."
     },
     {
+      "id": "guest-inbox",
+      "scope": "host",
+      "paths": [
+        "<config>/guest-inbox/keys.json",
+        "<config>/guest-inbox/capabilities/*.json",
+        "<config>/guest-inbox/*.lock"
+      ],
+      "owner": "src/podcast_mcp/services/record/inbox/keys.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "keys.json",
+        "keys.lock"
+      ],
+      "note": "Guest inbox keys and capability rows (mode 0600). No shipped build writes them yet (#5268)."
+    },
+    {
       "id": "relay-config",
       "scope": "host",
       "paths": [

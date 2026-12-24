@@ -1,0 +1,192 @@
+"""The host key file and capability rows: private, self-checked and never repaired (#5268)."""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from pathlib import Path
+
+import pytest
+
+from podcast_mcp.engines.guest_inbox_wire import (
+    CapabilityId,
+    KeyId,
+    key_id,
+    link_root_for,
+    link_secret_for,
+    take_ref_for,
+)
+from podcast_mcp.services.record.inbox.capabilities import CapabilityRow, FileCapabilities
+from podcast_mcp.services.record.inbox.cipher import public_key_of
+from podcast_mcp.services.record.inbox.keys import FileInboxKeys, InboxKeyGeneration
+from podcast_mcp.util.coded_error import HostSetupError
+
+ROOT = bytes(range(32))
+LINK_ROOT = bytes(range(32, 64))
+RECOVERY_PK = bytes(range(64, 96))
+CAPABILITY = CapabilityId(b"c" * 16)
+
+
+@pytest.fixture
+def keys(tmp_path: Path) -> FileInboxKeys:
+    return FileInboxKeys(tmp_path / "guest-inbox")
+
+
+@pytest.fixture
+def generation(keys: FileInboxKeys) -> InboxKeyGeneration:
+    return keys.add(ROOT, LINK_ROOT, RECOVERY_PK)
+
+
+def row(generation: InboxKeyGeneration, **changes: object) -> CapabilityRow:
+    values: dict = {
+        "capability_id": CAPABILITY,
+        "workspace_ref": "ws_main",
+        "session_id": "room1",
+        "participant_id": "p_aa",
+        "takes": (0, 1),
+        "max_segments_per_take": 4,
+        "max_bytes": 10**9,
+        "inbox_key_id": generation.key_id,
+        "recovery_key_id": key_id(RECOVERY_PK),
+    }
+    return CapabilityRow(**{**values, **changes})
+
+
+def test_nothing_is_set_up_until_a_key_is_added(keys: FileInboxKeys) -> None:
+    assert not keys.is_set_up()
+    assert keys.generation(KeyId(b"\x00" * 8)) is None
+    assert not keys.folder.exists()
+
+
+def test_a_key_is_private_and_found_by_its_id(
+    keys: FileInboxKeys, generation: InboxKeyGeneration
+) -> None:
+    assert keys.is_set_up()
+    assert keys.generation(generation.key_id) == generation
+    assert key_id(public_key_of(generation.inbox_sk)) == generation.key_id
+    if os.name == "posix":
+        assert keys.path.stat().st_mode & 0o777 == 0o600
+        assert keys.folder.stat().st_mode & 0o777 == 0o700
+
+
+def test_an_added_generation_never_changes(
+    keys: FileInboxKeys, generation: InboxKeyGeneration
+) -> None:
+    before = keys.path.read_bytes()
+    assert keys.add(ROOT, LINK_ROOT, RECOVERY_PK) == generation
+    with pytest.raises(HostSetupError, match="already"):
+        keys.add(ROOT, RECOVERY_PK, RECOVERY_PK)
+    assert keys.path.read_bytes() == before
+    other = keys.add(b"\x07" * 32, LINK_ROOT, RECOVERY_PK)
+    assert keys.generation(generation.key_id) == generation
+    assert keys.generation(other.key_id) == other
+
+
+def _break(path: Path, change: str) -> None:
+    data = json.loads(path.read_text())
+    name = next(iter(data["generations"]))
+    if change == "link_root":
+        data["generations"][name]["link_root"] = "00" * 32
+    elif change == "newer":
+        data["version"] = 2
+    elif change == "moved":
+        data["generations"] = {"00" * 8: data["generations"][name]}
+    path.write_text("{" if change == "truncated" else json.dumps(data))
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [
+        ("link_root", "inbox_keys_damaged"),
+        ("truncated", "inbox_keys_damaged"),
+        ("newer", "inbox_keys_newer"),
+        ("moved", None),
+    ],
+)
+def test_a_damaged_key_file_is_reported_and_left_alone(
+    keys: FileInboxKeys, generation: InboxKeyGeneration, change: str, code: str | None
+) -> None:
+    _break(keys.path, change)
+    broken = keys.path.read_bytes()
+    wanted = KeyId(b"\x00" * 8) if change == "moved" else generation.key_id
+
+    with pytest.raises(HostSetupError) as caught:
+        keys.generation(wanted)
+
+    assert caught.value.code == (code or "inbox_keys_damaged")
+    assert keys.path.read_bytes() == broken
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_a_key_file_others_can_read_is_refused(
+    keys: FileInboxKeys, generation: InboxKeyGeneration
+) -> None:
+    keys.path.chmod(0o644)
+    with pytest.raises(HostSetupError) as caught:
+        keys.generation(generation.key_id)
+    assert caught.value.code == "inbox_keys_not_private"
+    assert keys.path.stat().st_mode & 0o777 == 0o644
+
+
+def test_a_capability_row_recomputes_its_take_refs(
+    keys: FileInboxKeys, generation: InboxKeyGeneration
+) -> None:
+    capabilities = FileCapabilities(keys, keys.folder)
+    assert capabilities.get(CAPABILITY) is None
+    capabilities.add(row(generation))
+    capabilities.add(row(generation))
+
+    scope = capabilities.get(CAPABILITY)
+
+    assert scope is not None
+    secret = link_secret_for(LINK_ROOT, CAPABILITY, "p_aa")
+    assert scope.capability.take_refs == {take_ref_for(secret, "room1", t) for t in (0, 1)}
+    assert (scope.session_id, scope.participant_id, scope.takes) == ("room1", "p_aa", (0, 1))
+    with pytest.raises(HostSetupError, match="already"):
+        capabilities.add(row(generation, takes=(0,)))
+
+
+@pytest.mark.parametrize("text", ["{", '{"version": 1}', None])
+def test_a_damaged_capability_row_is_an_error_not_an_absent_row(
+    keys: FileInboxKeys, generation: InboxKeyGeneration, text: str | None
+) -> None:
+    capabilities = FileCapabilities(keys, keys.folder)
+    capabilities.add(row(generation))
+    path = next(capabilities.folder.glob("*.json"))
+    if text is None:
+        data = json.loads(path.read_text())
+        data["takes"] = [5]
+        text = json.dumps(data)
+    path.write_text(text)
+
+    with pytest.raises(HostSetupError) as caught:
+        capabilities.get(CAPABILITY)
+
+    assert caught.value.code == "inbox_capability_damaged"
+    assert path.read_text() == text
+
+
+def test_a_row_for_a_missing_key_is_an_error(
+    keys: FileInboxKeys, generation: InboxKeyGeneration
+) -> None:
+    capabilities = FileCapabilities(keys, keys.folder)
+    capabilities.add(row(generation, inbox_key_id=KeyId(b"\x01" * 8)))
+    with pytest.raises(HostSetupError) as caught:
+        capabilities.get(CAPABILITY)
+    assert caught.value.code == "inbox_capability_no_key"
+
+
+def test_secrets_stay_out_of_reprs_logs_and_errors(
+    keys: FileInboxKeys, generation: InboxKeyGeneration, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    seen = [repr(generation), repr(keys), str(generation)]
+    _break(keys.path, "link_root")
+    with pytest.raises(HostSetupError) as caught:
+        keys.generation(generation.key_id)
+    seen += [str(caught.value), repr(caught.value), caplog.text]
+    root = link_root_for(b"\x01" * 32, generation.key_id)
+    for secret in (ROOT, LINK_ROOT, generation.inbox_sk, root):
+        for text in seen:
+            assert secret.hex() not in text and repr(secret) not in text
