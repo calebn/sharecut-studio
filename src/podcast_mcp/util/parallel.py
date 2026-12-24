@@ -138,6 +138,8 @@ def map_in_order(
     as in ``run_parallel``. The first exception (a task's, or one raised by ``on_result``, such as
     a cancel) cancels the tasks not yet started, waits for the running ones, then re-raises.
     max_workers<=1 after resolution, or a single item, runs serially in-process with no pool.
+    When the pool refuses a task (Python takes none once the main thread has finished, while a
+    job thread may still be running), the rest run serially.
     """
     workers = resolve_worker_count(max_workers, len(items))
     results: list[R] = []
@@ -154,12 +156,22 @@ def map_in_order(
     in_flight: deque[Future[R]] = deque()
     with ThreadPoolExecutor(max_workers=workers) as pool:
         try:
+            submitted = 0
             for item in items:
-                in_flight.append(pool.submit(_at_niceness, niceness, shared, worker, item))
+                try:
+                    future = pool.submit(_at_niceness, niceness, shared, worker, item)
+                except RuntimeError:
+                    break
+                in_flight.append(future)
+                submitted += 1
                 if len(in_flight) >= 2 * workers:
                     _collect(in_flight.popleft(), results, on_result)
             while in_flight:
                 _collect(in_flight.popleft(), results, on_result)
+            for item in items[submitted:]:
+                results.append(fn(item))
+                if on_result is not None:
+                    on_result(results[-1])
         except BaseException:
             for future in in_flight:
                 future.cancel()

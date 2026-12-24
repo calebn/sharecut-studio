@@ -287,6 +287,27 @@ def test_map_in_order_workers_keep_the_callers_niceness_and_batch_scope():
 GB = 2**30
 
 
+@pytest.mark.parametrize("accepted", [0, 3])
+def test_map_in_order_finishes_serially_when_the_pool_refuses_tasks(monkeypatch, accepted):
+    real = ThreadPoolExecutor.submit
+    calls = []
+
+    def submit(pool, *args):
+        calls.append(args)
+        if len(calls) > accepted:
+            raise RuntimeError("cannot schedule new futures after interpreter shutdown")
+        return real(pool, *args)
+
+    monkeypatch.setattr(ThreadPoolExecutor, "submit", submit)
+    seen = []
+
+    got = parallel.map_in_order(
+        list(range(8)), lambda x: x * 2, max_workers=4, on_result=seen.append
+    )
+
+    assert got == seen == [x * 2 for x in range(8)]
+
+
 def test_spare_core_workers_keeps_the_floor_count_on_the_floor_machine(monkeypatch):
     monkeypatch.setattr(parallel, "available_ram_bytes", lambda: 64 * GB)
     with _budget(4):
