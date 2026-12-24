@@ -6,8 +6,11 @@ import pytest
 from pydantic import ValidationError
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.reinsert import apply_reinsert
+from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent
 from podcast_mcp.edits.timeline_ops import (
     _write_punch_delete,
+    _write_ripple_delete,
     roll_clip_join,
 )
 from podcast_mcp.engines.transcript_sync import (
@@ -109,6 +112,112 @@ def test_partial_source_exposure_does_not_restore_word(minimal_project):
     assert len(project.transcripts[0].archived_words) == 1
     trim(project, join["right_clip_id"], "in", 8)
     assert [w.text for w in project.transcripts[0].words] == ["partial"]
+
+
+@pytest.mark.parametrize(
+    ("cut", "stays"),
+    [
+        ((9.45, 12.0), True),
+        ((6.0, 7.55), True),
+        ((8.0, 8.9), True),
+        ((8.5, 12.0), False),
+        ((7.0, 10.0), False),
+    ],
+    ids=["tail", "start", "middle", "half", "whole"],
+)
+@pytest.mark.parametrize("edited", [(), ("guest",), ("host",)], ids=["nobody", "guest", "host"])
+def test_a_cut_keeps_the_nicked_word_of_someone_it_did_not_name(
+    minimal_project, cut, stays, edited
+):
+    """The word is still heard, so the Script, the captions and the exports keep it."""
+    project = _episode(minimal_project, word=TranscriptWord(text="nicked", start=7.5, end=9.5))
+    project.tracks.append(project.tracks[0].model_copy(update={"id": "guest", "label": "Guest"}))
+    project.clips.append(project.clips[0].model_copy(update={"id": "other", "track_id": "guest"}))
+    removal = RippleRemoval.of([TrackExtent(tid, *cut) for tid in edited], unselected=[cut])
+
+    _write_ripple_delete(project, removal, defaults=load_defaults())
+
+    (transcript,) = project.transcripts
+    archived = [entry.word.text for entry in transcript.archived_words]
+    kept = stays and "host" not in edited
+    assert ([w.text for w in transcript.words], archived) == (
+        (["nicked"], []) if kept else ([], ["nicked"])
+    )
+
+
+def _two_people(path, words: list[TranscriptWord]):
+    """Host and guest with a clip of 30 seconds each; ``words`` are the guest's."""
+    project = _episode(path, word=TranscriptWord(text="host", start=20.0, end=20.5))
+    project.tracks.append(project.tracks[0].model_copy(update={"id": "guest", "label": "Guest"}))
+    project.clips.append(project.clips[0].model_copy(update={"id": "other", "track_id": "guest"}))
+    project.transcripts.append(Transcript(track_id="guest", words=words))
+    return project
+
+
+def _guest_words(project) -> list[str]:
+    return [w.text for w in project.transcripts[1].words]
+
+
+def test_each_span_of_a_cut_keeps_the_nicked_words_of_those_it_does_not_name_there(
+    minimal_project,
+):
+    project = _two_people(
+        minimal_project,
+        [
+            TranscriptWord(text="nicked", start=7.5, end=9.5),
+            TranscriptWord(text="named", start=15.0, end=16.0),
+        ],
+    )
+    removal = RippleRemoval.of([TrackExtent("host", 9.4, 12.0), TrackExtent("guest", 15.9, 17.0)])
+
+    _write_ripple_delete(project, removal, defaults=load_defaults())
+
+    assert _guest_words(project) == ["nicked"]
+
+
+def test_restoring_a_cut_brings_back_a_word_an_earlier_cut_nicked(minimal_project):
+    project = _two_people(minimal_project, [TranscriptWord(text="nicked", start=7.5, end=9.5)])
+    for track, start, end in (("host", 9.45, 12.0), ("guest", 7.4, 9.45)):
+        removal = RippleRemoval.of([TrackExtent(track, start, end)])
+        _write_ripple_delete(project, removal, defaults=load_defaults())
+    assert _guest_words(project) == []
+    record = project.editorial.edit_log[-1]
+
+    apply_reinsert(project, record, record.inverse, defaults=load_defaults())
+
+    assert _guest_words(project) == ["nicked"]
+    assert project.transcripts[1].archived_words == []
+
+
+def test_restoring_a_cut_leaves_a_word_that_another_cut_took(minimal_project):
+    project = _two_people(minimal_project, [TranscriptWord(text="taken", start=7.5, end=9.5)])
+    for track, start, end in (("guest", 9.4, 12.0), ("host", 20.0, 21.0)):
+        removal = RippleRemoval.of([TrackExtent(track, start, end)])
+        _write_ripple_delete(project, removal, defaults=load_defaults())
+    record = project.editorial.edit_log[-1]
+
+    apply_reinsert(project, record, record.inverse, defaults=load_defaults())
+
+    assert _guest_words(project) == []
+
+
+def test_a_trim_keeps_the_nicked_word_of_another_track(minimal_project):
+    project = _two_people(minimal_project, [TranscriptWord(text="nicked", start=8.0, end=9.3)])
+    project.clips[0].source_end = 9.5
+
+    trim(project, "full", "out", 9.2)
+
+    assert _guest_words(project) == ["nicked"]
+
+
+def test_two_cuts_that_each_nick_a_word_add_up(minimal_project):
+    project = _episode(minimal_project, word=TranscriptWord(text="nicked", start=7.5, end=9.5))
+
+    ripple_cut(project, 9.0, 12.0, use_inaudible_opt=False)
+    assert [w.text for w in project.transcripts[0].words] == ["nicked"]
+    ripple_cut(project, 6.0, 8.1, use_inaudible_opt=False)
+
+    assert project.transcripts[0].words == []
 
 
 def test_zero_length_word_needs_its_padded_source_span(minimal_project):
