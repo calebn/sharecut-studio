@@ -18,7 +18,7 @@ from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
-from podcast_mcp.services.record import RecordLandingError
+from podcast_mcp.services.record import RecordLandingError, acked_landing
 from podcast_mcp.services.record import upload_results as results
 from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.record.upload import RecordUploadService, RecordUploadStore, sha256_hex
@@ -348,7 +348,7 @@ def test_ingest_route_copies_the_ack(monkeypatch, newly_acked):
     uploader.ingest_part = lambda **kw: sent
     workspace = None
     if newly_acked:
-        monkeypatch.setattr(record_upload_http, "RecordLandingService", _FailingLanding)
+        monkeypatch.setattr(acked_landing, "RecordLandingService", _FailingLanding)
         workspace = object()
     keys = list(sent)
     out = asyncio.run(

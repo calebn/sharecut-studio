@@ -3,6 +3,13 @@ from typing import TYPE_CHECKING
 from podcast_mcp.util.lazy_exports import resolve_export
 
 if TYPE_CHECKING:
+    from podcast_mcp.services.record.acked_landing import (
+        Landed,
+        LandFailed,
+        LandWaiting,
+        land_acked,
+        room_tone_waiting_reason,
+    )
     from podcast_mcp.services.record.commands import (
         CLIENT_VISIBLE_AUTHZ_CODES,
         RecordAuthzError,
@@ -244,6 +251,9 @@ __all__ = [
     "InviteClosure",
     "LandConflictEntry",
     "LandConflictMode",
+    "LandFailed",
+    "LandWaiting",
+    "Landed",
     "LeaseInUseError",
     "PresignedVideoPart",
     "PresignedVideoPartsResult",
@@ -322,6 +332,7 @@ __all__ = [
     "ingest_part_from_file",
     "invalidate_record_session_cache",
     "keep_session_bed",
+    "land_acked",
     "land_first_would_work",
     "left_behind_message",
     "list_record_sessions",
@@ -350,6 +361,7 @@ __all__ = [
     "remove_session_land_lock_file",
     "replace_session_bed",
     "room_in_use",
+    "room_tone_waiting_reason",
     "room_tone_waits_on_host",
     "route_record_ws_message",
     "session_bed_audio",
@@ -384,6 +396,11 @@ _MODULE_BY_NAME = {
     "ROOM_TONE_TAKE_INDEX": "upload",
     "RecordAuthzError": "commands",
     "RecordControlService": "control",
+    "LandFailed": "acked_landing",
+    "LandWaiting": "acked_landing",
+    "Landed": "acked_landing",
+    "land_acked": "acked_landing",
+    "room_tone_waiting_reason": "acked_landing",
     "RecordLandingError": "landing",
     "RecordLandingService": "landing",
     "RecordTakeOpenError": "landing",

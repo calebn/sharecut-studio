@@ -25,27 +25,26 @@ from podcast_mcp.services.collaboration import (
 from podcast_mcp.services.record import (
     CLIPPING_MAX_REGIONS,
     CLIPPING_PARAM_MAX_CHARS,
-    CONFLICT_SUGGESTION_CLOSED,
     RECORDED_ROLES,
     ROOM_TONE_MAX_PCM_BYTES,
     ROOM_TONE_SEGMENT_INDEX,
     ROOM_TONE_TAKE_INDEX,
     UPLOAD_KIND_ROOM_TONE,
-    RecordLandingError,
-    RecordLandingService,
+    Landed,
+    LandFailed,
     RecordSessionService,
     RecordUploadService,
-    SessionSuggestionClosedError,
     StreamedPartSpec,
     UploadPartExtras,
     find_participant,
     guest_upload_consented,
     ingest_part_from_file,
+    land_acked,
     load_session_recovery_state,
     parse_input_device,
     parse_participant_id,
     parse_upload_kind,
-    room_tone_waits_on_host,
+    room_tone_waiting_reason,
 )
 from podcast_mcp.util.body_limits import (
     BodyTooLarge,
@@ -239,48 +238,6 @@ def authorize_guest_record_upload(
     return ws, session_id, pid, _before_guest_ingest
 
 
-def _waiting_reason(
-    uploader: RecordUploadService,
-    *,
-    meta: RecordUploadPartMeta,
-    parsed_kind: str,
-) -> str | None:
-    """The host-wait reason on this upload's current room-tone row, else None."""
-    if parsed_kind != UPLOAD_KIND_ROOM_TONE:
-        return None
-    row = next(
-        iter(
-            uploader.room_tone_status(
-                session_id=meta.session_id, participant_id=meta.participant_id
-            )
-        ),
-        None,
-    )
-    if (
-        row is None
-        or row.get("file_sha256") != meta.file_sha256
-        or not room_tone_waits_on_host(row)
-    ):
-        return None
-    return str(row["land_conflict_reason"])
-
-
-def _report_failed(
-    uploader: RecordUploadService,
-    *,
-    meta: RecordUploadPartMeta,
-    parsed_kind: str,
-    result: dict[str, Any],
-    reason: str | None,
-) -> None:
-    waiting = _waiting_reason(uploader, meta=meta, parsed_kind=parsed_kind)
-    result["landed"] = False
-    result["land_failed"] = waiting is None
-    reason = waiting or reason
-    if reason is not None:
-        result["land_conflict_reason"] = reason
-
-
 async def _land_after_ack(
     uploader: RecordUploadService,
     *,
@@ -288,83 +245,30 @@ async def _land_after_ack(
     parsed_kind: str,
     result: dict[str, Any],
 ) -> None:
-    workspace = meta.workspace
-    assert workspace is not None
-    status_take = ROOM_TONE_TAKE_INDEX if parsed_kind == UPLOAD_KIND_ROOM_TONE else meta.take_index
-    status_segment = (
-        ROOM_TONE_SEGMENT_INDEX if parsed_kind == UPLOAD_KIND_ROOM_TONE else meta.segment_index
+    assert meta.workspace is not None
+    room_tone = parsed_kind == UPLOAD_KIND_ROOM_TONE
+    key = (
+        meta.session_id,
+        ROOM_TONE_TAKE_INDEX if room_tone else meta.take_index,
+        meta.participant_id,
+        ROOM_TONE_SEGMENT_INDEX if room_tone else meta.segment_index,
     )
-    try:
-        landing = RecordLandingService(workspace, session_id=meta.session_id)
-        landed = await asyncio.to_thread(landing.land)
-        status_rows = (
-            uploader.room_tone_status(session_id=meta.session_id)
-            if parsed_kind == UPLOAD_KIND_ROOM_TONE
-            else uploader.status(session_id=meta.session_id)["segments"]
-        )
-        current = next(
-            (
-                row
-                for row in status_rows
-                if int(row["take_index"]) == status_take
-                and str(row["participant_id"]) == meta.participant_id
-                and int(row["segment_index"]) == status_segment
-            ),
-            None,
-        )
-        current_generation = bool(current and current.get("file_sha256") == meta.file_sha256)
-        confirmed = bool(current_generation and current and current.get("landed"))
-        marked = bool(current and current.get("land_failed"))
-        waits = (
-            not confirmed
-            and current_generation
-            and not marked
-            and parsed_kind == UPLOAD_KIND_ROOM_TONE
-            and (
-                landing.room_tone_waits_for_first_take()
-                or bool(current and room_tone_waits_on_host(current))
-            )
-        )
-        if not confirmed and current_generation and not marked and not waits:
-            uploader.mark_land_failed(
-                session_id=meta.session_id,
-                take_index=status_take,
-                participant_id=meta.participant_id,
-                segment_index=status_segment,
-                expected_sha256=meta.file_sha256,
-            )
-        result["landed"] = confirmed
-        result["land_failed"] = not confirmed and not waits
-        if not confirmed and current and current.get("land_conflict_reason"):
-            result["land_conflict_reason"] = str(current["land_conflict_reason"])
-        clips = list(landed.get("clips") or [])
-        if meta.clip_scope is not None:
-            clips = [clip for clip in clips if clip.get("participant_id") == meta.clip_scope]
-        result["clips"] = clips
-    except (RecordLandingError, FileNotFoundError) as exc:
-        log.warning("record land after ack skipped: %s", exc)
-        reason = (
-            CONFLICT_SUGGESTION_CLOSED if isinstance(exc, SessionSuggestionClosedError) else None
-        )
-        uploader.mark_land_failed(
-            session_id=meta.session_id,
-            take_index=status_take,
-            participant_id=meta.participant_id,
-            segment_index=status_segment,
-            expected_sha256=meta.file_sha256,
-            reason=reason,
-        )
-        _report_failed(uploader, meta=meta, parsed_kind=parsed_kind, result=result, reason=reason)
-    except Exception:
-        log.exception("record land after ack failed")
-        uploader.mark_land_failed(
-            session_id=meta.session_id,
-            take_index=status_take,
-            participant_id=meta.participant_id,
-            segment_index=status_segment,
-            expected_sha256=meta.file_sha256,
-        )
-        _report_failed(uploader, meta=meta, parsed_kind=parsed_kind, result=result, reason=None)
+    outcome = await asyncio.to_thread(
+        land_acked, meta.workspace, uploader, key, meta.file_sha256, parsed_kind
+    )
+    result["landed"] = isinstance(outcome, Landed)
+    result["land_failed"] = isinstance(outcome, LandFailed)
+    if isinstance(outcome, Landed):
+        clips = list(outcome.clips)
+    else:
+        if outcome.reason is not None:
+            result["land_conflict_reason"] = outcome.reason
+        if outcome.clips is None:
+            return
+        clips = list(outcome.clips)
+    if meta.clip_scope is not None:
+        clips = [clip for clip in clips if clip.get("participant_id") == meta.clip_scope]
+    result["clips"] = clips
 
 
 async def finalize_record_upload_part_ack(
@@ -379,7 +283,9 @@ async def finalize_record_upload_part_ack(
     if (result.get("newly_acked") or result.get("rearmed")) and meta.workspace is not None:
         await _land_after_ack(uploader, meta=meta, parsed_kind=parsed_kind, result=result)
     elif meta.final and parsed_kind == UPLOAD_KIND_ROOM_TONE:
-        reason = _waiting_reason(uploader, meta=meta, parsed_kind=parsed_kind)
+        reason = room_tone_waiting_reason(
+            uploader, meta.session_id, meta.participant_id, meta.file_sha256, parsed_kind
+        )
         if reason is not None:
             result["land_conflict_reason"] = reason
     return result

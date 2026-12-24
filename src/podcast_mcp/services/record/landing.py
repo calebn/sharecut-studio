@@ -46,6 +46,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import record_raw_path, schedule_track_waveforms
 from podcast_mcp.services.record.landing_errors import (
     InsertAnchorTakenError,
+    LandBusyError,
     RecordLandingError,
     RecordTakeOpenError,
     SessionSuggestionClosedError,
@@ -303,7 +304,7 @@ def room_land_lock(workspace_dir: Path, session_id: str) -> Iterator[None]:
                 )
             )
         except FileLockTimeout as exc:
-            raise RecordLandingError("land in progress") from exc
+            raise LandBusyError("land in progress") from exc
         yield
 
 
