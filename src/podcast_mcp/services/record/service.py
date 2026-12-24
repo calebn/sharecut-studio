@@ -674,16 +674,14 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
                 if not connection_holds(self._hub_key, participant_id, connection_id):
                     raise RecordStateError("stale_connection")
                 touch_connection(participant_id, connection_id, hub_key=self._hub_key)
-            roster_ids = {
-                target.participant_id for target in snap.participants if not target.removed
-            }
+            roster = {p.participant_id for p in snap.participants if not p.removed}
             return fanout(
                 self._hub_key,
                 from_id=participant_id,
                 payload=payload,
                 role=role,
                 capabilities=capabilities,
-                roster_ids=roster_ids,
+                roster_ids=roster,
             )
 
     def live(
