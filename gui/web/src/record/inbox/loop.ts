@@ -117,14 +117,19 @@ export function createLoop(
     }
   };
 
-  /** A withdrawn take, a lost lease, the host back: the upload stops at once. */
+  /** The host back: the upload stops at once, and needs nothing stored. */
+  const abortHeld = (): void => {
+    if (presence.get("hostReachable")) running.get("upload")?.abort.abort();
+  };
+
+  /** A withdrawn take, a lost lease: the upload stops at once. */
   const abortStale = (stored: Stored): void => {
+    abortHeld();
     const upload = running.get("upload");
     if (upload?.effect.kind !== "upload") return;
     const { frozen } = upload.effect.attempt;
     const key = withdrawalKey(stored.guest, frozen.takeIndex);
-    const stale = !leader || stored.withdrawals.has(key);
-    if (stale || presence.get("hostReachable")) upload.abort.abort();
+    if (!leader || stored.withdrawals.has(key)) upload.abort.abort();
   };
 
   /** False when the folder cannot be listed just now. */
@@ -203,6 +208,8 @@ export function createLoop(
       const left = seen?.hostReachable && !page.hostReachable;
       if ((arrived && !deps.visible.get()) || left) wake.request();
       seen = page;
+      /* Before the database is read: a blocked one must not keep a hold off. */
+      abortHeld();
       let stored = await readStored(deps);
       if (leader && !sending) {
         memory.adopt(await store.status(stored.guest));
@@ -352,7 +359,7 @@ export function createLoop(
         if (deps.visible.get()) wake.request();
       });
       watch(deps.capturing, () => {});
-      watch(deps.hostReachable, () => {});
+      watch(deps.hostReachable, abortHeld);
       detach.push(
         deps.filesChanged.subscribe(() => {
           hashed.clear();

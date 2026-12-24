@@ -11,6 +11,7 @@ import {
   tabs,
   view,
 } from "../../test/inbox/scenarios";
+import { StoreBlockedError } from "./attemptStore";
 import type { InboxBroker } from "./broker";
 import { HINT_UNREACHABLE } from "./receipt";
 import type { Signal } from "./schedule";
@@ -100,6 +101,32 @@ describe.each(["put", "presign", "complete"] as const)(
     });
   },
 );
+
+describe("a hold while the database cannot be read", () => {
+  it.each(["its own", "another tab's"])("aborts on %s hold", async (whose) => {
+    const r = rig();
+    await seedKeeper(r.sink, { pcmLength: PCM_PART_BYTES * 3 + 10 });
+    const locks = new FakeLocks();
+    const hang = hanging(r, "put");
+    const sender = r.client(tabs(r, locks));
+    await openAndAccept(sender);
+    await sender.start();
+    await r.pause();
+    const reachable = own(false);
+    const other = r.client({
+      ...tabs(r, locks),
+      hostReachable: reachable.signal,
+    });
+    await other.start();
+    await r.pause();
+    expect(hang.seen.started).toBe(3);
+    sender.store.links = () => Promise.reject(new StoreBlockedError());
+    if (whose === "its own") r.set({ hostReachable: true });
+    else reachable.set(true);
+    await r.settle();
+    expect(hang.seen.aborted).toBe(3);
+  });
+});
 
 describe("a hold in another tab", () => {
   it("aborts the sending tab's upload and leaves it the lease", async () => {
