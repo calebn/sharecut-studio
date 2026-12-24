@@ -876,3 +876,34 @@ def test_lag_phrase_names_where_a_drifting_lag_holds() -> None:
     assert drifting.lag_phrase() == "+32.0 ms lag (at 252s, drifting +80 ppm)"
     assert replace(base, drift_ppm=0.004, lag_at_sec=252.4).lag_phrase() == "+32.0 ms lag"
     assert replace(base, lag_ms=None).lag_phrase() == "an unresolved lag"
+
+
+def test_threaded_echo_profiles_keep_serial_values_and_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host, guest, third = (
+        _speech_like(12.0, seed=1),
+        _speech_like(12.0, seed=2),
+        _speech_like(12.0, seed=3),
+    )
+    audio = {
+        "host": host,
+        "guest": guest + 0.3 * np.concatenate([np.zeros(48), host[:-48]]).astype(np.float32),
+        "third": third,
+    }
+    voices = dict.fromkeys(audio, -20.0)
+    cfg = EchoConfig()
+    levels = bleed_echo._track_levels(audio, bleed_echo._frame_samples(cfg, RATE))
+
+    def run(workers: int) -> tuple[EchoPairProfile, ...]:
+        monkeypatch.setattr(bleed_echo, "ram_bounded_workers", lambda _items, _bytes: workers)
+        return bleed_echo._profile_pairs(
+            audio, voices, sample_rate=RATE, t0=0.0, cfg=cfg, levels=levels
+        )
+
+    serial = run(1)
+    threaded = run(4)
+    assert [(p.source_track_id, p.bleed_track_id) for p in threaded] == list(
+        permutations(audio, 2)
+    )
+    assert repr(threaded) == repr(serial)
