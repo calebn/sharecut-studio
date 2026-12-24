@@ -4,6 +4,7 @@ import {
   asksBeforeLeave,
   NO_VIDEO_SEND,
   parkedVideoSend,
+  VIDEO_SEND_UNKNOWN,
   type VideoSendSummary,
   videoAllowsClose,
   videoCover,
@@ -246,7 +247,19 @@ describe("video send rules", () => {
       "Some of your video is still on this device and hasn't been sent.",
     );
     expect(videoCover(saved, summaries.checking, "Sam", true).children).toBe(
-      "Your recording is saved to Sam's project.",
+      "Your recording is saved to Sam's project. We couldn't check whether all your video was sent.",
+    );
+  });
+
+  it("says video is unchecked, not that the page can close, before any report", () => {
+    const bare = {
+      title: "You left the room",
+      children: "You can close this page.",
+    };
+    expect(videoAllowsClose(VIDEO_SEND_UNKNOWN)).toBe(false);
+    expect(asksBeforeLeave(VIDEO_SEND_UNKNOWN)).toBe(false);
+    expect(videoCover(bare, VIDEO_SEND_UNKNOWN, "Sam", true).children).toBe(
+      "We couldn't check whether all your video was sent.",
     );
   });
 });

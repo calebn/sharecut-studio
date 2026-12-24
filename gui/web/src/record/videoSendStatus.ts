@@ -38,6 +38,11 @@ export const NO_VIDEO_SEND: VideoSendSummary = {
   pageOnly: false,
 };
 
+export const VIDEO_SEND_UNKNOWN: VideoSendSummary = {
+  ...NO_VIDEO_SEND,
+  phase: "checking",
+};
+
 const isDiscarded = (entry: SendEntry): boolean =>
   entry.state === "stopped" &&
   (entry.code === "discarded" || entry.code === "take_discarded");
@@ -160,7 +165,13 @@ export function videoCover<T extends { readonly children?: unknown }>(
   if (videoAllowsClose(summary)) return cover;
   const text = typeof cover.children === "string" ? cover.children : "";
   const rest = text.replace(CLOSE_PAGE, "").trim();
-  if (summary.unsentCount === 0) return { ...cover, children: rest };
+  if (summary.unsentCount === 0) {
+    const unchecked = "We couldn't check whether all your video was sent.";
+    return {
+      ...cover,
+      children: rest ? `${rest} ${unchecked}` : unchecked,
+    };
+  }
   const video = summary.pageOnly
     ? "Some of your video wasn't sent and is gone."
     : "Some of your video is still on this device and hasn't been sent.";

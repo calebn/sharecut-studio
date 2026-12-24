@@ -7,6 +7,8 @@ export type LeaveUnsentDialogProps = {
   onLeaveLater: () => void;
   onSaveLocalCopy?: () => void;
   downloadBusy?: boolean;
+  text?: string;
+  leaveLabel?: string;
 };
 
 /**
@@ -19,6 +21,8 @@ export function LeaveUnsentDialog({
   onLeaveLater,
   onSaveLocalCopy,
   downloadBusy = false,
+  text = "Part of your recording is still on this device. The host doesn’t have it yet.",
+  leaveLabel = "Leave and finish later",
 }: LeaveUnsentDialogProps) {
   const descriptionId = useId();
   const primaryRef = useRef<HTMLButtonElement>(null);
@@ -46,14 +50,13 @@ export function LeaveUnsentDialog({
             </Button>
           ) : null}
           <Button variant="link" onClick={onLeaveLater}>
-            Leave and finish later
+            {leaveLabel}
           </Button>
         </div>
       }
     >
       <p id={descriptionId} className="sys-leave-dialog-copy">
-        Part of your recording is still on this device. The host doesn’t have it
-        yet.
+        {text}
       </p>
     </Dialog>
   );
