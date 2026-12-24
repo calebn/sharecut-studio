@@ -18,7 +18,7 @@ import re
 import threading
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, field
-from typing import Annotated, Literal, Protocol
+from typing import Annotated, Literal, NamedTuple, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
@@ -163,13 +163,18 @@ def _track_name(participant_id: str, name: str) -> str:
     return f"{participant_id}-{name}"
 
 
+class _Published(NamedTuple):
+    mid: str
+    revision: int
+
+
 @dataclass
 class _Person:
     session_id: str
     # The record socket the session belongs to: a reload or a reconnect is a new browser
     # connection, which needs a new media server session.
     connection_id: str | None
-    published: dict[str, str] = field(default_factory=dict)  # short name -> mid
+    published: dict[str, _Published] = field(default_factory=dict)  # by short name
     pulled: dict[str, tuple[str, str]] = field(default_factory=dict)  # mid -> (who, name)
 
 
@@ -184,6 +189,7 @@ class LiveRoom:
         # Bumped whenever someone is forgotten, so a call still running for them can't
         # bring them back once it returns.
         self._epochs: dict[str, int] = {}
+        self._revision = 0
 
     # --- state ------------------------------------------------------------------------------
 
@@ -227,20 +233,24 @@ class LiveRoom:
         _close_later(self._provider, person.session_id, list(mids))
         return RecordStateError("participant left")
 
-    def published(self) -> Mapping[str, list[str]]:
+    @staticmethod
+    def _revisions(person: _Person) -> Mapping[str, int]:
+        return {name: track.revision for name, track in sorted(person.published.items())}
+
+    def published(self) -> Mapping[str, Mapping[str, int]]:
         with self._lock:
             return {
-                who: sorted(person.published)
+                who: self._revisions(person)
                 for who, person in self._people.items()
                 if person.published
             }
 
-    def _announce(self, participant_id: str, names: Sequence[str]) -> None:
+    def _announce(self, participant_id: str, tracks: Mapping[str, int]) -> None:
         event: LiveTracksEvent = {
             "plane": "record",
             "type": "LiveTracks",
             "participant_id": participant_id,
-            "tracks": sorted(names),
+            "tracks": tracks,
         }
         get_hub().publish(self._hub_key, event)
 
@@ -339,14 +349,15 @@ class LiveRoom:
             if current:
                 for track in request.tracks:
                     old = person.published.get(track.name)
-                    if old is not None and old != track.mid:
-                        replaced.append(old)  # the same name on a new transceiver
-                    person.published[track.name] = track.mid
-                names = list(person.published)
+                    if old is not None and old.mid != track.mid:
+                        replaced.append(old.mid)  # the same name on a new transceiver
+                    self._revision += 1
+                    person.published[track.name] = _Published(track.mid, self._revision)
+                revisions = self._revisions(person)
         if not current:
             raise self._left(person, mids)
         _close_later(self._provider, person.session_id, replaced)
-        self._announce(participant_id, names)
+        self._announce(participant_id, revisions)
         return self._with_result(
             echo, result, [{"mid": t.mid, "name": t.name} for t in request.tracks]
         )
@@ -404,7 +415,7 @@ class LiveRoom:
     def _close(self, participant_id: str, mids: Sequence[str], epoch: int) -> None:
         person = self._person(participant_id)
         with self._lock:
-            own = {mid: name for name, mid in person.published.items()}
+            own = {track.mid: name for name, track in person.published.items()}
             unknown = [mid for mid in mids if mid not in own and mid not in person.pulled]
         if unknown:
             raise CodedValueError("not one of your tracks", code="invalid_record_request")
@@ -417,9 +428,9 @@ class LiveRoom:
                 person.pulled.pop(mid, None)
                 if mid in own and person.published.pop(own[mid], None) is not None:
                     stopped = True
-            names = list(person.published)
+            revisions = self._revisions(person)
         if stopped:
-            self._announce(participant_id, names)
+            self._announce(participant_id, revisions)
 
     @staticmethod
     def _with_result(echo: LiveEcho, result: TracksResult, tracks: list[LiveTrackWire]) -> LiveEcho:
@@ -440,10 +451,9 @@ class LiveRoom:
         if person is None:
             return
         if person.published:
-            self._announce(participant_id, [])
-        _close_later(
-            self._provider, person.session_id, [*person.published.values(), *person.pulled]
-        )
+            self._announce(participant_id, {})
+        mids = [track.mid for track in person.published.values()]
+        _close_later(self._provider, person.session_id, [*mids, *person.pulled])
 
 
 def _close_later(provider: LiveMediaProvider, session_id: str, mids: list[str]) -> None:

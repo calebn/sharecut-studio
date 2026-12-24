@@ -35,7 +35,7 @@ class LiveEcho(TypedDict):
     sdp: NotRequired[str]
     renegotiate: NotRequired[bool]
     tracks: NotRequired[list[LiveTrackWire]]
-    published: NotRequired[Mapping[str, list[str]]]
+    published: NotRequired[Mapping[str, Mapping[str, int]]]
 
 
 class LiveTracksEvent(TypedDict):
@@ -44,4 +44,4 @@ class LiveTracksEvent(TypedDict):
     plane: Literal["record"]
     type: Literal["LiveTracks"]
     participant_id: str
-    tracks: list[str]
+    tracks: Mapping[str, int]

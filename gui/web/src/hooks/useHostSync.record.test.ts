@@ -289,7 +289,7 @@ it("hands the media server's frames to the room's live media", async () => {
     plane: "record",
     type: "LiveTracks",
     participant_id: "guest",
-    tracks: ["mic"],
+    tracks: { mic: 1 },
   };
   await deliver(echo, tracks);
   stop();

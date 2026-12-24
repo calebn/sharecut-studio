@@ -194,7 +194,7 @@ describe("createLiveTransport", () => {
     const tracks = {
       type: "LiveTracks" as const,
       participant_id: "p_b",
-      tracks: ["mic"],
+      tracks: { mic: 1 },
     };
     emitRecordLive(tracks);
     transport.syncPeers([{ id: "p_b", gen: 1 }]);
@@ -211,7 +211,7 @@ describe("createLiveTransport", () => {
     await expect(waiting).rejects.toMatchObject({
       code: "live_channel_closed",
     });
-    emitRecordLive({ ...tracks, tracks: [] });
+    emitRecordLive({ ...tracks, tracks: {} });
     expect(sfu.calls.at(-1)).toEqual(["dispose"]);
   });
 
@@ -403,7 +403,7 @@ describe("the live bus", () => {
     const frame = {
       type: "LiveTracks" as const,
       participant_id: "p_b",
-      tracks: [],
+      tracks: {},
     };
     emitRecordLive(frame);
     stop();

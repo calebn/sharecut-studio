@@ -758,7 +758,7 @@ describe("useRecordSync", () => {
         type: "LiveTracks",
         plane: "record",
         participant_id: "p_b",
-        tracks: [],
+        tracks: {},
       });
     });
     expect(got).toEqual(["Echo", "LiveTracks"]);
