@@ -55,6 +55,21 @@ AGENT_REFUSED_TOOLS = (
     "storage_set_mode_tool",
     "storage_release_tool",
     "storage_collect_tool",
+    "create_review_share_tool",
+    "create_record_room_tool",
+    "revoke_record_room_tool",
+)
+
+AGENT_REFUSED_AT_REQUIRED_TOOLS = (
+    "record_start_tool",
+    "record_resume_tool",
+    "record_room_tone_tool",
+    "cancel_export_tool",
+)
+
+AGENT_ONE_WAY_TOOLS = (
+    "set_review_share_paused_tool",
+    "record_guests_see_notes_tool",
 )
 
 AGENT_HELD_TOOLS = (
@@ -83,7 +98,6 @@ AGENT_UNGATED_TOOLS = {
             "render_preview",
             "export_audio_tool",
             "export_transcript",
-            "cancel_export_tool",
             "audio_diagnostics_tool",
             "ingest_verify_alignment_tool",
             "bounce_audio_tool",
@@ -96,23 +110,10 @@ AGENT_UNGATED_TOOLS = {
             "export_social_clips_tool",
             "kit_save_tool",
             "segment_save_tool",
-            "create_review_share_tool",
-            "create_record_room_tool",
-            "revoke_record_room_tool",
             "update_listen_link_tool",
-            "set_review_share_paused_tool",
             "set_active_review_version_tool",
             "publish_review_version_tool",
             "clear_review_approval_tool",
-            "record_start_tool",
-            "record_pause_tool",
-            "record_resume_tool",
-            "record_stop_tool",
-            "record_room_tone_tool",
-            "record_pre_roll_tool",
-            "record_guests_see_notes_tool",
-            "record_target_tool",
-            "record_marker_tool",
             "record_land_tool",
             "record_discard_take_tool",
             "record_assign_track_tool",
@@ -140,7 +141,26 @@ AGENT_UNGATED_TOOLS = {
         "derived",
     ),
     **dict.fromkeys(("propose_grounded_copy_tool",), "proposal"),
+    **dict.fromkeys(
+        (
+            "record_pause_tool",
+            "record_stop_tool",
+            "record_pre_roll_tool",
+            "record_target_tool",
+            "record_marker_tool",
+        ),
+        "allowed",
+    ),
 }
+
+PINNED_LISTS: tuple[tuple[str, ...], ...] = (
+    AGENT_REFUSED_TOOLS,
+    AGENT_REFUSED_AT_REQUIRED_TOOLS,
+    AGENT_ONE_WAY_TOOLS,
+    AGENT_HELD_TOOLS,
+    tuple(AGENT_UNGATED_TOOLS),
+)
+PINNED = {name for group in PINNED_LISTS for name in group}
 
 DOCS = Path(__file__).resolve().parents[1] / "docs" / "share-tokens.md"
 
@@ -151,21 +171,17 @@ def _decision_text() -> str:
     return text[start : text.index("### Login policy", start)]
 
 
-def test_the_two_lists_do_not_overlap() -> None:
-    assert not set(AGENT_REFUSED_TOOLS) & set(AGENT_UNGATED_TOOLS)
-    assert not set(AGENT_HELD_TOOLS) & {*AGENT_REFUSED_TOOLS, *AGENT_UNGATED_TOOLS}
+def test_the_pinned_lists_do_not_overlap() -> None:
+    assert sum(len(group) for group in PINNED_LISTS) == len(PINNED)
 
 
 @pytest.mark.asyncio
 async def test_every_pinned_tool_is_registered_and_named_in_the_decision() -> None:
     server = mcp_server.create_mcp_server(profile="full")
     registered = {t.name for t in server._tool_manager.list_tools()}
-    pinned = {*AGENT_REFUSED_TOOLS, *AGENT_HELD_TOOLS, *AGENT_UNGATED_TOOLS}
-    assert pinned <= registered, sorted(pinned - registered)
+    assert registered >= PINNED, sorted(PINNED - registered)
     decision = _decision_text()
-    missing = [
-        name for name in (*AGENT_HELD_TOOLS, *AGENT_UNGATED_TOOLS) if f"`{name}`" not in decision
-    ]
+    missing = [name for name in sorted(PINNED) if f"`{name}`" not in decision]
     assert missing == []
 
 
@@ -292,13 +308,12 @@ async def test_no_unlisted_tool_writes_for_an_agent(minimal_project: Path, revie
     )
     with write_grant(WriteGrantKind.DISPATCHER):
         ProjectStore(minimal_project).commit(project)
-    pinned = {*AGENT_REFUSED_TOOLS, *AGENT_HELD_TOOLS, *AGENT_UNGATED_TOOLS}
     root = minimal_project.parent
     writers: dict[str, list[str]] = {}
     with without_actor():
         async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
             for tool in sorted((await client.list_tools()).tools, key=lambda t: t.name):
-                if tool.name in pinned or tool.name.startswith(SWEEP_SKIPPED_PREFIXES):
+                if tool.name in PINNED or tool.name.startswith(SWEEP_SKIPPED_PREFIXES):
                     continue
                 props = tool.input_schema.get("properties", {})
                 names = {*tool.input_schema.get("required", []), *SEEDED.keys() & props.keys()}

@@ -659,7 +659,7 @@ podcast tunnel \
   --relay-url ws://127.0.0.1:8080/tunnel \
   --host-token dev-host-token
 
-# 4. Create a share (in a third terminal or via MCP)
+# 4. Create a share (in a third terminal)
 podcast review share create \
   --project /path/to/episode.sharecut \
   --version-id <version_id> \
@@ -757,7 +757,7 @@ podcast review share --kind record --session-id <id> --role producer --expires-a
 
 Default for new shares: **Commenter**, Anyone with the link. Every role holds `view`, so `/r/{token}` opens ShareCut Studio for all three. There is no separate listen page: a share without `view` has no page, and no role, CLI flag, MCP tool or Invite sheet option mints one.
 
-A review link **follows the latest published version**: publishing a fix (`review publish-version`) changes what the same URL plays, so the host keeps one link and never re-sends it. Pass `--version <id>` to freeze the link on one version, or `--pin` to freeze it on the active version now; the Invite sheet marks such links "Frozen on …" and offers a pin toggle on the ready row when it mints one (`POST /api/shares` with `freeze: true`). The guest project view (`/api/review/{token}/project`, `link_follows_latest`, `newer_version`) says which version is heard and whether a newer one exists, and the guest header shows it (#1785, #2298): the heard version's label with a live glyph (follows the latest, live) or a pin (pinned, frozen), and, when a following link's version changed, a "New version: X · Listen" pill that reloads onto it. A pinned Viewer or Commenter link shows its published timeline while that version is available. If the version or timeline cannot be read, the guest sees the published-version unavailable cover. Publish a new mix and send a new pinned link. The page reads the version on load, every 30 s and when the tab returns. MCP `create_review_share_tool` takes the same `version_id` (frozen) and `pin`.
+A review link **follows the latest published version**: publishing a fix (`review publish-version`) changes what the same URL plays, so the host keeps one link and never re-sends it. Pass `--version <id>` to freeze the link on one version, or `--pin` to freeze it on the active version now; the Invite sheet marks such links "Frozen on …" and offers a pin toggle on the ready row when it mints one (`POST /api/shares` with `freeze: true`). The guest project view (`/api/review/{token}/project`, `link_follows_latest`, `newer_version`) says which version is heard and whether a newer one exists, and the guest header shows it (#1785, #2298): the heard version's label with a live glyph (follows the latest, live) or a pin (pinned, frozen), and, when a following link's version changed, a "New version: X · Listen" pill that reloads onto it. A pinned Viewer or Commenter link shows its published timeline while that version is available. If the version or timeline cannot be read, the guest sees the published-version unavailable cover. Publish a new mix and send a new pinned link. The page reads the version on load, every 30 s and when the tab returns. MCP `create_review_share_tool` takes the same `version_id` (frozen) and `pin`, but an assistant is refused it.
 
 ```bash
 # Read-only full DAW (timeline + playback)

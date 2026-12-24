@@ -4,7 +4,7 @@ Status: **links + lobby/consent + local keepers + mix-minus + chunk upload +
 timeline landing + live comments + host live-room reconnect + room-tone beds shipped**. Owner row: [Beta plan § Journeys](../docs/beta-plan.md#journeys).
 Audio-first MVP; beta still requires a **host laptop online**. Mint `/rec/`
 URLs with `podcast review share --kind record` (or the Invite sheet / MCP
-`create_record_room_tool`). `build.capture`, `build.monitor`, and `build.upload`
+`create_record_room_tool`, host only). `build.capture`, `build.monitor`, and `build.upload`
 are on. After file ACK, keepers copy into `raw/` as one clip per segment.
 Optional one-minute room-tone beds land at `raw/room-tone/{session}/{participant}-{sha12}.wav`
 (`sha12` is the first 12 hex digits of the bed's SHA-256, so a retake never overwrites the file
@@ -307,7 +307,7 @@ ending a room (`revoke_room`) or minting a new one saves that session's `takes` 
 fails the end; an unreadable file is renamed aside to `*.corrupt-<ns>`; nothing is saved for a session with no takes or participants). A session with no link row sorts first. A session reads from the live snapshot when the store still holds it, else from
 that saved summary, else reports empty `takes` and `participants`.
 
-Every mint (`podcast review share --kind record`, `create_record_room_tool`,
+Every mint (`podcast review share --kind record`, `create_record_room_tool` (host only),
 `POST /api/shares/record`) returns the same fields, describing what the mint left
 behind that the server can see (recomputed after a land-first), and a plain `warning` ("1 stopped take in this
 room is not saved to the episode yet, and a new room leaves it behind...", plus "still
@@ -1399,7 +1399,7 @@ flag in its window has no timeline cue (only `list_clips` reports it).
 
 Host-only `RoomToneCountdown` (payload `{}`) tells every client "capture room tone now".
 It reaches the room through `POST /api/record/command`, `RecordControlService.room_tone_countdown()`,
-`podcast record room-tone` and `record_room_tone_tool` (`daw.record.roomTone`, command `record.roomTone`).
+`podcast record room-tone` and `record_room_tone_tool` (refused for an assistant at the default) (`daw.record.roomTone`, command `record.roomTone`).
 Guests receive the result as the normal `Applied` snapshot; a guest sending it gets `forbidden`.
 
 | Rule | Behavior |
@@ -1493,7 +1493,7 @@ as accessible descriptions. One status announces the temporary wait. A
 take-specific reason takes priority, and normal help returns when the hold ends.
 The help keeps its existing space during the wait so the focused toggle stays in view.
 
-**CLI and MCP.** `RecordControlService.start(quiet_please=False, without=())` is immediate by
+**CLI and MCP.** An assistant is refused `record_start_tool`, `record_resume_tool`, `record_room_tone_tool` and `record_guests_see_notes_tool` with `enabled=true` at the default agent review, and making or ending a room at either setting ([decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)). `RecordControlService.start(quiet_please=False, without=())` is immediate by
 default; `podcast record start --quiet-please` and `record_start_tool(quiet_please=true)`
 announce `PreRoll`, sleep the remaining time and send `Start {expected_take_index: -1}`
 when the room is in the lobby with no take, the setting is on and no room-tone round is
@@ -1517,14 +1517,14 @@ within that duration.
 Every room has a `target`: where its session lands on the episode timeline. A room starts at `end` (the default); `start` puts the session at the front of the episode (see Sessions that start the episode below);
 `insert` and `replace` stage the session as a suggestion instead of landing it (see Staged sessions below). `begin_record_session`, `ShareService.create_record_room`
 (`POST /api/shares/record` `target`, `podcast review share --kind record --target`, `create_record_room_tool`
-`target`) take it, and every mint states it: a remint resets the room to the target it is given (default `end`)
+`target`, host only) take it, and every mint states it: a remint resets the room to the target it is given (default `end`)
 and never inherits the previous room's choice.
 
 Host-only `SetTarget` (payload `{"target": {"kind": "end"}}`, or a bare `"end"` or `"start"` string, trimmed and lowercase only) changes it. It reaches the room through
 `POST /api/record/command`, `RecordControlService.set_target()`, `podcast record target end` and
 `record_target_tool` (`daw.record.setTarget`, command `record.setTarget`). While a host command is in flight, the target chip retains its reason. In the narrow portrait Record header where the dock may be below the scroll viewport, the same wait is also printed beside the chip and linked to its accessible description without a second live announcement. The first-take lock retains its existing reason.
 
-**Guests see comments.** `SetGuestsSeeNotes` (host or a joined producer with `comment` capability; payload `{"enabled": true}` or `{"enabled": false}`; `enabled` must be a real boolean, anything else is `invalid_record_request`) sets the snapshot field `guests_see_notes` (default `false`). Guests (even with `comment`) and producers without `comment` are rejected (`forbidden` over WebSocket). It is accepted in every state (lobby, recording, paused, stopped), is idempotent, and reaches the room through `POST /api/record/command`, `/api/rec/{producer_token}/ws`, `RecordControlService.set_guests_see_notes()`, `podcast record guests-see-notes --on/--off`, `record_guests_see_notes_tool`, and the GUI command `record.setGuestsSeeNotes`. On the host's Record stage, **More** holds the **Guests see comments** toggle (a failure while the sheet is closed announces an error toast instead of staying hidden inside the closed sheet, a stale failure after switching projects or sessions is ignored, and an external change to `guests_see_notes` clears the sheet error); on the producer's page, a joined producer with `comment` capability gets a **Guests see comments** toggle in the Comments rail. Both the host and producers also get the per-comment **Everyone** toggle in the Comments composer, synced with `guests_see_notes` whenever the room setting changes while still letting them toggle it per comment before sending. Each `Comment` row in `record_live_comments` (SQLite `visibility TEXT`, nullable, upgraded via `ALTER TABLE` if missing) also carries `visibility` (`"everyone"`, `"hosts"`, or `null`), and `snapshot()["comments"]` exposes `created_ns` (`int`) so the Comments rail breaks equal-time and session-level ties deterministically by creation sequence. Client-side guest visibility filtering and unread counting match own comments by stable participant `author.id` / `selfId` rather than display name. Markers (`body == "Marker"`) and guest-submitted comments always normalize `visibility` to `null` server-side. For guests, `filter_record_event_for_guest` keeps a comment when it is a marker, is the guest's own comment (`author == participant_id`), has `visibility == "everyone"`, or has `visibility is None` while `guests_see_notes` is true (`visibility == "hosts"` is never shown to other guests, even when `guests_see_notes` is on). The filter applies to every guest-facing record event and snapshot (WebSocket join snapshot, `Applied` fanout, echoes, and `Signal` recipient checks); the host and producers always see all comments.
+**Guests see comments.** `SetGuestsSeeNotes` (host or a joined producer with `comment` capability; payload `{"enabled": true}` or `{"enabled": false}`; `enabled` must be a real boolean, anything else is `invalid_record_request`) sets the snapshot field `guests_see_notes` (default `false`). Guests (even with `comment`) and producers without `comment` are rejected (`forbidden` over WebSocket). It is accepted in every state (lobby, recording, paused, stopped), is idempotent, and reaches the room through `POST /api/record/command`, `/api/rec/{producer_token}/ws`, `RecordControlService.set_guests_see_notes()`, `podcast record guests-see-notes --on/--off`, `record_guests_see_notes_tool` (`enabled=true` is refused for an assistant at the default), and the GUI command `record.setGuestsSeeNotes`. On the host's Record stage, **More** holds the **Guests see comments** toggle (a failure while the sheet is closed announces an error toast instead of staying hidden inside the closed sheet, a stale failure after switching projects or sessions is ignored, and an external change to `guests_see_notes` clears the sheet error); on the producer's page, a joined producer with `comment` capability gets a **Guests see comments** toggle in the Comments rail. Both the host and producers also get the per-comment **Everyone** toggle in the Comments composer, synced with `guests_see_notes` whenever the room setting changes while still letting them toggle it per comment before sending. Each `Comment` row in `record_live_comments` (SQLite `visibility TEXT`, nullable, upgraded via `ALTER TABLE` if missing) also carries `visibility` (`"everyone"`, `"hosts"`, or `null`), and `snapshot()["comments"]` exposes `created_ns` (`int`) so the Comments rail breaks equal-time and session-level ties deterministically by creation sequence. Client-side guest visibility filtering and unread counting match own comments by stable participant `author.id` / `selfId` rather than display name. Markers (`body == "Marker"`) and guest-submitted comments always normalize `visibility` to `null` server-side. For guests, `filter_record_event_for_guest` keeps a comment when it is a marker, is the guest's own comment (`author == participant_id`), has `visibility == "everyone"`, or has `visibility is None` while `guests_see_notes` is true (`visibility == "hosts"` is never shown to other guests, even when `guests_see_notes` is on). The filter applies to every guest-facing record event and snapshot (WebSocket join snapshot, `Applied` fanout, echoes, and `Signal` recipient checks); the host and producers always see all comments.
 
 | Rule | Behavior |
 |------|----------|
@@ -2589,7 +2589,7 @@ cannot. Every button runs the same `record.*` command as Commands and shortcuts.
   guest link you can send." with **Create record room** (`record.createRoom`).
   It mints the guest and producer links in place, copies the guest link and
   loads the room; the same mint as the Invite sheet's **Create record links**, CLI
-  `podcast review share --kind record` and MCP `create_record_room_tool`.
+  `podcast review share --kind record` and MCP `create_record_room_tool` (host only).
   When Edit parked a target (Record over words or a range), the stage shows
   that target first ("Replaces 12:04 to 16:40" and the selected words), the
   primary button is **Record without a guest** (`record.createRoom` with
@@ -2676,7 +2676,7 @@ cannot. Every button runs the same `record.*` command as Commands and shortcuts.
   accepted; a guest who is still pending does not count. These reasons gate the
   GUI item only: the `record.roomTone` Commands and shortcuts command, `podcast record
   room-tone` and `record_room_tone_tool` are not gated by them and meet only the
-  server's looser rules, so any of them can still start a second round or one
+  server's looser rules, so any of them (not an assistant at the default) can still start a second round or one
   with no consented guest. A
   started round is announced as "Room tone started. Quiet please."; a refusal
   shows in the Record stage alert. **Record 1 minute of room tone** is in the
