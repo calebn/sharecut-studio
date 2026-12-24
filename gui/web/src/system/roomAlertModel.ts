@@ -20,9 +20,9 @@ export const ROOM_ALERT_PRIORITY = [
   "room-tone-capturing",
   "clipping",
   "muted",
-  "live-locked",
   "connecting",
   "generic",
+  "live-locked",
 ] as const;
 
 export type RoomAlertKind = (typeof ROOM_ALERT_PRIORITY)[number];
@@ -55,10 +55,10 @@ export const LIVE_UNSUPPORTED_LISTENER_COPY =
   "You can't hear the room in this browser. To hear it, use a current Chrome, Edge, Firefox or Safari.";
 /** The host's app or browser can't encrypt live media (#6557). */
 export const LIVE_UNSUPPORTED_HOST_COPY =
-  "You can't hear the room here. Recording is fine. Update this app or browser to hear it.";
+  "You can't hear the room here, because this app or browser can't encrypt live audio. Recording is fine.";
 /** The host's keys for the room last only until a reload (#6557). */
 export const LIVE_KEYS_TEMPORARY_COPY =
-  "This browser can't save the room's encryption keys, so if you reload this page, send everyone their link again.";
+  "The room's encryption keys can't be saved here. If this page reloads or closes, copy everyone's link again and send it.";
 
 export const MIC_CHECK_FAILED_COPY =
   "Still no audio: unmute or reconnect your microphone, then Check mic again.";

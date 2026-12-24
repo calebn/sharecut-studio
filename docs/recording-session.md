@@ -2035,7 +2035,7 @@ reads Left, so no alert is raised), "You can't hear the room. Recording is
 fine." (**Retry**), in a room whose live media is end-to-end encrypted
 through the media server either "This link is incomplete, so you can't hear the room. Recording is fine. Ask the host for the link again." (the link they opened has no keys) or
 "You can't hear the room in this browser. Recording is fine. To hear it, use a current Chrome, Edge, Firefox or Safari." (the browser can't encrypt; a producer's copy leaves out "Recording is
-fine."), in the neutral *unavailable* tone with no action, below Muted, while recording on the device carries on (#6557; encryption isn't
+fine."), in the neutral *unavailable* tone with no action, after every other row, while recording on the device carries on (#6557; encryption isn't
 turned on yet, see [record-sfu.md](record-sfu.md); the host's Record stage
 has rows of the same kind for an app or browser that can't encrypt and for
 keys that last only until a reload, none of which dots the Record badge),

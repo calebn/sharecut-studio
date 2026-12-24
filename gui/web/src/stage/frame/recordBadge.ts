@@ -89,7 +89,8 @@ export function recordBadge(
         micCheckFailed: room.capture.micCheckFailed,
       },
       { recover: NO_ACTION },
-      // A row that only says why the room can't be heard asks nothing of the host.
+      // A live-locked row only informs (why the room can't be heard, or that its
+      // keys won't last a reload); it asks nothing of the host.
     ).some((row) => row.kind !== "live-locked");
   if (source.dropped && (state === "recording" || state === "paused")) {
     return { kind: "reconnecting", alert };
