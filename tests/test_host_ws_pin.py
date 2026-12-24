@@ -198,12 +198,15 @@ def test_workspace_quiescing_in_a_handler_ends_the_socket_without_an_error(
     app = create_app()
     finished = threading.Event()
     errors: list[str] = []
+    http_responses: list[str] = []
 
     async def watched(scope, receive, send):
         async def watched_send(message):
             text = message.get("text", "")
             if message["type"] == "websocket.send" and json.loads(text)["type"] == "Error":
                 errors.append(text)
+            if message["type"].startswith("websocket.http.response."):
+                http_responses.append(message["type"])
             await send(message)
 
         try:
@@ -220,4 +223,5 @@ def test_workspace_quiescing_in_a_handler_ends_the_socket_without_an_error(
         socket.send_json(frame)
         assert finished.wait(5)
     assert errors == []
+    assert http_responses == []
     assert _presence(path) == []
