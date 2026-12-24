@@ -2,8 +2,10 @@ import { useCallback, useEffect, useInsertionEffect, useState } from "react";
 import { MIX_MINUS_RAMP_S, MixMinusGraph } from "../../audio/mixMinus";
 import { errorMessage } from "../../utils/apiError";
 import { audioContextCtor } from "../../utils/audio";
+import { liveE2eeKey } from "../e2ee/liveSetup";
 import type { RecordRole, RecordSnapshot } from "../types";
 import { detachE2eRemote, injectE2eRemote, recordE2eEnabled } from "./e2eHook";
+import type { LiveE2eeSetup, SendE2ee } from "./liveKeys";
 import {
   createLiveTransport,
   type LiveMediaMode,
@@ -40,6 +42,9 @@ type Args = {
   liveMedia?: LiveMediaMode;
   /** Sends a media server `Live` command; `false` when the socket is down. */
   sendLive?: (payload: Record<string, unknown>) => boolean | undefined;
+  /** Media server only: end-to-end encryption, with `sendE2ee` to carry its keys. */
+  e2ee?: LiveE2eeSetup | null;
+  sendE2ee?: SendE2ee;
   iceServers?: RTCIceServer[];
   iceExpiresAtMs?: number | null;
   refreshIceServers?: () => Promise<IceServerRefreshResult | null>;
@@ -98,6 +103,8 @@ type MonitorInputs = Pick<
   Args,
   | "send"
   | "sendLive"
+  | "e2ee"
+  | "sendE2ee"
   | "localStream"
   | "snapshot"
   | "localId"
@@ -108,6 +115,8 @@ type MonitorInputs = Pick<
 type Acquisition = Pick<Args, "enabled" | "localId" | "role"> & {
   sessionId: string | null;
   liveMedia: LiveMediaMode;
+  /** Changes with the encryption setup, so a new one starts the room again. */
+  e2eeKey: string;
 };
 type MonitorObservation =
   | { kind: "inactive" }
@@ -184,12 +193,24 @@ class MonitorResources {
     }
   }
 
+  /** The encryption setup for a new transport: media server only, and only the one this start is for. */
+  private e2eeFor(
+    liveMedia: LiveMediaMode,
+    e2eeKey: string,
+  ): { e2ee?: LiveE2eeSetup; sendE2ee?: SendE2ee } {
+    const { e2ee, sendE2ee } = this.inputs;
+    if (liveMedia !== "sfu" || !e2ee || !sendE2ee) return {};
+    if (liveE2eeKey(e2ee) !== e2eeKey) return {};
+    return { e2ee, sendE2ee: (payload) => this.inputs.sendE2ee?.(payload) };
+  }
+
   acquire({
     enabled,
     localId,
     role,
     sessionId,
     liveMedia,
+    e2eeKey,
   }: Acquisition): (() => void) | undefined {
     const sources = this.sources;
     const oscillators = this.oscillators;
@@ -252,6 +273,7 @@ class MonitorResources {
       sendLive: this.inputs.sendLive
         ? (payload) => this.inputs.sendLive?.(payload) ?? false
         : undefined,
+      ...this.e2eeFor(liveMedia, e2eeKey),
       iceServers: this.inputs.iceServers,
       iceExpiresAtMs: this.inputs.iceExpiresAtMs,
       refreshIceServers: () =>
@@ -430,6 +452,8 @@ export function useRecordMonitor({
   send,
   liveMedia = "mesh",
   sendLive,
+  e2ee,
+  sendE2ee,
   iceServers,
   iceExpiresAtMs,
   refreshIceServers,
@@ -463,12 +487,15 @@ export function useRecordMonitor({
   const [contextGeneration, setContextGeneration] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const sessionId = snapshot?.session_id ?? null;
+  const e2eeKey = liveE2eeKey(e2ee);
   const [monitor] = useState(
     () =>
       new MonitorResources(
         {
           send,
           sendLive,
+          e2ee,
+          sendE2ee,
           localStream,
           snapshot,
           localId,
@@ -522,6 +549,8 @@ export function useRecordMonitor({
     monitor.commitInputs({
       send,
       sendLive,
+      e2ee,
+      sendE2ee,
       localStream,
       snapshot,
       localId,
@@ -533,6 +562,8 @@ export function useRecordMonitor({
     monitor,
     send,
     sendLive,
+    e2ee,
+    sendE2ee,
     localStream,
     snapshot,
     localId,
@@ -549,8 +580,9 @@ export function useRecordMonitor({
         role,
         sessionId,
         liveMedia,
+        e2eeKey,
       }),
-    [monitor, enabled, localId, role, sessionId, liveMedia, attempt],
+    [monitor, enabled, localId, role, sessionId, liveMedia, e2eeKey, attempt],
   );
   const retry = useCallback(() => {
     setError(null);

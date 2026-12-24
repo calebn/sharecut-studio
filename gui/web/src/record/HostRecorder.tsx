@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect } from "react";
 import { useDesktopCloseGuard } from "../desktop/useDesktopCloseGuard";
 import { useDawStore } from "../state/dawStore";
+import { useHostLiveE2ee } from "./e2ee/liveSetup";
 import { HostRoomProvider, KeeperBusyContext } from "./hostRoomContext";
 import { useRecordHostStore } from "./hostStore";
 import { sendRecordHostCommand } from "./hostWire";
@@ -38,8 +39,9 @@ export function HostRecorder({
   );
   const recordSessionId = hostKeeper.snapshot?.session_id ?? null;
   const hostIce = useHostRoomIce(projectPath, enabled ? recordSessionId : null);
+  const hostE2ee = useHostLiveE2ee(recordSessionId, hostIce.liveMedia);
   const hostMonitor = useRecordMonitor({
-    enabled: hostKeeper.monitorEnabled && hostIce.ready,
+    enabled: hostKeeper.monitorEnabled && hostIce.ready && !hostE2ee.blocked,
     localId: hostKeeper.snapshot ? "p_host" : null,
     role: "host",
     snapshot: hostKeeper.snapshot,
@@ -48,6 +50,8 @@ export function HostRecorder({
     send: (payload) => sendRecordHostCommand("Signal", payload),
     liveMedia: hostIce.liveMedia,
     sendLive: (payload) => sendRecordHostCommand("Live", payload),
+    e2ee: hostE2ee.setup,
+    sendE2ee: (payload) => sendRecordHostCommand("E2ee", payload),
     iceServers: hostIce.iceServers,
     iceExpiresAtMs: hostIce.expiresAtMs,
     refreshIceServers: hostIce.refreshIceServers,

@@ -247,10 +247,20 @@ hop, but the server operator could see and hear the live monitor.
   another browser, or on another computer, carry that browser's keys and can't
   open the live media of a room hosted elsewhere. Links made before this still
   work for everything but the encrypted live media.
-  Still to come: a person's page reading the fragment, the room passing the
-  setup to the transport, keeping a browser with mode `"none"` out of an
-  encrypted room, telling the host when its links can't carry keys or the keys
-  won't last a reload, then turning it on and changing the notice.
+- **Built so far (slice 6, part 5):** the live room gets its setup. A guest's
+  or producer's page reads the keys from the link it was opened from, once,
+  and the host's app takes the keys kept for the room, the same ones its links
+  carry (`record/e2ee/liveSetup.ts`). `useRecordMonitor` passes the setup and
+  an `E2ee` sender to the media server connection, never to a browser to
+  browser room, and starts the room again when the setup changes. While
+  encryption is on, live media through the media server doesn't start until
+  the page has its keys, so it never sends plain media; a person whose link
+  has none hears nothing live (they can still record). All of this sits
+  behind `LIVE_E2EE_ON`, which stays off for now.
+  Still to come: telling a person whose link has no keys, keeping a browser
+  with mode `"none"` out of an encrypted room, telling the host when its links
+  can't carry keys or the keys won't last a reload, then turning it on and
+  changing the notice.
 
 ## Hosting
 

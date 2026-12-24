@@ -4,6 +4,8 @@ import { useDesktopCloseGuard } from "../desktop/useDesktopCloseGuard";
 import type { HeadphonesChoice } from "../system/joinSheetModel";
 import { readRecordName, writeRecordName } from "../utils/recordNamePref";
 import { readLocal, removeLocal, writeLocal } from "../utils/storage";
+import { personLiveE2ee } from "./e2ee/liveSetup";
+import { readRoomLinkKeys } from "./e2ee/roomLink";
 import { tookAnyTake } from "./guestTakeRoster";
 import {
   type ByteSink,
@@ -194,6 +196,8 @@ export function useGuestRoom(
   const episodeName = bootstrap?.episode.name.trim() ?? "";
 
   const [heldAsJoined, setHeldAsJoined] = useState(false);
+  // Read once: the keys in the link this page was opened from (never sent to a server).
+  const [linkKeys] = useState(() => readRoomLinkKeys(window.location.hash));
   const syncName =
     nameTyped || producerJoined || heldAsJoined || carried !== null
       ? name.trim()
@@ -344,8 +348,18 @@ export function useGuestRoom(
     const bundle = await loadGuestIceServers(token);
     return bundle.ok ? bundle : null;
   }, [token]);
+  const liveE2ee = personLiveE2ee(
+    snapshot?.session_id ?? null,
+    liveMedia,
+    linkKeys,
+  );
   const monitor = useRecordMonitor({
-    enabled: !!bootstrap?.build.monitor && !!me && connected && !accessEnded,
+    enabled:
+      !!bootstrap?.build.monitor &&
+      !!me &&
+      connected &&
+      !accessEnded &&
+      !liveE2ee.blocked,
     localId: me?.participant_id ?? null,
     role: producer ? "producer" : "guest",
     snapshot,
@@ -354,6 +368,8 @@ export function useGuestRoom(
     send: (payload) => send("Signal", payload),
     liveMedia,
     sendLive: (payload) => send("Live", payload),
+    e2ee: liveE2ee.setup,
+    sendE2ee: (payload) => send("E2ee", payload),
     iceServers: liveBootstrap?.ice_servers,
     iceExpiresAtMs: liveBootstrap?.ice_expires_at_ms ?? null,
     refreshIceServers: refreshGuestIceServers,

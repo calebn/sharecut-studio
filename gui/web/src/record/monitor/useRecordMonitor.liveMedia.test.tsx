@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { at } from "../../test/at";
 import type { RecordSnapshot } from "../types";
 import type { LiveChannel } from "./liveChannel";
+import type { LiveE2eeSetup, SendE2ee } from "./liveKeys";
 import { setLiveVideoWants } from "./liveVideoBridge";
 import type { RecordSfuOpts } from "./sfu";
 import { useRecordMonitor } from "./useRecordMonitor";
@@ -12,6 +13,19 @@ const fixture = vi.hoisted(() => ({
   sfus: [] as RecordSfuOpts[],
   sfuCalls: [] as unknown[][],
   addRemote: vi.fn(),
+  keys: [] as { setup: LiveE2eeSetup; send: SendE2ee }[],
+}));
+
+vi.mock("../e2ee/liveE2ee", () => ({
+  LiveE2ee: class {
+    dispose() {}
+  },
+}));
+vi.mock("./liveKeys", () => ({
+  startLiveKeys: (deps: { setup: LiveE2eeSetup; send: SendE2ee }) => {
+    fixture.keys.push(deps);
+    return { syncPeers() {}, stop() {} };
+  },
 }));
 
 vi.mock("./mesh", () => ({
@@ -99,17 +113,20 @@ beforeEach(() => {
   fixture.meshes = 0;
   fixture.sfus.length = 0;
   fixture.sfuCalls.length = 0;
+  fixture.keys.length = 0;
   vi.clearAllMocks();
 });
 
 type Props = {
   liveMedia: "mesh" | "sfu";
   sendLive: (payload: Record<string, unknown>) => boolean;
+  e2ee?: LiveE2eeSetup | null;
+  sendE2ee?: SendE2ee;
 };
 
 function renderMonitor(initialProps: Props) {
   return renderHook(
-    ({ liveMedia, sendLive }: Props) =>
+    ({ liveMedia, sendLive, e2ee, sendE2ee }: Props) =>
       useRecordMonitor({
         enabled: true,
         localId: "me",
@@ -120,6 +137,8 @@ function renderMonitor(initialProps: Props) {
         send: vi.fn(),
         liveMedia,
         sendLive,
+        e2ee,
+        sendE2ee,
       }),
     { initialProps },
   );
@@ -168,4 +187,71 @@ it("switches to browser to browser when the room says so", () => {
   expect(fixture.sfuCalls).toContainEqual(["dispose"]);
   expect(fixture.meshes).toBe(1);
   unmount();
+});
+
+const personSetup = (hostFingerprint: string): LiveE2eeSetup => ({
+  role: "person",
+  roomId: "room",
+  hostFingerprint,
+  linkSecret: new Uint8Array(32).fill(1),
+});
+
+it("encrypts through the media server with the setup it was given (#6557)", () => {
+  const sendLive = vi.fn(() => true);
+  const first = vi.fn(() => true);
+  const second = vi.fn(() => true);
+  const { rerender, unmount } = renderMonitor({
+    liveMedia: "sfu",
+    sendLive,
+    e2ee: personSetup("A"),
+    sendE2ee: first,
+  });
+  expect(at(fixture.sfus, 0).e2ee).toBeDefined();
+  expect(at(fixture.keys, 0).setup).toEqual(personSetup("A"));
+
+  // Key messages go out on the sender the latest render committed.
+  rerender({
+    liveMedia: "sfu",
+    sendLive,
+    e2ee: personSetup("A"),
+    sendE2ee: second,
+  });
+  expect(fixture.sfus).toHaveLength(1);
+  at(fixture.keys, 0).send({ kind: "hello" });
+  expect(first).not.toHaveBeenCalled();
+  expect(second).toHaveBeenCalledWith({ kind: "hello" });
+
+  // Other keys start the room again with them.
+  rerender({
+    liveMedia: "sfu",
+    sendLive,
+    e2ee: personSetup("B"),
+    sendE2ee: second,
+  });
+  expect(fixture.sfus).toHaveLength(2);
+  expect(at(fixture.keys, 1).setup).toEqual(personSetup("B"));
+  unmount();
+});
+
+it("never encrypts browser to browser, or without a setup", () => {
+  const sendLive = vi.fn(() => true);
+  const sendE2ee = vi.fn(() => true);
+  const { unmount } = renderMonitor({
+    liveMedia: "mesh",
+    sendLive,
+    e2ee: personSetup("A"),
+    sendE2ee,
+  });
+  expect(fixture.meshes).toBe(1);
+  expect(fixture.keys).toHaveLength(0);
+  unmount();
+  const plain = renderMonitor({
+    liveMedia: "sfu",
+    sendLive,
+    e2ee: null,
+    sendE2ee,
+  });
+  expect(at(fixture.sfus, 0).e2ee).toBeUndefined();
+  expect(fixture.keys).toHaveLength(0);
+  plain.unmount();
 });
