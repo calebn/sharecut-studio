@@ -68,7 +68,7 @@
   },
   "excluded": {
     "mcp": "Host MCP is off on iOS (the loopback is not trusted) and the engine imports mcp only inside the MCP adapters; dropping it also drops what only it needs (rpds-py and the other packages the plan lists as orphans).",
-    "cryptography": "The engine requires it only off iOS (guest inbox pickup, which iOS does not have); mcp's extra would otherwise keep it, and dropping it drops cffi with it.",
+    "cryptography": "The engine requires it only off iOS, for guest inbox pickup, which iOS does not have. mcp's extra would otherwise keep it. Dropping it also drops cffi.",
     "boto3": "The S3-compatible object store is imported on demand by host-online features that stage 1 does not ship; dropping it also drops the packages only it needs (s3transfer, jmespath, python-dateutil, six, urllib3).",
     "botocore": "Same: the object store's client library, used only through boto3.",
     "hf-xet": "Download accelerator with no iOS wheel; huggingface-hub falls back to plain HTTPS."

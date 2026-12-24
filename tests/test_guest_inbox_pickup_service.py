@@ -52,7 +52,7 @@ def test_a_staged_envelope_lands_once_and_is_saved(rig: Rig) -> None:
 
 
 class Killed(BaseException):
-    """Stands for the process dying: nothing catches it."""
+    """Simulates the process dying. Nothing catches it."""
 
 
 def die(*_args: object, **_kwargs: object) -> None:

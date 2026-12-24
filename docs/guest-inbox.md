@@ -1,6 +1,6 @@
 # Guest inbox: encrypted upload staging for a closed Studio
 
-Status: slices 1 to 3 and 4a of #5268. This page is the design and the byte contract. The pure engine, the browser guest client and Studio's [pickup](#pickup-studio) service with its key and capability stores exist, each with its tests. No broker or broker adapter exists, and no build constructs the pickup service or creates a key: there is no worker, command, tool or screen for it. The [recovery page](#recovery-page) can run the client, but its screen is dormant in every build and no audio is staged anywhere today.
+Status: slices 1 to 3 and 4a of #5268. This page is the design and the byte contract. The pure engine, the browser guest client and Studio's [pickup](#pickup-studio) service with its key and capability stores exist, each with its tests. No broker or broker adapter exists, and no build constructs the pickup service or creates a key. There is no worker, command, tool or screen for it. The [recovery page](#recovery-page) can run the client, but its screen is dormant in every build and no audio is staged anywhere today.
 
 ## Goal and non-goals
 
@@ -319,8 +319,8 @@ The authoritative list of refusal reasons is `RefusalReason` in `guest_inbox_cap
 `InboxPickup.pickup_once` (`services/record/inbox/pickup.py`) makes one pass over the broker's listing into the open project. Nothing constructs it yet. It keeps no ledger: the listing and the project's upload store say where each envelope stands, so a pass after a crash resumes there. Its results are the types in `outcomes.py`. Only one pass runs per computer, and without a key file the broker is not asked. Keepers go before room tone. For each attempt:
 
 1. The listing must agree with itself (header hash, ids, object names and lengths), else the attempt waits and nothing is reported.
-2. Ownership. With a capability row the project must have its session, else nothing is downloaded or reported. With no row, the manifest is opened if a key fits, and only a project that has that session reports on it. Opening one episode never stamps another's audio.
-3. `held_file` asks from the header, the capability row and stored digests whether the upload store already holds this exact file. Landed audio is proved at once (step 9). An `Uploading` or `Closed` attempt gets that Saved proof or nothing, and a withdrawn one gets nothing.
+2. Ownership. With a capability row the project must have its session, else nothing is downloaded or reported. With no row, the manifest is opened if a key fits, and only a project that has that session reports on it. So opening one episode never reports on another episode's audio.
+3. `held_file` checks the header, the capability row and the stored digests to see whether the upload store already holds this exact file. Landed audio is proved at once (step 9). An `Uploading` or `Closed` attempt gets that Saved proof or nothing, and a withdrawn one gets nothing.
 4. An envelope whose session has a take recording or paused waits. After that, a stored file that has not landed goes to step 8 without a download.
 5. The manifest is fetched and the verdict runs on its digests. Only `Accept` goes on to fetch parts.
 6. Parts are checked against the broker's digests, decrypted in memory and written to one 0600 file under `artifacts/record/inbox-staging/`. Ciphertext is never written to disk. The finished file is hashed and the verdict runs again. Studio then reports `HostFetched`, and a `withdrawn` answer stops the pass for this envelope before anything is stored.
@@ -330,7 +330,7 @@ The authoritative list of refusal reasons is `RefusalReason` in `guest_inbox_cap
 
 The guest's copy is released only by a landed row with the envelope's exact file digest, which includes a staged session suggestion, as on the direct route. A stored file that did not land keeps it (review `land_failed`), and so does room tone waiting for the host or the first take (no event). If the host keeps another room tone, the envelope expires.
 
-A refusal deletes the remote copy, so what cannot be read refuses nothing. An unreadable key file or project store and a broker that does not answer end the pass; a damaged capability row or key generation, a listing fault or a busy lock leaves that envelope for a later pass. A session without that person or keeper take counts as unknown. Room tone counts as consented when the person consented to any take that was not discarded.
+A refusal deletes the remote copy, so Studio never refuses on the strength of something it cannot read. An unreadable key file or project store, or a broker that does not answer, ends the pass. A damaged capability row or key generation, a listing fault or a busy lock leaves that envelope for a later pass. A session without that person or keeper take counts as unknown. Room tone counts as consented when the person consented to any take that was not discarded.
 
 `pickup_verdict` decides from plain data and takes the first match:
 

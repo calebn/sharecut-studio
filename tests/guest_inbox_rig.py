@@ -129,7 +129,7 @@ def make_rig(
     target: dict | None = None,
     stop: bool = True,
 ) -> Rig:
-    """An ended session whose one consented guest still owes their take."""
+    """An ended session whose one consented guest has not uploaded their take."""
     monkeypatch.delenv("PODCAST_SESSION_AUTHZ", raising=False)
     _isolate()
     ws = _seed(minimal_project, sample_wav)
