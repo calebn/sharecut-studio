@@ -118,7 +118,7 @@ export function allStored(
 }
 
 export const HELD_ELSEWHERE =
-  "Another tab for this recording is holding sending, so this tab is not sending to temporary storage. If another tab is sending, let it finish. If none is, close your other tabs for this link so this tab can send.";
+  "Another tab for this recording is holding sending, so this tab is not sending to temporary storage. If another tab is sending, let it finish. If none is, close your other tabs for this recording so this tab can send.";
 
 const HEADING = "Recordings to send";
 const UNCONFIRMED =
