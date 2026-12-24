@@ -172,12 +172,25 @@ def _name(value: object) -> str:
     return text if len(text) <= MAX_NAME else text[: MAX_NAME - 1] + "…"
 
 
-def _version(ref: Mapping[str, Any] | None) -> str:
-    return f'"{_name(ref["label"])}"' if ref else ""
+def _quoted(value: object) -> str:
+    return f'"{_name(value)}"'
+
+
+def _destination(kind: str, to: tuple[str, str], old: tuple[str, str]) -> str:
+    shown = _quoted(to[1])
+    if to[0] == old[0] or shown != _quoted(old[1]):
+        return shown
+    return f"another {kind} named {shown} ({to[0]})"
 
 
 def describe_set_active_review_version(payload: Mapping[str, Any]) -> Summary:
-    now, after = _version(payload.get("plays_now")), _version(payload.get("plays_after"))
+    now_ref, after_ref = payload.get("plays_now"), payload.get("plays_after")
+    now = _quoted(now_ref["label"]) if now_ref else ""
+    after = _quoted(after_ref["label"]) if after_ref else ""
+    if now_ref and after_ref:
+        after = _destination(
+            "version", (after_ref["id"], after_ref["label"]), (now_ref["id"], now_ref["label"])
+        )
     was = f" (now {now})" if now else ""
     if payload.get("version_id"):
         line = f"Play {after} on review links that follow the latest version{was}"
@@ -196,15 +209,22 @@ def describe_clear_review_approval(payload: Mapping[str, Any]) -> Summary:
 
 
 def describe_assign_record_track(payload: Mapping[str, Any]) -> Summary:
-    person, to = _name(payload.get("person")), _name(payload.get("to_track"))
-    old = _name(payload.get("from_track"))
+    person, old = _name(payload.get("person")), _quoted(payload.get("from_track"))
+    to_id, from_id = str(payload.get("to_track_id")), str(payload.get("from_track_id"))
+    to_label = payload.get("to_track")
+    if str(payload.get("track")).strip().lower() == "new":
+        to = f"a new track {_quoted(to_label)}"
+    else:
+        to = _destination(
+            "track", (to_id, str(to_label)), (from_id, str(payload.get("from_track")))
+        )
     if payload.get("staged"):
         follows = "; the replace follows" if payload.get("follows") else ""
-        line = f'Move {person}\'s recordings from "{old}" to "{to}"{follows}'
-    elif payload.get("from_track_id") == payload.get("to_track_id"):
-        line = f'Keep {person}\'s recordings on "{to}" when they land'
+        line = f"Move {person}'s recordings from {old} to {to}{follows}"
+    elif from_id == to_id:
+        line = f"Keep {person}'s recordings on {_quoted(to_label)} when they land"
     else:
-        line = f'Put {person}\'s recordings on "{to}" when they land (now "{old}")'
+        line = f"Put {person}'s recordings on {to} when they land (now {old})"
     return Summary(_clip(line), None, ())
 
 
