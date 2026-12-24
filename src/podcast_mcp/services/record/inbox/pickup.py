@@ -440,7 +440,7 @@ class InboxPickup:
             verdict = self._verdict(attempt, scope, opened, observed)
             if not isinstance(verdict, Accept | AlreadyLanded):
                 return self._act(attempt, verdict)
-            if self._withdrawn(attempt):
+            if self._stopped(attempt):
                 return Deferred("not_staged")
             stopped = self._commit(attempt, scope, opened, observed, staged)
         finally:
@@ -482,17 +482,17 @@ class InboxPickup:
             return self._act(attempt, Refuse("guest_withdrew"))
         return None
 
-    def _withdrawn(self, attempt: _Attempt) -> bool:
-        """Report that Studio holds the bytes, and read whether the guest has withdrawn.
+    def _stopped(self, attempt: _Attempt) -> bool:
+        """Report that Studio holds the bytes, and read whether the envelope is still wanted.
 
         Asked before storing and before landing, because ``HostLanded`` turns a withdrawn
         envelope into ``Saved``.
         """
         answer = self._broker.report(attempt.listed.ref, HostFetched())
-        withdrawn = isinstance(answer, ClosedView) and answer.cause == "withdrawn"
-        if withdrawn:
+        stopped = isinstance(answer, ClosedView) and answer.cause in _STOPPED
+        if stopped:
             discard_held(attempt.uploader, attempt.header.envelope_id.hex())
-        return withdrawn
+        return stopped
 
     def _land(
         self,
@@ -507,7 +507,7 @@ class InboxPickup:
         if held is None:
             return self._review(attempt, "landed_different")
         if not held.landed:
-            if self._withdrawn(attempt):
+            if self._stopped(attempt):
                 return Deferred("not_staged")
             room_tone = key[1] == ROOM_TONE_TAKE_INDEX
             envelope = attempt.header.envelope_id.hex()

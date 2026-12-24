@@ -260,16 +260,3 @@ class LandMarks:
                 (session_id, participant_id),
             ).fetchone()
         return None if row is None else int(row[0])
-
-    def direct_file_sha256(self, key: tuple[str, int, str, int]) -> str | None:
-        """The digest of a stored file that pickup does not hold."""
-        with store_access(self._workspace_ref, self._lock):
-            row = self._conn.execute(
-                """
-                SELECT file_sha256 FROM record_upload_files
-                WHERE session_id = ? AND take_index = ? AND participant_id = ?
-                  AND segment_index = ? AND acked_ns IS NOT NULL AND inbox_hold IS NULL
-                """,
-                key,
-            ).fetchone()
-        return None if row is None else str(row[0])
