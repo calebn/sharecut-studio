@@ -251,8 +251,12 @@ for (const [sizeName, size] of [
       [size, size, size],
       ["viewer", "commenter", "editor"],
       async ([host, viewer, commenter, editor], links) => {
-        for (const guest of [viewer!, commenter!, editor!])
+        for (const guest of [viewer!, commenter!, editor!]) {
+          // Closing the palette focuses its button, whose tooltip fades in:
+          // axe would judge the contrast of half-drawn text.
+          await guest.emulateMedia({ reducedMotion: "reduce" });
           await seeEveryHint(guest);
+        }
 
         await openGuestShare(viewer!, links.viewer);
         await expectReadingSurfaceAxeClean(viewer!);
