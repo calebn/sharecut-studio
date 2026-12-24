@@ -665,6 +665,18 @@ describe("GuestRoomApp", () => {
     expect(screen.getByText("Waiting")).toBeInTheDocument();
   });
 
+  it("says in Details that a media server room's live media goes through it (#6557)", async () => {
+    stubBootstrap({
+      ...guestBootstrap,
+      room: { ...guestBootstrap.room, live_media: "sfu" },
+    });
+    render(<GuestRoomApp token="guest-tok" />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Details" }),
+    );
+    expect(screen.getByText(/go through Cloudflare/)).toBeInTheDocument();
+  });
+
   describe("people looking in", () => {
     const LINE = "Someone with the producer link is looking in";
     const polite = () =>

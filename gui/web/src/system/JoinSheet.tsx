@@ -37,6 +37,7 @@ import {
   joinProducerModel,
   lateTakeLine,
   listenersLine,
+  mediaServerLine,
   STORAGE_BLOCKED_TEXT,
   storageSeenLine,
 } from "./joinSheetModel";
@@ -88,6 +89,8 @@ export type JoinSheetProps = {
   /** True only when the live room supports camera video (`PODCAST_VIDEO` + room `video` capability). */
   videoCapable?: boolean;
   take?: JoinTake;
+  /** The room's live audio and video go through the host's media server (#6557). */
+  mediaServer?: boolean;
   /** Not now, Escape and Close all decline, also while joining. A press beside the sheet does not. */
   onDecline: () => void;
 };
@@ -98,12 +101,14 @@ function Consent({
   blocker,
   videoCapable = false,
   take,
+  mediaServer = false,
 }: {
   host: string;
   listeners: string | null;
   blocker?: JoinBlocker;
   videoCapable?: boolean;
   take?: JoinTake;
+  mediaServer?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const detailsId = useId();
@@ -137,6 +142,7 @@ function Consent({
       {open ? (
         <div id={detailsId} className="sys-join-details">
           <p>{consentDetails(host, videoCapable, take)}</p>
+          {mediaServer ? <p>{mediaServerLine(host)}</p> : null}
           {listeners ? <p>{listeners}</p> : null}
         </div>
       ) : null}
@@ -243,6 +249,7 @@ export function JoinSheet({
   notice,
   videoCapable = false,
   take,
+  mediaServer = false,
   onJoin,
   onDecline,
 }: JoinSheetProps) {
@@ -473,6 +480,7 @@ export function JoinSheet({
                 blocker={blocker}
                 videoCapable={videoCapable}
                 take={take}
+                mediaServer={mediaServer}
               />
             ) : null
           }

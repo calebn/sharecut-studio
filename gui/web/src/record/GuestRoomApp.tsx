@@ -842,6 +842,7 @@ function GuestRoomSession({
           onInputChange={setDeviceId}
           joining={producer ? producerJoined : joining && consented !== true}
           videoCapable={videoCapable}
+          mediaServer={room.liveMedia === "sfu"}
           take={state === "recording" || state === "paused" ? state : undefined}
           notice={
             producer && !producerJoined
