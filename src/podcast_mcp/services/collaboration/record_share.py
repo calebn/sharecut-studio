@@ -168,7 +168,7 @@ def live_media_mode() -> Literal["mesh", "sfu"]:
 
 #: Whether browser-to-browser rooms (up to 4) are end-to-end encrypted too, as the web
 #: app's ``MESH_E2EE_ON`` (``record/e2ee/liveSetup.ts``) says; the two change together.
-MESH_E2EE_ON: Final = False
+MESH_E2EE_ON: Final = True
 
 LIVE_KEYS_NOTE = (
     "Live audio and video in this room are encrypted end to end, "

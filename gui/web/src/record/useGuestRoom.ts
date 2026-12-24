@@ -357,9 +357,12 @@ export function useGuestRoom(
   );
   const monitorReady =
     !!bootstrap?.build.monitor && !!me && connected && !accessEnded;
-  // The host hears why this page can't hear the room, and names them (#6557).
-  useLiveLockReport(liveE2ee.lock, monitorReady, (payload) =>
-    send("E2ee", payload),
+  // The host hears why this page can't hear the room, and names them (#6557);
+  // only once joined, as a page that only looks in is nobody yet.
+  useLiveLockReport(
+    liveE2ee.lock,
+    monitorReady && socketMode === "join" && echoed,
+    (payload) => send("E2ee", payload),
   );
   const monitor = useRecordMonitor({
     enabled: monitorReady && !liveE2ee.blocked,

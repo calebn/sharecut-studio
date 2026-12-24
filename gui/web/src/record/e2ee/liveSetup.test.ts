@@ -76,9 +76,13 @@ describe("what the live room needs for encryption (#6557)", () => {
     expect(personLiveE2ee("s_1", "mesh", null, true, false)).toEqual(OFF);
   });
 
-  it("keeps browser-to-browser rooms as they were until each pair is checked", () => {
-    // The mesh can encrypt each pair's frames, but waits on the capability check.
-    expect(MESH_E2EE_ON).toBe(false);
+  it("is on for every browser-to-browser room too, with no fallback (#6557)", () => {
+    expect(MESH_E2EE_ON).toBe(true);
+    expect(personLiveE2ee("s_1", "mesh", null)).toMatchObject({
+      required: true,
+      blocked: true,
+      lock: "no-link-keys",
+    });
   });
 
   it("gives a person the keys from their link, through the media server only", () => {
