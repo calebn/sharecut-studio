@@ -6,7 +6,12 @@ import {
   pipeFrames,
 } from "./keyringMessages";
 import { createLiveCryptoWorker } from "./liveCrypto.worker";
-import { detectE2eeMode, LiveE2ee, preferE2eeCodecs } from "./liveE2ee";
+import {
+  detectE2eeMode,
+  hideAudioLevels,
+  LiveE2ee,
+  preferE2eeCodecs,
+} from "./liveE2ee";
 import { type EncodedFrameLike, LiveKeyring } from "./liveKeyring";
 
 const opus = (n = 120): EncodedFrameLike => ({
@@ -207,6 +212,46 @@ describe("putting encryption on the connection (#6557)", () => {
       }),
     ).toBe(false);
     expect(preferE2eeCodecs({} as never, "video", caps)).toBe(false);
+  });
+
+  it("keeps the speaking level of encrypted audio from the media server", () => {
+    const set = vi.fn();
+    const transceiver = {
+      getHeaderExtensionsToNegotiate: () => [
+        { uri: "urn:ietf:params:rtp-hdrext:sdes:mid", direction: "sendrecv" },
+        {
+          uri: "urn:ietf:params:rtp-hdrext:ssrc-audio-level",
+          direction: "sendrecv",
+        },
+        {
+          uri: "urn:ietf:params:rtp-hdrext:csrc-audio-level",
+          direction: "sendrecv",
+        },
+      ],
+      setHeaderExtensionsToNegotiate: set,
+    };
+    expect(hideAudioLevels(transceiver)).toBe(true);
+    expect(set).toHaveBeenCalledWith([
+      { uri: "urn:ietf:params:rtp-hdrext:sdes:mid", direction: "sendrecv" },
+      {
+        uri: "urn:ietf:params:rtp-hdrext:ssrc-audio-level",
+        direction: "stopped",
+      },
+      {
+        uri: "urn:ietf:params:rtp-hdrext:csrc-audio-level",
+        direction: "stopped",
+      },
+    ]);
+    // An engine without the control, or one that refuses, sends it as before.
+    expect(hideAudioLevels({})).toBe(false);
+    expect(
+      hideAudioLevels({
+        getHeaderExtensionsToNegotiate: () => [],
+        setHeaderExtensionsToNegotiate: () => {
+          throw new Error("InvalidModificationError");
+        },
+      }),
+    ).toBe(false);
   });
 
   it("script mode: a transform per track in the worker, and keys moved, not copied", async () => {

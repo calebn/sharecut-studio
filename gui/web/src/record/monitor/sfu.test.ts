@@ -24,13 +24,20 @@ type FakeSender = {
   }) => Promise<void>;
 };
 
+type FakeHeaderExtension = { uri: string; direction: string };
+
 type FakeTransceiver = {
   mid: string | null;
   sender: FakeSender;
   direction: string;
   stopped: boolean;
   stop: () => void;
+  headerExtensions: FakeHeaderExtension[];
+  getHeaderExtensionsToNegotiate: () => FakeHeaderExtension[];
+  setHeaderExtensionsToNegotiate: (exts: FakeHeaderExtension[]) => void;
 };
+
+const AUDIO_LEVEL = "urn:ietf:params:rtp-hdrext:ssrc-audio-level";
 
 class FakePC {
   config: RTCConfiguration;
@@ -134,13 +141,18 @@ function fakeTransceiver(
   sender: FakeSender | null,
   direction: string,
 ): FakeTransceiver {
-  const t = {
+  const t: FakeTransceiver = {
     mid,
     sender: sender as FakeSender,
     direction,
     stopped: false,
     stop: () => {
       t.stopped = true;
+    },
+    headerExtensions: [{ uri: AUDIO_LEVEL, direction: "sendrecv" }],
+    getHeaderExtensionsToNegotiate: () => t.headerExtensions,
+    setHeaderExtensionsToNegotiate: (exts) => {
+      t.headerExtensions = exts;
     },
   };
   return t;
@@ -276,6 +288,10 @@ describe("RecordSfu", () => {
     await settle(sfu);
     expect(calls.filter(([op]) => op === "publish")).toHaveLength(1);
     expect(pc().transceivers[0]?.sender.track).toBe(next.track);
+    // Unencrypted, the negotiation is left as the browser makes it.
+    expect(pc().transceivers[0]?.headerExtensions[0]?.direction).toBe(
+      "sendrecv",
+    );
   });
 
   it("sends the camera in a full and a small layer at the plan's caps", async () => {
@@ -616,6 +632,13 @@ describe("RecordSfu", () => {
       ["audio", false],
       ["video", false],
     ]);
+    // The mic's speaking level stays off the wire to the media server.
+    const levelOf = (kind: string) =>
+      pc()
+        .transceivers.find((t) => t.sender?.track?.kind === kind)
+        ?.headerExtensions.find((ext) => ext.uri === AUDIO_LEVEL)?.direction;
+    expect(levelOf("audio")).toBe("stopped");
+    expect(levelOf("video")).toBe("sendrecv");
     expect(
       e2ee.attachReceiver.mock.calls
         .map((c) => `${c[1]}:${c[2]}`)
