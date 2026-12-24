@@ -44,11 +44,22 @@ function transceiverOf(
   }
 }
 
-/** Whether `transceiver` was agreed to send (or can't say: checked anyway). */
-function agreedToSend(transceiver: RTCRtpTransceiver | undefined): boolean {
-  if (!transceiver) return true;
-  const current = transceiver.currentDirection;
-  return current === "sendrecv" || current === "sendonly";
+/**
+ * Whether `sender` was agreed to send. An engine that names no transceiver is
+ * judged by whether a codec was agreed at all, so a camera not negotiated yet
+ * isn't refused for want of one.
+ */
+function agreedToSend(pc: RTCPeerConnection, sender: RTCRtpSender): boolean {
+  const transceiver = transceiverOf(pc, sender);
+  if (transceiver) {
+    const current = transceiver.currentDirection;
+    return current === "sendrecv" || current === "sendonly";
+  }
+  try {
+    return (sender.getParameters().codecs?.length ?? 0) > 0;
+  } catch {
+    return false;
+  }
 }
 
 export class MeshSeal {
@@ -148,7 +159,7 @@ export class MeshSeal {
     for (const sender of pc.getSenders()) {
       const sealed = this.sealed.get(sender);
       if (!sealed || !sender.track || this.refused.has(sender)) continue;
-      if (!agreedToSend(transceiverOf(pc, sender))) continue;
+      if (!agreedToSend(pc, sender)) continue;
       if (sealsWhatWasAgreed(sender, sealed.media, sealed.pinned)) continue;
       this.refused.add(sender);
       await emptyQuietly(sender);

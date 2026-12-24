@@ -7,6 +7,7 @@ import {
   type LiveReply,
   LiveRequestError,
 } from "./liveChannel";
+import { startLiveKeys } from "./liveKeys";
 import { createLiveTransport, type LiveTransportOpts } from "./liveTransport";
 import type { RecordMeshOpts } from "./mesh";
 import type { RecordSfuOpts } from "./sfu";
@@ -28,6 +29,12 @@ vi.mock("../e2ee/liveSetup", async (importOriginal) => {
       return meshE2ee.on ?? real.MESH_E2EE_ON;
     },
   };
+});
+
+// The real key exchange, watched, so a test can tell it never started.
+vi.mock("./liveKeys", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./liveKeys")>();
+  return { ...real, startLiveKeys: vi.fn(real.startLiveKeys) };
 });
 
 vi.mock("./mesh", () => ({
@@ -109,6 +116,7 @@ afterEach(() => {
   made.meshes.length = 0;
   made.sfus.length = 0;
   meshE2ee.on = undefined;
+  vi.mocked(startLiveKeys).mockClear();
 });
 
 const personSetup = (fingerprint: string, linkSecret: Uint8Array) =>
@@ -258,6 +266,8 @@ describe("createLiveTransport", () => {
     expect(at(made.meshes, 0).opts.e2ee).toBeUndefined();
     transport.start();
     transport.syncPeers([{ id: "p_b", gen: 1 }]);
+    // Keys go out later, so watch the exchange itself: it never starts.
+    expect(startLiveKeys).not.toHaveBeenCalled();
     transport.dispose();
     expect(sendE2ee).not.toHaveBeenCalled();
   });
@@ -279,6 +289,7 @@ describe("createLiveTransport", () => {
     );
     expect(at(made.meshes, 0).opts.e2ee).toBeDefined();
     transport.start();
+    expect(startLiveKeys).toHaveBeenCalledTimes(1);
     await vi.waitFor(() => expect(sendE2ee).toHaveBeenCalled());
     expect(first(first(sendE2ee.mock.calls))).toMatchObject({ kind: "hello" });
     transport.dispose();

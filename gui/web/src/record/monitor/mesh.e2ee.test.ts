@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameE2ee } from "../e2ee/liveE2ee";
 import { RecordMesh, type RecordMeshOpts } from "./mesh";
+import { MeshSeal } from "./meshE2ee";
 import type { LiveVideoSendCaps } from "./meshVideo";
 
 type Kind = "audio" | "video";
@@ -52,6 +53,8 @@ class FakeTransceiver {
   readonly receiver: { track: { kind: Kind } };
   direction: Direction;
   currentDirection: Direction | null = null;
+  /** Tied to an m-line of a description yet. */
+  associated = false;
   preferred: string[] | null = null;
   extensions = [{ uri: LEVEL, direction: "sendrecv" as Direction }];
   constructor(
@@ -78,6 +81,7 @@ class ControlledTransceiver extends FakeTransceiver {
     next: Array<{ uri: string; direction: Direction }>,
   ) {
     this.extensions = next;
+    log.push(`hide:${this.receiver.track.kind}`);
   }
 }
 
@@ -89,6 +93,7 @@ class FakePC {
   readonly config: RTCConfiguration;
   readonly transceivers: FakeTransceiver[] = [];
   readonly localSdps: string[] = [];
+  readonly localTypes: string[] = [];
   /** The codec the other browser agrees for each kind. */
   agreed: Record<Kind, string> = { audio: "audio/opus", video: "video/VP8" };
   headerControl = true;
@@ -144,7 +149,9 @@ class FakePC {
   async setLocalDescription(desc: RTCSessionDescriptionInit) {
     this.localDescription = desc;
     this.localSdps.push(desc.sdp ?? "");
+    this.localTypes.push(desc.type ?? "");
     if (desc.type === "offer") {
+      for (const t of this.transceivers) t.associated = true;
       this.signalingState = "have-local-offer";
     } else {
       this.signalingState = "stable";
@@ -155,10 +162,34 @@ class FakePC {
   async setRemoteDescription(desc: RTCSessionDescriptionInit) {
     this.remoteDescription = desc;
     if (desc.type === "offer") {
+      // Glare on the polite side: the engine rolls its own offer back first.
+      if (this.signalingState === "have-local-offer") log.push("rollback");
       this.signalingState = "have-remote-offer";
+      this.takeOffer(desc.sdp ?? "");
     } else {
       this.signalingState = "stable";
       this.agree();
+    }
+  }
+
+  /**
+   * Ties each of the offer's m-lines to a transceiver of its kind that has
+   * none yet (one `addTrack` made), or makes a receive-only one, as engines do.
+   */
+  private takeOffer(sdp: string) {
+    for (const [, kind] of sdp.matchAll(/^m=(audio|video) /gm)) {
+      const free = this.transceivers.find(
+        (t) => !t.associated && t.receiver.track.kind === kind,
+      );
+      if (free) {
+        free.associated = true;
+        continue;
+      }
+      const made = this.headerControl
+        ? new ControlledTransceiver(kind as Kind, null, "recvonly")
+        : new FakeTransceiver(kind as Kind, null, "recvonly");
+      made.associated = true;
+      this.transceivers.push(made);
     }
   }
 
@@ -315,6 +346,7 @@ describe("RecordMesh with end-to-end encryption (#6557)", () => {
     const offerAt = log.indexOf("createOffer");
     expect(log.slice(0, offerAt)).toEqual([
       "prefer:audio",
+      "hide:audio",
       "seal:audio:s1",
       "prefer:video",
       "seal:video:s2",
@@ -371,13 +403,15 @@ describe("RecordMesh with end-to-end encryption (#6557)", () => {
     mesh.dispose();
   });
 
-  it("seals the sender of a remote offer's audio line before answering", async () => {
+  it("answers on the mic line it sealed when it opened", async () => {
     const e2ee = fakeE2ee();
     const { mesh, pc, sent } = setup({ e2ee, localId: "Z" });
     mesh.syncPeers(["B"]);
     await flush();
     await mesh.handleSignal(offer("B", "Z"));
     await flush();
+    // The offer's audio m-line took the line `addTrack` made: no second one.
+    expect(pc().transceivers).toHaveLength(1);
     const mic = pc().transceivers[0];
     expect(mic?.sender.track?.kind).toBe("audio");
     expect(seals(e2ee)).toEqual([`audio:${mic?.sender.id}`]);
@@ -385,6 +419,38 @@ describe("RecordMesh with end-to-end encryption (#6557)", () => {
       log.indexOf("createAnswer"),
     );
     expect(sent.some((s) => s.description?.type === "answer")).toBe(true);
+    mesh.dispose();
+  });
+
+  it("seals a remote offer's audio line before the answer that sends on it", async () => {
+    const e2ee = fakeE2ee();
+    const { mesh, pc, sent } = setup({ e2ee, localId: "Z", localStream: null });
+    mesh.syncPeers(["B"]);
+    await flush();
+    expect(pc().transceivers).toHaveLength(0);
+    // The mic arrives while the offer is being taken, so the answer sends on
+    // the receive-only line the offer made.
+    const taking = mesh.handleSignal(offer("B", "Z"));
+    mesh.setLocalStream(
+      new FakeStream([track("audio")]) as unknown as MediaStream,
+    );
+    await taking;
+    await flush();
+    expect(pc().transceivers).toHaveLength(1);
+    const line = pc().transceivers[0];
+    expect(line?.sender.track?.kind).toBe("audio");
+    expect(line?.direction).toBe("sendrecv");
+    expect(seals(e2ee)).toEqual([`audio:${line?.sender.id}`]);
+    const answerAt = log.indexOf("createAnswer");
+    expect(log.slice(0, answerAt)).toEqual([
+      "prefer:audio",
+      "hide:audio",
+      `seal:audio:${line?.sender.id}`,
+    ]);
+    expect(line?.extensions[0]?.direction).toBe("stopped");
+    expect(line?.preferred).toEqual(["audio/opus"]);
+    expect(sent.some((s) => s.description?.type === "answer")).toBe(true);
+    expect(e2ee.attachSender).toHaveBeenCalledTimes(1);
     mesh.dispose();
   });
 
@@ -508,8 +574,48 @@ describe("RecordMesh with end-to-end encryption (#6557)", () => {
     const { mesh, pc } = setup({ e2ee }, { headerControl: false });
     mesh.syncPeers(["B"]);
     await flush();
-    expect(pc().localSdps[0]).toBeDefined();
+    await mesh.handleSignal(answer());
+    await flush();
+    expect(await mesh.restartPeerIce("B")).toBe(true);
+    await mesh.handleSignal(answer());
+    await mesh.handleSignal(offer());
+    await flush();
+    // Its first offer, the ICE restart's offer, and an answer.
+    expect(pc().localTypes).toEqual(["offer", "offer", "answer"]);
     expect(pc().localSdps.every((sdp) => !sdp.includes(LEVEL))).toBe(true);
+    mesh.dispose();
+  });
+
+  it("keeps every sender sealed once through glare, and checks the codec after", async () => {
+    const e2ee = fakeE2ee();
+    const { mesh, pc, onError } = setup({ e2ee, localId: "Z" });
+    mesh.syncPeers(["B"]);
+    await flush();
+    await mesh.handleSignal(offer("B", "Z"));
+    await flush();
+    // Its own offer for the camera goes out; the peer's offer crosses it.
+    mesh.setLocalVideo({ track: track("video"), caps });
+    await flush();
+    expect(pc().signalingState).toBe("have-local-offer");
+    const sealedBefore = seals(e2ee);
+    expect(sealedBefore).toHaveLength(2);
+    pc().agreed = { audio: "audio/opus", video: "video/H264" };
+    await mesh.handleSignal(offer("B", "Z"));
+    await flush();
+    expect(log).toContain("rollback");
+    expect(pc().localTypes.filter((t) => t === "answer")).toHaveLength(2);
+    expect(seals(e2ee)).toEqual(sealedBefore);
+    const sealedIds = new Set(sealedBefore.map((s) => s.split(":")[1]));
+    for (const sender of pc().getSenders()) {
+      if (sender.track) expect(sealedIds.has(sender.id)).toBe(true);
+    }
+    // The answer settled a codec the camera can't be sealed in: taken off.
+    const camera = pc().transceivers.find(
+      (t) => t.receiver.track.kind === "video",
+    );
+    expect(camera?.sender.track).toBeNull();
+    expect(pc().transceivers[0]?.sender.track?.kind).toBe("audio");
+    expect(onError).toHaveBeenCalledTimes(1);
     mesh.dispose();
   });
 
@@ -548,5 +654,36 @@ describe("RecordMesh with end-to-end encryption (#6557)", () => {
     remoteTrack(pc(), "audio", null);
     expect(onRemoteTrack).toHaveBeenCalledTimes(1);
     mesh.dispose();
+  });
+});
+
+describe("MeshSeal on an engine that names no transceivers", () => {
+  it("checks only senders a codec was agreed for, so an unnegotiated camera stays", async () => {
+    const mic = new FakeSender(track("audio"));
+    mic.mime = "audio/PCMU";
+    const camera = new FakeSender(track("video"));
+    const pc = {
+      signalingState: "stable",
+      getSenders: () => [mic, camera],
+    } as unknown as RTCPeerConnection;
+    const onError = vi.fn();
+    const e2ee = fakeE2ee();
+    const seal = new MeshSeal(e2ee, onError);
+    expect(seal.seal(pc, mic as unknown as RTCRtpSender, "audio")).toBe(true);
+    expect(seal.seal(pc, camera as unknown as RTCRtpSender, "video")).toBe(
+      true,
+    );
+    await seal.checkAgreed(pc);
+    expect(camera.track?.kind).toBe("video");
+    expect(mic.track).toBeNull();
+    expect(onError).toHaveBeenCalledTimes(1);
+    // Once its codec is agreed, the camera is checked too.
+    camera.mime = "video/VP8";
+    await seal.checkAgreed(pc);
+    expect(camera.track?.kind).toBe("video");
+    camera.mime = "video/H264";
+    await seal.checkAgreed(pc);
+    expect(camera.track).toBeNull();
+    expect(onError).toHaveBeenCalledTimes(2);
   });
 });
