@@ -107,6 +107,16 @@ def test_the_route_does_not_ack_a_part_of_a_held_file_as_the_file(
     assert not ack["file_ack"]
 
 
+def test_sending_a_held_file_over_the_route_lands_it(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    hold(rig, monkeypatch)
+
+    ack = send_over_the_route(rig, tmp_path, PCM, seq=0, final=True)
+
+    assert ack["landed"] and len(rig.clips()) == 1
+
+
 def test_a_held_delete_that_fails_keeps_every_row(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:

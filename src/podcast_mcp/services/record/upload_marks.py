@@ -209,16 +209,18 @@ class LandMarks:
         participant_id: str,
         segment_index: int,
         file_sha256: str,
-    ) -> None:
+    ) -> bool:
+        """True when this file was held and no longer is, so it is new to every landing."""
         with store_access(self._workspace_ref, self._lock):
-            self._conn.execute(
+            cursor = self._conn.execute(
                 """
                 UPDATE record_upload_files SET inbox_hold = NULL
                 WHERE session_id = ? AND take_index = ? AND participant_id = ?
-                  AND segment_index = ? AND file_sha256 = ?
+                  AND segment_index = ? AND file_sha256 = ? AND inbox_hold IS NOT NULL
                 """,
                 (session_id, take_index, participant_id, segment_index, file_sha256),
             )
+            return cursor.rowcount == 1
 
     def held_by(self, envelope: str) -> list[tuple[str, int, str, int]]:
         with store_access(self._workspace_ref, self._lock):

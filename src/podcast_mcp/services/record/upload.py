@@ -1537,16 +1537,17 @@ class RecordUploadService:
         if (
             existing
             and existing["file_sha256"] == file_sha256
-            and (kind != UPLOAD_KIND_ROOM_TONE or dest.is_file())
+            and (dest.is_file() or (kind != UPLOAD_KIND_ROOM_TONE and not existing["held"]))
         ):
+            released = False
             if dest.is_file() or existing["landed"]:
-                self._store.release_hold(
+                released = self._store.release_hold(
                     session_id, take_index, participant_id, segment_index, file_sha256
                 )
                 self.drop_part_files(
                     session_id, take_index, participant_id, segment_index, kind=kind
                 )
-            return False
+            return released
         parts = self._store.parts(
             session_id=session_id,
             take_index=take_index,
