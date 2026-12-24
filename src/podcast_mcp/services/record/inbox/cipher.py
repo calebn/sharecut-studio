@@ -29,6 +29,9 @@ class Suite1Cipher:
 
     suite_id: SuiteId = SUITE_1
 
+    def public_key(self, recipient_sk: bytes) -> bytes:
+        return public_key_of(recipient_sk)
+
     def wrap(self, public_key: bytes, info: bytes, ck: bytes) -> bytes:
         from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
 

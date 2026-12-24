@@ -124,7 +124,9 @@ def test_header_layout_offsets() -> None:
     [
         (lambda d: _patched(d, 0, b"XXXX"), "inbox_bad_header"),
         (lambda d: _patched(d, 4, b"\x02"), "inbox_bad_header"),
-        (lambda d: _patched(d, 5, b"\x02"), "inbox_unknown_suite"),
+        (lambda d: _patched(d, 5, b"\x03"), "inbox_unknown_suite"),
+        (lambda d: _patched(d, 5, b"\x00"), "inbox_unknown_suite"),
+        (lambda d: _patched(d, 5, b"\x02"), "inbox_bad_header"),
         (lambda d: _patched(d, 6, b"\x00\x01"), "inbox_bad_header"),
         (lambda d: d + b"\x00", "inbox_bad_header"),
         (lambda d: d[:-1], "inbox_bad_header"),
@@ -323,8 +325,9 @@ def test_misused_parsers_and_derivations_raise_coded_errors() -> None:
     _refused("inbox_bad_field", link_secret_for, LINK_ROOT, CAPABILITY_ID, "p_/../x")
 
 
-def test_header_encoding_refuses_the_reserved_suite() -> None:
-    _refused("inbox_unknown_suite", encode_header, replace(plain_header(), suite_id=SuiteId(2)))
+def test_header_encoding_refuses_an_unknown_suite_and_suite_1_wraps_under_suite_2() -> None:
+    _refused("inbox_unknown_suite", encode_header, replace(plain_header(), suite_id=SuiteId(3)))
+    _refused("inbox_bad_field", encode_header, replace(plain_header(), suite_id=SuiteId(2)))
 
 
 def test_boundary_errors_are_coded() -> None:

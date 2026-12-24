@@ -10,7 +10,13 @@ import { createLoop, type InboxSnapshot, type Loop } from "./loop";
 import { announce, type InboxDeps } from "./ports";
 import { disclosureText } from "./receipt";
 import type { LinkRecord } from "./records";
-import { concatBytes, parseFragment, toHex } from "./wire";
+import {
+  concatBytes,
+  InboxFormatError,
+  isPinned,
+  parseFragment,
+  toHex,
+} from "./wire";
 
 export type { InboxSnapshot } from "./loop";
 export type { InboxDeps } from "./ports";
@@ -93,6 +99,12 @@ export function createGuestInbox(deps: InboxDeps) {
      */
     async openLink(fragment: string): Promise<string> {
       const parsed = parseFragment(fragment);
+      if (isPinned(parsed)) {
+        throw new InboxFormatError(
+          "inbox_bad_fragment",
+          "a version 2 link's keys cannot be fetched yet",
+        );
+      }
       const { linkSecret, inboxPk, recoveryPk } = parsed;
       const trial = deps.random(32);
       const info = new Uint8Array(0);

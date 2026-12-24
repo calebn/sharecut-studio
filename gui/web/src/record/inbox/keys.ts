@@ -8,8 +8,11 @@ import {
   InboxFormatError,
   isSessionId,
   LABELS,
+  type PinnedLinkFragment,
+  suiteOfPublicKey,
   u8,
   u32,
+  XWING_PK_LEN,
 } from "./wire";
 
 function derive(secret: Uint8Array, info: Uint8Array): Uint8Array {
@@ -32,7 +35,39 @@ export function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 export function keyId(publicKey: Uint8Array): Uint8Array {
-  return sha256(fixedBytes(publicKey, 32, "public key")).slice(0, 8);
+  suiteOfPublicKey(publicKey);
+  return sha256(publicKey).slice(0, 8);
+}
+
+/** What a broker answers for a suite 2 link: `inbox_pk || recovery_pk`. */
+export const PUBLIC_KEYS_LEN = 2 * XWING_PK_LEN;
+
+/**
+ * The suite 2 keys an untrusted source returned, refused unless each hashes
+ * to the pin the link carries.
+ */
+export function checkedPublicKeys(
+  fragment: PinnedLinkFragment,
+  raw: Uint8Array,
+): { inboxPk: Uint8Array; recoveryPk: Uint8Array } {
+  if (!(raw instanceof Uint8Array) || raw.length !== PUBLIC_KEYS_LEN) {
+    throw new InboxFormatError(
+      "inbox_bad_keys",
+      "public keys must be 2432 bytes",
+    );
+  }
+  const inboxPk = raw.slice(0, XWING_PK_LEN);
+  const recoveryPk = raw.slice(XWING_PK_LEN);
+  if (
+    !constantTimeEqual(sha256(inboxPk), fragment.inboxPkSha256) ||
+    !constantTimeEqual(sha256(recoveryPk), fragment.recoveryPkSha256)
+  ) {
+    throw new InboxFormatError(
+      "inbox_key_pin_mismatch",
+      "public keys do not match the link",
+    );
+  }
+  return { inboxPk, recoveryPk };
 }
 
 export function headerHash(header: Uint8Array): Uint8Array {
