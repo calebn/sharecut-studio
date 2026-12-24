@@ -391,6 +391,14 @@ def write_python_home_marker(runtime: Path, prefix: Path) -> None:
 
 FREEZE_SMOKE = "import datetime, encodings, math, uvicorn, aaf2"
 
+# The host's tunnel to the relay is post-quantum (X25519MLKEM768) only with OpenSSL 3.5 or
+# later, which offers it by default; uv's standalone CPython has carried 3.5 since 2025 (#6557).
+TLS_SMOKE = (
+    "import ssl; "
+    "assert ssl.OPENSSL_VERSION_INFO >= (3, 5), "
+    "'OpenSSL 3.5 or later is needed for post-quantum TLS: ' + ssl.OPENSSL_VERSION"
+)
+
 # An install without ``podcast_mcp/defaults`` reads ``{}`` as pipeline defaults (#1905).
 DEFAULTS_SMOKE = (
     "from podcast_mcp.config.defaults import defaults_dir, bundled_defaults; "
@@ -428,10 +436,11 @@ def managed_cpython_executable(uv: str, *, env: dict[str, str]) -> str:
 
 
 def assert_frozen_interpreter(venv_py: Path) -> None:
-    """Fail the freeze if the venv cannot import stdlib + uvicorn, lacks the packaged defaults, or cannot run the models."""
+    """Fail the freeze if the venv cannot import stdlib + uvicorn, has an OpenSSL older than 3.5, lacks the packaged defaults, or cannot run the models."""
     venv_py = Path(os.path.abspath(venv_py))
     for smoke, timeout in (
         (FREEZE_SMOKE, 120),
+        (TLS_SMOKE, 60),
         (DEFAULTS_SMOKE, 120),
         (MODEL_RUNTIME_SMOKE, 300),
     ):

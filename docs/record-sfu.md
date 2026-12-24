@@ -153,8 +153,12 @@ browser as well.
     X25519MLKEM768 on, and which Chrome and Edge 131+, Firefox 132+ (desktop)
     and Safari 26+ use by default (Cloudflare's post-quantum support list).
     The relay ends TLS and can read uploads and the WebSocket, as before.
-  - The host's tunnel to the relay: TLS from the host's Python, post-quantum
-    only when its OpenSSL is 3.5 or later; not checked for each build.
+  - The host's tunnel to the relay: TLS from the host's Python, which offers
+    X25519MLKEM768 by default from OpenSSL 3.5. Desktop builds use uv's
+    standalone CPython (3.12.13 carries OpenSSL 3.5.7), and the freeze refuses
+    an OpenSSL older than 3.5 (`TLS_SMOKE` in `scripts/build_sidecar.py`). The
+    iOS app's Python and `podcast tunnel` from a source install use whatever
+    OpenSSL they were built with.
   - Guest inbox (`docs/guest-inbox.md`): suite 1 is X25519 HPKE, classical;
     suite 2 (hybrid X25519 and ML-KEM-768) is reserved, not built.
   - The link secret in the invite link's fragment is symmetric (HMAC-SHA256),

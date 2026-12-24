@@ -567,6 +567,24 @@ def test_managed_cpython_executable_passes_flags(monkeypatch) -> None:
     assert "uvicorn" in mod.FREEZE_SMOKE
 
 
+def test_freeze_refuses_an_openssl_older_than_35(tmp_path: Path) -> None:
+    """Post-quantum TLS for the host's tunnel needs OpenSSL 3.5 (#6557)."""
+    mod = _load_build_sidecar()
+    import ssl
+    import subprocess
+    import sys
+
+    ok = ssl.OPENSSL_VERSION_INFO >= (3, 5)
+    run = subprocess.run([sys.executable, "-c", mod.TLS_SMOKE], capture_output=True, text=True)
+    assert (run.returncode == 0) is ok
+    old = mod.TLS_SMOKE.replace(
+        "import ssl; ", "import ssl; ssl.OPENSSL_VERSION_INFO = (3, 0, 16, 0, 0); "
+    )
+    refused = subprocess.run([sys.executable, "-c", old], capture_output=True, text=True)
+    assert refused.returncode != 0
+    assert "OpenSSL 3.5 or later" in refused.stderr
+
+
 def test_bundled_cpython_prefix_skips_versionless_symlink(tmp_path: Path) -> None:
     mod = _load_build_sidecar()
     runtime = tmp_path / "sharecut-runtime"
@@ -1035,7 +1053,7 @@ def test_model_runtime_smoke_runs_in_the_repo_venv(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
 
 
-def test_assert_frozen_interpreter_runs_three_checks_with_timeout_and_venv_cwd(
+def test_assert_frozen_interpreter_runs_four_checks_with_timeout_and_venv_cwd(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     mod = _load_build_sidecar()
@@ -1045,13 +1063,14 @@ def test_assert_frozen_interpreter_runs_three_checks_with_timeout_and_venv_cwd(
         mod.subprocess, "check_call", lambda args, **kw: calls.append((list(args), kw))
     )
     mod.assert_frozen_interpreter(py)
-    assert [args[:2] for args, _ in calls] == [[str(py), "-c"]] * 3
+    assert [args[:2] for args, _ in calls] == [[str(py), "-c"]] * 4
     assert [args[2] for args, _ in calls] == [
         mod.FREEZE_SMOKE,
+        mod.TLS_SMOKE,
         mod.DEFAULTS_SMOKE,
         mod.MODEL_RUNTIME_SMOKE,
     ]
-    assert [kw.get("timeout") for _, kw in calls] == [120, 120, 300]
+    assert [kw.get("timeout") for _, kw in calls] == [120, 60, 120, 300]
     for _args, kw in calls:
         assert Path(kw["cwd"]) == py.parent
 
@@ -1067,7 +1086,7 @@ def test_assert_frozen_interpreter_accepts_a_relative_venv_python(
     py.chmod(0o755)
     monkeypatch.chdir(tmp_path)
     mod.assert_frozen_interpreter(Path("venv/bin/python"))
-    assert log.read_text().split() == ["-c"] * 3
+    assert log.read_text().split() == ["-c"] * 4
 
 
 @pytest.mark.parametrize("relative", [False, True])
@@ -1087,7 +1106,7 @@ def test_assert_frozen_interpreter_runs_the_venv_symlink_not_its_target(
     monkeypatch.chdir(tmp_path)
     mod.assert_frozen_interpreter(Path("venv/bin/python") if relative else py)
     ran = log.read_text().split()
-    assert len(ran) == 3
+    assert len(ran) == 4
     assert {Path(p).name for p in ran} == {"python"}
     assert {Path(p).parent.parent.name for p in ran} == {"venv"}
 
