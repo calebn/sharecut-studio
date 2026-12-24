@@ -21,10 +21,14 @@ from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.range_target import RangeInterval, build_range_target
 from podcast_mcp.engines.models import registry
+from podcast_mcp.export.daw_format import DawFormat
 from podcast_mcp.gui.server import create_app
+from podcast_mcp.ingest.manifest import IngestManifest, SpeakerGroup
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import pipeline as mcp_pipeline
 from podcast_mcp.mcp.tools import play as mcp_play
+from podcast_mcp.mcp.tools.clips import export_social_clips_tool
+from podcast_mcp.mcp.tools.segments import segment_save_tool
 from podcast_mcp.models import Transcript, TranscriptWord, load_project, save_project
 from podcast_mcp.models.actor import without_actor
 from podcast_mcp.models.episode import SourceRecording
@@ -34,6 +38,8 @@ from podcast_mcp.services import jobs
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.document import ClipService, HistoryService, TranscriptService
+from podcast_mcp.services.document import transcript as transcript_service
 from podcast_mcp.services.document.boundary import (
     TrimBoundaryEdit,
     TrimBoundaryTarget,
@@ -41,8 +47,10 @@ from podcast_mcp.services.document.boundary import (
 )
 from podcast_mcp.services.jobs import JobManager, shared_job_manager
 from podcast_mcp.services.media import (
+    IngestService,
     SocialClipRequest,
     SourceRestoringError,
+    SpeakerService,
     VideoExportRequest,
     restore_freed,
     storage_release,
@@ -165,7 +173,85 @@ def _mcp(call: Callable[[str], Any]) -> Callable[[Path], Any]:
     return lambda path: call(str(path))
 
 
+def _export_daw(command: str) -> Callable[[Path], Any]:
+    def run(path: Path) -> None:
+        _cli("episode", command, "--output", str(path.parent / command))(path)
+
+    return run
+
+
+def _daw_job(path: Path) -> None:
+    manager = shared_job_manager()
+    job = manager.start_daw_export(path, DawFormat.RPP)
+    manager.wait(job, timeout=60)
+    assert job.status == "ok", job.message
+
+
+def _approved_social_clip(path: Path) -> None:
+    ws = ProjectWorkspace.open(path)
+    made = ClipService(ws).add_manual(track_id="host", start=0.1, end=1.0, title="hook")
+    ClipService(ws).approve([made.id])
+
+
+def _social(call: Callable[[Path], Any]) -> Callable[[Path], Any]:
+    def run(path: Path) -> None:
+        _approved_social_clip(path)
+        call(path)
+        assert list((path.parent / "export" / "clips").glob("*.wav"))
+
+    return run
+
+
+def _speaker_words(path: Path) -> None:
+    project = load_project(path)
+    words = [TranscriptWord(text="um", start=0.1 + i, end=0.9 + i) for i in range(2)]
+    project.transcripts = [Transcript(track_id="host", source_id="orig", words=words)]
+    save_project(project)
+
+
+def _enroll(path: Path) -> None:
+    _speaker_words(path)
+    assert SpeakerService(ProjectWorkspace.open(path)).enroll()["enrolled"] == ["host"]
+
+
+def _attribute(path: Path) -> None:
+    _speaker_words(path)
+    assert SpeakerService(ProjectWorkspace.open(path)).attribute()["profiles"] == ["host"]
+
+
+def _gate_track(path: Path) -> None:
+    _speaker_words(path)
+    SpeakerService(ProjectWorkspace.open(path)).gate_track(track_id="host", dry_run=True)
+
+
+def _consolidate(path: Path) -> None:
+    manifest = IngestManifest(speakers=[SpeakerGroup(name="Ana", sources=["orig.wav"])])
+    IngestService(ProjectWorkspace.open(path)).consolidate_to_dialogue_tracks(
+        manifest, path.parent / "raw"
+    )
+
+
+def _undo_and_rerender(path: Path) -> None:
+    ws = ProjectWorkspace.open(path)
+    ClipService(ws).add_manual(track_id="host", start=0.1, end=1.0)
+    HistoryService(ProjectWorkspace.open(path)).undo(rerender=True)
+
+
 RENDERS: dict[str, Callable[[Path], Any]] = {
+    "cli export-reaper": _export_daw("export-reaper"),
+    "cli export-audition": _export_daw("export-audition"),
+    "daw export job": _daw_job,
+    "cli clips export": _social(_cli("clips", "export")),
+    "mcp clips export": _social(lambda path: export_social_clips_tool(str(path))),
+    "cli segment save": _cli("segment", "save", "--name", "sting", "--range", "0:00-0:01"),
+    "mcp segment save": _mcp(lambda p: segment_save_tool(p, "sting", time_range="0:00-0:01")),
+    "cli debleed": _cli("edit", "debleed"),
+    "cli room-tone extract": _cli("track", "room-tone", "extract", "--track", "host"),
+    "speaker enroll": _enroll,
+    "speaker attribute": _attribute,
+    "speaker gate-track": _gate_track,
+    "ingest consolidate": _consolidate,
+    "history undo with rerender": _undo_and_rerender,
     "mcp bounce": _mcp(lambda p: mcp_pipeline.bounce_audio_tool(p, formats=["wav"])),
     "mcp export": _mcp(lambda p: mcp_pipeline.export_audio_tool(p)),
     "mcp render_preview": _mcp(lambda p: mcp_pipeline.render_preview(p)),
@@ -190,6 +276,59 @@ RENDERS: dict[str, Callable[[Path], Any]] = {
     ),
     "cli pipeline run": _cli("pipeline", "run", "--only", "render_dialogue_stems"),
 }
+
+
+def test_transcribe_fetches_the_freed_original_before_reading_it(
+    freed: Freed, store: MemStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, original, data = freed
+    made = load_project(path)
+    made.tracks[0].media.path = "raw/orig.wav"
+    save_project(made)
+    read: list[bytes] = []
+    monkeypatch.setattr(transcript_service, "require_model", lambda *a, **k: None)
+    monkeypatch.setattr(
+        transcript_service,
+        "run_transcribe_plan",
+        lambda *a, **k: read.append(original.read_bytes()) or [],
+    )
+
+    TranscriptService(ProjectWorkspace.open(path)).transcribe()
+
+    assert read == [data]
+    _restored(freed, store)
+
+
+def test_the_studio_save_segment_route_answers_503_then_saves(
+    freed: Freed, store: MemStore
+) -> None:
+    path = freed[0]
+    body = {"path": str(path), "name": "sting", "time_range": "0:00-0:01"}
+    with TestClient(create_app(served_project=path)) as client:
+        first = client.post("/api/segments", json=body)
+        _settle()
+        done = client.post("/api/segments", json=body)
+
+    assert first.status_code == 503, first.text
+    assert first.headers["X-Sharecut-Error-Code"] == "source_restoring"
+    assert done.status_code == 200, done.text
+    _restored(freed, store)
+
+
+def test_join_quality_says_the_original_is_freed_instead_of_scoring_silence(
+    freed: Freed, store: MemStore
+) -> None:
+    path = freed[0]
+    made = load_project(path)
+    made.tracks[0].media.path = "raw/orig.wav"
+    save_project(made)
+
+    result = runner.invoke(
+        app, ["edit", "join-quality", "--track", "host", "--join", "1.0", "--project", str(path)]
+    )
+
+    assert "code source_released" in result.output, result.output
+    _untouched(freed, store)
 
 
 @pytest.mark.parametrize("name", sorted(RENDERS))

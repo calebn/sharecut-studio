@@ -27,6 +27,7 @@ from podcast_mcp.project.snapshot_objects import encode_snapshot, read_snapshot_
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EpisodeService, HistoryService
+from podcast_mcp.services.document_sync import submit_host_history_command
 from podcast_mcp.services.document_sync.handlers.media_import import commit_media_import_batch
 from podcast_mcp.services.media import (
     media_store,
@@ -627,3 +628,50 @@ def test_backfill_leaves_missing_and_outside_audio_unregistered_and_reported(
     assert _sources(episode) == []
     files = _files(episode)
     assert (files["missing"]["count"], files["outside"]["count"]) == (1, 1)
+
+
+def test_a_snapshot_never_moves_a_bucket_record_onto_another_consolidated_file(
+    episode: Path,
+    tmp_path: Path,
+    sample_wav: Path,
+    profiles: ByoProfileStore,
+    store: MemStore,
+) -> None:
+    first = _consolidate(episode, _wav(tmp_path, sample_wav, "one.wav"))
+    one = _file(episode, first).read_bytes()
+    named = HistoryService(ProjectWorkspace.open(episode)).save_snapshot("one")
+    HistoryService(ProjectWorkspace.open(episode)).undo()
+    second = _consolidate(episode, _wav(tmp_path, sample_wav, "two.wav", tail=b"\0\0"))
+    two = _file(episode, second).read_bytes()
+    assert (first, second) == ("raw/alice.wav", "raw/alice_2.wav")
+    _copy_and_free(episode, profiles, store)
+
+    submit_host_history_command(
+        episode,
+        "RestoreHistory",
+        {
+            "target": {"snapshot_id": named.id},
+            "expected_head_id": load_project(episode).history.head_id(),
+        },
+    )
+
+    assert _remote_released(episode, first) == []
+    assert _remote_released(episode, second) == [True]
+    _restore(episode)
+    assert _file(episode, first).read_bytes() == one
+    assert _file(episode, second).read_bytes() == two
+
+
+def test_ingest_consolidate_lists_kept_records_after_the_recordings_it_made(
+    episode: Path,
+    tmp_path: Path,
+    sample_wav: Path,
+    profiles: ByoProfileStore,
+    store: MemStore,
+) -> None:
+    kept = _add(episode, "host", _wav(tmp_path, sample_wav, "host.wav", tail=b"\0\0"))
+    _copy_and_free(episode, profiles, store)
+
+    made = _consolidate(episode, _wav(tmp_path, sample_wav, "tape.wav"))
+
+    assert [s.path for s in _sources(episode)] == [made, kept]
