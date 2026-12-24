@@ -174,6 +174,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.document.lane_recordings import LaneRecording, LaneRecordings
     from podcast_mcp.services.document.media_import import (
         plan_media_import_batch,
+        refuse_reserved_name,
         rollback_uncommitted_raw_files,
     )
     from podcast_mcp.services.document.overlap_results import OverlapDuplicateReport
@@ -531,6 +532,7 @@ __all__ = [
     "program_show",
     "program_view",
     "queue_room_tone_pools",
+    "refuse_reserved_name",
     "report_kit_offer",
     "report_segment_drift",
     "require_approval_room_tone",
@@ -700,6 +702,7 @@ _MODULE_BY_NAME = {
     "save_segment": "segment_capture",
     "report_kit_offer": "kit_offer",
     "plan_media_import_batch": "media_import",
+    "refuse_reserved_name": "media_import",
     "rollback_uncommitted_raw_files": "media_import",
     "report_segment_drift": "segment_drift",
     "SessionSuggestionService": "session_suggestion",

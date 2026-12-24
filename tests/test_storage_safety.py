@@ -497,18 +497,16 @@ def _status_line(project: Path) -> str:
     return CliRunner().invoke(app, ["storage", "status", str(project)]).output
 
 
-def test_status_counts_imported_audio_no_source_covers(synced: Path) -> None:
+def test_status_counts_audio_no_source_names_yet_as_not_copied(synced: Path) -> None:
     _import_audio(synced, "guest", b"guest" * 10)
 
     files = _status(synced)["files"]
 
-    assert files["imported"] == {"count": 1, "bytes": 50}
+    assert files["here"] == {"count": 1, "bytes": 50}
     assert files["copied"]["count"] == 2
-    assert "2 copied, 1 imported, not copied." in _status_line(synced)
-    assert (
-        "Imported audio isn't copied to the bucket yet. 1 file stays only on this computer."
-        in _status_line(synced)
-    )
+    assert "1 not copied, 2 copied." in _status_line(synced)
+    assert sync_project(str(synced)).wire()["uploaded"] == 1
+    assert _status(synced)["files"]["copied"]["count"] == 3
 
 
 def test_status_counts_a_missing_import_as_missing(synced: Path) -> None:
@@ -516,10 +514,10 @@ def test_status_counts_a_missing_import_as_missing(synced: Path) -> None:
 
     files = _status(synced)["files"]
 
-    assert (files["imported"]["count"], files["missing"]["count"]) == (0, 1)
+    assert (files["here"]["count"], files["missing"]["count"]) == (0, 1)
 
 
-def test_status_counts_no_import_for_audio_a_source_covers(synced: Path) -> None:
+def test_status_counts_no_second_file_for_audio_a_source_covers(synced: Path) -> None:
     made = load_project(synced)
     first, second = made.sources[0], made.sources[1]
     second.video = VideoStreamInfo(codec="h264", width=2, height=2, fps_num=30, duration_sec=1.0)
@@ -544,5 +542,4 @@ def test_status_counts_no_import_for_audio_a_source_covers(synced: Path) -> None
     )
     save_project(made, synced)
 
-    assert _status(synced)["files"]["imported"]["count"] == 0
-    assert "Imported audio" not in _status_line(synced)
+    assert _status(synced)["files"]["here"]["count"] == 0

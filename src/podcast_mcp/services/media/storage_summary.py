@@ -16,6 +16,7 @@ from pathlib import Path
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.engines.track_media import is_regenerated_path, uncovered_tracks
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, StorageTarget
 from podcast_mcp.models.timeline import SourceRecording
@@ -43,7 +44,6 @@ class FileState(StrEnum):
     CLOUD_ONLY = "cloud_only"
     MISSING = "missing"
     OUTSIDE = "outside"
-    IMPORTED = "imported"
 
 
 class FileTally(TypedDict):
@@ -59,7 +59,6 @@ class StorageFiles(TypedDict):
     cloud_only: FileTally
     missing: FileTally
     outside: FileTally
-    imported: FileTally
     video: FileTally
     freeable_bytes: int
     last_checked_at: str | None
@@ -195,26 +194,20 @@ def _original(
 
 
 def _uncovered(project: EpisodeProject) -> Mapping[str, _Original]:
-    """Track audio no source covers, such as an imported file. Sync does not copy it yet."""
-    root = project.workspace_path()
-    covered = {(root / source.path).resolve() for source in project.sources}
+    """Track audio no source names yet. The next sync records one and copies it, when it can."""
+    root = project.workspace_path().resolve()
     found: dict[str, _Original] = {}
-    for track in project.tracks:
-        if track.media is None or (root / track.media.path).resolve() in covered:
-            continue
-        clips = [clip for clip in project.clips if clip.track_id == track.id]
-        if clips and all(clip.source_id for clip in clips):
-            continue
-        path = track.media.path
+    for _track, media in uncovered_tracks(project):
         try:
-            local = resolve_under_workspace(project, path)
+            local = resolve_under_workspace(project, media.path)
         except ValueError:
-            found[path] = _Original(FileState.OUTSIDE, _size_of(root / path) or 0)
+            found[media.path] = _Original(FileState.OUTSIDE, _size_of(root / media.path) or 0)
             continue
         size = _size_of(local)
-        found[path] = (
-            _Original(FileState.MISSING, 0) if size is None else _Original(FileState.IMPORTED, size)
-        )
+        if size is None:
+            found[media.path] = _Original(FileState.MISSING, 0)
+        elif not is_regenerated_path(root, local):
+            found[media.path] = _Original(FileState.HERE, size)
     return found
 
 
@@ -276,7 +269,6 @@ def summarize_files(
         "cloud_only": tally(FileState.CLOUD_ONLY),
         "missing": tally(FileState.MISSING),
         "outside": tally(FileState.OUTSIDE),
-        "imported": tally(FileState.IMPORTED),
         "video": {"count": len(video), "bytes": sum(video)},
         "freeable_bytes": sum(o.size for o in originals if o.freeable) if can_free else 0,
         "last_checked_at": max((o.checked_at for o in originals if o.checked_at), default=None),

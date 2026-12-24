@@ -44,7 +44,7 @@ const meta: Meta<typeof StorageSheet> = {
       ...isolatedStoryParameters.docs,
       description: {
         component:
-          "Where an episode's originals are kept: on this computer, with a copy of the recordings in your own bucket if you choose. Copy now, Check copies and Stop, Get originals back, and this computer's buckets (connect, check, replace a key, remove). Opened from Settings; a side sheet on desktop and tablet, a bottom sheet on the phone.",
+          "Where an episode's originals are kept: on this computer, or also in your own bucket. Copy now, Check copies and Stop, Get originals back, and this computer's buckets (connect, check, replace a key, remove). Opened from Settings; a side sheet on desktop and tablet, a bottom sheet on the phone.",
       },
     },
   },
@@ -215,19 +215,6 @@ export const NoRecordings: Story = {
     }),
   },
   play: says("Nothing to copy yet."),
-};
-
-export const ImportedAudio: Story = {
-  args: {
-    panel: storagePanel({
-      files: {
-        here: { count: 0, bytes: 0 },
-        copied: { count: 0, bytes: 0 },
-        imported: { count: 2, bytes: GB },
-      },
-    }),
-  },
-  play: says(/2 files stay only on this computer/),
 };
 
 export const OnlyInTheBucket: Story = {

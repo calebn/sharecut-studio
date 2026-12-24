@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -15,6 +15,7 @@ from podcast_mcp.project.store import commit_landed
 from podcast_mcp.services.media import (
     StagedMediaItem,
     ensure_audio_in_workspace,
+    is_reserved_raw_path,
     load_staged_item,
 )
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
@@ -62,6 +63,7 @@ def _unique_id(preferred: str, taken: set[str]) -> str:
 def stage_external_audio_for_commit(
     workspace_dir: Path,
     file_path: str,
+    reserved: Collection[str],
 ) -> tuple[Path, str, MediaAsset, bool]:
     """Validate and probe *file_path* BEFORE copying into ``raw/`` or taking the commit lock.
 
@@ -74,15 +76,23 @@ def stage_external_audio_for_commit(
         )
     probed = media_asset_from_path(audio_in, store_path="")
     ws_dir = workspace_dir.expanduser().resolve()
-    already_in_ws = audio_in.is_relative_to(ws_dir)
-    audio, store = ensure_audio_in_workspace(ws_dir, audio_in)
+    audio, store = ensure_audio_in_workspace(ws_dir, audio_in, reserved)
     media = MediaAsset(
         path=store,
         duration_sec=probed.duration_sec,
         sample_rate=probed.sample_rate,
         channels=probed.channels,
     )
-    return audio, store, media, not already_in_ws
+    return audio, store, media, audio != audio_in
+
+
+def refuse_reserved_name(project: EpisodeProject, rel_path: str) -> None:
+    """Inside the commit, refuse a new copy whose name a source took while it was being made."""
+    if is_reserved_raw_path(rel_path, {source.path for source in project.sources}):
+        raise CodedValueError(
+            "The project changed while the audio was being imported. Import it again.",
+            code="import_name_taken",
+        )
 
 
 def rollback_uncommitted_raw_files(

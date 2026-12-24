@@ -38,6 +38,7 @@ from podcast_mcp.engines.video_identity import StreamHashCancelled, compute_quic
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.media_store import is_reserved_raw_path, reserved_raw_paths
 from podcast_mcp.util.atomic_file import NoClobberUnsupported, atomic_create_new
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import file_stamp
@@ -214,7 +215,15 @@ def _candidates(project: EpisodeProject, pending: _Pending) -> list[Path]:
     directory = project.raw_dir() / "video" if video else project.raw_dir()
     name, sid = pending.original.name, pending.sources[0].id
     names = [name, f"{sid}_{name}"] + [f"{sid}_{n}_{name}" for n in range(2, 100)]
-    return [directory / n for n in names]
+    # A source whose file is absent (freed to the bucket) still owns its name.
+    own = {source.path for source in pending.sources}
+    reserved = reserved_raw_paths(project) - own
+    return [
+        path
+        for path in (directory / n for n in names)
+        if path.exists()
+        or not is_reserved_raw_path(path.relative_to(project.raw_dir().parent).as_posix(), reserved)
+    ]
 
 
 def _key(path: Path) -> str:

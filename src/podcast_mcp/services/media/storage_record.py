@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
+from podcast_mcp.engines.track_media import register_media_sources
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.storage import ProjectStorageMode, StorageTarget
 from podcast_mcp.models.video import MediaStorage, RemoteCopy, StorageMode
@@ -75,6 +76,20 @@ def _still_uses(project: EpisodeProject, profile: str) -> bool:
         and storage.target is StorageTarget.BYO
         and storage.byo_profile == profile
     )
+
+
+def record_missing_sources(ws: ProjectWorkspace) -> None:
+    """Give track audio imported before imports had a source one, so a sync copies it.
+
+    Project metadata, not an undo step: nothing is written when every track is covered.
+    """
+    if not register_media_sources(ws.project.model_copy(deep=True)):
+        return
+
+    def write(project: EpisodeProject) -> None:
+        register_media_sources(project)
+
+    _submit(ws, "record imported audio", write)
 
 
 def record_release(
@@ -211,6 +226,7 @@ __all__ = [
     "clear_released",
     "freed_remotes",
     "held_project",
+    "record_missing_sources",
     "record_release",
     "released_paths",
     "still_freed",

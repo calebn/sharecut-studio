@@ -17,11 +17,13 @@ from podcast_mcp.models import EpisodeProject, Track, TrackRole
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
     plan_media_import_batch,
+    refuse_reserved_name,
     rollback_uncommitted_raw_files,
 )
 from podcast_mcp.services.media import (
     cleanup_staged_batch_best_effort,
     publish_staged_items,
+    reserved_raw_paths,
     schedule_track_waveforms,
     validate_batch_id,
 )
@@ -54,11 +56,15 @@ def commit_media_import_batch(
     valid_batch = validate_batch_id(batch_id)
     plans = plan_media_import_batch(ws.project, valid_batch, items)
     workspace_dir = ws.project.workspace_path()
-    published = publish_staged_items(workspace_dir, [plan.staged for plan in plans])
+    published = publish_staged_items(
+        workspace_dir, [plan.staged for plan in plans], reserved_raw_paths(ws.project)
+    )
     affected_ids = [plan.track_id for plan in plans]
     rev_before = project_file_revision(ws.project)
 
     def mutate(p: EpisodeProject) -> None:
+        for pub in published:
+            refuse_reserved_name(p, pub.rel_path)
         for plan, pub in zip(plans, published, strict=True):
             if plan.replace_existing:
                 track = p.track_by_id(plan.track_id)

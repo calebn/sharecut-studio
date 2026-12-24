@@ -23,6 +23,7 @@ from podcast_mcp.services.media import (
     cancel_staged_batch,
     gui_media_chunk_max_bytes,
     gui_media_max_bytes,
+    reserved_raw_paths,
     write_upload_chunk,
 )
 from podcast_mcp.util.body_limits import BodyTooLarge, payload_too_large_response, read_body_capped
@@ -60,6 +61,7 @@ async def upload_media(
                 upload_id=upload_id,
                 chunk_index=chunk_index,
                 total_chunks=total_chunks,
+                reserved=reserved_raw_paths(ws.project),
                 stage_only=stage_only,
                 batch_id=batch_id,
             )

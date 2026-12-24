@@ -94,7 +94,7 @@ def test_upload_is_refused_as_media_tools_unavailable_and_unlinked(
     before = set((root / "raw").glob("*")) if (root / "raw").exists() else set()
     refusal = spawn_refused()
     with caplog.at_level(logging.WARNING), pytest.raises(CodedValueError) as error:
-        write_complete_upload(root, filename="host.wav", data=sample_wav.read_bytes())
+        write_complete_upload(root, filename="host.wav", data=sample_wav.read_bytes(), reserved=())
     assert error.value.code == "media_tools_unavailable"
     assert str(error.value) == host_platform.MEDIA_UNAVAILABLE
     assert error.value.__cause__ is refusal

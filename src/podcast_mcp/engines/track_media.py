@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import uuid
+from collections.abc import Iterator
 from pathlib import Path
 
 from podcast_mcp.engines.clips_ops import new_clip_id, set_track_clips
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track
+from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.workspace_paths import resolve_within
+from podcast_mcp.util.workspace_paths import resolve_under_workspace, resolve_within
 
 
 def media_asset_from_path(audio_path: Path, *, store_path: str) -> MediaAsset:
@@ -51,6 +54,63 @@ def clip_media_duration(project: EpisodeProject, track: Track, clip: Clip) -> fl
     return media_dur
 
 
+def uncovered_tracks(project: EpisodeProject) -> Iterator[tuple[Track, MediaAsset]]:
+    """Tracks whose audio no source names, such as an import made before imports had one.
+
+    A lane whose clips all read their own sources (consolidated ingest) plays a mixdown, which is
+    not an original.
+    """
+    root = project.workspace_path()
+    covered = {(root / source.path).resolve() for source in project.sources}
+    for track in project.tracks:
+        media = track.media
+        if media is None or (root / media.path).resolve() in covered:
+            continue
+        clips = [clip for clip in project.clips if clip.track_id == track.id]
+        if clips and all(clip.source_id for clip in clips):
+            continue
+        yield track, media
+
+
+def is_regenerated_path(project_dir: Path, path: Path) -> bool:
+    """Whether ``path`` is under a folder whose files a render or export rewrites."""
+    return any(
+        path.is_relative_to((project_dir / name).resolve()) for name in ("artifacts", "export")
+    )
+
+
+def register_media_sources(project: EpisodeProject) -> list[SourceRecording]:
+    """Give each uncovered track file in the project folder a source, so storage can copy it.
+
+    A missing file, one outside the folder and a regenerated one get none. The id is random: a
+    bucket record is merged by id, so an id must never come to name another file.
+    """
+    root = project.workspace_path().resolve()
+    made: list[SourceRecording] = []
+    for track, media in list(uncovered_tracks(project)):
+        try:
+            local = resolve_under_workspace(project, media.path)
+        except ValueError:
+            continue
+        if not local.is_file() or is_regenerated_path(root, local):
+            continue
+        if any((root / source.path).resolve() == local for source in made):
+            continue
+        made.append(
+            SourceRecording(
+                id=f"src_{uuid.uuid4().hex[:8]}",
+                path=media.path,
+                label=track.label,
+                speaker=track.speaker,
+                duration_sec=media.duration_sec,
+                sample_rate=media.sample_rate,
+                channels=media.channels,
+            )
+        )
+    project.sources.extend(made)
+    return made
+
+
 def apply_full_span_media_asset(
     project: EpisodeProject,
     track: Track,
@@ -61,6 +121,7 @@ def apply_full_span_media_asset(
     duration = float(media.duration_sec or 0.0)
     set_track_clips(project, track.id, [full_span_clip(track.id, duration)])
     refresh_timeline_duration(project)
+    register_media_sources(project)
     return media
 
 

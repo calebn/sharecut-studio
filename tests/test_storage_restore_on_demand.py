@@ -105,7 +105,7 @@ def freed(
     made = load_project(path)
     original = made.raw_dir() / "orig.wav"
     shutil.copyfile(sample_wav, original)
-    made.sources.append(SourceRecording(id="orig", path="raw/orig.wav"))
+    made.sources = [SourceRecording(id="orig", path="raw/orig.wav")]
     made.clips[0].source_id = "orig"
     made.storage = ProjectStorage(
         mode=ProjectStorageMode.HYBRID, target=StorageTarget.BYO, byo_profile="studio"

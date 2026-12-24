@@ -703,6 +703,7 @@ def _import_media_batch_payload(rig: Rig, target: Target) -> dict[str, Any]:
         total_chunks=1,
         stage_only=True,
         batch_id=batch_id,
+        reserved=(),
     )
     assert staged["complete"] is True
     stage_id = staged.get("stage_id")

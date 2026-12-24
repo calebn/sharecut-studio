@@ -45,12 +45,12 @@ from podcast_mcp.models import (
     EPISODE_PROJECT_FILENAME,
     Clip,
     EpisodeProject,
-    SourceRecording,
     SpeakerIngestAlignment,
     Track,
     TrackRole,
     workspace_artifacts_dir,
 )
+from podcast_mcp.models.storage_carry import with_remote_copy
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.ingest_results import (
     ImportedFileRow,
@@ -59,6 +59,7 @@ from podcast_mcp.services.media.ingest_results import (
     VerifyPayload,
     VerifySegment,
 )
+from podcast_mcp.services.media.ingest_sources import consolidated_sources
 from podcast_mcp.services.media.waveform import schedule_track_waveforms
 from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
 from podcast_mcp.util.binaries import resolve_ffmpeg_pair
@@ -264,6 +265,7 @@ class IngestService:
             manifest,
             audio_dir,
             raw_dir,
+            reserved=[s.path for s in with_remote_copy(self.ws.project.sources)],
             analysis_start_sec=analysis_start_sec,
             analysis_duration_sec=analysis_duration_sec,
             extract_start_sec=extract_start_sec,
@@ -404,29 +406,12 @@ class IngestService:
             from podcast_mcp.engines.track_media import full_span_clip, refresh_timeline_duration
 
             ws_path = p.workspace_path().resolve()
-            p.sources = []
+            # A source with a bucket copy stays: only its record says where the copy is.
+            kept = with_remote_copy(p.sources)
             p.timeline.tracks = []
             p.timeline.clips = []
             align_meta: dict[str, SpeakerIngestAlignment] = {}
-
-            for alignment in result.alignments:
-                for i, ar in enumerate(alignment.sources):
-                    src_path = ar.source
-                    try:
-                        rel = str(resolve_within(ws_path, str(src_path)).relative_to(ws_path))
-                        rel = rel.replace("\\", "/")
-                    except ValueError:
-                        rel = src_path.name
-                    p.sources.append(
-                        SourceRecording(
-                            id=f"{_track_id(alignment.name)}_src{i}",
-                            path=rel,
-                            speaker=alignment.name,
-                            label=src_path.name,
-                            offset_sec=result.cross_speaker_offsets.get(alignment.name, 0.0),
-                            duration_sec=source_durations[src_path],
-                        )
-                    )
+            p.sources = consolidated_sources(result, ws_path, source_durations, _track_id, kept)
 
             for name, media in media_by_speaker.items():
                 tid = _track_id(name)
@@ -470,6 +455,7 @@ class IngestService:
                 else:
                     set_track_clips(p, tid, clips)
                 refresh_timeline_duration(p)
+            p.sources.extend(kept)  # Last, so nothing picks one up as a lane's recording.
             p.meta.ingest_alignment = align_meta or None
 
         from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation

@@ -107,6 +107,7 @@ def test_sweep_stale_uploads_and_quota(minimal_project, monkeypatch, tmp_path):
         upload_id="abcd1234",
         chunk_index=0,
         total_chunks=2,
+        reserved=(),
     )
     assert pending_upload_bytes(root) >= 4
     with pytest.raises(ValueError, match="quota"):
@@ -117,6 +118,7 @@ def test_sweep_stale_uploads_and_quota(minimal_project, monkeypatch, tmp_path):
             upload_id="abcd1234",
             chunk_index=1,
             total_chunks=2,
+            reserved=(),
         )
 
 
@@ -132,7 +134,7 @@ def test_write_complete_and_chunked(minimal_project, sample_wav, monkeypatch):
     ws = ProjectWorkspace.open(minimal_project)
     root = ws.project.workspace_path()
     data = sample_wav.read_bytes()
-    out = write_complete_upload(root, filename="host.wav", data=data)
+    out = write_complete_upload(root, filename="host.wav", data=data, reserved=())
     assert out["rel_path"].startswith("raw/")
     assert (root / out["rel_path"]).is_file()
     assert out["duration_sec"] > 0
@@ -146,6 +148,7 @@ def test_write_complete_and_chunked(minimal_project, sample_wav, monkeypatch):
         upload_id=None,
         chunk_index=0,
         total_chunks=2,
+        reserved=(),
     )
     assert a["complete"] is False
     assert len(probe_calls) == 1
@@ -157,6 +160,7 @@ def test_write_complete_and_chunked(minimal_project, sample_wav, monkeypatch):
         upload_id=uid,
         chunk_index=1,
         total_chunks=2,
+        reserved=(),
     )
     assert b["complete"] is True
     assert (root / b["rel_path"]).is_file()
@@ -178,6 +182,7 @@ def test_chunk_rejects_duplicate_index(minimal_project, sample_wav):
         upload_id=None,
         chunk_index=0,
         total_chunks=2,
+        reserved=(),
     )
     uid = str(a["upload_id"])
     with pytest.raises(ValueError, match="duplicate"):
@@ -188,6 +193,7 @@ def test_chunk_rejects_duplicate_index(minimal_project, sample_wav):
             upload_id=uid,
             chunk_index=0,
             total_chunks=2,
+            reserved=(),
         )
 
 
@@ -198,9 +204,9 @@ def test_chunk_assemble_streams_via_from_parts(minimal_project, sample_wav, monk
     calls: list[int] = []
     real = ms.write_complete_upload_from_parts
 
-    def spy(workspace_dir, *, filename, part_paths):
+    def spy(workspace_dir, *, filename, part_paths, reserved):
         calls.append(len(part_paths))
-        return real(workspace_dir, filename=filename, part_paths=part_paths)
+        return real(workspace_dir, filename=filename, part_paths=part_paths, reserved=reserved)
 
     monkeypatch.setattr(ms, "write_complete_upload_from_parts", spy)
     ws = ProjectWorkspace.open(minimal_project)
@@ -214,6 +220,7 @@ def test_chunk_assemble_streams_via_from_parts(minimal_project, sample_wav, monk
         upload_id=None,
         chunk_index=0,
         total_chunks=2,
+        reserved=(),
     )
     out = write_upload_chunk(
         root,
@@ -222,6 +229,7 @@ def test_chunk_assemble_streams_via_from_parts(minimal_project, sample_wav, monk
         upload_id=str(first["upload_id"]),
         chunk_index=1,
         total_chunks=2,
+        reserved=(),
     )
     assert out["complete"] is True
     assert calls == [2]
@@ -240,6 +248,7 @@ def test_chunk_rejects_assembled_oversize(minimal_project, monkeypatch):
         upload_id=None,
         chunk_index=0,
         total_chunks=2,
+        reserved=(),
     )
     uid = str(first["upload_id"])
     with pytest.raises(ValueError, match="exceeds"):
@@ -250,6 +259,7 @@ def test_chunk_rejects_assembled_oversize(minimal_project, monkeypatch):
             upload_id=uid,
             chunk_index=1,
             total_chunks=2,
+            reserved=(),
         )
 
 
@@ -388,6 +398,7 @@ def test_write_upload_chunk_rejects_and_deletes_unverified_duration(
                 upload_id=upload_id,
                 chunk_index=index,
                 total_chunks=total_chunks,
+                reserved=(),
             )
             upload_id = result["upload_id"]
 
@@ -418,7 +429,9 @@ def test_upload_rejects_over_cap_declaration_without_a_packet_scan(
     assert engine.probe(sample_wav).duration_estimated is False
     root = ProjectWorkspace.open(minimal_project).project.workspace_path()
     with pytest.raises(CodedValueError):
-        write_complete_upload(root, filename="overcap.m4a", data=sample_wav.read_bytes())
+        write_complete_upload(
+            root, filename="overcap.m4a", data=sample_wav.read_bytes(), reserved=()
+        )
     assert list((root / "raw").glob("overcap*.m4a")) == []
 
 
@@ -467,11 +480,11 @@ def test_guest_upload_media_mcp_requires_edit(
 def test_unique_raw_path_increments_on_collision(minimal_project, sample_wav):
     ws = ProjectWorkspace.open(minimal_project)
     root = ws.project.workspace_path()
-    first = unique_raw_path(root, "take.wav")
+    first = unique_raw_path(root, "take.wav", ())
     first.write_bytes(sample_wav.read_bytes())
-    second = unique_raw_path(root, "take.wav")
+    second = unique_raw_path(root, "take.wav", ())
     second.write_bytes(sample_wav.read_bytes())
-    third = unique_raw_path(root, "take.wav")
+    third = unique_raw_path(root, "take.wav", ())
     assert second.name == "take_2.wav"
     assert third.name == "take_3.wav"
 
@@ -481,9 +494,9 @@ def test_write_complete_rejects_empty_and_oversize(minimal_project, monkeypatch)
     ws = ProjectWorkspace.open(minimal_project)
     root = ws.project.workspace_path()
     with pytest.raises(ValueError, match="empty"):
-        write_complete_upload(root, filename="a.wav", data=b"")
+        write_complete_upload(root, filename="a.wav", data=b"", reserved=())
     with pytest.raises(ValueError, match="exceeds"):
-        write_complete_upload(root, filename="a.wav", data=b"x" * 16)
+        write_complete_upload(root, filename="a.wav", data=b"x" * 16, reserved=())
 
 
 def test_write_complete_rejects_unreadable_audio(minimal_project):
@@ -492,7 +505,7 @@ def test_write_complete_rejects_unreadable_audio(minimal_project):
     ws = ProjectWorkspace.open(minimal_project)
     root = ws.project.workspace_path()
     with pytest.raises(CodedValueError, match=r"^not a playable audio file$") as exc:
-        write_complete_upload(root, filename="bad.wav", data=b"not a wav")
+        write_complete_upload(root, filename="bad.wav", data=b"not a wav", reserved=())
     # ffprobe's error names the upload's host path: it is the cause, never the message.
     assert exc.value.code == "invalid_audio"
     assert isinstance(exc.value.__cause__, subprocess.CalledProcessError)
@@ -543,7 +556,7 @@ def late_ts_bytes(tmp_path):
 def test_write_complete_names_a_late_mpeg_transport_stream(minimal_project, late_ts_bytes):
     root = ProjectWorkspace.open(minimal_project).project.workspace_path()
     with pytest.raises(LateMpegAudioError) as exc:
-        write_complete_upload(root, filename="late.mp3", data=late_ts_bytes)
+        write_complete_upload(root, filename="late.mp3", data=late_ts_bytes, reserved=())
     assert str(exc.value) == LATE_MPEG_AUDIO_MESSAGE
     assert exc.value.code == "invalid_audio"
     raw = root / "raw"
@@ -595,7 +608,7 @@ def test_write_complete_maps_a_probe_timeout_to_the_generic_message(
     monkeypatch.setattr("podcast_mcp.services.media.media_store.FFmpegEngine.probe", hang)
     root = ProjectWorkspace.open(minimal_project).project.workspace_path()
     with pytest.raises(CodedValueError, match=r"^not a playable audio file$") as exc:
-        write_complete_upload(root, filename="slow.wav", data=sample_wav.read_bytes())
+        write_complete_upload(root, filename="slow.wav", data=sample_wav.read_bytes(), reserved=())
     assert exc.value.code == "invalid_audio"
     assert isinstance(exc.value.__cause__, subprocess.TimeoutExpired)
     raw = root / "raw"
@@ -619,7 +632,9 @@ def test_write_complete_rejects_zero_duration(minimal_project, sample_wav, monke
     ws = ProjectWorkspace.open(minimal_project)
     root = ws.project.workspace_path()
     with pytest.raises(CodedValueError, match="not a playable audio file"):
-        write_complete_upload(root, filename="silent.wav", data=sample_wav.read_bytes())
+        write_complete_upload(
+            root, filename="silent.wav", data=sample_wav.read_bytes(), reserved=()
+        )
 
 
 def test_write_upload_chunk_rejects_invalid_args(minimal_project, monkeypatch):
@@ -634,6 +649,7 @@ def test_write_upload_chunk_rejects_invalid_args(minimal_project, monkeypatch):
             upload_id=None,
             chunk_index=0,
             total_chunks=2,
+            reserved=(),
         )
     with pytest.raises(ValueError, match="total_chunks"):
         write_upload_chunk(
@@ -643,6 +659,7 @@ def test_write_upload_chunk_rejects_invalid_args(minimal_project, monkeypatch):
             upload_id=None,
             chunk_index=0,
             total_chunks=0,
+            reserved=(),
         )
     with pytest.raises(ValueError, match="exceeds max"):
         write_upload_chunk(
@@ -652,6 +669,7 @@ def test_write_upload_chunk_rejects_invalid_args(minimal_project, monkeypatch):
             upload_id=None,
             chunk_index=0,
             total_chunks=10_000,
+            reserved=(),
         )
     with pytest.raises(ValueError, match="chunk_index"):
         write_upload_chunk(
@@ -661,6 +679,7 @@ def test_write_upload_chunk_rejects_invalid_args(minimal_project, monkeypatch):
             upload_id=None,
             chunk_index=2,
             total_chunks=2,
+            reserved=(),
         )
     with pytest.raises(ValueError, match="invalid upload_id"):
         write_upload_chunk(
@@ -670,6 +689,7 @@ def test_write_upload_chunk_rejects_invalid_args(minimal_project, monkeypatch):
             upload_id="!!!",
             chunk_index=0,
             total_chunks=2,
+            reserved=(),
         )
 
 
@@ -684,6 +704,7 @@ def test_write_upload_chunk_rejects_total_mismatch(minimal_project, monkeypatch)
         upload_id=None,
         chunk_index=0,
         total_chunks=2,
+        reserved=(),
     )
     uid = str(first["upload_id"])
     with pytest.raises(ValueError, match="total_chunks mismatch"):
@@ -694,6 +715,7 @@ def test_write_upload_chunk_rejects_total_mismatch(minimal_project, monkeypatch)
             upload_id=uid,
             chunk_index=1,
             total_chunks=3,
+            reserved=(),
         )
 
 
@@ -836,6 +858,8 @@ def test_write_complete_upload_from_parts_failure_leaves_no_temp_or_dest(
 
     monkeypatch.setattr("podcast_mcp.services.media.media_store.shutil.copyfileobj", fail_copy)
     with pytest.raises(OSError, match="No space left on device"):
-        write_complete_upload_from_parts(root, filename="broken.wav", part_paths=[part_a, part_b])
+        write_complete_upload_from_parts(
+            root, filename="broken.wav", part_paths=[part_a, part_b], reserved=()
+        )
     assert list((root / "raw").glob("broken*.wav")) == []
     assert list((root / "raw").glob(".*.tmp")) == []

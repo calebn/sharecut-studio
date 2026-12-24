@@ -996,8 +996,31 @@ def test_set_mode_rechecks_for_freed_sources_inside_the_project_lock(
     assert _released_flags(synced) == {"a": True, "b": True}
 
 
+def test_going_back_past_the_sources_keeps_every_freed_record(
+    synced: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    made = load_project(synced)
+    bare = made.model_copy(deep=True)
+    bare.sources = []
+    save_project(bare, synced)
+    empty = _history(synced).save_snapshot("Empty").model_dump()
+    kept = load_project(synced)
+    kept.sources = made.sources
+    save_project(kept, synced)
+    _release(synced, profiles, store)
+
+    made = load_project(synced)
+    submit_host_history_command(
+        synced,
+        "RestoreHistory",
+        {"target": {"snapshot_id": empty["id"]}, "expected_head_id": made.history.head_id()},
+    )
+
+    assert _released_flags(synced) == {"a": True, "b": True}
+
+
 @pytest.mark.parametrize("then", ["sync", "restore"])
-def test_undo_to_a_project_with_no_sources_then_redo_heals_the_bucket_record(
+def test_redo_of_sources_that_were_never_freed_heals_the_record_of_lost_files(
     project: Path, profiles: ByoProfileStore, store: MemStore, then: str
 ) -> None:
     def go_to(snapshot: dict[str, Any]) -> None:
@@ -1017,8 +1040,9 @@ def test_undo_to_a_project_with_no_sources_then_redo_heals_the_bucket_record(
     empty = _history(project).save_snapshot("Empty").model_dump()
     go_to(with_sources)
     _sync(project, profiles, store)
-    _release(project, profiles, store)
-    go_to(empty)
+    go_to(empty)  # Drops the rows, none of which has a record yet.
+    for lost in ("a.wav", "b.wav"):
+        (_raw(project) / lost).unlink()
     go_to(with_sources)
     assert _remote(project, "a") is None and not (_raw(project) / "a.wav").exists()
 
@@ -1392,7 +1416,7 @@ def range_project(
     mcp_server.track_add(str(path), "host", str(sample_wav), role="dialogue")
     made = load_project(path)
     (made.raw_dir() / "a.wav").write_bytes(sample_wav.read_bytes())
-    made.sources.append(SourceRecording(id="a", path="raw/a.wav"))
+    made.sources = [SourceRecording(id="a", path="raw/a.wav")]
     made.clips[0].source_id = "a"
     made.storage = ProjectStorage(mode=HYBRID, target=StorageTarget.BYO, byo_profile="studio")
     save_project(made)

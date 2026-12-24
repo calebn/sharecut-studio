@@ -1,0 +1,49 @@
+"""The source rows ``ingest consolidate`` writes for the files it extracted."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+
+from podcast_mcp.ingest.consolidate import ConsolidateResult
+from podcast_mcp.models.timeline import SourceRecording
+from podcast_mcp.util.workspace_paths import resolve_within
+
+
+def _unused_id(preferred: str, taken: set[str]) -> str:
+    """A kept bucket record is merged by id, so a new recording never takes its id."""
+    candidate, n = preferred, 2
+    while candidate in taken:
+        candidate, n = f"{preferred}_{n}", n + 1
+    return candidate
+
+
+def consolidated_sources(
+    result: ConsolidateResult,
+    ws_path: Path,
+    durations: Mapping[Path, float],
+    track_id: Callable[[str], str],
+    kept: Sequence[SourceRecording],
+) -> list[SourceRecording]:
+    """One row per extracted file, under an id that no ``kept`` row holds."""
+    taken = {source.id for source in kept}
+    made: list[SourceRecording] = []
+    for alignment in result.alignments:
+        for i, aligned in enumerate(alignment.sources):
+            src_path = aligned.source
+            try:
+                rel = str(resolve_within(ws_path, str(src_path)).relative_to(ws_path))
+                rel = rel.replace("\\", "/")
+            except ValueError:
+                rel = src_path.name
+            made.append(
+                SourceRecording(
+                    id=_unused_id(f"{track_id(alignment.name)}_src{i}", taken),
+                    path=rel,
+                    speaker=alignment.name,
+                    label=src_path.name,
+                    offset_sec=result.cross_speaker_offsets.get(alignment.name, 0.0),
+                    duration_sec=durations[src_path],
+                )
+            )
+    return made

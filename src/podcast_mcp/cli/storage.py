@@ -76,18 +76,10 @@ def _originals_line(files: StorageFiles) -> str:
         (files["cloud_only"], "only in the bucket"),
         (files["missing"], "missing"),
         (files["outside"], "outside the project"),
-        (files["imported"], "imported, not copied"),
         (files["video"], "video, not copied"),
     )
     listed = ", ".join(f"{tally['count']} {label}" for tally, label in counts if tally["count"])
     line = f"Originals: {listed or 'none'}."
-    imported = files["imported"]["count"]
-    if imported:
-        stays = "file stays" if imported == 1 else "files stay"
-        line += (
-            f" Imported audio isn't copied to the bucket yet. {imported} {stays} only on this"
-            " computer."
-        )
     if files["freeable_bytes"]:
         line += f" {files['freeable_bytes']} bytes can be freed."
     return line
