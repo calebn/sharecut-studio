@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.engines import debleed_hybrid
+from podcast_mcp.engines import debleed_envelope, debleed_hybrid, debleed_similarity
 from podcast_mcp.engines.debleed_hybrid import HybridDebleedResult, apply_hybrid_debleed
 from podcast_mcp.engines.debleed_pipeline import debleed_config_from_defaults
 from podcast_mcp.engines.debleed_samples import MutableSamples, SampleScratch, iter_spans
@@ -55,6 +55,10 @@ def test_peak_python_memory_is_flat_in_episode_length(tmp_path: Path, monkeypatc
         )
 
     monkeypatch.setattr(debleed_hybrid, "run_hybrid_block", identity)
+    # One pair at a time: each analysis thread holds one pair's frame scalars, so with threads
+    # the peak also varies with how many pairs overlap.
+    for module in (debleed_envelope, debleed_similarity):
+        monkeypatch.setattr(module, "ram_bounded_workers", lambda _items, _bytes: 1)
     short_sec, long_sec = 60, 240
     short = _peak_bytes(tmp_path, short_sec)
     long = _peak_bytes(tmp_path, long_sec)

@@ -903,7 +903,5 @@ def test_threaded_echo_profiles_keep_serial_values_and_order(
 
     serial = run(1)
     threaded = run(4)
-    assert [(p.source_track_id, p.bleed_track_id) for p in threaded] == list(
-        permutations(audio, 2)
-    )
+    assert [(p.source_track_id, p.bleed_track_id) for p in threaded] == list(permutations(audio, 2))
     assert repr(threaded) == repr(serial)
