@@ -14,8 +14,7 @@ def _ctrl(project_path: str) -> RecordControlService:
     return RecordControlService(ProjectWorkspace.open(project_path))
 
 
-def _host_only_ctrl(project_path: str, tool: str, instead: str) -> RecordControlService:
-    """Open the room for a control an agent may not use while its work waits for the host."""
+def _ctrl_refusing_held_agent(project_path: str, tool: str, instead: str) -> RecordControlService:
     ws = ProjectWorkspace.open(project_path)
     if agent_is_held(ws.project):
         refuse_host_agent(tool, instead)
@@ -35,7 +34,7 @@ def record_start_tool(
     project_path: str, quiet_please: bool = False, without: list[str] | None = None
 ) -> str:
     """Host Start for the current record room (a solo take works; refused while a guest in the room has not accepted recording, unless you name them in without). It starts at once; with quiet_please=true the first take first runs the 3-second "Quiet please" countdown shown to the whole room (when the room's setting is on), and the call returns after it. A refusal names each guest who has not accepted with an id. To start without them, pass those ids as without; they are not recorded, but can still join during the take and are recorded from that moment. Ask the host before skipping someone. At agent review `required` (the default) an assistant is refused (`actor_not_permitted`); the host does this in Studio."""
-    ctrl = _host_only_ctrl(
+    ctrl = _ctrl_refusing_held_agent(
         project_path, "record_start_tool", "ask the host to start the take on Studio's Record stage"
     )
     return to_json(ctrl.start(quiet_please=quiet_please, without=without or [], surface="mcp"))
@@ -48,7 +47,7 @@ def record_pause_tool(project_path: str) -> str:
 
 def record_resume_tool(project_path: str) -> str:
     """Host Resume for a paused take. At agent review `required` (the default) an assistant is refused (`actor_not_permitted`); the host does this in Studio."""
-    ctrl = _host_only_ctrl(
+    ctrl = _ctrl_refusing_held_agent(
         project_path,
         "record_resume_tool",
         "ask the host to use Resume recording on Studio's Record stage",
@@ -63,7 +62,7 @@ def record_stop_tool(project_path: str) -> str:
 
 def record_room_tone_tool(project_path: str) -> str:
     """Host Room tone: tell every recorded device to capture one minute of room tone now (lobby or stopped only). At agent review `required` (the default) an assistant is refused (`actor_not_permitted`); the host does this in Studio."""
-    ctrl = _host_only_ctrl(
+    ctrl = _ctrl_refusing_held_agent(
         project_path,
         "record_room_tone_tool",
         "ask the host to use Room tone under More on Studio's Record stage",
@@ -77,9 +76,9 @@ def record_pre_roll_tool(project_path: str, enabled: bool) -> str:
 
 
 def record_guests_see_notes_tool(project_path: str, enabled: bool) -> str:
-    """Host setting: turn on or off whether guests see other people's live comments in this recording room (markers and each guest's own comments always stay visible; off by default). Read it as guests_see_notes in record_state_tool. At agent review `required` (the default) an assistant is refused (`actor_not_permitted`) `enabled=true`; the host does this in Studio, and turning it off is allowed."""
+    """Host setting: turn on or off whether guests see other people's live comments in this recording room (markers and each guest's own comments always stay visible; off by default). Read it as guests_see_notes in record_state_tool. At agent review `required` (the default) an assistant is refused `enabled=true` (`actor_not_permitted`); the host does this in Studio, and turning it off is allowed."""
     ctrl = (
-        _host_only_ctrl(
+        _ctrl_refusing_held_agent(
             project_path,
             "record_guests_see_notes_tool with enabled=true",
             "ask the host to turn on Guests see comments under More on Studio's Record stage",
