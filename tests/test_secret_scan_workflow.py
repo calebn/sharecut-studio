@@ -255,8 +255,11 @@ def test_gitleaks_guest_inbox_allowlist_matches_only_the_synthetic_vector_fields
     allow = config["rules"][0]["allowlists"][3]
     assert allow["condition"] == "AND"
     assert allow["regexTarget"] == "match"
-    paths = [f"tests/fixtures/guest_inbox/{name}.json" for name in ("suite1_vector", "receipts")]
-    assert len(allow["paths"]) == 2
+    paths = [
+        f"tests/fixtures/guest_inbox/{name}.json"
+        for name in ("suite1_vector", "suite2_vector", "receipts")
+    ]
+    assert len(allow["paths"]) == 3
     fields = re.compile(r'"(link_secret_hex|cap_token_hex)"')
 
     def allowed(line: str) -> bool:
