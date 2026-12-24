@@ -126,8 +126,21 @@ def record_tracks_tool(project_path: str) -> str:
 
 
 def record_assign_track_tool(project_path: str, participant_id: str, track: str) -> str:
-    """Correct a person's track: put their recordings on an existing track id, or pass track="new" for a new one. Allowed until the session is accepted; one undo step when takes are already staged; a replace follows the person and returns to their old track once no staged take or bed of theirs is left, unless a staged take or bed sits on either track or another person holds it by choice or by an acknowledged, non-tombstoned take (the moved person's own pin or take does not block). Refusal codes: unknown_participant, unknown_track, track_taken, replace_target_track, person_removed, session_already_accepted, session_skipped."""
-    return to_json(_ctrl(project_path).assign_track(participant_id, track))
+    """Correct a person's track: put their recordings on an existing track id, or pass track="new" for a new one. At agent review `required` (the default) an assistant's call waits for the host: the reply is `pending_host_approval` and nothing changes until the host approves, so stop and do not retry. Allowed until the session is accepted; one undo step when takes are already staged; a replace follows the person and returns to their old track once no staged take or bed of theirs is left, unless a staged take or bed sits on either track or another person holds it by choice or by an acknowledged, non-tombstoned take (the moved person's own pin or take does not block). Refusal codes: unknown_participant, unknown_track, track_taken, replace_target_track, person_removed, session_already_accepted, session_skipped."""
+    from dataclasses import asdict
+
+    from podcast_mcp.services.document_sync import submit_host_command_result
+
+    service = _ctrl(project_path).track_service()
+    plan = service.plan(participant_id, track)
+    if service.already_set(plan):
+        match = next(m for m in service.matches() if m["participant_id"] == participant_id)
+        return to_json({**match, "changed": False})
+    return to_json(
+        submit_host_command_result(
+            project_path, "AssignRecordTrack", asdict(plan), client_id="mcp:host"
+        )
+    )
 
 
 def register(mcp: MCPServer) -> None:

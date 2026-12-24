@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from podcast_mcp.models.agent_policy import Allow
 from podcast_mcp.services.document_sync import payloads_held_tools as p
 from podcast_mcp.services.document_sync.command_spec import (
     HOLD,
@@ -11,6 +12,7 @@ from podcast_mcp.services.document_sync.command_spec import (
 from podcast_mcp.services.document_sync.command_summary import (
     describe_add_glossary_entry,
     describe_apply_speaker_plan,
+    describe_assign_record_track,
     describe_clear_review_approval,
     describe_debleed_tracks,
     describe_move_lane_span,
@@ -177,5 +179,20 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         agent=HOLD,
         agent_off=NO_HISTORY_AT_OFF,
         describe=describe_clear_review_approval,
+    ),
+    "AssignRecordTrack": CommandSpec(
+        payload=p.AssignRecordTrackPayload,
+        handler=review_and_tracks.assign_record_track,
+        host_only_reason="which track a person's recordings land on is the host's; a share link never sets it",
+        gui=NO_GUI_SENDER,
+        mcp=named("record_assign_track_tool"),
+        cli=named("podcast record assign-track"),
+        generic_refusal="only record_assign_track_tool works out what this changes",
+        agent=HOLD,
+        agent_off=Allow(
+            "applies at off; credited to the agent; one History step once takes are staged, "
+            "before that only the stored choice changes and Undo does not reverse it"
+        ),
+        describe=describe_assign_record_track,
     ),
 }

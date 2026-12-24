@@ -171,9 +171,10 @@ class RecordControlService:
 
     def assign_track(self, participant_id: str, track: str) -> Mapping[str, Any]:
         """Host correction: put a person on an existing track id, or ``new``, before Accept."""
-        return dict(
-            RecordTrackService(self.workspace, self._svc.session_id).assign(participant_id, track)
-        )
+        return dict(self.track_service().assign(participant_id, track))
+
+    def track_service(self) -> RecordTrackService:
+        return RecordTrackService(self.workspace, self._svc.session_id)
 
     def submit_host(
         self, command_type: str, payload: dict[str, Any] | None = None

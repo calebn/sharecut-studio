@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
-from typing import Any
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any, NamedTuple
 
 from podcast_mcp.edits.session_track_remap import remap_staged_participant
 from podcast_mcp.engines.track_ids import slug_track_id
@@ -31,6 +32,36 @@ from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 
 NEW_TRACK = "new"
+RecordWrite = Callable[..., object]
+"""A writer with ``submit_record_mutation``'s signature."""
+
+
+@dataclass(frozen=True)
+class TrackAssignment:
+    """What ``assign`` would do now: tracks as ids and labels.
+
+    ``track`` is the request (a track id or ``new``). ``staged`` means takes move in the
+    project, else only the host's choice is stored. ``follows`` means the replace suggestion's
+    covered track moves too.
+    """
+
+    session_id: str
+    participant_id: str
+    person: str
+    track: str
+    from_track_id: str
+    from_track: str
+    to_track_id: str
+    to_track: str
+    staged: bool
+    follows: bool
+
+
+class _Planned(NamedTuple):
+    assignment: TrackAssignment
+    match: TrackMatch
+    suggestion: SessionSuggestion | None
+    sources: set[str]
 
 
 class RecordTrackService:
@@ -52,67 +83,94 @@ class RecordTrackService:
         self.workspace.reload()
         return [dict(m.as_dict()) for m in self._matches(self.workspace.project).values()]
 
-    def assign(self, participant_id: str, track: str) -> Mapping[str, Any]:
+    def plan(self, participant_id: str, track: str) -> TrackAssignment:
+        """What ``assign`` would do, with its refusals. Writes nothing."""
+        with self.workspace.transaction() as project:
+            return self._plan(project, participant_id, track).assignment
+
+    def already_set(self, plan: TrackAssignment) -> bool:
+        """Whether ``assign`` would change neither the takes nor the stored choice."""
+        return plan.from_track_id == plan.to_track_id and (
+            plan.staged or self._room.track_choices().get(plan.participant_id) == plan.to_track_id
+        )
+
+    def _plan(self, project: EpisodeProject, participant_id: str, track: str) -> _Planned:
+        current = self._matches(project)
+        match = current.get(participant_id)
+        if match is None:
+            raise CodedKeyError(
+                f"Unknown participant: {participant_id}. Run `podcast record tracks` "
+                "(record_tracks_tool) to list the people in this session and their ids.",
+                code="unknown_participant",
+            )
+        suggestion = suggestion_for_session(project, self.session_id)
+        self._require_open(project, suggestion, match)
+        held = held_tracks(project, self.session_id)
+        snap = RecordSnapshot.model_validate(self._room.snapshot())
+        person = find_participant(snap, participant_id)
+        if person is not None and person.removed and participant_id not in held:
+            raise CodedValueError(
+                f"{match.display_name} was removed from this session, so their track cannot "
+                "be changed.",
+                code="person_removed",
+            )
+        target, label = self._target(project, current, match, track, snap)
+        sources = _own_sources(project, self.session_id, participant_id, suggestion)
+        staged = suggestion is not None and (
+            bool(sources) or _has_bed(suggestion, self.session_id, participant_id)
+        )
+        moves = target != match.track_id
+        if moves and not staged:
+            self._require_target_stays(match)
+        follows = bool(
+            moves
+            and suggestion is not None
+            and staged
+            and suggestion.kind == "replace"
+            and match.track_id in suggestion.track_ids
+        )
+        if follows and suggestion is not None and target in suggestion.track_ids:
+            raise CodedValueError(
+                f'This replace already covers "{label}". Choose a track it does not cover, '
+                "or change the session target instead.",
+                code="replace_target_track",
+            )
+        assignment = TrackAssignment(
+            session_id=self.session_id,
+            participant_id=participant_id,
+            person=match.display_name,
+            track=track,
+            from_track_id=match.track_id,
+            from_track=match.track_label,
+            to_track_id=target,
+            to_track=label,
+            staged=staged,
+            follows=follows,
+        )
+        return _Planned(assignment, match, suggestion, sources)
+
+    def assign(
+        self, participant_id: str, track: str, *, write: RecordWrite = submit_record_mutation
+    ) -> Mapping[str, Any]:
         """Put a person's recordings on an existing track, or on a new one (``track="new"``).
 
         Allowed until the session is accepted or placed on the timeline. When their takes are
-        already staged in a pending suggestion that is one undo step; before landing only the
-        host's choice is kept. Refusals: ``unknown_participant``, ``unknown_track``,
-        ``track_taken``, ``replace_target_track``, ``person_removed``,
+        already staged in a pending suggestion that is one undo step, written by ``write``;
+        before landing only the host's choice is kept. Refusals: ``unknown_participant``,
+        ``unknown_track``, ``track_taken``, ``replace_target_track``, ``person_removed``,
         ``session_already_accepted``, ``session_skipped``.
         """
         with self.workspace.transaction() as project:
-            current = self._matches(project)
-            match = current.get(participant_id)
-            if match is None:
-                raise CodedKeyError(
-                    f"Unknown participant: {participant_id}. Run `podcast record tracks` "
-                    "(record_tracks_tool) to list the people in this session and their ids.",
-                    code="unknown_participant",
-                )
-            suggestion = suggestion_for_session(project, self.session_id)
-            self._require_open(project, suggestion, match)
-            held = held_tracks(project, self.session_id)
-            snap = RecordSnapshot.model_validate(self._room.snapshot())
-            person = find_participant(snap, participant_id)
-            if person is not None and person.removed and participant_id not in held:
-                raise CodedValueError(
-                    f"{match.display_name} was removed from this session, so their track cannot "
-                    "be changed.",
-                    code="person_removed",
-                )
-            target, label = self._target(project, current, match, track, snap)
-            sources = _own_sources(project, self.session_id, participant_id, suggestion)
-            has_staged_recording = suggestion is not None and (
-                bool(sources) or _has_bed(suggestion, self.session_id, participant_id)
-            )
-            if target == match.track_id:
-                if not has_staged_recording:
+            plan, match, suggestion, sources = self._plan(project, participant_id, track)
+            target, label = plan.to_track_id, plan.to_track
+            if target == plan.from_track_id:
+                if not plan.staged:
                     self._room.set_track_choice(participant_id, target)
                     match = self._matches(self.workspace.project)[participant_id]
                 return {**match.as_dict(), "changed": False}
-            if not has_staged_recording:
-                self._require_target_stays(match)
-            follows = bool(
-                suggestion is not None
-                and has_staged_recording
-                and suggestion.kind == "replace"
-                and match.track_id in suggestion.track_ids
-            )
-            if (
-                follows
-                and suggestion is not None
-                and target != match.track_id
-                and target in suggestion.track_ids
-            ):
-                raise CodedValueError(
-                    f'This replace already covers "{label}". Choose a track it does not cover, '
-                    "or change the session target instead.",
-                    code="replace_target_track",
-                )
-            if suggestion is not None and has_staged_recording:
+            if suggestion is not None and plan.staged:
                 title = f"Moved {match.display_name} to {label}"
-                submit_record_mutation(
+                write(
                     self.workspace,
                     title,
                     lambda p: remap_staged_participant(
@@ -136,11 +194,11 @@ class RecordTrackService:
                         "title": title,
                     },
                 )
-            if not has_staged_recording:
+            if not plan.staged:
                 self._room.set_track_choice(participant_id, target)
             after = self._matches(self.workspace.project)[participant_id]
             out = {**after.as_dict(), "changed": True}
-            if follows:
+            if plan.follows:
                 covered = (
                     f'"{label}" on its new track'
                     if label == match.track_label

@@ -2984,6 +2984,175 @@
         "title": "Art",
         "type": "object"
       },
+      "AssignRecordTrackCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/AssignRecordTrackPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "AssignRecordTrack",
+            "default": "AssignRecordTrack",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "AssignRecordTrackCommand",
+        "type": "object"
+      },
+      "AssignRecordTrackPayload": {
+        "additionalProperties": false,
+        "description": "The plan the host reads; it must still be the plan when it runs.",
+        "properties": {
+          "follows": {
+            "description": "The replace suggestion's covered track moves too.",
+            "title": "Follows",
+            "type": "boolean"
+          },
+          "from_track": {
+            "title": "From Track",
+            "type": "string"
+          },
+          "from_track_id": {
+            "title": "From Track Id",
+            "type": "string"
+          },
+          "participant_id": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Participant Id",
+            "type": "string"
+          },
+          "person": {
+            "title": "Person",
+            "type": "string"
+          },
+          "session_id": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Session Id",
+            "type": "string"
+          },
+          "staged": {
+            "description": "True moves takes; false only stores the choice.",
+            "title": "Staged",
+            "type": "boolean"
+          },
+          "to_track": {
+            "title": "To Track",
+            "type": "string"
+          },
+          "to_track_id": {
+            "title": "To Track Id",
+            "type": "string"
+          },
+          "track": {
+            "description": "An existing track id, or new.",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Track",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "participant_id",
+          "person",
+          "track",
+          "from_track_id",
+          "from_track",
+          "to_track_id",
+          "to_track",
+          "staged",
+          "follows"
+        ],
+        "title": "AssignRecordTrackPayload",
+        "type": "object"
+      },
       "AudioFile": {
         "additionalProperties": false,
         "properties": {
@@ -30910,6 +31079,7 @@
                     "ApplyWordList": "#/components/schemas/ApplyWordListCommand",
                     "ApproveEdits": "#/components/schemas/ApproveEditsCommand",
                     "ApproveSocialClips": "#/components/schemas/ApproveSocialClipsCommand",
+                    "AssignRecordTrack": "#/components/schemas/AssignRecordTrackCommand",
                     "ClearExtractedRoomToneBed": "#/components/schemas/ClearExtractedRoomToneBedCommand",
                     "ClearFeedField": "#/components/schemas/ClearFeedFieldCommand",
                     "ClearReviewApproval": "#/components/schemas/ClearReviewApprovalCommand",
@@ -31379,6 +31549,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/ClearReviewApprovalCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AssignRecordTrackCommand"
                   },
                   {
                     "$ref": "#/components/schemas/SetAgentReviewCommand"

@@ -11,7 +11,9 @@ from podcast_mcp.util.coded_error import CodedKeyError
 
 HELD_COMMAND_ROW = "command"
 HOST_ONLY_EVENT_TYPE = "ExternalMutate"
-HOST_ONLY_COMMANDS = frozenset({"SetActiveReviewVersion", "ClearReviewApproval"})
+HOST_ONLY_COMMANDS = frozenset(
+    {"SetActiveReviewVersion", "ClearReviewApproval", "AssignRecordTrack"}
+)
 """Held commands whose summary names reviewers or host choices no share link reads."""
 _MASKED_EVENT_TYPES = frozenset({"ProposeCommand", "SetAgentReview"}) | HOST_ONLY_COMMANDS
 
