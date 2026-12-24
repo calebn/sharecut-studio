@@ -63,34 +63,76 @@ function recordSecs(record: AppliedEditRecord, trackId: string): number[] {
   );
 }
 
-function nearestSeam<T extends { joinSec: number }>(
-  seams: readonly T[],
-  sec: number | null,
-): T | null {
-  let best: T | null = null;
-  for (const seam of seams) {
-    if (
-      best === null ||
-      (sec != null &&
-        Math.abs(seam.joinSec - sec) < Math.abs(best.joinSec - sec))
-    ) {
-      best = seam;
-    }
-  }
-  return best;
-}
-
 type Draft = {
   boundary: EditBoundaryView;
   base: SeamBase;
   records: AppliedEditRecord[];
 };
 
+/** The cuts on a track by where they start in the source. `latestEnd` is the latest end up to each one. */
+type SourceCuts = {
+  cuts: readonly { draft: Draft; order: number }[];
+  latestEnd: readonly number[];
+};
+
+function sourceCutsOf(drafts: readonly Draft[]): SourceCuts {
+  const cuts = drafts
+    .map((draft, order) => ({ draft, order }))
+    .filter(({ draft }) => draft.boundary.has_cutaway)
+    .sort(
+      (a, b) =>
+        a.draft.boundary.cutaway_source_start -
+        b.draft.boundary.cutaway_source_start,
+    );
+  let latest = Number.NEGATIVE_INFINITY;
+  const latestEnd = cuts.map(({ draft }) => {
+    latest = Math.max(latest, draft.boundary.cutaway_source_end);
+    return latest;
+  });
+  return { cuts, latestEnd };
+}
+
+/**
+ * The cut that took out some of `pair` and joins nearest `sec`; the first on
+ * the track when two are as near, or when there is no `sec`. It stops once no
+ * earlier cut can reach the pair: an episode can hold a thousand cuts and as
+ * many records.
+ */
+function nearestOverlap(
+  { cuts, latestEnd }: SourceCuts,
+  pair: readonly [number, number],
+  sec: number | null,
+): Draft | null {
+  let lo = 0;
+  let hi = cuts.length;
+  while (lo < hi) {
+    const at = (lo + hi) >> 1;
+    if (cuts[at]!.draft.boundary.cutaway_source_start < pair[1]) lo = at + 1;
+    else hi = at;
+  }
+  let best: { draft: Draft; order: number; gap: number } | null = null;
+  for (let at = lo - 1; at >= 0 && latestEnd[at]! > pair[0]; at--) {
+    const { draft, order } = cuts[at]!;
+    const { cutaway_source_start, cutaway_source_end } = draft.boundary;
+    const shared = overlapSec(pair, [cutaway_source_start, cutaway_source_end]);
+    if (shared <= APPLIED_EDGE_EPS_SEC) continue;
+    const gap = sec == null ? 0 : Math.abs(draft.base.joinSec - sec);
+    if (
+      best === null ||
+      gap < best.gap ||
+      (gap === best.gap && order < best.order)
+    )
+      best = { draft, order, gap };
+  }
+  return best?.draft ?? null;
+}
+
 function assignRecords(
   drafts: readonly Draft[],
   records: readonly AppliedEditRecord[],
   trackId: string,
 ): void {
+  const cuts = sourceCutsOf(drafts);
   for (const record of records) {
     if (!record.track_ids.includes(trackId) || !isRemovalRecord(record)) {
       continue;
@@ -98,17 +140,7 @@ function assignRecords(
     const pair = sourcePairFor(record, trackId);
     let target: Draft | null = null;
     if (pair) {
-      const overlapping = drafts
-        .filter(
-          (draft) =>
-            draft.boundary.has_cutaway &&
-            overlapSec(pair, [
-              draft.boundary.cutaway_source_start,
-              draft.boundary.cutaway_source_end,
-            ]) > APPLIED_EDGE_EPS_SEC,
-        )
-        .map((draft) => ({ draft, joinSec: draft.base.joinSec }));
-      target = nearestSeam(overlapping, record.timeline_start)?.draft ?? null;
+      target = nearestOverlap(cuts, pair, record.timeline_start);
     } else {
       let bestGap = SEAM_MATCH_SEC;
       for (const draft of drafts) {

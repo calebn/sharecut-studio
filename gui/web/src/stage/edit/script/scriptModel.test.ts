@@ -331,6 +331,60 @@ describe("buildScriptModel", () => {
     ]);
   });
 
+  it("puts every cut of one long turn back at its own join, in order", () => {
+    const cut = (id: string, joinSec: number, text: string, index: number) =>
+      ({
+        id,
+        track_id: "host",
+        timeline_join_sec: joinSec,
+        has_cutaway: true,
+        cutaway_source_start: 100 + index,
+        cutaway_source_end: 100.4 + index,
+        cutaway_word_ids: [
+          {
+            track_id: "host",
+            source_id: null,
+            word_index: -1 - index,
+            text,
+            start: 100 + index,
+            end: 100.4 + index,
+          },
+        ],
+      }) as unknown as EditBoundaryView;
+    const model = buildScriptModel(
+      input(
+        [
+          utterance("host", "Maya", [word("one", 0, 1), word("two", 1, 2)]),
+          utterance("host", "Maya", [word("three", 2, 3), word("four", 3, 4)]),
+        ],
+        {
+          boundaries: [
+            cut("last", 9, "end", 13),
+            cut("second", 2.45, "er", 12),
+            cut("first", 2.45, "um", 11),
+            cut("before", 0.2, "so", 10),
+          ],
+        },
+      ),
+    );
+    expect(model.turns).toHaveLength(1);
+    expect(
+      model.turns[0]?.words.map((w) => [
+        w.text,
+        w.mark?.kind === "cut" ? w.mark.id : undefined,
+      ]),
+    ).toEqual([
+      ["so", "before"],
+      ["one", undefined],
+      ["two", undefined],
+      ["er", "second"],
+      ["um", "first"],
+      ["three", undefined],
+      ["four", undefined],
+      ["end", "last"],
+    ]);
+  });
+
   it("keeps a straddling word timed beside the fully cut words at its join", () => {
     const edge = word("edge", 1, 12.3, { timeline_end: 12.5 });
     const boundary: EditBoundaryView = {

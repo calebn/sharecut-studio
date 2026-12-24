@@ -201,6 +201,88 @@ describe("seamsOnTrack", () => {
     ]);
   });
 
+  /** Joins `count` clips, the source of each cut set by `spanOf`. */
+  function joins(
+    count: number,
+    spanOf: (at: number) => readonly [number, number],
+  ) {
+    const clips = Array.from({ length: count + 1 }, (_, i) =>
+      clipRow({
+        id: `c${i}`,
+        source_start: i * 10,
+        source_end: i * 10 + 9,
+        timeline_start: i * 9,
+        timeline_end: (i + 1) * 9,
+      }),
+    );
+    const rows = clips.slice(1).map((right, i) => {
+      const [from, to] = spanOf(i);
+      return editBoundary(at(clips, i), right, {
+        has_cutaway: true,
+        cutaway_source_start: from,
+        cutaway_source_end: to,
+      });
+    });
+    return { clips, rows };
+  }
+
+  it("finds a long cut that starts well before the cuts around the record", () => {
+    const { clips, rows } = joins(4, (i) =>
+      i === 3 ? [0, 100] : [i * 10, i * 10 + 1],
+    );
+    const record = removal("r1", 50, 51, { timeline_start: 0 });
+    const seams = seamsOnTrack(project(clips, [record], rows), TRACK);
+    expect(
+      seams.map((s) => (s.kind === "cut" ? s.records.length : null)),
+    ).toEqual([0, 0, 0, 1]);
+  });
+
+  it.each([
+    ["rises", (i: number) => [i * 10 + 9, i * 10 + 10] as const],
+    ["falls", (i: number) => [20 - i * 5, 60] as const],
+  ])(
+    "gives a record the first cut on the track when two are as near, or when it has no time (source order %s)",
+    (_order, spanOf) => {
+      const { clips, rows } = joins(3, spanOf);
+      const counts = (timelineStart: number | null) =>
+        seamsOnTrack(
+          project(
+            clips,
+            [removal("r1", 5, 35, { timeline_start: timelineStart })],
+            rows,
+          ),
+          TRACK,
+        ).map((s) => (s.kind === "cut" ? s.records.length : null));
+      expect(counts(null)).toEqual([1, 0, 0]);
+      expect(counts(13.5)).toEqual([1, 0, 0]);
+      expect(counts(26)).toEqual([0, 0, 1]);
+    },
+  );
+
+  it("looks at the cuts near each record, not at every cut for every record", () => {
+    const { clips, rows } = joins(400, (i) => [i * 10 + 9, i * 10 + 10]);
+    let reads = 0;
+    for (const row of rows) {
+      const end = row.cutaway_source_end;
+      Object.defineProperty(row, "cutaway_source_end", {
+        get() {
+          reads += 1;
+          return end;
+        },
+      });
+    }
+    const records = rows.map((row, i) =>
+      removal(`r${i}`, row.cutaway_source_start, i * 10 + 10, {
+        timeline_start: (i + 1) * 9,
+      }),
+    );
+    const seams = seamsOnTrack(project(clips, records, rows), TRACK);
+    expect(
+      seams.map((s) => (s.kind === "cut" ? s.records.map((r) => r.id) : [])),
+    ).toEqual(records.map((r) => [r.id]));
+    expect(reads).toBeLessThan(rows.length * 10);
+  });
+
   it("counts the tracks of a record cut on two tracks", () => {
     const record = removal("r1", 4, 6.4, { track_ids: [TRACK, "tomas-voice"] });
     const seam = onlyCut(seamsOnTrack(project([A, B], [record]), TRACK));
