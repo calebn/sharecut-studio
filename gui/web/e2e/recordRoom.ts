@@ -326,9 +326,11 @@ export async function joinAsGuest(
   await headphones.click();
   await expect(headphones).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Join and record" }).click();
+  // The button reads "Joining…" until the server has the consent, and a Start
+  // sent in between is refused.
   await expect(
-    page.getByRole("button", { name: "Join and record" }),
-  ).toBeHidden();
+    page.getByRole("button", { name: /^(Join and record|Joining…)$/ }),
+  ).toHaveCount(0);
   await expect(roomPill(page)).toHaveText(/^Waiting for .+ to start$/);
   // Registration signal for the name: the tile renders the room snapshot, the
   // same state `recordParticipantId` reads on the host.
