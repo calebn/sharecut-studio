@@ -182,16 +182,18 @@ export function GuestInboxPanel({
           {held ? (
             <p className="sys-recovery-inbox-note">{HELD_ELSEWHERE}</p>
           ) : null}
-          <ul className="sys-recovery-rows">
-            {rows.map((row) => (
-              <Row
-                key={`${row.segmentKey}:${row.attemptId}`}
-                row={row}
-                label={rowLabel(row, rows)}
-                onSendAgain={onSendAgain}
-              />
-            ))}
-          </ul>
+          {rows.length ? (
+            <ul className="sys-recovery-rows">
+              {rows.map((row) => (
+                <Row
+                  key={`${row.segmentKey}:${row.attemptId}`}
+                  row={row}
+                  label={rowLabel(row, rows)}
+                  onSendAgain={onSendAgain}
+                />
+              ))}
+            </ul>
+          ) : null}
         </section>
       ) : null}
     </div>

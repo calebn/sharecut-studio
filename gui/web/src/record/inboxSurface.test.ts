@@ -149,7 +149,7 @@ describe("surfaceOf says a tab can close only on evidence", () => {
       [inboxRow({ receipt: savedReceipt })],
       [{ takeIndex: 1, segmentIndex: 0 }],
     );
-    expect(surface?.body).toContain("has not been sent");
+    expect(surface?.body).toContain("can't confirm that everything");
     expect(surface?.body).not.toMatch(CLOSE);
   });
 
@@ -167,14 +167,14 @@ describe("surfaceOf says a tab can close only on evidence", () => {
     ["may have expired in storage", { lapsed: true }],
   ])("keeps the tab while the row's file %s", (_, over) => {
     const surface = offline([inboxRow(over)], [first]);
-    expect(surface?.body).toContain("has not been sent");
+    expect(surface?.body).toContain("can't confirm that everything");
     expect(surface?.body).not.toMatch(CLOSE);
   });
 
   it("keeps the tab while a room tone file has no row", () => {
     const tone = { takeIndex: ROOM_TONE_TAKE_INDEX, segmentIndex: 0 };
     const surface = offline([inboxRow()], [first, tone]);
-    expect(surface?.body).toContain("has not been sent");
+    expect(surface?.body).toContain("can't confirm that everything");
   });
 });
 

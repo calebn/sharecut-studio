@@ -42,6 +42,7 @@ import {
 import {
   ackedBytesForSegment,
   allRemoteTakesAcked,
+  computeEtaSeconds,
   findRemoteRow,
   segmentPcmBytes,
 } from "./recoveryRows";
@@ -97,29 +98,6 @@ const YIELDS_TO_PAUSE: ReadonlySet<RecoveryPhase> = new Set([
 
 const DEFAULT_OFFLINE_POLL_MS = 4000;
 const DEFAULT_VERIFY_POLL_MS = 1500;
-const MIN_ETA_BYTES = 256 * 1024;
-const MIN_ETA_ELAPSED_MS = 1000;
-
-export function computeEtaSeconds(
-  transferredSinceStart: number,
-  elapsedMs: number,
-  remainingBytes: number,
-  partsAckedSinceStart: number,
-): number | null {
-  if (
-    partsAckedSinceStart < 1 ||
-    transferredSinceStart < MIN_ETA_BYTES ||
-    elapsedMs < MIN_ETA_ELAPSED_MS ||
-    remainingBytes <= 0
-  ) {
-    return null;
-  }
-  const bytesPerSecond = transferredSinceStart / (elapsedMs / 1000);
-  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) {
-    return null;
-  }
-  return Math.max(1, Math.round(remainingBytes / bytesPerSecond));
-}
 
 export type UseRecoveryUploadOptions = {
   sinkFactory?: () => Promise<ByteSink>;
@@ -328,13 +306,14 @@ export function useRecoveryUpload(
         return;
       }
 
-      const tone = await hasRoomTone(
+      /* Not awaited: the direct route has no use for the answer. */
+      void hasRoomTone(
         sink,
         bootstrap.session_id,
         bootstrap.participant_id,
-      );
-      if (cancelled) return;
-      setRoomTone(tone);
+      ).then((tone) => {
+        if (!cancelled) setRoomTone(tone);
+      });
       maxTakeRef.current = Math.max(bootstrapMaxTake, scan.maxTakeIndex);
 
       let local = computeLocalFlags(scan.segments);

@@ -128,6 +128,40 @@ describe("a hold while the database cannot be read", () => {
   });
 });
 
+describe("who is holding", () => {
+  it.each([
+    ["no lock API", null],
+    ["locks", new FakeLocks()],
+  ])(
+    "never another tab when the only one lets go mid-pass (%s)",
+    async (_, locks) => {
+      const r = rig();
+      await seedKeeper(r.sink);
+      const reachable = own(true);
+      const client = r.client({
+        ...tabs(r, locks),
+        hostReachable: reachable.signal,
+      });
+      await openAndAccept(client);
+      const blamed: boolean[] = [];
+      client.subscribe(() => blamed.push(client.getSnapshot().heldElsewhere));
+      await client.start();
+      await r.settle();
+      /* The flag flips once the pass has read the page, before it reports. */
+      const links = client.store.links.bind(client.store);
+      client.store.links = () => {
+        client.store.links = links;
+        reachable.set(false);
+        return links();
+      };
+      await client.tryNow();
+      await r.settle();
+      expect(blamed.length).toBeGreaterThan(0);
+      expect(blamed).not.toContain(true);
+    },
+  );
+});
+
 describe("a hold in another tab", () => {
   it("aborts the sending tab's upload and leaves it the lease", async () => {
     const r = rig();
