@@ -17,6 +17,19 @@ const made = vi.hoisted(() => ({
   sfus: [] as Array<{ opts: RecordSfuOpts; calls: unknown[][] }>,
 }));
 
+/** `undefined`: the real `MESH_E2EE_ON`. */
+const meshE2ee = vi.hoisted(() => ({ on: undefined as boolean | undefined }));
+
+vi.mock("../e2ee/liveSetup", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../e2ee/liveSetup")>();
+  return {
+    ...real,
+    get MESH_E2EE_ON() {
+      return meshE2ee.on ?? real.MESH_E2EE_ON;
+    },
+  };
+});
+
 vi.mock("./mesh", () => ({
   RecordMesh: class {
     calls: unknown[][] = [];
@@ -95,7 +108,16 @@ const signal: RecordSignal = {
 afterEach(() => {
   made.meshes.length = 0;
   made.sfus.length = 0;
+  meshE2ee.on = undefined;
 });
+
+const personSetup = (fingerprint: string, linkSecret: Uint8Array) =>
+  ({
+    role: "person",
+    roomId: "s_1",
+    hostFingerprint: fingerprint,
+    linkSecret,
+  }) as const;
 
 describe("createLiveTransport", () => {
   it("runs the mesh by default and hears signals only once started", () => {
@@ -226,6 +248,45 @@ describe("createLiveTransport", () => {
       }),
     );
     expect(at(made.sfus, 0).opts.e2ee).toBeUndefined();
+  });
+
+  it("gives the mesh no encryption while MESH_E2EE_ON is off", () => {
+    const sendE2ee = vi.fn(() => true);
+    const transport = createLiveTransport(
+      opts({ e2ee: personSetup("x".repeat(43), new Uint8Array(32)), sendE2ee }),
+    );
+    expect(at(made.meshes, 0).opts.e2ee).toBeUndefined();
+    transport.start();
+    transport.syncPeers([{ id: "p_b", gen: 1 }]);
+    transport.dispose();
+    expect(sendE2ee).not.toHaveBeenCalled();
+  });
+
+  it("once MESH_E2EE_ON is on, each pair carries encryption and the keys run", async () => {
+    meshE2ee.on = true;
+    const { hostRoomKeys } = await import("../e2ee/hostRoomKeys");
+    const keys = await hostRoomKeys("s_1", {
+      get: async () => undefined,
+      set: async () => undefined,
+    });
+    const sendE2ee = vi.fn(() => true);
+    const transport = createLiveTransport(
+      opts({
+        localId: "p_ava",
+        e2ee: personSetup(keys.fingerprint, keys.linkSecret),
+        sendE2ee,
+      }),
+    );
+    expect(at(made.meshes, 0).opts.e2ee).toBeDefined();
+    transport.start();
+    await vi.waitFor(() => expect(sendE2ee).toHaveBeenCalled());
+    expect(first(first(sendE2ee.mock.calls))).toMatchObject({ kind: "hello" });
+    transport.dispose();
+    // Without a way to send keys, still none.
+    createLiveTransport(
+      opts({ e2ee: personSetup(keys.fingerprint, keys.linkSecret) }),
+    );
+    expect(at(made.meshes, 1).opts.e2ee).toBeUndefined();
   });
 
   it("refuses a request at once when the room's socket is down", async () => {

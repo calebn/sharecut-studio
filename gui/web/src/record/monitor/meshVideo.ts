@@ -213,14 +213,20 @@ async function capSender(
  * engine refused before negotiation. Returns true when the change needs a new
  * offer (a sender added, or sending turned on or off), and counts it in
  * `videoWant` so it is offered even if the first offer is lost to glare.
+ *
+ * With end-to-end encryption, `seal` puts it on the sender before the offer
+ * that carries it (`MeshSeal`); a sender it refuses, now or before, carries
+ * no camera on this connection, never one in the clear.
  */
 export async function syncVideoSender(
   slot: VideoSlot,
-  wanted: LocalLiveVideo,
+  next: LocalLiveVideo,
   stream: MediaStream | null,
+  seal?: (sender: RTCRtpSender) => boolean,
 ): Promise<boolean> {
   if (slot.dead) return false;
   const existing = slot.videoSender;
+  const wanted = existing && seal && !seal(existing) ? null : next;
   let renegotiate = false;
   if (!wanted) {
     if (existing?.track) await existing.replaceTrack(null);
@@ -234,7 +240,13 @@ export async function syncVideoSender(
     slot.videoSender = added;
     slot.videoCaps = null;
     renegotiate = true;
-    await capSender(slot, added, wanted.caps);
+    if (seal && !seal(added)) {
+      // Before any offer carries it, so no frame of it has left.
+      await added.replaceTrack(null);
+      setSending(slot, added, false);
+    } else {
+      await capSender(slot, added, wanted.caps);
+    }
   } else {
     if (existing.track !== wanted.track) {
       await existing.replaceTrack(wanted.track);
