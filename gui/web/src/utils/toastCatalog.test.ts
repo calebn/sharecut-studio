@@ -346,8 +346,15 @@ describe("toastCatalog", () => {
     expect(toastCopy("palette.shortcutConflict", "K", "Split")).toBe(
       "K is already Split",
     );
-    expect(toastCopy("palette.shortcutMayNotFire", "1", "Redo")).toBe(
-      "Redo now uses 1, but with its Shift rule that key may not fire on this keyboard. To restore the default, press Tab on its row, then Enter",
+    expect(
+      toastCopy(
+        "palette.shortcutMayNotFire",
+        "Redo",
+        "Ctrl+Shift+Z",
+        "Ctrl+Shift+1",
+      ),
+    ).toBe(
+      "Redo keeps Ctrl+Shift+Z, also takes Ctrl+Shift+1, which may not fire with its Shift rule on this keyboard",
     );
     expect(toastCopy("prepare.renameTrackFailed", "nope")).toBe(
       "Could not rename the track: nope",

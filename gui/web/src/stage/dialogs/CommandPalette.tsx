@@ -20,8 +20,10 @@ import {
 import { useTouchCapable } from "../../hooks/useTouchCapable";
 import {
   keymapCommandById,
+  keysWithDoubtfulRemap,
   remapConflict,
   remapMayNotFire,
+  shortcutChoicesFor,
 } from "../../keymap/registry";
 import {
   clearKeymapOverride,
@@ -242,16 +244,22 @@ export function CommandPalette({
             );
           return;
         }
-        setKeymapOverride(id, [key]);
+        const doubtful = remapMayNotFire(id, key);
+        setKeymapOverride(
+          id,
+          doubtful ? keysWithDoubtfulRemap(id, key) : [key],
+        );
         keymapChanged();
-        if (remapMayNotFire(id, key)) {
+        if (doubtful) {
+          const chords = shortcutChoicesFor(id);
           useDawStore
             .getState()
             .announceStatus(
               toastCopy(
                 "palette.shortcutMayNotFire",
-                key,
                 keymapCommandById(id)?.label ?? id,
+                chords.slice(0, -1).join(" or "),
+                chords.at(-1) ?? key,
               ),
             );
         }

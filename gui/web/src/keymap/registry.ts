@@ -770,13 +770,12 @@ function shiftRequired(cmd: KeymapCommand): boolean | undefined {
     : cmd.requireShift;
 }
 
-function shortcutParts(cmd: KeymapCommand): string[] {
+function shortcutParts(
+  cmd: KeymapCommand,
+  primary = rowOverride(cmd)?.[0] ?? cmd.keys[0],
+): string[] {
   // A remap replaces the key only; Mod/Shift still apply (see effectiveKeys).
-  if (cmd.keys.length === 0) {
-    return [];
-  }
-  const primary = rowOverride(cmd)?.[0] ?? cmd.keys[0];
-  if (!primary) {
+  if (cmd.keys.length === 0 || !primary) {
     return [];
   }
   if (primary === " " || primary === "Space") {
@@ -831,6 +830,22 @@ export function displayShortcutFor(
 ): string | undefined {
   const cmd = shownRow(commandId, apple);
   return cmd ? displayShortcutKeys(cmd, apple) || undefined : undefined;
+}
+
+/** Every chord a remap holds, else the one shown chord. */
+export function shortcutChoicesFor(
+  commandId: string,
+  apple: boolean = isApplePlatform(),
+): string[] {
+  const cmd = keymapCommandById(commandId);
+  const keys = getKeymapOverride(commandId);
+  if (cmd && keys && keys.length > 1) {
+    return keys.map((key) =>
+      formatDisplayShortcutParts(shortcutParts(cmd, key), apple),
+    );
+  }
+  const shown = displayShortcutFor(commandId, apple);
+  return shown ? [shown] : [];
 }
 
 /** `Label (⌘1)` tooltip; the bare label when the command has no shortcut. */
@@ -919,6 +934,27 @@ export function remapMayNotFire(commandId: string, typed: string): boolean {
   return shift === true
     ? LOST_UNDER_SHIFT.test(key)
     : shift === false && key === "?";
+}
+
+/**
+ * The keys to store for a remap that may not fire: the ones that work now (the
+ * defaults if none does), then the typed one.
+ */
+export function keysWithDoubtfulRemap(
+  commandId: string,
+  typed: string,
+): string[] {
+  const target = keymapCommandById(commandId);
+  const key = normalizeRemapKey(typed);
+  if (!target) {
+    return [key];
+  }
+  const working = (keys: string[]) =>
+    keys
+      .map(normalizeRemapKey)
+      .filter((k) => k && k !== key && !remapMayNotFire(commandId, k));
+  const current = working(effectiveKeys(target));
+  return [...(current.length ? current : working(target.keys)), key];
 }
 
 /**
