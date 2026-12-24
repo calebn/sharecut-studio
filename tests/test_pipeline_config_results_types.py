@@ -172,9 +172,9 @@ def test_track_evidence_key_order_and_annotation_coverage() -> None:
 
 @pytest.fixture
 def tuning_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
-    from podcast_mcp.edits import conversation_align
+    from podcast_mcp.edits import align_clips
 
-    monkeypatch.setattr(conversation_align, "equal_duration_dialogue", lambda _project: None)
+    monkeypatch.setattr(align_clips, "equal_duration_dialogue", lambda _project: None)
     monkeypatch.setattr(
         pc,
         "_measure_analyze_inputs",

@@ -10,7 +10,7 @@ from podcast_mcp.engines import bleed_latency
 from podcast_mcp.models import EpisodeProject
 
 if TYPE_CHECKING:
-    from podcast_mcp.edits.conversation_align import AlignResult
+    from podcast_mcp.edits.align_plan import AlignResult
 
 STEPS_NOT_CORRECTED = "its latency steps are not corrected on a drifting lane"
 

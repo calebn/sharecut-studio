@@ -84,8 +84,8 @@ import numpy as np
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import align_reuse
+from podcast_mcp.edits.align_lag_steps import LATENCY_RATE
 from podcast_mcp.edits.comments import add_comment, delete_comment, update_comment
-from podcast_mcp.edits.conversation_align import LATENCY_RATE
 from podcast_mcp.engines.bleed_latency import (
     DOMINANCE_DB,
     FRAME_SEC,

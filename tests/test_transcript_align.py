@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from podcast_mcp.edits.conversation_align import late_join_offset
+from podcast_mcp.edits.align_gaps import late_join_offset
 from podcast_mcp.engines.transcript_align import (
     WordToken,
     _first_phrase_before,
@@ -186,7 +186,7 @@ def test_hierarchical_result_stays_within_max_offset() -> None:
 
 
 def test_gap_offset_prior_and_cancel() -> None:
-    from podcast_mcp.edits.conversation_align import gap_offset_coarse_fine
+    from podcast_mcp.edits.align_gaps import gap_offset_coarse_fine
 
     ref = [(0.0, 2.0), (10.0, 12.0)]
     src = [(3.0, 5.0), (13.0, 15.0)]
@@ -440,7 +440,7 @@ def _late_join(ref: list[Any], src: list[Any]) -> Any:
 
 
 def test_late_join_offset_matches_oracle_scorer(monkeypatch: pytest.MonkeyPatch) -> None:
-    from podcast_mcp.edits import conversation_align as ca
+    from podcast_mcp.edits import align_gaps
 
     class _OracleScorer:
         def __init__(self, reference: list[Any], source: list[Any]) -> None:
@@ -455,7 +455,7 @@ def test_late_join_offset_matches_oracle_scorer(monkeypatch: pytest.MonkeyPatch)
 
         real = _outcome(_late_join, ref, src)
         with monkeypatch.context() as m:
-            m.setattr(ca, "TurnTakingScorer", _OracleScorer, raising=False)
+            m.setattr(align_gaps, "TurnTakingScorer", _OracleScorer)
             assert _outcome(_late_join, ref, src) == real, seed
 
 
@@ -474,7 +474,7 @@ class _Counter:
 
 
 def test_cancel_call_counts_pinned() -> None:
-    from podcast_mcp.edits.conversation_align import gap_offset_coarse_fine
+    from podcast_mcp.edits.align_gaps import gap_offset_coarse_fine
 
     flat = _Counter()
     offset_turn_taking_score(_CC_REF, _CC_SRC, max_offset_sec=3.0, step_sec=0.5, cancel_check=flat)
@@ -498,7 +498,7 @@ def test_cancel_call_counts_pinned() -> None:
 
 @pytest.mark.parametrize("n", [14, 15])
 def test_gap_offset_cancel_at_n_calls(n: int) -> None:
-    from podcast_mcp.edits.conversation_align import gap_offset_coarse_fine
+    from podcast_mcp.edits.align_gaps import gap_offset_coarse_fine
 
     counter = _Counter(cancel_on=n)
     with pytest.raises(RuntimeError, match="Pipeline cancelled"):
@@ -514,7 +514,7 @@ def test_gap_offset_cancel_at_n_calls(n: int) -> None:
 
 
 def test_malformed_source_raises_where_it_always_did() -> None:
-    from podcast_mcp.edits.conversation_align import gap_offset_coarse_fine
+    from podcast_mcp.edits.align_gaps import gap_offset_coarse_fine
 
     ref = [(0.0, 1.0)]
     bad: list[Any] = [(0.5, 2.0), (5.0, 6.0, 7.0)]

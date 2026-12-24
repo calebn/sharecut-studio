@@ -10,7 +10,8 @@ import numpy as np
 
 import bleed_helpers as bh
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.conversation_align import AlignResult, run_conversation_align
+from podcast_mcp.edits.align_plan import AlignResult
+from podcast_mcp.edits.conversation_align import run_conversation_align
 from podcast_mcp.services.app import ProjectWorkspace
 
 STEP_SEC = 0.2

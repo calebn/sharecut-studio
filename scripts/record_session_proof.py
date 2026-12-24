@@ -15,7 +15,7 @@ import numpy as np
 from fastapi.testclient import TestClient
 
 from podcast_mcp.config.defaults import bundled_defaults
-from podcast_mcp.edits.conversation_align import align_artifact_path
+from podcast_mcp.edits.align_artifact import align_artifact_path
 from podcast_mcp.engines.session_timeline import source_span_on_timeline
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject

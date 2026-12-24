@@ -103,7 +103,7 @@ def test_the_restore_audit_reads_a_clip_with_a_missing_source_as_an_inconsistenc
 
 def test_caller_actionable_argument_errors_carry_their_own_codes(tmp_path) -> None:
     from podcast_mcp.config.defaults import load_defaults
-    from podcast_mcp.edits.conversation_align import acoustic_clip_offset
+    from podcast_mcp.edits.align_acoustic import acoustic_clip_offset
     from podcast_mcp.edits.timeline_ops import move_clips
     from podcast_mcp.models import EpisodeProject
 

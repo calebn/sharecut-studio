@@ -8,7 +8,7 @@ from typing import Any
 
 import yaml
 
-from podcast_mcp.edits.conversation_align import ingest_alignment_meta_key
+from podcast_mcp.edits.align_clips import ingest_alignment_meta_key
 from podcast_mcp.engines.alignment_audit import (
     SessionStartScore,
     VADWindowRMSCache,

@@ -721,7 +721,7 @@ def suggest_pipeline_tuning(
 
     ``cancel_check`` stops the scan between dialogue tracks (``CancelledProgress``).
     """
-    from podcast_mcp.edits.conversation_align import DURATION_EPS_SEC, equal_duration_dialogue
+    from podcast_mcp.edits.align_clips import DURATION_EPS_SEC, equal_duration_dialogue
     from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 
     defaults = load_defaults()

@@ -22,19 +22,19 @@ from podcast_mcp.util.wer import (
 
 
 def test_transcript_workflows_share_canonical_token_normalizer() -> None:
-    from podcast_mcp.edits import conversation_align, transcript_precorrect
+    from podcast_mcp.edits import align_speech, transcript_precorrect
     from podcast_mcp.engines import overlap_report, transcript_align
     from podcast_mcp.util import wer
 
     for module in (
-        conversation_align,
+        align_speech,
         transcript_align,
         transcript_precorrect,
         overlap_report,
     ):
         assert module.normalize_token is wer.normalize_token
 
-    assert not hasattr(conversation_align, "_norm_token")
+    assert not hasattr(align_speech, "_norm_token")
     assert not hasattr(transcript_precorrect, "_normalize_token")
     assert not hasattr(overlap_report, "_normalize_token")
 

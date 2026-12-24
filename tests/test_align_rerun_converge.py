@@ -21,7 +21,7 @@ from podcast_mcp.edits.align_accept_status import (
     _accept_covers_current_artifact,
     _plan_digest,
 )
-from podcast_mcp.edits.conversation_align import align_artifact_path
+from podcast_mcp.edits.align_artifact import align_artifact_path
 from podcast_mcp.models import EpisodeProject, ProjectMeta, Transcript, TranscriptWord
 from podcast_mcp.pipeline import steps
 from podcast_mcp.project.store import WriteGrantKind, write_grant

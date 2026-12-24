@@ -1106,14 +1106,14 @@ def test_transcribe_asr_yaml_keys_have_param_fields() -> None:
 
 
 def test_align_module_constants_match_yaml() -> None:
-    from podcast_mcp.edits import conversation_align as ca
+    from podcast_mcp.edits import align_acoustic, align_plan, align_speech, conversation_align
 
     align = load_defaults()["align"]
-    assert align["large_move_sec"] == ca.LARGE_MOVE_SEC
-    assert align["large_move_min_peak"] == ca.LARGE_MOVE_MIN_PEAK
-    assert align["min_bleed_matches"] == ca.MIN_BLEED_MATCHES
-    assert align["bleed_min_share"] == ca.BLEED_MIN_SHARE
-    assert align["bleed_identity_sec"] == ca.BLEED_IDENTITY_SEC
+    assert align["large_move_sec"] == align_plan.LARGE_MOVE_SEC
+    assert align["large_move_min_peak"] == align_acoustic.LARGE_MOVE_MIN_PEAK
+    assert align["min_bleed_matches"] == align_speech.MIN_BLEED_MATCHES
+    assert align["bleed_min_share"] == align_speech.BLEED_MIN_SHARE
+    assert align["bleed_identity_sec"] == conversation_align.BLEED_IDENTITY_SEC
     assert align["realign"] is False
 
 

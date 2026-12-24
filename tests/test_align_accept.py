@@ -13,7 +13,7 @@ from podcast_mcp.edits.align_accept_status import (
     alignment_drift_report,
     large_align_moves,
 )
-from podcast_mcp.edits.conversation_align import align_artifact_path
+from podcast_mcp.edits.align_artifact import align_artifact_path
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
@@ -262,11 +262,8 @@ def test_cli_pipeline_run_realign_passes_config(tmp_path: Path, monkeypatch) -> 
 
 
 def _write_plans(p: EpisodeProject, offset: float, method: str = "bleed") -> None:
-    from podcast_mcp.edits.conversation_align import (
-        AlignResult,
-        ClipAlignPlan,
-        write_alignment_artifact,
-    )
+    from podcast_mcp.edits.align_artifact import write_alignment_artifact
+    from podcast_mcp.edits.align_plan import AlignResult, ClipAlignPlan
 
     write_alignment_artifact(
         p,
@@ -336,11 +333,8 @@ def _two_track(tmp_path: Path, guest_start: float = 35.6) -> EpisodeProject:
 
 
 def _write_two_track_plans(p: EpisodeProject, method: str = "bleed", offset: float = 35.6) -> None:
-    from podcast_mcp.edits.conversation_align import (
-        AlignResult,
-        ClipAlignPlan,
-        write_alignment_artifact,
-    )
+    from podcast_mcp.edits.align_artifact import write_alignment_artifact
+    from podcast_mcp.edits.align_plan import AlignResult, ClipAlignPlan
 
     write_alignment_artifact(
         p,
@@ -423,11 +417,8 @@ def test_write_export_qc_reports_alignment_issue(tmp_path: Path) -> None:
 
 
 def _write_unconfirmed(p: EpisodeProject, candidate: float, *, clip_id: str = "c1") -> None:
-    from podcast_mcp.edits.conversation_align import (
-        AlignResult,
-        ClipAlignPlan,
-        write_alignment_artifact,
-    )
+    from podcast_mcp.edits.align_artifact import write_alignment_artifact
+    from podcast_mcp.edits.align_plan import AlignResult, ClipAlignPlan
 
     write_alignment_artifact(
         p,
@@ -488,11 +479,8 @@ def test_unreadable_artifact_blocks_unattended_and_fails_qc(tmp_path: Path) -> N
 
 
 def test_status_report_uses_artifact_threshold(tmp_path: Path) -> None:
-    from podcast_mcp.edits.conversation_align import (
-        AlignResult,
-        ClipAlignPlan,
-        write_alignment_artifact,
-    )
+    from podcast_mcp.edits.align_artifact import write_alignment_artifact
+    from podcast_mcp.edits.align_plan import AlignResult, ClipAlignPlan
 
     p = _proj(tmp_path)
     write_alignment_artifact(
@@ -512,11 +500,8 @@ def test_status_report_uses_artifact_threshold(tmp_path: Path) -> None:
 
 
 def test_drift_report_locked_exemption_is_per_clip(tmp_path: Path) -> None:
-    from podcast_mcp.edits.conversation_align import (
-        AlignResult,
-        ClipAlignPlan,
-        write_alignment_artifact,
-    )
+    from podcast_mcp.edits.align_artifact import write_alignment_artifact
+    from podcast_mcp.edits.align_plan import AlignResult, ClipAlignPlan
 
     p = _two_track(tmp_path, guest_start=0.0)
     p.clips = [c for c in p.clips if c.track_id != "guest"] + [
@@ -566,11 +551,8 @@ def test_drift_report_ignores_reference_track_local_punch_hole(tmp_path: Path) -
     on the same post-cut offset, so a person's original 0-offset lock still
     holds; QC must not read the reference's own hole as guest drift.
     """
-    from podcast_mcp.edits.conversation_align import (
-        AlignResult,
-        ClipAlignPlan,
-        write_alignment_artifact,
-    )
+    from podcast_mcp.edits.align_artifact import write_alignment_artifact
+    from podcast_mcp.edits.align_plan import AlignResult, ClipAlignPlan
 
     p = _two_track(tmp_path, guest_start=0.0)
     p.clips = [
@@ -710,11 +692,8 @@ def test_drift_report_locked_exemption_survives_split(tmp_path: Path) -> None:
 
 
 def test_drift_report_manual_exemption_on_later_reference_clip(tmp_path: Path) -> None:
-    from podcast_mcp.edits.conversation_align import (
-        AlignResult,
-        ClipAlignPlan,
-        write_alignment_artifact,
-    )
+    from podcast_mcp.edits.align_artifact import write_alignment_artifact
+    from podcast_mcp.edits.align_plan import AlignResult, ClipAlignPlan
 
     p = _two_track(tmp_path, guest_start=120.0)
     p.clips = [c for c in p.clips if c.track_id != "host"] + [

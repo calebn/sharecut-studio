@@ -9,13 +9,15 @@ from dataclasses import dataclass
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.conversation_align import (
-    LOCKED_METHODS,
-    REFERENCE_METHOD,
-    UNCONFIRMED_HOLD,
+from podcast_mcp.edits.align_artifact import (
     align_artifact_path,
     alignment_fingerprint,
     clip_drift_rows,
+)
+from podcast_mcp.edits.align_plan import (
+    LOCKED_METHODS,
+    REFERENCE_METHOD,
+    UNCONFIRMED_HOLD,
     large_move_sec_from_defaults,
 )
 from podcast_mcp.edits.review_gate import (

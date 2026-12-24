@@ -12,13 +12,11 @@ import pytest
 
 import bleed_helpers as bh
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.align_apply import apply_alignment_plans
+from podcast_mcp.edits.align_artifact import align_artifact_path
 from podcast_mcp.edits.align_lag_steps import lane_shift
-from podcast_mcp.edits.conversation_align import (
-    _timing_for,
-    align_artifact_path,
-    apply_alignment_plans,
-    plan_conversation_alignment,
-)
+from podcast_mcp.edits.align_timing import _timing_for
+from podcast_mcp.edits.conversation_align import plan_conversation_alignment
 from podcast_mcp.engines.bleed_lag_segments import (
     STEP_COSTS,
     BleedPair,

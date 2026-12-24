@@ -1725,7 +1725,7 @@ drift), and solves one latency per lane by weighted least
 squares with a residual per pair. Each lane gets one decision from its reason
 (`DECISIONS`): `apply` only when pairs a path delay cannot explain (the direct
 track trails its copy) connect it to the reference, `propose` when only later
-copies do, `flag` on conflict or drift, else `keep`. `edits/conversation_align.py`
+copies do, `flag` on conflict or drift, else `keep`. `edits/align_latency_stage.py`
 loads the lane envelopes near their planned placement (`measure_bleed_latency`
 reports lags back where each lane sits, where direction is judged), folds the
 decisions into the plans (`bleed_lag`, or `candidate_offset_sec` with a `proposal`), and keeps a lane

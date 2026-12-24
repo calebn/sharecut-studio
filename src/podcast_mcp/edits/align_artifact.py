@@ -1,0 +1,127 @@
+"""The ``conversation_align.json`` artifact and the alignment fingerprint."""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from podcast_mcp.edits.align_plan import AlignResult, ClipAlignPlan
+from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.models import EpisodeProject, TrackRole
+from podcast_mcp.util.atomic_json import write_json_atomic
+from podcast_mcp.util.hashing import short_digest
+
+
+def align_artifact_path(project: EpisodeProject) -> Path:
+    """``artifacts/alignment/conversation_align.json`` (writer, rollback and readers share it)."""
+    return project.artifacts_dir() / "alignment" / "conversation_align.json"
+
+
+_PLACEMENT_KEYS = ("source_id", "source_start", "source_end", "rel_drift_sec")
+
+
+def clip_drift_rows(project: EpisodeProject, reference_track_id: str) -> list[dict[str, Any]]:
+    """Source range and relative drift vs the reference of each non-reference dialogue clip.
+
+    Recorded on locked artifact rows and on ``align done`` / a person's waive so export
+    QC can tell whether a clip still sits where it was placed. Drift accounts for its virtual pieces.
+    """
+    st = SessionTimeline(project)
+    dialogue = {
+        t.id for t in project.tracks if t.role == TrackRole.DIALOGUE and t.id != reference_track_id
+    }
+    return [
+        {
+            "track_id": c.track_id,
+            "clip_id": c.id,
+            "source_id": c.source_id,
+            "source_start": c.source_start,
+            "source_end": c.source_end,
+            "rel_drift_sec": round(st.clip_relative_drift(c, reference_track_id), 4),
+        }
+        for c in project.clips
+        if c.track_id in dialogue
+    ]
+
+
+def _timing_steps(plan: ClipAlignPlan) -> dict[str, Any]:
+    if plan.timing is None or plan.skipped_reason:
+        return {}
+    return {
+        "timing_steps": [
+            {
+                "at": step.at,
+                "delta_sec": step.delta_sec,
+                "quiet": step.quiet.model_dump() if step.quiet else None,
+            }
+            for step in plan.timing.steps
+        ]
+    }
+
+
+def write_alignment_artifact(project: EpisodeProject, result: AlignResult) -> Path:
+    path = align_artifact_path(project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    placed = (
+        {
+            (r["track_id"], r["clip_id"]): r
+            for r in clip_drift_rows(project, result.reference_track_id)
+        }
+        if result.reference_track_id
+        else {}
+    )
+    payload = {
+        "reference_track_id": result.reference_track_id,
+        "skipped_reason": result.skipped_reason,
+        "large_move_sec": result.large_move_sec,
+        "bleed_latency": result.latency.to_dict() if result.latency else None,
+        "bleed_lag_segments": {
+            track_id: {
+                "step_cost": steps.step_cost,
+                "segments": [asdict(segment) for segment in steps.segments],
+            }
+            for track_id, steps in result.lag_segments.items()
+        },
+        "plans": [
+            {
+                "track_id": p.track_id,
+                "clip_id": p.clip_id,
+                "offset_sec": p.offset_sec,
+                "method": p.method,
+                "detail": p.detail,
+                "gap_offset_sec": p.gap_offset_sec,
+                "bleed_offset_sec": p.bleed_offset_sec,
+                "same_length_prior": p.same_length_prior,
+                "candidate_offset_sec": p.candidate_offset_sec,
+                "acoustic_confirmed": p.acoustic_confirmed,
+                "skipped_reason": p.skipped_reason,
+                "proposal": p.proposal,
+                **_timing_steps(p),
+                **{k: (placed.get((p.track_id, p.clip_id)) or {}).get(k) for k in _PLACEMENT_KEYS},
+            }
+            for p in result.plans
+        ],
+    }
+    write_json_atomic(path, payload)
+    return path
+
+
+def alignment_fingerprint(project: EpisodeProject) -> str:
+    parts: list[str] = []
+    for clip in sorted(project.clips, key=lambda c: (c.track_id, c.id)):
+        part = (
+            f"{clip.track_id}:{clip.id}:{clip.source_start:.4f}:"
+            f"{clip.source_end:.4f}:{clip.timeline_start:.4f}"
+        )
+        if clip.timing is not None:
+            steps = ",".join(f"{s.at:.4f}/{s.delta_sec:.4f}" for s in clip.timing.steps)
+            part += f":t{clip.timeline_end:.4f}:{steps}"
+        parts.append(part)
+    meta = project.meta.ingest_alignment or {}
+    for key in sorted(meta.keys()):
+        a = meta[key]
+        parts.append(
+            f"{key}:{a.session_start_in_file_sec:.4f}:{a.content_align_sec:.4f}:{a.align_method}"
+        )
+    return short_digest("|".join(parts))
