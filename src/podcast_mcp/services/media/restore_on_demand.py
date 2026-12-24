@@ -1,10 +1,10 @@
 """Bring every freed original back before a render reads the project.
 
-A render entry point calls ``restore_freed`` first, outside any project or render lock: the
-restore takes the project lock itself, so a caller holding either one is refused. It runs
-the verified ``restore-local`` for the originals ``release-local`` freed and returns the
-reloaded project. A request route passes ``wait=False``: the restore runs as a Studio job and
-the call raises ``source_restoring``, naming that job, until it is done.
+A render entry point calls ``restore_freed`` first, outside any project or render lock, or it
+raises ``RestoreUnderLockError``. It runs the verified ``restore-local`` for the originals
+``release-local`` freed and returns the reloaded project. A request route passes
+``wait=False``: the restore runs as a Studio job and the call raises ``source_restoring``,
+naming that job, until it is done.
 """
 
 from __future__ import annotations

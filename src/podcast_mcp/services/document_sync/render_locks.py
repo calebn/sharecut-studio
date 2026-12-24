@@ -62,10 +62,9 @@ def request_render_lock(
     actor: SubmitActor,
     store: SyncStore | None,
 ) -> AbstractContextManager[None]:
-    """Fetch what ``command`` reads, then the render lock when it rerenders stems, else a no-op.
+    """Fetch what ``command`` reads, then return the render lock if it rerenders, else a no-op.
 
-    A command replayed by an approval arrives under the locks, its originals already fetched.
-    A retry of a journaled command reads nothing.
+    A retry of a journaled command fetches nothing.
     """
     from podcast_mcp.services.document_sync.service import existing_document_command
 
