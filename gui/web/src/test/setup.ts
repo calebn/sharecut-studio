@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanup } from "@testing-library/react";
-import { afterEach, vi } from "vitest";
+import { afterAll, afterEach, vi } from "vitest";
 import { resetServerClock } from "../presence/clock";
 import { resetLoadingClockForTests } from "../stage/frame/loadingClock";
 import { resetHostReach } from "../state/hostReach";
@@ -95,4 +95,13 @@ afterEach(() => {
   resetQuestions();
   resetFeedbackRepeatForTests();
   resetWaveformQualityTierForTests();
+});
+
+// React queues work after every commit, and a file whose tests never wait
+// leaves it all queued. A busy runner then takes several turns to get through
+// it, and what is left when jsdom goes away throws "window is not defined".
+const nextTurn = globalThis.setImmediate;
+afterAll(async () => {
+  for (let turn = 0; turn < 100; turn++)
+    await new Promise<void>((done) => nextTurn(done));
 });
