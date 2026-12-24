@@ -15,9 +15,9 @@ snapshot purged, a tail cut or rollback that left a snapshot file behind) leaves
    protects a writer that does not hold the lock (a blob is published before the file that
    names it), and ``ObjectStore.put`` refreshes the time of a blob it finds again.
 
-A plain JSON snapshot with no ``version`` key, or one older than 2.30, holds no references
-and is not read past its first bytes. Any root that cannot be read or inflated aborts the
-sweep before it deletes any blob, and a history folder that is a link skips it: a link whose
+A compressed snapshot must be one whole zlib stream, and a plain one (2.30 and older) must
+parse as whole JSON. Any root that cannot be read, inflated or parsed aborts the sweep before
+it deletes any blob, and a history folder that is a link skips it: a link whose
 target is away (an unplugged drive) would read as no snapshots, and their blobs would go.
 Only ``episode.sharecut`` roots the sweep: a second project file in the folder (a backup
 copy) is not a root, and its blobs can be swept; keep backups with their ``objects/``.
@@ -43,7 +43,7 @@ from podcast_mcp.project.object_store import (
     ObjectUnavailableError,
     unavailable_error,
 )
-from podcast_mcp.project.snapshot_objects import decode_snapshot, is_plain_snapshot
+from podcast_mcp.project.snapshot_objects import decode_whole_snapshot
 from podcast_mcp.project.workspace_folders import HISTORY_FOLDERS, SNAPSHOTS_DIR, owned_folder
 
 log = logging.getLogger(__name__)
@@ -53,9 +53,6 @@ GRACE_SEC = 3600.0
 SWEEP_STATE_NAME = "objects.swept"
 _REF = re.compile(rb'"([0-9a-f]{64})"')
 _GENERATED_SNAPSHOT_FILE = re.compile(r"[0-9a-f]{12}\.json\Z")
-_VERSION_HEAD = re.compile(rb'\A\s*\{\s*"version"\s*:\s*"(\d+)\.(\d+)"')
-_HEAD_BYTES = 128
-_FIRST_REFERENCING_VERSION = (2, 30)
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,23 +70,10 @@ def referenced_hashes(data: bytes) -> set[str]:
 
 def _read_root(path: Path, *, snapshot: bool) -> bytes:
     try:
-        with path.open("rb") as handle:
-            if not snapshot:
-                return handle.read()
-            head = handle.read(_HEAD_BYTES)
-            if is_plain_snapshot(head) and not _holds_references(head):
-                return b""
-            return decode_snapshot(head + handle.read())
+        data = path.read_bytes()
+        return decode_whole_snapshot(data) if snapshot else data
     except (OSError, ValueError) as exc:
         raise unavailable_error(f"a root file could not be read: {path.name}") from exc
-
-
-def _holds_references(head: bytes) -> bool:
-    """Snapshots written from 2.30 start with ``{"version":"2.x"``; older ones hold no refs."""
-    match = _VERSION_HEAD.match(head)
-    if match is None:
-        return False
-    return (int(match.group(1)), int(match.group(2))) >= _FIRST_REFERENCING_VERSION
 
 
 def _json_files(directory: Path) -> list[Path]:
