@@ -27,7 +27,11 @@ export async function applyKeyMessage(
   switch (msg.type) {
     case "roomKey":
       if (typeof msg.epoch === "number" && msg.roomKey instanceof Uint8Array) {
-        await ring.addRoomKey(msg.epoch, msg.roomKey);
+        try {
+          await ring.addRoomKey(msg.epoch, msg.roomKey);
+        } finally {
+          msg.roomKey.fill(0); // the ring keeps its own copy
+        }
       }
       return;
     case "sendEpoch":
