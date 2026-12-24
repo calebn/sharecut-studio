@@ -12,7 +12,8 @@ import type { Signal } from "./inbox/schedule";
 import { nextHold } from "./inboxSurface";
 import type { ByteSink } from "./keeper/store";
 import type { RecordRecoveryBootstrap } from "./recordBootstrap";
-import type { LocalSegment, RecoveryPhase } from "./upload/useRecoveryUpload";
+import type { LocalSegment } from "./upload/recoveryEvidence";
+import type { RecoveryPhase } from "./upload/useRecoveryUpload";
 
 export type OpenInbox = (args: OpenInboxArgs) => Promise<GuestInbox | null>;
 
