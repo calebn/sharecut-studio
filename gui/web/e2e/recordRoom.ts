@@ -33,9 +33,10 @@ export async function createRecordRoom(
   host: Page,
   projectPath: string,
   target?: SessionTarget,
+  { withVideo }: { withVideo?: boolean } = {},
 ): Promise<RecordRoom> {
   const created = await host.request.post("/api/shares/record", {
-    data: { path: projectPath, target },
+    data: { path: projectPath, target, with_video: withVideo },
   });
   expect(created.ok(), await created.text()).toBeTruthy();
   const body = (await created.json()) as { room: RecordRoom };

@@ -185,11 +185,13 @@ class FakeS3Server:
         bucket: str = BUCKET,
         list_page_size: int = 1000,
         keep_object_bytes: bool = True,
+        browser_origin: str | None = None,
     ) -> None:
         self.profile = PROFILES[profile] if isinstance(profile, str) else profile
         self.bucket = bucket
         self.list_page_size = list_page_size
         self.keep_object_bytes = keep_object_bytes
+        self.browser_origin = browser_origin
         self.clock: Callable[[], float] = time.time
         self.faults: list[Fault] = []
         self.requests: list[tuple[str, str]] = []
@@ -305,6 +307,22 @@ def _make_handler(srv: FakeS3Server) -> type[BaseHTTPRequestHandler]:
                 self._error(err.status, err.code, err.message)
             except (BrokenPipeError, ConnectionResetError):
                 self.close_connection = True
+
+        def end_headers(self) -> None:
+            if srv.browser_origin is not None:
+                asked = self.headers.get("Access-Control-Request-Headers")
+                self.send_header("Access-Control-Allow-Origin", srv.browser_origin)
+                self.send_header("Access-Control-Allow-Methods", "GET, HEAD, PUT")
+                self.send_header("Access-Control-Allow-Headers", asked or "*")
+                self.send_header("Access-Control-Expose-Headers", "ETag")
+            super().end_headers()
+
+        def do_OPTIONS(self) -> None:
+            if srv.browser_origin is None:
+                self._error(403, "AccessForbidden", "CORS is not enabled for this bucket")
+                return
+            self.send_response(204)
+            self.end_headers()
 
         def do_GET(self) -> None:
             self._dispatch("GET")

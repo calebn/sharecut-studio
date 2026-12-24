@@ -395,8 +395,11 @@ def ui_compat_job() -> E2eJob:
 
 def full_compat() -> list[E2eJob]:
     return [
-        E2eJob(f"compat-{engine}", f"npm run test:e2e:compat -- --project={engine}", engine)
-        for engine in ("chromium", "webkit")
+        *(
+            E2eJob(f"compat-{engine}", f"npm run test:e2e:compat -- --project={engine}", engine)
+            for engine in ("chromium", "webkit")
+        ),
+        E2eJob("video-upload", "npm run test:e2e:video-upload", "chromium"),
     ]
 
 

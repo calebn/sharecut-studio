@@ -24,6 +24,7 @@
     "e2e",
     "e2e-compat",
     "e2e-storybook",
-    "e2e-real-store"
+    "e2e-real-store",
+    "e2e-video-upload"
   ]
 }

@@ -1,0 +1,255 @@
+import { expect, type Page, test } from "@playwright/test";
+import {
+  keeperSegmentWavBytes,
+  ONE_SECOND_KEEPER_WAV_BYTES,
+} from "../e2e/keeperOpfs";
+import { installNetworkOutage } from "../e2e/networkOutage";
+import { LAPTOP } from "../e2e/recordLiveTake";
+import {
+  createRecordRoom,
+  ensureHostRecordCommand,
+  joinAsGuest,
+  markSharecutE2e,
+  openHostRecordRoom,
+  recordParticipantId,
+  startHostTake,
+  stopHostTake,
+  waitForSegmentsAcked,
+} from "../e2e/recordRoom";
+import {
+  switchE2eProject,
+  withShareableProject,
+} from "../e2e/shareableProject";
+import { openProject } from "../e2e/stageNav";
+import { withBrowserPages } from "../e2e/twoBrowserPages";
+
+const ROTATE_SEC = 6;
+const CLOSE_PAGE = "You can close this page.";
+const SAVED_LINE = `Saved to project. ${CLOSE_PAGE}`;
+
+type Probe = Window & {
+  __SHARECUT_E2E_VIDEO_ROTATE_SEC?: number;
+  __videoAuth?: { participant: string; lease: string };
+};
+
+async function installGuestProbe(guest: Page) {
+  await guest.addInitScript(
+    ({ rotateSec, closePage }) => {
+      const probe = window as unknown as Probe;
+      probe.__SHARECUT_E2E_VIDEO_ROTATE_SEC = rotateSec;
+      if (sessionStorage.getItem("fu8-held") === null) {
+        sessionStorage.setItem("fu8-held", "1");
+      }
+      const real = window.fetch.bind(window);
+      window.fetch = (input, init) => {
+        const request = input instanceof Request ? input : null;
+        const url = new URL(
+          request ? request.url : String(input),
+          location.href,
+        );
+        if (
+          url.origin === location.origin &&
+          url.pathname.includes("/video/segments")
+        ) {
+          const headers = new Headers(init?.headers ?? request?.headers);
+          const participant = headers.get("X-Record-Participant");
+          const lease = headers.get("X-Record-Lease");
+          if (participant && lease) {
+            probe.__videoAuth = { participant, lease };
+          }
+          headers.set("X-ShareCut-Relayed", "1");
+          return real(input, { ...init, headers });
+        }
+        if (
+          url.origin !== location.origin &&
+          init?.method === "PUT" &&
+          sessionStorage.getItem("fu8-held") === "1"
+        ) {
+          return Promise.reject(new TypeError("held by the test"));
+        }
+        return real(input, init);
+      };
+      new MutationObserver(() => {
+        if (
+          sessionStorage.getItem("fu8-close-seen") === null &&
+          document.body?.textContent?.includes(closePage)
+        ) {
+          sessionStorage.setItem("fu8-close-seen", String(Date.now()));
+        }
+      }).observe(document, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+    },
+    { rotateSec: ROTATE_SEC, closePage: CLOSE_PAGE },
+  );
+}
+
+const closeSeenAt = (guest: Page) =>
+  guest.evaluate(() => sessionStorage.getItem("fu8-close-seen"));
+
+async function videoFiles(
+  guest: Page,
+  sessionId: string,
+  participantId: string,
+): Promise<number> {
+  return guest.evaluate(
+    async (parts) => {
+      let dir = await navigator.storage.getDirectory();
+      try {
+        for (const part of parts) dir = await dir.getDirectoryHandle(part);
+      } catch {
+        return 0;
+      }
+      let count = 0;
+      for await (const name of (
+        dir as unknown as { keys(): AsyncIterable<string> }
+      ).keys()) {
+        if (/^video-\d+\.mp4$/.test(name)) count += 1;
+      }
+      return count;
+    },
+    ["Sharecut Recordings", sessionId, "0", participantId],
+  );
+}
+
+test.beforeAll(async ({ browser }) => {
+  const page = await browser.newPage();
+  const records = await page.evaluate(() =>
+    MediaRecorder.isTypeSupported('video/mp4;codecs="avc1.640028"'),
+  );
+  await page.close();
+  expect(records, "this browser can't record H.264 MP4").toBe(true);
+});
+
+test("guest video reaches the host, and only then may the page close", async ({
+  browser,
+}) => {
+  test.setTimeout(420_000);
+  await withShareableProject(async (projectPath) => {
+    await withBrowserPages(browser, [LAPTOP, LAPTOP], async (pages) => {
+      const [host, guest] = pages as [Page, Page];
+      await markSharecutE2e(host);
+      await openProject(host, projectPath, { query: "&e2e=1" });
+      await expect(host.getByRole("heading", { level: 1 })).toBeVisible();
+      const room = await createRecordRoom(host, projectPath, undefined, {
+        withVideo: true,
+      });
+      const roomDlg = await openHostRecordRoom(host);
+      const boot = await host.request.get(
+        `/api/rec/${room.guest.token}/bootstrap`,
+      );
+      expect(await boot.json()).toMatchObject({ video_enabled: true });
+
+      await markSharecutE2e(guest);
+      await installGuestProbe(guest);
+      const guestNet = await installNetworkOutage(guest, {
+        webSocket: /\/api\/rec\/[^/]+\/ws/,
+      });
+      await joinAsGuest(guest, room.guest.token, "Ava");
+      const guestId = await recordParticipantId(host, projectPath, "Ava");
+      const camera = guest.getByRole("button", { name: "Enable camera" });
+      const files = () => videoFiles(guest, room.session_id, guestId);
+
+      await camera.click();
+      await startHostTake(host, roomDlg, projectPath);
+      await expect.poll(files, { timeout: 60_000 }).toBeGreaterThanOrEqual(2);
+
+      await guestNet.drop();
+      await ensureHostRecordCommand(host, projectPath, "Pause", "paused");
+      await guest.reload();
+      guestNet.restore();
+      const reconnectMic = guest.getByRole("button", { name: "Reconnect mic" });
+      await reconnectMic.click({ timeout: 60_000 });
+      await expect(reconnectMic).toBeHidden();
+      const beforeRejoin = await files();
+      await camera.click();
+      await ensureHostRecordCommand(host, projectPath, "Resume", "recording");
+      await expect
+        .poll(
+          () =>
+            keeperSegmentWavBytes(
+              guest,
+              {
+                sessionId: room.session_id,
+                takeIndex: 0,
+                participantId: guestId,
+              },
+              1,
+            ),
+          { timeout: 30_000 },
+        )
+        .toBeGreaterThan(ONE_SECOND_KEEPER_WAV_BYTES);
+      await expect
+        .poll(files, { timeout: 60_000 })
+        .toBeGreaterThanOrEqual(beforeRejoin + 2);
+      await stopHostTake(host, roomDlg, projectPath);
+      await guest.getByRole("button", { name: "Finish saving" }).click();
+      await waitForSegmentsAcked(host, projectPath, [guestId], {
+        timeout: 90_000,
+      });
+
+      const done = guest.getByRole("button", { name: "Done" });
+      const leave = guest.getByRole("button", { name: "Leave room" });
+      await expect(leave).not.toHaveAttribute("aria-disabled", "true", {
+        timeout: 60_000,
+      });
+      await expect(done).toBeHidden();
+      await expect(guest).not.toHaveTitle(/Saved to project/);
+      expect(await closeSeenAt(guest)).toBeNull();
+
+      await leave.click();
+      const dialog = guest.getByRole("dialog");
+      await expect(dialog).toContainText("The host doesn’t have it yet.");
+      await dialog.getByRole("button", { name: "Finish sending" }).click();
+      await expect(dialog).toBeHidden();
+      expect(await closeSeenAt(guest)).toBeNull();
+
+      const releasedAt = await guest.evaluate(() => {
+        sessionStorage.setItem("fu8-held", "0");
+        return Date.now();
+      });
+      const retry = guest.getByRole("button", { name: "Try again" });
+      await expect
+        .poll(
+          async () => {
+            if (await retry.isVisible()) await retry.click();
+            const auth = await guest.evaluate(
+              () => (window as unknown as Probe).__videoAuth,
+            );
+            if (!auth) return "no video request yet";
+            const res = await host.request.get(
+              `/api/rec/${room.guest.token}/video/segments`,
+              {
+                headers: {
+                  "X-Record-Participant": auth.participant,
+                  "X-Record-Lease": auth.lease,
+                },
+              },
+            );
+            if (!res.ok()) return `status ${res.status()}`;
+            const { segments } = (await res.json()) as {
+              segments: { segment_index: number; state: string }[];
+            };
+            const states = segments.map((segment) => segment.state);
+            const cutByReload = segments.some(
+              (segment) => segment.segment_index === beforeRejoin - 1,
+            );
+            return cutByReload &&
+              states.length >= 3 &&
+              states.every((state) => ["staged", "landed"].includes(state))
+              ? "sent"
+              : states.join(",");
+          },
+          { timeout: 180_000, intervals: [1_000] },
+        )
+        .toBe("sent");
+
+      await expect(guest.getByText(SAVED_LINE)).toBeVisible({
+        timeout: 90_000,
+      });
+      expect(Number(await closeSeenAt(guest))).toBeGreaterThan(releasedAt);
+    });
+  }, switchE2eProject);
+});
