@@ -317,7 +317,7 @@ browser as well.
   be had it shows the existing "You can't hear the room" row and tries again
   every 10 seconds.
 - **Built so far (slice 6, part 7):** the host's rows. The host's Record stage
-  says "You can't hear the room here, because this app or browser can't encrypt live audio. Recording is fine. To hear it, open ShareCut Studio in a current Chrome, Edge, Firefox or Safari on this computer, then send everyone's link again from Invite there." when its app or browser can't encrypt, and "The room's encryption keys can't be saved here. If this page reloads or closes, copy everyone's link again and send it." when the browser
+  says "You can't hear the room here, because this app or browser can't encrypt live audio. Recording is fine. To hear it, open ShareCut Studio in a current Chrome, Edge, Firefox or Safari on this computer, send everyone's link again from Invite there, and record from there." when its app or browser can't encrypt, and "The room's encryption keys can't be saved here. If this page reloads or closes, copy everyone's link again and send it." when the browser
   can't store the room's keys (`persisted` false), so links copied now stop
   working for live media after a reload. Keys that can't be had at all show as
   "You can't hear the room" while the page tries again; links copied then go
@@ -396,8 +396,7 @@ browser as well.
   works today. `useRecordMonitor` gives a browser-to-browser room the setup
   while it is on, and, like a media server room, starts nothing in one that
   must be encrypted but has no setup for it (`liveE2eeApplies` in
-  `record/e2ee/liveSetup.ts` says which rooms must be). Until then rooms of up
-  to 4 stay as they were, and not post-quantum.
+  `record/e2ee/liveSetup.ts` says which rooms must be). Part 2 turned it on.
 - **Built so far (slice 7, part 2):** rooms of up to 4 are post-quantum end
   to end too, and nobody finds out only after joining that they can't hear.
   `MESH_E2EE_ON` is true, so `liveE2eeApplies` says every room's live media
@@ -416,12 +415,16 @@ browser as well.
   names them in a *needs-you* `guest-cant-hear` row per reason, with a dot
   on the Record badge away from the stage and an ear-off or broken-link
   glyph on their tile; the mark goes when they say hello, leave, or the room
-  starts again. Nothing checks a `cant` but its shape: the relay could forge
+  starts again. This covers what a page knows before it joins; a browser
+  that passes the check but then refuses a transform, or a pair that agrees
+  a codec that can't be sealed, shows only that person an error, and the
+  host isn't told yet. Nothing checks a `cant` but its shape: the relay could forge
   one, which only makes the host show that warning, and it holds back no
   key. A host whose app or browser can't encrypt is told to open ShareCut
-  Studio in a current browser on the same computer and send the links again
-  from there (that browser has its own keys; on Linux the desktop app's
-  WebKitGTK has WebRTC off, so such hosts always need one). The minted-links
+  Studio in a current browser on the same computer, send the links again
+  and record from there (that browser has its own keys; on Linux the desktop app's
+  WebKitGTK has WebRTC off, so such hosts always need one). Nobody has yet
+  tried the app and that browser both open as host on a real computer. The minted-links
   note (`live_keys_note`) now applies to every room (`record_share.py`'s
   `MESH_E2EE_ON` mirrors the web flag). Still to check in real browsers: a
   4-person mesh room on each engine, with and without TURN.

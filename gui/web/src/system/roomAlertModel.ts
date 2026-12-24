@@ -62,7 +62,7 @@ export const LIVE_UNSUPPORTED_LISTENER_COPY =
  * browser keeps its own room keys, so links copied in the app don't open there.
  */
 export const LIVE_UNSUPPORTED_HOST_COPY =
-  "You can't hear the room here, because this app or browser can't encrypt live audio. Recording is fine. To hear it, open ShareCut Studio in a current Chrome, Edge, Firefox or Safari on this computer, then send everyone's link again from Invite there.";
+  "You can't hear the room here, because this app or browser can't encrypt live audio. Recording is fine. To hear it, open ShareCut Studio in a current Chrome, Edge, Firefox or Safari on this computer, send everyone's link again from Invite there, and record from there.";
 /** The host's keys for the room last only until a reload (#6557). */
 export const LIVE_KEYS_TEMPORARY_COPY =
   "The room's encryption keys can't be saved here. If this page reloads or closes, copy everyone's link again and send it.";
@@ -165,7 +165,7 @@ export const ROOM_ALERT_TEXT: Record<RoomAlertKind, RoomAlertText> = {
   },
   "guest-cant-hear": {
     state: "needs-you",
-    title: "A guest can't hear the room.",
+    title: "Someone can't hear the room.",
   },
   "monitor-failed": {
     state: "failed",
