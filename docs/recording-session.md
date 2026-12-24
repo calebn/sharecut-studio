@@ -1399,7 +1399,7 @@ flag in its window has no timeline cue (only `list_clips` reports it).
 
 Host-only `RoomToneCountdown` (payload `{}`) tells every client "capture room tone now".
 It reaches the room through `POST /api/record/command`, `RecordControlService.room_tone_countdown()`,
-`podcast record room-tone` and `record_room_tone_tool` (refused for an assistant at the default) (`daw.record.roomTone`, command `record.roomTone`).
+`podcast record room-tone` and `record_room_tone_tool` (`daw.record.roomTone`, command `record.roomTone`; the tool is refused for an assistant at the default).
 Guests receive the result as the normal `Applied` snapshot; a guest sending it gets `forbidden`.
 
 | Rule | Behavior |
@@ -2676,8 +2676,8 @@ cannot. Every button runs the same `record.*` command as Commands and shortcuts.
   accepted; a guest who is still pending does not count. These reasons gate the
   GUI item only: the `record.roomTone` Commands and shortcuts command, `podcast record
   room-tone` and `record_room_tone_tool` are not gated by them and meet only the
-  server's looser rules, so any of them (not an assistant at the default) can still start a second round or one
-  with no consented guest. A
+  server's looser rules, so any of them can still start a second round or one
+  with no consented guest (an assistant at the default is refused the tool). A
   started round is announced as "Room tone started. Quiet please."; a refusal
   shows in the Record stage alert. **Record 1 minute of room tone** is in the
   Devices sheet and works only in the lobby or after Stop; otherwise it is
