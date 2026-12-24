@@ -324,7 +324,7 @@ def ingest_part_from_file(
         "participant_id": norm.pid,
         "segment_index": norm.segment,
         "part_seq": norm.seq,
-        "file_ack": bool(newly_acked or existing),
+        "file_ack": bool(newly_acked or (existing and not existing["held"])),
         "landed": bool(existing and existing.get("landed")),
         "land_failed": bool(existing and existing.get("land_failed")),
         "newly_acked": newly_acked,
