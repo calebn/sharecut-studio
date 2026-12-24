@@ -120,6 +120,23 @@ hop, but the server operator could see and hear the live monitor.
   recording-session.md say that live video and audio pass through the media
   server, which could see and hear them.
 - The full-quality recording never passes through the SFU.
+- **Built so far (slice 6, part 1):** the crypto core, not yet wired to the
+  media server connection. `record/e2ee/frameCrypto.ts` derives each person's
+  AES-GCM key from the room key (HKDF with their participant id) and seals each
+  encoded frame; the first bytes stay readable, as Jitsi and LiveKit do (a VP8
+  key frame's 10-byte header, a delta frame's 3, an Opus packet's 1), so the
+  media server can still find key frames and switch layers, and those bytes are
+  authenticated. Each frame ends with its IV, the readable length and the key
+  id, so old and new keys both read during a rotation.
+  `record/e2ee/roomKeyWrap.ts` seals the room key for each person: their
+  browser's ECDH P-256 key pair (the private half is not extractable), a fresh
+  ephemeral key per seal, HKDF bound to the room, the person and the key id,
+  then AES-GCM. This keeps a listening relay out but not one that swaps the
+  public keys it carries; a short code compared out of band would close that.
+  Still to come: the encoded-frame transforms (`RTCRtpScriptTransform`, and
+  `createEncodedStreams` on older Chromium) with VP8 preferred, the key
+  messages through the host, rotation when someone leaves, then the notice
+  change once it is on.
 
 ## Hosting
 
