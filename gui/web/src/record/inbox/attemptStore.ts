@@ -33,8 +33,7 @@ export type Freeze =
   | { won: false; existing: string | null };
 
 export type StoreEvent =
-  | Exclude<AttemptEvent, ReplyEvent>
-  | Omit<ReplyEvent, "heard">;
+  Exclude<AttemptEvent, ReplyEvent> | Omit<ReplyEvent, "heard">;
 
 /** What only the file system knows, for pruning. */
 export type FileFacts = {

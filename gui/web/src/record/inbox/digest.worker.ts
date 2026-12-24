@@ -33,8 +33,7 @@ export async function digestWav(blob: Blob): Promise<Digest> {
 
 export type DigestRequest = { id: number; blob: Blob };
 export type DigestResponse =
-  | { id: number; digest: Digest }
-  | { id: number; error: string };
+  { id: number; digest: Digest } | { id: number; error: string };
 
 type Scope = {
   onmessage: ((event: MessageEvent<DigestRequest>) => void) | null;
