@@ -40,9 +40,7 @@ from podcast_mcp.services.record.commands import (
     authorize_record_command,
 )
 from podcast_mcp.services.record.e2ee_relay import RELAYED_FANOUTS as _RELAYED
-from podcast_mcp.services.record.event_filter import (
-    _MARKER_BODY as _MARKER_BODY,
-)
+from podcast_mcp.services.record.event_filter import _MARKER_BODY
 from podcast_mcp.services.record.event_filter import (
     filter_record_event_for_guest as filter_record_event_for_guest,
 )
