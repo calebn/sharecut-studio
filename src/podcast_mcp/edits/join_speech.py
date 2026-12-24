@@ -23,9 +23,10 @@ from podcast_mcp.edits.audio_cache import (
     source_gate_fill_path,
     track_level_profile,
 )
-from podcast_mcp.edits.join_splice_dsp import is_room_tone_pad_clip, logged_pad_spans
+from podcast_mcp.edits.join_splice_dsp import is_room_tone_pad_clip
 from podcast_mcp.engines.align import AudioWindowUnavailableError, load_mono_window
 from podcast_mcp.engines.clips_ops import clips_for_track, splice_joins
+from podcast_mcp.engines.room_tone_pads import logged_pad_spans
 from podcast_mcp.models import Clip, EpisodeProject, TranscriptWord
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.dsp import bool_runs, bridge_short_dips, frame_rms_db

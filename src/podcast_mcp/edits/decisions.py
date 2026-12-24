@@ -18,6 +18,7 @@ from podcast_mcp.edits.edit_impact import ImpactKind, logged_impacts
 from podcast_mcp.edits.pending_ops import HeldEdit as HeldEdit
 from podcast_mcp.edits.pending_ops import is_pending_op
 from podcast_mcp.engines.clips_ops import clips_abut, clips_for_track
+from podcast_mcp.engines.main_play import source_span_timeline_bounds
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
     EditDecision,
@@ -26,7 +27,6 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.review import reject_by_id
-from podcast_mcp.util.source_spans import source_span_timeline_bounds
 
 
 def edit_timeline_range(

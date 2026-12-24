@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines import TranscriptionEngine
+from podcast_mcp.engines.main_play import main_play
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.transcript_sync import merge_transcripts_via_engine
-from podcast_mcp.engines.utterance_runs import combined_transcript_rows, recording_span_mapper
+from podcast_mcp.engines.utterance_runs import combined_transcript_rows, placement_ids
 from podcast_mcp.models import (
     CombinedTranscript,
     EpisodeProject,
+    TranscriptWord,
 )
 from podcast_mcp.util.text import normalize_text
-from podcast_mcp.util.timebase import SourceSec
 
 
 @dataclass
@@ -39,9 +41,15 @@ def timeline_span_for_source(
     src_start: float,
     src_end: float,
 ) -> tuple[float | None, float | None]:
-    mapper = recording_span_mapper(SessionTimeline(project), project, track_id, source_id)
-    spans = mapper(SourceSec(src_start), SourceSec(src_end))
-    return (float(spans[0][0]), float(spans[-1][1])) if spans else (None, None)
+    """The one place that plays most of the span, so an edit there never takes in another."""
+    bounds = main_play(
+        SessionTimeline(project),
+        track_id,
+        src_start,
+        src_end,
+        source_ids=placement_ids(project, track_id, source_id),
+    )
+    return (None, None) if bounds is None else bounds
 
 
 def _with_timeline_spans(project: EpisodeProject, match: TranscriptMatch) -> TranscriptMatch:
@@ -94,6 +102,11 @@ def search_transcript(
     q = normalize_text(query)
     if not q:
         return []
+
+    def heard(words: Sequence[TranscriptWord]) -> str:
+        chunk = " ".join(w.text for w in words)
+        return normalize_text(chunk) if fuzzy else chunk
+
     matches: list[TranscriptMatch] = []
     combined = derive_combined_transcript(project, defaults=defaults)
     for idx, utt in enumerate(combined.utterances):
@@ -135,20 +148,20 @@ def search_transcript(
             for j in range(i, min(len(words), i + window)):
                 if not include_suppressed and any(w.suppressed for w in words[i : j + 1]):
                     continue
-                chunk = " ".join(w.text for w in words[i : j + 1])
-                hay = normalize_text(chunk) if fuzzy else chunk
-                if q in hay:
+                if q in heard(words[i : j + 1]):
+                    # The window opens up to 15 words early: keep only the words that match.
+                    first = next(k for k in range(j, i - 1, -1) if q in heard(words[k : j + 1]))
                     matches.append(
                         _with_timeline_spans(
                             project,
                             TranscriptMatch(
                                 track_id=transcript.track_id,
                                 source_id=transcript.source_id,
-                                start=words[i].start,
+                                start=words[first].start,
                                 end=words[j].end,
-                                text=chunk,
+                                text=" ".join(w.text for w in words[first : j + 1]),
                                 speaker=sp,
-                                word_start_index=i,
+                                word_start_index=first,
                                 word_end_index=j,
                             ),
                         )

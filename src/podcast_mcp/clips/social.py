@@ -14,8 +14,10 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.tighten_reasons import is_filler_reason
 from podcast_mcp.edits.transcript_search import derive_combined_transcript
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.main_play import main_play
 from podcast_mcp.engines.play_audit import premix_path
 from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.utterance_runs import placement_ids
 from podcast_mcp.engines.waveform_media import track_pyramid
 from podcast_mcp.engines.waveform_pyramid import PyramidMeta, pyramid_peak
 from podcast_mcp.models import CombinedTranscript, EpisodeProject, SocialClipCandidate
@@ -25,7 +27,6 @@ from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.export_marker import with_export_marker
 from podcast_mcp.util.review import approve_by_id, reject_by_id
-from podcast_mcp.util.timebase import SourceSec
 
 _MANUAL_CLIP_PREFIX = "manual_"
 
@@ -224,16 +225,9 @@ def propose_social_clips(
     duration_sec = _episode_duration(project, combined)
     st = SessionTimeline(project)
     pyramids: _PyramidCache = {}
-    by_track: dict[str, list[tuple[SourceSec, SourceSec]]] = {}
-    for utt in combined.utterances:
-        by_track.setdefault(utt.track_id, []).append((SourceSec(utt.start), SourceSec(utt.end)))
-    mapped = {
-        track_id: iter(st.map_source_spans(track_id, spans)) for track_id, spans in by_track.items()
-    }
 
     scored: list[SocialClipCandidate] = []
     for utt in combined.utterances:
-        tl_spans = next(mapped[utt.track_id])
         score, reasons = _score_utterance(
             project,
             track_id=utt.track_id,
@@ -250,17 +244,22 @@ def propose_social_clips(
             continue
         # Candidate times are the deliverable (timeline) clock: export cuts
         # premix/mastered, so map the source-clock utterance through the clips.
-        if not tl_spans:
+        play = main_play(
+            st,
+            utt.track_id,
+            utt.start,
+            utt.end,
+            source_ids=placement_ids(project, utt.track_id, utt.source_id),
+        )
+        if play is None:
             continue
-        tl_start = float(tl_spans[0][0])
-        tl_end = float(tl_spans[-1][1])
         title = _truncate_at_word(utt.text, 72)
         scored.append(
             SocialClipCandidate(
                 id=f"clip_{uuid.uuid4().hex[:8]}",
                 track_id=utt.track_id,
-                start=tl_start,
-                end=tl_end,
+                start=play[0],
+                end=play[1],
                 score=round(score, 3),
                 reasons=reasons,
                 title_suggestion=title,

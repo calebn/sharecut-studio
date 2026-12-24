@@ -29,6 +29,7 @@ from podcast_mcp.engines.lane_words import (
     word_timeline_window,
 )
 from podcast_mcp.engines.level_profile import file_level_profile
+from podcast_mcp.engines.main_play import source_span_timeline_bounds
 from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache, TrackRmsCacheSet
 from podcast_mcp.engines.session_timeline import SessionTimeline, TimelineClipSpan
 from podcast_mcp.engines.sparse_voice_offsets import (
@@ -54,7 +55,6 @@ from podcast_mcp.util.progress import (
     raise_if_cancel_requested,
     resolve_progress_task,
 )
-from podcast_mcp.util.source_spans import source_span_timeline_bounds
 from podcast_mcp.util.tracks import dialogue_track_ids, existing_stem_path, track_audio_path
 from podcast_mcp.util.workspace_paths import raise_if_released
 

@@ -206,7 +206,7 @@ def transcript_word_runs(project: EpisodeProject) -> list[TranscriptWordRun]:
     return out
 
 
-def _placement_ids(
+def placement_ids(
     project: EpisodeProject, track_id: str, source_id: str | None
 ) -> frozenset[str | None] | None:
     """The source ids a recording is placed under, or ``None`` when its whole lane is unclipped."""
@@ -218,7 +218,7 @@ def _placement_ids(
 def recording_span_mapper(
     timeline: SessionTimeline, project: EpisodeProject, track_id: str, source_id: str | None
 ) -> SourceSpanMapper:
-    placed = _placement_ids(project, track_id, source_id)
+    placed = placement_ids(project, track_id, source_id)
     return timeline.source_span_mapper(track_id, source_ids=placed)
 
 
@@ -245,7 +245,7 @@ def map_word_runs(
     mapped: list[list[list[tuple[TimelineSec, TimelineSec]]]] = [[] for _ in runs]
     for (track_id, source_id), positions in recordings.items():
         words = [(word.start, word.end) for position in positions for word in runs[position].words]
-        placed = _placement_ids(project, track_id, source_id)
+        placed = placement_ids(project, track_id, source_id)
         spans = iter(
             timeline.map_word_spans(track_id, words)
             if placed is None

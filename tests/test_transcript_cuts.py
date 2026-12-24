@@ -403,6 +403,25 @@ def test_coalesce_keeps_other_types(tmp_path):
     assert len(proj.edit_decisions) == 2
 
 
+def test_a_word_match_holds_only_the_words_that_match(tmp_path):
+    """A cut of every match must not reach back into the sentence before."""
+    proj = _project_with_media(tmp_path)
+    proj.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(text=text, start=at, end=at + 0.4)
+                for at, text in ((1.0, "hello"), (1.5, "there"), (6.0, "sour"), (6.5, "coffee"))
+            ],
+        )
+    ]
+    matches = search_transcript(proj, "coffee", defaults=load_defaults())
+    assert [(m.start, m.end, m.text, m.word_start_index) for m in matches] == [
+        (6.0, 6.9, "sour coffee", None),
+        (6.5, 6.9, "coffee", 3),
+    ]
+
+
 def test_search_transcript_empty_query(tmp_path):
     proj = _project_with_transcript(tmp_path)
     assert search_transcript(proj, "   ", defaults=load_defaults()) == []

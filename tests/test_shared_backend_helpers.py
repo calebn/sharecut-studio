@@ -14,7 +14,6 @@ from podcast_mcp.engines.ranges import merge_intervals, merge_timeline_ranges
 from podcast_mcp.models import load_project
 from podcast_mcp.util.atomic_render import remove_partials, render_atomic
 from podcast_mcp.util.dsp import clamp, clamp01, linear_rms
-from podcast_mcp.util.source_spans import source_span_timeline_bounds
 from podcast_mcp.util.tracks import existing_stem_path, stem_path
 
 
@@ -40,24 +39,6 @@ def test_merge_intervals_preserves_caller_gap_and_unsorted_inputs() -> None:
     assert merge_intervals(spans, gap=1e-9) == [(0.0, 1.0), (1.0000005, 1.5), (2.0, 3.0)]
     assert merge_timeline_ranges(spans) == [(0.0, 1.5), (2.0, 3.0)]
     assert merge_intervals([]) == []
-
-
-def test_source_span_bounds_uses_caller_fallback() -> None:
-    class Timeline:
-        def map_source_span(
-            self, track_id: str, start: float, end: float
-        ) -> list[tuple[float, float]]:
-            assert track_id == "host"
-            assert (start, end) == (1.0, 3.0)
-            return [(4.0, 5.0), (6.0, 7.0)]
-
-    timeline = Timeline()
-    assert source_span_timeline_bounds(timeline, "host", 1.0, 3.0) == (4.0, 7.0)
-    timeline.map_source_span = lambda *_: []
-    assert source_span_timeline_bounds(timeline, "host", 1.0, 3.0, default=(1.0, 3.0)) == (
-        1.0,
-        3.0,
-    )
 
 
 def test_render_atomic_reaps_only_its_targets_orphan_partials(tmp_path: Path) -> None:

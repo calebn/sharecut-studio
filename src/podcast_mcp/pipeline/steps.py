@@ -1414,7 +1414,7 @@ def write_export_qc(project: EpisodeProject, *, defaults: EffectiveConfig) -> di
     """
     from podcast_mcp.edits.align_accept_status import alignment_drift_report
     from podcast_mcp.engines.reconciliation_state import reconciliation_status
-    from podcast_mcp.engines.session_timeline import timebase_qc_report
+    from podcast_mcp.engines.timebase_qc import timebase_qc_report
 
     recon = reconciliation_status(project, defaults=defaults)
     timebase = timebase_qc_report(project)

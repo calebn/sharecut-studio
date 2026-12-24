@@ -504,9 +504,10 @@ def test_optimize_timeline_passthrough_without_clip_match(tmp_path):
 
 def test_source_to_timeline_after_last_clip(tmp_path):
     p = _project(tmp_path)
-    from podcast_mcp.edits.inaudible_cuts import _source_to_timeline
+    from podcast_mcp.engines.session_timeline import SessionTimeline
+    from podcast_mcp.util.timebase import SourceSec
 
-    tl = _source_to_timeline(p, "host", 25.0)
+    tl = SessionTimeline(p).source_to_timeline_clamped("host", SourceSec(25.0))
     assert tl == pytest.approx(20.0)
 
 
@@ -522,10 +523,13 @@ def test_source_to_timeline_gap_clamps_to_join(tmp_path):
             timeline_start=5.0,
         ),
     ]
-    from podcast_mcp.edits.inaudible_cuts import _source_to_timeline
+    from podcast_mcp.engines.session_timeline import SessionTimeline
+    from podcast_mcp.util.timebase import SourceSec
 
     # Source 7.5 was cut away; it clamps to the timeline join at 5.0.
-    assert _source_to_timeline(p, "host", 7.5) == pytest.approx(5.0)
+    assert SessionTimeline(p).source_to_timeline_clamped("host", SourceSec(7.5)) == pytest.approx(
+        5.0
+    )
 
 
 def test_zero_crossing_score_at_sign_change(tmp_path):

@@ -24,9 +24,9 @@ from dataclasses import dataclass
 
 from podcast_mcp.edits.filler_pacing import MIN_PACED_CUT_SEC
 from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC
+from podcast_mcp.engines.main_play import source_span_timeline_bounds
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.util.source_spans import source_span_timeline_bounds
 
 # Two tracks' 10 ms frame grids sit at arbitrary offsets in the session, and each track's own
 # voice can move an edge a little further, so the same stretch of air found on each differs by

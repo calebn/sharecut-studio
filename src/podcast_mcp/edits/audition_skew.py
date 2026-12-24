@@ -30,10 +30,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from podcast_mcp.edits.join_splice_dsp import (
-    PadSpan,
     is_room_tone_pad_clip,
-    logged_pad_spans,
 )
+from podcast_mcp.engines.room_tone_pads import PadSpan, logged_pad_spans
 from podcast_mcp.engines.session_timeline import SessionTimeline, TimelineClipSpan, shift_at
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.models.editorial import ReinsertClips

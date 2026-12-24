@@ -818,10 +818,7 @@ def optimize_source_cut_range(
     )
 
 
-def _source_to_timeline(project: EpisodeProject, track_id: str, source_sec: float) -> float:
-    return float(
-        SessionTimeline(project).source_to_timeline_clamped(track_id, SourceSec(source_sec))
-    )
+_MAX_CLOCK_SCALE = 1.05  # timeline seconds per source second, clock drift included
 
 
 def optimize_timeline_cut_range(
@@ -860,16 +857,19 @@ def optimize_timeline_cut_range(
         force_enabled=enabled,
         defaults=defaults,
     )
-    out_start = (
-        float(st.source_to_timeline_clamped(track_id, SourceSec(optimized.start)))
-        if enabled
-        else timeline_start
-    )
-    out_end = (
-        float(st.source_to_timeline_clamped(track_id, SourceSec(optimized.end)))
-        if enabled
-        else timeline_end
-    )
+
+    def moved(asked: TimelineSec, source: SourceSec, chosen: float) -> float:
+        """Where ``asked`` goes, or ``asked`` when the chosen second only plays somewhere else."""
+        if not enabled:
+            return asked
+        at = float(st.source_to_timeline_clamped(track_id, SourceSec(chosen), near=asked))
+        reach = abs(chosen - source) * _MAX_CLOCK_SCALE + 1e-3
+        return at if abs(at - asked) <= reach else asked
+
+    out_start = moved(TimelineSec(timeline_start), source_start, optimized.start)
+    out_end = moved(TimelineSec(timeline_end), source_end, optimized.end)
+    if out_end <= out_start:  # one edge of a very short range moved past the other
+        out_start, out_end = timeline_start, timeline_end
     return OptimizedCutRange(
         out_start,
         out_end,

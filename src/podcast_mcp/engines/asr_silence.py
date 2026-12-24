@@ -501,7 +501,7 @@ class SpeechLevels:
         return None if level is None else level + self.gains_db[track_id]
 
     def has_speech(self, track_id: str, start: float, end: float) -> bool:
-        from podcast_mcp.util.source_spans import source_span_timeline_bounds
+        from podcast_mcp.engines.main_play import source_span_timeline_bounds
 
         energy = self.tracks.get(track_id)
         if energy is None:

@@ -9,8 +9,8 @@ import pytest
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     clip_timeline_overlap_to_source,
-    timebase_qc_report,
 )
+from podcast_mcp.engines.timebase_qc import timebase_qc_report
 from podcast_mcp.export.transcript import utterances_to_srt
 from podcast_mcp.mcp.tools import (
     clips,

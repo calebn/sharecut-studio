@@ -15,6 +15,7 @@ from podcast_mcp.edits.recording_slices import Samples
 from podcast_mcp.engines.align import read_open_wav_mono_window
 from podcast_mcp.engines.clips_ops import clips_abut, clips_for_track, splice_joins
 from podcast_mcp.engines.room_tone import room_tone_source_id
+from podcast_mcp.engines.room_tone_pads import PadSpan, logged_pad_spans, plays_logged_pad
 from podcast_mcp.engines.room_tone_synth import SYNTH_ID_PREFIX
 from podcast_mcp.engines.session_timeline import SessionTimeline, TimelineSec
 from podcast_mcp.models.episode import EpisodeProject
@@ -36,7 +37,6 @@ _STEP_SPIKE_CAP = 24.0
 _PAD_SEAM_SEC = 0.006
 
 PadSide = Literal["left", "right", "both"]
-PadSpan = tuple[str | None, float, float]
 
 
 def is_room_tone_source_id(source_id: str | None, track_id: str) -> bool:
@@ -44,31 +44,6 @@ def is_room_tone_source_id(source_id: str | None, track_id: str) -> bool:
     if not source_id:
         return False
     return source_id == room_tone_source_id(track_id) or source_id.startswith(SYNTH_ID_PREFIX)
-
-
-def logged_pad_spans(project: EpisodeProject, track_id: str) -> tuple[PadSpan, ...]:
-    """Source spans recorded in ``edit_log`` as inserted room-tone pad tiles for ``track_id``."""
-    spans: list[PadSpan] = []
-    for record in project.editorial.edit_log:
-        samples = record.params.get("pad_samples")
-        if not isinstance(samples, (list, tuple)):
-            continue
-        for sample in samples:
-            if not isinstance(sample, dict) or sample.get("track_id") != track_id:
-                continue
-            lo, hi = sample.get("source_start"), sample.get("source_end")
-            if (
-                isinstance(lo, (int, float))
-                and isinstance(hi, (int, float))
-                and not (isinstance(lo, bool) or isinstance(hi, bool))
-                and math.isfinite(lo)
-                and math.isfinite(hi)
-                and hi > lo
-            ):
-                sid = sample.get("source_id")
-                if sid is None or isinstance(sid, str):
-                    spans.append((sid, float(lo), float(hi)))
-    return tuple(spans)
 
 
 def is_room_tone_pad_clip(
@@ -80,13 +55,7 @@ def is_room_tone_pad_clip(
     """True when ``clip`` is a room-tone pad tile (bed, synth bed, or logged own-quiet pad)."""
     if is_room_tone_source_id(clip.source_id, track_id):
         return True
-    if not pad_spans:
-        return False
-    c_lo, c_hi = float(clip.source_start), float(clip.source_end)
-    return any(
-        sid == clip.source_id and c_lo >= lo - 1e-4 and c_hi <= hi + 1e-4
-        for sid, lo, hi in pad_spans
-    )
+    return plays_logged_pad(clip, pad_spans)
 
 
 def abutting_splice_joins(clips: Sequence[Clip]) -> list[tuple[Clip, Clip]]:
