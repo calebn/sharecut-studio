@@ -214,6 +214,16 @@ test("phone 200% text: a failure message that has to scroll is a keyboard stop a
     await message.focus();
     await expect(message).toBeFocused();
     await expectPageAxeClean(page);
+    await page.keyboard.press("End");
+    await expect
+      .poll(() => message.evaluate((el) => el.scrollTop))
+      .toBeGreaterThan(0);
+    await page.keyboard.press("Home");
+    await expect.poll(() => message.evaluate((el) => el.scrollTop)).toBe(0);
+    await page.keyboard.press("ArrowDown");
+    await expect
+      .poll(() => message.evaluate((el) => el.scrollTop))
+      .toBeGreaterThan(0);
   });
 });
 

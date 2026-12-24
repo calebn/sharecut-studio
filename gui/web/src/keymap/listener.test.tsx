@@ -35,6 +35,7 @@ import { BottomSheet } from "../ui/BottomSheet";
 import { Dialog } from "../ui/Dialog";
 import { Menu, MenuItem } from "../ui/Menu";
 import { keymapHandoff } from "../ui/modalGate";
+import { Toast } from "../ui/Toast";
 import { ApiError } from "../utils/apiError";
 import { useDawKeymapListener } from "./listener";
 import { _resetKeymapOverridesForTests, setKeymapOverride } from "./remaps";
@@ -243,6 +244,48 @@ it("keeps Up and Down on a focused Kind segment and every arrow on a radio, so t
 
   fireEvent.keyDown(screen.getByTestId("canvas"), { key: "ArrowDown" });
   await waitFor(() => expect(moved()).toHaveLength(1));
+});
+
+it("leaves the scroll keys to a focused toast message that scrolls, so the selected track does not move", async () => {
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(126);
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(107);
+  useDawStore.getState().hydrate(
+    "/tmp/keymap-project",
+    minimalProject({
+      tracks: [
+        sampleTrack({ id: "a" }),
+        sampleTrack({ id: "b" }),
+        sampleTrack({ id: "c" }),
+      ],
+    }),
+  );
+  useDawStore.setState({ selection: { kind: "track", trackId: "b" } });
+  render(
+    <>
+      <KeymapHost />
+      <Toast toast={{ id: 1, message: "Long failure" }} onDismiss={vi.fn()} />
+    </>,
+  );
+  const message = screen.getByRole("group", { name: "Long failure" });
+  message.focus();
+
+  for (const key of [
+    "ArrowUp",
+    "ArrowDown",
+    "PageUp",
+    "PageDown",
+    "Home",
+    "End",
+    " ",
+  ]) {
+    const notPrevented = fireEvent.keyDown(message, {
+      key,
+      code: key === " " ? "Space" : key,
+    });
+    expect(notPrevented, `${key} is left to the browser`).toBe(true);
+  }
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(execute).not.toHaveBeenCalled();
 });
 
 it("consumes a denied focused fade arrow without moving the playhead", async () => {

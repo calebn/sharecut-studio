@@ -12,7 +12,7 @@ Host capability matrix (GUI / MCP / CLI / skills): [docs.sharecut.studio/#/capab
 
 > **Auto-generated** from [`gui/web/src/keymap/registry.ts`](https://github.com/calebn/sharecut-studio/blob/main/gui/web/src/keymap/registry.ts) and [`gui/web/src/commands/catalog.ts`](https://github.com/calebn/sharecut-studio/blob/main/gui/web/src/commands/catalog.ts). Do not edit by hand — run `make cheatsheet`.
 
-Shortcuts dispatch through the ShareCut Studio command bus (`execute(id)`). Character keys (letters, digits, Space) are scoped by context (WCAG 2.1.4). **Mod** = ⌘ on macOS / Ctrl elsewhere. A **Scrub field** is a draggable number in the Inspector or a track header; while it has focus it keeps every key except Escape, so these shortcuts (Mod+Z, S, Backspace and the rest) do not run from it. A focused radio (a Person choice) keeps the bare arrow keys, and a segment of a segmented control (the track Kind) keeps Arrow Up and Down, so those keys do not move the track from there.
+Shortcuts dispatch through the ShareCut Studio command bus (`execute(id)`). Character keys (letters, digits, Space) are scoped by context (WCAG 2.1.4). **Mod** = ⌘ on macOS / Ctrl elsewhere. A **Scrub field** is a draggable number in the Inspector or a track header; while it has focus it keeps every key except Escape, so these shortcuts (Mod+Z, S, Backspace and the rest) do not run from it. A focused radio (a Person choice) keeps the bare arrow keys, and a segment of a segmented control (the track Kind) keeps Arrow Up and Down, so those keys do not move the track from there. A focused toast message that scrolls keeps Arrow Up and Down, Page Up and Down, Home, End and Space to scroll it.
 
 Open the in-app cheatsheet with **/** or **?** while ShareCut Studio is focused.
 
