@@ -1,3 +1,9 @@
+import {
+  type CutawayWord,
+  cutawayRef,
+  cutWordKey,
+  goneCutWords,
+} from "../../../edit/cutWords";
 import { transcriptWordAnchorsOf } from "../../../presence/anchors";
 import type { PersonData } from "../../../system/personData";
 import type {
@@ -99,22 +105,6 @@ type RecordingSlots = {
   repeats: Map<number, number>;
 };
 
-function cutWordKey(
-  ref: ScriptWordRef,
-  text: string,
-  sourceSpan?: { start: number; end: number },
-): string {
-  const index = ref.wordIndex;
-  const transcriptWordIndex = index != null && index < 0 ? -1 - index : index;
-  return JSON.stringify([
-    ref.trackId,
-    ref.sourceId,
-    transcriptWordIndex,
-    text,
-    ...(sourceSpan ? [sourceSpan.start, sourceSpan.end] : []),
-  ]);
-}
-
 const NO_TIME = null;
 
 function wordSeek(word: TranscriptWordView): number | null {
@@ -174,68 +164,6 @@ type DraftTurn = {
   words: DraftWord[];
 };
 
-type CutawayWord = EditBoundaryView["cutaway_word_ids"][number];
-
-function cutawayRef(word: CutawayWord): ScriptWordRef {
-  return {
-    trackId: word.track_id,
-    sourceId: word.source_id,
-    wordIndex: word.word_index,
-  };
-}
-
-function crossesCutawayEdge(
-  word: CutawayWord,
-  boundary: EditBoundaryView,
-): boolean {
-  return (
-    word.end > boundary.cutaway_source_start &&
-    word.start < boundary.cutaway_source_end &&
-    (word.start < boundary.cutaway_source_start ||
-      word.end > boundary.cutaway_source_end)
-  );
-}
-
-/** Match source spans as well as indices so a renamed or renumbered word cannot hide a preview. */
-function keptEdgeKeys(
-  utterances: readonly CombinedUtterance[],
-  boundaries: readonly EditBoundaryView[],
-): ReadonlySet<string> {
-  const candidates = new Set<string>();
-  // The candidates' start times, so only a word that could match gets a key.
-  const starts = new Set<number>();
-  for (const boundary of boundaries) {
-    for (const word of boundary.cutaway_word_ids) {
-      if (!crossesCutawayEdge(word, boundary)) continue;
-      candidates.add(cutWordKey(cutawayRef(word), word.text, word));
-      starts.add(word.start);
-    }
-  }
-  const kept = new Set<string>();
-  if (candidates.size === 0) return kept;
-  for (const utterance of utterances) {
-    for (const word of utterance.words ?? []) {
-      if (!starts.has(word.start)) continue;
-      if (word.word_index == null || wordSeek(word) == null) continue;
-      const target = word.timing_target;
-      const ref = target
-        ? {
-            trackId: target.track_id,
-            sourceId: target.source_id,
-            wordIndex: target.word_index,
-          }
-        : {
-            trackId: utterance.track_id,
-            sourceId: utterance.source_id ?? null,
-            wordIndex: word.word_index,
-          };
-      const key = cutWordKey(ref, word.text, word);
-      if (candidates.has(key)) kept.add(key);
-    }
-  }
-  return kept;
-}
-
 /** The words a boundary took out, as cut words to show at its join. */
 function cutWordsOf(
   boundary: EditBoundaryView,
@@ -287,19 +215,12 @@ export function buildScriptBase(
   const boundaries = input.boundaries.filter(
     (boundary) => boundary.has_cutaway && boundary.cutaway_word_ids.length > 0,
   );
-  const keptEdges = keptEdgeKeys(input.utterances, boundaries);
-  const previews = new Map<EditBoundaryView, CutawayWord[]>();
+  const previews = goneCutWords(input.utterances, boundaries);
   const shownAtJoin = new Set<string>();
   // The utterance copies dropped below, by project word key, so a caller that
   // names one still finds its cut word at the join.
   const droppedAt: Array<{ ref: ScriptWordRef; cutKey: string }> = [];
-  for (const boundary of boundaries) {
-    const words = boundary.cutaway_word_ids.filter(
-      (word) =>
-        !crossesCutawayEdge(word, boundary) ||
-        !keptEdges.has(cutWordKey(cutawayRef(word), word.text, word)),
-    );
-    previews.set(boundary, words);
+  for (const words of previews.values()) {
     for (const word of words) {
       shownAtJoin.add(cutWordKey(cutawayRef(word), word.text));
     }
