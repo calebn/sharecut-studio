@@ -75,6 +75,23 @@ def spare_core_workers(
     return workers
 
 
+# Heavy NumPy analysis of one item on a thread; more than the 4-core floor was not measured.
+_MAX_RAM_BOUNDED_WORKERS = 4
+
+
+def ram_bounded_workers(items: int, bytes_per_worker: int) -> int:
+    """Threads for ``items`` analyses that each hold ``bytes_per_worker`` while they run.
+
+    At most 4, the CPU budget, the item count, and what 70% of the RAM free now holds.
+    1 (serial) when the platform will not say how much is free.
+    """
+    free = available_ram_bytes()
+    if free is None:
+        return 1
+    by_memory = int(free * SPARE_RAM_FRACTION) // max(1, bytes_per_worker)
+    return max(1, min(_MAX_RAM_BOUNDED_WORKERS, cpu_budget(), items, by_memory))
+
+
 def run_parallel(
     items: list[T],
     fn: Callable[[T], R],
