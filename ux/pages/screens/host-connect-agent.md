@@ -13,4 +13,6 @@
 | **Phone** | Stacks lead, steps, address, last-used line, disclosure and link in one column; the footer buttons stay pinned. Summary and link are 44 px tall; nothing scrolls sideways down to 320 px; opening the config keeps the address in the same place within the panel |
 | **Out of scope** | Writing a client's config file; PATH-installing `podcast-mcp`; guest share-token MCP (that stays on Share…); knowing that an app is still connected; naming apps; push updates instead of asking; a separate Home warning (Home shows the note above because no episode is open there, and that is correct) |
 
+An assistant connected this way cannot make or end share or record-room links, or resume paused sharing. While its edits wait for the host's review (the default), it also cannot start or resume a take or capture room tone. The host does these in Studio.
+
 Guest share agents use `{base}/mcp/{token}/mcp`.

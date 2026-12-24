@@ -421,7 +421,7 @@ invites when `PODCAST_VIDEO` is enabled or fails closed with 403
 `video_disabled` when off, never on `recovery`, and is preserved by
 `replace_closed_record_invite` / `POST /api/shares/record/{source_token}/replace`); end it with
 `podcast review revoke-share --session-id` / `POST /api/shares/rooms/{session_id}/revoke`
-/ MCP `revoke_record_room_tool` (all final; the service can also revoke a room restorably,
+/ MCP `revoke_record_room_tool` (host only; an assistant is refused) (all final; the service can also revoke a room restorably,
 see [Restorable revoke](#restorable-revoke), and a room minted inside that window leaves the
 old room pending, so restoring it answers `record_room_conflict`). Remint is refused while the active room is
 `recording` or `paused` (`RecordStateError`, HTTP 409, CLI non-zero, MCP error:
@@ -540,7 +540,7 @@ enforced-by:
 
 Only a **pinned** Viewer or Commenter link (a share row with `follow_latest=False`,
 minted with `freeze: true` or a `review_version_id` pin) and a Deliver Listen
-link get the frozen published snapshot. An **unpinned** (`follow_latest=True`) Viewer, Commenter or Editor link is live: the live project and document state, live WebSocket deltas, live host and peer presence (including the calm `"Being edited"` region indicator while the host holds an active edit selection/range, cleared on idle/blur/pause/disconnect), and live audio through `ProxyEngine`. The host can temporarily **Pause sharing** (`POST /api/shares/{token}/pause`, CLI `podcast review pause-share`, MCP `set_review_share_paused_tool`) to hold the link at a frozen timeline/proxy snapshot (`"Updates paused"`) without revoking or rotating it while keeping live comments open; **Resume sharing** restores live sync without reloading. An unpinned Commenter can **Suggest a cut** again while live; a Viewer stays listen-only. A pinned link keeps `frozen_review_view` (`403`) on document commands, `?v=` exact-version audio, no host presence (never showing `"Being edited"`) and live comments, and refuses Pause sharing (`409 share_pause_not_live`). See [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
+link get the frozen published snapshot. An **unpinned** (`follow_latest=True`) Viewer, Commenter or Editor link is live: the live project and document state, live WebSocket deltas, live host and peer presence (including the calm `"Being edited"` region indicator while the host holds an active edit selection/range, cleared on idle/blur/pause/disconnect), and live audio through `ProxyEngine`. The host can temporarily **Pause sharing** (`POST /api/shares/{token}/pause`, CLI `podcast review pause-share`, MCP `set_review_share_paused_tool`, which lets an assistant pause but not resume) to hold the link at a frozen timeline/proxy snapshot (`"Updates paused"`) without revoking or rotating it while keeping live comments open; **Resume sharing** restores live sync without reloading. An unpinned Commenter can **Suggest a cut** again while live; a Viewer stays listen-only. A pinned link keeps `frozen_review_view` (`403`) on document commands, `?v=` exact-version audio, no host presence (never showing `"Being edited"`) and live comments, and refuses Pause sharing (`409 share_pause_not_live`). See [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
 
 **Live and pinned episode approvals (`#5998`, `#6019`):** Non-Deliver-Listen review
 links (both live `follow_latest=True` and pinned `follow_latest=False` links to a
@@ -1194,6 +1194,7 @@ date: 2026-12-18
 decided-by: calebn
 evidence:
 - owner, #3125 item 4: the host can do everything; agent (MCP) edits are credited to the agent and wait for host approval by default; guests do only what their role allows
+- #3125 part 9b: the limits on links, live recording and export cancel are a default, not an owner ruling; the owner can still override them
 enforced-by:
 - tests/test_actor_policy_matrix.py::test_the_agent_column_drives_real_submits
 - tests/test_agent_review_policy.py::test_a_setting_that_flips_twice_is_a_retryable_conflict
@@ -1210,6 +1211,12 @@ enforced-by:
 - tests/test_agent_pipeline_limits.py::test_an_agent_run_that_would_debleed_is_refused
 - tests/test_agent_pipeline_limits.py::test_an_agent_cannot_open_studio_off_loopback
 - tests/test_agent_pipeline_limits.py::test_an_agent_cannot_replace_a_hand_edited_transcript
+- tests/test_agent_share_record_limits.py::test_an_agent_cannot_make_or_end_links
+- tests/test_agent_share_record_limits.py::test_an_agent_can_pause_a_link_but_not_resume_it
+- tests/test_agent_share_record_limits.py::test_an_agent_cannot_capture_from_the_lobby_by_default
+- tests/test_agent_share_record_limits.py::test_an_agent_cannot_resume_a_paused_take_by_default
+- tests/test_agent_share_record_limits.py::test_an_agent_can_hide_guest_comments_but_not_show_them_by_default
+- tests/test_agent_share_record_limits.py::test_an_agent_cancels_the_hosts_export_only_with_agent_review_off
 -->
 
 By default (`agent_review` is `required`) a host MCP agent's document commands never change
@@ -1254,6 +1261,19 @@ The session tools `open_gui_tool`, `set_session_*`, `seek_session_*` and `stop_s
 only live session state, and `open_gui_tool` refuses an agent a non-loopback `host` at
 either setting (serving Studio on the network is the host's `podcast gui --host`).
 
+Links, live recording and the host's export have their own limits. At either setting an agent is
+refused (`actor_not_permitted`) `create_review_share_tool` (the Listen link included),
+`create_record_room_tool`, `revoke_record_room_tool`, and `set_review_share_paused_tool` with
+`paused=false`: a link reaches people outside the project, and an agent using an Editor link would
+be judged as a guest. At `required` it is also refused `record_start_tool`, `record_resume_tool`,
+`record_room_tone_tool`, `record_guests_see_notes_tool` with `enabled=true`, and
+`cancel_export_tool`; at `off` those run. It may always pause a link, turn guest notes off, and
+call `record_pause_tool`, `record_stop_tool`, `record_marker_tool`, `record_pre_roll_tool` and
+`record_target_tool`, because none of these captures or publishes. These limits are a default the
+owner can still change. They cover host MCP tools only: until PR 10 the CLI twins and Studio's HTTP
+routes run as the host. The tools listed below that repin or publish a version can still change
+what an existing link plays.
+
 `pipeline_run` and `pipeline_set_config_tool` are still not held, but at `required` an agent
 cannot use them to get past a review. Its run treats both gates (`analysis.transcript_refine.mode`,
 `align.accept.mode`) as `require`, whatever the working set, `PODCAST_BATCH` or the default Batch
@@ -1296,21 +1316,17 @@ accepted plan digest) pinned in the payload. `set_transcript_vocabulary_tool`,
 agent, and `propose_grounded_copy_tool` already writes only pending proposals the host decides,
 so it is not held a second time; its `replace_pending` drops only agent-authored pending rows (all assistants share that author) and never a row the host wrote; an identical agent proposal leaves the host's row as it is. The tools below are not
 yet held and stay open to an agent, apart from the `pipeline_run`, `pipeline_set_config_tool` and
-`transcribe_track` refusals above. PR 9 decides jobs, publication, shares, the record
-room and storage sync: `pipeline_run`, `render_final`, `render_preview`, `export_audio_tool`,
-`bounce_audio_tool`, `export_transcript`, `cancel_export_tool`,
-`audio_diagnostics_tool`, `ingest_verify_alignment_tool`, `transcribe_track`,
-`ingest_import_folder_tool`, `episode_create`, `model_download`,
-`pipeline_set_config_tool`, `feed_write`, `export_social_clips_tool`,
-`kit_save_tool`, `segment_save_tool`, `create_review_share_tool`,
-`create_record_room_tool`, `revoke_record_room_tool`, `update_listen_link_tool`,
-`set_review_share_paused_tool`, `set_active_review_version_tool`,
-`publish_review_version_tool`, `clear_review_approval_tool`,
-`record_start_tool`, `record_pause_tool`, `record_resume_tool`,
-`record_stop_tool`, `record_room_tone_tool`, `record_pre_roll_tool`,
-`record_guests_see_notes_tool`, `record_target_tool`, `record_marker_tool`,
-`record_land_tool`, `record_discard_take_tool`, `record_assign_track_tool`,
-`storage_sync_tool` and `storage_restore_tool`. `storage_sync_tool` is an outward upload of
+`transcribe_track` refusals above. PR 9 still decides jobs, publication, review
+versions, landing and takes, and storage sync:
+`pipeline_run`, `render_final`, `render_preview`, `export_audio_tool`,
+`bounce_audio_tool`, `export_transcript`, `audio_diagnostics_tool`,
+`ingest_verify_alignment_tool`, `transcribe_track`, `ingest_import_folder_tool`,
+`episode_create`, `model_download`, `pipeline_set_config_tool`, `feed_write`,
+`export_social_clips_tool`, `kit_save_tool`, `segment_save_tool`,
+`update_listen_link_tool`, `set_active_review_version_tool`,
+`publish_review_version_tool`, `clear_review_approval_tool`, `record_land_tool`,
+`record_discard_take_tool`, `record_assign_track_tool`, `storage_sync_tool` and
+`storage_restore_tool`. `storage_sync_tool` is an outward upload of
 the audio originals that writes its ledger under `artifacts/` (and, to re-adopt a freed original,
 the project's `storage.remote` record), and `storage_restore_tool` puts back originals this
 computer lacks and clears `released` on the record of a freed one, so both are jobs and not
@@ -1358,7 +1374,7 @@ own callers.
 [Host agent edits wait for the host by default](#decision-host-agent-edits-wait-for-the-host-by-default)):
 held and proposed commands apply as the agent's own credited, undoable history step (or, for a sidecar-only command, as a credited journal row), and an
 agent may approve, update, undo or redo only its own plain pending item or head step. It does not
-free `SetAgentReview`, an exact range (`EditSelectedRange` stays a proposal), anything a guest
+free making, ending or resuming a share or record-room link, `SetAgentReview`, an exact range (`EditSelectedRange` stays a proposal), anything a guest
 or the host staged, or an `override_audio_checks` flag. Items already waiting when the host
 turns it `off` stay pending until the host decides them. The gate judges an agent's command on the value it read, checks that value again under the
 project lock, and reruns the command once if it changed (`agent_review_changed` if it changes again), so a change from another process is never judged under a stale read.
