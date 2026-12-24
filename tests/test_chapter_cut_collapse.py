@@ -11,7 +11,7 @@ from podcast_mcp.edits import cut_application
 from podcast_mcp.edits.chapters import add_chapter
 from podcast_mcp.edits.comment_remap import remap_review_anchors_for_replace
 from podcast_mcp.edits.padded_cut import settle_padded_cut
-from podcast_mcp.edits.reinsert import PadEdges, capture_anchors, pad_record
+from podcast_mcp.edits.reinsert import AnchorsHeld, PadEdges, capture_anchors, pad_record
 from podcast_mcp.edits.ripple import RippleRemoval
 from podcast_mcp.edits.segment_insert import SegmentAudio, insert_segment
 from podcast_mcp.edits.session_gap import open_session_gap
@@ -284,13 +284,13 @@ def test_capture_anchors_includes_a_collapse_dropped_chapter_outside_the_window(
 ):
     chapters = _marks((10.0, "A"), (30.1, "B"))
     project = build(tmp_path, length=LONG)
-    [anchor] = capture_anchors(project, [], chapters, 10.6, 30.0)
+    [anchor] = capture_anchors(project, AnchorsHeld([], chapters, []), 10.6, 30.0)
     assert (anchor.kind, anchor.index, anchor.post_start) == ("chapter", 0, None)
     assert anchor.start == pytest.approx(-0.6)
     assert anchor.chapter is not None
     assert anchor.chapter.time == pytest.approx(-0.6)
     assert (anchor.track_id, anchor.source) == ("host", SourceEdge(source_id=None, sec=10.0))
-    assert capture_anchors(project, [], chapters, 10.6, 30.0, collapse=False) == []
+    assert capture_anchors(project, AnchorsHeld([], chapters, []), 10.6, 30.0, collapse=False) == []
 
     ws = _ws(tmp_path, monkeypatch, chapters)
     _cut(ws, 10.6, 30.0)

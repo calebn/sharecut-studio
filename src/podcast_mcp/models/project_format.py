@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from podcast_mcp.models.timeline import TimelineSection, Track
     from podcast_mcp.models.transcript import TranscriptWord
 
-SUPPORTED_PROJECT_VERSION = "2.32"
+SUPPORTED_PROJECT_VERSION = "2.33"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -99,6 +99,10 @@ def _replace_legacy_bleed_with_precompression_debleed(data: dict[str, Any]) -> N
 
 def _add_seam_levels(data: dict[str, Any]) -> None:
     """2.31 to 2.32: ``ReinsertClips.levels`` is new; absent means the cut moved no volume points."""
+
+
+def _add_seam_sessions(data: dict[str, Any]) -> None:
+    """2.32 to 2.33: ``ReinsertClips.anchors`` can hold a ``session``, which a 2.32 build rejects."""
 
 
 def _add_saved_snapshots(data: dict[str, Any]) -> None:
@@ -175,6 +179,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     # build's object sweep would read one as naming no words, so it must refuse the project.
     "2.30": ("2.31", _additive_only),
     "2.31": ("2.32", _add_seam_levels),
+    "2.32": ("2.33", _add_seam_sessions),
 }
 
 

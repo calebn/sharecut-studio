@@ -92,7 +92,8 @@ def _ripple_cut(project: EpisodeProject, start: float, end: float) -> None:
 
 
 def _trim_the_opening(project: EpisodeProject) -> None:
-    plan = plan_trim(project, "host", "in", 1.0, EditMode.RIPPLE)
+    first = next(c for c in project.clips if c.track_id == "host" and c.timeline_start == 0.0)
+    plan = plan_trim(project, first.id, "in", 1.0, EditMode.RIPPLE)
     apply_trim_geometry(project, plan, defaults=load_defaults())
     follow_trim(project, plan)
 

@@ -438,9 +438,8 @@ def _accept_insert(
 ) -> dict[str, Any]:
     at_sec, span = _insert_plan(project, row)
     ripple_ids = ripple_track_ids(project)
-    open_session_gap(
-        project, at_sec, span, ripple_ids, defaults=defaults, except_suggestion_id=row.id
-    )
+    row.status = "accepted"  # first, so that the gap it opens does not move it
+    open_session_gap(project, at_sec, span, ripple_ids, defaults=defaults)
     unmoved = sorted(
         {
             clip.track_id
@@ -463,7 +462,6 @@ def _accept_insert(
         )
     comments = _place_comments(project, row.takes, at_sec)
     refresh_timeline_duration(project)
-    row.status = "accepted"
     return {
         "suggestion": row.model_dump(mode="json"),
         "at_sec": at_sec,
@@ -629,6 +627,7 @@ def _apply_replace(
     *,
     defaults: EffectiveConfig,
 ) -> dict[str, Any]:
+    row.status = "accepted"  # first, so that its own edit does not move it
     chosen, takes, length = plan.take_index, plan.takes, plan.length
     from_sec, to_sec, ripple_ids = plan.from_sec, plan.to_sec, plan.ripple_ids
     removal, speech = plan.removal, plan.speech
@@ -691,7 +690,6 @@ def _apply_replace(
     comments_not_placed = sum(len(take.comments) for take in row.takes if take.take_index != chosen)
     discarded = discard_unchosen_takes(project, row, chosen)
     row.selected_take = chosen
-    row.status = "accepted"
     return {
         "suggestion": row.model_dump(mode="json"),
         "discarded_takes": discarded,

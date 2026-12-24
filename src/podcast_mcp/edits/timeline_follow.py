@@ -1,7 +1,7 @@
-"""Suggestions that still wait and saved social clips keep pointing at their own audio.
+"""What still waits and saved social clips keep pointing at their own audio.
 
 A suggested chapter, split, range or cut of one take holds a time on the episode's clock, and
-so does a social clip. An edit that ripples moves the audio under it, so it moves too. A
+so do a recorded pickup that waits for Accept and a social clip. An edit that ripples moves the audio under it, so it moves too. A
 volume change moves with its curve (:mod:`envelope_ripple`), and a held command runs with the
 times it was sent with.
 """
@@ -25,9 +25,11 @@ from podcast_mcp.edits.range_target import (
     restored_range,
     sealed_again,
 )
+from podcast_mcp.edits.waiting_sessions import pickup_times, placed_pickup
 from podcast_mcp.models import EditDecision, EpisodeProject
 from podcast_mcp.models.editorial import CutSpeech, RangeInterval
 from podcast_mcp.models.pending_ops import ChapterProposal
+from podcast_mcp.models.session_records import SessionSuggestion
 from podcast_mcp.models.social import SocialClipCandidate
 from podcast_mcp.util.tracks import dialogue_track_ids
 
@@ -203,6 +205,25 @@ def _moved_social_clip(clip: SocialClipCandidate, move: _Move) -> SocialClipCand
     return clip.model_copy(update=update)
 
 
+def _moved_pickup(row: SessionSuggestion, move: _Move) -> SessionSuggestion:
+    """A range the edit changed inside keeps its length, so Accept still sees that it changed."""
+    start, end = pickup_times(row)
+    if start is None:
+        return row
+    if end is None:
+        return placed_pickup(row, move.point(start), None)
+    moved = None if move.changes(start, end) else move.span(start, end)
+    if moved is None:
+        seam = max(move.point(start), 0.0)
+        moved = (seam, seam + end - start)
+    return placed_pickup(row, *moved)
+
+
+def _pickup_tracks(row: SessionSuggestion, speakers: Collection[str]) -> set[str]:
+    named = {a.track_id for a in (row.anchor, row.end_anchor) if a is not None and a.track_id}
+    return named or set(speakers)
+
+
 def _follow(project: EpisodeProject, move: _Move, track_ids: Collection[str] | None) -> None:
     speakers = dialogue_track_ids(project)
     tracks = speakers if track_ids is None else track_ids
@@ -211,6 +232,13 @@ def _follow(project: EpisodeProject, move: _Move, track_ids: Collection[str] | N
         clips = [clip for clip in moved if clip is not None]
         # A cut's working copy shares this section with the project, so it is replaced whole.
         project.social = project.social.model_copy(update={"clip_candidates": clips})
+    if project.editorial.session_suggestions:
+        project.editorial.session_suggestions = [
+            _moved_pickup(row, move)
+            if row.status == "pending" and _pickup_tracks(row, speakers) <= set(tracks)
+            else row
+            for row in project.editorial.session_suggestions
+        ]
     project.editorial.edit_decisions = [
         _moved_decision(project, edit, move)
         if _waits_on_the_clock(edit) and _on_moved_tracks(project, edit, tracks)
