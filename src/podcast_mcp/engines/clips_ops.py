@@ -420,7 +420,7 @@ def punch_timeline_range_from_clips(
             continue
 
         working = clip
-        if working.timeline_start < timeline_start:
+        if working.timeline_start < timeline_start - SPAN_EPS_S:
             before, working = split_clip_at(working, timeline_start, defaults=defaults)
             out.append(before)
 

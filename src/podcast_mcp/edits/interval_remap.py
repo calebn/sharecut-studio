@@ -10,6 +10,11 @@ def _earlier(time: float, by: float) -> float:
     return max(time - by, 0.0)
 
 
+def span_back_home(at: float, start: float, end: float | None) -> tuple[float, float | None]:
+    """Offsets from a seam as times, for a seam at ``at``. Never before 0, as in ``_earlier``."""
+    return _earlier(at, -start), None if end is None else _earlier(at, -end)
+
+
 @dataclass(frozen=True)
 class RemappedInterval:
     start: float
