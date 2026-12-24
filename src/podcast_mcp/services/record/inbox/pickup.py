@@ -404,7 +404,8 @@ class InboxPickup:
             verdict = self._verdict(attempt, scope, opened, observed)
             if not isinstance(verdict, Accept | AlreadyLanded):
                 return self._act(attempt, verdict)
-            self._broker.report(attempt.listed.ref, HostFetched())
+            if self._withdrawn(attempt):
+                return Deferred("not_staged")
             stopped = self._commit(attempt, scope, opened, observed, staged)
         finally:
             staged.unlink(missing_ok=True)
@@ -442,6 +443,15 @@ class InboxPickup:
             return self._act(attempt, Refuse("take_discarded"))
         return None
 
+    def _withdrawn(self, attempt: _Attempt) -> bool:
+        """Report that Studio holds the bytes, and read whether the guest has withdrawn.
+
+        Asked before storing and before landing, because ``HostLanded`` turns a withdrawn
+        envelope into ``Saved``.
+        """
+        answer = self._broker.report(attempt.listed.ref, HostFetched())
+        return isinstance(answer, ClosedView) and answer.cause == "withdrawn"
+
     def _land(
         self,
         attempt: _Attempt,
@@ -456,6 +466,8 @@ class InboxPickup:
         if held is None:
             return self._review(attempt, "landed_different")
         if not held.landed:
+            if self._withdrawn(attempt):
+                return Deferred("not_staged")
             room_tone = key[1] == ROOM_TONE_TAKE_INDEX
             outcome = land_acked(
                 attempt.workspace,
