@@ -288,6 +288,7 @@ def apply_hybrid_debleed(
         sample_rate,
         prof_map,
         global_cpls,
+        parallel=True,
     )
     ctx = HybridBlockContext(sample_rate, prof_map, cfg, pair_lags_ms, global_dirs)
     if hybrid_block_count(total_samples, sample_rate, cfg) == 1:

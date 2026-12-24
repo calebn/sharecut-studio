@@ -45,6 +45,7 @@ from podcast_mcp.engines.debleed_samples import (
 )
 from podcast_mcp.engines.level_profile import VOICE_FLOOR_UNDER_SPEECH_DB, LevelProfile
 from podcast_mcp.util.dsp import db_to_amplitude
+from podcast_mcp.util.parallel import map_in_order, ram_bounded_workers
 
 _POWER_FLOOR_RATIO = 1e-8
 _CLASSIC_BLEED_MAX_RATIO_DB = -3.5
@@ -659,35 +660,51 @@ def resolve_pair_directions(
     sample_rate: int,
     profiles: Mapping[str, LevelProfile],
     couplings: Mapping[tuple[str, str], PairBleedCoupling],
+    *,
+    parallel: bool = False,
 ) -> dict[tuple[str, str], PairDirectionAssessment]:
-    """Compute global anti-symmetric directionality across full tracks for every pair."""
+    """Compute global anti-symmetric directionality across full tracks for every pair.
+
+    With ``parallel``, tracks and pairs run on threads; the result is the same, in the same order.
+    """
     track_ids = list(tracks.keys())
-    fine = {tid: _fine_envelope(tracks[tid], sample_rate) for tid in track_ids}
-    out: dict[tuple[str, str], PairDirectionAssessment] = {}
-    for victim_id in track_ids:
-        for peer_id in track_ids:
-            if victim_id == peer_id:
-                continue
-            cpl = couplings.get((victim_id, peer_id))
-            lag_ms = cpl.lag_ms if cpl is not None else None
-            frames = pair_frames(
-                tracks[victim_id],
-                tracks[peer_id],
-                sample_rate,
-                profiles[victim_id],
-                profiles[peer_id],
-                lag_ms=lag_ms,
-                grid=FrameGrid(DEFAULT_HOP_SEC, DEFAULT_WIN_SEC),
-                keep_bands=False,
-            )
-            out[(victim_id, peer_id)] = _direction(
-                frames,
-                profiles[victim_id],
-                profiles[peer_id],
-                lag_ms=lag_ms,
-                env_lag_ms=_fine_envelope_lag_ms(fine[victim_id], fine[peer_id]),
-            )
-    return out
+    pairs = [(victim, peer) for victim in track_ids for peer in track_ids if victim != peer]
+    workers = 1
+    if parallel and pairs:
+        hop = max(1, round(DEFAULT_HOP_SEC * sample_rate))
+        frames_per_pair = max(tracks[tid].size for tid in track_ids) // hop
+        workers = ram_bounded_workers(len(pairs), (192 << 20) + 200 * frames_per_pair)
+    envelopes = map_in_order(
+        track_ids, lambda tid: _fine_envelope(tracks[tid], sample_rate), max_workers=workers
+    )
+    fine = dict(zip(track_ids, envelopes, strict=True))
+    # The lag search stays on this thread with no pool open: its BLAS dot products slow down
+    # badly beside worker threads, and a different kernel would change the lags.
+    env_lags = {(v, p): _fine_envelope_lag_ms(fine[v], fine[p]) for v, p in pairs}
+
+    def _assess(pair: tuple[str, str]) -> PairDirectionAssessment:
+        victim_id, peer_id = pair
+        cpl = couplings.get(pair)
+        lag_ms = cpl.lag_ms if cpl is not None else None
+        frames = pair_frames(
+            tracks[victim_id],
+            tracks[peer_id],
+            sample_rate,
+            profiles[victim_id],
+            profiles[peer_id],
+            lag_ms=lag_ms,
+            grid=FrameGrid(DEFAULT_HOP_SEC, DEFAULT_WIN_SEC),
+            keep_bands=False,
+        )
+        return _direction(
+            frames,
+            profiles[victim_id],
+            profiles[peer_id],
+            lag_ms=lag_ms,
+            env_lag_ms=env_lags[pair],
+        )
+
+    return dict(zip(pairs, map_in_order(pairs, _assess, max_workers=workers), strict=True))
 
 
 def apply_power_domain_stft_debleed(
