@@ -7,6 +7,7 @@ import {
   clipVirtualPieces,
   pieceTimelineEnd,
 } from "./clipTiming";
+import { EMPTY_ARR } from "./empty";
 
 export function coversTimelineSec(clip: ClipRow, timelineSec: number): boolean {
   return (
@@ -105,23 +106,40 @@ export function originTrackId(clip: ClipRow): string {
   return clip.origin_track_id ?? clip.track_id;
 }
 
-/** Clips whose audio originates on this track (pinned source or current lane). */
+type ClipsByTrack = Record<string, ClipRow[]>;
+
+const originClips = new WeakMap<
+  ClipsByTrack,
+  ReadonlyMap<string, readonly ClipRow[]>
+>();
+
+/**
+ * Clips whose audio originates on this track (pinned source or current lane).
+ * Sorted out once per `clipsByTrack`, because every suggestion on the timeline
+ * asks and a long episode has thousands of clips.
+ */
 export function clipsForOriginTrack(
-  clipsByTrack: Record<string, ClipRow[]> | undefined,
+  clipsByTrack: ClipsByTrack | undefined,
   trackId: string,
-): ClipRow[] {
+): readonly ClipRow[] {
   if (!clipsByTrack) {
-    return [];
+    return EMPTY_ARR;
   }
-  const out: ClipRow[] = [];
-  for (const list of Object.values(clipsByTrack)) {
-    for (const clip of list) {
-      if (originTrackId(clip) === trackId) {
-        out.push(clip);
+  let byOrigin = originClips.get(clipsByTrack);
+  if (!byOrigin) {
+    const lists = new Map<string, ClipRow[]>();
+    for (const list of Object.values(clipsByTrack)) {
+      for (const clip of list) {
+        const origin = originTrackId(clip);
+        const own = lists.get(origin);
+        if (own) own.push(clip);
+        else lists.set(origin, [clip]);
       }
     }
+    byOrigin = lists;
+    originClips.set(clipsByTrack, byOrigin);
   }
-  return out;
+  return byOrigin.get(trackId) ?? EMPTY_ARR;
 }
 
 /** Map a source second on one clip to timeline (no half-open / null). */

@@ -1,12 +1,15 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { focusLaneJump } from "../commands/itemStops";
 import { useDawStore } from "../state/dawStore";
 import {
   clipRow,
   editBoundaries,
   minimalProject,
+  pendingEditView,
   sampleTrack,
 } from "../test/fixtures";
+import { drawnLaneEntries, laneEntries } from "./laneEntries";
 import * as lanePropsModule from "./laneProps";
 import { TrackLane } from "./TrackLane";
 
@@ -56,6 +59,7 @@ describe("TrackLane horizontal viewport virtualization", () => {
       selection: null,
       rippleTrim: null,
       joinDraft: null,
+      pendingRetimeInFlight: null,
     });
   });
 
@@ -208,6 +212,153 @@ describe("TrackLane horizontal viewport virtualization", () => {
     expect(ids).toContain("c50");
     expect(ids).toContain("c119");
     expect(ids).not.toContain("c4");
+  });
+
+  describe("suggestions", () => {
+    /** One suggestion every 10 s, 500 px apart, 100 of them, on a lane with one long clip. */
+    function renderSuggestions() {
+      const track = sampleTrack({ id: "host", label: "Host", speaker: "Host" });
+      const clip = clipRow({
+        id: "only",
+        track_id: "host",
+        source_start: 0,
+        source_end: 1200,
+        timeline_start: 0,
+        timeline_end: 1200,
+      });
+      const pendingEdits = Array.from({ length: 100 }, (_, i) =>
+        pendingEditView({
+          id: `p${i}`,
+          track_id: "host",
+          track_ids: ["host"],
+          source_start: i * 10 + 5,
+          source_end: i * 10 + 6,
+          timeline_spans: [{ start: i * 10 + 5, end: i * 10 + 6 }],
+        }),
+      );
+      useDawStore.setState({
+        projectPath: "/tmp/p.json",
+        project: minimalProject({
+          tracks: [track],
+          clips: { tracks: { host: [clip] }, clip_count: 1 },
+          pending_edits: pendingEdits,
+        }),
+        timelineViewportWidth: 1000,
+        scrollLeft: 0,
+      });
+      const { container } = render(
+        <TrackLane
+          track={track}
+          trackIndex={0}
+          clips={[clip]}
+          width={1200 * ZOOM_PX_PER_SEC}
+          laneHeight={104}
+          zoomPxPerSec={ZOOM_PX_PER_SEC}
+          projectPath="/tmp/p.json"
+          selection={{ kind: "pending", id: "p60", trackId: "host" }}
+          showLevels={false}
+          envelopes={[]}
+          appliedRecords={[]}
+          pendingEdits={pendingEdits}
+          onSeek={vi.fn()}
+          onSelectClip={vi.fn()}
+          onSelectPending={vi.fn()}
+          onSelectSeam={vi.fn()}
+        />,
+      );
+      const drawn = () =>
+        [...container.querySelectorAll<HTMLElement>("[data-pending-id]")].map(
+          (element) => element.dataset.pendingId,
+        );
+      const hit = (id: string) => {
+        const found = container.querySelector<HTMLElement>(
+          `[data-pending-id="${id}"] .pending-hit, [data-clip-id="${id}"] .clip-hit`,
+        );
+        expect(found, id).not.toBeNull();
+        return found as HTMLElement;
+      };
+      return { drawn, hit };
+    }
+    const scrollTo = (scrollLeft: number) =>
+      act(() => useDawStore.setState({ scrollLeft }));
+    const jump = (direction: 1 | -1) =>
+      act(() => {
+        focusLaneJump(direction);
+      });
+
+    it("draws the ones near the view, the next one after it, the selected one and the last", () => {
+      const { drawn } = renderSuggestions();
+      // The window is [0, 2500] px.
+      expect(drawn()).toEqual([
+        "p0",
+        "p1",
+        "p2",
+        "p3",
+        "p4",
+        "p5",
+        "p60",
+        "p99",
+      ]);
+    });
+
+    it("lets PageDown and PageUp land where they would with all of them drawn", () => {
+      const { drawn, hit } = renderSuggestions();
+      act(() => hit("p4").focus());
+      jump(1);
+      expect(document.activeElement).toBe(hit("p14"));
+      scrollTo(40_000);
+      expect(drawn()).toEqual(
+        expect.arrayContaining(["p14", "p60", "p80", "p99"]),
+      );
+      expect(drawn()).not.toContain("p30");
+      jump(-1);
+      expect(document.activeElement).toBe(hit("p4"));
+
+      act(() => hit("only").focus());
+      jump(1);
+      expect(document.activeElement).toBe(hit("p9"));
+    });
+
+    it("keeps focus on a scrolled-away one when the browser window loses focus", () => {
+      const { hit } = renderSuggestions();
+      act(() => hit("p2").focus());
+      scrollTo(40_000);
+      const focused = hit("p2");
+      // The browser blurs the element but leaves it active.
+      fireEvent.focusOut(focused, { relatedTarget: null });
+      expect(document.activeElement).toBe(focused);
+      expect(hit("p2")).toBe(focused);
+    });
+
+    it("keeps one drawn while its new length is being saved", () => {
+      const { drawn } = renderSuggestions();
+      expect(drawn()).not.toContain("p70");
+      act(() => useDawStore.setState({ pendingRetimeInFlight: "p70" }));
+      expect(drawn()).toContain("p70");
+    });
+
+    it("draws one that starts before the view and ends after it, and the nearest on each side of an empty view", () => {
+      const at = (id: string, start: number, end: number) =>
+        pendingEditView({ id, timeline_spans: [{ start, end }] });
+      const drawn = (edits: ReturnType<typeof at>[]) =>
+        drawnLaneEntries({
+          entries: laneEntries([], [], edits, "mira-voice"),
+          zoomPxPerSec: 1,
+          window: { leftPx: 1000, rightPx: 2000 },
+          retainEditIds: new Set(),
+          focusedId: null,
+        }).map((entry) => entry.id);
+      const around = [
+        at("first", 0, 1),
+        at("far", 300, 301),
+        at("near", 900, 901),
+        at("next", 2100, 2101),
+        at("later", 2500, 2501),
+        at("last", 9000, 9001),
+      ];
+      expect(drawn(around)).toEqual(["first:0", "near:0", "next:0", "last:0"]);
+      expect(drawn([...around, at("long", 500, 3000)])).toContain("long:0");
+    });
   });
 
   it("coalesces dense narrow clips and culls occluded seams at fit-to-window while keeping retained items", () => {

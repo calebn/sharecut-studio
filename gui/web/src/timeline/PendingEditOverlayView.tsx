@@ -246,7 +246,8 @@ function PendingEditRegion({
   const regionCenter = ((start + end) / 2) * zoomPxPerSec;
   const box = pendingHitBox(hitArea, dragging, regionCenter, visibleWidth);
   const coarsePointer = pointerKind === "coarse";
-  const coarseTargetPx = touchTargetPx();
+  // Read only where it is used: it asks the browser for a style.
+  const coarseTargetPx = coarsePointer && selected ? touchTargetPx() : 0;
   const coarseHandleGeometryReady =
     coarsePointer &&
     selected &&

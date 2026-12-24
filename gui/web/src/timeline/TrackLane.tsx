@@ -46,7 +46,7 @@ import { joinPairs } from "./joinPairs";
 import { LaneEnvelope } from "./LaneEnvelope";
 import { LaneRippleLayer } from "./LaneRippleLayer";
 import { laneColor, laneColorIndex } from "./laneColors";
-import { laneEntries } from "./laneEntries";
+import { drawnLaneEntries, laneEntries } from "./laneEntries";
 import { laneProps } from "./laneProps";
 import { lodClipPlan, visibleJoinPairs } from "./lodLaneItems";
 import { PendingEditOverlay } from "./PendingEditOverlay";
@@ -209,6 +209,7 @@ export function TrackLaneView({
   }, [storeRollPreview, clips]);
   const rollPreview = localRollPreview ?? activeStoreRoll;
   const [focusedClipId, setFocusedClipId] = useState<string | null>(null);
+  const [focusedEditId, setFocusedEditId] = useState<string | null>(null);
   // A trim that ends lets the later clips slide to where it put them.
   const [settling, setSettling] = useState(false);
   const [wasRippling, setWasRippling] = useState(false);
@@ -326,9 +327,36 @@ export function TrackLaneView({
     ],
   );
 
-  const entries = useMemo(
+  const allEntries = useMemo(
     () => laneEntries(clips, lodPlan.clipIndices, pendingEdits, track.id),
     [clips, lodPlan.clipIndices, pendingEdits, track.id],
+  );
+  const pendingWindow = useLaneViewportWindow(
+    allEntries.length - lodPlan.clipIndices.length > VIRTUALIZE_MIN_CLIPS,
+    width,
+  );
+  const selectedEditId = selection?.kind === "pending" ? selection.id : null;
+  const retimingEditId = useDawStore((s) => s.pendingRetimeInFlight);
+  const entries = useMemo(
+    () =>
+      drawnLaneEntries({
+        entries: allEntries,
+        zoomPxPerSec,
+        window: pendingWindow,
+        retainEditIds: new Set(
+          [selectedEditId, retimingEditId].filter((id) => id !== null),
+        ),
+        focusedId: focusedClipId ?? focusedEditId,
+      }),
+    [
+      allEntries,
+      zoomPxPerSec,
+      pendingWindow,
+      selectedEditId,
+      retimingEditId,
+      focusedClipId,
+      focusedEditId,
+    ],
   );
 
   const pointerKind = useDawStore((state) => state.pointerKind);
@@ -429,15 +457,19 @@ export function TrackLaneView({
           className={`lane-inner${settling ? " is-settling" : ""}`}
           style={{ width }}
           onFocusCapture={(e) => {
-            const clipId =
+            const idFrom = (name: string) =>
               (e.target as Element | null)
-                ?.closest("[data-clip-id]")
-                ?.getAttribute("data-clip-id") ?? null;
-            setFocusedClipId(clipId);
+                ?.closest(`[${name}]`)
+                ?.getAttribute(name) ?? null;
+            setFocusedClipId(idFrom("data-clip-id"));
+            setFocusedEditId(idFrom("data-pending-id"));
           }}
           onBlurCapture={(e) => {
+            // Leaving the browser window blurs the item but keeps it active.
+            if (document.activeElement === e.target) return;
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
               setFocusedClipId(null);
+              setFocusedEditId(null);
             }
           }}
         >
@@ -478,9 +510,7 @@ export function TrackLaneView({
                   onlySpan={entry.span}
                   trackId={track.id}
                   zoomPxPerSec={zoomPxPerSec}
-                  selectedId={
-                    selection?.kind === "pending" ? selection.id : null
-                  }
+                  selectedId={selectedEditId}
                   timelineWidthPx={width}
                   tabStop={tabStop}
                   onSelect={selectPending}

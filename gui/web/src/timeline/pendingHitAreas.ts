@@ -20,6 +20,13 @@ export function pendingHitAreas(
   const areas = new Map<string, PendingHitArea>();
   const isNarrow = (span: PendingHitSpan) => span.endPx - span.startPx < minPx;
   const centreOf = (span: PendingHitSpan) => (span.startPx + span.endPx) / 2;
+  const wide = spans.filter((span) => !isNarrow(span));
+  // Narrow spans meet halfway between centres, so only the nearest centre on
+  // each side counts: a long episode can hold a thousand of them.
+  const centres = [
+    ...new Set(spans.filter(isNarrow).map((span) => centreOf(span))),
+  ].sort((a, b) => a - b);
+  const centreAt = new Map(centres.map((centre, at) => [centre, at]));
   for (const span of spans) {
     if (!isNarrow(span)) {
       areas.set(span.key, { leftPx: span.startPx, rightPx: span.endPx });
@@ -29,20 +36,16 @@ export function pendingHitAreas(
     const room = Math.min(minPx, canvasWidthPx);
     let leftPx = Math.min(Math.max(centre - room / 2, 0), canvasWidthPx - room);
     let rightPx = leftPx + room;
-    for (const other of spans) {
-      const otherCentre = centreOf(other);
-      if (other === span || otherCentre === centre) continue;
-      const overBody =
-        !isNarrow(other) && other.startPx <= centre && centre <= other.endPx;
-      if (overBody) continue;
-      const before = otherCentre < centre;
-      const edge = isNarrow(other)
-        ? (otherCentre + centre) / 2
-        : before
-          ? other.endPx
-          : other.startPx;
-      if (before) leftPx = Math.max(leftPx, edge);
-      else rightPx = Math.min(rightPx, edge);
+    const at = centreAt.get(centre)!;
+    const previous = centres[at - 1];
+    const next = centres[at + 1];
+    if (previous !== undefined)
+      leftPx = Math.max(leftPx, (previous + centre) / 2);
+    if (next !== undefined) rightPx = Math.min(rightPx, (next + centre) / 2);
+    for (const other of wide) {
+      if (other.startPx <= centre && centre <= other.endPx) continue;
+      if (centreOf(other) < centre) leftPx = Math.max(leftPx, other.endPx);
+      else rightPx = Math.min(rightPx, other.startPx);
     }
     areas.set(span.key, { leftPx, rightPx: Math.max(leftPx, rightPx) });
   }
