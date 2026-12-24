@@ -28,6 +28,7 @@ from podcast_mcp.edits.join_modes import (
     join_fade_max_ms,
 )
 from podcast_mcp.edits.pad_binding import PadSeam, reusable_selection
+from podcast_mcp.edits.pause_excess import pause_excess
 from podcast_mcp.edits.reinsert import capture_anchors, capture_seams
 from podcast_mcp.edits.ripple import (
     RippleRemoval,
@@ -122,7 +123,6 @@ from podcast_mcp.util.change_summary import change_summary
 from podcast_mcp.util.coded_error import CodedError, CodedKeyError, CodedValueError
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.text import normalize_text
-from podcast_mcp.util.timebase import SourceSec
 from podcast_mcp.util.tracks import dialogue_track_ids, recording_audio_path, unknown_track
 
 
@@ -1342,27 +1342,15 @@ def plan_shorten_word_gaps(
 ) -> RippleRemoval | None:
     """Pause excess beyond ``max_gap_sec`` between each track's words, or ``None``.
 
-    Each span is edited by the track whose pause it shortens; another track talking in
-    that pause is the speech the guard protects.
+    Each span is edited by the track whose pause it shortens; another track talking in that
+    pause is the speech the guard protects.
     """
-    st = SessionTimeline(project)
+    st = SessionTimeline(project, frozen=True)
     spans: list[TrackExtent] = []
     for tr in project.transcripts:
-        words = tr.words
-        source_spans: list[tuple[SourceSec, SourceSec]] = []
-        for i in range(len(words) - 1):
-            gap = words[i + 1].start - words[i].end
-            if gap > max_gap_sec:
-                trim = gap - max_gap_sec
-                src_start = words[i].end
-                src_end = words[i].end + trim
-                source_spans.append((SourceSec(src_start), SourceSec(src_end)))
-        for mapped in st.map_source_spans(tr.track_id, source_spans):
-            for s, e in mapped:
-                start, end = _optimized_ripple_span(
-                    project, float(s), float(e), use_inaudible_opt, defaults=defaults
-                )
-                spans.append(TrackExtent(tr.track_id, start, end))
+        for s, e in pause_excess(st, tr.track_id, tr.words, max_gap_sec):
+            start, end = _optimized_ripple_span(project, s, e, use_inaudible_opt, defaults=defaults)
+            spans.append(TrackExtent(tr.track_id, start, end))
     return RippleRemoval.of(spans) if spans else None
 
 

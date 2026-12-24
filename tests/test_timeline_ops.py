@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -12,6 +13,7 @@ from podcast_mcp.edits.join_modes import (
     set_clip_join,
     set_clip_join_mode,
 )
+from podcast_mcp.edits.pause_excess import pause_excess
 from podcast_mcp.edits.timeline_ops import (
     _write_ripple_delete,
     duplicate_segment,
@@ -43,7 +45,9 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
+from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
 from podcast_mcp.models.editorial import RangeInterval
+from podcast_mcp.util.timebase import SourceSec
 from ripple_helpers import ripple_cut, shorten_gaps
 
 
@@ -874,6 +878,87 @@ def test_shorten_word_gaps() -> None:
     p = _two_track_project()
     summary = shorten_gaps(p, max_gap_sec=0.2, use_inaudible_opt=False)
     assert summary["operation"] == "shorten_word_gaps"
+
+
+@pytest.mark.parametrize(
+    ("cut", "left"),
+    [
+        ((1.9, 9.6), 0.6),  # the pause plays 0.8 s after the cut
+        ((1.7, 19.8), 0.4),  # a sentence went, and 0.4 s of air stays between its neighbours
+    ],
+)
+def test_shorten_word_gaps_counts_what_an_earlier_cut_left(
+    cut: tuple[float, float], left: float
+) -> None:
+    p = _two_track_project()
+    p.timeline.clips = [
+        Clip(id="c", track_id="host", source_start=0.0, source_end=60.0, timeline_start=0.0)
+    ]
+    p.transcripts[0].words = [
+        TranscriptWord(text="one", start=1.0, end=1.5),
+        TranscriptWord(text="two", start=10.0, end=10.5),
+        TranscriptWord(text="three", start=11.0, end=11.5),
+        TranscriptWord(text="four", start=20.0, end=20.5),
+    ]
+    ripple_cut(p, *cut, use_inaudible_opt=False)
+    shorten_gaps(p, max_gap_sec=0.6, use_inaudible_opt=False)
+
+    first, second = p.transcripts[0].words[:2]
+    st = SessionTimeline(p)
+    start = st.source_to_timeline("host", SourceSec(second.start))
+    end = st.map_source_span("host", SourceSec(first.start), SourceSec(first.end))[0][1]
+    assert start is not None
+    assert start - end == pytest.approx(left)
+
+
+def _pause_excess(clips: list[Clip]) -> list[tuple[float, float]]:
+    p = _two_track_project()
+    p.timeline.clips = clips
+    words = [
+        TranscriptWord(text="one", start=1.0, end=2.0),
+        TranscriptWord(text="two", start=6.0, end=7.0),
+    ]
+    p.transcripts[0].words = words
+    return [
+        (round(start, 3), round(end, 3))
+        for start, end in pause_excess(SessionTimeline(p, frozen=True), "host", words, 1.0)
+    ]
+
+
+def _host_clip(source_start: float, source_end: float, at: float, **extra: Any) -> Clip:
+    return Clip(
+        id=f"c{at}",
+        track_id="host",
+        source_start=source_start,
+        source_end=source_end,
+        timeline_start=at,
+        **extra,
+    )
+
+
+def test_pause_excess_counts_a_pause_with_a_hole_once() -> None:
+    step = ClipTiming(drift_ppm=0.0, steps=[TimingStep(at=3.0, delta_sec=0.1)])
+    assert _pause_excess([_host_clip(0.0, 10.0, 0.0)]) == [(2.0, 5.0)]
+    assert _pause_excess([_host_clip(0.0, 10.0, 0.0, timing=step)]) == [(2.0, 3.0), (3.1, 5.1)]
+    # A step and a cut after it: the clip ends inside the pause, at decimals that do not add up.
+    cut = [_host_clip(0.0, 4.1230001, 0.1, timing=step), _host_clip(4.3, 10.0, 4.3230001)]
+    spans = _pause_excess(cut)
+    assert sum(end - start for start, end in spans) == pytest.approx(2.823, abs=2e-3)
+    # Room tone stands in the pause, and counts.
+    pad = _host_clip(0.0, 0.4, 4.0, source_id="room-tone-host")
+    toned = [_host_clip(0.0, 4.0, 0.0), pad, _host_clip(4.0, 10.0, 4.4)]
+    assert _pause_excess(toned) == [(2.0, 4.0), (4.0, 4.4), (4.4, 5.4)]
+    # A gap inserted in the pause.
+    assert _pause_excess([_host_clip(0.0, 5.5, 0.0), _host_clip(5.5, 10.0, 7.5)]) == [(2.0, 5.0)]
+
+
+def test_pause_excess_judges_each_place_that_plays_the_pause() -> None:
+    # The pause plays whole at 2 to 6, and its last 1.5 s again in a copy.
+    copied = [_host_clip(0.0, 10.0, 0.0), _host_clip(4.5, 8.0, 10.0)]
+    assert _pause_excess(copied) == [(2.0, 5.0), (10.0, 10.5)]
+    # The first word plays again between its two halves of 0.9 s.
+    parted = [_host_clip(0.0, 2.9, 0.0), _host_clip(1.0, 2.0, 2.9), _host_clip(5.1, 7.0, 3.9)]
+    assert _pause_excess(parted) == []
 
 
 def test_shorten_word_gaps_batches_mapping_but_deletes_right_to_left() -> None:
