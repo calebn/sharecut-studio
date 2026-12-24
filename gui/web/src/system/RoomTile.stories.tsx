@@ -137,6 +137,31 @@ export const StaleLink: Story = {
   },
 };
 
+/** The host's view of a guest whose browser can't encrypt the room's live audio (#6557). */
+export const CantHearBrowser: Story = {
+  args: { ...LIVE, cantHear: "unsupported" },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByTitle(
+        /current Chrome, Edge, Firefox or Safari/,
+      ),
+    ).toBeInTheDocument();
+    await expect(
+      tileByName(canvasElement, /browser can't encrypt live audio/),
+    ).toBeVisible();
+  },
+};
+
+/** The host's view of a guest whose link has no keys (#6557). */
+export const CantHearLink: Story = {
+  args: { ...LIVE, cantHear: "no-link-keys" },
+  play: async ({ canvasElement }) => {
+    await expect(
+      tileByName(canvasElement, /their link is incomplete/),
+    ).toBeVisible();
+  },
+};
+
 export const Clipping: Story = {
   args: {
     ...LIVE,

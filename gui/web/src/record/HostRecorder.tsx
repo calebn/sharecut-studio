@@ -66,6 +66,10 @@ export function HostRecorder({
   useEffect(() => {
     setHostStaleLinks(hostMonitor.staleLinks);
   }, [hostMonitor.staleLinks, setHostStaleLinks]);
+  const setHostCantHear = useRecordHostStore((s) => s.setPeerCantHear);
+  useEffect(() => {
+    setHostCantHear(hostMonitor.cantHear);
+  }, [hostMonitor.cantHear, setHostCantHear]);
 
   const recordStageActive = useDawStore((s) => s.stage === "record");
   const hostRoom = useHostRoom(

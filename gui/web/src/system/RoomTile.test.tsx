@@ -77,6 +77,29 @@ describe("RoomTile states in words", () => {
     ).toBeInTheDocument();
   });
 
+  it("names a person whose page can't hear the room, says why, and draws the glyph (#6557)", () => {
+    const browser = live({ cantHear: "unsupported" });
+    expect(roomTileLabel(browser)).toBe(
+      "Maya Okafor, can't hear the room, their browser can't encrypt live audio",
+    );
+    const { rerender } = render(<RoomTile {...browser} />);
+    expect(
+      within(screen.getByRole("group")).getByTitle(
+        "Can't hear the room: their browser can't encrypt live audio. Ask them to update it or switch to a current Chrome, Edge, Firefox or Safari.",
+      ),
+    ).toBeInTheDocument();
+    const link = live({ cantHear: "no-link-keys" });
+    expect(roomTileLabel(link)).toBe(
+      "Maya Okafor, can't hear the room, their link is incomplete",
+    );
+    rerender(<RoomTile {...link} />);
+    expect(
+      within(screen.getByRole("group")).getByTitle(
+        "Can't hear the room: their link is incomplete. Copy it from Invite and send it again.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("names the host after the name, live or away", () => {
     expect(roomTileLabel(live({ host: true }))).toBe("Maya Okafor, host");
     expect(

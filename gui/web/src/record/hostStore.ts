@@ -8,6 +8,7 @@ import {
 } from "./goneGuestNotices";
 import type { TakeClipping } from "./keeper/clipRegions";
 import type { ByteSink } from "./keeper/store";
+import type { CantHearReason } from "./monitor/e2eeBus";
 import { startPromptFor } from "./startPrompt";
 import {
   type CaptureHealth,
@@ -59,6 +60,9 @@ type RecordHostState = {
   /** Guests whose link is out of date (its keys are for another copy of the room), so they can't hear it (#6557). */
   peerStaleLinks: readonly string[];
   setPeerStaleLinks: (ids: readonly string[]) => void;
+  /** People whose page says it can't hear the room, and why, by participant id (#6557). */
+  peerCantHear: Readonly<Record<string, CantHearReason>>;
+  setPeerCantHear: (marks: Readonly<Record<string, CantHearReason>>) => void;
   takeClipping: TakeClipping | null;
   setTakeClipping: (clipping: TakeClipping | null) => void;
   setCaptureHealth: (health: CaptureHealth) => void;
@@ -153,6 +157,8 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
   setPeerLevels: (peerLevels) => set({ peerLevels }),
   peerStaleLinks: [],
   setPeerStaleLinks: (peerStaleLinks) => set({ peerStaleLinks }),
+  peerCantHear: {},
+  setPeerCantHear: (peerCantHear) => set({ peerCantHear }),
   takeClipping: null,
   setTakeClipping: (takeClipping) => set({ takeClipping }),
   setCaptureHealth: (captureHealth) => set({ captureHealth }),

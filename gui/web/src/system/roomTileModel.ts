@@ -1,6 +1,7 @@
 import type { PersonData } from "./Person";
 import { ROOM_TILE_TEXT } from "./personStates";
 import { percentOf } from "./progress";
+import type { CantHearReason } from "./roomAlertModel";
 
 export type RoomConnection = "good" | "weak" | "lost";
 export type RoomSaving =
@@ -35,6 +36,8 @@ export type RoomTileProps =
       notWearingHeadphones?: boolean;
       /** The host's view only: their link is out of date (its keys are for another copy of the room), so they can't hear it. */
       staleLink?: boolean;
+      /** The host's view only: their page says it can't hear the room, and why (#6557). */
+      cantHear?: CantHearReason;
       connection?: RoomConnection;
       /** Listeners show an ear glyph and no level ring. */
       listener?: boolean;
@@ -156,8 +159,28 @@ export function roomTileLabel(props: RoomTileProps): string {
   }
   if (speaking) parts.push("speaking");
   if (props.staleLink) parts.push(ROOM_TILE_TEXT.staleLink);
+  if (props.cantHear) parts.push(cantHearMark(props.cantHear).text);
   if (props.connection === "weak") parts.push(ROOM_TILE_TEXT.weak);
   if (clips) parts.push(clippedTimes(clips));
   if (props.alert) parts.push("needs attention");
   return parts.filter(Boolean).join(", ");
+}
+
+/** A tile's glyph and words for a person whose page can't hear the room (#6557). */
+export function cantHearMark(reason: CantHearReason): {
+  icon: "unlink" | "ear-off";
+  text: string;
+  title: string;
+} {
+  return reason === "no-link-keys"
+    ? {
+        icon: "unlink",
+        text: ROOM_TILE_TEXT.cantHearLink,
+        title: ROOM_TILE_TEXT.cantHearLinkTitle,
+      }
+    : {
+        icon: "ear-off",
+        text: ROOM_TILE_TEXT.cantHearBrowser,
+        title: ROOM_TILE_TEXT.cantHearBrowserTitle,
+      };
 }

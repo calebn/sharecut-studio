@@ -314,6 +314,23 @@ describe("recordBadge", () => {
     );
   });
 
+  it("dots the badge away from the stage for someone who can't hear the room (#6557)", () => {
+    const room = roomOf({ state: "recording" });
+    expect(recordBadge(room, { ...source, cantHear: {} })).toMatchObject({
+      alert: false,
+    });
+    expect(
+      recordBadge(room, { ...source, cantHear: { p_a: "unsupported" } }),
+    ).toMatchObject({ kind: "live", alert: true });
+    expect(
+      recordBadge(room, {
+        ...source,
+        away: false,
+        cantHear: { p_a: "no-link-keys" },
+      }),
+    ).toMatchObject({ alert: false });
+  });
+
   it("dots the badge for muted speech, not for a mute alone", () => {
     const room = roomOf(
       { state: "recording" },

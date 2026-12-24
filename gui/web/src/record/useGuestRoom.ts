@@ -4,6 +4,7 @@ import { useDesktopCloseGuard } from "../desktop/useDesktopCloseGuard";
 import type { HeadphonesChoice } from "../system/joinSheetModel";
 import { readRecordName, writeRecordName } from "../utils/recordNamePref";
 import { readLocal, removeLocal, writeLocal } from "../utils/storage";
+import { useLiveLockReport } from "./e2ee/liveLockReport";
 import { personLiveE2ee, withLiveLock } from "./e2ee/liveSetup";
 import { readRoomLinkKeys } from "./e2ee/roomLink";
 import { tookAnyTake } from "./guestTakeRoster";
@@ -354,13 +355,14 @@ export function useGuestRoom(
     liveMedia,
     linkKeys,
   );
+  const monitorReady =
+    !!bootstrap?.build.monitor && !!me && connected && !accessEnded;
+  // The host hears why this page can't hear the room, and names them (#6557).
+  useLiveLockReport(liveE2ee.lock, monitorReady, (payload) =>
+    send("E2ee", payload),
+  );
   const monitor = useRecordMonitor({
-    enabled:
-      !!bootstrap?.build.monitor &&
-      !!me &&
-      connected &&
-      !accessEnded &&
-      !liveE2ee.blocked,
+    enabled: monitorReady && !liveE2ee.blocked,
     localId: me?.participant_id ?? null,
     role: producer ? "producer" : "guest",
     snapshot,

@@ -173,6 +173,7 @@ export function useRecordBadge(): RecordBadge {
   const receivedAtMs = useRecordHostStore((s) => s.receivedAtMs);
   const dropped = useRecordHostStore((s) => s.dropped);
   const staleLinks = useRecordHostStore((s) => s.peerStaleLinks);
+  const cantHear = useRecordHostStore((s) => s.peerCantHear);
   const mic = useHostRoomSelector(
     (room) => ({
       stream: room?.capture.stream ?? null,
@@ -197,6 +198,7 @@ export function useRecordBadge(): RecordBadge {
             away,
             mutedSpeech,
             staleLinks,
+            cantHear,
           })
         : { kind: "idle" },
     shallow,

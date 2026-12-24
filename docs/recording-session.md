@@ -1348,6 +1348,19 @@ hear the room, their link is out of date" in its accessible name. The mark clear
 checks out arrives, when they leave, or when the room's connection stops or starts again
 (`docs/record-sfu.md`).
 
+A guest or producer whose page can't hear an encrypted room tells the host, through the same
+`E2ee` relay as the hellos, at once and every 5 seconds while it can't (`{"kind": "cant",
+"reason": "unsupported" | "no-link-keys"}`; only from someone with the monitor capability, only
+to the host, never stored). The host's Alert slot names them in a *needs-you* row per reason
+(`guest-cant-hear`, ranked after a stale link, a dot on the Record badge away from the stage):
+"Maya can't hear the room: their browser can't encrypt live audio. They can still record. Ask
+them to update it or switch to a current Chrome, Edge, Firefox or Safari." (a producer's leaves
+out "They can still record.") or "Maya can't hear the room: their link is incomplete. Copy it
+from Invite and send it again.", and their tile carries an ear-off or broken-link glyph with the
+same words. Nothing checks the message but its shape: the relay could forge one, which only makes
+the host show that warning. The mark clears when a hello of theirs arrives, when they leave, or
+when the room's connection stops or starts again.
+
 Surfaces: the Join sheet's microphone row, the person's own room tile and the
 host Record stage. The room-full Cover never calls `getUserMedia`, so it has no
 meter. Producers have no meter and no clipping alert.

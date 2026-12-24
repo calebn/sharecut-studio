@@ -130,6 +130,79 @@ def test_who_may_send_which():
         )
 
 
+def test_who_may_say_they_cant_hear_the_room():
+    cant = {"kind": "cant", "reason": "unsupported"}
+    with pytest.raises(CodedValueError, match="join_first"):
+        fanout_record_e2ee("record:x", from_id="", payload=cant, role="guest")
+    # Only to the host, and only from someone who would hear the room.
+    with pytest.raises(RecordAuthzError):
+        fanout_record_e2ee("record:x", from_id="p_host", payload=cant, role="host")
+    with pytest.raises(RecordAuthzError):
+        fanout_record_e2ee(
+            "record:x", from_id="p_a", payload=cant, role="guest", capabilities=["comment"]
+        )
+    for role in ("guest", "producer"):
+        echo = fanout_record_e2ee(
+            "record:x",
+            from_id="p_a",
+            payload={"kind": "cant", "reason": "no-link-keys"},
+            role=role,
+            capabilities=["monitor"],
+            roster_ids={"p_a", "p_host"},
+        )
+        assert echo["command_type"] == "E2ee"
+
+
+def test_a_cant_reaches_the_host_alone_with_its_reason(monkeypatch):
+    from podcast_mcp.services.record import e2ee_relay
+
+    published: list[tuple[str, dict]] = []
+
+    class Hub:
+        def publish(self, key: str, event: dict) -> None:
+            published.append((key, event))
+
+    monkeypatch.setattr(e2ee_relay, "get_hub", Hub)
+    fanout_record_e2ee(
+        "record:x",
+        from_id="p_a",
+        payload={"kind": "cant", "reason": "unsupported"},
+        role="guest",
+        capabilities=["monitor"],
+    )
+    assert published == [
+        (
+            "record:x",
+            {
+                "plane": "record",
+                "type": "E2ee",
+                "from": "p_a",
+                "to": "p_host",
+                "kind": "cant",
+                "reason": "unsupported",
+            },
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"kind": "cant"},
+        {"kind": "cant", "reason": "other"},
+        {"kind": "cant", "reason": "Unsupported"},
+        {"kind": "cant", "reason": ["unsupported"]},
+        {"kind": "cant", "reason": "unsupported", "to": "p_b"},
+        {"kind": "cant", "reason": "unsupported", "detail": "x"},
+    ],
+)
+def test_a_cant_carries_one_known_reason_and_nothing_else(payload):
+    with pytest.raises(CodedValueError, match="invalid e2ee payload"):
+        fanout_record_e2ee(
+            "record:x", from_id="p_a", payload=payload, role="guest", capabilities=["monitor"]
+        )
+
+
 @pytest.mark.parametrize(
     "payload",
     [
@@ -202,6 +275,13 @@ def test_a_hello_reaches_the_host_and_the_seal_comes_back_to_that_person_alone(
             )
             nxt = _drain_until(bea, lambda m: m.get("type") in ("E2ee", "Applied"))
             assert nxt["type"] == "Applied"
+            # A page that can't hear the room says so to the host, and only the host.
+            _send(bea, {"kind": "cant", "reason": "no-link-keys"}, 4)
+            cant = _drain_until(host, lambda m: m.get("type") == "E2ee", n=60)
+            assert cant["from"] == pid_bea
+            assert cant["to"] == "p_host"
+            assert cant["kind"] == "cant"
+            assert cant["reason"] == "no-link-keys"
             store = cached_sync_store(sync_db_path(ws.project), table_prefix="record_")
             assert "E2ee" not in [row["type"] for row in store.commands_after(0)]
 
