@@ -116,6 +116,11 @@ def test_a_camera_that_was_paused_gets_a_step(lost: float) -> None:
         pytest.param([(20.0, 3.0), (560.0, 1.0)], id="near both ends"),
         pytest.param([(at, 0.5) for at in (100.0, 200.0, 300.0, 400.0)], id="often"),
         pytest.param([(300.0, 0.12), (325.0, 0.12)], id="two small ones close together"),
+        pytest.param([(300.0, 3.0), (303.0, 3.0)], id="a part of 3 s"),
+        pytest.param([(410.0, 0.5), (415.0, 0.5)], id="a part of 5 s, small pauses"),
+        pytest.param([(390.0, 3.0), (398.0, 3.0)], id="a part of 8 s"),
+        pytest.param([(200.0, 0.12), (204.0, 8.0)], id="a part of 4 s, uneven pauses"),
+        pytest.param([(150.0, 1.0), (154.0, 2.0), (158.5, 0.5)], id="two short parts in a row"),
     ],
 )
 def test_a_camera_that_was_paused_more_than_once(pauses: list[tuple[float, float]]) -> None:
