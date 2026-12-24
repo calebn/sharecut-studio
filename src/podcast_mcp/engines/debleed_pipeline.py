@@ -96,7 +96,6 @@ from podcast_mcp.util.timebase import SourceSec
 from podcast_mcp.util.workspace_paths import resolve_under_workspace, workspace_relpath
 from podcast_mcp.util.write_failure import DiskSpaceShortError
 
-# Bump on any change to the audio a run produces: cached plans, WAVs and stages are keyed by it.
 DEBLEED_ENGINE_REV = 3
 _DEFAULT_SAMPLE_RATE = 48000
 _GB = 1e9
@@ -649,7 +648,6 @@ def _run_stages(
     scratch: SampleScratch,
     hooks: DebleedHooks,
 ) -> HybridStage:
-    """Stages 1 and 2 over the aligned tracks, block by block."""
     n_blocks = hybrid_block_count(total_samples, sample_rate, cfg)
     workers = debleed_worker_count(n_blocks, round(cfg.block_sec * sample_rate), len(aligned))
     with block_runner(workers, hooks.poll) as run_blocks:
@@ -761,7 +759,6 @@ def run_debleed_dsp(
             stage.stage2_regime,
             sr,
         )
-        # Saved last: a run that stores never edits the tracks, and nothing below can fail it.
         if key is not None and room_tone_ahead(project, live_tracks, shas):
             save_stage(out_dir, key, stage, hooks.poll)
     return stage.stage2_regime, written
