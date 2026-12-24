@@ -61,6 +61,11 @@ export type Mutable = {
   /** The stored `saved` state carries a mac that verifies. */
   proven: boolean;
   terminalAtMs: number | null;
+  /**
+   * When it was last known not yet Staged: at its making, or at the last reply
+   * that still read uploading. Its time in storage runs from no earlier.
+   */
+  unstagedAtMs?: number;
   /** What orders the next reply against those above. Unset before the first. */
   order?: {
     /** When the calls that gave the state and the ending were sent. */

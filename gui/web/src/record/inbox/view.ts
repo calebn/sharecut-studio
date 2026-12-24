@@ -23,6 +23,7 @@ import {
   HINT_UNREACHABLE,
   receiptFor,
   refusalReceipt,
+  STAGING_DAYS,
   stagedBytes,
   stoppedReceipt,
 } from "./receipt";
@@ -51,7 +52,16 @@ export type InboxItem = {
   receipt: GuestReceipt;
   wavByteLength: number;
   withdrawPending: boolean;
+  /**
+   * The row stands for what is on this device now: the listed file has this
+   * content, or a proven Saved released it.
+   */
+  current: boolean;
+  /** Its time in temporary storage may be over, and nothing proves it Saved. */
+  lapsed: boolean;
 };
+
+const STAGING_MS = STAGING_DAYS * 86_400_000;
 
 export type ViewWorld = {
   nowMs: number;
@@ -332,6 +342,27 @@ function withBytes(
   return { ...receipt, bytesStaged };
 }
 
+/** The size and meta alone cannot tell a re-recording: the content key does. */
+function isCurrent(
+  world: ViewWorld,
+  attempt: Attempt,
+  probe: FileProbe,
+): boolean {
+  const { wavPath, segmentKey, wavByteLength } = attempt.frozen;
+  const file = world.files.find((f) => f.source.wavPath === wavPath);
+  if (!file || file.gone) {
+    return attempt.proven && localCopyOf(probe) === "absent";
+  }
+  return file.segmentKey === segmentKey && file.size === wavByteLength;
+}
+
+function isLapsed(nowMs: number, attempt: Attempt): boolean {
+  const since = attempt.unstagedAtMs;
+  if (attempt.proven) return false;
+  if (since === undefined || nowMs < since) return true;
+  return nowMs - since >= STAGING_MS;
+}
+
 /** Null when nothing is shown: the direct route delivered the file. */
 function attemptRow(world: ViewWorld, attempt: Attempt): InboxItem | null {
   const { frozen, headerHash } = attempt;
@@ -371,6 +402,8 @@ function attemptRow(world: ViewWorld, attempt: Attempt): InboxItem | null {
     receipt: withBytes(receipt, attempt, facts.item),
     wavByteLength: frozen.wavByteLength,
     withdrawPending: withdrawn !== undefined && !settled && !confirmed,
+    current: isCurrent(world, attempt, probe),
+    lapsed: isLapsed(world.nowMs, attempt),
   };
 }
 
@@ -441,6 +474,8 @@ function fileRow(world: ViewWorld, file: FileFact): InboxItem | null {
     segmentIndex: source.segmentIndex,
     kind: source.kind,
     wavByteLength: file.size,
+    current: true,
+    lapsed: false,
     ...shown,
   };
 }
