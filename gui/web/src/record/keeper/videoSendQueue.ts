@@ -25,7 +25,7 @@ export type SendSegment = {
   readonly durable: boolean;
 };
 
-export type DeviceCopy = "held" | "removed" | "fixed";
+type DeviceCopy = "held" | "removed" | "fixed";
 
 export type SendEntry = SendSegment &
   (
@@ -65,7 +65,7 @@ function factsOf(facts: SegmentFacts): SegmentFacts {
   return { bytes, durationSec, sha256 };
 }
 
-export type SentEntry = SendEntry & { readonly state: "sent" };
+type SentEntry = SendEntry & { readonly state: "sent" };
 
 const AFTER_RECLAIM: Record<ReclaimOutcome, DeviceCopy> = {
   removed: "removed",
