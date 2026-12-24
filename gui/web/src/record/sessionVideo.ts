@@ -4,6 +4,7 @@ import type {
   RecordedUntil,
   SessionVideo,
 } from "../types/api.generated";
+import { participantName } from "./participantName";
 import type { RecordSessionSummary } from "./types";
 
 type HoldReason = HeldVideo["reason"];
@@ -81,10 +82,10 @@ export function recordedUntilLines(
 }
 
 /** Someone the host removed from the room. */
-export function removedPersonLabel({
-  display_name,
-}: NonNullable<RecordSessionSummary["removed_people"]>[number]): string {
-  return `${display_name.trim() || "Guest"} (removed)`;
+export function removedPersonLabel(
+  person: NonNullable<RecordSessionSummary["removed_people"]>[number],
+): string {
+  return `${participantName(person).trim() || "Guest"} (removed)`;
 }
 
 /** An ended session with camera video that can still come in, a removed person's included. */

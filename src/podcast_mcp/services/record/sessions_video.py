@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence, Set
-from typing import Any, Literal, get_args
+from typing import Any, Literal, NotRequired, get_args
 
 from typing_extensions import TypedDict
 
@@ -69,6 +69,7 @@ class RemovedPerson(TypedDict):
 
     participant_id: str
     display_name: str
+    display_label: NotRequired[str]
     recorded_until: list[RecordedUntil]
     video: SessionVideo | None
 

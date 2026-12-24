@@ -200,3 +200,26 @@ def test_a_decline_says_when_and_a_whole_or_rejoined_take_says_nothing(
         consent(svc, guest, False, at_ms=66_000)
         svc.submit(_cmd("Stop"), now_wall_ms=70_000)
         assert [row["take_index"] for row in until()] == [0]
+
+
+def test_a_removed_namesake_keeps_their_number_in_the_list(
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with video_room(minimal_project, sample_wav, monkeypatch, guests=2, stop=False) as built:
+        first, second = built.guests[0].pid, built.guests[1].pid
+        svc = built.service()
+        for pid in (first, second):
+            svc.submit(
+                _cmd("UpdateName", pid=pid, payload={"display_name": "Ava"}), now_wall_ms=11_000
+            )
+        svc.submit(
+            _cmd("RemoveParticipant", payload={"participant_id": second}), now_wall_ms=12_000
+        )
+        svc.submit(_cmd("Stop"), now_wall_ms=20_000)
+        [item] = list_record_sessions(ProjectWorkspace.open(built.ws.path).project)
+        [gone] = item["removed_people"]
+        assert (gone["display_name"], gone["display_label"]) == ("Ava", "Ava (2)")
+        RecordSessionsListResponse.model_validate({"sessions": [item]})
