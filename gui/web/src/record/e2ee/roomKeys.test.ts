@@ -1,0 +1,242 @@
+import { describe, expect, it } from "vitest";
+import {
+  type KeyHello,
+  type KeySeal,
+  MIN_ROTATE_MS,
+  OLD_KEY_GRACE_MS,
+  RoomKeyGuest,
+  RoomKeyHost,
+  type RoomKeySink,
+  type Schedule,
+  SWITCH_DELAY_MS,
+} from "./roomKeys";
+import {
+  generateHostIdentity,
+  hostFingerprint,
+  linkAuthKey,
+  newLinkSecret,
+} from "./roomKeyWrap";
+
+/** A clock the test moves by hand. */
+function fakeTime() {
+  let now = 0;
+  let timers: Array<{ at: number; fn: () => void }> = [];
+  const schedule: Schedule = (fn, ms) => {
+    const t = { at: now + ms, fn };
+    timers.push(t);
+    return () => {
+      timers = timers.filter((x) => x !== t);
+    };
+  };
+  const advance = async (ms: number) => {
+    const until = now + ms;
+    for (;;) {
+      const due = timers
+        .filter((t) => t.at <= until)
+        .sort((a, b) => a.at - b.at)[0];
+      if (!due) break;
+      timers = timers.filter((t) => t !== due);
+      now = due.at;
+      due.fn();
+      await flush();
+    }
+    now = until;
+  };
+  return { schedule, advance, now: () => now };
+}
+
+const flush = async () => {
+  for (let i = 0; i < 20; i += 1) await new Promise((r) => setTimeout(r, 0));
+};
+
+/** Records what a browser was told to do with its keys. */
+function sink() {
+  const log: string[] = [];
+  const keys = new Map<number, string>();
+  const s: RoomKeySink = {
+    addRoomKey: async (epoch, key) => {
+      keys.set(epoch, Array.from(key).join(","));
+      log.push(`add ${epoch}`);
+    },
+    setSendEpoch: async (epoch) => {
+      log.push(`send ${epoch}`);
+    },
+    dropEpoch: async (epoch) => {
+      log.push(`drop ${epoch}`);
+    },
+  };
+  return { sink: s, log, keys };
+}
+
+async function room() {
+  const time = fakeTime();
+  const identity = await generateHostIdentity();
+  const linkSecret = newLinkSecret();
+  const authKey = await linkAuthKey(linkSecret);
+  const fingerprint = await hostFingerprint(identity.publicKey);
+  const errors: unknown[] = [];
+  const hostSide = sink();
+  const guests = new Map<string, RoomKeyGuest>();
+  const hellos = new Map<string, KeyHello>();
+  const seals: Array<[string, KeySeal]> = [];
+  const host = new RoomKeyHost({
+    roomId: "room_1",
+    identity,
+    authKey,
+    sink: hostSide.sink,
+    sendTo: (id, msg: KeySeal) => {
+      seals.push([id, msg]);
+      void guests.get(id)?.onKey(JSON.parse(JSON.stringify(msg)));
+    },
+    onError: (e) => errors.push(e),
+    schedule: time.schedule,
+    now: time.now,
+  });
+  const join = async (participantId: string, key = authKey) => {
+    const side = sink();
+    const guest = new RoomKeyGuest({
+      roomId: "room_1",
+      participantId,
+      hostFingerprint: fingerprint,
+      authKey: key,
+      sink: side.sink,
+      send: (msg: KeyHello) => {
+        hellos.set(participantId, msg);
+        void host.onHello(participantId, JSON.parse(JSON.stringify(msg)));
+      },
+      onError: (e) => errors.push(e),
+      schedule: time.schedule,
+    });
+    guests.set(participantId, guest);
+    await guest.hello();
+    await flush();
+    return { guest, ...side };
+  };
+  return { host, hostSide, join, time, errors, guests, hellos, seals, authKey };
+}
+
+describe("room keys through the host (#6557)", () => {
+  it("a person who proves their key gets the room key and sends under it at once", async () => {
+    const { host, hostSide, join, errors } = await room();
+    await host.start();
+    expect(hostSide.log).toEqual(["add 1", "send 1"]);
+    const ava = await join("p_ava");
+    expect(ava.log).toEqual(["add 1", "send 1"]);
+    expect(ava.keys.get(1)).toBe(hostSide.keys.get(1));
+    expect(errors).toEqual([]);
+  });
+
+  it("someone without the link secret is never sealed a key", async () => {
+    const { host, join, errors } = await room();
+    await host.start();
+    const stranger = await join("p_eve", await linkAuthKey(newLinkSecret()));
+    expect(stranger.log).toEqual([]);
+    expect(errors).toHaveLength(1);
+  });
+
+  it("a hello before the first key is sealed once the key is made", async () => {
+    const { host, join } = await room();
+    const ava = await join("p_ava");
+    expect(ava.log).toEqual([]);
+    await host.start();
+    await flush();
+    expect(ava.log).toEqual(["add 1", "send 1"]);
+  });
+
+  it("a leave starts a new key: read first, sent under after a delay, the old one dropped later", async () => {
+    const { host, hostSide, join, time } = await room();
+    await host.start();
+    const ava = await join("p_ava");
+    const bea = await join("p_bea");
+    host.onLeave("p_bea");
+    await time.advance(MIN_ROTATE_MS);
+    expect(host.currentEpoch).toBe(2);
+    expect(ava.log).toEqual(["add 1", "send 1", "add 2"]);
+    expect(bea.log).toEqual(["add 1", "send 1"]); // gone, so not sealed
+    expect(ava.keys.get(2)).toBe(hostSide.keys.get(2));
+    await time.advance(SWITCH_DELAY_MS);
+    expect(ava.log.at(-1)).toBe("send 2");
+    expect(hostSide.log.at(-1)).toBe("send 2");
+    await time.advance(OLD_KEY_GRACE_MS);
+    expect(ava.log.at(-1)).toBe("drop 1");
+    expect(hostSide.log.at(-1)).toBe("drop 1");
+  });
+
+  it("leaves close together share one rotation, spaced from the last", async () => {
+    const { host, join, time } = await room();
+    await host.start();
+    for (const id of ["p_ava", "p_bea", "p_cai", "p_dov"]) await join(id);
+    host.onLeave("p_bea");
+    host.onLeave("p_cai");
+    await time.advance(MIN_ROTATE_MS);
+    expect(host.currentEpoch).toBe(2);
+    host.onLeave("p_dov");
+    await time.advance(MIN_ROTATE_MS - 1);
+    expect(host.currentEpoch).toBe(2);
+    await time.advance(1);
+    expect(host.currentEpoch).toBe(3);
+    // Leaving twice, or someone never proven, starts nothing.
+    host.onLeave("p_dov");
+    host.onLeave("p_zed");
+    await time.advance(MIN_ROTATE_MS * 3);
+    expect(host.currentEpoch).toBe(3);
+  });
+
+  it("a hello again after a reconnect gets the same key without a second switch", async () => {
+    const { host, join, guests } = await room();
+    await host.start();
+    const ava = await join("p_ava");
+    await guests.get("p_ava")?.hello();
+    await flush();
+    expect(ava.log).toEqual(["add 1", "send 1"]);
+  });
+
+  it("a seal another host signed, or one replayed from an older epoch, doesn't open", async () => {
+    const { host, join, time, errors, guests, hellos, seals, authKey } =
+      await room();
+    await host.start();
+    const ava = await join("p_ava");
+    const guest = guests.get("p_ava") as RoomKeyGuest;
+    // Someone holding the link, with a signing key of their own.
+    const forged: KeySeal[] = [];
+    const other = new RoomKeyHost({
+      roomId: "room_1",
+      identity: await generateHostIdentity(),
+      authKey,
+      sink: sink().sink,
+      sendTo: (_id, msg) => forged.push(msg),
+      schedule: time.schedule,
+    });
+    await other.start();
+    await other.onHello("p_ava", hellos.get("p_ava"));
+    expect(forged).toHaveLength(1);
+    await guest.onKey(forged[0]);
+    expect(errors).toHaveLength(1);
+    // The host's own epoch 1 seal, replayed once epoch 2 is in.
+    const old = seals.find(([id]) => id === "p_ava")?.[1];
+    host.onLeave("p_zed"); // never proven: no rotation
+    await join("p_bea");
+    host.onLeave("p_bea");
+    await time.advance(MIN_ROTATE_MS);
+    expect(guest.epoch).toBe(2);
+    await guest.onKey(old);
+    expect(errors).toHaveLength(2);
+    // Malformed seals are ignored quietly.
+    await guest.onKey({ type: "E2eeKey", wrapped: { epoch: "1" } });
+    await guest.onKey(null);
+    expect(errors).toHaveLength(2);
+    expect(ava.log).toEqual(["add 1", "send 1", "add 2"]);
+  });
+
+  it("after stop, nothing more is sealed or switched", async () => {
+    const { host, hostSide, join, time } = await room();
+    await host.start();
+    const ava = await join("p_ava");
+    host.onLeave("p_ava");
+    host.stop();
+    await time.advance(MIN_ROTATE_MS * 2);
+    expect(host.currentEpoch).toBe(1);
+    expect(hostSide.log).toEqual(["add 1", "send 1"]);
+    expect(ava.log).toEqual(["add 1", "send 1"]);
+  });
+});

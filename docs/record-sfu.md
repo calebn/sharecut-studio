@@ -185,10 +185,24 @@ hop, but the server operator could see and hear the live monitor.
   received one is forgotten, so the next word from the room pulls it again).
   Posted room key bytes are wiped once the keyring has its own copy. In script
   mode the worker doesn't answer key messages yet. Nothing passes `e2ee` yet.
-  Still to come: the host key and link secret in the invite links, a limit on
-  how fast the host rotates (and how far an epoch may jump), the key messages
-  through the host, rotation when someone leaves, keeping a browser with mode
-  `"none"` out of an encrypted room, then turning it on and changing the
+- **Built so far (slice 6, part 3, first half):** who holds which key, not
+  yet carried by anything. `record/e2ee/roomKeys.ts`: `RoomKeyHost` makes the
+  room keys in one place, checks each person's `E2eeHello` (their exchange key
+  and its proof with the link secret) and seals the current key for them in an
+  `E2eeKey`; someone leaving starts a new key, so they can't read what follows,
+  at most once every 2 seconds, with leaves in between sharing one (2³² epochs
+  last centuries at that pace). `RoomKeyGuest` sends the hello (again after a
+  reconnect, with the same exchange key) and opens only seals the host the link
+  names has signed, newest epoch first. Every browser adds a new key for
+  reading, moves its senders to it 1.5 seconds later and drops the old key 5
+  seconds after that, so nobody hears a gap; key bytes are wiped once handed
+  on. `record/e2ee/roomLink.ts` writes and reads the link's
+  `#e2ee=<fingerprint>.<secret>` fragment, keeping any other fragment parts.
+  Still to come: the record WebSocket carrying `E2eeHello` from each person to
+  the host and `E2eeKey` back to that person alone, the host keeping its
+  signing key and link secret for the room (so a reload doesn't break the
+  links) and adding the fragment to the links it copies, keeping a browser with
+  mode `"none"` out of an encrypted room, then turning it on and changing the
   notice.
 
 ## Hosting
