@@ -25,7 +25,7 @@ from podcast_mcp.edits.comments import (
     update_comment,
 )
 from podcast_mcp.edits.edit_log import archive_timeline_op, list_applied_edits
-from podcast_mcp.edits.strip_silence import _kept_source_ranges, strip_silence
+from podcast_mcp.edits.strip_silence import strip_silence
 from podcast_mcp.engines.silence import SilenceInterval
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
@@ -230,28 +230,6 @@ def test_document_command_not_found(minimal_project):
     assert r.status_code == 409
     body = r.json()
     assert body["detail"]["conflict"] is True
-
-
-def test_kept_source_ranges_edges():
-    assert _kept_source_ranges(10.0, [], 0.05) == [(0.0, 10.0)]
-
-    # Positive padding removes silence interiors; speech islands keep pad air.
-    kept_pos = _kept_source_ranges(
-        10.0,
-        [
-            SilenceInterval(start=2.0, end=4.0),
-            SilenceInterval(start=7.0, end=8.0),
-        ],
-        0.1,
-    )
-    assert kept_pos == [(0.0, 2.1), (3.9, 7.1), (7.9, 10.0)]
-
-    # Negative padding expands the remove into adjacent speech.
-    kept_neg = _kept_source_ranges(10.0, [SilenceInterval(start=2.0, end=4.0)], -0.05)
-    assert kept_neg == [(0.0, 1.95), (4.05, 10.0)]
-
-    kept_start = _kept_source_ranges(5.0, [SilenceInterval(start=0.0, end=1.0)], 0.0)
-    assert kept_start == [(1.0, 5.0)]
 
 
 def test_strip_silence_no_media_and_relative_path(tmp_path, sample_wav):

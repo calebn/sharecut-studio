@@ -208,6 +208,24 @@ def test_removing_a_range_across_a_step_closes_the_time_and_keeps_later_audio_in
     assert (23, 30, 108) in played
 
 
+def test_removing_many_ranges_at_once_matches_removing_them_one_by_one() -> None:
+    clips = [_clip(_STEPS)]
+    clips += [
+        Clip(id=f"c{i}", track_id="host", source_start=s, source_end=s + 2, timeline_start=t)
+        for i, (s, t) in enumerate([(50, 140), (60, 142), (70, 145), (80, 150)])
+    ]
+    # Twice inside one clip, in its hole and across its skip, over a join, over a clip, in a gap.
+    spans = [(102, 103), (110.5, 111), (120, 125), (141, 143), (144, 148), (148.5, 149)]
+    one_by_one = clips
+    for start, end in reversed(spans):
+        one_by_one = remove_timeline_range_from_clips(one_by_one, start, end, defaults=_DEFAULTS)
+    at_once = ripple._without_ranges(clips, spans, defaults=_DEFAULTS)
+    rows = [[c.model_dump(exclude={"id"}) for c in cs] for cs in (at_once, one_by_one)]
+    starts = [[row.pop("timeline_start") for row in track] for track in rows]
+    assert starts[0] == pytest.approx(starts[1])
+    assert rows[0] == rows[1]
+
+
 def test_a_punch_keeps_the_timeline_length_and_the_audio_after_it_in_place() -> None:
     clip = _clip(_STEPS)
     out = punch_timeline_range_from_clips([clip], 108.0, 115.0, defaults=_DEFAULTS)

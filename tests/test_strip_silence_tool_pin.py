@@ -22,13 +22,17 @@ from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import timeline as mcp_timeline
 from podcast_mcp.mcp.tools.history import history_list, history_status_tool, history_undo
 from podcast_mcp.models import (
+    AutomationEnvelope,
+    AutomationPoint,
     Clip,
     Track,
     TrackRole,
     Transcript,
     TranscriptWord,
     load_project,
+    save_project,
 )
+from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
 from podcast_mcp.util.coded_error import CodedError, CodedPermissionError, CodedValueError
@@ -136,20 +140,83 @@ def test_the_track_is_rebuilt_as_speech_islands_with_micro_fades(tmp_path):
         key=lambda c: c.timeline_start,
     )
     assert [c.fade_in_ms for c in clips] == [0, 10, 10]
-    assert [c.fade_out_ms for c in clips] == [10, 10, 10]
+    assert [c.fade_out_ms for c in clips] == [10, 10, 0]
     assert {c.join_in_mode.value for c in clips} == {"fade"}
     assert len({c.id for c in clips}) == 3
     assert "host-0" not in {c.id for c in clips}
     assert load_project(Path(path)).timeline.duration_sec == pytest.approx(3.2)
 
 
-def test_the_rebuild_starts_from_the_source_not_from_earlier_cuts(tmp_path):
+def test_what_an_earlier_cut_took_stays_out(tmp_path):
     path = _path(tmp_path, clips=[(0.0, 2.0, 0.0), (4.7, 6.0, 2.0)])
     reply = _run(path, track_id="host")
-    assert reply["clips_created"] == 3
-    assert reply["removed_sec"] == pytest.approx(2.8)
-    assert _spans(path) == [pytest.approx(row) for row in _ISLANDS]
-    assert load_project(Path(path)).timeline.duration_sec == pytest.approx(3.2)
+    # Silence plays from 1.0 to 2.3 on the timeline, across the cut.
+    assert reply["silence_intervals"] == 1
+    assert reply["clips_created"] == 2
+    assert reply["removed_sec"] == pytest.approx(1.2)
+    assert _spans(path) == [pytest.approx((0.0, 0.0, 1.05)), pytest.approx((1.05, 4.95, 6.0))]
+    assert load_project(Path(path)).timeline.duration_sec == pytest.approx(2.1)
+
+
+def test_a_pause_already_cut_short_is_not_cut_again(tmp_path):
+    clips = [(0.0, 1.2, 0.0), (2.3, 3.7, 1.2), (4.8, 6.0, 2.6)]
+    path = _path(tmp_path, clips=clips)
+    assert _run(path, track_id="host")["silence_intervals"] == 0
+    assert _spans(path) == [pytest.approx((t, a, b)) for a, b, t in clips]
+
+
+def test_a_silence_stays_one_when_rounding_moves_a_clip_edge(tmp_path):
+    # The second clip starts a hair before its silence does; 0.3 s plays on each side.
+    path = _path(tmp_path, clips=[(0.0, 1.3, 0.0), (1.0 - 4e-15, 1.3, 1.3), (5.0, 6.0, 1.6)])
+    assert _run(path, track_id="host")["silence_intervals"] == 1
+
+
+def test_speech_that_overlaps_another_clips_silence_stays(tmp_path):
+    path = _path(tmp_path, clips=[(0.0, 2.5, 0.0), (5.0, 6.0, 1.2)])
+    _run(path, track_id="host")
+    # The first clip's silence plays alone from 1.0 to 1.2 and from 2.2 to 2.5.
+    assert _run(path, track_id="host")["silence_intervals"] == 0
+    assert (1.2, 5.0, 6.0) in _spans(path)
+    (transcript,) = load_project(Path(path)).transcripts
+    assert "h3" in [word.text for word in transcript.words]
+
+
+def test_a_gap_in_the_track_stays(tmp_path):
+    path = _path(tmp_path, clips=[(2.4, 6.0, 10.0)])
+    _run(path, track_id="host")
+    assert _spans(path) == [pytest.approx((10.0, 2.4, 3.55)), pytest.approx((11.15, 4.95, 6.0))]
+
+
+def test_clips_keep_their_gain_fades_clock_and_volume_points(tmp_path):
+    path = _path(tmp_path, clips=[(0.0, 6.0, 0.0)])
+    project = load_project(Path(path))
+    (clip,) = (c for c in project.clips if c.track_id == "host")
+    clip.gain_db, clip.fade_in_ms, clip.fade_out_ms = -4.0, 30, 40
+    clip.timing = ClipTiming(steps=[], drift_ppm=100.0)
+    points = [
+        AutomationPoint(id="soft", time=2.8, value=0.5),
+        AutomationPoint(id="full", time=5.2, value=1.0),
+    ]
+    project.automation_envelopes = [AutomationEnvelope(track_id="host", points=points)]
+    save_project(project)
+    _run(path, track_id="host")
+    saved = load_project(Path(path))
+    clips = sorted((c for c in saved.clips if c.track_id == "host"), key=lambda c: c.timeline_start)
+    assert [c.gain_db for c in clips] == [-4.0] * 3
+    assert {c.timing.drift_ppm for c in clips} == {100.0}
+    assert (clips[0].fade_in_ms, clips[-1].fade_out_ms) == (30, 40)
+    (envelope,) = saved.automation_envelopes
+    moved = {p.id: p.time for p in envelope.points}
+    assert [moved["soft"], moved["full"]] == pytest.approx([1.4, 2.4], abs=1e-3)
+
+
+def test_a_track_whose_clips_were_all_deleted_stays_empty(tmp_path):
+    path = _path(tmp_path, clips=[])
+    project = load_project(Path(path))
+    project.track_by_id("host").timeline_empty = True
+    save_project(project)
+    assert _run(path, track_id="host")["clips_created"] == 0
+    assert _spans(path) == []
 
 
 def test_words_in_removed_source_ranges_are_dropped_and_the_rest_stay_in_source_time(tmp_path):
@@ -205,14 +272,14 @@ def test_a_track_of_digital_silence_is_silence_end_to_end(tmp_path):
     ]
 
 
-def test_a_whole_track_without_silence_still_rebuilds_and_records_history(tmp_path):
-    path = _path(tmp_path)
+def test_a_track_without_silence_stays_as_it_is_with_no_step_to_undo(tmp_path):
+    path = _path(tmp_path, guest="quiet")
     reply = _run(path, track_id="host", min_duration_sec=2.0)
     assert reply["silence_intervals"] == 0
     assert reply["clips_created"] == 1
     assert reply["removed_sec"] == pytest.approx(0.0)
     assert reply["timeline_duration_sec"] == pytest.approx(6.0)
-    assert _history(path)["total"] == 2
+    assert _history(path)["total"] == 1
 
 
 def test_min_duration_sec_decides_which_silences_count(tmp_path):
@@ -507,4 +574,5 @@ def test_registered_tool_second_call_journals_a_second_row(tmp_path):
     _registered({"project_path": path, "track_id": "host"})
     _registered({"project_path": path, "track_id": "host"})
     assert _journal(path) == ["StripSilence", "StripSilence"]
-    assert _history(path)["total"] == 3
+    # The second call finds only the air the first one kept, so it adds no step to undo.
+    assert _history(path)["total"] == 2

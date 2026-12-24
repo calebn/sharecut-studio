@@ -10,8 +10,10 @@ guard (``edits/cut_speech.py``) can check it before anything changes.
 from __future__ import annotations
 
 import math
+from bisect import bisect_left, bisect_right
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
+from itertools import accumulate
 from typing import Literal
 
 from podcast_mcp.config.defaults import EffectiveConfig
@@ -22,6 +24,7 @@ from podcast_mcp.engines.clips_ops import (
     no_legal_range_message,
     remove_timeline_range_from_clips,
     set_track_clips,
+    shell_copy_clip,
     shift_clips_timeline,
     split_clip_at,
     step_limit_stop,
@@ -115,6 +118,44 @@ class RippleRemoval:
         )
 
 
+def _without_ranges(
+    clips: Iterable[Clip], spans: Sequence[tuple[float, float]], *, defaults: EffectiveConfig
+) -> list[Clip]:
+    """``clips`` with the disjoint, ordered ``spans`` taken out and closed up.
+
+    The same as :func:`remove_timeline_range_from_clips` for each span, latest first, but a
+    clip is only touched by the spans it overlaps and moved once, so hundreds of spans on a
+    track of hundreds of clips stay quick.
+    """
+    starts = [start for start, _ in spans]
+    ends = [end for _, end in spans]
+    removed_before = list(accumulate((end - start for start, end in spans), initial=0.0))
+    out: list[Clip] = []
+
+    def keep(piece: Clip, span_index: int) -> None:
+        by = removed_before[span_index]
+        moved = max(piece.timeline_start - by, 0.0)
+        out.append(shell_copy_clip(piece, {"timeline_start": moved}) if by else piece)
+
+    for clip in clips:
+        first = bisect_right(ends, clip.timeline_start + 1e-9)
+        after = bisect_left(starts, clip.timeline_end - 1e-9)
+        head: Clip | None = clip
+        while head is not None and after > first:
+            after -= 1
+            start, end = spans[after]
+            pieces = remove_timeline_range_from_clips([head], start, end, defaults=defaults)
+            head = None
+            for piece in pieces:
+                if piece.timeline_start < start - _EPS:
+                    head = piece
+                else:
+                    keep(piece, after)
+        if head is not None:
+            keep(head, first)
+    return sorted(out, key=lambda c: c.timeline_start)
+
+
 def ripple_remove_clips(
     project: EpisodeProject,
     spans: Sequence[tuple[float, float]],
@@ -130,10 +171,9 @@ def ripple_remove_clips(
     """
     before: dict[str, list[Clip]] = {}
     for tid in track_ids:
-        clips = before[tid] = clips_for_track(project, tid)
-        for start, end in sorted(spans, reverse=True):
-            clips = remove_timeline_range_from_clips(clips, start, end, defaults=defaults)
-        set_track_clips(project, tid, clips)
+        before[tid] = clips_for_track(project, tid)
+        kept = _without_ranges(before[tid], sorted(spans), defaults=defaults)
+        set_track_clips(project, tid, kept)
     if levels:
         cut_levels(project, spans, before)
     update_timeline_duration(project)

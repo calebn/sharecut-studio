@@ -125,7 +125,7 @@ and `services/remote_mcp/tools.py` import `podcast_mcp.services.jobs`, not
 
 Raw WAV → project JSON → transcripts → edit decisions (proposals) / clip timeline (applied) → FFmpeg render → deliverables.
 
-Cut data flow: cut operations that remove a time range route through `edits/inaudible_cuts.py` before commit (local snap + absorb). Exact selected-range Cut uses validated occurrences without source snapping: a timeline range Cut punches, and a Script cut (`mode: ripple`, stored as `scope="session"`) ripples every dialogue track as a Seam. `strip_silence` is another exception: it rebuilds keep islands between runs of 10 ms frames under the track's voice floor (`engines/silence.quiet_intervals`) and does not call the cut optimizer. Narrative handoffs that need a beat use `edits/silence_islands.py` / `suggest_handoff_cut` and lock bounds with `use_inaudible_opt=false`. See [inaudible-cuts.md](inaudible-cuts.md).
+Cut data flow: cut operations that remove a time range route through `edits/inaudible_cuts.py` before commit (local snap + absorb). Exact selected-range Cut uses validated occurrences without source snapping: a timeline range Cut punches, and a Script cut (`mode: ripple`, stored as `scope="session"`) ripples every dialogue track as a Seam. `strip_silence` is another exception: it takes the runs of 10 ms frames under the track's voice floor (`engines/silence.quiet_intervals`) out of one track's clips and does not call the cut optimizer. Narrative handoffs that need a beat use `edits/silence_islands.py` / `suggest_handoff_cut` and lock bounds with `use_inaudible_opt=false`. See [inaudible-cuts.md](inaudible-cuts.md).
 
 Episode workspaces live outside this repo; the CLI accepts `--project path/to/episode.sharecut`.
 

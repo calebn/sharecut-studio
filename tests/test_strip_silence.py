@@ -6,10 +6,9 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.strip_silence import _kept_source_ranges, strip_silence
+from podcast_mcp.edits.strip_silence import _without_padding, strip_silence
 from podcast_mcp.engines.ffmpeg import AudioProbe
 from podcast_mcp.engines.level_profile import frame_levels_db
-from podcast_mcp.engines.silence import SilenceInterval
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
@@ -19,33 +18,17 @@ from podcast_mcp.models import (
 )
 
 
-def test_kept_source_ranges_preserves_short_speech_between_silences() -> None:
-    """Padding must come from silence interiors — not eat speech islands."""
-    silences = [
-        SilenceInterval(0.0, 1.0),
-        SilenceInterval(1.2, 2.0),
-        SilenceInterval(2.5, 5.0),
-    ]
-    kept = _kept_source_ranges(5.0, silences, keep_padding_sec=0.05)
-    # Leading/trailing silence retain `keep_padding_sec` of air; speech islands stay intact.
-    assert kept == [(0.0, 0.05), (0.95, 1.25), (1.95, 2.55), (4.95, 5.0)]
+def test_padding_comes_from_inside_the_silences() -> None:
+    silences = [(0.0, 1.0), (1.2, 2.0), (2.5, 5.0)]
+    assert _without_padding(silences, 0.05) == [(0.05, 0.95), (1.25, 1.95), (2.55, 4.95)]
 
 
-def test_kept_source_ranges_no_silence_keeps_all() -> None:
-    assert _kept_source_ranges(10.0, [], 0.05) == [(0.0, 10.0)]
+def test_negative_padding_reaches_into_the_speech_around_a_silence() -> None:
+    assert _without_padding([(2.0, 4.0)], -0.05) == [(1.95, 4.05)]
 
 
-def test_kept_source_ranges_leading_and_trailing_speech() -> None:
-    silences = [SilenceInterval(1.0, 2.0)]
-    kept = _kept_source_ranges(3.0, silences, keep_padding_sec=0.1)
-    assert kept == [(0.0, 1.1), (1.9, 3.0)]
-
-
-def test_kept_source_ranges_short_silence_fully_retained() -> None:
-    """Silence shorter than 2x padding emits no remove and stays intact."""
-    silences = [SilenceInterval(1.0, 1.08)]  # 80ms < 2x0.05
-    kept = _kept_source_ranges(3.0, silences, keep_padding_sec=0.05)
-    assert kept == [(0.0, 3.0)]
+def test_a_silence_shorter_than_its_padding_stays_whole() -> None:
+    assert _without_padding([(1.0, 1.08)], 0.05) == []
 
 
 def test_strip_silence_splits_clips(tmp_path, sample_wav) -> None:

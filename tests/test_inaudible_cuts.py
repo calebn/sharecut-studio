@@ -19,7 +19,6 @@ from podcast_mcp.edits.inaudible_cuts import (
     detect_track_cut_mode,
     optimize_source_cut_range,
     optimize_timeline_cut_range,
-    recommend_micro_fades,
 )
 from podcast_mcp.edits.strip_silence import strip_silence
 from podcast_mcp.edits.transcript_cuts import cut_time_range
@@ -361,12 +360,6 @@ def test_optimize_timeline_cut_range(tmp_path):
     with patch("podcast_mcp.edits.inaudible_cuts.load_mono_window", return_value=fake):
         opt = optimize_timeline_cut_range(p, "host", 2.0, 4.0, defaults=load_defaults())
     assert opt.end > opt.start
-
-
-def test_recommend_micro_fades_positive():
-    rec = recommend_micro_fades(defaults=load_defaults())
-    assert rec["fade_in_ms"] > 0
-    assert rec["fade_out_ms"] > 0
 
 
 def test_cut_time_range_calls_optimizer(tmp_path):
