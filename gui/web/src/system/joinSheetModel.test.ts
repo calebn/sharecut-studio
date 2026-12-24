@@ -566,10 +566,10 @@ describe("joinGuestModel headphones rule", () => {
 describe("mediaServerLine (#6557)", () => {
   it("names the media server and the host, and keeps the recording out of it", () => {
     expect(mediaServerLine("Maya Okafor")).toBe(
-      "While you're in the room, the room's live audio goes through Cloudflare, the media server Maya's room uses, which could hear it. Your full-quality recording never goes through the media server.",
+      "While you're in the room, the room's live audio goes through Cloudflare, the media server Maya's room uses, encrypted end to end, so Cloudflare can't hear it. Your full-quality recording never goes through the media server.",
     );
     expect(mediaServerLine("Maya Okafor", true)).toBe(
-      "While you're in the room, the room's live audio and video go through Cloudflare, the media server Maya's room uses, which could see and hear them. Your full-quality recording never goes through the media server.",
+      "While you're in the room, the room's live audio and video go through Cloudflare, the media server Maya's room uses, encrypted end to end, so Cloudflare can't see or hear them. Your full-quality recording never goes through the media server.",
     );
     expect(mediaServerLine("")).toContain("the host's room uses");
   });
