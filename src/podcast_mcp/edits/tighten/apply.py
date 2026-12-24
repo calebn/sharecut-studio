@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
@@ -18,7 +19,11 @@ from podcast_mcp.edits.filler_pacing import (
 )
 from podcast_mcp.edits.peer_copy_lag import PeerCopyLags
 from podcast_mcp.edits.session_air import SessionAir
-from podcast_mcp.edits.shared_pause import PauseClaim, shared_pause_twins
+from podcast_mcp.edits.shared_pause import (
+    PauseClaim,
+    shared_pause_twins,
+    trims_beside_word_cuts,
+)
 from podcast_mcp.edits.tighten_intensity import with_tighten_intensity
 from podcast_mcp.edits.tighten_reasons import (
     FILLER_REASON_PREFIX,
@@ -122,6 +127,52 @@ def _word_overlap_index(
     return {tid: HalfOpenIntervalIndex.build(spans) for tid, spans in word_spans.items()}
 
 
+def _clear_word_cuts(
+    project: EpisodeProject,
+    pairs: list[tuple[_CutCandidate, _AnalyzedCut | None]],
+    dropped: set[int],
+    skip_counts: dict[str, int] | None,
+    timeline: SessionTimeline | None,
+) -> None:
+    """Move or drop the pause trims in ``pairs`` that share air with a surviving word cut.
+
+    A trim is dropped as ``replaced_pause`` when half of it or less is left, or when what is
+    left would no longer pass its own checks.
+    """
+    trims: dict[int, PauseClaim] = {}
+    cuts: list[PauseClaim] = []
+    for idx, (candidate, result) in enumerate(pairs):
+        if (
+            result is None
+            or idx in dropped
+            or result.decision_type != "remove"
+            or result.scope != "session"
+        ):
+            continue
+        claim = PauseClaim(result.track_id, result.start, result.end)
+        if candidate.cut_kind == "pause":
+            trims[idx] = claim
+        else:
+            cuts.append(claim)
+    left = trims_beside_word_cuts(project, trims, cuts, timeline=timeline) if cuts else {}
+    for idx, span in left.items():
+        candidate, result = pairs[idx]
+        if span is not None and result is not None:
+            result = replace(result, start=span[0], end=span[1])
+            assessed = inspect_source_remove(
+                project,
+                _decision_for_analyzed(result),
+                heard_pause_sec=result.pause_sec,
+                timeline=timeline,
+            )
+            span = None if isinstance(assessed, CutScopeHold) else span
+        if span is None:
+            _count_skip(skip_counts, "replaced_pause")
+            dropped.add(idx)
+        else:
+            pairs[idx] = candidate, result
+
+
 def _resolve_analyzed_cuts(
     candidates: list[_CutCandidate],
     results: list[_AnalyzedCut | CutRejected],
@@ -148,12 +199,10 @@ def _resolve_analyzed_cuts(
       the gap.
     * A pause trim is replaced only by an acoustic cut that *survived* analysis;
       when the acoustic candidate is rejected the pause trim still stands.
-    * With a ``project``, a session pause trim that another track's longer trim
-      stands for (the same stretch of shared air, :func:`shared_pause_twins`) is dropped
-      as ``shared_pause``: the reviewer decides that cut once. Only trims that survived
-      everything above count, so a trim lost to the join gate or an overlap leaves its
-      twin standing.
-
+    * With a ``project``, a pause trim keeps off a cut of words (:func:`_clear_word_cuts`).
+      Then a trim that another track's longer one stands for (:func:`shared_pause_twins`)
+      is dropped as ``shared_pause``. Only trims that survived everything above count, so
+      one lost to the join gate or an overlap leaves its twin standing.
     """
     applied_spans: dict[str, list[tuple[float, float]]] = {}
     held_ids: set[str] = set()
@@ -247,6 +296,7 @@ def _resolve_analyzed_cuts(
             _count_skip(skip_counts, "imperceptible")
             dropped.add(idx)
     if project is not None:
+        _clear_word_cuts(project, pairs, dropped, skip_counts, timeline)
         twins = shared_pause_twins(
             project,
             [

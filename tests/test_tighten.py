@@ -278,6 +278,7 @@ def test_a_twin_stands_when_the_trim_it_was_dropped_for_overlaps_an_applied_cut(
 def test_a_twin_stands_when_the_trim_it_was_dropped_for_went_to_an_acoustic_cut() -> None:
     # The guest's longer pause trim is replaced by the acoustic cut that overlaps it. The
     # host's trim of the same stretch is not dropped for a trim that is no longer proposed.
+    # It ends where the acoustic cut starts, so both can be approved.
     from podcast_mcp.edits.tighten.apply import _resolve_analyzed_cuts
     from podcast_mcp.edits.tighten.candidate import _AnalyzedCut, _CutCandidate
     from podcast_mcp.edits.tighten_reasons import ACOUSTIC_FILLER_REASON
@@ -309,7 +310,7 @@ def test_a_twin_stands_when_the_trim_it_was_dropped_for_went_to_an_acoustic_cut(
     kept = _resolve_analyzed_cuts(candidates, results, project=project, skip_counts=skips)
 
     assert [(r.track_id, r.start, r.end) for r in kept] == [
-        ("host", 2.0, 2.6),
+        ("host", 2.0, pytest.approx(2.5)),
         ("guest", 2.5, 2.8),
     ]
     assert skips == {"acoustic:replaced_pause": 1}

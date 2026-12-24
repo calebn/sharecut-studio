@@ -564,6 +564,10 @@ enforced-by:
 - tests/test_pause_every_stretch.py::test_many_short_quiet_stretches_are_each_trimmed
 - tests/test_pause_every_stretch.py::test_a_cut_already_in_the_pause_hides_no_quiet_on_either_side
 - tests/test_shared_pause.py::test_a_listeners_trim_goes_when_an_owner_takes_any_of_the_same_air
+- tests/test_approve_together.py::test_a_trim_leaves_the_silent_tail_of_another_persons_word
+- tests/test_approve_together.py::test_a_pause_trim_goes_when_a_filler_cut_takes_the_same_silence
+- tests/test_approve_together.py::test_a_pause_trim_moves_off_a_filler_cut_that_only_touches_it
+- tests/test_approve_together.py::test_an_approval_allows_for_a_sound_edge_that_moved_a_few_milliseconds
 -->
 
 A pause trim exists to shorten air, so it removes only air, and no edge of it sits
@@ -686,8 +690,7 @@ cuts, the trim's own and each peer's:
   rest of its own gap as the retained floor, so about 0.1 s of a long solo pause was left
   (#2168). A listener's trim now only stands in: it keeps the solo floor, and it is dropped as
   `shared_pause` when a trim from a track the silence belongs to takes any of the same air.
-  Where another speaker ends the silence, the floor stands before their word. A word that
-  runs past the voice at an edge of the air counts as that edge.
+  Where another speaker ends the silence, the floor stands before their word.
 - **Every long quiet stretch.** A trim takes one stretch of air, so a pause with a breath,
   a cough or a chair in it used to keep all its other quiet: 20.8 s with three breaths in it
   ended at 15.8 s. Every other stretch of that pause at least `tighten.max_pause_sec` long now
@@ -710,6 +713,23 @@ cuts, the trim's own and each peer's:
   The drop happens after each trim is resolved, so the join gate scores the trim that
   stays; a twin whose kept trim the gate, the applied-overlap check or an acoustic
   replacement then rejects gets its own chance rather than being lost with it.
+- **Suggestions that can be approved together** (#1449). Three things made one suggestion
+  block another, or itself:
+  - A word of the transcript often runs a little past the voice. A trim used to take that
+    silent tail of another person's word, and a cut that reaches into a word takes the word
+    out of the script. It vanished though it could still be heard, and that person's own trim
+    beside it then had no word to measure from. No edge of a trim sits inside a live word
+    now. A word with nothing to hear in it is still removed whole, and approving that asks.
+    The cost: a transcript that stretches a word far into a pause keeps that much of it.
+  - A filler's cut can take the whole hesitation after it (**Filler pacing floor**). A pause
+    trim in the same silence keeps the longer side of the cut (`trims_beside_word_cuts`).
+    It is dropped as `replaced_pause` when that is half of it or less, or no longer passes
+    the trim's own checks. With both kept, approving all applied neither. Rejecting the
+    filler doesn't bring the trim back.
+  - Each approved cut leaves a recording a little less quiet to read its room from, which
+    moves the edges of its sounds: by up to 8 ms in 30 s scenes. An approval lets a trim's
+    edge reach 10 ms into a sound (`_HELD_EDGE_SEC`). That is still room or close to it: a
+    sound is read from levels averaged over 50 ms, with 5 ms of guard at each side.
 - **Only pauses a listener would hear.** A trim is proposed only when the time it takes
   out of the timeline (its span less the pad a ripple puts back) is at least a tenth of the
   pause it shortens (`PAUSE_JND_FRACTION`, `pause_trim_is_imperceptible`), and never less

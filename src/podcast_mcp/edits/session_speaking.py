@@ -51,21 +51,14 @@ class Speaking:
             return None
         return float(self._ends[before - 1]) if before else 0.0, float(self._starts[after])
 
-    def quiet_within(
-        self, lo: float, hi: float
-    ) -> tuple[tuple[float, float], tuple[float, float] | None]:
-        """``[lo, hi)`` less any word across an edge of it, and the silence around that.
-
-        A transcript's word often runs a little past the voice, so air found in the sound can
-        reach into one. No silence when a word lies wholly inside, or nothing is left.
-        """
-        first = int(np.searchsorted(self._ends, lo + CLOCK_EPS_SEC, side="right"))
-        if first < self._starts.size and self._starts[first] <= lo:
-            lo = min(hi, float(self._ends[first]))
-        last = int(np.searchsorted(self._starts, hi - CLOCK_EPS_SEC, side="left")) - 1
-        if last >= 0 and self._ends[last] >= hi:
-            hi = max(lo, float(self._starts[last]))
-        return (lo, hi), self.bounds_around(lo, hi) if hi - lo > CLOCK_EPS_SEC else None
+    def within(self, lo: float, hi: float) -> list[tuple[float, float]]:
+        """Each stretch of speech that overlaps ``[lo, hi)``, whole."""
+        first = int(np.searchsorted(self._ends, lo, side="right"))
+        last = int(np.searchsorted(self._starts, hi, side="left"))
+        return [
+            (float(a), float(b))
+            for a, b in zip(self._starts[first:last], self._ends[first:last], strict=True)
+        ]
 
     def covers(self, times: np.ndarray) -> np.ndarray:
         if self._starts.size == 0:

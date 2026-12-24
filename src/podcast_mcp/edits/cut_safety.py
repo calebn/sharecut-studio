@@ -68,7 +68,6 @@ from podcast_mcp.edits.pause_floor import retained_pause_floor_sec
 from podcast_mcp.edits.range_target import resolve_range
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent
 from podcast_mcp.edits.session_air import GeometricPause, SessionAir
-from podcast_mcp.edits.session_corridor import SOUND_EDGE_TOL_SEC
 from podcast_mcp.edits.speech_energy_guard import SpeechEnergyGuardResult
 from podcast_mcp.edits.tighten_reasons import (
     is_acoustic_filler_reason,
@@ -86,6 +85,7 @@ from podcast_mcp.edits.voiced_runs import (
 from podcast_mcp.edits.word_onset import edge_decays_into_valley, next_kept_word
 from podcast_mcp.engines import speaker_id, track_evidence
 from podcast_mcp.engines.level_profile import (
+    LEVEL_FRAME_SEC,
     LevelProfile,
     frame_levels_db,
     level_profile,
@@ -463,6 +463,10 @@ def assess_proposed_cut(
 EDGE_NUDGE_MAX_SEC = 0.5
 VOICE_EDGE_PAD_SEC = 0.051
 INTERIOR_SPEECH_MIN_SEC = 0.1
+# Each approved cut moves the room line a little, and with it the edges of the sounds: by up
+# to 8 ms in 30 s scenes. A sound starts and ends in room: it is read from levels averaged
+# over 50 ms, with 5 ms of guard at each side.
+_HELD_EDGE_SEC = LEVEL_FRAME_SEC
 
 
 @dataclass(frozen=True)
@@ -1024,10 +1028,8 @@ def assess_held_pause(
             if isinstance(sounds, PauseAirSkip):
                 return CutRejected(sounds.value)
             if any(
-                (not s.removable and min(s.hi, span[1]) - max(s.lo, span[0]) > SOUND_EDGE_TOL_SEC)
-                or any(
-                    s.lo + SOUND_EDGE_TOL_SEC < edge < s.hi - SOUND_EDGE_TOL_SEC for edge in span
-                )
+                (not s.removable and min(s.hi, span[1]) - max(s.lo, span[0]) > _HELD_EDGE_SEC)
+                or any(s.lo + _HELD_EDGE_SEC < edge < s.hi - _HELD_EDGE_SEC for edge in span)
                 for s in sounds
             ):
                 return CutRejected("pause_air")
@@ -1038,7 +1040,7 @@ def assess_held_pause(
         floor, _solo = retained_pause_floor_sec(
             project, tid, before.end, after.start, defaults, None
         )
-        if retained < floor - SOUND_EDGE_TOL_SEC:
+        if retained < floor - _HELD_EDGE_SEC:
             return CutRejected("no_air")
     removal = RippleRemoval.of([TrackExtent(tid, float(span[0]), float(span[1]))])
     effects = bind_pause_effects(
