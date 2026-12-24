@@ -141,6 +141,8 @@ export type RoomKeyHostOpts = {
    * weren't kept). Theirs alone; never a failure of the host's room.
    */
   onBadHello?: (participantId: string) => void;
+  /** A person whose hello checked out, so their link has this room's keys. */
+  onGoodHello?: (participantId: string) => void;
   schedule?: Schedule;
   now?: () => number;
   /** The first key's epoch (default 1); later keys count up from it. */
@@ -215,6 +217,7 @@ export class RoomKeyHost {
       // They left while this was checked: only a later hello brings them back.
       const leftSince = (this.leaves.get(participantId) ?? 0) !== leftBefore;
       if (this.stopped || leftSince) return;
+      this.opts.onGoodHello?.(participantId);
       this.people.set(participantId, hello.public_key);
       if (this.roomKey) await this.seal(participantId, hello.public_key);
     });

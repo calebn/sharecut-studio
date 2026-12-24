@@ -240,6 +240,13 @@ function LiveTile(props: LiveProps) {
               title="Not wearing headphones"
             />
           ) : null}
+          {props.noLinkKeys ? (
+            <SystemIcon
+              name="unlink"
+              size={16}
+              title={ROOM_TILE_TEXT.noLinkKeysTitle}
+            />
+          ) : null}
           {props.listener ? (
             <>
               {/* Quiet when fine: a listener's good signal is not worth a glyph. */}

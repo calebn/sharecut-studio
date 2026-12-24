@@ -62,6 +62,10 @@ export function HostRecorder({
   useEffect(() => {
     setHostPeerLevels(hostMonitor.levels);
   }, [hostMonitor.levels, setHostPeerLevels]);
+  const setHostNoLinkKeys = useRecordHostStore((s) => s.setPeerNoLinkKeys);
+  useEffect(() => {
+    setHostNoLinkKeys(hostMonitor.noLinkKeys);
+  }, [hostMonitor.noLinkKeys, setHostNoLinkKeys]);
 
   const recordStageActive = useDawStore((s) => s.stage === "record");
   const hostRoom = useHostRoom(

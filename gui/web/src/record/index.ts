@@ -205,7 +205,7 @@ export {
   startPromptFor,
   uncoveredPendingIds,
 } from "./startPrompt";
-export { clippingFromRows } from "./takeClippingRows";
+export { clippingFromRows, peerClipCounts } from "./takeClippingRows";
 export { type TakeInput, takeInputs } from "./takeInputs";
 export {
   type CaptureHealth,

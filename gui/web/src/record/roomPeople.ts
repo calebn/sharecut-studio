@@ -19,6 +19,8 @@ type RoomPeopleOptions = {
   peerLevels?: Record<string, number>;
   /** Other people's clip counts in the take, from their uploaded segments. */
   peerClipped?: Record<string, number>;
+  /** The host only: guests whose link has no keys for this room, so they can't hear it. */
+  peerNoLinkKeys?: readonly string[];
   seesHeadphones?: boolean;
 };
 
@@ -87,6 +89,12 @@ export function roomPeople(
       const clipped = options.peerClipped?.[participant.participant_id];
       if (clipped) {
         entry.clipped = clipped;
+      }
+      if (
+        entry.presence === "live" &&
+        options.peerNoLinkKeys?.includes(participant.participant_id)
+      ) {
+        entry.noLinkKeys = true;
       }
     }
     people.push(entry);
