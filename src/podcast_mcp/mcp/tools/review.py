@@ -39,7 +39,8 @@ def publish_review_version_tool(
         if set_active or followed != (ws.project.review.active_version_id or ""):
             refuse_host_agent(
                 "publish_review_version_tool when review links would play the new version",
-                "pass set_active=false while a version is active, then call "
+                "pass set_active=false (works while a version is active, or for the episode's "
+                "first version), then call "
                 "set_active_review_version_tool, which waits for the host in Studio's Review Queue",
             )
     return to_json(ReviewService(ws).publish(label=label, prefer=prefer, set_active=set_active))
