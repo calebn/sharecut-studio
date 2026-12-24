@@ -590,6 +590,10 @@ flowchart TD
    Pending metadata and finalized WAVs follow their separate recovery and
    landed-file rules.
 
+**Not in shipped builds:** sending from a recovery page while the host is away
+(temporary storage) is built but dormant; see the
+[Guest / record screen](#/screens/guest-record).
+
 **Success:** Guest joins (consents), appears on the host roster, sees the live and paused pill, hears
 the mix-minus, records a full-quality recording on their device, and sees
 "Saving to project…" turn into "Saved to project" for each segment. Timeline
