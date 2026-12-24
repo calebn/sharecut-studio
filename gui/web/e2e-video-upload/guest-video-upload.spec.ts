@@ -44,7 +44,7 @@ async function installGuestProbe(guest: Page) {
       window.fetch = (input, init) => {
         const request = input instanceof Request ? input : null;
         const url = new URL(
-          request ? request.url : String(input),
+          input instanceof Request ? input.url : input,
           location.href,
         );
         if (
