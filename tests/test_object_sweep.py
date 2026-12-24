@@ -5,11 +5,13 @@ from __future__ import annotations
 import os
 import threading
 import time
+import zlib
 from pathlib import Path
 
 import pytest
 
 from podcast_mcp.models import load_project
+from podcast_mcp.project import snapshot_objects
 from podcast_mcp.project.object_store import OBJECTS_DIRNAME, ObjectStore, ObjectUnavailableError
 from podcast_mcp.project.object_sweep import (
     GRACE_SEC,
@@ -18,6 +20,7 @@ from podcast_mcp.project.object_sweep import (
     sweep_objects,
     sweep_state_path,
 )
+from podcast_mcp.project.snapshot_objects import decode_snapshot
 from podcast_mcp.project.store import ProjectStore
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.history import HistoryService
@@ -38,7 +41,7 @@ def _roots(workspace: Path) -> set[str]:
     found = referenced_hashes((workspace / "episode.sharecut").read_bytes())
     for folder in ("snapshots", "saved"):
         for path in (workspace / "history" / folder).glob("*.json"):
-            found |= referenced_hashes(path.read_bytes())
+            found |= referenced_hashes(decode_snapshot(path.read_bytes()))
     return found
 
 
@@ -129,7 +132,7 @@ def test_saved_snapshots_keep_their_objects(tmp_path: Path) -> None:
     _edit(ws, 0)
     HistoryService(ws).save_snapshot("keep me")
     saved_file = next((workspace / "history" / "saved").glob("*.json"))
-    saved_refs = referenced_hashes(saved_file.read_bytes())
+    saved_refs = referenced_hashes(decode_snapshot(saved_file.read_bytes()))
     for step in range(1, 6):
         _edit(ws, step)
     for _ in range(6):
@@ -237,3 +240,89 @@ def test_loads_during_sweeping_commits_never_error(tmp_path: Path) -> None:
             break
     thread.join()
     assert not errors, errors[:1]
+
+
+def _snapshot_paths(workspace: Path, folder: str) -> list[Path]:
+    return sorted((workspace / "history" / folder).glob("*.json"))
+
+
+def _compress_in_place(path: Path) -> None:
+    raw = path.read_bytes()
+    if raw.startswith(b"{"):
+        path.write_bytes(zlib.compress(raw, 6))
+
+
+@pytest.mark.parametrize("folder", ["snapshots", "saved"])
+def test_a_compressed_snapshot_keeps_the_words_only_it_names(tmp_path: Path, folder: str) -> None:
+    ws = _workspace(tmp_path)
+    workspace = ws.path.parent
+    _edit(ws, 0)
+    if folder == "saved":
+        HistoryService(ws).save_snapshot("keep me")
+        for step in range(1, 6):
+            _edit(ws, step)
+        for _ in range(6):
+            ws.undo()
+        for step in range(10, 14):
+            _edit(ws, step)
+    else:
+        _edit(ws, 1)
+    _sweep(ws)  # drops the orphan snapshot files; the young blobs stay
+    other = "snapshots" if folder == "saved" else "saved"
+    elsewhere = referenced_hashes(ws.path.read_bytes())
+    for path in _snapshot_paths(workspace, other):
+        elsewhere |= referenced_hashes(decode_snapshot(path.read_bytes()))
+    only_here: set[str] = set()
+    for path in _snapshot_paths(workspace, folder):
+        only_here |= referenced_hashes(decode_snapshot(path.read_bytes())) - elsewhere
+        _compress_in_place(path)
+    assert only_here
+    _age(workspace)
+    _sweep(ws)
+    assert only_here <= _blobs(workspace)
+
+
+@pytest.mark.parametrize(
+    "damaged",
+    [
+        zlib.compress(b'{"version":"2.31"}')[:-3],
+        zlib.compress(b'{"version":"2.31"}') + b"x",
+        b"not a snapshot",
+        b"",
+        zlib.compress(b"\0" * 4096),
+    ],
+    ids=["cut", "trailing", "junk", "empty", "over-cap"],
+)
+@pytest.mark.parametrize("folder", ["snapshots", "saved"])
+def test_an_unreadable_snapshot_aborts_the_sweep_and_the_commit_still_lands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str, damaged: bytes
+) -> None:
+    ws = _workspace(tmp_path)
+    workspace = ws.path.parent
+    _edit(ws, 0)
+    junk = ObjectStore(workspace).put(b"unreferenced and old")
+    bad = workspace / "history" / folder / "kept.json"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_bytes(damaged)
+    monkeypatch.setattr(snapshot_objects, "MAX_OBJECT_BYTES", 2048)
+    _age(workspace)
+    before = _blobs(workspace)
+    with pytest.raises(ObjectUnavailableError, match=r"kept\.json"):
+        _sweep(ws)
+    assert _blobs(workspace) == before and junk in before
+    os.utime(sweep_state_path(workspace), (0, 0))
+    ws.project.meta.name = "committed"
+    ProjectStore(ws.path).commit(ws.project)
+    assert load_project(ws.path).meta.name == "committed"
+    assert junk in _blobs(workspace)
+
+
+def test_a_mac_metadata_file_does_not_block_the_sweep(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    workspace = ws.path.parent
+    _edit(ws, 0)
+    junk = ObjectStore(workspace).put(b"unreferenced and old")
+    (workspace / "history" / "snapshots" / "._0123456789ab.json").write_bytes(b"\0\x05\x16\x07")
+    _age(workspace)
+    _sweep(ws)
+    assert junk not in _blobs(workspace)

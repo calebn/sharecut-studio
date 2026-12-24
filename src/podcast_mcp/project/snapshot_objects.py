@@ -10,6 +10,7 @@ blobs first, then the file that names them.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -21,14 +22,34 @@ from podcast_mcp.models.project_format import (
     migrate_snapshot,
     write_json_chunks_atomic,
 )
-from podcast_mcp.project.object_store import LayeredObjects, MemoryObjects, ObjectStore
+from podcast_mcp.project.object_store import (
+    MAX_OBJECT_BYTES,
+    LayeredObjects,
+    MemoryObjects,
+    ObjectStore,
+    inflate,
+)
 from podcast_mcp.project.transcript_objects import (
     StoredTranscripts,
     take_migrated_objects,
 )
-from podcast_mcp.util.atomic_file import read_text_shared
+from podcast_mcp.util.atomic_file import read_bytes_shared
 
 _JSON = TypeAdapter(dict[str, Any])
+_PLAIN = re.compile(rb"\s*\{")
+
+
+def decode_snapshot(raw: bytes) -> bytes:
+    """The JSON bytes of a snapshot file: one zlib stream, or plain JSON from 2.30 and older.
+
+    ``ValueError`` when ``raw`` is neither.
+    """
+    if _PLAIN.match(raw):
+        return raw
+    try:
+        return inflate(raw, MAX_OBJECT_BYTES)
+    except ValueError as exc:
+        raise ValueError(f"history snapshot file {exc}") from exc
 
 
 def attach_workspace_objects(
@@ -57,7 +78,7 @@ def snapshot_from_document(
 
 def read_snapshot_file(path: Path, workspace: Path, name: str) -> ProjectStateSnapshot:
     """The snapshot file at ``path``. ``OSError`` / ``ValueError`` as ``read_history_snapshot``."""
-    data = json.loads(read_text_shared(path))
+    data = json.loads(decode_snapshot(read_bytes_shared(path)))
     if not isinstance(data, dict):
         raise ValueError(f"History snapshot {name} is not v2 format (missing timeline section).")
     return snapshot_from_document(data, workspace, name)
@@ -91,7 +112,7 @@ def migrate_snapshot_file(path: Path, workspace: Path) -> None:
 
     A JSON file that is not a snapshot is left as copied.
     """
-    data = json.loads(read_text_shared(path))
+    data = json.loads(decode_snapshot(read_bytes_shared(path)))
     if (
         not isinstance(data, dict)
         or "timeline" not in data
