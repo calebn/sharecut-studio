@@ -200,17 +200,15 @@ export function useVideoProgram(
     () => shots.find((s) => s.id === (selectedId ?? playheadShotId)) ?? null,
     [selectedId, playheadShotId, shots],
   );
-  const pictureShotId = useDawStore(
+  const litShotId = useDawStore(
     (s) =>
+      selectedId ??
       activeShotAt(s.project?.video?.shots ?? [], pictureMomentAt(s).sec)?.id ??
       null,
   );
   const litShot = useMemo(
-    () =>
-      selectedId === null
-        ? (shots.find((s) => s.id === pictureShotId) ?? null)
-        : activeShot,
-    [activeShot, pictureShotId, selectedId, shots],
+    () => shots.find((s) => s.id === litShotId) ?? null,
+    [litShotId, shots],
   );
   const shownCameraId = useDawStore((s) =>
     shownCameraAt(view, pictureMomentAt(s).sec),
