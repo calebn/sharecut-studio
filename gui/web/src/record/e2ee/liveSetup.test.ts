@@ -292,7 +292,7 @@ describe("what the live room needs for encryption (#6557)", () => {
   it("tells a host whose app or browser can't encrypt where it can hear the room (#6557)", () => {
     // Studio is served on this computer; a current browser opens it, with keys of its own.
     expect(LIVE_UNSUPPORTED_HOST_COPY).toBe(
-      "You can't hear the room here, because this app or browser can't encrypt live audio. Recording is fine. To hear it, open ShareCut Studio in a current Chrome, Edge, Firefox or Safari on this computer, then send everyone's link again from Invite there.",
+      "You can't hear the room here, because this app or browser can't encrypt live audio. Recording is fine. To hear it, open ShareCut Studio in a current Chrome, Edge, Firefox or Safari on this computer, send everyone's link again from Invite there, and record from there.",
     );
   });
 
