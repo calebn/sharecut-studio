@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
+import pytest
 from tests.guest_inbox_fixtures import (
     CAPABILITY_ID,
     INBOX_KEY_ID,
@@ -39,12 +40,16 @@ from podcast_mcp.engines.guest_inbox_capability import Revocation
 from podcast_mcp.engines.guest_inbox_pickup import (
     Accept,
     AlreadyLanded,
+    CapabilityScope,
+    HeldFile,
     HostFacts,
     ObservedPlaintext,
     PickupVerdict,
     Refuse,
     Review,
+    StoredSegment,
     cipher_failure_verdict,
+    held_file,
     pickup_verdict,
 )
 from podcast_mcp.engines.guest_inbox_wire import (
@@ -52,6 +57,7 @@ from podcast_mcp.engines.guest_inbox_wire import (
     ROOM_TONE_TAKE_INDEX,
     InboxEnvelope,
     KeyId,
+    Sha256,
     link_root_for,
     link_secret_for,
     saved_mac_for,
@@ -81,6 +87,12 @@ def _verdict(
 
 def _landed_key(case: PickupCase) -> tuple[str, int, str, int]:
     return (SESSION, TAKE_INDEX, PARTICIPANT, case.envelope.header.segment_index)
+
+
+def _stored(
+    file_sha256: Sha256 | None, *, landed: bool = True, parts: dict[int, Sha256] | None = None
+) -> StoredSegment:
+    return StoredSegment(file_sha256, parts or {}, landed)
 
 
 def test_a_clean_envelope_is_accepted() -> None:
@@ -182,8 +194,8 @@ def test_pickup_verdict_precedence() -> None:
         base, capability=replace(case.capability, take_refs=frozenset({OTHER_TAKE_REF}))
     )
     removed = frozenset({PARTICIPANT})
-    landed_same = {_landed_key(case): manifest.file_sha256}
-    landed_other = {_landed_key(case): sha256(b"other file")}
+    landed_same = {_landed_key(case): _stored(manifest.file_sha256)}
+    landed_other = {_landed_key(case): _stored(sha256(b"other file"))}
     link_before = (Revocation("link", NOW - 1, 1),)
     rows: list[tuple[str, PickupVerdict, PickupVerdict]] = [
         ("no key beats bad origin", _verdict(case, envelope=forged, roots={}), Review("no_key")),
@@ -200,7 +212,7 @@ def test_pickup_verdict_precedence() -> None:
         (
             "scope beats policy",
             _verdict(
-                case, facts=replace(foreign, removed_participants=removed, landed=landed_same)
+                case, facts=replace(foreign, removed_participants=removed, stored=landed_same)
             ),
             Refuse("scope_mismatch"),
         ),
@@ -221,27 +233,27 @@ def test_pickup_verdict_precedence() -> None:
         ),
         (
             "consent beats already landed",
-            _verdict(case, facts=replace(base, consented=frozenset(), landed=landed_same)),
+            _verdict(case, facts=replace(base, consented=frozenset(), stored=landed_same)),
             Refuse("consent_withdrawn"),
         ),
         (
             "removal beats already landed",
-            _verdict(case, facts=replace(base, removed_participants=removed, landed=landed_same)),
+            _verdict(case, facts=replace(base, removed_participants=removed, stored=landed_same)),
             Refuse("participant_removed"),
         ),
         (
             "already landed beats link revoked",
-            _verdict(case, facts=replace(base, revocations=link_before, landed=landed_same)),
+            _verdict(case, facts=replace(base, revocations=link_before, stored=landed_same)),
             AlreadyLanded(saved_mac_for(LINK_SECRET, header.envelope_id, manifest.file_sha256)),
         ),
         (
             "link revoked beats landed different",
-            _verdict(case, facts=replace(base, revocations=link_before, landed=landed_other)),
+            _verdict(case, facts=replace(base, revocations=link_before, stored=landed_other)),
             Refuse("link_revoked"),
         ),
         (
             "landed different beats accept",
-            _verdict(case, facts=replace(base, landed=landed_other)),
+            _verdict(case, facts=replace(base, stored=landed_other)),
             Review("landed_different"),
         ),
     ]
@@ -324,10 +336,10 @@ def test_route_switch_returns_the_saved_proof_or_review() -> None:
     case = make_pickup_case()
     manifest = case.envelope.manifest
     key = _landed_key(case)
-    same = replace(case.facts, landed={key: manifest.file_sha256})
+    same = replace(case.facts, stored={key: _stored(manifest.file_sha256)})
     proof = saved_mac_for(LINK_SECRET, case.envelope.header.envelope_id, manifest.file_sha256)
     assert _verdict(case, facts=same) == AlreadyLanded(proof)
-    differ = replace(case.facts, landed={key: sha256(b"another file")})
+    differ = replace(case.facts, stored={key: _stored(sha256(b"another file"))})
     assert _verdict(case, facts=differ) == Review("landed_different")
 
 
@@ -384,3 +396,83 @@ def test_an_unknown_revocation_never_hides_a_known_refusing_one() -> None:
     for order in ((early, removed), (removed, early)):
         facts = replace(case.facts, revocations=order)
         assert _verdict(case, facts=facts) == Refuse("participant_removed")
+
+
+@pytest.mark.parametrize("landed", [False, True])
+def test_another_stored_file_goes_to_review_landed_or_not(landed: bool) -> None:
+    case = make_pickup_case()
+    stored = {_landed_key(case): _stored(sha256(b"other"), landed=landed)}
+    assert _verdict(case, facts=replace(case.facts, stored=stored)) == Review("landed_different")
+
+
+@pytest.mark.parametrize("seq", [0, 3])
+def test_a_stored_part_that_differs_goes_to_review(seq: int) -> None:
+    case = make_pickup_case()
+    stored = {_landed_key(case): _stored(None, landed=False, parts={seq: sha256(b"other")})}
+    assert _verdict(case, facts=replace(case.facts, stored=stored)) == Review("landed_different")
+
+
+def test_the_same_file_not_yet_landed_is_accepted_so_the_host_only_lands_it() -> None:
+    case = make_pickup_case()
+    manifest = case.envelope.manifest
+    parts = dict(enumerate(manifest.part_sha256))
+    stored = {_landed_key(case): _stored(manifest.file_sha256, landed=False, parts=parts)}
+    assert _verdict(case, facts=replace(case.facts, stored=stored)) == Accept()
+
+
+def test_a_part_that_never_opens_is_refused_on_the_second_fetch() -> None:
+    case = make_pickup_case()
+    parts = (None, *case.observed.part_sha256[1:])
+    once = ObservedPlaintext(parts, None)
+    assert _verdict(case, observed=once) == Review("refetch")
+    assert _verdict(case, observed=replace(once, mismatched_fetches=2)) == Refuse("bad_digest")
+
+
+def _scope(case: PickupCase, **changes: object) -> CapabilityScope:
+    made = CapabilityScope(case.capability, SESSION, PARTICIPANT, (TAKE_INDEX - 1, TAKE_INDEX))
+    return replace(made, **changes)
+
+
+def _held(case: PickupCase, facts: HostFacts, completed_ns: int = NOW, **scope: object):
+    return held_file(case.envelope.header, _scope(case, **scope), facts, LINK_ROOT, completed_ns)
+
+
+def _with_stored(case: PickupCase, stored: StoredSegment) -> HostFacts:
+    return replace(case.facts, stored={_landed_key(case): stored})
+
+
+@pytest.mark.parametrize("landed", [False, True])
+def test_held_file_proves_the_exact_file_from_the_header_alone(landed: bool) -> None:
+    case = make_pickup_case()
+    header, digest = case.envelope.header, case.envelope.manifest.file_sha256
+    held = _held(case, _with_stored(case, _stored(digest, landed=landed)))
+    proof = saved_mac_for(LINK_SECRET, header.envelope_id, digest)
+    assert held == HeldFile(_landed_key(case), digest, landed, proof)
+    assert proof.hex() not in repr(held) and repr(proof) not in repr(held)
+
+
+def test_held_file_proves_nothing_for_other_or_absent_audio() -> None:
+    case = make_pickup_case()
+    digest = case.envelope.manifest.file_sha256
+    assert _held(case, case.facts) is None
+    assert _held(case, _with_stored(case, _stored(None))) is None
+    assert _held(case, _with_stored(case, _stored(sha256(b"other")))) is None
+    here = _with_stored(case, _stored(digest))
+    assert _held(case, here, takes=(TAKE_INDEX + 1,)) is None
+    assert _held(case, here, participant_id=OTHER_PARTICIPANT) is None
+
+
+def test_held_file_applies_scope_policy_consent_and_link_revocation_first() -> None:
+    case = make_pickup_case()
+    digest = case.envelope.manifest.file_sha256
+    landed = _with_stored(case, _stored(digest))
+    pending = _with_stored(case, _stored(digest, landed=False))
+    narrow = replace(case.capability, take_refs=frozenset({OTHER_TAKE_REF}))
+    assert _held(case, landed, capability=narrow) == Refuse("scope_mismatch")
+    removed = replace(landed, removed_participants=frozenset({PARTICIPANT}))
+    assert _held(case, removed) == Refuse("participant_removed")
+    assert _held(case, replace(landed, consented=frozenset())) == Refuse("consent_withdrawn")
+    assert _held(case, replace(landed, known_sessions=frozenset())) == Review("unknown_session")
+    revoked = (Revocation("link", NOW - 1, 1),)
+    assert isinstance(_held(case, replace(landed, revocations=revoked)), HeldFile)
+    assert _held(case, replace(pending, revocations=revoked)) == Refuse("link_revoked")
