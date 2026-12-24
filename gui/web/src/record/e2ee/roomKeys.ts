@@ -99,8 +99,8 @@ class KeySwitcher {
   private async switchTo(epoch: number): Promise<void> {
     const old = this.sendEpoch;
     if (old !== null && epoch <= old) return; // a later key already took over
-    this.sendEpoch = epoch;
     await this.sink.setSendEpoch(epoch);
+    this.sendEpoch = epoch;
     if (old !== null) {
       this.later(OLD_KEY_GRACE_MS, () => this.sink.dropEpoch(old));
     }
@@ -128,6 +128,8 @@ export type RoomKeyHostOpts = {
   onError?: (err: unknown) => void;
   schedule?: Schedule;
   now?: () => number;
+  /** Test seam: how a seal is made. */
+  wrap?: typeof wrapRoomKey;
 };
 
 /** The host's side: makes room keys and seals them for each person. */
@@ -204,10 +206,11 @@ export class RoomKeyHost {
     if (this.rotateDue) return; // one rotation covers every leave until it runs
     const wait = Math.max(0, this.lastRotateAt + MIN_ROTATE_MS - this.now());
     this.rotateDue = this.schedule(() => {
-      this.rotateDue = null;
-      // Counted from here, so a leave while this waits in line can't rotate at once.
-      this.lastRotateAt = this.now();
-      void this.run(() => this.newKey());
+      void this.run(() => {
+        // Leaves until now are covered by this rotation's list of people.
+        this.rotateDue = null;
+        return this.newKey();
+      });
     }, wait);
   }
 
@@ -256,14 +259,15 @@ export class RoomKeyHost {
     // Its own copy: `stop` wipes the room key, and this must never seal zeros.
     const roomKey = new Uint8Array(this.roomKey);
     try {
-      const wrapped = await wrapRoomKey(
+      const wrapped = await (this.opts.wrap ?? wrapRoomKey)(
         roomKey,
         this.epoch,
         publicKey,
         { roomId: this.opts.roomId, participantId },
         this.opts.identity,
       );
-      if (this.stopped) return;
+      // Stopped, or they left (or came back with another key) while it was made.
+      if (this.stopped || this.people.get(participantId) !== publicKey) return;
       this.opts.sendTo(participantId, { type: "E2eeKey", wrapped });
     } finally {
       roomKey.fill(0);

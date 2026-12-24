@@ -16,6 +16,7 @@ import {
   linkAuthKey,
   newLinkSecret,
   proveExchangeKey,
+  wrapRoomKey,
 } from "./roomKeyWrap";
 
 /** A clock the test moves by hand. */
@@ -69,7 +70,28 @@ function sink() {
   return { sink: s, log, keys };
 }
 
-async function room() {
+/** A seal for `target` that waits until released (or fails, with `fail`). */
+function gatedWrap(target: string, fail = false) {
+  let release: () => void = () => undefined;
+  const opened = new Promise<void>((r) => {
+    release = r;
+  });
+  let reached: () => void = () => undefined;
+  const hit = new Promise<void>((r) => {
+    reached = r;
+  });
+  const wrap: typeof wrapRoomKey = async (...args) => {
+    if (args[3].participantId === target) {
+      reached();
+      await opened;
+      if (fail) throw new Error("couldn't seal");
+    }
+    return wrapRoomKey(...args);
+  };
+  return { wrap, hit, release };
+}
+
+async function room(wrap?: typeof wrapRoomKey) {
   const time = fakeTime();
   const identity = await generateHostIdentity();
   const linkSecret = newLinkSecret();
@@ -92,6 +114,7 @@ async function room() {
     onError: (e) => errors.push(e),
     schedule: time.schedule,
     now: time.now,
+    wrap,
   });
   const join = async (participantId: string, key = authKey) => {
     const side = sink();
@@ -276,16 +299,44 @@ describe("room keys through the host (#6557)", () => {
   });
 
   it("stopping while a seal is being made sends nothing", async () => {
-    const { host, hostSide, join, seals, hellos } = await room();
+    const gate = gatedWrap("p_ava");
+    const { host, hostSide, join, seals } = await room(gate.wrap);
     await host.start();
-    await join("p_ava");
-    seals.length = 0;
-    void host.onHello("p_ava", hellos.get("p_ava"));
-    await new Promise((r) => setTimeout(r, 0));
+    void join("p_ava");
+    await gate.hit;
     host.stop();
+    gate.release();
     await flush();
     expect(seals).toEqual([]);
     expect(hostSide.log).toEqual(["add 1", "send 1"]);
+  });
+
+  it("someone who leaves while their seal is being made never gets it", async () => {
+    const gate = gatedWrap("p_ava");
+    const { host, join, seals } = await room(gate.wrap);
+    await host.start();
+    void join("p_ava");
+    await gate.hit;
+    host.onLeave("p_ava");
+    gate.release();
+    await flush();
+    expect(seals.filter(([id]) => id === "p_ava")).toEqual([]);
+  });
+
+  it("a seal that fails drops that person and the host still switches", async () => {
+    const gate = gatedWrap("p_eve", true);
+    const { host, hostSide, join, time, errors, seals } = await room(gate.wrap);
+    gate.release();
+    await host.start();
+    await join("p_bea");
+    await join("p_eve");
+    expect(errors).toHaveLength(1);
+    await join("p_cai");
+    host.onLeave("p_bea");
+    await time.advance(MIN_ROTATE_MS + SWITCH_DELAY_MS);
+    expect(hostSide.log).toContain("send 2");
+    expect(seals.filter(([id]) => id === "p_cai")).toHaveLength(2);
+    expect(seals.filter(([id]) => id === "p_eve")).toEqual([]);
   });
 
   it("a first key made while stopping is never sent under", async () => {
