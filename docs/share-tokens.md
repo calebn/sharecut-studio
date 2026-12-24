@@ -1262,7 +1262,10 @@ is not clear, including a step the host unticked. A run with a step after a gate
 but without that gate step (`from_step`, `only_step`, unticked) checks the gate before anything
 runs; if it is not clear the answer is `align_accept_required` or `transcript_refine_required`. `only_step` with
 `reconcile_transcript` counts at its first place, before the refine gate. Steps before a gate run
-as usual, and a cleared gate lets the run through. Refused (`actor_not_permitted`): `unattended=true`,
+as usual, and a cleared gate lets the run through. For the align gate, this check before the run
+accepts a `done` or `waived` record that `align_tracks` has not reset to pending and that still covers
+the align plans, so the host's approved cuts do not undo it, as they do not stale a refine decision;
+a run that reaches the gate step still judges the current clips. Refused (`actor_not_permitted`): `unattended=true`,
 `reset=true`, skipping or turning off a gate step, a `config` that changes a gate mode or
 `analysis.speaker_id`'s speaker count or its source, and a run that would include
 `debleed_tracks` (`debleed_tracks_tool` waits for the host). A config an agent does send keeps the

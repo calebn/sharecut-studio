@@ -9,6 +9,7 @@ import pytest
 from mcp.client import Client
 from mcp.types import Implementation
 
+from podcast_mcp.edits.align_accept_status import ALIGN_GATE
 from podcast_mcp.engines import transcribe
 from podcast_mcp.engines.models import registry
 from podcast_mcp.mcp import server as mcp_server
@@ -231,6 +232,42 @@ async def test_a_run_past_cleared_gates_goes_ahead(project: Path) -> None:
     assert _ran(project)[-2:] == ["merge_transcript", "ingest_tracks"]
 
 
+def _clips(path: Path) -> None:
+    loaded = load_project(path)
+    loaded.clips = [
+        Clip(id=t.id, track_id=t.id, source_start=0.0, source_end=1.0, timeline_start=0.0)
+        for t in loaded.tracks
+    ]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(loaded)
+
+
+@pytest.mark.unscoped_ok
+@pytest.mark.asyncio
+async def test_a_host_cut_does_not_undo_the_align_review_for_a_later_agent_run(
+    edited: Path,
+) -> None:
+    _clips(edited)
+    mcp_server.align_done_tool(str(edited))
+    mcp_server.transcript_refine_done_tool(str(edited))
+    mcp_server.ripple_delete_tool(str(edited), 0.6, 0.8, override_audio_checks=True)
+    assert not ALIGN_GATE.is_clear(load_project(edited))
+    await _ok(edited, "pipeline_run", from_step="assemble_timeline")
+    await _ok(edited, "pipeline_run", only_step="export_deliverables")
+    assert _ran(edited)[-1] == "export_deliverables"
+
+
+@pytest.mark.asyncio
+async def test_an_align_review_reset_by_align_tracks_holds_an_agent_again(edited: Path) -> None:
+    _clips(edited)
+    mcp_server.align_done_tool(str(edited))
+    mcp_server.transcript_refine_done_tool(str(edited))
+    mcp_server.ripple_delete_tool(str(edited), 0.6, 0.8, override_audio_checks=True)
+    mcp_server.pipeline_run(str(edited), only_step="align_tracks")
+    assert ALIGN_GATE.load(load_project(edited))["status"] == "pending"
+    assert await _code(edited, only_step="export_deliverables") == _ALIGN_CODE
+
+
 @pytest.mark.asyncio
 async def test_steps_before_a_gate_stay_open_to_an_agent(project: Path) -> None:
     await _ok(project, "pipeline_run", only_step="ingest_tracks")
@@ -247,13 +284,7 @@ async def test_gates_the_host_unticked_still_hold_an_agent(project: Path) -> Non
 async def test_an_unticked_gate_is_checked_again_when_the_run_reopens_it(
     edited: Path,
 ) -> None:
-    loaded = load_project(edited)
-    loaded.clips = [
-        Clip(id=t.id, track_id=t.id, source_start=0.0, source_end=1.0, timeline_start=0.0)
-        for t in loaded.tracks
-    ]
-    with write_grant(WriteGrantKind.DISPATCHER):
-        save_project(loaded)
+    _clips(edited)
     config_store().put(edited, enabled_steps=_REOPENING)
     mcp_server.align_done_tool(str(edited))
     assert await _code(edited, from_step="align_tracks") == _ALIGN_CODE
@@ -425,6 +456,26 @@ async def test_an_agent_run_cannot_replace_an_edit_whose_audio_changed(edited: P
         save_project(loaded)
     await _refused(edited, "pipeline_run", unattended=False, **_ASR)
     assert _words(edited) == _KEPT
+
+
+@pytest.mark.asyncio
+async def test_the_overwrite_hint_offers_no_skip_that_would_run_nothing(edited: Path) -> None:
+    config_store().put(edited, unattended=False)
+    text = await _refused(edited, "pipeline_run", force_transcribe=True, **_ASR)
+    assert "skip_steps" not in text
+
+
+@pytest.mark.asyncio
+async def test_the_overwrite_hint_leaves_out_unticked_gates(edited: Path) -> None:
+    config_store().put(
+        edited, unattended=False, enabled_steps=["ingest_tracks", "transcribe_tracks"]
+    )
+    mcp_server.align_done_tool(str(edited))
+    mcp_server.transcript_refine_done_tool(str(edited))
+    text = await _refused(edited, "pipeline_run", force_transcribe=True)
+    hint = text.split("skip_steps=")[1]
+    assert "transcribe_tracks" in hint
+    assert "require_" not in hint
 
 
 @pytest.mark.unscoped_ok

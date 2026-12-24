@@ -147,12 +147,13 @@ def pipeline_run(
     default whenever that model is installed (``transcribe.forced_alignment.enabled`` unset);
     ``forced_alignment.reason`` in ``transcript_timing.json`` says what a run resolved to.
     Replacing edited transcripts is refused when
-    ``unattended``; run attended, or the user confirms with Studio Re-transcribe.
+    ``unattended``; the host runs attended, or confirms with Studio Re-transcribe.
     While the host's ``agent_review`` is ``required``, an assistant's run cannot waive the align
     or transcript refine gate. A run stops at a gate step that is not clear. One with a later
     step but no gate step (``from_step``, ``only_step``, unticked in the working set) is refused
     before it starts if that gate is not clear (``align_accept_required`` /
-    ``transcript_refine_required``).
+    ``transcript_refine_required``). For align, that check accepts a done or waived review that
+    ``align_tracks`` has not reset to pending, so the host's cuts do not undo it.
     ``unattended=true``, naming a gate step in ``skip_steps``, changing a gate mode or
     ``analysis.speaker_id``'s speaker count, setting ``transcribe.overwrite_edited``, a run that
     would replace a hand-edited transcript, and a run that includes ``debleed_tracks`` are

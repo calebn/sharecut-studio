@@ -4,7 +4,7 @@ import copy
 from collections.abc import Mapping
 from typing import Any
 
-from podcast_mcp.edits.align_accept_status import ALIGN_GATE
+from podcast_mcp.edits.align_accept_status import ALIGN_GATE, align_accept_stands
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.edits.transcript_reuse import TranscriptOverwriteRefused, plan_transcription
 from podcast_mcp.engines.asr_options import AsrOptions
@@ -144,6 +144,8 @@ def held_agent_skip_steps(
         if step not in selected and any(i > STEP_NAMES.index(step) for i in positions)
     ]
     for step in passed:
+        if _GATES[step] is ALIGN_GATE and align_accept_stands(project):
+            continue
         _GATES[step].assert_clear(project, defaults=dict(config))
     return None if skip_steps is None else [s for s in skip_steps if s not in passed]
 
@@ -180,11 +182,14 @@ def refuse_held_agent_transcript_overwrite(
             language=AsrOptions.from_defaults(dict(config)).language,
         )
     except TranscriptOverwriteRefused as exc:
-        skip = sorted({*(skip_steps or ()), TRANSCRIBE_STEP})
-        raise _refuse(
+        message = (
             "this run would replace hand-edited transcripts, which only the host can confirm "
-            f"(Studio Re-transcribe). Run the other steps with skip_steps={skip}"
-        ) from exc
+            "(Studio Re-transcribe)"
+        )
+        skip = {*(skip_steps or ()), TRANSCRIBE_STEP} - _GATE_STEPS
+        if select_pipeline_steps(from_step, only_step, skip):
+            message += f". Run the other steps with skip_steps={sorted(skip)}"
+        raise _refuse(message) from exc
 
 
 def refuse_held_agent_retranscribe(project: EpisodeProject, jobs: list[TranscribeJob]) -> None:

@@ -31,7 +31,7 @@ transcribe → merge → render_dialogue_stems → reconcile → precorrect
 → focus / tighten / NL edits → FX → assemble → reconcile → export
 ```
 
-Do **not** run focus, tighten, or narrative cuts until refine status is **done** or explicitly **waived**. Unattended batch runs (`--unattended` / `PODCAST_BATCH=1`) auto-waive when mode is `waive_unattended`.
+Do **not** run focus, tighten, or narrative cuts until refine status is **done** or explicitly **waived**. Unattended batch runs (`--unattended` / `PODCAST_BATCH=1`) auto-waive when mode is `waive_unattended`; an agent's `pipeline_run` never waives while the host reviews agent edits (`agent_review` `required`).
 
 ## What reconcile does / does not
 

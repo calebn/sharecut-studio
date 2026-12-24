@@ -149,6 +149,16 @@ def _accept_state(project: EpisodeProject) -> _AcceptState:
     return _AcceptState(False, f"accept is stale (alignment changed since `align {status}`)", rows)
 
 
+def align_accept_stands(project: EpisodeProject) -> bool:
+    """Whether a done or waived record still covers the plans; clip edits do not undo it."""
+    data = ALIGN_GATE.load(project)
+    return (
+        data is not None
+        and data.get("status") in ("done", "waived")
+        and ALIGN_GATE.covers(project, data)
+    )
+
+
 def _drift_checkable(payload: dict[str, Any] | None) -> bool:
     return (
         payload is not None
