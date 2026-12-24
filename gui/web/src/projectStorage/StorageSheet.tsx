@@ -213,7 +213,7 @@ function WhereSection({
       />
       <ModeRow
         label={BUCKET_LABEL}
-        help={`Originals stay here. A checked copy goes to ${(inBucket && status.byo_profile) || bucket || "your bucket"} when you press Copy now.`}
+        help={`Originals stay here. A checked copy of the recordings goes to ${(inBucket && status.byo_profile) || bucket || "your bucket"} when you press Copy now.`}
         checked={inBucket || connecting}
         disabled={frozen || noneToUse}
         describedBy={blocked || noneToUse ? reasonId : undefined}
