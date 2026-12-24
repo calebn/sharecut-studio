@@ -928,8 +928,10 @@ enforced-by:
 
 This keeps the rule in
 [recording-session.md § ICE and TURN relay](recording-session.md#ice-and-turn-relay-nat-traversal)
-and replaces nothing. Planned, built by later slices: a video keeper uploads by
-the first path that works.
+and replaces nothing. A video keeper uploads by the first path that works. Path 1
+ships. Paths 2 and 3 are planned, built by later slices; until then a segment the
+bucket cannot take stays with the keeper (on the device, or only in the page
+without device storage).
 
 1. Bucket multipart upload in 16 MiB parts. The host's `ListParts` is the
    ledger.
