@@ -489,6 +489,11 @@ class Job:
         if total is not None and total > 0:
             self._step_live[task_id] = (max(0, min(current, total)), total)
 
+    def cancelled_message(self) -> str:
+        if self.kind == "storage_sync" and (self.config or {}).get("verify_only"):
+            return "Stopped checking."
+        return cancelled_copy(self.kind)
+
     @property
     def stopped(self) -> bool:
         """Whether a finished run counts as cancelled; a ``lands`` kind is done once it returns."""

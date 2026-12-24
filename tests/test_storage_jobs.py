@@ -430,3 +430,24 @@ def test_a_check_stopped_by_the_room_says_it_stopped_checking(
         "ok",
         "Stopped checking because the recording room is in use.",
     )
+
+
+def test_a_cancelled_check_says_it_stopped_checking(project: Path, slow: SlowStore) -> None:
+    jobs = JobManager()
+    jobs.wait(jobs.start_copy(project), timeout=10)
+    held, release = threading.Event(), threading.Event()
+    head = slow.head_object
+
+    def held_head(object_key: str) -> Any:
+        held.set()
+        assert release.wait(10)
+        return head(object_key)
+
+    slow.head_object = held_head  # type: ignore[method-assign]
+    check = jobs.start_copy(project, verify_only=True)
+    assert held.wait(10)
+    jobs.cancel(check.id)
+    release.set()
+    jobs.wait(check, timeout=10)
+
+    assert (check.status, check.message) == ("cancelled", "Stopped checking.")
