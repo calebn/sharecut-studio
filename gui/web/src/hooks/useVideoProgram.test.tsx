@@ -140,6 +140,32 @@ describe("useVideoProgram", () => {
     ).toEqual(["cam-2"]);
   });
 
+  it("lights the camera a Hear preview shows, and leaves the shot at the playhead", () => {
+    const { result } = renderProgram(
+      fakeTransport({ playheadSec: 2, isPlaying: false }),
+    );
+    const lit = () =>
+      result.current.angleStrip.items
+        .filter((item) => item.tileKind === "camera" && item.isActive)
+        .map((item) => item.id);
+    const store = () => useDawStore.getState();
+
+    act(() =>
+      store().beginSourcePreview({
+        ownerId: "pending:cut",
+        media: { kind: "rendered", url: "blob:x" },
+        startSec: 0,
+        endSec: 4,
+        places: [{ atSec: 0, showSec: 6 }],
+      }),
+    );
+    expect(lit()).toEqual(["cam-2"]);
+    expect(result.current.activeShot?.id).toBe("shot-1");
+
+    act(() => store().releaseSourcePreview("pending:cut"));
+    expect(lit()).toEqual(["cam-1"]);
+  });
+
   it("stays inactive with no sends or storage reads when disabled, guest-scoped, blank or audio-only", () => {
     const off = renderHook(() =>
       useVideoProgram({
