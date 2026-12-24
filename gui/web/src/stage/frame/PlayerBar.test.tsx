@@ -157,6 +157,20 @@ describe("PlayerBar", () => {
     expect(screen.getByText("Loading…")).toBeVisible();
   });
 
+  it("waits on the project: the dock's Comment is disabled, not silently dead", () => {
+    useDawStore.setState({
+      project: null,
+      shellBreakpoint: "phone",
+      projectPath: "share:tok",
+      guestMode: "comment",
+      shareCapabilities: ["comment"],
+    });
+    render(<PlayerBar placement="dock" />);
+    const comment = screen.getByRole("button", { name: /^Comment at/ });
+    expect(comment).toHaveAttribute("aria-disabled", "true");
+    expect(comment).toHaveAccessibleDescription("Loading…");
+  });
+
   it("gives a guest the mix only: no A/B and no hear menu", () => {
     useDawStore.setState({ guestMode: "edit" });
     render(<PlayerBar />);
