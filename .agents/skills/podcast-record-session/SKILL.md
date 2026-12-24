@@ -76,7 +76,7 @@ sessions on its own; a refusal is `actor_not_permitted`):
 
 **CLI:**
 
-The CLI is not limited for an assistant yet. If a tool refused you, ask the host; do not run the command instead.
+The CLI does not yet refuse an assistant `podcast record guests-see-notes --on` or `podcast record discard-take`, although the matching tools do. If a tool refused you, ask the host; do not run the command instead.
 
 ```bash
 podcast review share --kind record --project episode.sharecut   # optional: --target end, --land-first
@@ -107,6 +107,9 @@ podcast record assign-track --project episode.sharecut --participant p_ab12cd34 
 
 1. Mint a room (`create_record_room_tool` or the Invite sheet's Record links group, **Create record links**).
    Minting ends the previous room: its links show the dead-link cover.
+   The room's live audio and video are end-to-end encrypted and the links `create_record_room_tool`
+   returns carry no keys, so guests on them can record but won't hear the room: take the URLs you
+   send from Studio's Invite sheet.
    Send the **guest** `/rec/` URL to talent and the **producer** URL only to the
    silent listener. A producer link shows the live room behind its Join sheet before the
    press (the page looks in over the same connection), and the host and guests see
@@ -118,7 +121,7 @@ podcast record assign-track --project episode.sharecut --participant p_ab12cd34 
    **Join and record**, which is their consent. It stays disabled until every
    row (name, mic, headphones, storage) is done and names the first row still
    open. The recorder is armed on Join and record and writes **zero bytes**
-   until Start. Room tone is host-triggered with `record_room_tone_tool` (see
+   until Start. Room tone is host-triggered (**Room tone**, or `record_room_tone_tool`; see
    the tool table above), not a step of joining. Producers enter a name
    and **Join to listen** (no mic, no consent, no full-quality recording); **Not now**
    ends their look at the room. `record_state_tool` and `podcast record state` do not
@@ -138,7 +141,7 @@ podcast record assign-track --project episode.sharecut --participant p_ab12cd34 
    accepted recording. To start without them, pass --without p_2.` (error code
    `record_start_waiting`). The Record stage asks the host the same question with
    **Wait** and **Start without Ava**. With no room, the Record stage's **Create record room** mints one in
-   place (same as `create_record_room_tool`).
+   place (`create_record_room_tool` mints a room too).
 5. Start → every client shows **REC** and a recording clock; recorded clients
    show **Recording in full quality on this device.** Everyone who is connected hears
    the room (**Hearing the room.**). Pause freezes the clock (PAUSED)
