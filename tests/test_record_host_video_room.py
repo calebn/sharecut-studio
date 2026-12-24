@@ -15,10 +15,8 @@ def _host_state(minimal_project, monkeypatch, *, with_video):
 
 
 def test_host_state_says_the_room_has_video(minimal_project, monkeypatch):
-    assert _host_state(minimal_project, monkeypatch, with_video=True).get("video_enabled") is True
+    assert _host_state(minimal_project, monkeypatch, with_video=True)["video_enabled"] is True
 
 
 def test_host_state_of_an_audio_room_does_not(minimal_project, monkeypatch):
-    assert (
-        _host_state(minimal_project, monkeypatch, with_video=False).get("video_enabled") is not True
-    )
+    assert _host_state(minimal_project, monkeypatch, with_video=False)["video_enabled"] is False
