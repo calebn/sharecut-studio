@@ -11,8 +11,6 @@ import { useAfter } from "../hooks/useAfter";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useElapsedSince } from "../hooks/useElapsedSince";
 import { useLandscape } from "../hooks/useLandscape";
-import { useMountedRef } from "../hooks/useMountedRef";
-import { useSingleFlight } from "../hooks/useSingleFlight";
 import { useSnapshotReceivedAt } from "../hooks/useSnapshotReceivedAt";
 import { useViewportClass } from "../hooks/useViewportClass";
 import { RecordRoomLiveVideo } from "../panels/RecordRoomLiveVideo";
@@ -24,15 +22,13 @@ import { lookingInCount, roomViewerWidth } from "../system/roomViewModel";
 import { SKELETON_RETRY_MS } from "../system/Skeleton";
 import { TakesTray } from "../system/TakesTray";
 import { dbToFraction } from "../ui/metering";
-import { errorMessage } from "../utils/apiError";
 import { clippingGate } from "./alertGates";
 import { deviceMic, deviceTone, useSheetMic } from "./deviceSheet";
+import { GuestBootFailureCover } from "./GuestBootFailureCover";
 import { type GuestCoverRecoveryNotice, GuestCovers } from "./GuestCovers";
 import { GuestLoadingView } from "./GuestLoadingView";
 import {
-  bootRecoveryNotice,
   guestCoverProps,
-  guestCovers,
   guestHostName,
   guestRoomAlerts,
   guestRoomPhase,
@@ -47,7 +43,6 @@ import { coversLocalTakes, deviceWork, ownSaving } from "./guestTakeOutcome";
 import { tookPart } from "./guestTakeRoster";
 import { headphonesRule, readHeadphonesEnv } from "./headphonesRule";
 import { joinSheetRoom } from "./joinRoom";
-import { type ByteSink, createOpfsSink } from "./keeper/store";
 import { LeaveUnsentDialog } from "./LeaveUnsentDialog";
 import {
   COMMENTS_CLOSED_REASON,
@@ -60,7 +55,7 @@ import {
 } from "./micPermission";
 import { noteItems } from "./noteItems";
 import { RecordRecoveryView } from "./RecordRecoveryView";
-import type { BootFailure, RecordLiveBootstrap } from "./recordBootstrap";
+import type { RecordLiveBootstrap } from "./recordBootstrap";
 import { roomPeople } from "./roomPeople";
 import { roomToneCapturingAlert } from "./roomTone";
 import { SaveAnnouncer } from "./SaveAnnouncer";
@@ -72,12 +67,6 @@ import {
   LOCAL_KEEPER_COPY,
   resolveCaptureHealth,
 } from "./types";
-import {
-  downloadOriginKeepers,
-  scanAllOriginKeepers,
-  type UnsentOriginKeeperFile,
-} from "./upload/recovery";
-import { IDLE_KEEPER_ACTIONS } from "./upload/useKeeperRecoveryActions";
 import { isAudioUploadPriorityActive } from "./upload/useRecordUpload";
 import {
   type KeeperIdentity,
@@ -162,116 +151,6 @@ export function GuestRoomApp({
       carried={carried}
       onIdentity={rememberIdentity}
       onRetry={onRetry}
-      onlineMissed={onlineMissed}
-    />
-  );
-}
-
-function GuestBootFailureCover({
-  failure,
-  onRetry,
-  onlineMissed,
-}: {
-  failure: BootFailure;
-  onRetry: () => void;
-  onlineMissed: () => boolean;
-}) {
-  const mountedRef = useMountedRef();
-  const { busy: downloadBusy, run: runDownload } = useSingleFlight();
-  const [downloadStatus, setDownloadStatus] = useState<string | null>(null);
-  const [opfsCheck, setOpfsCheck] = useState<{
-    sink: ByteSink | null;
-    files: UnsentOriginKeeperFile[];
-    unreadable: boolean;
-  }>({ sink: null, files: [], unreadable: false });
-
-  useEffect(() => {
-    if (
-      failure !== "not-found" ||
-      typeof navigator === "undefined" ||
-      !navigator.storage?.getDirectory
-    ) {
-      return;
-    }
-    let cancelled = false;
-    void createOpfsSink({ verifyWritable: false })
-      .then(async (sink) => {
-        const files = await scanAllOriginKeepers(sink);
-        if (!cancelled) {
-          setOpfsCheck({ sink, files, unreadable: false });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setOpfsCheck({ sink: null, files: [], unreadable: true });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [failure]);
-
-  const baseCover = guestCovers({
-    bootError: failure,
-    error: null,
-    accessEnded: false,
-    inviteClosed: false,
-    left: false,
-    stake: "none",
-    keeperActions: IDLE_KEEPER_ACTIONS,
-    onRetry,
-  });
-
-  const handleSaveLocalCopy = useCallback(() => {
-    if (!opfsCheck.sink || opfsCheck.files.length === 0) return;
-    const { sink, files } = opfsCheck;
-    void runDownload(async () => {
-      setDownloadStatus(null);
-      try {
-        await downloadOriginKeepers(sink, files);
-        if (mountedRef.current) {
-          setDownloadStatus(
-            "Local copy download started. Check your downloads folder.",
-          );
-        }
-      } catch (err) {
-        if (mountedRef.current) {
-          setDownloadStatus(errorMessage(err));
-        }
-      }
-    });
-  }, [opfsCheck, runDownload, mountedRef]);
-
-  const hasUnsentFiles = failure === "not-found" && opfsCheck.files.length > 0;
-  const recoveryNotice = bootRecoveryNotice(
-    failure,
-    hasUnsentFiles,
-    opfsCheck.unreadable,
-  );
-
-  const cover = baseCover
-    ? {
-        ...baseCover,
-        primary: hasUnsentFiles
-          ? {
-              label: "Save a local copy",
-              onClick: handleSaveLocalCopy,
-              busy: downloadBusy,
-              busyLabel: "Saving…",
-            }
-          : baseCover.primary,
-      }
-    : null;
-
-  useDocumentTitle(`${cover?.title ?? "Recording"} | ShareCut Studio`);
-
-  if (!cover) return null;
-  return (
-    <GuestCovers
-      cover={cover}
-      recoveryNotice={recoveryNotice}
-      status={downloadStatus}
-      onOnline={failure === "network" ? onRetry : undefined}
       onlineMissed={onlineMissed}
     />
   );
