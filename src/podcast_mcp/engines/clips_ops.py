@@ -245,16 +245,16 @@ def set_track_clips(project: EpisodeProject, track_id: str, clips: list[Clip]) -
 def _timed_split_point(clip: Clip, timeline_time: float) -> tuple[float, float]:
     """``(source_split, right_timeline_start)`` for a split of a clip with a timing map.
 
-    A time in an inserted hole splits at the hole's source point; the hole stays as the gap.
+    A time in a hole, or a rounding before any step, splits at the next piece's source start.
     """
     pieces, scale = clip.virtual_pieces(), clip.time_scale
     for index, (src_a, src_b, tl_a) in enumerate(pieces):
         tl_b = tl_a + (src_b - src_a) * scale
+        following = pieces[index + 1] if index + 1 < len(pieces) else None
+        if following and tl_b - 1e-9 <= timeline_time < max(tl_b, following[2]):
+            return following[0], following[2]
         if tl_a <= timeline_time < tl_b:
             return src_a + (timeline_time - tl_a) / scale, timeline_time
-        following = pieces[index + 1] if index + 1 < len(pieces) else None
-        if following is not None and tl_b <= timeline_time < following[2]:
-            return following[0], following[2]
     raise CodedValueError(
         "split time must be strictly inside clip timeline bounds. Pick a time between the clip's start and end.",
         code="split_outside_clip",

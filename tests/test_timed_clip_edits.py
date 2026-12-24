@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
@@ -110,6 +112,13 @@ def test_a_split_at_the_join_after_a_skip_ends_the_left_clip_past_the_skipped_sp
     assert after.timeline_start == 122
     assert after.timing is None
     assert [step.at for step in before.timing.steps] == [20, 30]
+
+
+def test_a_split_a_rounding_before_a_skip_does_not_play_the_skipped_audio() -> None:
+    step = {"at": 5020, "delta_sec": -1, "quiet": _q(5019, 5022)}
+    clip = _clip([step], source_start=5010, source_end=5040, timeline_start=1)
+    before, after = split_clip_at(clip, math.nextafter(11.0, 0.0), defaults=_DEFAULTS)
+    assert _played(before, after) == [(5010, 5020, 1), (5021, 5040, 11)]
 
 
 def test_a_split_outside_the_clip_is_still_refused() -> None:
