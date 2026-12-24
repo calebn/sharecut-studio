@@ -154,7 +154,7 @@ def _has_source_audio(project: EpisodeProject) -> bool:
 
 
 def _silent_proxy_manifest(ws: ProjectWorkspace) -> Mapping[str, Any]:
-    from podcast_mcp.services.media.proxy_variants import project_basis
+    from podcast_mcp.services.media import project_basis
 
     basis = project_basis(ws.project, ws.effective_config())
     return {
