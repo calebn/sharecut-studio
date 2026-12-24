@@ -49,10 +49,6 @@ const NO_CLIENTS: SessionClient[] = [];
 const NO_PEOPLE: ReturnType<typeof selectPersonIdentities> = new Map();
 const NO_GESTURES: readonly never[] = [];
 
-/**
- * Stores a typed remap ("" restores the default) and returns what the person
- * has to be told: why nothing changed, or what a doubtful key did.
- */
 function applyRemap(id: string, typed: string): string | undefined {
   const key = normalizeRemapKey(typed);
   if (!key) {
@@ -283,7 +279,6 @@ export function CommandPalette({
         const notice = applyRemap(id, typed);
         keymapChanged();
         if (notice) {
-          // The toast shows after the dialog closes; the dialog shows it now.
           useDawStore.getState().announceStatus(notice);
         }
         return notice;

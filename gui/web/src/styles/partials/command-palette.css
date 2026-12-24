@@ -791,7 +791,6 @@ html[data-shell="phone"]
   outline-offset: var(--focus-ring-offset);
 }
 
-/* A bare text link, given the height of a control. */
 .help-support-link > a {
   display: inline-flex;
   align-items: center;
