@@ -176,7 +176,11 @@ function useAnnouncement(lines: readonly string[]): string {
   const [state, setState] = useState({ key, lines, said: lines.join(". ") });
   if (state.key === key) return state.said;
   const fresh = lines.filter((line) => !state.lines.includes(line));
-  const said = fresh.length ? fresh.join(". ") : state.said;
+  /* A line that is gone is not left behind to be found, as the card's is. */
+  const stale = state.lines.some(
+    (line) => !lines.includes(line) && state.said.includes(line),
+  );
+  const said = fresh.length ? fresh.join(". ") : stale ? "" : state.said;
   setState({ key, lines, said });
   return said;
 }

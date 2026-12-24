@@ -267,7 +267,7 @@ describe("RecordRecoveryView with the guest inbox", () => {
     await waitFor(() => expect(screen.getByText("Take 1")).toBeVisible());
     expect(screen.queryByText("Room tone")).toBeNull();
     expect(body()).toBe(
-      "Some of what is on this device has not been sent. Keep this browser's data and keep this tab open.",
+      "This page can't confirm that everything on this device was sent. Keep this browser's data and keep this tab open.",
     );
 
     room.stop();
@@ -358,7 +358,9 @@ describe("RecordRecoveryView with the guest inbox", () => {
       transport.online = true;
       await userEvent.click(screen.getByRole("button", { name: "Retry" }));
       await waitFor(() =>
-        expect(body()).toMatch(/on this device has not been sent/),
+        expect(body()).toMatch(
+          /can't confirm that everything on this device was sent/,
+        ),
       );
       await run(r, HOUR);
       expect(body()).toMatch(/Keep this browser's data/);
@@ -425,6 +427,7 @@ describe("RecordRecoveryView with the guest inbox", () => {
     const note = /Another tab for this recording is holding sending/;
     expect(within(heading.parentElement!).getByText(note)).toBeVisible();
     expect(screen.getByRole("status").textContent).toMatch(note);
+    expect(within(heading.parentElement!).queryByRole("list")).toBeNull();
 
     room.stop();
     await run(r, HOUR);
@@ -445,6 +448,12 @@ describe("RecordRecoveryView with the guest inbox", () => {
     await screen.findByText(/not the one you agreed to/);
     expect(body()).toMatch(CLOSE);
     expect(screen.queryByText(/Or keep this tab open/)).toBeNull();
+
+    const live = () => screen.getByRole("status").textContent;
+    expect(live()).toMatch(/send without waiting/);
+    await userEvent.click(screen.getByRole("button", SEND));
+    await waitFor(() => expect(screen.queryByRole("button", SEND)).toBeNull());
+    expect(live()).not.toMatch(/send without waiting/);
   });
 
   it.each([
@@ -470,7 +479,9 @@ describe("RecordRecoveryView with the guest inbox", () => {
       mount(r, tabs(r, locks));
       await run(r, HOUR);
       await waitFor(() =>
-        expect(body()).toMatch(/on this device has not been sent/),
+        expect(body()).toMatch(
+          /can't confirm that everything on this device was sent/,
+        ),
       );
       await run(r, HOUR);
       expect(body()).not.toMatch(CLOSE);

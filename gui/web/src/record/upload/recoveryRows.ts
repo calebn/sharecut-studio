@@ -64,3 +64,27 @@ export function findRemoteRow(
       row.participant_id === participantId,
   );
 }
+
+const MIN_ETA_BYTES = 256 * 1024;
+const MIN_ETA_ELAPSED_MS = 1000;
+
+export function computeEtaSeconds(
+  transferredSinceStart: number,
+  elapsedMs: number,
+  remainingBytes: number,
+  partsAckedSinceStart: number,
+): number | null {
+  if (
+    partsAckedSinceStart < 1 ||
+    transferredSinceStart < MIN_ETA_BYTES ||
+    elapsedMs < MIN_ETA_ELAPSED_MS ||
+    remainingBytes <= 0
+  ) {
+    return null;
+  }
+  const bytesPerSecond = transferredSinceStart / (elapsedMs / 1000);
+  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) {
+    return null;
+  }
+  return Math.max(1, Math.round(remainingBytes / bytesPerSecond));
+}

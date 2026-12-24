@@ -118,10 +118,11 @@ export function allStored(
 }
 
 export const HELD_ELSEWHERE =
-  "Another tab for this recording is holding sending, so nothing is sent from this tab yet. Close your other tabs for this link, or resume sending in a paused one, so your recording can be sent.";
+  "Another tab for this recording is holding sending, so this tab is not sending to temporary storage. If another tab is sending, let it finish. If none is, close your other tabs for this link so this tab can send.";
 
 const HEADING = "Recordings to send";
-const NOT_SENT = "Some of what is on this device has not been sent.";
+const UNCONFIRMED =
+  "This page can't confirm that everything on this device was sent.";
 const MISSING_ELSEWHERE =
   "The host is still missing part of your recording. If you also recorded in another browser or on another device, open this link there.";
 const WAITING_HOST = "Waiting for host to come online";
@@ -171,7 +172,7 @@ function offline(
       : surface(
           HEADING,
           WAITING_HOST,
-          `${NOT_SENT} Keep this browser's data and keep this tab open.`,
+          `${UNCONFIRMED} Keep this browser's data and keep this tab open.`,
         );
   }
   return surface(
@@ -217,8 +218,8 @@ export function surfaceOf({
     if (unsent) {
       return {
         heading: HEADING,
-        statusLine: "Not everything has been sent",
-        body: `${NOT_SENT} Keep this browser's data. ${MISSING_ELSEWHERE}`,
+        statusLine: "Can't confirm everything was sent",
+        body: `${UNCONFIRMED} Keep this browser's data. ${MISSING_ELSEWHERE}`,
         showPause: false,
       };
     }
@@ -244,7 +245,7 @@ export function surfaceOf({
     );
     const doubt = toneOnly
       ? "This page can't confirm that the room tone on this device was sent."
-      : NOT_SENT;
+      : UNCONFIRMED;
     return {
       heading: "Saved to project",
       statusLine: null,

@@ -87,6 +87,20 @@ describe("useRecoveryUpload local files", () => {
     expect(locked.result.current.localSegments).toEqual([keeper, tone]);
   });
 
+  it("does not wait for the room tone read", async () => {
+    const sink = new MemorySink();
+    await seedKeeper(sink);
+    const read = sink.readBlob.bind(sink);
+    vi.spyOn(sink, "readBlob").mockImplementation((path) =>
+      path === roomToneWavPath(SESSION, PARTICIPANT)
+        ? new Promise<never>(() => {})
+        : read(path),
+    );
+    const { result } = mount(async () => sink);
+    await waitFor(() => expect(result.current.phase).toBe("host-offline"));
+    expect(result.current.localSegments).toEqual([keeper, tone]);
+  });
+
   it("opens one sink and tries a failed open again", async () => {
     const sink = new MemorySink();
     await seedKeeper(sink);

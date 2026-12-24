@@ -83,6 +83,9 @@ export function createPresence(deps: PresenceDeps, changed: () => void) {
   return {
     get,
 
+    /** True when the last read found the fact in another tab. */
+    elsewhere: (fact: PageFact): boolean => others.has(fact),
+
     /** Publishes this tab's facts and reads the other tabs'. */
     async read(): Promise<PageFacts> {
       for (const fact of FACTS) {

@@ -280,10 +280,10 @@ export function createLoop(
         needsAcceptance: needsAcceptance(stored.links),
         leader,
         blocked: false,
+        /* Not this tab's own flag, which may have changed during the pass. */
         heldElsewhere:
           linkInForce(stored.links) !== null &&
-          page.hostReachable &&
-          !deps.hostReachable.get(),
+          presence.elsewhere("hostReachable"),
       });
       blockedStep = 0;
       for (const wait of planned.waits) {
