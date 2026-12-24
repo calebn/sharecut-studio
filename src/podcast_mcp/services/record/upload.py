@@ -574,6 +574,7 @@ class RecordUploadStore(LandMarks):
         file_sha256: str,
         byte_length: int,
         input_device: str | None = None,
+        inbox_hold: str | None = None,
     ) -> None:
         now = time.time_ns()
         with store_access(self._workspace_ref, self._lock):
@@ -581,8 +582,8 @@ class RecordUploadStore(LandMarks):
                 """
                 INSERT INTO record_upload_files (
                   session_id, take_index, participant_id, segment_index,
-                  file_sha256, byte_length, acked_ns, input_device
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                  file_sha256, byte_length, acked_ns, input_device, inbox_hold
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(session_id, take_index, participant_id, segment_index)
                 DO UPDATE SET
                   file_sha256 = excluded.file_sha256,
@@ -600,7 +601,13 @@ class RecordUploadStore(LandMarks):
                     ELSE record_upload_files.landed_ns
                   END,
                   land_failed_ns = NULL,
-                  land_conflict_reason = NULL
+                  land_conflict_reason = NULL,
+                  inbox_hold = CASE
+                    WHEN record_upload_files.file_sha256 = excluded.file_sha256
+                      AND record_upload_files.inbox_hold IS NULL
+                    THEN NULL
+                    ELSE excluded.inbox_hold
+                  END
                 """,
                 (
                     session_id,
@@ -611,6 +618,7 @@ class RecordUploadStore(LandMarks):
                     byte_length,
                     now,
                     input_device,
+                    inbox_hold,
                     ROOM_TONE_TAKE_INDEX,
                 ),
             )
@@ -674,6 +682,7 @@ class RecordUploadStore(LandMarks):
                 """
                 SELECT participant_id, segment_index FROM record_upload_files
                 WHERE session_id = ? AND take_index = ? AND acked_ns IS NOT NULL
+                  AND (inbox_hold IS NULL OR landed_ns IS NOT NULL)
                 """,
                 (session_id, take_index),
             ).fetchall()
@@ -813,6 +822,7 @@ class RecordUploadStore(LandMarks):
         *,
         session_id: str,
         participant_id: str | None = None,
+        release: str | None = None,
     ) -> list[dict[str, Any]]:
         if participant_id is not None:
             part_sql = """
@@ -825,7 +835,7 @@ class RecordUploadStore(LandMarks):
                 SELECT take_index, participant_id, segment_index, file_sha256, byte_length,
                        expected_parts, acked_ns, join_offset_ms, clipping_regions,
                        clipping_truncated, landed_ns, land_failed_ns, land_conflict_reason,
-                       input_device
+                       input_device, inbox_hold
                 FROM record_upload_files
                 WHERE session_id = ? AND participant_id = ?
                 """
@@ -841,7 +851,7 @@ class RecordUploadStore(LandMarks):
                 SELECT take_index, participant_id, segment_index, file_sha256, byte_length,
                        expected_parts, acked_ns, join_offset_ms, clipping_regions,
                        clipping_truncated, landed_ns, land_failed_ns, land_conflict_reason,
-                       input_device
+                       input_device, inbox_hold
                 FROM record_upload_files
                 WHERE session_id = ?
                 """
@@ -888,7 +898,8 @@ class RecordUploadStore(LandMarks):
                     "landed": False,
                 },
             )
-            slot["file_ack"] = row["acked_ns"] is not None
+            held = row["inbox_hold"] not in (None, release) and row["landed_ns"] is None
+            slot["file_ack"] = row["acked_ns"] is not None and not held
             if row["file_sha256"] is not None:
                 slot["file_sha256"] = str(row["file_sha256"])
             if row["byte_length"] is not None:
@@ -909,8 +920,10 @@ class RecordUploadStore(LandMarks):
 
 
 class RecordUploadService:
-    def __init__(self, project: EpisodeProject) -> None:
+    def __init__(self, project: EpisodeProject, *, release: str | None = None) -> None:
+        """``release`` names the guest inbox envelope whose held file this caller may see."""
         self._project = project
+        self.release = release
         self._store = cached_record_upload_store(
             sync_db_path(project), workspace_ref=project_ref(project)
         )
@@ -928,7 +941,7 @@ class RecordUploadService:
         pid = parse_participant_id(participant_id) if participant_id else None
         segments = [
             row
-            for row in self._store.status(session_id=sid, participant_id=pid)
+            for row in self._store.status(session_id=sid, participant_id=pid, release=self.release)
             if int(row["take_index"]) != ROOM_TONE_TAKE_INDEX
         ]
         for row in segments:
@@ -957,7 +970,7 @@ class RecordUploadService:
         pid = parse_participant_id(participant_id) if participant_id else None
         return [
             {**row, "kind": UPLOAD_KIND_ROOM_TONE}
-            for row in self._store.status(session_id=sid, participant_id=pid)
+            for row in self._store.status(session_id=sid, participant_id=pid, release=self.release)
             if int(row["take_index"]) == ROOM_TONE_TAKE_INDEX
         ]
 
@@ -1294,6 +1307,9 @@ class RecordUploadService:
         ):
             self._clear_room_tone(sid, pid)
 
+    def claim_hold(self, key: tuple[str, int, str, int], file_sha256: str, envelope: str) -> None:
+        self._store.claim_hold(key, file_sha256, envelope)
+
     def drop_part_files(
         self,
         session_id: str,
@@ -1483,6 +1499,9 @@ class RecordUploadService:
             and (kind != UPLOAD_KIND_ROOM_TONE or dest.is_file())
         ):
             if dest.is_file() or existing["landed"]:
+                self._store.release_hold(
+                    session_id, take_index, participant_id, segment_index, file_sha256
+                )
                 self.drop_part_files(
                     session_id, take_index, participant_id, segment_index, kind=kind
                 )

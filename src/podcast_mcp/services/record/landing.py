@@ -534,6 +534,8 @@ def measure_keeper_drifts(
 
 
 class RecordLandingService:
+    release: str | None = None  # the held guest inbox file this land may take
+
     def __init__(self, workspace: ProjectWorkspace, *, session_id: str | None = None) -> None:
         self.workspace = workspace
         resolved_session_id = (
@@ -571,7 +573,7 @@ class RecordLandingService:
     def _upload(self) -> RecordUploadService:
         project = self._rebind()
         if self._bound_upload is None:
-            self._bound_upload = RecordUploadService(project)
+            self._bound_upload = RecordUploadService(project, release=self.release)
         return self._bound_upload
 
     @property

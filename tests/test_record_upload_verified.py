@@ -46,6 +46,7 @@ def spec_for(
         file_sha256=bytes.fromhex(sha256_hex(wav(parts))),
         part_sha256=tuple(bytes.fromhex(sha256_hex(part)) for part in parts),
         part_lengths=tuple(len(part) for part in parts),
+        envelope="ee" * 16,
         **extra,
     )
 
@@ -95,7 +96,9 @@ def test_a_stored_file_reads_like_a_finished_direct_upload(uploader, tmp_path: P
 
     assert outcome == Stored()
     assert not staged.exists()
-    row = segment(uploader)
+    assert not segment(uploader)["file_ack"]  # held until this envelope's pickup lands it
+    held = RecordUploadService(uploader._project, release="ee" * 16)
+    row = segment(held)
     assert row["file_ack"] and not row["landed"]
     assert row["file_sha256"] == sha256_hex(wav())
     assert (row["join_offset_ms"], row["expected_parts"]) == (250, 2)
