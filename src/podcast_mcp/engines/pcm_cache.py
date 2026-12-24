@@ -311,23 +311,15 @@ class TrackRmsCacheSet:
             from podcast_mcp.engines.bleed_echo import echo_risk_pairs
 
             rate = next((c.sample_rate for c in self.caches.values()), RMS_SAMPLE_RATE)
-            can_share = not self._path_samples and audibility_reuse.scope_active()
             audio = {tid: self.path_samples(tid) for tid in self.caches}
             voices = {tid: cache.profile.live_reference_db for tid, cache in self.caches.items()}
 
             def scan() -> list[EchoPairProfile]:
                 return echo_risk_pairs(audio, voices, sample_rate=rate)
 
-            if can_share:
-                tracks = tuple(
-                    (tid, cache.samples, cache.sample_rate, cache.profile.live_gain, voices[tid])
-                    for tid, cache in self.caches.items()
-                )
-                self._echo_pairs = audibility_reuse.shared_default_echo_pairs(
-                    tracks, sample_rate=rate, scan=scan
-                )
-            else:
-                self._echo_pairs = scan()
+            self._echo_pairs = audibility_reuse.shared_default_echo_pairs(
+                audio, voices, sample_rate=rate, scan=scan
+            )
         return self._echo_pairs
 
     def bleed_paths(self, track_id: str) -> dict[str, CopyPath]:

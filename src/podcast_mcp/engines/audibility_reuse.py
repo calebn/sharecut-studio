@@ -11,13 +11,15 @@ hand. Every reader gets its own copy of the rows.
 from __future__ import annotations
 
 import copy
-import math
+import hashlib
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Hashable, Iterator
+from collections.abc import Callable, Hashable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
+
+import numpy as np
 
 from podcast_mcp.util.batch_scope import carry_context_var
 from podcast_mcp.util.fingerprint import file_stamp
@@ -27,8 +29,6 @@ from podcast_mcp.util.project_state import current_cancel_check
 if TYPE_CHECKING:
     from pathlib import Path
 
-    import numpy as np
-
     from podcast_mcp.config.defaults import EffectiveConfig
     from podcast_mcp.engines.analysis_policy import AnalysisPolicy
     from podcast_mcp.engines.bleed_echo import EchoPairProfile
@@ -36,14 +36,10 @@ if TYPE_CHECKING:
     from podcast_mcp.models import EpisodeProject
     from podcast_mcp.util.fingerprint import FileStamp
 
-    _EchoTrackInput = tuple[str, np.ndarray, int, float, float]
-
 
 _RUNTIME_HOOK_PREFIX = "_pipeline_"
 _STEM_PCM_BUDGET = 128 * 1024 * 1024
-_MAX_SHARED_ECHO_TRACKS = 8
 MAX_ROW_SETS = 8
-_EchoKey = tuple[int, tuple[tuple[str, int, int, str, str], ...]]
 
 
 class _RunRows:
@@ -53,7 +49,7 @@ class _RunRows:
         self.defaults: dict[str, Any] | None = None
         self.stems: dict[tuple[Path, FileStamp, Hashable], np.ndarray] = {}
         self.stem_bytes = 0
-        self.echo_fact: tuple[_EchoKey, tuple[EchoPairProfile, ...]] | None = None
+        self.echo_fact: tuple[bytes, tuple[EchoPairProfile, ...]] | None = None
 
 
 _run: ContextVar[_RunRows | None] = ContextVar("audibility_run_rows", default=None)
@@ -117,40 +113,32 @@ def shared_stem_pcm(
     return samples
 
 
+def _echo_key(
+    audio: Mapping[str, np.ndarray], voices: Mapping[str, float], sample_rate: int
+) -> bytes:
+    """Digest of exactly what the default echo scan reads, in the order it reads it."""
+    digest = hashlib.sha256(repr(sample_rate).encode())
+    for track_id, samples in audio.items():
+        header = (track_id, samples.dtype.str, samples.shape, float(voices[track_id]).hex())
+        digest.update(repr(header).encode())
+        digest.update(np.ascontiguousarray(samples).data)
+    return digest.digest()
+
+
 def shared_default_echo_pairs(
-    tracks: tuple[_EchoTrackInput, ...],
+    audio: Mapping[str, np.ndarray],
+    voices: Mapping[str, float],
     *,
     sample_rate: int,
     scan: Callable[[], list[EchoPairProfile]],
 ) -> list[EchoPairProfile]:
-    """Share one default echo scan for ordered, already retained published stems."""
+    """Share one default echo scan per audio state inside a run, keyed by content."""
     run = _run.get()
-    if run is None or not 2 <= len(tracks) <= _MAX_SHARED_ECHO_TRACKS:
+    if run is None:
         return scan()
-    if any(
-        samples.flags.writeable
-        or not samples.flags.c_contiguous
-        or samples.ndim != 1
-        or samples.dtype != "float32"
-        or not math.isfinite(gain)
-        or not math.isfinite(reference)
-        for _, samples, _, gain, reference in tracks
-    ):
-        return scan()
-
-    key = (
-        sample_rate,
-        tuple(
-            (track_id, id(samples), track_rate, float(gain).hex(), float(reference).hex())
-            for track_id, samples, track_rate, gain, reference in tracks
-        ),
-    )
+    key = _echo_key(audio, voices, sample_rate)
     with run.lock:
-        retained_ids = {id(samples) for samples in run.stems.values()}
-        admitted = all(id(samples) in retained_ids for _, samples, _, _, _ in tracks)
         fact = run.echo_fact
-    if not admitted:
-        return scan()
     if fact is not None and fact[0] == key:
         raise_if_cancel_requested(current_cancel_check())
         return list(fact[1])

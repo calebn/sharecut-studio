@@ -359,9 +359,48 @@ def test_echo_scan_uses_current_inputs_even_after_a_run_fact(tmp_path: Path, cha
             warmed.fill(0)
 
         later.echo_pairs()
-        assert scan.call_count == 2
+        assert scan.call_count == (1 if changed == "unadmitted" else 2)
         if changed == "view":
             assert scan.call_args.args[0]["host"] is warmed
+
+
+@pytest.mark.parametrize("changed", [None, "sample", "voice", "rate", "order"])
+def test_echo_scan_runs_once_per_audio_content(changed: str | None) -> None:
+    def build(
+        order: tuple[str, ...] = ("host", "guest"),
+        *,
+        last: float = 0.2,
+        reference: float = -20.0,
+        rate: int = 8000,
+    ) -> TrackRmsCacheSet:
+        levels = {"host": 0.1, "guest": last}
+        profile = LevelProfile(-55.0, reference - 4.0, reference)
+        return TrackRmsCacheSet(
+            {
+                tid: TrackRmsCache(
+                    np.full(800, levels[tid], dtype=np.float32),
+                    sample_rate=rate,
+                    recording_profile=profile,
+                )
+                for tid in order
+            }
+        )
+
+    variants = {
+        None: {},
+        "sample": {"last": 0.3},
+        "voice": {"reference": -19.0},
+        "rate": {"rate": 16000},
+        "order": {"order": ("guest", "host")},
+    }
+    with (
+        audibility_run_scope(),
+        patch.object(bleed_echo, "echo_risk_pairs", return_value=[]) as scan,
+    ):
+        build().echo_pairs()
+        build(**variants[changed]).echo_pairs()
+
+    assert scan.call_count == (1 if changed is None else 2)
 
 
 def test_published_pcm_cannot_reuse_a_replacement_from_the_same_batch(
