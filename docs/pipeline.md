@@ -763,10 +763,15 @@ stems; `analyze_gate_overreach` also caches raw-audio reads.
 
 Within one pipeline run, reconcile and precorrect can share the decoded PCM
 of a fresh published stem. The run holds up to 128 MiB of these samples in
-memory. A changed file stamp or decoder input gets a fresh read. When two
-cache sets use the same retained samples, track order, sample rates, and
-voice levels, they can also share the acoustic echo scan for up to eight
-tracks. Each set still owns its gain-normalized samples and echo result list.
+memory. A changed file stamp or decoder input gets a fresh read.
+
+The run also keeps the last acoustic echo scan, keyed by a digest of what the
+scan reads: the gain-normalized samples of each track in order, their voice
+levels and the analysis rate. A later cache set with the same content reuses it,
+whether or not it decoded its own audio, so reconcile and precorrect scan once.
+Any change to those inputs scans again, and each set gets its own result list.
+The scan profiles directed mic pairs on up to four threads, fewer when free RAM
+is short ([audio-engineering.md](audio-engineering.md#de-bleed-child-processes)).
 
 A pause trim reads the speech-band level of every dialogue track around the pause. The
 band filter is an FFT, so `TrackAudioCache.band_levels` (`BandLevels`) makes the levels

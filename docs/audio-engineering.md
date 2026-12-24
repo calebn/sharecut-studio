@@ -1584,7 +1584,9 @@ Stages 1 and 2 run one 24 s block at a time, and the blocks do not depend on eac
 - **Failures.** A child that dies, runs out of memory or has not started after 60 s is logged as `de-bleed worker ... died` with the end of its stderr, is not replaced, and its block is computed in the parent. With none left the run finishes serially. A block that raises in a child is computed again in the parent, so a real error stops the run with the serial run's message.
 - **Exit.** A child exits as soon as its input closes, even mid-block, so killing or quitting the parent leaves none computing. No exit waits for the threads that move bytes to the children.
 
-Not covered: wall time on macOS and Windows, and whether their pooled WAVs match their serial ones. The stages around the block loop (decoding, couplings, pair directions, room tone, writing) still run on one core.
+Not covered: wall time on macOS and Windows, and whether their pooled WAVs match their serial ones. The stages around the block loop (decoding, room tone, writing) still run on one core.
+
+**Analysis threads (#6689).** The full-track pair couplings and pair directions before the block loop, and the echo scan's directed pairs, run on up to four threads (`util/parallel.ram_bounded_workers`: at most the CPU budget, the item count, and what 70% of free RAM holds; one when free RAM is unknown). Results are those of the serial pass, in the same order. Decimation and the direction lag search stay on the calling thread: scratch allocation is not thread safe, and the lag search's BLAS dot products slow down beside worker threads, while a different kernel would change their last bits and so the lags.
 
 ### Superseded decision: Bleed handling defaults to auto
 
