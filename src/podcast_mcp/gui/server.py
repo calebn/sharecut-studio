@@ -24,6 +24,7 @@ from podcast_mcp.config.runtime import normalize_exact_origin
 from podcast_mcp.extensions.features import FEATURE_TUNNEL_STATUS
 from podcast_mcp.extensions.loader import apply_gui_extensions, load_extensions
 from podcast_mcp.extensions.registry import FeatureRegistry
+from podcast_mcp.gui import heap_trim
 from podcast_mcp.gui.audio import PENDING_PREVIEW_HEADER_NAMES
 from podcast_mcp.gui.host_session import HostSessions
 from podcast_mcp.gui.job_events import gui_agent_job_progress_sink, gui_sse_progress_sink
@@ -316,6 +317,7 @@ async def _gui_lifespan(app: FastAPI) -> AsyncIterator[None]:
         await asyncio.to_thread(_reconcile_relocations, getattr(app.state, "setup_runs", None))
         await asyncio.to_thread(_finalize_due_revokes)
         async with AsyncExitStack() as stack:
+            await stack.enter_async_context(heap_trim.trimming())
             if app.state.setup_runs_enabled:
                 await stack.enter_async_context(app.state.setup_runs.running())
             if getattr(app.state, "diagnostics_outbox_worker", None) is not None:
