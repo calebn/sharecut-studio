@@ -103,24 +103,30 @@ function hostKeys(
     setup.keys.linkSecret,
   ).then(
     (authKey) => {
-      const host = new RoomKeyHost({
-        roomId: setup.roomId,
-        identity: setup.keys.identity,
-        authKey,
-        sink: deps.sink,
-        firstEpoch,
-        onEpoch: (epoch) => {
-          lastEpochs.set(
-            setup.roomId,
-            Math.max(epoch, lastEpochs.get(setup.roomId) ?? 0),
-          );
-        },
-        sendTo: (to, msg) => {
-          deps.send({ kind: "key", to, wrapped: msg.wrapped });
-        },
-        onError: report,
-        schedule: deps.schedule,
-      });
+      let host: RoomKeyHost;
+      try {
+        host = new RoomKeyHost({
+          roomId: setup.roomId,
+          identity: setup.keys.identity,
+          authKey,
+          sink: deps.sink,
+          firstEpoch,
+          onEpoch: (epoch) => {
+            lastEpochs.set(
+              setup.roomId,
+              Math.max(epoch, lastEpochs.get(setup.roomId) ?? 0),
+            );
+          },
+          sendTo: (to, msg) => {
+            deps.send({ kind: "key", to, wrapped: msg.wrapped });
+          },
+          onError: report,
+          schedule: deps.schedule,
+        });
+      } catch (err) {
+        report(err); // an epoch past the last one there can be
+        return null;
+      }
       if (stopped) host.stop();
       // A failed first key reaches `report` through the host itself.
       else host.start().catch(() => undefined);

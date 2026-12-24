@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { newRoomKey } from "./frameCrypto";
-import { type EncodedFrameLike, LiveKeyring } from "./liveKeyring";
+import {
+  type EncodedFrameLike,
+  LiveKeyring,
+  MAX_ROOM_KEYS,
+} from "./liveKeyring";
+import { MIN_ROTATE_MS, OLD_KEY_GRACE_MS, SWITCH_DELAY_MS } from "./roomKeys";
 
 const bytes = (n: number, seed = 3): ArrayBuffer =>
   Uint8Array.from({ length: n }, (_, i) => (i * 13 + seed) % 256).buffer;
@@ -143,7 +148,7 @@ describe("the live keyring (#6557)", () => {
     const early = frame(OPUS);
     await ava.seal(early, "audio");
     expect(await ring.open(early, "p_ava", "audio")).toBe(true);
-    for (let epoch = 3; epoch <= 6; epoch += 1) {
+    for (let epoch = 3; epoch <= MAX_ROOM_KEYS + 2; epoch += 1) {
       await ring.addRoomKey(epoch, newRoomKey());
     }
     expect(ring.epoch).toBe(1);
@@ -170,5 +175,12 @@ describe("the live keyring (#6557)", () => {
     expect(await bea.open(f, "p_ava", "audio")).toBe(false);
     ava.clear();
     expect(await ava.seal(frame(OPUS), "audio")).toBe(false);
+  });
+
+  it("keeps every key that can still be in use during rotations", () => {
+    const inUse = Math.ceil(
+      (SWITCH_DELAY_MS + OLD_KEY_GRACE_MS) / MIN_ROTATE_MS,
+    );
+    expect(MAX_ROOM_KEYS).toBeGreaterThan(inUse);
   });
 });

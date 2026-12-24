@@ -29,8 +29,12 @@ export type EncodedFrameLike = {
   getMetadata?: () => { mimeType?: string };
 };
 
-/** Room keys kept at once: the current one and the one a rotation replaces. */
-const MAX_ROOM_KEYS = 4;
+/**
+ * Room keys kept for reading. A key stays for the switch delay and the old key
+ * grace after the next one (1.5 + 10 seconds, `roomKeys.ts`), and rotations
+ * come at most every 2 seconds, so up to 6 can still be in use, plus margin.
+ */
+export const MAX_ROOM_KEYS = 8;
 
 export class LiveKeyring {
   private readonly roomKeys = new Map<number, Uint8Array>();
