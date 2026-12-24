@@ -9,6 +9,9 @@ import {
   watchStorage,
 } from "./storageRuns";
 
+/** How often an open sheet looks again while the recording room blocks a copy. */
+const ROOM_REREAD_MS = 5000;
+
 type Loaded = {
   projectPath: string;
   panel: StoragePanelResponse | null;
@@ -16,9 +19,9 @@ type Loaded = {
 };
 
 /**
- * The open sheet's read of the project: on open, after each change and when its
- * job ends. A job already running is followed again, so a reload reattaches.
- * Disabled, it sends nothing.
+ * The open sheet's read of the project: on open, after each change, when its job
+ * ends, and every few seconds while the recording room is in use. A job already
+ * running is followed again, so a reload reattaches. Disabled, it sends nothing.
  */
 export function useStoragePanel(enabled: boolean, projectPath: string) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -70,6 +73,13 @@ export function useStoragePanel(enabled: boolean, projectPath: string) {
   }, [reload]);
 
   const current = loaded?.projectPath === projectPath ? loaded : null;
+  const roomInUse = enabled && current?.panel?.recording_open === true;
+  useEffect(() => {
+    if (!roomInUse) return;
+    const timer = setInterval(() => void reload(), ROOM_REREAD_MS);
+    return () => clearInterval(timer);
+  }, [roomInUse, reload]);
+
   return {
     panel: current?.panel ?? null,
     failed: current?.failed ?? false,

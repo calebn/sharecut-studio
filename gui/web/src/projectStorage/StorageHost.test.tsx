@@ -679,3 +679,23 @@ describe("imported audio", () => {
     expect(within(dialog).getByText(IMPORTED)).toBeVisible();
   });
 });
+
+it("turns Copy now on once the recording room empties", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    panel = storagePanel({ recording_open: true });
+    const dialog = await openSheet();
+    const copy = () => within(dialog).getByRole("button", { name: "Copy now" });
+    expect(copy()).toBeDisabled();
+
+    panel = storagePanel();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+
+    expect(copy()).toBeEnabled();
+    const reads = storageCalls().length;
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(storageCalls()).toHaveLength(reads);
+  } finally {
+    vi.useRealTimers();
+  }
+});
