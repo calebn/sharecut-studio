@@ -105,7 +105,7 @@ def raise_if_freed(project: EpisodeProject, path: Path, owner: str) -> None:
 
 
 def raise_if_track_freed(project: EpisodeProject, track_id: str) -> None:
-    """Refuse when any recording the track plays is freed, for a reader that scores silence."""
+    """Refuse when any recording the track plays is freed."""
     track = project.track_by_id(track_id)
     stored = [track.media.path] if track is not None and track.media is not None else []
     for clip in project.clips:

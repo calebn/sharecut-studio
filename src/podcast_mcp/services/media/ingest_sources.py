@@ -48,8 +48,7 @@ def consolidated_sources(
 ) -> list[SourceRecording]:
     """One row per extracted file, under an id that no ``kept`` row holds.
 
-    The id carries the number of a numbered file name, so a run after an undo does not give a
-    new file the id an earlier step holds for another one.
+    The id carries the number of a numbered file name.
     """
     taken = {source.id for source in kept}
     made: list[SourceRecording] = []
