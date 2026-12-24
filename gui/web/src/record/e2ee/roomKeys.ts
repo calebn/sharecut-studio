@@ -1,4 +1,4 @@
-import { newRoomKey } from "./frameCrypto";
+import { checkEpoch, newRoomKey } from "./frameCrypto";
 import {
   type ExchangeKeys,
   generateExchangeKeys,
@@ -28,7 +28,7 @@ import {
  */
 
 export const SWITCH_DELAY_MS = 1_500;
-export const OLD_KEY_GRACE_MS = 5_000;
+export const OLD_KEY_GRACE_MS = 10_000;
 export const MIN_ROTATE_MS = 2_000;
 
 /** A person to the host: their exchange key and its proof. */
@@ -139,6 +139,8 @@ export type RoomKeyHostOpts = {
   now?: () => number;
   /** The first key's epoch (default 1); later keys count up from it. */
   firstEpoch?: number;
+  /** Told each epoch as the host makes its key, so a restart can go above it. */
+  onEpoch?: (epoch: number) => void;
   /** Test seam: how a seal is made. */
   wrap?: typeof wrapRoomKey;
 };
@@ -168,7 +170,9 @@ export class RoomKeyHost {
     this.now = opts.now ?? Date.now;
     this.onError = opts.onError ?? (() => undefined);
     this.switcher = new KeySwitcher(opts.sink, this.schedule, this.onError);
-    this.epoch = (opts.firstEpoch ?? 1) - 1;
+    const first = opts.firstEpoch ?? 1;
+    checkEpoch(first);
+    this.epoch = first - 1;
   }
 
   /** The current epoch, one below `firstEpoch` before `start`. */
@@ -245,6 +249,7 @@ export class RoomKeyHost {
 
   private async newKey(): Promise<void> {
     this.epoch += 1;
+    this.opts.onEpoch?.(this.epoch);
     this.lastRotateAt = this.now();
     this.roomKey?.fill(0);
     const roomKey = newRoomKey();

@@ -1,8 +1,9 @@
 /**
  * Carries the live room's encryption key messages from the record socket to
  * the media server connection (#6557), as `signalBus.ts` carries `Signal`.
- * A message that arrives before anyone listens is held, the newest one per
- * sender, since a hello or a seal sent again replaces the last.
+ * A message that arrives before anyone listens is held for a few seconds, the
+ * newest one per sender, since a hello or a seal sent again replaces the last;
+ * an older one could be from a room this page has since left.
  */
 
 export type RecordE2ee =
@@ -25,8 +26,9 @@ export type RecordE2ee =
     };
 
 const listeners = new Set<(msg: RecordE2ee) => void>();
-const held = new Map<string, RecordE2ee>();
+const held = new Map<string, { msg: RecordE2ee; at: number }>();
 const HELD_MAX = 32;
+export const HELD_MS = 5_000;
 
 export function isRecordE2ee(msg: unknown): msg is RecordE2ee {
   if (!msg || typeof msg !== "object") return false;
@@ -51,7 +53,7 @@ export function isRecordE2ee(msg: unknown): msg is RecordE2ee {
 export function emitRecordE2ee(msg: RecordE2ee): void {
   if (listeners.size === 0) {
     held.delete(msg.from);
-    held.set(msg.from, msg);
+    held.set(msg.from, { msg, at: Date.now() });
     while (held.size > HELD_MAX) {
       const oldest = held.keys().next().value as string;
       held.delete(oldest);
@@ -65,7 +67,10 @@ export function subscribeRecordE2ee(
   listener: (msg: RecordE2ee) => void,
 ): () => void {
   listeners.add(listener);
-  const queued = [...held.values()];
+  const fresh = Date.now() - HELD_MS;
+  const queued = [...held.values()]
+    .filter((row) => row.at >= fresh)
+    .map((row) => row.msg);
   held.clear();
   for (const msg of queued) listener(msg);
   return () => {

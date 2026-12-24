@@ -24,6 +24,8 @@ export type HostRoomKeys = {
   readonly identity: HostIdentity;
   readonly fingerprint: string;
   readonly linkSecret: Uint8Array;
+  /** False when this browser couldn't keep them: links stop working after a reload. */
+  readonly persisted: boolean;
 };
 
 type Stored = {
@@ -41,10 +43,31 @@ export type KeyStore = {
 const idbStore: KeyStore = { get: idbGet, set: idbSet };
 const EPOCH_ORIGIN_MS = Date.UTC(2026, 0, 1);
 
-/** This room's keys: the ones kept for it, or new ones kept from now on. */
-export async function hostRoomKeys(
+const pending = new Map<string, Promise<HostRoomKeys>>();
+
+/**
+ * This room's keys: the ones kept for it, or new ones kept from now on. One
+ * load per room at a time in this page, so two callers never make two sets.
+ * Two host tabs opened at once could still each make one; the later write wins.
+ */
+export function hostRoomKeys(
   sessionId: string,
   store: KeyStore = idbStore,
+): Promise<HostRoomKeys> {
+  const held = pending.get(sessionId);
+  if (held) return held;
+  const loading = loadOrMake(sessionId, store);
+  pending.set(sessionId, loading);
+  void loading.then(
+    () => pending.delete(sessionId),
+    () => pending.delete(sessionId),
+  );
+  return loading;
+}
+
+async function loadOrMake(
+  sessionId: string,
+  store: KeyStore,
 ): Promise<HostRoomKeys> {
   const key = `live-e2ee:${sessionId}`;
   let kept: unknown;
@@ -59,6 +82,7 @@ export async function hostRoomKeys(
       identity,
       fingerprint: await hostFingerprint(kept.publicKey),
       linkSecret: new Uint8Array(kept.linkSecret),
+      persisted: true,
     };
   }
   const identity = await generateHostIdentity();
@@ -69,8 +93,10 @@ export async function hostRoomKeys(
     publicKey: identity.publicKey,
     linkSecret,
   };
+  let persisted = false;
   try {
     await store.set(key, stored);
+    persisted = isStored(await store.get(key));
   } catch {
     // Kept for this page only; links made now stop working after a reload.
   }
@@ -78,6 +104,7 @@ export async function hostRoomKeys(
     identity,
     fingerprint: await hostFingerprint(identity.publicKey),
     linkSecret,
+    persisted,
   };
 }
 

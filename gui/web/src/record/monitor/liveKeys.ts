@@ -1,11 +1,15 @@
-import type { HostRoomKeys } from "../e2ee/hostRoomKeys";
+import { epochNow, type HostRoomKeys } from "../e2ee/hostRoomKeys";
 import {
   RoomKeyGuest,
   RoomKeyHost,
   type RoomKeySink,
   type Schedule,
 } from "../e2ee/roomKeys";
-import { linkAuthKey } from "../e2ee/roomKeyWrap";
+import {
+  type ExchangeKeys,
+  generateExchangeKeys,
+  linkAuthKey,
+} from "../e2ee/roomKeyWrap";
 import { type RecordE2ee, subscribeRecordE2ee } from "./e2eeBus";
 
 /**
@@ -22,7 +26,6 @@ export type LiveE2eeSetup =
       readonly role: "host";
       readonly roomId: string;
       readonly keys: HostRoomKeys;
-      readonly firstEpoch: number;
     }
   | {
       readonly role: "person";
@@ -53,6 +56,8 @@ export type LiveKeysDeps = {
   send: SendE2ee;
   onError: (err: unknown) => void;
   schedule?: Schedule;
+  /** Test seam: the clock the host's first epoch starts from. */
+  nowMs?: () => number;
 };
 
 const realSchedule: Schedule = (fn, ms) => {
@@ -60,44 +65,83 @@ const realSchedule: Schedule = (fn, ms) => {
   return () => clearTimeout(id);
 };
 
+/** The newest epoch each room's host reached in this page, so a rebuilt connection goes above it. */
+const lastEpochs = new Map<string, number>();
+/** A person's exchange key per room and seat, kept across rebuilt connections, so a seal sealed for the last one still opens. */
+const exchangeKeys = new Map<string, Promise<ExchangeKeys>>();
+
 export function startLiveKeys(deps: LiveKeysDeps): LiveKeys {
-  return deps.setup.role === "host"
-    ? hostKeys(deps, deps.setup)
-    : personKeys(deps, deps.setup);
+  let stopped = false;
+  // Nothing is reported once stopped: a late seal or a failed derivation is no news then.
+  const report = (err: unknown): void => {
+    if (!stopped) deps.onError(err);
+  };
+  const keys =
+    deps.setup.role === "host"
+      ? hostKeys(deps, deps.setup, report)
+      : personKeys(deps, deps.setup, report);
+  return {
+    syncPeers: (ids) => keys.syncPeers(ids),
+    stop: () => {
+      stopped = true;
+      keys.stop();
+    },
+  };
 }
 
 function hostKeys(
   deps: LiveKeysDeps,
   setup: Extract<LiveE2eeSetup, { role: "host" }>,
+  report: (err: unknown) => void,
 ): LiveKeys {
   let stopped = false;
-  const ready = linkAuthKey(setup.keys.linkSecret).then((authKey) => {
-    const host = new RoomKeyHost({
-      roomId: setup.roomId,
-      identity: setup.keys.identity,
-      authKey,
-      sink: deps.sink,
-      firstEpoch: setup.firstEpoch,
-      sendTo: (to, msg) => {
-        deps.send({ kind: "key", to, wrapped: msg.wrapped });
-      },
-      onError: deps.onError,
-      schedule: deps.schedule,
-    });
-    if (stopped) host.stop();
-    else host.start().catch(deps.onError);
-    return host;
-  });
-  ready.catch(deps.onError);
+  const firstEpoch = Math.max(
+    epochNow(deps.nowMs?.()),
+    (lastEpochs.get(setup.roomId) ?? 0) + 1,
+  );
+  const ready: Promise<RoomKeyHost | null> = linkAuthKey(
+    setup.keys.linkSecret,
+  ).then(
+    (authKey) => {
+      const host = new RoomKeyHost({
+        roomId: setup.roomId,
+        identity: setup.keys.identity,
+        authKey,
+        sink: deps.sink,
+        firstEpoch,
+        onEpoch: (epoch) => {
+          lastEpochs.set(
+            setup.roomId,
+            Math.max(epoch, lastEpochs.get(setup.roomId) ?? 0),
+          );
+        },
+        sendTo: (to, msg) => {
+          deps.send({ kind: "key", to, wrapped: msg.wrapped });
+        },
+        onError: report,
+        schedule: deps.schedule,
+      });
+      if (stopped) host.stop();
+      // A failed first key reaches `report` through the host itself.
+      else host.start().catch(() => undefined);
+      return host;
+    },
+    (err: unknown) => {
+      report(err);
+      return null;
+    },
+  );
   let present = new Set<string>();
   const unsubscribe = subscribeRecordE2ee((msg: RecordE2ee) => {
     if (msg.kind !== "hello" || msg.to !== HOST_ID) return;
+    // Only someone the room lists now, so their leave is seen; they say hello again soon.
+    if (!present.has(msg.from)) return;
     const hello = {
       type: "E2eeHello",
       public_key: msg.public_key,
       proof: msg.proof,
     };
-    void ready.then((host) => host.onHello(msg.from, hello));
+    void ready.then((host) => host?.onHello(msg.from, hello));
   });
   return {
     syncPeers: (ids) => {
@@ -106,13 +150,13 @@ function hostKeys(
       present = next;
       if (gone.length === 0) return;
       void ready.then((host) => {
-        for (const id of gone) host.onLeave(id);
+        for (const id of gone) host?.onLeave(id);
       });
     },
     stop: () => {
       stopped = true;
       unsubscribe();
-      void ready.then((host) => host.stop());
+      void ready.then((host) => host?.stop());
     },
   };
 }
@@ -120,41 +164,57 @@ function hostKeys(
 function personKeys(
   deps: LiveKeysDeps,
   setup: Extract<LiveE2eeSetup, { role: "person" }>,
+  report: (err: unknown) => void,
 ): LiveKeys {
   const schedule = deps.schedule ?? realSchedule;
   let stopped = false;
   let cancelHello: () => void = () => undefined;
-  const ready = linkAuthKey(setup.linkSecret).then((authKey) => {
-    return new RoomKeyGuest({
-      roomId: setup.roomId,
-      participantId: deps.localId,
-      hostFingerprint: setup.hostFingerprint,
-      authKey,
-      sink: deps.sink,
-      send: (msg) => {
-        deps.send({
-          kind: "hello",
-          public_key: msg.public_key,
-          proof: msg.proof,
-        });
-      },
-      onError: deps.onError,
-      schedule: deps.schedule,
-    });
-  });
+  const seat = JSON.stringify([setup.roomId, deps.localId]);
+  const ownKeys = exchangeKeys.get(seat) ?? generateExchangeKeys();
+  if (!exchangeKeys.has(seat)) {
+    exchangeKeys.set(seat, ownKeys);
+    ownKeys.catch(() => exchangeKeys.delete(seat));
+  }
+  const ready: Promise<RoomKeyGuest | null> = linkAuthKey(
+    setup.linkSecret,
+  ).then(
+    (authKey) =>
+      new RoomKeyGuest({
+        roomId: setup.roomId,
+        participantId: deps.localId,
+        hostFingerprint: setup.hostFingerprint,
+        authKey,
+        sink: deps.sink,
+        send: (msg) => {
+          deps.send({
+            kind: "hello",
+            public_key: msg.public_key,
+            proof: msg.proof,
+          });
+        },
+        onError: report,
+        schedule: deps.schedule,
+        exchangeKeys: () => ownKeys,
+      }),
+    (err: unknown) => {
+      report(err);
+      return null;
+    },
+  );
   // A tick every retry; once a key is held, a hello every few ticks.
   const ticksPerKeepalive = Math.round(HELLO_KEEPALIVE_MS / HELLO_RETRY_MS);
   let tick = 0;
   const onTick = (): void => {
     if (stopped) return;
-    cancelHello = schedule(onTick, HELLO_RETRY_MS);
     void ready
       .then((guest) => {
+        if (!guest || stopped) return undefined; // nothing more to try
+        cancelHello = schedule(onTick, HELLO_RETRY_MS);
         const due = guest.epoch === null || tick % ticksPerKeepalive === 0;
         tick += 1;
         return due ? guest.hello() : undefined;
       })
-      .catch(deps.onError);
+      .catch(report);
   };
   onTick();
   const unsubscribe = subscribeRecordE2ee((msg: RecordE2ee) => {
@@ -162,7 +222,7 @@ function personKeys(
       return;
     }
     const seal = { type: "E2eeKey", wrapped: msg.wrapped };
-    void ready.then((guest) => guest.onKey(seal));
+    void ready.then((guest) => guest?.onKey(seal));
   });
   return {
     syncPeers: () => undefined,
@@ -170,7 +230,7 @@ function personKeys(
       stopped = true;
       cancelHello();
       unsubscribe();
-      void ready.then((guest) => guest.stop());
+      void ready.then((guest) => guest?.stop());
     },
   };
 }
