@@ -39,6 +39,7 @@ from podcast_mcp.services.collaboration.share_pause import (
 from podcast_mcp.services.collaboration.share_registry import SqliteShareRegistry
 from podcast_mcp.services.media import ensure_proxy_manifest
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.process import CalledProcessError, TimeoutExpired
 from podcast_mcp.util.project_state import ProjectBusyError
 from test_share_frozen_timeline import (
     _api,
@@ -514,6 +515,20 @@ def _break_full_disk(world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(share_pause, "copy_file_atomic", full)
 
 
+def _break_ffmpeg_failed(world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    def failed(*_args, **_kwargs):
+        raise CalledProcessError(1, ["ffmpeg", str(world.path.parent)], stderr="encode failed")
+
+    monkeypatch.setattr("podcast_mcp.services.media.ensure_proxy_manifest", failed)
+
+
+def _break_ffmpeg_hung(world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    def hung(*_args, **_kwargs):
+        raise TimeoutExpired(["ffmpeg", str(world.path.parent)], 1.0)
+
+    monkeypatch.setattr("podcast_mcp.services.media.ensure_proxy_manifest", hung)
+
+
 def _project_proxy_dir(world: AlignedShareWorld) -> Path:
     return load_project(world.path).artifacts_dir() / "proxy"
 
@@ -525,6 +540,8 @@ def _project_proxy_dir(world: AlignedShareWorld) -> Path:
         _break_damaged_piece,
         _break_vanished_piece,
         _break_full_disk,
+        _break_ffmpeg_failed,
+        _break_ffmpeg_hung,
     ),
 )
 def test_pause_fails_and_leaves_the_link_live_when_audio_cannot_be_frozen(
@@ -585,6 +602,32 @@ def test_pausing_again_after_the_snapshot_is_lost_never_goes_live_when_it_fails(
     assert res.headers.get("X-Sharecut-Error-Code") == "paused_review_view_unavailable"
 
 
+def test_a_failing_pause_keeps_the_snapshot_an_overlapping_pause_saved(
+    world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services import media
+
+    token = world.tokens["live_viewer"]
+    build = media.ensure_proxy_manifest
+    builds: list[None] = []
+
+    def fail_after_another_pause(ws):
+        builds.append(None)
+        if len(builds) > 1:
+            return build(ws)
+        ShareService(ProjectWorkspace.open(world.path)).set_paused(token, paused=True)
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(media, "ensure_proxy_manifest", fail_after_another_pause)
+
+    assert _pause_res(world, "live_viewer").status_code == 409
+
+    assert get_share_registry().get_active(token).get("paused") is True
+    res = world.client.get(_api(world, "live_viewer", "daw/proxy/manifest"))
+    assert res.status_code == 200, res.text
+    assert GuestProxyManifestResponse.model_validate(res.json()).tracks
+
+
 def test_pause_reports_a_busy_project_as_busy(
     world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -622,7 +665,7 @@ def test_a_link_paused_by_an_earlier_version_without_audio_serves_no_live_audio(
         assert res.headers.get("X-Sharecut-Error-Code") == "paused_review_view_unavailable"
 
 
-def test_a_link_paused_with_a_recording_missing_never_serves_audio(
+def test_a_link_paused_with_a_recording_missing_serves_only_the_premix_saved_at_pause(
     world: AlignedShareWorld,
 ) -> None:
     token = world.tokens["live_viewer"]
@@ -631,16 +674,22 @@ def test_a_link_paused_with_a_recording_missing_never_serves_audio(
     recording = world.path.parent / "raw" / "reference.wav"
     data = recording.read_bytes()
     recording.unlink()
+    premix = load_project(world.path).artifacts_dir() / "premix.wav"
+    saved = premix.read_bytes()
 
     assert _pause_res(world, "live_viewer").status_code == 200
 
     recording.write_bytes(data)
+    premix.write_bytes(b"AFTER-PAUSE-PREMIX")
     _cut(world)
     assert share_project_view(token).get("sharing_paused") is True
     for url in (_api(world, "live_viewer", "daw/proxy/manifest"), chunk_url):
         res = world.client.get(url)
         assert res.status_code == 409, res.text
         assert res.headers.get("X-Sharecut-Error-Code") == "paused_review_view_unavailable"
+    res = world.client.get(_api(world, "live_viewer", "daw/audio?kind=premix"))
+    assert res.status_code == 200, res.text
+    assert res.content == saved
 
 
 @pytest.mark.parametrize("keep_clips", (False, True))
