@@ -42,7 +42,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.project.history.summary import record_land_title
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media import schedule_track_waveforms, unique_raw_path
+from podcast_mcp.services.media import record_raw_path, schedule_track_waveforms
 from podcast_mcp.services.record.landing_errors import (
     InsertAnchorTakenError,
     RecordLandingError,
@@ -2397,7 +2397,7 @@ def _copy_into_raw(
     """Copy *acked* into ``raw/`` and return ``(dest, workspace-relative path)``.
 
     *source_id* is used to reuse an already registered source file and to
-    name a fresh ``unique_raw_path``. Landed-state checks use
+    name a fresh ``record_raw_path``. Landed-state checks use
     ``_registered_source_file`` with the row's SHA-256 in
     ``_mark_missing_acked``, not this helper.
     """
@@ -2409,7 +2409,7 @@ def _copy_into_raw(
                 return registered
         except OSError:
             pass
-    dest = unique_raw_path(ws, f"{source_id}.wav")
+    dest = record_raw_path(project, source_id, expected_sha256)
     copy_file_atomic(acked, dest)
     rel = str(dest.relative_to(ws)).replace("\\", "/")
     return dest, rel

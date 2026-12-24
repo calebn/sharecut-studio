@@ -65,7 +65,7 @@ def test_apply_full_span_media_and_store_path(minimal_project, sample_wav, tmp_p
     project = ws.project
     track = Track(id="host", label="Host", role=TrackRole.DIALOGUE, speaker="Host")
     project.tracks = [track]
-    audio, store = ensure_audio_in_workspace(project.workspace_path(), sample_wav)
+    audio, store = ensure_audio_in_workspace(project.workspace_path(), sample_wav, ())
     apply_full_span_media(project, track, store_path=store, audio_path=audio)
     assert track.media is not None
     assert track.media.path == store
@@ -80,11 +80,11 @@ def test_apply_full_span_media_and_store_path(minimal_project, sample_wav, tmp_p
     raw.mkdir(exist_ok=True)
     dest = raw / "copy.wav"
     dest.write_bytes(sample_wav.read_bytes())
-    copied, rel = ensure_audio_in_workspace(project.workspace_path(), dest)
+    copied, rel = ensure_audio_in_workspace(project.workspace_path(), dest, ())
     assert rel == "raw/copy.wav"
     assert copied == dest.resolve()
     with pytest.raises(FileNotFoundError, match="audio file not found"):
-        ensure_audio_in_workspace(project.workspace_path(), tmp_path / "missing.wav")
+        ensure_audio_in_workspace(project.workspace_path(), tmp_path / "missing.wav", ())
 
     # Reload still has clip after save via workspace
     ws.save()

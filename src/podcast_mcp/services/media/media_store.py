@@ -7,6 +7,7 @@ import re
 import shutil
 import time
 import uuid
+from collections.abc import Collection
 from pathlib import Path
 from typing import IO
 
@@ -15,7 +16,8 @@ from podcast_mcp.engines.ffmpeg import (
     FFmpegEngine,
     LateMpegAudioError,
 )
-from podcast_mcp.models.episode import workspace_artifacts_dir
+from podcast_mcp.engines.track_media import is_regenerated_path
+from podcast_mcp.models.episode import EpisodeProject, workspace_artifacts_dir
 from podcast_mcp.services.media.import_staging import (
     stage_complete_upload,
     stage_complete_upload_from_parts,
@@ -76,33 +78,54 @@ def safe_audio_filename(name: str) -> str:
     return f"{stem}{suffix}"
 
 
-def unique_raw_path(workspace_dir: Path, filename: str) -> Path:
+def reserved_raw_paths(project: EpisodeProject) -> set[str]:
+    """Stored paths a new file must not take: a freed original's file is absent, not gone."""
+    tracks = {track.media.path for track in project.tracks if track.media is not None}
+    return tracks | {source.path for source in project.sources}
+
+
+def is_reserved_raw_path(rel: str, reserved: Collection[str]) -> bool:
+    # Names that differ only by case are one file on default APFS and NTFS.
+    wanted = rel.casefold()
+    return any(path.replace("\\", "/").casefold() == wanted for path in reserved)
+
+
+def unique_raw_path(workspace_dir: Path, filename: str, reserved: Collection[str]) -> Path:
     raw = workspace_dir / "raw"
     raw.mkdir(parents=True, exist_ok=True)
     safe = safe_audio_filename(filename)
-    dest = raw / safe
-    if not dest.exists():
-        return dest
-    stem = dest.stem
-    suffix = dest.suffix
+    stem = Path(safe).stem
+    suffix = Path(safe).suffix
+    candidate = raw / safe
     i = 2
-    while True:
+    while candidate.exists() or is_reserved_raw_path(f"raw/{candidate.name}", reserved):
         candidate = raw / f"{stem}_{i}{suffix}"
-        if not candidate.exists():
-            return candidate
         i += 1
+    return candidate
 
 
-def ensure_audio_in_workspace(workspace_dir: Path, audio: Path) -> tuple[Path, str]:
+def record_raw_path(project: EpisodeProject, source_id: str, sha256: str | None) -> Path:
+    """A raw path for a recorded segment. A freed file's own bytes may go back to its path."""
+    reserved = reserved_raw_paths(project)
+    source = project.source_by_id(source_id)
+    remote = None if source is None or source.storage is None else source.storage.remote
+    if source is not None and remote is not None and remote.sha256 == sha256:
+        reserved.discard(source.path)
+    return unique_raw_path(Path(project.workspace_dir), f"{source_id}.wav", reserved)
+
+
+def ensure_audio_in_workspace(
+    workspace_dir: Path, audio: Path, reserved: Collection[str]
+) -> tuple[Path, str]:
     """Return ``(absolute_file, relative_store_path)``, copying into ``raw/`` if needed."""
     resolved = audio.expanduser().resolve()
     if not resolved.is_file():
         raise FileNotFoundError(f"audio file not found: {resolved}")
     ws = workspace_dir.expanduser().resolve()
-    if resolved.is_relative_to(ws):
+    if resolved.is_relative_to(ws) and not is_regenerated_path(ws, resolved):
         rel = str(resolved.relative_to(ws)).replace("\\", "/")
         return resolved, rel
-    dest = unique_raw_path(ws, resolved.name)
+    dest = unique_raw_path(ws, resolved.name, reserved)
     copy_file_atomic(resolved, dest)
     rel = str(dest.relative_to(ws)).replace("\\", "/")
     return dest, rel
@@ -157,6 +180,7 @@ def write_complete_upload(
     *,
     filename: str,
     data: bytes,
+    reserved: Collection[str],
 ) -> UploadedFile:
     """Write a complete audio payload into ``raw/`` and verify ffprobe succeeds."""
     limit = gui_media_max_bytes()
@@ -164,7 +188,7 @@ def write_complete_upload(
         raise CodedValueError(f"upload exceeds {limit} bytes", code="upload_too_large")
     if not data:
         raise CodedValueError("empty upload", code="empty_upload")
-    dest = unique_raw_path(workspace_dir, filename)
+    dest = unique_raw_path(workspace_dir, filename, reserved)
     write_bytes_atomic(dest, data)
     return _finalize_upload(workspace_dir, dest)
 
@@ -174,6 +198,7 @@ def write_complete_upload_from_parts(
     *,
     filename: str,
     part_paths: list[Path],
+    reserved: Collection[str],
 ) -> UploadedFile:
     """Stream chunk part files into ``raw/`` without loading the full assemble into RAM."""
     if not part_paths:
@@ -184,7 +209,7 @@ def write_complete_upload_from_parts(
         raise CodedValueError(f"upload exceeds {limit} bytes", code="upload_too_large")
     if total <= 0:
         raise CodedValueError("empty upload", code="empty_upload")
-    dest = unique_raw_path(workspace_dir, filename)
+    dest = unique_raw_path(workspace_dir, filename, reserved)
 
     def fill(out: IO[bytes]) -> None:
         for part in part_paths:
@@ -232,6 +257,7 @@ def write_upload_chunk(
     upload_id: str | None,
     chunk_index: int,
     total_chunks: int,
+    reserved: Collection[str],
     stage_only: bool = False,
     batch_id: str | None = None,
 ) -> UploadChunkDone | UploadChunkStaged | UploadChunkPending:
@@ -258,7 +284,7 @@ def write_upload_chunk(
                 data=data,
                 item_id=(upload_id or "").strip() or None,
             )
-        out = write_complete_upload(workspace_dir, filename=filename, data=data)
+        out = write_complete_upload(workspace_dir, filename=filename, data=data, reserved=reserved)
         return {**out, "complete": True, "upload_id": upload_id or ""}
 
     if pending_upload_bytes(workspace_dir) + len(data) > _PENDING_UPLOAD_QUOTA:
@@ -322,6 +348,7 @@ def write_upload_chunk(
             workspace_dir,
             filename=final_name,
             part_paths=expected,
+            reserved=reserved,
         )
     finally:
         shutil.rmtree(part_dir, ignore_errors=True)

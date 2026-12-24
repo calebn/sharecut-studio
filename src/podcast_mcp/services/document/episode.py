@@ -40,10 +40,11 @@ from podcast_mcp.services.document.episode_results import (
     TrackVolumeResult,
 )
 from podcast_mcp.services.document.media_import import (
+    refuse_reserved_name,
     rollback_uncommitted_raw_files,
     stage_external_audio_for_commit,
 )
-from podcast_mcp.services.media import schedule_track_waveforms
+from podcast_mcp.services.media import reserved_raw_paths, schedule_track_waveforms
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import project_file_revision
 from podcast_mcp.util.text import is_utf8
@@ -158,11 +159,15 @@ class EpisodeService:
         _validate_track_names(label=label, speaker=speaker)
         with operation(project_ref(self.ws.project)):
             audio, store, media, copied = stage_external_audio_for_commit(
-                Path(self.ws.project.workspace_dir), file_path
+                Path(self.ws.project.workspace_dir),
+                file_path,
+                reserved_raw_paths(self.ws.project),
             )
             rev_before = project_file_revision(self.ws.project)
 
             def mutate(p: EpisodeProject) -> None:
+                if copied:
+                    refuse_reserved_name(p, store)
                 track = Track(
                     id=track_id,
                     label=label or track_id,
@@ -255,7 +260,9 @@ class EpisodeService:
             raise unknown_track(track_id)
         with operation(project_ref(self.ws.project)):
             audio, store, media, copied = stage_external_audio_for_commit(
-                Path(self.ws.project.workspace_dir), file_path
+                Path(self.ws.project.workspace_dir),
+                file_path,
+                reserved_raw_paths(self.ws.project),
             )
             rev_before = project_file_revision(self.ws.project)
 
@@ -263,6 +270,8 @@ class EpisodeService:
                 track = p.track_by_id(track_id)
                 if track is None:
                     raise unknown_track(track_id)
+                if copied:
+                    refuse_reserved_name(p, store)
                 apply_full_span_media_asset(p, track, media)
                 record_invalidation(p, track_ids=[track_id], reason="other")
 

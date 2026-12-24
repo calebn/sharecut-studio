@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.mcp.tools import storage as storage_tools
 from podcast_mcp.models import save_project
+from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import storage_collect
@@ -449,3 +450,16 @@ def test_a_cancel_leaves_a_file_that_took_the_name_of_a_dropped_copy(
     with pytest.raises(CancelledProgress):
         collect_media(str(ws.path), apply=True, cancel_check=someone_takes_the_name)
     assert copy.read_bytes() == b"theirs"
+
+
+def test_a_copy_never_takes_the_name_of_a_source_whose_file_is_absent(tmp_path: Path) -> None:
+    project_path, _ = _referenced(tmp_path)
+    project = ProjectWorkspace.open(project_path).project
+    project.sources.append(SourceRecording(id="freed", path="raw/video/A.mp4"))
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(project, project_path)
+
+    (item,) = collect_media(str(project_path), apply=True).wire()["items"]
+
+    assert item["status"] == "collected"
+    assert item["dest"].casefold() != "raw/video/a.mp4"

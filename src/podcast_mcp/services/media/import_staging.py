@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
@@ -404,12 +405,14 @@ def load_staged_item(workspace_dir: Path, batch_id: str, stage_id: str) -> Stage
     )
 
 
-def _publish_one_file(workspace_dir: Path, item: StagedMediaItem) -> Path:
+def _publish_one_file(
+    workspace_dir: Path, item: StagedMediaItem, reserved: Collection[str]
+) -> Path:
     from podcast_mcp.services.media.media_store import unique_raw_path
 
     ws = workspace_dir.expanduser().resolve()
     for _ in range(16):
-        dest = unique_raw_path(ws, item.filename)
+        dest = unique_raw_path(ws, item.filename, reserved)
         try:
             os.link(item.audio_path, dest)
             return dest
@@ -418,7 +421,7 @@ def _publish_one_file(workspace_dir: Path, item: StagedMediaItem) -> Path:
         except OSError:
             copy_file_atomic(item.audio_path, dest)
             return dest
-    dest = unique_raw_path(ws, item.filename)
+    dest = unique_raw_path(ws, item.filename, reserved)
     copy_file_atomic(item.audio_path, dest)
     return dest
 
@@ -426,13 +429,14 @@ def _publish_one_file(workspace_dir: Path, item: StagedMediaItem) -> Path:
 def publish_staged_items(
     workspace_dir: Path,
     items: list[StagedMediaItem],
+    reserved: Collection[str],
 ) -> list[PublishedStagedMedia]:
     """Publish staged files into immutable ``raw/`` destinations; rolls back ONLY newly created files on error."""
     ws = workspace_dir.expanduser().resolve()
     published: list[PublishedStagedMedia] = []
     try:
         for item in items:
-            raw_path = _publish_one_file(ws, item)
+            raw_path = _publish_one_file(ws, item, reserved)
             rel_path = str(raw_path.relative_to(ws)).replace("\\", "/")
             media_asset = MediaAsset(
                 path=rel_path,

@@ -520,6 +520,7 @@ def test_commit_failure_rolls_back_only_newly_published_raw_files(
         total_chunks=1,
         stage_only=True,
         batch_id=batch_id,
+        reserved=(),
     )
     assert staged["complete"] is True
 
@@ -570,6 +571,7 @@ def test_crash_point_3_saved_without_journal_reconciles_cleans_staging_and_dedup
         total_chunks=1,
         stage_only=True,
         batch_id=batch_id,
+        reserved=(),
     )
     assert staged["complete"] is True
     payload = {
@@ -650,6 +652,7 @@ def test_crash_point_4_after_journal_append_retry_is_idempotent_and_cleans_stagi
         total_chunks=1,
         stage_only=True,
         batch_id=batch_id,
+        reserved=(),
     )
     assert staged["complete"] is True
     payload = {
@@ -787,6 +790,7 @@ def test_cli_and_mcp_stage_before_commit_and_1_step_undo_redo(
         total_chunks=1,
         stage_only=True,
         batch_id=batch_mcp,
+        reserved=(),
     )
     assert st_mcp["complete"] is True
     out_mcp = json.loads(
@@ -812,6 +816,7 @@ def test_cli_and_mcp_stage_before_commit_and_1_step_undo_redo(
         total_chunks=1,
         stage_only=True,
         batch_id=batch_cli,
+        reserved=(),
     )
     assert st_cli["complete"] is True
     cli_payload = json.dumps(

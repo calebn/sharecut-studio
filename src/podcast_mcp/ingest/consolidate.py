@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -153,11 +154,22 @@ def _resolve_session_starts(
     return {name: manual.get(name) or 0.0 for name, paths in groups if paths}
 
 
+def unreserved_output(output_dir: Path, filename: str, reserved: Collection[str]) -> Path:
+    """``output_dir / filename``, or a numbered name that is not one of the ``reserved`` paths."""
+    taken = {Path(path).name.casefold() for path in reserved}
+    stem, suffix = Path(filename).stem, Path(filename).suffix
+    candidate, i = filename, 2
+    while candidate.casefold() in taken:
+        candidate, i = f"{stem}_{i}{suffix}", i + 1
+    return output_dir / candidate
+
+
 def consolidate_speakers(
     manifest: IngestManifest,
     audio_dir: Path,
     output_dir: Path,
     *,
+    reserved: Collection[str] = (),
     analysis_start_sec: float = 60.0,
     analysis_duration_sec: float = 90.0,
     extract_start_sec: float | None = None,
@@ -165,7 +177,10 @@ def consolidate_speakers(
     align_mode: AlignMode = "auto",
     transcript_path: Path | None = None,
 ) -> ConsolidateResult:
-    """Extract one WAV per speaker from the first listed source file."""
+    """Extract one WAV per speaker from the first listed source file.
+
+    No output takes the name of a ``reserved`` path, such as an original with a bucket copy.
+    """
     output_dir.mkdir(parents=True, exist_ok=True)
     groups = list(manifest.resolve_sources(audio_dir))
     speaker_tracks: dict[str, Path] = {}
@@ -196,7 +211,7 @@ def consolidate_speakers(
         try:
             for i, src_path in enumerate(paths):
                 suffix = "" if i == 0 else f"_src{i}"
-                out = output_dir / f"{_slug(name)}{suffix}.wav"
+                out = unreserved_output(output_dir, f"{_slug(name)}{suffix}.wav", reserved)
                 outs.append(out)
                 file_session_start = session_starts.get(name, 0.0)
                 duration = eng.probe(src_path).require_duration_sec()

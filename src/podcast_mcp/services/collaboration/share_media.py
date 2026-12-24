@@ -27,7 +27,7 @@ def share_upload_media(
 ) -> UploadChunkDone | UploadChunkStaged | UploadChunkPending:
     """Chunked upload into host ``raw/`` or staging (requires ``edit``)."""
     from podcast_mcp.services.collaboration.share import require_share_edit
-    from podcast_mcp.services.media import write_upload_chunk
+    from podcast_mcp.services.media import reserved_raw_paths, write_upload_chunk
 
     _row, ws = require_share_edit(token)
     with operation(project_ref(ws.project)):
@@ -38,6 +38,7 @@ def share_upload_media(
             upload_id=upload_id,
             chunk_index=chunk_index,
             total_chunks=total_chunks,
+            reserved=reserved_raw_paths(ws.project),
             stage_only=stage_only,
             batch_id=batch_id,
         )

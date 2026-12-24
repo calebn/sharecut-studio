@@ -25,7 +25,6 @@ import {
   copyNotes,
   endpointHost,
   getBackView,
-  importedNote,
   unsupportedStorage,
   usesBucket,
 } from "./storageModel";
@@ -195,9 +194,6 @@ function WhereSection({
   const bucket = status.byo_profile ?? buckets[0]?.name;
   const known = buckets.some((b) => b.name === status.byo_profile);
   const noneToUse = !inBucket && !bucket && !panel.can_manage_keys;
-  // Copies says it when it shows; otherwise it is said beside the choice.
-  const imported =
-    status.effective_mode === "hybrid" ? null : importedNote(status.files);
   return (
     <Section label="Where originals are kept">
       <ModeRow
@@ -213,7 +209,7 @@ function WhereSection({
       />
       <ModeRow
         label={BUCKET_LABEL}
-        help={`Originals stay here. A checked copy of the recordings goes to ${(inBucket && status.byo_profile) || bucket || "your bucket"} when you press Copy now.`}
+        help={`Originals stay here. A checked copy goes to ${(inBucket && status.byo_profile) || bucket || "your bucket"} when you press Copy now.`}
         checked={inBucket || connecting}
         disabled={frozen || noneToUse}
         describedBy={blocked || noneToUse ? reasonId : undefined}
@@ -249,7 +245,6 @@ function WhereSection({
       {blocked || noneToUse ? (
         <Help id={reasonId}>{blocked ?? CONNECT_ELSEWHERE_FIRST}</Help>
       ) : null}
-      {imported ? <Help>{imported}</Help> : null}
       {note ? (
         <p className="settings-sheet-help" role="status">
           {note}

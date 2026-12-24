@@ -1,4 +1,4 @@
-"""The Studio job that copies a project's recordings to its bucket (``storage_sync``).
+"""The Studio job that copies a project's originals to its bucket (``storage_sync``).
 
 Its snapshot goes into diagnostics, so it holds counts, bytes and codes only: every message here
 is fixed copy, and a failure keeps its code but never its text, which can name a bucket, an

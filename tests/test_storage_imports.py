@@ -37,6 +37,7 @@ from podcast_mcp.services.media.storage_restore import restore_local
 from podcast_mcp.services.media.storage_sync import sync_project
 
 runner = CliRunner()
+BATCH = "beefbeefbeef"
 
 
 @pytest.fixture(autouse=True)
@@ -123,12 +124,12 @@ def _batch(path: Path, audio: Path, track: str) -> str:
         chunk_index=0,
         total_chunks=1,
         stage_only=True,
-        batch_id="batch-imports-1",
+        batch_id=BATCH,
         reserved=_reserved(ws),
     )
     commit_media_import_batch(
         ws,
-        batch_id="batch-imports-1",
+        batch_id=BATCH,
         items=[{"stage_id": staged["stage_id"], "track_id": track}],
     )
     return _media(path, track)
@@ -194,8 +195,18 @@ def test_audio_imported_from_a_regenerated_folder_is_copied_into_raw(
 def _play(path: Path) -> None:
     result = runner.invoke(
         app,
-        ["play", "--source", "track:host", "--start", "0", "--end", "1", "--dry-run"]
-        + ["--project", str(path)],
+        [
+            "play",
+            "--source",
+            "track:host",
+            "--start",
+            "0",
+            "--end",
+            "1",
+            "--dry-run",
+            "--project",
+            str(path),
+        ],
     )
     assert result.exit_code == 0, result.output
 

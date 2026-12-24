@@ -35,7 +35,11 @@ from podcast_mcp.models.video import RemoteCopy
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.storage_modes import status_of
 from podcast_mcp.services.media.storage_profiles import BucketLocation, ByoProfileStore
-from podcast_mcp.services.media.storage_record import record_release, released_paths
+from podcast_mcp.services.media.storage_record import (
+    record_missing_sources,
+    record_release,
+    released_paths,
+)
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.datetime_utils import now_iso
@@ -627,6 +631,10 @@ def sync_project(
     project = ProjectWorkspace.open(project_path, adopt=False).project
     name, config = byo_target(project.storage, store, features)
     with sole_sync(project):
+        if not verify_only:
+            ws = ProjectWorkspace.open(project_path, adopt=True)
+            record_missing_sources(ws)
+            project = ws.project
         originals, skipped_video = local_originals(project)
         client = (client_factory or ObjectStoreClient)(config)
         location = location_of(config)
