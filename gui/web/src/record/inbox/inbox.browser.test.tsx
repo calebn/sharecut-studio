@@ -12,8 +12,10 @@ import type { InboxBroker } from "./broker";
 import { openBrowserInbox } from "./browserDeps";
 import { digestWav } from "./digest.worker";
 import { createDigestClient } from "./digestClient";
+import { publishPageHold } from "./pageHold";
 import type { InboxDeps } from "./ports";
 import { browserChannel, browserLocks } from "./ports";
+import { inboxChannelName } from "./presence";
 import { COPY_WITHDRAWN } from "./receipt";
 import { sealManifest, sealPart } from "./seal";
 import {
@@ -207,6 +209,57 @@ it("holds the upload while another tab can reach the host", async () => {
   r.stopAll();
 });
 
+it("does not take this page's own hold for another tab's", async () => {
+  await emptyDatabase();
+  const r = createRig();
+  await seedKeeper(r.sink);
+  let reachable = true;
+  const changes = new Set<() => void>();
+  const signal = {
+    get: () => reachable,
+    subscribe(changed: () => void) {
+      changes.add(changed);
+      return () => {
+        changes.delete(changed);
+      };
+    },
+  };
+  const release = publishPageHold(SESSION, PARTICIPANT, signal, "this-page");
+  const client = r.client({
+    store: createAttemptStore(),
+    locks: browserLocks(),
+    channel: browserChannel(inboxChannelName(SESSION, PARTICIPANT)),
+    hostReachable: signal,
+    tab: "this-page",
+    random: (size) => crypto.getRandomValues(new Uint8Array(size)),
+  });
+  const blamed: boolean[] = [];
+  client.subscribe(() => blamed.push(client.getSnapshot().heldElsewhere));
+  await openAndAccept(client);
+  await client.start();
+  await expect
+    .poll(async () => (await navigator.locks.query()).held?.length)
+    .toBeGreaterThanOrEqual(3);
+  await client.tryNow();
+  reachable = false;
+  for (const changed of changes) changed();
+  await expect.poll(() => r.broker.envelopes.size).toBe(1);
+  expect(blamed).not.toContain(true);
+
+  /* Another page's hold is still seen. */
+  const other = publishPageHold(
+    SESSION,
+    PARTICIPANT,
+    { get: () => true, subscribe: () => () => {} },
+    "another-page",
+  );
+  await expect.poll(() => client.getSnapshot().heldElsewhere).toBe(true);
+  other();
+  await expect.poll(() => client.getSnapshot().heldElsewhere).toBe(false);
+  release();
+  r.stopAll();
+});
+
 it("releases the saved file once another tab stops capturing", async () => {
   await emptyDatabase();
   const r = createRig();
@@ -266,6 +319,7 @@ it("hashes and sends after the network is cut, with the worker already fetched",
     sink: async () => r.sink,
     sessionId: SESSION,
     participantId: PARTICIPANT,
+    tab: "page-under-test",
     hostReachable: { get: () => false, subscribe: () => () => {} },
     filesChanged: { subscribe: () => () => {} },
     fragment: fragmentOf(LINK),

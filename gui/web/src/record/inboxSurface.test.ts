@@ -208,6 +208,11 @@ describe("rows", () => {
     expect(rowsFor("saved", rows)).toEqual([tone]);
     expect(rowsFor("sending", rows)).toEqual([tone]);
     expect(rowsFor("host-offline", rows)).toEqual(rows);
+    const moving = inboxRow({ receipt: uploadingReceipt });
+    for (const phase of ["sending", "verifying", "paused"] as const) {
+      expect(rowsFor(phase, [moving])).toEqual([]);
+    }
+    expect(rowsFor("host-offline", [moving])).toEqual([moving]);
   });
 
   it("names takes, parts and room tone", () => {

@@ -15,6 +15,7 @@ export function publishPageHold(
   sessionId: string,
   participantId: string,
   held: Signal,
+  tab: string,
 ): () => void {
   const presence = createPresence(
     {
@@ -22,6 +23,7 @@ export function publishPageHold(
       channel: browserChannel(inboxChannelName(sessionId, participantId)),
       sessionId,
       participantId,
+      tab,
       random: (size) => crypto.getRandomValues(new Uint8Array(size)),
       visible: NEVER,
       capturing: NEVER,

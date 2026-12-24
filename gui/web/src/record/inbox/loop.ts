@@ -297,6 +297,8 @@ export function createLoop(
       emit({
         ...before,
         blocked: true,
+        /* Nothing was read about the other tabs, so nothing is said of them. */
+        heldElsewhere: false,
         items: blockedItems(
           before.items,
           copies,

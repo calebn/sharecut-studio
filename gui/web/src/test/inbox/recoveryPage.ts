@@ -36,6 +36,7 @@ export function openOnRig(
       sink: await args.sink(),
       hostReachable: args.hostReachable,
       filesChanged: args.filesChanged,
+      tab: args.tab,
       ...overrides,
     });
     await inbox.openLink(args.fragment);

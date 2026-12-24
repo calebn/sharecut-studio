@@ -129,6 +129,30 @@ describe("a hold while the database cannot be read", () => {
 });
 
 describe("who is holding", () => {
+  it("names no other tab once the database cannot be read", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    const locks = new FakeLocks();
+    const other = r.client({
+      ...tabs(r, locks),
+      hostReachable: own(true).signal,
+    });
+    await other.start();
+    await r.settle();
+    const client = r.client(tabs(r, locks));
+    await openAndAccept(client);
+    await client.start();
+    await r.settle();
+    expect(client.getSnapshot().heldElsewhere).toBe(true);
+    client.store.links = () => Promise.reject(new StoreBlockedError());
+    await client.tryNow();
+    await r.settle();
+    expect(client.getSnapshot()).toMatchObject({
+      blocked: true,
+      heldElsewhere: false,
+    });
+  });
+
   it.each([
     ["no lock API", null],
     ["locks", new FakeLocks()],
