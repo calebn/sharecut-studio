@@ -142,6 +142,7 @@ export function RecordLiveVideoBody({
   remoteVideo,
   localParticipantId,
   mediaServer = false,
+  keepsLocalVideo = true,
 }: {
   readonly model: RecordLiveVideoModel;
   readonly headingLevel?: 2 | 3;
@@ -152,6 +153,7 @@ export function RecordLiveVideoBody({
   readonly localParticipantId?: string;
   /** The room's live media goes through the host's media server. */
   readonly mediaServer?: boolean;
+  readonly keepsLocalVideo?: boolean;
 }) {
   const { roomPlan, tilePlan, preflight, preflightWarnings, backlog } = model;
   // A phone, held either way: it decodes and downloads fewer cameras.
@@ -564,7 +566,7 @@ export function RecordLiveVideoBody({
         </div>
       ) : null}
 
-      {backlog && showBacklog ? (
+      {backlog && showBacklog && keepsLocalVideo ? (
         <div
           className="record-live-video-backlog"
           role="region"
@@ -590,6 +592,7 @@ export type RecordLiveVideoPanelProps = UseRecordLiveVideoOptions & {
   readonly onEffectiveModeChange?: (mode: LocalLiveVideoMode) => void;
   /** What the local camera may send to each peer now (`null`: nothing). */
   readonly onLocalSendCaps?: (caps: LiveVideoSendCaps | null) => void;
+  readonly keepsLocalVideo?: boolean;
 };
 
 /**
@@ -603,6 +606,7 @@ export function RecordLiveVideoPanel({
   browserKeeper = null,
   onEffectiveModeChange,
   onLocalSendCaps,
+  keepsLocalVideo = true,
   ...options
 }: RecordLiveVideoPanelProps) {
   const model = useRecordLiveVideo(options);
@@ -643,6 +647,7 @@ export function RecordLiveVideoPanel({
       remoteVideo={remoteVideo}
       localParticipantId={options.localParticipantId}
       mediaServer={options.topology === "sfu"}
+      keepsLocalVideo={keepsLocalVideo}
     />
   );
 }
