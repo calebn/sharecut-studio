@@ -534,7 +534,7 @@ re-merges it once per mutation when one exists and its inputs moved. History tri
 preserving the redo tail.
 
 Step **order** is always strictly sequential (each step's input is the previous
-step's output) — but two steps parallelize the independent work they loop over
+step's output) — but two steps run the independent work they loop over on threads
 internally, via a shared thread-pool helper (`util/parallel.py`):
 
 | Step | What runs concurrently |
@@ -670,8 +670,8 @@ To decide whether a model path should use the accelerator, run `python scripts/b
 
 The ONNX models (word aligner, speaker embedding) load through `engines/onnx_session.py`. Each has an `ACCELERATE_*` flag in its module, off by default, that lets the session try the accelerator providers and rebuild on the CPU if loading or running fails. Measured on Apple Silicon with Core ML (#2249): the word aligner was 2.37x slower, used 6.75x the memory and its output differed (5e-3), the speaker embedding was 1.17x slower with 3.8x the memory, and Silero VAD was faster (18 vs 29 ms) but used 1.77x the memory, so all three stay on the CPU. Flip a flag only when the benchmark above passes its verdict on the target hardware.
 
-Tighten proposals run candidate analysis on threads under `max_workers: 0` only when enrolled speaker profiles are loaded (otherwise serial; #2364). Set `max_workers: 1` to force every parallel step
-serial and single-threaded — useful when
+Tighten proposals run candidate analysis on threads under `max_workers: 0` only when enrolled speaker profiles are loaded (otherwise serial; #2364). Set `max_workers: 1` to force every thread-pool step
+serial and single-threaded (not the de-bleed child processes, up to four at once) — useful when
 debugging a specific cut/render issue and you want deterministic, reproducible
 single-threaded behavior. `master_loudness` is not parallelized
 (its plan and renders depend on the ebur128 pass-1 measurement of the same file).
