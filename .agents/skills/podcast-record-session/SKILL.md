@@ -35,8 +35,10 @@ use the same path). Comments land as ordinary `review.comments[]` at
 - At `required` (the default): never start or resume a take, capture room tone, or turn guest
   comments on (`record_start_tool`, `record_resume_tool`, `record_room_tone_tool`,
   `record_guests_see_notes_tool` with `enabled=true`). At `off` these run.
-- Always allowed: marker, pre-roll, target, turning guest comments off, pause and stop. Do not
+- Always allowed: marker, pre-roll, turning guest comments off, pause and stop. Do not
   pause or stop unless the host asks: at the default only the host can resume or start again.
+- `record_target_tool` runs too, but change the target only when the host asks: with `start`, the
+  session moves everything already in the episode later when it lands.
 
 **MCP (preferred):**
 
