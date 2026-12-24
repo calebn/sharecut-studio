@@ -524,7 +524,10 @@ answer (`record/useHostRoomIce.ts`); if the request fails it opens on the mesh a
 every 5 s for a minute, reopening through the media server if the answer says so. Every
 `Live` request carries the channel's `peer` id, so a monitor restarted on the same socket (a
 Retry, a mode change) takes over with a fresh media server session, like a new socket would.
-A dropped room connection closes the monitor, so a reconnect opens a new media connection. The record
+A dropped room connection closes the monitor, so a reconnect opens a new media connection. A socket
+the page replaces itself after 30 s of silence leaves the monitor and its audio graph running; once the
+new socket has joined, only the media connection is rebuilt, with a new `peer`, and it publishes and
+lists again. The record
 socket hands `Live` replies and `LiveTracks` events to `record/monitor/liveBus.ts` as it
 hands `Signal` frames to `signalBus.ts`. The audio mix, levels and camera tiles are the same
 either way.

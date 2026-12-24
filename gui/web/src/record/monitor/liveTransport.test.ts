@@ -83,6 +83,9 @@ vi.mock("./sfu", () => ({
     }
     setLocalStream() {}
     setLocalVideo() {}
+    setVideoWants(wants: unknown) {
+      this.calls.push(["wants", wants]);
+    }
     setSendEnabled() {}
     dispose() {
       this.calls.push(["dispose"]);
@@ -299,6 +302,39 @@ describe("createLiveTransport", () => {
       opts({ e2ee: personSetup(keys.fingerprint, keys.linkSecret) }),
     );
     expect(at(made.meshes, 1).opts.e2ee).toBeUndefined();
+  });
+
+  it("keeps the media connection encrypted when it replaces it", () => {
+    const transport = createLiveTransport(
+      opts({
+        mode: "sfu",
+        sendLive: () => true,
+        e2ee: {
+          role: "person",
+          roomId: "s_1",
+          hostFingerprint: "x".repeat(43),
+          linkSecret: new Uint8Array(32),
+        },
+        sendE2ee: () => true,
+      }),
+    );
+    transport.start();
+    expect(transport.relink()).toBe(true);
+    expect(at(made.sfus, 1).opts.e2ee).toBeDefined();
+    expect(at(made.sfus, 1).opts.e2ee).toBe(at(made.sfus, 0).opts.e2ee);
+    transport.dispose();
+  });
+
+  it("keeps the cameras this screen takes when it replaces the media connection", () => {
+    const transport = createLiveTransport(
+      opts({ mode: "sfu", sendLive: () => true }),
+    );
+    transport.start();
+    const wants = new Map([["p_b", "off" as const]]);
+    transport.setVideoWants(wants);
+    expect(transport.relink()).toBe(true);
+    expect(at(made.sfus, 1).calls).toEqual([["wants", wants], ["start"]]);
+    transport.dispose();
   });
 
   it("refuses a request at once when the room's socket is down", async () => {

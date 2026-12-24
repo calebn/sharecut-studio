@@ -55,6 +55,7 @@ type Args = {
   iceServers?: RTCIceServer[];
   iceExpiresAtMs?: number | null;
   refreshIceServers?: () => Promise<IceServerRefreshResult | null>;
+  relinks?: number;
 };
 
 const EMPTY_ICE_DIAGNOSTICS: MeshIceDiagnostics = {
@@ -163,6 +164,7 @@ class MonitorResources {
   private readonly sinks = new Map<string, () => void>();
   private ctx: AudioContext | null = null;
   private mesh: LiveTransport | null = null;
+  private relinks = 0;
   private readonly goneTimers = new Map<string, number>();
   private readonly sourceGens = new Map<string, number>();
   /** The host only: people whose link is out of date: its keys are for another copy of the room (#6557). */
@@ -178,6 +180,14 @@ class MonitorResources {
   ) {
     this.inputs = inputs;
     this.observe = observe;
+  }
+
+  relink(relinks: number): boolean {
+    if (relinks === this.relinks) {
+      return false;
+    }
+    this.relinks = relinks;
+    return this.mesh?.relink() ?? false;
   }
 
   commitInputs(inputs: MonitorInputs): void {
@@ -582,6 +592,7 @@ export function useRecordMonitor({
   iceServers,
   iceExpiresAtMs,
   refreshIceServers,
+  relinks = 0,
 }: Args): {
   hearing: boolean;
   remoteCount: number;
@@ -744,6 +755,11 @@ export function useRecordMonitor({
       attempt,
     ],
   );
+  useEffect(() => {
+    if (monitor.relink(relinks)) {
+      setError(null);
+    }
+  }, [monitor, relinks]);
   const retry = useCallback(() => {
     setError(null);
     setAttempt((n) => n + 1);

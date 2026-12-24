@@ -145,6 +145,7 @@ export function useRecordSync(
   const error = failure?.code ?? null;
   const [connected, setConnected] = useState(false);
   const [linked, setLinked] = useState(false);
+  const [relinks, setRelinks] = useState(0);
   const [echoed, setEchoed] = useState(false);
   const [meId, setMeId] = useState<string | null>(null);
   const [lease, setLease] = useState<string | null>(null);
@@ -231,6 +232,7 @@ export function useRecordSync(
     let openedWatching = false;
     let accessEnded = false;
     let lookRefused = false;
+    let replacingSilent = false;
     seatSocketRef.current = false;
     const lookWithSavedPlace = () =>
       !joined && openedWatching && Boolean(cachedRef.current?.lease);
@@ -367,6 +369,10 @@ export function useRecordSync(
             everJoined = true;
             setEchoed(true);
             seatSocketRef.current = false;
+            if (replacingSilent) {
+              replacingSilent = false;
+              setRelinks((n) => n + 1);
+            }
             ctx.markHealthy();
             startHeartbeat();
             skipLeaseRef.current = false;
@@ -394,7 +400,8 @@ export function useRecordSync(
       },
       onClose: (event, ctx) => {
         phaseRef.current = "backoff";
-        if (event.code !== SILENT_CLOSE_CODE) {
+        replacingSilent = event.code === SILENT_CLOSE_CODE;
+        if (!replacingSilent) {
           setLinked(false);
         }
         setCounted(false);
@@ -472,6 +479,7 @@ export function useRecordSync(
     clearError,
     connected,
     linked,
+    relinks,
     echoed,
     lease,
     counted,
