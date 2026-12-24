@@ -18,7 +18,6 @@ TRIM_INTERVAL_SEC = 30.0
 
 
 def _malloc_trim() -> Callable[[int], int] | None:
-    """``malloc_trim`` of the running libc. The symbol decides, so no platform is asked."""
     try:
         trim = ctypes.CDLL(None).malloc_trim
     except (AttributeError, OSError, TypeError):
@@ -36,7 +35,7 @@ async def trimming() -> AsyncIterator[None]:
         yield
         return
 
-    async def run(trim: Callable[[int], int]) -> None:
+    async def run() -> None:
         while True:
             await asyncio.sleep(TRIM_INTERVAL_SEC)
             try:
@@ -44,7 +43,7 @@ async def trimming() -> AsyncIterator[None]:
             except Exception:
                 log.warning("Could not return freed memory to the OS", exc_info=True)
 
-    task = asyncio.create_task(run(trim), name="heap-trim")
+    task = asyncio.create_task(run(), name="heap-trim")
     try:
         yield
     finally:
