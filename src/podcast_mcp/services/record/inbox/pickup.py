@@ -110,6 +110,7 @@ from podcast_mcp.services.record.upload_verified import (
     StoreConflict,
     TakeDiscarded,
     VerifiedFileSpec,
+    discard_dead_holds,
     discard_held,
     store_verified_file,
 )
@@ -242,11 +243,21 @@ class InboxPickup:
             sweep_staging(record_artifacts_dir(workspace.project.workspace_dir))
             uploader = RecordUploadService(workspace.project)
             listed = sorted(_pages(self._broker), key=self._is_room_tone)
+            self._drop_dead_holds(uploader, listed)
             return PassDone(
                 tuple((item.ref, self._pick_up(item, workspace, uploader)) for item in listed)
             )
         finally:
             lock.release()
+
+    def _drop_dead_holds(self, uploader: RecordUploadService, listed: list[ListedAttempt]) -> None:
+        live = {
+            item.ref.envelope_id.hex() for item in listed if not isinstance(item.state, ClosedView)
+        }
+        try:
+            discard_dead_holds(uploader, live)
+        except RecordUploadError as exc:
+            log.warning("inbox pickup left a held file for the next pass: %s", exc)
 
     def _is_room_tone(self, listed: ListedAttempt) -> bool:
         header = _checked_header(listed)
@@ -272,8 +283,6 @@ class InboxPickup:
             return Deferred("listing_damaged")
         attempt = _Attempt(listed, header, workspace, uploader)
         try:
-            if isinstance(listed.state, ClosedView) and listed.state.cause in _STOPPED:
-                discard_held(uploader, header.envelope_id.hex())
             return self._by_ownership(attempt)
         except _KeyUnreadable as exc:
             log.error("inbox key: %s", exc)

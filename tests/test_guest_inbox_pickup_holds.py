@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from tests.guest_inbox_rig import PCM, Rig, make_rig
 
-from podcast_mcp.engines.guest_inbox_host_port import AttemptRef
+from podcast_mcp.engines.guest_inbox_host_port import AttemptRef, BrokerUnavailable, Page
 from podcast_mcp.gui.routes.record_upload_http import (
     RecordUploadPartMeta,
     complete_record_upload_part_file,
@@ -75,6 +75,55 @@ def test_a_held_file_does_not_block_discarding_its_take(
 
     assert not wav_path(rig).exists()
     assert rig.clips() == []
+
+
+def expire(rig: Rig, ref: AttemptRef) -> None:
+    rig.broker.now_ns += 40 * DAY_NS
+
+
+def vanish(rig: Rig, ref: AttemptRef) -> None:
+    del rig.broker.attempts[ref]
+
+
+@pytest.mark.parametrize("gone", [expire, vanish], ids=["expired", "unlisted"])
+def test_a_hold_does_not_outlive_its_envelope(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, gone
+) -> None:
+    ref = hold(rig, monkeypatch)
+    gone(rig, ref)
+
+    rig.pickup()
+
+    assert nothing_stored(rig)
+    discard_take(rig)
+
+
+def test_a_listing_that_fails_part_way_cleans_up_nothing(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hold(rig, monkeypatch)
+
+    def half(cursor: str | None = None) -> Page:
+        if cursor is None:
+            return Page((), "more")
+        raise BrokerUnavailable("page two did not answer")
+
+    monkeypatch.setattr(rig.broker, "list_attempts", half)
+
+    with pytest.raises(BrokerUnavailable):
+        rig.pickup()
+
+    assert wav_path(rig).is_file()
+
+
+def test_cleanup_leaves_what_the_direct_route_stored(rig: Rig) -> None:
+    rig.direct_upload()
+    rig.broker.attempts.clear()
+
+    rig.pickup()
+
+    assert wav_path(rig).is_file()
+    assert [row["file_ack"] for row in rig.segments()] == [True]
 
 
 def send_over_the_route(rig: Rig, tmp_path: Path, data: bytes, *, seq: int, final: bool) -> dict:
