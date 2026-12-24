@@ -258,6 +258,8 @@ Every ripple that removes time (`ripple_delete`, ripple trims) automatically rem
 
 Direct applied ripple cuts by range, transcript query, shortened gaps or clip deletion, as well as committed `ApproveEdits` (including `review_result`) and `ApplySuggestedActions` (including `revise=true`), report `dropped_chapter_titles` when the committed ripple cuts reduce or collapse chapter markers. Mixed approvals compare pre-cut chapters against survivors before pending `AddChapter` proposals run, and `revise=true` compares from the revised batch's pre-batch baseline, so added or restored titles never mask a cut loss. The list preserves raw titles and multiplicity in pre-cut order; it does not identify which equal-titled marker was removed. Gap edits, held cuts and committed edits with no chapter loss omit the field.
 
+Every edit that adds time (Insert gap, Duplicate, a ripple paste, a ripple trim that drags an edge out, an inserted segment) moves the anchors at or after that point by the added time, a chapter at 0:00 included when the time goes in before it. Only when you drag the start of the episode out does a chapter at 0:00 stay there. Move segment takes the chapters and comments inside the moved part along.
+
 Agents do not need a separate remap call after tighten/NL ripple cuts.
 
 ## Public review share

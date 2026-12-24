@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import copy
 from unittest.mock import patch
 
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.comment_remap import remap_review_anchors_for_cuts
 from podcast_mcp.edits.comments import add_comment
 from podcast_mcp.edits.join_modes import (
     crossfade_joins,
@@ -1305,7 +1303,7 @@ def test_insert_gap_leaves_edit_decisions_where_they_are() -> None:
     assert [e.model_dump() for e in p.editorial.edit_decisions] == before
 
 
-def test_move_segment_remaps_comments_and_chapters_as_on_main_and_leaves_edit_decisions() -> None:
+def test_move_segment_remaps_comments_and_chapters_and_leaves_edit_decisions() -> None:
     p = _two_track_project()
     for comment_id, start in (("a", 1.0), ("b", 5.0), ("c", 8.0)):
         add_comment(
@@ -1323,13 +1321,11 @@ def test_move_segment_remaps_comments_and_chapters_as_on_main_and_leaves_edit_de
     ]
     p.editorial.edit_decisions = _pending_decisions()
     before = [e.model_dump() for e in p.editorial.edit_decisions]
-    expected = copy.deepcopy(p)
-    remap_review_anchors_for_cuts(expected, [(2.0, 4.0)])
     move_segment(p, 2.0, 4.0, 6.0, defaults=load_defaults())
     assert [(c.id, c.timeline_start, c.timeline_end) for c in p.comments] == [
         ("a", 1.0, 1.5),
         ("b", 3.0, 3.5),
         ("c", 8.0, 8.5),
     ]
-    assert p.editorial.chapters == expected.editorial.chapters
+    assert [(ch.title, ch.time) for ch in p.editorial.chapters] == [("one", 1.0), ("two", 8.0)]
     assert [e.model_dump() for e in p.editorial.edit_decisions] == before

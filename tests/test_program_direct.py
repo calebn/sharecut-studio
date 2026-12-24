@@ -235,7 +235,7 @@ def test_a_batch_cut_re_cuts_each_window_in_post_edit_coordinates(tmp_path: Path
     assert got.shots == _ref_recut(manual, [(t, t) for t in seams])
 
 
-def test_a_move_re_cuts_only_at_its_origin(tmp_path: Path) -> None:
+def test_a_move_re_cuts_at_its_origin_and_its_destination(tmp_path: Path) -> None:
     auto, manual = _pair(tmp_path)
     for path in (auto, manual):
         ProjectWorkspace.open(path).mutate(
@@ -243,7 +243,9 @@ def test_a_move_re_cuts_only_at_its_origin(tmp_path: Path) -> None:
             "after move",
             lambda p: move_segment(p, 200.0, 210.0, 400.0, defaults=load_defaults()),
         )
-    _assert_one_window(_program(auto), _program(manual), 200.0)
+    got = _program(auto).shots
+    assert got == _ref_recut(manual, [(200.0, 200.0), (390.0, 400.0)])
+    assert got != _ref_recut(manual, [(200.0, 200.0)])
 
 
 def test_a_ripple_trim_re_cuts_from_the_words_it_leaves(tmp_path: Path) -> None:

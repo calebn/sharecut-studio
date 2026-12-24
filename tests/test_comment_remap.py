@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.chapter_rules import collapse_shared_seconds
 from podcast_mcp.edits.comment_remap import (
     chapter_fates_for_cut,
@@ -11,16 +12,24 @@ from podcast_mcp.edits.comment_remap import (
     remap_comments_for_cut,
 )
 from podcast_mcp.edits.interval_remap import remap_interval_for_cut
+from podcast_mcp.edits.timeline_ops import (
+    copy_segment,
+    duplicate_segment,
+    move_segment,
+    paste_segment,
+)
 from podcast_mcp.models import (
     ChapterMarker,
     Clip,
+    EditMode,
     EpisodeProject,
     MediaAsset,
     TimelineComment,
     Track,
     TrackRole,
 )
-from ripple_helpers import ripple_cut, ripple_cut_spans
+from podcast_mcp.models.comment_anchors import CommentSourceAnchor, CommentTimeMention
+from ripple_helpers import ripple_cut, ripple_cut_spans, trim
 
 
 def test_remap_before_unchanged():
@@ -225,3 +234,168 @@ def test_remap_chapters_for_cut_collapses_a_squeezed_pair():
     assert [(c.time, c.title) for c in kept] == [(pytest.approx(10.7), "B")]
     both = remap_chapters_for_cut(chapters, 10.6, 30.0, collapse=False)
     assert [c.title for c in both] == ["A", "B"]
+
+
+def _anchored_project(clips: list[tuple[float, float, float]]) -> EpisodeProject:
+    """Two 60 s tracks with the same clips, chapters at 0, 10, 20 and 30, and a note at 25."""
+    p = EpisodeProject.create("anchors", "/tmp/anchors")
+    p.timeline.tracks = [
+        Track(
+            id=tid,
+            label=tid,
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path=f"raw/{tid}.wav", duration_sec=60.0),
+        )
+        for tid in ("host", "guest")
+    ]
+    p.timeline.clips = [
+        Clip(
+            id=f"{tid}-{index}",
+            track_id=tid,
+            source_start=start,
+            source_end=end,
+            timeline_start=at,
+        )
+        for tid in ("host", "guest")
+        for index, (start, end, at) in enumerate(clips)
+    ]
+    p.editorial.chapters = [
+        ChapterMarker(time=float(at), title=f"at {at}") for at in (0, 10, 20, 30)
+    ]
+    p.review.comments = [
+        TimelineComment(
+            id="note",
+            created_at="2026-01-01T00:00:00Z",
+            author="a",
+            body="n",
+            timeline_start=25.0,
+            timeline_end=26.0,
+        )
+    ]
+    return p
+
+
+def _times(p: EpisodeProject) -> tuple[list[tuple[str, float]], tuple[float, float | None]]:
+    note = p.review.comments[0]
+    chapters = [(ch.title, round(ch.time, 6)) for ch in p.editorial.chapters]
+    return chapters, (note.timeline_start, note.timeline_end)
+
+
+WHOLE = [(0.0, 60.0, 0.0)]
+
+
+@pytest.mark.parametrize("how", ["duplicate", "paste"])
+def test_a_copy_that_opens_time_moves_later_chapters_and_comments(how):
+    p = _anchored_project(WHOLE)
+    if how == "duplicate":
+        duplicate_segment(p, 2.0, 5.0, 20.0, defaults=load_defaults())
+    else:
+        paste_segment(
+            p,
+            20.0,
+            3.0,
+            copy_segment(p, 2.0, 5.0)["extracts"],
+            mode=EditMode.RIPPLE,
+            defaults=load_defaults(),
+        )
+    chapters, note = _times(p)
+    assert chapters == [("at 0", 0.0), ("at 10", 10.0), ("at 20", 23.0), ("at 30", 33.0)]
+    assert note == (28.0, 29.0)
+
+
+def test_a_paste_over_moves_no_chapter():
+    p = _anchored_project(WHOLE)
+    before = _times(p)
+    extracts = copy_segment(p, 2.0, 5.0)["extracts"]
+    paste_segment(p, 20.0, 3.0, extracts, mode=EditMode.GAP, defaults=load_defaults())
+    assert _times(p) == before
+
+
+@pytest.mark.parametrize(
+    ("clip", "edge", "source_sec", "shifts"),
+    [
+        ("host-0", "out", 17.0, (0.0, 10.0, 22.0, 32.0)),
+        ("host-1", "in", 18.0, (0.0, 10.0, 22.0, 32.0)),
+        ("host-0", "in", 3.0, (0.0, 12.0, 22.0, 32.0)),
+    ],
+)
+def test_a_trim_that_adds_time_moves_what_follows_and_keeps_the_first_chapter(
+    clip, edge, source_sec, shifts
+):
+    p = _anchored_project([(5.0, 15.0, 0.0), (20.0, 60.0, 10.0)])
+    p.editorial.chapters[1].time = 9.0
+    trim(p, clip, edge, source_sec, EditMode.RIPPLE)
+    chapters, note = _times(p)
+    expected = [shifts[0], shifts[1] - 1.0, *shifts[2:]]
+    assert [at for _, at in chapters] == expected
+    assert note == (27.0, 28.0)
+
+
+@pytest.mark.parametrize(
+    ("to", "chapters", "note"),
+    [
+        (
+            35.0,
+            [("at 0", 0.0), ("at 30", 10.0), ("at 10", 15.0), ("at 20", 25.0)],
+            (30.0, 31.0),
+        ),
+        (5.0, [("at 0", 0.0), ("at 10", 5.0), ("at 20", 15.0), ("at 30", 30.0)], (20.0, 21.0)),
+        (15.0, [("at 0", 0.0), ("at 10", 10.0), ("at 20", 20.0), ("at 30", 30.0)], (25.0, 26.0)),
+    ],
+)
+def test_a_moved_part_takes_its_chapters_and_comments_along(to, chapters, note):
+    p = _anchored_project(WHOLE)
+    move_segment(p, 10.0, 30.0, to, defaults=load_defaults())
+    assert _times(p) == (chapters, note)
+
+
+def test_a_moved_part_keeps_chapters_that_share_a_second_only_in_between():
+    p = _anchored_project(WHOLE)
+    p.editorial.chapters = [
+        ChapterMarker(time=at, title=title) for at, title in ((20.2, "stays"), (30.1, "next"))
+    ]
+    move_segment(p, 20.5, 30.0, 5.0, defaults=load_defaults())
+    assert _times(p)[0] == [("stays", 29.7), ("next", 30.1)]
+
+
+def test_a_moved_part_that_squeezes_two_chapters_into_one_second_keeps_the_later():
+    p = _anchored_project(WHOLE)
+    p.editorial.chapters = [
+        ChapterMarker(time=at, title=title) for at, title in ((5.0, "first"), (20.1, "moved"))
+    ]
+    move_segment(p, 20.0, 30.0, 5.3, defaults=load_defaults())
+    assert _times(p)[0] == [("moved", 5.4)]
+
+
+def test_a_moved_part_takes_a_note_at_a_cut_and_the_times_a_note_mentions():
+    p = _anchored_project(WHOLE)
+    note = p.review.comments[0]
+    anchor = CommentSourceAnchor(
+        track_id="host", source_id=None, source_start=200.0, source_end=201.0
+    )
+    mention = CommentTimeMention(char_start=0, char_end=4, original_text="0:12", timeline_sec=12.0)
+    p.review.comments = [
+        note.model_copy(update={"body": "0:12", "time_mentions": [mention]}),
+        note.model_copy(
+            update={
+                "id": "pinned",
+                "timeline_start": 20.0,
+                "timeline_end": None,
+                "audio_removed": True,
+                "source_anchors": [anchor],
+            }
+        ),
+        note.model_copy(update={"id": "long", "timeline_start": 28.0, "timeline_end": 33.0}),
+    ]
+    move_segment(p, 10.0, 30.0, 35.0, defaults=load_defaults())
+    note, pinned, long = p.review.comments
+    assert [m.timeline_sec for m in note.time_mentions] == [17.0]
+    assert (pinned.timeline_start, pinned.timeline_end) == (25.0, None)
+    assert (long.timeline_start, long.timeline_end) == (10.0, 13.0)
+
+
+def test_a_gap_trim_that_drags_an_edge_out_moves_no_chapter():
+    p = _anchored_project([(5.0, 15.0, 0.0), (20.0, 60.0, 14.0)])
+    before = _times(p)
+    trim(p, "host-0", "out", 17.0, EditMode.GAP)
+    assert _times(p) == before
