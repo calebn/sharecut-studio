@@ -71,8 +71,8 @@ describe("a page that can't hear the room tells the host (#6557)", () => {
     expect(cantHearReport(null, true)).toBe("encrypt-failed");
     expect(cantHearReport("no-link-keys", true)).toBe("no-link-keys");
     expect(cantHearReport("unsupported", false)).toBe("unsupported");
-    // The host's mark outlasts a dropped report or two, but not silence.
-    expect(CANT_HEAR_LAPSE_MS).toBeGreaterThan(HELLO_KEEPALIVE_MS * 2);
+    // The host's mark outlasts two dropped reports in a row, but not silence.
+    expect(CANT_HEAR_LAPSE_MS).toBeGreaterThan(HELLO_KEEPALIVE_MS * 3);
   });
 
   it("tells the host of a refusal at once and as often as a hello, until the room starts again (#6557)", () => {

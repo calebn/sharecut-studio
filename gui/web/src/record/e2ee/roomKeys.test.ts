@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   type KeyHello,
   type KeySeal,
@@ -10,6 +10,11 @@ import {
   type Schedule,
   SWITCH_DELAY_MS,
 } from "./roomKeys";
+
+// Each test does pure-JS ML-KEM work, which a busy full run can slow well past
+// the 5 s default; alone the file takes about 2 s.
+vi.setConfig({ testTimeout: 20_000 });
+
 import {
   generateHostIdentity,
   hostFingerprint,

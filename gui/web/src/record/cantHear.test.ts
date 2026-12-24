@@ -66,14 +66,14 @@ describe("people whose page can't hear the room (#6557)", () => {
 
   it("says when someone's browser refused to encrypt once in the room", () => {
     expect(cantHearCopy("encrypt-failed", ["Maya"], true)).toBe(
-      "Live audio with Maya stopped: their browser couldn't encrypt it. They can still record. Ask them to update it or switch to a current Chrome, Edge, Firefox or Safari.",
+      "Live audio or video with Maya stopped: their browser couldn't encrypt it. They can still record. Ask them to update it or switch to a current Chrome, Edge, Firefox or Safari.",
     );
     expect(cantHearCopy("encrypt-failed", ["Maya", "Bo"], true)).toBe(
-      "Live audio with Maya and Bo stopped: their browsers couldn't encrypt it. They can still record. Ask them to update or switch to a current Chrome, Edge, Firefox or Safari.",
+      "Live audio or video with Maya and Bo stopped: their browsers couldn't encrypt it. They can still record. Ask them to update or switch to a current Chrome, Edge, Firefox or Safari.",
     );
     // A producer among them isn't recorded.
     expect(cantHearCopy("encrypt-failed", ["Maya", "Rosa"], false)).toBe(
-      "Live audio with Maya and Rosa stopped: their browsers couldn't encrypt it. Ask them to update or switch to a current Chrome, Edge, Firefox or Safari.",
+      "Live audio or video with Maya and Rosa stopped: their browsers couldn't encrypt it. Ask them to update or switch to a current Chrome, Edge, Firefox or Safari.",
     );
   });
 

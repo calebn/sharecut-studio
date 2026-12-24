@@ -1365,13 +1365,13 @@ when the room's connection stops or starts again.
 A page whose browser passed that check but then refuses to encrypt a track once in the room (a
 transform it can't put on a sender or receiver, or a codec agreed that can't be sealed) still sends
 and plays nothing of it, and says `"encrypt-failed"` on the same cadence until its room starts
-again (Retry, new keys, or a rejoin). The host's row reads "Live audio with Maya stopped: their
+again (Retry, new keys, or a rejoin). The host's row reads "Live audio or video with Maya stopped: their
 browser couldn't encrypt it. They can still record. Ask them to update it or switch to a current
 Chrome, Edge, Firefox or Safari." (several: "their browsers couldn't" and "update or switch"; a
 producer among them leaves out "They can still record."), with the same badge dot and an ear-off
-glyph titled "Live audio stopped: their browser couldn't encrypt it. …". That page still says
+glyph titled "Live audio or video stopped: their browser couldn't encrypt it. …". That page still says
 hello, so a hello doesn't clear this mark: it goes when they leave, when the room's connection
-stops or starts again, or 15 seconds after their page last said it.
+stops or starts again, or 20 seconds after their page last said it.
 
 Surfaces: the Join sheet's microphone row, the person's own room tile and the
 host Record stage. The room-full Cover never calls `getUserMedia`, so it has no

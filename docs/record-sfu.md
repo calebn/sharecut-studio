@@ -432,7 +432,7 @@ browser as well.
   be their audio to the room or the room's to them) with the same badge dot
   and an ear-off glyph. That page still says hello, as its keys are fine, so
   a hello doesn't clear this mark; it goes when they leave, when the host's
-  room starts again, or 15 seconds after their page last said it
+  room starts again, or 20 seconds after their page last said it
   (`CANT_HEAR_LAPSE_MS`). Nothing checks a `cant` but its shape: the relay could forge
   one, which only makes the host show that warning, and it holds back no
   key. A host whose app or browser can't encrypt is told to open ShareCut
