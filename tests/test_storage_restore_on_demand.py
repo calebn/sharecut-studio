@@ -20,8 +20,8 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.speaker_split import SplitMediaIdentity
 from podcast_mcp.edits.range_target import RangeInterval, build_range_target
+from podcast_mcp.edits.speaker_split import SplitMediaIdentity
 from podcast_mcp.engines.models import registry
 from podcast_mcp.export.daw_format import DawFormat
 from podcast_mcp.gui.server import create_app
@@ -41,19 +41,19 @@ from podcast_mcp.services import jobs
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
-from podcast_mcp.services.document import ClipService, HistoryService, TranscriptService
+from podcast_mcp.services.document import ClipService, TranscriptService
 from podcast_mcp.services.document import transcript as transcript_service
-from podcast_mcp.services.document_sync import submit_host_command_result
 from podcast_mcp.services.document.boundary import (
     TrimBoundaryEdit,
     TrimBoundaryTarget,
     boundary_context,
 )
+from podcast_mcp.services.document_sync import HeldForHost, submit_host_command_result
 from podcast_mcp.services.jobs import JobManager, shared_job_manager
 from podcast_mcp.services.media import (
     IngestService,
-    SocialClipRequest,
     RestoreUnderLockError,
+    SocialClipRequest,
     SourceRestoringError,
     SpeakerPlanService,
     SpeakerService,
@@ -266,6 +266,19 @@ def _profiled(call: Callable[[str], Any]) -> Callable[[Path], Any]:
     return run
 
 
+def _approve_held_speaker_label(project_path: str) -> str:
+    """The replay runs under the approval's locks, so the fetch happens ahead of them."""
+    payload = {"track_id": "host", "start_sec": 0.1, "end_sec": 0.9}
+    with acting_as(HostAgent(AgentSlug("bot"), "bot")), pytest.raises(HeldForHost):
+        submit_host_command_result(project_path, "LabelSpeakerWindow", payload)
+    decisions = load_project(project_path).edit_decisions
+    held = [e.id for e in decisions if e.command_proposal is not None]
+    with acting_as(HostPerson("cli", "test")):
+        result = submit_host_command_result(project_path, "ApproveEdits", {"ids": held})
+    assert result["approved_ids"] == held, result
+    return str(result)
+
+
 RENDERS: dict[str, Callable[[Path], Any]] = {
     "cli export-reaper": _export_daw("export-reaper"),
     "cli export-audition": _export_daw("export-audition"),
@@ -291,13 +304,29 @@ RENDERS: dict[str, Callable[[Path], Any]] = {
     ),
     "mcp speaker label": _profiled(lambda p: mcp_speaker.speaker_label_tool(p, "host", 0.1, 0.9)),
     "cli speaker label apply": _profiled(
-        lambda p: runner.invoke(
-            app,
-            ["speaker", "label", "--track", "host", "--start", "0.1", "--end", "0.9", "--apply"]
-            + ["--project", p],
-            catch_exceptions=False,
-        ).output
+        lambda p: (
+            runner.invoke(
+                app,
+                [
+                    *[
+                        "speaker",
+                        "label",
+                        "--track",
+                        "host",
+                        "--start",
+                        "0.1",
+                        "--end",
+                        "0.9",
+                        "--apply",
+                        "--project",
+                    ],
+                    p,
+                ],
+                catch_exceptions=False,
+            ).output
+        )
     ),
+    "approve held speaker label": _profiled(_approve_held_speaker_label),
     "mcp speaker gate": _profiled(lambda p: mcp_speaker.speaker_gate_track_tool(p)),
     "mcp speaker attribute": _profiled(lambda p: mcp_speaker.speaker_attribute_tool(p)),
     "mcp bounce": _mcp(lambda p: mcp_pipeline.bounce_audio_tool(p, formats=["wav"])),
@@ -1228,22 +1257,6 @@ def test_the_studio_command_route_answers_503_then_applies(
     assert first.status_code == 503, first.text
     assert first.headers["X-Sharecut-Error-Code"] == "source_restoring"
     assert done.status_code == 200, done.text
-    _restored(freed, store)
-
-
-def test_approving_a_held_bed_extraction_fetches_before_the_replay(
-    freed: Freed, store: MemStore
-) -> None:
-    path = freed[0]
-    with acting_as(HostAgent(AgentSlug("bot"), "bot")), pytest.raises(CodedError):
-        _extract_bed(path)
-    _untouched(freed, store)
-    held = [e.id for e in load_project(path).edit_decisions if e.command_proposal is not None]
-
-    with acting_as(HostPerson("cli", "test")):
-        result = submit_host_command_result(path, "ApproveEdits", {"ids": held})
-
-    assert result["approved_ids"] == held, result
     _restored(freed, store)
 
 

@@ -15,6 +15,7 @@ ROOM_TONE_COMMAND_SPECS: dict[str, CommandSpec] = {
     "ExtractRoomToneBed": CommandSpec(
         payload=p.ExtractRoomToneBedPayload,
         handler=edits.extract_room_tone_bed,
+        reads_originals=True,
         host_only_reason="decodes the track's whole source audio on the host, which a share link never reaches",
         gui=GUI_SENT,
         mcp=named("extract_room_tone_bed_tool"),

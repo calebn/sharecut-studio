@@ -365,6 +365,11 @@ def _commit_lock_held(project: EpisodeProject) -> bool:
     return shared_file_lock_held(project_commit_lock_path(project))
 
 
+def project_or_render_lock_held(project: EpisodeProject) -> bool:
+    """Whether this thread holds the project commit lock or the render lock."""
+    return _commit_lock_held(project) or render_lock_held(project)
+
+
 @contextmanager
 def render_lock(
     project: EpisodeProject,

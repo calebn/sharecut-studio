@@ -455,6 +455,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
         "LabelSpeakerWindow": CommandSpec(
             payload=p.LabelSpeakerWindowPayload,
             handler=speaker.label_speaker_window,
+            reads_originals=True,
             host_only_reason="runs the speaker model on the host while it holds the project lock",
             family="transcript",
             gui=NO_GUI_SENDER,

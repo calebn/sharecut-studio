@@ -33,10 +33,12 @@ from podcast_mcp.engines.speaker_id import (
 )
 from podcast_mcp.project.transcript_context import load_transcript_context
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.restore_on_demand import restore_freed
 from podcast_mcp.services.media.speaker import SpeakerService
 from podcast_mcp.services.media.speaker_results import AttributionSummary
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.progress import ProgressReporter, resolve_progress
+from podcast_mcp.util.project_state import current_cancel_check
 from podcast_mcp.util.write_failure import is_not_writable, project_write_failed
 
 PLAN_COMMAND: Literal["ApplySpeakerPlan"] = "ApplySpeakerPlan"
@@ -96,7 +98,7 @@ class SpeakerPlanService:
         inputs are read before the run; if a recording or a voiceprint changes during it (the
         attribution's own first enrollment does), the plan is computed once more.
         """
-        project = self.ws.project
+        project = restore_freed(self.ws, cancel_check=current_cancel_check())
         ctx = load_transcript_context(project.workspace_path(), defaults=self.ws.effective_config())
         reporter = resolve_progress(progress)
         for _ in range(2):
@@ -143,6 +145,7 @@ class SpeakerPlanService:
         progress: ProgressReporter | None = None,
     ) -> SplitPlan:
         """Hear who speaks on ``track_id`` without holding the project."""
+        restore_freed(self.ws, cancel_check=current_cancel_check())
         recording = recording_key(self.ws.project, track_id)
         speakers, media, attribution = SpeakerService(self.ws).attribute_split(
             track_id,

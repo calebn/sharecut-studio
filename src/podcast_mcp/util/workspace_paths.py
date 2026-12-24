@@ -114,7 +114,11 @@ def raise_if_track_freed(project: EpisodeProject, track_id: str) -> None:
         if (source := project.source_by_id(clip.source_id)) is not None:
             stored.append(source.path)
     for path in stored:
-        raise_if_freed(project, resolve_under_workspace(project, path), f"track {track_id}")
+        try:
+            resolved = resolve_under_workspace(project, path)
+        except ValueError:
+            continue
+        raise_if_freed(project, resolved, f"track {track_id}")
 
 
 def source_audio_path(

@@ -25,6 +25,7 @@ HISTORY_COMMAND_SPECS: dict[str, CommandSpec] = {
     "UndoHistory": CommandSpec(
         payload=p.UndoHistoryPayload,
         handler=history.undo_history,
+        reads_originals=True,
         guest=ReviewRole.EDITOR,
         gui=GUI_SENT,
         mcp=named("history_undo"),
@@ -35,6 +36,7 @@ HISTORY_COMMAND_SPECS: dict[str, CommandSpec] = {
     "RedoHistory": CommandSpec(
         payload=p.RedoHistoryPayload,
         handler=history.redo_history,
+        reads_originals=True,
         guest=ReviewRole.EDITOR,
         gui=GUI_SENT,
         mcp=named("history_redo"),

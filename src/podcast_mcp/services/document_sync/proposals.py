@@ -43,7 +43,7 @@ from podcast_mcp.services.document_sync.held_runs import (
 )
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.policy import Gate
-from podcast_mcp.services.document_sync.render_locks import held_render_lock
+from podcast_mcp.services.document_sync.render_locks import held_render_lock, restore_originals_for
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
 if TYPE_CHECKING:
@@ -185,6 +185,16 @@ def approve_held(
 
     report = _Report()
     ids = command.payload.get("ids") if command.type == "ApproveEdits" else None
+    if approves_commands(command, actor, svc.ws.project):
+        restore_originals_for(
+            svc.ws,
+            [
+                (e.command_proposal.command_type, e.command_proposal.payload)
+                for e in svc.ws.project.edit_decisions
+                if e.command_proposal is not None and e.id in cast(list[object], ids)
+            ],
+            actor,
+        )
     with held_render_lock(svc.ws.project, ids), svc._project_ownership():
         store = svc._existing_store()
         if not approves_commands(command, actor, svc.ws.project) or (
