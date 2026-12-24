@@ -14,7 +14,6 @@ from typing import Any
 
 import numpy as np
 
-from podcast_mcp.engines.utterance_runs import map_word_runs, transcript_word_runs
 from podcast_mcp.engines.video_caption_looks import with_caption_colors, with_caption_look
 from podcast_mcp.engines.video_captions import (
     CaptionChunkConfig,
@@ -41,6 +40,7 @@ from podcast_mcp.engines.video_reframe import (
     parse_aspect_ratio,
     plan_shot_reframe,
 )
+from podcast_mcp.export.heard_runs import heard_word_runs
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.video import (
     Camera,
@@ -332,20 +332,14 @@ def auto_reframe_camera(
 
 def _timeline_caption_words(project: EpisodeProject) -> tuple[CaptionWord, ...]:
     words: list[CaptionWord] = []
-    runs = transcript_word_runs(project)
-    for run, mapped in zip(runs, map_word_runs(project, runs), strict=True):
+    for run, heard in heard_word_runs(project):
         speaker = run.speaker or run.track_id
-        for word, spans in zip(run.words, mapped, strict=True):
-            if word.ignored:
-                continue
-            text = " ".join(word.text.split())
-            if spans and text:
+        for item in heard:
+            text = " ".join(item.word.text.split())
+            if text and not item.word.ignored:
                 words.append(
                     CaptionWord(
-                        text=text,
-                        start_sec=float(spans[0][0]),
-                        end_sec=float(spans[-1][1]),
-                        speaker_id=speaker,
+                        text=text, start_sec=item.start, end_sec=item.end, speaker_id=speaker
                     )
                 )
     words.sort(key=lambda w: (w.start_sec, w.end_sec))
