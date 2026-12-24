@@ -135,6 +135,12 @@ export type RoomKeyHostOpts = {
   /** Sends a seal to one person. */
   sendTo: (participantId: string, msg: KeySeal) => void;
   onError?: (err: unknown) => void;
+  /**
+   * A person whose hello didn't check out: their link has no keys for this
+   * room's host (copied in another browser, or before a reload whose keys
+   * weren't kept). Theirs alone; never a failure of the host's room.
+   */
+  onBadHello?: (participantId: string) => void;
   schedule?: Schedule;
   now?: () => number;
   /** The first key's epoch (default 1); later keys count up from it. */
@@ -203,7 +209,7 @@ export class RoomKeyHost {
         this.opts.authKey,
       );
       if (!ok || !(await isExchangeKey(hello.public_key))) {
-        this.onError(new Error("a person's exchange key didn't check out"));
+        this.opts.onBadHello?.(participantId);
         return;
       }
       // They left while this was checked: only a later hello brings them back.

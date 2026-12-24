@@ -206,3 +206,21 @@ def test_a_guest_cannot_seal_a_key(minimal_project, sample_wav, tmp_workspace, m
         _send(ava, _seal(pid_bea), 2)
         err = _drain_until(ava, lambda m: m.get("type") == "Error")
         assert err["code"] == "forbidden"
+
+
+def test_a_room_minted_outside_studio_on_a_media_server_says_its_links_carry_no_keys(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    from podcast_mcp.services.record import live_media
+
+    monkeypatch.delenv("PODCAST_LIVE_MEDIA_PROVIDER", raising=False)
+    live_media.reset_live_media_for_tests()
+    _ws, room, _client = _room(minimal_project, sample_wav)
+    assert "live_keys_note" not in room
+    monkeypatch.setenv("PODCAST_LIVE_MEDIA_PROVIDER", "cloudflare")
+    monkeypatch.setenv("PODCAST_CLOUDFLARE_SFU_APP_ID", "app123")
+    monkeypatch.setenv("PODCAST_CLOUDFLARE_SFU_APP_SECRET", "sekret-value")
+    live_media.reset_live_media_for_tests()
+    _ws, room, _client = _room(minimal_project, sample_wav)
+    assert "Invite sheet" in room["live_keys_note"]
+    assert "won't hear the room" in room["live_keys_note"]

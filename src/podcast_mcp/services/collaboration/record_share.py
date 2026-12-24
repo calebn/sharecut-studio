@@ -166,6 +166,19 @@ def live_media_mode() -> Literal["mesh", "sfu"]:
     return "sfu" if live_media_settings().uses_media_server else "mesh"
 
 
+LIVE_KEYS_NOTE = (
+    "Live audio and video in this room go through the media server encrypted end to end, "
+    "and only links copied from ShareCut Studio's Invite sheet carry the room's keys. "
+    "Send guests those links: with these, they can record but won't hear the room."
+)
+
+
+def live_keys_note() -> str | None:
+    """For a room minted outside Studio's browser (an agent, the CLI) on a media server: its links
+    carry no keys, which live in the host's browser (#6557, docs/record-sfu.md)."""
+    return LIVE_KEYS_NOTE if live_media_mode() == "sfu" else None
+
+
 def record_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapPayload:
     """Guest-safe JSON for the record shell. No host paths; no review data."""
     from podcast_mcp.services.record import recorded_cap
