@@ -40,6 +40,7 @@ from podcast_mcp.services.record.service import (
     reset_record_runtime_for_tests,
     route_record_ws_message,
 )
+from podcast_mcp.services.record.signal import fanout_record_signal
 from podcast_mcp.services.record.signal_results import RecordSignalEcho
 from podcast_mcp.services.record.state import HOST_PARTICIPANT_ID
 
@@ -102,6 +103,7 @@ def test_record_service_signal_wire_parity(minimal_project) -> None:
         payload={"to": guest_id, "description": {"type": "offer", "sdp": "v=0"}},
         role="host",
         capabilities=["join", "monitor"],
+        fanout=fanout_record_signal,
     )
     assert type(echo) is dict
     assert list(echo.items()) == [

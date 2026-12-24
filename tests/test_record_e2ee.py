@@ -106,6 +106,20 @@ def test_who_may_send_which():
         fanout_record_e2ee(
             "record:x", from_id="p_a", payload=_seal("p_b"), role="guest", capabilities=["monitor"]
         )
+    with pytest.raises(CodedValueError, match="e2ee to self"):
+        fanout_record_e2ee("record:x", from_id="p_host", payload=_seal("p_host"), role="host")
+    # A producer who hears the room says hello, and can't seal a key.
+    fanout_record_e2ee(
+        "record:x", from_id="p_pro", payload=_hello(), role="producer", capabilities=["monitor"]
+    )
+    with pytest.raises(RecordAuthzError):
+        fanout_record_e2ee(
+            "record:x",
+            from_id="p_pro",
+            payload=_seal("p_a"),
+            role="producer",
+            capabilities=["monitor"],
+        )
     with pytest.raises(CodedValueError, match="unknown_peer"):
         fanout_record_e2ee(
             "record:x", from_id="p_host", payload=_seal("p_z"), role="host", roster_ids={"p_a"}
@@ -124,6 +138,7 @@ def test_who_may_send_which():
         {**_seal("p_a"), "wrapped": {**_seal("p_a")["wrapped"], "epoch": 2**32}},
         {**_seal("p_a"), "wrapped": {**_seal("p_a")["wrapped"], "keyId": 256}},
         {**_seal("p_a"), "wrapped": {**_seal("p_a")["wrapped"], "epoch": "1"}},
+        {**_seal("p_a"), "wrapped": {**_seal("p_a")["wrapped"], "epoch": True}},
         {**_seal("p_a"), "to": ""},
     ],
 )
@@ -160,11 +175,21 @@ def test_a_hello_reaches_the_host_and_the_seal_comes_back_to_that_person_alone(
             seal = _drain_until(ava, lambda m: m.get("type") == "E2ee")
             assert seal["from"] == "p_host"
             assert seal["wrapped"]["epoch"] == 1
-            # Bea hears nothing of it: her next message is her own echo.
+            # Bea hears nothing of it: a hub event published after both reaches
+            # her first. Her own hello then reaches the host, not Ava.
             _send(bea, _hello(), 2)
-            mine = _drain_until(bea, lambda m: m.get("type") in ("E2ee", "Echo"))
-            assert mine["type"] == "Echo"
-            assert pid_bea != pid_ava
+            seen = _drain_until(host, lambda m: m.get("type") == "E2ee", n=60)
+            assert seen["from"] == pid_bea
+            bea.send_json(
+                {
+                    "type": "Record",
+                    "command_type": "UpdateName",
+                    "payload": {"display_name": "Bea B"},
+                    "client_seq": 3,
+                }
+            )
+            nxt = _drain_until(bea, lambda m: m.get("type") in ("E2ee", "Applied"))
+            assert nxt["type"] == "Applied"
             store = cached_sync_store(sync_db_path(ws.project), table_prefix="record_")
             assert "E2ee" not in [row["type"] for row in store.commands_after(0)]
 
@@ -180,4 +205,4 @@ def test_a_guest_cannot_seal_a_key(minimal_project, sample_wav, tmp_workspace, m
         pid_bea = _join(bea, "Bea")
         _send(ava, _seal(pid_bea), 2)
         err = _drain_until(ava, lambda m: m.get("type") == "Error")
-        assert err["code"] in ("forbidden", "invalid_state")
+        assert err["code"] == "forbidden"
