@@ -25,6 +25,7 @@ import math
 import shutil
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -42,7 +43,12 @@ from podcast_mcp.engines.debleed_audio_io import (
 from podcast_mcp.engines.debleed_audio_io import (
     write_restored_debleed_wav as write_restored_debleed_wav,
 )
-from podcast_mcp.engines.debleed_envelope import Block, coupling_factor, resolve_profiles
+from podcast_mcp.engines.debleed_envelope import (
+    Block,
+    LevelProfile,
+    coupling_factor,
+    resolve_profiles,
+)
 from podcast_mcp.engines.debleed_expander import LagExpanderConfig
 from podcast_mcp.engines.debleed_hybrid import (
     BlockRunner,
@@ -58,7 +64,13 @@ from podcast_mcp.engines.debleed_roomtone import (
 )
 from podcast_mcp.engines.debleed_samples import MutableSamples, Samples, SampleScratch, SampleView
 from podcast_mcp.engines.debleed_spectral import SpectralDebleedConfig
-from podcast_mcp.engines.debleed_stage import HybridStage
+from podcast_mcp.engines.debleed_stage import (
+    HybridStage,
+    drop_stage,
+    load_stage,
+    save_stage,
+    stage_key,
+)
 from podcast_mcp.engines.debleed_workers import block_runner, debleed_worker_count
 from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.engines.room_tone import (
@@ -84,6 +96,7 @@ from podcast_mcp.util.timebase import SourceSec
 from podcast_mcp.util.workspace_paths import resolve_under_workspace, workspace_relpath
 from podcast_mcp.util.write_failure import DiskSpaceShortError
 
+# Bump on any change to the audio a run produces: cached plans, WAVs and stages are keyed by it.
 DEBLEED_ENGINE_REV = 3
 _DEFAULT_SAMPLE_RATE = 48000
 _GB = 1e9
@@ -396,6 +409,18 @@ def _reconciled_transcripts(
     return _matched_transcripts(project, live_tracks, shas)
 
 
+def room_tone_ahead(
+    project: EpisodeProject,
+    live_tracks: Sequence[tuple[Track, Path]],
+    shas: Mapping[str, str],
+) -> bool:
+    """Whether a later run will add room tone: transcripts match but are not yet reconciled."""
+    return (
+        project.last_reconciliation_hash is None
+        and _matched_transcripts(project, live_tracks, shas) is not None
+    )
+
+
 def _v2_state_digest(
     project: EpisodeProject,
     live_tracks: Sequence[tuple[Track, Path]],
@@ -615,6 +640,30 @@ def _noted_blocks(
     return run
 
 
+def _run_stages(
+    aligned: Mapping[str, Samples],
+    sample_rate: int,
+    profiles: Mapping[str, LevelProfile],
+    cfg: HybridDebleedConfig,
+    total_samples: int,
+    scratch: SampleScratch,
+    hooks: DebleedHooks,
+) -> HybridStage:
+    """Stages 1 and 2 over the aligned tracks, block by block."""
+    n_blocks = hybrid_block_count(total_samples, sample_rate, cfg)
+    workers = debleed_worker_count(n_blocks, round(cfg.block_sec * sample_rate), len(aligned))
+    with block_runner(workers, hooks.poll) as run_blocks:
+        result = apply_hybrid_debleed(
+            aligned,
+            sample_rate,
+            profiles=profiles,
+            config=cfg,
+            allocate=scratch.allocate,
+            run_blocks=_noted_blocks(run_blocks, n_blocks, hooks.note),
+        )
+    return HybridStage(result.tracks, result.couplings, result.stage2_regime)
+
+
 def run_debleed_dsp(
     project: EpisodeProject,
     live_tracks: Sequence[tuple[Track, Path]],
@@ -625,18 +674,30 @@ def run_debleed_dsp(
     cfg_hash: str,
     sr: int,
     hooks: DebleedHooks | None = None,
+    reuse: bool = True,
 ) -> tuple[str, dict[str, TrackDebleed | None]]:
-    """Run the de-bleed DSP and write its WAVs; return the regime and each track's result."""
+    """Run the de-bleed DSP and write its WAVs; return the regime and each track's result.
+
+    A run that room tone will follow stores what Stages 1 and 2 produced. With ``reuse``, the
+    run that adds room tone starts from that instead of repeating them.
+    """
     hooks = hooks or DebleedHooks()
     out_dir = project.artifacts_dir() / "debleed"
     out_dir.mkdir(parents=True, exist_ok=True)
     infos = [probe_media(p) for _, p in live_tracks]
-    _require_scratch_space(
+    require_space = partial(
+        _require_scratch_space,
         out_dir,
         [None if info is None else info.duration_sec for info in infos],
         [offsets[t.id] for t, _ in live_tracks],
         sr,
     )
+    try:
+        require_space()
+    except DiskSpaceShortError:
+        if not drop_stage(out_dir):
+            raise
+        require_space()
     with SampleScratch(out_dir) as scratch:
         raw: dict[str, MutableSamples] = {}
         for track, raw_path in live_tracks:
@@ -653,18 +714,19 @@ def run_debleed_dsp(
         aligned = {tid: SampleView(raw[tid], -starts_samples[tid], total_samples) for tid in raw}
 
         hooks.step("Removing bleed")
-        n_blocks = hybrid_block_count(total_samples, sr, cfg)
-        workers = debleed_worker_count(n_blocks, round(cfg.block_sec * sr), len(raw))
-        with block_runner(workers, hooks.poll) as run_blocks:
-            result = apply_hybrid_debleed(
-                aligned,
-                sr,
-                profiles=raw_profiles,
-                config=cfg,
-                allocate=scratch.allocate,
-                run_blocks=_noted_blocks(run_blocks, n_blocks, hooks.note),
-            )
-        stage = HybridStage(result.tracks, result.couplings, result.stage2_regime)
+        key = stage_key(
+            cfg,
+            sr,
+            [(tid, shas[tid], starts_samples[tid]) for tid in raw],
+            engine_rev=DEBLEED_ENGINE_REV,
+        )
+        stage = (
+            load_stage(out_dir, key, list(raw), total_samples, scratch.allocate, hooks.poll)
+            if reuse and key is not None and reconciled_trs is not None
+            else None
+        )
+        if stage is None:
+            stage = _run_stages(aligned, sr, raw_profiles, cfg, total_samples, scratch, hooks)
         if reconciled_trs is not None:
             hooks.step("Replacing room tone")
             beds = _load_track_room_tone_beds(project, live_tracks, sr)
@@ -699,6 +761,9 @@ def run_debleed_dsp(
             stage.stage2_regime,
             sr,
         )
+        # Saved last: a run that stores never edits the tracks, and nothing below can fail it.
+        if key is not None and room_tone_ahead(project, live_tracks, shas):
+            save_stage(out_dir, key, stage, hooks.poll)
     return stage.stage2_regime, written
 
 

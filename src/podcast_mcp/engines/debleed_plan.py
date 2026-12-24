@@ -29,8 +29,10 @@ from podcast_mcp.engines.debleed_pipeline import (
     _v2_state_digest,
     debleed_config_from_defaults,
     debleed_wav_path,
+    room_tone_ahead,
     run_debleed_dsp,
 )
+from podcast_mcp.engines.debleed_stage import drop_stage
 from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.models import EpisodeProject, Track, TrackDebleed, TrackRole, Transcript
 from podcast_mcp.util.atomic_json import write_bytes_atomic
@@ -165,6 +167,12 @@ def _ready_plan(project: EpisodeProject, inputs: DebleedInputs) -> DebleedPlan |
     return plan
 
 
+def _drop_spent_stage(project: EpisodeProject, inputs: DebleedInputs | None) -> None:
+    """Remove the stored stage unless a later run will add room tone to it."""
+    if inputs is None or not room_tone_ahead(project, inputs.live_tracks, inputs.shas):
+        drop_stage(project.artifacts_dir() / "debleed")
+
+
 def prepare_project_debleed(
     project: EpisodeProject,
     defaults: Mapping[str, Any] | None = None,
@@ -186,8 +194,10 @@ def prepare_project_debleed(
 
         inputs = debleed_inputs(project, defaults, step)
         if isinstance(inputs, list):
+            _drop_spent_stage(project, None)
             return inputs
         if not force and _ready_plan(project, inputs) is not None:
+            _drop_spent_stage(project, inputs)
             return None
         regime, written = run_debleed_dsp(
             project,
@@ -199,9 +209,11 @@ def prepare_project_debleed(
             inputs.cfg_hash,
             inputs.sample_rate,
             DebleedHooks(step=step, note=task.message, poll=poll),
+            not force,
         )
         plan = DebleedPlan(cfg_hash=inputs.cfg_hash, regime=regime, tracks=written)
         write_bytes_atomic(plan_path(project, inputs.cfg_hash), plan.model_dump_json().encode())
+        _drop_spent_stage(project, inputs)
     return None
 
 
