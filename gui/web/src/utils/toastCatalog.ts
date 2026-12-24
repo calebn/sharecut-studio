@@ -254,6 +254,8 @@ export const TOAST_COPY = {
     `${key} is already ${label}`,
   "palette.restoreConflict": (key: string, label: string) =>
     `${key} is already ${label}. Change that key first, then restore`,
+  "palette.restoreConflictUnlisted": (key: string, label: string) =>
+    `${key} is already ${label}. Open a project that lists that command, change its key, then restore`,
   "palette.shortcutNoKey": (typed: string) =>
     `${typed} has no key, so nothing changed`,
   "palette.shortcutOnlyDoubtful": (
