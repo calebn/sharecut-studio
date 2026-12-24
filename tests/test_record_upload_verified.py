@@ -293,3 +293,15 @@ def test_a_rejected_part_does_not_pin_the_part_count(uploader) -> None:
         put_part(uploader, 0, b"\x09" * len(PARTS[0]), expected_parts=5)
 
     assert segment(uploader)["expected_parts"] is None
+
+
+def test_a_file_with_no_digest_row_is_not_replaced(uploader, tmp_path: Path) -> None:
+    put_part(uploader, 0, PARTS[0])
+    dest = uploader.acked_wav(*KEY)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(b"something else")
+
+    outcome = store_verified_file(uploader, spec_for(), staged_file(tmp_path))
+
+    assert outcome == StoreConflict()
+    assert dest.read_bytes() == b"something else"
