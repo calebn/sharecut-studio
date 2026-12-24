@@ -1,8 +1,18 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import type { SystemIconName } from "../system/icons";
 import { SystemIcon } from "../system/SystemIcon";
 import { BrandSymbol, Button } from "../ui";
+import { GuestInboxPanel } from "./GuestInboxPanel";
+import type { InboxBroker } from "./inbox/broker";
+import { inboxBroker as shippedBroker } from "./inbox/brokerSource";
+import {
+  formatMegabytes,
+  hostAway,
+  rowLabel,
+  rowsFor,
+  surfaceOf,
+} from "./inboxSurface";
 import type { RecordRecoveryBootstrap } from "./recordBootstrap";
 import { shortfallSentence, type TakeShortfall } from "./recoveryShortfall";
 import {
@@ -10,13 +20,7 @@ import {
   type UseRecoveryUploadOptions,
   useRecoveryUpload,
 } from "./upload/useRecoveryUpload";
-
-function formatMegabytes(bytes: number): string {
-  const safe = Math.max(0, bytes);
-  if (safe === 0) return "0.0";
-  const mb = safe / (1024 * 1024);
-  return mb < 0.1 ? "0.1" : mb.toFixed(1);
-}
+import { type OpenInbox, useGuestInbox } from "./useGuestInbox";
 
 function formatEta(seconds: number): string {
   if (seconds < 60) {
@@ -160,6 +164,20 @@ function phaseBody(
   }
 }
 
+/**
+ * What the one live region says: the page's own line and each row, whichever
+ * changed. Byte counts are never part of a line, so they are never read out.
+ */
+function useAnnouncement(lines: readonly string[]): string {
+  const key = JSON.stringify(lines);
+  const [state, setState] = useState({ key, lines, said: lines.join(". ") });
+  if (state.key === key) return state.said;
+  const fresh = lines.filter((line) => !state.lines.includes(line));
+  const said = fresh.length ? fresh.join(". ") : state.said;
+  setState({ key, lines, said });
+  return said;
+}
+
 const SHORT_HEADING = "Part of your recording is missing";
 
 /**
@@ -167,10 +185,12 @@ const SHORT_HEADING = "Part of your recording is missing";
  * never "Saved to project", which would read as the whole take.
  */
 function shortCopy(shortfalls: readonly TakeShortfall[]) {
+  const lead = `${shortfalls.map(shortfallSentence).join(" ")} Let the host know.`;
   return {
     heading: SHORT_HEADING,
     statusLine: "Everything the host received is saved to the project",
-    body: `${shortfalls.map(shortfallSentence).join(" ")} Let the host know. You can close this tab.`,
+    lead,
+    body: `${lead} You can close this tab.`,
     glyph: "triangle-alert" as const,
   };
 }
@@ -179,6 +199,9 @@ export type RecordRecoveryViewProps = {
   bootstrap: RecordRecoveryBootstrap;
   token: string;
   uploadOptions?: UseRecoveryUploadOptions;
+  /** For tests. No shipped caller passes either, and there is no broker. */
+  inboxBroker?: InboxBroker | null;
+  openInbox?: OpenInbox;
 };
 
 /**
@@ -189,6 +212,8 @@ export function RecordRecoveryView({
   bootstrap,
   token,
   uploadOptions,
+  inboxBroker = shippedBroker(),
+  openInbox,
 }: RecordRecoveryViewProps) {
   const recovery = useRecoveryUpload(bootstrap, token, uploadOptions);
   const {
@@ -206,13 +231,49 @@ export function RecordRecoveryView({
     resume,
     retry,
     downloadLocalCopy,
+    localSegments,
+    openSink,
   } = recovery;
+  const inbox = useGuestInbox({
+    broker: inboxBroker,
+    open: openInbox,
+    bootstrap,
+    phase,
+    localSegments,
+    openSink,
+  });
 
   const headingId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const short =
     phase === "saved" && shortfalls.length > 0 ? shortCopy(shortfalls) : null;
-  const heading = short?.heading ?? phaseHeading(phase);
+  const surface =
+    inbox.kind === "on"
+      ? surfaceOf({
+          phase,
+          hold: inbox.hold,
+          snapshot: inbox.snapshot,
+          localSegments,
+          savedLead:
+            short?.lead ??
+            "Your full-quality recording is saved to the host's project.",
+        })
+      : null;
+  const away = inbox.kind === "on" && hostAway(phase, inbox.hold);
+  const rows = inbox.kind === "on" ? rowsFor(phase, inbox.snapshot.items) : [];
+  const prompt =
+    inbox.kind === "on" && away && hasLocalCopy
+      ? inbox.snapshot.needsAcceptance
+      : null;
+  const consent =
+    inbox.kind === "on" && prompt
+      ? {
+          linkKey: prompt.linkKey,
+          keysChanged: prompt.keysChanged,
+          disclosure: inbox.disclosure.text,
+        }
+      : null;
+  const heading = short?.heading ?? surface?.heading ?? phaseHeading(phase);
   const episodeName = bootstrap.episode.name.trim();
 
   useDocumentTitle(`${heading} | ${episodeName || "ShareCut Studio"}`);
@@ -221,8 +282,10 @@ export function RecordRecoveryView({
     titleRef.current?.focus();
   }, [heading]);
 
+  /* With the host away the inbox's rows carry the bytes; these are stale. */
   const showProgress =
     totalBytes > 0 &&
+    !(surface && away) &&
     (phase === "sending" ||
       phase === "verifying" ||
       phase === "paused" ||
@@ -236,6 +299,7 @@ export function RecordRecoveryView({
       : 0;
 
   const showPause =
+    surface?.showPause ||
     phase === "sending" ||
     phase === "verifying" ||
     phase === "waiting-connection";
@@ -250,8 +314,21 @@ export function RecordRecoveryView({
   const hasPrimaryAction = showPause || showResume || showRetry;
   const statusLine =
     short?.statusLine ??
+    surface?.statusLine ??
     statusLineText(phase, sentBytes, totalBytes, etaSeconds);
-  const announcement = short?.heading ?? phaseAnnouncementText(phase);
+  const announcement = useAnnouncement([
+    short?.heading ?? surface?.statusLine ?? phaseAnnouncementText(phase),
+    ...rows.map((row) => `${rowLabel(row, rows)}: ${row.receipt.text}`),
+    ...(consent ? ["You can send without waiting for the host."] : []),
+  ]);
+  const onRetry = () => {
+    retry();
+    if (inbox.kind === "on") void inbox.tryNow().catch(() => undefined);
+  };
+  const onResume = () => {
+    resume();
+    if (inbox.kind === "on") void inbox.tryNow().catch(() => undefined);
+  };
 
   return (
     <main className="sys-recovery" aria-labelledby={headingId}>
@@ -289,7 +366,9 @@ export function RecordRecoveryView({
             ) : null}
           </div>
           <p className="sys-cover-text">
-            {short?.body ?? phaseBody(phase, hasLocalCopy, errorDetail)}
+            {surface?.body ??
+              short?.body ??
+              phaseBody(phase, hasLocalCopy, errorDetail)}
           </p>
           {downloadError ? (
             <p className="sys-recovery-feedback sys-tone-danger" role="alert">
@@ -301,6 +380,14 @@ export function RecordRecoveryView({
             </p>
           ) : null}
         </div>
+        {inbox.kind === "on" ? (
+          <GuestInboxPanel
+            consent={consent}
+            rows={rows}
+            onAccept={inbox.accept}
+            onSendAgain={inbox.sendAgain}
+          />
+        ) : null}
         {hasPrimaryAction || showLocalSave ? (
           <div className="sys-recovery-actions">
             {showPause ? (
@@ -309,12 +396,15 @@ export function RecordRecoveryView({
               </Button>
             ) : null}
             {showResume ? (
-              <Button variant="primary" onClick={resume}>
+              <Button variant="primary" onClick={onResume}>
                 Resume
               </Button>
             ) : null}
             {showRetry ? (
-              <Button variant="primary" onClick={retry}>
+              <Button
+                variant={consent ? "default" : "primary"}
+                onClick={onRetry}
+              >
                 Retry
               </Button>
             ) : null}

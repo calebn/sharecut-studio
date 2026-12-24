@@ -2221,6 +2221,66 @@ html:not([data-shell="phone"], [data-shell="tablet"])
   padding-inline: var(--space-5);
 }
 
+/* The guest inbox's card and rows, shown only once a broker exists. */
+.sys-recovery-inbox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  inline-size: 100%;
+  text-align: start;
+}
+
+.sys-recovery-consent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+}
+
+.sys-recovery-consent .ui-control,
+.sys-recovery-row .ui-control {
+  min-block-size: var(--touch-min);
+  padding-inline: var(--space-5);
+}
+
+.sys-recovery-inbox-title {
+  margin: 0;
+  font-size: var(--font-size-emphasis);
+  font-weight: 600;
+}
+
+.sys-recovery-inbox-note {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+}
+
+.sys-recovery-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sys-recovery-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  overflow-wrap: anywhere;
+}
+
+.sys-recovery-row-name {
+  font-weight: 600;
+}
+
 @container sys-recovery (max-width: 40rem) {
   .sys-recovery {
     align-items: flex-start;

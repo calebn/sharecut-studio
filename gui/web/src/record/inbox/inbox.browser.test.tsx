@@ -1,13 +1,15 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { shake256 } from "@noble/hashes/sha3.js";
 import { expect, it } from "vitest";
+import { commands } from "vitest/browser";
 import vector from "../../../../../tests/fixtures/guest_inbox/suite1_vector.json";
 import { openManifest, unwrapContentKey } from "../../test/inbox/hostOpen";
-import { seedKeeper } from "../../test/inbox/keeperRig";
-import { createRig } from "../../test/inbox/rig";
+import { PARTICIPANT, SESSION, seedKeeper } from "../../test/inbox/keeperRig";
+import { createRig, fragmentOf, LINK } from "../../test/inbox/rig";
 import { item, openAndAccept } from "../../test/inbox/scenarios";
 import { createAttemptStore, INBOX_DB_NAME } from "./attemptStore";
 import type { InboxBroker } from "./broker";
+import { openBrowserInbox } from "./browserDeps";
 import { digestWav } from "./digest.worker";
 import { createDigestClient } from "./digestClient";
 import type { InboxDeps } from "./ports";
@@ -247,4 +249,40 @@ it("releases the saved file once another tab stops capturing", async () => {
   stopped();
   await expect.poll(() => r.sink.read(wavPath)).toBeNull();
   r.stopAll();
+});
+
+declare module "vitest/browser" {
+  interface BrowserCommands {
+    cutNetwork: (cut: boolean) => Promise<void>;
+  }
+}
+
+it("hashes and sends after the network is cut, with the worker already fetched", async () => {
+  await emptyDatabase();
+  const r = createRig();
+  await seedKeeper(r.sink);
+  const inbox = await openBrowserInbox({
+    broker: r.broker,
+    sink: async () => r.sink,
+    sessionId: SESSION,
+    participantId: PARTICIPANT,
+    hostReachable: { get: () => false, subscribe: () => () => {} },
+    filesChanged: { subscribe: () => () => {} },
+    fragment: fragmentOf(LINK),
+  });
+  if (!inbox) throw new Error("this browser cannot run the inbox");
+  try {
+    await commands.cutNetwork(true);
+    await expect(fetch("/", { cache: "no-store" })).rejects.toThrow();
+    await expect.poll(() => inbox.getSnapshot().needsAcceptance).not.toBeNull();
+    const linkKey = inbox.getSnapshot().needsAcceptance?.linkKey as string;
+    const { textSha256 } = inbox.disclosure("the host");
+    await inbox.acceptDisclosure(linkKey, "the host", textSha256);
+    await expect
+      .poll(() => item(inbox).receipt.phase, { timeout: 10_000 })
+      .toBe("waiting_for_host");
+  } finally {
+    await commands.cutNetwork(false);
+    inbox.stop();
+  }
 });

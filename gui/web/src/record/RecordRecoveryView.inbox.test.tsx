@@ -1,0 +1,299 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { expectNoA11yViolations } from "../test/a11y";
+import { FakeLocks } from "../test/inbox/fakeLocks";
+import { seedKeeper, seedRoomTone } from "../test/inbox/keeperRig";
+import {
+  cloneIntoThisRealm,
+  hostAway,
+  openOnRig,
+  recoveryBootstrap,
+} from "../test/inbox/recoveryPage";
+import { createRig, fragmentOf, LINK, type Rig } from "../test/inbox/rig";
+import {
+  envelope,
+  hexBytes,
+  openAndAccept,
+  swapped,
+  tabs,
+  unprovenSaved,
+} from "../test/inbox/scenarios";
+import type { InboxDeps } from "./inbox/inbox";
+import { COPY_SAVED, COPY_WAITING_PICKUP } from "./inbox/receipt";
+import { RecordRecoveryView } from "./RecordRecoveryView";
+import {
+  memoryUploadTransport,
+  type RecordUploadPutArgs,
+  type RecordUploadTransport,
+} from "./upload/transport";
+import type { OpenInbox } from "./useGuestInbox";
+
+const CLOSE = /You can close this tab/;
+const SEND = { name: "Send to temporary storage" };
+const HOUR = 3_600_000;
+/** The seeded files are far shorter than the take, so the page says so. */
+const SHORT_SAVED = "Everything the host received is saved to the project";
+
+const rigs: Rig[] = [];
+
+function rig(): Rig {
+  const made = createRig();
+  rigs.push(made);
+  return made;
+}
+
+let restore = () => {};
+beforeAll(() => {
+  restore = cloneIntoThisRealm();
+});
+afterAll(() => restore());
+
+afterEach(() => {
+  for (const made of rigs.splice(0)) made.stopAll();
+  window.history.replaceState(null, "", window.location.pathname);
+});
+
+async function run(r: Rig, ms = 0): Promise<void> {
+  await act(() => r.run(ms));
+}
+
+/** A direct route that is away until the test says otherwise. */
+function switchable() {
+  const real = memoryUploadTransport();
+  const transport = {
+    online: false,
+    status: async () => {
+      if (!transport.online) return hostAway.status();
+      const { segments } = await real.status();
+      const participant_id = recoveryBootstrap.participant_id;
+      return {
+        segments: segments.map((row) => ({ ...row, participant_id })),
+      };
+    },
+    put: (args: RecordUploadPutArgs) => real.put(args),
+  };
+  return transport;
+}
+
+function mount(
+  r: Rig,
+  overrides: Partial<InboxDeps> = {},
+  page: {
+    hash?: string;
+    openInbox?: OpenInbox;
+    transport?: RecordUploadTransport;
+  } = {},
+) {
+  window.location.hash = page.hash ?? `ib=${fragmentOf(LINK)}`;
+  const options = {
+    sinkFactory: async () => r.sink,
+    transport: page.transport ?? hostAway,
+    offlinePollMs: 600_000,
+  };
+  return render(
+    <RecordRecoveryView
+      bootstrap={recoveryBootstrap}
+      token="recover-tok"
+      uploadOptions={options}
+      inboxBroker={r.broker}
+      openInbox={page.openInbox ?? openOnRig(r, overrides)}
+    />,
+  );
+}
+
+async function accept(r: Rig): Promise<void> {
+  await userEvent.click(await screen.findByRole("button", SEND));
+  await run(r);
+}
+
+const body = () => document.querySelector(".sys-cover-text")?.textContent;
+const status = () =>
+  document.querySelector(".sys-recovery-status")?.textContent;
+
+describe("RecordRecoveryView with the guest inbox", () => {
+  it("sends nothing until the guest accepts, then stages and is picked up", async () => {
+    const r = rig();
+    const { fileSha256 } = await seedKeeper(r.sink);
+    const { container } = mount(r);
+    await screen.findByRole("button", SEND);
+    await run(r, 24 * HOUR);
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await run(r);
+    act(() => r.wake());
+    await run(r);
+    expect(r.broker.log).toEqual([]);
+    expect(screen.getByRole("button", SEND)).toHaveAccessibleDescription(
+      /temporary storage/,
+    );
+    expect(body()).not.toMatch(CLOSE);
+    await expectNoA11yViolations(container);
+
+    await accept(r);
+    await waitFor(() => expect(status()).toBe(COPY_WAITING_PICKUP));
+    expect(body()).toMatch(CLOSE);
+    expect(screen.queryByText(COPY_SAVED)).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "Recordings on this link" }),
+    ).toHaveFocus();
+    await expectNoA11yViolations(container);
+
+    const forged = unprovenSaved(r);
+    await run(r, HOUR);
+    expect(screen.queryByText(COPY_SAVED)).toBeNull();
+    forged();
+    r.broker.land(envelope(r), hexBytes(fileSha256));
+    await run(r, HOUR);
+    expect(
+      await screen.findByRole("heading", { name: "Nothing to send" }),
+    ).toBeVisible();
+    expect(screen.getByText(COPY_SAVED)).toBeVisible();
+  });
+
+  it("accepts only the link on screen and says when its keys changed", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    mount(r);
+    await accept(r);
+    expect(screen.queryByRole("button", SEND)).toBeNull();
+    r.clock.advance(1000);
+    act(() => {
+      window.location.hash = `ib=${fragmentOf(swapped())}`;
+    });
+    await waitFor(() =>
+      expect(screen.getByText(/not the one you agreed to/)).toBeVisible(),
+    );
+  });
+
+  it("says when the choice could not be saved, and calls nothing", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    mount(r, {
+      persist: async () => {
+        throw new Error("no");
+      },
+      store: Object.assign(r.client().store, {
+        accept: () => Promise.reject(new Error("full")),
+      }),
+    });
+    await userEvent.click(await screen.findByRole("button", SEND));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't save your choice. Try again.",
+    );
+    await run(r, HOUR);
+    expect(r.broker.log).toEqual([]);
+  });
+
+  it("stops sending on Pause and says so", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    r.broker.putAnswer = "failed";
+    mount(r);
+    await accept(r);
+    await userEvent.click(screen.getByRole("button", { name: "Pause" }));
+    await run(r);
+    expect(body()).toBe(
+      "Sending is paused. Nothing is sent from this tab until you resume. Keep this browser's data.",
+    );
+    const made = r.broker.log.length;
+    await run(r, HOUR);
+    expect(
+      r.broker.log.slice(made).filter((call) => call.method !== "status"),
+    ).toEqual([]);
+  });
+
+  it("does not say the tab can close while another tab's hold hides the room tone row", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    const locks = new FakeLocks();
+    const earlier = r.client(tabs(r, locks));
+    await openAndAccept(earlier);
+    await earlier.start();
+    await r.run(HOUR);
+    earlier.stop();
+    await seedRoomTone(r.sink);
+    const room = r.client({
+      ...tabs(r, locks),
+      hostReachable: { get: () => true, subscribe: () => () => {} },
+    });
+    await room.start();
+    await r.settle();
+
+    mount(r, tabs(r, locks));
+    await run(r, HOUR);
+    await waitFor(() => expect(screen.getByText("Take 1")).toBeVisible());
+    expect(screen.queryByText("Room tone")).toBeNull();
+    expect(body()).toBe(
+      "Some of what is on this device has not been sent. Keep this browser's data and keep this tab open.",
+    );
+
+    room.stop();
+    await run(r, HOUR);
+    await waitFor(() => expect(screen.getByText("Room tone")).toBeVisible());
+    await waitFor(() => expect(body()).toMatch(CLOSE));
+  });
+
+  it("loads a good link that arrives after an unusable one", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    const open = vi.fn(openOnRig(r));
+    mount(r, {}, { hash: "ib=unusable", openInbox: open });
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("button", SEND)).toBeNull();
+    act(() => {
+      window.location.hash = `ib=${fragmentOf(LINK)}`;
+    });
+    expect(await screen.findByRole("button", SEND)).toBeVisible();
+  });
+
+  it("tries a failed load again once the host answers", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    await seedRoomTone(r.sink);
+    const real = openOnRig(r);
+    const open = vi
+      .fn(real)
+      .mockRejectedValueOnce(new Error("the chunk is not there"));
+    const transport = switchable();
+    mount(r, {}, { openInbox: open, transport });
+    await waitFor(() =>
+      expect(status()).toBe("Waiting for host to come online"),
+    );
+    expect(screen.queryByRole("button", SEND)).toBeNull();
+    transport.online = true;
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(status()).toBe(SHORT_SAVED));
+    /* This page sends no room tone, so it cannot say the tab may close. */
+    await waitFor(() => expect(body()).toMatch(/room tone on this device/));
+    expect(body()).not.toMatch(CLOSE);
+  });
+
+  it("leaves the file to the direct route when the host returns mid-send", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    r.broker.putAnswer = "failed";
+    const transport = switchable();
+    mount(r, {}, { transport });
+    await accept(r);
+    expect(status()).toBe("Uploading");
+    expect(screen.getByRole("status")).toHaveTextContent("Take 1: Uploading");
+    transport.online = true;
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(status()).toBe(SHORT_SAVED));
+    const made = r.broker.log.length;
+    await run(r, HOUR);
+    expect(
+      r.broker.log.slice(made).filter((call) => call.method !== "status"),
+    ).toEqual([]);
+    expect(screen.queryByText("Take 1")).toBeNull();
+  });
+});
