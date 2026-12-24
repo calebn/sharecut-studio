@@ -1,27 +1,77 @@
 import { useEffect, useState } from "react";
+import {
+  LIVE_NO_LINK_KEYS_COPY,
+  LIVE_UNSUPPORTED_COPY,
+} from "../../system/roomAlertModel";
 import type { LiveE2eeSetup } from "../monitor/liveKeys";
 import type { LiveMediaMode } from "../monitor/liveTransport";
 import { hostRoomKeys } from "./hostRoomKeys";
+import { detectE2eeMode } from "./liveE2ee";
 import type { RoomLinkKeys } from "./roomLink";
 
 /**
  * Whether live media through the media server is end-to-end encrypted
- * (#6557). Off until a person who can't take part (no keys in their link, or
- * a browser that can't encrypt) is told so; see docs/record-sfu.md.
+ * (#6557). Off until it is turned on for everyone; see docs/record-sfu.md.
  */
 export const LIVE_E2EE_ON: boolean = false;
 
 /**
- * What the live room needs for encryption. `blocked` means live media must
- * not start: the room is encrypted but this page has no keys for it (yet),
- * so starting would send plain media or hear nothing.
+ * Why this page can't hear an encrypted room: its link has no keys, or its
+ * browser can't encrypt. Recording on the device carries on either way.
+ */
+export type LiveE2eeLock = "no-link-keys" | "unsupported";
+
+/**
+ * What the live room needs for encryption. `required` means live media
+ * through the media server must be encrypted; `blocked` means it must not
+ * start, because this page has no keys for the room (yet) or can't use them.
+ * `failed` is the host's: its keys couldn't be had (it tries again by itself).
  */
 export type LiveE2eeState = {
   readonly setup: LiveE2eeSetup | null;
+  readonly required: boolean;
   readonly blocked: boolean;
+  readonly lock: LiveE2eeLock | null;
+  readonly failed: boolean;
 };
 
-const OFF: LiveE2eeState = { setup: null, blocked: false };
+/** The host's monitor error when the room can't be heard for want of its keys. */
+export const LIVE_E2EE_HOST_ERROR =
+  "The room's encryption keys aren't available.";
+
+/** How long the host waits before trying again for keys it couldn't have. */
+export const HOST_KEYS_RETRY_MS = 10_000;
+
+const OFF: LiveE2eeState = {
+  setup: null,
+  required: false,
+  blocked: false,
+  lock: null,
+  failed: false,
+};
+
+function lockedBy(lock: LiveE2eeLock): LiveE2eeState {
+  return { setup: null, required: true, blocked: true, lock, failed: false };
+}
+
+/** Whether this browser can encrypt live media at all. */
+export function canEncryptLive(): boolean {
+  return detectE2eeMode() !== "none";
+}
+
+/**
+ * A guest's monitor with the reason it can't hear an encrypted room as its
+ * error, which the room's alerts print as it is (no Retry: it wouldn't help).
+ */
+export function withLiveLock<T extends { error: string | null }>(
+  monitor: T,
+  lock: LiveE2eeLock | null,
+): T {
+  if (!lock) return monitor;
+  const error =
+    lock === "no-link-keys" ? LIVE_NO_LINK_KEYS_COPY : LIVE_UNSUPPORTED_COPY;
+  return { ...monitor, error };
+}
 
 /** A string that changes whenever the setup does, so the live room starts again. */
 export function liveE2eeKey(setup: LiveE2eeSetup | null | undefined): string {
@@ -37,26 +87,43 @@ export function useHostLiveE2ee(
   liveMedia: LiveMediaMode,
   on: boolean = LIVE_E2EE_ON,
 ): LiveE2eeState {
-  const room = on && liveMedia === "sfu" ? sessionId : null;
+  const required = on && liveMedia === "sfu";
+  const supported = required && canEncryptLive();
+  const room = supported ? sessionId : null;
   const [setup, setSetup] = useState<LiveE2eeSetup | null>(null);
+  const [failedRoom, setFailedRoom] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!room) return;
     let current = true;
+    let again: ReturnType<typeof setTimeout> | undefined;
     hostRoomKeys(room).then(
       (keys) => {
         if (current) setSetup({ role: "host", roomId: room, keys });
       },
       () => {
-        // No keys: the room stays blocked rather than sending plain media.
+        // No keys: the room stays blocked rather than sending plain media,
+        // and tries again in a while.
+        if (!current) return;
+        setFailedRoom(room);
+        again = setTimeout(() => setAttempt((n) => n + 1), HOST_KEYS_RETRY_MS);
       },
     );
     return () => {
       current = false;
+      clearTimeout(again);
     };
-  }, [room]);
-  if (!on || liveMedia !== "sfu") return OFF;
+  }, [room, attempt]);
+  if (!required) return OFF;
+  if (!supported) return lockedBy("unsupported");
   const mine = setup?.roomId === room ? setup : null;
-  return { setup: mine, blocked: mine === null };
+  return {
+    setup: mine,
+    required: true,
+    blocked: mine === null,
+    lock: null,
+    failed: mine === null && room !== null && failedRoom === room,
+  };
 }
 
 /** A guest's or producer's setup: the keys in the link they opened. */
@@ -67,7 +134,17 @@ export function personLiveE2ee(
   on: boolean = LIVE_E2EE_ON,
 ): LiveE2eeState {
   if (!on || liveMedia !== "sfu") return OFF;
-  if (!sessionId || !linkKeys) return { setup: null, blocked: true };
+  if (!canEncryptLive()) return lockedBy("unsupported");
+  if (!linkKeys) return lockedBy("no-link-keys");
+  if (!sessionId) {
+    return {
+      setup: null,
+      required: true,
+      blocked: true,
+      lock: null,
+      failed: false,
+    };
+  }
   return {
     setup: {
       role: "person",
@@ -75,6 +152,9 @@ export function personLiveE2ee(
       hostFingerprint: linkKeys.hostFingerprint,
       linkSecret: linkKeys.linkSecret,
     },
+    required: true,
     blocked: false,
+    lock: null,
+    failed: false,
   };
 }

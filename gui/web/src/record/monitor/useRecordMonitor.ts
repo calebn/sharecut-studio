@@ -45,6 +45,8 @@ type Args = {
   /** Media server only: end-to-end encryption, with `sendE2ee` to carry its keys. */
   e2ee?: LiveE2eeSetup | null;
   sendE2ee?: SendE2ee;
+  /** The room is encrypted: through the media server it never starts without the setup. */
+  e2eeRequired?: boolean;
   iceServers?: RTCIceServer[];
   iceExpiresAtMs?: number | null;
   refreshIceServers?: () => Promise<IceServerRefreshResult | null>;
@@ -117,6 +119,7 @@ type Acquisition = Pick<Args, "enabled" | "localId" | "role"> & {
   liveMedia: LiveMediaMode;
   /** Changes with the encryption setup, so a new one starts the room again. */
   e2eeKey: string;
+  e2eeRequired: boolean;
 };
 type MonitorObservation =
   | { kind: "inactive" }
@@ -193,14 +196,21 @@ class MonitorResources {
     }
   }
 
-  /** The encryption setup for a new transport: media server only, and only the one this start is for. */
+  /**
+   * The encryption setup for a new transport: media server only, and only the
+   * one this start is for. Null when the room must be encrypted and this start
+   * has no setup for it, so nothing starts rather than sending plain media.
+   */
   private e2eeFor(
     liveMedia: LiveMediaMode,
     e2eeKey: string,
-  ): { e2ee?: LiveE2eeSetup; sendE2ee?: SendE2ee } {
+    required: boolean,
+  ): { e2ee?: LiveE2eeSetup; sendE2ee?: SendE2ee } | null {
+    if (liveMedia !== "sfu") return {};
     const { e2ee, sendE2ee } = this.inputs;
-    if (liveMedia !== "sfu" || !e2ee || !sendE2ee) return {};
-    if (liveE2eeKey(e2ee) !== e2eeKey) return {};
+    if (!e2ee || !sendE2ee || liveE2eeKey(e2ee) !== e2eeKey) {
+      return required ? null : {};
+    }
     return { e2ee, sendE2ee: (payload) => this.inputs.sendE2ee?.(payload) };
   }
 
@@ -211,6 +221,7 @@ class MonitorResources {
     sessionId,
     liveMedia,
     e2eeKey,
+    e2eeRequired,
   }: Acquisition): (() => void) | undefined {
     const sources = this.sources;
     const oscillators = this.oscillators;
@@ -224,7 +235,8 @@ class MonitorResources {
       sinks.get(peerId)?.();
       sinks.delete(peerId);
     };
-    if (!enabled || !localId || !sessionId) {
+    const encryption = this.e2eeFor(liveMedia, e2eeKey, e2eeRequired);
+    if (!enabled || !localId || !sessionId || !encryption) {
       this.mesh?.dispose();
       this.mesh = null;
       this.graph?.dispose();
@@ -273,7 +285,7 @@ class MonitorResources {
       sendLive: this.inputs.sendLive
         ? (payload) => this.inputs.sendLive?.(payload) ?? false
         : undefined,
-      ...this.e2eeFor(liveMedia, e2eeKey),
+      ...encryption,
       iceServers: this.inputs.iceServers,
       iceExpiresAtMs: this.inputs.iceExpiresAtMs,
       refreshIceServers: () =>
@@ -454,6 +466,7 @@ export function useRecordMonitor({
   sendLive,
   e2ee,
   sendE2ee,
+  e2eeRequired = false,
   iceServers,
   iceExpiresAtMs,
   refreshIceServers,
@@ -581,8 +594,19 @@ export function useRecordMonitor({
         sessionId,
         liveMedia,
         e2eeKey,
+        e2eeRequired,
       }),
-    [monitor, enabled, localId, role, sessionId, liveMedia, e2eeKey, attempt],
+    [
+      monitor,
+      enabled,
+      localId,
+      role,
+      sessionId,
+      liveMedia,
+      e2eeKey,
+      e2eeRequired,
+      attempt,
+    ],
   );
   const retry = useCallback(() => {
     setError(null);

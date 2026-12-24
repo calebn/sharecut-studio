@@ -1,4 +1,8 @@
-import type { RoomAlertInput } from "../system/roomAlertModel";
+import {
+  LIVE_NO_LINK_KEYS_COPY,
+  LIVE_UNSUPPORTED_COPY,
+  type RoomAlertInput,
+} from "../system/roomAlertModel";
 import {
   type CaptureHealth,
   captureAttention,
@@ -32,6 +36,11 @@ export type RoomAlertActions = {
   retryMonitor?: () => void;
   dismiss?: () => void;
 };
+
+const LIVE_LOCKS: ReadonlySet<string> = new Set([
+  LIVE_NO_LINK_KEYS_COPY,
+  LIVE_UNSUPPORTED_COPY,
+]);
 
 export function roomAlerts(
   source: RoomAlertSource,
@@ -72,7 +81,10 @@ export function roomAlerts(
   if (source.recoverable && actions.recover) {
     alerts.push({ kind: "recovery", onAction: actions.recover });
   }
-  if (source.monitorError) {
+  if (source.monitorError && LIVE_LOCKS.has(source.monitorError)) {
+    // A page that can't hear an encrypted room says why; Retry wouldn't help.
+    alerts.push({ kind: "live-locked", message: source.monitorError });
+  } else if (source.monitorError) {
     alerts.push({ kind: "monitor-failed", onAction: actions.retryMonitor });
   }
   if (source.clipping && state === "recording") {

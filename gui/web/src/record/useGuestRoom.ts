@@ -4,7 +4,7 @@ import { useDesktopCloseGuard } from "../desktop/useDesktopCloseGuard";
 import type { HeadphonesChoice } from "../system/joinSheetModel";
 import { readRecordName, writeRecordName } from "../utils/recordNamePref";
 import { readLocal, removeLocal, writeLocal } from "../utils/storage";
-import { personLiveE2ee } from "./e2ee/liveSetup";
+import { personLiveE2ee, withLiveLock } from "./e2ee/liveSetup";
 import { readRoomLinkKeys } from "./e2ee/roomLink";
 import { tookAnyTake } from "./guestTakeRoster";
 import {
@@ -369,6 +369,7 @@ export function useGuestRoom(
     liveMedia,
     sendLive: (payload) => send("Live", payload),
     e2ee: liveE2ee.setup,
+    e2eeRequired: liveE2ee.required,
     sendE2ee: (payload) => send("E2ee", payload),
     iceServers: liveBootstrap?.ice_servers,
     iceExpiresAtMs: liveBootstrap?.ice_expires_at_ms ?? null,
@@ -609,7 +610,7 @@ export function useGuestRoom(
     storageRequired,
     retryStorage,
     keeper,
-    monitor,
+    monitor: withLiveLock(monitor, liveE2ee.lock),
     liveMedia,
     output,
     upload,

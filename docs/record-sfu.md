@@ -257,10 +257,18 @@ hop, but the server operator could see and hear the live monitor.
   the page has its keys, so it never sends plain media; a person whose link
   has none hears nothing live (they can still record). All of this sits
   behind `LIVE_E2EE_ON`, which stays off for now.
-  Still to come: telling a person whose link has no keys, keeping a browser
-  with mode `"none"` out of an encrypted room, telling the host when its links
-  can't carry keys or the keys won't last a reload, then turning it on and
-  changing the notice.
+- **Built so far (slice 6, part 6):** never plain, and people are told why.
+  `useRecordMonitor` takes `e2eeRequired`: in an encrypted room, a start
+  through the media server without the setup it was keyed for opens nothing
+  at all, even if a caller forgets to hold it back. A browser that can't
+  encrypt (`detectE2eeMode()` is `"none"`) is kept out of an encrypted room's
+  live media. A guest or producer page that can't hear the room says why in
+  the Alert slot (its link has no keys, or its browser can't encrypt), with no
+  Retry; recording on the device carries on. The host's page shows the
+  existing "You can't hear the room" row when its keys can't be had or its
+  browser can't encrypt, and tries for the keys again every 10 seconds.
+  Still to come: telling the host when its links can't carry keys or the keys
+  won't last a reload, then turning it on and changing the notice.
 
 ## Hosting
 

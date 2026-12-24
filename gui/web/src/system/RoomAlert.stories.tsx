@@ -2,7 +2,11 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { RoomAlert } from "./RoomAlert";
-import type { RoomAlertInput, RoomAlertKind } from "./roomAlertModel";
+import {
+  LIVE_NO_LINK_KEYS_COPY,
+  type RoomAlertInput,
+  type RoomAlertKind,
+} from "./roomAlertModel";
 
 const meta: Meta<typeof RoomAlert> = {
   title: "Stages/Record/RoomAlert",
@@ -170,6 +174,16 @@ export const MonitorFailed: Story = {
       ),
     ).toBeVisible();
     await expectOneAction(canvasElement, "Retry", firstAction(args.alerts));
+  },
+};
+
+export const LiveLocked: Story = {
+  args: ONE("live-locked", { message: LIVE_NO_LINK_KEYS_COPY }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(LIVE_NO_LINK_KEYS_COPY)).toBeVisible();
+    // Retry can't help a link without keys, so the row offers nothing.
+    await expect(canvas.queryAllByRole("button")).toHaveLength(0);
   },
 };
 

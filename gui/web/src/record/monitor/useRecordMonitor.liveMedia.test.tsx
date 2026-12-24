@@ -122,11 +122,12 @@ type Props = {
   sendLive: (payload: Record<string, unknown>) => boolean;
   e2ee?: LiveE2eeSetup | null;
   sendE2ee?: SendE2ee;
+  e2eeRequired?: boolean;
 };
 
 function renderMonitor(initialProps: Props) {
   return renderHook(
-    ({ liveMedia, sendLive, e2ee, sendE2ee }: Props) =>
+    ({ liveMedia, sendLive, e2ee, sendE2ee, e2eeRequired }: Props) =>
       useRecordMonitor({
         enabled: true,
         localId: "me",
@@ -139,6 +140,7 @@ function renderMonitor(initialProps: Props) {
         sendLive,
         e2ee,
         sendE2ee,
+        e2eeRequired,
       }),
     { initialProps },
   );
@@ -254,4 +256,38 @@ it("never encrypts browser to browser, or without a setup", () => {
   expect(at(fixture.sfus, 0).e2ee).toBeUndefined();
   expect(fixture.keys).toHaveLength(0);
   plain.unmount();
+});
+
+it("never opens an encrypted room through the media server without its setup", () => {
+  const sendLive = vi.fn(() => true);
+  const sendE2ee = vi.fn(() => true);
+  const { rerender, unmount } = renderMonitor({
+    liveMedia: "sfu",
+    sendLive,
+    e2ee: null,
+    sendE2ee,
+    e2eeRequired: true,
+  });
+  expect(fixture.sfus).toHaveLength(0);
+  expect(fixture.meshes).toBe(0);
+  // Browser to browser is never encrypted, so it opens as before.
+  rerender({
+    liveMedia: "mesh",
+    sendLive,
+    e2ee: null,
+    sendE2ee,
+    e2eeRequired: true,
+  });
+  expect(fixture.meshes).toBe(1);
+  // Through the media server again, now with the setup: encrypted.
+  rerender({
+    liveMedia: "sfu",
+    sendLive,
+    e2ee: personSetup("A"),
+    sendE2ee,
+    e2eeRequired: true,
+  });
+  expect(fixture.sfus).toHaveLength(1);
+  expect(at(fixture.sfus, 0).e2ee).toBeDefined();
+  unmount();
 });
