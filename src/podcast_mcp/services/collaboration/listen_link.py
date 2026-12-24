@@ -34,6 +34,7 @@ from podcast_mcp.services.collaboration.review_versions import (
     attach_version,
     clean_created_version,
     discard_created_version,
+    has_version_audio,
     open_nofollow_dir,
     promote_staged_version,
     read_review_timeline_snapshot,
@@ -89,7 +90,7 @@ def find_reusable_listen_version(
     for version in reversed(project.review.versions):
         if not version_matches_export(version, evidence):
             continue
-        if not version_audio_path(project, version.id).is_file():
+        if not has_version_audio(project, version.id):
             continue
         if version_timeline_snapshot(project, version.id) is None:
             continue

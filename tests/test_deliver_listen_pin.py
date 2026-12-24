@@ -479,3 +479,22 @@ def test_listen_stop_undo_repair_and_twins(
             project_workspace=str(new_ws.resolve()),
             now=datetime.now(UTC) + timedelta(minutes=1),
         )
+
+
+def test_new_listen_link_republishes_when_the_matching_version_lost_its_audio(
+    minimal_project: Path, sample_wav: Path
+) -> None:
+    ws = ProjectWorkspace.open(minimal_project)
+    _seed_dialogue(ws, sample_wav)
+    _record_current_export(ws, sample_wav)
+    share = ShareService(ws)
+    old = share.create_for_host(listen=True)
+    share.revoke(old["token"])
+    ws.reload()
+    (ws.project.workspace_path() / ws.project.review.versions[0].audio_relpath).unlink()
+
+    new = share.create_for_host(listen=True)
+
+    assert new["review_version_id"] != old["review_version_id"]
+    client = TestClient(create_app())
+    assert client.get(f"/api/review/{new['token']}/audio").status_code == 200
