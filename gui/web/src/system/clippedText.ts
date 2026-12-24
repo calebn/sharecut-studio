@@ -20,16 +20,15 @@ export function isTextClipped(element: HTMLElement): boolean {
 
 export function useClippedText(
   ref: RefObject<HTMLElement | null>,
-  active: boolean,
   text: string,
 ): boolean {
   const [clipped, setClipped] = useState(false);
   const measure = useStableCallback(() =>
-    setClipped(active && ref.current ? isTextClipped(ref.current) : false),
+    setClipped(ref.current ? isTextClipped(ref.current) : false),
   );
   useLayoutEffect(() => {
     measure();
-  }, [measure, active, text]);
-  useResizeObserver(ref, measure, active);
+  }, [measure, text]);
+  useResizeObserver(ref, measure);
   return clipped;
 }

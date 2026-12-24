@@ -1,5 +1,3 @@
-/* The one tooltip (`data-tip`), drawn by ui/tooltip.ts for hover and keyboard focus. */
-
 .ui-tip {
   position: fixed;
   /* It shows as a manual popover: undo the popover box the browser adds. */

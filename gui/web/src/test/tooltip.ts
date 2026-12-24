@@ -1,4 +1,3 @@
-/** Drives the tooltip runtime in jsdom: install it, point at things, read the drawn bubble. */
 import { act, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { installTooltips, TOOLTIP_CLASS } from "../ui/tooltip";
