@@ -64,6 +64,7 @@ export function statusRow(
     reason: null,
     file_sha256: sha,
     byte_length: source.segment.bytes,
+    kept: state === "landed",
   };
 }
 
