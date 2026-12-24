@@ -89,6 +89,12 @@ export type RecoveryUploadControls = RecoveryUploadState & {
   downloadLocalCopy: () => void;
 };
 
+const YIELDS_TO_PAUSE: ReadonlySet<RecoveryPhase> = new Set([
+  "sending",
+  "verifying",
+  "host-offline",
+]);
+
 const DEFAULT_OFFLINE_POLL_MS = 4000;
 const DEFAULT_VERIFY_POLL_MS = 1500;
 const MIN_ETA_BYTES = 256 * 1024;
@@ -204,11 +210,14 @@ export function useRecoveryUpload(
     const abort = new AbortController();
     abortRef.current = abort;
 
-    /* A run can still learn something after Pause: it may not end the pause. */
+    /*
+     * A run can still learn something after Pause. A phase that would keep it
+     * going yields to the pause; one that ends it, as a file released does, wins.
+     */
     const report = (next: SetStateAction<typeof state>) =>
       setState((prev) => {
         const value = typeof next === "function" ? next(prev) : next;
-        return pausedRef.current
+        return pausedRef.current && YIELDS_TO_PAUSE.has(value.phase)
           ? { ...value, phase: "paused", etaSeconds: null, errorDetail: null }
           : value;
       });
@@ -702,7 +711,8 @@ export function useRecoveryUpload(
           }
         }
 
-        if (cancelled || pausedRef.current) return;
+        /* Files may be gone by now: a pause does not keep that unsaid. */
+        if (cancelled) return;
         const verifiedAllRemote = allRemoteTakesAcked(
           bootstrap.takes,
           verified.segments,
