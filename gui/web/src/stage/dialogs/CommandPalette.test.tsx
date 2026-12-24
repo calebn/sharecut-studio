@@ -345,6 +345,29 @@ describe("CommandPalette", () => {
       );
     });
 
+    it("lets the named command be remapped while it is unavailable", async () => {
+      setKeymapOverride("edit.split", ["Q"]);
+      setKeymapOverride("edit.hearBefore", ["S"]);
+      await restore("Split");
+      const search = screen.getByRole("combobox");
+      await userEvent.clear(search);
+      await userEvent.type(search, "Hear before");
+      expect(
+        screen.getByRole("option", { name: /^Hear before/ }),
+      ).toHaveAttribute("aria-disabled", "true");
+      await userEvent.keyboard("{Tab}Y{Enter}");
+      expect(getKeymapOverride("edit.hearBefore")).toEqual(["Y"]);
+    });
+
+    it("says where to change the key when the named command is not listed", async () => {
+      setKeymapOverride("edit.split", ["Q"]);
+      setKeymapOverride("video.grid", ["S"]);
+      await restore("Split");
+      expectNotice(
+        "S is already Switch to a grid. Open a project that lists that command, change its key, then restore",
+      );
+    });
+
     it("refuses More's default once Playback speed was moved onto it without Shift", async () => {
       setKeymapOverride("edit.more", ["Q"]);
       setKeymapOverride("transport.cyclePlaybackSpeed", ["."]);

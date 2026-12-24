@@ -71,6 +71,19 @@ describe("searchPaletteCommands", () => {
     ]);
   });
 
+  it("reads a plural as its singular only when the plural matches nothing", () => {
+    expect(ids(searchPaletteCommands(COMMANDS, "heights"))).toEqual([
+      "view.fitTracksHeight",
+    ]);
+    expect(ids(searchPaletteCommands(COMMANDS, "diagnostics"))).toEqual([
+      "help.diagnosticsBundle",
+    ]);
+    expect(ids(searchPaletteCommands(COMMANDS, "deliverables"))).toEqual([
+      "export.deliverables",
+    ]);
+    expect(searchPaletteCommands(COMMANDS, "gas")).toEqual([]);
+  });
+
   it("ranks a label word match above a category match", () => {
     expect(ids(searchPaletteCommands(COMMANDS, "tran"))).toEqual([
       "daw.transcript.findReplace",
