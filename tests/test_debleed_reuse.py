@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -15,11 +16,13 @@ from e2e_fixture import AMI_BLEED_PROJECT
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines import debleed_pipeline, debleed_plan, debleed_stage
 from podcast_mcp.engines.debleed_plan import apply_prepared_debleed, prepare_project_debleed
+from podcast_mcp.engines.debleed_samples import SampleScratch
 from podcast_mcp.engines.debleed_stage import STAGE_NAME
 from podcast_mcp.models import Clip, MediaAsset, Track, TrackRole, Transcript, TranscriptWord
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import AnalysisService
+from podcast_mcp.util.atomic_file import _temp_sibling_name
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import CancelledProgress
 from test_debleed_pipeline import (
@@ -261,6 +264,60 @@ def test_a_stage_that_causes_the_shortage_is_dropped(
     _run(ws)
     assert len(calls) == 2
     assert _leftovers(ws) == []
+
+
+def test_a_damaged_stage_is_gone_before_the_full_run_and_takes_no_scratch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _v2(tmp_path)
+    _run(ws)
+    _reconcile(ws)
+    shutil.copytree(ws.project.workspace_path(), tmp_path / "control")
+    control = ProjectWorkspace.open(tmp_path / "control" / ws.path.name)
+    _stage(control).unlink()
+    _damaged(ws, monkeypatch)
+
+    taken: list[int] = []
+    present: list[bool] = []
+    allocate = SampleScratch.allocate
+    stages = debleed_pipeline.apply_hybrid_debleed
+
+    def count(self: SampleScratch, size: int, dtype: Any) -> Any:
+        taken.append(size * np.dtype(dtype).itemsize)
+        return allocate(self, size, dtype)
+
+    def full(*args: Any, **kwargs: Any) -> Any:
+        present.append(_stage(ws).exists())
+        return stages(*args, **kwargs)
+
+    monkeypatch.setattr(SampleScratch, "allocate", count)
+    monkeypatch.setattr(debleed_pipeline, "apply_hybrid_debleed", full)
+    _run(control)
+    expected, taken[:] = sum(taken), []
+    present.clear()
+    _run(ws)
+    assert sum(taken) == expected
+    assert present == [False]
+    assert _outputs(ws) == _outputs(control)
+
+
+def test_a_stale_temporary_file_that_causes_the_shortage_is_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _v2(tmp_path)
+    temp = _stage(ws).with_name(_temp_sibling_name(STAGE_NAME, "0" * 16))
+    temp.parent.mkdir(parents=True, exist_ok=True)
+    temp.write_bytes(b"left by a killed save")
+    then = time.time() - 3600
+    os.utime(temp, (then, then))
+    real = shutil.disk_usage
+    monkeypatch.setattr(
+        shutil,
+        "disk_usage",
+        lambda path: real(path)._replace(free=1) if temp.exists() else real(path),
+    )
+    _run(ws)
+    assert not temp.exists()
 
 
 def test_undo_returns_the_first_runs_audio(tmp_path: Path) -> None:

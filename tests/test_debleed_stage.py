@@ -93,6 +93,38 @@ def test_a_damaged_file_is_not_a_stage(tmp_path: Path, damage: Any) -> None:
     assert _load(tmp_path) is None
 
 
+def _edit(old: bytes, new: bytes) -> Any:
+    def edit(path: Path) -> None:
+        data = path.read_bytes()
+        assert old in data
+        path.write_bytes(data.replace(old, new, 1))
+
+    return edit
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        _flip,
+        _edit(b'"remote_lag_expander"', b'"spectral_only"      '),
+        _edit(b"0.625", b"0.125"),
+        _edit(b'"coherent": true', b'"coherent":false'),
+    ],
+    ids=["sample", "regime", "coupling-number", "coupling-flag"],
+)
+def test_damage_anywhere_is_found_before_any_scratch_is_taken(tmp_path: Path, damage: Any) -> None:
+    save_stage(tmp_path, "k", _stage(), lambda: None)
+    damage(tmp_path / STAGE_NAME)
+    taken: list[int] = []
+
+    def allocate(size: int, dtype: Any) -> Any:
+        taken.append(size)
+        return in_memory(size, dtype)
+
+    assert load_stage(tmp_path, "k", IDS, TOTAL, allocate, lambda: None) is None
+    assert taken == []
+
+
 @pytest.mark.parametrize(
     "other", [{"key": "j"}, {"ids": ["b", "a"]}, {"ids": ["a"]}, {"total": TOTAL - 1}]
 )
@@ -147,10 +179,10 @@ def test_drop_sweeps_old_temporary_files_and_keeps_fresh_ones(tmp_path: Path) ->
     fresh.write_bytes(b"new")
     then = time.time() - 3600
     os.utime(old, (then, then))
-    assert drop_stage(tmp_path) is False
+    drop_stage(tmp_path)
     assert [p.name for p in tmp_path.iterdir()] == [fresh.name]
     save_stage(tmp_path, "k", _stage(), lambda: None)
-    assert drop_stage(tmp_path) is True
+    drop_stage(tmp_path)
     assert not (tmp_path / STAGE_NAME).exists()
 
 
