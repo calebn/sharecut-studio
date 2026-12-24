@@ -60,6 +60,15 @@ describe("keyring messages and the frame pipe (#6557)", () => {
     expect(ring.epoch).toBe(1);
   });
 
+  it("wipes a posted room key once the ring has its own copy", async () => {
+    const ring = new LiveKeyring("p_ava");
+    const roomKey = newRoomKey();
+    await applyKeyMessage(ring, { type: "roomKey", epoch: 1, roomKey });
+    expect(roomKey.every((b) => b === 0)).toBe(true);
+    ring.setSendEpoch(1);
+    expect(await ring.seal(opus(), "audio")).toBe(true);
+  });
+
   it("checks a transform's options", () => {
     expect(parseTransformOptions({ role: "send", media: "audio" })).toEqual({
       role: "send",
@@ -120,7 +129,9 @@ describe("the encryption worker (#6557)", () => {
     expect(early.out).toHaveLength(0);
 
     const key = newRoomKey();
+    const beaKey = new Uint8Array(key); // the posted bytes are wiped
     void worker.onmessage({ type: "init", localId: "p_ava" });
+    void worker.onmessage({ type: "init", localId: "p_mallory" }); // ignored
     void worker.onmessage({ type: "roomKey", epoch: 1, roomKey: key });
     await worker.onmessage({ type: "sendEpoch", epoch: 1 });
     const sent = streams([opus()]);
@@ -131,7 +142,7 @@ describe("the encryption worker (#6557)", () => {
 
     // Another browser in the room opens it.
     const bea = new LiveKeyring("p_bea");
-    await bea.addRoomKey(1, key);
+    await bea.addRoomKey(1, beaKey);
     const frame = sent.out[0] as EncodedFrameLike;
     expect(await bea.open(frame, "p_ava", "audio")).toBe(true);
   });
@@ -140,7 +151,17 @@ describe("the encryption worker (#6557)", () => {
 describe("putting encryption on the connection (#6557)", () => {
   it("picks the worker where the engine has script transforms, else encoded streams, else none", () => {
     const Script = vi.fn();
-    expect(detectE2eeMode({ scriptTransform: Script })).toBe("script");
+    expect(
+      detectE2eeMode({ scriptTransform: Script, transformProperty: true }),
+    ).toBe("script");
+    // A constructor without the `transform` property would send in the clear.
+    expect(
+      detectE2eeMode({
+        scriptTransform: Script,
+        transformProperty: false,
+        encodedStreams: false,
+      }),
+    ).toBe("none");
     expect(
       detectE2eeMode({ scriptTransform: null, encodedStreams: true }),
     ).toBe("legacy");
@@ -203,6 +224,7 @@ describe("putting encryption on the connection (#6557)", () => {
       }
     }
     const e2ee = new LiveE2ee("p_ava", {
+      transformProperty: true,
       scriptTransform: Script,
       spawnWorker: () => worker,
     });
@@ -249,6 +271,48 @@ describe("putting encryption on the connection (#6557)", () => {
     expect(s.out).toHaveLength(1);
     await e2ee.setSending(false);
     e2ee.dispose();
+  });
+
+  it("a transform the engine didn't take, or encoded streams it refused, attach nothing", () => {
+    class Script {}
+    const e2ee = new LiveE2ee("p_ava", {
+      transformProperty: true,
+      scriptTransform: Script as never,
+      spawnWorker: () =>
+        ({ postMessage: () => undefined, terminate: () => undefined }) as never,
+    });
+    const ignoring = Object.defineProperty({}, "transform", {
+      set(_value: unknown) {
+        // The engine ignores it.
+      },
+      get: () => null,
+    });
+    expect(e2ee.attachSender(ignoring as RTCRtpSender, "audio")).toBe(false);
+    const legacy = new LiveE2ee("p_ava", {
+      scriptTransform: null,
+      encodedStreams: true,
+    });
+    const twice = {
+      createEncodedStreams: () => {
+        throw new Error("already created");
+      },
+    };
+    expect(legacy.attachReceiver(twice as never, "p_bea", "audio")).toBe(false);
+  });
+
+  it("on the page, a refused message rejects and nothing re-keys after dispose", async () => {
+    const e2ee = new LiveE2ee("p_ava", {
+      scriptTransform: null,
+      encodedStreams: true,
+    });
+    await expect(e2ee.setSendEpoch(4)).rejects.toThrow(RangeError);
+    e2ee.dispose();
+    await e2ee.addRoomKey(1, newRoomKey());
+    await e2ee.setSendEpoch(1); // ignored, so no rejection either
+    const s = streams([opus()]);
+    expect(
+      e2ee.attachSender({ createEncodedStreams: () => s } as never, "audio"),
+    ).toBe(false);
   });
 
   it("an engine with neither attaches nothing", () => {

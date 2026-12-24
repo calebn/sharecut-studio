@@ -25,9 +25,11 @@ export function createLiveCryptoWorker() {
   return {
     onmessage(data: unknown): Promise<void> {
       const msg = data as { type?: unknown; localId?: unknown } | null;
-      if (msg?.type === "init" && typeof msg.localId === "string") {
-        ring?.clear();
-        ring = new LiveKeyring(msg.localId);
+      if (msg?.type === "init") {
+        // Once only: transforms already set up stay tied to this ring.
+        if (!ring && typeof msg.localId === "string") {
+          ring = new LiveKeyring(msg.localId);
+        }
         return queue;
       }
       const held = ring;

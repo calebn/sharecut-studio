@@ -55,21 +55,24 @@ export class LiveKeyring {
       throw new RangeError("a room key is 32 bytes");
     }
     if (this.roomKeys.has(epoch)) return;
-    this.roomKeys.set(epoch, new Uint8Array(roomKey));
+    const held = new Uint8Array(roomKey);
     const local = new Map<LiveMedia, CryptoKey>();
     for (const media of ["audio", "video"] as const) {
-      local.set(media, await senderKey(roomKey, this.localId, epoch, media));
+      local.set(media, await senderKey(held, this.localId, epoch, media));
     }
+    // Held only once its send keys exist, so a failed derivation can be retried.
+    this.roomKeys.set(epoch, held);
     this.sendKeys.set(epoch, local);
     for (const [slot, dec] of this.decryptors) {
       const [peerId, media] = parseSlot(slot);
-      dec.addKey(epoch, await senderKey(roomKey, peerId, epoch, media));
+      dec.addKey(epoch, await senderKey(held, peerId, epoch, media));
     }
-    // Keep a few: the oldest goes once there are more.
-    while (this.roomKeys.size > MAX_ROOM_KEYS) {
-      const oldest = Math.min(...this.roomKeys.keys());
-      if (oldest === this.sendEpoch) break;
-      this.dropEpoch(oldest);
+    // Keep a few: the oldest go once there are more, never the one sent under.
+    const spare = [...this.roomKeys.keys()]
+      .filter((e) => e !== this.sendEpoch)
+      .sort((a, b) => a - b);
+    while (this.roomKeys.size > MAX_ROOM_KEYS && spare.length > 0) {
+      this.dropEpoch(spare.shift() as number);
     }
   }
 
@@ -180,8 +183,11 @@ export class LiveKeyring {
     this.decryptors.set(slot, made);
     const keys = [...this.roomKeys].map(async ([epoch, roomKey]) => {
       const key = await senderKey(roomKey, peerId, epoch, media);
-      // Still the same decryptor and still held: the room may have moved on.
-      if (this.decryptors.get(slot) === made && this.roomKeys.has(epoch)) {
+      // Still the same decryptor and the same key: the room may have moved on.
+      if (
+        this.decryptors.get(slot) === made &&
+        this.roomKeys.get(epoch) === roomKey
+      ) {
         made.addKey(epoch, key);
       }
     });

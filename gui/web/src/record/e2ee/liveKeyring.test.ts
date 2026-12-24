@@ -131,14 +131,27 @@ describe("the live keyring (#6557)", () => {
   });
 
   it("keeps a few room keys, never the one it sends under", async () => {
-    const ring = new LiveKeyring("p_ava");
-    await ring.addRoomKey(1, newRoomKey());
+    const ring = new LiveKeyring("p_bea");
+    const keys = [newRoomKey(), newRoomKey(), newRoomKey()];
+    await ring.addRoomKey(1, keys[0] as Uint8Array);
     ring.setSendEpoch(1);
-    for (let epoch = 2; epoch <= 6; epoch += 1) {
+    await ring.addRoomKey(2, keys[1] as Uint8Array);
+    // Someone sending under epoch 2, met before it is pushed out.
+    const ava = new LiveKeyring("p_ava");
+    await ava.addRoomKey(2, keys[1] as Uint8Array);
+    ava.setSendEpoch(2);
+    const early = frame(OPUS);
+    await ava.seal(early, "audio");
+    expect(await ring.open(early, "p_ava", "audio")).toBe(true);
+    for (let epoch = 3; epoch <= 6; epoch += 1) {
       await ring.addRoomKey(epoch, newRoomKey());
     }
     expect(ring.epoch).toBe(1);
     expect(await ring.seal(frame(OPUS), "audio")).toBe(true);
+    // Epoch 2 was the oldest it didn't send under, so it went.
+    const late = frame(OPUS);
+    await ava.seal(late, "audio");
+    expect(await ring.open(late, "p_ava", "audio")).toBe(false);
   });
 
   it("refuses a send epoch it has no key for, or a bad room key", async () => {

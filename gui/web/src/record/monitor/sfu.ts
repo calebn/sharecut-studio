@@ -264,13 +264,15 @@ export class RecordSfu {
       sendEncodings:
         name === CAMERA_TRACK ? this.cameraLayers(track) : undefined,
     });
+    const media = name === CAMERA_TRACK ? "video" : "audio";
+    let pinned = false;
     try {
-      if (this.e2ee) {
-        const media = name === CAMERA_TRACK ? "video" : "audio";
-        const pinned = preferE2eeCodecs(transceiver, media);
-        if (!this.e2ee.attachSender(transceiver.sender, media, pinned)) {
-          throw new Error("encryption could not be put on the track");
-        }
+      if (this.e2ee) pinned = preferE2eeCodecs(transceiver, media);
+      if (
+        this.e2ee &&
+        !this.e2ee.attachSender(transceiver.sender, media, pinned)
+      ) {
+        throw new Error("encryption could not be put on the track");
       }
       const offer = await this.pc.createOffer();
       await this.pc.setLocalDescription(offer);
@@ -290,6 +292,11 @@ export class RecordSfu {
       await this.rollback();
       stopQuietly(transceiver);
       throw err;
+    }
+    if (this.e2ee && !sealsWhatWasAgreed(transceiver.sender, media, pinned)) {
+      // Every frame would be dropped: say so rather than send silence.
+      await this.unpublish(name, transceiver);
+      throw new Error("the media server agreed a codec encryption can't seal");
     }
     this.sending.set(name, transceiver);
   }
@@ -508,14 +515,33 @@ export class RecordSfu {
     }
   }
 
+  private attachReceiver(
+    ev: RTCTrackEvent,
+    peerId: string,
+    kind: "audio" | "video",
+  ): boolean {
+    try {
+      return this.e2ee?.attachReceiver(ev.receiver, peerId, kind) ?? true;
+    } catch {
+      return false;
+    }
+  }
+
   private onTrack(ev: RTCTrackEvent): void {
     if (this.closed) return;
     const mid = ev.transceiver?.mid;
     const got = mid ? this.received.get(mid) : undefined;
-    if (!got) return;
+    if (!mid || !got) return;
     const kind = ev.track.kind === "video" ? "video" : "audio";
-    if (this.e2ee && !this.e2ee.attachReceiver(ev.receiver, got.peerId, kind)) {
-      return; // can't be decrypted here, so never played
+    if (this.e2ee && !this.attachReceiver(ev, got.peerId, kind)) {
+      // Never played; forgotten, so the next word from the room pulls it again.
+      this.received.delete(mid);
+      if (ev.transceiver) stopQuietly(ev.transceiver);
+      void this.channel
+        .request("close", { mids: [mid] })
+        .catch(() => undefined);
+      this.onError?.(new Error("encryption could not be put on a track"));
+      return;
     }
     const stream = this.makeStream([ev.track]);
     if (ev.track.kind === "audio") {
@@ -526,6 +552,26 @@ export class RecordSfu {
       this.onRemoteVideo?.(got.peerId, stream);
     }
   }
+}
+
+const SEALABLE = { audio: "audio/opus", video: "video/vp8" } as const;
+
+/**
+ * Whether the codec agreed for `sender` is the one the frame crypto seals. An
+ * engine that doesn't say is trusted only if the codec was pinned beforehand.
+ */
+function sealsWhatWasAgreed(
+  sender: RTCRtpSender,
+  media: "audio" | "video",
+  pinned: boolean,
+): boolean {
+  let mime: string | undefined;
+  try {
+    mime = sender.getParameters().codecs?.[0]?.mimeType;
+  } catch {
+    mime = undefined;
+  }
+  return mime ? mime.toLowerCase() === SEALABLE[media] : pinned;
 }
 
 function stopQuietly(transceiver: RTCRtpTransceiver): void {

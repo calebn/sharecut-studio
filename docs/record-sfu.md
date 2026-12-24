@@ -177,9 +177,14 @@ hop, but the server operator could see and hear the live monitor.
   run it in `liveCrypto.worker.ts`, where posted room keys are moved, not
   copied; older Chromium uses `createEncodedStreams` on the page, with the
   connection made `encodedInsertableStreams`; an engine with neither attaches
-  nothing (`mode` `"none"`). Senders are narrowed to VP8 or Opus (no audio RED)
-  with `setCodecPreferences`. `RecordSfu` takes it as `e2ee`, and a track it
-  can't be put on is neither published nor played. Nothing passes `e2ee` yet.
+  nothing (`mode` `"none"`; script mode also needs the `transform` property,
+  so a bare constructor never means frames in the clear). Senders are narrowed
+  to VP8 or Opus (no audio RED) with `setCodecPreferences`, and a track the
+  server agrees another codec for is taken back. `RecordSfu` takes it as
+  `e2ee`, and a track it can't be put on is neither published nor played (a
+  received one is forgotten, so the next word from the room pulls it again).
+  Posted room key bytes are wiped once the keyring has its own copy. In script
+  mode the worker doesn't answer key messages yet. Nothing passes `e2ee` yet.
   Still to come: the host key and link secret in the invite links, a limit on
   how fast the host rotates (and how far an epoch may jump), the key messages
   through the host, rotation when someone leaves, keeping a browser with mode

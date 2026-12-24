@@ -15,7 +15,10 @@ type FakeSender = {
   track: FakeTrack | null;
   params: { encodings: RTCRtpEncodingParameters[] };
   replaceTrack: (track: FakeTrack | null) => Promise<void>;
-  getParameters: () => { encodings: RTCRtpEncodingParameters[] };
+  getParameters: () => {
+    encodings: RTCRtpEncodingParameters[];
+    codecs: Array<{ mimeType: string }>;
+  };
   setParameters: (p: {
     encodings: RTCRtpEncodingParameters[];
   }) => Promise<void>;
@@ -40,6 +43,8 @@ class FakePC {
   signalingState: RTCSignalingState = "stable";
   rollbacks = 0;
   ontrack: ((ev: unknown) => void) | null = null;
+  /** The codec the answer agrees for each kind of track sent. */
+  agreed = { audio: "audio/opus", video: "video/VP8" };
   private nextMid = 0;
 
   constructor(config: RTCConfiguration) {
@@ -58,6 +63,7 @@ class FakePC {
       },
       getParameters: () => ({
         encodings: sender.params.encodings.map((e) => ({ ...e })),
+        codecs: [{ mimeType: this.agreed[track.kind as "audio" | "video"] }],
       }),
       setParameters: async (p) => {
         sender.params = p;
@@ -625,7 +631,7 @@ describe("RecordSfu", () => {
       attachSender: vi.fn<SfuE2ee["attachSender"]>(() => false),
       attachReceiver: vi.fn<SfuE2ee["attachReceiver"]>(() => false),
     };
-    const { sfu, calls, errors, remote } = setup({ e2ee });
+    const { sfu, calls, errors, remote, pc } = setup({ e2ee });
     sfu.setLocalStream(micStream().stream);
     sfu.handleLiveTracks({
       type: "LiveTracks",
@@ -634,9 +640,48 @@ describe("RecordSfu", () => {
     });
     await settle(sfu);
     expect(calls.filter(([op]) => op === "publish")).toHaveLength(0);
+    const sent = pc().transceivers.find((t) => t.sender);
+    expect(sent?.stopped).toBe(true);
     expect(errors).toHaveBeenCalled();
     expect(e2ee.attachReceiver).toHaveBeenCalled();
     expect(remote).not.toHaveBeenCalled();
+    // Forgotten and closed on the server, so the next word pulls it again.
+    expect(calls.some(([op]) => op === "close")).toBe(true);
+  });
+
+  it("an engine that throws putting encryption on a track plays nothing (#6557)", async () => {
+    const e2ee = {
+      peerConfig: {},
+      attachSender: vi.fn<SfuE2ee["attachSender"]>(() => true),
+      attachReceiver: vi.fn<SfuE2ee["attachReceiver"]>(() => {
+        throw new Error("createEncodedStreams called twice");
+      }),
+    };
+    const { sfu, errors, remote } = setup({ e2ee });
+    sfu.handleLiveTracks({
+      type: "LiveTracks",
+      participant_id: "p_bea",
+      tracks: ["mic"],
+    });
+    await settle(sfu);
+    expect(remote).not.toHaveBeenCalled();
+    expect(errors).toHaveBeenCalled();
+  });
+
+  it("a codec encryption can't seal is taken back, not sent as silence (#6557)", async () => {
+    const e2ee = {
+      peerConfig: {},
+      attachSender: vi.fn<SfuE2ee["attachSender"]>(() => true),
+      attachReceiver: vi.fn<SfuE2ee["attachReceiver"]>(() => true),
+    };
+    const { sfu, calls, errors, pc } = setup({ e2ee });
+    pc().agreed.audio = "audio/red";
+    sfu.setLocalStream(micStream().stream);
+    await settle(sfu);
+    expect(calls.filter(([op]) => op === "publish")).toHaveLength(1);
+    expect(calls.filter(([op]) => op === "close")).toHaveLength(1);
+    expect(pc().transceivers[0]?.stopped).toBe(true);
+    expect(errors).toHaveBeenCalled();
   });
 
   it("closing tells the room everyone's tracks ended and stops all work", async () => {

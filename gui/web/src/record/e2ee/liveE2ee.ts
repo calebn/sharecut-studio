@@ -45,6 +45,8 @@ export type LiveE2eeDeps = {
   encodedStreams?: boolean;
   /** Test seam: the worker the script transforms run in. */
   spawnWorker?: () => Worker;
+  /** Test seam: whether senders and receivers take a `transform`. */
+  transformProperty?: boolean;
 };
 
 /** Which way this engine can transform encoded frames. */
@@ -54,7 +56,15 @@ export function detectE2eeMode(deps: LiveE2eeDeps = {}): E2eeMode {
       ? deps.scriptTransform
       : ((globalThis as { RTCRtpScriptTransform?: ScriptTransformCtor })
           .RTCRtpScriptTransform ?? null);
-  if (script) return "script";
+  // A constructor alone isn't enough: without the `transform` property, setting
+  // one would only add a plain field and frames would go out in the clear.
+  const takesTransform =
+    deps.transformProperty ??
+    (typeof RTCRtpSender !== "undefined" &&
+      typeof RTCRtpReceiver !== "undefined" &&
+      "transform" in RTCRtpSender.prototype &&
+      "transform" in RTCRtpReceiver.prototype);
+  if (script && takesTransform) return "script";
   const streams =
     deps.encodedStreams ??
     (typeof RTCRtpSender !== "undefined" &&
@@ -192,8 +202,8 @@ export class LiveE2ee {
 
   dispose(): void {
     if (this.disposed) return;
-    this.disposed = true;
     void this.send({ type: "clear" });
+    this.disposed = true;
     this.worker?.terminate();
   }
 
@@ -202,19 +212,30 @@ export class LiveE2ee {
     options: TransformOptions,
   ): boolean {
     if (this.disposed) return false;
-    if (this.mode === "script" && this.worker && this.scriptTransform) {
-      target.transform = new this.scriptTransform(this.worker, options);
-      return true;
-    }
-    if (this.mode === "legacy" && this.ring && target.createEncodedStreams) {
-      const { readable, writable } = target.createEncodedStreams();
-      void pipeFrames(this.ring, readable, writable, options);
-      return true;
+    try {
+      if (this.mode === "script" && this.worker && this.scriptTransform) {
+        const made = new this.scriptTransform(this.worker, options);
+        target.transform = made;
+        return target.transform === made;
+      }
+      if (this.mode === "legacy" && this.ring && target.createEncodedStreams) {
+        const { readable, writable } = target.createEncodedStreams();
+        void pipeFrames(this.ring, readable, writable, options);
+        return true;
+      }
+    } catch {
+      // A second `createEncodedStreams`, or a transform the engine refused.
     }
     return false;
   }
 
+  /**
+   * In script mode a message is posted and the promise settles at once: the
+   * worker applies it in order but sends nothing back yet. On the page the
+   * promise settles once it is applied, and rejects if it was refused.
+   */
   private send(msg: KeyMessage): Promise<void> {
+    if (this.disposed) return Promise.resolve();
     if (this.worker) {
       // The key's bytes move to the worker; none stay on the page.
       const transfer = msg.type === "roomKey" ? [msg.roomKey.buffer] : [];
@@ -223,9 +244,8 @@ export class LiveE2ee {
     }
     const ring = this.ring;
     if (!ring) return Promise.resolve();
-    this.queue = this.queue
-      .then(() => applyKeyMessage(ring, msg))
-      .catch(() => undefined);
-    return this.queue;
+    const run = this.queue.then(() => applyKeyMessage(ring, msg));
+    this.queue = run.catch(() => undefined);
+    return run;
   }
 }
