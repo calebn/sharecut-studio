@@ -565,7 +565,7 @@ class ShareService:
     def _record_room_guard(self, project: EpisodeProject | None = None) -> Iterator[None]:
         """Serialize record room mint, restore and revoke on one project.
 
-        The GUI server and the CLI or MCP are separate processes, and each mint revokes the
+        The GUI server and the CLI are separate processes, and each mint revokes the
         other's new room, so a thread lock alone leaves no usable link. After workspace
         admission, the guard takes a per-workspace thread lock, then ``room.lock`` across
         processes. Together the room locks wait at

@@ -413,7 +413,7 @@ def set_review_share_paused_tool(
     paused: True to freeze the link on a snapshot while keeping comments live;
     False to resume live sync without rotating or revoking the link.
 
-    An assistant may pause; `paused=false` is the host's at either agent review setting.
+    An assistant may pause; this tool refuses it `paused=false` at either agent review setting.
     """
     if not paused:
         refuse_host_agent(

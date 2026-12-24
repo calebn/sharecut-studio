@@ -2,9 +2,9 @@
 name: podcast-record-session
 description: >-
   Help the host run a live recording room: lobby roster and consent, markers,
-  Start / Pause / Resume / Stop, and landing. Only the host makes or ends the
-  guest/producer links, and at the default agent review only the host starts or
-  resumes a take. Consented talent records a
+  Start / Pause / Resume / Stop, and landing. The host MCP refuses an assistant
+  making or ending the guest/producer links and, at the default agent review,
+  starting or resuming a take. Consented talent records a
   full-quality recording on their own device, hears mix-minus, and saves it to
   the project ("Saving to project…", then "Saved to project"). Once saved,
   the recordings land as timeline clips — not review shares (`/r/` tokens).
@@ -38,7 +38,7 @@ use the same path). Comments land as ordinary `review.comments[]` at
   comments on (`record_start_tool`, `record_resume_tool`, `record_room_tone_tool`,
   `record_guests_see_notes_tool` with `enabled=true`). At `off` these run.
 - Always allowed: marker, pre-roll, turning guest comments off, pause and stop. Do not
-  pause or stop unless the host asks: at the default only the host can resume or start again.
+  pause or stop unless the host asks: at the default the resume and start tools refuse you.
   Guests see a marker's own `body` text while guest comments are on.
 - `record_land_tool`, `record_discard_take_tool` and `record_assign_track_tool` run too. Discard
   deletes a take and assign changes where a person's recordings go, so call those two only when
@@ -54,7 +54,7 @@ use the same path). Comments land as ordinary `review.comments[]` at
 | `record_state_tool` | Roster, take clock, `start_blockers`, consent, `unlanded_take` / `unlanded_takes` / `unlanded_saving` / `unlanded_stalled` / `land_first_possible` (stopped takes not yet landed, how many takes are still uploading or not started, how many recordings never finished, and whether a land can save something now: false once the session was accepted or skipped) |
 | `record_start_tool` | Refused for an assistant at the default. Host Start (a solo take works; refused while a joined guest has not consented unless you pass their ids as `without`, which never records them and which you only do after asking the host). Immediate; `quiet_please=true` first runs the 3-second "Quiet please" countdown the whole room sees (first take, setting on) and returns after it |
 | `record_pre_roll_tool` | Turn the "Quiet please" countdown on or off for this room (`enabled`; new rooms in the project inherit it; `pre_roll_enabled` in `record_state_tool`) |
-| `record_guests_see_notes_tool` | `enabled=true` is refused for an assistant at the default. Turn on or off whether guests see other people's live comments in this room (`enabled`; markers and each guest's own comments always stay visible; `guests_see_notes` in `record_state_tool`) |
+| `record_guests_see_notes_tool` | `enabled=true` is refused for an assistant at the default. Turn on or off whether guests see other people's live comments in this room (`enabled`; plain `Marker` markers and each guest's own comments always stay visible; `guests_see_notes` in `record_state_tool`) |
 | `record_pause_tool` / `record_resume_tool` | Freeze / unfreeze the recording clock (and full-quality recording segments). Resume is refused for an assistant at the default |
 | `record_stop_tool` | End the current take |
 | `record_room_tone_tool` | Refused for an assistant at the default. Start a one-minute room-tone round on named, consenting devices that are ready, including the host with the mic on and no saved bed in this room (lobby or stopped; refused while a take is open or when nobody has joined). Sets `room_tone` and `countdown_left_ms` in the snapshot; Start stays legal during the countdown |
@@ -139,7 +139,7 @@ podcast record assign-track --project episode.sharecut --participant p_ab12cd34 
    accepted recording. To start without them, pass --without p_2.` (error code
    `record_start_waiting`). The Record stage asks the host the same question with
    **Wait** and **Start without Ava**. With no room, the Record stage's **Create record room** mints one in
-   place (the host's, not an assistant's).
+   place.
 5. Start → every client shows **REC** and a recording clock; recorded clients
    show **Recording in full quality on this device.** Everyone who is connected hears
    the room (**Hearing the room.**). Pause freezes the clock (PAUSED)
