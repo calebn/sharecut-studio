@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import tracemalloc
 import zlib
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from podcast_mcp.project.object_store import (
     MAX_OBJECT_BYTES,
     ObjectStore,
     ObjectUnavailableError,
+    inflate,
     object_sha256,
 )
 
@@ -103,6 +105,46 @@ def test_inflating_is_capped_so_a_bomb_cannot_exhaust_memory(
 
 def test_the_cap_is_64_mib() -> None:
     assert MAX_OBJECT_BYTES == 64 * 1024 * 1024
+
+
+@pytest.mark.parametrize("size", [0, 1023, 1024])
+def test_inflate_accepts_a_whole_stream_up_to_the_limit(size: int) -> None:
+    assert inflate(zlib.compress(b"a" * size, 9), 1024) == b"a" * size
+
+
+@pytest.mark.parametrize(
+    ("blob", "reason"),
+    [
+        (zlib.compress(b"a" * 1025), "too large"),
+        (zlib.compress(b"a" * 100)[:-1], "cut short"),
+        (b"", "cut short"),
+        (zlib.compress(b"a") + b"x", "after its end"),
+        (b"not zlib", "not valid compressed data"),
+    ],
+)
+def test_inflate_refuses_anything_but_one_whole_stream(blob: bytes, reason: str) -> None:
+    with pytest.raises(ValueError, match=reason):
+        inflate(blob, 1024)
+
+
+def test_refusing_a_bomb_never_holds_more_than_about_the_cap(
+    store: ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    limit = 1024 * 1024
+    monkeypatch.setattr(store_module, "MAX_OBJECT_BYTES", limit)
+    raw = b"\0" * (32 * limit)
+    sha = object_sha256(raw)
+    store.directory.mkdir()
+    store.path(sha).write_bytes(zlib.compress(raw, 9))
+    del raw
+    tracemalloc.start()
+    try:
+        with pytest.raises(ObjectUnavailableError, match="too large"):
+            store.get(sha)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 4 * limit
 
 
 def test_a_crash_before_the_rename_leaves_no_object_and_no_partial_file(
