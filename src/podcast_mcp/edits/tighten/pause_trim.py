@@ -112,9 +112,9 @@ def _gap_trims(
     speaking = air.speaking()
 
     def stretch(run: tuple[float, float], span: tuple[float, float]) -> _Stretch:
-        (lo, hi), silence = speaking.quiet_within(*run)
+        (lo, hi), silence = run, speaking.bounds_around(*run)
         if silence is None:
-            (lo, hi), ours, stop = run, None, says - floor
+            ours, stop = None, says - floor
         else:
             ours = silence[0] <= said + _EPS_SEC or silence[1] >= says - _EPS_SEC
             stop = silence[1] - (floor if ours else solo_floor)

@@ -104,13 +104,20 @@ def _unbroken(
 def pause_air_runs(
     air: SessionAir, timeline: SessionTimeline, track_id: str, start: float, end: float
 ) -> list[tuple[tuple[float, float], tuple[float, float]]] | PauseAirSkip:
-    """Every stretch of air in ``[start, end)``, longest first: its session span, then its source."""
+    """Every stretch of air in ``[start, end)``, longest first: its session span, then its source.
+
+    A word of the transcript often runs a little past the voice. That tail is room, but no
+    trim ends in it: a cut that takes a part of a word takes the word out of the script. A
+    word with no sound in it goes whole, like a breath, and approving that asks first.
+    """
     regions = timeline.map_source_span(track_id, SourceSec(start), SourceSec(end))
     if not regions:
         return PauseAirSkip.NO_AIR
-    sounds = air.sounds_in(float(regions[0][0]), float(regions[-1][1]), needs_speech=track_id)
+    window = float(regions[0][0]), float(regions[-1][1])
+    sounds = air.sounds_in(*window, needs_speech=track_id)
     if isinstance(sounds, PauseAirSkip):
         return sounds
+    sounds = [*sounds, *(SessionSound(lo, hi, True) for lo, hi in air.speaking().within(*window))]
     parts = [p for lo, hi in regions for p in _unbroken(timeline, track_id, float(lo), float(hi))]
     runs = sorted((run for p in parts for run in _air_runs(p, sounds)), key=lambda r: r[0] - r[1])
     spans = ((run, _own_span(timeline, track_id, run)) for run in runs)

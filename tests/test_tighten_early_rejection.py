@@ -21,9 +21,10 @@ from podcast_mcp.edits import propose_tighten_edits
 from podcast_mcp.edits.cut_placement import CutRejected
 from podcast_mcp.edits.tighten import prepare
 
-_BRANCH_600_DIGEST = "6878b96dc77bb2d8d6cf5389ff99096cf52767f728ae89a40bec20630e676dd5"
-_BRANCH_600_SKIPS = {"acoustic:breath": 172, "breath": 2}
-_BRANCH_600_DECISIONS = 124
+_BRANCH_600_DIGEST = "ef28200d3c9cc5d46df4bffa1163866f33393a74acf3ef3ed6a2059bbbca432d"
+# Four pause trims lie in the pause that a filler cut already takes (#1449).
+_BRANCH_600_SKIPS = {"acoustic:breath": 172, "breath": 2, "replaced_pause": 4}
+_BRANCH_600_DECISIONS = 120
 
 
 def _rounded(value: Any) -> Any:
