@@ -77,3 +77,16 @@ def test_a_repeated_final_part_leaves_no_part_files(project: EpisodeProject) -> 
     _final(uploader)
     uploads = project.workspace_path() / "artifacts" / "record" / "uploads"
     assert list(uploads.rglob("*.part")) == []
+
+
+def test_a_resent_final_part_is_kept_while_the_stored_wav_is_missing(
+    project: EpisodeProject,
+) -> None:
+    uploader = RecordUploadService(project)
+    _final(uploader)
+    uploader.acked_wav("room1", 0, "p_aa", 0).unlink()
+
+    _final(uploader)
+
+    uploads = project.workspace_path() / "artifacts" / "record" / "uploads"
+    assert [path.read_bytes() for path in uploads.rglob("*.part")] == [PCM]
