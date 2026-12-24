@@ -1,5 +1,6 @@
 import type { Page, Route } from "@playwright/test";
 import type { OverlayEntryResponse } from "../src/api/videoOverlays";
+import type { VideoFolderDiscoveryResponse } from "../src/types/api.generated";
 import type {
   ProgramFramingView,
   ProgramView,
@@ -577,33 +578,35 @@ export async function enableVideoCapabilityAndStubApi(
         contentType: "application/json",
         body: JSON.stringify({
           vendor: "riverside",
-          folder_relpath: strField(payload, "folder_path", "imports/riverside"),
+          folder: strField(payload, "folder_path", "imports/riverside"),
           people: [
             {
               speaker_label: "Alice",
-              audio_relpaths: ["imports/riverside/Alice_audio.wav"],
-              video_relpaths: ["imports/riverside/Alice_video.mp4"],
+              audio_paths: ["imports/riverside/Alice_audio.wav"],
+              video_paths: ["imports/riverside/Alice_video.mp4"],
               chapter_groups: [
                 {
                   group_key: "single:Alice_video.mp4",
                   camera_family: "single",
-                  file_relpaths: ["imports/riverside/Alice_video.mp4"],
+                  file_paths: ["imports/riverside/Alice_video.mp4"],
+                  file_sizes: [1024],
                 },
               ],
-              suggested_track_id: "track-0",
+              // The fixture project's second track: not the one "Follows" starts on.
+              suggested_track_id: "guest",
             },
             {
               speaker_label: "Bob",
-              audio_relpaths: ["imports/riverside/Bob_audio.wav"],
-              video_relpaths: [],
+              audio_paths: ["imports/riverside/Bob_audio.wav"],
+              video_paths: [],
               chapter_groups: [],
               suggested_track_id: null,
             },
           ],
-          unmatched_relpaths: [],
+          unmatched_paths: [],
           scanned_files: 3,
           truncated: false,
-        }),
+        } satisfies VideoFolderDiscoveryResponse),
       });
       return;
     }

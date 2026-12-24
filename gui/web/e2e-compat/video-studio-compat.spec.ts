@@ -381,9 +381,11 @@ test.describe("video studio cross-browser compatibility", () => {
     await expect(camerasRegion.getByLabel("Camera files")).toHaveValue(
       /imports\/riverside\/Alice_video\.mp4/,
     );
-    await expect(camerasRegion.getByLabel("Follows track ID")).toHaveValue(
-      "track-0",
-    );
+    await expect(
+      camerasRegion
+        .getByRole("group", { name: "Follows", exact: true })
+        .getByRole("button", { name: "guest", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
 
     await dialog.getByRole("tab", { name: "Monitor", exact: true }).click();
     const monitorRegion = dialog.getByRole("region", { name: "Video monitor" });
