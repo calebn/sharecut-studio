@@ -14,9 +14,10 @@ export function formatByteCount(bytes: number): string {
 }
 
 export function videoSendRowCopy(
-  { phase, reason, totalBytes, sentBytes, pageOnly }: VideoSendSummary,
+  summary: VideoSendSummary,
   takeLive: boolean,
 ): string | null {
+  const { phase, reason, totalBytes, sentBytes, pageOnly } = summary;
   switch (phase) {
     case "sending":
       if (reason === "open" && takeLive) return null;
@@ -28,7 +29,10 @@ export function videoSendRowCopy(
         ? "Your video sends when you're back online."
         : "Your video sends after your audio.";
     case "sent":
-      return "Your video has been sent.";
+      if (!summary.inProject) return "Your video has been sent.";
+      return summary.deviceCopy === "none"
+        ? "Your video is in the project. The copy on this device was removed to free space."
+        : "Your video is in the project.";
     case "held":
       if (pageOnly) {
         return "Some video hasn't been sent yet. It is only on this page, so keep it open.";

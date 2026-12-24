@@ -170,14 +170,31 @@ function RecordRoomLiveVideoActive({
     keeper.pacerSnapshot?.videoPausedReason ?? null,
   );
   const sendReportRef = useRef({ summary: sendSummary, onSendSummary });
-  const { phase, reason, sentBytes, totalBytes, unsentCount, pageOnly } =
-    sendSummary;
+  const {
+    phase,
+    reason,
+    sentBytes,
+    totalBytes,
+    unsentCount,
+    pageOnly,
+    inProject,
+    deviceCopy,
+  } = sendSummary;
   useLayoutEffect(() => {
     sendReportRef.current = { summary: sendSummary, onSendSummary };
   });
   useLayoutEffect(() => {
     sendReportRef.current.onSendSummary?.(sendReportRef.current.summary);
-  }, [phase, reason, sentBytes, totalBytes, unsentCount, pageOnly]);
+  }, [
+    phase,
+    reason,
+    sentBytes,
+    totalBytes,
+    unsentCount,
+    pageOnly,
+    inProject,
+    deviceCopy,
+  ]);
   useLayoutEffect(
     () => () => {
       const { summary, onSendSummary: report } = sendReportRef.current;

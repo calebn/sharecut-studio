@@ -210,7 +210,11 @@ export function RecordLiveVideoBody({
   const memoryHeld = browserKeeper?.storageMode === "memory";
   const sendSummary = browserKeeper?.sendSummary;
   const takeLive = browserKeeper?.status?.phase === "recording";
-  const heldLabel = memoryHeld ? "not saved to device" : "on this device";
+  const heldLabel = memoryHeld
+    ? " not saved to device"
+    : sendSummary && sendSummary.deviceCopy !== "all"
+      ? ""
+      : " on this device";
   const heldBytes = Math.max(
     backlog?.deviceResidentBytes ?? 0,
     browserKeeper?.status?.totalDurableBytes ?? 0,
@@ -433,14 +437,14 @@ export function RecordLiveVideoBody({
             browserKeeper.status.totalDurableBytes > 0 ||
             browserKeeper.status.segmentIndex > 0) ? (
             <p className="record-live-video-meta">
-              {`${browserKeeper.status.phase === "recording" ? "Capturing" : "Captured"} ${browserKeeper.status.rung} · ${formatByteCount(browserKeeper.status.totalDurableBytes)} ${heldLabel} · ${String(browserKeeper.status.segmentIndex)} sealed`}
+              {`${browserKeeper.status.phase === "recording" ? "Capturing" : "Captured"} ${browserKeeper.status.rung} · ${formatByteCount(browserKeeper.status.totalDurableBytes)}${heldLabel} · ${String(browserKeeper.status.segmentIndex)} sealed`}
             </p>
           ) : browserKeeper.status &&
             browserKeeper.status.videoStopped &&
             (browserKeeper.status.totalDurableBytes > 0 ||
               browserKeeper.status.segmentIndex > 0) ? (
             <p className="record-live-video-meta">
-              {`Captured ${formatByteCount(browserKeeper.status.totalDurableBytes)} ${heldLabel} · ${String(browserKeeper.status.segmentIndex)} sealed`}
+              {`Captured ${formatByteCount(browserKeeper.status.totalDurableBytes)}${heldLabel} · ${String(browserKeeper.status.segmentIndex)} sealed`}
             </p>
           ) : null}
 

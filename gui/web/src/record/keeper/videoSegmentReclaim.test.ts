@@ -11,7 +11,8 @@ import {
   reclaimVideoSegment,
 } from "./videoSegmentReclaim";
 import { createSegmentRecorder } from "./videoSegmentRecord";
-import { VIDEO_UPLOAD_PART_BYTES } from "./videoUploadPacer";
+
+vi.mock("./videoUploadPacer", () => ({ VIDEO_UPLOAD_PART_BYTES: 5 }));
 
 const DIR = "seg";
 const MP4 = `${DIR}/video-0.mp4`;
@@ -202,13 +203,9 @@ describe("reclaimVideoSegment", () => {
     ],
     ["the scope is aborted", (h: Setup) => h.controller.abort()],
   ])("stops hashing and keeps the file when %s", async (_, stop) => {
-    const long = new Uint8Array(VIDEO_UPLOAD_PART_BYTES + 8);
-    const h = setup({
-      data: long,
-      record: { ...sent, ...factsOf(long) },
-    });
+    const h = setup();
     h.fs.inject({ path: MP4, op: "file.read", run: () => stop(h) });
-    await keeps(h, "later", long);
+    await keeps(h, "later");
     expect(h.fs.countOf(`file.read ${MP4}`)).toBe(1);
     expect(h.confirm).not.toHaveBeenCalled();
   });

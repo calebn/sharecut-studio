@@ -844,4 +844,45 @@ describe("RecordLiveVideoPanel", () => {
     expect(onStopCamera).toHaveBeenCalledTimes(1);
     await expectNoA11yViolations(container);
   });
+
+  it.each(["some", "none"] as const)(
+    "does not say captured video is on this device with %s of it kept",
+    (deviceCopy) => {
+      render(
+        <RecordLiveVideoPanel
+          videoEnabled={true}
+          roomCapabilityVideo={true}
+          participants={makeParticipants(2)}
+          preflightInput={null}
+          browserKeeper={{
+            preflight: null,
+            tier: "K2",
+            badge: null,
+            status: {
+              phase: "stopped",
+              tier: "K2",
+              rung: "720p30",
+              reducedRecoveryBadge: false,
+              videoStopped: false,
+              segmentIndex: 2,
+              durableLenBytes: 0,
+              totalDurableBytes: 1_572_864,
+              pendingBytes: 0,
+              pausedReason: null,
+              wakeLockHeld: false,
+              storagePersisted: true,
+              notices: [],
+            },
+            sendSummary: { ...NO_VIDEO_SEND, phase: "sent", deviceCopy },
+            pacerSnapshot: null,
+            audioUploadActive: false,
+            error: null,
+          }}
+        />,
+      );
+      expect(
+        screen.getByText("Captured 720p30 · 1.5 MiB · 2 sealed"),
+      ).toBeTruthy();
+    },
+  );
 });

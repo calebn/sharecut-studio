@@ -1,5 +1,6 @@
 import { waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { commandLocks } from "../../test/commandLocks";
 import {
   scriptedUpload,
   statusRow,
@@ -107,6 +108,7 @@ function fakeRecord(events: string[] = []) {
       events.push("sealed");
     },
     reopen: async () => videoSource(0, 0),
+    reclaim: async () => "removed",
   };
   return record;
 }
@@ -354,5 +356,100 @@ describe("video send queue reconcile", () => {
     const after = h.only();
     await h.queue.reconcile([statusRow(source, "refused")], before);
     expect(h.only()).toBe(after);
+  });
+});
+
+describe("video send queue reclaim", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function sent(withRecord = true) {
+    vi.stubGlobal("navigator", { locks: commandLocks() });
+    const h = setup(() => () => "done");
+    const source = videoSource(0, 0);
+    const record = fakeRecord();
+    h.queue.add(source, withRecord ? record : null, live());
+    await waitFor(() => expect(h.only().state).toBe("sent"));
+    const landed = () =>
+      h.queue.reconcile([statusRow(source, "landed")], h.queue.entries());
+    const deps = {
+      rows: async () => [statusRow(source, "landed")],
+      mayRun: () => true,
+      signal: live(),
+    };
+    return { h, source, record, landed, deps };
+  }
+
+  it("holds a device copy only with a record and a lock manager", async () => {
+    const { h } = await sent();
+    expect(h.only()).toMatchObject({ kept: false, device: "held" });
+    const { h: bare } = await sent(false);
+    expect(bare.only()).toMatchObject({ device: "fixed" });
+    const old = await sent();
+    vi.stubGlobal("navigator", {});
+    old.h.queue.reset();
+    old.h.queue.add(videoSource(0, 0), old.record, live());
+    await waitFor(() => expect(old.h.only().state).toBe("sent"));
+    expect(old.h.only()).toMatchObject({ device: "fixed" });
+  });
+
+  it("offers a segment only while the host keeps it", async () => {
+    const { h, source, landed } = await sent();
+    expect(h.queue.reclaimable()).toEqual([]);
+    await landed();
+    expect(h.only()).toMatchObject({ landed: true, kept: true });
+    expect(h.queue.reclaimable().map((e) => e.key)).toEqual(["0:0"]);
+    await h.queue.reconcile(
+      [{ ...statusRow(source, "landed"), kept: false }],
+      h.queue.entries(),
+    );
+    expect(h.only()).toMatchObject({ landed: true, kept: false });
+    expect(h.queue.reclaimable()).toEqual([]);
+    await landed();
+    expect(h.queue.reclaimable()).toHaveLength(1);
+  });
+
+  it.each([
+    ["removed", "removed"],
+    ["gone", "removed"],
+    ["fixed", "fixed"],
+    ["later", "held"],
+  ] as const)("reads %s as a %s copy", async (outcome, device) => {
+    const { h, record, landed, deps } = await sent();
+    await landed();
+    const reclaim = vi.spyOn(record, "reclaim").mockResolvedValue(outcome);
+    await h.queue.reclaim("0:0", deps);
+    expect(reclaim).toHaveBeenCalledTimes(1);
+    expect(h.only()).toMatchObject({ device });
+  });
+
+  it("confirms with a fresh row and stops once the entry changes", async () => {
+    const { h, source, record, landed, deps } = await sent();
+    await landed();
+    let kept = true;
+    const seen: boolean[] = [];
+    vi.spyOn(record, "reclaim").mockImplementation(async (given) => {
+      seen.push(await given.confirm());
+      kept = false;
+      seen.push(await given.confirm());
+      seen.push(given.mayRun());
+      h.queue.reset();
+      seen.push(given.mayRun());
+      return "removed";
+    });
+    await h.queue.reclaim("0:0", {
+      ...deps,
+      rows: async () => [{ ...statusRow(source, "landed"), kept }],
+    });
+    expect(seen).toEqual([true, false, true, false]);
+    expect(h.queue.entries()).toEqual([]);
+  });
+
+  it("does not start on a segment it would not offer", async () => {
+    const { h, record, deps } = await sent();
+    const reclaim = vi.spyOn(record, "reclaim");
+    await h.queue.reclaim("0:0", deps);
+    expect(reclaim).not.toHaveBeenCalled();
   });
 });

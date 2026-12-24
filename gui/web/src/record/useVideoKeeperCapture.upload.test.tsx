@@ -242,6 +242,7 @@ describe("video segment upload runner", () => {
         stopped: async () => undefined,
         sealed: async () => undefined,
         reopen: async () => null,
+        reclaim: async () => "later",
       },
     );
     await h.add(0);

@@ -1,3 +1,5 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commandLocks } from "../test/commandLocks";
@@ -21,6 +23,7 @@ import {
 } from "./index";
 import { concatBytes } from "./keeper/fmp4";
 import { SEGMENT_ROTATE_SEC } from "./keeper/videoKeeperJournal";
+import { videoSegmentLockName } from "./keeper/videoKeeperWriterHelpers";
 import type { UploadSource } from "./upload/videoSegmentUpload";
 
 const GIB = 1024 ** 3;
@@ -463,5 +466,225 @@ describe("guest video send wiring", () => {
         checking: false,
       }),
     );
+  });
+});
+
+describe("guest video reclaim", () => {
+  const data = new Uint8Array([1, 2, 3]);
+  const real = bytesToHex(sha256(data));
+  const mp4 = (segment: number) => `${DIR}/video-${String(segment)}.mp4`;
+
+  function seed(fs: FakeSyncOpfs, state: "sealed" | "sent", segment = 0) {
+    const source = videoSource(0, segment, { bytes: 3, sha256: real });
+    fs.seed(mp4(segment), data);
+    fs.seed(
+      `${DIR}/video-${String(segment)}.json`,
+      new TextEncoder().encode(
+        JSON.stringify({ ...source.segment, state, atMs: 1 }),
+      ),
+    );
+    return source;
+  }
+
+  const landed = (source: UploadSource, kept = true) => ({
+    ...statusRow(source, "landed"),
+    kept,
+  });
+  const removals = (fs: FakeSyncOpfs) =>
+    fs.log.filter((op) => op.startsWith("removeEntry "));
+  const entries = (hook: Hook) => hook.result.current.send?.entries ?? [];
+  const ticks = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  const stopped = { roomStopped: true };
+
+  it("deletes a reloaded segment once the host keeps it", async () => {
+    vi.useFakeTimers();
+    const fs = disk();
+    const source = seed(fs, "sealed");
+    const host = server();
+    host.answer(() => [landed(source)]);
+    const hook = mount(fs, host.make(), stopped);
+    await ticks(0);
+    await ticks(60_000);
+    expect(entries(hook)).toMatchObject([{ device: "removed" }]);
+    expect(removals(fs)).toEqual([`removeEntry ${mp4(0)}`]);
+    expect(fs.exists(mp4(0))).toBe(false);
+    expect(recordOf(fs).state).toBe("sent");
+    hook.unmount();
+
+    const again = server();
+    again.answer(() => [landed(source)]);
+    const second = mount(fs, again.make(), stopped);
+    await ticks(0);
+    expect(entries(second)).toMatchObject([
+      { state: "sent", kept: true, device: "removed" },
+    ]);
+    expect(again.sources).toEqual([]);
+    expect(removals(fs)).toHaveLength(1);
+  });
+
+  it("deletes nothing while the room is live, then deletes at Stop", async () => {
+    const fs = disk();
+    const source = seed(fs, "sent");
+    const host = server();
+    host.answer(() => [landed(source)]);
+    const hook = mount(fs, host.make());
+    await waitFor(() =>
+      expect(entries(hook)).toMatchObject([{ kept: true, device: "held" }]),
+    );
+    await act(async () => {
+      await new Promise<void>((resolve) => queueMicrotask(resolve));
+    });
+    expect(removals(fs)).toEqual([]);
+    expect(host.status).toHaveBeenCalledTimes(1);
+    hook.rerender(stopped);
+    await waitFor(() => expect(fs.exists(mp4(0))).toBe(false));
+  });
+
+  it("asks the host again before it deletes", async () => {
+    const fs = disk();
+    const source = seed(fs, "sent");
+    const host = server();
+    let asked = 0;
+    host.answer(() => [landed(source, ++asked === 1)]);
+    const hook = mount(fs, host.make(), stopped);
+    await waitFor(() => expect(asked).toBe(2));
+    await waitFor(() =>
+      expect(entries(hook)).toMatchObject([{ device: "held" }]),
+    );
+    expect(removals(fs)).toEqual([]);
+    expect(fs.exists(mp4(0))).toBe(true);
+  });
+
+  it("keeps the file when the scope changes during the check", async () => {
+    const fs = disk();
+    const source = seed(fs, "sent");
+    const host = server();
+    let asked = 0;
+    let answer: () => void = () => undefined;
+    host.status.mockImplementation(async () => {
+      asked += 1;
+      if (asked === 2) {
+        await new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+      }
+      return { segments: asked <= 2 ? [landed(source)] : [] };
+    });
+    const hook = mount(fs, host.make(), stopped);
+    await waitFor(() => expect(asked).toBe(2));
+    hook.rerender({ ...stopped, participantId: "p2" });
+    await act(async () => {
+      answer();
+    });
+    await waitFor(async () => {
+      const free = await navigator.locks.request(
+        videoSegmentLockName("s1", 0, "p1", 0),
+        { ifAvailable: true },
+        (lock) => lock !== null,
+      );
+      expect(free).toBe(true);
+    });
+    expect(removals(fs)).toEqual([]);
+  });
+
+  it("starts over after a reload in the middle of the check", async () => {
+    const fs = disk();
+    const source = seed(fs, "sent");
+    const first = server();
+    let asked = 0;
+    first.status.mockImplementation(async () => {
+      if (++asked === 2) await new Promise<never>(() => undefined);
+      return { segments: [landed(source)] };
+    });
+    const hook = mount(fs, first.make(), stopped);
+    await waitFor(() => expect(asked).toBe(2));
+    hook.unmount();
+    vi.stubGlobal("navigator", { locks: commandLocks() });
+    const again = server();
+    again.answer(() => [landed(source)]);
+    mount(fs, again.make(), stopped);
+    await waitFor(() => expect(fs.exists(mp4(0))).toBe(false));
+    expect(removals(fs)).toHaveLength(1);
+  });
+
+  it("goes on to the next segment past one that must wait", async () => {
+    const fs = disk();
+    const first = seed(fs, "sent", 0);
+    const second = seed(fs, "sent", 1);
+    let release: () => void = () => undefined;
+    void navigator.locks.request(
+      videoSegmentLockName("s1", 0, "p1", 0),
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const host = server();
+    host.answer(() => [landed(first), landed(second)]);
+    const hook = mount(fs, host.make(), stopped);
+    await waitFor(() => expect(fs.exists(mp4(1))).toBe(false));
+    expect(fs.exists(mp4(0))).toBe(true);
+    expect(entries(hook)).toMatchObject([
+      { device: "held" },
+      { device: "removed" },
+    ]);
+    release();
+  });
+
+  it("keeps checking until the host keeps it, then stops", async () => {
+    vi.useFakeTimers();
+    const fs = disk();
+    const source = seed(fs, "sent");
+    const host = server();
+    let kept = false;
+    host.answer(() => [landed(source, kept)]);
+    const hook = mount(fs, host.make(), stopped);
+    await ticks(0);
+    await ticks(60_000);
+    expect(host.status).toHaveBeenCalledTimes(2);
+    expect(fs.exists(mp4(0))).toBe(true);
+    kept = true;
+    await ticks(60_000);
+    expect(fs.exists(mp4(0))).toBe(false);
+    expect(entries(hook)).toMatchObject([{ device: "removed" }]);
+    const calls = host.status.mock.calls.length;
+    await ticks(600_000);
+    expect(host.status).toHaveBeenCalledTimes(calls);
+  });
+
+  it("hashes a file that will never match once", async () => {
+    vi.useFakeTimers();
+    const fs = disk();
+    const source = seed(fs, "sent");
+    fs.seed(mp4(0), new Uint8Array([3, 2, 1]));
+    const host = server();
+    host.answer(() => [landed(source)]);
+    const hook = mount(fs, host.make(), stopped);
+    await ticks(0);
+    await ticks(600_000);
+    expect(entries(hook)).toMatchObject([{ device: "fixed" }]);
+    expect(fs.countOf(`file.read ${mp4(0)}`)).toBe(1);
+    expect(host.status).toHaveBeenCalledTimes(1);
+    expect(fs.exists(mp4(0))).toBe(true);
+  });
+
+  it("records the same take on a new index after a delete", async () => {
+    const fs = disk();
+    const source = seed(fs, "sent");
+    const host = server();
+    host.answer(() => [landed(source)]);
+    const hook = mount(fs, host.make(), stopped);
+    await waitFor(() => expect(fs.exists(mp4(0))).toBe(false));
+    await act(async () => {
+      await hook.result.current.startRecording();
+    });
+    expect(fs.exists(mp4(0))).toBe(false);
+    expect(fs.exists(mp4(1))).toBe(true);
+    await act(async () => {
+      await hook.result.current.stopRecording();
+    });
   });
 });

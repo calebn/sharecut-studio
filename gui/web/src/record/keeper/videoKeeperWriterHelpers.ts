@@ -21,6 +21,10 @@ import {
 } from "./videoOpfsWriter";
 import { createSegmentClaims, type SegmentClaims } from "./videoSegmentClaims";
 import {
+  type ReclaimOutcome,
+  reclaimVideoSegment,
+} from "./videoSegmentReclaim";
+import {
   createSegmentRecorder,
   type SegmentFacts,
   type SegmentIdentity,
@@ -60,6 +64,11 @@ export type SegmentOutcomeRecord = {
   stopped(code: string): Promise<void>;
   sealed(): Promise<void>;
   reopen(signal: AbortSignal): Promise<UploadSource | null>;
+  reclaim(deps: {
+    readonly confirm: () => Promise<boolean>;
+    readonly mayRun: () => boolean;
+    readonly signal: AbortSignal;
+  }): Promise<ReclaimOutcome>;
 };
 
 export type SegmentStep = "more" | VideoUploadFaultError;
@@ -302,11 +311,12 @@ export async function openSegmentFileSource(
 export function createSegmentOutcomeRecord(params: {
   readonly recorder: () => ReturnType<typeof createSegmentRecorder>;
   readonly openDir: SegmentRecordStore["openDir"];
+  readonly lockName: string;
   readonly identity: SegmentIdentity;
   readonly facts: SegmentFacts;
   readonly written?: Promise<void>;
 }): SegmentOutcomeRecord {
-  const { recorder, openDir, identity, facts } = params;
+  const { recorder, openDir, lockName, identity, facts } = params;
   const written = params.written ?? Promise.resolve();
   return {
     sent: () => written.then(() => recorder().sent(identity, facts)),
@@ -315,6 +325,18 @@ export function createSegmentOutcomeRecord(params: {
     sealed: () => written.then(() => recorder().sealed(identity, facts)),
     reopen: (signal) =>
       openSegmentFileSource(openDir, { ...identity, ...facts }, signal),
+    reclaim: (deps) =>
+      written.then(() =>
+        reclaimVideoSegment({
+          ...deps,
+          openDir,
+          lockName,
+          locks: navigator.locks ?? null,
+          identity,
+          facts,
+          recorder: recorder(),
+        }),
+      ),
   };
 }
 
@@ -397,6 +419,7 @@ export function createSegmentRecordKeeper(
       return createSegmentOutcomeRecord({
         recorder: ensureRecorder,
         openDir: store.openDir,
+        lockName: store.lockName(segment.segmentIndex),
         identity,
         facts,
         written,
