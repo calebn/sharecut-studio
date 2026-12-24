@@ -1,6 +1,7 @@
 """Copy a project's media originals to its bring-your-own bucket and verify them.
 
-``podcast storage sync`` and ``storage_sync_tool`` call ``sync_project``. A file is ``stored``
+``podcast storage sync``, ``storage_sync_tool`` and Studio's ``storage_sync`` job call
+``sync_project``. A file is ``stored``
 only after a HEAD on its content-addressed key shows the same size and the same sha256 in the
 object metadata. The per-file state lives in ``artifacts/storage/sync-ledger.json`` in the
 project workspace, never in the project file; it is derived, so deleting it only means every
