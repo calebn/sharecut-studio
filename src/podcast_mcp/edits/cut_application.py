@@ -843,7 +843,7 @@ def _check_source_remove(
             else edit
         )
         pad_ids = dialogue_track_ids(project) if writes_pad(actual) else []
-        jumps = source_jump_caches(project, pad_ids)
+        jumps = {t: c.jump for t, c in caches.items()} or source_jump_caches(project, pad_ids)
         result = _write_source_remove(
             candidate,
             edit,

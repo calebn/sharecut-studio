@@ -296,7 +296,6 @@ def room_tone_span(
     )
     if pooled is not None:
         return _after_bed(bed, pooled)
-    _warm_floors(project)
     read = track_floor(track_audio_path(project, track_id))
     if isinstance(read, Unmeasured):
         return _after_bed(bed, SampleAbsent(read.cause))
@@ -304,6 +303,7 @@ def room_tone_span(
         return _after_bed(bed, SampleAbsent("digital_silence"))
     if read.gated:
         return _after_bed(bed, SampleAbsent("gated_live"))
+    _warm_floors(project)
     clear = _no_foreign_voice(project, track_id)
     # Off the pool's clock the cut's position means nothing here: start from the first run.
     near = near_sec if on_primary or not read.floor.runs else read.floor.runs[0][0]

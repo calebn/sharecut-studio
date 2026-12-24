@@ -17,7 +17,7 @@ from podcast_mcp.engines.copy_timbre import (
     confirmed_likeness,
     copy_similarity,
 )
-from podcast_mcp.engines.decode_memo import decode_once
+from podcast_mcp.engines.decode_memo import decode_held, decode_once
 from podcast_mcp.engines.envelope_lag import (
     COPY_FRAME_SEC,
     COPY_HOP_SEC,
@@ -473,9 +473,10 @@ class TrackRmsCacheSet:
 def recording_samples(paths: Iterable[Path]) -> dict[Path, np.ndarray]:
     """Each recording's mono samples at ``RMS_SAMPLE_RATE``, read side by side.
 
-    The batch's own decode, else the decode memo's. A recording that fails is left out.
+    The batch's own decode, else the decode memo's. A recording that fails is left out. Threads
+    start only for recordings the memo would have to decode.
     """
-    wanted = list(dict.fromkeys(paths))
+    wanted = [path for path in dict.fromkeys(paths) if path.is_file()]
 
     def load(path: Path) -> np.ndarray | None:
         try:
@@ -488,7 +489,7 @@ def recording_samples(paths: Iterable[Path]) -> dict[Path, np.ndarray]:
 
     workers = spare_core_workers(
         4,
-        item_count=len(wanted),
+        item_count=sum(not decode_held(path, RMS_SAMPLE_RATE) for path in wanted),
         bytes_per_worker=long_recording_decode_bytes(RMS_SAMPLE_RATE),
     )
     loaded = run_parallel(wanted, load, max_workers=workers)

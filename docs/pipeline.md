@@ -828,7 +828,8 @@ and the ungated evidence render stay on `from_timeline_stem`, which keeps nothin
 An approval decodes source audio only where its check reads it (#6503). A cut accepted by hand reads words, so it
 builds no whole source caches, and a replacement pad's fade reads the 8 kHz level cache alone
 (`edits/audio_cache.source_jump_caches`). The check's timeline levels read their raw recordings through this memo, side by
-side (`engines/pcm_cache.recording_samples`). An agent's approval still decodes every dialogue track at both rates.
+side (`engines/pcm_cache.recording_samples`). An agent's approval still decodes every
+dialogue track at both rates, unless a check made earlier is reused.
 
 - **Key**: resolved path, device, inode, size, mtime, ctime, sample rate and the ffmpeg build. A change to
   any part is a miss; `ctime` catches a copy that restores size and mtime.
