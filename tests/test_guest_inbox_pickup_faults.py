@@ -15,6 +15,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from tests.guest_inbox_host import RECOVERY_PK, seal_upload
 from tests.guest_inbox_rig import PCM, Rig, make_rig
 
 from podcast_mcp.engines.guest_inbox import (
@@ -34,6 +35,7 @@ from podcast_mcp.engines.guest_inbox_host_port import (
 )
 from podcast_mcp.engines.guest_inbox_wire import (
     ROOM_TONE_TAKE_INDEX,
+    CapabilityId,
     encode_header,
     part_object_name,
     sha256,
@@ -512,3 +514,37 @@ def test_a_broker_that_repeats_a_cursor_ends_the_pass(
 
     with pytest.raises(BrokerUnavailable):
         rig.pickup()
+
+
+@pytest.mark.parametrize("capability", [True, False], ids=["capability", "no_capability"])
+def test_a_damaged_key_generation_leaves_the_other_envelopes_alone(
+    rig: Rig, capability: bool
+) -> None:
+    old = rig.keys.add(bytes(range(96, 128)), bytes(range(128, 160)), RECOVERY_PK)
+    other = seal_upload(
+        old,
+        PCM,
+        session_id=rig.session_id,
+        participant_id=rig.guest,
+        capability_id=CapabilityId(b"d" * 16),
+    )
+    other_ref = other.stage(rig.broker)
+    if capability:
+        rig.capabilities.add(
+            replace(
+                rig.capability_row(),
+                capability_id=CapabilityId(b"d" * 16),
+                inbox_key_id=old.key_id,
+            )
+        )
+    good = rig.stage()
+    data = json.loads(rig.keys.path.read_text())
+    data["generations"][old.key_id.hex()]["link_root"] = "00" * 32
+    rig.keys.path.write_text(json.dumps(data))
+
+    result = rig.service().pickup_once(rig.workspace())
+
+    outcomes = dict(result.results)
+    assert outcomes[good] == SavedToProject()
+    why = "capability_unreadable" if capability else "key_unreadable"
+    assert outcomes[other_ref] == Deferred(why)

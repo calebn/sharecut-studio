@@ -56,6 +56,7 @@ from podcast_mcp.engines.guest_inbox_wire import (
     ROOM_TONE_TAKE_INDEX,
     InboxEnvelope,
     InboxHeader,
+    KeyId,
     header_hash,
     parse_header,
     part_bounds,
@@ -119,6 +120,10 @@ log = logging.getLogger(__name__)
 _MAX_PAGES = 1_000
 _OPEN_TAKE = ("recording", "paused")
 _STAGED = StagedView | PickedUpView | NeedsReviewView
+
+
+class _KeyUnreadable(Exception):
+    """One envelope names a key generation that cannot be read."""
 
 
 @dataclass(frozen=True)
@@ -248,7 +253,10 @@ class InboxPickup:
             scope = self._capabilities.get(header.capability_id)
         except HostSetupError:
             return False
-        generation = self._keys.generation(header.inbox_key_id) if scope else None
+        try:
+            generation = self._generation(header.inbox_key_id) if scope else None
+        except _KeyUnreadable:
+            return False
         if scope is None or generation is None:
             return False
         return scope_take_index(header, scope, generation.link_root) == ROOM_TONE_TAKE_INDEX
@@ -262,11 +270,20 @@ class InboxPickup:
         attempt = _Attempt(listed, header, workspace, uploader)
         try:
             return self._by_ownership(attempt)
+        except _KeyUnreadable as exc:
+            log.error("inbox key: %s", exc)
+            return Deferred("key_unreadable")
         except ObjectGone:
             return Deferred("object_gone")
         except RecordUploadError as exc:
             log.warning("inbox pickup could not store an envelope: %s", exc)
             return Deferred("upload_refused")
+
+    def _generation(self, key_id: KeyId) -> InboxKeyGeneration | None:
+        try:
+            return self._keys.generation(key_id)
+        except HostSetupError as exc:
+            raise _KeyUnreadable(str(exc)) from exc
 
     def _by_ownership(self, attempt: _Attempt) -> PickupOutcome:
         """Only a project that knows the envelope's session may report on it."""
@@ -284,7 +301,7 @@ class InboxPickup:
             return self._unclaimed(attempt)
         if session_state(project, scope.session_id) is None:
             return Elsewhere()
-        generation = self._keys.generation(attempt.header.inbox_key_id)
+        generation = self._generation(attempt.header.inbox_key_id)
         if generation is None:
             return self._review(attempt, "no_key")
         held = self._held(attempt, scope, generation)
@@ -308,7 +325,7 @@ class InboxPickup:
     def _unclaimed(self, attempt: _Attempt) -> PickupOutcome:
         if not isinstance(attempt.listed.state, _STAGED):
             return Unmatched()
-        generation = self._keys.generation(attempt.header.inbox_key_id)
+        generation = self._generation(attempt.header.inbox_key_id)
         if generation is None:
             return Unmatched()
         opened = self._open(attempt, generation, report=False)

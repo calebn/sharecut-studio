@@ -18,6 +18,7 @@ DeferredFor = Literal[
     "object_gone",
     "upload_refused",
     "capability_unreadable",
+    "key_unreadable",
     "proof_rejected",
 ]
 
