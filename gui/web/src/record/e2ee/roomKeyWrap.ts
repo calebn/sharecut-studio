@@ -1,4 +1,4 @@
-import { KEY_ID_MODULO, ROOM_KEY_BYTES } from "./frameCrypto";
+import { checkEpoch, KEY_ID_MODULO, ROOM_KEY_BYTES } from "./frameCrypto";
 
 /**
  * Hands the room key to each person so that nobody in between can read it, and
@@ -60,21 +60,28 @@ export type WrappedRoomKey = {
   readonly signature: string;
 };
 
-/** What a person checks a seal against: the link's host fingerprint and the newest epoch held. */
+/**
+ * What a person checks a seal against: the link's host fingerprint, and the
+ * newest room key they hold (its epoch and digest), which they keep.
+ */
 export type SealTrust = {
   readonly hostFingerprint: string;
-  readonly latestEpoch: number | null;
+  readonly latest: {
+    readonly epoch: number;
+    readonly keyDigest: string;
+  } | null;
 };
 
 export type OpenedRoomKey = {
   readonly roomKey: Uint8Array;
   readonly epoch: number;
   readonly keyId: number;
+  /** SHA-256 of the room key, base64url: two seals of one epoch must agree on it. */
+  readonly keyDigest: string;
 };
 
 const SIGNING = { name: "ECDSA", namedCurve: "P-256" } as const;
 const SIGNATURE = { name: "ECDSA", hash: "SHA-256" } as const;
-const MAX_EPOCH = 2 ** 32 - 1;
 
 export async function generateHostIdentity(): Promise<HostIdentity> {
   const pair = await crypto.subtle.generateKey(SIGNING, false, [
@@ -241,7 +248,7 @@ export async function unwrapRoomKey(
   if (wrapped.keyId !== wrapped.epoch % KEY_ID_MODULO) {
     throw new RangeError("the key id doesn't match the epoch");
   }
-  if (trust.latestEpoch !== null && wrapped.epoch < trust.latestEpoch) {
+  if (trust.latest !== null && wrapped.epoch < trust.latest.epoch) {
     throw new RangeError("an older room key than the one held");
   }
   if ((await hostFingerprint(wrapped.host)) !== trust.hostFingerprint) {
@@ -287,7 +294,18 @@ export async function unwrapRoomKey(
   if (roomKey.byteLength !== ROOM_KEY_BYTES) {
     throw new RangeError("the sealed room key has the wrong size");
   }
-  return { roomKey, epoch: wrapped.epoch, keyId: wrapped.keyId };
+  const keyDigest = toB64u(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", roomKey)),
+  );
+  // One epoch has one room key: a second, different one would split the room.
+  if (
+    trust.latest !== null &&
+    wrapped.epoch === trust.latest.epoch &&
+    keyDigest !== trust.latest.keyDigest
+  ) {
+    throw new Error("a different room key for an epoch already held");
+  }
+  return { roomKey, epoch: wrapped.epoch, keyId: wrapped.keyId, keyDigest };
 }
 
 function sealFields(
@@ -363,12 +381,6 @@ async function sign(key: CryptoKey, fields: unknown[]): Promise<string> {
 
 function encode(fields: unknown[]): Uint8Array<ArrayBuffer> {
   return new TextEncoder().encode(JSON.stringify(fields));
-}
-
-function checkEpoch(epoch: number): void {
-  if (!Number.isInteger(epoch) || epoch < 0 || epoch > MAX_EPOCH) {
-    throw new RangeError("an epoch is a whole number from 0 to 2^32 - 1");
-  }
 }
 
 async function verify(
