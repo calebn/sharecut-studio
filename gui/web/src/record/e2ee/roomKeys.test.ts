@@ -15,6 +15,7 @@ import {
   hostFingerprint,
   linkAuthKey,
   newLinkSecret,
+  proveExchangeKey,
 } from "./roomKeyWrap";
 
 /** A clock the test moves by hand. */
@@ -112,7 +113,18 @@ async function room() {
     await flush();
     return { guest, ...side };
   };
-  return { host, hostSide, join, time, errors, guests, hellos, seals, authKey };
+  return {
+    host,
+    hostSide,
+    join,
+    time,
+    errors,
+    guests,
+    hellos,
+    seals,
+    authKey,
+    fingerprint,
+  };
 }
 
 describe("room keys through the host (#6557)", () => {
@@ -226,6 +238,100 @@ describe("room keys through the host (#6557)", () => {
     await guest.onKey(null);
     expect(errors).toHaveLength(2);
     expect(ava.log).toEqual(["add 1", "send 1", "add 2"]);
+  });
+
+  it("a leave while their hello is still being checked keeps them out", async () => {
+    const { host, join, time, hellos, seals } = await room();
+    await host.start();
+    await join("p_ava");
+    const hello = hellos.get("p_ava");
+    seals.length = 0;
+    // A reconnect's hello, then the leave, before the hello is checked.
+    void host.onHello("p_ava", hello);
+    host.onLeave("p_ava");
+    await flush();
+    await time.advance(MIN_ROTATE_MS);
+    expect(host.currentEpoch).toBe(2);
+    expect(seals.filter(([id]) => id === "p_ava")).toEqual([]);
+    // A hello after the leave brings them back.
+    await host.onHello("p_ava", hello);
+    expect(seals.filter(([id]) => id === "p_ava")).toHaveLength(1);
+  });
+
+  it("a proven key that isn't a real point is refused, and rotations go on", async () => {
+    const { host, hostSide, join, time, errors, authKey } = await room();
+    await host.start();
+    await join("p_bea");
+    const bad = "AAAA";
+    const proof = await proveExchangeKey(
+      bad,
+      { roomId: "room_1", participantId: "p_eve" },
+      authKey,
+    );
+    await host.onHello("p_eve", { type: "E2eeHello", public_key: bad, proof });
+    expect(errors).toHaveLength(1);
+    host.onLeave("p_bea");
+    await time.advance(MIN_ROTATE_MS + SWITCH_DELAY_MS);
+    expect(hostSide.log).toContain("send 2");
+  });
+
+  it("stopping while a seal is being made sends nothing", async () => {
+    const { host, hostSide, join, seals, hellos } = await room();
+    await host.start();
+    await join("p_ava");
+    seals.length = 0;
+    void host.onHello("p_ava", hellos.get("p_ava"));
+    await new Promise((r) => setTimeout(r, 0));
+    host.stop();
+    await flush();
+    expect(seals).toEqual([]);
+    expect(hostSide.log).toEqual(["add 1", "send 1"]);
+  });
+
+  it("a first key made while stopping is never sent under", async () => {
+    const { host, hostSide } = await room();
+    const started = host.start();
+    host.stop();
+    await started;
+    await flush();
+    expect(hostSide.log).toEqual([]);
+  });
+
+  it("a key the browser couldn't take is taken when the host sends it again", async () => {
+    const { host, guests, authKey, fingerprint } = await room();
+    await host.start();
+    // A browser for the same seat whose sink fails once.
+    let failOnce = true;
+    const taken: string[] = [];
+    const flaky = new RoomKeyGuest({
+      roomId: "room_1",
+      participantId: "p_cai",
+      hostFingerprint: fingerprint,
+      authKey,
+      sink: {
+        addRoomKey: async (epoch) => {
+          if (failOnce) {
+            failOnce = false;
+            throw new Error("not now");
+          }
+          taken.push(`add ${epoch}`);
+        },
+        setSendEpoch: async (epoch) => {
+          taken.push(`send ${epoch}`);
+        },
+        dropEpoch: async () => undefined,
+      },
+      send: (msg) => {
+        void host.onHello("p_cai", msg);
+      },
+    });
+    guests.set("p_cai", flaky);
+    await flaky.hello();
+    await flush();
+    expect(taken).toEqual([]);
+    await flaky.hello();
+    await flush();
+    expect(taken).toEqual(["add 1", "send 1"]);
   });
 
   it("after stop, nothing more is sealed or switched", async () => {
