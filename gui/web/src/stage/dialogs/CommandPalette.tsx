@@ -21,7 +21,7 @@ import { useTouchCapable } from "../../hooks/useTouchCapable";
 import {
   keymapCommandById,
   remapConflict,
-  remapNeverFires,
+  remapMayNotFire,
 } from "../../keymap/registry";
 import {
   clearKeymapOverride,
@@ -242,20 +242,19 @@ export function CommandPalette({
             );
           return;
         }
-        if (remapNeverFires(id, key)) {
+        setKeymapOverride(id, [key]);
+        keymapChanged();
+        if (remapMayNotFire(id, key)) {
           useDawStore
             .getState()
             .announceStatus(
               toastCopy(
-                "palette.shortcutNeverFires",
+                "palette.shortcutMayNotFire",
                 key,
                 keymapCommandById(id)?.label ?? id,
               ),
             );
-          return;
         }
-        setKeymapOverride(id, [key]);
-        keymapChanged();
       }}
     />
   );

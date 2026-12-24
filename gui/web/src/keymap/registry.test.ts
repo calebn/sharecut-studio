@@ -13,7 +13,7 @@ import {
   matchKeymapCommand,
   matchKeymapCommands,
   remapConflict,
-  remapNeverFires,
+  remapMayNotFire,
   titleWithShortcut,
 } from "./registry";
 import { _resetKeymapOverridesForTests, setKeymapOverride } from "./remaps";
@@ -504,20 +504,29 @@ describe("remap checks", () => {
     expect(remapConflict("view.fit", glyph)?.id).toBe(holder);
   });
 
+  it.each([..."0123456789`=[]\\;',."])(
+    "warns that %j may not fire on a command that adds Shift",
+    (key) => {
+      expect(remapMayNotFire("history.redo", key)).toBe(true);
+    },
+  );
+
   it.each([
-    ["history.redo", "1", true],
-    ["history.redo", ",", true],
     ["edit.addChapter", "=", true],
     ["edit.copy", "?", true],
     ["history.redo", "x", false],
+    ["history.redo", "F2", false],
+    ["history.redo", "F10", false],
+    ["history.redo", "10", false],
     ["history.redo", "?", false],
     ["history.redo", "-", false],
+    ["history.redo", "/", false],
     ["edit.copy", "+", false],
     ["edit.copy", "1", false],
     ["track.soloToggle", "1", false],
     ["view.fit", "?", false],
-  ])("says whether %s on %j can never fire", (id, key, never) => {
-    expect(remapNeverFires(id, key)).toBe(never);
+  ])("says whether %s on %j may not fire", (id, key, warned) => {
+    expect(remapMayNotFire(id, key)).toBe(warned);
   });
 });
 

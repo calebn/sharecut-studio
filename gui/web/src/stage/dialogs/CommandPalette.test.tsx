@@ -302,7 +302,7 @@ describe("CommandPalette", () => {
     );
   });
 
-  describe("a remap that would drop the default", () => {
+  describe("a typed remap", () => {
     beforeEach(() => _resetKeymapOverridesForTests());
     afterEach(() => _resetKeymapOverridesForTests());
 
@@ -318,11 +318,11 @@ describe("CommandPalette", () => {
       );
     }
 
-    it("refuses a key that Shift turns into another character", async () => {
+    it("saves a key that Shift may keep from firing, and warns", async () => {
       await typeRemap("1");
-      expect(getKeymapOverride("track.deselectAll")).toBeUndefined();
+      expect(getKeymapOverride("track.deselectAll")).toEqual(["1"]);
       expect(useDawStore.getState().statusAnnouncement).toBe(
-        "Deselect all tracks can't use 1: with its Shift rule it would never fire. Try a letter",
+        "Deselect all tracks now uses 1, but with its Shift rule that key may not fire on this keyboard. To restore the default, press Tab on its row, then Enter",
       );
     });
 
