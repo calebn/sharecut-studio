@@ -2,7 +2,7 @@
 # provider wheel FILE is fetched inside the prepare job and never uploaded as a run
 # artifact; the extension credentials and object key stay in one step. The frozen
 # provider runtime does appear in the prepared-sidecar artifact and in the installers,
-# so artifacts live one day and cleanup-artifacts deletes them when the build ends.
+# which are published anyway.
 name: release-desktop
 
 on:
@@ -102,9 +102,8 @@ jobs:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
-  # Deletes this run's artifacts once the called workflow (smoke jobs included) is
-  # over. The sidecar and smoke harness always go; installers stay only for a
-  # successful signed or updater-signed build, for the operator to publish.
+  # Needs the whole called workflow, so smoke jobs finish before anything is deleted.
+  # Kept installers are for the operator to publish.
   cleanup-artifacts:
     name: cleanup-artifacts
     needs: [guard, build]

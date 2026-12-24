@@ -1345,7 +1345,6 @@ INSTALLER_ARTIFACTS = [
 def _run_cleanup(
     tmp_path: Path, result: str, sign: str, sign_updater: str, *, fail_delete: str = ""
 ) -> tuple[subprocess.CompletedProcess, list[str]]:
-    """Run the cleanup script against a fake ``gh`` serving two artifact pages."""
     names = INTERMEDIATE_ARTIFACTS + INSTALLER_ARTIFACTS
     for number, page in enumerate((names[:3], names[3:])):
         artifacts = [{"id": names.index(name), "name": name} for name in page]
