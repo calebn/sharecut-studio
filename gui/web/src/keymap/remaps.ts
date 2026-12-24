@@ -87,14 +87,11 @@ function writeStorage(next: KeymapOverrides): void {
 /**
  * A remap replaces the command's key only; its Mod/Shift requirements stay
  * (the matcher applies them). Typed combos like "Mod+Shift+X" keep their last
- * segment, so display and matching agree.
+ * segment ("Mod++" names the plus key), so display and matching agree.
  */
 export function normalizeRemapKey(value: string): string {
-  const trimmed = value.trim();
-  if (trimmed === "+" || !trimmed.includes("+")) {
-    return trimmed;
-  }
-  return trimmed.split("+").pop()?.trim() ?? "";
+  const parts = value.split("+").map((part) => part.trim());
+  return parts.at(-1) || (parts.at(-2) === "" ? "+" : "");
 }
 
 export function getKeymapOverride(commandId: string): string[] | undefined {

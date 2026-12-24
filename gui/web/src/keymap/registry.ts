@@ -25,7 +25,7 @@ import {
 } from "./physicalKeys";
 import { HISTORY_KEY_BINDINGS } from "./registryHistory";
 import { VIDEO_KEY_BINDINGS } from "./registryVideo";
-import { getKeymapOverride } from "./remaps";
+import { getKeymapOverride, normalizeRemapKey } from "./remaps";
 import { SHARED_KEY_ORDER } from "./sharedKeyOrder";
 import { hasCommandModifier } from "./typing";
 
@@ -888,20 +888,46 @@ function effectiveKeys(cmd: KeymapCommand): string[] {
   return rowOverride(cmd) ?? [...cmd.keys];
 }
 
-/** Another bare-key command that already uses `key`, or undefined. */
-export function bareKeyConflict(
+function modifierOf(cmd: KeymapCommand): "alt" | "mod" | "bare" {
+  return cmd.requireAlt ? "alt" : cmd.requireMod ? "mod" : "bare";
+}
+
+/**
+ * Another command whose chord the remap would take, or undefined. A remap keeps
+ * the command's own Mod, Alt and Shift rules, so the typed text is reduced to
+ * the key that gets stored and compared under those rules.
+ */
+export function remapConflict(
   commandId: string,
-  key: string,
+  typed: string,
 ): KeymapCommand | undefined {
+  const target = keymapCommandById(commandId);
+  const key = normalizeRemapKey(typed);
+  if (!target || !key) {
+    return undefined;
+  }
   const wanted = key.toUpperCase();
-  return KEYMAP_COMMANDS.find(
-    (cmd) =>
-      cmd.id !== commandId &&
-      cmd.bareKey !== false &&
-      !cmd.requireMod &&
-      !cmd.requireAlt &&
-      effectiveKeys(cmd).some((k) => k.toUpperCase() === wanted),
-  );
+  const shift = target.shiftKeys?.includes(key)
+    ? true
+    : target.shiftOnDefaultKey
+      ? undefined
+      : target.requireShift;
+  return KEYMAP_COMMANDS.find((cmd) => {
+    if (cmd.id === commandId || modifierOf(cmd) !== modifierOf(target)) {
+      return false;
+    }
+    const keys = effectiveKeys(cmd);
+    if (cmd.shiftedGlyph && !getKeymapOverride(cmd.id)) {
+      keys.push(cmd.shiftedGlyph);
+    }
+    return keys.some((k) => {
+      const theirs = cmd.shiftKeys?.includes(k) ? true : shiftRequired(cmd);
+      return (
+        k.toUpperCase() === wanted &&
+        (shift === undefined || theirs === undefined || shift === theirs)
+      );
+    });
+  });
 }
 
 type MatchableKeyEvent = Pick<

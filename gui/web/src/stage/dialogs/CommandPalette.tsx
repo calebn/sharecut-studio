@@ -18,8 +18,12 @@ import {
   subscribeStageHandoff,
 } from "../../commands/stageHandoff";
 import { useTouchCapable } from "../../hooks/useTouchCapable";
-import { bareKeyConflict } from "../../keymap/registry";
-import { clearKeymapOverride, setKeymapOverride } from "../../keymap/remaps";
+import { remapConflict } from "../../keymap/registry";
+import {
+  clearKeymapOverride,
+  normalizeRemapKey,
+  setKeymapOverride,
+} from "../../keymap/remaps";
 import { followCapsOf, planGoTo } from "../../presence/goToPlan";
 import { selectPersonIdentities } from "../../presence/personIdentity";
 import { sessionClientList } from "../../presence/roster";
@@ -218,22 +222,23 @@ export function CommandPalette({
           (error: unknown) => announceFailure(COMMANDS[id]?.label ?? id, error),
         );
       }}
-      onRemap={(id, trimmedKey) => {
-        if (!trimmedKey) {
+      onRemap={(id, typed) => {
+        const key = normalizeRemapKey(typed);
+        if (!key) {
           clearKeymapOverride(id);
           keymapChanged();
           return;
         }
-        const conflict = bareKeyConflict(id, trimmedKey);
+        const conflict = remapConflict(id, key);
         if (conflict) {
           useDawStore
             .getState()
             .announceStatus(
-              toastCopy("palette.shortcutConflict", trimmedKey, conflict.label),
+              toastCopy("palette.shortcutConflict", key, conflict.label),
             );
           return;
         }
-        setKeymapOverride(id, [trimmedKey]);
+        setKeymapOverride(id, [key]);
         keymapChanged();
       }}
     />

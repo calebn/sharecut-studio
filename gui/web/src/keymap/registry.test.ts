@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   argsFromKeyEvent,
   ariaKeyShortcutsFor,
-  bareKeyConflict,
   displayShortcutFor,
   displayShortcutKeys,
   formatShortcutKeys,
@@ -13,6 +12,7 @@ import {
   keymapCommandById,
   matchKeymapCommand,
   matchKeymapCommands,
+  remapConflict,
   titleWithShortcut,
 } from "./registry";
 import { _resetKeymapOverridesForTests, setKeymapOverride } from "./remaps";
@@ -453,16 +453,16 @@ describe("bare transport keys", () => {
     }
   });
 
-  it("flags a remap onto a key another bare-key command holds", () => {
+  it("flags a remap onto a key another command holds", () => {
     _resetKeymapOverridesForTests();
-    expect(bareKeyConflict("track.soloToggle", "L")?.id).toBe(
+    expect(remapConflict("track.soloToggle", "L")?.id).toBe(
       "transport.shuttleForward",
     );
-    expect(bareKeyConflict("track.soloToggle", "z")?.id).toBe(
+    expect(remapConflict("track.soloToggle", "z")?.id).toBe(
       "view.zoomToSelection",
     );
-    expect(bareKeyConflict("track.soloToggle", "Q")).toBeUndefined();
-    expect(bareKeyConflict("transport.shuttleBack", "J")).toBeUndefined();
+    expect(remapConflict("track.soloToggle", "Q")).toBeUndefined();
+    expect(remapConflict("transport.shuttleBack", "J")).toBeUndefined();
   });
 });
 
@@ -938,17 +938,17 @@ describe("Commands and shortcuts (/ and ?)", () => {
     }
   });
 
-  it("formats / as the primary shortcut and treats / as a bare-key conflict", () => {
+  it("formats / as the primary shortcut and treats / as a conflict", () => {
     const palette = keymapCommandById("ui.toggleCommandPalette")!;
     expect(formatShortcutKeys(palette)).toBe("/");
     expect(displayShortcutKeys(palette, true)).toBe("/");
     expect(displayShortcutKeys(palette, false)).toBe("/");
     expect(displayShortcutFor("ui.toggleCommandPalette", true)).toBe("/");
     expect(ariaKeyShortcutsFor("ui.toggleCommandPalette", true)).toBe("/");
-    expect(bareKeyConflict("edit.split", "/")?.id).toBe(
+    expect(remapConflict("edit.split", "/")?.id).toBe(
       "ui.toggleCommandPalette",
     );
-    expect(bareKeyConflict("ui.toggleCommandPalette", "/")).toBeUndefined();
+    expect(remapConflict("ui.toggleCommandPalette", "/")).toBeUndefined();
   });
 });
 
@@ -1095,7 +1095,7 @@ describe("Program keys", () => {
       "Alt+1–9",
     );
     expect(keymapByCategory().video.map((c) => c.id)).toContain("video.wide");
-    expect(bareKeyConflict("edit.inspect", "1")?.id).toBe("video.switchAngle");
+    expect(remapConflict("edit.inspect", "1")?.id).toBe("video.switchAngle");
     expect(keymapCommandById("video.switchAngle")?.remappable).toBe(false);
   });
 });
