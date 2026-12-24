@@ -541,7 +541,9 @@ more is crosstalk) and a confidence. `edits/speaker_split.py` applies it in one
   `Crosstalk` lane (the sum stays exact, but a stretch of one speaker's turn then jumps
   to another lane's processing).
 - Transcript words of the original lane go to the most likely speaker of the turn that
-  holds their midpoint.
+  holds their midpoint, and so do the words that earlier cuts took.
+- Restore of a cut or a mute made before the split brings each part back on the lane that
+  owns it. Moving a span to another lane moves those parts too.
 - `editorial.speaker_splits[]` keeps the turns, so crosstalk is flagged in the project
   ([episode-format-v2.md](episode-format-v2.md#timeline-and-render)). Doctor and export
   QC skip muted time when they look for stacked copies, so they report exactly the

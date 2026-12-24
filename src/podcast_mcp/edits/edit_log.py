@@ -250,6 +250,19 @@ def _later_source_spans(
     return None
 
 
+def history_only_mute_spans(record: AppliedEditRecord) -> list[UnmuteSpan]:
+    """What a range mute that Restore can't take back wrote; empty for any other record."""
+    if record.inverse is not None or record.operation != RANGE_MUTE_OPERATION:
+        return []
+    if record.params.get("action") != "mute":
+        return []
+    return [
+        UnmuteSpan(track_id=track_id, source_id=source_id, start=start, end=end)
+        for track_id in record.track_ids
+        for start, end, source_id in _later_source_spans(record, track_id) or []
+    ]
+
+
 def _later_mute_may_cover(record: AppliedEditRecord, span: UnmuteSpan, off_speaker: bool) -> bool:
     """True when a later mute with no inverse of its own may cover ``span``'s audio.
 
