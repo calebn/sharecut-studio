@@ -346,6 +346,9 @@ describe("toastCatalog", () => {
     expect(toastCopy("palette.shortcutConflict", "K", "Split")).toBe(
       "K is already Split",
     );
+    expect(toastCopy("palette.shortcutNeverFires", "1", "Redo")).toBe(
+      "Redo can't use 1: with its Shift rule it would never fire. Try a letter",
+    );
     expect(toastCopy("prepare.renameTrackFailed", "nope")).toBe(
       "Could not rename the track: nope",
     );

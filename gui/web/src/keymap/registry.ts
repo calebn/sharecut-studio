@@ -892,6 +892,34 @@ function modifierOf(cmd: KeymapCommand): "alt" | "mod" | "bare" {
   return cmd.requireAlt ? "alt" : cmd.requireMod ? "mod" : "bare";
 }
 
+/** The Shift rule a remap to `key` would run under. */
+function remapShift(cmd: KeymapCommand, key: string): boolean | undefined {
+  if (cmd.shiftKeys?.includes(key)) return true;
+  return cmd.shiftOnDefaultKey ? undefined : cmd.requireShift;
+}
+
+/**
+ * US keys that type another character with Shift held. "-" and "/" are left
+ * out because the numpad types them with Shift too.
+ */
+const LOST_UNDER_SHIFT = /^[`0-9=[\]\\;',.]$/;
+
+/**
+ * True when the command's Shift rule keeps the typed key from ever matching:
+ * Redo (Mod+Shift) on "1", or "?" on a row that excludes Shift.
+ */
+export function remapNeverFires(commandId: string, typed: string): boolean {
+  const target = keymapCommandById(commandId);
+  const key = normalizeRemapKey(typed);
+  if (!target) {
+    return false;
+  }
+  const shift = remapShift(target, key);
+  return shift === true
+    ? LOST_UNDER_SHIFT.test(key)
+    : shift === false && key === "?";
+}
+
 /**
  * Another command whose chord the remap would take, or undefined. A remap keeps
  * the command's own Mod, Alt and Shift rules, so the typed text is reduced to
@@ -907,11 +935,7 @@ export function remapConflict(
     return undefined;
   }
   const wanted = key.toUpperCase();
-  const shift = target.shiftKeys?.includes(key)
-    ? true
-    : target.shiftOnDefaultKey
-      ? undefined
-      : target.requireShift;
+  const shift = remapShift(target, key);
   return KEYMAP_COMMANDS.find((cmd) => {
     if (cmd.id === commandId || modifierOf(cmd) !== modifierOf(target)) {
       return false;

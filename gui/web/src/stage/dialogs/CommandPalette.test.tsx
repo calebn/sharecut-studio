@@ -11,6 +11,7 @@ import { resetTouchSeenForTests } from "../../hooks/useTouchCapable";
 import {
   _resetKeymapOverridesForTests,
   getKeymapOverride,
+  setKeymapOverride,
 } from "../../keymap/remaps";
 import { useRecordHostStore } from "../../record/hostStore";
 import { submitHostRecordTransport } from "../../record/hostTransport";
@@ -299,6 +300,37 @@ describe("CommandPalette", () => {
         expect(getKeymapOverride(id)).toEqual([key]);
       },
     );
+  });
+
+  describe("a remap that would drop the default", () => {
+    beforeEach(() => _resetKeymapOverridesForTests());
+    afterEach(() => _resetKeymapOverridesForTests());
+
+    async function typeRemap(typed: string) {
+      const user = userEvent.setup();
+      renderPalette();
+      await waitForDialogFocus();
+      await user.type(screen.getByRole("combobox"), "Deselect all tracks");
+      await user.keyboard("{Tab}");
+      await user.type(
+        screen.getByRole("textbox", { name: "Remap Deselect all tracks" }),
+        `${typed}{Enter}`,
+      );
+    }
+
+    it("refuses a key that Shift turns into another character", async () => {
+      await typeRemap("1");
+      expect(getKeymapOverride("track.deselectAll")).toBeUndefined();
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Deselect all tracks can't use 1: with its Shift rule it would never fire. Try a letter",
+      );
+    });
+
+    it("restores the default on a half-typed chord", async () => {
+      setKeymapOverride("track.deselectAll", ["Y"]);
+      await typeRemap("Shift+");
+      expect(getKeymapOverride("track.deselectAll")).toBeUndefined();
+    });
   });
 
   describe("on a project with cameras", () => {

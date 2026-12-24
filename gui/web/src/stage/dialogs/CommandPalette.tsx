@@ -18,7 +18,11 @@ import {
   subscribeStageHandoff,
 } from "../../commands/stageHandoff";
 import { useTouchCapable } from "../../hooks/useTouchCapable";
-import { remapConflict } from "../../keymap/registry";
+import {
+  keymapCommandById,
+  remapConflict,
+  remapNeverFires,
+} from "../../keymap/registry";
 import {
   clearKeymapOverride,
   normalizeRemapKey,
@@ -235,6 +239,18 @@ export function CommandPalette({
             .getState()
             .announceStatus(
               toastCopy("palette.shortcutConflict", key, conflict.label),
+            );
+          return;
+        }
+        if (remapNeverFires(id, key)) {
+          useDawStore
+            .getState()
+            .announceStatus(
+              toastCopy(
+                "palette.shortcutNeverFires",
+                key,
+                keymapCommandById(id)?.label ?? id,
+              ),
             );
           return;
         }
