@@ -1,10 +1,8 @@
 ---
 name: podcast-record-session
 description: >-
-  Help the host run a live recording room: lobby roster and consent, markers,
-  Start / Pause / Resume / Stop, and landing. The host MCP refuses an assistant
-  making or ending the guest/producer links and, at the default agent review,
-  starting or resuming a take. Consented talent records a
+  Host a live recording room: mint guest/producer links, watch the lobby roster
+  and consent, then Start / Pause / Resume / Stop. Consented talent records a
   full-quality recording on their own device, hears mix-minus, and saves it to
   the project ("Saving to project…", then "Saved to project"). Once saved,
   the recordings land as timeline clips — not review shares (`/r/` tokens).
@@ -30,17 +28,14 @@ use the same path). Comments land as ordinary `review.comments[]` at
 
 ## Harness
 
-**What an assistant may do** (a refusal is `actor_not_permitted`; ask the host, who does it in Studio (discard: from the command line)):
+**What an assistant may do** (owner, 2026-12-24: the assistant makes links and runs recording
+sessions on its own; a refusal is `actor_not_permitted`):
 
-- At either agent review setting: never make or end a room (`create_record_room_tool`,
-  `revoke_record_room_tool`).
-- At `required` (the default): never start or resume a take, capture room tone, or turn guest
-  comments on (`record_start_tool`, `record_resume_tool`, `record_room_tone_tool`,
-  `record_guests_see_notes_tool` with `enabled=true`). At `off` these run.
-- Always allowed: marker, pre-roll, turning guest comments off, pause and stop. Do not
-  pause or stop unless the host asks: at the default the resume and start tools refuse you.
-  Guests see a marker's own `body` text while guest comments are on.
-- `record_land_tool` runs too.
+- At either agent review setting these run: making and ending rooms, start, pause, resume, stop,
+  room tone, marker, pre-roll, turning guest comments off and `record_land_tool`. Guests see a
+  marker's own `body` text while guest comments are on.
+- At `required` (the default) `record_guests_see_notes_tool` with `enabled=true` is refused: ask
+  the host, who turns it on in Studio. At `off` it runs.
 - `record_assign_track_tool` changes where a person's recordings go, so call it only when the
   host asks. At `required` it waits for the host: the reply is `pending_host_approval`, so stop
   and do not retry.
@@ -55,14 +50,14 @@ use the same path). Comments land as ordinary `review.comments[]` at
 
 | Tool | When |
 |------|------|
-| `create_record_room_tool` | Host only (an assistant is refused). Mint guest + producer links; revokes the previous room's links. Optional `target` (default `end`). If the current room has a stopped take not yet landed, the result carries `unlanded_take`, `unlanded_takes`, `unlanded_saving` (takes), `unlanded_stalled` (recordings), `land_first_possible` (false in a decided session) and a `warning` and still mints; pass `land_first` to land it first (adds `landed_first`; every mint that leaves audio the server detected as never finished uploading reports `left_behind` (a count) and `left_behind_message`; refused, nothing minted, while uploads are still saving, after the session was accepted or skipped and something is landable or saving, or if the land leaves a finished recording unsaved) |
+| `create_record_room_tool` | Mint guest + producer links; revokes the previous room's links. Optional `target` (default `end`). If the current room has a stopped take not yet landed, the result carries `unlanded_take`, `unlanded_takes`, `unlanded_saving` (takes), `unlanded_stalled` (recordings), `land_first_possible` (false in a decided session) and a `warning` and still mints; pass `land_first` to land it first (adds `landed_first`; every mint that leaves audio the server detected as never finished uploading reports `left_behind` (a count) and `left_behind_message`; refused, nothing minted, while uploads are still saving, after the session was accepted or skipped and something is landable or saving, or if the land leaves a finished recording unsaved) |
 | `record_state_tool` | Roster, take clock, `start_blockers`, consent, `unlanded_take` / `unlanded_takes` / `unlanded_saving` / `unlanded_stalled` / `land_first_possible` (stopped takes not yet landed, how many takes are still uploading or not started, how many recordings never finished, and whether a land can save something now: false once the session was accepted or skipped) |
-| `record_start_tool` | Refused for an assistant at the default. Host Start (a solo take works; refused while a joined guest has not consented unless you pass their ids as `without`, which never records them and which you only do after asking the host). Immediate; `quiet_please=true` first runs the 3-second "Quiet please" countdown the whole room sees (first take, setting on) and returns after it |
+| `record_start_tool` | Host Start (a solo take works; refused while a joined guest has not consented unless you pass their ids as `without`, which never records them and which you only do after asking the host). Immediate; `quiet_please=true` first runs the 3-second "Quiet please" countdown the whole room sees (first take, setting on) and returns after it |
 | `record_pre_roll_tool` | Turn the "Quiet please" countdown on or off for this room (`enabled`; new rooms in the project inherit it; `pre_roll_enabled` in `record_state_tool`) |
 | `record_guests_see_notes_tool` | `enabled=true` is refused for an assistant at the default. Turn on or off whether guests see other people's live comments in this room (`enabled`; plain `Marker` markers and each guest's own comments always stay visible; `guests_see_notes` in `record_state_tool`) |
-| `record_pause_tool` / `record_resume_tool` | Freeze / unfreeze the recording clock (and full-quality recording segments). Resume is refused for an assistant at the default |
+| `record_pause_tool` / `record_resume_tool` | Freeze / unfreeze the recording clock (and full-quality recording segments) |
 | `record_stop_tool` | End the current take |
-| `record_room_tone_tool` | Refused for an assistant at the default. Start a one-minute room-tone round on named, consenting devices that are ready, including the host with the mic on and no saved bed in this room (lobby or stopped; refused while a take is open or when nobody has joined). Sets `room_tone` and `countdown_left_ms` in the snapshot; Start stays legal during the countdown |
+| `record_room_tone_tool` | Start a one-minute room-tone round on named, consenting devices that are ready, including the host with the mic on and no saved bed in this room (lobby or stopped; refused while a take is open or when nobody has joined). Sets `room_tone` and `countdown_left_ms` in the snapshot; Start stays legal during the countdown |
 | `record_target_tool` | Set where this room's session lands (`end`, the default; `start` lands the session at the front of the episode and moves everything already there later by its length; `insert` with `{"kind": "insert", "at_sec": 12.5}` or `replace` with `{"kind": "replace", "from_sec": 12.5, "to_sec": 20, "track_ids": ["p_host"]}` stage the session as a suggestion instead of landing it). Refused once any take exists. The first land numbers the session and its undo step reads "Added Session N" ("Added Session N at the start" for `start`, "Staged Session N" for insert and replace) |
 | `list_session_suggestions_tool` | List staged insert and replace sessions (`status` pending, skipped or accepted). Staged recordings are registered sources with nothing on the timeline until the session is accepted |
 | `skip_session_suggestion_tool` | Skip a pending staged session via `SkipSessionSuggestion` (one undo step "Skipped Session N"); host person only, an agent is refused |
@@ -77,11 +72,11 @@ use the same path). Comments land as ordinary `review.comments[]` at
 | `record_marker_tool` | Stamp the open take now (`body` default `"Marker"`); lands as a timeline comment |
 | `record_land_tool` | Land saved full-quality recordings into `raw/` + clips (idempotent; also runs on file ACK). Refused with "Stop the take to land it on the timeline." while a take is recording or paused |
 | `record_discard_take_tool` | Delete a terminal take (refused while its recordings are still saving; in a session that starts the episode only the last take, else `take_not_last`). Refused to an assistant at agent review `required` |
-| `revoke_record_room_tool` | Host only (an assistant is refused). End both links |
+| `revoke_record_room_tool` | End both links |
 
 **CLI:**
 
-These commands are not limited for an assistant yet. If a tool refused you, ask the host; do not run the command instead.
+The CLI is not limited for an assistant yet. If a tool refused you, ask the host; do not run the command instead.
 
 ```bash
 podcast review share --kind record --project episode.sharecut   # optional: --target end, --land-first
@@ -110,8 +105,7 @@ podcast record assign-track --project episode.sharecut --participant p_ab12cd34 
 
 ## Workflow
 
-1. The host mints a room (the Invite sheet's Record links group, **Create record links**; an assistant is
-   refused `create_record_room_tool`).
+1. Mint a room (`create_record_room_tool` or the Invite sheet's Record links group, **Create record links**).
    Minting ends the previous room: its links show the dead-link cover.
    Send the **guest** `/rec/` URL to talent and the **producer** URL only to the
    silent listener. A producer link shows the live room behind its Join sheet before the
@@ -124,7 +118,7 @@ podcast record assign-track --project episode.sharecut --participant p_ab12cd34 
    **Join and record**, which is their consent. It stays disabled until every
    row (name, mic, headphones, storage) is done and names the first row still
    open. The recorder is armed on Join and record and writes **zero bytes**
-   until Start. Room tone is host-triggered (**Room tone**, or `record_room_tone_tool`; see
+   until Start. Room tone is host-triggered with `record_room_tone_tool` (see
    the tool table above), not a step of joining. Producers enter a name
    and **Join to listen** (no mic, no consent, no full-quality recording); **Not now**
    ends their look at the room. `record_state_tool` and `podcast record state` do not
@@ -137,14 +131,14 @@ podcast record assign-track --project episode.sharecut --participant p_ab12cd34 
      person has not accepted yet (`consented` is `null`). A **declined** guest
      (`consented: false`) does **not** block Start. To start without a pending
      guest, ask the host first, then pass their id: `podcast record start --without p_2`
-     or `record_start_tool(without=["p_2"])` (not for an assistant at the default). They are not recorded, and can still
+     or `record_start_tool(without=["p_2"])`. They are not recorded, and can still
      join during the take and are recorded from that moment.
    Producers never appear in `start_blockers`. A refused Start reads
    `cannot start: nobody has joined the room` or `cannot start: Ava (p_2) has not
    accepted recording. To start without them, pass --without p_2.` (error code
    `record_start_waiting`). The Record stage asks the host the same question with
    **Wait** and **Start without Ava**. With no room, the Record stage's **Create record room** mints one in
-   place.
+   place (same as `create_record_room_tool`).
 5. Start → every client shows **REC** and a recording clock; recorded clients
    show **Recording in full quality on this device.** Everyone who is connected hears
    the room (**Hearing the room.**). Pause freezes the clock (PAUSED)

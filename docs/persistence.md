@@ -302,7 +302,7 @@ workspace admission. Recovery link creation holds the same workspace lease
 from eligibility through publication. Record landing admits the workspace
 before taking its room's land lock and keeps the lease through the recovered
 origin sidecar and result. The room lock wait is capped at 30 seconds. The CLI
-names the record room lock when that wait expires. HTTP returns
+names the record room lock when that wait expires. HTTP and MCP return
 `project_busy`.
 
 Render semantics revision 16 invalidated stems and play segments that could apply

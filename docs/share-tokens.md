@@ -63,7 +63,7 @@ stateDiagram-v2
 | **Mint** | `claim_with_mint_retry`: coolname slug → `claim_active` under `BEGIN IMMEDIATE`; remint on reservation race; then write project sidecar; `last_used_at = created_at` |
 | **Guest use** | `lookup_share` checks the active registry row on each request, touches `last_used_at` (throttle **1 hour**), and reads the project `shares.json` row with the registry row's `id` directly for current access policy. The project JSON need not be parsed for this lookup |
 | **Demote** | On revoke, or when the host-chosen `expires_at` has passed → move to cooldown with `reserved_until = now + 365d`, counted from when the link ends, not from its last use (single transaction). Idle time never demotes a link |
-| **Restorable revoke** | `ShareService.revoke(token, restorable_for=seconds)` and `revoke_room(session_id, restorable_for=seconds)` kill the link at once but keep it restorable. See [Restorable revoke](#restorable-revoke). Without `restorable_for` (every internal caller and the CLI) a revoke stays final, as above |
+| **Restorable revoke** | `ShareService.revoke(token, restorable_for=seconds)` and `revoke_room(session_id, restorable_for=seconds)` kill the link at once but keep it restorable. See [Restorable revoke](#restorable-revoke). Without `restorable_for` (every internal caller, MCP and the CLI) a revoke stays final, as above |
 | **Create rollback** | Sidecar write failure → `release_claim` (delete active, **no** cooldown) so flaky disk does not burn coolnames |
 | **Registry-only record link** | An active record row with no sidecar row (a process stopped between the claim and the sidecar write, or a row lost since) still opens but shows in no host listing. Minting a record room and ending a room demote it to cooldown like a revoke (`end_registry_only_share`, #2329); a restorable end ends it for good too, since it has no row to restore it from. Review links are left alone unless marked `deliver_listen`, which **Crash repair** heals into the sidecar |
 | **Remint** | Allowed only if token absent from active and (absent from cooldown or `reserved_until` passed) |
@@ -72,7 +72,7 @@ stateDiagram-v2
 ### Clocks
 
 - `SHARE_COOLDOWN_DAYS = 365` (`services/collaboration/share_registry.py`): how long a slug stays reserved after its link ends. It never limits how long a live link works
-- Expiry: optional ISO `expires_at` on the share row, chosen by the host (CLI `--expires-at`; `POST /api/shares/record` for record rooms). Unset means the link never expires
+- Expiry: optional ISO `expires_at` on the share row, chosen by the host (CLI `--expires-at`, MCP `expires_at`, the shares API). Unset means the link never expires
 - `last_used_at`: display only ("last opened ..."), never part of usability. A link idle for years still opens
 - Touch throttle: `LAST_USED_TOUCH_MIN_INTERVAL = 1h` (avoids write storms on poll)
 
@@ -107,7 +107,7 @@ were revoked. There is no per-link Extend. Product copy says links do not expire
 and calls revoking **Stop sharing** ([communication
 philosophy](communication-philosophy.md#terminology)). The Invite sheet has no
 expiry control (owner decision in #1027): `expires_at` stays opt-in on the CLI
-(and, for record rooms, `POST /api/shares/record`), and the section shows a date only on a link that has one. Its copy says
+and MCP, and the section shows a date only on a link that has one. Its copy says
 links don't expire, and Stop sharing turns a link off, and End room turns a room off (the Record stage header's End room for the current room, Invite's for an earlier one). The sheet asks for a restorable revoke (`restorable:
 true`): the link dies at once and a toast offers Undo for the server's window
 (`restore_ms`), which calls the restore route ([Restorable
@@ -192,7 +192,7 @@ A restorable End of a room reports `not_restorable`, the count of ended links th
 bring back (registry-only links, #2329). A retried End reports the stored count only while the
 Undo window is open (it is kept on the parked sidecar rows and cleared on restore or finalize);
 the count is a best effort if that sidecar write fails. A final revoke has no Undo, and every
-link in `revoked` is ended for good: the CLI result omits the field, and the HTTP
+link in `revoked` is ended for good: the CLI and MCP results omit the field, and the HTTP
 response reports `not_restorable: 0`. The GUI says so in the End
 and Undo toasts; counts only, never tokens.
 
@@ -421,10 +421,10 @@ invites when `PODCAST_VIDEO` is enabled or fails closed with 403
 `video_disabled` when off, never on `recovery`, and is preserved by
 `replace_closed_record_invite` / `POST /api/shares/record/{source_token}/replace`); end it with
 `podcast review revoke-share --session-id` / `POST /api/shares/rooms/{session_id}/revoke`
-(both final; the service can also revoke a room restorably,
+/ MCP `revoke_record_room_tool` (all final; the service can also revoke a room restorably,
 see [Restorable revoke](#restorable-revoke), and a room minted inside that window leaves the
 old room pending, so restoring it answers `record_room_conflict`). Remint is refused while the active room is
-`recording` or `paused` (`RecordStateError`, HTTP 409, CLI non-zero:
+`recording` or `paused` (`RecordStateError`, HTTP 409, CLI non-zero, MCP error:
 "A take is open (REC/PAUSED). Stop it before minting a new room."). Stop the
 take first. A successful remint revokes every guest and producer token of the
 earlier rooms, the host's current room included, with no Undo. Land rollbacks
@@ -540,7 +540,7 @@ enforced-by:
 
 Only a **pinned** Viewer or Commenter link (a share row with `follow_latest=False`,
 minted with `freeze: true` or a `review_version_id` pin) and a Deliver Listen
-link get the frozen published snapshot. An **unpinned** (`follow_latest=True`) Viewer, Commenter or Editor link is live: the live project and document state, live WebSocket deltas, live host and peer presence (including the calm `"Being edited"` region indicator while the host holds an active edit selection/range, cleared on idle/blur/pause/disconnect), and live audio through `ProxyEngine`. The host can temporarily **Pause sharing** (`POST /api/shares/{token}/pause`, CLI `podcast review pause-share`, MCP `set_review_share_paused_tool`, which lets an assistant pause but not resume) to hold the link at a frozen timeline/proxy snapshot (`"Updates paused"`) without revoking or rotating it while keeping live comments open; **Resume sharing** restores live sync without reloading. A paused link never serves live audio. Pause builds the proxy manifest and copies every piece into the snapshot, and it fails with `share_pause_audio_unavailable` when it cannot (a damaged or missing piece, an edit that lands during the build, a full disk). When a recording is missing from the host's computer or freed to a bucket, so the live link cannot build its audio either, the link pauses with no saved proxy audio, so the web timeline does not play: it answers `409 paused_review_view_unavailable` for proxy requests, also after the recording returns, and pausing fetches nothing from the bucket. A premix saved at pause is still served. Restore the recording, resume and pause again to save the proxy audio. An episode with no recording pauses with an empty manifest. A link paused by an earlier version with no saved manifest answers `409 paused_review_view_unavailable` for proxy requests; resume it and pause again. An unpinned Commenter can **Suggest a cut** again while live; a Viewer stays listen-only. A pinned link keeps `frozen_review_view` (`403`) on document commands, `?v=` exact-version audio, no host presence (never showing `"Being edited"`) and live comments, and refuses Pause sharing (`409 share_pause_not_live`). See [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
+link get the frozen published snapshot. An **unpinned** (`follow_latest=True`) Viewer, Commenter or Editor link is live: the live project and document state, live WebSocket deltas, live host and peer presence (including the calm `"Being edited"` region indicator while the host holds an active edit selection/range, cleared on idle/blur/pause/disconnect), and live audio through `ProxyEngine`. The host can temporarily **Pause sharing** (`POST /api/shares/{token}/pause`, CLI `podcast review pause-share`, MCP `set_review_share_paused_tool`) to hold the link at a frozen timeline/proxy snapshot (`"Updates paused"`) without revoking or rotating it while keeping live comments open; **Resume sharing** restores live sync without reloading. A paused link never serves live audio. Pause builds the proxy manifest and copies every piece into the snapshot, and it fails with `share_pause_audio_unavailable` when it cannot (a damaged or missing piece, an edit that lands during the build, a full disk). When a recording is missing from the host's computer or freed to a bucket, so the live link cannot build its audio either, the link pauses with no saved proxy audio, so the web timeline does not play: it answers `409 paused_review_view_unavailable` for proxy requests, also after the recording returns, and pausing fetches nothing from the bucket. A premix saved at pause is still served. Restore the recording, resume and pause again to save the proxy audio. An episode with no recording pauses with an empty manifest. A link paused by an earlier version with no saved manifest answers `409 paused_review_view_unavailable` for proxy requests; resume it and pause again. An unpinned Commenter can **Suggest a cut** again while live; a Viewer stays listen-only. A pinned link keeps `frozen_review_view` (`403`) on document commands, `?v=` exact-version audio, no host presence (never showing `"Being edited"`) and live comments, and refuses Pause sharing (`409 share_pause_not_live`). See [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
 
 **Live and pinned episode approvals (`#5998`, `#6019`):** Non-Deliver-Listen review
 links (both live `follow_latest=True` and pinned `follow_latest=False` links to a
@@ -1194,7 +1194,8 @@ date: 2026-12-18
 decided-by: calebn
 evidence:
 - owner, #3125 item 4: the host can do everything; agent (MCP) edits are credited to the agent and wait for host approval by default; guests do only what their role allows
-- #3125 part 9b: the limits on links, live recording and export cancel are a default, not an owner ruling; the owner can still override them
+- owner, 2026-12-24, "Leave it as today": the assistant keeps making links and running recording sessions on its own
+- #3125 part 9b: refusing an assistant guest comments on and export cancel is a default, not an owner ruling; the owner can still override it
 - #3125 part 9c: refusing take discard, the Listen link update and a publish that review links would play is a default, not an owner ruling; the owner can still override it
 enforced-by:
 - tests/test_actor_policy_matrix.py::test_the_agent_column_drives_real_submits
@@ -1212,10 +1213,12 @@ enforced-by:
 - tests/test_agent_pipeline_limits.py::test_an_agent_run_that_would_debleed_is_refused
 - tests/test_agent_pipeline_limits.py::test_an_agent_cannot_open_studio_off_loopback
 - tests/test_agent_pipeline_limits.py::test_an_agent_cannot_replace_a_hand_edited_transcript
-- tests/test_agent_share_record_limits.py::test_an_agent_cannot_make_or_end_links
-- tests/test_agent_share_record_limits.py::test_an_agent_can_pause_a_link_but_not_resume_it
-- tests/test_agent_share_record_limits.py::test_an_agent_cannot_capture_from_the_lobby_by_default
-- tests/test_agent_share_record_limits.py::test_an_agent_cannot_resume_a_paused_take_by_default
+- tests/test_agent_share_record_limits.py::test_an_agent_makes_and_ends_links
+- tests/test_agent_share_record_limits.py::test_an_agent_makes_the_listen_link_but_cannot_repin_it_by_making_another
+- tests/test_agent_share_record_limits.py::test_an_agent_pauses_and_resumes_a_link
+- tests/test_agent_share_record_limits.py::test_an_agent_runs_the_recording_session
+- tests/test_agent_share_record_limits.py::test_a_link_an_agent_makes_publishes_the_first_review_version
+- tests/test_agent_share_record_limits.py::test_a_listen_link_an_agent_makes_is_what_follow_links_play_with_no_active_version
 - tests/test_agent_share_record_limits.py::test_an_agent_can_hide_guest_comments_but_not_show_them_by_default
 - tests/test_agent_share_record_limits.py::test_an_agent_cancels_the_hosts_export_only_with_agent_review_off
 - tests/test_agent_share_record_limits.py::test_an_agent_discards_a_take_only_with_agent_review_off
@@ -1269,24 +1272,34 @@ The session tools `open_gui_tool`, `set_session_*`, `seek_session_*` and `stop_s
 only live session state, and `open_gui_tool` refuses an agent a non-loopback `host` at
 either setting (serving Studio on the network is the host's `podcast gui --host`).
 
-Links, live recording and the host's export have their own limits. At either setting an agent is
-refused (`actor_not_permitted`) `create_review_share_tool` (the Listen link included),
-`create_record_room_tool`, `revoke_record_room_tool`, and `set_review_share_paused_tool` with
-`paused=false`: a link reaches people outside the project, and an agent using an Editor link would
-be judged as a guest. At `required` it is also refused `record_start_tool`, `record_resume_tool`,
-`record_room_tone_tool`, `record_guests_see_notes_tool` with `enabled=true`,
-`cancel_export_tool`, `record_discard_take_tool`, `update_listen_link_tool`, and
-`publish_review_version_tool` unless `set_active=false` and existing links that follow the latest
-version would not play the new one, which takes an active version, or an episode with no versions yet; at `off`
-those run. An episode's first version may be published with `set_active=false`; a link the host
-makes later starts on it. The publish check runs before the mix is
-encoded, so if the host clears the active version during the encode, those links play the new
-version. It may always pause a link, turn guest notes off, and
-call `record_pause_tool`, `record_stop_tool`, `record_marker_tool` and `record_pre_roll_tool`,
-because none of these starts a capture or makes a link. A marker's `body` is free text, though, and
-guests see an agent's own wording while **Guests see comments** is on. These limits are a default the
-owner can still change. They cover host MCP tools only: until PR 10 the CLI twins and Studio's HTTP
-share and record routes are not limited.
+Links and live recording are the assistant's to run (owner, 2026-12-24, asked whether to stop it
+making share links and starting recordings: "Leave it as today", so it keeps making links and running
+recording sessions on its own). At either setting it may call `create_review_share_tool` (the Listen
+link included), `create_record_room_tool`, `revoke_record_room_tool`, `set_review_share_paused_tool`
+(pause and resume), `record_start_tool`, `record_resume_tool`, `record_room_tone_tool`,
+`record_pause_tool`, `record_stop_tool`, `record_marker_tool` and `record_pre_roll_tool`. A link
+reaches people outside the project, and `create_review_share_tool` also changes review versions when
+it must: with no published mix on disk it publishes one (an episode's first version included), and
+when links that follow the latest version would not play the version it starts on, it makes that
+version active. Neither waits for the host, although `publish_review_version_tool` and
+`set_active_review_version_tool` called directly are limited. A Listen link publishes its own version
+from the current export without making it active, so while no version is active, links that follow
+the latest version play that one. A link it makes may be an Editor link,
+and `with_mcp=true` also returns an MCP URL for it: whatever is done through that link is judged as
+that guest, not as the host's assistant, so the holds and refusals in this decision do not apply
+there.
+
+Some limits remain, and are a default the owner can still change. At `required` an agent is refused
+(`actor_not_permitted`) `record_guests_see_notes_tool` with `enabled=true`, `cancel_export_tool`,
+`record_discard_take_tool`, `update_listen_link_tool`, and `publish_review_version_tool` unless
+`set_active=false` and existing links that follow the latest version would not play the new one,
+which takes an active version, or an episode with no versions yet; at `off` those run. It may turn
+guest notes off. A marker's `body` is free text, and guests see an agent's own wording while
+**Guests see comments** is on. An episode's first version may be published with `set_active=false`; a
+link made later starts on it. The publish check runs before the mix is encoded, so if the host
+clears the active version during the encode, those links play the new version. These limits cover
+host MCP tools only: until PR 10 the CLI twins and Studio's HTTP share and record routes are not
+limited.
 
 `pipeline_run` and `pipeline_set_config_tool` are still not held, but at `required` an agent
 cannot use them to get past a review. Its run treats both gates (`analysis.transcript_refine.mode`,
@@ -1387,7 +1400,7 @@ own callers.
 [Host agent edits wait for the host by default](#decision-host-agent-edits-wait-for-the-host-by-default)):
 held and proposed commands apply as the agent's own credited, undoable history step (or, for a command that writes no History step, as a credited journal row), and an
 agent may approve, update, undo or redo only its own plain pending item or head step. It does not
-free making, ending or resuming a share or record-room link, `SetAgentReview`, an exact range (`EditSelectedRange` stays a proposal), anything a guest
+free `SetAgentReview`, an exact range (`EditSelectedRange` stays a proposal), anything a guest
 or the host staged, or an `override_audio_checks` flag. Items already waiting when the host
 turns it `off` stay pending until the host decides them. The gate judges an agent's command on the value it read, checks that value again under the
 project lock, and reruns the command once if it changed (`agent_review_changed` if it changes again), so a change from another process is never judged under a stale read.
