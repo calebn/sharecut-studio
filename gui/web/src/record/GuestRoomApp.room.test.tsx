@@ -223,6 +223,7 @@ function fakeRoom(over: Overrides = {}) {
     producerJoined: true,
     setProducerJoined: vi.fn(),
     resumeUpload: vi.fn(),
+    resumeVideo: vi.fn(),
     left: over.left ?? false,
     leaseFresh: over.leaseFresh ?? false,
     leave: vi.fn(),
