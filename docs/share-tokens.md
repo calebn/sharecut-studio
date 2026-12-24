@@ -72,7 +72,7 @@ stateDiagram-v2
 ### Clocks
 
 - `SHARE_COOLDOWN_DAYS = 365` (`services/collaboration/share_registry.py`): how long a slug stays reserved after its link ends. It never limits how long a live link works
-- Expiry: optional ISO `expires_at` on the share row, chosen by the host (CLI `--expires-at`, MCP `expires_at`, the shares API). Unset means the link never expires
+- Expiry: optional ISO `expires_at` on the share row, set when the link is made (CLI `--expires-at`; for record rooms also MCP `create_record_room_tool` and `POST /api/shares/record`). Unset means the link never expires
 - `last_used_at`: display only ("last opened ..."), never part of usability. A link idle for years still opens
 - Touch throttle: `LAST_USED_TOUCH_MIN_INTERVAL = 1h` (avoids write storms on poll)
 
@@ -107,7 +107,7 @@ were revoked. There is no per-link Extend. Product copy says links do not expire
 and calls revoking **Stop sharing** ([communication
 philosophy](communication-philosophy.md#terminology)). The Invite sheet has no
 expiry control (owner decision in #1027): `expires_at` stays opt-in on the CLI
-and MCP, and the section shows a date only on a link that has one. Its copy says
+(and, for record rooms, MCP `create_record_room_tool` and `POST /api/shares/record`), and the section shows a date only on a link that has one. Its copy says
 links don't expire, and Stop sharing turns a link off, and End room turns a room off (the Record stage header's End room for the current room, Invite's for an earlier one). The sheet asks for a restorable revoke (`restorable:
 true`): the link dies at once and a toast offers Undo for the server's window
 (`restore_ms`), which calls the restore route ([Restorable
@@ -1278,7 +1278,7 @@ making share links and starting recordings: "Leave it as today"). At either sett
 `revoke_record_room_tool`, `set_review_share_paused_tool` (pause and resume), `record_start_tool`,
 `record_resume_tool`, `record_room_tone_tool`, `record_pause_tool`, `record_stop_tool`,
 `record_marker_tool` and `record_pre_roll_tool`. A link reaches people outside the project, and
-`create_review_share_tool` also changes review versions when it must: with no published mix on disk
+`create_review_share_tool` without a `version_id` also changes review versions when it must: with no published mix on disk
 it publishes one (an episode's first version included), and when links that follow the latest
 version would not play the version it starts on, it makes that version active. Neither waits for the
 host, although `publish_review_version_tool` and `set_active_review_version_tool` called directly
