@@ -303,6 +303,60 @@ describe("CommandPalette", () => {
     );
   });
 
+  /** A live line inside the dialog: the shell behind it is inert. */
+  function expectNotice(text: string) {
+    expect(within(screen.getByRole("dialog")).getByText(text)).toHaveAttribute(
+      "aria-live",
+      "polite",
+    );
+  }
+
+  describe("restoring a default key", () => {
+    beforeEach(() => _resetKeymapOverridesForTests());
+    afterEach(() => _resetKeymapOverridesForTests());
+
+    async function restore(row: string) {
+      const user = userEvent.setup();
+      renderPalette();
+      await waitForDialogFocus();
+      await user.type(screen.getByRole("combobox"), row);
+      const name = new RegExp(`^${row} (Edit|View|Interface|App)`);
+      for (
+        let i = 0;
+        i < 8 &&
+        !screen.getByRole("option", { name }).matches('[aria-selected="true"]');
+        i++
+      ) {
+        await user.keyboard("{ArrowDown}");
+      }
+      await user.keyboard("{Tab}");
+      const field = screen.getByRole("textbox", { name: `Remap ${row}` });
+      await user.type(field, "x");
+      await user.clear(field);
+      await user.keyboard("{Enter}");
+    }
+
+    it("refuses while another command holds the default, and names it", async () => {
+      setKeymapOverride("edit.split", ["Q"]);
+      setKeymapOverride("view.zoomToSelection", ["S"]);
+      await restore("Split");
+      expect(getKeymapOverride("edit.split")).toEqual(["Q"]);
+      expectNotice(
+        "S is already Zoom to selection. Change that key first, then restore",
+      );
+    });
+
+    it.each([
+      ["Split", "edit.split"],
+      // M is shared with the room's mic mute by default.
+      ["Mute", "edit.mute"],
+    ])("restores %s when its default is free", async (row, id) => {
+      setKeymapOverride(id, ["Q"]);
+      await restore(row);
+      expect(getKeymapOverride(id)).toBeUndefined();
+    });
+  });
+
   describe("a typed remap", () => {
     beforeEach(() => _resetKeymapOverridesForTests());
     afterEach(() => _resetKeymapOverridesForTests());
@@ -376,10 +430,30 @@ describe("CommandPalette", () => {
       expect(getKeymapOverride("track.deselectAll")).toEqual(["A", "1"]);
     });
 
-    it("restores the default on a half-typed chord", async () => {
+    it("leaves the key as it is on a half-typed chord and says why", async () => {
       setKeymapOverride("track.deselectAll", ["Y"]);
       await typeRemap("Shift+");
-      expect(getKeymapOverride("track.deselectAll")).toBeUndefined();
+      expect(getKeymapOverride("track.deselectAll")).toEqual(["Y"]);
+      expectNotice("Shift+ has no key, so nothing changed");
+    });
+
+    it("leaves a default another command took with that command", async () => {
+      // A base build stored a lone doubtful key, then let Redo take Mod+Shift+A.
+      setKeymapOverride("track.deselectAll", ["2"]);
+      setKeymapOverride("history.redo", ["A"]);
+      await typeRemap("1");
+      expect(getKeymapOverride("track.deselectAll")).toEqual(["1"]);
+      expect(fires("A")).toBe("history.redo");
+      expectNotice(
+        "Deselect all tracks takes Ctrl+Shift+1, which may not fire with its Shift rule on this keyboard. A is already Redo",
+      );
+    });
+
+    it("says in the dialog what it did about a doubtful key", async () => {
+      await typeRemap("1");
+      expectNotice(
+        "Deselect all tracks keeps Ctrl+Shift+A, also takes Ctrl+Shift+1, which may not fire with its Shift rule on this keyboard",
+      );
     });
   });
 
