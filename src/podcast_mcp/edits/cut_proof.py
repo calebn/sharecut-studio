@@ -43,7 +43,11 @@ def shared_timeline_rms_caches(
     return frozen(
         ("cut_proof_timeline_rms", id(project), tracks),
         lambda: build_track_rms_caches(
-            project, track_ids=tracks, unprocessed=True, defaults=defaults
+            project,
+            track_ids=tracks,
+            unprocessed=True,
+            share_recording_reads=True,
+            defaults=defaults,
         ),
         keep=project,
     )
@@ -267,6 +271,7 @@ class CarriedTimelineRms:
             track_ids=tuple(sorted(dialogue_track_ids(project))),
             unprocessed=True,
             window=TimelineWindow(max(0.0, lo), hi, self._profiles(project, defaults)),
+            share_recording_reads=True,
             defaults=defaults,
         )
         return self.base.adopt(project, built, defaults=defaults)
@@ -328,7 +333,13 @@ class CarriedTimelineRms:
         )
         current = self.base.adopt(
             project,
-            build_track_rms_caches(project, track_ids=plain, unprocessed=True, defaults=defaults),
+            build_track_rms_caches(
+                project,
+                track_ids=plain,
+                unprocessed=True,
+                share_recording_reads=True,
+                defaults=defaults,
+            ),
             defaults=defaults,
         ).caches
         # A plain track missing from ``current`` (it has no samples now, or its raw read failed)

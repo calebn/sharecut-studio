@@ -3,7 +3,6 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
-from collections import Counter
 from collections.abc import Callable, Collection, Hashable
 from itertools import pairwise
 from pathlib import Path
@@ -30,13 +29,18 @@ from podcast_mcp.engines.lane_words import (
 )
 from podcast_mcp.engines.level_profile import file_level_profile
 from podcast_mcp.engines.main_play import source_span_timeline_bounds
-from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache, TrackRmsCacheSet
+from podcast_mcp.engines.pcm_cache import (
+    RMS_SAMPLE_RATE,
+    TrackRmsCache,
+    TrackRmsCacheSet,
+    recording_samples,
+)
 from podcast_mcp.engines.session_timeline import SessionTimeline, TimelineClipSpan
 from podcast_mcp.engines.sparse_voice_offsets import (
     elevate_sparse_voice_offsets as _elevate_sparse_voice_offsets,
 )
 from podcast_mcp.engines.timemap import lane_to_source
-from podcast_mcp.engines.ungated_audio import mono_chunks, raw_samples_on_timeline
+from podcast_mcp.engines.ungated_audio import mono_chunks, raw_tracks_on_timeline
 from podcast_mcp.models import EpisodeProject, TrackRole
 from podcast_mcp.util.dsp import (
     DIGITAL_SILENCE_DB,
@@ -165,6 +169,7 @@ def build_track_rms_caches(
     private_copy: bool = False,
     unprocessed: bool = False,
     window: TimelineWindow | None = None,
+    share_recording_reads: bool = False,
     defaults: EffectiveConfig,
 ) -> TrackRmsCacheSet:
     """One decoded cache per dialogue track, from its fresh stem, else its raw clips.
@@ -176,6 +181,8 @@ def build_track_rms_caches(
     With ``window`` (and ``unprocessed``), such a track whose tree the evaluator takes is
     built over that stretch only, as a ``WindowedTrackRmsCache`` that reports the profile
     ``window`` names for it (#2357). A track the window cannot serve is built whole.
+
+    ``share_recording_reads`` reads the raw tracks' recordings with :func:`recording_samples`.
     """
     from podcast_mcp.engines import track_evidence
     from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
@@ -244,19 +251,10 @@ def build_track_rms_caches(
             continue
         raw_tracks[tid] = spans, paths
 
-    remaining_users = Counter(path for _, paths in raw_tracks.values() for path in set(paths))
-    for tid, (spans, paths) in raw_tracks.items():
-        try:
-            samples = raw_samples_on_timeline(spans, paths, sources=sources)
-        except (OSError, CalledProcessError, NoAudioDecodedError, ValueError):
-            continue
-        finally:
-            for path in set(paths):
-                remaining_users[path] -= 1
-                if remaining_users[path] == 0:
-                    sources.pop(path, None)
-        if samples.size:
-            caches[tid] = TrackRmsCache(samples=samples)
+    if share_recording_reads:
+        sources.update(recording_samples(p for _, paths in raw_tracks.values() for p in paths))
+    for tid, samples in raw_tracks_on_timeline(raw_tracks, sources=sources):
+        caches[tid] = TrackRmsCache(samples=samples)
     if degraded or any(tid not in caches for tid in wanted):
         identity = None
     return TrackRmsCacheSet(caches=caches, audio_identity=identity)

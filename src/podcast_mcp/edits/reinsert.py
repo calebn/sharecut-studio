@@ -43,6 +43,7 @@ from podcast_mcp.models import (
     Clip,
     ClipJoinMode,
     EdgeFade,
+    EditDecision,
     EpisodeProject,
     ReinsertClips,
     ReinsertPad,
@@ -271,6 +272,11 @@ def _rebased(comment: TimelineComment, start: float) -> TimelineComment:
             "timeline_end": None if comment.timeline_end is None else comment.timeline_end - start,
         }
     )
+
+
+def writes_pad(edit: EditDecision) -> bool:
+    """Whether applying the source remove ``edit`` inserts a replacement gap."""
+    return (edit.replace_gap_sec or 0) > 0 and edit.scope != "track"
 
 
 def pad_record(

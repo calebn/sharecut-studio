@@ -20,7 +20,7 @@ from podcast_mcp.edits import (
 )
 from podcast_mcp.edits import pending_ops as _pending_ops
 from podcast_mcp.edits.approval_batch import LeftWaiting, apply_splits, as_moved, report_waiting
-from podcast_mcp.edits.audio_cache import TrackAudioCache
+from podcast_mcp.edits.audio_cache import TrackAudioCache, source_jump_caches
 from podcast_mcp.edits.audio_check_override import is_human_intent
 from podcast_mcp.edits.chapter_rules import dropped_chapter_titles
 from podcast_mcp.edits.cut_placement import CutScopeHold, pending_pad_source_spans
@@ -62,7 +62,7 @@ from podcast_mcp.edits.range_ripple import (
     record_range_ripples,
     ripples_in_edit_time,
 )
-from podcast_mcp.edits.reinsert import PadEdges, edge_fade, pad_record
+from podcast_mcp.edits.reinsert import PadEdges, edge_fade, pad_record, writes_pad
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, TrimPlan, ripple_track_ids
 from podcast_mcp.edits.session_air import SessionAir
 from podcast_mcp.edits.source_removals import (
@@ -101,7 +101,7 @@ from podcast_mcp.engines.clips_ops import (
 )
 from podcast_mcp.engines.ffmpeg import LateMpegAudioError
 from podcast_mcp.engines.mute_regions import add_source_mute
-from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
+from podcast_mcp.engines.pcm_cache import TrackRmsCache, TrackRmsCacheSet
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.engines.track_media import full_span_clip
@@ -483,15 +483,13 @@ def _apply_replace_gap_pad(
     tl_start: float,
     *,
     exact_seam: bool = False,
-    source_audio_caches: Mapping[str, TrackAudioCache] | None = None,
+    jumps: Mapping[str, TrackRmsCache] | None = None,
     effects: list[cut_effects.PadEffect],
     defaults: EffectiveConfig,
     removed_ripple: tuple[float, float, Sequence[str]] | None = None,
 ) -> _PadWrite:
     gap = edit.replace_gap_sec
-    if gap is None or gap <= 0:
-        return _PadWrite([], None)
-    if getattr(edit, "scope", "session") == "track":
+    if gap is None or not writes_pad(edit):
         return _PadWrite([], None)
     pad_start_sec = pad_start_for(project, edit, tl_start, exact_seam=exact_seam)
     before_ids = {clip.id for clip in project.clips}
@@ -553,14 +551,13 @@ def _apply_replace_gap_pad(
             project, clip.fade_out_ms, left_pad_fade_out_ms, defaults
         )
     for clip in right_edge:
-        cache = (source_audio_caches or {}).get(clip.track_id)
         right_pad_fade_in_ms = recommend_post_pad_fade_in_ms(
             project,
             clip.track_id,
             clip.source_start,
             next_burst_sec=edit.next_burst_sec,
             defaults=defaults,
-            audio_cache=cache,
+            jump=(jumps or {}).get(clip.track_id),
         )
         if right_pad_fade_in_ms > 0:
             clip.fade_in_ms = automatic_fade_ms(
@@ -824,7 +821,8 @@ def _check_source_remove(
     pads: list[cut_effects.PadEffect] = []
     with verdict_cache.recording() as marks, ExitStack() as proof:
         proof.enter_context(frozen_state())
-        caches = shared_source_audio_caches(project)
+        # A manual cut's check reads words, not audio.
+        caches = shared_source_audio_caches(project) if cached is None and not manual else {}
         observation = (
             cached.observation
             if cached is not None
@@ -845,6 +843,9 @@ def _check_source_remove(
             if is_pause_reason(edit.reason) and not manual
             else edit
         )
+        # Read from ``project``, not the ``candidate`` being cut.
+        pad_ids = dialogue_track_ids(project) if writes_pad(actual) else []
+        jumps = source_jump_caches(project, pad_ids)
         result = _write_source_remove(
             candidate,
             edit,
@@ -854,7 +855,7 @@ def _check_source_remove(
             prepared_pause=pause,
             removal=observation.removal,
             speech=observation.peers.removed,
-            source_audio_caches=caches,
+            jumps=jumps,
             record_log=record_log,
             pads=pads,
             defaults=defaults,
@@ -918,7 +919,7 @@ def _write_source_remove(
     prepared_pause: cut_safety.HeldPause | None,
     removal: RippleRemoval | None,
     speech: CutSpeech | None,
-    source_audio_caches: Mapping[str, TrackAudioCache],
+    jumps: Mapping[str, TrackRmsCache],
     record_log: bool,
     pads: list[cut_effects.PadEffect],
     defaults: EffectiveConfig,
@@ -971,7 +972,7 @@ def _write_source_remove(
         actual,
         tl_start,
         exact_seam=pause,
-        source_audio_caches=source_audio_caches,
+        jumps=jumps,
         effects=pads,
         defaults=defaults,
         removed_ripple=(tl_start, tl_end, tracks),
@@ -1130,6 +1131,7 @@ def _apply_mute_edit(
             edit.end,
             next_burst_sec=edit.next_burst_sec,
             defaults=defaults,
+            jump=None,
         )
         or MUTE_FADE_MS
     )

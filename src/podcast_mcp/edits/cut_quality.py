@@ -22,6 +22,7 @@ from podcast_mcp.edits.inaudible_cuts import (
 )
 from podcast_mcp.engines.audio_audit import measure_window_rms_db
 from podcast_mcp.engines.clips_ops import JOIN_GAP_TOLERANCE_SEC
+from podcast_mcp.engines.pcm_cache import TrackRmsCache
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB
 from podcast_mcp.util.tracks import track_audio_path
 
@@ -168,12 +169,12 @@ def _resume_edge_rms_db(
     start_off: float,
     end_off: float,
     *,
-    audio_cache: TrackAudioCache | None = None,
+    jump: TrackRmsCache | None = None,
 ) -> float | None:
     t0 = max(0.0, source_resume_sec + start_off)
     t1 = max(t0 + 0.005, source_resume_sec + end_off)
-    if audio_cache is not None:
-        return audio_cache.jump.rms_db(t0, t1, floor_db=DIGITAL_SILENCE_DB)
+    if jump is not None:
+        return jump.rms_db(t0, t1, floor_db=DIGITAL_SILENCE_DB)
     try:
         path = track_audio_path(project, track_id)
     except ValueError:
@@ -267,7 +268,7 @@ def recommend_post_pad_fade_in_ms(
     *,
     next_burst_sec: float | None = None,
     defaults: EffectiveConfig,
-    audio_cache: TrackAudioCache | None = None,
+    jump: TrackRmsCache | None,
 ) -> int:
     """Silence/room-tone pad → speech: fade length from resume-edge energy.
 
@@ -300,7 +301,7 @@ def recommend_post_pad_fade_in_ms(
             source_resume_sec,
             t,
             min(t + hop, look_ahead),
-            audio_cache=audio_cache,
+            jump=jump,
         )
         if db is not None and (peak_db is None or db > peak_db):
             peak_db = db
@@ -309,7 +310,11 @@ def recommend_post_pad_fade_in_ms(
 
     fade_ms = min_ms
     if peak_db is not None:
-        profile = track_level_profile(project, track_id, audio_cache, sample_rate=JUMP_SAMPLE_RATE)
+        profile = (
+            jump.profile
+            if jump is not None
+            else track_level_profile(project, track_id, sample_rate=JUMP_SAMPLE_RATE)
+        )
         quiet_db = profile.voice_floor_db
         hot_db = profile.speech_db - hot_under_speech_db
         span = max(1e-6, hot_db - quiet_db)
@@ -363,7 +368,7 @@ def recommend_prev_word_lead_out_ms(
             prev_end_sec,
             t,
             min(t + hop, look),
-            audio_cache=audio_cache,
+            jump=audio_cache.jump if audio_cache is not None else None,
         )
         if db is not None:
             if not saw_energy:

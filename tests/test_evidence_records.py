@@ -675,7 +675,7 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # answer (20,000 random trees), so the same lanes are left to the render and samples are unchanged.
 # #6033: additive audio_tracks in ffmpeg/probe lists a camera file's sound tracks; track_evidence never
 # calls it, so recorded samples and keys are unchanged.
-EVIDENCE_CODE_PIN = "589b9417fc17cb27"
+EVIDENCE_CODE_PIN = "08eda5bd59a59300"
 EVIDENCE_RECORD_REV_PIN = 3
 
 

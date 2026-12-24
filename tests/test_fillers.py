@@ -4242,9 +4242,9 @@ def test_onset_past_the_cut_end_still_caps_the_post_pad_fade_in(tmp_path, burst_
     assert approve_edits(project, [decision.id], defaults=defaults) == 1
     resumed = next(c for c in project.clips if c.source_start >= decision.end - 1e-6)
     assert resumed.fade_in_ms <= headroom_ms + 1e-6
-    assert recommend_post_pad_fade_in_ms(project, "host", decision.end, defaults=defaults) > (
-        headroom_ms
-    )
+    assert recommend_post_pad_fade_in_ms(
+        project, "host", decision.end, defaults=defaults, jump=None
+    ) > (headroom_ms)
 
 
 def test_gradual_onset_after_a_padded_cut_keeps_the_full_post_pad_fade_in(tmp_path):
@@ -4290,7 +4290,9 @@ def test_gradual_onset_after_a_padded_cut_keeps_the_full_post_pad_fade_in(tmp_pa
 
     assert decision.replace_gap_sec
     assert decision.next_burst_sec is None
-    recommended = recommend_post_pad_fade_in_ms(project, "host", decision.end, defaults=defaults)
+    recommended = recommend_post_pad_fade_in_ms(
+        project, "host", decision.end, defaults=defaults, jump=None
+    )
     assert recommended > 40
     project.edit_decisions = [decision]
     with patch(
