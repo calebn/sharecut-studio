@@ -153,7 +153,7 @@ podcast review list-versions --project episode.sharecut
 podcast review set-active --project episode.sharecut --id <vid>
 ```
 
-MCP: `publish_review_version_tool`, `list_review_versions_tool`, `set_active_review_version_tool`.
+MCP: `publish_review_version_tool`, `list_review_versions_tool`, `set_active_review_version_tool`. At agent review `required` (the default) an assistant's `set_active_review_version_tool` call waits for the host in the Review Queue.
 
 The version records and their audio paths live in `services/collaboration/review_versions.py`, beside the share registry; the CLI and these MCP tools reach them through the `services.collaboration` facade.
 

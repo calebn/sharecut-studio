@@ -54,6 +54,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `ApproveSocialClips` | `ids` (array[string]) | — |
 | `ClearExtractedRoomToneBed` | `track_id` (string) | — |
 | `ClearFeedField` | `key` (string) | — |
+| `ClearReviewApproval` | `approvals` (array[object]) | — |
 | `CorrectTranscriptPhrase` | `end_word_index` (integer), `start_word_index` (integer), `text` (string), `track_id` (string) | `expected_text` (string \| null), `source_id` (string \| null) |
 | `CorrectTranscriptWord` | `text` (string), `track_id` (string), `word_index` (integer) | `expected_text` (string \| null), `source_id` (string \| null) |
 | `CrossfadeJoins` | — | `dry_run` (boolean \| null), `fade_ms` (integer \| null), `speaker` (string \| null), `track_id` (string \| null) |
@@ -111,6 +112,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SaveSnapshot` | `name` (string) | `entry_id` (string \| null) |
 | `SelectSessionTake` | `suggestion_id` (string), `take_index` (integer) | — |
 | `SetActionDone` | `action_id` (string), `by` (string), `comment_id` (string) | `done` (boolean) |
+| `SetActiveReviewVersion` | `active_version_id` (string \| null), `plays_after` (object \| null), `plays_now` (object \| null), `version_id` (string \| null) | — |
 | `SetAgentReview` | `mode` (required \| off) | — |
 | `SetCameraFraming` | `camera_id` (string) | `clear` (boolean), `framing` (object \| null) |
 | `SetCaptions` | — | `enabled` (boolean \| null), `max_lines` (integer \| null), `style_id` (default \| bold \| clean \| null) |
@@ -172,7 +174,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 
-_Generated 140 command types._
+_Generated 142 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

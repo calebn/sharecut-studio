@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from podcast_mcp.services.session_sync import (
     store_access,
     sync_db_path,
 )
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.sqlite_open import close_sqlite_connection, sqlite_connection_finalizer
 from podcast_mcp.util.sqlite_tx import immediate_transaction
 from podcast_mcp.util.workspace_admission import WorkspaceRef, project_ref
@@ -227,6 +229,31 @@ class ReviewApprovalStore:
                     (revoked_at,),
                 )
             return int(cur.rowcount or 0)
+
+    def revoke_exact(self, pins: Sequence[Mapping[str, str]], *, revoked_at: str) -> int:
+        """Revoke exactly these ``share_id`` + ``approved_at`` rows, or none of them."""
+        with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
+            cleared = sum(
+                self._conn.execute(
+                    """
+                    UPDATE review_approvals
+                    SET revoked_at = ?
+                    WHERE share_id = ? AND approved_at = ? AND revoked_at IS NULL
+                    """,
+                    (revoked_at, pin["share_id"], pin["approved_at"]),
+                ).rowcount
+                for pin in pins
+            )
+            if cleared != len(pins):
+                raise approval_changed()
+            return cleared
+
+
+def approval_changed() -> CodedValueError:
+    return CodedValueError(
+        "An approval was cleared or given again after this was asked for.",
+        code="review_approval_changed",
+    )
 
 
 def _row_from_sqlite(

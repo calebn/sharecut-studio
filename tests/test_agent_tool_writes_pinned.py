@@ -88,6 +88,8 @@ AGENT_HELD_TOOLS = (
     "speaker_attribute_tool",
     "speaker_move_lane_span_tool",
     "speaker_split_tool",
+    "set_active_review_version_tool",
+    "clear_review_approval_tool",
 )
 
 AGENT_UNGATED_TOOLS = {
@@ -111,9 +113,7 @@ AGENT_UNGATED_TOOLS = {
             "kit_save_tool",
             "segment_save_tool",
             "update_listen_link_tool",
-            "set_active_review_version_tool",
             "publish_review_version_tool",
-            "clear_review_approval_tool",
             "record_target_tool",
             "record_land_tool",
             "record_discard_take_tool",

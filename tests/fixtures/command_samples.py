@@ -27,6 +27,7 @@ from podcast_mcp.models.actor import HostPerson
 from podcast_mcp.models.comment_parts import CommentActionItem
 from podcast_mcp.models.editorial import ExactRangeTarget, RangeInterval
 from podcast_mcp.models.timeline import AutomationEnvelope, AutomationPoint
+from podcast_mcp.services.collaboration import ReviewService
 from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
 
@@ -338,6 +339,12 @@ SAMPLES: dict[str, Sample] = {
         room_tone_fill=False,
     ),
     "MoveLaneSpan": _static(from_lane="a", to_lane="b", source_start=0.0, source_end=1.0),
+    "SetActiveReviewVersion": lambda project: dict(ReviewService.version_plan(project, None)),
+    "ClearReviewApproval": _static(
+        approvals=[
+            {"share_id": "missing", "approved_at": "2026-01-01T00:00:00Z", "reviewer": "Dana"}
+        ]
+    ),
     "ProposeCommand": _static(
         command_type="RenameProject",
         proposed_command_id="held-sample",

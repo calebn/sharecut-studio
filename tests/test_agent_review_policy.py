@@ -690,6 +690,7 @@ def test_only_the_named_commands_carry_an_explicit_off_rule() -> None:
     assert explicit == [
         "AddGlossaryEntry",
         "ApproveEdits",
+        "ClearReviewApproval",
         "DeleteSnapshot",
         "DeleteSocialClip",
         "EditSelectedRange",
@@ -699,6 +700,7 @@ def test_only_the_named_commands_carry_an_explicit_off_rule() -> None:
         "RenameSnapshot",
         "RestoreAppliedEdit",
         "RestoreClipBleed",
+        "SetActiveReviewVersion",
         "SetExpectedSpeakerCount",
         "SetTranscriptVocabulary",
         "StampReviewGate",

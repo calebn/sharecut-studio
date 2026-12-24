@@ -24,6 +24,7 @@ export type DocumentCommandType =
   | "ApproveSocialClips"
   | "ClearExtractedRoomToneBed"
   | "ClearFeedField"
+  | "ClearReviewApproval"
   | "CorrectTranscriptPhrase"
   | "CorrectTranscriptWord"
   | "CrossfadeJoins"
@@ -81,6 +82,7 @@ export type DocumentCommandType =
   | "SaveSnapshot"
   | "SelectSessionTake"
   | "SetActionDone"
+  | "SetActiveReviewVersion"
   | "SetAgentReview"
   | "SetCameraFraming"
   | "SetCaptions"
@@ -167,6 +169,7 @@ export const DocumentCommand = {
   ApproveSocialClips: "ApproveSocialClips",
   ClearExtractedRoomToneBed: "ClearExtractedRoomToneBed",
   ClearFeedField: "ClearFeedField",
+  ClearReviewApproval: "ClearReviewApproval",
   CorrectTranscriptPhrase: "CorrectTranscriptPhrase",
   CorrectTranscriptWord: "CorrectTranscriptWord",
   CrossfadeJoins: "CrossfadeJoins",
@@ -224,6 +227,7 @@ export const DocumentCommand = {
   SaveSnapshot: "SaveSnapshot",
   SelectSessionTake: "SelectSessionTake",
   SetActionDone: "SetActionDone",
+  SetActiveReviewVersion: "SetActiveReviewVersion",
   SetAgentReview: "SetAgentReview",
   SetCameraFraming: "SetCameraFraming",
   SetCaptions: "SetCaptions",
@@ -481,6 +485,10 @@ export interface ClearExtractedRoomToneBedPayload {
 /** Drop an episode's pin so the listing value goes back to automatic. */
 export interface ClearFeedFieldPayload {
   key: string;
+}
+
+export interface ClearReviewApprovalPayload {
+  approvals: Array<PinnedApproval>;
 }
 
 export interface Clip {
@@ -878,6 +886,12 @@ export interface PinShotPayload {
   also?: Array<string>;
 }
 
+export interface PinnedApproval {
+  share_id: string;
+  approved_at: string;
+  reviewer: string;
+}
+
 /** What a plan changes, by track name, as the host reads it. */
 export interface PlanCounts {
   words: number;
@@ -1067,6 +1081,11 @@ export interface RestoreHistoryPayload {
   expected_head_id: string;
 }
 
+export interface ReviewVersionRef {
+  id: string;
+  label: string;
+}
+
 export interface RippleDeleteTextPayload {
   query: string;
   use_inaudible_opt?: boolean | null;
@@ -1117,6 +1136,15 @@ export interface SetActionDonePayload {
   action_id: string;
   by: string;
   done?: boolean;
+}
+
+export interface SetActiveReviewVersionPayload {
+  /** The version to make active; null clears the choice. */
+  version_id: string | null;
+  active_version_id: string | null;
+  /** What links that follow the latest version play now. */
+  plays_now: ReviewVersionRef | null;
+  plays_after: ReviewVersionRef | null;
 }
 
 export interface SetAgentReviewPayload {
@@ -1650,6 +1678,7 @@ export type DocumentCommandPayloads = {
   ApproveSocialClips: ApproveSocialClipsPayload;
   ClearExtractedRoomToneBed: ClearExtractedRoomToneBedPayload;
   ClearFeedField: ClearFeedFieldPayload;
+  ClearReviewApproval: ClearReviewApprovalPayload;
   CorrectTranscriptPhrase: CorrectTranscriptPhrasePayload;
   CorrectTranscriptWord: CorrectTranscriptWordPayload;
   CrossfadeJoins: CrossfadeJoinsPayload;
@@ -1707,6 +1736,7 @@ export type DocumentCommandPayloads = {
   SaveSnapshot: SaveSnapshotPayload;
   SelectSessionTake: SelectSessionTakePayload;
   SetActionDone: SetActionDonePayload;
+  SetActiveReviewVersion: SetActiveReviewVersionPayload;
   SetAgentReview: SetAgentReviewPayload;
   SetCameraFraming: SetCameraFramingPayload;
   SetCaptions: SetCaptionsPayload;

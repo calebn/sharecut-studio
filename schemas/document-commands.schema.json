@@ -3435,6 +3435,131 @@
       "title": "ClearFeedFieldPayload",
       "type": "object"
     },
+    "ClearReviewApprovalCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/ClearReviewApprovalPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "ClearReviewApproval",
+          "default": "ClearReviewApproval",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "ClearReviewApprovalCommand",
+      "type": "object"
+    },
+    "ClearReviewApprovalPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "approvals": {
+          "items": {
+            "$ref": "#/$defs/PinnedApproval"
+          },
+          "maxItems": 500,
+          "minItems": 1,
+          "title": "Approvals",
+          "type": "array"
+        }
+      },
+      "required": [
+        "approvals"
+      ],
+      "title": "ClearReviewApprovalPayload",
+      "type": "object"
+    },
     "Clip": {
       "properties": {
         "auto_reduction": {
@@ -8220,6 +8345,34 @@
       "title": "PinShotPayload",
       "type": "object"
     },
+    "PinnedApproval": {
+      "additionalProperties": false,
+      "properties": {
+        "approved_at": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Approved At",
+          "type": "string"
+        },
+        "reviewer": {
+          "title": "Reviewer",
+          "type": "string"
+        },
+        "share_id": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Share Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "share_id",
+        "approved_at",
+        "reviewer"
+      ],
+      "title": "PinnedApproval",
+      "type": "object"
+    },
     "PlanCounts": {
       "additionalProperties": false,
       "description": "What a plan changes, by track name, as the host reads it.",
@@ -11602,6 +11755,27 @@
       "title": "RestoreHistoryPayload",
       "type": "object"
     },
+    "ReviewVersionRef": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "title": "ReviewVersionRef",
+      "type": "object"
+    },
     "RippleDeleteTextCommand": {
       "properties": {
         "causation_id": {
@@ -12344,6 +12518,171 @@
         "by"
       ],
       "title": "SetActionDonePayload",
+      "type": "object"
+    },
+    "SetActiveReviewVersionCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/SetActiveReviewVersionPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "SetActiveReviewVersion",
+          "default": "SetActiveReviewVersion",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "SetActiveReviewVersionCommand",
+      "type": "object"
+    },
+    "SetActiveReviewVersionPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "active_version_id": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Active Version Id"
+        },
+        "plays_after": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewVersionRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plays_now": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewVersionRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What links that follow the latest version play now."
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The version to make active; null clears the choice.",
+          "title": "Version Id"
+        }
+      },
+      "required": [
+        "version_id",
+        "active_version_id",
+        "plays_now",
+        "plays_after"
+      ],
+      "title": "SetActiveReviewVersionPayload",
       "type": "object"
     },
     "SetAgentReviewCommand": {
@@ -21283,6 +21622,7 @@
       "ApproveSocialClips": "#/$defs/ApproveSocialClipsCommand",
       "ClearExtractedRoomToneBed": "#/$defs/ClearExtractedRoomToneBedCommand",
       "ClearFeedField": "#/$defs/ClearFeedFieldCommand",
+      "ClearReviewApproval": "#/$defs/ClearReviewApprovalCommand",
       "CorrectTranscriptPhrase": "#/$defs/CorrectTranscriptPhraseCommand",
       "CorrectTranscriptWord": "#/$defs/CorrectTranscriptWordCommand",
       "CrossfadeJoins": "#/$defs/CrossfadeJoinsCommand",
@@ -21340,6 +21680,7 @@
       "SaveSnapshot": "#/$defs/SaveSnapshotCommand",
       "SelectSessionTake": "#/$defs/SelectSessionTakeCommand",
       "SetActionDone": "#/$defs/SetActionDoneCommand",
+      "SetActiveReviewVersion": "#/$defs/SetActiveReviewVersionCommand",
       "SetAgentReview": "#/$defs/SetAgentReviewCommand",
       "SetCameraFraming": "#/$defs/SetCameraFramingCommand",
       "SetCaptions": "#/$defs/SetCaptionsCommand",
@@ -21742,6 +22083,12 @@
     },
     {
       "$ref": "#/$defs/MoveLaneSpanCommand"
+    },
+    {
+      "$ref": "#/$defs/SetActiveReviewVersionCommand"
+    },
+    {
+      "$ref": "#/$defs/ClearReviewApprovalCommand"
     },
     {
       "$ref": "#/$defs/SetAgentReviewCommand"

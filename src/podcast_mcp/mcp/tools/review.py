@@ -197,9 +197,21 @@ def set_active_review_version_tool(
     project_path: str,
     version_id: str | None = None,
 ) -> str:
-    """Set or clear review.active_version_id (pass null/omit to clear)."""
+    """Set or clear review.active_version_id (pass null/omit to clear).
+
+    At agent review `required` (the default) an assistant's call waits for the host: the reply is `pending_host_approval` and nothing changes until the host approves, so stop and do not retry.
+    """
+    from podcast_mcp.services.document_sync import submit_host_command_result
+
     ws = ProjectWorkspace.open(project_path)
-    return to_json(ReviewService(ws).set_active(version_id))
+    plan = ReviewService.version_plan(ws.project, version_id or None)
+    if plan["version_id"] == plan["active_version_id"]:
+        return to_json({"active_version_id": plan["active_version_id"]})
+    return to_json(
+        submit_host_command_result(
+            project_path, "SetActiveReviewVersion", plan, client_id="mcp:host"
+        )
+    )
 
 
 def create_review_share_tool(

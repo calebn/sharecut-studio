@@ -1594,7 +1594,7 @@ def sanitize_guest_project_view(
             "records": [
                 {
                     k: (guest_edit_reason(v) if k == "reason" else v)
-                    for k, v in row.items()
+                    for k, v in guest_scope.guest_applied_row(row).items()
                     if k not in {"inverse", "applied_by"}
                 }
                 if isinstance(row, dict)

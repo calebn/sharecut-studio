@@ -11,6 +11,7 @@ from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.project.history.rollback import RollbackOutcome
 from podcast_mcp.project.store import drop_orphaned_history
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.review_shares import effective_review_version_id
 from podcast_mcp.services.collaboration.review_versions import (
     DirectoryIdentity,
     MediaIdentity,
@@ -175,8 +176,6 @@ class ReviewService:
 
         The edit may not have these cameras any more, so the preview cache has to be told.
         """
-        from podcast_mcp.services.collaboration.review_shares import effective_review_version_id
-
         files: set[str] = set()
         for row in _picture_links(self.ws.project):
             served = {
@@ -231,6 +230,29 @@ class ReviewService:
             clean_created_version(created_dir, identity)
         except BaseException:
             log.warning("Could not clean uncommitted review version %s", created_dir, exc_info=True)
+
+    @staticmethod
+    def version_plan(project: EpisodeProject, version_id: str | None) -> dict[str, Any]:
+        """What choosing ``version_id`` (None clears) does to links that follow the latest."""
+        if version_id:
+            get_version(project, version_id)
+        versions = {v.id: v for v in project.review.versions}
+
+        def ref(vid: str) -> dict[str, str] | None:
+            return {"id": vid, "label": versions[vid].label} if vid in versions else None
+
+        newest = project.review.versions[-1].id if versions else ""
+        return {
+            "version_id": version_id,
+            "active_version_id": project.review.active_version_id,
+            "plays_now": ref(effective_review_version_id(project, {"follow_latest": True})),
+            "plays_after": ref(version_id or newest),
+        }
+
+    @staticmethod
+    def choose_version(project: EpisodeProject, version_id: str | None) -> None:
+        """Set the choice on ``project`` for a caller that commits it."""
+        set_active_version(project, version_id)
 
     def set_active(self, version_id: str | None) -> ReviewActiveResult:
         def mutate(p: EpisodeProject) -> ReviewActiveResult:
