@@ -290,8 +290,22 @@ def test_a_compressed_snapshot_keeps_the_words_only_it_names(tmp_path: Path, fol
         b"not a snapshot",
         b"",
         zlib.compress(b"\0" * (128 * 1024)),
+        b'{"version":"2.30","transcripts":{"per_track":[',
+        b'{"vers',
+        b'{"version":"2.29","transcripts":{"per_track":[',
+        b'{"timeline":{"clips":[{}',
     ],
-    ids=["cut", "trailing", "junk", "empty", "over-cap"],
+    ids=[
+        "cut",
+        "trailing",
+        "junk",
+        "empty",
+        "over-cap",
+        "plain-cut",
+        "plain-cut-in-stamp",
+        "plain-old-cut",
+        "plain-unstamped-cut",
+    ],
 )
 @pytest.mark.parametrize("folder", ["snapshots", "saved"])
 def test_an_unreadable_snapshot_aborts_the_sweep_and_the_commit_still_lands(
@@ -315,6 +329,24 @@ def test_an_unreadable_snapshot_aborts_the_sweep_and_the_commit_still_lands(
     ProjectStore(ws.path).commit(ws.project)
     assert load_project(ws.path).meta.name == "committed"
     assert junk in _blobs(workspace)
+
+
+@pytest.mark.parametrize(
+    "whole",
+    [b'{"version":"2.30"}', b'{"version":"2.29","timeline":{}}\n', b' {\n  "timeline": {}\n}\n'],
+    ids=["2.30", "2.29", "unstamped-indented"],
+)
+def test_a_whole_plain_snapshot_does_not_block_the_sweep(tmp_path: Path, whole: bytes) -> None:
+    ws = _workspace(tmp_path)
+    workspace = ws.path.parent
+    _edit(ws, 0)
+    junk = ObjectStore(workspace).put(b"unreferenced and old")
+    saved = workspace / "history" / "saved" / "kept.json"
+    saved.parent.mkdir(parents=True, exist_ok=True)
+    saved.write_bytes(whole)
+    _age(workspace)
+    _sweep(ws)
+    assert junk not in _blobs(workspace)
 
 
 def test_a_mac_metadata_file_does_not_block_the_sweep(tmp_path: Path) -> None:
