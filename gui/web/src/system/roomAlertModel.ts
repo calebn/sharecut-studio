@@ -15,6 +15,7 @@ export const ROOM_ALERT_PRIORITY = [
   "connection-lost",
   "host-offline",
   "guest-cant-record",
+  "guest-stale-link",
   "monitor-failed",
   "room-tone",
   "room-tone-capturing",
@@ -60,11 +61,17 @@ export const LIVE_UNSUPPORTED_HOST_COPY =
 export const LIVE_KEYS_TEMPORARY_COPY =
   "The room's encryption keys can't be saved here. If this page reloads or closes, copy everyone's link again and send it.";
 
-const NAMES = new Intl.ListFormat("en", { type: "conjunction" });
+/** "Maya", "Maya and Bo", "Maya, Bo and Ade", then "Maya, Bo and 3 others". */
+function namesText(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  if (names.length > 3)
+    return `${names[0]}, ${names[1]} and ${names.length - 2} others`;
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
 
 /** The host's row for guests whose link is out of date, so they can't hear the room (#6557). */
 export function staleLinkCopy(names: readonly string[]): string {
-  const who = NAMES.format(names);
+  const who = namesText(names);
   return names.length === 1
     ? `${who} can't hear the room: their link is out of date. Copy it from Invite and send it again.`
     : `${who} can't hear the room: their links are out of date. Copy them from Invite and send them again.`;
@@ -115,6 +122,11 @@ export const ROOM_ALERT_TEXT: Record<RoomAlertKind, RoomAlertText> = {
     title:
       "{name} can't record on this device, so they can't join the take and you won't hear them.",
     nobody: "A guest",
+  },
+  "guest-stale-link": {
+    state: "needs-you",
+    title:
+      "A guest can't hear the room: their link is out of date. Copy it from Invite and send it again.",
   },
   "monitor-failed": {
     state: "failed",
@@ -206,6 +218,7 @@ export function roomAlertTitle({
     kind === "connection-lost" ||
     kind === "notice" ||
     kind === "live-locked" ||
+    kind === "guest-stale-link" ||
     kind === "room-tone" ||
     kind === "room-tone-capturing"
   )

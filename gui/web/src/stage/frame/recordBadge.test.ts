@@ -304,6 +304,16 @@ describe("recordBadge", () => {
     });
   });
 
+  it("dots the badge for a guest whose link is out of date (#6557)", () => {
+    const room = roomOf({ state: "recording" });
+    expect(recordBadge(room, { ...source, staleLinks: [] })).toMatchObject({
+      alert: false,
+    });
+    expect(recordBadge(room, { ...source, staleLinks: ["p_a"] })).toMatchObject(
+      { kind: "live", alert: true },
+    );
+  });
+
   it("dots the badge for muted speech, not for a mute alone", () => {
     const room = roomOf(
       { state: "recording" },

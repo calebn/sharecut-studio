@@ -319,7 +319,9 @@ browser as well.
   before a reload whose keys weren't kept) records but can't hear the room.
   The host's Alert slot names them in a row of its own ("Maya can't hear the
   room: their link is out of date. Copy it from Invite and send it again.",
-  the *live-locked* kind, ranked last), and their tile carries a broken-link
+  a *needs-you* row of its own, `guest-stale-link`, ranked after a guest who
+  can't record, and a dot on the Record badge away from the stage; past
+  three names it reads "Maya, Bo and 3 others"), and their tile carries a broken-link
   glyph with the same words as its title and "can't hear the room, their link
   is out of date" in its accessible name. `RoomKeyHost` says each hello's
   outcome (`onBadHello`, `onGoodHello`, neither for a hello checked across a

@@ -136,9 +136,10 @@ export type RoomKeyHostOpts = {
   sendTo: (participantId: string, msg: KeySeal) => void;
   onError?: (err: unknown) => void;
   /**
-   * A person whose hello didn't check out: their link has no keys for this
-   * room's host (copied in another browser, or before a reload whose keys
-   * weren't kept). Theirs alone; never a failure of the host's room.
+   * A person whose hello didn't check out: their link's keys are for another
+   * copy of the room (copied in another browser, or before a reload whose keys
+   * weren't kept). Theirs alone; never a failure of the host's room. Neither
+   * this nor `onGoodHello` is told for a hello checked across a leave.
    */
   onBadHello?: (participantId: string) => void;
   /** A person whose hello checked out, so their link has this room's keys. */

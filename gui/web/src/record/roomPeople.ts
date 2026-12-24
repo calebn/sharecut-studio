@@ -32,7 +32,10 @@ export function staleLinkNames(
   ids: readonly string[],
 ): string[] {
   return people
-    .filter((person) => person.id !== undefined && ids.includes(person.id))
+    .filter(
+      (person) =>
+        !person.you && person.id !== undefined && ids.includes(person.id),
+    )
     .map((person) => person.person.name);
 }
 

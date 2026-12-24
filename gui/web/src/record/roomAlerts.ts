@@ -101,8 +101,7 @@ export function roomAlerts(
   if (source.staleLinks?.length) {
     // They record fine; only the host can send a link that works.
     alerts.push({
-      kind: "live-locked",
-      subject: "stale-links",
+      kind: "guest-stale-link",
       message: staleLinkCopy(source.staleLinks),
     });
   }

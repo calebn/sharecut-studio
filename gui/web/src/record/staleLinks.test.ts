@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   LIVE_KEYS_TEMPORARY_COPY,
+  ROOM_ALERT_TEXT,
   roomAlertTitle,
   sortRoomAlerts,
   staleLinkCopy,
@@ -30,7 +31,10 @@ describe("guests whose link is out of date (#6557)", () => {
       "Maya can't hear the room: their link is out of date. Copy it from Invite and send it again.",
     );
     expect(staleLinkCopy(["Maya", "Bo", "Ade"])).toBe(
-      "Maya, Bo, and Ade can't hear the room: their links are out of date. Copy them from Invite and send them again.",
+      "Maya, Bo and Ade can't hear the room: their links are out of date. Copy them from Invite and send them again.",
+    );
+    expect(staleLinkCopy(["Maya", "Bo", "Ade", "Cy", "Di"])).toMatch(
+      /^Maya, Bo and 3 others can't hear the room/,
     );
   });
 
@@ -49,14 +53,13 @@ describe("guests whose link is out of date (#6557)", () => {
       }),
       { youId: "p_host" },
     );
-    expect(staleLinkNames(people, ["p_bo", "p_maya", "p_gone"])).toEqual([
-      "Maya",
-      "Bo",
-    ]);
+    expect(
+      staleLinkNames(people, ["p_host", "p_bo", "p_maya", "p_gone"]),
+    ).toEqual(["Maya", "Bo"]);
     expect(staleLinkNames(people, [])).toEqual([]);
   });
 
-  it("is a row of its own in the host's alerts, kept beside the host's own keys row", () => {
+  it("is a row that needs the host, ranked above the host's own keys row", () => {
     expect(roomAlerts({ ...quiet, staleLinks: [] })).toEqual([]);
     const alerts = roomAlerts({
       ...quiet,
@@ -66,6 +69,7 @@ describe("guests whose link is out of date (#6557)", () => {
     const { top, rest } = sortRoomAlerts(alerts);
     expect(
       [top, ...rest].map((alert) => alert && roomAlertTitle(alert)),
-    ).toEqual([LIVE_KEYS_TEMPORARY_COPY, staleLinkCopy(["Maya"])]);
+    ).toEqual([staleLinkCopy(["Maya"]), LIVE_KEYS_TEMPORARY_COPY]);
+    expect(top && ROOM_ALERT_TEXT[top.kind].state).toBe("needs-you");
   });
 });
