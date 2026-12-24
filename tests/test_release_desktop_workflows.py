@@ -552,6 +552,17 @@ def test_extension_wheel_freeze_isolated_from_signing_jobs() -> None:
     )
 
 
+def test_extension_preparation_never_caches_the_private_wheel() -> None:
+    steps = load_github_yaml(BUILD)["jobs"]["prepare-extension-runtime"]["steps"]
+    for step in list(steps):
+        if step.get("uses", "").startswith("./"):
+            steps += load_github_yaml(ROOT / step["uses"] / "action.yml")["runs"]["steps"]
+    uv_steps = [step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv@")]
+    assert uv_steps
+    assert all(step["with"]["enable-cache"] is False for step in uv_steps)
+    assert not [step for step in steps if step.get("uses", "").startswith("actions/cache")]
+
+
 def test_workflows_do_not_echo_secret_expressions() -> None:
     for path in (BUILD,):
         text = path.read_text(encoding="utf-8")

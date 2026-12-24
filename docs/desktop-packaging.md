@@ -1824,7 +1824,9 @@ short-lived run artifacts (see **Artifacts** below).
   job, using the object key in the `desktop-extension` secret
   `EXTENSION_STORE_OBJECT_KEY`, and checked against the `extension_wheel_sha256`
   dispatch input (the hash is not secret). The wheel file is never uploaded as a run
-  artifact, and the extension credentials stay in the one fetch step. The frozen
+  artifact, and the extension credentials stay in the one fetch step. The
+  preparation job, which installs the wheel, never caches it: fork pull requests can
+  restore caches saved on `main`. The frozen
   provider runtime does appear in the `prepared-extension-sidecar-*` run
   artifact and in the installers, which are published anyway; artifacts of public
   runs can be downloaded by any signed-in GitHub user, so treat the provider code as
@@ -1841,7 +1843,10 @@ short-lived run artifacts (see **Artifacts** below).
   defaults to on. After a failed or cancelled run, choose **Re-run all
   jobs**: **Re-run failed jobs** cannot work, because the artifacts that the failed
   jobs need are gone. The one-day limit also applies while a leg waits for an
-  environment approval, so approve all legs promptly. A force-cancelled run skips
+  environment approval, so approve all legs promptly. The exception to **Re-run all
+  jobs**: if only `cleanup-artifacts` failed after a successful signed build, choose
+  **Re-run failed jobs**, because the operations tooling rejects a failed run. A
+  force-cancelled run skips
   the cleanup job and relies on the one-day expiry.
 - **Public logs:** run logs are public. Keep `set +x` on any step that touches a
   secret, and never print a value derived from one or the wheel's key, URL or name. The fetch step masks the key, the wheel name, and the distribution name (every `-`/`_`/`.` spelling) and version parsed from the wheel filename first, so uv's install line is redacted in later steps, and reports download failures with a generic message.
