@@ -212,6 +212,19 @@ def _link_revoked(header: InboxHeader, facts: HostFacts, completed_ns: int) -> b
     )
 
 
+def scope_take_index(header: InboxHeader, scope: CapabilityScope, link_root: bytes) -> int | None:
+    """The take of *scope* that the header's ``take_ref`` names."""
+    secret = link_secret_for(link_root, header.capability_id, scope.participant_id)
+    return next(
+        (
+            take
+            for take in scope.takes
+            if take_ref_for(secret, scope.session_id, take) == header.take_ref
+        ),
+        None,
+    )
+
+
 def held_file(
     header: InboxHeader,
     scope: CapabilityScope,
@@ -224,17 +237,10 @@ def held_file(
     None when the stored audio does not prove this envelope. ``completed_ns`` is 0 for an
     envelope the broker lists without one, which no link revocation can then revoke.
     """
-    secret = link_secret_for(link_root, header.capability_id, scope.participant_id)
-    take_index = next(
-        (
-            take
-            for take in scope.takes
-            if take_ref_for(secret, scope.session_id, take) == header.take_ref
-        ),
-        None,
-    )
+    take_index = scope_take_index(header, scope, link_root)
     if take_index is None:
         return None
+    secret = link_secret_for(link_root, header.capability_id, scope.participant_id)
     refusal = _admission(
         header, scope.session_id, take_index, scope.participant_id, scope.capability, facts
     )

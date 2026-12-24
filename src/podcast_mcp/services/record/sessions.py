@@ -154,6 +154,11 @@ def _read_summaries(workspace: Path) -> Mapping[str, dict[str, Any]] | None:
     return {sid: row for sid, row in data.items() if isinstance(row, dict)}
 
 
+def session_summaries_readable(project: EpisodeProject) -> bool:
+    """False when the saved summaries exist and cannot be read."""
+    return _read_summaries(project.workspace_path()) is not None
+
+
 def _load_summaries(workspace: Path) -> Mapping[str, dict[str, Any]]:
     return _read_summaries(workspace) or {}
 
@@ -400,6 +405,13 @@ def load_session_recovery_state(
     if saved is None:
         return None
     return _snapshot_from_summary(sid, saved)
+
+
+def saved_session_snapshot(project: EpisodeProject, session_id: str) -> RecordSnapshot | None:
+    """The saved summary's snapshot of an ended session, or None."""
+    sid = parse_session_id(session_id)
+    saved = _load_summaries(project.workspace_path()).get(sid)
+    return None if saved is None else _snapshot_from_summary(sid, saved)[0]
 
 
 def validate_recovery_eligibility(
