@@ -86,7 +86,6 @@ def _open_host_services(project_path: Path) -> HostServices:
 def _outbound_event(
     event: Mapping[str, Any], plane: Plane, client_id: str
 ) -> Mapping[str, Any] | None:
-    """The hub event as this host socket sees it, or ``None`` to drop it."""
     if plane == "record":
         return filter_record_event_for_guest(event, participant_id=HOST_PARTICIPANT_ID, role="host")
     if plane == "document":
@@ -123,8 +122,6 @@ def _decode_frame(raw: Mapping[str, Any]) -> dict[str, Any]:
 
 
 class _HostSocket:
-    """One accepted host socket: hello, pumps, inbound frames and teardown."""
-
     def __init__(
         self,
         websocket: WebSocket,
@@ -298,7 +295,6 @@ async def _serve_host_socket(
     label: str | None,
     connection_id: str,
 ) -> None:
-    """Accept, subscribe and run a registered socket; always marks the participant drained."""
     workspace = services[0]
     subscriptions = contextlib.ExitStack()
     guard: GuestWsGuard | None = None
