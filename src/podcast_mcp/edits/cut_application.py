@@ -821,7 +821,6 @@ def _check_source_remove(
     pads: list[cut_effects.PadEffect] = []
     with verdict_cache.recording() as marks, ExitStack() as proof:
         proof.enter_context(frozen_state())
-        # A manual cut's check reads words, not audio.
         caches = shared_source_audio_caches(project) if cached is None and not manual else {}
         observation = (
             cached.observation
@@ -843,7 +842,6 @@ def _check_source_remove(
             if is_pause_reason(edit.reason) and not manual
             else edit
         )
-        # Read from ``project``, not the ``candidate`` being cut.
         pad_ids = dialogue_track_ids(project) if writes_pad(actual) else []
         jumps = source_jump_caches(project, pad_ids)
         result = _write_source_remove(

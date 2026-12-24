@@ -38,11 +38,10 @@ from podcast_mcp.models import (
 
 SECONDS = 20
 TRACKS = ("host", "guest")
-# Cut ids to (start, end, reason). Each host word starts on a whole second and lasts 0.35 s.
 CUTS = {
     "filler": (8.0, 8.35, "filler:um"),
     "pause": (12.55, 12.85, "pause:0.65s"),
-    "overlap": (15.0, 15.35, "filler:um"),  # the guest speaks over it, so an agent is held
+    "overlap": (15.0, 15.35, "filler:um"),
     "second": (5.0, 5.35, "filler:um"),
 }
 
@@ -145,10 +144,7 @@ def _approve(project: EpisodeProject, cut: str, intent: CutIntent) -> dict[str, 
                 c.fade_in_ms,
                 c.fade_out_ms,
                 c.join_in_mode,
-                [
-                    dataclasses.astuple(r) if dataclasses.is_dataclass(r) else r
-                    for r in c.mute_regions
-                ],
+                list(c.mute_regions),
             )
             for c in project.clips
         ),
@@ -203,7 +199,7 @@ def test_a_studio_accept_decodes_no_recording_at_16_khz(
 
     assert outcome["count"] == 1
     assert [d for d in decodes if d[1] == 16_000] == []
-    assert decodes  # the spy sees the 8 kHz reads the check does make
+    assert decodes
 
 
 @pytest.mark.parametrize("padded", [False, True])
@@ -228,14 +224,14 @@ def _decode_as_before(monkeypatch: pytest.MonkeyPatch) -> None:
     real_pause = cut_safety.assess_held_pause
     real_build = cut_proof.build_track_rms_caches
 
-    def pause(project, edit, span, **kwargs):  # type: ignore[no-untyped-def]
+    def pause(project, edit, span, **kwargs):
         kwargs["audio_caches"] = cut_proof.shared_source_audio_caches(project)
         return real_pause(project, edit, span, **kwargs)
 
-    def jumps(project, track_ids):  # type: ignore[no-untyped-def]
+    def jumps(project, track_ids):
         return {tid: c.jump for tid, c in build_track_audio_caches(project, track_ids).items()}
 
-    def unshared(project, **kwargs):  # type: ignore[no-untyped-def]
+    def unshared(project, **kwargs):
         kwargs.pop("share_recording_reads", None)
         return real_build(project, **kwargs)
 
@@ -249,7 +245,7 @@ def _observed(monkeypatch: pytest.MonkeyPatch, run: Callable[[], dict]) -> tuple
     seen: list = []
     real = cut_safety.observe_source_cut
 
-    def spy(*args, **kwargs):  # type: ignore[no-untyped-def]
+    def spy(*args, **kwargs):
         found = real(*args, **kwargs)
         seen.append(found)
         return found
@@ -297,9 +293,9 @@ def test_an_approve_proves_and_writes_what_whole_source_caches_would(
 
     assert found == expected
     if intent is CutIntent.PROGRAMMATIC and cut == "overlap":
-        assert found[0]["count"] == 0  # the matrix covers a held cut
+        assert found[0]["count"] == 0
     if cut == "filler" and (padded or intent is CutIntent.HUMAN_BOUNDARIES):
-        assert found[0]["count"] == 1  # and ones that apply
+        assert found[0]["count"] == 1
 
 
 @pytest.mark.parametrize("filled", [False, True])
@@ -387,7 +383,7 @@ def test_a_pick_without_a_pool_measures_each_floor_once_and_side_by_side(
     alone: list[str] = []
     real = FFmpegEngine.stream_mono_f32
 
-    def stream(self: FFmpegEngine, path: Path, **kwargs: Any):  # type: ignore[no-untyped-def]
+    def stream(self: FFmpegEngine, path: Path, **kwargs: Any):
         streamed.append(path.name)
         try:
             meeting.wait()

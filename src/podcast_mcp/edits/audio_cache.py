@@ -641,7 +641,6 @@ def recording_audio_cache(path: Path, *, fill_path: Path | None = None) -> Track
 def _track_recordings(
     project: EpisodeProject, track_ids: Iterable[str]
 ) -> dict[str, tuple[Path, Path | None]]:
-    """Each track's recording and gate fill; a track whose media is not a file is left out."""
     found: dict[str, tuple[Path, Path | None]] = {}
     for tid in dict.fromkeys(track_ids):
         try:
