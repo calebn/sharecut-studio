@@ -194,7 +194,7 @@ hop, but the server operator could see and hear the live monitor.
   last centuries at that pace). `RoomKeyGuest` sends the hello (again after a
   reconnect, with the same exchange key) and opens only seals the host the link
   names has signed, newest epoch first. Every browser adds a new key for
-  reading, moves its senders to it 1.5 seconds later and drops the old key 5
+  reading, moves its senders to it 1.5 seconds later and drops the old key 10
   seconds after that, so nobody hears a gap; key bytes are wiped once handed
   on. `record/e2ee/roomLink.ts` writes and reads the link's
   `#e2ee=<fingerprint>.<secret>` fragment, keeping any other fragment parts.
@@ -219,16 +219,22 @@ hop, but the server operator could see and hear the live monitor.
   way to send `E2ee` commands, `createLiveTransport` puts `LiveE2ee` on the
   connection and runs `monitor/liveKeys.ts`: the host's `RoomKeyHost` hears
   each hello from the socket (`monitor/e2eeBus.ts`, which holds the newest
-  message per sender until someone listens) and starts a new key when someone
-  is gone from the room's peers; a person's `RoomKeyGuest` says hello every
-  2.5 seconds until a key arrives, then every 5, so a host that reloaded, or
-  that took a dropped connection for a leave, seals them the current key within
-  seconds. `record/e2ee/hostRoomKeys.ts` keeps the host's signing key (as a
+  message per sender for 5 seconds until someone listens), only from someone
+  the room lists, so their leave is seen, and starts a new key when someone is
+  gone from the room's peers; a person's `RoomKeyGuest` says hello every 2.5
+  seconds until a key arrives, then every 5, so a host that reloaded, or that
+  took a dropped connection for a leave, seals them the current key within
+  seconds, before the others drop the old one 10 seconds after a switch. A
+  person keeps their exchange key across a rebuilt connection in the page, so
+  a seal already on its way still opens; errors after a stop aren't reported. `record/e2ee/hostRoomKeys.ts` keeps the host's signing key (as a
   key, not extractable) and link secret per room in IndexedDB, so links already
   sent keep working after a reload; epochs start from the clock in seconds
-  since 2026, so a reloaded host starts above any epoch it reached before
-  without a counter (a clock set back would leave people refusing its seals
-  until it is right).
+  since 2026, or one above the last epoch the page reached for that room if
+  that is higher (a rebuilt connection), so a reloaded host starts above any
+  epoch it reached before without a stored counter (a clock set back across a
+  reload would leave people refusing its seals until it is right). The keys
+  say whether they were kept, so the host can be warned when links would stop
+  working after a reload; two host tabs opened at once could each make keys.
   Still to come: the host adding the fragment to the links it copies and a
   person's page reading it, the room passing the setup to the transport,
   keeping a browser with mode `"none"` out of an encrypted room, then turning

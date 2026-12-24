@@ -66,38 +66,45 @@ afterEach(() => {
   for (const k of running.splice(0)) k.stop();
 });
 
+let rooms = 0;
+const AT_500 = Date.UTC(2026, 0, 1) + 500_000;
+
 /** A host and one person, their messages carried as the record socket would. */
-async function room() {
+async function room(roomId = `s_${++rooms}`) {
   const time = fakeTime();
-  const keys = await hostRoomKeys("s_1", store);
+  const keys = await hostRoomKeys(roomId, store);
   const errors: unknown[] = [];
   const hostSide = sink();
   const personSide = sink();
   const sent: Array<Record<string, unknown>> = [];
-  const host = startLiveKeys({
-    setup: { role: "host", roomId: "s_1", keys, firstEpoch: 500 },
-    localId: "p_host",
-    sink: hostSide.sink,
-    send: (payload) => {
-      sent.push(payload);
-      emitRecordE2ee({
-        type: "E2ee",
-        from: "p_host",
-        to: String(payload.to),
-        kind: "key",
-        wrapped: payload.wrapped as Record<string, unknown>,
-      });
-      return true;
-    },
-    onError: (e) => errors.push(e),
-    schedule: time.schedule,
-  });
+  const startHost = () =>
+    startLiveKeys({
+      setup: { role: "host", roomId, keys },
+      nowMs: () => AT_500,
+      localId: "p_host",
+      sink: hostSide.sink,
+      send: (payload) => {
+        sent.push(payload);
+        emitRecordE2ee({
+          type: "E2ee",
+          from: "p_host",
+          to: String(payload.to),
+          kind: "key",
+          wrapped: payload.wrapped as Record<string, unknown>,
+        });
+        return true;
+      },
+      onError: (e) => errors.push(e),
+      schedule: time.schedule,
+    });
+  const host = startHost();
   running.push(host);
+  host.syncPeers(["p_ava"]);
   await flush();
   const person = startLiveKeys({
     setup: {
       role: "person",
-      roomId: "s_1",
+      roomId,
       hostFingerprint: keys.fingerprint,
       linkSecret: keys.linkSecret,
     },
@@ -120,7 +127,7 @@ async function room() {
   });
   running.push(person);
   await flush();
-  return { host, person, hostSide, personSide, sent, errors, time };
+  return { host, person, hostSide, personSide, sent, errors, time, startHost };
 }
 
 describe("the key exchange beside the media server connection (#6557)", () => {
@@ -144,12 +151,13 @@ describe("the key exchange beside the media server connection (#6557)", () => {
 
   it("someone gone from the room makes the host start a new key, and their next hello brings them back", async () => {
     const { host, hostSide, personSide, time } = await room();
-    host.syncPeers(["p_ava"]);
     host.syncPeers([]);
     await flush();
     await time.advance(2_000);
     expect(hostSide.log).toContain("add 501");
     expect(personSide.log).not.toContain("add 501");
+    // Listed again (a reconnect): their next hello brings them back.
+    host.syncPeers(["p_ava"]);
     await time.advance(HELLO_KEEPALIVE_MS);
     expect(personSide.log).toContain("add 501");
   });
@@ -166,6 +174,58 @@ describe("the key exchange beside the media server connection (#6557)", () => {
     await flush();
     expect(personSide.log).toEqual(["add 500", "send 500"]);
     expect(errors).toEqual([]);
+  });
+
+  it("a rebuilt host connection starts above the last epoch, never at it", async () => {
+    const { host, hostSide, personSide, time, startHost } = await room();
+    host.syncPeers([]);
+    await flush();
+    await time.advance(2_000);
+    expect(hostSide.log).toContain("add 501");
+    host.stop();
+    // The same clock reading: a fresh start would be 500 again.
+    const again = startHost();
+    running.push(again);
+    again.syncPeers(["p_ava"]);
+    await flush();
+    await time.advance(HELLO_KEEPALIVE_MS);
+    expect(hostSide.log).toContain("add 502");
+    expect(personSide.log).toContain("add 502");
+  });
+
+  it("a hello from someone the room doesn't list is not sealed", async () => {
+    const { host, sent, time } = await room();
+    host.syncPeers([]);
+    const keysBefore = sent.filter((p) => p.kind === "key").length;
+    await time.advance(HELLO_KEEPALIVE_MS * 2);
+    expect(sent.filter((p) => p.kind === "key").length).toBe(keysBefore);
+  });
+
+  it("a link secret that can't be used is reported once and stops the hellos", async () => {
+    const errors: unknown[] = [];
+    const sent: unknown[] = [];
+    const time = fakeTime();
+    const person = startLiveKeys({
+      setup: {
+        role: "person",
+        roomId: "s_bad",
+        hostFingerprint: "x".repeat(43),
+        linkSecret: null as unknown as Uint8Array,
+      },
+      localId: "p_ava",
+      sink: sink().sink,
+      send: (p) => {
+        sent.push(p);
+        return true;
+      },
+      onError: (e) => errors.push(e),
+      schedule: time.schedule,
+    });
+    running.push(person);
+    await flush();
+    await time.advance(HELLO_KEEPALIVE_MS * 3);
+    expect(errors).toHaveLength(1);
+    expect(sent).toEqual([]);
   });
 
   it("stops saying hello once stopped", async () => {

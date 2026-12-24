@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   emitRecordE2ee,
+  HELD_MS,
   isRecordE2ee,
   type RecordE2ee,
   subscribeRecordE2ee,
@@ -61,5 +62,20 @@ describe("the record socket's encryption messages (#6557)", () => {
     const off2 = subscribeRecordE2ee((m) => later.push(m));
     expect(later).toEqual([]);
     off2();
+  });
+
+  it("drops a held message that has waited too long", () => {
+    const realNow = Date.now;
+    try {
+      Date.now = () => 1_000;
+      emitRecordE2ee(hello("p_old"));
+      Date.now = () => 1_000 + HELD_MS + 1;
+      const got: RecordE2ee[] = [];
+      const off = subscribeRecordE2ee((m) => got.push(m));
+      expect(got).toEqual([]);
+      off();
+    } finally {
+      Date.now = realNow;
+    }
   });
 });
