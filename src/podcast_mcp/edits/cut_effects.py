@@ -33,6 +33,7 @@ from podcast_mcp.util.intervals import subtract_intervals
 from podcast_mcp.util.media_identity import same_recording
 
 if TYPE_CHECKING:
+    from podcast_mcp.edits.audio_cache import TrackAudioCache
     from podcast_mcp.edits.timeline_ops import PauseEdgeFade, RoomTonePad
 
 from podcast_mcp.edits.cut_placement import (
@@ -44,6 +45,7 @@ from podcast_mcp.edits.edit_log import seam_source_by_track
 from podcast_mcp.engines import ffmpeg
 from podcast_mcp.engines.audio import placed_sources
 from podcast_mcp.engines.clips_ops import clip_split_origin, clips_for_track
+from podcast_mcp.engines.split_lanes import without_given
 from podcast_mcp.engines.timeline_render import (
     placed_track_audio,
     shell_micro_fade_ms,
@@ -73,6 +75,33 @@ class CutAudioEffect:
     timeline_start: float = 0.0
     before: PlacedSource | None = None
     before_plain_graph: tuple[Audio, str] | None = field(default=None, compare=False, repr=False)
+
+    def mutes(self) -> list[tuple[float, float]]:
+        """The accepted mutes that this touches, on its source clock."""
+        if self.before is None:
+            return []
+        source = self.before.source
+        mutes = [(source.src_start + m.start, source.src_start + m.end) for m in source.mute_spans]
+        return [(lo, hi) for lo, hi in mutes if lo < self.end and self.start < hi]
+
+    def is_handed_over(self, project: EpisodeProject) -> bool:
+        """Whether only a speaker split mutes this: another lane has the audio there."""
+        mutes = self.mutes() if self.source_id is None else []
+        left = without_given(project, self.track_id, mutes)
+        return bool(mutes) and not any(lo < self.end and self.start < hi for lo, hi in left)
+
+
+def heard_at_join(
+    project: EpisodeProject,
+    effect: CutAudioEffect,
+    lane: TrackAudioCache,
+    recording: Callable[[Path], TrackAudioCache],
+) -> TrackAudioCache:
+    """What plays at the join: the whole recording where only a speaker split mutes the lane.
+
+    Another lane plays on where this one stops, so the join is not one from or into silence.
+    """
+    return recording(effect.recording) if effect.is_handed_over(project) else lane
 
 
 def _placed_before_and_after(

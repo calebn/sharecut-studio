@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import NamedTuple
 
@@ -18,11 +18,12 @@ from podcast_mcp.engines.mute_regions import (
     sample_mute_envelopes,
 )
 from podcast_mcp.engines.sample_grid import Piece, lay_out, stretch
+from podcast_mcp.engines.split_lanes import given_spans
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.models import Clip, ClipMuteRegion, EpisodeProject, Track
 from podcast_mcp.models.words_revision import words_revision
 from podcast_mcp.util.batch_scope import frozen, scoped, scoped_get
-from podcast_mcp.util.intervals import merge_intervals
+from podcast_mcp.util.intervals import intersect_intervals, merge_intervals, subtract_intervals
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
@@ -54,14 +55,20 @@ class Placement:
     def to_source(self, session_sec: float) -> float:
         return self.src_start + (session_sec - self.tl_start) / self.scale
 
+    def plays_with(self, other: Placement) -> bool:
+        """Whether both play the same source of the same recording."""
+        return (
+            self.source_id == other.source_id
+            and self.media is not None
+            and other.media is not None
+            and same_recording(self.media, other.media)
+        )
+
     def abuts(self, other: Placement) -> bool:
         """Whether ``other`` plays on from where this ends, in both clocks."""
         return (
             self.track_id == other.track_id
-            and self.source_id == other.source_id
-            and self.media is not None
-            and other.media is not None
-            and same_recording(self.media, other.media)
+            and self.plays_with(other)
             and self.scale == other.scale
             and abs(self.tl_end - other.tl_start) < CLOCK_EPS_SEC
             and abs(self.src_end - other.src_start) < CLOCK_EPS_SEC
@@ -165,6 +172,50 @@ def lane_placements(project: EpisodeProject, track: Track) -> list[Placement]:
         else:
             placements.append(placement)
     return placements
+
+
+def carried_placements(project: EpisodeProject, track: Track) -> list[Placement]:
+    """:func:`lane_placements` less what another lane of the track's speaker split carries.
+
+    The lanes of a split all play one recording, so without this every sound of it would be
+    on every lane. A lane then reads like a microphone gated to its own speaker.
+    """
+    placements = lane_placements(project, track)
+    given = given_spans(project, track.id)
+    if not given:
+        return placements
+    return [
+        replace(
+            placement,
+            tl_start=placement.to_session(lo),
+            tl_end=placement.to_session(hi),
+            src_start=lo,
+        )
+        for placement in placements
+        for lo, hi in (
+            subtract_intervals([(placement.src_start, placement.src_end)], given)
+            if placement.source_id is None and placement.media is not None
+            else [(placement.src_start, placement.src_end)]
+        )
+    ]
+
+
+def carried_spans(
+    project: EpisodeProject, track_id: str, spans: Sequence[tuple[float, float]], least: float
+) -> list[tuple[int, tuple[float, float]]]:
+    """The parts of each timeline span where ``track_id`` carries its own sound, with the
+    span's index: all of it, but for a split lane where another lane has the audio
+    (:func:`carried_placements`). Parts under ``least`` seconds are left out."""
+    track = project.track_by_id(track_id)
+    if track is None or not given_spans(project, track_id):
+        return list(enumerate(spans))
+    carried = merge_intervals((p.tl_start, p.tl_end) for p in carried_placements(project, track))
+    return [
+        (index, (lo, hi))
+        for index, span in enumerate(spans)
+        for lo, hi in intersect_intervals([span], carried)
+        if hi - lo >= least
+    ]
 
 
 def primary_media(project: EpisodeProject, track: Track) -> Path | None:

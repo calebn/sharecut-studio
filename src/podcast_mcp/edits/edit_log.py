@@ -40,6 +40,7 @@ from podcast_mcp.engines.session_timeline import (
     clip_timeline_overlap_to_source,
     seam_source_clocks_over_clips,
 )
+from podcast_mcp.engines.split_lanes import without_given
 from podcast_mcp.models import (
     AppliedEditRecord,
     Clip,
@@ -248,6 +249,22 @@ def _later_source_spans(
         lo, hi = per_track[track_id]
         return [(float(lo), float(hi), record.params.get("source_id"))]
     return None
+
+
+def unmute_source(
+    project: EpisodeProject, track_id: str, source_id: str | None, span: tuple[float, float]
+) -> UnmuteSource | None:
+    """What takes back a mute of source ``span`` that ``project`` doesn't have yet.
+
+    Not what a speaker split mutes on this lane: that plays on another one, and opening it
+    here would play it twice. ``None`` when nothing else is left to open.
+    """
+    opens = without_given(project, track_id, [span]) if source_id is None else [span]
+    spans = [
+        UnmuteSpan(track_id=track_id, source_id=source_id, start=start, end=end)
+        for start, end in opens
+    ]
+    return UnmuteSource(spans=spans) if spans else None
 
 
 def history_only_mute_spans(record: AppliedEditRecord) -> list[UnmuteSpan]:

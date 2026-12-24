@@ -53,6 +53,7 @@ from podcast_mcp.edits.sound_window import (
     sounds_near,
     window_around,
 )
+from podcast_mcp.edits.split_words import split_word_spans
 from podcast_mcp.edits.word_neighbours import WordNeighbours
 from podcast_mcp.edits.word_onset import VoiceEdges, settled_voice_edges
 from podcast_mcp.engines.align import load_mono_window
@@ -60,6 +61,7 @@ from podcast_mcp.engines.gate_fill import current_gate_fill_path
 from podcast_mcp.engines.lane_window import (
     CLOCK_EPS_SEC,
     Placement,
+    carried_placements,
     lane_placements,
     primary_media,
 )
@@ -176,6 +178,10 @@ class _Recording:
         self._corridors: dict[tuple[float, float], OriginalCorridor | None] = {}
         self._anchors: dict[tuple[float, float], VoiceEdges] = {}
 
+    def plays(self, placement: Placement) -> bool:
+        """Whether ``placement`` is a stretch of this recording on this lane."""
+        return placement.plays_with(self.placements[0]) or placement == self.placements[0]
+
     def words(self) -> CutWordIndex:
         return self._air.word_index(self.track_id, self.source_id, self.media)
 
@@ -192,7 +198,10 @@ class _Recording:
 
     @cached_property
     def neighbours(self) -> WordNeighbours:
-        return WordNeighbours(self.words().live_spans)
+        return WordNeighbours([*self.words().live_spans, *self._split_words()])
+
+    def _split_words(self, *, cut: bool = False) -> list[tuple[float, float]]:
+        return split_word_spans(self._air._project, self.track_id, self.source_id, cut=cut)
 
     def spoken_spans(self) -> list[tuple[float, float]]:
         transcript = self._air._project.transcript_for_source(self.track_id, self.source_id)
@@ -371,7 +380,7 @@ class _Recording:
         return BandStats(band, room, level_speech, sound_speech, least, levels, spread, whole)
 
     def _read(self) -> _Reading | PauseAirSkip:
-        spans = self.spoken_spans()
+        spans = self.spoken_spans() + self._split_words(cut=True)
         sounds: list[Sound] = []
         observations: list[BandStats] = []
         speech_db: float | None = None
@@ -471,18 +480,9 @@ class SessionAir:
             if track.id not in dialogue_track_ids(project):
                 continue
             groups: list[_Recording] = []
+            carried = carried_placements(project, track)
             for placement in lane_placements(project, track):
-                group = next(
-                    (
-                        candidate
-                        for candidate in groups
-                        if candidate.source_id == placement.source_id
-                        and candidate.media is not None
-                        and placement.media is not None
-                        and same_recording(candidate.media, placement.media)
-                    ),
-                    None,
-                )
+                group = next((held for held in groups if held.plays(placement)), None)
                 if group is None:
                     group = _Recording(self, track.id, placement.source_id, placement.media, [])
                     groups.append(group)
@@ -490,7 +490,7 @@ class SessionAir:
             lane: list[tuple[Placement, _Recording]] = []
             for index, recording in enumerate(groups):
                 recordings[(track.id, index)] = recording
-                lane += [(p, recording) for p in recording.placements]
+                lane += [(p, recording) for p in carried if recording.plays(p)]
             self._lanes[track.id] = sorted(lane, key=lambda pair: pair[0].tl_start)
         self._recordings = recordings
 

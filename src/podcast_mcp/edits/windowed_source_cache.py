@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TypeVar
@@ -27,7 +28,8 @@ from podcast_mcp.engines.level_profile import (
     LevelProfile,
     file_level_profile,
 )
-from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCacheSet
+from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache, TrackRmsCacheSet
+from podcast_mcp.engines.split_lanes import SPLIT_FADE_MS, given_spans
 from podcast_mcp.engines.ungated_audio import held_mono_full
 from podcast_mcp.engines.windowed_rms import (
     WindowedTrackRmsCache,
@@ -175,6 +177,43 @@ def effect_source_cache(
         if windowed is not None:
             return windowed
     return full(effect.recording)
+
+
+def carried_cache(
+    project: EpisodeProject, track_id: str, start: float, end: float, recording: TrackAudioCache
+) -> TrackAudioCache:
+    """``track_id``'s ``recording`` around source ``[start, end)``, silent where a speaker split
+    gave it to another lane: what the lane carries, without rendering the whole lane for it.
+
+    ``recording`` itself for a track that gave nothing away near it.
+    """
+    lo, hi = start - HELD_WINDOW_MARGIN_SEC, end + HELD_WINDOW_MARGIN_SEC
+    half = SPLIT_FADE_MS / 2000.0
+    given = [
+        span
+        for span in given_spans(project, track_id)
+        if lo < span[1] + half and span[0] - half < hi
+    ]
+    if not given:
+        return recording
+
+    def carried(whole: TrackRmsCache) -> WindowedTrackRmsCache:
+        rate = int(whole.sample_rate)
+        first = max(0, math.floor(lo * rate))
+        samples = whole.samples[first : max(first, math.ceil(hi * rate))].copy()
+        at = (first + np.arange(samples.size)) / rate
+        for start, end in given:
+            edges = (start - half, start + half, end - half, end + half)
+            samples *= np.interp(at, edges, (1.0, 0.0, 0.0, 1.0)).astype(samples.dtype)
+        return WindowedTrackRmsCache(
+            samples,
+            first_index=first,
+            total_size=int(whole.samples.size),
+            sample_rate=rate,
+            profile=whole.profile,
+        )
+
+    return TrackAudioCache(carried(recording.jump), carried(recording.waveform))
 
 
 def assess_effect_with_fallback(

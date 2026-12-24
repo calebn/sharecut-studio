@@ -51,7 +51,7 @@ from podcast_mcp.edits.decisions import (
     reject_edits,
     unplayed_pending_ids,
 )
-from podcast_mcp.edits.edit_log import archive_decision
+from podcast_mcp.edits.edit_log import archive_decision, unmute_source
 from podcast_mcp.edits.filler_pacing import filler_pad_mode, pause_trim_is_imperceptible
 from podcast_mcp.edits.join_modes import automatic_fade_ms, cap_fade_ms
 from podcast_mcp.edits.padded_cut import settle_padded_cut
@@ -1187,18 +1187,7 @@ def _apply_mute_edit(
             # What reverting subtracts: the muted region, fades included.
             "per_track_source": {tid: list(span)} if written else {},
         },
-        UnmuteSource(
-            spans=[
-                UnmuteSpan(
-                    track_id=tid,
-                    source_id=muted_source_id,
-                    start=span[0],
-                    end=span[1],
-                )
-            ]
-        )
-        if written
-        else None,
+        unmute_source(published, tid, muted_source_id, span) if written else None,
     )
 
 

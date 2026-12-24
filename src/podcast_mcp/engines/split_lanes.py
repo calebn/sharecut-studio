@@ -1,0 +1,162 @@
+"""Which lane of a speaker split carries the shared recording where.
+
+Every lane of a split plays the same recording and is muted wherever another lane has the
+audio. Read as separate microphones, the lanes hold every sound several times: each lane's
+file carries the other speakers in full. These helpers say which stretches a lane has given
+to another one, so a reader hears each sound once, on the lane that plays it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Iterator
+from itertools import chain
+
+from podcast_mcp.models import Clip, ClipMuteRegion, EpisodeProject, SpeakerSplit, SpeakerTurnRecord
+from podcast_mcp.util.batch_scope import frozen
+from podcast_mcp.util.intervals import intersect_intervals, merge_intervals, subtract_intervals
+
+Span = tuple[float, float]
+SPLIT_FADE_MS = 20
+"""Hand-over fade: long enough not to click, short next to a syllable."""
+
+
+def split_for_track(project: EpisodeProject, track_id: str) -> SpeakerSplit | None:
+    """The split ``track_id`` is a lane of, if any."""
+    return next(
+        (
+            split
+            for split in project.editorial.speaker_splits
+            if track_id in split.lanes or track_id == split.crosstalk_lane
+        ),
+        None,
+    )
+
+
+def split_lane_ids(split: SpeakerSplit) -> set[str]:
+    lanes = set(split.lanes)
+    if split.crosstalk_lane is not None:
+        lanes.add(split.crosstalk_lane)
+    return lanes
+
+
+def _turn_owners(split: SpeakerSplit, turn: SpeakerTurnRecord) -> list[str]:
+    if turn.crosstalk and split.crosstalk_lane is not None:
+        return [split.crosstalk_lane]
+    if split.crosstalk_mode == "both":
+        return turn.speakers
+    return turn.speakers[:1]
+
+
+def owned_spans(split: SpeakerSplit) -> dict[str, list[Span]]:
+    """Source spans each lane plays, from the split's turns and crosstalk mode."""
+    owned: dict[str, list[Span]] = {lane: [] for lane in split.lanes}
+    if split.crosstalk_lane is not None:
+        owned[split.crosstalk_lane] = []
+    for turn in split.turns:
+        for lane in _turn_owners(split, turn):
+            owned[lane].append((turn.start_s, turn.end_s))
+    return {lane: merge_intervals(spans) for lane, spans in owned.items()}
+
+
+def nominal_mute_span(region: ClipMuteRegion) -> Span:
+    """The span a split's mute stands for, without the halves of its centred fades."""
+    start = region.start_s + region.fade_out_ms / 2000.0
+    end = region.end_s - region.fade_in_ms / 2000.0
+    if end <= start + 1e-9:
+        return (region.start_s, region.end_s)
+    return (start, end)
+
+
+def _silences(clip: Clip) -> list[Span]:
+    """Where ``clip`` is silent, as the render joins its mutes: touching ones have no fade between."""
+    joined: list[ClipMuteRegion] = []
+    hard = [region for region in clip.mute_regions if region.gain_db is None]
+    for region in sorted(hard, key=lambda r: (r.start_s, r.end_s)):
+        last = joined[-1] if joined else None
+        if last is None or region.start_s > last.end_s + 1e-6:
+            joined.append(region)
+        elif region.end_s > last.end_s:
+            ends = {"end_s": region.end_s, "fade_in_ms": region.fade_in_ms}
+            joined[-1] = last.model_copy(update=ends)
+    return [nominal_mute_span(region) for region in joined]
+
+
+def _muted_everywhere(project: EpisodeProject, track_id: str) -> list[Span]:
+    """Where ``track_id`` never plays its recording: muted on every one of its clips there."""
+    clips = [c for c in project.clips if c.track_id == track_id and c.source_id is None]
+    mutes = [_silences(clip) for clip in clips]
+    heard = [
+        span
+        for clip, spans in zip(clips, mutes, strict=True)
+        for span in subtract_intervals([(clip.source_start, clip.source_end)], spans)
+    ]
+    return subtract_intervals(merge_intervals(chain.from_iterable(mutes)), heard)
+
+
+def _given(project: EpisodeProject, split: SpeakerSplit) -> dict[str, list[Span]]:
+    lanes = [t.id for t in project.tracks if t.id in split_lane_ids(split)]
+    muted = {lane: _muted_everywhere(project, lane) for lane in lanes}
+    owned = owned_spans(split)
+    given: dict[str, list[Span]] = {}
+    for lane in lanes:
+        elsewhere: list[Span] = []
+        for other in lanes:
+            if other != lane:
+                theirs = subtract_intervals(muted[lane], muted[other])
+                theirs += intersect_intervals(muted[lane], owned[other])
+                # Crosstalk that both lanes play is not given away: a mute there is the user's.
+                shared = intersect_intervals(owned[lane], owned[other])
+                elsewhere += subtract_intervals(merge_intervals(theirs), shared)
+        given[lane] = merge_intervals(elsewhere)
+    return given
+
+
+def given_spans(project: EpisodeProject, track_id: str) -> list[Span]:
+    """Source spans of ``track_id``'s own recording that another lane of its split has.
+
+    The lane is muted there and another lane is open, or was open until its own words were
+    muted. Empty for a track that is no split lane, and for a mute the user made in the
+    lane's own words, whose sound stays this lane's.
+    """
+    split = split_for_track(project, track_id)
+    if split is None:
+        return []
+    spans = frozen(
+        ("split_given_spans", id(project), split.id),
+        lambda: _given(project, split),
+        keep=project,
+    )
+    return spans.get(track_id, [])
+
+
+def without_given(project: EpisodeProject, track_id: str, spans: list[Span]) -> list[Span]:
+    """``spans`` that ``track_id`` is silent in, less those where another split lane plays.
+
+    The halves of the fades at a hand-over go with it: both lanes sum to the recording there.
+    """
+    given = given_spans(project, track_id)
+    if not given:
+        return spans
+    reach = SPLIT_FADE_MS / 2000.0 + 1e-6
+    return subtract_intervals(spans, [(lo - reach, hi + reach) for lo, hi in given])
+
+
+def split_siblings(project: EpisodeProject, track_id: str) -> set[str]:
+    """The other lanes of ``track_id``'s speaker split; empty when it is no split lane."""
+    split = split_for_track(project, track_id)
+    return split_lane_ids(split) - {track_id} if split is not None else set()
+
+
+def is_sibling_copy(clip: Clip, siblings: Collection[str]) -> bool:
+    """Whether ``clip`` is only a sibling's copy of the split recording.
+
+    It is muted wherever this lane talks, so it is no second place for this lane's words.
+    Audio pasted onto a sibling names its source, and is one.
+    """
+    return clip.track_id in siblings and clip.source_id is None
+
+
+def clips_but_split_siblings(project: EpisodeProject, track_id: str) -> Iterator[Clip]:
+    """Every clip but the :func:`split_siblings`' own copies of ``track_id``'s recording."""
+    siblings = split_siblings(project, track_id)
+    return (c for c in project.clips if not is_sibling_copy(c, siblings))

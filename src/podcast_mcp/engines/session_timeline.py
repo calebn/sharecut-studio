@@ -23,6 +23,7 @@ from typing import Protocol
 
 from podcast_mcp.engines.camera_frame import CameraFrameMixin
 from podcast_mcp.engines.frozen_lookup import FrozenLookups, frozen_cached
+from podcast_mcp.engines.split_lanes import clips_but_split_siblings
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex, merge_intervals, subtract_intervals
@@ -59,6 +60,12 @@ def _clip_source_path(project: EpisodeProject, clip: Clip) -> str | None:
     """Path of the source recording ``clip.source_id`` names, else ``None``."""
     src = project.source_by_id(clip.source_id) if clip.source_id else None
     return src.path if src and src.path else None
+
+
+def _clip_path(project: EpisodeProject, clip: Clip) -> str | None:
+    """Path of the recording ``clip`` plays: its source's, else its lane's."""
+    lane = None if clip.source_id else project.track_by_id(clip.track_id)
+    return lane.media.path if lane and lane.media else _clip_source_path(project, clip)
 
 
 def origin_resolver(project: EpisodeProject) -> Callable[[Clip], str]:
@@ -459,13 +466,9 @@ def slip_clip_to_shift(
 
 def clip_media_key(project: EpisodeProject, clip: Clip) -> str:
     """Media file identity a clip reads: ``sources[source_id].path``, else the lane's media."""
-    path = _clip_source_path(project, clip)
-    if path is not None:
-        return path
-    track = next((t for t in project.tracks if t.id == clip.track_id), None)
-    if track is not None and track.media and track.media.path:
-        return track.media.path
-    return f"track:{clip.track_id}"
+    track = project.track_by_id(clip.track_id)
+    lane_path = track.media.path if track is not None and track.media else None
+    return _clip_source_path(project, clip) or lane_path or f"track:{clip.track_id}"
 
 
 @dataclass(frozen=True)
@@ -628,12 +631,8 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
         placements: list[Clip] = []
         resolved: dict[str, Path | ValueError] = {}
         matches: dict[str, bool] = {}
-        for clip in self._project.clips:
-            if clip.source_id:
-                path = _clip_source_path(self._project, clip)
-            else:
-                lane = self._project.track_by_id(clip.track_id)
-                path = lane.media.path if lane and lane.media else None
+        for clip in clips_but_split_siblings(self._project, track_id):
+            path = _clip_path(self._project, clip)
             if not path:
                 continue
             if path not in resolved:

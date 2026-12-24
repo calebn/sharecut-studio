@@ -544,6 +544,13 @@ more is crosstalk) and a confidence. `edits/speaker_split.py` applies it in one
   holds their midpoint, and so do the words that earlier cuts took.
 - Restore of a cut or a mute made before the split brings each part back on the lane that
   owns it. Moving a span to another lane moves those parts too.
+- Cuts and mutes that still wait for review go to the lane that has most of their audio. A
+  mute, or a cut on that track alone, over words of several speakers becomes one for each.
+  Moving a span to another lane takes its waiting suggestions along, and its turn. Restore of a mute on a
+  lane never opens what the split mutes there.
+- Every lane's file holds the whole recording, so the cut checks and Tighten read a lane only
+  where it plays (`engines/split_lanes.py`): a sound counts on the lane that owns it, never
+  as another speaker talking on the muted ones.
 - `editorial.speaker_splits[]` keeps the turns, so crosstalk is flagged in the project
   ([episode-format-v2.md](episode-format-v2.md#timeline-and-render)). Doctor and export
   QC skip muted time when they look for stacked copies, so they report exactly the

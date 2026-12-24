@@ -592,7 +592,7 @@ def test_unrelated_recording_mute_does_not_qualify_an_effect(tmp_path):
     )
     assert effects
     assert all(effect.before is not None for effect in effects)
-    assert all(not cut_safety._effect_has_accepted_mute(project, effect) for effect in effects)
+    assert all(not effect.mutes() for effect in effects)
     holds = cut_safety.complete_effect_acoustics(project, effects, defaults={})
     assert [hold.edit_id for hold in holds] == ["remove"]
     assert "voiced_edge" in holds[0].detail
@@ -636,7 +636,7 @@ def test_completed_effects_bind_repeated_physical_occurrences(tmp_path, aliased)
     )
     assert effects
     assert all(effect.before.source.clip_id == "target" for effect in effects)
-    assert all(not cut_safety._effect_has_accepted_mute(project, effect) for effect in effects)
+    assert all(not effect.mutes() for effect in effects)
     removed = [
         effect for effect in effects if effect.envelope is None and effect.start < effect.end
     ]

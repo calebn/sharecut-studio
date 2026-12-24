@@ -527,7 +527,7 @@ def _payload(
         "pad_records": _pad_records_seen(project, edit, s_lo, s_hi),
         "batch": chosen,
         "disk": _disk_stamps(project),
-        "semantics": SEMANTICS,
+        "semantics": [SEMANTICS, *(s.id for s in project.editorial.speaker_splits)],
         "base_profile": base_profile,
         "policy": [
             repr(sorted(cut_policy.CUT_ACTION_TABLE.items())),
