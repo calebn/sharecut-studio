@@ -29,7 +29,7 @@ async function pair(
 ) {
   const enc = new FrameEncryptor();
   enc.setKey({
-    id: keyId,
+    epoch: keyId,
     key: await senderKey(roomKey, sender, keyId, media),
   });
   const dec = new FrameDecryptor();
@@ -173,11 +173,11 @@ describe("live frame encryption (#6557)", () => {
     const key = await senderKey(roomKey, "p_ava", 1, "video");
     for (let i = 1; i < MAX_SENDERS_PER_KEY; i += 1) {
       const other = new FrameEncryptor();
-      other.setKey({ id: 1, key });
+      other.setKey({ epoch: 1, key });
       expect(await dec.decrypt(await seal(other, OPUS))).not.toBeNull();
     }
     const oneTooMany = new FrameEncryptor();
-    oneTooMany.setKey({ id: 1, key });
+    oneTooMany.setKey({ epoch: 1, key });
     expect(await dec.decrypt(await seal(oneTooMany, OPUS))).toBeNull();
     expect(await dec.decrypt(first)).toBeNull(); // still remembered
   });
@@ -187,10 +187,52 @@ describe("live frame encryption (#6557)", () => {
     const { enc, dec } = await pair(roomKey);
     const sealed = await seal(enc, OPUS);
     expect(await dec.decrypt(sealed)).not.toBeNull();
+    // The key it holds for epoch 1 stays, window and all.
+    expect(dec.addKey(1, await senderKey(roomKey, "p_ava", 1, "video"))).toBe(
+      true,
+    );
+    expect(await dec.decrypt(sealed)).toBeNull();
+  });
+
+  it("muting and unmuting under one key keeps the encryptor's slot", async () => {
+    const { enc, dec, roomKey } = await pair();
+    const key = await senderKey(roomKey, "p_ava", 1, "video");
+    const salts = new Set<string>();
+    for (let i = 0; i < 40; i += 1) {
+      enc.setKey(null);
+      expect(await enc.encrypt(frame(20), OPUS)).toBeNull();
+      enc.setKey({ epoch: 1, key });
+      const sealed = new Uint8Array(await seal(enc, OPUS));
+      salts.add(sealed.subarray(-14, -6).join(","));
+      expect(await dec.decrypt(sealed.buffer)).not.toBeNull();
+    }
+    expect(salts.size).toBe(1);
+  });
+
+  it("a later epoch whose key id comes round again replaces the older key", async () => {
+    const roomKey = newRoomKey();
+    const later = newRoomKey();
+    const { dec } = await pair(roomKey, "p_ava", 1);
+    const enc = new FrameEncryptor();
+    enc.setKey({
+      epoch: 257,
+      key: await senderKey(later, "p_ava", 257, "video"),
+    });
+    const sealed = await seal(enc, OPUS);
+    expect(frameKeyId(sealed)).toBe(1);
+    expect(await dec.decrypt(sealed)).toBeNull();
+    expect(dec.addKey(257, await senderKey(later, "p_ava", 257, "video"))).toBe(
+      true,
+    );
+    expect(dec.hasKey(257)).toBe(true);
+    expect(dec.hasKey(1)).toBe(false);
+    expect(await dec.decrypt(sealed)).not.toBeNull();
+    // The older epoch can't come back over it.
     expect(dec.addKey(1, await senderKey(roomKey, "p_ava", 1, "video"))).toBe(
       false,
     );
-    expect(await dec.decrypt(sealed)).toBeNull();
+    dec.dropKey(1); // not the one held: nothing happens
+    expect(dec.hasKey(257)).toBe(true);
   });
 
   it("a frame still decrypting when its key is dropped is dropped too", async () => {
@@ -208,7 +250,7 @@ describe("live frame encryption (#6557)", () => {
     const { enc, dec } = await pair(roomKey, "p_ava", 1);
     const old = await seal(enc, OPUS);
     dec.addKey(2, await senderKey(next, "p_ava", 2, "video"));
-    enc.setKey({ id: 2, key: await senderKey(next, "p_ava", 2, "video") });
+    enc.setKey({ epoch: 2, key: await senderKey(next, "p_ava", 2, "video") });
     const fresh = await seal(enc, OPUS);
     expect(frameKeyId(fresh)).toBe(2);
     expect(await dec.decrypt(old)).not.toBeNull();
@@ -220,7 +262,7 @@ describe("live frame encryption (#6557)", () => {
 
   it("sends nothing without a key, and reads nothing it has no key for", async () => {
     const enc = new FrameEncryptor();
-    expect(enc.keyId).toBeNull();
+    expect(enc.epoch).toBeNull();
     expect(await enc.encrypt(frame(100), OPUS)).toBeNull();
     expect(await new FrameDecryptor().decrypt(frame(100))).toBeNull();
     expect(await new FrameDecryptor().decrypt(frame(10))).toBeNull();
@@ -236,12 +278,12 @@ describe("live frame encryption (#6557)", () => {
     expect(await dec.decrypt(flip(new Uint8Array(sealed), 0))).toBeNull();
   });
 
-  it("refuses a room key of the wrong size or a key id past a byte", async () => {
+  it("refuses a room key of the wrong size or an epoch past 32 bits", async () => {
     await expect(
       senderKey(new Uint8Array(16), "p_ava", 1, "audio"),
     ).rejects.toThrow(RangeError);
     await expect(
-      senderKey(newRoomKey(), "p_ava", 256, "audio"),
+      senderKey(newRoomKey(), "p_ava", 2 ** 32, "audio"),
     ).rejects.toThrow(RangeError);
   });
 });

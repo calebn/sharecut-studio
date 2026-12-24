@@ -134,7 +134,13 @@ hop, but the server operator could see and hear the live monitor.
   encryptor and a 4-byte counter, and an encryptor stops after 2³² frames
   rather than reuse one; a receiver keeps a 128-frame replay window for each
   of up to 32 encryptors per key, refuses frames from more, and keeps the window
-  when a key is added again (one decryptor per person and kind for the room). Each frame ends with its IV, the readable length and the key id,
+  when a key is added again (one decryptor per person and kind for the room).
+  Decryptors hold keys by epoch, the 1-byte key id being the epoch modulo 256,
+  so a later epoch replaces an older one whose id comes round again. Pausing
+  an encryptor (a mute) and resuming under the same key keeps its IV space and
+  its receivers' slot. A person in the room could fill another's 32 slots with
+  frames of their own and silence them until the next rotation; the media
+  server alone can't, as only frames that decrypt take a slot. Each frame ends with its IV, the readable length and the key id,
   so old and new keys both read during a rotation. Everyone holds the room key,
   so a person in the room could forge another's frames (as with Jitsi and
   LiveKit), and the media server still sees frame sizes, timing and any audio
@@ -151,8 +157,14 @@ hop, but the server operator could see and hear the live monitor.
   link, so the secret can't tell guests apart: someone holding the link who
   also controls the relay could swap a person's key as they join, and a guest
   who has left could stay in that way, rotation or not. Per-person links or a
-  short code compared out of band would close that. Still to come: the host
-  key and link secret in the invite links, the
+  short code compared out of band would close that. A person opens a seal only
+  for the newest epoch they hold or later, and only with the same room key for
+  an epoch they already hold, so two host tabs can't split the room; the
+  person keeps that epoch and its key digest. As with any encryption in a
+  browser page, whoever serves the page's code could read everything, so it
+  protects against the media server, not against the operator of the app's own
+  web server. Still to come: the host key and link secret in the invite links,
+  a limit on how fast the host rotates, the
   encoded-frame transforms (`RTCRtpScriptTransform`, and `createEncodedStreams`
   on older Chromium), the key messages through the host, rotation when someone
   leaves, then the notice change once it is on.

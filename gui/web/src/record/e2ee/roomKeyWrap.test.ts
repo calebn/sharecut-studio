@@ -23,7 +23,7 @@ async function setup(epoch = 3) {
   const host = await generateHostIdentity();
   const trust: SealTrust = {
     hostFingerprint: await hostFingerprint(host.publicKey),
-    latestEpoch: null,
+    latest: null,
   };
   const bea = await generateExchangeKeys();
   const roomKey = newRoomKey();
@@ -42,7 +42,8 @@ describe("handing the room key to each person (#6557)", () => {
     const { trust, bea, roomKey, wrapped } = await setup(259);
     expect(wrapped.keyId).toBe(3); // 259 mod 256
     const opened = await unwrapRoomKey(wrapped, bea, BEA, trust);
-    expect(opened).toEqual({ roomKey, epoch: 259, keyId: 3 });
+    expect(opened).toMatchObject({ roomKey, epoch: 259, keyId: 3 });
+    expect(fromB64u(opened.keyDigest).byteLength).toBe(32);
     const cy = await generateExchangeKeys();
     await expect(unwrapRoomKey(wrapped, cy, BEA, trust)).rejects.toThrow();
   });
@@ -84,10 +85,15 @@ describe("handing the room key to each person (#6557)", () => {
     const { host, trust, bea } = await setup();
     const old = await wrapRoomKey(newRoomKey(), 4, bea.publicKey, BEA, host);
     const fresh = await wrapRoomKey(newRoomKey(), 5, bea.publicKey, BEA, host);
-    const held = { ...trust, latestEpoch: 5 };
+    const opened = await unwrapRoomKey(fresh, bea, BEA, trust);
+    const held: SealTrust = {
+      ...trust,
+      latest: { epoch: 5, keyDigest: opened.keyDigest },
+    };
     await expect(unwrapRoomKey(old, bea, BEA, held)).rejects.toThrow(
       "older room key",
     );
+    // The same seal again opens to the same key.
     await expect(unwrapRoomKey(fresh, bea, BEA, held)).resolves.toBeTruthy();
     // A raised epoch with the old signature fails the signature.
     await expect(
@@ -96,6 +102,20 @@ describe("handing the room key to each person (#6557)", () => {
     await expect(
       unwrapRoomKey({ ...fresh, keyId: 6 }, bea, BEA, held),
     ).rejects.toThrow("key id");
+  });
+
+  it("a second, different room key for an epoch already held is refused", async () => {
+    const { host, trust, bea, wrapped } = await setup(7);
+    const opened = await unwrapRoomKey(wrapped, bea, BEA, trust);
+    const held: SealTrust = {
+      ...trust,
+      latest: { epoch: 7, keyDigest: opened.keyDigest },
+    };
+    // Say two host tabs each made a key for epoch 7.
+    const twin = await wrapRoomKey(newRoomKey(), 7, bea.publicKey, BEA, host);
+    await expect(unwrapRoomKey(twin, bea, BEA, held)).rejects.toThrow(
+      "different room key",
+    );
   });
 
   it("the host takes a person's public key only with their proof", async () => {

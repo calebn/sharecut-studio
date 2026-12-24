@@ -24,7 +24,10 @@
  *   [readable prefix][ciphertext + 16-byte tag][IV (12)][prefix length (1)][key id (1)]
  *
  * A receiver keeps a replay window per encryptor (up to 32 per key), so the
- * media server can't play an earlier frame again. Everyone holds the room key, so a person in the
+ * media server can't play an earlier frame again. A person in the room could
+ * fill another's 32 slots with frames of their own and silence them until the
+ * next rotation; the media server alone can't, as only frames that decrypt
+ * take a slot. Everyone holds the room key, so a person in the
  * room could forge another's frames, as with Jitsi and LiveKit; the media
  * server still sees frame sizes and timing.
  */
@@ -80,17 +83,17 @@ export function newRoomKey(): Uint8Array {
   return crypto.getRandomValues(new Uint8Array(ROOM_KEY_BYTES));
 }
 
-/** `senderId`'s AES-GCM key for their `media` under room key `keyId`. */
+/** `senderId`'s AES-GCM key for their `media` under the room key of `epoch`. */
 export async function senderKey(
   roomKey: Uint8Array,
   senderId: string,
-  keyId: number,
+  epoch: number,
   media: LiveMedia,
 ): Promise<CryptoKey> {
   if (roomKey.byteLength !== ROOM_KEY_BYTES) {
     throw new RangeError("a room key is 32 bytes");
   }
-  checkKeyId(keyId);
+  checkEpoch(epoch);
   const base = await crypto.subtle.importKey(
     "raw",
     bytes(roomKey),
@@ -103,7 +106,7 @@ export async function senderKey(
       name: "HKDF",
       hash: "SHA-256",
       salt: HKDF_SALT,
-      info: new TextEncoder().encode(JSON.stringify([keyId, senderId, media])),
+      info: new TextEncoder().encode(JSON.stringify([epoch, senderId, media])),
     },
     base,
     { name: "AES-GCM", length: 256 },
@@ -112,6 +115,9 @@ export async function senderKey(
   );
 }
 
+/** A sender key and the epoch of the room key it came from. */
+export type EpochKey = { readonly epoch: number; readonly key: CryptoKey };
+
 /** Thrown when an encryptor has used every IV it may: rotate the key. */
 export class FrameCounterExhausted extends Error {}
 
@@ -119,21 +125,27 @@ export class FrameCounterExhausted extends Error {}
 export class FrameEncryptor {
   private salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
   private counter = 0;
-  private key: { id: number; key: CryptoKey } | null = null;
+  private key: EpochKey | null = null;
+  /** The last key sent under, kept across a pause so a resume keeps its IV space. */
+  private lastKey: CryptoKey | null = null;
 
-  /** The key frames go out under from now on; `null` stops sending. */
-  setKey(next: { id: number; key: CryptoKey } | null): void {
-    if (next) checkKeyId(next.id);
-    if (next && next.key !== this.key?.key) {
-      // A new key starts a new IV space.
+  /**
+   * The key frames go out under from now on; `null` pauses sending (a mute).
+   * Only a new key starts a new IV space, so pausing and resuming under the
+   * same key doesn't use up the receivers' encryptor slots.
+   */
+  setKey(next: EpochKey | null): void {
+    if (next) checkEpoch(next.epoch);
+    if (next && next.key !== this.lastKey) {
       this.salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
       this.counter = 0;
+      this.lastKey = next.key;
     }
     this.key = next;
   }
 
-  get keyId(): number | null {
-    return this.key?.id ?? null;
+  get epoch(): number | null {
+    return this.key?.epoch ?? null;
   }
 
   /**
@@ -171,7 +183,7 @@ export class FrameEncryptor {
     out.set(sealed, prefix);
     out.set(iv, prefix + sealed.byteLength);
     out[out.byteLength - 2] = prefix;
-    out[out.byteLength - 1] = held.id;
+    out[out.byteLength - 1] = held.epoch % KEY_ID_MODULO;
     return out.buffer;
   }
 }
@@ -194,28 +206,36 @@ type ReplayState = { newest: number; seen: Set<number> };
  * a track the media server ends and offers again keeps its replay window.
  */
 export class FrameDecryptor {
-  private readonly keys = new Map<number, CryptoKey>();
+  /** The key held for each key id, with its epoch. */
+  private readonly keys = new Map<number, EpochKey>();
   private readonly replay = new Map<number, Map<string, ReplayState>>();
 
   /**
-   * Holds `key` under `id`. A key already held under `id` stays, with its replay
-   * window, so a seal delivered again can't reset it: drop a key before its id
-   * comes round again. False when `id` was already held.
+   * Holds the key of `epoch`. The key already held for that epoch stays, with
+   * its replay window, so a seal delivered again can't reset it. A later epoch
+   * whose key id comes round again (every 256) replaces an older one; an
+   * earlier epoch than the one held for its id is refused. True when held.
    */
-  addKey(id: number, key: CryptoKey): boolean {
-    checkKeyId(id);
-    if (this.keys.has(id)) return false;
-    this.keys.set(id, key);
+  addKey(epoch: number, key: CryptoKey): boolean {
+    checkEpoch(epoch);
+    const id = epoch % KEY_ID_MODULO;
+    const held = this.keys.get(id);
+    if (held && held.epoch >= epoch) return held.epoch === epoch;
+    this.keys.set(id, { epoch, key });
+    this.replay.delete(id);
     return true;
   }
 
-  dropKey(id: number): void {
+  /** Lets go of the key of `epoch`, if it is still the one held for its id. */
+  dropKey(epoch: number): void {
+    const id = epoch % KEY_ID_MODULO;
+    if (this.keys.get(id)?.epoch !== epoch) return;
     this.keys.delete(id);
     this.replay.delete(id);
   }
 
-  hasKey(id: number): boolean {
-    return this.keys.has(id);
+  hasKey(epoch: number): boolean {
+    return this.keys.get(epoch % KEY_ID_MODULO)?.epoch === epoch;
   }
 
   /** The frame as it was encoded, or `null` when it can't be read or was seen (drop it). */
@@ -223,8 +243,9 @@ export class FrameDecryptor {
     const data = new Uint8Array(frame);
     const id = frameKeyId(frame);
     if (id === null) return null;
-    const key = this.keys.get(id);
-    if (!key) return null;
+    const held = this.keys.get(id);
+    if (!held) return null;
+    const key = held.key;
     const prefix = data[data.byteLength - 2] ?? 0;
     const ivAt = data.byteLength - TRAILER_BYTES;
     if (prefix > ivAt - TAG_BYTES) return null;
@@ -251,7 +272,7 @@ export class FrameDecryptor {
     }
     // Only a frame that decrypted moves the window, so junk can't push real
     // frames out; checked again, as another frame may have landed meanwhile.
-    if (this.keys.get(id) !== key || !this.fresh(id, salt, counter)) {
+    if (this.keys.get(id) !== held || !this.fresh(id, salt, counter)) {
       return null;
     }
     this.remember(id, salt, counter);
@@ -288,9 +309,12 @@ export class FrameDecryptor {
   }
 }
 
-export function checkKeyId(id: number): void {
-  if (!Number.isInteger(id) || id < 0 || id >= KEY_ID_MODULO) {
-    throw new RangeError("a key id is a whole number from 0 to 255");
+/** The largest epoch: they count up from 0 in 32 bits. */
+export const MAX_EPOCH = 2 ** 32 - 1;
+
+export function checkEpoch(epoch: number): void {
+  if (!Number.isInteger(epoch) || epoch < 0 || epoch > MAX_EPOCH) {
+    throw new RangeError("an epoch is a whole number from 0 to 2^32 - 1");
   }
 }
 
