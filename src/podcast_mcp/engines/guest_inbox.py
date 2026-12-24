@@ -17,6 +17,7 @@ from podcast_mcp.engines.guest_inbox_capability import (
     Refused,
     Revocation,
     RevocationKind,
+    capability_refusal,
     decide_intent,
     entitlement_refusal,
     link_revocation_spares,
@@ -460,7 +461,8 @@ def decide_presign(
         return Refused("not_uploading")
     header = state.header
     refusal = (
-        revocation_refusal(cap_state, header)
+        capability_refusal(cap)
+        or revocation_refusal(cap_state, header)
         or entitlement_refusal(decision)
         or scope_refusal(cap, cap_state, header, now_ns)
     )

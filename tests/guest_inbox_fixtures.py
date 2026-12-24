@@ -150,6 +150,7 @@ def make_capability(
         max_bytes=max_bytes,
         inbox_key_id=INBOX_KEY_ID,
         recovery_key_id=key_id(RECOVERY_PK),
+        suite_id=SUITE_1,
     )
 
 
@@ -254,6 +255,9 @@ class BindingCipher:
 
     def wrap(self, public_key: bytes, info: bytes, ck: bytes) -> bytes:
         return (hashlib.sha256(public_key + info + ck).digest() * 3)[:80]
+
+    def public_key(self, recipient_sk: bytes) -> bytes:
+        return hashlib.sha256(b"public/" + recipient_sk).digest()
 
     def unwrap(self, recipient_sk: bytes, info: bytes, wrapped: bytes) -> bytes:
         raise InboxCipherError("not used")

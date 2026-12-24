@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
 from dataclasses import dataclass
 from typing import Any
 
+import pytest
 from tests.guest_inbox_reference_cipher import ReferenceCipher, _hpke, _seed, golden_inputs
 
 from podcast_mcp.engines.guest_inbox_ports import InboxCipherError
@@ -43,7 +45,24 @@ _AES_256_GCM = 0x0002
 HPKE_SUITE_ID = b"HPKE" + bytes.fromhex(f"{XWING_KEM_ID:04x}{_HKDF_SHA256:04x}{_AES_256_GCM:04x}")
 
 
+XWING_SKIP_REASON = (
+    "cryptography lacks HPKE's X-Wing KEM (hpke.KEM.MLKEM768_X25519; pyproject allows >=43, "
+    "the lock has 51.0.1); suite 2 tests skipped"
+)
+
+
+def _xwing_hpke() -> Any:
+    """cryptography's HPKE module, provided it has X-Wing; skipped otherwise, failed in CI."""
+    hpke = _hpke()
+    if not hasattr(hpke.KEM, "MLKEM768_X25519"):
+        if os.environ.get("CI"):
+            raise AssertionError(XWING_SKIP_REASON)
+        pytest.skip(XWING_SKIP_REASON)
+    return hpke
+
+
 def _keys(seed: bytes) -> tuple[Any, Any]:
+    _xwing_hpke()
     from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
     from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
@@ -116,7 +135,7 @@ def _hpke_public_key(public_key: bytes) -> Any:
     from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
     from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
 
-    hpke = _hpke()
+    hpke = _xwing_hpke()
     pk_m, pk_x = split_public_key(public_key)
     return hpke.MLKEM768X25519PublicKey(
         MLKEM768PublicKey.from_public_bytes(pk_m), X25519PublicKey.from_public_bytes(pk_x)
@@ -129,10 +148,13 @@ class Suite2Cipher(ReferenceCipher):
     suite_id: SuiteId = SUITE_2
 
     def __init__(self) -> None:
-        hpke = _hpke()
+        hpke = _xwing_hpke()
         self._suite = hpke.Suite(
             hpke.KEM.MLKEM768_X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.AES_256_GCM
         )
+
+    def public_key(self, recipient_sk: bytes) -> bytes:
+        return xwing_public_key(recipient_sk)
 
     def wrap(self, recipient_pk: bytes, info: bytes, ck: bytes) -> bytes:
         return bytes(self._suite.encrypt(ck, _hpke_public_key(recipient_pk), info=info))
@@ -141,7 +163,7 @@ class Suite2Cipher(ReferenceCipher):
         from cryptography.exceptions import InvalidTag
 
         mlkem, x25519 = _keys(recipient_sk)
-        key = _hpke().MLKEM768X25519PrivateKey(mlkem, x25519)
+        key = _xwing_hpke().MLKEM768X25519PrivateKey(mlkem, x25519)
         try:
             return bytes(self._suite.decrypt(wrapped, key, info=info))
         except (InvalidTag, ValueError) as exc:

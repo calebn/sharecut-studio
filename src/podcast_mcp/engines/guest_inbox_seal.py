@@ -83,6 +83,12 @@ def unwrap_content_key(
 ) -> bytes:
     if cipher.suite_id != header.suite_id:
         raise InboxCipherError("the header is of another cipher suite")
+    # Both suites' secrets are 32 untyped bytes, so the secret is held to the header by its
+    # public key: a key of another suite, or another recipient's key, never reaches unwrap.
+    expected = header.inbox_key_id if recipient == "inbox" else header.recovery_key_id
+    public_key = cipher.public_key(recipient_sk)
+    if suite_of_public_key(public_key) != header.suite_id or key_id(public_key) != expected:
+        raise InboxCipherError("the secret key is not this header's recipient key")
     wrapped = header.wrap_inbox if recipient == "inbox" else header.wrap_recovery
     return cipher.unwrap(recipient_sk, wrap_info(header), wrapped)
 

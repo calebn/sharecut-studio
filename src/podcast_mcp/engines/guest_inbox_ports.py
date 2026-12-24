@@ -57,6 +57,11 @@ class InboxPresigner(Protocol):
 class InboxCipher(Protocol):
     suite_id: SuiteId
 
+    def public_key(self, recipient_sk: bytes) -> bytes:
+        """The public key of a recipient secret of this suite: X25519 for suite 1, X-Wing (from
+        its 32-byte seed) for suite 2. `unwrap_content_key` checks it against the header."""
+        ...
+
     def wrap(self, public_key: bytes, info: bytes, ck: bytes) -> bytes: ...
 
     def unwrap(self, recipient_sk: bytes, info: bytes, wrapped: bytes) -> bytes: ...

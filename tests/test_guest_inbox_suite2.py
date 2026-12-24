@@ -17,7 +17,7 @@ from tests.guest_inbox_fixtures import (
     make_capability,
     plain_header,
 )
-from tests.guest_inbox_reference_cipher import ReferenceCipher, public_key_of
+from tests.guest_inbox_reference_cipher import ReferenceCipher, golden_inputs, public_key_of
 from tests.guest_inbox_suite2_cipher import (
     Suite2Cipher,
     hpke_open_by_hand,
@@ -26,14 +26,17 @@ from tests.guest_inbox_suite2_cipher import (
     xwing_public_key,
 )
 
+from podcast_mcp.engines.guest_inbox import PartTarget, decide_presign, start_envelope
 from podcast_mcp.engines.guest_inbox_capability import (
     InboxCapability,
     IntentGrant,
+    RefusalReason,
     Refused,
     capability_public_keys,
     checked_capability,
     decide_intent,
     in_scope,
+    register_capability,
 )
 from podcast_mcp.engines.guest_inbox_ports import InboxCipher, InboxCipherError
 from podcast_mcp.engines.guest_inbox_seal import (
@@ -63,6 +66,7 @@ from podcast_mcp.engines.guest_inbox_wire import (
     CapabilityId,
     EnvelopeId,
     InboxHeader,
+    KeyId,
     LinkFragment,
     PinnedLinkFragment,
     Sha256,
@@ -420,3 +424,96 @@ def test_the_envelope_id_is_bound_to_the_suite_2_link() -> None:
     header = parse_header(bytes.fromhex(str(_vector()["header_hex"])))
     expected = envelope_id_for(g.link_secret, g.take_ref, g.segment_index, g.manifest.file_sha256)
     assert header.envelope_id == EnvelopeId(expected)
+
+
+# --- Review follow-ups --------------------------------------------------------------------
+
+
+def test_a_secret_of_another_suite_or_recipient_never_reaches_unwrap() -> None:
+    g = suite2_inputs()
+    golden = golden_inputs()
+    suite1 = ReferenceCipher()
+    header1 = make_header(
+        suite1,
+        golden.ck,
+        envelope_id=EnvelopeId(b"\x01" * 16),
+        capability_id=golden.capability_id,
+        take_ref=golden.take_ref,
+        segment_index=0,
+        wav_byte_length=len(golden.wav),
+        saved_commit=Sha256(b"\x02" * 32),
+        inbox_pk=golden.inbox_pk,
+        recovery_pk=golden.recovery_pk,
+    )
+    assert unwrap_content_key(suite1, header1, golden.inbox_sk, "inbox") == golden.ck
+    # A suite 1 header that names an X-Wing key id, opened with that X-Wing seed.
+    forged = replace(header1, inbox_key_id=key_id(g.public_keys.inbox_pk))
+    with pytest.raises(InboxCipherError, match="recipient key"):
+        unwrap_content_key(suite1, forged, g.inbox_sk, "inbox")
+    with pytest.raises(InboxCipherError, match="recipient key"):
+        unwrap_content_key(suite1, header1, golden.recovery_sk, "inbox")
+    header2 = parse_header(bytes.fromhex(str(_vector()["header_hex"])))
+    with pytest.raises(InboxCipherError, match="recipient key"):
+        unwrap_content_key(Suite2Cipher(), header2, golden.inbox_sk, "inbox")
+    with pytest.raises(InboxCipherError, match="recipient key"):
+        unwrap_content_key(Suite2Cipher(), header2, g.inbox_sk, "recovery")
+
+
+def test_a_capability_has_no_default_suite() -> None:
+    fields = {f: getattr(make_capability(), f) for f in ("capability_id", "workspace_ref")}
+    with pytest.raises(TypeError):
+        InboxCapability(
+            **fields,
+            take_refs=frozenset(),
+            max_segments_per_take=1,
+            max_bytes=1,
+            inbox_key_id=KeyId(b"\x00" * 8),
+            recovery_key_id=KeyId(b"\x00" * 8),
+        )
+
+
+def test_every_decision_refuses_a_malformed_capability() -> None:
+    header = _fresh_header(Suite2Cipher())
+    good = _suite2_capability()
+    cases: dict[RefusalReason, InboxCapability] = {
+        "unknown_suite": replace(good, suite_id=SuiteId(3)),
+        "key_mismatch": replace(good, public_keys=None),
+    }
+    state = make_cap_state()
+    for reason, cap in cases.items():
+        assert decide_intent(decision(), cap, state, header, NOW) == Refused(reason)
+        assert in_scope(cap, header) == Refused(reason)
+        presign = decide_presign(
+            decision(),
+            cap,
+            make_cap_state(header),
+            start_envelope(header, NOW),
+            PartTarget(0),
+            16,
+            Sha256(b"\x00" * 32),
+            NOW,
+        )
+        assert presign == Refused(reason)
+        with pytest.raises(CodedValueError):
+            register_capability(cap, NOW, NOW + 1)
+    assert register_capability(good, NOW, NOW + 1).not_after_ns == NOW + 1
+
+
+def test_suite_2_tests_skip_without_x_wing_in_cryptography(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import tests.guest_inbox_suite2_cipher as module
+
+    class _Kem:
+        X25519 = object()
+
+    class _Hpke:
+        KEM = _Kem
+
+    monkeypatch.setattr(module, "_hpke", lambda: _Hpke)
+    monkeypatch.delenv("CI", raising=False)
+    with pytest.raises(pytest.skip.Exception, match="MLKEM768_X25519"):
+        module.Suite2Cipher()
+    monkeypatch.setenv("CI", "1")
+    with pytest.raises(AssertionError, match="MLKEM768_X25519"):
+        module.Suite2Cipher()
