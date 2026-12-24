@@ -12,7 +12,7 @@ from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent
 from podcast_mcp.edits.timeline_ops import ripple_delete_range
 from podcast_mcp.engines.transcript_sync import (
     apply_source_transcript_removes,
-    restore_archived_words,
+    words_follow_clips,
 )
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.stored_transcripts import (
@@ -266,7 +266,8 @@ def test_restoring_cut_words_leaves_the_word_blob_byte_identical() -> None:
 
     apply_source_transcript_removes(project, {"host": [(2.0, 4.1)]})
     assert pack_transcript(project.transcript_data.per_track[0]).archived
-    restore_archived_words(project, {"host"})
+    with words_follow_clips(project, {"host"}):
+        pass  # every clip still plays: only the words come back
 
     restored = pack_transcript(project.transcript_data.per_track[0])
     assert restored.data == before.data

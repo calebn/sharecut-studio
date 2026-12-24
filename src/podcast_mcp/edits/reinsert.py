@@ -27,7 +27,7 @@ from podcast_mcp.engines.clips_ops import (
     slice_timeline_range_from_clips,
     update_timeline_duration,
 )
-from podcast_mcp.engines.transcript_sync import archived_words_now_heard, restore_archived_words
+from podcast_mcp.engines.transcript_sync import words_follow_clips
 from podcast_mcp.models import (
     AnchorBefore,
     AppliedEditRecord,
@@ -391,40 +391,39 @@ def apply_reinsert(
         raise CodedValueError(located.message, code=located.code)
     at, ripple = located.time, located.ripple_tracks
     tracks = {*record.track_ids, *(seam.track_id for seam in inverse.tracks)}
-    heard_before = archived_words_now_heard(project, tracks)
-    if inverse.pad is not None:
-        pad_start = at + inverse.pad.offset_from_seam
-        padded = set(dialogue_track_ids(project))
-        for tid in (t for t in ripple if t in padded):
+    with words_follow_clips(project, tracks):
+        if inverse.pad is not None:
+            pad_start = at + inverse.pad.offset_from_seam
+            padded = set(dialogue_track_ids(project))
+            for tid in (t for t in ripple if t in padded):
+                set_track_clips(
+                    project,
+                    tid,
+                    remove_timeline_range_from_clips(
+                        clips_for_track(project, tid),
+                        pad_start,
+                        pad_start + inverse.pad.sec,
+                        defaults=defaults,
+                    ),
+                )
+            # The cut moved anchors with the pad; they go back to the clock the cut recorded them on.
+            shift_review_anchors_for_insert(project, pad_start + inverse.pad.sec, -inverse.pad.sec)
+        ripple_insert_clips(project, at, inverse.duration_sec, ripple, defaults=defaults)
+        used = {c.id for c in project.clips}
+        for seam in inverse.tracks:
+            pieces = []
+            for piece in seam.removed:
+                fresh = piece.id in used
+                pieces.append(
+                    piece.model_copy(deep=True, update={"id": new_clip_id()}) if fresh else piece
+                )
+                used.add(pieces[-1].id)
             set_track_clips(
                 project,
-                tid,
-                remove_timeline_range_from_clips(
-                    clips_for_track(project, tid),
-                    pad_start,
-                    pad_start + inverse.pad.sec,
-                    defaults=defaults,
-                ),
+                seam.track_id,
+                place_clips_at(clips_for_track(project, seam.track_id), pieces, at),
             )
-        # The cut moved anchors with the pad; they go back to the clock the cut recorded them on.
-        shift_review_anchors_for_insert(project, pad_start + inverse.pad.sec, -inverse.pad.sec)
-    ripple_insert_clips(project, at, inverse.duration_sec, ripple, defaults=defaults)
-    used = {c.id for c in project.clips}
-    for seam in inverse.tracks:
-        pieces = []
-        for piece in seam.removed:
-            fresh = piece.id in used
-            pieces.append(
-                piece.model_copy(deep=True, update={"id": new_clip_id()}) if fresh else piece
-            )
-            used.add(pieces[-1].id)
-        set_track_clips(
-            project,
-            seam.track_id,
-            place_clips_at(clips_for_track(project, seam.track_id), pieces, at),
-        )
-    _restore_fades(project, inverse.edges, at, inverse.duration_sec)
-    restore_archived_words(project, tracks, heard_before=heard_before)
+        _restore_fades(project, inverse.edges, at, inverse.duration_sec)
     _restore_anchors(project, inverse, at)
     update_timeline_duration(project)
 

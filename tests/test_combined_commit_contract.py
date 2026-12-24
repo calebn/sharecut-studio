@@ -637,11 +637,10 @@ TIMELINE_CASES = [
     ),
     Case("paste_segment", _paste, FRESH_TEXTS, quirk="h1", words=False),
     Case(
-        "trim_clip_edge_ripple_keeps_words",
+        "trim_clip_edge_ripple_archives_words",
         _trim_out(2.0, EditMode.RIPPLE),
-        ("hello there friend", "welcome back"),
+        ("hello there friend",),
         arrange=_guest_never_speaks,
-        quirk="h1",
     ),
     Case(
         "trim_clip_edge_gap_restores_words",
