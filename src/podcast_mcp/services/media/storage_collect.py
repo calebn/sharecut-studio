@@ -215,7 +215,6 @@ def _candidates(project: EpisodeProject, pending: _Pending) -> list[Path]:
     directory = project.raw_dir() / "video" if video else project.raw_dir()
     name, sid = pending.original.name, pending.sources[0].id
     names = [name, f"{sid}_{name}"] + [f"{sid}_{n}_{name}" for n in range(2, 100)]
-    # A source whose file is absent (freed to the bucket) still owns its name.
     own = {source.path for source in pending.sources}
     reserved = reserved_raw_paths(project) - own
     return [

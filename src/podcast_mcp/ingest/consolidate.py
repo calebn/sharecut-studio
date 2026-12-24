@@ -191,8 +191,9 @@ def _extract_to_raw(
 ) -> tuple[Path, bool]:
     """Extract ``part`` (source, start, end) into ``output_dir``; True when the name is new.
 
-    It takes a free name, or one it is regenerating. The names are relative to the folder above ``output_dir``. The file is written beside its
-    name and moved there whole, so a failed run leaves an earlier output as it was.
+    It takes a free name, or one it is regenerating. The names are relative to the folder above
+    ``output_dir``. The file is written beside its name and moved there whole, so a failed run
+    leaves an earlier output as it was.
     """
     staged = output_dir / f".consolidate-{uuid.uuid4().hex[:8]}.wav"
     try:
