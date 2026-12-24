@@ -66,6 +66,10 @@ class _NormalizedPart:
     offset: int | None
     clip_regions: list[list[int]] | None
 
+    @property
+    def key(self) -> tuple[str, int, str, int]:
+        return self.sid, self.take, self.pid, self.segment
+
 
 def _sha256_file(path: Path) -> str:
     with path.open("rb") as handle:
@@ -175,8 +179,6 @@ def _publish_file_part(
         )
         if held + size > ROOM_TONE_MAX_PCM_BYTES:
             raise RecordUploadError("room tone too large")
-    elif known is not None and known != expected:
-        raise RecordUploadError("part hash mismatch")
 
     if known is not None and dest.is_file():
         if consume_staged:
@@ -237,6 +239,7 @@ def ingest_part_from_file(
         operation(project_ref(uploader._project)),
         uploader.ingest_lock(norm.sid, norm.upload_kind, norm.pid),
     ):
+        uploader.refuse_changed_part(norm.key, norm.seq, size and spec.digest, norm.upload_kind)
         if norm.declared_parts is not None:
             store.set_expected_parts(
                 session_id=norm.sid,
