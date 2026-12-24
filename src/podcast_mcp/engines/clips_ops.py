@@ -464,6 +464,7 @@ def extract_clips_in_timeline_range(
         if (src_bounds := clip_timeline_overlap_to_source(clip, ov_start, ov_end)) is None:
             continue
         src_start, src_end = src_bounds
+        src_end = src_end if clip.timing is None else clip.timing.end_on_step(src_end)
         cut_ms = min(edge_fade.ms, _piece_ms(src_start, src_end))
         timing = None if clip.timing is None else clip.timing.sliced(src_start, src_end)
         placed_at = ov_start

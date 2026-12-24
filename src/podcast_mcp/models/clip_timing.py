@@ -124,6 +124,10 @@ class ClipTiming(BaseModel):
         ]
         return self.model_copy(update={"steps": keep}) if keep or self.drift_ppm else None
 
+    def end_on_step(self, source_b: float) -> float:
+        """``source_b``, or the step it only misses by rounding: a span up to a hole ends there."""
+        return next((step.at for step in self.steps if abs(step.at - source_b) <= 1e-9), source_b)
+
     def drift_only(self) -> ClipTiming | None:
         """The map without its steps: what one step-free piece of the clip keeps."""
         return self.model_copy(update={"steps": []}) if self.drift_ppm else None

@@ -1,5 +1,11 @@
 import { SPLIT_MICRO_FADE_MS } from "../types/limits.generated";
 import type { ClipRow, ProjectView, Selection } from "../types/project";
+import {
+  clipTimingSteps,
+  clipVirtualPieces,
+  pieceTimelineEnd,
+  type VirtualPiece,
+} from "../utils/clipTiming";
 import { clipFadeCurves } from "../utils/fadeCurves";
 import { transcriptWordRange } from "../utils/transcript";
 import type { ClipboardExtract, ClipboardPayload } from "./clipboard";
@@ -17,21 +23,59 @@ function findClip(project: ProjectView, id: string): ClipRow | null {
   return null;
 }
 
-function clipOverlapToSource(
+/**
+ * What `clip` plays in `[ovStart, ovEnd)`: its source span, where that starts on the
+ * timeline, and the part of its timing map inside it. Mirrors the source bounds and
+ * `ClipTiming.sliced` in `clips_ops.extract_clips_in_timeline_range`; null when the
+ * range holds only an inserted hole.
+ */
+function clipOverlap(
   clip: ClipRow,
   ovStart: number,
   ovEnd: number,
-): { sourceStart: number; sourceEnd: number } | null {
-  const dur = clip.timeline_end - clip.timeline_start;
-  const srcDur = clip.source_end - clip.source_start;
-  if (!(dur > 0) || !(srcDur > 0)) {
+): {
+  sourceStart: number;
+  sourceEnd: number;
+  at: number;
+  timing?: ClipboardExtract["timing"];
+} | null {
+  const played = clipVirtualPieces(clip)
+    .map((piece) => ({
+      piece,
+      from: Math.max(ovStart, piece.tlA),
+      to: Math.min(ovEnd, pieceTimelineEnd(piece)),
+    }))
+    .filter(({ from, to }) => to > from + EXTRACT_EPS_SEC);
+  const first = played[0];
+  const last = played[played.length - 1];
+  if (!first || !last) {
     return null;
   }
-  const rel0 = (ovStart - clip.timeline_start) / dur;
-  const rel1 = (ovEnd - clip.timeline_start) / dur;
+  const sourceAt = ({ srcA, tlA, scale }: VirtualPiece, sec: number) =>
+    srcA + (sec - tlA) / scale;
+  const sourceStart = sourceAt(first.piece, first.from);
+  const allSteps = clipTimingSteps(clip);
+  const endsAt = sourceAt(last.piece, last.to);
+  // Rounding must not carry the span a hair into a hole (`ClipTiming.end_on_step`).
+  const sourceEnd =
+    allSteps.find(({ at }) => Math.abs(at - endsAt) <= EXTRACT_EPS_SEC)?.at ??
+    endsAt;
+  const drift = clip.timing?.drift_ppm;
+  const steps = allSteps
+    .filter(
+      ({ at, delta_sec }) =>
+        sourceStart < at &&
+        at < sourceEnd &&
+        at + Math.max(0, -delta_sec) <= sourceEnd + EDGE_EPS_SEC,
+    )
+    .map(({ at, delta_sec }) => ({ at, delta_sec }));
   return {
-    sourceStart: clip.source_start + rel0 * srcDur,
-    sourceEnd: clip.source_start + rel1 * srcDur,
+    sourceStart,
+    sourceEnd,
+    at: first.from,
+    ...(steps.length > 0 || drift
+      ? { timing: { steps, ...(drift ? { drift_ppm: drift } : {}) } }
+      : {}),
   };
 }
 
@@ -56,6 +100,7 @@ export function edgeFadeFor(mode: "copy" | "cut"): RangeEdgeFade {
 }
 
 const EDGE_EPS_SEC = 1e-6;
+const EXTRACT_EPS_SEC = 1e-9;
 
 function pieceMs(sourceStart: number, sourceEnd: number): number {
   return Math.max(0, Math.floor((sourceEnd - sourceStart) * 1000 + 1e-6));
@@ -83,10 +128,10 @@ export function extractClipsInRange(
     for (const clip of clips ?? []) {
       const ovStart = Math.max(timelineStart, clip.timeline_start);
       const ovEnd = Math.min(timelineEnd, clip.timeline_end);
-      if (!(ovEnd > ovStart + 1e-9)) {
+      if (!(ovEnd > ovStart + EXTRACT_EPS_SEC)) {
         continue;
       }
-      const src = clipOverlapToSource(clip, ovStart, ovEnd);
+      const src = clipOverlap(clip, ovStart, ovEnd);
       if (!src) {
         continue;
       }
@@ -101,7 +146,7 @@ export function extractClipsInRange(
         track_id: clip.track_id,
         source_start: src.sourceStart,
         source_end: src.sourceEnd,
-        relative_timeline_start: ovStart - timelineStart,
+        relative_timeline_start: src.at - timelineStart,
         source_id: clip.source_id,
         fade_in_ms: cutIn ? cutMs : clip.fade_in_ms,
         fade_out_ms: cutOut ? cutMs : clip.fade_out_ms,
@@ -110,6 +155,7 @@ export function extractClipsInRange(
         gain_db: clip.gain_db,
         join_in_mode: cutIn ? "fade" : clip.join_in_mode,
         ...(clip.auto_reduction === false ? { auto_reduction: false } : {}),
+        ...(src.timing ? { timing: src.timing } : {}),
         mute_regions: muteRegionsOverlapping(
           clip.mute_regions,
           src.sourceStart,
