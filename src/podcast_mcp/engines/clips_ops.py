@@ -386,13 +386,12 @@ def slice_timeline_range_from_clips(
         working = clip
         if working.timeline_start < timeline_start - SPAN_EPS_S:
             _, working = split_clip_at(working, timeline_start, defaults=defaults)
+            if working.timeline_start >= timeline_end - 1e-9:
+                continue  # the range is inside a hole of the timing map, with no audio in it
         if working.timeline_end > timeline_end + 1e-9:
             working, _ = split_clip_at(working, timeline_end, defaults=defaults)
-        out.append(
-            working.model_copy(
-                deep=True, update={"timeline_start": working.timeline_start - timeline_start}
-            )
-        )
+        relative_start = working.timeline_start - timeline_start
+        out.append(working.model_copy(deep=True, update={"timeline_start": relative_start}))
     return sorted(out, key=lambda c: c.timeline_start)
 
 
