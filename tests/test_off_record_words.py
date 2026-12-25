@@ -241,3 +241,15 @@ def test_uploaded_recordings_only(ws):
     for clip in project.clips:
         clip.source_id = "imported"
     assert SECRET in TranscriptService(ws).get()
+
+
+@pytest.mark.parametrize("replacement", ["delta", "delta echo"])
+def test_replacing_a_heard_word_saves_it_and_keeps_the_hidden_words(ws, replacement):
+    service = TranscriptService(ws)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.save()
+        preview = service.preview_transcript_replacement("alpha", replacement)
+        assert service.replace_transcript_matches("alpha", replacement, preview.preview_token) == 1
+    ws.reload()
+    texts = [word.text for word in ws.project.transcripts[0].words]
+    assert texts == [*replacement.split(), f"{SECRET}.", "omega"]

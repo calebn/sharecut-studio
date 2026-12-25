@@ -165,8 +165,9 @@ def apply_transcript_replacement(project: EpisodeProject, plan: TranscriptReplac
     grouped: dict[tuple[str, str | None], list[TranscriptReplacement]] = {}
     for match in plan.matches:
         grouped.setdefault(match.transcript.key, []).append(match)
-    for matches in grouped.values():
-        transcript = matches[0].transcript
+    stored = {transcript.key: transcript for transcript in project.transcripts}
+    for key, matches in grouped.items():
+        transcript = stored[key]
         if len(matches[0].words) == len(matches[0].tokens):
             for match in matches:
                 for offset, text in enumerate(match.tokens):
