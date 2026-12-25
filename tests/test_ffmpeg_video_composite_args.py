@@ -227,7 +227,10 @@ def test_build_composite_chunk_render_args_tiles_crop_overlays_and_ass() -> None
         ),
     )
     fc = argv[argv.index("-filter_complex") + 1]
-    assert "[0:v]setsar=1[v0]" in fc
+    assert (
+        "[0:v]setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,setsar=1[v0]"
+        in fc
+    )
     # Tile 1 (hero left 960x1080 from 1920x1080 -> auto center cover crop to 960x1080)
     assert (
         "[1:v]settb=AVTB,setpts=max(PTS-(0.000000+0.002000)/TB\\,0),"
@@ -243,7 +246,10 @@ def test_build_composite_chunk_render_args_tiles_crop_overlays_and_ass() -> None
     assert "crop=720:540:100:0,scale=960:540:flags=lanczos,setsar=1[tile2]" in fc
     assert "[comp1][tile2]overlay=x=960:y=0:shortest=0[comp2]" in fc
     # Tile 3 black slate tile (bottom right)
-    assert "[3:v]setsar=1[tile3]" in fc
+    assert (
+        "[3:v]setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,setsar=1[tile3]"
+        in fc
+    )
     assert "[comp2][tile3]overlay=x=960:y=540:shortest=0[comp3]" in fc
     assert "overlay=x=0:y=0:enable='between(t,0.183333,0.783333)'[vc4]" in fc
     assert "[vc4]ass=filename=export/caps.ass:fontsdir=" in fc

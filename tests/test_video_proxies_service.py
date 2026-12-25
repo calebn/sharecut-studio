@@ -22,6 +22,7 @@ from tests.disk_usage_fake import DiskUsage
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ffmpeg.video_args import build_sprite_sheet_args
 from podcast_mcp.engines.video_cache import touch_entry
+from podcast_mcp.engines.video_colors import SourceColors
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.engines.video_probe_parser import RotationDegrees
 from podcast_mcp.engines.video_proxy_plan import (
@@ -760,15 +761,15 @@ def test_a_still_does_not_wait_for_a_preview_file(tmp_path: Path) -> None:
         build.join(20)
 
 
-def test_a_paused_hdr_picture_keeps_its_playback_file(tmp_path: Path) -> None:
+def test_an_hdr_file_gets_ordinary_colors_in_every_preview(tmp_path: Path) -> None:
     runner = FakeRunner()
     service = _service(tmp_path, runner=runner)
-    source = dataclasses.replace(_source(tmp_path), hdr=True)
-    with pytest.raises(CodedValueError) as refused:
-        service.extract_full_res_still(source, 3.0, keep=False)
-    assert refused.value.code == "video_still_failed"
-    assert runner.calls == []
-    assert service.extract_full_res_still(source, 3.0).byte_size == 1000
+    source = dataclasses.replace(_source(tmp_path), colors=SourceColors(Path("/colors/hlg.cube")))
+    service.build_camera_proxies(source)
+    service.extract_full_res_still(source, 3.0, keep=False)
+    filters = [call[call.index("-vf") + 1] for call in runner.calls]
+    assert len(filters) > 2
+    assert [vf for vf in filters if "lut3d=file=/colors/hlg.cube" not in vf] == []
 
 
 def test_still_failure_is_coded_and_leaves_no_file(tmp_path: Path) -> None:

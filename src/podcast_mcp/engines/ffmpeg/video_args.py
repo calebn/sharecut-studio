@@ -23,29 +23,23 @@ from typing import Literal
 from podcast_mcp.engines.ffmpeg._video_args_common import (
     _COMMON_HEAD,
     _EPS,
+    _JPEG_COLORS,
+    BT709_TAG,
     _bool,
     _flt,
     _int,
     _invalid,
     _video_encoder_flags,
     ass_filter,
-)
-from podcast_mcp.engines.ffmpeg._video_args_common import (
-    escape_ffmpeg_filter_path as escape_ffmpeg_filter_path,
-)
-from podcast_mcp.engines.ffmpeg._video_args_common import (
-    escape_ffmpeg_filter_text as escape_ffmpeg_filter_text,
-)
-from podcast_mcp.engines.ffmpeg._video_args_common import (
-    ffmpeg_args_digest as ffmpeg_args_digest,
-)
-from podcast_mcp.engines.ffmpeg._video_args_common import (
-    resolve_safe_video_encoder as resolve_safe_video_encoder,
-)
-from podcast_mcp.engines.ffmpeg._video_args_common import (
-    validate_cli_path as validate_cli_path,
+    bt709_steps,
+    escape_ffmpeg_filter_path,
+    escape_ffmpeg_filter_text,
+    ffmpeg_args_digest,
+    resolve_safe_video_encoder,
+    validate_cli_path,
 )
 from podcast_mcp.engines.media_seek import MediaSeek
+from podcast_mcp.engines.video_colors import SourceColors
 from podcast_mcp.engines.video_encoder_tier import EncoderTier, VideoEncoderProbe
 from podcast_mcp.engines.video_export_presets import (
     ExportChunk,
@@ -73,17 +67,18 @@ def build_proxy_transcode_args(
     output_path: str | Path,
     *,
     tier: ProxyTier,
-    source_width: int,
-    source_height: int,
+    source_dims: tuple[int, int],
     probe: VideoEncoderProbe,
     start_sec: float,
     duration_sec: float,
     fps: FrameRate | Fraction | tuple[int, int] | int | float = 30,
+    colors: SourceColors | None = None,
     ffmpeg_bin: str = "ffmpeg",
 ) -> tuple[str, ...]:
     """Build video-only (``-an``) FFmpeg argv for ``proxy_540p`` / ``360p`` / ``1080p_local``.
 
     A file with uneven frame times gets even ones, each the frame on screen at its time.
+    *colors* makes them BT.709 (``video_colors``).
     """
     src = validate_cli_path(source_path, "source_path")
     out = validate_cli_path(output_path, "output_path")
@@ -91,7 +86,7 @@ def build_proxy_transcode_args(
     if tier not in PROXY_TIER_SPECS:
         raise _invalid(f"unsupported proxy tier {tier!r}")
     spec = PROXY_TIER_SPECS[tier]
-    out_w, out_h = compute_proxy_dimensions(source_width, source_height, tier)
+    out_w, out_h = compute_proxy_dimensions(*source_dims, tier)
     rate = parse_frame_rate(fps)
     encoder, enc_tier = resolve_safe_video_encoder(probe, codec="h264")
     gop = max(1, round(rate.fps * spec.segment_duration_sec))
@@ -100,7 +95,8 @@ def build_proxy_transcode_args(
     span = _flt(duration_sec, "duration_sec", positive=True)
     frames = _frames_on_screen(seek, start_sec, span, rate)
     argv: list[str] = [bin_cmd, *_COMMON_HEAD, *_input_from_keyframe(seek, src)]
-    argv.extend(["-vf", ",".join([*frames, f"scale={out_w}:{out_h}:flags=lanczos"])])
+    steps = [*frames, f"scale={out_w}:{out_h}:flags=lanczos", *bt709_steps(colors)]
+    argv.extend(["-vf", ",".join(steps)])
     argv.extend(
         _video_encoder_flags(
             encoder,
@@ -126,6 +122,7 @@ def build_sprite_sheet_args(
     tile_height: int = DEFAULT_SPRITE_TILE_HEIGHT,
     quality: int = 4,
     keyframes_only: bool = False,
+    colors: SourceColors | None = None,
     ffmpeg_bin: str = "ffmpeg",
 ) -> tuple[str, ...]:
     """Build FFmpeg argv rendering one :class:`SpriteSheetPlan` contact sheet.
@@ -152,7 +149,8 @@ def build_sprite_sheet_args(
         f"setpts=max(PTS-{seek.offset(start_sec)}/TB\\,0),"
         f"tpad=stop_mode=clone:stop_duration={span_sec + step:.6f},"
         f"fps=fps=1/{step:g}:start_time=0,trim=end_frame={len(sheet.tiles)},"
-        f"scale={tw}:{th}:flags=lanczos,tile={sheet.cols}x{sheet.rows}"
+        + ",".join([f"scale={tw}:{th}:flags=lanczos", *bt709_steps(colors), _JPEG_COLORS])
+        + f",tile={sheet.cols}x{sheet.rows}"
     )
     head = [bin_cmd, *_COMMON_HEAD]
     end_sec = start_sec + span_sec
@@ -204,9 +202,11 @@ def _png_args(
     return (bin_cmd, *_COMMON_HEAD, "-loglevel", "error", *source, "-vf", vf, *output)
 
 
-def _overlay_fit(crop: OverlayCrop | None, width: int, height: int) -> str:
-    crop_step = f"{crop.ffmpeg_filter()}," if crop is not None else ""
-    return f"{crop_step}scale={width}:{height}:flags=lanczos"
+def _overlay_fit(
+    crop: OverlayCrop | None, width: int, height: int, colors: SourceColors | None = None
+) -> str:
+    crop_step = [crop.ffmpeg_filter()] if crop is not None else []
+    return ",".join([*crop_step, f"scale={width}:{height}:flags=lanczos", *bt709_steps(colors)])
 
 
 def _seek_into(at_sec: float, length_sec: float | None) -> MediaSeek:
@@ -243,6 +243,7 @@ def build_clip_picture_args(
     width: int,
     height: int,
     length_sec: float | None = None,
+    colors: SourceColors | None = None,
     ffmpeg_bin: str = "ffmpeg",
 ) -> tuple[str, ...]:
     """:func:`build_image_picture_args` for the frame of a clip on screen at *at_sec*.
@@ -253,7 +254,8 @@ def build_clip_picture_args(
     h = _int(height, "height", minimum=2)
     seek, frame = _shown_frame(_flt(at_sec, "at_sec") + _FRAME_SNAP_SEC, length_sec)
     source = ("-noaccurate_seek", *seek.input_args(), "-i", validate_cli_path(clip_path, "clip"))
-    return _png_args(source, frame + _overlay_fit(crop, w, h), output_path, ffmpeg_bin)
+    fit = _overlay_fit(crop, w, h, colors)
+    return _png_args(source, frame + fit, output_path, ffmpeg_bin)
 
 
 def build_thumbnail_args(
@@ -283,6 +285,7 @@ def build_full_res_still_args(
     *,
     crop: PixelCrop | None = None,
     quality: int = 2,
+    colors: SourceColors | None = None,
     ffmpeg_bin: str = "ffmpeg",
 ) -> tuple[str, ...]:
     """Build :class:`MediaSeek`-backed FFmpeg argv extracting one full-resolution still."""
@@ -298,6 +301,7 @@ def build_full_res_still_args(
     vf = (
         frame
         + (f"{crop.ffmpeg_filter()}," if crop is not None else "")
+        + "".join(f"{step}," for step in bt709_steps(colors))
         # As shown: turned upright, with square pixels, and in the colours a JPEG stands for.
         + "scale=trunc(iw*sar/2)*2:trunc(ih/2)*2:out_color_matrix=bt601:out_range=full,setsar=1"
     )
@@ -337,6 +341,8 @@ class ChunkOverlayInput:
     crop: OverlayCrop | None = None
     #: How long b-roll's clip is, where the project knows it.
     media_length_sec: float | None = None
+    #: How to read b-roll's colors.
+    colors: SourceColors | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.overlay, VideoOverlay):
@@ -370,6 +376,7 @@ class ChunkRenderOptions:
     source_start_sec: float | None = None
     source_mode: ChunkSourceMode = "play"
     crop: PixelCrop | None = None
+    colors: SourceColors | None = None
     subtitles_ass_path: str | Path | None = None
     overlays: tuple[ChunkOverlayInput, ...] = ()
     allow_hevc_hardware: bool = False
@@ -386,11 +393,12 @@ def _base_video_input_and_steps(
     src_start: float,
     crop: PixelCrop | None,
     source_mode: ChunkSourceMode,
+    colors: SourceColors | None = None,
 ) -> tuple[list[str], list[str]]:
     width, height, rate = dims
     if source_mode == "slate":
         canvas = f"color=c=black:s={width}x{height}:r={rate.ffmpeg_r()}:d={chunk.duration_sec:.6f}"
-        return ["-f", "lavfi", "-i", canvas], ["setsar=1"]
+        return ["-f", "lavfi", "-i", canvas], [BT709_TAG, "setsar=1"]
     assert src is not None
     seek = MediaSeek.at(src_start, lead_sec=0.0)
     if source_mode == "hold":
@@ -408,7 +416,7 @@ def _base_video_input_and_steps(
         )
     if crop is not None:
         steps.append(crop.ffmpeg_filter())
-    steps.extend([f"scale={width}:{height}:flags=lanczos", "setsar=1"])
+    steps.extend([f"scale={width}:{height}:flags=lanczos", *bt709_steps(colors), "setsar=1"])
     return _input_from_keyframe(seek, src), steps
 
 
@@ -486,7 +494,7 @@ def _append_overlays_and_ass(
             input_args.extend(["-i", str(item.media_path)])
             ov_trim = "trim=end_frame=1,"
         ov_lbl, next_lbl = f"ov{idx}", f"vc{idx}"
-        fit = _overlay_fit(item.crop, item.rect.width, item.rect.height)
+        fit = _overlay_fit(item.crop, item.rect.width, item.rect.height, item.colors)
         chains.append(f"[{idx}:v]{ov_trim}{fit}[{ov_lbl}]")
         chains.append(
             f"[{cur_label}][{ov_lbl}]overlay=x={item.rect.x}:y={item.rect.y}:"
@@ -645,6 +653,7 @@ def build_chunk_render_args(
         src_start=src_start,
         crop=opts.crop,
         source_mode=opts.source_mode,
+        colors=opts.colors,
     )
     ov_inputs, filter_complex, out_pad = _build_chunk_filtergraph(
         base_steps=base_steps,

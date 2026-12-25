@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from podcast_mcp.engines.ffmpeg._video_args_common import BT709_TAG
 from podcast_mcp.engines.ffmpeg.video_args import (
     _SOURCE_MODES,
     ChunkRenderOptions,
@@ -20,6 +21,7 @@ from podcast_mcp.engines.ffmpeg.video_args import (
     resolve_safe_video_encoder,
     validate_cli_path,
 )
+from podcast_mcp.engines.video_colors import SourceColors
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
 from podcast_mcp.engines.video_export_presets import (
     ExportChunk,
@@ -71,6 +73,7 @@ class CompositeTileInput:
     source_mode: ChunkSourceMode = "play"
     crop: PixelCrop | None = None
     source_dims: tuple[int, int] | None = None
+    colors: SourceColors | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.camera_id, str) or not self.camera_id.strip():
@@ -225,7 +228,7 @@ def build_composite_chunk_render_args(
     cw, ch = cw_raw - (cw_raw % 2), ch_raw - (ch_raw % 2)
     base_canvas = f"color=c=black:s={cw}x{ch}:r={rate.ffmpeg_r()}:d={chunk.duration_sec:.6f}"
     inputs: list[str] = ["-f", "lavfi", "-i", base_canvas]
-    chains: list[str] = ["[0:v]setsar=1[v0]"]
+    chains: list[str] = [f"[0:v]{BT709_TAG},setsar=1[v0]"]
     cur_label = "v0"
 
     for idx, (tile, rect) in enumerate(zip(tiles, rects, strict=True), start=1):
@@ -243,6 +246,7 @@ def build_composite_chunk_render_args(
             src_start=src_start,
             crop=tile_crop,
             source_mode=tile.source_mode,
+            colors=tile.colors,
         )
         inputs.extend(t_in)
         tile_lbl, next_lbl = f"tile{idx}", f"comp{idx}"

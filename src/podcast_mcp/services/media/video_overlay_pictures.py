@@ -86,6 +86,7 @@ def _draw_media(
             width=width,
             height=height,
             length_sec=item.media_length_sec,
+            colors=item.colors,
             ffmpeg_bin=ffmpeg,
         )
 

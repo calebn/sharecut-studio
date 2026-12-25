@@ -539,9 +539,6 @@ class VideoProxyService:
         fp = _require_source(source)
         if crop is not None and not isinstance(crop, PixelCrop):
             raise _invalid("crop must be a PixelCrop or None")
-        if source.hdr and not keep:
-            # Its colours would jump at every pause: the playback file keeps the HDR look.
-            raise CodedValueError("a still cannot show this HDR picture", code="video_still_failed")
         plan = self._plan_still(source, at_sec)
         loc = self.cache_location()
         name = _still_filename(plan, crop, keep=keep)
@@ -558,7 +555,12 @@ class VideoProxyService:
                 )
             temp = dest.with_name(f"part-{Path(name).stem}-{os.getpid()}.jpg")
             argv = build_full_res_still_args(
-                source.source_path, temp, plan, crop=crop, ffmpeg_bin=self._bin()
+                source.source_path,
+                temp,
+                plan,
+                crop=crop,
+                colors=source.colors,
+                ffmpeg_bin=self._bin(),
             )
             started = time.monotonic()
             size, failure = self._run_and_publish(argv, temp, dest, None)

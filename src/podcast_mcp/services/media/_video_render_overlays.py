@@ -10,6 +10,7 @@ from pathlib import Path
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines import video_overlays as _vo
 from podcast_mcp.engines.ffmpeg.video_args import ChunkOverlayInput, OverlayCrop
+from podcast_mcp.engines.video_colors import source_colors
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.video import Overlay
 from podcast_mcp.services.app import ProjectWorkspace
@@ -72,7 +73,10 @@ def resolve_overlay_media(
             fit_mode="cover",
         ),
     )
+    colors = source_colors(src.video) if ov.kind == "broll" else None
     fingerprint = f"{file_revision_key(media_path)}:{sha256_head_tail(media_path)}"
+    if colors is not None and colors.table is not None:
+        fingerprint += f":{colors.table.name}"
     return ResolvedRenderOverlay(
         overlay_input=ChunkOverlayInput(
             overlay=eng_ov,
@@ -80,6 +84,7 @@ def resolve_overlay_media(
             rect=rect,
             crop=crop,
             media_length_sec=src.duration_sec if ov.kind == "broll" else None,
+            colors=colors,
         ),
         media_fingerprint=fingerprint,
     )
