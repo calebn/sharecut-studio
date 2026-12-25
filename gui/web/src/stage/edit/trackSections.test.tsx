@@ -326,7 +326,9 @@ describe("track content", () => {
     expect(metadata).toBeEmptyDOMElement();
     for (const button of within(kind).getAllByRole("button")) {
       expect(button).toBeEnabled();
-      expect(button).not.toHaveAttribute("aria-describedby");
+      expect(button).toHaveAccessibleDescription(
+        button.getAttribute("aria-label")!,
+      );
     }
     expect(effect).toBeEnabled();
     expect(effect).not.toHaveAttribute("aria-describedby");

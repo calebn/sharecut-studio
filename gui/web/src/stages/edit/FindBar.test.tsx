@@ -267,7 +267,7 @@ describe("FindBar", () => {
     rerender(<FindBar {...props({ replace: replaceProps({ text: "x" }) })} />);
     const ready = screen.getByRole("button", { name: "Replace" });
     expect(ready).not.toHaveAttribute("aria-disabled");
-    expect(ready).not.toHaveAttribute("aria-describedby");
+    expect(ready).toHaveAccessibleDescription("Replace");
     expect(screen.queryByText(/Enter replacement text/)).toBeNull();
   });
 
