@@ -643,6 +643,13 @@ describe("GuestRoomApp beforeunload for video", () => {
     report(parkedVideoSend(pageOnly));
     expect(unloadAsks()).toBe(false);
   });
+
+  it("asks nothing after the guest left with video held", () => {
+    const view = mount({}, SUMMARIES.held);
+    view.change({ left: true });
+    report(parkedVideoSend(SUMMARIES.held!));
+    expect(unloadAsks()).toBe(false);
+  });
 });
 
 const PIECE = "Sharecut Recordings/room1/0/p_g/video-0";
