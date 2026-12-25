@@ -495,7 +495,7 @@ def test_the_grant_opens_no_room_door(send: _Send) -> None:
         msg = _drain_until(sock, lambda m: m.get("type") != "Keepalive")
         assert msg["code"] == "join_first"
 
-    _refused_command(send, "Comment", {"text": "hi"})
+    _refused_command(send, "Comment", {"id": "live-1", "body": "hi"})
     _refused_command(send, "Consent", {"accepted": True})
     _refused_command(send, "SegmentReport", {"take_index": 0, "segments": 9})
     with pytest.raises(ValueError, match="participant removed"):
@@ -545,21 +545,25 @@ def test_a_late_segment_lands_where_it_was_recorded(send: _Send) -> None:
     _host_cmd(send.svc, "Start", now=now - 3_100)
     send.remove(now - 100)
     _host_cmd(send.svc, "Stop", now=now)
+    bea = send.headers(send.other_pid, send.other_lease)
+    assert send.post(_pcm(500, 5), headers=bea, final=True).json()["landed"] is True
     res = send.post(_pcm(2_000), offset=1_000, final=True)
     assert res.status_code == 200, res.text
     assert res.json()["landed"] is True
     project = load_project(send.ws.path)
-    sources = {s.id for s in project.sources if send.pid in s.id or send.pid in str(s.path)}
-    clips = [c for c in project.clips if c.source_id in sources]
-    assert len(clips) == 1
-    assert clips[0].source_end - clips[0].source_start == pytest.approx(2.0, abs=0.01)
-    start = send.svc.snapshot()["timeline_start_sec"]
-    origin = min(c.timeline_start for c in project.clips if c.source_id in sources) - 1.0
-    assert origin == pytest.approx(start, abs=0.01)
+
+    def clip_of(pid: str):
+        (clip,) = [c for c in project.clips if c.track_id == pid]
+        return clip
+
+    ava, bea_clip = clip_of(send.pid), clip_of(send.other_pid)
+    assert ava.source_end - ava.source_start == pytest.approx(2.0, abs=0.01)
+    assert ava.timeline_start - bea_clip.timeline_start == pytest.approx(1.0, abs=0.01)
 
 
 def test_a_partial_send_counts_as_saving_then_stalled(send: _Send) -> None:
     now = _now()
+    _guest_consent(send.svc, send.other_pid, name="Bea", accepted=False, seq=4)
     _host_cmd(send.svc, "Start", now=now - 3_100)
     assert send.post(_pcm(200), parts=2).status_code == 200
     _host_cmd(send.svc, "Stop", now=now - 2_000)
@@ -567,4 +571,4 @@ def test_a_partial_send_counts_as_saving_then_stalled(send: _Send) -> None:
     fresh = unsaved_takes(send.ws.project)
     assert (fresh.saving, fresh.stalled) == (1, 0)
     late = unsaved_takes(send.ws.project, now_wall_ms=now + 11 * 60 * 1000)
-    assert late.stalled >= 1
+    assert (late.saving, late.stalled) == (0, 1)

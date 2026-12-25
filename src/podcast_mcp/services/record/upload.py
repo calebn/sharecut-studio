@@ -18,7 +18,11 @@ from typing import IO, Any, Literal, NamedTuple, Unpack
 from typing_extensions import TypedDict
 
 from podcast_mcp.models import EpisodeProject, record_artifacts_dir
-from podcast_mcp.services.record.state import ROOM_TONE_DURATION_SEC
+from podcast_mcp.services.record.state import (
+    MAX_REPORTED_SEGMENTS,
+    REMOVED_SEND_SLACK_MS,
+    ROOM_TONE_DURATION_SEC,
+)
 from podcast_mcp.services.record.upload_errors import RecordUploadError as RecordUploadError
 from podcast_mcp.services.record.upload_lock import ingest_lock
 from podcast_mcp.services.record.upload_marks import (
@@ -59,6 +63,7 @@ from podcast_mcp.util.wav import pcm_wav_header
 from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 
 KEEPER_SAMPLE_RATE = 48_000
+KEEPER_BYTES_PER_MS = KEEPER_SAMPLE_RATE * 2 // 1000
 JOIN_OFFSET_MAX_MS = 24 * 60 * 60 * 1000
 # Encoder clip regions (sample peak) sent with a segment's final part.
 CLIPPING_MAX_REGIONS = 100
@@ -436,6 +441,33 @@ class RecordUploadStore(LandMarks):
             }
             for row in rows
         ]
+
+    def take_part_sizes(
+        self, *, session_id: str, take_index: int, participant_id: str
+    ) -> list[tuple[int, int, int]]:
+        """``(segment_index, part_seq, byte_length)`` for one person's parts of one take."""
+        with store_access(self._workspace_ref, self._lock):
+            rows = self._conn.execute(
+                """
+                SELECT segment_index, part_seq, byte_length FROM record_upload_parts
+                WHERE session_id = ? AND take_index = ? AND participant_id = ?
+                """,
+                (session_id, take_index, participant_id),
+            ).fetchall()
+        return [
+            (int(row["segment_index"]), int(row["part_seq"]), int(row["byte_length"]))
+            for row in rows
+        ]
+
+    def join_offset(
+        self, *, session_id: str, take_index: int, participant_id: str, segment_index: int
+    ) -> int | None:
+        with store_access(self._workspace_ref, self._lock):
+            row = self._conn.execute(
+                _FILE_COLUMNS["join_offset_ms"].select_sql,
+                (session_id, take_index, participant_id, segment_index),
+            ).fetchone()
+        return None if row is None else _load_int(row["current"])
 
     def _set_file_column(
         self,
@@ -993,6 +1025,7 @@ class RecordUploadService:
         kind: str | None = None,
         clipping: str | None = None,
         clipping_truncated: bool = False,
+        removed_limit_ms: int | None = None,
         **extras: Unpack[UploadPartExtras],
     ) -> UploadPartAck:
         sid = parse_session_id(session_id)
@@ -1017,6 +1050,7 @@ class RecordUploadService:
                 expected_parts=expected_parts,
                 clipping=clipping,
                 clipping_truncated=clipping_truncated,
+                removed_limit_ms=removed_limit_ms,
                 **extras,
             )
 
@@ -1037,6 +1071,7 @@ class RecordUploadService:
         upload_kind: str,
         clipping: str | None = None,
         clipping_truncated: bool = False,
+        removed_limit_ms: int | None = None,
         **extras: Unpack[UploadPartExtras],
     ) -> UploadPartAck:
         if upload_kind == UPLOAD_KIND_ROOM_TONE:
@@ -1085,6 +1120,10 @@ class RecordUploadService:
             raise RecordUploadError("empty part")
         if payload and digest != sha256_hex(payload):
             raise RecordUploadError("sha256 mismatch")
+        if removed_limit_ms is not None:
+            self._refuse_past_removal(
+                (sid, take, pid, segment), seq, len(payload), offset, removed_limit_ms
+            )
         if payload:
             # Before anything is written: a refused part must not pin the part count.
             self.refuse_changed_part((sid, take, pid, segment), seq, digest, upload_kind)
@@ -1232,6 +1271,47 @@ class RecordUploadService:
         )
         if known is not None and known != digest:
             raise RecordUploadError("part hash mismatch")
+
+    def _refuse_past_removal(
+        self,
+        key: tuple[str, int, str, int],
+        seq: int,
+        size: int,
+        join_offset_ms: int | None,
+        limit_ms: int,
+    ) -> None:
+        """Bound a removed guest's part by the recording time before the removal.
+
+        Call under the ingest lock, before anything is written.
+        """
+        session_id, take_index, participant_id, segment_index = key
+        if join_offset_ms is None:
+            raise RecordUploadError("join_offset_ms required")
+        if segment_index >= MAX_REPORTED_SEGMENTS:
+            raise RecordUploadError("segment_index too large")
+        stored = self._store.join_offset(
+            session_id=session_id,
+            take_index=take_index,
+            participant_id=participant_id,
+            segment_index=segment_index,
+        )
+        if stored is not None and stored != join_offset_ms:
+            raise RecordUploadError("join_offset_ms mismatch")
+        others = [
+            (segment, byte_length)
+            for segment, part_seq, byte_length in self._store.take_part_sizes(
+                session_id=session_id, take_index=take_index, participant_id=participant_id
+            )
+            if not (size and (segment, part_seq) == (segment_index, seq))
+        ]
+        segment_bytes = size + sum(length for segment, length in others if segment == segment_index)
+        take_bytes = size + sum(length for _segment, length in others)
+        if (
+            join_offset_ms * KEEPER_BYTES_PER_MS + segment_bytes
+            > (limit_ms + 1) * KEEPER_BYTES_PER_MS
+            or take_bytes > (limit_ms + REMOVED_SEND_SLACK_MS) * KEEPER_BYTES_PER_MS
+        ):
+            raise RecordUploadError("audio runs past the removal")
 
     def _resend_room_tone(self, sid: str, pid: str, kind: str, file_sha256: str | None) -> bool:
         if kind != UPLOAD_KIND_ROOM_TONE:

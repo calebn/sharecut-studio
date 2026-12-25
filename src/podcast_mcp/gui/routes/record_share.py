@@ -45,6 +45,9 @@ from podcast_mcp.gui.routes.record_upload_http import (
     require_guest_lease as _require_guest_lease,
 )
 from podcast_mcp.gui.routes.record_upload_http import (
+    require_guest_or_removed_sender as _require_guest_or_removed_sender,
+)
+from podcast_mcp.gui.routes.record_upload_http import (
     require_recovery_participant as _require_recovery_participant,
 )
 from podcast_mcp.gui.routes.share_common import (
@@ -550,9 +553,21 @@ def get_record_upload_status(
             pid = _require_recovery_participant(
                 ws, session_id, None if bound is None else str(bound), x_record_participant
             )
+            send = None
         else:
-            pid = _require_guest_lease(session, share_id, x_record_participant, x_record_lease)
-        return dict(uploader.status(session_id=session_id, participant_id=pid))
+            pid, send = _require_guest_or_removed_sender(
+                session, share_id, x_record_participant, x_record_lease
+            )
+        status = dict(uploader.status(session_id=session_id, participant_id=pid))
+        if send is not None:
+            status["removed_send"] = {
+                "expires_wall_ms": send.expires_wall_ms,
+                "takes": [
+                    {"take_index": index, "limit_ms": limit}
+                    for index, limit in sorted(send.limits.items())
+                ],
+            }
+        return status
 
 
 @router.post(

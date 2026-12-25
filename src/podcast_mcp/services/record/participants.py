@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+import sqlite3
 import threading
 import time
 import weakref
@@ -117,6 +118,17 @@ class RecordParticipantStore:
         session_id: str,
     ) -> bool:
         """True when the lease is live, in this room, and was minted through this share."""
+        row = self._matching_row(participant_id, lease, share_id=share_id, session_id=session_id)
+        return row is not None and int(row["lease_expires_ns"]) >= time.time_ns()
+
+    def matches(self, participant_id: str, lease: str, *, share_id: str, session_id: str) -> bool:
+        """Identity only: ``verify`` without expiry. Never admits anyone to the room."""
+        row = self._matching_row(participant_id, lease, share_id=share_id, session_id=session_id)
+        return row is not None
+
+    def _matching_row(
+        self, participant_id: str, lease: str, *, share_id: str, session_id: str
+    ) -> sqlite3.Row | None:
         with store_access(self._workspace_ref, self._lock):
             row = self._conn.execute(
                 """
@@ -126,15 +138,11 @@ class RecordParticipantStore:
                 """,
                 (participant_id,),
             ).fetchone()
-        if row is None:
-            return False
-        if str(row["session_id"]) != session_id:
-            return False
-        if int(row["lease_expires_ns"]) < time.time_ns():
-            return False
+        if row is None or str(row["session_id"]) != session_id:
+            return None
         share_ok = bool(share_id) and hmac.compare_digest(str(row["share_id"]), share_id)
         lease_ok = hmac.compare_digest(str(row["lease_hash"]), hash_lease(lease))
-        return share_ok and lease_ok
+        return row if share_ok and lease_ok else None
 
     def revoke(self, participant_id: str, *, session_id: str) -> None:
         """Expire one participant's lease without changing the room roster."""

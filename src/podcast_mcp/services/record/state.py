@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Container
-from typing import Annotated, Any, Literal, NotRequired
+from typing import Annotated, Any, Literal, NamedTuple, NotRequired
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 from typing_extensions import TypedDict
@@ -496,6 +496,13 @@ def guest_upload_consented(
     if take is None:
         return False
     return participant_id in take.consented_participant_ids
+
+
+class RemovedSend(NamedTuple):
+    """A removed guest's open send: when it ends, and the cut for each take."""
+
+    expires_wall_ms: int
+    limits: dict[int, int]
 
 
 def removed_send_limits(

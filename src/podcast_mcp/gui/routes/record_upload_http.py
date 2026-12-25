@@ -34,6 +34,7 @@ from podcast_mcp.services.record import (
     LandFailed,
     RecordSessionService,
     RecordUploadService,
+    RemovedSend,
     StreamedPartSpec,
     UploadPartExtras,
     find_participant,
@@ -99,6 +100,7 @@ class RecordUploadPartMeta:
     clipping: str | None = None
     clipping_truncated: bool = False
     input_device: str | None = None
+    removed_limit_ms: int | None = None
 
 
 def record_upload_body_limit(kind: str | None) -> int:
@@ -146,6 +148,19 @@ def require_guest_lease(
     if not lease or not svc.verify_lease(pid, lease, share_id=share_id):
         raise CodedPermissionError("invalid lease", code="invalid_lease")
     return pid
+
+
+def require_guest_or_removed_sender(
+    svc: RecordSessionService, share_id: str, participant_id: str, lease: str | None
+) -> tuple[str, RemovedSend | None]:
+    """A live lease, or a removed guest's send. Only the upload status and part routes use it."""
+    pid = parse_participant_id(participant_id)
+    if lease and svc.verify_lease(pid, lease, share_id=share_id):
+        return pid, None
+    send = svc.removed_send(pid, lease, share_id=share_id) if lease else None
+    if send is None:
+        raise CodedPermissionError("invalid lease", code="invalid_lease")
+    return pid, send
 
 
 def require_recovery_participant(
@@ -209,15 +224,18 @@ def authorize_guest_record_upload(
     lease: str | None,
     kind: str | None,
     take_index: int,
-) -> tuple[ProjectWorkspace, str, str, Callable[[], None]]:
-    """Verify guest or recovery upload auth/consent and return a re-check callback."""
+) -> tuple[ProjectWorkspace, str, str, Callable[[], int | None]]:
+    """Verify guest or recovery upload auth/consent and return a re-check callback.
+
+    The callback returns the cut (recording ms) for a removed guest, else None.
+    """
     is_recovery, bound_pid = is_recovery_upload_token(token)
     _uploader, session, session_id, share_id, ws = guest_upload_ctx(token)
     if is_recovery:
         pid = require_recovery_participant(ws, session_id, bound_pid, participant_id)
         require_recovery_upload_consent(ws, session_id, pid, kind, take_index)
 
-        def _before_recovery_ingest() -> None:
+        def _before_recovery_ingest() -> int | None:
             still_recovery, current_bound = is_recovery_upload_token(token)
             if not still_recovery:
                 raise CodedPermissionError(
@@ -225,17 +243,22 @@ def authorize_guest_record_upload(
                 )
             require_recovery_participant(ws, session_id, current_bound, participant_id)
             require_recovery_upload_consent(ws, session_id, pid, kind, take_index)
+            return None
 
         return ws, session_id, pid, _before_recovery_ingest
 
-    pid = require_guest_lease(session, share_id, participant_id, lease)
-    require_guest_upload_consent(session, pid, kind, take_index)
+    def _before_guest_ingest() -> int | None:
+        sender, send = require_guest_or_removed_sender(session, share_id, participant_id, lease)
+        if send is None:
+            require_guest_upload_consent(session, sender, kind, take_index)
+            return None
+        limit = send.limits.get(take_index)
+        if limit is None or parse_upload_kind(kind) == UPLOAD_KIND_ROOM_TONE:
+            raise CodedPermissionError("consent required", code="record_consent_required")
+        return limit
 
-    def _before_guest_ingest() -> None:
-        require_guest_lease(session, share_id, participant_id, lease)
-        require_guest_upload_consent(session, pid, kind, take_index)
-
-    return ws, session_id, pid, _before_guest_ingest
+    _before_guest_ingest()
+    return ws, session_id, parse_participant_id(participant_id), _before_guest_ingest
 
 
 async def _land_after_ack(
@@ -268,7 +291,8 @@ async def _land_after_ack(
         clips = list(outcome.clips)
     if meta.clip_scope is not None:
         clips = [clip for clip in clips if clip.get("participant_id") == meta.clip_scope]
-    result["clips"] = clips
+    if meta.removed_limit_ms is None:
+        result["clips"] = clips
 
 
 async def finalize_record_upload_part_ack(
@@ -360,6 +384,7 @@ async def complete_record_upload_part(
         kind=parsed_kind,
         clipping=meta.clipping,
         clipping_truncated=meta.clipping_truncated,
+        removed_limit_ms=meta.removed_limit_ms,
         **extras,
     )
     return await finalize_record_upload_part_ack(uploader, meta=meta, ack=ack)
@@ -370,7 +395,7 @@ async def ingest_record_upload_request(
     uploader: RecordUploadService,
     *,
     meta: RecordUploadPartMeta,
-    before_ingest: Callable[[], None] | None = None,
+    before_ingest: Callable[[], int | None] | None = None,
 ) -> dict[str, Any] | JSONResponse:
     """Read one part's capped body and ingest it; ``input_device`` comes from the request."""
     parsed_kind = parse_upload_kind(meta.kind)
@@ -381,8 +406,8 @@ async def ingest_record_upload_request(
         return payload_too_large_response(exc.limit)
     if before_ingest is not None:
         # Re-check authorization after the (possibly slow) body read so a
-        # consent change that landed mid-upload stops this part.
-        before_ingest()
+        # consent change or removal that landed mid-upload applies to this part.
+        meta = replace(meta, removed_limit_ms=before_ingest())
     return await complete_record_upload_part(
         uploader,
         meta=replace(
