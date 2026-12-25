@@ -14,10 +14,8 @@ import { formatStorageBytes } from "../video/videoStorageModel";
 import { storageCodeCopy } from "./storageCopy";
 
 const DWELL_MS = 24 * 60 * 60_000;
-/** Automatic copies this tab has already reported, so a reload says nothing twice. */
 const REPORTED_KEY = "sharecut.storage.reportedCopies";
 const REPORTED_MAX = 20;
-/** The status does not name the bucket, and no job carries it. */
 const UNNAMED_BUCKET = "your bucket";
 
 export type StorageJobKind =
@@ -252,7 +250,6 @@ export function watchStorage(projectPath: string): () => void {
   };
 }
 
-/** How it ended, for the person: a toast, or nothing while the sheet shows it. */
 function say(projectPath: string, outcome: StorageOutcome): void {
   if (
     watched.has(projectPath) ||
@@ -282,7 +279,6 @@ function reported(): string[] {
   }
 }
 
-/** An automatic copy is heard of only when something was not copied, and once. */
 function automaticOutcome(
   run: Pick<StorageRun, "kind" | "bucket" | "verifyOnly">,
   job: PipelineJobSnapshot,

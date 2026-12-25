@@ -43,7 +43,6 @@ class AutoCopy:
         self._lock = threading.RLock()
         self._project: str | None = None
         self._stamp: object = None
-        # Each waiting original, by the bucket it waits for.
         self._seen: frozenset[tuple[str | None, str, int]] = frozenset()
         self._due = False
         self.job: Job | None = None
@@ -86,11 +85,10 @@ class AutoCopy:
         return frozenset((bucket, path, size) for path, size in waiting)
 
     def _look(self, project_path: Path) -> None:
-        """Note what is waiting whenever the project file changed."""
         try:
             stamp = file_stamp(project_path).content
         except OSError:
-            return  # moved or deleted under us: nothing to read
+            return
         if stamp == self._stamp:
             return
         self._stamp = stamp
