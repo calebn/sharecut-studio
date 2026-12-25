@@ -429,6 +429,7 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     [fixedPlayhead, timeViewportPx, width, leadPx, writeScroll],
   );
 
+  const hasProject = Boolean(project);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) {
@@ -447,7 +448,7 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
       // except the track headers (mute/solo, reorder).
       { exclude: () => timelineHeaderEl(el) },
     );
-  }, [project, setTimelineFocused]);
+  }, [hasProject, setTimelineFocused]);
 
   // Fit-to-window lanes: few tracks grow to fill the stage. The stage height
   // lives in a ref; state changes only when the whole-px lane height does, so
