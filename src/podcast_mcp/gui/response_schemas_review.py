@@ -379,6 +379,7 @@ class GuestProxyDescriptorResponse(BaseModel):
     chunk_count: int
     duration_sec: float
     urls: list[str]
+    chunk_hashes: list[str] | None = None
 
 
 class GuestProxyOccurrenceResponse(BaseModel):

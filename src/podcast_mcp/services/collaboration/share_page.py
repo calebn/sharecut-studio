@@ -54,7 +54,7 @@ def share_public_origin(request_base: str | None = None) -> str:
 
 
 def object_store_cors_blocked(
-    tracks_out: dict[str, Any], store_tracks: dict[str, tuple[str, int]]
+    tracks_out: dict[str, Any], store_tracks: dict[str, tuple[str, ...]]
 ) -> Any:
     """The failed probe when the first object-store chunk is unreadable to guests, else None."""
     from podcast_mcp.services.media import cached_guest_cors

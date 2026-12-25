@@ -147,10 +147,17 @@ if TYPE_CHECKING:
         OpenH264Transport,
         detect_openh264_platform,
     )
+    from podcast_mcp.services.media.guest_proxy import (
+        guest_chunk_path,
+        guest_manifest,
+        guest_manifest_payload,
+        schedule_guest_object_prune,
+    )
     from podcast_mcp.services.media.proxy_media import (
         delete_all_proxies_if_unused,
         ensure_and_upload_all_proxies,
         ensure_track_proxy,
+        guest_bucket_urls,
         local_proxy_chunk_path,
         presigned_proxy_urls,
     )
@@ -601,6 +608,11 @@ __all__ = [
     "cors_blocked_message",
     "cors_rule",
     "daw_format_blocker",
+    "guest_chunk_path",
+    "guest_manifest",
+    "guest_manifest_payload",
+    "schedule_guest_object_prune",
+    "guest_bucket_urls",
     "delete_all_proxies_if_unused",
     "delete_object_store_object_if_unused",
     "detect_openh264_platform",

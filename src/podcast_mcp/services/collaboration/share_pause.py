@@ -55,7 +55,7 @@ log = logging.getLogger(__name__)
 PAUSED_META_NAME = "meta.json"
 PAUSED_PREMIX_NAME = "premix.wav"
 PAUSED_PROXY_DIR = "proxy"
-PAUSED_SNAPSHOT_FORMAT = 1
+PAUSED_SNAPSHOT_FORMAT = 2
 _SWAP_WAIT_SEC = 30.0
 #: No capture runs this long.
 _CAPTURE_ABANDONED_SEC = 24 * 3600.0
@@ -144,9 +144,11 @@ def _copy_snapshot_file(src: Path, dst: Path) -> None:
     copy_file_atomic(src, dst)
 
 
-def _proxy_descriptor_meta(artifact: Any, *, include_context: bool = False) -> Mapping[str, Any]:
+def _proxy_descriptor_meta(item: Any, *, include_context: bool = False) -> Mapping[str, Any]:
+    artifact = item.artifact
     out: dict[str, Any] = {
-        "hash": artifact.hash,
+        "hash": item.hash,
+        "chunk_hashes": list(item.chunk_ids),
         "chunk_sec": float(artifact.chunk_sec),
         "overlap_ms": int(artifact.overlap_ms),
         "chunk_count": int(artifact.chunk_count),
@@ -157,21 +159,16 @@ def _proxy_descriptor_meta(artifact: Any, *, include_context: bool = False) -> M
     return out
 
 
-def _preserve_proxy_chunks(ws: ProjectWorkspace, directory: Path, artifacts: Sequence[Any]) -> None:
-    from podcast_mcp.services.media import accepted_proxy_chunk_path
+def _preserve_proxy_chunks(ws: ProjectWorkspace, directory: Path, items: Sequence[Any]) -> None:
+    from podcast_mcp.services.media import guest_chunk_path
 
     proxy_root = directory / PAUSED_PROXY_DIR
-    seen: set[tuple[str, str]] = set()
-    for art in artifacts:
-        tid = str(art.context_track_id)
-        proxy_hash = str(art.hash)
-        if (tid, proxy_hash) in seen:
-            continue
-        seen.add((tid, proxy_hash))
-        dst_dir = resolve_within(proxy_root, f"{tid}/{proxy_hash}")
-        for idx in range(int(art.chunk_count)):
-            src = accepted_proxy_chunk_path(ws, tid, idx, expected_hash=proxy_hash)
-            _copy_snapshot_file(src, dst_dir / f"{idx:05d}.mp3")
+    for item in items:
+        tid = str(item.artifact.context_track_id)
+        dst_dir = resolve_within(proxy_root, tid)
+        for idx, chunk_id in enumerate(item.chunk_ids):
+            src = guest_chunk_path(ws, tid, idx, chunk_id)
+            _copy_snapshot_file(src, dst_dir / f"{chunk_id}.mp3")
 
 
 def _has_source_audio(project: EpisodeProject) -> bool:
@@ -203,34 +200,27 @@ def _recording_missing(project: EpisodeProject) -> bool:
 
 def _snapshot_proxy_manifest(ws: ProjectWorkspace, directory: Path) -> Mapping[str, Any] | None:
     """The manifest to freeze, or ``None`` when a missing recording stops the live build too."""
-    from podcast_mcp.services.media import ensure_proxy_manifest
+    from podcast_mcp.services.media import guest_manifest, guest_manifest_payload
 
     if not _has_source_audio(ws.project):
         return _silent_proxy_manifest(ws)
     try:
-        generation = ensure_proxy_manifest(ws)
+        plan = guest_manifest(ws)
     except FileNotFoundError:
         if not _recording_missing(ws.project):
             raise
         return None
-    artifacts = [*generation.tracks.values(), *generation.artifacts.values()]
-    _preserve_proxy_chunks(ws, directory, artifacts)
+    _preserve_proxy_chunks(ws, directory, plan.all())
+    payload = guest_manifest_payload(plan, lambda _tid, _chunk, _index: "")
     return {
-        "revision": generation.revision,
-        "project_basis": generation.project_basis.model_dump(mode="json"),
-        "tracks": {tid: _proxy_descriptor_meta(art) for tid, art in generation.tracks.items()},
+        "revision": payload["revision"],
+        "project_basis": payload["project_basis"],
+        "tracks": {tid: _proxy_descriptor_meta(item) for tid, item in plan.tracks.items()},
         "artifacts": {
-            key: _proxy_descriptor_meta(art, include_context=True)
-            for key, art in generation.artifacts.items()
+            item.hash: _proxy_descriptor_meta(item, include_context=True)
+            for item in plan.artifacts.values()
         },
-        "occurrences": {
-            key: {
-                "artifactId": occ.artifact_id,
-                "outputTrackId": occ.output_track_id,
-                "bakesMutes": occ.bakes_mutes,
-            }
-            for key, occ in generation.occurrences.items()
-        },
+        "occurrences": payload["occurrences"],
     }
 
 
@@ -346,6 +336,12 @@ def paused_meta_for(row: Mapping[str, Any], ws: Any) -> Mapping[str, Any] | None
     return loaded if isinstance(loaded, dict) else None
 
 
+def _saved_manifest(meta: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    raw = meta.get("proxy_manifest")
+    current = meta.get("format") == PAUSED_SNAPSHOT_FORMAT
+    return raw if current and isinstance(raw, Mapping) else None
+
+
 def _hydrate_proxy_descriptor(
     token: str,
     track_id: str,
@@ -353,14 +349,17 @@ def _hydrate_proxy_descriptor(
 ) -> Mapping[str, Any]:
     proxy_hash = str(desc.get("hash") or "")
     chunk_count = int(desc.get("chunk_count") or 0)
+    chunk_hashes = [str(chunk) for chunk in desc.get("chunk_hashes") or []]
     return {
         "hash": proxy_hash,
+        "chunk_hashes": chunk_hashes,
         "chunk_sec": float(desc.get("chunk_sec") or 0.0),
         "overlap_ms": int(desc.get("overlap_ms") or 0),
         "chunk_count": chunk_count,
         "duration_sec": float(desc.get("duration_sec") or 0.0),
         "urls": [
-            f"/api/review/{token}/daw/proxy/{track_id}/{proxy_hash}/{i}" for i in range(chunk_count)
+            f"/api/review/{token}/daw/proxy/{track_id}/{chunk}/{i}"
+            for i, chunk in enumerate(chunk_hashes)
         ],
     }
 
@@ -380,8 +379,8 @@ def paused_proxy_manifest_for(
     meta = paused_meta_for(row, ws)
     if meta is None:
         raise PausedViewUnavailableError("The paused snapshot of this link cannot be read.")
-    raw_manifest = meta.get("proxy_manifest")
-    if not isinstance(raw_manifest, Mapping):
+    raw_manifest = _saved_manifest(meta)
+    if raw_manifest is None:
         raise PausedViewUnavailableError("The paused snapshot of this link has no saved audio.")
     raw_tracks = raw_manifest.get("tracks")
     raw_artifacts = raw_manifest.get("artifacts")
@@ -408,7 +407,7 @@ def paused_proxy_manifest_for(
 
 
 def _find_paused_descriptor(
-    raw_manifest: Mapping[str, Any], track_id: str, proxy_hash: str
+    raw_manifest: Mapping[str, Any], track_id: str, chunk_id: str
 ) -> tuple[bool, Mapping[str, Any] | None]:
     has_track = False
     raw_tracks = raw_manifest.get("tracks")
@@ -416,7 +415,7 @@ def _find_paused_descriptor(
         desc = raw_tracks.get(track_id)
         if isinstance(desc, Mapping):
             has_track = True
-            if str(desc.get("hash") or "") == proxy_hash:
+            if chunk_id in (desc.get("chunk_hashes") or []):
                 return True, desc
     raw_artifacts = raw_manifest.get("artifacts")
     if isinstance(raw_artifacts, Mapping):
@@ -425,7 +424,7 @@ def _find_paused_descriptor(
                 continue
             if str(desc.get("context_track_id") or "") == track_id:
                 has_track = True
-                if str(desc.get("hash") or "") == proxy_hash:
+                if chunk_id in (desc.get("chunk_hashes") or []):
                     return True, desc
     return has_track, None
 
@@ -439,8 +438,6 @@ def paused_proxy_chunk_path(
     proxy_hash: str | None,
 ) -> Path | None:
     """Resolve a frozen proxy chunk when *row* is paused, or ``None`` when live."""
-    from podcast_mcp.services.media import accepted_proxy_chunk_path
-
     if not is_share_paused(row):
         return None
     bad_idx = isinstance(chunk_idx, bool) or chunk_idx < 0
@@ -454,8 +451,8 @@ def paused_proxy_chunk_path(
     meta = paused_meta_for(row, ws)
     if meta is None:
         raise PausedViewUnavailableError("The paused snapshot of this link cannot be read.")
-    raw_manifest = meta.get("proxy_manifest")
-    if not isinstance(raw_manifest, Mapping):
+    raw_manifest = _saved_manifest(meta)
+    if raw_manifest is None:
         raise PausedViewUnavailableError("The paused snapshot of this link has no saved audio.")
     has_track, desc = _find_paused_descriptor(raw_manifest, track_id, proxy_hash)
     if desc is None:
@@ -464,14 +461,15 @@ def paused_proxy_chunk_path(
                 "Proxy generation is no longer available", code="proxy_generation_unavailable"
             )
         raise CodedKeyError("Proxy chunk is not available", code="proxy_not_found")
-    if chunk_idx >= int(desc.get("chunk_count") or 0):
+    hashes = desc.get("chunk_hashes") or []
+    if chunk_idx >= len(hashes) or hashes[chunk_idx] != proxy_hash:
         raise CodedKeyError("Proxy chunk is not available", code="proxy_not_found")
     share_id = str(row.get("id") or "")
     proxy_root = paused_snapshot_dir(ws.project, share_id) / PAUSED_PROXY_DIR
-    preserved = resolve_within(proxy_root, f"{track_id}/{proxy_hash}/{chunk_idx:05d}.mp3")
+    preserved = resolve_within(proxy_root, f"{track_id}/{proxy_hash}.mp3")
     if preserved.is_file():
         return preserved
-    return accepted_proxy_chunk_path(ws, track_id, chunk_idx, expected_hash=proxy_hash)
+    raise PausedViewUnavailableError("The paused snapshot of this link has no saved audio.")
 
 
 def paused_premix_audio_path(
@@ -490,13 +488,13 @@ def paused_premix_audio_path(
 def resolve_snapshot_proxy_chunk_path(
     row: Mapping[str, Any], ws: Any, track_id: str, chunk_idx: int, *, proxy_hash: str | None
 ) -> Path:
-    """Return paused snapshot proxy chunk if paused, else live accepted chunk."""
-    from podcast_mcp.services.media import accepted_proxy_chunk_path
+    """Return paused snapshot proxy chunk if paused, else the live guest chunk."""
+    from podcast_mcp.services.media import guest_chunk_path
 
     paused_chunk = paused_proxy_chunk_path(row, ws, track_id, chunk_idx, proxy_hash=proxy_hash)
     if paused_chunk is not None:
         return paused_chunk
-    return accepted_proxy_chunk_path(ws, track_id, chunk_idx, expected_hash=proxy_hash)
+    return guest_chunk_path(ws, track_id, chunk_idx, proxy_hash)
 
 
 def resolve_snapshot_audio_path(
