@@ -54,6 +54,12 @@ export function heldCopy(
   return reason ? plainError(reason) : FAILED;
 }
 
+/** Why a run failed, as the card of the item still waiting on it says it. */
+export const failedRunCopy = (job: PipelineJobSnapshot) =>
+  job.kind === "pipeline" && job.error_code === "actor_not_permitted"
+    ? RUN_WOULD_REPLACE_FIXES
+    : heldCopy(job.error_code, job.error ?? job.message);
+
 export const runningToast = (reason: string) =>
   `${reason}. You can keep working.`;
 

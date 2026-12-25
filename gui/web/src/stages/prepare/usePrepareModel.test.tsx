@@ -793,3 +793,37 @@ it.each([
     }
   },
 );
+
+it("speaks a refused gate in the card's plain words (#3125)", () => {
+  const raw =
+    "Transcript refine is required. Run podcast-transcript-refine, then `transcript_refine_done_tool`.";
+  useDawStore.setState({
+    pipelineJob: pipelineJobSnapshot({
+      id: "assistant",
+      status: "error",
+      agent_run: true,
+      error: raw,
+      message: raw,
+      error_code: "transcript_refine_required",
+      steps: [
+        {
+          name: "transcribe_tracks",
+          status: "ok",
+          elapsed_sec: 1,
+          error: null,
+        },
+      ],
+    }),
+  });
+  const { result } = renderHook(() => usePrepareModel(), {
+    wrapper: ({ children }) => (
+      <ModelsContext.Provider value={modelsApi({ status: modelStatus([]) })}>
+        {children}
+      </ModelsContext.Provider>
+    ),
+  });
+
+  expect(result.current.view.failure?.cause).toBe(
+    "The transcript isn't checked yet. Check it, then try again.",
+  );
+});
