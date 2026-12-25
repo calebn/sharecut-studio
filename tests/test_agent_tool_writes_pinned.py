@@ -38,6 +38,8 @@ GATED_APPLY_OUTPUTS = (
     "artifacts/premix",
     "artifacts/tracks/",
     "artifacts/track_outputs.json",
+    # The level profile of each re-rendered stem, recorded when the apply's reconcile reads it.
+    "artifacts/level_profiles/stems/",
 )
 POLICY_OWNED_KEYS = frozenset({"edit_decisions", "document_sync", "editorial", "history", "review"})
 SWEEP_SKIPPED_PREFIXES = ("open_gui", "set_session_", "seek_session", "stop_session")
