@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Container
+from collections.abc import Callable, Container, Mapping
 from typing import Annotated, Any, Literal, NamedTuple, NotRequired
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
@@ -502,12 +502,12 @@ class RemovedSend(NamedTuple):
     """A removed guest's open send: when it ends, and the cut for each take."""
 
     expires_wall_ms: int
-    limits: dict[int, int]
+    limits: Mapping[int, int]
 
 
 def removed_send_limits(
     snap: RecordSnapshot, participant_id: str, *, now_wall_ms: int
-) -> dict[int, int]:
+) -> Mapping[int, int]:
     """Take index -> last recording-clock ms this removed person may send. Empty means none."""
     person = find_participant(snap, participant_id)
     if person is None or not person.removed or person.role not in RECORDED_ROLES:

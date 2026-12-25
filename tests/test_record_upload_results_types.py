@@ -312,7 +312,9 @@ def test_status_routes_copy(monkeypatch, who):
         monkeypatch.setattr(
             record_share, "_guest_upload_ctx", lambda *a, **k: (fake, object(), "s", "sh", object())
         )
-        monkeypatch.setattr(record_share, "_require_guest_lease", lambda *a, **k: "p_aa")
+        monkeypatch.setattr(
+            record_share, "_require_guest_or_removed_sender", lambda *a, **k: ("p_aa", None)
+        )
         out = record_share.get_record_upload_status(
             "t", x_record_participant="p_aa", x_record_lease="l"
         )
