@@ -560,6 +560,14 @@ async def test_the_card_names_the_steps_left_out(project: Path, steps: Steps) ->
 
 
 @pytest.mark.asyncio
+async def test_an_odd_setting_name_stays_quoted_on_one_line(project: Path, steps: Steps) -> None:
+    await _hold(project, config={"tighten": {"enabled = false\nSafe": 1}})
+    items = held_items(DocumentSyncService.open(project))
+    (row,) = map_pending_edits_to_timeline(load_project(project), items)
+    assert 'tighten."enabled = false\\nSafe" = 1' in row["details"]
+
+
+@pytest.mark.asyncio
 async def test_a_setting_the_host_staged_is_on_the_card(project: Path, steps: Steps) -> None:
     config_store().put(project, config={"align": {"max_offset_sec": 31}})
     await _hold(project)

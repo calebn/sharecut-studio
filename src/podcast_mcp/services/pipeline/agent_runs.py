@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -141,8 +142,9 @@ def settings_lines(settings: Mapping[str, Any], prefix: str = "") -> list[str]:
     """``settings`` as one ``a.b = value`` line per setting."""
     lines: list[str] = []
     for key, value in settings.items():
+        name = key if re.fullmatch(r"[\w-]+", key) else json.dumps(key)
         if isinstance(value, Mapping) and value:
-            lines.extend(settings_lines(value, f"{prefix}{key}."))
+            lines.extend(settings_lines(value, f"{prefix}{name}."))
         else:
-            lines.append(f"{prefix}{key} = {json.dumps(value)}")
+            lines.append(f"{prefix}{name} = {json.dumps(value)}")
     return lines
