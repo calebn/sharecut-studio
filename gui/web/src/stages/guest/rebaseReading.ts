@@ -47,9 +47,7 @@ export function rebaseReading(
     const found = findSelectionEnd(model, end);
     if (found.kind === "wait") {
       const visible = drawnAlternate(alternates, model);
-      return visible
-        ? { ...position, ...visible, turns: model.turns }
-        : found;
+      return visible ? { ...position, ...visible, turns: model.turns } : found;
     }
     if (found.kind === "at" && found.unique)
       return { ...position, index: found.index, turns: model.turns };
