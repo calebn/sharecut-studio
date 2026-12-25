@@ -7,14 +7,20 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { rememberSharingPaused } from "../frozenReview";
 import { useDawStore } from "../state/dawStore";
 import {
+  normalizeGuestReviewPicture,
+  readGuestReviewPictureSeed,
   rememberGuestReviewPicture,
   resetReviewPictureSync,
 } from "../state/reviewPictureSync";
 import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject } from "../test/fixtures";
-import type { GuestReviewPicturePayload } from "../types/project";
+import type {
+  GuestReviewPicturePayload,
+  HistoryEntryId,
+} from "../types/project";
 import { GuestReviewPicture } from "./GuestReviewPicture";
 
 const LIVE_MANIFEST = {
@@ -393,6 +399,187 @@ describe("GuestReviewPicture live quantized playback and capability gate", () =>
     ).not.toBeInTheDocument();
 
     await expectNoA11yViolations(container);
+  });
+
+  describe("while the show goes on", () => {
+    const playTo = (playheadSec: number, isPlaying = true) =>
+      act(() => useDawStore.setState({ playheadSec, isPlaying }));
+    const mount = () => {
+      vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+      vi.spyOn(HTMLMediaElement.prototype, "pause").mockReturnValue();
+      vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(
+        2,
+      );
+      const { container } = render(
+        <GuestReviewPicture guestShare videoEnabled />,
+      );
+      const video = (which: string) =>
+        container.querySelector(`video${which}`) as HTMLVideoElement;
+      return {
+        container,
+        on: () => video(":not([data-pending])"),
+        ahead: () => video("[data-pending]"),
+      };
+    };
+    afterEach(() => useDawStore.setState({ isPlaying: false }));
+
+    it("has the next ten seconds ready, and never more than those", () => {
+      seedGuestPictureSession({ playheadSec: 5 });
+      const view = mount();
+      fireEvent.loadedData(view.on());
+      const first = view.on();
+      playTo(6);
+      expect(view.ahead()).toBeNull();
+      playTo(7.5);
+      const next = view.ahead();
+      expect(next).toHaveAttribute("src", "review/tok-live/540p/seg-10.mp4");
+      expect(next).toHaveAttribute("preload", "auto");
+      // A guest who pauses keeps what is there and loads nothing more.
+      playTo(7.6, false);
+      expect(view.container.querySelectorAll("video")).toHaveLength(2);
+      playTo(9.9);
+      expect(view.on()).toBe(first);
+      playTo(10.02);
+      expect(view.on()).toBe(next);
+      expect(view.ahead()).toBe(first);
+      expect(first).toHaveAttribute("src", "review/tok-live/540p/seg-0.mp4");
+    });
+
+    it("says nothing of a video that fails ahead until the show gets there", () => {
+      seedGuestPictureSession({ playheadSec: 8 });
+      const fetched = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () =>
+          Response.json({ review_picture: PAYLOAD }),
+        );
+      const view = mount();
+      fireEvent.loadedData(view.on());
+      playTo(8.6);
+      const failed = view.ahead();
+      fireEvent.error(failed);
+      expect(screen.queryByText(/couldn't load/)).toBeNull();
+      expect(fetched).not.toHaveBeenCalled();
+      playTo(10.1);
+      const again = [...view.container.querySelectorAll("video")].find(
+        (video) => video.src.includes("seg-10"),
+      ) as HTMLVideoElement;
+      expect(again).not.toBe(failed);
+      fireEvent.error(again);
+      expect(screen.getByText(/couldn't load/)).toBeVisible();
+      expect(fetched).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("after an edit", () => {
+    const edited = (id: string) => {
+      const edit_head_id = id as HistoryEntryId;
+      act(() =>
+        useDawStore.setState(({ project }) => ({
+          project: project && {
+            ...project,
+            history: {
+              ...project.history,
+              head_id: edit_head_id,
+              edit_head_id,
+            },
+          },
+        })),
+      );
+    };
+    const wait = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    const answer = (picture: GuestReviewPicturePayload) =>
+      vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () =>
+          Response.json({ review_picture: picture }),
+        );
+    beforeEach(() => {
+      vi.useFakeTimers();
+      seedGuestPictureSession({ playheadSec: 5, reviewPicture: null });
+      edited("a");
+      rememberGuestReviewPicture(
+        "share:tok-live",
+        normalizeGuestReviewPicture(PAYLOAD),
+      );
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it("shows the new cut a moment after the last one of a burst", async () => {
+      const cut = {
+        ...PAYLOAD,
+        manifest: {
+          manifestVersion: "rev-live-2",
+          entries: [
+            {
+              ...LIVE_MANIFEST.entries[2],
+              tier: "proxy_540p" as const,
+              uri: "review/tok-live/540p/seg-20.mp4",
+              startSec: 0,
+              endSec: 10,
+            },
+          ],
+        },
+      };
+      const fetched = answer(cut);
+      const { container } = render(
+        <GuestReviewPicture guestShare videoEnabled />,
+      );
+      await wait(5000);
+      expect(fetched).not.toHaveBeenCalled();
+      for (const head of ["b", "c", "d"]) {
+        edited(head);
+        await wait(600);
+      }
+      expect(fetched).not.toHaveBeenCalled();
+      await wait(500);
+      expect(fetched).toHaveBeenCalledTimes(1);
+      expect(container.querySelector("video")).toHaveAttribute(
+        "src",
+        "review/tok-live/540p/seg-20.mp4",
+      );
+    });
+
+    it("leaves the picture alone when the edit did not move it, or the link is pinned", async () => {
+      const fetched = answer(PAYLOAD);
+      const { container } = render(
+        <GuestReviewPicture guestShare videoEnabled />,
+      );
+      const video = container.querySelector("video");
+      const seed = readGuestReviewPictureSeed("share:tok-live");
+      edited("b");
+      await wait(1100);
+      expect(fetched).toHaveBeenCalledTimes(1);
+      expect(container.querySelector("video")).toBe(video);
+      expect(readGuestReviewPictureSeed("share:tok-live")).toBe(seed);
+
+      act(() => {
+        useDawStore.setState({ frozenReview: true });
+        rememberGuestReviewPicture("share:tok-live", {
+          ...PAYLOAD,
+          pinnedVersion: {
+            versionId: "v1",
+            manifestVersion: "rev-live-1",
+            expectedSegmentHashes: [],
+          },
+        });
+      });
+      edited("c");
+      await wait(5000);
+      expect(fetched).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not ask while the host has paused the link", async () => {
+      const fetched = answer(PAYLOAD);
+      render(<GuestReviewPicture guestShare videoEnabled />);
+      act(() => rememberSharingPaused("tok-live", true));
+      edited("b");
+      await wait(5000);
+      expect(fetched).not.toHaveBeenCalled();
+      act(() => rememberSharingPaused("tok-live", false));
+    });
   });
 
   it("switches to stills when the link sent all the video it may", async () => {

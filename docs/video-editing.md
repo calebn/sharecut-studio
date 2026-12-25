@@ -1508,7 +1508,14 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 - **Picture traffic (#6044):** until a guest plays or moves the playhead, the panel loads one
   still at most (`started` in `useReviewPicture.ts`), and a rewind keeps the video. **Off** in its picture control loads
   nothing at all, and the browser keeps that choice for the link. The panel never shows a
-  file address.
+  file address. While it plays it loads the next piece three seconds ahead, in the same two videos
+  as the monitor, so at most one piece that a guest who pauses or leaves never sees. A piece that
+  fails ahead is tried again when the show gets there, and only then does the panel say so.
+- **The picture after an edit (#6044):** a link that follows the show reads its picture again one
+  second after the last edit of a burst (`useReviewPictureRefresh.ts`), and every 30 seconds as well.
+  Any edit counts, a comment too, since a guest's document leaves out the cameras and the Program. The
+  same answer again changes nothing on screen. A published or paused picture is not read again
+  after an edit.
 - **The picture beside a comment (#6044):** a comment card shows what the show has on screen at
   the comment's start, for the host (`GET /api/video/frame?at_sec=`) and for a guest whose link
   shows picture (`GET /api/review/{token}/frame?at_sec=`, the link's own published or paused
