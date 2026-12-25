@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { at, first } from "../test/at";
@@ -48,6 +48,32 @@ describe("timeline range overlays", () => {
     expect(range.textContent).toBe("Preview range");
     expect(point.style.width).toBe("3px");
     await expectNoA11yViolations(container);
+  });
+
+  it("names an audition range that draws no label, and gives it no tip", () => {
+    const range = { startSec: 2, endSec: 10, height: 120 };
+    const { container } = render(
+      <>
+        <AuditionOverlay {...range} zoomPxPerSec={5} label="Preview range" />
+        <AuditionOverlay {...range} zoomPxPerSec={5} />
+        <AuditionOverlay {...range} zoomPxPerSec={20} label="Preview range" />
+        <CommentSelectionOverlay
+          comment={sampleComment({ timeline_start: 5 })}
+          zoomPxPerSec={20}
+          height={120}
+        />
+      </>,
+    );
+    expect(
+      screen.getAllByRole("img", { name: /Preview range|2\.0–10\.0s/ }),
+    ).toHaveLength(2);
+    const wide = at(
+      container.querySelectorAll<HTMLElement>(".audition-overlay"),
+      2,
+    );
+    expect(wide).not.toHaveAttribute("role");
+    expect(wide).not.toHaveAttribute("aria-label");
+    expect(container.querySelector("[data-tip]")).toBeNull();
   });
 
   it("positions a comment span and centers a point pin", async () => {

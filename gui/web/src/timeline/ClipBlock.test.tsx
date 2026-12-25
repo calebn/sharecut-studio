@@ -15,7 +15,6 @@ import { useDawKeymapListener } from "../keymap/listener";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { at, first } from "../test/at";
-import { expectTip } from "../test/expectTip";
 import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
 import { place, press } from "../test/hitDom";
 import {
@@ -2512,10 +2511,12 @@ describe("ClipBlock waveform", () => {
     const hit = getByRole("button", {
       name: "Select Host clip at 00:04.000, 6s",
     });
-    expectTip(hit, "Select Host clip at 00:04.000, 6s");
-    expectTip(
-      container.querySelector(".clip-block"),
+    expect(hit).toHaveAttribute(
+      "data-tip",
       "Select Host clip at 00:04.000, 6s",
+    );
+    expect(container.querySelector(".clip-block")).not.toHaveAttribute(
+      "data-tip",
     );
     expect(container.querySelector(".clip-label")).toBeNull();
     await expectNoA11yViolations(container);
@@ -2968,8 +2969,8 @@ describe("ClipBlock waveform", () => {
         }}
       />,
     );
-    const block = container.querySelector(".clip-block") as HTMLElement;
-    expect(block.getAttribute("data-tip")).toBe(
+    expect(container.querySelector(".clip-hit")).toHaveAttribute(
+      "data-tip",
       "Select Dialogue clip at 00:01.235, 2s",
     );
   });

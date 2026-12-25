@@ -66,6 +66,18 @@ function reach(anchor: AnchorRect, bubble: DOMRect, side: string): AnchorRect {
   };
 }
 
+/** `point` is on a straight way from `spot` to the near edge of a bubble above or below it. */
+function headingTo(spot: Point, bubble: DOMRect, point: Point): boolean {
+  const edge = bubble.top > spot.y ? bubble.top : bubble.bottom;
+  const way = (point.y - spot.y) / (edge - spot.y);
+  return (
+    way > 0 &&
+    way <= 1 &&
+    point.x >= spot.x + way * (bubble.left - spot.x) &&
+    point.x <= spot.x + way * (bubble.right - spot.x)
+  );
+}
+
 function boxOf(anchor: Element): AnchorRect {
   const own = anchor.getBoundingClientRect();
   const box = anchor.closest("[data-tip-box]")?.getBoundingClientRect();
@@ -145,9 +157,32 @@ class Tooltips {
     const drawn = open.element.getBoundingClientRect();
     const side = open.element.dataset.side ?? "";
     if (within(reach(anchor, drawn, side), point)) return open.anchor;
-    // A `TIP_BOX` holds its tip too: the way to it can cross the rest of the box.
-    const box = open.anchor.closest("[data-tip-box]")?.getBoundingClientRect();
+    // A tip beside its `TIP_BOX` is reached across the rest of the box.
+    const box =
+      open.side === "beside"
+        ? open.anchor.closest("[data-tip-box]")?.getBoundingClientRect()
+        : undefined;
     return owner ?? (box && within(box, point) ? open.anchor : null);
+  }
+
+  /** Where a control larger than the bubble has its hover tip pinned: the pointer's spot when it opened. */
+  private pinnedAt({ anchor, at, side }: Bubble): Point | null {
+    if (!at || side === "beside") return null;
+    const { width, height } = anchor.getBoundingClientRect();
+    const max = MAX_REM * this.rootPx();
+    return width > max || height > max ? at : null;
+  }
+
+  /** The pointer left a pinned tip's spot and is neither on the bubble nor on the way to it. */
+  private strayed(anchor: Element, point: Point): boolean {
+    const open = this.bubble;
+    const spot = open?.anchor === anchor ? this.pinnedAt(open) : null;
+    if (!open || !spot) return false;
+    if (Math.hypot(point.x - spot.x, point.y - spot.y) <= this.rootPx()) {
+      return false;
+    }
+    const drawn = open.element.getBoundingClientRect();
+    return !within(drawn, point) && !headingTo(spot, drawn, point);
   }
 
   private holds(anchor: Element): boolean {
@@ -182,6 +217,14 @@ class Tooltips {
     this.point = { x, y };
     if (!(target instanceof this.view.Element)) return;
     const anchor = this.tipAt(target, this.point);
+    if (anchor && this.strayed(anchor, this.point)) {
+      this.send({
+        type: "strayed",
+        anchor,
+        now: this.view.performance.now(),
+      });
+      return;
+    }
     const drawn = anchor && readTip(anchor);
     this.send({
       type: "move",
@@ -354,13 +397,11 @@ class Tooltips {
   };
 
   private placeRect(bubble: Bubble): AnchorRect {
-    const rect = bubble.anchor.getBoundingClientRect();
     if (bubble.side === "beside") return boxOf(bubble.anchor);
-    const max = MAX_REM * this.rootPx();
-    const { at } = bubble;
-    return at && (rect.width > max || rect.height > max)
+    const at = this.pinnedAt(bubble);
+    return at
       ? { left: at.x, right: at.x, top: at.y, bottom: at.y + this.rootPx() }
-      : rect;
+      : bubble.anchor.getBoundingClientRect();
   }
 
   private placedFor(bubble: Bubble): string {

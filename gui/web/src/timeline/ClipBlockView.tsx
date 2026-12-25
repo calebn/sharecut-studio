@@ -296,7 +296,6 @@ export function ClipBlockView({
         } as CSSProperties
       }
       aria-hidden={!interactive}
-      {...tip(title)}
     >
       {interactive ? (
         <button

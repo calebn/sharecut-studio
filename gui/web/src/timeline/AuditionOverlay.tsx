@@ -1,5 +1,3 @@
-import { tipUnless } from "../ui/tip";
-
 interface AuditionOverlayProps {
   className?: string;
   startSec: number;
@@ -19,18 +17,17 @@ export function AuditionOverlay({
 }: AuditionOverlayProps) {
   const left = startSec * zoomPxPerSec;
   const width = Math.max(3, (endSec - startSec) * zoomPxPerSec);
+  const shown = width > 80 ? label : null;
   return (
     <div
       className={`audition-overlay ${className}`.trim()}
       style={{ left, width, height }}
-      {...tipUnless(
-        label ?? `${startSec.toFixed(1)}–${endSec.toFixed(1)}s`,
-        label && width > 80 ? label : undefined,
-      )}
+      {...(!shown && {
+        role: "img",
+        "aria-label": label ?? `${startSec.toFixed(1)}–${endSec.toFixed(1)}s`,
+      })}
     >
-      {label && width > 80 && (
-        <span className="audition-overlay-label">{label}</span>
-      )}
+      {shown && <span className="audition-overlay-label">{shown}</span>}
     </div>
   );
 }

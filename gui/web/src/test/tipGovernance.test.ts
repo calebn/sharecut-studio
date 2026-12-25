@@ -33,6 +33,12 @@ describe("tooltip governance", () => {
       "tip() goes after any describedby",
     ],
     ['<i {...tip("x")} {...note.describedBy} />', "tip() goes after any"],
+    [
+      "<i aria-describedby={id} {...disabledAttrs(reason)} />",
+      "disabledAttrs() takes the describedby as own",
+    ],
+    ['<div {...(a ? { title: "x" } : {})} />', "no title on a host element"],
+    ['<div {...(a && { title: "x" })} />', "no title on a host element"],
   ])("rejects %s", (sample, rule) => {
     expect(tipViolations("a.tsx", sample).join("\n")).toContain(rule);
   });
@@ -44,6 +50,7 @@ describe("tooltip governance", () => {
     'chapter.title = "x";',
     '<i aria-describedby={id} {...tip("x", { "aria-describedby": id })} />',
     '<i {...tip("x")} {...disabledAttrs(reason, own)} />',
+    "<i {...disabledAttrs(reason)} {...note.describedBy} />",
   ])("allows %s", (sample) => {
     expect(tipViolations("a.tsx", sample)).toEqual([]);
   });

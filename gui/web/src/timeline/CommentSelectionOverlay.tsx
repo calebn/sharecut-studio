@@ -1,5 +1,4 @@
 import type { TimelineComment } from "../types/project";
-import { tip } from "../ui/tip";
 
 interface CommentSelectionOverlayProps {
   comment: TimelineComment;
@@ -22,15 +21,12 @@ export function CommentSelectionOverlay({
   const left = start * zoomPxPerSec;
   const width = isSpan ? Math.max(4, (end - start) * zoomPxPerSec) : 4;
 
-  const said = `${comment.author}: ${comment.body.slice(0, 80)}`;
-
   return (
     <div
       className={`comment-selection-overlay${isSpan ? " span" : " pin"}`}
       style={{ left: isSpan ? left : left - 2, width, height }}
       role="img"
-      aria-label={said}
-      {...tip({ text: said, drawnOnly: true })}
+      aria-label={`${comment.author}: ${comment.body.slice(0, 80)}`}
     />
   );
 }

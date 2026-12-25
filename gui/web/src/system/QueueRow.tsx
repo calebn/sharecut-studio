@@ -131,7 +131,12 @@ export function QueueRow({
               size="sm"
             />
           ) : (
-            <SystemIcon name={meta.icon} size={16} label={meta.label} />
+            <SystemIcon
+              name={meta.icon}
+              size={16}
+              label={meta.label}
+              {...tip({ text: meta.label, drawnOnly: true })}
+            />
           )}
         </span>
         <span className="sys-queue-snippet" dir="auto">
@@ -174,6 +179,7 @@ export function QueueRow({
             size={14}
             label="Waiting to send"
             className="sys-tone-warning"
+            {...tip({ text: "Waiting to send", drawnOnly: true })}
           />
         ) : null}
       </button>

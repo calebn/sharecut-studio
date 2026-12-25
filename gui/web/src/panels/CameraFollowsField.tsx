@@ -76,8 +76,9 @@ export function CameraFollowsField({
         aria-label={`${name} follows`}
         value={picked ?? saved}
         aria-busy={busy || undefined}
-        aria-describedby={error ? errorId : undefined}
-        {...disabledAttrs(disabledReason)}
+        {...disabledAttrs(disabledReason, {
+          "aria-describedby": error ? errorId : undefined,
+        })}
         onChange={(event) => save(event.target.value)}
       >
         {known ? null : (

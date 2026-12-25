@@ -29,7 +29,7 @@ export function disabledAttrs(
 ) {
   const normalized = unavailableReason(reason);
   return normalized === undefined
-    ? {}
+    ? tip(null, own)
     : { disabled: true, ...tip(normalized, own) };
 }
 
