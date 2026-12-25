@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import { postHistoryMove } from "../e2e/documentCommand";
 import {
@@ -177,6 +179,54 @@ async function hostRows(
   });
   if (!res.ok()) return [];
   return ((await res.json()) as { segments: Row[] }).segments;
+}
+
+async function devicePiece(
+  guest: Page,
+  sessionId: string,
+  participantId: string,
+) {
+  return guest.evaluate(
+    async (parts) => {
+      let dir = await navigator.storage.getDirectory();
+      for (const part of parts) dir = await dir.getDirectoryHandle(part);
+      const read = async (name: string) =>
+        (await dir.getFileHandle(name)).getFile();
+      const video = await read("video-0.mp4");
+      const digest = await crypto.subtle.digest(
+        "SHA-256",
+        await video.arrayBuffer(),
+      );
+      const record = JSON.parse(await (await read("video-0.json")).text());
+      return {
+        record: record as { state: string; bytes: number; sha256: string },
+        size: video.size,
+        sha256: [...new Uint8Array(digest)]
+          .map((byte) => byte.toString(16).padStart(2, "0"))
+          .join(""),
+      };
+    },
+    ["Sharecut Recordings", sessionId, "0", participantId],
+  );
+}
+
+async function downloadFirstPart(guest: Page) {
+  const started = guest.waitForEvent("download");
+  await guest
+    .getByRole("button", { name: "Save a copy of take 1, part 1" })
+    .click();
+  const download = await started;
+  expect(download.suggestedFilename()).toBe(
+    "video-take-1-part-1-from-00m00s.mp4",
+  );
+  const bytes = await readFile(await download.path());
+  await expect(
+    guest.getByRole("button", { name: "Save take 1, part 1 again" }),
+  ).toBeVisible();
+  return {
+    size: bytes.length,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+  };
 }
 
 const heldCopies = (sizes: Record<string, number>, rows: Row[]) =>
@@ -395,6 +445,98 @@ test("a host who undoes the landing first keeps the guest's files", async ({
       });
       expect(await removals(guest)).toEqual([]);
       expect(await sizes()).toEqual(before);
+    });
+  }, switchE2eProject);
+});
+
+test("a guest saves a copy of unsent video from the room and after leaving", async ({
+  browser,
+}) => {
+  test.setTimeout(420_000);
+  await withShareableProject(async (projectPath) => {
+    await withBrowserPages(browser, [LAPTOP, LAPTOP], async (pages) => {
+      const [host, guest] = pages as [Page, Page];
+      await markSharecutE2e(host);
+      await openProject(host, projectPath, { query: "&e2e=1" });
+      const room = await createRecordRoom(host, projectPath, undefined, {
+        withVideo: true,
+      });
+      const roomDlg = await openHostRecordRoom(host);
+      await markSharecutE2e(guest);
+      await installGuestProbe(guest, "puts");
+      await joinAsGuest(guest, room.guest.token, "Ava");
+      const guestId = await recordParticipantId(host, projectPath, "Ava");
+      const piece = () => devicePiece(guest, room.session_id, guestId);
+
+      await guest.getByRole("button", { name: "Enable camera" }).click();
+      await startHostTake(host, roomDlg, projectPath);
+      await expect
+        .poll(
+          async () =>
+            Object.keys(await videoSizes(guest, room.session_id, guestId))
+              .length,
+          { timeout: 60_000 },
+        )
+        .toBeGreaterThanOrEqual(2);
+      await expect(guest.getByText(/^Video not sent yet/)).toHaveCount(0);
+      await stopHostTake(host, roomDlg, projectPath);
+      await waitForSegmentsAcked(host, projectPath, [guestId], {
+        timeout: 90_000,
+      });
+
+      const list = guest.getByText(/^Video not sent yet \(\d+ parts\)$/);
+      await expect(list).toBeVisible({ timeout: 90_000 });
+      const save = guest.getByRole("button", {
+        name: "Save a copy of take 1, part 1",
+      });
+      if (!(await save.isVisible())) await list.click();
+      const before = await piece();
+      expect(before.record.state).toBe("sealed");
+      expect(before.sha256).toBe(before.record.sha256);
+
+      const fromRoom = await downloadFirstPart(guest);
+      expect(fromRoom).toEqual({
+        size: before.record.bytes,
+        sha256: before.record.sha256,
+      });
+      expect(await piece()).toEqual(before);
+      await expect(
+        guest.getByRole("button", { name: "Save a copy of take 1, part 2" }),
+      ).toBeVisible({ timeout: 30_000 });
+      await guest.screenshot({
+        path: test.info().outputPath("room.png"),
+        fullPage: true,
+      });
+
+      const leave = guest.getByRole("button", { name: "Leave room" });
+      await expect(leave).not.toHaveAttribute("aria-disabled", "true", {
+        timeout: 60_000,
+      });
+      await leave.click();
+      await guest
+        .getByRole("dialog")
+        .getByRole("button", { name: "Leave anyway" })
+        .click();
+      await expect(
+        guest.getByRole("heading", { name: "You left the room" }),
+      ).toBeVisible();
+      await expect(
+        guest.getByRole("heading", { name: /^Video not sent yet/ }),
+      ).toBeVisible();
+
+      const fromCover = await downloadFirstPart(guest);
+      expect(fromCover).toEqual(fromRoom);
+      expect(await piece()).toEqual(before);
+      expect(await removals(guest)).toEqual([]);
+      await guest.screenshot({
+        path: test.info().outputPath("cover.png"),
+        fullPage: true,
+      });
+      await guest.setViewportSize({ width: 390, height: 844 });
+      await guest.screenshot({
+        path: test.info().outputPath("cover-phone.png"),
+        fullPage: true,
+      });
     });
   }, switchE2eProject);
 });
