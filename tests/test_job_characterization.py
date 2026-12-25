@@ -171,7 +171,7 @@ def test_slot_snapshot_wire_order_by_state() -> None:
     assert list(bare) == [
         k
         for k in SlotJobSnapshot.__annotations__
-        if k not in {"retry_of", "item_id", "step_progress"}
+        if k not in {"retry_of", "item_id", "agent_run", "step_progress"}
     ]
     _assert_ordered(bare, SlotJobSnapshot)
 
@@ -183,6 +183,10 @@ def test_slot_snapshot_wire_order_by_state() -> None:
     held = Job(id="d", project_path="/p.json", kind="debleed", held=approval)
     assert list(held.snapshot())[:3] == ["id", "item_id", "project_path"]
     _assert_ordered(held.snapshot(), SlotJobSnapshot)
+
+    agent = Job(id="a", project_path="/p.json", author="agent:claude-code").snapshot()
+    assert list(agent)[:3] == ["id", "agent_run", "project_path"]
+    _assert_ordered(agent, SlotJobSnapshot)
 
     job = Job(id="s", project_path="/p.json", status="running")
     job.steps = [StepTiming(name="transcribe_tracks", started_at=time.monotonic())]
