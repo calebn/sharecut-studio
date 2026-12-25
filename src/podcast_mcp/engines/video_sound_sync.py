@@ -15,7 +15,7 @@ import itertools
 import math
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 import numpy as np
 
@@ -63,8 +63,8 @@ _USUAL_DRIFT = 100e-6
 _PLACE_WINDOW_SEC = 2.0
 _PLACE_CLEAR = 1.5
 _LOBE_SEC = 0.010
-# The most of the lead that is held at once to look between the two sides of a jump.
-_BETWEEN_PIECE_SEC = 300.0
+_MAX_LEAD_READ_SEC = 300.0
+_MAX_WINDOWS_ACROSS_JUMP = 2
 _FADE_SEC = 0.1
 
 
@@ -474,17 +474,21 @@ def _place_step(
     return (low + high) / 2.0
 
 
+class _Fit(NamedTuple):
+    clear: float
+    offset_sec: float
+    lead_rms: float
+
+
 def _best_fits(
     lead: Sound,
     middles: Sequence[float],
     heard: Sequence[FloatArray],
     spans: Sequence[tuple[float, float]],
     check: Callable[[], None],
-) -> list[tuple[float, float, float]]:
-    """For each window: how clear it was found in *spans* of offsets at best, at what offset,
-    and how loud the lead is there."""
+) -> list[_Fit]:
     pad, size = _FINE_RADIUS_SEC, _PLACE_WINDOW_SEC
-    best = [(0.0, 0.0, 0.0)] * len(middles)
+    best = [_Fit(0.0, 0.0, 0.0)] * len(middles)
     for low, high in spans:
         check()
         near = lead.read(
@@ -497,8 +501,8 @@ def _best_fits(
             begin = round((middle - middles[0]) * _FINE_RATE)
             piece = near[begin : begin + reach + heard[k].size]
             lag, clear = _lag(piece, heard[k], reach)
-            if clear > best[k][0]:
-                best[k] = (clear, low - pad + lag / _FINE_RATE, _rms(piece))
+            if clear > best[k].clear:
+                best[k] = _Fit(clear, low - pad + lag / _FINE_RATE, _rms(piece))
     return best
 
 
@@ -510,20 +514,22 @@ def _around_step(
     loud: float,
     check: Callable[[], None],
 ) -> tuple[list[_Window], bool]:
-    """Short windows around the jump at *at_sec*: the part between *offsets* that they show,
-    or whether the camera hears something there, louder than *loud*, that nothing explains."""
     size = _PLACE_WINDOW_SEC
     low, high = offsets
     middles = [at_sec + k * size / 4.0 for k in range(-6, 7)]
     heard = [camera.read(middle - size / 2.0, size, _FINE_RATE) for middle in middles]
     sides = _best_fits(lead, middles, heard, [(low, low), (high, high)], check)
-    if all(
+    sides_explain_all = all(
         _rms(sound) <= loud
-        or (clear >= _FINE_MIN_Z and min(abs(at - low), abs(at - high)) <= _STEP_SEC)
-        for sound, (clear, at, _rms_there) in zip(heard, sides, strict=True)
-    ):
-        return [], False  # the two sides account for all of it: don't read what lies between
-    pieces = max(1, math.ceil((high - low) / _BETWEEN_PIECE_SEC))
+        or (
+            fit.clear >= _FINE_MIN_Z
+            and min(abs(fit.offset_sec - low), abs(fit.offset_sec - high)) <= _STEP_SEC
+        )
+        for sound, fit in zip(heard, sides, strict=True)
+    )
+    if sides_explain_all:
+        return [], False
+    pieces = max(1, math.ceil((high - low) / _MAX_LEAD_READ_SEC))
     edges = map(float, np.linspace(low, high, pieces + 1))
     best = _best_fits(lead, middles, heard, list(itertools.pairwise(edges)), check)
     between: list[_Window] = []
@@ -540,15 +546,12 @@ def _around_step(
     part = max(agreeing, key=len, default=[])
     if len(part) > 1:
         return part, False
-    # Up to two windows in a row can lie across one jump and match on neither side of it.
-    return [], longest > 2
+    return [], longest > _MAX_WINDOWS_ACROSS_JUMP
 
 
 def _steps(
     lead: Sound, camera: Sound, line: _Line, check: Callable[[], None]
 ) -> tuple[tuple[SyncStep, ...], bool]:
-    """Where the offset jumps, with the parts that are too short for the windows of the grid,
-    and whether the sound on both sides of every jump accounts for what the camera hears."""
     parts, offsets = list(line.parts), list(line.offsets)
     steps: list[SyncStep] = []
     placed = True
