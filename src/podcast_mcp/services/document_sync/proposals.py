@@ -290,7 +290,16 @@ def _approve_each(
             )
         )
 
-    for run in _runs(todo):
+    gone: set[str] = set()
+    for requested_run in _runs(todo):
+        # An item before these can apply them (Auto edits), or take them along (Remove track).
+        now = svc.ws.project
+        there = {e.id for e in now.edit_decisions}
+        run = [e for e in requested_run if e.id in there]
+        applied = {i for record in now.editorial.edit_log for i in record.decision_ids}
+        gone |= {e.id for e in requested_run} - there - applied
+        if not run:
+            continue
         if run[0].command_proposal is None:
             result = submit(
                 DocumentCommand(
@@ -316,7 +325,7 @@ def _approve_each(
             _replay_held(run[0], command, submit, report)
     after = {e.id for e in svc.ws.project.edit_decisions}
     stayed = {h["id"] for h in report.held} | set(report.asked.get("confirm_ids") or [])
-    report.approved |= {e.id for e in todo} - after - stayed
+    report.approved |= {e.id for e in todo} - after - stayed - gone
     report.seen = {
         e.id: e.model_dump(mode="json")
         for e in svc.ws.project.edit_decisions
