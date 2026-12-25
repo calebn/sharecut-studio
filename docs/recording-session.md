@@ -645,8 +645,9 @@ peer to peer, with no SFU. The camera never touches the audio path:
   command has its own limits, sized from its track caps (8 sent, 64 received): 6 KiB per
   m-section plus 4 KiB of session lines, about 436 KiB per description, and twice that plus
   4 KiB per frame, as JSON escaping can at most double a description (about 876 KiB). The relay
-  allows a record guest frame up to the `Live` limit and the host holds each command to its
-  own: `Live`, then `Signal` at 16 KiB, then 4 KiB for everything else. A frame over its limit
+  allows a record guest frame up to the `Live` limit (printable ASCII only above 16 KiB, and
+  within its link's 8 MiB tunnel byte budget, `docs/host-online-relay.md`) and the host holds
+  each command to its own: `Live`, then `Signal` at 16 KiB, then 4 KiB for everything else. A frame over its limit
   is dropped, as before. `Live` frames also spend a byte budget beside the signal message
   limits: 4 MiB at once per connection, earned back at 4 MiB a minute, and 16 MiB at once and a
   minute for one link's guests together (`PODCAST_GUEST_WS_RECORD_LIVE_BYTES_*` and

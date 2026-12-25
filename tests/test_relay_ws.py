@@ -15,6 +15,7 @@ import pytest
 from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient, get
+from tests.record_sdp import live_frame, publish, room_offer
 from tests.relay_live import live_relay
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect as ws_connect
@@ -22,7 +23,11 @@ from websockets.sync.client import connect as ws_connect
 from podcast_mcp.util.relay_protocol.protocol import new_id
 from podcast_mcp.util.relay_protocol.share_claims import attach_share_claims
 from podcast_mcp.util.ws_delivery import TextWsStream as GuestWsStream
-from podcast_mcp.util.ws_limits import GUEST_FRAME_MAX_BYTES, RECORD_GUEST_FRAME_MAX_BYTES
+from podcast_mcp.util.ws_limits import (
+    GUEST_FRAME_MAX_BYTES,
+    RECORD_GUEST_FRAME_MAX_BYTES,
+    RECORD_SIGNAL_FRAME_MAX_BYTES,
+)
 from podcast_relay.app import _parse_host_tokens, create_relay_app, main, relay_log_config
 from podcast_relay.state import RelayState, TunnelSession
 
@@ -46,8 +51,9 @@ def _tunnel_hello_register(
     token: str,
     capabilities: list[str],
     host_token: str = "secret",
+    max_size: int | None = 2**20,
 ):
-    with ws_connect(f"{base}/tunnel", open_timeout=5, close_timeout=5) as tunnel:
+    with ws_connect(f"{base}/tunnel", open_timeout=5, close_timeout=5, max_size=max_size) as tunnel:
         _ws_send(
             tunnel,
             {"type": "hello", "host_token": host_token, "host_id": host_id},
@@ -725,6 +731,95 @@ def test_a_guest_frame_passes_up_to_its_sockets_limit(monkeypatch, path, limit):
                     4400,
                     "frame too large",
                 )
+
+
+def _closed_with(guest) -> tuple[int, str]:
+    with pytest.raises(ConnectionClosed) as closed:
+        guest.recv(timeout=5)
+    assert closed.value.rcvd is not None
+    return closed.value.rcvd.code, closed.value.rcvd.reason
+
+
+def test_a_ten_person_rooms_live_frame_reaches_the_host_whole(monkeypatch):
+    frame = json.dumps(live_frame(publish(room_offer(10, screens=True))), separators=(",", ":"))
+    with live_relay(monkeypatch) as base:
+        with _tunnel_hello_register(
+            base, host_id="host-live", token="tok", capabilities=["monitor"]
+        ) as tunnel:
+            with ws_connect(f"{base}/api/rec/tok/ws", open_timeout=5, close_timeout=5) as guest:
+                assert _ws_recv(tunnel)["type"] == "ws_open"
+                guest.send(frame)
+                assert _ws_recv(tunnel)["text"] == frame
+
+
+def test_a_large_record_frame_must_be_printable(monkeypatch):
+    with live_relay(monkeypatch) as base:
+        with _tunnel_hello_register(
+            base, host_id="host-ctl", token="tok", capabilities=["monitor"]
+        ) as tunnel:
+            with ws_connect(f"{base}/api/rec/tok/ws", open_timeout=5, close_timeout=5) as guest:
+                assert _ws_recv(tunnel)["type"] == "ws_open"
+                guest.send("\x01" * RECORD_SIGNAL_FRAME_MAX_BYTES)  # a Signal's size passes
+                assert _ws_recv(tunnel)["text"] == "\x01" * RECORD_SIGNAL_FRAME_MAX_BYTES
+                guest.send("\x01" * (RECORD_SIGNAL_FRAME_MAX_BYTES + 1))
+                assert _closed_with(guest) == (4400, "malformed frame")
+            # The tunnel is still open: the next guest reaches the host.
+            with ws_connect(f"{base}/api/rec/tok/ws", open_timeout=5, close_timeout=5):
+                while _ws_recv(tunnel)["type"] != "ws_open":
+                    pass
+
+
+def test_one_links_record_bytes_cannot_fill_the_hosts_tunnel(monkeypatch):
+    # Backslashes are printable and double when queued: the most backlog a frame can take.
+    monkeypatch.setenv("PODCAST_RELAY_WS_RECORD_BYTES_RPM", "1")  # no refill during the test
+    big = "\\" * RECORD_GUEST_FRAME_MAX_BYTES
+    with live_relay(monkeypatch) as base:
+        with _tunnel_hello_register(
+            base, host_id="host-flood", token="tok", capabilities=["monitor"], max_size=None
+        ) as tunnel:
+            with ws_connect(f"{base}/api/rec/tok/ws", open_timeout=5, close_timeout=5) as guest:
+                assert _ws_recv(tunnel)["type"] == "ws_open"
+                for _ in range(30):
+                    guest.send(big)
+                guest.send("probe")
+                got = []
+                while (text := _ws_recv(tunnel)["text"]) != "probe":
+                    got.append(text)
+                # 8 MiB holds four such frames; the rest were dropped, and the socket and the
+                # tunnel stay open (the probe, past the dropped frames, still arrived).
+                assert got == [big] * 4
+                guest.send("again")
+                assert _ws_recv(tunnel)["text"] == "again"
+
+
+@pytest.mark.asyncio
+async def test_guest_frames_stop_at_half_the_backlog_and_close_only_that_guest():
+    class Socket:
+        def __init__(self):
+            self.closed = []
+
+        async def close(self, code: int, reason: str):
+            self.closed.append((code, reason))
+
+        async def send_json(self, _payload):
+            raise AssertionError("there is no consumer in this test")
+
+    socket = Socket()
+    session = TunnelSession(host_id="halves", websocket=socket)
+    frame = {"type": "ws_data", "id": "stream", "text": "x"}
+    size = len(json.dumps(frame))
+    taken = 0
+    while session.enqueue_guest_frame(frame, size):
+        taken += 1
+    assert taken == session.to_host.maxsize // 2
+    assert socket.closed == []
+    big = {"type": "ws_data", "id": "s", "text": "x" * (session.to_host.max_bytes // 2)}
+    session2 = TunnelSession(host_id="halves2", websocket=Socket())
+    assert not session2.enqueue_guest_frame(big, len(json.dumps(big)))
+    assert session2.to_host.qsize() == 0
+    # The host's own frames still have the other half.
+    await session.enqueue_to_host({"type": "ws_close", "id": "stream", "code": 1013, "reason": ""})
+    assert session.to_host.qsize() == taken + 1 and socket.closed == []
 
 
 def test_record_ws_relays_invite_closed_error_before_4403(monkeypatch):

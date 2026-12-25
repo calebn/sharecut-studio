@@ -32,6 +32,20 @@ class RelayLimiters(LimiterSet):
         GateSpec("ws_concurrent", "relay_ws_concurrent", "PODCAST_RELAY_WS_CONCURRENT", 8),
         RateSpec("ws_msg", "relay_ws_msg", "PODCAST_RELAY_WS_MSG", 120.0, 30.0),
         RateSpec("ws_presence", "relay_ws_presence", "PODCAST_RELAY_WS_PRESENCE", 900.0, 60.0),
+        # Bytes one record link's guests put on the host's tunnel backlog (#6557), counted as
+        # queued: JSON, where a control character is six. A media server `Live` frame may be
+        # about 876 KiB, about 1.8 MB queued at worst, and the backlog holds 32 MiB for every
+        # share on the host, so `ws_msg` alone would let one link fill it in one burst. A whole
+        # 10-person offer is about 100 KB and joining such a room about 1 MB, so 8 MiB at once
+        # (four of the largest frames) earned back at 16 MiB a minute covers a full room joining
+        # together and stays well under the backlog.
+        RateSpec(
+            "ws_record_bytes",
+            "relay_ws_record_bytes",
+            "PODCAST_RELAY_WS_RECORD_BYTES",
+            16_777_216.0,
+            8_388_608.0,
+        ),
         RateSpec("register", "relay_register", "PODCAST_RELAY_REGISTER", 60.0, 20.0),
         # 5 per subnet per day: refill is 5/1440 per minute, so a burst of 5 then one every ~5 h.
         RateSpec(
@@ -59,6 +73,7 @@ class RelayLimiters(LimiterSet):
     ws_concurrent: ConcurrencyGate
     ws_msg: KeyedLimiter
     ws_presence: KeyedLimiter
+    ws_record_bytes: KeyedLimiter
     register: KeyedLimiter
     enroll_subnet: KeyedLimiter
     enroll_global: KeyedLimiter
