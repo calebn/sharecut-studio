@@ -8,7 +8,10 @@
  * channel's `peer`, so a monitor restarted on the same socket gets a fresh
  * media server session rather than the one its old connection held. A refusal
  * comes back as the request's own reply with an `error`, never as a stray
- * frame. `LiveTracks` events say when someone's published tracks change.
+ * frame. A refusal the room sends before the request reaches live media (a
+ * rate limit, or not joined yet) is an `Error` frame that names the command
+ * and the `request_id`, and fails that request at once too. `LiveTracks`
+ * events say when someone's published tracks change.
  */
 
 export type LiveOp = "publish" | "pull" | "answer" | "layer" | "close" | "list";
@@ -35,6 +38,15 @@ export type LiveReply = {
 
 export type LiveRevisions = Record<string, number>;
 
+/** The room's `Error` frame for one `Live` request it refused unrun. */
+export type LiveRefusal = {
+  type: "Error";
+  command_type: "Live";
+  request_id: string;
+  code: string;
+  detail?: string;
+};
+
 export type LiveTracksEvent = {
   type: "LiveTracks";
   plane?: "record";
@@ -58,11 +70,23 @@ export const LIVE_TIMEOUT_CODE = "live_request_timeout";
 /** The channel closed while the request waited. */
 export const LIVE_CLOSED_CODE = "live_channel_closed";
 const DEFAULT_TIMEOUT_MS = 15_000;
+const REFUSED_DETAIL = "The host refused the live media request.";
 
 export function isLiveReply(msg: unknown): msg is LiveReply {
   if (!msg || typeof msg !== "object") return false;
   const row = msg as Record<string, unknown>;
   return row.type === "Echo" && row.command_type === "Live";
+}
+
+export function isLiveRefusal(msg: unknown): msg is LiveRefusal {
+  if (!msg || typeof msg !== "object") return false;
+  const row = msg as Record<string, unknown>;
+  return (
+    row.type === "Error" &&
+    row.command_type === "Live" &&
+    typeof row.request_id === "string" &&
+    typeof row.code === "string"
+  );
 }
 
 export function isLiveTracks(msg: unknown): msg is LiveTracksEvent {
@@ -158,14 +182,22 @@ export class LiveChannel {
     });
   }
 
-  /** Settles the request a reply answers; `false` for any other frame. */
+  /** Settles the request a reply or refusal answers; `false` for any other frame. */
   handleFrame(msg: unknown): boolean {
-    if (!isLiveReply(msg) || typeof msg.request_id !== "string") return false;
-    const waiting = this.pending.get(msg.request_id);
+    const refused = isLiveRefusal(msg);
+    if (!refused && (!isLiveReply(msg) || typeof msg.request_id !== "string")) {
+      return false;
+    }
+    const requestId = msg.request_id as string;
+    const waiting = this.pending.get(requestId);
     if (!waiting) return false;
-    this.pending.delete(msg.request_id);
+    this.pending.delete(requestId);
     clearTimeout(waiting.timer);
-    if (msg.error) {
+    if (refused) {
+      waiting.reject(
+        new LiveRequestError(msg.code, msg.detail ?? REFUSED_DETAIL),
+      );
+    } else if (msg.error) {
       waiting.reject(new LiveRequestError(msg.error.code, msg.error.detail));
     } else {
       waiting.resolve(msg);

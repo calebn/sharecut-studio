@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.record.landing_results import RoomToneAsk
     from podcast_mcp.services.record.landing_room_tone import room_tone_waits_on_host
+    from podcast_mcp.services.record.live_media import live_request_id
     from podcast_mcp.services.record.names import display_labels
     from podcast_mcp.services.record.preflight import (
         Unsaved,
@@ -336,6 +337,7 @@ __all__ = [
     "land_first_would_work",
     "left_behind_message",
     "list_record_sessions",
+    "live_request_id",
     "load_session_recovery_state",
     "measure_keeper_drifts",
     "observer_view",
@@ -482,6 +484,7 @@ _MODULE_BY_NAME = {
     "GuestRecordAttachment": "guest_attach",
     "HostRecordAttachment": "host_attach",
     "HostRecordPorts": "host_attach",
+    "live_request_id": "live_media",
     "RoomToneAsk": "landing_results",
     "SessionBedReplace": "room_tone_replace",
     "hold_staged_beds": "room_tone_replace",

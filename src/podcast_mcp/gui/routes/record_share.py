@@ -85,6 +85,7 @@ from podcast_mcp.services.record import (
     RecordSessionService,
     RecordUploadService,
     RoomFullError,
+    live_request_id,
     parse_upload_kind,
     record_hub_key,
 )
@@ -193,6 +194,17 @@ def _guest_frame(text: str) -> tuple[Any, int]:
     if size > limit:
         raise ValueError("frame too large")
     return msg, size
+
+
+def _refusal(code: str, msg: object, **detail: object) -> dict[str, Any]:
+    """An ``Error`` frame. A ``Live`` request's also names the command and its ``request_id``,
+    so the browser fails that request at once instead of waiting out its timeout."""
+    frame: dict[str, Any] = {"plane": "record", "type": "Error", "code": code, **detail}
+    if isinstance(msg, dict) and msg.get("command_type") == "Live":
+        request_id = live_request_id(msg.get("payload"))
+        if request_id is not None:
+            frame.update(command_type="Live", request_id=request_id)
+    return frame
 
 
 def _rate_spends(
@@ -413,7 +425,7 @@ async def record_ws(
                     )
                 ).allowed
             ):
-                await guard.send_json({"plane": "record", "type": "Error", "code": "rate_limited"})
+                await guard.send_json(_refusal("rate_limited", msg))
                 continue
             try:
                 try:
@@ -424,9 +436,7 @@ async def record_ws(
                     ) from exc
                 if not attachment.joined:
                     if command_type != "Join":
-                        await guard.send_json(
-                            {"plane": "record", "type": "Error", "code": "join_first"}
-                        )
+                        await guard.send_json(_refusal("join_first", msg))
                         continue
                     # The pump filters by who this socket is, so it waits out the Join:
                     # nothing else goes out between the Join and the Snapshot that follows.
@@ -465,32 +475,26 @@ async def record_ws(
             except WorkspaceQuiescingError:
                 break
             except LeaseInUseError:
-                await guard.send_json({"plane": "record", "type": "Error", "code": "lease_in_use"})
+                await guard.send_json(_refusal("lease_in_use", msg))
             except RecordAuthzError as exc:
                 code = str(exc)
                 if code not in CLIENT_VISIBLE_AUTHZ_CODES:
                     code = "forbidden"
-                await guard.send_json({"plane": "record", "type": "Error", "code": code})
+                await guard.send_json(_refusal(code, msg))
                 if code == "invite_closed":
                     # 4403 is the only close code every shipped client treats as
                     # terminal; any other code makes an older bundle reconnect in a loop.
                     await guard.close(4403, "invite closed")
                     break
             except RoomFullError:
-                await guard.send_json({"plane": "record", "type": "Error", "code": "room_full"})
+                await guard.send_json(_refusal("room_full", msg))
             except Exception as exc:
                 failure = guest_ws_error(exc, logger=log, operation="record command")
                 if failure.close_code == 1011:
                     await guard.close(1011, failure.close_reason)
                     break
                 await guard.send_json(
-                    {
-                        "plane": "record",
-                        "type": "Error",
-                        "code": "invalid_state",
-                        "detail": failure.detail,
-                        "error_code": failure.code,
-                    }
+                    _refusal("invalid_state", msg, detail=failure.detail, error_code=failure.code)
                 )
     except (WebSocketDisconnect, WorkspaceQuiescingError):
         pass

@@ -314,7 +314,7 @@ def test_live_bytes_past_the_budget_are_refused_on_the_record_socket(_client, _c
     sfu, token, client = _client
     sdp = "\r\n" * (RECORD_LIVE_SDP_MAX_CHARS // 2)
     tracks = [{"mid": "0", "name": "mic"}]
-    frame = live_frame({"op": "publish", "offer": sdp, "tracks": tracks})
+    frame = live_frame({"op": "publish", "offer": sdp, "tracks": tracks, "request_id": "big"})
     size = len(json.dumps(frame))
     assert _LARGEST - GUEST_FRAME_MAX_BYTES < size <= _LARGEST
     fits = int(get_host_limiters().guest_ws_record_live_bytes.burst // size)
@@ -322,7 +322,13 @@ def test_live_bytes_past_the_budget_are_refused_on_the_record_socket(_client, _c
         # Before the Join, a Live frame is refused and spends nobody's byte budget.
         for _ in range(fits + 1):
             sock.send_json(frame)
-            assert _until(sock, lambda m: "code" in m)["code"] == "join_first"
+            assert _until(sock, lambda m: "code" in m) == {
+                "plane": "record",
+                "type": "Error",
+                "code": "join_first",
+                "command_type": "Live",
+                "request_id": "big",
+            }
         _join(sock)
         for _ in range(fits):
             sock.send_json(frame)
@@ -330,7 +336,9 @@ def test_live_bytes_past_the_budget_are_refused_on_the_record_socket(_client, _c
             assert echo["type"] == "Echo" and "error" not in echo
         sock.send_json(frame)
         refused = _until(sock, lambda m: m.get("command_type") == "Live" or "code" in m)
+        # The refusal names the request, so the browser fails it at once.
         assert (refused["type"], refused["code"]) == ("Error", "rate_limited")
+        assert (refused["command_type"], refused["request_id"]) == ("Live", "big")
         # A small Live request, a Signal and a heartbeat still go through.
         sock.send_json(live_frame({"op": "list"}))
         listed = _until(sock, lambda m: m.get("command_type") == "Live" or "code" in m)

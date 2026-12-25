@@ -10,11 +10,12 @@
 import {
   isLiveReply,
   isLiveTracks,
+  type LiveRefusal,
   type LiveReply,
   type LiveTracksEvent,
 } from "./liveChannel";
 
-export type RecordLiveFrame = LiveReply | LiveTracksEvent;
+export type RecordLiveFrame = LiveReply | LiveTracksEvent | LiveRefusal;
 
 const listeners = new Set<(msg: RecordLiveFrame) => void>();
 

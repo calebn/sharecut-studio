@@ -23,6 +23,7 @@ import { useStableCallback } from "../utils/useStableCallback";
 import { isTerminalWsClose } from "../utils/wsClose";
 import { emitRecordE2ee, isRecordE2ee } from "./monitor/e2eeBus";
 import { emitRecordLive, isRecordLiveFrame } from "./monitor/liveBus";
+import { isLiveRefusal } from "./monitor/liveChannel";
 import { emitRecordSignal, isRecordSignal } from "./monitor/signalBus";
 import { stampLease } from "./participantLease";
 import { type RecordSnapshot, shouldApplyRecordSnapshot } from "./types";
@@ -324,6 +325,8 @@ export function useRecordSync(
             return;
           }
           if (msg.type === "Error") {
+            // A refused `Live` request also fails at once; the error below still shows.
+            if (isLiveRefusal(msg)) emitRecordLive(msg);
             if (msg.code === "lease_in_use") {
               ctx.retryIn(RECORD_QUICK_RETRY_MS);
               ctx.close();

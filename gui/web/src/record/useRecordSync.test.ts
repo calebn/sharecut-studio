@@ -765,6 +765,36 @@ describe("useRecordSync", () => {
     expect(result.current.error).toBeNull();
     stop();
   });
+  it("passes a refused Live request to the live bus and still shows the error", async () => {
+    const got: unknown[] = [];
+    const stop = subscribeRecordLive((msg) => {
+      got.push(msg);
+    });
+    const { result } = renderHook(() => useRecordSync("tok", "Ava"));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const refusal = {
+      plane: "record",
+      type: "Error",
+      code: "rate_limited",
+      command_type: "Live",
+      request_id: "l1",
+    };
+    await act(async () => {
+      FakeWebSocket.instances[0]?.emit(refusal);
+      FakeWebSocket.instances[0]?.emit({
+        plane: "record",
+        type: "Error",
+        code: "rate_limited",
+      });
+    });
+    expect(got).toEqual([refusal]);
+    expect(result.current.error).toBe("rate_limited");
+    stop();
+  });
+
   it("maps record errors to guest copy without leaking prototype keys", () => {
     expect(recordSyncErrorCopy(null)).toBeNull();
     expect(recordSyncErrorCopy("room_full")).toBeNull();
