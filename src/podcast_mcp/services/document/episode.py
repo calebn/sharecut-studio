@@ -5,6 +5,7 @@ import re
 import unicodedata
 from pathlib import Path
 
+from podcast_mcp.edits.track_removal import forget_track
 from podcast_mcp.engines.render_invalidations import record_invalidation
 from podcast_mcp.engines.room_tone import schedule_room_tone_pool
 from podcast_mcp.engines.stale_audio_streams import stale_stream_files, stale_stream_lines
@@ -433,6 +434,7 @@ class EpisodeService:
         label = track.label or None
 
         def mutate(p: EpisodeProject) -> None:
+            forget_track(p, track_id)
             p.tracks = [t for t in p.tracks if t.id != track_id]
             p.clips = [c for c in p.clips if c.track_id != track_id]
             p.transcripts = [t for t in p.transcripts if t.track_id != track_id]

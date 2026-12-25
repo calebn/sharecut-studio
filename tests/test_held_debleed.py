@@ -252,15 +252,14 @@ async def test_a_speaker_is_pinned_to_its_track_id_when_held(svc: DocumentSyncSe
 
 
 @pytest.mark.asyncio
-async def test_a_track_removed_after_the_hold_keeps_the_item_pending(
+async def test_a_track_removed_after_the_hold_takes_the_item_along(
     svc: DocumentSyncService,
 ) -> None:
     reply = await _call(svc, "set_track_debleed_tool", track_id="guest", enabled=False)
     host(svc, "RemoveTrack", track_id="guest")
     svc.ws.reload()
-    result = _approve(svc, reply["proposal_ids"])
-    assert [h["code"] for h in result["held"]] == ["track_not_found"]
-    assert [e.id for e in held_items(svc)] == reply["proposal_ids"]
+    assert reply["proposal_ids"]
+    assert held_items(svc) == []
 
 
 def test_only_the_debleed_commands_take_the_render_lock_and_both_hold_for_an_agent() -> None:

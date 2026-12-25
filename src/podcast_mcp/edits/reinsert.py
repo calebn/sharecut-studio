@@ -765,7 +765,7 @@ def _chapter_home(
     project: EpisodeProject, inverse: ReinsertClips, anchor: AnchorBefore, at: float, guess: float
 ) -> float | None:
     edge, track_id = anchor.source, anchor.track_id
-    if edge is None or track_id is None:
+    if edge is None or track_id is None or project.track_by_id(track_id) is None:
         return guess
     lo, hi = _side_bounds(anchor, at, inverse.duration_sec)
     live_times = sorted(
