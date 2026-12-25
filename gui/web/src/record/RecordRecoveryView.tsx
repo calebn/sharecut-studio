@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
+import { VideoCopies } from "../panels/VideoCopies";
 import type { SystemIconName } from "../system/icons";
 import { SystemIcon } from "../system/SystemIcon";
 import { BrandSymbol, Button } from "../ui";
@@ -25,6 +26,21 @@ import {
   useRecoveryUpload,
 } from "./upload/useRecoveryUpload";
 import { type OpenInbox, useGuestInbox } from "./useGuestInbox";
+import { type RecoveryVideo, useRecoveryVideo } from "./useRecoveryVideo";
+
+const AUDIO_ONLY = "This page sends audio only. It doesn't send your video.";
+const AUDIO_SAVED = "Audio saved to project";
+const NO_UNSENT_AUDIO = "No unsent audio found in this browser or profile";
+
+function savedTitle(video: RecoveryVideo): string {
+  return video === "held" || video === "unread"
+    ? AUDIO_SAVED
+    : "Saved to project";
+}
+
+function closing(text: string, video: RecoveryVideo): string {
+  return video === "none" ? `${text} You can close this tab.` : text;
+}
 
 function formatEta(seconds: number): string {
   if (seconds < 60) {
@@ -39,6 +55,7 @@ function statusLineText(
   sentBytes: number,
   totalBytes: number,
   etaSeconds: number | null,
+  video: RecoveryVideo,
 ): string {
   switch (phase) {
     case "waiting-connection":
@@ -52,7 +69,7 @@ function statusLineText(
     case "verifying":
       return "Verifying";
     case "saved":
-      return "Saved to project";
+      return savedTitle(video);
     case "paused": {
       if (totalBytes > 0) {
         const sentMb = formatMegabytes(Math.min(sentBytes, totalBytes));
@@ -64,7 +81,9 @@ function statusLineText(
     case "host-offline":
       return "Waiting for host to come online";
     case "different-browser":
-      return "No full-quality recording found in this browser or profile";
+      return video === "held"
+        ? NO_UNSENT_AUDIO
+        : "No full-quality recording found in this browser or profile";
     case "unreadable-storage":
       return "Browser storage couldn't be read";
     case "no-takes":
@@ -76,7 +95,10 @@ function statusLineText(
   }
 }
 
-function phaseAnnouncementText(phase: RecoveryPhase): string {
+function phaseAnnouncementText(
+  phase: RecoveryPhase,
+  video: RecoveryVideo,
+): string {
   switch (phase) {
     case "waiting-connection":
       return "Waiting for connection";
@@ -85,13 +107,15 @@ function phaseAnnouncementText(phase: RecoveryPhase): string {
     case "verifying":
       return "Verifying";
     case "saved":
-      return "Saved to project";
+      return savedTitle(video);
     case "paused":
       return "Sending paused";
     case "host-offline":
       return "Waiting for host to come online";
     case "different-browser":
-      return "No full-quality recording found in this browser or profile";
+      return video === "held"
+        ? NO_UNSENT_AUDIO
+        : "No full-quality recording found in this browser or profile";
     case "unreadable-storage":
       return "Browser storage couldn't be read";
     case "no-takes":
@@ -125,8 +149,8 @@ function phaseGlyph(phase: RecoveryPhase): SystemIconName {
   }
 }
 
-function phaseHeading(phase: RecoveryPhase): string {
-  if (phase === "saved") return "Saved to project";
+function phaseHeading(phase: RecoveryPhase, video: RecoveryVideo): string {
+  if (phase === "saved") return savedTitle(video);
   if (phase === "no-takes") return "Nothing to send";
   if (phase === "link-ended") return "This recovery link has ended";
   return "Recordings to send";
@@ -136,6 +160,7 @@ function phaseBody(
   phase: RecoveryPhase,
   hasLocalCopy: boolean,
   errorDetail: string | null,
+  video: RecoveryVideo,
 ): string {
   switch (phase) {
     case "waiting-connection":
@@ -145,17 +170,25 @@ function phaseBody(
     case "verifying":
       return "All parts transferred. Waiting for the host to confirm your file is saved to the project. Keep this tab open.";
     case "saved":
-      return "Your full-quality recording is saved to the host's project. You can close this tab.";
+      return video === "none"
+        ? "Your full-quality recording is saved to the host's project. You can close this tab."
+        : "Your audio is saved to the host's project.";
     case "paused":
       return "Sending is paused. Your recording stays safely on this device until you resume while this tab stays open.";
     case "host-offline":
       return "Your recording is safe on this device. Sending will resume automatically when the host is online while this tab stays open.";
     case "different-browser":
+      if (video === "held") {
+        return "If you also recorded in another browser or on another device, open this link there to send that audio.";
+      }
       return "No full-quality recording files were found in this browser or profile. Open this same link in the browser and device you recorded on to finish sending.";
     case "unreadable-storage":
       return "Browser storage couldn't be read in this browser or profile. Open this link in the browser and device you recorded on, or check browser storage permissions, then retry.";
     case "no-takes":
-      return "There are no recorded takes waiting to send for this link. You can close this tab.";
+      return closing(
+        "There are no recorded takes waiting to send for this link.",
+        video,
+      );
     case "link-ended":
       return hasLocalCopy
         ? "Ask the host for a fresh recovery link and open it in this same browser and device, or save a local copy now."
@@ -192,13 +225,13 @@ const SHORT_HEADING = "Part of your recording is missing";
  * The saved page when the host holds every file but a take still lacks audio:
  * never "Saved to project", which would read as the whole take.
  */
-function shortCopy(shortfalls: readonly TakeShortfall[]) {
+function shortCopy(shortfalls: readonly TakeShortfall[], video: RecoveryVideo) {
   const lead = `${shortfalls.map(shortfallSentence).join(" ")} Let the host know.`;
   return {
     heading: SHORT_HEADING,
     statusLine: "Everything the host received is saved to the project",
     lead,
-    body: `${lead} You can close this tab.`,
+    body: closing(lead, video),
     glyph: "triangle-alert" as const,
   };
 }
@@ -242,6 +275,10 @@ export function RecordRecoveryView({
     localSegments,
     openSink,
   } = recovery;
+  const { load: loadVideo, video } = useRecoveryVideo(
+    bootstrap.session_id,
+    bootstrap.participant_id,
+  );
   const inbox = useGuestInbox({
     broker: inboxBroker,
     open: openInbox,
@@ -254,7 +291,9 @@ export function RecordRecoveryView({
   const headingId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const short =
-    phase === "saved" && shortfalls.length > 0 ? shortCopy(shortfalls) : null;
+    phase === "saved" && shortfalls.length > 0
+      ? shortCopy(shortfalls, video)
+      : null;
   const savedLead =
     short?.lead ??
     "Your full-quality recording is saved to the host's project.";
@@ -293,7 +332,8 @@ export function RecordRecoveryView({
     away &&
     inbox.snapshot.heldElsewhere &&
     !covers(inbox.snapshot.items, localSegments);
-  const heading = short?.heading ?? surface?.heading ?? phaseHeading(phase);
+  const heading =
+    short?.heading ?? surface?.heading ?? phaseHeading(phase, video);
   const episodeName = bootstrap.episode.name.trim();
 
   useDocumentTitle(`${heading} | ${episodeName || "ShareCut Studio"}`);
@@ -335,12 +375,15 @@ export function RecordRecoveryView({
   const statusLine =
     short?.statusLine ??
     surface?.statusLine ??
-    statusLineText(phase, sentBytes, totalBytes, etaSeconds);
+    statusLineText(phase, sentBytes, totalBytes, etaSeconds, video);
   const announcement = useAnnouncement([
-    short?.heading ?? surface?.statusLine ?? phaseAnnouncementText(phase),
+    short?.heading ??
+      surface?.statusLine ??
+      phaseAnnouncementText(phase, video),
     ...rows.map((row) => `${rowLabel(row, rows)}: ${row.receipt.text}`),
     ...(consent ? ["You can send without waiting for the host."] : []),
     ...(held ? [HELD_ELSEWHERE] : []),
+    ...(video === "held" ? [AUDIO_ONLY] : []),
   ]);
   const onRetry = () => {
     retry();
@@ -389,7 +432,7 @@ export function RecordRecoveryView({
           <p className="sys-cover-text">
             {surface?.body ??
               short?.body ??
-              phaseBody(phase, hasLocalCopy, errorDetail)}
+              phaseBody(phase, hasLocalCopy, errorDetail, video)}
           </p>
           {downloadError ? (
             <p className="sys-recovery-feedback sys-tone-danger" role="alert">
@@ -443,6 +486,10 @@ export function RecordRecoveryView({
             ) : null}
           </div>
         ) : null}
+        {video === "held" ? (
+          <p className="sys-cover-text">{AUDIO_ONLY}</p>
+        ) : null}
+        <VideoCopies load={loadVideo} version="" place="cover" />
         <p className="sr-only" aria-live="polite" role="status">
           {announcement}
         </p>

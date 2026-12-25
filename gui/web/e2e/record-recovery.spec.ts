@@ -512,6 +512,142 @@ test.describe("guest post-session recovery UX", () => {
     await expectReadingSurfaceAxeClean(page);
   });
 
+  test("recovery page offers a copy of unsent video without sending or changing it", async ({
+    page,
+  }) => {
+    const token = "rec-video-copy-e2e";
+    const videoRequests: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname.includes("/video/")) {
+        videoRequests.push(request.url());
+      }
+    });
+    let seeded = { byteLength: 0, fileSha256: "" };
+    const acked = () => ({
+      session_id: "sess-rec-1",
+      segments: [
+        {
+          take_index: 0,
+          segment_index: 0,
+          participant_id: "p_guest",
+          acked_parts: [0],
+          expected_parts: 1,
+          file_ack: true,
+          landed: true,
+          land_failed: false,
+          file_sha256: seeded.fileSha256,
+          byte_length: seeded.byteLength,
+        },
+      ],
+    });
+    await page.route(`**/api/rec/${token}/bootstrap`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          recoveryBootstrapPayload(token, {
+            takes: [
+              { take_index: 0, recording_ms: 500, stopped_wall_ms: 1000 },
+            ],
+            uploads: acked(),
+          }),
+        ),
+      }),
+    );
+    await page.route(new RegExp(`/api/rec/${token}/upload`), (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(acked()),
+      }),
+    );
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    seeded = await seedOpfsKeeper(page, {
+      sessionId: "sess-rec-1",
+      takeIndex: 0,
+      participantId: "p_guest",
+      segmentIndex: 0,
+      pcmBytes: 48_000,
+    });
+    const names = ["video-0.mp4", "video-0.json"];
+    const piece = { rootName: KEEPER_OPFS_ROOT, names };
+    await page.evaluate(async ({ rootName, names }) => {
+      let dir = await navigator.storage.getDirectory();
+      for (const part of [rootName, "sess-rec-1", "0", "p_guest"]) {
+        dir = await dir.getDirectoryHandle(part, { create: true });
+      }
+      const video = new Uint8Array(4096).map((_, i) => i % 251);
+      const record = JSON.stringify({
+        v: 1,
+        take: 0,
+        segment: 0,
+        rung: "1080p30",
+        startSec: 0,
+        state: "sealed",
+        bytes: video.byteLength,
+        durationSec: 2,
+        sha256: "a".repeat(64),
+      });
+      for (const [name, body] of [
+        [names[0]!, video],
+        [names[1]!, record],
+      ] as const) {
+        const handle = await dir.getFileHandle(name, { create: true });
+        const stream = await handle.createWritable();
+        await stream.write(body);
+        await stream.close();
+      }
+    }, piece);
+    const stored = () =>
+      page.evaluate(async ({ rootName, names }) => {
+        let dir = await navigator.storage.getDirectory();
+        for (const part of [rootName, "sess-rec-1", "0", "p_guest"]) {
+          dir = await dir.getDirectoryHandle(part);
+        }
+        const files: number[][] = [];
+        for (const name of names) {
+          const file = await (await dir.getFileHandle(name)).getFile();
+          files.push(Array.from(new Uint8Array(await file.arrayBuffer())));
+        }
+        return files;
+      }, piece);
+    const before = await stored();
+
+    await page.goto(`/rec/${token}`);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Audio saved to project" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", {
+        name: "Unsent video on this device (1 part)",
+      }),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByText("This page sends audio only. It doesn't send your video.", {
+          exact: true,
+        })
+        .first(),
+    ).toBeVisible();
+    await expect(page.getByText(/You can close this tab/)).toHaveCount(0);
+    await expectReadingSurfaceAxeClean(page);
+
+    const download = page.waitForEvent("download");
+    await page
+      .getByRole("button", { name: "Save a copy of take 1, part 1" })
+      .click();
+    const saved = readFileSync(await (await download).path());
+    expect(Array.from(saved)).toEqual(before[0]);
+    await expect(
+      page.getByRole("button", { name: "Save again: take 1, part 1" }),
+    ).toBeVisible();
+    await expectReadingSurfaceAxeClean(page);
+    expect(await stored()).toEqual(before);
+    expect(videoRequests).toEqual([]);
+  });
+
   test("offline relay identifies saved audio files and downloads only the selected file even with matching positions and sizes", async ({
     page,
   }) => {
