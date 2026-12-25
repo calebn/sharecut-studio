@@ -129,6 +129,10 @@ class JobCatalog:
         running.extend(job for job in self._agent_live.values() if job.status in LIVE_JOB_STATUSES)
         return running
 
+    def _awaited_jobs_locked(self) -> list[Job]:
+        """The live jobs someone is waiting on: not the copies Studio starts by itself."""
+        return [job for job in self._running_jobs_locked() if not job.automatic]
+
     def _visible_jobs_locked(self) -> list[Job]:
         seen = {job.id: job for job in self._slot_jobs_locked()}
         for job in self._agent_live.values():
@@ -145,14 +149,16 @@ class JobCatalog:
 
     def _primary_job_locked(self, scope: str | None = None) -> Job | None:
         running = [
-            job for job in self._running_jobs_locked() if scope is None or job.project_path == scope
+            job for job in self._awaited_jobs_locked() if scope is None or job.project_path == scope
         ]
         if running:
             return max(running, key=lambda j: (_PRIMARY_RANK.get(j.kind, 2), j.started_at or 0.0))
         candidates = [
             job
             for job in (self._job, *self._side_jobs.values(), self._agent_latest)
-            if job is not None and (scope is None or job.project_path == scope)
+            if job is not None
+            and not job.automatic
+            and (scope is None or job.project_path == scope)
         ]
         if not candidates:
             return None
@@ -165,6 +171,9 @@ class JobCatalog:
         included, so switching projects does not leak another project's
         finished job into the activity pill. ``None`` keeps the legacy
         unfiltered behavior.
+
+        An automatic copy is listed in ``jobs`` only: ``running``, ``running_count`` and
+        ``job`` are about work someone is waiting on.
         """
         with self._lock:
             scope = (
@@ -172,7 +181,7 @@ class JobCatalog:
             )
             running = [
                 job
-                for job in self._running_jobs_locked()
+                for job in self._awaited_jobs_locked()
                 if scope is None or job.project_path == scope
             ]
             jobs = [

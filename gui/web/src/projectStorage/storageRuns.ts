@@ -322,8 +322,9 @@ function dropCopyFailure(projectPath: string): void {
 /**
  * The copies Studio started by itself, as the job status lists them, newest
  * first. Only the project's newest copy counts: a running one is followed like
- * any other, without a toast, and a failed one is said once. An older failure is
- * never said after a later copy. A job the person started keeps the project's
+ * any other, without a toast. A finished one it was not following still moves
+ * `finished`, so an open sheet rereads, and a failed one is said once. An older
+ * failure is never said after a later copy. A job the person started keeps the project's
  * one run.
  */
 export function followAutomaticCopies(
@@ -361,12 +362,13 @@ export function followAutomaticCopies(
   if (reported().includes(job.id)) return;
   useDawStore.getState().expectJobResult(job.id);
   const outcome = automaticOutcome(run, job);
-  if (!outcome) return;
   update({
-    outcomes: withEntry(state.outcomes, projectPath, outcome),
+    outcomes: outcome
+      ? withEntry(state.outcomes, projectPath, outcome)
+      : state.outcomes,
     finished: state.finished + 1,
   });
-  say(projectPath, outcome);
+  if (outcome) say(projectPath, outcome);
 }
 
 export function followStorageRun(

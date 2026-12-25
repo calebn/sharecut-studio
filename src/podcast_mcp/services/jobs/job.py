@@ -506,6 +506,11 @@ class Job:
         if total is not None and total > 0:
             self._step_live[task_id] = (max(0, min(current, total)), total)
 
+    @property
+    def automatic(self) -> bool:
+        """A copy Studio started by itself, which nobody is waiting on."""
+        return bool((self.config or {}).get("automatic"))
+
     def cancelled_message(self) -> str:
         if self.kind == "storage_sync" and (self.config or {}).get("verify_only"):
             return "Stopped checking."
@@ -596,9 +601,7 @@ class Job:
             agent: AgentRunRef = (
                 {"agent_run": True} if agent_slug_of(self.author) is not None else {}
             )
-            automatic: AutomaticRef = (
-                {"automatic": True} if (self.config or {}).get("automatic") else {}
-            )
+            automatic: AutomaticRef = {"automatic": True} if self.automatic else {}
             return {
                 "id": self.id,
                 **retry,
