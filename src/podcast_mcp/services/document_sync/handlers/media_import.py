@@ -7,6 +7,7 @@ from typing import Any
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.edits.audio_replacement import replace_track_audio
 from podcast_mcp.engines.render_invalidations import record_invalidation
 from podcast_mcp.engines.room_tone import schedule_room_tone_pool
 from podcast_mcp.engines.track_media import (
@@ -70,7 +71,7 @@ def commit_media_import_batch(
                 track = p.track_by_id(plan.track_id)
                 if track is None:
                     raise unknown_track(plan.track_id)
-                apply_full_span_media_asset(p, track, pub.media_asset)
+                replace_track_audio(p, track, pub.media_asset)
             else:
                 track = Track(
                     id=plan.track_id,

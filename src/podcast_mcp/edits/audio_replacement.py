@@ -1,0 +1,181 @@
+"""Replacing a track's audio: the new file plays where the old one did."""
+
+from __future__ import annotations
+
+from collections.abc import Collection
+from typing import TypeVar
+
+from podcast_mcp.engines.clips_ops import (
+    clips_for_track,
+    set_track_clips,
+)
+from podcast_mcp.engines.track_media import (
+    apply_full_span_media_asset,
+    refresh_timeline_duration,
+    register_media_sources,
+)
+from podcast_mcp.models import (
+    AppliedEditRecord,
+    Clip,
+    CommentSourceAnchor,
+    EdgeFade,
+    EpisodeProject,
+    MediaAsset,
+    ReinsertClips,
+    RejoinSplit,
+    SourceEdge,
+    SplitClipPair,
+    Track,
+    UnmuteSource,
+    UnmuteSpan,
+)
+
+_Part = TypeVar("_Part", EdgeFade, SourceEdge, SplitClipPair, UnmuteSpan)
+
+_SHORTEST_S = 0.01
+"""What the new file must hold of a clip for the clip to play."""
+
+_SAME_LENGTH_S = 1.0
+"""How far the lengths of a recording and a cleaned copy of it may be apart."""
+
+
+def replace_track_audio(project: EpisodeProject, track: Track, media: MediaAsset) -> None:
+    """Attach *media* to *track*, in place of the file it played.
+
+    A file as long as the old one is a copy of it, cleaned for example: the track keeps its
+    cuts, places, mutes, fades and clock correction, and earlier cuts bring back the new file's
+    audio. Any other file is another recording, so the track starts over with one full-span
+    clip. So does a track whose clips name several recordings of their own.
+    """
+    own = project.equivalent_source_ids(track.id, None) | {None}
+    clips = clips_for_track(project, track.id)
+    if not _is_copy(project, track, clips, own, media):
+        apply_full_span_media_asset(project, track, media)
+        return
+    end = float(media.duration_sec or 0.0)
+    track.media = media
+    set_track_clips(project, track.id, [_playing(clip, own, end) for clip in clips])
+    editorial = project.editorial
+    editorial.edit_log = [_renamed(record, track.id, own, end) for record in editorial.edit_log]
+    for comment in project.review.comments:
+        comment.source_anchors = _renamed_anchors(comment.source_anchors, track.id, own)
+        for mention in comment.time_mentions:
+            mention.source_anchors = _renamed_anchors(mention.source_anchors, track.id, own)
+    refresh_timeline_duration(project)
+    register_media_sources(project)
+
+
+def _is_copy(
+    project: EpisodeProject,
+    track: Track,
+    clips: list[Clip],
+    own: Collection[str | None],
+    media: MediaAsset,
+) -> bool:
+    """Whether *media* can play wherever the track's own file did."""
+    old_end = track.media.duration_sec if track.media is not None else None
+    end = media.duration_sec
+    if not old_end or not end or abs(end - old_end) > _SAME_LENGTH_S:
+        return False
+    reads = [clip for clip in clips if clip.source_id in own]
+    if not reads or (len(reads) < len(clips) and all(clip.source_id for clip in reads)):
+        return False
+    starts = [clip.source_start for clip in reads]
+    if end >= old_end:
+        return max(starts) < end
+    edges = [
+        edge.sec
+        for record in project.editorial.edit_log
+        if isinstance(record.inverse, ReinsertClips)
+        for seam in record.inverse.tracks
+        if seam.track_id == track.id
+        for edge in (seam.pre, seam.post)
+        if edge is not None and edge.source_id in own
+    ]
+    # Restore finds a cut by the clips beside it, so those have to be in the new file.
+    return max([*edges, *starts]) <= end - _SHORTEST_S
+
+
+def _playing(clip: Clip, own: Collection[str | None], end: float) -> Clip:
+    """*clip* playing the new file, *end* seconds long, if it played the old one."""
+    if clip.source_id not in own:
+        return clip
+    update: dict[str, object] = {"source_id": None}
+    if clip.source_end > end:
+        last = _last_second(clip, end)
+        length_ms = int((last - clip.source_start) * 1000)
+        update["source_end"] = last
+        update["fade_in_ms"] = min(clip.fade_in_ms, length_ms)
+        update["fade_out_ms"] = min(clip.fade_out_ms, length_ms)
+        update["timing"] = clip.timing and clip.timing.sliced(clip.source_start, last)
+    # Room tone past the end isn't there any more, so such a mute is silent instead.
+    update["mute_regions"] = [
+        region.model_copy(update={"fill": None})
+        if region.fill and region.fill.source_id is None and region.fill.end_s > end
+        else region
+        for region in clip.mute_regions
+    ]
+    return clip.model_copy(update=update)
+
+
+def _last_second(clip: Clip, end: float) -> float:
+    for step in clip.timing.steps if clip.timing else []:
+        if step.at < end < step.at - step.delta_sec:
+            return step.at  # The file is over inside a span the clip skips.
+    return end
+
+
+def _renamed_anchors(
+    anchors: list[CommentSourceAnchor], track_id: str, own: Collection[str | None]
+) -> list[CommentSourceAnchor]:
+    return [
+        a.model_copy(update={"source_id": None})
+        if a.track_id == track_id and a.source_id in own
+        else a
+        for a in anchors
+    ]
+
+
+def _renamed(
+    record: AppliedEditRecord, track_id: str, own: Collection[str | None], end: float
+) -> AppliedEditRecord:
+    """*record* with the new file in the track's part of what Restore puts back."""
+
+    def named(part: _Part) -> _Part:
+        return part.model_copy(update={"source_id": None}) if part.source_id in own else part
+
+    inverse = record.inverse
+    update: dict[str, object]
+    if isinstance(inverse, UnmuteSource):
+        update = {"spans": [named(s) if s.track_id == track_id else s for s in inverse.spans]}
+    elif isinstance(inverse, RejoinSplit):
+        update = {"pairs": [named(p) if p.track_id == track_id else p for p in inverse.pairs]}
+    elif isinstance(inverse, ReinsertClips):
+        update = {
+            "tracks": [
+                seam.model_copy(
+                    update={
+                        "pre": seam.pre and named(seam.pre),
+                        "post": seam.post and named(seam.post),
+                        "removed": [
+                            _playing(clip, own, end)
+                            for clip in seam.removed
+                            if clip.source_id not in own or clip.source_start <= end - _SHORTEST_S
+                        ],
+                    }
+                )
+                if seam.track_id == track_id
+                else seam
+                for seam in inverse.tracks
+            ],
+            "edges": [named(e) if e.track_id == track_id else e for e in inverse.edges],
+            "anchors": [
+                a.model_copy(update={"source": named(a.source)})
+                if a.source is not None and a.track_id == track_id
+                else a
+                for a in inverse.anchors
+            ],
+        }
+    else:
+        return record
+    return record.model_copy(update={"inverse": inverse.model_copy(update=update)})
