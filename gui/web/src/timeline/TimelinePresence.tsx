@@ -148,8 +148,8 @@ function usePlayingFrame(
  * Other people's playheads and selections over the whole time column
  * (OVL-PRESENCE): the system Presence leaf in the ruler's own window, fed by
  * the session roster and the project. It owns what the leaf leaves to its
- * host: who is live, the motion of a
- * playing playhead, and each selection's lane and span.
+ * host: who is live, the motion of a playing playhead, and each selection's
+ * lane and span.
  */
 export const TimelinePresence = memo(function TimelinePresence({
   canvasWidthPx,

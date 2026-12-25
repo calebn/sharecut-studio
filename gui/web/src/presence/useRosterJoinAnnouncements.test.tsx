@@ -32,7 +32,6 @@ const me = () => row(ME, "host", "Host");
 const ava = () => row("guest-a", "guest", "Ava");
 const sam = () => row("guest-s", "guest", "Sam");
 
-/** A full roster, as the socket's hello and `Presence` frames deliver it. */
 function roster(...others: SessionClient[]) {
   act(() => {
     useDawStore.getState().setSessionClients([me(), ...others]);

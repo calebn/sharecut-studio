@@ -10,7 +10,7 @@ const PRESENCE_STALENESS_TICK_MS = 5_000;
 const CLIENT_ID_SEPARATOR = "\u001f";
 
 /** The ids of `clients`, in order, as one string that compares by value. */
-export function presenceIdsKey(clients: readonly SessionClient[]): string {
+function presenceIdsKey(clients: readonly SessionClient[]): string {
   return clients.map((c) => c.client_id).join(CLIENT_ID_SEPARATOR);
 }
 
