@@ -231,6 +231,8 @@ def test_the_guest_manifest_body_has_no_mode(client, project, sample_wav):
     host = _manifest(client, project, mode="edited")
     assert host.pop("mode") == "edited"
     assert body["project_basis"] == host["project_basis"]
+    for field in ("chunk_sec", "overlap_ms", "chunk_count", "duration_sec"):
+        assert body["tracks"]["host"][field] == host["tracks"]["host"][field]
 
 
 @pytest.mark.parametrize(

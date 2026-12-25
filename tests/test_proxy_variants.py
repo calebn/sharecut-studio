@@ -379,12 +379,12 @@ def test_rebuilding_without_retention_ignores_comment_history(workspace, fast_en
     assert rebuilt.project_basis.history_head_id == ws.project.history.head_id()
 
 
-def _assert_prepared_read_unchanged(ws, monkeypatch):
+def _assert_prepared_read_unchanged(ws, monkeypatch, *, head_moved=False):
     reopened = ProjectWorkspace.open(ws.path)
     assert len(reopened.project.render.proxy_manifests) == 1
     generation = reopened.project.render.proxy_manifests[0]
     basis = pv.project_basis(reopened.project, defaults=load_defaults())
-    head = {"history_head_id"}
+    head = {"history_head_id"} if head_moved else set()
     assert generation.project_basis.model_dump(exclude=head) == basis.model_dump(exclude=head)
     saved = reopened.path.read_bytes()
     history = reopened.project.history.model_dump()
@@ -475,7 +475,7 @@ def test_host_preparation_accepts_final_upload_history_and_isolates_failure(
 
     assert attempts == ["host", "guest"]
     assert ws.project.history.head_id() != initial_head
-    generation = _assert_prepared_read_unchanged(ws, monkeypatch)
+    generation = _assert_prepared_read_unchanged(ws, monkeypatch, head_moved=True)
     assert set(generation.tracks) == {"host", "guest"}
     for track in ProjectWorkspace.open(ws.path).project.tracks:
         artifact = generation.tracks[track.id]
@@ -1833,10 +1833,14 @@ def test_live_share_cors_fallback_preserves_current_complete_restore_generation(
     monkeypatch.setattr(ws, "save", lambda: pytest.fail("Guest CORS probe wrote the project"))
     body = share.share_proxy_manifest("token")
     assert body["project_basis"] == generation.project_basis.model_dump(mode="json")
-    selected = body["occurrences"]["selected"]
-    assert selected["outputTrackId"] == "host" and selected["bakesMutes"] is False
-    assert list(body["artifacts"]) == [selected["artifactId"]]
+    (artifact_id,) = body["artifacts"]
+    assert body["occurrences"] == {
+        "selected": {"artifactId": artifact_id, "outputTrackId": "host", "bakesMutes": False}
+    }
+    (published,) = generation.artifacts.values()
     for descriptor in body["artifacts"].values():
+        for field in ("chunk_sec", "overlap_ms", "chunk_count", "duration_sec"):
+            assert descriptor[field] == getattr(published, field)
         (chunk_id,) = descriptor["chunk_hashes"]
         assert descriptor["urls"] == [f"/api/review/token/daw/proxy/host/{chunk_id}/0"]
         assert share.share_proxy_chunk_path("token", "host", 0, proxy_hash=chunk_id).is_file()
