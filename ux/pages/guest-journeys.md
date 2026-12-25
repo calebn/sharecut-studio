@@ -610,8 +610,9 @@ flowchart TD
 **Success:** Guest joins (consents), appears on the host roster, sees the live and paused pill, hears
 the mix-minus, records a full-quality recording on their device, and sees
 "Saving to project…" turn into "Saved to project" for each segment. Timeline
-landing copies the saved recordings into `raw/` as one clip per segment and
-reports landed or land-failed state. Only the landed state lets this device
+landing copies the saved recordings into `raw/`, places them on the timeline and
+reports landed or land-failed state. Audio a disconnected guest recorded during a
+pause is left off the timeline but kept in the file. Only the landed state lets this device
 clear its copy; a segment whose staged host copy went missing before reaching
 raw/ reports land-failed (never landed), so the guest keeps the copy; `land_failed_ns`
 remains in the existing upload manifest across reconnects, and Retry does not

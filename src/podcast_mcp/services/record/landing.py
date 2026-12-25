@@ -21,7 +21,7 @@ from podcast_mcp.edits.insert_anchor import (
     capture_insert_anchor,
     pending_anchor_holder,
 )
-from podcast_mcp.edits.record_placement import place_room_tone
+from podcast_mcp.edits.record_placement import ClipSpan, place_room_tone
 from podcast_mcp.edits.session_suggestions import (
     drop_staged_room_tone,
     drop_staged_segment,
@@ -59,6 +59,7 @@ from podcast_mcp.services.record.landing_math import (
     duration_s,
     expected_span_s,
     needs_align_fallback,
+    on_record_length_s,
     overlap_window_s,
     record_session_number,
     record_source_prefix,
@@ -70,9 +71,11 @@ from podcast_mcp.services.record.landing_math import (
 )
 from podcast_mcp.services.record.landing_place import (
     add_recovered_keeper,
-    clip_overlaps_window,
+    clip_holds,
+    clip_spans_for,
     closed_message,
     number_session,
+    overlaps_spans,
     place_keeper,
     remove_replaced_clips,
     stage_keeper,
@@ -213,7 +216,7 @@ def _detect_partial_conflict(
     source_id: str,
     same_bytes: bool,
     was_land_failed: bool,
-    timeline_s: float,
+    spans_for: Callable[[float], Sequence[ClipSpan]],
     duration_s: float,
     target_track_id: str,
     existing_clip_ids: Collection[str] | None = None,
@@ -223,21 +226,16 @@ def _detect_partial_conflict(
         if existing_clip_ids is None
         else [c for c in project.clips if c.id in existing_clip_ids]
     )
-    same_source_clips = [c for c in pool if c.source_id == source_id]
+    same_source_clips = sorted(
+        (c for c in pool if c.source_id == source_id), key=lambda c: float(c.source_start)
+    )
     if same_source_clips:
         src = project.source_by_id(source_id)
-        if len(same_source_clips) > 1:
-            return "partial_already_placed"
-        clip = same_source_clips[0]
-        edited = (
-            float(clip.source_start) > 1e-3
-            or (
-                src is not None
-                and src.duration_sec is not None
-                and abs(float(clip.source_end) - float(src.duration_sec)) > 1e-3
-            )
-            or clip.track_id != target_track_id
-            or abs(float(clip.timeline_start) - timeline_s) > 1e-3
+        registered_s = src.duration_sec if src is not None else None
+        spans = spans_for(registered_s if registered_s is not None else duration_s)
+        edited = len(same_source_clips) != len(spans) or not all(
+            clip_holds(clip, span, target_track_id)
+            for clip, span in zip(same_source_clips, spans, strict=False)
         )
         if same_bytes:
             if not was_land_failed and not edited:
@@ -253,10 +251,9 @@ def _detect_partial_conflict(
             return "partial_already_placed"
         return "none"
     prefix_tp = f"{record_source_prefix(session_id)}{take_index}-{participant_id}-"
+    spans = spans_for(duration_s)
     for clip in pool:
-        if (clip.source_id or "").startswith(prefix_tp) and clip_overlaps_window(
-            clip, timeline_s, duration_s
-        ):
+        if (clip.source_id or "").startswith(prefix_tp) and overlaps_spans(clip, spans):
             return "partial_already_placed"
     return "none"
 
@@ -485,7 +482,8 @@ def measure_keeper_drifts(
                         pid,
                         int(row["segment_index"]),
                     )
-                    durs.append(_wav_duration_s(path))
+                    join_ms = int(row.get("join_offset_ms") or 0)
+                    durs.append(on_record_length_s(take, join_ms, _wav_duration_s(path)))
                 except (OSError, RecordLandingError, TypeError, ValueError):
                     durs.append(None)
             durations[pid] = durs
@@ -1076,7 +1074,7 @@ class RecordLandingService:
             take_offset = inputs.offsets.get(take, 0.0)
             source_id = record_source_id(self.session_id, take, pid, segment)
             clip_dur = duration_s(samples, sample_rate)
-            timeline_s = clip_timeline_s(take_offset, join_ms)
+            spans_for = clip_spans_for(inputs.snap.takes, take, join_ms, take_offset)
             registered = _registered_source_file(self.workspace.project, source_id)
             same_bytes = bool(
                 registered is not None
@@ -1092,7 +1090,7 @@ class RecordLandingService:
                     source_id=source_id,
                     same_bytes=same_bytes,
                     was_land_failed=bool(row.get("land_failed")),
-                    timeline_s=timeline_s,
+                    spans_for=spans_for,
                     duration_s=clip_dur,
                     target_track_id=self._track_id_for(pid),
                 )
@@ -1140,7 +1138,8 @@ class RecordLandingService:
                 "take_index": take,
                 "segment_index": segment,
                 "join_offset_ms": join_ms,
-                "timeline_s": timeline_s,
+                "spans": spans_for(clip_dur),
+                "spans_for": spans_for,
                 "staged_offset_s": clip_timeline_s(take_offset - inputs.anchor_s, join_ms),
                 "duration_s": clip_dur,
                 "sample_rate": sample_rate,
@@ -1316,7 +1315,7 @@ class RecordLandingService:
                 source_id=str(item["source_id"]),
                 same_bytes=bool(item.get("same_bytes")),
                 was_land_failed=bool(item.get("was_land_failed")),
-                timeline_s=float(item["timeline_s"]),
+                spans_for=item["spans_for"],
                 duration_s=float(item["duration_s"]),
                 target_track_id=track_id,
                 existing_clip_ids=initial_clip_ids,

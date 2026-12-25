@@ -325,7 +325,7 @@ def test_land_passes_a_float_drift_through(minimal_project, sample_wav, tmp_work
 
 
 def test_item_from_deferred_is_strict_and_ordered():
-    prior = PriorRegistration("t1", "src", "raw/a.wav", False, True, None, None, None)
+    prior = PriorRegistration("t1", "src", "raw/a.wav", False, True, None, (), None)
     row = {
         "take_index": 2,
         "participant_id": "p_aa",

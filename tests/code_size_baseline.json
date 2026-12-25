@@ -168,8 +168,6 @@
     "edits/join_continuity.py::_assess_existing_join": 12,
     "edits/join_continuity.py::_finalize": 12,
     "edits/join_labels.py::record_label": 11,
-    "edits/record_placement.py::add_recovered_clip": 11,
-    "edits/record_placement.py::place_take_clip": 13,
     "edits/transcript_cuts.py::add_remove_decision": 12,
     "edits/transcript_cuts.py::append_remove_decision": 16,
     "engines/room_tone_synth.py::room_tone_for_gap": 11,
