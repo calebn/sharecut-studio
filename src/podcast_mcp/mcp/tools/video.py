@@ -9,8 +9,16 @@ from podcast_mcp.models.video import Aspect, OverlayKind
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import camera_frame_probe, program_show
 from podcast_mcp.services.document_sync import DocumentCommandType, submit_host_command_result
-from podcast_mcp.services.media import list_project_overlays
+from podcast_mcp.services.media import (
+    SocialClipRenderOptions,
+    VideoExportRequest,
+    VideoRenderOptions,
+    list_project_overlays,
+    render_video_export,
+    social_clip_request,
+)
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.project_state import current_cancel_check
 
 _OVERLAY_COMMANDS: dict[str, DocumentCommandType] = {
     "add": "AddOverlay",
@@ -149,6 +157,38 @@ def video_picture_tool(
     return to_json(submit_host_command_result(project_path, _PICTURE_COMMANDS[action], payload))
 
 
+def export_video_tool(
+    project_path: str,
+    preset: str | None = None,
+    clip_id: str | None = None,
+    start_s: float | None = None,
+    end_s: float | None = None,
+    burn_captions: bool = False,
+    mark_word: bool = True,
+) -> str:
+    ws = ProjectWorkspace.open(project_path)
+    if clip_id is None:
+        if start_s is not None or end_s is not None or burn_captions:
+            raise CodedValueError(
+                "start_s, end_s and burn_captions need clip_id", code="invalid_arguments"
+            )
+        request = VideoExportRequest(
+            program=VideoRenderOptions(preset_id=preset or "youtube_1080p")
+        )
+    else:
+        options = SocialClipRenderOptions(
+            preset_id=preset or "social_vertical",
+            burn_captions=burn_captions,
+            highlight_active_word=mark_word,
+            write_sidecar=False,
+        )
+        request = VideoExportRequest(
+            clip=social_clip_request(ws, clip_id, start_sec=start_s, end_sec=end_s, options=options)
+        )
+    done = render_video_export(ws, request, cancel_check=current_cancel_check())
+    return to_json(done.to_dict())
+
+
 def register(mcp: MCPServer) -> None:
     mcp.tool(
         description=(
@@ -232,3 +272,19 @@ def register(mcp: MCPServer) -> None:
             "missing, extra or out-of-range field)."
         )
     )(video_picture_tool)
+    mcp.tool(
+        description=(
+            "Export the show as a video to export/, with the cameras, overlays, captions (when "
+            "they are on) and the current mix. preset is youtube_1080p (the usual one), "
+            "youtube_4k, social_vertical, social_square or social_portrait. With clip_id, export "
+            "one social clip to export/clips/ instead (social_vertical unless preset says "
+            "otherwise): a saved clip uses its own range, and any other name needs start_s and "
+            "end_s in timeline seconds. burn_captions draws the clip's captions, and mark_word "
+            "(on) gives the word being said the highlight color. It can take minutes. When the "
+            "client cancels the request the export stops and an earlier file stays; a show's parts "
+            "already made are used next time. Codes: no_video, missing_media, no_encoder, "
+            "no_text_drawing (this FFmpeg can't draw text), social_clip_not_found, "
+            "unknown_export_preset, "
+            "invalid_arguments (a bad range or clip name, or a camera that is not synced)."
+        )
+    )(export_video_tool)

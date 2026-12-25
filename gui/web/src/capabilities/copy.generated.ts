@@ -755,6 +755,11 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Export frame rates",
     tooltip: "Set the frame rate each aspect exports at",
   },
+  "daw.video.export": {
+    label: "Export the show or a clip as a video",
+    tooltip:
+      "Write the show, or one social clip, as an MP4 with the current mix",
+  },
 };
 
 export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {

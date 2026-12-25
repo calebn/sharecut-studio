@@ -1348,7 +1348,7 @@ landing and storage sync:
 `bounce_audio_tool`, `export_transcript`, `audio_diagnostics_tool`,
 `ingest_verify_alignment_tool`, `transcribe_track`, `ingest_import_folder_tool`,
 `episode_create`, `model_download`, `pipeline_set_config_tool`, `feed_write`,
-`export_social_clips_tool`, `kit_save_tool`, `segment_save_tool`,
+`export_social_clips_tool`, `export_video_tool`, `kit_save_tool`, `segment_save_tool`,
 `record_target_tool`, `record_land_tool`,
 `storage_sync_tool` and `storage_restore_tool`. `record_target_tool` with `target="start"` makes
 the room's session, when it lands, move everything already in the episode later. `storage_sync_tool` is an outward upload of

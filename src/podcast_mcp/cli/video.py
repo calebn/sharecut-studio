@@ -8,10 +8,19 @@ from typing import Any
 
 import typer
 
+from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE, sigint_cancel
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import camera_frame_probe, program_show
 from podcast_mcp.services.document_sync import DocumentCommandType, submit_host_command_result
-from podcast_mcp.services.media import list_project_overlays
+from podcast_mcp.services.media import (
+    SocialClipRenderOptions,
+    VideoExportRequest,
+    VideoRenderOptions,
+    list_project_overlays,
+    render_video_export,
+    social_clip_request,
+)
+from podcast_mcp.util.progress import CancelledProgress
 
 video_app = typer.Typer(help="Camera and picture probes.")
 program_app = typer.Typer(
@@ -436,3 +445,61 @@ def video_outputs_cmd(
         raise typer.BadParameter("give at least one ASPECT=FPS, or --clear")
     change: dict[str, object] = {"clear": True} if clear else {"outputs": rates}
     _picture_edit(project, "SetOutputs", "outputs changed", json_out, change)
+
+
+def _export(ws: ProjectWorkspace, request: VideoExportRequest, json_out: bool) -> None:
+    with sigint_cancel() as cancel_requested:
+        try:
+            result = render_video_export(ws, request, cancel_check=cancel_requested).to_dict()
+        except CancelledProgress:
+            typer.echo("Export cancelled. A file from an earlier export is unchanged.", err=True)
+            raise typer.Exit(CANCELLED_EXIT_CODE) from None
+        if cancel_requested():
+            typer.echo("Cancel came too late.", err=True)
+    if json_out:
+        typer.echo(json.dumps(result, indent=2))
+        return
+    path = result.get("output_relpath") or result["video_relpath"]
+    typer.echo(f"Exported {path} ({result['duration_sec']:.1f} s, {result['encoder_used']})")
+
+
+@video_app.command("export")
+def video_export_cmd(
+    project: Path = typer.Option(..., "--project"),
+    preset: str = typer.Option(
+        "youtube_1080p",
+        "--preset",
+        help="youtube_4k, youtube_1080p, social_vertical, social_square or social_portrait",
+    ),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Export the show as a video with the current mix, to export/."""
+    options = VideoRenderOptions(preset_id=preset)
+    _export(ProjectWorkspace.open(project), VideoExportRequest(program=options), json_out)
+
+
+@video_app.command("clip")
+def video_clip_cmd(
+    clip_id: str = typer.Argument(..., help="A social clip's id, or a new name with a range"),
+    project: Path = typer.Option(..., "--project"),
+    start: float | None = typer.Option(
+        None, "--start", help="Timeline seconds; the saved clip's own range when left out"
+    ),
+    end: float | None = typer.Option(None, "--end"),
+    preset: str = typer.Option("social_vertical", "--preset", help="As for export"),
+    captions: bool = typer.Option(False, "--captions", help="Burn the captions in"),
+    mark_word: bool = typer.Option(
+        True, "--mark-word/--no-mark-word", help="Mark the word being said in the captions"
+    ),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Export one social clip as a video, to export/clips/."""
+    ws = ProjectWorkspace.open(project)
+    options = SocialClipRenderOptions(
+        preset_id=preset,
+        burn_captions=captions,
+        highlight_active_word=mark_word,
+        write_sidecar=False,
+    )
+    clip = social_clip_request(ws, clip_id, start_sec=start, end_sec=end, options=options)
+    _export(ws, VideoExportRequest(clip=clip), json_out)

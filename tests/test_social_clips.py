@@ -123,7 +123,7 @@ def test_approve_and_report():
     assert proj.social_clip_candidates[0].approved is True
     report = format_social_clip_report(proj)
     assert "approved" in report
-    assert "Video export" in report
+    assert "export_video_tool" in report
 
 
 def test_export_social_clips(tmp_path, monkeypatch):
