@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import itertools
+
 import pytest
 from tests.video_fixtures import (
     CAMERA_ID,
@@ -263,11 +265,62 @@ def test_choke_points_move_the_program_for_insert_and_replace() -> None:
     assert spans_of(project.timeline.program) == [("a", 0.0, 11.0), ("b", 11.0, 21.0)]
 
 
-def test_move_segment_drops_the_origin_shots_and_covers_the_destination() -> None:
+def test_move_segment_takes_the_shots_inside_it_along() -> None:
     program = program_of(shot("a", 0.0, 10.0), shot("b", 10.0, 20.0), shot("c", 20.0, 30.0))
     project = dual_lane_project(program)
     move_segment(project, 10.0, 20.0, 25.0, defaults=load_defaults())
-    assert spans_of(project.timeline.program) == [("a", 0.0, 10.0), ("c", 10.0, 30.0)]
+    assert spans_of(project.timeline.program) == [
+        ("a", 0.0, 10.0),
+        ("c", 10.0, 15.0),
+        ("b", 15.0, 25.0),
+        ("shot-0001", 25.0, 30.0),
+    ]
+
+
+def _picture(program: Program, at: float) -> str | None:
+    return next((s.cam for s in program.shots if s.start <= at < s.end), None)
+
+
+@pytest.mark.parametrize("to", [2.0, 5.0, 27.0, 30.0])
+def test_a_move_changes_the_picture_of_no_moment(to: float) -> None:
+    cameras = [("a", 0.0, 6.0), ("b", 6.0, 12.0), ("c", 14.0, 18.0), ("a", 18.0, 26.0)]
+    shots = [shot(f"s{n}", lo, hi, cam=cam) for n, (cam, lo, hi) in enumerate(cameras)]
+    before = program_of(*shots)
+    project = dual_lane_project(before)
+    move_segment(project, 10.0, 20.0, to, defaults=load_defaults())
+    after = project.timeline.program
+
+    at = to if to < 10.0 else to - 10.0  # where it lands, without it
+    for tick in range(5, 260, 10):
+        was = tick / 10
+        rest = was if was < 10.0 else was - 10.0
+        now = at + was - 10.0 if 10.0 <= was < 20.0 else rest + (10.0 if rest >= at else 0.0)
+        assert _picture(after, now) == _picture(before, was), (was, now)
+    assert len({s.id for s in after.shots}) == len(after.shots)
+    ordered = [(s.start, s.end) for s in after.shots]
+    assert all(end <= start for (_, end), (start, _) in itertools.pairwise(ordered))
+
+
+def test_a_short_shot_that_ends_where_a_part_lands_stays() -> None:
+    shots = [shot("a", 0.0, 4.9), shot("pin", 4.9, 5.0, cam="b"), shot("c", 5.0, 40.0)]
+    project = dual_lane_project(program_of(*shots))
+    move_segment(project, 10.0, 20.0, 5.0, defaults=load_defaults())
+    assert ("pin", 4.9, 5.0) in spans_of(project.timeline.program)
+
+
+@pytest.mark.parametrize("to", [5.0, 30.0])
+def test_a_move_leaves_no_flash_of_the_shot_that_led_into_a_word(to: float) -> None:
+    lead = 0.12  # each shot begins this much before the word that the move goes by
+    words = [0.0, 5.0, 10.0, 20.0, 30.0, 40.0]
+    shots = [
+        shot(f"s{n}", max(0.0, lo - lead), hi - lead, cam="ab"[n % 2], source="pinned")
+        for n, (lo, hi) in enumerate(itertools.pairwise(words))
+    ]
+    project = dual_lane_project(program_of(*shots))
+    move_segment(project, 10.0, 20.0, to, defaults=load_defaults())
+    after = project.timeline.program.shots
+    assert min(s.end - s.start for s in after) > 4.0
+    assert all(b.start == pytest.approx(a.end) for a, b in itertools.pairwise(after))
 
 
 def title(overlay_id: str, start: float, end: float, z: int = 0) -> Overlay:

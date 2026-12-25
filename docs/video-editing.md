@@ -641,7 +641,7 @@ enforced-by:
 - docs-sync: decision-video
 - tests/test_program_remap.py::test_cut_before_inside_after_and_straddle
 - tests/test_program_remap.py::test_insert_at_an_abutting_boundary_extends_the_earlier_shot
-- tests/test_program_remap.py::test_move_segment_drops_the_origin_shots_and_covers_the_destination
+- tests/test_program_remap.py::test_move_segment_takes_the_shots_inside_it_along
 - tests/test_video_property.py::test_random_edits_keep_the_picture_on_the_flash_frame
 - tests/test_program_direct.py::test_a_one_word_cut_re_cuts_only_the_window_around_it
 - tests/test_program_direct.py::test_pinned_reviewed_and_open_comment_shots_never_change
@@ -681,8 +681,9 @@ inserted audio is never an uncovered gap. A duplicate, a ripple paste and a ripp
 trim that drags an edge out are inserts too. `move_segment` cuts the Program at the origin
 and opens it at the destination. An overlay that lies wholly in the moved part goes with it,
 one row up where another overlay goes on across the destination, and one that only partly
-lies in it loses that part, as in a cut. One limit stays: the shots of the moved
-part itself are gone and a shot at the destination covers it. Time added before the
+lies in it loses that part, as in a cut. The shots go with the moved part too, pinned and
+reviewed ones as they were; one that reaches out of it is split there, and so is one that the
+part lands in. Time added before the
 first shot or after the last one has no stored shot; there the picture falls back as
 in any hole.
 
