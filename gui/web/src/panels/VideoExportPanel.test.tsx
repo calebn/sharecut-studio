@@ -632,7 +632,15 @@ describe("VideoExportPanel", () => {
       ),
     ).toHaveAttribute("role", "status");
 
+    expect(
+      screen.queryByRole("button", { name: "Mark the word being said" }),
+    ).toBeNull();
     await user.click(screen.getByRole("button", { name: "Burn captions" }));
+    const mark = screen.getByRole("button", {
+      name: "Mark the word being said",
+    });
+    expect(mark).toHaveAttribute("aria-pressed", "true");
+    await user.click(mark);
     await user.click(renderSocialBtn);
     await waitFor(() =>
       expect(renderVideoSocialClip).toHaveBeenCalledWith(
@@ -643,6 +651,7 @@ describe("VideoExportPanel", () => {
           endSec: 15,
           presetId: "social_vertical",
           burnCaptions: true,
+          highlightActiveWord: false,
           writeSidecar: false,
           allowHevcHardware: false,
         }),

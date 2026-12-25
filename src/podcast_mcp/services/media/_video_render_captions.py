@@ -32,8 +32,6 @@ from podcast_mcp.services.media._video_render_sources import ResolvedSlice
 from podcast_mcp.services.media.video_reframe import render_project_captions
 
 _ASS_TIME_RE = re.compile(r"\A(\d+):(\d{2}):(\d{2})\.(\d{2})\Z")
-_ASS_BRACE_RE = re.compile(r"\{[^}]*\}")
-_KARAOKE_TAG_RE = re.compile(r"(\\(?:kf|ko|k))(\d+)", re.IGNORECASE)
 _CTL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _LT_EPS = 1e-9
 _LT_BOX_OPACITY = 0.9
@@ -102,29 +100,6 @@ def parse_ass_timestamp(raw: str) -> float | None:
     return hrs * 3600.0 + mins * 60.0 + secs + cs / 100.0
 
 
-def trim_karaoke_tags(text: str, trim_cs: int) -> str:
-    """Consume ``trim_cs`` centiseconds across leading ``{\\k}``/``{\\kf}``/``{\\ko}`` tags."""
-    if trim_cs <= 0 or "{" not in text:
-        return text
-    remaining = trim_cs
-
-    def _replace_tag(match: re.Match[str]) -> str:
-        nonlocal remaining
-        if remaining <= 0:
-            return match.group(0)
-        tag, raw_cs = match.group(1), int(match.group(2))
-        used = min(remaining, raw_cs)
-        remaining -= used
-        return f"{tag}{raw_cs - used}"
-
-    def _replace_brace(brace_match: re.Match[str]) -> str:
-        if remaining <= 0:
-            return brace_match.group(0)
-        return _KARAOKE_TAG_RE.sub(_replace_tag, brace_match.group(0))
-
-    return _ASS_BRACE_RE.sub(_replace_brace, text)
-
-
 def _shift_dialogue_line(
     line: str, cue_s: float, cue_e: float, *, start_sec: float, end_sec: float
 ) -> str | None:
@@ -139,10 +114,6 @@ def _shift_dialogue_line(
     parts = line.split(",", 9)
     parts[1] = rel_s
     parts[2] = rel_e
-    if len(parts) == 10 and clamped_s > cue_s:
-        trim_cs = math.floor((clamped_s - cue_s) * 100.0 + 0.5)
-        if trim_cs > 0:
-            parts[9] = trim_karaoke_tags(parts[9], trim_cs)
     return ",".join(parts)
 
 

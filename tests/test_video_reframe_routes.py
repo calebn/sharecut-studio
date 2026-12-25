@@ -233,7 +233,7 @@ def test_auto_reframe_and_caption_render_only_compute(
     assert ass_body["width"] == 1080
     assert len(ass_body["captions_digest"]) == 64
     assert "Trimmed" not in ass_body["text"]
-    assert r"{\k" in ass_body["text"]
+    assert r"{\1c&H" in ass_body["text"]
 
     srt = client.post("/api/video/captions/render", params=params, json={"fmt": "srt"})
     assert srt.status_code == 200 and "-->" in srt.json()["text"]

@@ -201,7 +201,10 @@ def test_captions_use_the_colors_of_the_show(tmp_path: Path, look: str) -> None:
     # Dark letters get a light outline.
     assert "&H00302010,&H00302010,&H00FFFFFF" in plain
     assert ("&H59DDEEFF" in plain) == (look == "clean")
-    assert "&H0000FF00,&H00302010" in render_project_captions(ws, highlight_active_word=True).text
+    marked = render_project_captions(ws, highlight_active_word=True).text
+    # A light word gets a dark outline among the dark ones, which have a light one.
+    assert "{\\1c&H00FF00&\\3c&H000000&}" in marked
+    assert "{\\1c&H302010&\\3c&HFFFFFF&}" in marked
 
 
 def test_only_a_color_that_its_captions_show_makes_a_piece_again(tmp_path: Path) -> None:

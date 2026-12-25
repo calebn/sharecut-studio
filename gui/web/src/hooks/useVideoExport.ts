@@ -48,6 +48,8 @@ export type VideoExportDraft = {
   readonly socialPresetId: VideoPresetId;
   readonly socialWriteSidecar: boolean;
   readonly socialBurnCaptions: boolean;
+  /** Captions that are burned in mark the word being said. */
+  readonly socialMarkWord: boolean;
 };
 
 export type UseVideoExportOptions = {
@@ -83,6 +85,7 @@ export type VideoExportModel = {
   readonly setSocialPresetId: (presetId: VideoPresetId) => void;
   readonly setSocialWriteSidecar: (write: boolean) => void;
   readonly setSocialBurnCaptions: (burn: boolean) => void;
+  readonly setSocialMarkWord: (mark: boolean) => void;
   readonly refresh: () => Promise<void>;
   readonly runExportPlan: () => Promise<void>;
   readonly renderExport: () => Promise<void>;
@@ -103,6 +106,7 @@ function defaultDraft(initialClipId: string): VideoExportDraft {
     socialPresetId: "social_vertical",
     socialWriteSidecar: false,
     socialBurnCaptions: false,
+    socialMarkWord: true,
   };
 }
 
@@ -439,6 +443,10 @@ export function useVideoExport(
     (socialBurnCaptions: boolean) => updateDraft({ socialBurnCaptions }),
     [updateDraft],
   );
+  const setSocialMarkWord = useCallback(
+    (socialMarkWord: boolean) => updateDraft({ socialMarkWord }),
+    [updateDraft],
+  );
 
   const runAction = useCallback(
     async <T>(
@@ -617,6 +625,7 @@ export function useVideoExport(
           endSec,
           presetId: draft.socialPresetId,
           burnCaptions: draft.socialBurnCaptions,
+          highlightActiveWord: draft.socialMarkWord,
           writeSidecar: draft.socialWriteSidecar,
           allowHevcHardware: draft.allowHevcHardware,
         }),
@@ -629,6 +638,7 @@ export function useVideoExport(
   }, [
     draft.allowHevcHardware,
     draft.socialBurnCaptions,
+    draft.socialMarkWord,
     draft.socialPresetId,
     draft.socialWriteSidecar,
     runValidatedSocialAction,
@@ -674,6 +684,7 @@ export function useVideoExport(
     setSocialPresetId,
     setSocialWriteSidecar,
     setSocialBurnCaptions,
+    setSocialMarkWord,
     refresh,
     runExportPlan,
     renderExport,

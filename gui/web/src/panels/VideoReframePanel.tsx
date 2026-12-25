@@ -616,7 +616,7 @@ export function VideoReframePanelView({
               model.setHighlightActiveWord(!model.captions.highlightActiveWord)
             }
           >
-            Highlight active word
+            Mark the word being said
           </ToggleButton>
           <Button
             disabledReason={model.busy ? BUSY_REASON : undefined}

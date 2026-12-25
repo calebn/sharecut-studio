@@ -82,6 +82,10 @@ def _is_dark(hex_color: str) -> bool:
     return 0.299 * red + 0.587 * green + 0.114 * blue < 110
 
 
+def _outline_of(letters: str) -> str:
+    return hex_to_ass_color("#FFFFFF" if _is_dark(letters) else "#000000")
+
+
 def with_caption_font(style: CaptionStyle, font: VideoFont) -> CaptionStyle:
     """*style* in a font that ShareCut brings, with letters that look as large."""
     return replace(style, font=VIDEO_FONTS[font])
@@ -90,14 +94,15 @@ def with_caption_font(style: CaptionStyle, font: VideoFont) -> CaptionStyle:
 def with_caption_colors(
     style: CaptionStyle, *, text: str, box: str, highlight: str
 ) -> CaptionStyle:
-    """*style* in the show's own ``#RRGGBB`` colors. Dark text gets a light outline."""
+    """*style* in the show's own ``#RRGGBB`` colors. Dark letters get a light outline."""
     color = hex_to_ass_color(text)
     return replace(
         style,
         primary_color=color,
         secondary_color=color,
         highlight_color=hex_to_ass_color(highlight),
-        outline_color=hex_to_ass_color("#FFFFFF" if _is_dark(text) else "#000000"),
+        outline_color=_outline_of(text),
+        highlight_outline_color=_outline_of(highlight),
         back_color=hex_to_ass_color(box, opacity=_BOX_OPACITY) if style.boxed else style.back_color,
     )
 
