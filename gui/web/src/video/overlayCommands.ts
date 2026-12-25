@@ -67,6 +67,8 @@ export function overlayEditCommand(
   overlay: OverlayEntryResponse,
   next: {
     readonly ref: string;
+    /** The file of another *ref*, as the show keeps it. */
+    readonly media_path?: string;
     readonly startSec: number;
     readonly endSec: number;
     readonly z: number;
@@ -83,7 +85,12 @@ export function overlayEditCommand(
     ...(next.endSec !== overlay.end_sec ? { end: next.endSec } : {}),
   };
   const rest = {
-    ...(next.ref !== overlay.ref ? { ref: next.ref } : {}),
+    ...(next.ref !== overlay.ref
+      ? {
+          ref: next.ref,
+          ...(next.media_path ? { media_path: next.media_path } : {}),
+        }
+      : {}),
     ...(next.z !== overlay.z ? { z: next.z } : {}),
     // The host starts another clip at its first frame.
     ...(next.sourceStartSec !==

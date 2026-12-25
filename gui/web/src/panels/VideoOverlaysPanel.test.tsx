@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetchVideoOverlays,
+  keepOverlayFile,
+  pickOverlayFile,
   planVideoOverlayLayout,
   submitDocumentCommand,
 } from "../api";
@@ -23,6 +25,8 @@ import { VideoOverlaysPanel } from "./VideoOverlaysPanel";
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   fetchVideoOverlays: vi.fn(),
+  keepOverlayFile: vi.fn(),
+  pickOverlayFile: vi.fn(),
   planVideoOverlayLayout: vi.fn(),
   submitDocumentCommand: vi.fn(),
 }));
@@ -201,7 +205,7 @@ describe("VideoOverlaysPanel", () => {
 
     const user = userEvent.setup();
     const { container } = render(
-      <ModelsContext.Provider value={models(true)}>
+      <ModelsContext.Provider value={{ ...models(true), canPickFolder: false }}>
         <VideoOverlaysPanel />
       </ModelsContext.Provider>,
     );
@@ -216,10 +220,13 @@ describe("VideoOverlaysPanel", () => {
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("radio", { name: "B-Roll" }));
-    const mediaInput = screen.getByLabelText("Media ID");
-    await user.clear(mediaInput);
-    await user.type(mediaInput, "desk-broll");
-    await user.type(screen.getByLabelText("Media asset"), "broll/desk.mp4");
+    expect(screen.getByRole("button", { name: "Add overlay" })).toHaveAttribute(
+      "title",
+      "Choose a video.",
+    );
+    // Without the computer's file window, as here, the path is typed.
+    expect(screen.queryByRole("button", { name: "Choose file" })).toBeNull();
+    await user.type(screen.getByLabelText("File"), "broll/desk.mp4");
     const clipStart = screen.getByLabelText("Start in clip (s)");
     await user.clear(clipStart);
     await user.type(clipStart, "2.5");
@@ -231,13 +238,16 @@ describe("VideoOverlaysPanel", () => {
 
     await user.clear(endInput);
     await user.type(endInput, "5");
+    vi.mocked(keepOverlayFile).mockResolvedValue({
+      ref: "desk-broll",
+      media_path: "broll/desk.mp4",
+      kind: "broll",
+    });
     serve([added]);
     await user.click(screen.getByRole("button", { name: "Add overlay" }));
 
     expect(
-      await screen.findByText(
-        /desk-broll · 1\.0s–5\.0s · z:1 · broll\/desk\.mp4/,
-      ),
+      await screen.findByText("desk.mp4 · 1.0s–5.0s · z:1"),
     ).toBeInTheDocument();
     expect(submitDocumentCommand).toHaveBeenLastCalledWith(
       PROJECT_PATH,
@@ -281,6 +291,74 @@ describe("VideoOverlaysPanel", () => {
       "RemoveOverlay",
       { overlay_id: "ov-broll-1" },
     );
+  });
+
+  it("chooses a file in the computer's window, for a new overlay and for one there is", async () => {
+    setHostProject();
+    serve([
+      overlayEntry({
+        id: "ov-1",
+        kind: "still",
+        ref: "card",
+        media_path: "raw/card.png",
+      }),
+    ]);
+    vi.mocked(pickOverlayFile).mockResolvedValue({
+      chosen: { path: "/Users/ada/Beach.mov", kind: "broll", durationSec: 6 },
+    });
+    let kept!: (file: Awaited<ReturnType<typeof keepOverlayFile>>) => void;
+    vi.mocked(keepOverlayFile).mockReturnValue(
+      new Promise((resolve) => {
+        kept = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    const { container } = render(
+      <ModelsContext.Provider value={{ ...models(true), canPickFolder: true }}>
+        <VideoOverlaysPanel />
+      </ModelsContext.Provider>,
+    );
+    await user.click(await screen.findByRole("radio", { name: "Still" }));
+    const add = screen.getByRole("form", { name: "Add video overlay" });
+    await user.click(within(add).getByRole("button", { name: "Choose file" }));
+    // The file says what kind it is and where it ends.
+    expect(pickOverlayFile).toHaveBeenLastCalledWith(undefined);
+    expect(screen.getByRole("radio", { name: "B-Roll" })).toBeChecked();
+    expect(within(add).getByLabelText("File")).toHaveValue(
+      "/Users/ada/Beach.mov",
+    );
+    expect(within(add).getByLabelText("End (s)")).toHaveValue(6);
+    await user.click(within(add).getByRole("button", { name: "Add overlay" }));
+    expect(
+      await screen.findByText(/^Adding the file to the project/),
+    ).toHaveAttribute("role", "status");
+    kept({
+      ref: "beach",
+      media_path: "raw/overlays/Beach.mov",
+      kind: "broll",
+    });
+    await waitFor(() =>
+      expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+        PROJECT_PATH,
+        "AddOverlay",
+        expect.objectContaining({ ref: "beach", kind: "broll", end: 6 }),
+      ),
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "Edit overlay ov-1" }),
+    );
+    const edit = screen.getByRole("form", { name: "Edit overlay ov-1" });
+    expect(within(edit).getByLabelText("File")).toHaveValue("raw/card.png");
+    vi.mocked(pickOverlayFile).mockResolvedValue({
+      chosen: { path: "/Users/ada/logo.png", kind: "still", durationSec: null },
+    });
+    await user.click(within(edit).getByRole("button", { name: "Choose file" }));
+    expect(pickOverlayFile).toHaveBeenLastCalledWith("still");
+    expect(within(edit).getByLabelText("File")).toHaveValue(
+      "/Users/ada/logo.png",
+    );
+    await expectNoA11yViolations(container);
   });
 
   it("shows error with Retry action when initial load fails", async () => {

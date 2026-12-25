@@ -32,6 +32,7 @@ import {
 } from "../video/videoOverlaysDraft";
 import { ClipStartField } from "./ClipStartField";
 import { LowerThirdTextFields } from "./LowerThirdTextFields";
+import { OverlayFileField } from "./OverlayFileField";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoColorsField } from "./VideoColorsField";
 import { VideoFontField } from "./VideoFontField";
@@ -79,9 +80,6 @@ function overlaySummary(
     `${overlay.start_sec.toFixed(1)}s–${overlay.end_sec.toFixed(1)}s`,
     `z:${overlay.z}`,
   ];
-  if (overlay.media_path) {
-    parts.push(overlay.media_path);
-  }
   return parts.join(" · ");
 }
 
@@ -98,6 +96,7 @@ function OverlayInlineEditForm({
   onSetEndText,
   onSetZText,
   onSetSourceStartText,
+  onSetMediaPath,
   onSetText,
   onSave,
   onCancel,
@@ -114,6 +113,7 @@ function OverlayInlineEditForm({
   readonly onSetEndText: (value: string) => void;
   readonly onSetZText: (value: string) => void;
   readonly onSetSourceStartText: (value: string) => void;
+  readonly onSetMediaPath: (value: string) => void;
   readonly onSetText: (text: Partial<LowerThirdTextDraft>) => void;
   readonly onSave: () => void;
   readonly onCancel: () => void;
@@ -136,18 +136,26 @@ function OverlayInlineEditForm({
       }}
     >
       <div className="video-overlays-row">
-        <label className="video-overlays-field" htmlFor={refId}>
-          <span>
-            {overlay.kind === "lower_third" ? "Speaker ID" : "Media ID"}
-          </span>
-          <input
-            id={refId}
-            className="video-overlays-input"
-            type="text"
-            value={editDraft.ref}
-            onChange={(event) => onSetRef(event.target.value)}
+        {overlay.kind === "lower_third" ? (
+          <label className="video-overlays-field" htmlFor={refId}>
+            <span>Speaker ID</span>
+            <input
+              id={refId}
+              className="video-overlays-input"
+              type="text"
+              value={editDraft.ref}
+              onChange={(event) => onSetRef(event.target.value)}
+            />
+          </label>
+        ) : (
+          <OverlayFileField
+            kind={overlay.kind}
+            value={editDraft.mediaPath}
+            busy={busy}
+            onType={onSetMediaPath}
+            onChoose={(file) => onSetMediaPath(file.path)}
           />
-        </label>
+        )}
         <label className="video-overlays-field" htmlFor={startId}>
           <span>Start (s)</span>
           <input
@@ -263,7 +271,6 @@ export function VideoOverlaysPanelView({
   const startInputId = useId();
   const endInputId = useId();
   const zInputId = useId();
-  const mediaInputId = useId();
   const layoutTimeInputId = useId();
   const layoutAspectSelectId = useId();
 
@@ -363,6 +370,7 @@ export function VideoOverlaysPanelView({
                     onSetEndText={model.setEditEndText}
                     onSetZText={model.setEditZText}
                     onSetSourceStartText={model.setEditSourceStartText}
+                    onSetMediaPath={model.setEditMediaPath}
                     onSetText={model.setEditText}
                     onSave={() => void model.saveOverlayEdit()}
                     onCancel={() => model.cancelEditingOverlay()}
@@ -405,16 +413,25 @@ export function VideoOverlaysPanelView({
         </div>
 
         <div className="video-overlays-row">
-          <label className="video-overlays-field" htmlFor={refInputId}>
-            <span>{isLowerThird ? "Speaker ID" : "Media ID"}</span>
-            <input
-              id={refInputId}
-              className="video-overlays-input"
-              type="text"
-              value={draft.ref}
-              onChange={(event) => model.setRef(event.target.value)}
+          {isLowerThird ? (
+            <label className="video-overlays-field" htmlFor={refInputId}>
+              <span>Speaker ID</span>
+              <input
+                id={refInputId}
+                className="video-overlays-input"
+                type="text"
+                value={draft.ref}
+                onChange={(event) => model.setRef(event.target.value)}
+              />
+            </label>
+          ) : (
+            <OverlayFileField
+              value={draft.mediaPath}
+              busy={model.busy}
+              onType={model.setMediaPath}
+              onChoose={model.chooseFile}
             />
-          </label>
+          )}
           <label className="video-overlays-field" htmlFor={startInputId}>
             <span>Start (s)</span>
             <input
@@ -491,26 +508,14 @@ export function VideoOverlaysPanelView({
             speakerName={nameInVideo(draft.ref)}
             onChange={model.setText}
           />
-        ) : (
+        ) : draft.kind === "broll" ? (
           <div className="video-overlays-row">
-            <label className="video-overlays-field" htmlFor={mediaInputId}>
-              <span>Media asset</span>
-              <input
-                id={mediaInputId}
-                className="video-overlays-input"
-                type="text"
-                value={draft.mediaPath}
-                onChange={(event) => model.setMediaPath(event.target.value)}
-              />
-            </label>
-            {draft.kind === "broll" ? (
-              <ClipStartField
-                value={draft.sourceStartText}
-                onChange={model.setSourceStartText}
-              />
-            ) : null}
+            <ClipStartField
+              value={draft.sourceStartText}
+              onChange={model.setSourceStartText}
+            />
           </div>
-        )}
+        ) : null}
 
         <div className="video-overlays-row">
           <Button type="submit" disabledReason={addDisabledReason}>
@@ -585,6 +590,11 @@ export function VideoOverlaysPanelView({
         ) : null}
       </div>
 
+      {model.copying ? (
+        <p className="video-overlays-meta" role="status">
+          Adding the file to the project. A large video can take a while.
+        </p>
+      ) : null}
       <InlineError message={model.error} />
     </section>
   );

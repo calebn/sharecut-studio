@@ -3,7 +3,12 @@ import {
   overlayLayoutPlanResponse,
   overlayListResponse,
 } from "../test/videoOverlaysFixtures";
-import { fetchVideoOverlays, planVideoOverlayLayout } from "./videoOverlays";
+import {
+  fetchVideoOverlays,
+  keepOverlayFile,
+  pickOverlayFile,
+  planVideoOverlayLayout,
+} from "./videoOverlays";
 
 const PROJECT_PATH = "/episodes/ep 18/episode.sharecut";
 const PATH_QUERY = `path=${encodeURIComponent(PROJECT_PATH)}`;
@@ -101,5 +106,55 @@ describe("videoOverlays API adapter", () => {
       height: 1350,
       fit_mode: "contain",
     });
+  });
+
+  it("asks for a picture or video in the computer's own window", async () => {
+    const spy = reply({ path: "/a/B.mov", kind: "broll", duration_sec: 6.5 });
+    await expect(pickOverlayFile()).resolves.toEqual({
+      chosen: { path: "/a/B.mov", kind: "broll", durationSec: 6.5 },
+    });
+    const [url, init] = spy.mock.calls[0]!;
+    expect(url as string).toBe("/api/video/overlays/pick");
+    expect(JSON.parse(init?.body as string)).toEqual({});
+
+    const still = reply({
+      path: "/a/b.png",
+      kind: "still",
+      duration_sec: null,
+    });
+    await expect(pickOverlayFile("still")).resolves.toEqual({
+      chosen: { path: "/a/b.png", kind: "still", durationSec: null },
+    });
+    expect(JSON.parse(still.mock.lastCall?.[1]?.body as string)).toEqual({
+      kind: "still",
+    });
+    reply({ cancelled: true });
+    await expect(pickOverlayFile()).resolves.toEqual({ cancelled: true });
+    reply({ unavailable: true, detail: "no dialog" });
+    await expect(pickOverlayFile()).resolves.toEqual({ unavailable: true });
+    reply({ path: "/a/b.png", kind: "lower_third", duration_sec: null });
+    await expect(pickOverlayFile()).rejects.toThrow(/unreadable/);
+  });
+
+  it("names a kept file as an overlay command takes it", async () => {
+    const kept = {
+      ref: "beach",
+      media_path: "raw/overlays/B.mov",
+      kind: "broll",
+    };
+    const spy = reply(kept);
+    await expect(
+      keepOverlayFile(PROJECT_PATH, "/a/B.mov", "broll"),
+    ).resolves.toEqual(kept);
+    const [url, init] = spy.mock.calls[0]!;
+    expect(url as string).toBe(`/api/video/overlays/files?${PATH_QUERY}`);
+    expect(JSON.parse(init?.body as string)).toEqual({
+      file: "/a/B.mov",
+      kind: "broll",
+    });
+    reply({ ...kept, media_path: undefined });
+    await expect(
+      keepOverlayFile(PROJECT_PATH, "/a/B.mov", "broll"),
+    ).rejects.toThrow(/unreadable/);
   });
 });

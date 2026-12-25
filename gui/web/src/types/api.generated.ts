@@ -2262,6 +2262,13 @@ export interface OverlayEntryResponse {
   clip?: OverlayClipResponse | null;
 }
 
+/** What ``AddOverlay`` and ``UpdateOverlay`` take as ``ref`` and ``media_path``. */
+export interface OverlayFileResponse {
+  ref: string;
+  media_path: string;
+  kind: "broll" | "still";
+}
+
 export interface OverlayFrameBoxResponse {
   aspect: "16:9" | "9:16" | "1:1";
   cx: number;
@@ -2303,6 +2310,13 @@ export interface OverlayListResponse {
   width?: number;
   height?: number;
   overlays_digest?: string;
+}
+
+/** The chosen file, which nothing has copied yet. */
+export interface OverlayPickSelectedResponse {
+  path: string;
+  kind: "broll" | "still";
+  duration_sec: number | null;
 }
 
 export interface OverlayRectResponse {
@@ -5282,7 +5296,12 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/openh264/disable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/enable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/uninstall": OpenH264MutationResponse;
+  readonly "POST /api/video/overlays/files": OverlayFileResponse;
   readonly "POST /api/video/overlays/layout": OverlayLayoutPlanResponse;
+  readonly "POST /api/video/overlays/pick":
+    | OverlayPickSelectedResponse
+    | ProjectPickCancelledResponse
+    | ProjectPickUnavailableResponse;
   readonly "POST /api/video/prepare": VideoPrepareResponse;
   readonly "POST /api/video/prepare/cancel": VideoPrepareResponse;
   readonly "POST /api/video/segments/land": LandVideoSegmentResponse;

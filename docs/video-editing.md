@@ -703,6 +703,18 @@ tab sends a move or a trim when that is all a Save did, else an update
 history moves. A phone edits row 0 only. All five are host only and an agent's edit waits for
 the host.
 
+**Choose file** in the Overlays tab opens the computer's own file window for a picture (PNG, JPEG or
+WebP) or a video (`POST /api/video/overlays/pick`, `panels/OverlayFileField.tsx`). The file says which
+kind of overlay it is and how long it lasts: a video ends at its own end, a picture after five
+seconds. A file that an export could not show is refused here, before it is in the show. **Add
+overlay** then keeps it with the show (`POST /api/video/overlays/files`,
+`services/media/video_overlay_files.py`): a file inside the project folder stays where it is, any
+other is copied to `raw/overlays/` (a clone on a Mac, which takes no space), and the same file is copied once.
+Choosing alone copies nothing. The copy has no progress or **Cancel** yet. In the edit form the
+same button gives an overlay another file of its kind. The window opens only for a browser on the
+computer that runs the Studio, and only that computer may add a file from outside the project
+folder; anywhere else the path of a file inside it can be typed.
+
 Built in VID-10: framing, captions and outputs change only through document commands,
 each one undo step. `SetShotFraming` sets a shot's crop for one aspect, or clears it, and
 the shot's other aspects keep theirs. `SetShotAngle` to another camera drops the shot's crops,
@@ -1367,6 +1379,8 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `GET` | `/api/video/overlays` | `host_gate` | `video_overlays:video_overlays_list` |
 | `GET` | `/api/video/overlays/{overlay_id}/picture` | `host_gate` | `video_overlays:video_overlays_picture` |
 | `POST` | `/api/video/overlays/layout` | `host_gate` | `video_overlays:video_overlays_layout` |
+| `POST` | `/api/video/overlays/pick` | `host_gate` | `video_overlay_files:video_overlays_pick` |
+| `POST` | `/api/video/overlays/files` | `host_gate` | `video_overlay_files:video_overlays_file` |
 
 ## Studio & Guest UI surfaces
 

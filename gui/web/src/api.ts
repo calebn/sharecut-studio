@@ -634,12 +634,15 @@ export type {
   LowerThirdAlignWire,
   OverlayCanvasAspect,
   OverlayEntryResponse,
+  OverlayFileChoice,
   OverlayFitModeWire,
   OverlayFrameBoxResponse,
   OverlayKindWire,
   OverlayLayoutItemResponse,
   OverlayLayoutPlanResponse,
   OverlayListResponse,
+  OverlayMediaKind,
+  OverlayPickResult,
   OverlayRectResponse,
   OverlayWireAspect,
   PlanVideoOverlayLayoutOptions,
@@ -647,6 +650,8 @@ export type {
 export {
   drawOverlayPicture,
   fetchVideoOverlays,
+  keepOverlayFile,
+  pickOverlayFile,
   planVideoOverlayLayout,
 } from "./api/videoOverlays";
 export type {

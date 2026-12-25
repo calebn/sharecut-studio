@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sampleTrack } from "../test/fixtures";
 import {
+  chosenEndText,
   extractTrackSpeakerOptions,
   formatPlayheadRange,
   hasControlChars,
@@ -26,6 +27,7 @@ describe("videoOverlaysDraft", () => {
       validateOverlayTimeAndZ({
         kind: "lower_third",
         ref: "   ",
+        mediaPath: "",
         startText: "1",
         endText: "5",
         zText: "0",
@@ -36,17 +38,19 @@ describe("videoOverlaysDraft", () => {
     expect(
       validateOverlayTimeAndZ({
         kind: "broll",
-        ref: "   ",
+        ref: "desk",
+        mediaPath: "  ",
         startText: "1",
         endText: "5",
         zText: "0",
         sourceStartText: "0",
       }),
-    ).toEqual({ ok: false, reason: "Enter a media ID." });
+    ).toEqual({ ok: false, reason: "Choose a video." });
 
     expect(
       validateEditInputs("lower_third", {
         ref: "bad\u0007speaker",
+        mediaPath: "",
         startText: "1",
         endText: "5",
         zText: "0",
@@ -60,6 +64,7 @@ describe("videoOverlaysDraft", () => {
     expect(
       validateEditInputs("still", {
         ref: "card-1",
+        mediaPath: "raw/card.png",
         startText: "-0.5",
         endText: "5",
         zText: "0",
@@ -73,6 +78,7 @@ describe("videoOverlaysDraft", () => {
     expect(
       validateEditInputs("lower_third", {
         ref: "speaker-1",
+        mediaPath: "",
         startText: "6",
         endText: "6",
         zText: "0",
@@ -87,6 +93,7 @@ describe("videoOverlaysDraft", () => {
       validateAddInputs({
         kind: "lower_third",
         ref: "speaker-1",
+        mediaPath: "",
         startText: "1",
         endText: "5",
         zText: "1.5",
@@ -100,6 +107,7 @@ describe("videoOverlaysDraft", () => {
     expect(
       validateEditInputs("lower_third", {
         ref: "  speaker-2 ",
+        mediaPath: "",
         startText: "2.5",
         endText: "7.5",
         zText: "",
@@ -107,12 +115,18 @@ describe("videoOverlaysDraft", () => {
       }),
     ).toEqual({
       ok: true,
-      ref: "speaker-2",
       startSec: 2.5,
       endSec: 7.5,
       z: 0,
       sourceStartSec: 0,
     });
+  });
+
+  it("ends a chosen file where a video ends, and a picture after five seconds", () => {
+    expect(chosenEndText("10", 7.96)).toBe("17.9");
+    expect(chosenEndText("1.25", null)).toBe("6.25");
+    expect(chosenEndText("", 0.04)).toBe("0.1");
+    expect(chosenEndText("-3", 2)).toBe("2");
   });
 
   it("extracts deduplicated dialogue speaker options and skips non-dialogue roles and invalid IDs", () => {
@@ -235,6 +249,13 @@ describe("videoOverlaysDraft", () => {
       resolveOverlayRefLabel({ kind: "broll", ref: "ada" }, speakers),
     ).toBe("ada");
     expect(
+      resolveOverlayRefLabel({
+        kind: "still",
+        ref: "beach-day",
+        media_path: "raw/overlays/Beach day.png",
+      }),
+    ).toBe("Beach day.png");
+    expect(
       resolveOverlayRefLabel({ kind: "still", ref: "ada" }, speakers),
     ).toBe("ada");
   });
@@ -245,6 +266,7 @@ describe("videoOverlaysDraft", () => {
         {
           kind: "lower_third",
           ref: "ada",
+          mediaPath: "",
           startText: "1",
           endText: "5",
           zText: "2",
@@ -254,7 +276,6 @@ describe("videoOverlaysDraft", () => {
       ),
     ).toEqual({
       ok: true,
-      ref: "ada",
       startSec: 1,
       endSec: 5,
       z: 0,
@@ -266,6 +287,7 @@ describe("videoOverlaysDraft", () => {
         "broll",
         {
           ref: "clip-1",
+          mediaPath: "raw/clip.mp4",
           startText: "2",
           endText: "6",
           zText: "-1",
@@ -275,7 +297,6 @@ describe("videoOverlaysDraft", () => {
       ),
     ).toEqual({
       ok: true,
-      ref: "clip-1",
       startSec: 2,
       endSec: 6,
       z: 0,
@@ -288,6 +309,7 @@ describe("videoOverlaysDraft", () => {
         {
           kind: "lower_third",
           ref: " ",
+          mediaPath: "",
           startText: "1",
           endText: "5",
           zText: "2",
