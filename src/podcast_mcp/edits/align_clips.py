@@ -70,11 +70,6 @@ def _equal_duration_units(
     return track_ids, durs[0]
 
 
-def equal_duration_dialogue(project: EpisodeProject) -> tuple[list[str], float] | None:
-    """Track ids + duration when every dialogue file shares one length (likely pre-aligned)."""
-    return _equal_duration_units(dialogue_align_units(project))
-
-
 def ingest_alignment_meta_key(
     project: EpisodeProject, track: Track, clip: Clip, *, multi_clip: bool
 ) -> str:

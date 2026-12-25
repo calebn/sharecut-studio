@@ -555,8 +555,9 @@ more is crosstalk) and a confidence. `edits/speaker_split.py` applies it in one
   file once and gives each lane the words of its own turns, on a first run as on a repeat
   (`edits/split_transcribe.py`). **Balance** measures a lane only where it plays, so a quiet
   speaker with few words, or none transcribed yet, is not levelled by the others. **Align**
-  places all lanes together, from everybody's words (`edits/split_align.py`). A lane whose
-  clips were moved or trimmed on their own is placed by itself.
+  places all lanes together, from everybody's words (`edits/split_align.py`). When a
+  lane was moved or trimmed on its own, Align leaves the split where it is rather than pull its
+  lanes apart. A lane that was given its own file is placed by itself.
 - `editorial.speaker_splits[]` keeps the turns, so crosstalk is flagged in the project
   ([episode-format-v2.md](episode-format-v2.md#timeline-and-render)). Doctor and export
   QC skip muted time when they look for stacked copies, so they report exactly the
