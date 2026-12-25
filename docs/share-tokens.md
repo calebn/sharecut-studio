@@ -1320,6 +1320,9 @@ run the agent must ask again. The agent reads how it went from `pipeline_get_con
 Studio, `podcast edit approve` keeps the item (`approval_needs_studio`): approve it in Studio, or
 reject it and run `podcast pipeline run` yourself. Approving a run that includes `debleed_tracks`
 is the host's approval of that de-bleed, so it is not held a second time.
+With Studio open, `podcast edit approve` says the run started and exits 0. A job an assistant
+asked for carries `agent_run`: Prepare offers no retry for it, because Prepare's own run is every
+step, unattended.
 
 `pipeline_set_config_tool` is still not held, but at `required` an agent cannot use it or
 `pipeline_run` to get past a review. The run treats both gates (`analysis.transcript_refine.mode`,
