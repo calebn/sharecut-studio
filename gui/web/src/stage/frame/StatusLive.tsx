@@ -1,3 +1,4 @@
+import { useAgentRunFailure } from "../../hooks/useAgentRunFailure";
 import { useDebleedJobFeedback } from "../../hooks/useDebleedJob";
 import { useJobStatusAnnouncement } from "../../hooks/useJobStatusAnnouncement";
 import { useMixUpdateAnnouncement } from "../../hooks/useMixUpdateAnnouncement";
@@ -12,6 +13,7 @@ export function StatusLive() {
     seq: s.statusAnnouncementSeq,
   }));
   useJobStatusAnnouncement();
+  useAgentRunFailure();
   useDebleedJobFeedback();
   useMixUpdateAnnouncement();
   useLateWordFailure();

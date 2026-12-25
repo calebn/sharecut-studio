@@ -14,6 +14,7 @@ import type { TrackView } from "../../types/project";
 import { errorMessage } from "../../utils/apiError";
 import { getByPath } from "../../utils/configPath";
 import { isPipelineKindJob, isPipelineRunning } from "../../utils/pipeline";
+import { jobFailureLine } from "../../utils/pipelineProgress";
 import { toastCopy } from "../../utils/toastCatalog";
 import type { AdvancedStepsProps } from "./AdvancedSteps";
 import {
@@ -334,7 +335,10 @@ export function usePrepareModel(): PrepareModel {
     (job?.status === "error" || job?.status === "cancelled")
       ? {
           status: job.status === "cancelled" ? "cancelled" : "error",
-          error: job.error,
+          // Spoken, so the same plain words as the job's other lines.
+          error:
+            job.error &&
+            (jobFailureLine({ ...job, message: job.error }) ?? null),
           ...(job.agent_run ? { retry: false } : {}),
         }
       : undefined;

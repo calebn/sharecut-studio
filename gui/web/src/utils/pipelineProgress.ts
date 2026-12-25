@@ -150,8 +150,12 @@ export function jobFailureLine(job: PipelineJobSnapshot): string | undefined {
     job.error_code === TRANSCRIPT_REFINE_REQUIRED_CODE
   )
     return TRANSCRIPT_REFINE_PLAIN;
+  if (job.status === "error" && job.error_code === "align_accept_required")
+    return "The lineup of the tracks isn't accepted yet. Check it, then try again.";
   const text = jobHeadline(job);
-  return text && job.status === "error" ? plainError(text) : text;
+  if (!text || job.status !== "error") return text;
+  // Python's "[Errno 17] File exists: " once the host path is stripped.
+  return plainError(text.replace(/^\[Errno \d+\] /, "").replace(/:\s*$/, "."));
 }
 
 /** Compact chip text for a live job. */
