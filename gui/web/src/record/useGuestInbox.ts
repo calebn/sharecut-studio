@@ -183,9 +183,14 @@ export function useGuestInbox({
       if (running) {
         if (fragment === given) return;
         given = fragment;
-        await running
-          .openLink(fragment.slice(PREFIX.length))
-          .catch(() => undefined);
+        failed = false;
+        try {
+          await running.openLink(fragment.slice(PREFIX.length));
+        } catch {
+          /* Its keys may be out of reach: the host's next answer tries again. */
+          given = "";
+          failed = true;
+        }
         return;
       }
       loading = true;

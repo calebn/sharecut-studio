@@ -29,6 +29,7 @@ import {
 } from "../test/inbox/scenarios";
 import type { InboxDeps } from "./inbox/inbox";
 import { COPY_SAVED, COPY_WAITING_PICKUP } from "./inbox/receipt";
+import { toHex } from "./inbox/wire";
 import { type ByteSink, keeperMetaPath } from "./keeper/store";
 import { RecordRecoveryView } from "./RecordRecoveryView";
 import type { RecordRecoveryBootstrap } from "./recordBootstrap";
@@ -211,6 +212,41 @@ describe("RecordRecoveryView with the guest inbox", () => {
     await waitFor(() =>
       expect(screen.getByText(/not the one you agreed to/)).toBeVisible(),
     );
+  });
+
+  it("opens a later link once its keys can be fetched again", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    const opened: string[] = [];
+    const real = openOnRig(r);
+    const open: OpenInbox = async (args) => {
+      const made = await real(args);
+      if (made) {
+        const first = made.openLink;
+        made.openLink = async (fragment) => {
+          const key = await first(fragment);
+          opened.push(key);
+          return key;
+        };
+      }
+      return made;
+    };
+    const transport = switchable();
+    mount(r, {}, { transport, openInbox: open });
+    await accept(r);
+    r.broker.offline = true;
+    r.broker.keysWhileOffline = false;
+    r.broker.offerKeys(swapped());
+    act(() => {
+      window.location.hash = `ib=${fragmentOf(swapped())}`;
+    });
+    await run(r);
+    expect(opened).toEqual([]);
+    r.broker.offline = false;
+    transport.online = true;
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(opened).toHaveLength(1));
+    expect(opened[0]).toContain(toHex(swapped().capabilityId));
   });
 
   it("says when the choice could not be saved, and calls nothing", async () => {
