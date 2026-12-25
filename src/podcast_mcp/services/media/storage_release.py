@@ -91,6 +91,9 @@ ON_DEMAND = (
     "export or render, so your bucket must be reachable then. podcast storage restore-local "
     "brings every freed original back now."
 )
+# Long enough to outlast Studio's own brief holds (a playback proxy check after each project
+# write), short enough that a real render stops the run.
+_RENDER_WAIT_SEC = 5.0
 STOPPED = "storage_release_stopped: stopped early. The files not listed were not touched."
 
 
@@ -324,7 +327,7 @@ class _Run:
     ) -> None:
         """Record and delete one verified file while this run holds the render lock."""
         try:
-            with render_lock(self.project, timeout=0):
+            with render_lock(self.project, timeout=_RENDER_WAIT_SEC):
                 self._record_and_delete(local, path, key, seen, remote)
         except Timeout:  # a render, or a project move that has the workspace
             self.render_started = True

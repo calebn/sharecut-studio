@@ -301,8 +301,9 @@ with filelock.FileLock(sys.argv[1]):
 
 
 def test_release_frees_nothing_while_another_process_renders(
-    synced: Path, profiles: ByoProfileStore
+    synced: Path, profiles: ByoProfileStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(storage_release, "_RENDER_WAIT_SEC", 0.1)
     lock = render_lock_path(load_project(synced))
     lock.parent.mkdir(parents=True, exist_ok=True)
     holder = subprocess.Popen(
