@@ -135,7 +135,6 @@ def send(minimal_project: Path, sample_wav: Path, tmp_workspace: Path, monkeypat
 
 
 def _cut_at(send: _Send, limit_ms: int) -> int:
-    """Start take 0 and remove Ava ``limit_ms`` into it, a moment ago."""
     removed_at = _now() - 100
     _host_cmd(send.svc, "Start", now=removed_at - limit_ms)
     send.remove(removed_at)
