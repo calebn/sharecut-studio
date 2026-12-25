@@ -1,4 +1,5 @@
 import type { PipelineJobSnapshot } from "../../types/pipeline";
+import { agentRunCause } from "../../utils/agentRunCopy";
 import { ownerRow } from "../../utils/prepareRows";
 import type { ReadyRowId } from "./ReadyList";
 
@@ -31,7 +32,11 @@ export function ownFailure(job: PipelineJobSnapshot, row: ReadyRowId) {
   return failed
     ? {
         state: "failed" as const,
-        error: failed.error ?? job.error ?? "This step did not finish.",
+        // Spoken with the row, so the same plain words as the run's toast.
+        error: agentRunCause({
+          ...job,
+          message: failed.error ?? job.error ?? "This step did not finish.",
+        }),
       }
     : null;
 }

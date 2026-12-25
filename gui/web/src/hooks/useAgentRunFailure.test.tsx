@@ -9,6 +9,8 @@ import {
 } from "../state/uiSlice";
 import { minimalProject, pipelineJobSnapshot } from "../test/fixtures";
 import type { PipelineJobSnapshot } from "../types/pipeline";
+import type { PendingEditView } from "../types/project";
+import { agentRunAdvice, agentRunCause } from "../utils/agentRunCopy";
 import { runningToast } from "../utils/debleedCopy";
 
 const STARTED = runningToast("Running the pipeline in the background");
@@ -58,7 +60,7 @@ it("replaces the started toast with why the assistant's run failed", () => {
   expect(toast()).toMatchObject({
     tone: "error",
     message:
-      "Pipeline failed. The transcript isn't checked yet. Check it, then try again.",
+      "Pipeline failed. The transcript isn't checked yet. Check it. Ask your assistant to run it again.",
   });
   expect(useDawStore.getState().statusAnnouncement).toBe(toast()?.message);
 });
@@ -92,7 +94,9 @@ it("names the export when that step failed, even with another job on the chip", 
     }),
   );
 
-  expect(toast()?.message).toBe("Export failed. File exists.");
+  expect(toast()?.message).toBe(
+    "Export failed. File exists. Ask your assistant to run it again.",
+  );
 });
 
 it("says nothing more once dismissed, or for the host's own run", () => {
@@ -107,3 +111,118 @@ it("says nothing more once dismissed, or for the host's own run", () => {
   act(() => useDawStore.setState({ pipelineJob: failed() }));
   expect(toast()).toBeNull();
 });
+
+const WOULD_REPLACE =
+  "this run would replace hand-edited transcripts, which only the host can confirm (Studio Re-transcribe). Run the other steps with skip_steps=['transcribe_tracks']";
+const REFUSED =
+  "refusing to replace edited transcripts in an unattended run; re-transcription was requested for these edited transcripts: Host. Run attended (turn off Batch mode in Studio, or drop --unattended / PODCAST_BATCH) or click Studio Re-transcribe to replace them.";
+
+const SHAPES: [string, string | null, string][] = [
+  ["a would-replace refusal", "actor_not_permitted", WOULD_REPLACE],
+  ["an overwrite refusal", "transcript_overwrite_refused", REFUSED],
+  ["an unchecked transcript", "transcript_refine_required", "Run x_tool."],
+  [
+    "an unaccepted lineup",
+    "align_accept_required",
+    "Run `podcast align done`.",
+  ],
+  ["changed steps", "pipeline_run_changed", "Reject it and ask again."],
+  ["a busy project", "project_busy", "The project is busy; try again."],
+  ["unreadable files", "approval_files_unreadable", "Cannot read /a/b/c.wav"],
+  ["a missing model", "model_needed", "Run: podcast bootstrap. Try again."],
+  ["an unknown code", "brand_new_code", "Set skip_steps and retry."],
+  ["no code and a path", null, "ffmpeg failed on /home/u/ep/a.wav"],
+  ["no code and a machine word", null, "bad value for only_step: try again"],
+  ["no code and a flag", null, "The disk is full. Re-run with --force."],
+  ["no code and plain advice", null, "Upload failed. Please try again later."],
+];
+
+it.each(SHAPES)("words %s for the host", (_name, error_code, error) => {
+  const job = failed({ error_code, error, message: error });
+  for (const line of [
+    agentRunCause(job),
+    agentRunAdvice(job, false),
+    agentRunAdvice(job, true),
+  ]) {
+    expect(line).not.toMatch(/try again|retry|report a problem from/i);
+    expect(line).not.toMatch(/_|--|`|=|\/home|unattended|bootstrap/);
+    expect(line).toMatch(/^[A-Z].*\.$/);
+  }
+
+  mount();
+  act(() => useDawStore.setState({ pipelineJob: job }));
+  expect(toast()?.message).toBe(
+    `Pipeline failed. ${agentRunAdvice(job, false)}`,
+  );
+});
+
+it("keeps the parts of an uncoded failure the host can read", () => {
+  const job = failed({
+    error_code: null,
+    error: "the disk is full. Re-run with --force.",
+    message: "the disk is full. Re-run with --force.",
+  });
+  expect(agentRunAdvice(job, false)).toBe(
+    "The disk is full. Ask your assistant to run it again.",
+  );
+  expect(agentRunAdvice(job, true)).toBe(
+    "The disk is full. It is still waiting in Review. Approve it again or reject it.",
+  );
+});
+
+const waitingItem = () =>
+  useDawStore.getState().hydrate(
+    "/tmp/p.json",
+    minimalProject({
+      pending_edits: [{ id: "item" } as PendingEditView],
+    }),
+  );
+
+it("says what the card says while the request still waits", () => {
+  mount();
+  act(() => {
+    waitingItem();
+    useDawStore.setState({
+      pipelineJob: failed({
+        item_id: "item",
+        error_code: "actor_not_permitted",
+        error: WOULD_REPLACE,
+        message: WOULD_REPLACE,
+      }),
+    });
+  });
+  expect(toast()?.message).toBe(
+    "Pipeline failed. This run would replace words you fixed by hand, which your assistant can't do. Reject it, or use Re-transcribe yourself.",
+  );
+});
+
+it.each([
+  [[], false, "Pipeline stopped."],
+  [
+    [{ name: "ingest_tracks", status: "ok", elapsed_sec: 1, error: null }],
+    false,
+    "Pipeline stopped. Finished steps stay and can be undone.",
+  ],
+  [[], true, "Pipeline stopped. It is still waiting in Review."],
+])(
+  "replaces the running toast when the run is stopped",
+  (steps, waiting, line) => {
+    mount();
+    act(() => useDawStore.getState().announceStatus(STARTED));
+    act(() => {
+      if (waiting) waitingItem();
+      useDawStore.setState({
+        pipelineJob: failed({
+          status: "cancelled",
+          item_id: "item",
+          error: null,
+          error_code: null,
+          message: "Pipeline was cancelled",
+          steps,
+        }),
+      });
+    });
+    expect(toast()?.message).toBe(line);
+    expect(useDawStore.getState().statusAnnouncement).toBe(line);
+  },
+);

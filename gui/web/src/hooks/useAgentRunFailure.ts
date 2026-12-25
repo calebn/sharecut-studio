@@ -2,11 +2,9 @@ import { useEffect } from "react";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import type { PipelineJobSnapshot } from "../types/pipeline";
-import { codedCopy, failedRunCopy, runningToast } from "../utils/debleedCopy";
-import {
-  jobFailureLine,
-  pipelineStateSentence,
-} from "../utils/pipelineProgress";
+import { agentRunAdvice, agentRunStopped } from "../utils/agentRunCopy";
+import { runningToast } from "../utils/debleedCopy";
+import { pipelineStateSentence } from "../utils/pipelineProgress";
 import { ownerRow, ROW_ACTIVITY } from "../utils/prepareRows";
 
 /** The toast an approval raises, worded by the server's held reason. */
@@ -21,16 +19,12 @@ function failureToast(job: PipelineJobSnapshot, waiting: boolean): string {
       : row
         ? `${ROW_ACTIVITY[row]} failed`
         : pipelineStateSentence(job);
-  const why =
-    waiting && codedCopy(job.error_code)
-      ? failedRunCopy(job)
-      : (jobFailureLine(job) ?? "The run did not finish.");
-  return `${what}. ${why}`;
+  return `${what}. ${agentRunAdvice(job, waiting)}`;
 }
 
 /**
- * Shows why an assistant's run failed: nobody at the screen started it, and
- * Prepare marks no row for a run that stops between steps (#3125).
+ * Says how an assistant's run failed or stopped: nobody at the screen started
+ * it, and Prepare marks no row for a run that stops between steps (#3125).
  */
 export function useAgentRunFailure(): void {
   const { job, spoken, waiting, saysStarted } = useDaw((s) => ({
@@ -43,10 +37,13 @@ export function useAgentRunFailure(): void {
     saysStarted: s.feedbackToast?.message.includes(STARTED) ?? false,
   }));
   useEffect(() => {
-    if (!job?.agent_run || job.status !== "error") return;
+    if (!job?.agent_run) return;
+    if (job.status !== "error" && job.status !== "cancelled") return;
     if (spoken && !saysStarted) return;
     const state = useDawStore.getState();
-    state.announceStatus(failureToast(job, waiting), { tone: "error" });
+    if (job.status === "cancelled")
+      state.announceStatus(agentRunStopped(job, waiting));
+    else state.announceStatus(failureToast(job, waiting), { tone: "error" });
     state.markJobResultsSpoken([job.id]);
   }, [job, spoken, waiting, saysStarted]);
 }

@@ -1,4 +1,5 @@
 import type { PipelineJobSnapshot } from "../types/pipeline";
+import { agentRunCause } from "./agentRunCopy";
 import {
   modelNeededOfJob,
   notDownloadedLine,
@@ -143,6 +144,7 @@ export function jobPhaseLine(line: string | undefined): string | undefined {
 }
 
 export function jobFailureLine(job: PipelineJobSnapshot): string | undefined {
+  if (job.agent_run && job.status === "error") return agentRunCause(job);
   const model = modelNeededOfJob(job);
   if (model) return notDownloadedLine(model);
   if (
