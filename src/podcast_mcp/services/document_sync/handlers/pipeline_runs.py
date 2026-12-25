@@ -9,7 +9,10 @@ from podcast_mcp.project.history.session import run_pending_epilogue
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.coded_error import CodedValueError
 
-NEEDS_STUDIO = "Open ShareCut Studio and approve it there, or reject it and run `podcast pipeline run` yourself."
+NEEDS_STUDIO = (
+    "Open ShareCut Studio and approve it there, or reject it and run it yourself "
+    "(`podcast pipeline run` or `podcast transcribe`)."
+)
 
 
 def settle_run(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:

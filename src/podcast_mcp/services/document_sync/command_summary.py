@@ -257,7 +257,7 @@ def describe_set_expected_speaker_count(payload: Mapping[str, Any]) -> Summary:
 def describe_run_pipeline(payload: Mapping[str, Any]) -> Summary:
     from podcast_mcp.services.pipeline import run_summary
 
-    return Summary(_clip(run_summary(list(payload["steps"]), payload["settings"])), None, ())
+    return Summary(_clip(run_summary(payload)), None, ())
 
 
 def describe_debleed_tracks(payload: Mapping[str, Any]) -> Summary:

@@ -473,8 +473,9 @@ async def test_the_overwrite_hint_leaves_out_unticked_gates(edited: Path) -> Non
 async def test_an_agent_may_still_transcribe_what_nobody_edited(edited: Path) -> None:
     await _ok(edited, "pipeline_run", **_ASR)
     assert _words(edited) == _KEPT
-    await _ok(edited, "transcribe_track", track_id="guest")
-    assert _words(edited) == {"host": "HOST", "guest": "MACHINE"}
+    held = json.loads(await _ok(edited, "transcribe_track", track_id="guest"))
+    assert held["status"] == "pending_host_approval"
+    assert _words(edited) == _KEPT
 
 
 @pytest.mark.unscoped_ok

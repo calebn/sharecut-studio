@@ -168,6 +168,7 @@ def transcribe_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> Step
         plan_transcription,
         refresh_reused_silence_flags,
         repair_reused_loops,
+        requested_jobs,
         retimed_labels,
         run_transcribe_plan,
     )
@@ -178,7 +179,6 @@ def transcribe_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> Step
     from podcast_mcp.engines.transcribe import (
         collect_anomalous_asr_duration_flags,
         collect_punctuation_outlier_flags,
-        dialogue_transcribe_jobs,
         forced_alignment_succeeded,
     )
 
@@ -189,7 +189,7 @@ def transcribe_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> Step
     # Explicitly on without the model fails here, before any transcript changes (ModelMissing);
     # an unset flag resolved to off is reported, not raised.
     options.forced_alignment.require()
-    jobs = dialogue_transcribe_jobs(project)
+    jobs = requested_jobs(project, cfg.get("track_ids"))
     plan = plan_transcription(
         project,
         jobs,
@@ -236,7 +236,7 @@ def transcribe_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> Step
         project,
         plan,
         make_engine,
-        use_cache=not overwrite,
+        use_cache=bool(cfg.get("reuse_asr_cache", not overwrite)),
         language=language,
         max_word_sec=pol.max_word_audibility_sec,
     )
