@@ -673,9 +673,11 @@ export async function stopHostTake(
   room: Locator,
   projectPath: string,
 ): Promise<void> {
-  await room
-    .getByRole("button", { name: "Stop take", exact: true })
-    .press("Enter");
+  const stop = room.getByRole("button", { name: "Stop take", exact: true });
+  // The button ignores keys while an earlier command (a Resume) is in flight,
+  // though the room's state may already show it, and press() does not wait.
+  await expect(stop).toBeEnabled();
+  await stop.press("Enter");
   await clickHostTransport(
     host,
     room
