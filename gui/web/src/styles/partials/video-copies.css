@@ -67,7 +67,8 @@ summary.video-copies-heading {
   }
 }
 
-.sys-cover .video-copies {
+.sys-cover .video-copies,
+.sys-recovery .video-copies {
   padding: var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);

@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createFakeSyncOpfs } from "../test/fakeSyncOpfs";
 import { importEdges, isTestOrStoryFile } from "../test/importGraph";
 import { FakeBroker } from "../test/inbox/fakeBroker";
 import { FakeClock } from "../test/inbox/fakeClock";
@@ -121,7 +122,7 @@ describe("the dormant recovery page", () => {
     vi.stubGlobal("navigator", {
       userAgent: window.navigator.userAgent,
       onLine: true,
-      storage: { getDirectory: () => Promise.resolve() },
+      storage: { getDirectory: async () => createFakeSyncOpfs().root },
     });
     expect(
       await page(name, { inboxBroker: broker, hash: "ib=not-a-link" }),

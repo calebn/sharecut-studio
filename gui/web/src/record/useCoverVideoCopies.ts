@@ -8,7 +8,7 @@ import type { KeeperIdentity } from "./useGuestRoom";
 import type { VideoSendSummary } from "./videoSendStatus";
 
 export function useCoverVideoCopies(
-  identity: KeeperIdentity | null,
+  identity: Pick<KeeperIdentity, "sessionId" | "participantId"> | null,
   { phase, onDevice }: VideoSendSummary,
 ): ((signal: AbortSignal) => Promise<VideoCopyList>) | null {
   const sessionId = identity?.sessionId ?? null;
