@@ -6,7 +6,7 @@ from typing import Any, Literal, get_args
 
 from pydantic import TypeAdapter
 
-from podcast_mcp.services.record import landing, landing_math
+from podcast_mcp.services.record import landing_edits, landing_math
 from podcast_mcp.services.record import live_comments_results as results
 from podcast_mcp.services.record.landing_math import take_offsets_s
 from podcast_mcp.services.record.live_comments import RecordLiveCommentStore
@@ -131,7 +131,7 @@ def test_upsert_keeps_the_empty_fallback(tmp_path, monkeypatch):
 def test_offset_hints_are_read_only():
     for fn in (landing_math.session_take_offsets_s, landing_math.take_offsets_s):
         assert typing.get_type_hints(fn)["return"] == Mapping[int, float]
-    assert typing.get_type_hints(landing._land_live_comments)["offsets"] == Mapping[int, float]
+    assert typing.get_type_hints(landing_edits.comment_places)["offsets"] == Mapping[int, float]
 
 
 def test_offsets_stay_plain_dicts():

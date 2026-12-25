@@ -598,7 +598,7 @@ class RecordUploadStore(LandMarks, PartRows):
         }
         return pending <= acked
 
-    def tombstone_take(self, session_id: str, take_index: int) -> None:
+    def tombstone_take(self, session_id: str, take_index: int, *, restage: bool = False) -> None:
         now = time.time_ns()
         with store_access(self._workspace_ref, self._lock):
             already = self._conn.execute(
@@ -631,7 +631,7 @@ class RecordUploadStore(LandMarks, PartRows):
                 (session_id, take_index),
             )
             self._forget_take_leftovers(session_id, take_index)
-            if already is None:
+            if restage and already is None:
                 self._conn.execute(
                     "UPDATE record_upload_files SET landed_ns = NULL WHERE session_id = ?",
                     (session_id,),
@@ -1231,7 +1231,8 @@ class RecordUploadService:
             {p.participant_id for p in snap.participants if p.removed},
         )
 
-    def tombstone_take(self, session_id: str, take_index: int) -> None:
+    def tombstone_take(self, session_id: str, take_index: int, *, restage: bool = False) -> None:
+        """Forget the take's files. With ``restage``, the takes that stay are staged again."""
         sid = parse_session_id(session_id)
         take = parse_upload_index(take_index, name="take_index")
         with operation(project_ref(self._project)):
@@ -1245,7 +1246,7 @@ class RecordUploadService:
                 for path in parts_root.rglob("*"):
                     if path.is_file():
                         path.unlink(missing_ok=True)
-            self._store.tombstone_take(sid, take)
+            self._store.tombstone_take(sid, take, restage=restage)
 
     def revoke_room_tone(self, session_id: str, participant_id: str) -> None:
         sid = parse_session_id(session_id)

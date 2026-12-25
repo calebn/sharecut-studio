@@ -1,4 +1,4 @@
-"""A guest whose upload finishes after the host edited the session (#1449)."""
+"""Files that arrive, and takes that go, after the host edited the session (#1449)."""
 
 from __future__ import annotations
 
@@ -8,9 +8,13 @@ from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.edit_log import apply_restores, plan_restores
 from podcast_mcp.edits.record_placement import ClipSpan, TakeSource, place_take_clips
 from podcast_mcp.edits.ripple import ripple_insert_clips
+from podcast_mcp.edits.timeline_ops import copy_segment, paste_segment
+from podcast_mcp.models import ChapterMarker, EditMode
+from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.record.landing import RecordLandingService, record_source_id
 from podcast_mcp.services.record.landing_rollback import capture_prior, revert_registration
+from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.record.state import HOST_PARTICIPANT_ID
 from podcast_mcp.services.record.upload import (
     KEEPER_SAMPLE_RATE,
@@ -19,7 +23,8 @@ from podcast_mcp.services.record.upload import (
 )
 from podcast_mcp.util.wav import pcm_wav_header
 from test_late_recording import _range_cut
-from test_record_landing import _ack_pcm
+from test_record_landing import _ack_pcm, _cmd
+from test_record_live_comments import _comment_payload
 from test_record_recovery import _pcm_samples, _setup_stopped_session
 
 DEFAULTS = load_defaults()
@@ -146,16 +151,35 @@ def test_a_second_file_of_someone_already_there(room):
     assert not any(row["land_failed"] for row in _rows(ws, session_id))
 
 
-def test_a_take_nobody_has_on_the_timeline_lands_where_it_was_recorded(room):
-    ws, session_id, guest = room(num_takes=2)
+def test_a_new_take_lands_after_the_edits_of_the_one_before(room):
+    ws, session_id, guest = room(num_takes=3)
     _send(ws, session_id, HOST_PARTICIPANT_ID)
     origin = _origin(ws, session_id)
     _cut(ws, origin + 1.0, origin + 2.0)
+    for person in (HOST_PARTICIPANT_ID, guest):
+        _send(ws, session_id, person, take=1)
+    people = (HOST_PARTICIPANT_ID, guest)
+    assert _take_places(ws, session_id, 1, *people) == [(0.0, 3.0, pytest.approx(origin + 4.0))]
+    _put_in(ws, 0.0, 8.0)
+    for person in people:
+        _send(ws, session_id, person, take=2)
+    assert _take_places(ws, session_id, 1, *people) == [(0.0, 3.0, pytest.approx(origin + 12.0))]
+    assert _take_places(ws, session_id, 2, *people) == [(0.0, 3.0, pytest.approx(origin + 17.0))]
+
+
+def test_a_new_take_after_the_time_before_it_was_closed(room):
+    ws, session_id, guest = room(num_takes=2)
     _send(ws, session_id, HOST_PARTICIPANT_ID, take=1)
-    host = _places(ws, record_source_id(session_id, 1, HOST_PARTICIPANT_ID, 0))
-    assert host == [(0.0, 3.0, pytest.approx(origin + 5.0))]
-    _send(ws, session_id, guest, take=1)
-    assert _places(ws, record_source_id(session_id, 1, guest, 0)) == host
+
+    def close(project):
+        for clip in project.clips:
+            if clip.source_id.startswith("rec-"):
+                clip.timeline_start -= 5.0
+
+    _edit(ws, close)
+    _send(ws, session_id, guest, take=0)  # It has no place left. Nothing of it may go.
+    [(start, end, _at)] = _take_places(ws, session_id, 0, guest)
+    assert (start, end) == (0.0, 3.0)
 
 
 def test_a_landing_that_is_taken_back_leaves_the_cuts_too(room):
@@ -283,3 +307,296 @@ def test_a_pickup_is_not_moved_by_the_edits_around_it(room):
     )
     landing = RecordLandingService(ws, session_id=session_id)
     assert landing._edits_since_landing(project, landing._read_land_inputs(), []) is None
+
+
+def _three_takes(room, **kwargs):
+    ws, session_id, guest = room(num_takes=3, **kwargs)
+    for take in range(3):
+        for person in (HOST_PARTICIPANT_ID, guest):
+            _send(ws, session_id, person, take=take)
+    return ws, session_id, guest
+
+
+def _clip(project, clip_id):
+    [clip] = [c for c in project.clips if c.id == clip_id]
+    return clip
+
+
+def _discard(ws, session_id, take):
+    out = RecordLandingService(ws, session_id=session_id).delete_take(take)
+    ws.reload()
+    return out
+
+
+def _take_places(ws, session_id, take, *people):
+    """Where the take plays; everybody in it plays at the same places."""
+    found = {tuple(_places(ws, record_source_id(session_id, take, p, 0))) for p in people}
+    assert len(found) == 1
+    return list(found.pop())
+
+
+@pytest.mark.parametrize("take", [1, 2], ids=["the middle take", "the last take"])
+def test_discarding_a_take_keeps_the_edits_of_the_others(room, take):
+    ws, session_id, guest = _three_takes(room)
+    people = (HOST_PARTICIPANT_ID, guest)
+    origin = _take_places(ws, session_id, 0, *people)[0][2]
+    _cut(ws, origin + 11.0, origin + 11.5)
+    _cut(ws, origin + 1.0, origin + 2.0)
+    project = ws.project
+    first = next(c for c in project.clips if c.timeline_start == pytest.approx(origin))
+    _edit(ws, lambda p: setattr(_clip(p, first.id), "fade_in_ms", 400))
+    before = {t: _take_places(ws, session_id, t, *people) for t in range(3)}
+
+    out = _discard(ws, session_id, take)
+    assert out["clips"] == []
+    assert _take_places(ws, session_id, 0, *people) == before[0]
+    assert _clip(ws.project, first.id).fade_in_ms == 400
+    assert _take_places(ws, session_id, take, *people) == []
+    if take == 1:
+        assert before[2] == [
+            (0.0, 1.0, pytest.approx(origin + 9.0)),
+            (1.5, 3.0, pytest.approx(origin + 10.0)),
+        ]
+        assert _take_places(ws, session_id, 2, *people) == [
+            (a, b, pytest.approx(at - 5.0)) for a, b, at in before[2]
+        ]
+    log = [record.id for record in ws.project.editorial.edit_log]
+    assert len(log) == 2
+    for record_id in log if take == 1 else log[1:]:
+        plans, conflicts = plan_restores(ws.project, [record_id], defaults=DEFAULTS)
+        assert not conflicts
+        _edit(ws, lambda p, plans=plans: apply_restores(p, plans, defaults=DEFAULTS))
+    assert [at - start for start, _end, at in _take_places(ws, session_id, 0, *people)] == [
+        pytest.approx(origin)
+    ] * 3
+    if take == 1:
+        assert [at - start for start, _end, at in _take_places(ws, session_id, 2, *people)] == [
+            pytest.approx(origin + 5.0)
+        ] * 3
+
+
+def test_discarding_the_last_take_at_the_start_keeps_the_edits_of_the_others(room):
+    ws, session_id, guest = _three_takes(room, target="start")
+    people = (HOST_PARTICIPANT_ID, guest)
+    _cut(ws, 1.0, 2.0)
+    before = {take: _take_places(ws, session_id, take, *people) for take in (0, 1)}
+    _discard(ws, session_id, 2)
+    assert {take: _take_places(ws, session_id, take, *people) for take in (0, 1)} == before
+    assert before[1] == [(0.0, 3.0, pytest.approx(4.0))]
+    assert ws.project.timeline.duration_sec == pytest.approx(7.0)
+
+
+def test_a_discarded_take_that_was_edited_gives_back_what_was_left_of_it(room):
+    ws, session_id, guest = _three_takes(room)
+    people = (HOST_PARTICIPANT_ID, guest)
+    origin = _take_places(ws, session_id, 0, *people)[0][2]
+    _put_in(ws, origin + 5.0, 4.0)
+    _cut(ws, origin + 8.5, origin + 10.0)
+    _discard(ws, session_id, 1)
+    # The room put in before the take stays, like the pause after the first one.
+    assert _take_places(ws, session_id, 2, *people) == [(0.0, 3.0, pytest.approx(origin + 8.5))]
+
+
+def test_a_take_that_goes_after_music_was_put_under_it_leaves_its_time(room):
+    ws, session_id, guest = _three_takes(room)
+    people = (HOST_PARTICIPANT_ID, guest)
+    origin = _take_places(ws, session_id, 0, *people)[0][2]
+
+    def music(project):
+        source = TakeSource("music", "raw/music.wav", 60.0, KEEPER_SAMPLE_RATE, 1)
+        spans = [ClipSpan(0.0, 13.0, origin)]
+        place_take_clips(
+            project, track_id="bed", label="Bed", source=source, spans=spans, previous_rel=None
+        )
+
+    _edit(ws, music)
+    _discard(ws, session_id, 1)
+    assert _take_places(ws, session_id, 2, *people) == [(0.0, 3.0, pytest.approx(origin + 10))]
+
+
+@pytest.mark.parametrize("corrected", [False, True], ids=["moved a little", "clocks corrected"])
+def test_a_take_after_line_up_moves_up_as_a_whole(room, corrected):
+    ws, session_id, guest = _three_takes(room)
+    origin = _take_places(ws, session_id, 0, HOST_PARTICIPANT_ID, guest)[0][2]
+
+    def line_up(project):
+        for clip in project.clips:
+            if clip.source_id == record_source_id(session_id, 2, guest, 0):
+                clip.timeline_start -= 0.08
+            if corrected and clip.source_id.startswith("rec-"):
+                clip.timing = ClipTiming(steps=[], drift_ppm=40.0)
+
+    _edit(ws, line_up)
+    _discard(ws, session_id, 1)
+    [(_a, _b, host)] = _places(ws, record_source_id(session_id, 2, HOST_PARTICIPANT_ID, 0))
+    [(_a, _b, late)] = _places(ws, record_source_id(session_id, 2, guest, 0))
+    assert host == pytest.approx(origin + 5.0, abs=0.081)
+    assert late == pytest.approx(host - 0.08)
+
+
+def test_a_discard_that_stopped_halfway_can_be_done_again(room, monkeypatch):
+    ws, session_id, guest = _three_takes(room)
+    people = (HOST_PARTICIPANT_ID, guest)
+    origin = _take_places(ws, session_id, 0, *people)[0][2]
+    _cut(ws, origin + 1.0, origin + 2.0)
+
+    def stop(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as broken, pytest.raises(OSError, match="disk full"):
+        broken.setattr(RecordUploadService, "tombstone_take", stop)
+        RecordLandingService(ws, session_id=session_id).delete_take(1)
+    ws.reload()
+    after = [(0.0, 3.0, pytest.approx(origin + 4.0))]
+    assert _take_places(ws, session_id, 2, *people) == after
+    _discard(ws, session_id, 1)
+    assert _take_places(ws, session_id, 2, *people) == after
+
+
+def test_a_guest_who_lands_after_a_cut_and_a_discarded_take(room):
+    ws, session_id, guest = room(num_takes=3)
+    for take in range(3):
+        _send(ws, session_id, HOST_PARTICIPANT_ID, take=take)
+    origin = _take_places(ws, session_id, 0, HOST_PARTICIPANT_ID)[0][2]
+    _cut(ws, origin + 1.0, origin + 2.0)
+    _send(ws, session_id, guest, take=1)
+    _discard(ws, session_id, 1)
+    _send(ws, session_id, guest, take=2)
+    assert _take_places(ws, session_id, 2, HOST_PARTICIPANT_ID, guest) == [
+        (0.0, 3.0, pytest.approx(origin + 4.0))
+    ]
+
+
+def test_a_comment_of_a_new_take_lands_after_the_edits_too(room):
+    ws, session_id, _guest = room()
+    _send(ws, session_id, HOST_PARTICIPANT_ID)
+    origin = _origin(ws, session_id)
+    _cut(ws, origin + 1.0, origin + 2.0)
+    service = RecordSessionService(ws.project, session_id=session_id)
+    service.submit(_cmd("Start"), now_wall_ms=20_000)
+    service.submit(
+        _cmd("Comment", payload=_comment_payload("one", body="here", pressed=21_000)),
+        now_wall_ms=22_000,
+        capabilities=["join", "monitor", "comment"],
+    )
+    service.submit(_cmd("Stop"), now_wall_ms=23_000)
+    _send(ws, session_id, HOST_PARTICIPANT_ID, take=1)
+    [(_start, _end, at)] = _places(ws, record_source_id(session_id, 1, HOST_PARTICIPANT_ID, 0))
+    assert at == pytest.approx(origin + 4.0)
+    [comment] = ws.project.comments
+    assert comment.timeline_start == pytest.approx(at + 1.0)
+
+
+@pytest.mark.parametrize("sooner", [0.0, 0.3], ids=["together", "one person sooner"])
+def test_discarding_the_first_take_at_the_start_of_the_episode(room, sooner):
+    ws, session_id, guest = _three_takes(room)
+    people = (HOST_PARTICIPANT_ID, guest)
+    assert _take_places(ws, session_id, 0, *people)[0][2] == 0.0
+    _cut(ws, 6.0, 7.0)
+
+    def change(project):
+        for clip in project.clips:
+            if clip.source_id == record_source_id(session_id, 1, guest, 0):
+                clip.timeline_start -= sooner
+        times = {"One": 0.0, "Aside": 2.0, "Two": 4.6, "Three": 9.0}
+        project.editorial.chapters = [
+            ChapterMarker(time=at, title=title) for title, at in times.items()
+        ]
+
+    _edit(ws, change)
+    before = {p: _places(ws, record_source_id(session_id, 1, p, 0)) for p in people}
+    _discard(ws, session_id, 0)
+    for person in people:
+        assert _places(ws, record_source_id(session_id, 1, person, 0)) == [
+            (a, b, pytest.approx(at - 5.0 + sooner)) for a, b, at in before[person]
+        ]
+    assert [(c.title, round(c.time, 3)) for c in ws.project.editorial.chapters] == [
+        ("Two", 0.0),  # In the pause before the next take.
+        ("Three", pytest.approx(4.0 + sooner)),
+    ]
+
+
+def test_two_new_takes_after_a_cut_past_the_end_keep_their_distance(room):
+    ws, session_id, _guest = room(num_takes=3)
+    _send(ws, session_id, HOST_PARTICIPANT_ID)
+    origin = _origin(ws, session_id)
+
+    def outro(project):
+        source = TakeSource("outro", "raw/outro.wav", 60.0, KEEPER_SAMPLE_RATE, 1)
+        spans = [ClipSpan(0.0, 20.0, origin + 3.0)]
+        place_take_clips(
+            project, track_id="outro", label="Outro", source=source, spans=spans, previous_rel=None
+        )
+
+    _edit(ws, outro)
+    _cut(ws, origin + 2.5, origin + 15.0)
+    uploads = RecordUploadService(ws.project)
+    for take in (1, 2):
+        _ack_pcm(
+            uploads,
+            session_id=session_id,
+            take=take,
+            pid=HOST_PARTICIPANT_ID,
+            segment=0,
+            join_offset_ms=0,
+            pcm=_pcm_samples(3 * KEEPER_SAMPLE_RATE, value=1000),
+        )
+    RecordLandingService(ws, session_id=session_id).land(align=lambda _p: None)
+    ws.reload()
+    first, second = (
+        _places(ws, record_source_id(session_id, take, HOST_PARTICIPANT_ID, 0)) for take in (1, 2)
+    )
+    assert second[0][2] - first[0][2] == pytest.approx(5.0)
+
+
+def test_a_comment_of_a_take_that_began_while_a_file_was_copied_waits_for_it(room, monkeypatch):
+    ws, session_id, guest = room()
+    _send(ws, session_id, HOST_PARTICIPANT_ID)
+    service = RecordSessionService(ws.project, session_id=session_id)
+    copy = RecordLandingService._copy_pending
+
+    def begin_a_take(self, *args, **kwargs):
+        monkeypatch.setattr(RecordLandingService, "_copy_pending", copy)
+        service.submit(_cmd("Start"), now_wall_ms=20_000)
+        service.submit(
+            _cmd("Comment", payload=_comment_payload("one", body="here", pressed=21_000)),
+            now_wall_ms=22_000,
+            capabilities=["join", "monitor", "comment"],
+        )
+        return copy(self, *args, **kwargs)
+
+    monkeypatch.setattr(RecordLandingService, "_copy_pending", begin_a_take)
+    assert _send(ws, session_id, guest)["clips"]
+    assert ws.project.comments == []
+    service.submit(_cmd("Stop"), now_wall_ms=23_000)
+    _send(ws, session_id, HOST_PARTICIPANT_ID, take=1)
+    [(_start, _end, at)] = _places(ws, record_source_id(session_id, 1, HOST_PARTICIPANT_ID, 0))
+    [comment] = ws.project.comments
+    assert comment.timeline_start == pytest.approx(at + 1.0)
+
+
+def test_a_discarded_take_takes_only_its_own_chapters(room):
+    ws, session_id, _guest = _three_takes(room)
+
+    def change(project):
+        held = copy_segment(project, 1.0, 2.0)  # Of the take that goes, to after the others.
+        paste_segment(
+            project,
+            14.0,
+            held["duration"],
+            held["extracts"],
+            mode=EditMode.RIPPLE,
+            defaults=DEFAULTS,
+        )
+        times = {"One": 0.0, "Pause": 4.0, "Two": 5.0, "Three": 10.0, "Outro": 13.5}
+        project.editorial.chapters = [
+            ChapterMarker(time=at, title=title) for title, at in times.items()
+        ]
+
+    _edit(ws, change)
+    _discard(ws, session_id, 0)
+    assert [(c.title, round(c.time, 3)) for c in ws.project.editorial.chapters] == [
+        ("Two", 0.0),
+        ("Three", 5.0),
+        ("Outro", 8.5),
+    ]

@@ -44,7 +44,13 @@ from podcast_mcp.models import (
 from podcast_mcp.project.history.summary import record_land_title
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import record_raw_path, schedule_track_waveforms
-from podcast_mcp.services.record.landing_edits import LandedEdits, follow_edits, session_edits
+from podcast_mcp.services.record.landing_discard import close_take_range, take_range
+from podcast_mcp.services.record.landing_edits import (
+    LandedEdits,
+    comment_places,
+    follow_edits,
+    session_edits,
+)
 from podcast_mcp.services.record.landing_errors import (
     InsertAnchorTakenError,
     LandBusyError,
@@ -736,7 +742,6 @@ class RecordLandingService:
         copies = self._copy_pending(
             inputs,
             scope,
-            session_closed=session_closed,
             conflict_mode=conflict_mode,
             drift_ms=drift_ms,
         )
@@ -775,7 +780,6 @@ class RecordLandingService:
             copies=copies,
             comments=comments,
             conflict_mode=conflict_mode,
-            session_closed=session_closed,
             align_fallback=fallback,
             workspace_dir=workspace_dir,
             history_params=history_params,
@@ -931,7 +935,6 @@ class RecordLandingService:
         inputs: LandInputs,
         scope: LandScope,
         *,
-        session_closed: bool | None,
         conflict_mode: LandConflictMode,
         drift_ms: float | None,
     ) -> LandCopies:
@@ -964,10 +967,9 @@ class RecordLandingService:
                 drift_rows,
             )
             progress.set_phase("copy", "Copying full-quality recordings into raw/")
-            follows = bool(pending) and session_closed is None
             edits = (
                 self._edits_since_landing(self.workspace.project, inputs, pending)
-                if follows
+                if pending
                 else None
             )
             for row in pending:
@@ -977,7 +979,7 @@ class RecordLandingService:
                     edits,
                     copied,
                     progress,
-                    precheck=not scope.staged and session_closed is None,
+                    precheck=not scope.staged,
                     conflict_mode=conflict_mode,
                 )
             progress.set_phase("copy", "Copying room-tone beds into raw/")
@@ -1141,7 +1143,7 @@ class RecordLandingService:
             else [
                 row
                 for row in self._comments.list_unlanded(self.session_id)
-                if int(row["take_index"]) not in inputs.tombstoned
+                if int(row["take_index"]) in inputs.offsets
             ]
         )
         if scope.staged:
@@ -1198,8 +1200,9 @@ class RecordLandingService:
         # person's later takes follow the ones already staged. The checks after this use it too.
         matches = self._plan = self._track_matches(project, snap)
         usable = [item for item in write.copies.keepers if self._usable_copy(project, item)]
-        if write.session_closed is None:  # A discard puts the takes that stay in their new place.
-            follow_edits(usable, self._edits_since_landing(project, inputs, usable))
+        edits = self._edits_since_landing(project, inputs, usable)
+        follow_edits(usable, edits)
+        comments_at = comment_places(write.comments, inputs.offsets, edits)
         shifted = (
             open_start_gap(
                 project,
@@ -1258,7 +1261,7 @@ class RecordLandingService:
                 "staged": placed.staged,
                 "staged_comments": held,
             }
-        landed_comments = _land_live_comments(project, write.comments, inputs.offsets)
+        landed_comments = _land_live_comments(project, write.comments, comments_at)
         return {
             "clips": placed.clips,
             "comments": landed_comments,
@@ -1276,24 +1279,20 @@ class RecordLandingService:
         track_id: str,
         initial_clip_ids: set[str],
     ) -> None:
-        conflict = (
-            "none"
-            if write.session_closed is not None
-            else detect_partial_conflict(
-                project,
-                ArrivedFile(
-                    session_id=self.session_id,
-                    take_index=int(item["take_index"]),
-                    participant_id=str(item["participant_id"]),
-                    source_id=str(item["source_id"]),
-                    same_bytes=bool(item.get("same_bytes")),
-                    was_land_failed=bool(item.get("was_land_failed")),
-                    duration_s=float(item["duration_s"]),
-                    spans_for=item["spans_for"],
-                ),
-                target_track_id=track_id,
-                existing_clip_ids=initial_clip_ids,
-            )
+        conflict = detect_partial_conflict(
+            project,
+            ArrivedFile(
+                session_id=self.session_id,
+                take_index=int(item["take_index"]),
+                participant_id=str(item["participant_id"]),
+                source_id=str(item["source_id"]),
+                same_bytes=bool(item.get("same_bytes")),
+                was_land_failed=bool(item.get("was_land_failed")),
+                duration_s=float(item["duration_s"]),
+                spans_for=item["spans_for"],
+            ),
+            target_track_id=track_id,
+            existing_clip_ids=initial_clip_ids,
         )
         if conflict == "duplicate":
             write.skips.duplicates.append(item)
@@ -1468,6 +1467,9 @@ class RecordLandingService:
 
         was_closed = [False]
         recorded = self._contest_inputs(extra_tombstoned={take})
+        inputs = self._read_land_inputs()
+        self._plan = None
+        defaults = self.workspace.effective_config()
         record_landed_video(self.workspace, self.session_id, take)
 
         def mutate(project: EpisodeProject) -> None:
@@ -1493,6 +1495,7 @@ class RecordLandingService:
                 piece.source_id.removeprefix(prefix).rsplit("-", 1)[0] for piece in pieces
             }
             extent_before = own_extent_s(project.clips, self.session_id)
+            hole = take_range(project, inputs, self.session_id, take, defaults=defaults)
             drop_tracks, camera_tracks = drop_take_media(project, self.session_id, take, prefix)
             drop_staged_takes(project, self.session_id, take)
             restore_followed_tracks(
@@ -1507,6 +1510,9 @@ class RecordLandingService:
                     delete_comment(project, comment_id)
             refresh_timeline_duration(project)
             self._close_start_tail(project, extent_before)
+            if hole is not None:
+                close_take_range(project, self.session_id, hole, defaults=defaults)
+                refresh_timeline_duration(project)
 
         submit_record_mutation(
             self.workspace,
@@ -1515,7 +1521,8 @@ class RecordLandingService:
             operation="record_discard_take",
             params={"take_index": take},
         )
-        self._upload.tombstone_take(self.session_id, take)
+        staged = inputs.snap.target.kind in STAGED_TARGET_KINDS
+        self._upload.tombstone_take(self.session_id, take, restage=staged)
         mark_video_discarded(self.workspace.project, self.session_id, take)
         self._comments.delete_take(self.session_id, take)
         # Tell the room now: a host that holds a frame from before the tombstone would
@@ -1523,7 +1530,10 @@ class RecordLandingService:
         self._room.publish_snapshot()
         # The discard mutation just re-read and committed the project under the land lock.
         landed = self._land_locked(
-            align=None, drift_ms=None, reload=False, session_closed=was_closed[0]
+            align=None,
+            drift_ms=None,
+            reload=False,
+            session_closed=was_closed[0] if staged else None,
         )
         return {**landed, "discarded_take": take}
 
@@ -2394,17 +2404,16 @@ def _copy_into_raw(
 def _land_live_comments(
     project: EpisodeProject,
     rows: list[dict[str, Any]],
-    offsets: Mapping[int, float],
+    places: Sequence[float],
 ) -> list[dict[str, Any]]:
     landed: list[dict[str, Any]] = []
-    for row in rows:
+    for row, timeline_s in zip(rows, places, strict=True):
         take = int(row["take_index"])
         cid = str(row["comment_id"])
         who = str(row["author"])
         existing = next((item for item in project.comments if item.id == cid), None)
         if existing is not None and existing.author != who:
             continue
-        timeline_s = offsets.get(take, 0.0) + int(row["recording_ms"]) / 1000.0
         comment = add_comment(
             project,
             body=str(row["body"]),

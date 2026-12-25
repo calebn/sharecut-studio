@@ -30,12 +30,13 @@ class LandedEdits:
     project: EpisodeProject
     since: SessionEdits
     takes: frozenset[int]
+    offsets: Mapping[int, float]
     defaults: EffectiveConfig
 
     def follow(
         self, track_id: str, source_id: str, spans: Sequence[ClipSpan], take: int
     ) -> FollowedTake | None:
-        """None for a take nobody has landed yet: it lands where it was recorded."""
+        """None for a take nobody has landed yet: no edit can have taken anything of it."""
         if take not in self.takes:
             return None
         return self.since.follow(self.project, track_id, source_id, spans, defaults=self.defaults)
@@ -45,10 +46,24 @@ class LandedEdits:
             spans = spans_for(duration_s)
             found = self.follow("", "", spans, take)
             if found is None:
-                return spans
+                return [ClipSpan(a, b, self.after(take, at)) for a, b, at in spans]
             return [ClipSpan(c.source_start, c.source_end, c.timeline_start) for c in found.clips]
 
         return followed
+
+    def after(self, take: int, sec: float) -> float:
+        """Where a second of a take that nobody landed yet goes: after the edits before it.
+
+        New takes that follow each other move together, so that they keep their distance.
+        """
+        landed = max((other for other in self.takes if other < take), default=-1)
+        begins = self.offsets[min(other for other in self.offsets if other > landed)]
+        [now] = self.places([begins])
+        return sec if now is None else sec + now - begins
+
+    def places(self, secs: Sequence[float]) -> list[float | None]:
+        """Where each of these seconds of the session plays now, or the first after it."""
+        return self.since.places(self.project, secs, defaults=self.defaults)
 
 
 def session_edits(
@@ -89,7 +104,9 @@ def session_edits(
         recorded[source_id] = spans_for(source.duration_sec)
         people.setdefault(person, []).append(source_id)
     since = edits_since(project, recorded, list(people.values()), defaults=defaults)
-    return None if since is None else LandedEdits(project, since, frozenset(takes), defaults)
+    if since is None:
+        return None
+    return LandedEdits(project, since, frozenset(takes), inputs.offsets, defaults)
 
 
 def follow_edits(items: Iterable[dict[str, Any]], edits: LandedEdits | None) -> None:
@@ -101,6 +118,24 @@ def follow_edits(items: Iterable[dict[str, Any]], edits: LandedEdits | None) -> 
         item["spans_for"] = edits.spans_for(recorded, take)
         item["spans"] = item["spans_for"](float(item["duration_s"]))
         item["edits"] = edits
+
+
+def comment_places(
+    rows: Sequence[Mapping[str, Any]], offsets: Mapping[int, float], edits: LandedEdits | None
+) -> list[float]:
+    """Where the comments made while recording go on the timeline."""
+    takes = [int(row["take_index"]) for row in rows]
+    recorded = [
+        offsets.get(take, 0.0) + int(row["recording_ms"]) / 1000.0
+        for take, row in zip(takes, rows, strict=True)
+    ]
+    if edits is None or not recorded:
+        return recorded
+    now = edits.places(recorded)
+    return [
+        edits.after(take, sec) if take not in edits.takes else sec if at is None else at
+        for take, sec, at in zip(takes, recorded, now, strict=True)
+    ]
 
 
 def finish_followed(
