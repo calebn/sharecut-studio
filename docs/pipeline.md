@@ -769,6 +769,8 @@ The run also keeps the last acoustic echo scan, keyed by a digest of what the
 scan reads: the gain-normalized samples of each track in order, their voice
 levels and the analysis rate. A later cache set with the same content reuses it,
 whether or not it decoded its own audio, so reconcile and precorrect scan once.
+Only the last scan is kept, and only within one pipeline run: a later run or a
+standalone command scans again.
 Any change to those inputs scans again, and each set gets its own result list.
 The scan profiles directed mic pairs on up to four threads, fewer when free RAM
 is short ([audio-engineering.md](audio-engineering.md#de-bleed-child-processes)).
