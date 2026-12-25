@@ -36,6 +36,7 @@ export function useToastProgress(
       reference.id === activityJob?.id &&
       reference.projectPath === activityJob.project_path &&
       (activityJob.kind === "bounce" ||
+        activityJob.kind === "storage_release" ||
         activityJob.kind === "storage_restore" ||
         activityJob.kind === "storage_sync") &&
       (activityJob.status === "queued" || activityJob.status === "running")
@@ -43,6 +44,7 @@ export function useToastProgress(
       : null;
   });
   const percent = pipelineProgressPercent(job);
+  const freeing = job?.kind === "storage_release";
   const restoring = job?.kind === "storage_restore";
   const copying = job?.kind === "storage_sync";
   const checking = copying && storageJob?.verifyOnly === true;
@@ -52,11 +54,13 @@ export function useToastProgress(
       ? "Starting download…"
       : copying
         ? `Starting ${checking ? "check" : "copy"}…`
-        : "Starting export…");
+        : freeing
+          ? "Freeing up space"
+          : "Starting export…");
   const phase = message.startsWith("Stem ") ? "Rendering stems…" : message;
   const bucket = percent === null ? null : Math.floor(percent / 25) * 25;
   const milestone = job
-    ? `${restoring ? "Downloading" : copying ? (checking ? "Checking" : "Copying") : phaseMilestone(message)}${bucket === null ? "" : ` · ${bucket}%`}`
+    ? `${freeing ? "Freeing" : restoring ? "Downloading" : copying ? (checking ? "Checking" : "Copying") : phaseMilestone(message)}${bucket === null ? "" : ` · ${bucket}%`}`
     : null;
   const previous = useRef<{ id: number; milestone: string } | null>(null);
   useEffect(() => {
@@ -82,6 +86,8 @@ export function useToastProgress(
       ? "Download progress"
       : copying
         ? "Copy progress"
-        : "Export progress",
+        : freeing
+          ? "Free up progress"
+          : "Export progress",
   };
 }

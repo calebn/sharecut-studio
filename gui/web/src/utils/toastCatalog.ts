@@ -2,6 +2,9 @@ import { chapterTitle } from "./chapterTitle";
 import { plural } from "./format";
 import { MIX_FAILED_HINT, MIX_FAILED_LABEL } from "./staleRender";
 
+const keptLine = (kept: number) =>
+  `${kept} ${plural(kept, "original")} ${kept === 1 ? "was" : "were"} kept because ${kept === 1 ? "its copy" : "their copies"} couldn't be checked.`;
+
 const restoredText = (removedSec: number) =>
   removedSec > 0 ? `Restored ${removedSec.toFixed(1)} s` : "Restored cut";
 
@@ -469,8 +472,21 @@ export const TOAST_COPY = {
   "storage.copyUnreachable": (bucket: string) =>
     `Couldn't reach ${bucket}. Try again.`,
   "storage.copying": "Copying originals",
+  "storage.freed": (size: string) => `Freed ${size}.`,
+  "storage.freedKept": (size: string, kept: number) =>
+    `Freed ${size}. ${keptLine(kept)}`,
+  "storage.freedRenderStarted": (size: string) =>
+    `Freed ${size}. Stopped because a render started. The other files are still here.`,
+  "storage.freeing": "Freeing up space",
+  "storage.freeStopped": (size: string) =>
+    `Stopped. Freed ${size}. The other files are still here.`,
+  "storage.freeStoppedEmpty": "Stopped. Nothing was deleted.",
+  "storage.freeUnreachable": (bucket: string) =>
+    `Couldn't reach ${bucket}. Nothing was deleted.`,
   "storage.gettingBack": "Getting originals back",
   "storage.gotBack": "Originals are back on this computer.",
+  "storage.noneFreed": (kept: number) => `Nothing was freed. ${keptLine(kept)}`,
+  "storage.nothingToFree": "There was nothing to free.",
   "storage.stillThere": (count: number, bucket: string) =>
     `${count} ${plural(count, "original")} ${count === 1 ? "is" : "are"} still only in ${bucket}.`,
   "storage.stopFailed": "Couldn't stop. Try again.",

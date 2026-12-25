@@ -189,6 +189,7 @@ ROUTES = [
     ("post", "/api/project/storage/mode", {"mode": "local"}),
     ("post", "/api/project/storage/copy", {}),
     ("post", "/api/project/storage/fetch", {}),
+    ("post", "/api/project/storage/free", {}),
     ("post", "/api/storage/buckets", BUCKET),
     ("delete", "/api/storage/buckets/studio?path={p}", None),
     ("post", "/api/storage/buckets/studio/check", None),

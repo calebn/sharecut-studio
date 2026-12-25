@@ -9,11 +9,13 @@ import { runPointerCommand } from "../commands/pointer";
 import { useDawStore } from "../state/dawStore";
 import type { PipelineJobSnapshot } from "../types/pipeline";
 import { toastCopy } from "../utils/toastCatalog";
+import { formatStorageBytes } from "../video/videoStorageModel";
 import { storageCodeCopy } from "./storageCopy";
 
 const DWELL_MS = 24 * 60 * 60_000;
 
-export type StorageJobKind = "storage_sync" | "storage_restore";
+export type StorageJobKind =
+  "storage_sync" | "storage_restore" | "storage_release";
 
 export type StorageRun = {
   projectPath: string;
@@ -73,6 +75,52 @@ export function useStorageRuns(): State {
   return useSyncExternalStore(subscribeStorageRuns, storageRunsState);
 }
 
+type Ended = Pick<StorageOutcome, "text" | "failed" | "partial">;
+
+/** What "Free up space" says it did, from the job's counts. */
+function freeOutcome(bucket: string, job: PipelineJobSnapshot): Ended {
+  const said = (text: string, partial = false) => ({
+    text,
+    failed: false,
+    partial,
+  });
+  const result = (job.result ?? {}) as {
+    released?: number;
+    kept?: number;
+    bytes_freed?: number;
+    codes?: string[];
+    stopped?: boolean;
+  };
+  const released = result.released ?? 0;
+  const kept = result.kept ?? 0;
+  const size = formatStorageBytes(result.bytes_freed ?? 0);
+  if (job.status === "cancelled") {
+    return said(
+      released > 0
+        ? toastCopy("storage.freeStopped", size)
+        : toastCopy("storage.freeStoppedEmpty"),
+    );
+  }
+  if (result.codes?.includes("storage_release_render_busy")) {
+    const text =
+      released > 0
+        ? toastCopy("storage.freedRenderStarted", size)
+        : storageCodeCopy("storage_release_render_busy");
+    return said(text, true);
+  }
+  if (released === 0) {
+    if (result.codes?.includes("storage_release_head_failed")) {
+      return said(toastCopy("storage.freeUnreachable", bucket), true);
+    }
+    return kept > 0
+      ? said(toastCopy("storage.noneFreed", kept), true)
+      : said(toastCopy("storage.nothingToFree"));
+  }
+  return kept > 0
+    ? said(toastCopy("storage.freedKept", size, kept), true)
+    : said(toastCopy("storage.freed", size));
+}
+
 export function storageOutcome(
   run: Pick<StorageRun, "kind" | "bucket" | "verifyOnly">,
   job: PipelineJobSnapshot,
@@ -85,6 +133,11 @@ export function storageOutcome(
     failed,
     partial,
   });
+  if (run.kind === "storage_release") {
+    if (job.status === "ok" || job.status === "cancelled") {
+      return { kind: run.kind, ...freeOutcome(run.bucket, job) };
+    }
+  }
   if (job.status === "cancelled") {
     if (!sync) return plain(toastCopy("restore.stopped"));
     return plain(toastCopy(check ? "storage.checkStopped" : "storage.stopped"));
@@ -153,11 +206,13 @@ export async function stopStorageRun(jobId: string): Promise<void> {
 function showRunning(run: StorageRun): void {
   const daw = useDawStore.getState();
   const doing =
-    run.kind === "storage_restore"
-      ? "storage.gettingBack"
-      : run.verifyOnly
-        ? "storage.checking"
-        : "storage.copying";
+    run.kind === "storage_release"
+      ? "storage.freeing"
+      : run.kind === "storage_restore"
+        ? "storage.gettingBack"
+        : run.verifyOnly
+          ? "storage.checking"
+          : "storage.copying";
   daw.announceStatus(toastCopy(doing), {
     action: { label: "Stop", run: () => stopStorageRun(run.jobId) },
     dwellMs: DWELL_MS,
