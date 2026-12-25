@@ -51,7 +51,6 @@ import {
   roomAlerts,
   roomPeople,
   type SessionTarget,
-  StorageHeadroomWarning,
   staleLinkNames,
   startPromptFor,
   takeInputs,
@@ -93,6 +92,7 @@ import {
   RecordStageView,
   type SrNote,
 } from "./RecordStageView";
+import { RecordStorageNotes } from "./RecordStorageNotes";
 import { RecordTargetChip } from "./RecordTargetChip";
 import { remapMoves, sessionHandoff } from "./recordRemapModel";
 import { confirmRemovePerson, confirmStopTake } from "./recordStageConfirms";
@@ -984,9 +984,10 @@ function RecordStageBody({
       endedCards={endedCards}
       inbox={inbox}
       storage={
-        <StorageHeadroomWarning
-          visible={state === "lobby" || state === "stopped"}
-          recheck={state === "stopped"}
+        <RecordStorageNotes
+          projectPath={projectPath}
+          betweenTakes={toneAvailable}
+          stopped={state === "stopped"}
         />
       }
       notices={notices}

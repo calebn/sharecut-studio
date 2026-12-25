@@ -13,6 +13,12 @@ export function usesBucket(panel: StoragePanelResponse): boolean {
   return stored_mode === "hybrid" && target === "byo";
 }
 
+/** New originals go to the bucket too: one is chosen and usable on this computer. */
+export function copiesToBucket(panel: StoragePanelResponse): boolean {
+  const { effective_mode, target } = panel.status;
+  return effective_mode !== "local" && target === "byo";
+}
+
 /** Stored as something this version cannot do (Vault, hosted storage). */
 export function unsupportedStorage(panel: StoragePanelResponse): string | null {
   const { stored_mode, target } = panel.status;
