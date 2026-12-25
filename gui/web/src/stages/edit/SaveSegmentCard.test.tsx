@@ -309,10 +309,9 @@ describe("SaveSegmentCard bottom", () => {
   it("keeps Cancel off while saving", async () => {
     const onSave = vi.fn(() => new Promise<void>(() => {}));
     render(<Bottom handlers={handlersOf(onSave)} />);
-    await userEvent.type(
-      await screen.findByRole("textbox", { name: "Name" }),
-      "Sponsor read",
-    );
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    await waitFor(() => expect(name).toHaveFocus());
+    await userEvent.type(name, "Sponsor read");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(
