@@ -44,18 +44,18 @@ def integrated_lufs_from_blocks(momentary: Sequence[float]) -> float | None:
     return round(_lufs(sum(map(_power, kept)) / len(kept)), 2)
 
 
-def speech_blocks(
+def blocks_within(
     blocks: Sequence[tuple[float, float]], intervals: Sequence[tuple[float, float]]
-) -> list[float]:
-    """Momentary values whose window centre (t - 0.2 s) lies inside a speech interval."""
+) -> list[tuple[float, float]]:
+    """The blocks whose window centre (t - 0.2 s) lies inside an interval."""
     merged = merge_intervals(intervals)
     starts = [s for s, _e in merged]
-    chosen: list[float] = []
+    chosen: list[tuple[float, float]] = []
     for t, m in blocks:
         centre = t - BLOCK_SEC / 2
         i = bisect_right(starts, centre) - 1
         if i >= 0 and centre < merged[i][1]:
-            chosen.append(m)
+            chosen.append((t, m))
     return chosen
 
 
@@ -64,7 +64,7 @@ def speech_gated_lufs(
 ) -> GatedLoudness:
     """Speech-gated loudness; falls back to ungated with too little speech."""
     if intervals:
-        chosen = speech_blocks(blocks, intervals)
+        chosen = [m for _t, m in blocks_within(blocks, intervals)]
         if len(chosen) >= MIN_SPEECH_BLOCKS:
             lufs = integrated_lufs_from_blocks(chosen)
             if lufs is not None:

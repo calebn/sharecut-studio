@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import math
 import uuid
-from bisect import bisect_right
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -34,10 +33,12 @@ from podcast_mcp.engines.session_timeline import SessionTimeline, audible_source
 from podcast_mcp.engines.speaker_split import SpeakerAttribution
 from podcast_mcp.engines.split_lanes import (
     SPLIT_FADE_MS,
+    covers,
     nominal_mute_span,
     owned_spans,
     split_for_track,
     split_lane_ids,
+    word_owner,
 )
 from podcast_mcp.engines.track_ids import slug_track_id
 from podcast_mcp.models import (
@@ -451,10 +452,6 @@ def _source_spans(clips: Sequence[Clip]) -> list[Span]:
     return merge_intervals([(clip.source_start, clip.source_end) for clip in clips])
 
 
-def _covers(spans: Sequence[Span], at: float) -> bool:
-    return any(start <= at < end for start, end in spans)
-
-
 def _transfer_transcript_words(
     project: EpisodeProject, from_lane: str, to_lane: str, start: float, end: float
 ) -> int:
@@ -474,8 +471,8 @@ def _transfer_transcript_words(
     has = merge_intervals([*plays, *_source_spans(_cut_clips(project, to_lane))])
     for word, cut in _all_words(from_transcript):
         at = _midpoint(word)
-        if start <= at < end and (not cut or _covers(has, at)):
-            moving.append((word, cut and not _covers(plays, at)))
+        if start <= at < end and (not cut or covers(has, at)):
+            moving.append((word, cut and not covers(plays, at)))
         else:
             staying.append((word, cut))
     _set_all_words(from_transcript, staying)
@@ -571,12 +568,10 @@ def _split_transcripts(project: EpisodeProject, split: SpeakerSplit, track_id: s
     original = project.transcript_for_source(track_id, None)
     if original is None:
         return
-    starts = [t.start_s for t in split.turns]
+    owner = word_owner(project, split)
     by_lane: dict[str, list[tuple[TranscriptWord, bool]]] = {lane: [] for lane in split.lanes}
     for word, cut in _all_words(original):
-        i = max(0, bisect_right(starts, _midpoint(word)) - 1)
-        lane = split.turns[i].speakers[0] if split.turns else track_id
-        by_lane[lane].append((word, cut))
+        by_lane[owner(_midpoint(word))].append((word, cut))
     _set_all_words(original, by_lane[track_id])
     for lane in split.lanes:
         if lane == track_id:

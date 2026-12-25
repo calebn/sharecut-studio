@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from podcast_mcp.edits.split_transcribe import lane_transcripts, recording_job, recording_jobs
 from podcast_mcp.engines.asr_loops import drop_looped_words, guard_transcript
 from podcast_mcp.engines.asr_options import AsrOptions, normalize_language
 from podcast_mcp.engines.asr_silence import (
@@ -19,7 +20,12 @@ from podcast_mcp.engines.asr_silence import (
 from podcast_mcp.engines.ctc_forced_align import ALIGNMENT_SCORE_METHOD
 from podcast_mcp.engines.media_probe import has_several_audio_streams
 from podcast_mcp.engines.models.word_aligner import WordAlignerModel, word_aligner_model
-from podcast_mcp.engines.transcribe import TranscribeJob, TranscriptionEngine, cached_audio_keys
+from podcast_mcp.engines.transcribe import (
+    TranscribeJob,
+    TranscriptionEngine,
+    cached_audio_keys,
+    forced_alignment_succeeded,
+)
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptKey
 from podcast_mcp.project.transcript_context import TranscriptContext, load_transcript_context
 from podcast_mcp.util.coded_error import CodedError
@@ -287,7 +293,7 @@ def plan_retime(
             continue
         _, cached = engine.read_asr_cache(
             project,
-            job,
+            recording_job(project, job),
             language=language,
             initial_prompt=primed_prompt,
             audio_sha256=plan.audio_hashes[job.key],
@@ -297,7 +303,7 @@ def plan_retime(
         if cached is None and fallback_prompt != primed_prompt:
             _, cached = engine.read_asr_cache(
                 project,
-                job,
+                recording_job(project, job),
                 language=language,
                 initial_prompt=fallback_prompt,
                 audio_sha256=plan.audio_hashes[job.key],
@@ -315,6 +321,18 @@ def plan_retime(
         if used_fallback:
             plan.retime_fallback.append(job)
     plan.reused = kept
+
+
+def retimed_labels(
+    project: EpisodeProject, plan: TranscribePlan, align_jobs: Iterable[dict[str, Any]]
+) -> tuple[list[str], list[str]]:
+    """The labels of ``plan.retime`` whose alignment worked, and of those where it failed."""
+    aligned = {job["label"] for job in align_jobs if forced_alignment_succeeded(job)}
+    worked: list[str] = []
+    failed: list[str] = []
+    for job in plan.retime:
+        (worked if recording_job(project, job).label in aligned else failed).append(job.label)
+    return worked, failed
 
 
 def merge_transcripts_by_key(project: EpisodeProject, new: list[Transcript]) -> None:
@@ -378,11 +396,28 @@ def run_transcribe_plan(
         fallback_keys = {job.key for job in plan.retime_fallback}
         primed_jobs: list[TranscribeJob] = []
         fallback_jobs: list[TranscribeJob] = []
+        hashes = {
+            recording_job(project, job).key: sha
+            for job in plan.run
+            if (sha := plan.audio_hashes.get(job.key)) is not None
+        }
+
+        def transcribe(jobs: list[TranscribeJob], prompt: str | None) -> list[Transcript]:
+            heard = engine.transcribe_all_dialogue(
+                project,
+                initial_prompt=prompt,
+                jobs=recording_jobs(project, jobs),
+                audio_hashes=hashes,
+                use_cache=use_cache,
+                **asr_options,
+            )
+            return lane_transcripts(project, jobs, heard)
+
         for job in plan.run:
             if job.key in fallback_keys:
                 _, cached = engine.read_asr_cache(
                     project,
-                    job,
+                    recording_job(project, job),
                     language=asr_options.get("language"),
                     initial_prompt=fallback_prompt,
                     audio_sha256=plan.audio_hashes[job.key],
@@ -401,23 +436,9 @@ def run_transcribe_plan(
                     "transcribe.initial_prompt_max_chars alongside the punctuation primer "
                     "(#769); shorten the saved terms/guest names or raise the limit"
                 )
-            transcripts += engine.transcribe_all_dialogue(
-                project,
-                initial_prompt=vocabulary.initial_prompt,
-                jobs=primed_jobs,
-                audio_hashes=plan.audio_hashes,
-                use_cache=use_cache,
-                **asr_options,
-            )
+            transcripts += transcribe(primed_jobs, vocabulary.initial_prompt)
         if fallback_jobs:
-            transcripts += engine.transcribe_all_dialogue(
-                project,
-                initial_prompt=fallback_prompt,
-                jobs=fallback_jobs,
-                audio_hashes=plan.audio_hashes,
-                use_cache=use_cache,
-                **asr_options,
-            )
+            transcripts += transcribe(fallback_jobs, fallback_prompt)
         for t in transcripts:
             t.vocabulary_revision = vocabulary.revision
         # A correction saved to one of these transcripts during ASR is not lost: the
