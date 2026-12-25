@@ -3,16 +3,11 @@ from typing import TYPE_CHECKING
 from podcast_mcp.util.lazy_exports import resolve_export
 
 if TYPE_CHECKING:
-    from podcast_mcp.services.media._video_file_check import looks_changed
     from podcast_mcp.services.media._video_import_plan import (
         CameraImportPlan,
-        PlannedCameraFile,
         plan_camera_import,
     )
     from podcast_mcp.services.media._video_ingest_folder import (
-        VendorChapterGroupView,
-        VendorFolderDiscoveryResult,
-        VendorPersonCandidate,
         plan_vendor_video_folder,
     )
     from podcast_mcp.services.media._video_piece_cache import (
@@ -46,10 +41,20 @@ if TYPE_CHECKING:
     from podcast_mcp.services.media.camera_batch_import import (
         CamerasImportResult,
         CameraToImport,
-        RefusedCamera,
+        cameras_in_folder,
+        check_camera_paths,
+        import_camera,
         import_cameras,
     )
-    from podcast_mcp.services.media.camera_remove import RemoveCameraResult, remove_camera
+    from podcast_mcp.services.media.camera_overview import (
+        CameraFileRow,
+        CameraFileState,
+        camera_file_state,
+        list_cameras,
+        shown_media_path,
+        stored_media_path,
+    )
+    from podcast_mcp.services.media.camera_remove import remove_camera
     from podcast_mcp.services.media.camera_sound_sync import (
         CameraSoundSyncResult,
         sync_cameras_from_sound,
@@ -59,10 +64,10 @@ if TYPE_CHECKING:
         SyncEvidence,
         camera_file_name,
         camera_syncs,
+        place_camera,
         sync_camera_to_track,
     )
     from podcast_mcp.services.media.camera_timeline import (
-        CameraTimeline,
         camera_file_seconds,
         camera_timelines,
         picture_rows,
@@ -301,9 +306,7 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.media.video_ingest import (
         CAMERA_FILE_TYPES,
-        ImportedCameraMediaResult,
         ImportVideoCameraResult,
-        RelinkVideoMediaResult,
         VideoImportOptions,
         import_video_camera,
         relink_camera_media,
@@ -477,10 +480,11 @@ __all__ = [
     "ByoProfileStore",
     "CacheEvictionResult",
     "CameraContinuityAuditResult",
+    "CameraFileRow",
+    "CameraFileState",
     "CameraImportPlan",
     "CameraPrepareStatus",
     "CameraSoundSyncResult",
-    "CameraTimeline",
     "CameraToImport",
     "CameraVideoSource",
     "CamerasImportResult",
@@ -514,7 +518,6 @@ __all__ = [
     "GlossarySuggestion",
     "IdleTimerDecisionResult",
     "ImportVideoCameraResult",
-    "ImportedCameraMediaResult",
     "IngestService",
     "IosPrivacyAuditResult",
     "IosPrivacyAuditSpec",
@@ -541,7 +544,6 @@ __all__ = [
     "OverlayPlanOptions",
     "PicturePlan",
     "PlanKind",
-    "PlannedCameraFile",
     "Point2D",
     "PrepareState",
     "ProgramCaptionCue",
@@ -557,10 +559,7 @@ __all__ = [
     "RecordingBucketEvaluationResult",
     "RecordingMultipartPlanResult",
     "ReframeConfig",
-    "RefusedCamera",
     "ReleaseResult",
-    "RelinkVideoMediaResult",
-    "RemoveCameraResult",
     "RenderedCaptionsResult",
     "RestoreResult",
     "RestoreUnderLockError",
@@ -602,9 +601,6 @@ __all__ = [
     "UploadChunkStaged",
     "UploadedFile",
     "UploadedPartRecord",
-    "VendorChapterGroupView",
-    "VendorFolderDiscoveryResult",
-    "VendorPersonCandidate",
     "VideoExportReadinessResult",
     "VideoExportRequest",
     "VideoHandoffExportResult",
@@ -649,12 +645,15 @@ __all__ = [
     "cached_guest_put_cors",
     "camera_file_name",
     "camera_file_seconds",
+    "camera_file_state",
     "camera_syncs",
     "camera_timelines",
+    "cameras_in_folder",
     "cancel_staged_batch",
     "ceiling_for",
     "check_bucket_cors",
     "check_bucket_lifecycle",
+    "check_camera_paths",
     "check_can_release",
     "check_profile",
     "check_video_export",
@@ -693,6 +692,7 @@ __all__ = [
     "guest_check",
     "gui_media_chunk_max_bytes",
     "gui_media_max_bytes",
+    "import_camera",
     "import_cameras",
     "import_folder_report_to_dict",
     "import_video_camera",
@@ -701,13 +701,13 @@ __all__ = [
     "keep_overlay_file",
     "land_video_segment",
     "landed_segment_paths",
+    "list_cameras",
     "list_profiles",
     "list_project_overlays",
     "live_key",
     "load_admin_credentials",
     "load_staged_item",
     "local_proxy_chunk_path",
-    "looks_changed",
     "make_admin_client",
     "media_index",
     "media_type_for_path",
@@ -722,6 +722,7 @@ __all__ = [
     "pcm_block",
     "picture_rows",
     "piece_storage",
+    "place_camera",
     "plan_camera_import",
     "plan_project_overlay_layout",
     "plan_project_social_clip",
@@ -772,8 +773,10 @@ __all__ = [
     "set_mode",
     "setup_bucket_cors",
     "setup_bucket_lifecycle",
+    "shown_media_path",
     "social_clip_request",
     "status_of",
+    "stored_media_path",
     "suggest_alignment_for_manifest",
     "suggest_result_to_dict",
     "sync_camera_to_track",

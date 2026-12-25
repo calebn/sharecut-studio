@@ -14,7 +14,7 @@ from __future__ import annotations
 import contextlib
 import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from functools import partial
 from itertools import chain, count
 from pathlib import Path
@@ -64,6 +64,7 @@ from podcast_mcp.services.media._camera_files import FileToRead, ReadyFile, read
 from podcast_mcp.services.media._video_file_check import is_another_file
 from podcast_mcp.services.media.camera_sync import (
     SyncEvidence,
+    by_file_clock,
     dialogue_track,
     lead_source,
     locate_camera_media,
@@ -283,20 +284,12 @@ def _destination(project: EpisodeProject, name: str, source_id: str) -> Path:
     )
 
 
-def _later(evidence: SyncEvidence | None, seconds: float) -> SyncEvidence | None:
-    """*evidence* for a file whose clock reads *seconds* less than that of the first one."""
-    if evidence is None or evidence.manual_offset_sec is None:
-        return evidence
-    return replace(evidence, manual_offset_sec=evidence.manual_offset_sec + seconds)
-
-
 def _add_media(
     project: EpisodeProject, plan: _Plan, camera: Camera, lead: SourceRecording, created: list[Path]
 ) -> list[ImportedCameraMediaResult]:
     taken = {s.id for s in project.sources}
     rows: list[ImportedCameraMediaResult] = []
     media_ids = {m.id for m in camera.media}
-    first = video_stream_info_from_probe(plan.inspected[0].meta)
     begun = 0.0
     for item, ready in zip(plan.inspected, plan.ready, strict=True):
         source_id = next_id(f"{camera.id}_src", taken)
@@ -327,9 +320,9 @@ def _add_media(
         )
         media_id = next_id(f"{camera.id}_m", media_ids)
         media_ids.add(media_id)
-        # A typed offset is that of the first chapter, by the clock in its file.
-        behind = begun + first.start_pts_sec - video.start_pts_sec
-        measured = measure_sync(_later(plan.evidence, behind), lead, media_id)
+        # A typed offset is that of the first chapter.
+        evidence = by_file_clock(plan.evidence, video.start_pts_sec - begun)
+        measured = measure_sync(evidence, lead, media_id)
         begun += video.duration_sec
         project.sources.append(source)
         camera.media.append(

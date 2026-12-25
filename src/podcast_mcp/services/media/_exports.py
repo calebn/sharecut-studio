@@ -191,21 +191,30 @@ for _mod, _syms in (
     ),
     (
         "video_ingest",
-        "ImportedCameraMediaResult CAMERA_FILE_TYPES ImportVideoCameraResult RelinkVideoMediaResult "
+        "CAMERA_FILE_TYPES ImportVideoCameraResult "
         "VideoImportOptions import_video_camera relink_camera_media",
     ),
-    ("camera_batch_import", "CamerasImportResult CameraToImport RefusedCamera import_cameras"),
+    (
+        "camera_batch_import",
+        "CamerasImportResult CameraToImport cameras_in_folder "
+        "check_camera_paths import_camera import_cameras",
+    ),
+    (
+        "camera_overview",
+        "CameraFileRow CameraFileState camera_file_state list_cameras "
+        "shown_media_path stored_media_path",
+    ),
     (
         "camera_sync",
-        "SyncCameraResult SyncEvidence camera_file_name camera_syncs sync_camera_to_track",
+        "SyncCameraResult SyncEvidence camera_file_name camera_syncs place_camera "
+        "sync_camera_to_track",
     ),
-    ("camera_remove", "RemoveCameraResult remove_camera"),
+    ("camera_remove", "remove_camera"),
     ("camera_sound_sync", "CameraSoundSyncResult sync_cameras_from_sound"),
-    ("_video_import_plan", "CameraImportPlan PlannedCameraFile plan_camera_import"),
+    ("_video_import_plan", "CameraImportPlan plan_camera_import"),
     ("_video_piece_cache", "clear_pieces piece_storage"),
     (
         "_video_ingest_folder",
-        "VendorChapterGroupView VendorFolderDiscoveryResult VendorPersonCandidate "
         "plan_vendor_video_folder",
     ),
     (
@@ -224,8 +233,7 @@ for _mod, _syms in (
         "ClipFile preview_file_seconds project_clip_files project_clip_quick_fps "
         "project_preview_quick_fps project_preview_sources resolve_preview_source",
     ),
-    ("_video_file_check", "looks_changed"),
-    ("camera_timeline", "CameraTimeline camera_file_seconds camera_timelines picture_rows"),
+    ("camera_timeline", "camera_file_seconds camera_timelines picture_rows"),
     (
         "video_prepare",
         "CameraPrepareStatus PrepareState VideoPrepareQueue video_prepare_queue",

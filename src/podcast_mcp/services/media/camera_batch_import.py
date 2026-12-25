@@ -7,6 +7,7 @@ ones before it in the show.
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -17,9 +18,18 @@ from filelock import Timeout
 from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media.camera_sound_sync import sync_cameras_from_sound
+from podcast_mcp.services.media._video_import_plan import plan_camera_import
+from podcast_mcp.services.media._video_ingest_folder import (
+    VendorFolderDiscoveryResult,
+    plan_vendor_video_folder,
+)
+from podcast_mcp.services.media.camera_sound_sync import (
+    CameraSoundSyncResult,
+    sync_cameras_from_sound,
+)
 from podcast_mcp.services.media.camera_sync import SyncEvidence, dialogue_track
 from podcast_mcp.services.media.video_ingest import (
+    ImportVideoCameraResult,
     VideoImportOptions,
     files_of,
     import_video_camera,
@@ -79,6 +89,23 @@ class CamerasImportResult:
         }
 
 
+@dataclass(frozen=True)
+class CameraImportResult:
+    """The camera that came in, and what its sound said; None with a typed offset."""
+
+    camera: ImportVideoCameraResult
+    sound: CameraSoundSyncResult | None
+    #: The camera is in, and lining it up broke off.
+    sync_failed: bool = False
+
+    def to_dict(self) -> Mapping[str, Any]:
+        return {
+            **self.camera.to_dict(),
+            "sound": self.sound.to_dict() if self.sound is not None else None,
+            "sync_failed": self.sync_failed,
+        }
+
+
 def _in_show(project: EpisodeProject, paths: Sequence[Path]) -> bool:
     """Whether every one of the files is in a camera. Only some of them is refused."""
     held: dict[str, str] = {}
@@ -109,6 +136,127 @@ def _has_track(project: EpisodeProject, track_id: str) -> bool:
     except CodedValueError:
         return False
     return True
+
+
+def cameras_in_folder(
+    ws: ProjectWorkspace, found: VendorFolderDiscoveryResult
+) -> tuple[tuple[CameraToImport, ...], tuple[RefusedCamera, ...]]:
+    """A camera for each person of a scanned folder, and those whose track is not clear."""
+    if found.truncated:  # half of someone's recording may be past the last file read
+        raise CodedValueError(
+            f"This folder holds more than {found.scanned_files} files. Take the folders inside it "
+            "one at a time.",
+            code="invalid_arguments",
+        )
+    cameras: list[CameraToImport] = []
+    left: list[RefusedCamera] = []
+    people = [person for person in found.people if person.video_paths]
+    tracks = Counter(person.suggested_track_id for person in people)
+    for person in people:
+        track, label = person.suggested_track_id, person.speaker_label
+        if track is None:
+            left.append(RefusedCamera(label, "No track of the show has this name."))
+        elif tracks[track] > 1:
+            left.append(RefusedCamera(label, "Its track fits someone else's files too."))
+        elif len(person.chapter_groups) > 1:
+            left.append(RefusedCamera(label, "Several recordings, maybe of several cameras."))
+        else:
+            paths = tuple(ws.path.parent / path for path in person.video_paths)
+            cameras.append(CameraToImport(paths, label, track))
+    return tuple(cameras), tuple(left)
+
+
+def check_camera_paths(
+    ws: ProjectWorkspace,
+    paths: Sequence[Path],
+    *,
+    camera_id: str | None = None,
+    storage_mode: str = "auto",
+) -> Mapping[str, Any]:
+    """What an import would do with camera files, or with one folder. Changes nothing."""
+    if len(paths) != 1 or not paths[0].is_dir():
+        plan = plan_camera_import(
+            ws, source_paths=paths, camera_id=camera_id, storage_mode=storage_mode
+        )
+        return plan.to_dict()
+    if camera_id is not None:
+        raise CodedValueError("A folder is not of one camera.", code="invalid_arguments")
+    cameras, left = cameras_in_folder(ws, plan_vendor_video_folder(ws, paths[0], anywhere=True))
+    files = [path for camera in cameras for path in camera.source_paths]
+    plan = plan_camera_import(ws, source_paths=files, storage_mode=storage_mode)
+    refused = {Path(row.path): row.refusal for row in plan.files if row.refusal is not None}
+    can_come = [
+        camera for camera in cameras if not any(path in refused for path in camera.source_paths)
+    ]
+    return {
+        **plan.to_dict(),
+        "cameras": [
+            {**asdict(row), "source_paths": [str(path) for path in row.source_paths]}
+            for row in can_come
+        ],
+        "left_out": [
+            *(asdict(row) for row in left),
+            *(
+                {
+                    "label": camera.label,
+                    "reason": next(refused[p] for p in camera.source_paths if p in refused),
+                }
+                for camera in cameras
+                if camera not in can_come
+            ),
+        ],
+        "ready": bool(can_come) and plan.enough_space is not False,
+    }
+
+
+def import_camera(
+    project_path: Path | str,
+    *,
+    source_paths: Sequence[Path],
+    follows_track_id: str | None = None,
+    camera_id: str | None = None,
+    label: str | None = None,
+    storage_mode: str = "auto",
+    offset_sec: float | None = None,
+    lip_offset_ms: float = 0.0,
+    cancel_check: Callable[[], bool] | None = None,
+) -> CameraImportResult:
+    """``import_video_camera`` with a progress bar and a Cancel, then line it up by its sound.
+
+    With *offset_sec* the file goes there instead. What it was to be lined up by can fail after
+    the camera is in: the result says so.
+    """
+    evidence = SyncEvidence(manual_offset_sec=offset_sec, lip_offset_ms=lip_offset_ms)
+    with resolve_progress_task("video_import", "Import camera", total=100) as task:
+
+        def on_progress(share: float) -> None:
+            raise_if_cancel_requested(cancel_check, _CANCELLED)
+            task.advance_to(round(100 * share))
+
+        on_progress(0.0)
+        camera = import_video_camera(
+            ProjectWorkspace.open(Path(project_path)),
+            source_paths=source_paths,
+            follows_track_id=follows_track_id,
+            camera_id=camera_id,
+            label=label,
+            storage_mode=storage_mode,
+            options=VideoImportOptions(sync_evidence=evidence, on_progress=on_progress),
+        )
+        task.advance_to(100)
+    if offset_sec is not None:
+        return CameraImportResult(camera, None)
+    try:
+        heard = sync_cameras_from_sound(
+            project_path,
+            camera_id=camera.camera_id,
+            lip_offset_ms=lip_offset_ms,
+            cancel_check=cancel_check,
+        )
+    except _CAN_FAIL:
+        log.warning("the imported camera can't be lined up", exc_info=True)
+        return CameraImportResult(camera, None, sync_failed=True)
+    return CameraImportResult(camera, heard)
 
 
 def import_cameras(
