@@ -4,7 +4,7 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import { isolatedStoryParameters } from "../storybook/storyLayout";
 import { DialogLauncher } from "../test/DialogLauncher";
 import { openDialogByLauncher, useArgState } from "../test/storyDialog";
-import { getByTip } from "../test/tipQueries";
+import { storyByTip } from "../test/storyTip";
 import { SettingsSheet } from "./SettingsSheet";
 
 const openSheet = (canvasElement: HTMLElement) =>
@@ -93,7 +93,7 @@ export const InProject: Story = {
   play: async ({ args, canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
     const sheet = await openSheet(canvasElement);
-    await expect(getByTip(sheet, FOLDER)).toBeVisible();
+    await expect(storyByTip(sheet, FOLDER)).toBeVisible();
     await userEvent.click(within(sheet).getByRole("radio", { name: "Dark" }));
     await expect(args.onTheme).toHaveBeenCalledWith("dark");
     await expect(
@@ -125,7 +125,7 @@ export const Browser: Story = {
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
     const sheet = await openSheet(canvasElement);
-    await expect(getByTip(sheet, FOLDER)).toBeVisible();
+    await expect(storyByTip(sheet, FOLDER)).toBeVisible();
     await expect(
       within(sheet).queryByRole("button", { name: "Reveal in folder" }),
     ).toBeNull();

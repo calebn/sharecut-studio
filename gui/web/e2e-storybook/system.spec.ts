@@ -1774,7 +1774,7 @@ test("System/Player levels 4 and 5 keep a home for what they hide: the cuts keep
         level,
         inTree: getComputedStyle(cuts).display !== "none",
         drawn: cuts.getBoundingClientRect().width > 2,
-        title: cuts.title,
+        title: cuts.dataset.tip,
         text: cuts.textContent,
         skipDisplay: getComputedStyle(skip).display,
       };

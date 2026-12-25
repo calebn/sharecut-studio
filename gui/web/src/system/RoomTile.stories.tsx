@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ReactElement } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
-import { getByTip } from "../test/tipQueries";
+import { storyByTip } from "../test/storyTip";
 import { ListenerAvatar, ListenerRow, RoomTile } from "./RoomTile";
 
 const MAYA = { name: "Maya Okafor", colorIndex: 0 };
@@ -70,7 +70,7 @@ export const Live: Story = {
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByText("Maya Okafor")).toBeVisible();
     await expect(
-      getByTip(canvasElement, "Good connection"),
+      storyByTip(canvasElement, "Good connection"),
     ).toBeInTheDocument();
   },
 };
@@ -108,7 +108,7 @@ export const Speaking: Story = {
 export const Muted: Story = {
   args: { ...LIVE, muted: true, level: 0.6 },
   play: async ({ canvasElement }) => {
-    await expect(getByTip(canvasElement, "Muted")).toBeInTheDocument();
+    await expect(storyByTip(canvasElement, "Muted")).toBeInTheDocument();
     await expect(tileByName(canvasElement, /muted/)).toBeVisible();
   },
 };
@@ -117,7 +117,7 @@ export const NotWearingHeadphones: Story = {
   args: { ...LIVE, notWearingHeadphones: true },
   play: async ({ canvasElement }) => {
     await expect(
-      getByTip(canvasElement, "Not wearing headphones"),
+      storyByTip(canvasElement, "Not wearing headphones"),
     ).toBeInTheDocument();
     await expect(
       tileByName(canvasElement, /not wearing headphones/),
@@ -130,7 +130,7 @@ export const StaleLink: Story = {
   args: { ...LIVE, staleLink: true },
   play: async ({ canvasElement }) => {
     await expect(
-      getByTip(canvasElement, /Copy it from Invite and send it again/),
+      storyByTip(canvasElement, /Copy it from Invite and send it again/),
     ).toBeInTheDocument();
     await expect(
       tileByName(canvasElement, /link is out of date/),
@@ -143,7 +143,7 @@ export const CantHearBrowser: Story = {
   args: { ...LIVE, cantHear: "unsupported" },
   play: async ({ canvasElement }) => {
     await expect(
-      getByTip(canvasElement, /current Chrome, Edge, Firefox or Safari/),
+      storyByTip(canvasElement, /current Chrome, Edge, Firefox or Safari/),
     ).toBeInTheDocument();
     await expect(
       tileByName(canvasElement, /browser can't encrypt live audio/),
@@ -190,7 +190,7 @@ export const Clipping: Story = {
 export const Weak: Story = {
   args: { ...LIVE, person: ANNEKE, level: 0.2, connection: "weak" },
   play: async ({ canvasElement }) => {
-    await expect(getByTip(canvasElement, "Weak signal")).toBeInTheDocument();
+    await expect(storyByTip(canvasElement, "Weak signal")).toBeInTheDocument();
     await expect(tileByName(canvasElement, /Weak signal/)).toBeVisible();
   },
 };
