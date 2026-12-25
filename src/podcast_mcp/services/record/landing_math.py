@@ -280,6 +280,17 @@ def expected_span_s(
     return (end - start) / 1000.0
 
 
+def own_recording_end_ms(take: TakeState, participant_id: str) -> int:
+    """Recording clock at which this person stopped being recorded in ``take``.
+
+    The take's end, or the end of their last consent window after a decline or a removal.
+    """
+    windows = take.consent_windows.get(participant_id)
+    if windows and windows[-1].end_wall_ms is not None:
+        return recording_ms_at(take, wall_ms=windows[-1].end_wall_ms)
+    return take_recording_duration_ms(take)
+
+
 def duration_error_ms(actual_s: float, expected_s: float) -> float | None:
     """File duration minus recording-clock span, in milliseconds."""
     if expected_s <= 0:
