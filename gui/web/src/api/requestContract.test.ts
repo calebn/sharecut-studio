@@ -418,3 +418,34 @@ describe("a guest's proxy manifest for freed originals", () => {
     ]);
   });
 });
+
+describe("the host's proxy manifest for freed originals", () => {
+  const answer = () =>
+    vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ detail: "Run: podcast storage restore-local" }),
+          {
+            status: 404,
+            headers: { "X-Sharecut-Error-Code": "source_released" },
+          },
+        ),
+    );
+
+  it("says Play fetches it back, not the service's command", async () => {
+    vi.stubGlobal("fetch", answer());
+    await expect(loadProxyManifest("/episodes/one")).rejects.toMatchObject({
+      code: "source_released",
+      message: RELEASED_AUDIO_PRESS_PLAY,
+    });
+  });
+
+  it("keeps the service's reason when the fetch itself failed", async () => {
+    vi.stubGlobal("fetch", answer());
+    await expect(
+      loadProxyManifest("/episodes/one", "edited", true),
+    ).rejects.toMatchObject({
+      message: "Run: podcast storage restore-local",
+    });
+  });
+});
