@@ -545,7 +545,8 @@ flowchart TD
    sidecar crash that never sent Leave still pauses on the next host Join.
    Reminting a new room while REC/PAUSED is refused until the take is Stopped.
    An unfinished upload counts as saving until 10 minutes pass after the guest's latest
-   trusted Stop, saved chunk or rejoin, unless the guest was removed.
+   trusted Stop, saved chunk or rejoin. For a removed guest the same 10 minutes
+   also run from the removal.
    The host sees you disconnect after your last room tab closes. Closing one
    guest tab leaves another tab joined as the same guest connected.
    If the host removes a guest, that guest's live room connection closes and
@@ -554,8 +555,9 @@ flowchart TD
    removal close, and a reload retains the revoked identity. The host's removal
    closes that invite link to new people ("Invite link closed"); guests who
    already joined keep their saved lease, and new people need a fresh link.
-   Removal also blocks saving earlier stopped takes that are still in progress,
-   even when the guest consented to those takes. Each take has an explicit
+   The page also stops saving earlier stopped takes that are still in progress.
+   The server accepts audio recorded before the removal for 24 hours, but the
+   page does not send it yet. Each take has an explicit
    consent roster. A guest can save a full-quality recording only for a take
    whose roster includes them. Time between a guest's Not now and their next
    Join recording in the same take is theirs, not missing audio, so it never
