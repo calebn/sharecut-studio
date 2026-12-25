@@ -19,7 +19,7 @@ from podcast_mcp.services.collaboration.review_versions import (
 )
 from podcast_mcp.services.collaboration.share_pause import paused_snapshot_for
 from podcast_mcp.services.media import review_guest_audio_path
-from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_admission import operation, project_ref
 
 
@@ -37,15 +37,9 @@ def require_current_range_mix(project: EpisodeProject, defaults: EffectiveConfig
         )
 
 
-def live_share_audio_path(ws: ProjectWorkspace, kind: str, track_id: str | None) -> Path:
-    from podcast_mcp.gui.audio import resolve_viewer_audio
-
-    stem = kind in ("stem", "processed")
-    if stem and track_id and track_id not in {t.id for t in ws.project.tracks}:
-        raise CodedKeyError("track not found", code="track_not_found")
-    path = resolve_viewer_audio(ws, kind=kind, track_id=track_id, rerender=False)
+def require_current_live_audio(ws: ProjectWorkspace, kind: str, track_id: str | None) -> None:
     defaults = ws.effective_config()
-    if stem:
+    if kind in ("stem", "processed"):
         track = ws.project.track_by_id(str(track_id))
         if track is not None and track.muted:
             raise CodedValueError("This track is muted.", code="shared_track_muted")
@@ -56,7 +50,6 @@ def live_share_audio_path(ws: ProjectWorkspace, kind: str, track_id: str | None)
         raise CodedValueError(
             "This audio is older than the current edit.", code="shared_audio_out_of_date"
         )
-    return path
 
 
 def review_mix_is_shareable(row: Mapping[str, Any], ws: Any, version_id: str) -> bool:

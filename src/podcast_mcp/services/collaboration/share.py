@@ -43,7 +43,7 @@ from podcast_mcp.services.collaboration.frozen_view import (
     require_frozen_timeline,
 )
 from podcast_mcp.services.collaboration.guest_audio import (
-    live_share_audio_path,
+    require_current_live_audio,
     require_current_range_mix,
     shared_review_audio_path,
 )
@@ -2176,6 +2176,8 @@ def share_daw_audio_path(
     requested_version_id: str | None = None,
 ) -> Path:
     """Resolve guest DAW audio. Whitelists kinds; never rerenders."""
+    from podcast_mcp.gui.audio import resolve_viewer_audio
+
     kind_norm = (kind or "premix").strip().lower()
     if kind_norm not in _DAW_AUDIO_KINDS:
         raise CodedPermissionError(
@@ -2197,7 +2199,13 @@ def share_daw_audio_path(
         )
     ) is not None:
         return snap_audio
-    return live_share_audio_path(ws, kind_norm, track_id)
+    if kind_norm in ("stem", "processed") and track_id:
+        known = {t.id for t in ws.project.tracks}
+        if track_id not in known:
+            raise CodedKeyError("track not found", code="track_not_found")
+    path = resolve_viewer_audio(ws, kind=kind_norm, track_id=track_id, rerender=False)
+    require_current_live_audio(ws, kind_norm, track_id)
+    return path
 
 
 def _require_pending_preview_caps(
