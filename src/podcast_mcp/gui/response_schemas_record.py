@@ -311,12 +311,27 @@ class RecordRoomToneStatusResponse(RecordUploadSegmentStatusResponse):
     kind: str
 
 
+class RecordRemovedSendTakeResponse(BaseModel):
+    """How much of one take a removed guest may still send."""
+
+    take_index: int
+    limit_ms: int
+
+
+class RecordRemovedSendResponse(BaseModel):
+    """A removed guest's open send of what was recorded before the removal."""
+
+    expires_wall_ms: int
+    takes: list[RecordRemovedSendTakeResponse]
+
+
 class RecordUploadStatusResponse(BaseModel):
     """Wire payload for ``GET /api/record/upload`` and ``GET /api/rec/{token}/upload``."""
 
     session_id: str
     segments: list[RecordUploadSegmentStatusResponse]
     room_tone_status: list[RecordRoomToneStatusResponse]
+    removed_send: RecordRemovedSendResponse | None = None
 
 
 class RecordUploadPartResponse(BaseModel):

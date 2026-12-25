@@ -95,7 +95,7 @@ async def post_record_upload_presign(
     check_share_token(token, kind=SHARE_KIND_RECORD)
     rate_limit_share(token, "mutate")
     with guest_boundary(log, "record upload presign"):
-        _ws, session_id, pid, _before_ingest = authorize_guest_record_upload(
+        _ws, session_id, pid, removal_cut = authorize_guest_record_upload(
             token=token,
             participant_id=x_record_participant,
             lease=x_record_lease,
@@ -119,7 +119,8 @@ async def post_record_upload_presign(
             body.part_seq,
             body.sha256,
         )
-        if is_direct_loopback(request):
+        # A removed guest's audio is only checked on the relay path.
+        if removal_cut() is not None or is_direct_loopback(request):
             return RecordUploadPresignResponse(mode="relay")
         client = _resolve_store_client()
         if client is None:
@@ -317,6 +318,17 @@ async def post_record_upload_commit(
                 code="direct_upload_unavailable",
             )
         staged_path = body.object_key
+
+        def refuse_removed() -> None:
+            if before_ingest() is not None:
+                _delete_staged_quiet(client, staged_path)
+                raise coded_http_error(
+                    409,
+                    guest_message_for_code("direct_upload_unavailable"),
+                    code="direct_upload_unavailable",
+                )
+
+        await asyncio.to_thread(refuse_removed)
         limit = record_upload_body_limit(parsed_kind)
         head = await asyncio.to_thread(client.head_object, staged_path)
         if head is None:
@@ -358,7 +370,7 @@ async def post_record_upload_commit(
             limit=limit,
             uploader=uploader,
             spec=spec,
-            before_ingest=before_ingest,
+            before_ingest=refuse_removed,
         )
         if isinstance(outcome, JSONResponse):
             return outcome
