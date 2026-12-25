@@ -94,7 +94,6 @@ def test_relink_skips_non_video_files_and_duplicate_entries(tmp_path: Path) -> N
     )
     assert matches[0].status == "matched"
     assert matches[0].matched_path == video.resolve()
-    assert matches[0].candidates == (video.resolve(),)
 
 
 def test_relink_ignores_broken_symlink_inside_search_root(tmp_path: Path) -> None:
@@ -106,7 +105,9 @@ def test_relink_ignores_broken_symlink_inside_search_root(tmp_path: Path) -> Non
 
     matches = relink_by_quick_fp([_target_for(probe)], [root])
     assert matches[0].status == "missing"
-    assert matches[0].reason == "No candidate matched size and quick_fp."
+    assert matches[0].reason == (
+        "The file isn't there. Only the same file counts, not a new export of it."
+    )
 
 
 def test_relink_skips_unreadable_file_unresolvable_file_and_failing_entries(
@@ -133,7 +134,6 @@ def test_relink_skips_unreadable_file_unresolvable_file_and_failing_entries(
     matches = relink_by_quick_fp([_target_for(good)], [bad_root, broken_entry, root])
     assert matches[0].status == "matched"
     assert matches[0].matched_path == good.resolve()
-    assert matches[0].candidates == (good.resolve(),)
 
 
 def test_relink_skips_candidate_that_vanishes_before_size_index(
@@ -148,7 +148,6 @@ def test_relink_skips_candidate_that_vanishes_before_size_index(
 
     matches = relink_by_quick_fp([_target_for(probe)], [root])
     assert matches[0].status == "missing"
-    assert matches[0].candidates == ()
 
 
 def test_relink_treats_failed_fingerprint_as_non_match_and_caches_results(
@@ -198,8 +197,45 @@ def test_relink_sha_failures_are_cached_and_mismatch_is_missing(
     matches = relink_by_quick_fp(targets, [root])
     assert [m.status for m in matches] == ["missing", "missing"]
     assert all(m.verified_by == "none" for m in matches)
-    assert all(len(m.candidates) == 2 for m in matches)
+    assert matches[0].reason == (
+        "The file could be root/a.mp4, root/b.mp4, which can't be read. "
+        "Check the drive or the file's permissions, then try again."
+    )
     assert sorted(sha_calls) == sorted((root / n).resolve() for n in ("a.mp4", "b.mp4"))
+
+
+def test_relink_reads_no_more_copies_after_the_right_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("a.mp4", "b.mp4", "cam.mp4"):
+        (tmp_path / name).write_bytes(b"identical-bytes")
+    cam = (tmp_path / "cam.mp4").resolve()
+    known = _target_for(cam, sha256=stream_sha256(cam).sha256, original_name="cam.mp4")
+    read: list[Path] = []
+
+    def counted(path: Path, **kwargs: Any) -> Any:
+        read.append(path)
+        return stream_sha256(path, **kwargs)
+
+    monkeypatch.setattr(video_identity, "stream_sha256", counted)
+    (match,) = relink_by_quick_fp([known], [tmp_path])
+    assert (match.matched_path, read) == (cam, [cam])
+
+
+def test_relink_names_files_in_folders_of_one_name_apart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for day in ("monday", "tuesday"):
+        folder = tmp_path / day / "DCIM"
+        folder.mkdir(parents=True)
+        (folder / "cam.mp4").write_bytes(b"identical-bytes")
+    # Files that differ only between the parts that the short fingerprint reads.
+    monkeypatch.setattr(
+        video_identity, "stream_sha256", lambda path, **_: SimpleNamespace(sha256=str(path))
+    )
+    (match,) = relink_by_quick_fp([_target_for(folder / "cam.mp4")], [tmp_path])
+    assert match.status == "ambiguous"
+    assert "files: monday/DCIM/cam.mp4, tuesday/DCIM/cam.mp4. " in match.reason
 
 
 def test_relink_unique_hit_with_wrong_sha256_is_missing(tmp_path: Path) -> None:
@@ -209,19 +245,13 @@ def test_relink_unique_hit_with_wrong_sha256_is_missing(tmp_path: Path) -> None:
     clip.write_bytes(b"one-and-only")
     target = _target_for(clip, sha256="f" * 64)
 
-    unverified = relink_by_quick_fp([target], [root])
-    assert unverified[0].status == "matched"
-    assert unverified[0].verified_by == "quick_fp"
-
     right = _target_for(clip, sha256=stream_sha256(clip).sha256)
-    confirmed = relink_by_quick_fp([right], [root], verify_unique_sha256=True)
+    confirmed = relink_by_quick_fp([right], [root])
     assert confirmed[0].status == "matched"
     assert confirmed[0].verified_by == "sha256"
     assert confirmed[0].matched_path == clip.resolve()
 
-    verified = relink_by_quick_fp([target], [root], verify_unique_sha256=True)
+    verified = relink_by_quick_fp([target], [root])
     assert verified[0].status == "missing"
     assert verified[0].matched_path is None
-    assert verified[0].candidates == ()
     assert verified[0].verified_by == "none"
-    assert verified[0].reason == "Candidate quick_fp matched, but full SHA-256 verification failed."

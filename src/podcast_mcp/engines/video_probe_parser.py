@@ -605,7 +605,7 @@ def parse_video_probe_payload(payload: Mapping[str, Any]) -> VideoProbeMetadata:
             break
 
     if primary_video is None:
-        raise CodedValueError("payload contains no primary video stream", code=_INVALID_ARGS)
+        raise CodedValueError("This file has no picture, only sound.", code=_INVALID_ARGS)
 
     video_pos, video_stream = primary_video
     codec_name = _clean_optional_str(video_stream.get("codec_name"), "codec_name", lowercase=True)

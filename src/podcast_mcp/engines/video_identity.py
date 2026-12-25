@@ -74,14 +74,13 @@ class RelinkTarget:
 
 @dataclass(frozen=True)
 class RelinkMatch:
-    """Relink outcome for a single ``RelinkTarget``."""
+    """Relink outcome for a single ``RelinkTarget``; *reason* says why it isn't matched."""
 
     media_id: str
     status: RelinkStatus
-    matched_path: Path | None
-    candidates: tuple[Path, ...]
-    verified_by: RelinkVerification
-    reason: str
+    matched_path: Path | None = None
+    verified_by: RelinkVerification = "none"
+    reason: str = ""
 
 
 def is_video_media_path(path: Path) -> bool:
@@ -287,89 +286,57 @@ def _cached_sha256(
     return cache[path]
 
 
-def _resolve_single_hit(
+def _named_apart(paths: Sequence[Path]) -> str:
+    """*paths* with as many of their folders as it takes to tell them apart."""
+    names = [path.name for path in paths]
+    for parts in range(2, 1 + max(len(path.parts) for path in paths)):
+        names = [Path(*path.parts[-parts:]).as_posix() for path in paths]
+        if len(set(names)) == len(names):
+            break
+    return ", ".join(names)
+
+
+def _resolve_hits(
     target: RelinkTarget,
-    candidate: Path,
-    *,
-    verify_unique_sha256: bool,
+    hits: Sequence[Path],
     sha_cache: dict[Path, str | None],
     should_cancel: Callable[[], bool] | None,
 ) -> RelinkMatch:
-    if verify_unique_sha256 and target.sha256 is not None:
-        digest = _cached_sha256(candidate, sha_cache, should_cancel)
-        if digest != target.sha256:
+    """The hit that is the target's file. Of identical copies any will do, so one is picked."""
+    name = target.original_name or "The file"
+    hits = sorted(hits, key=lambda hit: (hit.name != name, len(hit.parts), str(hit)))
+    if target.sha256 is not None:
+        unread = []
+        # A camera file can take minutes to read, so no copy is read after the right one.
+        for hit in hits:
+            digest = _cached_sha256(hit, sha_cache, should_cancel)
+            if digest == target.sha256:
+                return RelinkMatch(target.media_id, "matched", hit, "sha256")
+            if digest is None:
+                unread.append(hit)
+        if unread:
             return RelinkMatch(
-                media_id=target.media_id,
-                status="missing",
-                matched_path=None,
-                candidates=(),
-                verified_by="none",
-                reason="Candidate quick_fp matched, but full SHA-256 verification failed.",
+                target.media_id,
+                "missing",
+                reason=f"{name} could be {_named_apart(unread)}, which can't be read. "
+                "Check the drive or the file's permissions, then try again.",
             )
+    elif len(hits) > 1:
+        digests = {_cached_sha256(hit, sha_cache, should_cancel) for hit in hits}
+        if None in digests or len(digests) > 1:
+            return RelinkMatch(
+                target.media_id,
+                "ambiguous",
+                reason=f"{name} could be any of these different files: {_named_apart(hits)}. "
+                "Search a folder that holds only the right one.",
+            )
+    if target.sha256 is not None or not hits:
         return RelinkMatch(
-            media_id=target.media_id,
-            status="matched",
-            matched_path=candidate,
-            candidates=(candidate,),
-            verified_by="sha256",
-            reason="Unique quick_fp match verified by full SHA-256.",
+            target.media_id,
+            "missing",
+            reason=f"{name} isn't there. Only the same file counts, not a new export of it.",
         )
-    return RelinkMatch(
-        media_id=target.media_id,
-        status="matched",
-        matched_path=candidate,
-        candidates=(candidate,),
-        verified_by="quick_fp",
-        reason="Unique size and quick_fp match.",
-    )
-
-
-def _resolve_collision_hits(
-    target: RelinkTarget,
-    hits: tuple[Path, ...],
-    *,
-    verify_sha256_on_collision: bool,
-    sha_cache: dict[Path, str | None],
-    should_cancel: Callable[[], bool] | None,
-) -> RelinkMatch:
-    if not verify_sha256_on_collision or target.sha256 is None:
-        return RelinkMatch(
-            media_id=target.media_id,
-            status="ambiguous",
-            matched_path=None,
-            candidates=hits,
-            verified_by="quick_fp",
-            reason=f"Multiple files ({len(hits)}) matched quick_fp; SHA-256 unavailable to disambiguate.",
-        )
-    sha_hits = tuple(
-        cand for cand in hits if _cached_sha256(cand, sha_cache, should_cancel) == target.sha256
-    )
-    if len(sha_hits) == 1:
-        return RelinkMatch(
-            media_id=target.media_id,
-            status="matched",
-            matched_path=sha_hits[0],
-            candidates=hits,
-            verified_by="sha256",
-            reason="quick_fp collision disambiguated by full SHA-256.",
-        )
-    if len(sha_hits) > 1:
-        return RelinkMatch(
-            media_id=target.media_id,
-            status="ambiguous",
-            matched_path=None,
-            candidates=sha_hits,
-            verified_by="sha256",
-            reason=f"Multiple identical copies ({len(sha_hits)}) matched full SHA-256.",
-        )
-    return RelinkMatch(
-        media_id=target.media_id,
-        status="missing",
-        matched_path=None,
-        candidates=hits,
-        verified_by="none",
-        reason="Multiple quick_fp matches found, but none matched expected SHA-256.",
-    )
+    return RelinkMatch(target.media_id, "matched", hits[0], "quick_fp")
 
 
 def relink_by_quick_fp(
@@ -377,11 +344,9 @@ def relink_by_quick_fp(
     search_paths: Sequence[Path],
     *,
     extensions: frozenset[str] = VIDEO_MEDIA_EXTENSIONS,
-    verify_sha256_on_collision: bool = True,
-    verify_unique_sha256: bool = False,
     should_cancel: Callable[[], bool] | None = None,
 ) -> list[RelinkMatch]:
-    """Relocate moved or renamed video files by size pre-filter, ``quick_fp``, and optional SHA-256."""
+    """Relocate moved or renamed video files by size, ``quick_fp``, and SHA-256 when one is known."""
     candidates = _collect_candidates(search_paths, extensions, should_cancel)
     by_size = _index_by_size(candidates)
     qfp_cache: dict[tuple[Path, int], QuickFingerprint | None] = {}
@@ -391,42 +356,11 @@ def relink_by_quick_fp(
     for target in targets:
         _check_cancelled(should_cancel, "relink")
         size_matches = by_size.get(target.size_bytes, [])
-        hits_list: list[Path] = []
+        hits: list[Path] = []
         for cand in size_matches:
             _check_cancelled(should_cancel, "relink")
             fp = _cached_quick_fp(cand, target.window_bytes, qfp_cache)
             if fp is not None and fp.digest == target.quick_fp:
-                hits_list.append(cand)
-        hits = tuple(hits_list)
-        if not hits:
-            results.append(
-                RelinkMatch(
-                    media_id=target.media_id,
-                    status="missing",
-                    matched_path=None,
-                    candidates=(),
-                    verified_by="none",
-                    reason="No candidate matched size and quick_fp.",
-                )
-            )
-        elif len(hits) == 1:
-            results.append(
-                _resolve_single_hit(
-                    target,
-                    hits[0],
-                    verify_unique_sha256=verify_unique_sha256,
-                    sha_cache=sha_cache,
-                    should_cancel=should_cancel,
-                )
-            )
-        else:
-            results.append(
-                _resolve_collision_hits(
-                    target,
-                    hits,
-                    verify_sha256_on_collision=verify_sha256_on_collision,
-                    sha_cache=sha_cache,
-                    should_cancel=should_cancel,
-                )
-            )
+                hits.append(cand)
+        results.append(_resolve_hits(target, hits, sha_cache, should_cancel))
     return results
