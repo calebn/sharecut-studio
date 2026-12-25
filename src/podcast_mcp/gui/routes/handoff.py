@@ -628,12 +628,15 @@ def _busy_notice(app: Any, project: str) -> str | None:
 
     Jobs that handed-off commands run for other processes are not Studio's own work, so
     they never hold another command back (an edit made during a pipeline run still lands).
+    An automatic copy holds nothing back either.
     """
     status = app.state.jobs.status(project)
     own = [
         job
         for job in status.get("jobs", [])
-        if job.get("kind") != "agent" and job.get("status") in LIVE_JOB_STATUSES
+        if job.get("kind") != "agent"
+        and not job.get("automatic")
+        and job.get("status") in LIVE_JOB_STATUSES
     ]
     if not own:
         return None
