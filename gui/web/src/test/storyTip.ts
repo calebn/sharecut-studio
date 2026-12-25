@@ -30,3 +30,20 @@ export const shownTip = () =>
   );
 
 export const expectNoTip = () => expect(bubble()).toBeNull();
+
+/** `getByTip` for stories: Testing Library's React build turns on act warnings in a real browser. */
+export function storyByTip(root: Element, text: string | RegExp): HTMLElement {
+  const found = [...root.querySelectorAll<HTMLElement>("[data-tip]")].filter(
+    ({ dataset }) =>
+      typeof text === "string"
+        ? dataset.tip === text
+        : text.test(dataset.tip ?? ""),
+  );
+  const [only] = found;
+  if (found.length !== 1 || !only) {
+    throw new Error(
+      `Expected one element with the tip ${String(text)}, found ${found.length}`,
+    );
+  }
+  return only;
+}

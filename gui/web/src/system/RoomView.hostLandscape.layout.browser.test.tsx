@@ -400,7 +400,7 @@ describe("the embedded host's room on a short landscape phone", () => {
       const chipText = room.querySelector(
         ".sys-target-chip--locked > span[data-tip]",
       ) as HTMLElement;
-      expect(chipText.title).toBe(chipText.textContent);
+      expect(chipText.dataset.tip).toBe(chipText.textContent);
       expect(
         chipText.scrollWidth,
         "the chip text is not clipped",
