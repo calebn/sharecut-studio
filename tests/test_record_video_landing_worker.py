@@ -129,7 +129,7 @@ class World:
         self.client: Any = None
         self.clock = Clock()
         self.wall = 0
-        self.mp4_cache: dict[tuple[float, bool, int, float], bytes] = {}
+        self.mp4_cache: dict[tuple[float, bool, int, float, str], bytes] = {}
         self.tmp = Path(ws.project.workspace_dir).parent
 
     @property
@@ -197,14 +197,15 @@ class World:
         fragmented: bool = False,
         clock: int = 0,
         offset: float = 0.0,
+        size: str = "320x240",
     ) -> bytes:
-        key = (seconds, fragmented, clock, offset)
+        key = (seconds, fragmented, clock, offset, size)
         if key not in self.mp4_cache:
             path = self.tmp / f"fx-{len(self.mp4_cache)}.mp4"
             if fragmented:
                 h264_mp4(path, f"fragmented_{seconds:g}s.mp4")
             else:
-                make_mp4(path, seconds=seconds, ts_offset=offset)
+                make_mp4(path, seconds=seconds, ts_offset=offset, size=size)
             if clock:
                 shift_fragment_clock(path, clock)
             self.mp4_cache[key] = path.read_bytes()
@@ -221,6 +222,7 @@ class World:
         state: VideoSegmentState = _S.UPLOADED,
         upload: bool = True,
         age_s: float = 0.0,
+        rung: str = "720p",
     ) -> VideoSegmentKey:
         assert self.client is not None
         slot = Slot(self.client, self.sid, self.guest, take, seg, payload)
@@ -236,7 +238,7 @@ class World:
             object_key=slot.object_key,
             start_session_sec=start,
             duration_sec=duration,
-            rung_id="720p",
+            rung_id=rung,
             now_ns=self.clock() - int(age_s * 10**9),
         )
         store.set_upload_id(key, slot.sha, slot.upload_id)
@@ -337,6 +339,40 @@ def test_a_stopped_take_lands_video_on_the_speakers_track(world: World) -> None:
     clip = clip_of(world, 0, 0)
     seen = frame_at(world, clip.timeline_start + 0.5)
     assert seen.lead_source_id == src(world, 0, 0)
+
+
+def test_a_take_whose_quality_drops_mid_take_lands_and_plays_across_the_change(
+    world: World,
+) -> None:
+    from podcast_mcp.services.media import audit_camera_segment_continuity
+
+    landed_world(world, audio=((0, 0, 6.0),))
+    high = world.row(0, 0, world.mp4(3.0, size="640x360"), duration=3.0, rung="4k30")
+    low = world.row(0, 1, world.mp4(3.0, size="320x180"), start=3.0, duration=3.0, rung="1080p30")
+    world.drain(world.worker())
+    assert world.get(high).state is _S.LANDED
+    assert world.get(low).state is _S.LANDED
+    project = world.project()
+    assert project_invariant_violations(project) == []
+    (cam,) = project.timeline.cameras
+    start = clip_of(world, 0, 0).timeline_start
+    before = frame_at(world, start + 1.5)
+    after = frame_at(world, start + 4.5)
+    assert before.media_id != after.media_id
+    assert before.how == after.how == "mapped"
+    last_high, first_low = frame_at(world, start + 2.95), frame_at(world, start + 3.05)
+    assert (last_high.media_id, last_high.how) == (before.media_id, "mapped")
+    assert (first_low.media_id, first_low.how) == (after.media_id, "mapped")
+    assert {before.media_id, after.media_id} == {m.id for m in cam.media}
+    audit = audit_camera_segment_continuity(
+        ProjectWorkspace.open(world.path), camera_id=cam.id, verify_disk=True
+    )
+    assert [(span.width, span.height) for span in audit.spans] == [(640, 360), (320, 180)]
+    assert audit.rung_sequence == ("4k30", "1080p30")
+    assert audit.rung_transition_count == 1
+    assert not audit.has_gaps
+    assert audit.missing_segment_indices == ()
+    assert audit.total_playable_duration_sec == pytest.approx(6.0, abs=0.1)
 
 
 def test_text_bytes_never_stage_and_leave_no_copy(world: World) -> None:
