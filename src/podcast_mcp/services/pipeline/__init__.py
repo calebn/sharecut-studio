@@ -19,6 +19,7 @@ if TYPE_CHECKING:
         plan_track_transcribe,
         rebuild_config,
         run_details,
+        run_doing,
         run_summary,
     )
     from podcast_mcp.services.pipeline.bootstrap import (
@@ -175,6 +176,7 @@ __all__ = [
     "run_bootstrap",
     "run_defaults_for",
     "run_details",
+    "run_doing",
     "run_summary",
     "skip_steps_from_enabled",
     "stale_stream_notices",
@@ -238,6 +240,7 @@ _MODULE_BY_NAME = {
     "rebuild_config": "agent_runs",
     "run_summary": "agent_runs",
     "run_details": "agent_runs",
+    "run_doing": "agent_runs",
     "agent_is_held": "agent_limits",
     "held_agent_config": "agent_limits",
     "refuse_held_agent_dropped_gates": "agent_limits",

@@ -241,6 +241,13 @@ describe("Find more in the Review host", () => {
     expect(screen.queryByText("Finding suggestions")).toBeNull();
   });
 
+  it("names a transcription an assistant's run is doing", async () => {
+    mount([]);
+    setJob(job({ id: "a", agent_run: true, only_step: "transcribe_tracks" }));
+    expect(await screen.findByText("Transcribing")).toBeVisible();
+    expect(screen.queryByText("Running the pipeline")).toBeNull();
+  });
+
   it("shows another running pipeline job as the top Job row with its percent", async () => {
     mount([]);
     setJob(job({ id: "prep", only_step: null, current: 2, total: 5 }));

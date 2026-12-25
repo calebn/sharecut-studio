@@ -41,9 +41,12 @@ const STOPPED = "Bleed removal stopped. Approve again to redo it.";
 export const codedCopy = (code: string | null | undefined) =>
   code ? HELD_COPY[code] : undefined;
 
+/** The control that asks the host before it replaces hand fixes: Prepare, Advanced. */
+export const REPLACE_FIXES_YOURSELF =
+  "To replace them yourself, open Prepare, then Advanced, and choose Run again from here on Transcribe each track. The steps after it run again too.";
+
 /** What `actor_not_permitted` means for an approved pipeline run. */
-export const RUN_WOULD_REPLACE_FIXES =
-  "This run would replace words you fixed by hand, which your assistant can't do. Reject it, or use Re-transcribe yourself.";
+export const RUN_WOULD_REPLACE_FIXES = `This run would replace words you fixed by hand, which your assistant can't do. Reject it. ${REPLACE_FIXES_YOURSELF}`;
 
 export function heldCopy(
   code: string | null | undefined,
@@ -62,6 +65,10 @@ export const failedRunCopy = (job: PipelineJobSnapshot) =>
 
 export const runningToast = (reason: string) =>
   `${reason}. You can keep working.`;
+
+/** The toast an approved run raises on its own, worded by the server's held reason. */
+export const RUN_STARTED_TOAST =
+  /(Running the pipeline|Transcribing( .+)?) in the background\. You can keep working\./;
 
 export const DEBLEED_FIND_REASON =
   "Find more is off until the bleed removal job ends.";

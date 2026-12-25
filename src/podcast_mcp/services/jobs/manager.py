@@ -641,7 +641,7 @@ class JobManager(StorageJobStarts):
                     skip_steps=list(state.skip_steps),
                     unattended=state.unattended,
                     retry=(state, original.id),
-                    origin=JobOrigin(share_id=original.share_id, author=original.author),
+                    origin=JobOrigin(original.share_id, original.author, item_id=original.item_id),
                     validate=lambda: check_retry_still_valid(path, state),
                     workspace_ref=original._workspace_ref,
                 )
@@ -697,6 +697,7 @@ class JobManager(StorageJobStarts):
                     author=src.author,
                     before_commit=src.before_commit,
                     held=src.held,
+                    retried_item_id=src.item_id,
                     _retry_source=retry_source,
                     _workspace_ref=WorkspaceRef(
                         workspace.path, workspace.generation, project_path.name
