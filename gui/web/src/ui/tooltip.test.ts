@@ -242,6 +242,31 @@ it("keeps a hover tip that focus then lands on, until blur", async () => {
   expect(bubble()).toBeNull();
 });
 
+it("moves a wide control's hover tip to the control when Tab takes it over", async () => {
+  const wide = button({ "data-tip": "Waveform" });
+  const rect = vi
+    .spyOn(wide, "getBoundingClientRect")
+    .mockReturnValue(
+      DOMRect.fromRect({ x: 100, y: 40, width: 800, height: 20 }),
+    );
+  wide.focus();
+  const onControl = bubble()!.style.cssText;
+  wide.blur();
+  hoverOver(wide);
+  await wait(HOVER_MS);
+  expect(bubble()!.style.cssText).not.toBe(onControl);
+  key(document.body, "Tab");
+  wide.focus();
+  pointAway();
+  expect(bubble()!.style.cssText).toBe(onControl);
+  const before = bubble()!.style.left;
+  rect.mockReturnValue(
+    DOMRect.fromRect({ x: 0, y: 40, width: 800, height: 20 }),
+  );
+  await wait(32);
+  expect(bubble()!.style.left).not.toBe(before);
+});
+
 const chevron = createRef<HTMLButtonElement>();
 
 function Split() {
