@@ -1267,6 +1267,13 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   still in it is refused. The OTIO and FCPXML
   hand-off lists the same cameras. There a stretch no camera recorded is a gap, and a
   camera without any sync sits at its own time for the editor to line up.
+- **Hand-off files (#6038):** the timeline runs at the cameras' usual frame rate
+  (`camera_frame_rate`), and a file counts from the timecode its camera wrote. Overlay
+  tracks follow the overlay rows, lowest first. Beside the mix, FCPXML takes only the
+  picture of a camera (`srcEnable`), so its own sound isn't heard twice. OTIO clips are
+  `Clip.1`, which every version of OpenTimelineIO reads. An overlay whose file is gone is
+  refused with `missing_media`, as in an export. B-roll that is shorter than its place ends
+  there with its file, while an export holds its last frame.
 - **Originals kept in place (#6038):** a camera imported with its file left where it is
   (storage mode `reference`) exports, hands off and auto-frames from there
   (`camera_source_path`). It has to be the imported file by its `quick_fp`: one that moved or
@@ -1359,7 +1366,8 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   Hand-offs point at `mastered.wav` itself. `master_audio_path` names another file and
   skips all of this.
 - **Audio muxing (`MediaSeek`):** `build_mux_master_args` seeks into rendered
-  WAV audio with `MediaSeek.at`, `atrim`, and `asetpts=PTS-STARTPTS`, then muxes
+  WAV audio with `MediaSeek.at`, `atrim`, and `asetpts=PTS-STARTPTS`, fills up sound that
+  ends before the picture with silence (`apad`), then muxes
   `-c:v copy -c:a aac -movflags +faststart -use_editlist 1`.
 - **Non-GPL encoder guard (`resolve_safe_video_encoder` in
   `engines/ffmpeg/_video_args_common.py`):** rejects `_GPL_ENCODERS`

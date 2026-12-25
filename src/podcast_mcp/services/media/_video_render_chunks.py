@@ -270,9 +270,13 @@ def mux_chunks_to_dest(
     out_dest: Path,
     concat_dir: Path,
     *,
-    audio_window: tuple[float, float] | None = None,
+    picture_sec: float,
+    audio_from: float | None = None,
 ) -> tuple[int, str, bool]:
-    """Concatenate cached chunk MP4s and optionally mux mastered WAV audio into *out_dest*."""
+    """Concatenate cached chunk MP4s and optionally mux mastered WAV audio into *out_dest*.
+
+    The sound is the whole master, or as much as the picture lasts from *audio_from* on.
+    """
     if master_audio is None:
         if len(chunk_paths) != 1:
             raise _err(
@@ -299,7 +303,6 @@ def mux_chunks_to_dest(
         concat_path = Path(tf.name)
         for chunk_path in chunk_paths:
             tf.write(concat_line(chunk_path))
-    a_start, a_dur = audio_window if audio_window is not None else (None, None)
     try:
         size, digest = run_ffmpeg_to_dest(
             runner,
@@ -307,10 +310,10 @@ def mux_chunks_to_dest(
                 concat_path,
                 master_audio,
                 temp,
-                shortest=audio_window is not None,
                 ffmpeg_bin=bin_cmd,
-                audio_start_sec=a_start,
-                audio_duration_sec=a_dur,
+                audio_start_sec=audio_from,
+                audio_duration_sec=None if audio_from is None else picture_sec,
+                picture_sec=picture_sec,
             ),
             out_dest,
         )

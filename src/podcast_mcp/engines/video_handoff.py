@@ -94,7 +94,8 @@ def _otio_clip_dict(
         if v:
             meta[k] = v
     return {
-        "OTIO_SCHEMA": "Clip.2",
+        # A Clip.2 holds several files under names of their own; every version reads a Clip.1.
+        "OTIO_SCHEMA": "Clip.1",
         "name": clip.name,
         "source_range": source_range,
         "media_reference": {

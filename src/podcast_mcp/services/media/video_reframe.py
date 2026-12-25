@@ -465,10 +465,12 @@ def render_project_captions(
     height: int | None = None,
     highlight_active_word: bool = False,
     keep_clear: Sequence[KeepClear] = (),
+    window: tuple[float, float] | None = None,
 ) -> RenderedCaptionsResult:
     """Render kept transcript words through the episode timeline into ASS, SRT, or WebVTT.
 
-    An ASS script lifts the captions over the rows in *keep_clear*.
+    An ASS script lifts the captions over the rows in *keep_clear*. *window* keeps the words
+    said mostly inside it, before they are put into lines.
     """
     _require_video(ws.project)
     if fmt not in ("ass", "srt", "vtt"):
@@ -481,6 +483,8 @@ def render_project_captions(
         ws.project, aspect, width, height, highlight_active_word=highlight_active_word
     )
     words = _timeline_caption_words(ws.project)
+    if window is not None:
+        words = tuple(w for w in words if window[0] <= (w.start_sec + w.end_sec) / 2.0 < window[1])
     cues = _styled_cues(words, style)
     if fmt == "ass":
         text = render_ass(cues, style, margins=raised_margins(cues, style, keep_clear))

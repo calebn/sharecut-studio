@@ -24,7 +24,7 @@ from podcast_mcp.engines.video_captions import (
 )
 from podcast_mcp.engines.video_fonts import VIDEO_FONTS
 from podcast_mcp.models.episode import EpisodeProject
-from podcast_mcp.models.video import Overlay, VideoColors, VideoFont
+from podcast_mcp.models.video import Overlay, VideoColors, VideoFont, crop_for
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._lower_third_name import lower_third_name
 from podcast_mcp.services.media._lower_third_stack import TitleBox, stacked_lifts
@@ -139,10 +139,12 @@ def render_burned_captions(
     *,
     lower_thirds: Sequence[ResolvedLowerThird] = (),
     highlight_active_word: bool = False,
+    window: tuple[float, float] | None = None,
 ) -> str:
     """Render the captions to burn in once, for shifting across every piece and shot.
 
-    They move up while one of *lower_thirds* is in their place.
+    They move up while one of *lower_thirds* is in their place, and hold only the words
+    said inside *window*, the part of the show a clip takes.
     """
     return render_project_captions(
         ws,
@@ -152,6 +154,7 @@ def render_burned_captions(
         height=avail.effective_height,
         highlight_active_word=highlight_active_word,
         keep_clear=[lt.keep_clear for lt in lower_thirds],
+        window=window,
     ).text
 
 
@@ -266,7 +269,7 @@ def _title_alone(
     pos_x: int | None = None
     pos_y: int | None = None
     align = _ALIGN_NUM[ov.align]
-    box = ov.framing.get(aspect) if ov.framing and aspect in ("16:9", "9:16", "1:1") else None
+    box = crop_for(ov.framing, aspect)
     if box is not None:
         safe_top = max(8, round(ch * 0.06))
         safe_bot = max(safe_top + rect.height, ch - max(8, round(ch * 0.06)))

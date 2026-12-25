@@ -32,7 +32,8 @@ from podcast_mcp.models import EpisodeProject, Overlay, SourceRecording, load_pr
 from podcast_mcp.models.video import FrameBox, VideoStreamInfo
 from podcast_mcp.services.media import draw_overlay_picture
 from podcast_mcp.services.media._drawn_picture import draw_picture
-from podcast_mcp.services.media._video_render_captions import _title_text
+from podcast_mcp.services.media._video_render_captions import _title_text, lower_thirds_on_canvas
+from podcast_mcp.services.media._video_render_overlays import resolve_overlay_media
 from podcast_mcp.util.coded_error import CodedValueError
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
@@ -441,3 +442,20 @@ def test_a_file_outside_the_project_is_not_read(episode: Path) -> None:
     project.sources[-1].path = "../elsewhere.mp4"
     with pytest.raises(CodedValueError):
         draw_overlay_picture(project, episode.parent, "cutaway", "16:9")
+
+
+def test_a_4_5_picture_borrows_the_crop_made_for_upright_ones(episode: Path) -> None:
+    project = load_project(episode)
+    file = episode.parent / "raw" / "cutaway.mp4"
+    file.parent.mkdir(exist_ok=True)
+    file.write_bytes(b"video")
+    boxes = {name: FrameBox(aspect=name, cx=0.8, cy=0.4, zoom=1.5) for name in ("9:16",)}
+    title, _logo, cutaway = project.timeline.program.overlays
+    title.framing = cutaway.framing = boxes
+    canvas = (1080, 1350, "4:5")
+    shown = resolve_overlay_media(project, episode.parent, cutaway, canvas, (2.0, 5.0))
+    assert shown.overlay_input.crop == OverlayCrop("4:5", 0.8, 0.4, 1.5)
+    [name] = lower_thirds_on_canvas(project, canvas)
+    title.framing = None
+    [usual] = lower_thirds_on_canvas(project, canvas)
+    assert name.pos_x is not None and usual.pos_x is None

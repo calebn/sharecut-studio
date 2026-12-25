@@ -346,7 +346,8 @@ def render_social_clip_with_fallback(
             ctx.master_audio,
             ctx.out_dest,
             ctx.out_dest.parent,
-            audio_window=ctx.audio_window,
+            audio_from=ctx.audio_window[0],
+            picture_sec=ctx.audio_window[1],
         )
         ctx.prog.advance(1, message="Social clip ready")
     finally:

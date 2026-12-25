@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
+import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -332,5 +334,38 @@ def test_a_piece_that_went_missing_stops_the_export(episode: Any) -> None:
             episode.path.parent / "raw" / "lead.wav",
             out,
             gone.parent,
+            picture_sec=1.0,
         )
     assert not out.exists()
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+@pytest.mark.parametrize("audio_from", [None, 0.5, 4.0])
+@pytest.mark.parametrize("frames", [90, 91])  # 91 last a third of a frame longer than the sound
+def test_sound_that_ends_early_does_not_cut_the_picture(
+    tmp_path: Path, audio_from: float | None, frames: int
+) -> None:
+    piece, sound, out = tmp_path / "piece.mp4", tmp_path / "sound.wav", tmp_path / "out.mp4"
+    red, tone = f"color=red:s=64x64:r=30,trim=end_frame={frames}", "sine=440:r=48000:d=1"
+    for source, codec, made in ((red, "mpeg4", piece), (tone, "pcm_s16le", sound)):
+        _run("ffmpeg", "-f", "lavfi", "-i", source, "-c", codec, str(made))
+    mux_chunks_to_dest(
+        lambda argv: _run(*argv) and None,
+        "ffmpeg",
+        [piece],
+        sound,
+        out,
+        tmp_path,
+        picture_sec=(frames - 0.35) / 30 if frames == 91 else 3.0,
+        audio_from=audio_from,
+    )
+    asked = ("-show_entries", "stream=codec_type,nb_frames,duration", "-of", "csv=p=0")
+    picture, sound_out = (line.split(",") for line in _run("ffprobe", *asked, str(out)).split())
+    assert picture[::2] == ["video", str(frames)]
+    assert float(sound_out[1]) == pytest.approx(frames / 30, abs=0.03)
+
+
+def _run(*argv: str) -> str:
+    return subprocess.run(
+        [argv[0], "-v", "error", *argv[1:]], check=True, capture_output=True, text=True
+    ).stdout

@@ -6,6 +6,7 @@ from collections import defaultdict
 
 from podcast_mcp.engines.video_export_presets import FrameRate, parse_frame_rate
 from podcast_mcp.models.episode import EpisodeProject
+from podcast_mcp.models.video import VideoStreamInfo
 
 _SNAP = 0.005  # a phone's average rate drifts a little, such as 29.98 for 29.97
 _VFR_SNAP = 0.1  # a webcam that drops frames averages this much under the rate it aims for
@@ -20,8 +21,7 @@ def camera_frame_rate(project: EpisodeProject) -> FrameRate | None:
             source = project.source_by_id(media.source_id)
             video = source.video if source is not None else None
             if video is not None:
-                rate = _common_rate(FrameRate(video.fps_num, video.fps_den), vfr=video.vfr)
-                seconds[rate] += video.duration_sec
+                seconds[footage_frame_rate(video)] += video.duration_sec
     return max(seconds, key=lambda rate: (seconds[rate], rate.fps if rate else 0.0), default=None)
 
 
@@ -44,12 +44,13 @@ def frame_rate_warning(camera: FrameRate | None, export: FrameRate) -> str | Non
     )
 
 
-def _common_rate(rate: FrameRate, *, vfr: bool) -> FrameRate | None:
+def footage_frame_rate(video: VideoStreamInfo) -> FrameRate | None:
     """The usual rate a file was made at, a constant one's own, or None for an unclear one."""
+    rate = FrameRate(video.fps_num, video.fps_den)
     nearest = min(_COMMON_RATES, key=lambda common: abs(common - rate.fps))
     if abs(nearest - rate.fps) <= _SNAP * nearest:
         return parse_frame_rate(nearest)
-    if not vfr:
+    if not video.vfr:
         return rate
     # Dropped frames only ever lower the average, so it is the next usual rate up.
     above = next((common for common in _COMMON_RATES if common > rate.fps), None)

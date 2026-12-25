@@ -25,7 +25,6 @@ from podcast_mcp.engines.ffmpeg._video_args_common import (
     _EPS,
     _JPEG_COLORS,
     BT709_TAG,
-    _bool,
     _flt,
     _int,
     _invalid,
@@ -681,19 +680,22 @@ def build_mux_master_args(
     *,
     audio_bitrate_kbps: int = 192,
     audio_sample_rate: int = 48_000,
-    shortest: bool = False,
     ffmpeg_bin: str = "ffmpeg",
     audio_start_sec: float | None = None,
     audio_duration_sec: float | None = None,
+    picture_sec: float | None = None,
 ) -> tuple[str, ...]:
-    """Build final concat + sovereign ``mastered.wav`` AAC mux argv with ``+faststart`` & ``elst``."""
+    """Build final concat + sovereign ``mastered.wav`` AAC mux argv with ``+faststart`` & ``elst``.
+
+    Sound that ends before *picture_sec* goes on as silence. ``-shortest`` is no way to end them
+    together: it drops the last picture when the sound ends a part of a frame before it.
+    """
     concat_p = validate_cli_path(concat_list_path, "concat_list_path")
     audio_p = validate_cli_path(mastered_audio_path, "mastered_audio_path")
     out_p = validate_cli_path(output_path, "output_path")
     bin_cmd = validate_cli_path(ffmpeg_bin, "ffmpeg_bin", allow_in_process_bin=True)
     br = _int(audio_bitrate_kbps, "audio_bitrate_kbps", minimum=64, maximum=512)
     sr = _int(audio_sample_rate, "audio_sample_rate", minimum=8_000, maximum=192_000)
-    _bool(shortest, "shortest")
     a_start = None if audio_start_sec is None else _flt(audio_start_sec, "audio_start_sec")
     a_dur = (
         None
@@ -702,7 +704,7 @@ def build_mux_master_args(
     )
 
     audio_input_args: list[str] = []
-    audio_filter_args: list[str] = []
+    filters: list[str] = []
     if a_start is not None or a_dur is not None:
         start_val = a_start if a_start is not None else 0.0
         end_val = None if a_dur is None else start_val + a_dur
@@ -712,7 +714,10 @@ def build_mux_master_args(
         if a_dur is not None:
             atrim_parts[0] = f"{atrim_parts[0]}:duration={a_dur:.6f}"
         atrim_parts.append("asetpts=PTS-STARTPTS")
-        audio_filter_args = ["-af", ",".join(atrim_parts)]
+        filters += atrim_parts
+    if picture_sec is not None:
+        filters.append(f"apad=whole_dur={_flt(picture_sec, 'picture_sec', positive=True):.6f}")
+    audio_filter_args = ["-af", ",".join(filters)] if filters else []
 
     argv: list[str] = [
         bin_cmd,
@@ -744,8 +749,6 @@ def build_mux_master_args(
         "-use_editlist",
         "1",
     ]
-    if shortest:
-        argv.append("-shortest")
     argv.append(out_p)
     return tuple(argv)
 

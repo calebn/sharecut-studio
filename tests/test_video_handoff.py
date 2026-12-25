@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import xml.etree.ElementTree as ET
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 
@@ -141,9 +142,9 @@ def test_rational_frame_rates_and_gap_conservation(
     # Leading gap, v1, middle gap, v2, trailing gap -> 5 children summing to exact timeline frames.
     assert [c["OTIO_SCHEMA"] for c in vtrack["children"]] == [
         "Gap.1",
-        "Clip.2",
+        "Clip.1",
         "Gap.1",
-        "Clip.2",
+        "Clip.1",
         "Gap.1",
     ]
     total_v_sec = Fraction(0)
@@ -157,7 +158,7 @@ def test_rational_frame_rates_and_gap_conservation(
         if child["OTIO_SCHEMA"] == "Gap.1":
             total_v_sec += Fraction(round(sr["duration"]["value"]), 1) / rate
         else:
-            # Verify Clip.2 ExternalReference & source_range
+            # Verify Clip.1 ExternalReference & source_range
             assert child["media_reference"]["OTIO_SCHEMA"] == "ExternalReference.1"
             assert child["media_reference"]["target_url"].startswith("file:///")
             total_v_sec += Fraction(round(sr["duration"]["value"]), 1) / child_rate
@@ -246,7 +247,7 @@ def test_otio_schema_and_fcpxml_structure_details(tmp_path: Path) -> None:
     otio_str = render_otio(spec)
     parsed = json.loads(otio_str)
     vclip = parsed["tracks"]["children"][0]["children"][0]
-    assert vclip["OTIO_SCHEMA"] == "Clip.2"
+    assert vclip["OTIO_SCHEMA"] == "Clip.1"
     assert vclip["source_range"]["start_time"]["value"] == 90.0
     assert vclip["media_reference"]["available_range"]["start_time"]["value"] == 30.0
     assert "%20" in vclip["media_reference"]["target_url"]
@@ -261,7 +262,7 @@ def test_otio_schema_and_fcpxml_structure_details(tmp_path: Path) -> None:
 
     # Audio track should have leading 2s gap + 8s audio clip = 10s (48000Hz source_range -> 384000 samples).
     atrack = parsed["tracks"]["children"][1]["children"]
-    assert [c["OTIO_SCHEMA"] for c in atrack] == ["Gap.1", "Clip.2"]
+    assert [c["OTIO_SCHEMA"] for c in atrack] == ["Gap.1", "Clip.1"]
     assert atrack[0]["source_range"]["duration"]["value"] == 60.0
     assert atrack[1]["source_range"]["start_time"] == {
         "OTIO_SCHEMA": "RationalTime.1",
@@ -286,6 +287,10 @@ def test_otio_schema_and_fcpxml_structure_details(tmp_path: Path) -> None:
     # Parent local start=3s + (audio timeline_start=2s - parent timeline_start=0s) => offset=5s
     assert attached_audio.attrib["offset"] == "5s"
     assert attached_audio.attrib["duration"] == "8s"
+    # Only the mix is heard, and the camera's own sound when there is none.
+    assert spine_clip.attrib["srcEnable"] == "video"
+    assert "srcEnable" not in attached_audio.attrib
+    assert "srcEnable" not in render_fcpxml(replace(spec, audio_clips=()))
     fcp_marker = spine_clip.find("./marker")
     assert fcp_marker is not None
     assert fcp_marker.attrib["value"] == "Highlight"
@@ -636,7 +641,7 @@ def test_extra_video_tracks_sharecut_metadata_and_timed_lower_third_markers() ->
         "framing_zoom": 1.25,
     }
     ov_track = children[2]["children"]
-    assert [c["OTIO_SCHEMA"] for c in ov_track] == ["Gap.1", "Clip.2", "Gap.1"]
+    assert [c["OTIO_SCHEMA"] for c in ov_track] == ["Gap.1", "Clip.1", "Gap.1"]
     assert ov_track[1]["metadata"]["sharecut"] == {"overlay_kind": "still", "overlay_z": 2}
     marker = children[0]["markers"][0]
     assert marker["marked_range"]["duration"]["value"] == 60.0
