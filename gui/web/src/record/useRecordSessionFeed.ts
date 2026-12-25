@@ -30,6 +30,9 @@ function nextDeletion(
   return later.length > 0 ? Math.min(...later) : null;
 }
 
+/** A longer delay makes ``setTimeout`` fire at once. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 const NONE: readonly RecordSessionSummary[] = [];
 const NO_ITEMS: readonly InboxItem[] = [];
 
@@ -129,7 +132,7 @@ export function useRecordSessionFeed(
         setNow(Date.now());
         setRound((n) => n + 1);
       },
-      Math.max(0, deletion - Date.now()),
+      Math.min(MAX_TIMER_MS, Math.max(0, deletion - Date.now())),
     );
     return () => clearTimeout(timer);
   }, [deletion, now]);
