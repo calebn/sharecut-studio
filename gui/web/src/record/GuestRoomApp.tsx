@@ -14,6 +14,7 @@ import { useLandscape } from "../hooks/useLandscape";
 import { useSnapshotReceivedAt } from "../hooks/useSnapshotReceivedAt";
 import { useViewportClass } from "../hooks/useViewportClass";
 import { RecordRoomLiveVideo } from "../panels/RecordRoomLiveVideo";
+import { VideoCopies } from "../panels/VideoCopies";
 import { DeviceSheet } from "../system/DeviceSheet";
 import { JoinSheet } from "../system/JoinSheet";
 import type { JoinMicAction } from "../system/joinSheetModel";
@@ -68,6 +69,7 @@ import {
   resolveCaptureHealth,
 } from "./types";
 import { isAudioUploadPriorityActive } from "./upload/useRecordUpload";
+import { useCoverVideoCopies } from "./useCoverVideoCopies";
 import {
   type KeeperIdentity,
   useGuestRoom,
@@ -448,6 +450,7 @@ function GuestRoomSession({
     sends: Boolean(room.videoUploader) && videoCapable,
     onAir,
   });
+  const loadCoverCopies = useCoverVideoCopies(keeperIdentity);
   const roomPhase = videoRoomPhase(phase, video.summary);
   const lostTake = producer ? null : lostTakeDockLine(phase, host);
   const alerts = guestRoomAlerts(
@@ -619,6 +622,13 @@ function GuestRoomSession({
         status={keeperActions.error ?? keeperActions.notice}
         onOnline={room.bootError === "network" ? onRetry : undefined}
         onlineMissed={onlineMissed}
+        videoCopies={
+          (room.left || room.accessEnded) &&
+          loadCoverCopies &&
+          !videoAllowsClose(video.summary) ? (
+            <VideoCopies load={loadCoverCopies} version="" place="cover" />
+          ) : undefined
+        }
       />
     );
   }
