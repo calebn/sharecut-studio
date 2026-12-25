@@ -312,6 +312,8 @@ export const TOAST_COPY = {
   "program.notWide": (camera: string) =>
     `${camera} is one person's angle again`,
   "program.wide": (camera: string) => `${camera} shows everyone`,
+  "program.pace": (pace: string) =>
+    `The show switches cameras at the ${pace} setting`,
   "program.queued": "Camera change queued. Reconnect to send it.",
   "program.pinned": "Pinned the shot",
   "program.reangled": (camera: string) => `Changed to ${camera}`,

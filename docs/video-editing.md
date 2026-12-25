@@ -633,7 +633,7 @@ enforced-by:
 - tests/test_program_projection.py::test_the_guest_sanitizer_drops_video_and_an_emptied_patch
 - tests/test_program_projection.py::test_a_pin_in_a_two_thousand_shot_program_is_a_small_rows_op
 - tests/test_program_projection.py::test_projection_roots_equal_project_view_fields
-- tests/test_command_registry.py::test_the_program_panel_sends_every_program_command_but_the_director_settings
+- tests/test_command_registry.py::test_the_program_panel_sends_every_program_command
 - gui/web/src/video/programCommands.test.ts::sends each Program command under its document command type with the built payload
 - gui/web/src/stage/edit/ProgramBar.test.tsx::offers the card, directs the show in one send and says what it did with Undo
 - gui/web/src/video/programPayloads.test.ts::every payload the pure modules produce equals the golden accepts and validates
@@ -809,8 +809,11 @@ end at the last second played; and from a paused key, from the playhead to the n
 with no `end`), `SetShotAngle` (a shot's angle chips and **Pin shot**), `UnpinShots` (**Unpin shot**) and
 `MarkShotsReviewed` (one shot from **Mark reviewed**, and **Mark all reviewed** with no ids,
 so the server marks every unreviewed director shot when it applies) through `video/programCommands.ts`, with payloads built by
-`video/programPayloads.ts`. Those five commands are `GUI_SENT`. `SetDirectorParams` stays
-`NO_GUI_SENDER`: the panel has no director settings. A send that names a shot holds that
+`video/programPayloads.ts`. While the show is in auto, **Calm**,
+**Normal** and **Quick** (`panels/ProgramPaceControl.tsx`) send `SetDirectorParams` with a
+shortest shot, a longest shot and an interjection length: 4, 20 and 1.5 s, the defaults of 2, 12 and
+0.8 s, or 1, 7 and 0.5 s. The lead-in and the re-cut window are for the CLI and MCP only, and none
+of the three is pressed for a show with other values of those three settings. A send that names a shot holds that
 shot's buttons at "Saving…" until the reply. A reply that reports `queued` raises the toast
 "Camera change queued. Reconnect to send it." with no Undo. A reply
 that reports `still_locked` shows the server's `summary`, which names the comment holding
@@ -871,7 +874,7 @@ the Inspector's **Shot** section (angle chips, why this angle, **Pin shot** or *
 ..." with the start of its text, and opens it) and a placeholder **Overlay** section that points to the
 Overlays tab. The Program panel renders the same sections.
 
-| Switch rule | Value |
+| Switch rule | Value in **Normal** |
 | --- | --- |
 | Shortest shot | 2.0 s |
 | Longest shot | 12 s |

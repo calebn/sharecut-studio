@@ -5,7 +5,6 @@ from podcast_mcp.services.document_sync import payloads_video as p
 from podcast_mcp.services.document_sync.command_spec import (
     GUI_SENT,
     HOLD,
-    NO_GUI_SENDER,
     CommandSpec,
     named,
 )
@@ -36,7 +35,7 @@ VIDEO_COMMAND_SPECS: dict[str, CommandSpec] = {
         payload=p.SetDirectorParamsPayload,
         handler=video.set_director_params,
         host_only_reason=_HOST_ONLY,
-        gui=NO_GUI_SENDER,
+        gui=GUI_SENT,
         mcp=named("video_program_tool"),
         cli=named("podcast video program params"),
         agent=HOLD,

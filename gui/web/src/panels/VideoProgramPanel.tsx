@@ -16,6 +16,7 @@ import {
 } from "../ui";
 import { formatTimecodeCompact } from "../utils/time";
 import { ProgramAngleStrip } from "./ProgramAngleStrip";
+import { ProgramPaceControl } from "./ProgramPaceControl";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
 const SECTION_LABEL = "Program director";
@@ -99,6 +100,9 @@ export function VideoProgramPanelView({
                 </ToggleButton>
               ))}
             </SegmentedControl>
+            {model.toolbar.programMode === "auto" ? (
+              <ProgramPaceControl />
+            ) : null}
 
             {model.toolbar.livePinBanner ? (
               <div className="video-program-live-banner">
