@@ -44,7 +44,8 @@ def transcribe_track(project_path: str, track_id: str | None = None) -> str:
     held, the reply is ``pending_host_approval``, and approval in Studio runs the transcribe step
     for those tracks as a background job; stop and wait, then read ``run`` from
     ``pipeline_get_config_tool`` (see ``pipeline_run``). One that would replace a hand-edited
-    transcript is refused (``actor_not_permitted``).
+    transcript is refused (``actor_not_permitted``), at the call or, when its original was
+    freed, at approval.
     """
     ws = ProjectWorkspace.open(project_path)
     if agent_is_held(ws.project):

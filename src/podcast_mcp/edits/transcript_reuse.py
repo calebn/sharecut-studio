@@ -186,7 +186,7 @@ def _refusal_message(forced: list[str], changed: list[str]) -> str:
         "refusing to replace edited transcripts in an unattended run; "
         + "; ".join(reasons)
         + ". Run attended (turn off Batch mode in Studio, or drop --unattended / PODCAST_BATCH) "
-        "or in Studio choose Prepare, Advanced, Run again from here on Transcribe each track."
+        "or in Studio choose Prepare, Advanced, More on Transcribe each track, Run again from here."
     )
 
 
