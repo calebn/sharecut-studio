@@ -180,7 +180,6 @@
     "services/document/comment.py::CommentService.add": 11,
     "services/jobs/manager.py::JobManager._spawn": 12,
     "services/media/ingest.py::_suggest_alignment_for_manifest": 12,
-    "services/record/landing.py::_detect_partial_conflict": 11,
     "services/record/upload.py::RecordUploadService._ingest_part_locked": 14,
     "services/record/upload.py::RecordUploadService.ingest_part": 14,
     "services/session_sync/service.py::SessionSyncService.submit_play": 12,

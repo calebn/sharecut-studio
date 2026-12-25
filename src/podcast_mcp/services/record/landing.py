@@ -8,10 +8,10 @@ import re
 import threading
 import time
 import wave
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from filelock import Timeout as FileLockTimeout
 
@@ -21,7 +21,7 @@ from podcast_mcp.edits.insert_anchor import (
     capture_insert_anchor,
     pending_anchor_holder,
 )
-from podcast_mcp.edits.record_placement import ClipSpan, place_room_tone
+from podcast_mcp.edits.record_placement import place_room_tone
 from podcast_mcp.edits.session_suggestions import (
     drop_staged_room_tone,
     drop_staged_segment,
@@ -44,6 +44,7 @@ from podcast_mcp.models import (
 from podcast_mcp.project.history.summary import record_land_title
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import record_raw_path, schedule_track_waveforms
+from podcast_mcp.services.record.landing_edits import LandedEdits, follow_edits, session_edits
 from podcast_mcp.services.record.landing_errors import (
     InsertAnchorTakenError,
     LandBusyError,
@@ -63,6 +64,7 @@ from podcast_mcp.services.record.landing_math import (
     overlap_window_s,
     own_recording_end_ms,
     record_session_number,
+    record_source_id,
     record_source_prefix,
     session_end_origin_s,
     session_landed_before,
@@ -72,11 +74,8 @@ from podcast_mcp.services.record.landing_math import (
 )
 from podcast_mcp.services.record.landing_place import (
     add_recovered_keeper,
-    clip_holds,
-    clip_spans_for,
     closed_message,
     number_session,
-    overlaps_spans,
     place_keeper,
     remove_replaced_clips,
     stage_keeper,
@@ -114,6 +113,11 @@ from podcast_mcp.services.record.landing_room_tone_beds import (
     copy_room_tone_beds,
     hold_raced_beds,
     stage_bed,
+)
+from podcast_mcp.services.record.landing_spans import (
+    ArrivedFile,
+    clip_spans_for,
+    detect_partial_conflict,
 )
 from podcast_mcp.services.record.landing_start import (
     close_start_tail,
@@ -207,57 +211,6 @@ def _validate_conflict_mode(conflict_mode: str) -> LandConflictMode:
     )
 
 
-def _detect_partial_conflict(
-    project: EpisodeProject,
-    *,
-    session_id: str,
-    take_index: int,
-    participant_id: str,
-    source_id: str,
-    same_bytes: bool,
-    was_land_failed: bool,
-    spans_for: Callable[[float], Sequence[ClipSpan]],
-    duration_s: float,
-    target_track_id: str,
-    existing_clip_ids: Collection[str] | None = None,
-) -> Literal["none", "duplicate", "partial_already_placed"]:
-    pool = (
-        project.clips
-        if existing_clip_ids is None
-        else [c for c in project.clips if c.id in existing_clip_ids]
-    )
-    same_source_clips = sorted(
-        (c for c in pool if c.source_id == source_id), key=lambda c: float(c.source_start)
-    )
-    if same_source_clips:
-        src = project.source_by_id(source_id)
-        registered_s = src.duration_sec if src is not None else None
-        spans = spans_for(registered_s if registered_s is not None else duration_s)
-        edited = len(same_source_clips) != len(spans) or not all(
-            clip_holds(clip, span, target_track_id)
-            for clip, span in zip(same_source_clips, spans, strict=False)
-        )
-        if same_bytes:
-            if not was_land_failed and not edited:
-                return "duplicate"
-            return "partial_already_placed" if edited else "none"
-        if edited:
-            return "partial_already_placed"
-        if (
-            src is not None
-            and src.duration_sec is not None
-            and abs(float(src.duration_sec) - duration_s) > 0.05
-        ):
-            return "partial_already_placed"
-        return "none"
-    prefix_tp = f"{record_source_prefix(session_id)}{take_index}-{participant_id}-"
-    spans = spans_for(duration_s)
-    for clip in pool:
-        if (clip.source_id or "").startswith(prefix_tp) and overlaps_spans(clip, spans):
-            return "partial_already_placed"
-    return "none"
-
-
 def rollback_retry_after_ns(attempts: int, now_ns: int) -> int:
     """When a deferred rollback that has failed *attempts* retries may run again."""
     delay = min(
@@ -332,12 +285,6 @@ def purge_session_land_rollbacks(project: EpisodeProject, session_id: str) -> No
             session_id,
             _UNDO_HINT,
         )
-
-
-def record_source_id(
-    session_id: str, take_index: int, participant_id: str, segment_index: int
-) -> str:
-    return f"{record_source_prefix(session_id)}{take_index}-{participant_id}-{segment_index}"
 
 
 def wav_pcm_info(path: Path) -> tuple[int, int, int]:
@@ -1017,10 +964,17 @@ class RecordLandingService:
                 drift_rows,
             )
             progress.set_phase("copy", "Copying full-quality recordings into raw/")
+            follows = bool(pending) and session_closed is None
+            edits = (
+                self._edits_since_landing(self.workspace.project, inputs, pending)
+                if follows
+                else None
+            )
             for row in pending:
                 self._copy_keeper(
                     row,
                     inputs,
+                    edits,
                     copied,
                     progress,
                     precheck=not scope.staged and session_closed is None,
@@ -1048,10 +1002,23 @@ class RecordLandingService:
             drift=drift_rows,
         )
 
+    def _edits_since_landing(
+        self, project: EpisodeProject, inputs: LandInputs, rows: Iterable[Mapping[str, Any]]
+    ) -> LandedEdits | None:
+        arriving = {
+            self._landed_source_id(
+                str(row["participant_id"]), int(row["take_index"]), int(row["segment_index"])
+            )
+            for row in rows
+        }
+        defaults = self.workspace.effective_config()
+        return session_edits(project, inputs, self.session_id, arriving, defaults=defaults)
+
     def _copy_keeper(
         self,
         row: dict[str, Any],
         inputs: LandInputs,
+        edits: LandedEdits | None,
         copied: list[dict[str, Any]],
         progress: ProgressTask,
         *,
@@ -1082,16 +1049,18 @@ class RecordLandingService:
                 and _verified_file_revision(registered[0], row.get("file_sha256")) is not None
             )
             if precheck:
-                pre_conflict = _detect_partial_conflict(
+                pre_conflict = detect_partial_conflict(
                     self.workspace.project,
-                    session_id=self.session_id,
-                    take_index=take,
-                    participant_id=pid,
-                    source_id=source_id,
-                    same_bytes=same_bytes,
-                    was_land_failed=bool(row.get("land_failed")),
-                    spans_for=spans_for,
-                    duration_s=clip_dur,
+                    ArrivedFile(
+                        session_id=self.session_id,
+                        take_index=take,
+                        participant_id=pid,
+                        source_id=source_id,
+                        same_bytes=same_bytes,
+                        was_land_failed=bool(row.get("land_failed")),
+                        duration_s=clip_dur,
+                        spans_for=edits.spans_for(spans_for, take) if edits else spans_for,
+                    ),
                     target_track_id=self._track_id_for(pid),
                 )
                 if pre_conflict == "duplicate":
@@ -1140,6 +1109,7 @@ class RecordLandingService:
                 "join_offset_ms": join_ms,
                 "spans": spans_for(clip_dur),
                 "spans_for": spans_for,
+                "recorded_spans_for": spans_for,
                 "staged_offset_s": clip_timeline_s(take_offset - inputs.anchor_s, join_ms),
                 "duration_s": clip_dur,
                 "sample_rate": sample_rate,
@@ -1228,6 +1198,8 @@ class RecordLandingService:
         # person's later takes follow the ones already staged. The checks after this use it too.
         matches = self._plan = self._track_matches(project, snap)
         usable = [item for item in write.copies.keepers if self._usable_copy(project, item)]
+        if write.session_closed is None:  # A discard puts the takes that stay in their new place.
+            follow_edits(usable, self._edits_since_landing(project, inputs, usable))
         shifted = (
             open_start_gap(
                 project,
@@ -1307,16 +1279,18 @@ class RecordLandingService:
         conflict = (
             "none"
             if write.session_closed is not None
-            else _detect_partial_conflict(
+            else detect_partial_conflict(
                 project,
-                session_id=self.session_id,
-                take_index=int(item["take_index"]),
-                participant_id=str(item["participant_id"]),
-                source_id=str(item["source_id"]),
-                same_bytes=bool(item.get("same_bytes")),
-                was_land_failed=bool(item.get("was_land_failed")),
-                spans_for=item["spans_for"],
-                duration_s=float(item["duration_s"]),
+                ArrivedFile(
+                    session_id=self.session_id,
+                    take_index=int(item["take_index"]),
+                    participant_id=str(item["participant_id"]),
+                    source_id=str(item["source_id"]),
+                    same_bytes=bool(item.get("same_bytes")),
+                    was_land_failed=bool(item.get("was_land_failed")),
+                    duration_s=float(item["duration_s"]),
+                    spans_for=item["spans_for"],
+                ),
                 target_track_id=track_id,
                 existing_clip_ids=initial_clip_ids,
             )

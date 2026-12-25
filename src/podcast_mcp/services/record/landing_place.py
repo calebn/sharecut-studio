@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
+from podcast_mcp.edits.cut_replay import forget_source
 from podcast_mcp.edits.insert_anchor import capture_insert_anchor, capture_range_anchors
 from podcast_mcp.edits.record_placement import (
     ClipSpan,
@@ -28,65 +29,25 @@ from podcast_mcp.models import (
     SessionSuggestion,
     StagedTake,
 )
+from podcast_mcp.services.record.landing_edits import finish_followed
 from podcast_mcp.services.record.landing_errors import (
     RecordLandingError,
     SessionSuggestionClosedError,
 )
 from podcast_mcp.services.record.landing_math import (
-    clip_timeline_s,
-    on_record_spans,
     record_session_number,
     record_source_prefix,
     session_numbered,
 )
 from podcast_mcp.services.record.landing_plan import PlacedMedia
 from podcast_mcp.services.record.landing_rollback import PriorRegistration, capture_prior
+from podcast_mcp.services.record.landing_spans import overlaps_spans
 from podcast_mcp.services.record.state import (
     InsertTarget,
     ReplaceTarget,
     SessionTarget,
-    TakeState,
 )
 from podcast_mcp.services.record.track_match import TrackMatch
-
-
-def clip_overlaps_window(clip: Any, timeline_s: float, duration_s: float) -> bool:
-    clip_dur = max(0.0, float(clip.source_end) - float(clip.source_start))
-    clip_end = float(clip.timeline_start) + clip_dur
-    return (
-        float(clip.timeline_start) < timeline_s + duration_s - 1e-3 and clip_end > timeline_s + 1e-3
-    )
-
-
-def overlaps_spans(clip: Any, spans: Sequence[ClipSpan]) -> bool:
-    return any(clip_overlaps_window(clip, s.timeline_start, s.duration_s) for s in spans)
-
-
-def clip_spans_for(
-    takes: Sequence[TakeState], take_index: int, join_offset_ms: int, take_offset_s: float
-) -> Callable[[float], list[ClipSpan]]:
-    take = next((row for row in takes if row.take_index == take_index), None)
-
-    def spans(duration_s: float) -> list[ClipSpan]:
-        return [
-            ClipSpan(
-                span.source_start_s,
-                span.source_end_s,
-                clip_timeline_s(take_offset_s, span.recording_ms),
-            )
-            for span in on_record_spans(take, join_offset_ms, duration_s)
-        ]
-
-    return spans
-
-
-def clip_holds(clip: Clip, span: ClipSpan, track_id: str) -> bool:
-    return (
-        clip.track_id == track_id
-        and abs(float(clip.source_start) - span.source_start) <= 1e-3
-        and abs(float(clip.source_end) - span.source_end) <= 1e-3
-        and abs(float(clip.timeline_start) - span.timeline_start) <= 1e-3
-    )
 
 
 def unique_recovered_source_id(project: EpisodeProject, base_source_id: str) -> str:
@@ -256,6 +217,7 @@ def _take_source(item: Mapping[str, Any], source_id: str) -> TakeSource:
 
 
 def _record_placed_clip(
+    project: EpisodeProject,
     placed: PlacedMedia,
     item: Mapping[str, Any],
     clips: Sequence[Clip],
@@ -280,6 +242,7 @@ def _record_placed_clip(
         }
         for clip in clips
     )
+    finish_followed(project, item, track_id, source_id, clips)
 
 
 def add_recovered_keeper(
@@ -312,7 +275,7 @@ def add_recovered_keeper(
         spans=item["spans"],
     )
     _record_placed_clip(
-        placed, item, clips, track_id=dest_track_id, source_id=dest_source_id, prior=prior
+        project, placed, item, clips, track_id=dest_track_id, source_id=dest_source_id, prior=prior
     )
 
 
@@ -350,6 +313,8 @@ def remove_replaced_clips(
         project.sources = [
             s for s in project.sources if s.id not in removed_source_ids or s.id == source_id
         ]
+        for gone in removed_source_ids:
+            forget_source(project, gone)
     return replaced_rels
 
 
@@ -365,6 +330,7 @@ def place_keeper(
     rel = str(item["rel"])
     prior = capture_prior(project, track_id=track_id, source_id=source_id, rel=rel, room_tone=False)
     previous_rel = prior.source.path if prior.source is not None else None
+    forget_source(project, source_id)
     track_now = project.track_by_id(track_id)
     if (
         previous_rel is None
@@ -381,4 +347,6 @@ def place_keeper(
         spans=item["spans"],
         previous_rel=previous_rel,
     )
-    _record_placed_clip(placed, item, clips, track_id=track_id, source_id=source_id, prior=prior)
+    _record_placed_clip(
+        project, placed, item, clips, track_id=track_id, source_id=source_id, prior=prior
+    )

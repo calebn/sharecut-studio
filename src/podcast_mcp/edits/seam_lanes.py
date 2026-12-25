@@ -18,6 +18,7 @@ from podcast_mcp.models import (
     Clip,
     EpisodeProject,
     ReinsertClips,
+    ReinsertPad,
     SourceEdge,
 )
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
@@ -26,8 +27,21 @@ from podcast_mcp.util.tracks import dialogue_track_ids
 SRC_EPS = 1e-6
 
 SourceSide = Literal["source_start", "source_end"]
+_MEET_EPS = 1e-4
 _SourceKey = tuple[str, str | None]
 _Piece = tuple[float, float, int]  # source start and end, place in the edit log
+
+
+def pad_shifts(pad: ReinsertPad | None) -> tuple[float, float]:
+    """How far the pad moved the left and right seam clips: both when it sits left of the seam."""
+    if pad is None:
+        return 0.0, 0.0
+    offset = pad.offset_from_seam
+    return (pad.sec if offset < -1e-9 else 0.0), (pad.sec if offset <= 1e-9 else 0.0)
+
+
+def _in_both(times: Sequence[float], others: Sequence[float]) -> list[float]:
+    return [time for time in times if any(abs(time - other) <= _MEET_EPS for other in others)]
 
 
 class SeamLanes:
@@ -72,12 +86,42 @@ class SeamLanes:
         A room-tone fill shares its source clock with a neighbouring cut's fill, so the pad this
         cut inserted must not stand in for the clip it sits next to.
         """
+        return next(iter(self._found(track_id, edge, side, skip)), None)
+
+    def _found(
+        self, track_id: str, edge: SourceEdge, side: SourceSide, skip: Collection[str]
+    ) -> list[Clip]:
         clips = self.clips(track_id)
         near = self._edge_index(track_id, side).get(edge.source_id, [])
         low = bisect_left(near, (edge.sec - 2 * SRC_EPS, -1))
         high = bisect_right(near, (edge.sec + 2 * SRC_EPS, len(clips)))
         places = sorted(i for sec, i in near[low:high] if abs(sec - edge.sec) <= SRC_EPS)
-        return next((clips[i] for i in places if clips[i].id not in skip), None)
+        return [clips[i] for i in places if clips[i].id not in skip]
+
+    def shared_seam(self, inverse: ReinsertClips, *, skip: Collection[str]) -> float | None:
+        """The first time where every track of the cut has its seam, before the cut's pad.
+
+        A passage that was copied has the seam twice, and somebody may not play in the copy.
+        They tell which one is meant, so None when everybody has it twice.
+        """
+        shared: list[float] | None = None
+        told = False
+        for seam in inverse.tracks:
+            padded = seam.track_id in self.dialogue
+            left_shift, right_shift = pad_shifts(inverse.pad if padded else None)
+            sides: list[list[float]] = []
+            if seam.pre is not None:
+                left = self._found(seam.track_id, seam.pre, "source_end", skip)
+                sides.append([clip.timeline_end - left_shift for clip in left])
+            if seam.post is not None:
+                right = self._found(seam.track_id, seam.post, "source_start", skip)
+                sides.append([clip.timeline_start - right_shift for clip in right])
+            if not sides:
+                continue
+            here = _in_both(sides[0], sides[-1])
+            told = told or len(here) == 1
+            shared = here if shared is None else _in_both(shared, here)
+        return min(shared, default=None) if shared and told else None
 
     def _edge_index(
         self, track_id: str, side: SourceSide
