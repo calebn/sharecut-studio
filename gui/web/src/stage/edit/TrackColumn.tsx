@@ -313,7 +313,7 @@ function TrackColumnView({
         aria-label={deselectTip}
         tabIndex={-1}
         onClick={deselectAllTracks}
-        {...tip({ text: deselectTip, drawnOnly: true })}
+        {...tip(deselectTip)}
       />
     </div>
   );

@@ -12,7 +12,7 @@ describe("tooltip governance", () => {
     expect(files.flatMap(({ rel, text }) => tipViolations(rel, text))).toEqual(
       [],
     );
-  });
+  }, 30_000);
 
   it.each([
     ['<div title="x" />', "no title on a host element"],

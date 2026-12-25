@@ -18,6 +18,7 @@ describe("RoleChip", () => {
     render(<RoleChip access={access} />);
     expect(screen.getByRole("img", { name })).toBeInTheDocument();
     expect(screen.getByText(word)).toBeInTheDocument();
+    expect(screen.getByRole("img", { name })).not.toHaveAccessibleDescription();
   });
 
   it("names the role without its text when compact", () => {
