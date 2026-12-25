@@ -250,8 +250,8 @@ only the ffmpeg path).
   A project build holds workspace admission when queued and while it reads
   media and publishes the pyramid. A cancelled queued build releases admission
   and clears its pending entry without opening the media.
-  - `pyramid_build_pending(slug, key)` and `pyramid_build_failed(key)` report
-    job state.
+  - `pyramid_build_pending(out)` and `pyramid_build_failed(peaks_dir, key)`
+    report job state.
   - `wait_pyramid_jobs()` blocks until builds finish. It is used by tests and
     at `atexit`.
   - `build_pyramid(...)` is the synchronous build. It runs inside
@@ -391,7 +391,7 @@ Guest routes (`gui/routes/review_share.py`, services
 - `GET /api/review/{token}/daw/waveform/status`: read rate class.
   Like the host status, it queues missing pyramids. It is the only builder for
   media that predates the eager hooks, and the viewer polls it. The build pool
-  dedupes by `(slug, key)` with two workers on the 4-core floor machine (more on
+  dedupes by output file with two workers on the 4-core floor machine (more on
   a machine with more cores, see [pipeline.md](pipeline.md)), so a guest can
   cause at most one build per missing ref, and at most two decodes at once,
   or `cpu_budget() / 2` on a machine with more than 4 cores. A failed key reports `decode-failed` until its retry

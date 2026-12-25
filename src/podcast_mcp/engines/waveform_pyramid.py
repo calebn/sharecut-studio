@@ -13,7 +13,7 @@ while the coarsest one has more than ``bins_per_tile`` bins.
 
 ``waveform_levels.spool_levels`` builds the levels beside the output.
 ``decode_media`` reads WAV with the stdlib, else ``FFmpegEngine.stream_pcm_f32``.
-``schedule_pyramid_build`` runs builds on a job pool keyed by pyramid key.
+``schedule_pyramid_build`` runs builds on a job pool keyed by output file.
 """
 
 from __future__ import annotations
