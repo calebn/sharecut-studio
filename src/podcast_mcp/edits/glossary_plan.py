@@ -15,6 +15,7 @@ from podcast_mcp.edits.glossary_match import (
     normalised_preserve,
 )
 from podcast_mcp.edits.transcript_correct import apply_corrections_to_transcript
+from podcast_mcp.engines.off_record import heard_transcripts
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.project.transcript_context import ReplacementRule, TranscriptContext
 
@@ -77,7 +78,7 @@ def count_glossary_hits(
     preserve = normalised_preserve(ctx.preserve_tokens)
     return sum(
         len(_rule_hits(tr.words, rule, preserve, build_token_index(tr.words), ctx))
-        for tr in project.transcripts
+        for tr in heard_transcripts(project)
     )
 
 
@@ -238,7 +239,7 @@ def _find_bleed_twin(
 
 
 def _plan_bleed_twins(
-    project: EpisodeProject,
+    transcripts: list[Transcript],
     by_transcript: dict[int, TranscriptFixes],
     indexes: dict[int, TokenIndex],
     ctx: TranscriptContext,
@@ -250,7 +251,7 @@ def _plan_bleed_twins(
         for hit, rule in fixes.hits:
             old_tokens = indexes[id(source)].tokens[hit.start : hit.end + 1]
             match_tokens = rule.match.split() if rule.match_type == "phrase" else [rule.match]
-            for other in project.transcripts:
+            for other in transcripts:
                 if other.track_id == source.track_id:
                     continue
                 taken = used.setdefault(id(other), set())
@@ -294,9 +295,11 @@ def plan_glossary_fixes(
     preserve = normalised_preserve(ctx.preserve_tokens)
     rules = ctx.glossary_rules()
     plan = GlossaryPlan(learned_ids=learned_ids(ctx))
-    indexes = {id(tr): build_token_index(tr.words) for tr in project.transcripts}
+    heard = heard_transcripts(project)
+    stored = {id(view): tr for view, tr in zip(heard, project.transcripts, strict=True)}
+    indexes = {id(tr): build_token_index(tr.words) for tr in heard}
     by_transcript: dict[int, TranscriptFixes] = {}
-    for tr in project.transcripts:
+    for tr in heard:
         fixes, held, held_unknown = plan_transcript(
             tr, rules, preserve, ctx, indexes[id(tr)], only_learned=only_learned
         )
@@ -305,10 +308,10 @@ def plan_glossary_fixes(
         if fixes.count:
             by_transcript[id(tr)] = fixes
     if only_learned:
-        _plan_bleed_twins(project, by_transcript, indexes, ctx, plan)
-    plan.transcripts = [
-        by_transcript[id(tr)] for tr in project.transcripts if id(tr) in by_transcript
-    ]
+        _plan_bleed_twins(heard, by_transcript, indexes, ctx, plan)
+    plan.transcripts = [by_transcript[id(tr)] for tr in heard if id(tr) in by_transcript]
+    for fixes in plan.transcripts:
+        fixes.transcript = stored[id(fixes.transcript)]
     plan.token = _plan_token(plan)
     return plan
 

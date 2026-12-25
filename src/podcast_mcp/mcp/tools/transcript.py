@@ -173,7 +173,8 @@ def apply_glossary_entries_tool(
     version, which cannot tell) and plan_token. Ask the person, then call
     with dry_run=false and that plan_token as expected_plan_token; a changed transcript or
     word list refuses with word_list_plan_stale. Applies learned entries only (hand rules
-    run in precorrect), skips suppressed and ignored words, and is one undoable History
+    run in precorrect), skips suppressed and ignored words and words of a record-room
+    recording that no clip plays, and is one undoable History
     entry (apply_word_list); nothing is recorded when there is nothing to change. A finished
     transcript refine needs a new pass (refine_stale is true also if it already did). A
     suppressed bleed copy of a changed word on another mic gets the same spelling so the pair

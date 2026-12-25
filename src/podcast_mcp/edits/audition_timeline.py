@@ -6,6 +6,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from heapq import nsmallest
 from typing import Any, NamedTuple
 
+from podcast_mcp.engines.off_record import heard_transcript
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     TimelineSourceSpan,
@@ -57,7 +58,10 @@ def placed_words_in_window(
     end: float,
 ) -> Iterator[PlacedWord]:
     """Yield non-ignored transcript words overlapping ``[start, end)`` on the timeline clock."""
-    transcripts = dict(project.selected_source_transcripts(track_id))
+    transcripts = {
+        source_id: heard_transcript(project, transcript)
+        for source_id, transcript in project.selected_source_transcripts(track_id)
+    }
     indexes: dict[str | None, HalfOpenIntervalIndex] = {}
     for source_id, piece in word_boundary_pieces(project, timeline, track_id):
         shift = clip_source_to_timeline_shift(piece)

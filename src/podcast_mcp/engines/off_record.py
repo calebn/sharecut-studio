@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import hashlib
 import math
 import re
+from bisect import bisect_right
 
 from podcast_mcp.engines.session_timeline import word_source_span
 from podcast_mcp.models import EpisodeProject, StagedTake, Transcript, TranscriptWord
@@ -43,21 +43,28 @@ def _on_record_spans(
     return placed + staged
 
 
-def _off_record_indices(project: EpisodeProject, transcript: Transcript) -> list[int]:
-    ids = project.equivalent_source_ids(transcript.track_id, transcript.source_id)
-    if not any(source_id and RECORD_SOURCE_ID.match(source_id) for source_id in ids):
-        return []
-    spans = merge_intervals(_on_record_spans(project, transcript, ids), gap=1e-9)
+def _off_record_indices(
+    transcript: Transcript, spans: tuple[tuple[float, float], ...]
+) -> list[int]:
+    ends = [hi for _, hi in spans]
     hidden: list[int] = []
     for index, word in enumerate(transcript.words):
         start, end = word_source_span(word.start, word.end)
-        on_record = sum(max(0.0, min(hi, end) - max(lo, start)) for lo, hi in spans)
+        on_record = 0.0
+        position = bisect_right(ends, start)
+        while position < len(spans) and spans[position][0] < end:
+            lo, hi = spans[position]
+            on_record += min(hi, end) - max(lo, start)
+            position += 1
         if on_record * 2 <= end - start:
             hidden.append(index)
     return hidden
 
 
-def _masked(transcript: Transcript, hidden: list[int]) -> Transcript:
+def _masked(transcript: Transcript, spans: tuple[tuple[float, float], ...]) -> Transcript:
+    hidden = _off_record_indices(transcript, spans)
+    if not hidden:
+        return transcript
     words = list(transcript.words)
     for index in hidden:
         words[index] = words[index].model_copy(update={"text": "", "suppressed": True})
@@ -87,11 +94,17 @@ def boundary_word_index(
 def heard_transcript(project: EpisodeProject, transcript: Transcript) -> Transcript:
     if not any(RECORD_SOURCE_ID.match(source.id) for source in project.sources):
         return transcript
-    hidden = _off_record_indices(project, transcript)
-    if not hidden:
+    ids = project.equivalent_source_ids(transcript.track_id, transcript.source_id)
+    if not any(source_id and RECORD_SOURCE_ID.match(source_id) for source_id in ids):
         return transcript
-    digest = hashlib.sha256(repr(hidden).encode()).hexdigest()
-    return transcript.memoize_words(f"off_record:{digest}", lambda: _masked(transcript, hidden))
+    spans = tuple(merge_intervals(_on_record_spans(project, transcript, ids), gap=1e-9))
+    rest = tuple(
+        id(getattr(transcript, name)) for name in Transcript.model_fields if name != "words"
+    )
+    heard = transcript.memoize_words(
+        "off_record", lambda: _masked(transcript, spans), inputs=(spans, rest)
+    )
+    return transcript if heard.words is transcript.words else heard
 
 
 def heard_transcripts(project: EpisodeProject) -> list[Transcript]:

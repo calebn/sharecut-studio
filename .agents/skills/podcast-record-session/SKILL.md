@@ -20,8 +20,15 @@ project" once the host holds the verified file, per participant and segment.
 Each keeper reports how many segments it opened (`SegmentReport`), and a take stays
 "saving" until every reported segment is in (until 10 minutes pass with no upload or rejoin from that person since Stop), then "stalled". A client that dies before its last
 report is judged by the last count it sent; a guest that never reported, by the Pause/Resume inference.
-After that the host copies each segment into `raw/` and registers one clip at
-`take_offset_s + join_offset_ms / 1000` (2 s gap between takes). During REC or
+After that the host copies each segment whole into `raw/` and places its clips from
+`take_offset_s + join_offset_ms / 1000` (2 s gap between takes). A segment normally
+lands as one clip. A guest who was cut off can have recorded while the take was paused
+or stopped: that audio stays in the file but off the timeline, and its words are hidden
+from transcript reads, so a segment can land as two clips (a later one starting after
+Resume) or end early. Audio past Stop is left off when it overruns by more than 0.5 s.
+Staged (`insert` / `replace`) sessions keep only the part of a segment before the pause:
+speech after Resume in that same segment is not on the timeline. The clips are
+non-destructive; dragging an edge brings the audio and words back. During REC or
 PAUSED, everyone can add a live comment (`C` for the host, `M` for a guest → `body` `"Marker"`; typed comments
 use the same path). Comments land as ordinary `review.comments[]` at
 `take_offset_s + recording_ms / 1000`. Producers never capture, send, or save a recording.
@@ -156,8 +163,8 @@ podcast record assign-track --project episode.sharecut --participant p_ab12cd34 
    is `omit.guest` because guests use `GuestRoomApp`, not the host catalog. Host and
    producer see all live comments. After land they become ordinary timeline
    comments on the host.
-6. Once saved, the recordings land on the host timeline (`raw/` + one clip per
-   segment). Same `participant_id` is one track. Takes stack with a 2 s gap.
+6. Once saved, the recordings land on the host timeline (`raw/` + clips, one per
+   segment unless a pause or Stop falls inside it, see above). Same `participant_id` is one track. Takes stack with a 2 s gap.
    Happy path skips `ingest suggest`. Land reports sample-count vs
    recording-clock `drift_ms` (`null` if unknown); `|drift| > 50 ms` or a
    missing `session_start` sets `align_fallback` so pipeline `align_tracks`

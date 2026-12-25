@@ -1,4 +1,4 @@
-"""Copy ACK'd keepers into raw/ and register one clip per segment."""
+"""Copy ACK'd keepers into raw/ and register their on-record audio as clips."""
 
 from __future__ import annotations
 

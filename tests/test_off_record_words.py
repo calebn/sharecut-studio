@@ -11,14 +11,25 @@ import wave
 import pytest
 
 from podcast_mcp.edits.audition_context import build_audition_context
+from podcast_mcp.edits.glossary_plan import (
+    apply_glossary_plan,
+    count_glossary_hits,
+    plan_glossary_fixes,
+)
 from podcast_mcp.edits.join_speech import _words_for_source
 from podcast_mcp.edits.review_triage import build_review_triage_bundle
 from podcast_mcp.edits.transcript_correct import list_low_confidence
-from podcast_mcp.edits.transcript_precorrect import _scan_garble_hits
+from podcast_mcp.edits.transcript_precorrect import (
+    _scan_garble_hits,
+    run_glossary_pass,
+    run_precorrect_transcript,
+)
 from podcast_mcp.edits.transcript_refine_status import build_refine_brief
 from podcast_mcp.edits.transcript_replace import plan_transcript_replacement
 from podcast_mcp.edits.transcript_search import search_transcript
 from podcast_mcp.edits.transcript_timing import WordTimingTarget
+from podcast_mcp.engines import off_record
+from podcast_mcp.engines.off_record import heard_transcript
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.utterance_runs import combined_transcript_rows, merge_project_transcripts
 from podcast_mcp.export.transcript import render_transcript_formats
@@ -39,7 +50,9 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
+from podcast_mcp.models.words_revision import bump_words_revision
 from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.project.transcript_context import ReplacementRule, TranscriptContext
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.transcript import TranscriptService
 from podcast_mcp.services.media._video_export_pieces import piece_relative_words
@@ -253,3 +266,139 @@ def test_replacing_a_heard_word_saves_it_and_keeps_the_hidden_words(ws, replacem
     ws.reload()
     texts = [word.text for word in ws.project.transcripts[0].words]
     assert texts == [*replacement.split(), f"{SECRET}.", "omega"]
+
+
+def _staged(duration_s: float) -> SessionSuggestion:
+    return SessionSuggestion(
+        id="s1",
+        kind="insert",
+        session_id="0123456789ab",
+        session_number=1,
+        at_sec=0.0,
+        takes=[
+            StagedTake(
+                take_index=0,
+                track_id="guest",
+                track_label="Guest",
+                segment_index=0,
+                source_id=SOURCE,
+                offset_s=0.0,
+                duration_s=duration_s,
+            )
+        ],
+    )
+
+
+@pytest.fixture
+def computed(monkeypatch):
+    calls = []
+    compute = off_record._off_record_indices
+
+    def counting(transcript, spans):
+        calls.append(spans)
+        return compute(transcript, spans)
+
+    monkeypatch.setattr(off_record, "_off_record_indices", counting)
+    bump_words_revision()
+    return calls
+
+
+def _heard_texts(project):
+    return [word.text for word in heard_transcript(project, project.transcripts[0]).words]
+
+
+def test_unchanged_reads_reuse_one_hidden_set(ws, computed):
+    project = ws.project
+    first = heard_transcript(project, project.transcripts[0])
+    rows = combined_transcript_rows(project)
+    assert heard_transcript(project, project.transcripts[0]) is first
+    assert combined_transcript_rows(project) is rows
+    map_edit_boundaries(project)
+    assert len(computed) == 1
+
+
+def test_a_clip_edit_updates_the_hidden_set(ws, computed):
+    project = ws.project
+    assert _heard_texts(project) == ["alpha", "", "omega"]
+    project.clips[0].source_end = 4.0
+    assert _heard_texts(project) == ["alpha", f"{SECRET}.", "omega"]
+    project.clips[0].source_end = 2.0
+    assert _heard_texts(project) == ["alpha", "", "omega"]
+    assert len(computed) == 3
+
+
+def test_a_staged_change_updates_the_hidden_set(ws, computed):
+    project = ws.project
+    project.clips = []
+    project.editorial.session_suggestions = [_staged(2.0)]
+    assert _heard_texts(project) == ["alpha", "", ""]
+    project.editorial.session_suggestions[0].takes[0].duration_s = 4.0
+    assert _heard_texts(project) == ["alpha", f"{SECRET}.", ""]
+    project.editorial.session_suggestions = []
+    assert _heard_texts(project) == ["", "", ""]
+    assert len(computed) == 3
+
+
+def test_a_word_edit_updates_the_hidden_set(ws, computed):
+    project = ws.project
+    assert _heard_texts(project) == ["alpha", "", "omega"]
+    project.transcripts[0].words[1].retime(5.1, 5.4)
+    assert _heard_texts(project) == ["alpha", f"{SECRET}.", "omega"]
+    project.transcripts[0].words.append(TranscriptWord(text="late", start=3.0, end=3.4))
+    assert _heard_texts(project) == ["alpha", f"{SECRET}.", "omega", ""]
+    assert len(computed) == 3
+
+
+def test_a_reassigned_transcript_field_reaches_the_heard_view(ws):
+    project = ws.project
+    stored = project.transcripts[0]
+    assert not heard_transcript(project, stored).user_edited
+    stored.user_edited = True
+    assert heard_transcript(project, stored).user_edited
+
+
+def test_a_project_without_record_recordings_does_no_work(ws, computed, monkeypatch):
+    project = ws.project
+    project.sources[0].id = "imported"
+    monkeypatch.setattr(
+        type(project), "equivalent_source_ids", lambda *a: pytest.fail("looked up recordings")
+    )
+    assert heard_transcript(project, project.transcripts[0]) is project.transcripts[0]
+    assert computed == []
+
+
+def test_audition_context_skips_a_word_that_barely_plays(ws):
+    ws.project.transcripts[0].words[1].retime(1.9, 2.6)
+    out = SURFACES["audition_context"](ws)
+    assert SECRET not in json.dumps(out, default=str)
+
+
+def _zebra_rule() -> TranscriptContext:
+    return TranscriptContext(replacements=[ReplacementRule(SECRET, "horse", "word")])
+
+
+def test_glossary_passes_neither_count_nor_change_hidden_words(ws):
+    project = ws.project
+    ctx = _zebra_rule()
+    assert count_glossary_hits(project, ctx, ctx.glossary_rules()[0]) == 0
+    assert plan_glossary_fixes(project, ctx).count == 0
+    apply_glossary_plan(plan_glossary_fixes(project, ctx))
+    assert run_glossary_pass(project, ctx, dry_run=False)["count"] == 0
+    assert project.transcripts[0].words[1].text == f"{SECRET}."
+
+
+def test_glossary_plan_writes_the_stored_transcript(ws):
+    project = ws.project
+    ctx = TranscriptContext(replacements=[ReplacementRule("alpha", "delta", "word")])
+    apply_glossary_plan(plan_glossary_fixes(project, ctx))
+    assert [w.text for w in project.transcripts[0].words] == ["delta", f"{SECRET}.", "omega"]
+
+
+def test_precorrect_report_leaves_hidden_words_out(ws):
+    project = ws.project
+    project.transcripts[0].words[1].overlong = True
+    result = run_precorrect_transcript(
+        project, dry_run=False, context=TranscriptContext(), defaults=_defaults(ws)
+    )
+    assert SECRET not in json.dumps(result.report, default=str)
+    assert project.transcripts[0].words[1].audibility_status is None

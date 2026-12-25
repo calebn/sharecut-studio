@@ -117,7 +117,7 @@ again when you fix it again.
   `expected_plan_token` to apply exactly the previewed plan; a changed transcript or word list
   refuses with `word_list_plan_stale` (409). It applies learned rows only (hand rules run in
   precorrect, where they still apply over a word a person wrote and leave it marked as the
-  person's), skips suppressed and ignored words, keeps each word's timing (a phrase's new words
+  person's), skips suppressed and ignored words and words of a record-room recording that no clip plays ([recording-session.md](recording-session.md#clock-and-landing-on-the-timeline)), keeps each word's timing (a phrase's new words
   share the old phrase's span, as in cleanup), alignment scores and hallucination flags, and
   leaves `user_edited` alone. A suppressed bleed copy of a changed word on another mic gets the
   same spelling, so the pair stays matched (`bleed_copies`); it is not counted in `changed`.
@@ -183,7 +183,7 @@ create named correction-report references.
 
 ## Cross-track sync
 
-Runs after glossary and **before** the optional speaker pass so `low_similarity` deferrals can automatically trigger speaker attribution when `analysis.speaker_id.mode` is `auto`. Builds unprocessed, pre-transcript-gate RMS caches (`build_reconciliation_caches`, matching `reconcile_transcript`) so FX chains and `transcript_gate` mutes never distort audibility comparisons. Uses `overlap_duplicate_report(..., include_suppressed_bleed=True)` pairs where text **does not** already match, **on mic pairs with a measured bleed path** only (`TrackRmsCacheSet.echo_pairs`, the `echo_risk` pairs reconcile uses): unlocked reconciled `"bleed"` words stay visible even when `reconcile_transcript` suppressed them, while `ignored`, `audibility_locked`, and non-bleed suppressed words remain excluded. Two mics carry one utterance only across such a path, so a text mismatch on any other pair is two people talking and is neither rewritten nor deferred (#774). On the lab tape that removed the 20 deferrals on pairs with the remote participant (17 `duration_mismatch`, 3 `ambiguous_audibility`).
+On a record-room recording, the glossary pass, cross-track sync, the stretched-word queue, the garble hits and the bleed counts leave out words that no clip or pending staged take plays more than half of. Runs after glossary and **before** the optional speaker pass so `low_similarity` deferrals can automatically trigger speaker attribution when `analysis.speaker_id.mode` is `auto`. Builds unprocessed, pre-transcript-gate RMS caches (`build_reconciliation_caches`, matching `reconcile_transcript`) so FX chains and `transcript_gate` mutes never distort audibility comparisons. Uses `overlap_duplicate_report(..., include_suppressed_bleed=True)` pairs where text **does not** already match, **on mic pairs with a measured bleed path** only (`TrackRmsCacheSet.echo_pairs`, the `echo_risk` pairs reconcile uses): unlocked reconciled `"bleed"` words stay visible even when `reconcile_transcript` suppressed them, while `ignored`, `audibility_locked`, and non-bleed suppressed words remain excluded. Two mics carry one utterance only across such a path, so a text mismatch on any other pair is two people talking and is neither rewritten nor deferred (#774). On the lab tape that removed the 20 deferrals on pairs with the remote participant (17 `duration_mismatch`, 3 `ambiguous_audibility`).
 
 | Setting (`transcript_context.yaml` → `cross_track`) | Default | Effect |
 |-----------------------------------------------------|---------|--------|
