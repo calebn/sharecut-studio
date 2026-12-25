@@ -364,6 +364,7 @@ export {
   setProjectStorageMode,
   startStorageCopy,
   startStorageFetch,
+  startStorageFree,
 } from "./api/projectStorage";
 export {
   cachedReviewPeaks,

@@ -9,6 +9,7 @@ const PIPELINE_SLOT_KINDS = new Set<string>([
   "analyze",
   "split_speakers",
   "debleed",
+  "storage_release",
   "storage_restore",
 ]);
 

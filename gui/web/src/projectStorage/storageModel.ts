@@ -111,6 +111,36 @@ export function copyNotes(files: Files, bucket: string): string[] {
   return notes;
 }
 
+const onDisk = (files: Files) =>
+  [files.here, files.copied, files.changed, files.failed].reduce(
+    (sum, t) => sum + t.bytes,
+    0,
+  );
+
+/** "Free up space": what originals use here, and the question before deleting. */
+export function freeView(panel: StoragePanelResponse) {
+  const { effective_mode, byo_profile, files } = panel.status;
+  const used = onDisk(files);
+  if (effective_mode !== "hybrid" || used === 0) return null;
+  const count = panel.freeable_count;
+  const uses = `Originals use ${formatStorageBytes(used)} here.`;
+  if (count === 0) {
+    return {
+      line: `${uses} Only originals copied to your bucket can be freed.`,
+      confirm: null,
+    };
+  }
+  const size = formatStorageBytes(files.freeable_bytes);
+  const one = count === 1;
+  return {
+    line: `${uses} Up to ${size} can be freed.`,
+    confirm: {
+      prompt: `Delete ${count} ${plural(count, "original")} from this computer? ${one ? "Its copy" : "Each copy"} in ${byo_profile} is checked first. Playing, exporting and processing fetch ${one ? "it" : "them"} back, so you'll need a connection. Some edit checks wait until you get ${one ? "it" : "them"} back.`,
+      action: `Free up ${size}`,
+    },
+  };
+}
+
 export function getBackView(panel: StoragePanelResponse) {
   const { count, bytes } = panel.status.files.cloud_only;
   if (count === 0) return null;

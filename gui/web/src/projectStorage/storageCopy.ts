@@ -55,6 +55,7 @@ export const STORAGE_ERROR_COPY: Readonly<Record<string, Line>> = {
     "ShareCut can't read the list of buckets on this computer.",
   storage_recording_open:
     "Copy after the take stops and guests leave the recording room.",
+  storage_release_failed: GENERIC_FAILURE,
   storage_release_render_busy: RENDER_STARTED,
   storage_release_restoring: "Originals are being fetched. Try again shortly.",
   storage_released_sources: (context) =>

@@ -7,6 +7,7 @@ import {
   setProjectStorageMode,
   startStorageCopy,
   startStorageFetch,
+  startStorageFree,
 } from "../api";
 import { useViewportClass } from "../hooks/useViewportClass";
 import { useDawStore } from "../state/dawStore";
@@ -172,6 +173,13 @@ function Storage({ projectPath }: { projectPath: string }) {
         void act("fetch", "space", async () => {
           const { job_id } = await startStorageFetch(projectPath);
           follow(job_id, "storage_restore");
+          return undefined;
+        })
+      }
+      onFree={() =>
+        void act("free", "space", async () => {
+          const { job_id } = await startStorageFree(projectPath);
+          follow(job_id, "storage_release");
           return undefined;
         })
       }

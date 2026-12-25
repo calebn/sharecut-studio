@@ -51,6 +51,7 @@ export function storagePanel({
     },
     problems: [],
     free_bytes: 40 * GB,
+    freeable_count: 4,
     buckets: [STUDIO_BUCKET],
     secrets_file: null,
     can_manage_keys: true,

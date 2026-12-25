@@ -83,7 +83,7 @@ describe("Free up space", () => {
 
     expect(
       within(section).getByRole("group", {
-        name: "Delete 4 originals from this computer? Each copy in studio is checked first. Playing, exporting and processing fetch them back, so you'll need a connection.",
+        name: "Delete 4 originals from this computer? Each copy in studio is checked first. Playing, exporting and processing fetch them back, so you'll need a connection. Some edit checks wait until you get them back.",
       }),
     ).toBeVisible();
     const keep = within(section).getByRole("button", {

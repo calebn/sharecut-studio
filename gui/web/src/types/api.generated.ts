@@ -3947,6 +3947,7 @@ export interface SlotJobSnapshot {
   kind:
     | "pipeline"
     | "render_preview"
+    | "storage_release"
     | "storage_restore"
     | "storage_sync"
     | "bounce"
@@ -4154,7 +4155,7 @@ export interface StorageFiles {
 
 export interface StorageJobRef {
   id: string;
-  kind: "storage_sync" | "storage_restore";
+  kind: "storage_sync" | "storage_restore" | "storage_release";
   verify_only: boolean;
 }
 
@@ -4172,6 +4173,7 @@ export interface StoragePanelResponse {
   status: StorageReportWire;
   problems: Array<FileProblem>;
   free_bytes: number | null;
+  freeable_count: number;
   buckets: Array<StorageBucketResponse>;
   secrets_file: string | null;
   can_manage_keys: boolean;
@@ -5151,6 +5153,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/project/reveal": ProjectRevealResponse;
   readonly "POST /api/project/storage/copy": StorageJobStartedResponse;
   readonly "POST /api/project/storage/fetch": StorageJobStartedResponse;
+  readonly "POST /api/project/storage/free": StorageJobStartedResponse;
   readonly "POST /api/project/storage/mode": StorageModeResponse;
   readonly "POST /api/projects/recent/duplicate": ProjectPathNameResponse;
   readonly "POST /api/projects/recent/reveal": ProjectRevealResponse;

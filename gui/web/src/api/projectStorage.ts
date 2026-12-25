@@ -84,6 +84,12 @@ export function startStorageFetch(
   return send("/api/project/storage/fetch", "POST", { path });
 }
 
+export function startStorageFree(
+  path: string,
+): Promise<StorageJobStartedResponse> {
+  return send("/api/project/storage/free", "POST", { path });
+}
+
 /** The key goes in this one request body: never queue, cache or log it. */
 export function saveStorageBucket(
   input: BucketInput,

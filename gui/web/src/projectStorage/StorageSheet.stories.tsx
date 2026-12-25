@@ -55,6 +55,7 @@ const meta: Meta<typeof StorageSheet> = {
     panel: storagePanel(),
     failed: false,
     onRetry: fn(),
+    onFree: fn(),
     run: null,
     outcome: null,
     busy: null,
@@ -304,6 +305,60 @@ export const ConnectForm: Story = {
   },
 };
 
+export const AskingToFreeUp: Story = {
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const sheet = await openDialogByLauncher(canvasElement, {
+      launcherName: "Open storage",
+      dialogName: "Storage",
+    });
+    await userEvent.click(
+      within(sheet).getByRole("button", { name: "Free up space…" }),
+    );
+    await expect(
+      within(sheet).getByRole("button", { name: "Keep them here" }),
+    ).toHaveFocus();
+  },
+};
+
+export const FreeingUp: Story = {
+  args: {
+    run: {
+      kind: "storage_release",
+      verifyOnly: false,
+      job: {
+        id: "j",
+        project_path: "/p",
+        from_step: null,
+        only_step: null,
+        kind: "storage_release",
+        status: "running",
+        current: 110,
+        total: 410,
+        message: "Freeing 2 of 4 · 1.0 GB of 2.0 GB",
+        error: null,
+        elapsed_sec: 12,
+        steps: [],
+      },
+    },
+  },
+  play: says("Freeing 2 of 4 · 1.0 GB of 2.0 GB"),
+};
+
+export const NothingCopiedToFree: Story = {
+  args: {
+    panel: storagePanel({
+      freeable_count: 0,
+      files: {
+        here: { count: 6, bytes: 3.2 * GB },
+        copied: { count: 0, bytes: 0 },
+        freeable_bytes: 0,
+      },
+    }),
+  },
+  play: says(/Only originals copied to your bucket can be freed/),
+};
+
 export const SomeToCopyPhone: Story = { ...PHONE, play: SomeToCopy.play };
 
 export const NeverConnectedPhone: Story = {
@@ -322,4 +377,10 @@ export const OnlyInTheBucketPhone: Story = {
   args: { ...PHONE.args, ...OnlyInTheBucket.args },
   globals: PHONE.globals,
   play: OnlyInTheBucket.play,
+};
+
+export const AskingToFreeUpPhone: Story = {
+  args: PHONE.args,
+  globals: PHONE.globals,
+  play: AskingToFreeUp.play,
 };
