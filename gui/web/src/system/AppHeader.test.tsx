@@ -35,6 +35,19 @@ const GUEST_EDIT_CONTROLS = ["Undo", "Redo"];
 const EDITORS = ROLES.filter((role) => role.id === "editor");
 const READERS = ROLES.filter((role) => role.id !== "editor");
 
+describe("page heading", () => {
+  it("names the stage ahead of the title, and only in the hidden h1", () => {
+    const { container, again } = setup({ stage: "deliver" });
+    const h1 = () => screen.getByRole("heading", { level: 1 });
+    expect(h1()).toHaveTextContent(/^Deliver - Episode 14$/);
+    expect(container.querySelector(".sys-header-title")).toHaveTextContent(
+      /^Episode 14$/,
+    );
+    again({ stage: "edit" });
+    expect(h1()).toHaveTextContent(/^Edit - Episode 14$/);
+  });
+});
+
 describe("project unavailable title", () => {
   it("marks the header when the project cannot be saved, and only then", () => {
     const { container, again } = setup({

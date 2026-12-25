@@ -158,6 +158,34 @@ describe("StageFrame header", () => {
     );
   });
 
+  it.each([
+    ["record", "Record"],
+    ["prepare", "Prepare"],
+    ["edit", "Edit"],
+    ["review", "Review"],
+    ["deliver", "Deliver"],
+  ] as const)(
+    "names the %s stage and the episode in the page's one h1",
+    (stage, label) => {
+      useDawStore.setState({ stage });
+      mount();
+      const headings = screen.getAllByRole("heading", { level: 1 });
+      expect(headings).toHaveLength(1);
+      expect(headings[0]).toHaveTextContent(
+        new RegExp(`^${label} - Test Episode$`),
+      );
+      expect(headings[0]).toHaveClass("sr-only");
+    },
+  );
+
+  it("names the stage for a link with no Stage bar", () => {
+    useDawStore.setState({ guestMode: "view", stage: "review" });
+    mount();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      /^Review - /,
+    );
+  });
+
   it("opens Commands and shortcuts from the search button", async () => {
     const user = userEvent.setup();
     mount();
