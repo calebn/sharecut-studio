@@ -160,7 +160,6 @@ def upload_track_proxy_to_object_store(
     *,
     object_store: ObjectStoreConfig | ObjectStoreClient | None = None,
 ) -> str | None:
-    """Upload a track's guest chunks when object storage is configured; persist the prefix."""
     from podcast_mcp.services.media.guest_proxy import (
         guest_manifest,
         guest_object_prefix,
@@ -235,7 +234,6 @@ def presigned_proxy_urls(
     object_store: ObjectStoreConfig | ObjectStoreClient | None = None,
     keys: list[str] | None = None,
 ) -> list[str] | None:
-    """Presigned GET URLs for ``keys``, or for every uploaded guest chunk of the track."""
     from podcast_mcp.services.media.guest_proxy import guest_object_prefix, uploaded_keys
 
     track = project.track_by_id(track_id)

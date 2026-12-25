@@ -53,7 +53,7 @@ def _write_reference(world: AlignedShareWorld, spans: list[tuple[float, float]])
 
 @pytest.fixture
 def world(tmp_path: Path, tmp_workspace: Path) -> AlignedShareWorld:
-    built = build_aligned_share_world(
+    return build_aligned_share_world(
         tmp_path,
         {
             "viewer": capabilities_for_role("viewer"),
@@ -61,7 +61,6 @@ def world(tmp_path: Path, tmp_workspace: Path) -> AlignedShareWorld:
         },
         unpinned={"viewer", "editor"},
     )
-    return built
 
 
 def _word(world: AlignedShareWorld) -> Any:
