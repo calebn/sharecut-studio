@@ -1,5 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { deferred } from "../src/test/deferred";
 import { expectPageAxeClean } from "./axe";
+import { SIZES, withGuestLink } from "./guestLink";
 import { withShareableProject } from "./shareableProject";
 import {
   createReviewShare,
@@ -423,5 +425,33 @@ test("a phone guest meets no text field until Comment is tapped, and no name fie
         ).toBeFocused();
       },
     );
+  });
+});
+
+test("a phone guest's Comment is drawn off, like Play, until the project loads", async ({
+  browser,
+}) => {
+  await withGuestLink(browser, SIZES[0], async (guest, token) => {
+    const project = deferred<void>();
+    await guest.routeWebSocket(/\/daw\/ws/, async (ws) => {
+      await project.promise;
+      ws.connectToServer();
+    });
+    await guest.route(
+      `**/api/review/${token}/daw/document/state*`,
+      async (route) => {
+        await project.promise;
+        await route.fallback();
+      },
+    );
+    await guest.goto(`/r/${token}`);
+    const comment = guest.getByRole("button", { name: /^Comment at/ });
+    const play = guest.getByRole("button", { name: "Play", exact: true });
+    await expect(comment).toHaveAttribute("aria-disabled", "true");
+    await expect(play).toHaveCSS("opacity", "0.4");
+    await expect(comment).toHaveCSS("opacity", "0.4");
+    project.resolve();
+    await expect(comment).not.toHaveAttribute("aria-disabled");
+    await expect(comment).toHaveCSS("opacity", "1");
   });
 });
