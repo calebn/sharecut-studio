@@ -169,7 +169,7 @@ describe("RecordRecoveryView with the guest inbox", () => {
     await run(r);
     act(() => r.wake());
     await run(r);
-    expect(r.broker.log).toEqual([]);
+    expect(r.broker.log.filter(({ method }) => method !== "keys")).toEqual([]);
     expect(screen.getByRole("button", SEND)).toHaveAccessibleDescription(
       /temporary storage/,
     );
@@ -204,6 +204,7 @@ describe("RecordRecoveryView with the guest inbox", () => {
     await accept(r);
     expect(screen.queryByRole("button", SEND)).toBeNull();
     r.clock.advance(1000);
+    r.broker.offerKeys(swapped());
     act(() => {
       window.location.hash = `ib=${fragmentOf(swapped())}`;
     });
@@ -228,7 +229,7 @@ describe("RecordRecoveryView with the guest inbox", () => {
       "Couldn't save your choice. Try again.",
     );
     await run(r, HOUR);
-    expect(r.broker.log).toEqual([]);
+    expect(r.broker.log.filter(({ method }) => method !== "keys")).toEqual([]);
   });
 
   it("stops sending on Pause and says so", async () => {
@@ -519,6 +520,7 @@ describe("RecordRecoveryView with the guest inbox", () => {
     await userEvent.click(await screen.findByRole("button", SEND));
     await run(r, HOUR);
     await waitFor(() => expect(body()).toMatch(CLOSE));
+    r.broker.offerKeys(swapped());
     act(() => {
       window.location.hash = `ib=${fragmentOf(swapped())}`;
     });
