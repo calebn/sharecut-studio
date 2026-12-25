@@ -1,0 +1,293 @@
+"""Studio's Free up space: progress and stop between files, the job, its exclusions and route."""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from tests.test_storage_release import _release, _statuses, _sync
+from tests.test_storage_restore import ALPHA, BRAVO, KEY_ID, SECRET, MemStore, _make, profiles
+
+from podcast_mcp.gui.server import create_app
+from podcast_mcp.models import load_project
+from podcast_mcp.services.jobs import JobManager, JobSlotBusyError
+from podcast_mcp.services.media import (
+    storage_modes,
+    storage_release,
+    storage_restore,
+    storage_summary,
+    storage_sync,
+)
+from podcast_mcp.services.media.storage_profiles import ByoProfileStore
+from podcast_mcp.services.media.storage_release import ReleaseStep
+from podcast_mcp.services.media.storage_summary import freeable_paths, read_panel
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.project_state import render_cancel_scope
+
+__all__ = ["profiles"]
+
+
+@pytest.fixture
+def store() -> MemStore:
+    return MemStore()
+
+
+@pytest.fixture(autouse=True)
+def host(profiles: ByoProfileStore, store: MemStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    for module in (storage_sync, storage_restore, storage_release, storage_modes, storage_summary):
+        monkeypatch.setattr(module, "ByoProfileStore", lambda: profiles)
+    for module in (storage_sync, storage_restore, storage_release):
+        monkeypatch.setattr(module, "ObjectStoreClient", lambda _config: store)
+
+
+@pytest.fixture
+def project(tmp_workspace: Path, profiles: ByoProfileStore, store: MemStore) -> Path:
+    made = _make(tmp_workspace, {"a.wav": ALPHA, "b.wav": BRAVO})
+    _sync(made, profiles, store)
+    return made
+
+
+def _raw(project: Path, name: str) -> Path:
+    return load_project(project).raw_dir() / name
+
+
+def _here(project: Path) -> list[str]:
+    return sorted(p.name for p in load_project(project).raw_dir().glob("*.wav"))
+
+
+def test_release_reports_each_file_and_stops_between_files(
+    project: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    steps: list[ReleaseStep] = []
+
+    result = _release(
+        project,
+        profiles,
+        store,
+        on_step=steps.append,
+        cancel_check=lambda: not _raw(project, "a.wav").exists(),
+    )
+
+    assert _statuses(result) == {"raw/a.wav": "released"}
+    assert result.stopped is True
+    assert _here(project) == ["b.wav"]
+    total = len(ALPHA) + len(BRAVO)
+    assert steps[0] == ReleaseStep(index=1, files=2, done_bytes=0, total_bytes=total)
+
+
+def test_release_stops_on_the_requests_own_cancel(
+    project: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    with render_cancel_scope(lambda: True):
+        result = _release(project, profiles, store)
+
+    assert (result.items, result.stopped) == ([], True)
+    assert _here(project) == ["a.wav", "b.wav"]
+
+
+def test_the_panel_counts_what_can_be_freed(project: Path, profiles: ByoProfileStore) -> None:
+    _raw(project, "b.wav").write_bytes(BRAVO + b"!")
+
+    loaded = load_project(project)
+
+    assert freeable_paths(loaded, profiles) == ["raw/a.wav"]
+    assert read_panel(str(project), profiles=profiles)["freeable_count"] == 1
+
+
+def _run(jobs: JobManager, project: Path) -> Any:
+    return jobs.wait(jobs.start_release(project), timeout=10)
+
+
+def test_the_job_frees_the_copied_originals_and_reports_counts_only(project: Path) -> None:
+    _raw(project, "c.wav").write_bytes(b"never copied")
+
+    job = _run(JobManager(), project)
+
+    assert job.status == "ok"
+    assert job.message == "Freed 2 originals."
+    assert job.result == {
+        "released": 2,
+        "kept": 0,
+        "bytes_freed": len(ALPHA) + len(BRAVO),
+        "codes": [],
+        "stopped": False,
+    }
+    assert _here(project) == ["c.wav"]
+    for secret in (KEY_ID, SECRET, "s3.example.test", "studio"):
+        assert secret not in repr(job.snapshot())
+
+
+def test_the_job_keeps_a_file_whose_copy_cannot_be_checked_and_says_how_many(
+    project: Path, store: MemStore
+) -> None:
+    gone = next(key for key, (data, _meta) in store.objects.items() if data == BRAVO)
+    del store.objects[gone]
+
+    job = _run(JobManager(), project)
+
+    assert job.status == "ok"
+    assert job.result is not None
+    assert (job.result["released"], job.result["kept"], job.result["codes"]) == (
+        1,
+        1,
+        ["storage_release_remote_missing"],
+    )
+    assert job.message == "Freed 1 original. 1 was kept."
+    assert _here(project) == ["b.wav"]
+
+
+class HeldHead(MemStore):
+    """Holds the first HEAD until ``release`` is set."""
+
+    def __init__(self, inner: MemStore) -> None:
+        super().__init__()
+        self.objects = inner.objects
+        self.started, self.release = threading.Event(), threading.Event()
+
+    def head_object(self, object_key: str) -> Any:
+        self.started.set()
+        assert self.release.wait(10)
+        return super().head_object(object_key)
+
+
+@pytest.fixture
+def held(project: Path, store: MemStore, monkeypatch: pytest.MonkeyPatch) -> HeldHead:
+    made = HeldHead(store)
+    monkeypatch.setattr(storage_release, "ObjectStoreClient", lambda _config: made)
+    return made
+
+
+def test_stopping_the_job_keeps_the_files_left_and_counts_the_ones_freed(
+    project: Path, held: HeldHead
+) -> None:
+    jobs = JobManager()
+    job = jobs.start_release(project)
+    assert held.started.wait(10)
+
+    jobs.cancel(job.id)
+    held.release.set()
+    jobs.wait(job, timeout=10)
+
+    assert job.status == "cancelled"
+    assert job.message == "Stopped freeing up space."
+    assert job.result is not None
+    assert (job.result["released"], job.result["bytes_freed"], job.result["stopped"]) == (
+        1,
+        len(ALPHA),
+        True,
+    )
+    assert _here(project) == ["b.wav"]
+
+
+def _hold_jobs(jobs: JobManager, monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    done = threading.Event()
+
+    def hold(_job: Any, _reporter: Any) -> Any:
+        assert done.wait(10)
+        return "Done", None
+
+    monkeypatch.setattr(jobs, "_execute_job", hold)
+    return done
+
+
+@pytest.fixture
+def renderable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "podcast_mcp.services.media.check_video_export", lambda _ws, _request: None
+    )
+
+
+def _start_video(jobs: JobManager, project: Path) -> Any:
+    from podcast_mcp.services.media import VideoExportRequest
+
+    return jobs.start_video_export(project, VideoExportRequest())
+
+
+@pytest.mark.parametrize(
+    ("start", "why"),
+    [
+        (lambda jobs, path: jobs.start_copy(path), "copy"),
+        (_start_video, "video export"),
+    ],
+    ids=["copy", "video"],
+)
+def test_freeing_and_a_copy_or_video_export_refuse_each_other(
+    project: Path,
+    renderable: None,
+    monkeypatch: pytest.MonkeyPatch,
+    start: Any,
+    why: str,
+) -> None:
+    jobs = JobManager()
+    done = _hold_jobs(jobs, monkeypatch)
+
+    other = start(jobs, project)
+    with pytest.raises(JobSlotBusyError, match=why):
+        jobs.start_release(project)
+    done.set()
+    jobs.wait(other, timeout=10)
+
+    done.clear()
+    release = jobs.start_release(project)
+    with pytest.raises(JobSlotBusyError, match="Freeing up space"):
+        start(jobs, project)
+    done.set()
+    jobs.wait(release, timeout=10)
+    jobs.wait(start(jobs, project), timeout=10)
+
+
+def test_a_copy_of_another_episode_does_not_stop_freeing(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = _make(tmp_path / "other", {"a.wav": ALPHA})
+    jobs = JobManager()
+    done = _hold_jobs(jobs, monkeypatch)
+
+    copy = jobs.start_copy(other)
+    release = jobs.start_release(project)
+
+    done.set()
+    jobs.wait(copy, timeout=10)
+    jobs.wait(release, timeout=10)
+
+
+def test_a_local_project_is_refused_before_a_job_starts(tmp_path: Path) -> None:
+    local = _make(tmp_path / "local", {"a.wav": ALPHA}, hybrid=False)
+
+    with pytest.raises(CodedValueError) as refused:
+        JobManager().start_release(local)
+
+    assert refused.value.code == "storage_sync_local"
+
+
+def test_the_route_frees_and_the_sheet_follows_its_job(project: Path, held: HeldHead) -> None:
+    app = create_app(served_project=project)
+    client = TestClient(app, client=("127.0.0.1", 1234))
+    body = {"path": str(project)}
+
+    started = client.post("/api/project/storage/free", json=body)
+    assert started.status_code == 202, started.text
+    assert held.started.wait(10)
+    panel = client.get("/api/project/storage", params=body).json()
+    assert panel["job"] == {
+        "id": started.json()["job_id"],
+        "kind": "storage_release",
+        "verify_only": False,
+    }
+    mode = client.post("/api/project/storage/mode", json={**body, "mode": "local"})
+    assert mode.headers["x-sharecut-error-code"] == "storage_job_running"
+    again = client.post("/api/project/storage/free", json=body)
+    assert (again.status_code, again.headers["x-sharecut-error-code"]) == (409, "job_running")
+
+    relayed = client.post(
+        "/api/project/storage/free", json=body, headers={"X-Sharecut-Relayed": "1"}
+    )
+    assert relayed.status_code == 403
+
+    held.release.set()
+    jobs = app.state.jobs
+    assert jobs.wait(jobs.get_job(started.json()["job_id"]), timeout=10).status == "ok"
+    assert _here(project) == []
