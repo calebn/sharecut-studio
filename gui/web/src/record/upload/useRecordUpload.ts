@@ -23,6 +23,7 @@ import {
   type SegmentSave,
 } from "../saveStatus";
 import { UPLOAD_STALLED_COPY } from "../types";
+import { isSegmentRefusal } from "./http";
 import {
   afterFailure,
   createHostProbe,
@@ -286,6 +287,8 @@ class UploadPoller {
         let reclaimMismatch = false;
         const segments: SegmentSave[] = [];
         const lossReasons = new Set<string>();
+        // One file the host refuses is reported after the others have been sent.
+        let refusal: unknown = null;
         for await (const {
           takeIndex: take,
           segmentIndex,
@@ -381,7 +384,7 @@ class UploadPoller {
           const ackedBefore = acked;
           const totalBefore = total;
           let reports = 0;
-          const result = await uploadKeeperWav({
+          const upload = uploadKeeperWav({
             wav,
             takeIndex: take,
             segmentIndex,
@@ -429,6 +432,15 @@ class UploadPoller {
               });
             },
           });
+          const result = await upload.catch((error: unknown) => {
+            if (!isSegmentRefusal(error)) throw error;
+            refusal ??= error;
+            return null;
+          });
+          if (!result) {
+            entry.acked = false;
+            continue;
+          }
           acked += result.acked;
           total += result.total;
           segments.push({
@@ -447,6 +459,7 @@ class UploadPoller {
           entry.landed = entry.landed && result.landed && !result.landFailed;
           landFailed = landFailed || result.landFailed;
         }
+        if (refusal) throw refusal;
         if (!cancelled) {
           if (!stopped || acked !== lastAcked || total !== lastTotal) {
             stalledTicks = 0;
