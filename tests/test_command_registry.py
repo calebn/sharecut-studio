@@ -467,7 +467,7 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
     ),
     "RunPipeline": (
         "RunPipelinePayload",
-        "pipeline_runs.start_run",
+        "pipeline_runs.settle_run",
         "host",
         "hold",
     ),

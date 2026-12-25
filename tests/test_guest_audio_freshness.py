@@ -307,7 +307,6 @@ class Case:
 
 
 def _as_the_runs_own_job(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Only its Studio job may approve a held run."""
     monkeypatch.setattr(held_runs, "owns_a_run", lambda: True)
 
 

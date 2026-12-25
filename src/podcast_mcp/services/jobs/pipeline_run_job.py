@@ -27,15 +27,14 @@ if TYPE_CHECKING:
     from podcast_mcp.services.jobs.held_run_job import HeldApproval
     from podcast_mcp.services.jobs.job import Job
     from podcast_mcp.services.jobs.reporter import JobProgressReporter
+
 _REJECTED = "Not applied: the request was rejected"
 
 
 def _settle_approval(job: Job, held: HeldApproval) -> None:
-    """Check the approved run, then approve its item; a failure before that leaves it pending."""
     from podcast_mcp.services.document_sync import (
         DocumentSyncService,
         host_command_result,
-        owning,
         validate_payload,
     )
 
@@ -50,7 +49,7 @@ def _settle_approval(job: Job, held: HeldApproval) -> None:
     proposal = item.command_proposal
     payload = validate_payload(proposal.command_type, proposal.payload)
     job.config = dict(admit_agent_run(project, payload))
-    with owning({held.item_id}), svc.ws.transaction() as locked:
+    with svc.ws.transaction() as locked:
         raise_if_cancel_requested(cancel_check)
         if all(e.id != held.item_id for e in locked.edit_decisions):
             raise CancelledProgress(_REJECTED)

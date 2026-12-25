@@ -74,7 +74,6 @@ async def _ok(path: Path, tool: str, **arguments: Any) -> str:
 
 
 async def _approved(path: Path, monkeypatch: pytest.MonkeyPatch, **arguments: Any) -> Job:
-    """The agent's held run, approved by the host and run to its end in Studio."""
     manager = jobs_module.JobManager(studio_host=True)
     for name in ("studio_job_manager", "hosted_job_manager"):
         monkeypatch.setattr(jobs_module, name, lambda: manager)
