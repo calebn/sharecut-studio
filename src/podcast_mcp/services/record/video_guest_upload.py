@@ -364,8 +364,8 @@ def guest_video_consented(
     """Whether the person had agreed to be recorded for all of ``span`` (start, length).
 
     The same consent windows decide what lands, so a guest who declined mid-take can
-    still send what was recorded before. A guest the host removed also needs the take to
-    end for them at the removal. Without a span, any agreed time in the take counts.
+    still send what was recorded before. For a guest the host removed, the take must have
+    a removal limit and the span must end by it. Without a span, any agreed time counts.
     """
     snap = RecordSnapshot.model_validate(session.snapshot())
     person = find_participant(snap, participant_id)

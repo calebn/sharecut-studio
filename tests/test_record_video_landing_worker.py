@@ -736,17 +736,19 @@ def test_unfinished_video_of_a_take_with_no_limit_is_refused_at_once(world: Worl
     key = world.row(0, 0, world.mp4(2.0), duration=0.001, state=_S.OPEN, upload=False)
     world.drain(world.worker())
     row = world.get(key)
-    assert row.state is _S.REFUSED
+    assert (row.state, row.reason) == (_S.REFUSED, "person_removed")
 
 
-@pytest.mark.parametrize(("start", "state"), [(18.5, _S.LANDED), (19.0, _S.REFUSED)])
+@pytest.mark.parametrize(
+    ("start", "measured", "state"), [(18.5, 2.0, _S.LANDED), (19.0, 3.0, _S.REFUSED)]
+)
 def test_the_probed_length_bounds_a_removed_guests_video(
-    world: World, start: float, state: VideoSegmentState
+    world: World, start: float, measured: float, state: VideoSegmentState
 ) -> None:
     _removed_after_stop(world)
-    key = world.row(0, 0, world.mp4(2.0 if start == 18.5 else 3.0), start=start, duration=1.0)
+    key = world.row(0, 0, world.mp4(measured), start=start, duration=1.0)
     object_key = world.get(key).object_key
-    world.drain(world.worker(probe=_measured(world, 2.0 if start == 18.5 else 3.0)))
+    world.drain(world.worker(probe=_measured(world, measured)))
     row = world.get(key)
     assert row.state is state
     if state is _S.REFUSED:

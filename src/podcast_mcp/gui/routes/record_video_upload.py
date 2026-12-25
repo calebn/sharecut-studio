@@ -150,7 +150,6 @@ def authorize_guest_video_upload(
     )
     access = GuestVideoAccess(ws, session_id, pid)
     if segment is not None:
-        # Discard first: a removed guest's limits leave discarded takes out.
         if segment.take_index in RecordUploadService(ws.project).tombstoned_takes(session_id):
             raise RecordUploadError("the take was discarded", code="take_discarded")
         _require_segment_consent(access, session, segment)
