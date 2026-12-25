@@ -38,6 +38,7 @@ from podcast_mcp.services.record.state import (
     REMOVED_SEND_MS,
     REMOVED_SEND_SLACK_MS,
     RemovedCut,
+    find_participant,
 )
 from podcast_mcp.services.record.upload import RecordUploadError, sha256_hex
 from podcast_mcp.util.wav import pcm_wav_header
@@ -143,6 +144,40 @@ def _cut_at(send: _Send, limit_ms: int) -> int:
     _host_cmd(send.svc, "Start", now=removed_at - limit_ms)
     send.remove(removed_at)
     return removed_at
+
+
+def test_a_guest_who_left_and_is_then_removed_can_still_send(send: _Send) -> None:
+    now = _now()
+    _host_cmd(send.svc, "Start", now=now - 3_100)
+    first, second = _pcm(1_000), _pcm(1_000, 7)
+    assert send.post(first, parts=2).status_code == 200
+    _host_cmd(send.svc, "Stop", now=now - 1_000)
+    send.svc.disconnect(send.pid, connection_id="a1")
+    left = find_participant(send.svc._model(), send.pid)
+    assert left is not None and not left.connected and not left.removed
+    send.remove(now - 100)
+    whole = first + second
+    res = send.post(
+        second,
+        seq=1,
+        final=True,
+        file_sha=sha256_hex(pcm_wav_header(len(whole)) + whole),
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["file_ack"] is True
+    assert res.json()["landed"] is True
+
+
+def test_restoring_an_ended_room_reopens_the_send(send: _Send) -> None:
+    _cut_at(send, 3_000)
+    _host_cmd(send.svc, "Stop", now=_now())
+    share = ShareService(send.ws)
+    share.revoke_room(send.sid, restorable_for=600)
+    assert send.post(_pcm(100), final=True).status_code in (403, 404)
+    assert send.stored() == []
+    share.restore_room(send.sid)
+    res = send.post(_pcm(100), final=True)
+    assert res.status_code == 200, res.text
 
 
 def test_a_segment_ending_at_the_cut_is_accepted(send: _Send) -> None:
