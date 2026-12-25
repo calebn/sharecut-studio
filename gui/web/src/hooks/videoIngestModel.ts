@@ -72,7 +72,12 @@ export type VideoIngestModel = {
   readonly checkImport: (people?: readonly FolderCamera[]) => Promise<void>;
   readonly dropImportPlan: () => void;
   readonly importCamera: () => Promise<void>;
-  readonly relinkMedia: (cameraId: string, mediaId: string) => Promise<void>;
+  /** Finds a moved file, or with *useChanged* takes the one that is in its place now. */
+  readonly relinkMedia: (
+    cameraId: string,
+    mediaId: string,
+    useChanged?: boolean,
+  ) => Promise<void>;
   /** Takes out one file of a camera, or the camera. Undo has it back. */
   readonly removeCamera: (
     cameraId: string,

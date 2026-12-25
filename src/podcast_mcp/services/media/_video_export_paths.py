@@ -120,7 +120,8 @@ def camera_source_path(ws_root: Path, source: SourceRecording, camera_id: str) -
         raise _invalid(f"The original of {label} can't be read.", "missing_media") from exc
     if not unchanged:
         raise _invalid(
-            f"The original of {label} changed since it was imported. Relink it in Cameras.",
+            f"The original of {label} changed since it was imported. Press Use changed file in "
+            "Cameras if it is the same recording, or relink the original.",
             "missing_media",
         )
     return path

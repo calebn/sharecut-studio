@@ -371,6 +371,14 @@ def _row_pts(row: CameraSync, lead_t: float, steps: float) -> float:
     return (lead_t + steps) * (1.0 + row.drift_ppm / 1e6) + row.offset_sec + row.lip_offset_ms / 1e3
 
 
+def on_moved_clock(row: CameraSync, moved_sec: float) -> CameraSync:
+    """*row* for the same recording whose file counts from *moved_sec* later than it did.
+
+    A tool that writes a file again can set its clock back to 0.
+    """
+    return row.model_copy(update={"offset_sec": row.offset_sec + moved_sec})
+
+
 def _pauses(row: CameraSync) -> list[tuple[float, float]]:
     """When the camera was paused, by the lead's clock: it goes on earlier in its file after it.
 

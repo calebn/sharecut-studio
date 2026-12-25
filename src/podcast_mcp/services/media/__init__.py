@@ -72,6 +72,7 @@ if TYPE_CHECKING:
         camera_timelines,
         picture_rows,
     )
+    from podcast_mcp.services.media.camera_use_changed import use_changed_file
     from podcast_mcp.services.media.daw_session import (
         daw_format_blocker,
         export_aaf_session,
@@ -279,7 +280,6 @@ if TYPE_CHECKING:
         program_caption_timing,
     )
     from podcast_mcp.services.media.video_clip_previews import (
-        ClipFile,
         preview_file_seconds,
         project_clip_files,
         project_clip_quick_fps,
@@ -370,7 +370,6 @@ if TYPE_CHECKING:
         plan_project_overlay_layout,
     )
     from podcast_mcp.services.media.video_prepare import (
-        CameraPrepareStatus,
         PrepareState,
         VideoPrepareQueue,
         video_prepare_queue,
@@ -483,12 +482,10 @@ __all__ = [
     "CameraFileRow",
     "CameraFileState",
     "CameraImportPlan",
-    "CameraPrepareStatus",
     "CameraSoundSyncResult",
     "CameraToImport",
     "CameraVideoSource",
     "CamerasImportResult",
-    "ClipFile",
     "CollectResult",
     "CompleteMultipartPartResult",
     "CorsStatus",
@@ -784,6 +781,7 @@ __all__ = [
     "sync_project",
     "tile_bytes",
     "upload_review_version_to_object_store",
+    "use_changed_file",
     "validate_batch_id",
     "verify_and_assemble_streamed_download",
     "verify_result_to_dict",

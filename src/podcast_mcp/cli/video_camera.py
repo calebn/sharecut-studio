@@ -24,6 +24,7 @@ from podcast_mcp.services.media import (
     relink_camera_media,
     remove_camera,
     sync_cameras_from_sound,
+    use_changed_file,
 )
 from podcast_mcp.util.progress import CancelledProgress
 
@@ -271,18 +272,27 @@ def camera_sync_cmd(
 
 @camera_app.command("relink")
 def camera_relink_cmd(
-    folders: list[Path] = typer.Argument(..., help="Folders to search for the moved file"),
+    folders: list[Path] | None = typer.Argument(None, help="Folders to search for the moved file"),
     project: Path = _PROJECT,
     camera: str = typer.Option(..., "--camera"),
     file: str = typer.Option(..., "--file", help="The file, by its id in the list"),
+    changed: bool = typer.Option(
+        False, "--use-changed", help="Take the changed file that is in its place instead"
+    ),
     json_out: bool = _JSON,
 ) -> None:
-    """Point a camera file at the place it was moved to. It must be the same file."""
-    done = relink_camera_media(
-        ProjectWorkspace.open(project),
-        camera_id=camera,
-        media_id=file,
-        search_roots=_full(folders),
+    """Point a camera file at the place it was moved to. It must be the same file.
+
+    With --use-changed, go on with a file that a tool changed where it is, such as one that got
+    a title. It must be the same recording.
+    """
+    if bool(folders) == changed:
+        raise typer.BadParameter("give the folders to search, or --use-changed")
+    ws = ProjectWorkspace.open(project)
+    done = (
+        relink_camera_media(ws, camera_id=camera, media_id=file, search_roots=_full(folders))
+        if folders
+        else use_changed_file(ws, camera_id=camera, media_id=file)
     )
     _say(done.to_dict(), json_out, f"{camera} {file} is at {done.path}")
 

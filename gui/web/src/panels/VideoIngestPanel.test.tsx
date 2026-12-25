@@ -531,13 +531,38 @@ describe("VideoIngestPanel", () => {
     expect(within(panel).getAllByText("Offline: relink to use")).toHaveLength(
       1,
     );
-    expect(within(panel).getAllByText("Changed: relink to use")).toHaveLength(
-      1,
-    );
+    expect(within(panel).getAllByText("Changed on disk")).toHaveLength(1);
     expect(within(panel).getAllByText("In your bucket")).toHaveLength(1);
     expect(
       within(panel).getByRole("group", { name: "Collect media" }),
     ).toHaveTextContent("1 file kept outside the project folder.");
+  });
+
+  it("goes on with a camera file that a tool changed", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam-a",
+          media: [
+            videoCameraMedia({
+              media_id: "m-other",
+              label: "ann.mov",
+              file_state: "changed",
+            }),
+          ],
+        }),
+      ],
+    });
+    vi.mocked(relinkVideoCamera).mockResolvedValue(videoCameraRelinkResult());
+    renderPanel();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Use the changed ann.mov" }),
+    );
+    const sent = vi.mocked(relinkVideoCamera).mock.lastCall?.[0];
+    expect(sent).toMatchObject({ cameraId: "cam-a", mediaId: "m-other" });
+    expect(sent?.searchRoots).toBeUndefined();
   });
 
   it("renders a Reframe button per camera when onOpenReframe is provided and omits it standalone", async () => {
