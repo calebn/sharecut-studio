@@ -317,7 +317,7 @@ describe("putting encryption on the connection (#6557)", () => {
       spawnWorker: () => worker,
     });
     expect(e2ee.mode).toBe("script");
-    expect(e2ee.peerConfig).toEqual({});
+    expect(e2ee.peerConfig).toEqual({ encodedInsertableStreams: true });
     expect(posted[0]?.[0]).toEqual({ type: "init", localId: "p_ava" });
     const sender = {} as { transform?: unknown };
     const receiver = {} as { transform?: unknown };
