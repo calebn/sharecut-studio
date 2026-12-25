@@ -4,10 +4,6 @@ import { copiesToBucket } from "../../projectStorage/storageModel";
 import { StorageHeadroomWarning } from "../../record";
 import { useDaw } from "../../state/useDaw";
 
-/**
- * Where the recordings of the open episode go. Read when shown and again when
- * the Storage sheet closes. It says nothing until a read succeeds.
- */
 function RecordStorageLine({ projectPath }: { projectPath: string }) {
   const sheetOpen = useDaw((s) => s.chrome.storageSheetOpen);
   const [read, setRead] = useState<{
