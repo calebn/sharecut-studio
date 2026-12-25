@@ -6,7 +6,6 @@ import type { StorageSheetProps } from "./StorageSheet";
 import { Ending, JOB_OPEN, Problems, RunLine, Section } from "./sheetParts";
 import { freeView, getBackView } from "./storageModel";
 
-/** What the originals take up here: freeing that space, and getting them back. */
 export function SpaceSection({
   panel,
   run,

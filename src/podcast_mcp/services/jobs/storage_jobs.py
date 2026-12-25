@@ -1,7 +1,7 @@
 """The Studio jobs that copy a project's originals to its bucket (``storage_sync``) and delete
 the copied ones from this computer (``storage_release``).
 
-Their snapshots go into diagnostics, so it holds counts, bytes and codes only: every message here
+Their snapshots go into diagnostics, so they hold counts, bytes and codes only: every message here
 is fixed copy, and a failure keeps its code but never its text, which can name a bucket, an
 endpoint or a profile.
 """
@@ -143,7 +143,6 @@ def _freed(result: ReleaseResult) -> tuple[str, dict[str, Any]]:
         "released": released,
         "kept": kept,
         "bytes_freed": wire["bytes_freed"],
-        # A kept file's code; the items themselves name paths and keys.
         "codes": sorted({i["error"] for i in result.items if i["error"] is not None}),
         "stopped": result.stopped,
     }
