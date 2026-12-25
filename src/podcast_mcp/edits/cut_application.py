@@ -29,6 +29,7 @@ from podcast_mcp.edits.cut_proof import (
     CarriedTimelineRms,
     RebuiltTimelineRms,
     TimelineRms,
+    base_profile_stamp,
     shared_source_audio_caches,
     shared_timeline_rms_caches,
 )
@@ -630,7 +631,7 @@ def _apply_source_remove(
     manual = is_human_intent(application_intent) or is_human_intent(edit.boundary_intent)
     key = entry = None
     placed = source_cut_placement(project, edit)
-    stamp = _base_profile_stamp(project, timeline, defaults) if verdict_cache.enabled() else None
+    stamp = base_profile_stamp(project, timeline, defaults) if verdict_cache.enabled() else None
     if stamp is not None:
         key = verdict_cache.verdict_key(
             project,
@@ -678,23 +679,6 @@ def _apply_source_remove(
         verify=entry,
     )
     return cast(_Decided, decided)  # only a reused check can return None
-
-
-def _base_profile_stamp(
-    project: EpisodeProject, timeline: TimelineRms | None, defaults: EffectiveConfig
-) -> str | None:
-    """The batch-base profile digest a check's verdict key carries; ``None`` if not measurable.
-
-    Every batch (approve, the idle warm, the auto-apply) asks its own ``BatchBase``; a check
-    with no batch is a batch of one, whose base is ``project`` itself. The stamp reads the
-    project and file stats (and, for a gated lane, a cached ffprobe stream count) and decodes no
-    audio; it tolerates what a key tolerates, and with no key the check runs in full.
-    """
-    base = timeline.base if timeline is not None else BatchBase(project)
-    try:
-        return base.stamp(defaults=defaults)
-    except (OSError, ValueError, KeyError):
-        return None
 
 
 def _observe(
@@ -1418,7 +1402,12 @@ def _apply_removes(
         checks = _PassChecks(
             batch,
             {},
-            CarriedTimelineRms(run.project, base=base, trace=approve_window_log.active()),
+            CarriedTimelineRms(
+                run.project,
+                base=base,
+                trace=approve_window_log.active(),
+                one_cut=len(removes) == 1,
+            ),
         )
         base = checks.timeline.base
         for position in range(first, len(order)):
