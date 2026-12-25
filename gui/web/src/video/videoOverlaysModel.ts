@@ -1,6 +1,6 @@
 /**
- * Pure TypeScript video overlays, lower-third preview,
- * aspect-aware layout, and phone single-row state engine (`#6137`, VID-18).
+ * Pure TypeScript video overlays, lower-third preview
+ * and aspect-aware layout (`#6137`, VID-18).
  * Zero DOM/window/storage dependencies.
  */
 import {
@@ -12,7 +12,6 @@ import { PHONE_MAX_OVERLAY_ROWS } from "./phoneEditControls";
 
 export { PHONE_MAX_OVERLAY_ROWS };
 export const DEFAULT_LOWER_THIRD_DURATION_SEC = 4.0;
-export const DEFAULT_MIN_OVERLAY_DURATION_SEC = 0.05;
 export const PORTRAIT_BOTTOM_SAFE_MARGIN_FRAC = 0.3;
 
 const KINDS = ["broll", "still", "lower_third"] as const;
@@ -79,16 +78,6 @@ export type ActiveOverlayLayer = Readonly<{
   alpha: number;
   zIndex: number;
 }>;
-export type OverlayEditorState = Readonly<{
-  visible: boolean;
-  isPhone: boolean;
-  maxRows: number | null;
-  canAddOverlay: boolean;
-  overlays: readonly VideoOverlay[];
-  activeLayers: readonly ActiveOverlayLayer[];
-}>;
-
-const EPS = 1e-9;
 const ID_RE = /[^A-Za-z0-9._-]+/g;
 const PROTO = new Set([
   "__proto__",
@@ -217,40 +206,10 @@ const parseList = (raw: unknown): readonly VideoOverlay[] => {
   if (!Array.isArray(raw)) throw new RangeError("overlays");
   return raw.map(parseOv);
 };
-const overlap = (a: VideoOverlay, b: VideoOverlay) =>
-  a.startSec < b.endSec - EPS && b.startSec < a.endSec - EPS;
 const cmpOv = (a: VideoOverlay, b: VideoOverlay): number =>
   a.row - b.row ||
   a.startSec - b.startSec ||
   (a.overlayId < b.overlayId ? -1 : a.overlayId > b.overlayId ? 1 : 0);
-function checkList(
-  list: readonly VideoOverlay[],
-  maxRows?: number,
-): readonly VideoOverlay[] {
-  if (maxRows !== undefined) int(maxRows, "maxRows", 1);
-  const sorted = [...list].sort(cmpOv);
-  const seen = new Set<string>();
-  const prevRow = new Map<number, VideoOverlay>();
-  for (const ov of sorted) {
-    if (seen.has(ov.overlayId)) throw new RangeError("duplicate overlayId");
-    seen.add(ov.overlayId);
-    if (maxRows !== undefined && ov.row >= maxRows) throw new RangeError("row");
-    const prev = prevRow.get(ov.row);
-    if (prev && overlap(ov, prev)) throw new RangeError("overlap");
-    prevRow.set(ov.row, ov);
-  }
-  return sorted;
-}
-function findList(
-  overlays: readonly VideoOverlay[],
-  rawId: string,
-): [VideoOverlay[], number] {
-  const list = [...parseList(overlays)];
-  const key = id(rawId, "overlayId");
-  const idx = list.findIndex((o) => o.overlayId === key);
-  if (idx < 0) throw new RangeError(`missing overlay ${key}`);
-  return [list, idx];
-}
 
 /** Builds a validated speaker lower-third overlay from speaker identity. */
 export function createSpeakerLowerThird(
@@ -296,90 +255,6 @@ export function createMediaOverlay(
   const o = obj(input, "input");
   const kind = oneOf(o.kind, MEDIA, "kind");
   return ovRec(id(o.overlayId), kind, o, media(o, kind, false));
-}
-
-/** Adds an overlay enforcing unique IDs, row bounds, and no same-row overlaps. */
-export function addOverlay(
-  overlays: readonly VideoOverlay[],
-  overlay: VideoOverlay,
-  options?: Readonly<{ maxRows?: number }>,
-): readonly VideoOverlay[] {
-  const opt = options === undefined ? {} : obj(options, "options");
-  const max = opt.maxRows === undefined ? undefined : int(opt.maxRows, "m", 1);
-  return checkList([...parseList(overlays), parseOv(overlay)], max);
-}
-
-/** Moves an overlay to a new start time (and optional row), preserving duration. */
-export function moveOverlay(
-  overlays: readonly VideoOverlay[],
-  overlayId: string,
-  options: Readonly<{ newStartSec: number; newRow?: number; maxRows?: number }>,
-): readonly VideoOverlay[] {
-  const [list, idx] = findList(overlays, overlayId);
-  const opt = obj(options, "options");
-  const s = num(opt.newStartSec, "newStartSec");
-  const ov = list[idx] as VideoOverlay;
-  const e = s + (ov.endSec - ov.startSec);
-  if (!Number.isFinite(e) || e <= s) throw new RangeError("endSec");
-  const row = int(def(opt.newRow, ov.row), "r", 0);
-  list[idx] = { ...ov, row, startSec: s, endSec: e };
-  const max = opt.maxRows === undefined ? undefined : int(opt.maxRows, "m", 1);
-  return checkList(list, max);
-}
-
-/** Trims overlay edges; advances b-roll sourceStartSec on leading-edge trim. */
-export function trimOverlay(
-  overlays: readonly VideoOverlay[],
-  overlayId: string,
-  opts?: Readonly<{
-    newStartSec?: number;
-    newEndSec?: number;
-    minDurationSec?: number;
-  }>,
-): readonly VideoOverlay[] {
-  const [list, idx] = findList(overlays, overlayId);
-  const opt = opts === undefined ? {} : obj(opts, "options");
-  const minD = num(def(opt.minDurationSec, 0.05), "minD", true);
-  const ov = list[idx] as VideoOverlay;
-  const s = num(def(opt.newStartSec, ov.startSec), "newStartSec");
-  const e = num(def(opt.newEndSec, ov.endSec), "newEndSec");
-  if (e - s < minD - EPS || e <= s) throw new RangeError("duration");
-  let c = ov.content;
-  if (c.kind === "broll") {
-    const next = c.sourceStartSec + (s - ov.startSec);
-    if (next < -EPS) throw new RangeError("sourceStartSec");
-    c = { ...c, sourceStartSec: next <= 0 ? 0 : next };
-  }
-  list[idx] = { ...ov, startSec: s, endSec: e, content: c };
-  return checkList(list);
-}
-
-/** Removes an overlay by ID; throws RangeError if missing. */
-export function removeOverlay(
-  overlays: readonly VideoOverlay[],
-  overlayId: string,
-): readonly VideoOverlay[] {
-  const [list, idx] = findList(overlays, overlayId);
-  list.splice(idx, 1);
-  return checkList(list);
-}
-
-/** Projects overlays onto Phone Edit's single overlay row (row === 0). */
-export function enforcePhoneSingleRow(
-  overlays: readonly VideoOverlay[],
-  opts?: Readonly<{ dropConflicts?: boolean }>,
-): readonly VideoOverlay[] {
-  const o = opts === undefined ? {} : obj(opts, "opts");
-  const drop = bool(o.dropConflicts, "dropConflicts", false);
-  const out: VideoOverlay[] = [];
-  for (const ov of checkList(parseList(overlays))) {
-    if (out.some((ex) => overlap(ov, ex))) {
-      if (drop) continue;
-      throw new RangeError("phone single-row conflict");
-    }
-    out.push({ ...ov, row: 0 });
-  }
-  return checkList(out, PHONE_MAX_OVERLAY_ROWS);
 }
 
 const even = (v: number, min: number, max: number): number => {
@@ -485,34 +360,4 @@ export function planOverlayFrameLayers(
 ): readonly ActiveOverlayLayer[] {
   const o = obj(input, "input");
   return planActive(parseList(o.overlays), num(o.tSec, "tSec"), parseFrame(o));
-}
-
-/** Builds overlay editor state, enforcing audio-only sovereignty and phone single-row. */
-export function buildOverlayEditorState(
-  input: Partial<FrameTarget> &
-    Readonly<{
-      hasVideo: boolean;
-      overlays: readonly VideoOverlay[];
-      isPhone?: boolean;
-      tSec?: number;
-    }>,
-): OverlayEditorState {
-  const o = obj(input, "input");
-  const hasVideo = bool(o.hasVideo, "hasVideo");
-  const isPhone = bool(o.isPhone, "isPhone", false);
-  const maxRows = isPhone ? PHONE_MAX_OVERLAY_ROWS : null;
-  const parsed = parseList(o.overlays);
-  const tSec = o.tSec === undefined ? undefined : num(o.tSec, "tSec");
-  const frame = parseFrame(o, isPhone ? "9:16" : "16:9");
-  const overlays = hasVideo ? checkList(parsed, maxRows ?? undefined) : [];
-  const active =
-    hasVideo && tSec !== undefined ? planActive(overlays, tSec, frame) : [];
-  return {
-    visible: hasVideo,
-    isPhone,
-    maxRows,
-    canAddOverlay: hasVideo,
-    overlays,
-    activeLayers: active,
-  };
 }

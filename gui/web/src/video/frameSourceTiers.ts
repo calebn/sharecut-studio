@@ -1,6 +1,5 @@
 /**
- * Pure deterministic monitor frame-source tier selector and outward prefetch
- * planner (`D-video-4k-policy`, Spike S2 #6054, VID-07 #6076, VID-08 #6035).
+ * Pure deterministic monitor frame-source tier selector (`D-video-4k-policy`, Spike S2 #6054, VID-07 #6076, VID-08 #6035).
  *
  * Invariants:
  * - Playback NEVER decodes 4K source video in the web monitor.
@@ -163,72 +162,4 @@ export function selectFrameSourceTier(
   return online
     ? decision("no_camera_slate", "waiting_for_proxy", localOnlyAllowed)
     : decision("offline_slate", "offline_no_cached_source", localOnlyAllowed);
-}
-
-export type PrefetchSegment = {
-  readonly id: string;
-  readonly startSec: number;
-  readonly endSec: number;
-};
-
-export type OutwardPrefetchItem<T extends PrefetchSegment> = {
-  readonly segment: T;
-  readonly distanceSec: number;
-  readonly containsPlayhead: boolean;
-};
-
-/**
- * Orders proxy/sprite segments outward from `playheadSec` (`#6034` / `#6035`):
- * segment containing the playhead first, then nearest segments ahead/behind
- * in deterministic order.
- */
-export function planOutwardPrefetchOrder<T extends PrefetchSegment>(
-  segments: readonly T[],
-  playheadSec: number,
-): readonly OutwardPrefetchItem<T>[] {
-  const safePlayhead = Number.isFinite(playheadSec)
-    ? Math.max(0, playheadSec)
-    : 0;
-
-  const scored = segments
-    .filter(
-      (seg) =>
-        Number.isFinite(seg.startSec) &&
-        Number.isFinite(seg.endSec) &&
-        seg.endSec >= seg.startSec,
-    )
-    .map((segment) => {
-      const containsPlayhead =
-        segment.startSec <= safePlayhead && safePlayhead <= segment.endSec;
-      const distanceSec = containsPlayhead
-        ? 0
-        : Math.min(
-            Math.abs(segment.startSec - safePlayhead),
-            Math.abs(segment.endSec - safePlayhead),
-          );
-      const isAhead = segment.endSec >= safePlayhead;
-      return { segment, distanceSec, containsPlayhead, isAhead };
-    });
-
-  scored.sort((a, b) => {
-    if (a.containsPlayhead !== b.containsPlayhead) {
-      return a.containsPlayhead ? -1 : 1;
-    }
-    if (a.distanceSec !== b.distanceSec) {
-      return a.distanceSec - b.distanceSec;
-    }
-    if (a.isAhead !== b.isAhead) {
-      return a.isAhead ? -1 : 1;
-    }
-    if (a.segment.startSec !== b.segment.startSec) {
-      return a.segment.startSec - b.segment.startSec;
-    }
-    return a.segment.id.localeCompare(b.segment.id);
-  });
-
-  return scored.map(({ segment, distanceSec, containsPlayhead }) => ({
-    segment,
-    distanceSec,
-    containsPlayhead,
-  }));
 }

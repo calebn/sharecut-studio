@@ -1,7 +1,6 @@
 /**
  * Pure Review-with-Picture egress policy, adaptive 360p/540p ladder, guest
- * manifest sanitizer, 10 s content-addressed segment diff, frozen
- * ReviewMixVersion pinning, and comment frame anchor (`D-video-4k-policy`,
+ * manifest sanitizer, frozen ReviewMixVersion pinning, and comment frame anchor (`D-video-4k-policy`,
  * `VID-17` #6044). Zero DOM/window/storage calls.
  */
 import {
@@ -13,9 +12,7 @@ import {
   type VideoFrameSourceTier,
 } from "./frameSourceTiers.ts";
 
-export const REVIEW_10MIN_360P_MAX_BYTES = 80 * 1024 * 1024;
 export const REVIEW_SEGMENT_DURATION_SEC = 10;
-export const MAX_ONE_WORD_EDIT_SEGMENTS = 2;
 
 const UPGRADE_540P_MBPS = 3.0;
 const HOLD_540P_MBPS = 2.0;
@@ -134,12 +131,6 @@ export type ContentAddressedSegment = {
   readonly bytes: number;
   readonly startSec: number;
   readonly endSec: number;
-};
-export type SegmentDiffResult = {
-  readonly toFetch: readonly ContentAddressedSegment[];
-  readonly reused: readonly ContentAddressedSegment[];
-  readonly fetchBytes: number;
-  readonly reusedBytes: number;
 };
 export type PinnedReviewVersion = {
   readonly versionId: string;
@@ -465,25 +456,6 @@ function validateSegments(
     };
   });
   return valid.sort((a, b) => a.index - b.index);
-}
-
-/** Diffs previous vs next content-addressed 10 s segments by content hash. */
-export function diffContentAddressedSegments(
-  previous: readonly ContentAddressedSegment[],
-  next: readonly ContentAddressedSegment[],
-): SegmentDiffResult {
-  const cached = new Set(validateSegments(previous, "prev").map((s) => s.hash));
-  const toFetch: ContentAddressedSegment[] = [];
-  const reused: ContentAddressedSegment[] = [];
-  let fetchBytes = 0;
-  let reusedBytes = 0;
-  for (const seg of validateSegments(next, "next")) {
-    const hit = cached.has(seg.hash);
-    (hit ? reused : toFetch).push(seg);
-    if (hit) reusedBytes += seg.bytes;
-    else fetchBytes += seg.bytes;
-  }
-  return { toFetch, reused, fetchBytes, reusedBytes };
 }
 
 function failResolution(

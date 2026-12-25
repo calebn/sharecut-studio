@@ -2,10 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildCommentFrameAttachment,
   type ContentAddressedSegment,
-  diffContentAddressedSegments,
   evaluateEgressBudget,
-  MAX_ONE_WORD_EDIT_SEGMENTS,
-  REVIEW_10MIN_360P_MAX_BYTES,
   REVIEW_SEGMENT_DURATION_SEC,
   resolveReviewManifestSource,
   resolveReviewPicturePolicy,
@@ -225,7 +222,7 @@ describe("sanitizeGuestVideoManifest", () => {
 describe("evaluateEgressBudget and selectReviewVideoTier", () => {
   it("tracks per-link egress cap and blocks video without touching audio", () => {
     const within = evaluateEgressBudget({
-      capBytes: REVIEW_10MIN_360P_MAX_BYTES,
+      capBytes: 80 * 1024 * 1024,
       consumedBytes: 40 * 1024 * 1024,
       nextSegmentBytes: 1_000_000,
     });
@@ -387,48 +384,18 @@ describe("evaluateEgressBudget and selectReviewVideoTier", () => {
   });
 });
 
-describe("diffContentAddressedSegments", () => {
-  it("proves a 10-minute 360p session stays <= 80 MiB and a 1-word edit re-sends <= 2 segments", () => {
-    const segmentCount = 60; // 60 * 10 s = 600 s (10 minutes)
-    const bytesPer360pSeg = 1_100_000; // ~880 kbps => 66 MB (< 80 MiB)
-    const previous = makeSegments(segmentCount, bytesPer360pSeg, "v1");
-
-    const fullSession = diffContentAddressedSegments([], previous);
-    expect(fullSession.toFetch).toHaveLength(60);
-    expect(fullSession.fetchBytes).toBeLessThanOrEqual(
-      REVIEW_10MIN_360P_MAX_BYTES,
-    );
-
-    // Edit touching a boundary spanning 2 segments (indices 14 and 15)
-    const next = previous.map((seg) =>
-      seg.index === 14 || seg.index === 15
-        ? { ...seg, hash: `v2-edited-${seg.index}` }
-        : seg,
-    );
-    const editDiff = diffContentAddressedSegments(previous, next);
-    expect(editDiff.toFetch.length).toBeLessThanOrEqual(
-      MAX_ONE_WORD_EDIT_SEGMENTS,
-    );
-    expect(editDiff.toFetch.map((s) => s.index)).toEqual([14, 15]);
-    expect(editDiff.reused).toHaveLength(58);
-    expect(editDiff.fetchBytes).toBe(2 * bytesPer360pSeg);
-    expect(editDiff.reusedBytes).toBe(58 * bytesPer360pSeg);
-  });
-
-  it("throws RangeError on duplicate indices or invalid segment bounds", () => {
+describe("resolveReviewManifestSource", () => {
+  it("refuses a live manifest that lists a segment twice", () => {
+    const [segment] = makeSegments(1, 500_000);
+    if (!segment) throw new Error("no segment");
     expect(() =>
-      diffContentAddressedSegments(
-        [
-          { index: 0, hash: "a", bytes: 100, startSec: 0, endSec: 10 },
-          { index: 0, hash: "b", bytes: 100, startSec: 10, endSec: 20 },
-        ],
-        [],
-      ),
+      resolveReviewManifestSource({
+        pinned: false,
+        liveManifest: { manifestVersion: "mv-1", segments: [segment, segment] },
+      }),
     ).toThrow(RangeError);
   });
-});
 
-describe("resolveReviewManifestSource", () => {
   it("pins frozen ReviewMixVersion strictly and never falls back to live edits", () => {
     const frozenSegments = makeSegments(3, 500_000, "frozen");
     const liveSegments = makeSegments(3, 550_000, "live-edited");
