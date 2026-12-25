@@ -26,7 +26,6 @@ from podcast_mcp.services.pipeline.config import (
     merge_pipeline_config,
 )
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.dicts import deep_merge
 
 _EFFECTS = (
     ("debleed_tracks", "removes bleed"),
@@ -118,7 +117,7 @@ def plan_track_transcribe(
     staged = dict(current.get("transcribe", {}))
     staged.pop("track_ids", None)
     staged.pop("retime_words", None)
-    config = held_agent_run_config({**current, "transcribe": deep_merge(staged, transcribe)})
+    config = held_agent_run_config({**current, "transcribe": {**staged, **transcribe}})
     refuse_held_agent_transcript_overwrite(project, config, None, TRANSCRIBE_STEP, None)
     plan = plan_agent_run(config, from_step=None, only_step=TRANSCRIBE_STEP, skip_steps=None)
     if track_id:
