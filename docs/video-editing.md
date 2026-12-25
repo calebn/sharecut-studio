@@ -1229,7 +1229,7 @@ second screen (`video/pictureWindow.ts`, #6035). It stays open on every stage an
 gives it. A key pressed there lands where the page was left (`passKeysFrom` in `keymap/listener.ts`), so Space plays,
 1 to 9 switch cameras in Edit and Enter decides in Review; a key that opens a text field, as C does, brings the page
 to the front. Edit keeps the camera buttons, and
-there and in Review **Put the picture back**, or closing the window, brings it back. The window closes
+there and in Review **Put the picture back**, or closing or reloading the window, brings it back. The window closes
 with the page and with the episode. `panels/PictureWindowHost.tsx` draws in it through a React portal,
 so it shares the page's sound clock and data; `utils/pageFrames.ts` keeps that clock going on the window's frames
 while the page itself is covered. A browser that blocks the window gets a line that says to allow

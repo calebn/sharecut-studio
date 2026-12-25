@@ -31,10 +31,36 @@ const PUT_BACK = "Put the picture back";
 const picture = (page: Page) => page.getByRole("region", { name: "Picture" });
 const stage = (page: Page) => page.locator(".video-monitor-stage");
 
+/**
+ * Chromium never ends a request of a window opened without an address while
+ * Playwright routes any request, so there the styles are put in here. Without
+ * routes its links load, as WebKit's do here.
+ */
+async function giveStyles(page: Page, view: Page) {
+  const styles = await page.evaluate(async () => {
+    const links = document.querySelectorAll<HTMLLinkElement>(
+      'link[rel="stylesheet"]',
+    );
+    return Promise.all(
+      [...links].map(async (link) => (await fetch(link.href)).text()),
+    );
+  });
+  await view.evaluate((texts) => {
+    for (const text of texts) {
+      const style = document.createElement("style");
+      style.textContent = text;
+      document.head.append(style);
+    }
+  }, styles);
+}
+
 async function openPictureWindow(page: Page): Promise<Page> {
   const opened = page.waitForEvent("popup");
   await picture(page).getByRole("button", { name: OPEN_WINDOW }).click();
   const view = await opened;
+  if (page.context().browser()?.browserType().name() === "chromium") {
+    await giveStyles(page, view);
+  }
   await expect(stage(view)).toBeVisible();
   await expect(stage(page)).toHaveCount(0);
   return view;
@@ -100,10 +126,12 @@ test.describe("video in Edit across browsers", () => {
     await closed;
     await expect(stage(page)).toBeVisible();
 
-    // Closing it brings the picture back as well, and so does a reload, which empties it.
+    // Closing it brings the picture back as well.
     const again = await openPictureWindow(page);
     await again.close();
     await expect(stage(page)).toBeVisible();
+
+    // A reload empties the window, so it closes.
     const third = await openPictureWindow(page);
     const gone = third.waitForEvent("close");
     await third.evaluate(() => window.location.reload()).catch(() => undefined);
