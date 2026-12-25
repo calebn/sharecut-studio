@@ -28,6 +28,7 @@ import { useLastEndedSession } from "./useLastEndedSession";
 
 const START = Date.parse("2026-12-24T12:00:00Z");
 const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 
 const item: InboxItem = {
   envelope_id: "e1",
@@ -111,6 +112,21 @@ describe("a page left open past a deletion date", () => {
 
     expect(shown()).toEqual({ lines: 0, badge: false, cards: 0 });
     expect(loadHostRecordSessions).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a deletion date further off than a timer can wait", () => {
+  it("does not read the list again at once", async () => {
+    const far = {
+      ...item,
+      delete_by: new Date(START + 30 * DAY).toISOString(),
+    };
+    loadHostRecordSessions.mockResolvedValue([session("s1", [far])]);
+    await open();
+
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+
+    expect(loadHostRecordSessions).toHaveBeenCalledTimes(1);
   });
 });
 

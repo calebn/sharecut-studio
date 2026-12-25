@@ -127,6 +127,23 @@ describe("shownStatus", () => {
     },
   );
 
+  it.each([
+    ["with a take", [0]],
+    ["with none", []],
+  ])(
+    "reads Not confirmed when saved room tone cannot be opened: %s",
+    (_name, landed_takes) => {
+      const who = person({
+        landed_takes,
+        room_tone: { state: "saved", track_id: "t1" },
+        inbox: [
+          attention({ kind: "room_tone", take_index: null, reason: "no_key" }),
+        ],
+      });
+      expect(shownStatus(who, NOW)).toBe("not_confirmed");
+    },
+  );
+
   it.each(["held", "sending", "failed", "ask"] as const)(
     "does not read Received while room tone is %s",
     (state) => {

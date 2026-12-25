@@ -91,6 +91,10 @@ export function shownStatus(
   if (status !== "received" || (items.length === 0 && !roomToneOut(person))) {
     return status;
   }
+  // Saved room tone that cannot be opened is not waiting on anyone.
+  if (!roomToneOut(person) && items.every((item) => cannotTell(item, person))) {
+    return "not_confirmed";
+  }
   if ((person.landed_takes?.length ?? 0) > 0) {
     return "takes_received";
   }
