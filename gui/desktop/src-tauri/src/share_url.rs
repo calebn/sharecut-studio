@@ -298,10 +298,11 @@ pub(crate) fn is_discovered_engine_origin(url: &str, engine_port: Option<u16>) -
     u.starts_with("http://") && host == "127.0.0.1" && url_port == Some(port)
 }
 
-/// WebView media kinds we distinguish for the loopback microphone allowlist.
+/// WebView media kinds we distinguish for the loopback capture allowlist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WebviewMediaKind {
     Microphone,
+    Camera,
     Other,
 }
 
@@ -314,19 +315,19 @@ pub enum WebviewMediaDecision {
 
 /// True when `origin` is the packaged engine (`http://127.0.0.1:{port}`).
 ///
-/// Splash / `tauri://` / `localhost` / `[::1]` are denied — microphone is only
+/// Splash / `tauri://` / `localhost` / `[::1]` are denied — capture is only
 /// for the discovered sidecar origin (same host:port rule as navigation).
-pub fn allow_engine_microphone(origin: &str, engine_port: Option<u16>) -> bool {
+pub fn allow_engine_media(origin: &str, engine_port: Option<u16>) -> bool {
     is_discovered_engine_origin(origin, engine_port)
 }
 
-/// Allow microphone only for the loopback engine origin; deny every other kind.
+/// Allow microphone and camera only for the loopback engine origin; deny every other kind.
 pub fn decide_webview_media(
     kind: WebviewMediaKind,
     origin: &str,
     engine_port: Option<u16>,
 ) -> WebviewMediaDecision {
-    if kind == WebviewMediaKind::Microphone && allow_engine_microphone(origin, engine_port) {
+    if kind != WebviewMediaKind::Other && allow_engine_media(origin, engine_port) {
         WebviewMediaDecision::Allow
     } else {
         WebviewMediaDecision::Deny
@@ -576,35 +577,23 @@ mod tests {
     }
 
     #[test]
-    fn microphone_allows_only_discovered_loopback_engine() {
-        assert!(allow_engine_microphone(
-            "http://127.0.0.1:54321/",
-            Some(54321)
-        ));
-        assert!(allow_engine_microphone(
-            "http://127.0.0.1:54321",
-            Some(54321)
-        ));
-        assert!(allow_engine_microphone(
+    fn capture_allows_only_discovered_loopback_engine() {
+        assert!(allow_engine_media("http://127.0.0.1:54321/", Some(54321)));
+        assert!(allow_engine_media("http://127.0.0.1:54321", Some(54321)));
+        assert!(allow_engine_media(
             "http://127.0.0.1:54321/rec/token",
             Some(54321)
         ));
-        assert!(!allow_engine_microphone(
-            "http://127.0.0.1:54321/",
-            Some(8765)
-        ));
-        assert!(!allow_engine_microphone("http://127.0.0.1:54321/", None));
-        assert!(!allow_engine_microphone(
-            "http://localhost:54321/",
-            Some(54321)
-        ));
-        assert!(!allow_engine_microphone("http://[::1]:54321/", Some(54321)));
-        assert!(!allow_engine_microphone(
+        assert!(!allow_engine_media("http://127.0.0.1:54321/", Some(8765)));
+        assert!(!allow_engine_media("http://127.0.0.1:54321/", None));
+        assert!(!allow_engine_media("http://localhost:54321/", Some(54321)));
+        assert!(!allow_engine_media("http://[::1]:54321/", Some(54321)));
+        assert!(!allow_engine_media(
             "https://asset.localhost/index.html",
             Some(54321)
         ));
-        assert!(!allow_engine_microphone("tauri://localhost/", Some(54321)));
-        assert!(!allow_engine_microphone(
+        assert!(!allow_engine_media("tauri://localhost/", Some(54321)));
+        assert!(!allow_engine_media(
             "http://127.0.0.1.evil.example:54321/",
             Some(54321)
         ));
@@ -615,6 +604,26 @@ mod tests {
                 Some(54321)
             ),
             WebviewMediaDecision::Allow
+        );
+        assert_eq!(
+            decide_webview_media(
+                WebviewMediaKind::Camera,
+                "http://127.0.0.1:54321/",
+                Some(54321)
+            ),
+            WebviewMediaDecision::Allow
+        );
+        assert_eq!(
+            decide_webview_media(
+                WebviewMediaKind::Camera,
+                "https://evil.example/",
+                Some(54321)
+            ),
+            WebviewMediaDecision::Deny
+        );
+        assert_eq!(
+            decide_webview_media(WebviewMediaKind::Camera, "http://127.0.0.1:54321/", None),
+            WebviewMediaDecision::Deny
         );
         assert_eq!(
             decide_webview_media(
@@ -678,8 +687,18 @@ mod tests {
             "Info.plist must declare the microphone usage string"
         );
         assert!(
-            !plist.contains("NSCameraUsageDescription"),
-            "camera usage stays omitted until video v1"
+            plist.contains("NSCameraUsageDescription"),
+            "Info.plist must declare the camera usage string"
         );
+        let entitlements = include_str!("../Entitlements.plist");
+        for key in [
+            "com.apple.security.device.audio-input",
+            "com.apple.security.device.camera",
+        ] {
+            assert!(
+                entitlements.contains(key),
+                "hardened runtime needs the {key} entitlement"
+            );
+        }
     }
 }
