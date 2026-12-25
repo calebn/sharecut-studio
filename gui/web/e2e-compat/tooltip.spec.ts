@@ -279,19 +279,6 @@ test.describe("desktop 1280x800", () => {
     await expect(tooltip(page)).toHaveCount(0);
   });
 
-  test("Tab out of the View popover shows the eye's tip", async ({ page }) => {
-    await openProject(page, projectPath);
-    await goToStage(page, "edit");
-    const eye = page.getByRole("button", { name: "View options" });
-    await eye.click();
-    const popover = page.getByRole("dialog", { name: "View options" });
-    await expect(popover.getByRole("button").first()).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
-    await expect(popover).toBeHidden();
-    await expect(eye).toBeFocused();
-    await expect(tooltip(page)).toContainText("View options");
-  });
-
   test("one Escape closes the focus tip and still reaches the dialog", async ({
     page,
   }) => {
@@ -366,6 +353,26 @@ test.describe("touch", () => {
     await finger.tap(await centre(marker(page, "Interview")));
     await page.clock.runFor(600);
     await expect(tooltip(page)).toHaveCount(0);
+  });
+
+  test("Tab out of the View popover shows the eye's tip after a tap", async ({
+    page,
+  }) => {
+    await openProject(page, projectPath);
+    await goToStage(page, "edit");
+    const eye = page.getByRole("button", { name: "View options" });
+    await eye.tap();
+    const popover = page.getByRole("dialog", { name: "View options" });
+    const first = popover.getByRole("button").first();
+    await expect(first).toBeFocused();
+    // A tap silences script focus, and WebKit rings it only after a key has moved focus.
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(first).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(popover).toBeHidden();
+    await expect(eye).toBeFocused();
+    await expect(tooltip(page)).toContainText("View options");
   });
 });
 
