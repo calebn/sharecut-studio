@@ -1668,9 +1668,10 @@ which a clipping ancestor can crop.
 
 Recording in the packaged WebView is the same Worklet path as the browser
 guest. The host's camera on the Record stage (live video, behind
-`PODCAST_VIDEO`) is opened by the same page. macOS TCC needs a usage string for
-each; hardened runtime needs the audio-input and camera entitlements. Merge files (Tauri 2 looks next to `tauri.conf.json` and also
-accepts `bundle.macOS.infoPlist` /
+`PODCAST_VIDEO`) is opened by the same page. macOS TCC needs a usage string
+for each; hardened runtime needs the audio-input and camera entitlements.
+Merge files (Tauri 2 looks next to `tauri.conf.json` and also accepts
+`bundle.macOS.infoPlist` /
 [`bundle.macOS.entitlements`](https://v2.tauri.app/reference/config/#macosconfig)):
 
 | File | Why |
