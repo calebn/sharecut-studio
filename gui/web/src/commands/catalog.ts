@@ -3,6 +3,7 @@ import { EDIT_CLIP_COMMANDS } from "./catalogEditClips";
 import { HISTORY_COMMANDS } from "./catalogHistory";
 import { STORAGE_COMMANDS } from "./catalogStorage";
 import { TIMELINE_KEY_COMMANDS } from "./catalogTimelineKeys";
+import { TIMELINE_VIEW_COMMANDS } from "./catalogTimelineView";
 import { VIDEO_COMMANDS } from "./catalogVideo";
 import { ROOM_TONE_COMMANDS } from "./roomToneCatalog";
 import { SEGMENT_COMMAND_DETAILS } from "./segmentCatalog";
@@ -523,115 +524,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     notes:
       "Unsolo every track: the Solo on chip above the track headers, phone status row and Mix sheet (listen-only, no key)",
   },
-  "view.zoomIn": {
-    id: "view.zoomIn",
-    category: "view",
-    label: "Zoom in",
-    keywords: ["magnify", "closer"],
-    when: "timelineFocused",
-    notes: "= / +: timeline focused",
-    breaksFollow: true,
-  },
-  "view.zoomOut": {
-    id: "view.zoomOut",
-    category: "view",
-    label: "Zoom out",
-    keywords: ["wider"],
-    when: "timelineFocused",
-    notes: "-: timeline focused",
-    breaksFollow: true,
-  },
-  "view.zoomToSelection": {
-    id: "view.zoomToSelection",
-    category: "view",
-    label: "Zoom to selection",
-    keywords: ["focus", "magnify selection"],
-    when: "editStage",
-    notes: "Z: Edit stage",
-    breaksFollow: true,
-  },
-  "view.fit": {
-    id: "view.fit",
-    category: "view",
-    label: "Fit session width",
-    keywords: ["overview", "whole episode", "zoom to fit"],
-    when: "timelineFocused",
-    notes: "\\: timeline focused",
-    breaksFollow: true,
-  },
-  "view.followPlayhead": {
-    id: "view.followPlayhead",
-    category: "view",
-    label: "Back to playhead",
-    keywords: ["follow", "catch", "scroll", "reveal"],
-    when: "editStage",
-    notes:
-      "Follow the playhead again during playback and bring it into view in the timeline (no default key)",
-    breaksFollow: true,
-  },
-  "view.revealSelection": {
-    id: "view.revealSelection",
-    category: "view",
-    label: "Show selection",
-    variants: ["Show edit"],
-    keywords: ["scroll", "reveal", "locate", "bring back"],
-    when: "hasInspectorSelection",
-    notes:
-      "Scroll the timeline and the Script back to the selection when the Action bar is pinned away from it, even just after a scroll of your own, and unpin both while playing; a view move on desktop and tablet, a seek of the playhead to the selection's start on the phone (fixed playhead), no key",
-    breaksFollow: true,
-  },
-  "view.waveformZoomIn": {
-    id: "view.waveformZoomIn",
-    category: "view",
-    label: "Waveform amplitude zoom in",
-    shortLabel: "Amplitude +",
-    when: "timelineFocused",
-    notes: "Shift+ArrowUp: timeline focused",
-    breaksFollow: true,
-  },
-  "view.waveformZoomOut": {
-    id: "view.waveformZoomOut",
-    category: "view",
-    label: "Waveform amplitude zoom out",
-    shortLabel: "Amplitude −",
-    when: "timelineFocused",
-    notes: "Shift+ArrowDown: timeline focused",
-    breaksFollow: true,
-  },
-  "view.fitTracksHeight": {
-    id: "view.fitTracksHeight",
-    category: "view",
-    label: "Fit tracks to window height",
-    keywords: ["vertical"],
-    when: "timelineSurface",
-    notes: "Toggle: fill the stage height, or a fixed track height",
-  },
-  "view.toggleSnap": {
-    id: "view.toggleSnap",
-    category: "view",
-    label: "Snap to cut points",
-    shortLabel: "Snap",
-    keywords: ["magnet", "align", "cut points", "drag"],
-    when: "timelineSurface",
-    notes:
-      "The Snap magnet above the track headers: moves, trims and the suggestion Start/End pull to nearby cut points. Alt inverts it for one gesture",
-  },
-  "view.trackHeightIncrease": {
-    id: "view.trackHeightIncrease",
-    category: "view",
-    label: "Increase track height",
-    shortLabel: "Track height +",
-    when: "timelineFocused",
-    notes: "Alt+=: timeline focused; 72 / 104 / 144 / 192 / 240 px",
-  },
-  "view.trackHeightDecrease": {
-    id: "view.trackHeightDecrease",
-    category: "view",
-    label: "Decrease track height",
-    shortLabel: "Track height −",
-    when: "timelineFocused",
-    notes: "Alt+-: timeline focused",
-  },
+  ...TIMELINE_VIEW_COMMANDS,
   "ui.toggleCommandPalette": {
     id: "ui.toggleCommandPalette",
     category: "ui",
