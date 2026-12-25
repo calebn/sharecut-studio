@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
@@ -21,12 +20,16 @@ from podcast_mcp.gui.routes._video_ingest_common import (
 )
 from podcast_mcp.gui.routes.deps import host_pick, is_loopback_peer
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media import keep_overlay_file, overlay_file_types, read_overlay_file
+from podcast_mcp.services.media import (
+    OverlayMediaKind,
+    keep_overlay_file,
+    overlay_file_types,
+    read_overlay_file,
+)
 
 router = APIRouter()
 
-_MediaKind = Literal["broll", "still"]
-_TITLES: dict[_MediaKind | None, tuple[str, str]] = {
+_TITLES: dict[OverlayMediaKind | None, tuple[str, str]] = {
     None: ("Choose a picture or video", "Pictures and videos"),
     "still": ("Choose a picture", "Pictures"),
     "broll": ("Choose a video", "Videos"),
@@ -39,14 +42,14 @@ class _Strict(BaseModel):
 
 class OverlayPickRequest(_Strict):
     #: Only files for this kind of overlay, or for both without one.
-    kind: _MediaKind | None = None
+    kind: OverlayMediaKind | None = None
 
 
 class OverlayPickSelectedResponse(BaseModel):
     """The chosen file, which nothing has copied yet."""
 
     path: str
-    kind: _MediaKind
+    kind: OverlayMediaKind
     #: A picture has none.
     duration_sec: float | None
 
@@ -58,7 +61,7 @@ OverlayPickResponse = (
 
 class OverlayFileRequest(_Strict):
     file: StrictStr = Field(..., min_length=1)
-    kind: _MediaKind
+    kind: OverlayMediaKind
 
 
 class OverlayFileResponse(BaseModel):
@@ -68,7 +71,7 @@ class OverlayFileResponse(BaseModel):
 
     ref: str
     media_path: str
-    kind: _MediaKind
+    kind: OverlayMediaKind
 
 
 @router.post(
@@ -87,7 +90,9 @@ def video_overlays_pick(body: OverlayPickRequest, request: Request) -> dict[str,
 
     return host_pick(
         request,
-        lambda: pick_files(title, kind=named, extensions=overlay_file_types(body.kind)),
+        lambda: pick_files(
+            title, kind=named, extensions=overlay_file_types(body.kind), several=False
+        ),
         chosen,
     )
 

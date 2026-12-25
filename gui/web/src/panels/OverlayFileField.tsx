@@ -33,6 +33,7 @@ export function OverlayFileField({
           id={id}
           className="video-overlays-input"
           type="text"
+          readOnly={busy}
           value={value}
           onChange={(event) => onType(event.target.value)}
         />

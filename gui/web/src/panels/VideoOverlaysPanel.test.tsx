@@ -330,8 +330,9 @@ describe("VideoOverlaysPanel", () => {
     expect(within(add).getByLabelText("End (s)")).toHaveValue(6);
     await user.click(within(add).getByRole("button", { name: "Add overlay" }));
     expect(
-      await screen.findByText(/^Adding the file to the project/),
+      await screen.findByText(/^Copying the file into the project/),
     ).toHaveAttribute("role", "status");
+    expect(within(add).getByLabelText("File")).toHaveAttribute("readonly");
     kept({
       ref: "beach",
       media_path: "raw/overlays/Beach.mov",
@@ -359,6 +360,51 @@ describe("VideoOverlaysPanel", () => {
       "/Users/ada/logo.png",
     );
     await expectNoA11yViolations(container);
+  });
+
+  it("cancels a copy, also after coming back to the panel", async () => {
+    setHostProject();
+    const announceStatus = vi.fn();
+    useDawStore.setState({ announceStatus });
+    let ended: AbortSignal | undefined;
+    vi.mocked(keepOverlayFile).mockImplementation(
+      (_path, _file, _kind, signal) =>
+        new Promise((_, reject) => {
+          ended = signal;
+          signal?.addEventListener("abort", () => reject(signal.reason));
+        }),
+    );
+    const user = userEvent.setup();
+    const panel = (
+      <ModelsContext.Provider value={models(true)}>
+        <VideoOverlaysPanel />
+      </ModelsContext.Provider>
+    );
+    const first = render(panel);
+    await user.click(await screen.findByRole("radio", { name: "Still" }));
+    await user.type(screen.getByLabelText("File"), "a.png");
+    await user.click(screen.getByRole("button", { name: "Add overlay" }));
+    await screen.findByRole("button", { name: "Cancel copy" });
+    first.unmount();
+    expect(ended?.aborted).toBe(false);
+
+    render(panel);
+    const cancel = await screen.findByRole("button", { name: "Cancel copy" });
+    // One file at a time, so nobody adds it twice.
+    expect(screen.getByRole("button", { name: "Add overlay" })).toBeDisabled();
+    await user.click(cancel);
+    expect(ended?.aborted).toBe(true);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Cancel copy" })).toBeNull(),
+    );
+    expect(
+      screen.getByRole("region", { name: "Video overlays" }),
+    ).toHaveFocus();
+    expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
+      "Copying the file was cancelled",
+    );
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows error with Retry action when initial load fails", async () => {

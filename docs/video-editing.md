@@ -710,8 +710,9 @@ seconds. A file that an export could not show is refused here, before it is in t
 overlay** then keeps it with the show (`POST /api/video/overlays/files`,
 `services/media/video_overlay_files.py`): a file inside the project folder stays where it is, any
 other is copied to `raw/overlays/` (a clone on a Mac, which takes no space), and the same file is copied once.
-Choosing alone copies nothing. The copy has no progress or **Cancel** yet. In the edit form the
-same button gives an overlay another file of its kind. The window opens only for a browser on the
+Choosing alone copies nothing. The copy shows no progress. It goes on when the panel is closed, and a
+message says how it went; **Cancel copy** and leaving the show drop the change. In the edit form the
+same button gives an overlay another file of its kind, from the start of that file. The window opens only for a browser on the
 computer that runs the Studio, and only that computer may add a file from outside the project
 folder; anywhere else the path of a file inside it can be typed.
 

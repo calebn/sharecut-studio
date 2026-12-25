@@ -538,6 +538,23 @@ def test_pick_files_linux_asks_for_several(
     assert seen[0][0] == [f"/usr/bin/{tool}", *wants]
 
 
+@pytest.mark.parametrize(
+    ("row", "tool"),
+    [(MACOS, "osascript"), (WINDOWS, "powershell"), (LINUX, "zenity"), (LINUX, "kdialog")],
+)
+def test_pick_files_can_ask_for_just_one(
+    row: Any, tool: str, monkeypatch: pytest.MonkeyPatch, host
+) -> None:
+    host(row)
+    seen = _runs(monkeypatch, tool, "/shoot/a.png\n")
+    chosen = pick_files("Picture", kind="Pictures", extensions={".png"}, several=False)
+    assert chosen.paths == ("/shoot/a.png",)
+    asked = " ".join(seen[0][0])
+    assert "ultiple" not in asked and "ultiselect" not in asked
+    # One chosen file is no list in AppleScript.
+    assert tool != "osascript" or "in (chosen as list)" in asked
+
+
 def test_a_dialog_that_could_not_open_is_not_a_cancel(
     monkeypatch: pytest.MonkeyPatch, host
 ) -> None:

@@ -69,8 +69,10 @@ def pick_folder(title: str = "Move the episode to") -> HostPickResult:
     return asked if isinstance(asked, HostPickResult) else _normalize_folder(asked)
 
 
-def pick_files(title: str, *, kind: str, extensions: Collection[str]) -> HostPickResult:
-    """Show a native open dialog for one or more files, and return them in ``paths``.
+def pick_files(
+    title: str, *, kind: str, extensions: Collection[str], several: bool = True
+) -> HostPickResult:
+    """Show a native open dialog for *several* files or just one, and return them in ``paths``.
 
     *kind* names the files in the dialog, and *extensions* are theirs, each with its dot.
     Same outcomes as :func:`pick_episode_project_path`; the files are not checked here.
@@ -81,14 +83,16 @@ def pick_files(title: str, *, kind: str, extensions: Collection[str]) -> HostPic
     asked = _ask(
         title,
         kind="file",
-        macos=_MACOS_FILES,
+        macos=_MACOS_FILES if several else _MACOS_FILES.replace(_MACOS_SEVERAL, ""),
         macos_args=names,
-        windows=_WINDOWS_FILES,
+        windows=_WINDOWS_FILES if several else _WINDOWS_FILES.replace(_WINDOWS_SEVERAL, ""),
         windows_filter=f"{kind}|{';'.join(f'*.{name}' for name in names)}",
-        zenity=["--multiple", "--separator=\n", f"--file-filter={kind} | {' '.join(globs)}"],
+        zenity=[
+            *(["--multiple", "--separator=\n"] if several else []),
+            f"--file-filter={kind} | {' '.join(globs)}",
+        ],
         kdialog=[
-            "--multiple",
-            "--separate-output",
+            *(["--multiple", "--separate-output"] if several else []),
             "--getopenfilename",
             ".",
             f"{kind} ({' '.join(globs)})",
@@ -307,13 +311,14 @@ on run argv
 end run
 """
 
+_MACOS_SEVERAL = " with multiple selections allowed"
 _MACOS_FILES = """
 on run argv
   try
     set chosen to choose file with prompt (item 1 of argv) ¬
       of type (items 2 thru -1 of argv) with multiple selections allowed
     set found to ""
-    repeat with chosenFile in chosen
+    repeat with chosenFile in (chosen as list)
       set found to found & POSIX path of chosenFile & linefeed
     end repeat
     return found
@@ -333,6 +338,7 @@ if ($r -eq [System.Windows.Forms.DialogResult]::OK) {
 }
 """
 
+_WINDOWS_SEVERAL = "$d.Multiselect = $true\n"
 _WINDOWS_FILES = """
 Add-Type -AssemblyName System.Windows.Forms | Out-Null
 $d = New-Object System.Windows.Forms.OpenFileDialog

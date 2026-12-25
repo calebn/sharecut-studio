@@ -338,8 +338,6 @@ if TYPE_CHECKING:
         inspect_native_capture_backend,
     )
     from podcast_mcp.services.media.video_overlay_files import (
-        KeptOverlayFile,
-        OverlayFile,
         OverlayMediaKind,
         keep_overlay_file,
         overlay_file_types,
@@ -514,7 +512,6 @@ __all__ = [
     "IngestService",
     "IosPrivacyAuditResult",
     "IosPrivacyAuditSpec",
-    "KeptOverlayFile",
     "LandVideoSegmentResult",
     "MultipartPartPlanResult",
     "MultipartRecordingKeySpec",
@@ -531,7 +528,6 @@ __all__ = [
     "OpenH264Transport",
     "OverlayEditOutcome",
     "OverlayEntryView",
-    "OverlayFile",
     "OverlayLayoutItemView",
     "OverlayLayoutPlanResult",
     "OverlayListResult",

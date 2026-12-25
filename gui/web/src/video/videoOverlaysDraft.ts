@@ -288,6 +288,26 @@ export function seedEditDraft(
   };
 }
 
+/** What was typed in the edit form. A start in the clip goes with the file it was typed for. */
+export type TypedOverlayEdit = Partial<
+  Omit<VideoOverlayEditDraft, "sourceStartText">
+> & { readonly sourceStartText?: string | undefined };
+
+/** The edit form with what was *typed*. Another file starts at its beginning. */
+export function editDraftOf(
+  overlay: OverlayEntryResponse,
+  typed: TypedOverlayEdit = {},
+): VideoOverlayEditDraft {
+  const saved = seedEditDraft(overlay);
+  const other = (typed.mediaPath ?? saved.mediaPath) !== saved.mediaPath;
+  return {
+    ...saved,
+    ...typed,
+    sourceStartText:
+      typed.sourceStartText ?? (other ? "0" : saved.sourceStartText),
+  };
+}
+
 export function defaultDraft(defaultSpeakerId: string): VideoOverlayDraft {
   return {
     kind: "lower_third",

@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 import shutil
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from itertools import takewhile
@@ -32,6 +33,7 @@ from podcast_mcp.services.media._camera_files import FileToRead, ready_files
 from podcast_mcp.services.media.video_ingest import stream_descriptor
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.write_failure import project_write_failed
 
 OverlayMediaKind = Literal["broll", "still"]
 
@@ -39,8 +41,12 @@ _PICTURE_TYPES = frozenset({".png", ".jpg", ".jpeg", ".webp"})
 _PICTURE_CODECS = frozenset({"png", "jpeg", "webp"})
 _FOLDER = Path("raw") / "overlays"
 _ID_RE = re.compile(r"[^a-z0-9]+")
-_NAME_RE = re.compile(r'[\x00-\x1f\x7f<>:"/\\|?*]')
+# `%` too: an older FFmpeg takes the %20d of a downloaded picture for a frame number.
+_NAME_RE = re.compile(r'[\x00-\x1f\x7f<>:"/\\|?*%]')
+#: Leaves room for a number after it. File systems allow 255 bytes.
+_NAME_MAX_BYTES = 200
 _ID_MAX = 40
+_ENDING_MAX = 12
 
 
 @dataclass(frozen=True)
@@ -72,10 +78,25 @@ def _refuse(message: str, code: str = "unsupported_media") -> CodedValueError:
     return CodedValueError(message, code=code)
 
 
+@contextmanager
+def _reading(path: Path) -> Iterator[None]:
+    """Blame the chosen file, and not the project folder, for what goes wrong in here."""
+    try:
+        yield
+    except (OSError, RuntimeError) as exc:  # a loop of links is a RuntimeError before 3.13
+        raise _refuse(
+            f"{path.name} can't be read. Check that ShareCut may open it, and the disk it is on.",
+            "source_unreadable",
+        ) from exc
+
+
 def read_overlay_file(path: Path, kind: OverlayMediaKind | None = None) -> OverlayFile:
     """What the file is, by its content. Refuses one that an overlay, or this *kind*, can't show."""
-    if not path.is_file():
-        raise _refuse(f"{path.name} isn't a file on this computer.", "missing_media")
+    with _reading(path):
+        if not path.is_file():
+            raise _refuse(f"{path.name} isn't a file on this computer.", "missing_media")
+        with path.open("rb"):
+            pass
     picture = probe_image_file(path)
     if picture is not None and picture.codec in _PICTURE_CODECS:
         found = OverlayFile(path.resolve(), "still", None)
@@ -117,7 +138,8 @@ def keep_overlay_file(
     project folder is taken.
     """
     root = ws.path.parent.expanduser().resolve()
-    inside = path.resolve().is_relative_to(root)
+    with _reading(path):
+        inside = path.resolve().is_relative_to(root)
     if not inside and not anywhere:
         raise _refuse(
             "Choose a file inside the project folder, or add it on the computer that runs "
@@ -125,7 +147,12 @@ def keep_overlay_file(
             "invalid_path",
         )
     file = read_overlay_file(path, kind)
-    kept = file.path if inside else _copy(ws.project, file.path, root)
+    try:
+        kept = file.path if inside else _copy(ws.project, file.path, root)
+    except OSError as exc:
+        raise project_write_failed(exc, root) or _refuse(
+            f"{path.name} could not be copied into the project folder.", "source_unreadable"
+        ) from exc
     return KeptOverlayFile(
         _source_id(ws.project, root, kept), kept.relative_to(root).as_posix(), kind
     )
@@ -133,13 +160,13 @@ def keep_overlay_file(
 
 def _copy(project: EpisodeProject, path: Path, root: Path) -> Path:
     folder = root / _FOLDER
-    fingerprint = compute_quick_fp(path)
-    names = partial(numbered_names, folder, _NAME_RE.sub("_", path.name))
+    with _reading(path):
+        fingerprint = compute_quick_fp(path)
+    names = partial(numbered_names, folder, _kept_name(path))
     for held in takewhile(Path.exists, names()):
         if held.is_file() and compute_quick_fp(held) == fingerprint:
             return held
-    folder.mkdir(parents=True, exist_ok=True)
-    if shutil.disk_usage(folder).free < fingerprint.size_bytes:
+    if shutil.disk_usage(root).free < fingerprint.size_bytes:
         raise _refuse(
             f"The disk of the project has no room for {path.name}. Free some space and add it again.",
             "insufficient_disk_space",
@@ -149,6 +176,11 @@ def _copy(project: EpisodeProject, path: Path, root: Path) -> Path:
         assert ready.staged is not None  # only a reference stays where it is
         dest = claim_path(root, names(), reserved_raw_paths(project))
         return fill_claimed(dest, partial(publish_completed_file, ready.staged))
+
+
+def _kept_name(path: Path) -> str:
+    stem = _NAME_RE.sub("_", path.stem).encode()[:_NAME_MAX_BYTES].decode(errors="ignore")
+    return stem + _NAME_RE.sub("_", path.suffix)[:_ENDING_MAX]
 
 
 def _source_id(project: EpisodeProject, root: Path, kept: Path) -> str:

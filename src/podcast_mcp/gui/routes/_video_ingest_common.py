@@ -16,6 +16,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.video_gate import video_enabled
 from podcast_mcp.util.workspace_paths import resolve_within
+from podcast_mcp.util.write_failure import ProjectWriteFailedError
 
 _T = TypeVar("_T")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -38,6 +39,8 @@ def video_error(exc: CodedValueError) -> HTTPException:
 def answered(fn: Callable[[], _T]) -> _T:
     try:
         return fn()
+    except ProjectWriteFailedError as exc:
+        raise coded_exception_error(exc.status, exc, code=exc.code) from exc
     except CodedValueError as exc:
         raise video_error(exc) from exc
 
@@ -75,15 +78,26 @@ def resolve_input_path(raw: str, workspace: Path, *, field_name: str) -> Path:
             code="invalid_arguments",
         )
     raw_path = Path(raw)
-    expanded = raw_path.expanduser()
+    try:
+        expanded = raw_path.expanduser()
+    except RuntimeError as exc:  # ~name, for an account this computer doesn't have
+        raise CodedValueError(
+            f"{field_name} entries must not start with an unknown account.",
+            code="invalid_arguments",
+        ) from exc
     posix_parts = PurePosixPath(raw.replace("\\", "/")).parts
     if ".." in raw_path.parts or ".." in expanded.parts or ".." in posix_parts:
         raise CodedValueError(
             f"{field_name} entries must not contain '..' segments.", code="invalid_arguments"
         )
     if not expanded.is_absolute():
-        candidate = workspace / expanded
-        if candidate.is_symlink():
+        try:
+            linked = (workspace / expanded).is_symlink()
+        except OSError as exc:  # such as a name longer than a disk allows
+            raise CodedValueError(
+                f"{field_name} entries must be paths that can be read.", code="invalid_arguments"
+            ) from exc
+        if linked:
             raise CodedValueError(
                 f"{field_name} entries must not be symbolic links.", code="invalid_arguments"
             )
