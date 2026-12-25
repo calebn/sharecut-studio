@@ -541,6 +541,26 @@ VARIABLES: tuple[Variable, ...] = (
             "Video bytes per minute a review link earns back.",
             "3500000",
         ),
+        (
+            "PODCAST_GUEST_WS_RECORD_LIVE_BYTES_BURST",
+            "Media server Live frame bytes one recording connection may send at once.",
+            "4194304",
+        ),
+        (
+            "PODCAST_GUEST_WS_RECORD_LIVE_BYTES_RPM",
+            "Live frame bytes per minute a recording connection earns back.",
+            "4194304",
+        ),
+        (
+            "PODCAST_GUEST_WS_RECORD_LIVE_BYTES_TOKEN_BURST",
+            "Live frame bytes one recording link's guests may send at once.",
+            "16777216",
+        ),
+        (
+            "PODCAST_GUEST_WS_RECORD_LIVE_BYTES_TOKEN_RPM",
+            "Live frame bytes per minute a recording link earns back.",
+            "16777216",
+        ),
         ("PODCAST_GUEST_WS_CONCURRENT", "Concurrent guest websockets per share token.", "8"),
         ("PODCAST_RELAY_TOKEN_CONCURRENT", "Relay in-flight requests per share token.", "24"),
         ("PODCAST_RELAY_HOST_CONCURRENT", "Relay in-flight requests per host.", "96"),

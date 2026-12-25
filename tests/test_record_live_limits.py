@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from podcast_mcp.gui.routes.record_share import _guest_frame
+from podcast_mcp.gui.routes.record_share import _guest_frame, _within_rate_limits
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
@@ -22,6 +22,7 @@ from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.record import live_media
 from podcast_mcp.services.record.service import reset_record_runtime_for_tests
 from podcast_mcp.services.record.sfu_cloudflare import LocalTrack, TrackResult, TracksResult
+from podcast_mcp.services.remote_mcp.limits import get_host_limiters, reset_host_limiters_for_tests
 from podcast_mcp.util.ws_limits import (
     GUEST_FRAME_MAX_BYTES,
     RECORD_GUEST_FRAME_MAX_BYTES,
@@ -316,20 +317,24 @@ def _until(sock, predicate, n: int = 40):
     raise AssertionError("expected message not received")
 
 
+def _join(sock) -> None:
+    sock.send_json(
+        {
+            "type": "Record",
+            "command_type": "Join",
+            "payload": {"display_name": "Ava"},
+            "client_seq": 1,
+        }
+    )
+    _until(sock, lambda m: m.get("type") == "Echo")
+    _until(sock, lambda m: m.get("type") == "Snapshot")
+
+
 def test_a_ten_person_rooms_offer_goes_through_the_record_socket(_client):
     sfu, token, client = _client
     offer = _room_offer(10, screens=True)
     with client.websocket_connect(f"/api/rec/{token}/ws?name=Ava") as sock:
-        sock.send_json(
-            {
-                "type": "Record",
-                "command_type": "Join",
-                "payload": {"display_name": "Ava"},
-                "client_seq": 1,
-            }
-        )
-        _until(sock, lambda m: m.get("type") == "Echo")
-        _until(sock, lambda m: m.get("type") == "Snapshot")
+        _join(sock)
         tracks = [{"mid": "0", "name": "mic"}, {"mid": "1", "name": "cam"}]
         too_big = "\r\n" * (RECORD_LIVE_FRAME_MAX_BYTES // 4) + "v=0"
         sock.send_json(_live_frame({"op": "publish", "offer": too_big, "tracks": tracks}))
@@ -339,3 +344,92 @@ def test_a_ten_person_rooms_offer_goes_through_the_record_socket(_client):
         assert "error" not in echo
         assert echo["sdp"] == offer.replace("sendonly", "recvonly")
     assert sfu.offers == [offer]
+
+
+# --- the byte budget -----------------------------------------------------------------------
+
+_LARGEST = RECORD_LIVE_FRAME_MAX_BYTES
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def _clock(monkeypatch):
+    monkeypatch.setenv("PODCAST_RATE_LIMIT", "1")
+    clock = _Clock()
+    reset_host_limiters_for_tests(clock=clock)
+    yield clock
+    reset_host_limiters_for_tests()
+
+
+def test_the_byte_budget_always_has_room_for_the_largest_frames(_clock):
+    lim = get_host_limiters()
+    for bucket in (lim.guest_ws_record_live_bytes, lim.guest_ws_record_live_bytes_token):
+        assert bucket.burst >= 2 * _LARGEST
+    assert lim.guest_ws_record_live_bytes_token.burst > lim.guest_ws_record_live_bytes.burst
+
+
+def test_a_connections_live_bytes_run_out_and_come_back(_clock):
+    fits = int(get_host_limiters().guest_ws_record_live_bytes.burst // _LARGEST)
+    assert fits >= 2
+    assert all(_within_rate_limits("Live", "tok", "tok:a", _LARGEST) for _ in range(fits))
+    assert not _within_rate_limits("Live", "tok", "tok:a", _LARGEST)
+    # Signal and every other command keep their own buckets; another connection has its own.
+    assert _within_rate_limits("Signal", "tok", "tok:a", RECORD_SIGNAL_FRAME_MAX_BYTES)
+    assert _within_rate_limits("Comment", "tok", "tok:a", GUEST_FRAME_MAX_BYTES)
+    assert _within_rate_limits("Live", "tok", "tok:b", _LARGEST)
+    _clock.now += 60.0
+    assert _within_rate_limits("Live", "tok", "tok:a", _LARGEST)
+
+
+def test_one_links_live_bytes_run_out_across_its_connections(_clock):
+    lim = get_host_limiters()
+    per_conn = int(lim.guest_ws_record_live_bytes.burst // _LARGEST)
+    per_link = int(lim.guest_ws_record_live_bytes_token.burst // _LARGEST)
+    sent = 0
+    for conn in range(per_link // per_conn + 1):
+        while _within_rate_limits("Live", "tok", f"tok:{conn}", _LARGEST):
+            sent += 1
+    assert sent == per_link
+    assert not _within_rate_limits("Live", "tok", "tok:fresh", _LARGEST)
+    assert _within_rate_limits("Live", "other", "other:a", _LARGEST)
+
+
+def test_live_bytes_past_the_budget_are_refused_on_the_record_socket(_client, _clock):
+    sfu, token, client = _client
+    sdp = "\r\n" * (RECORD_LIVE_SDP_MAX_CHARS // 2)
+    tracks = [{"mid": "0", "name": "mic"}]
+    frame = _live_frame({"op": "publish", "offer": sdp, "tracks": tracks})
+    size = len(json.dumps(frame))
+    assert _LARGEST - GUEST_FRAME_MAX_BYTES < size <= _LARGEST
+    fits = int(get_host_limiters().guest_ws_record_live_bytes.burst // size)
+    with client.websocket_connect(f"/api/rec/{token}/ws?name=Ava") as sock:
+        _join(sock)
+        for _ in range(fits):
+            sock.send_json(frame)
+            echo = _until(sock, lambda m: m.get("command_type") == "Live" or "code" in m)
+            assert echo["type"] == "Echo" and "error" not in echo
+        sock.send_json(frame)
+        refused = _until(sock, lambda m: m.get("command_type") == "Live" or "code" in m)
+        assert (refused["type"], refused["code"]) == ("Error", "rate_limited")
+        # A small Live request, a Signal and a heartbeat still go through.
+        sock.send_json(_live_frame({"op": "list"}))
+        listed = _until(sock, lambda m: m.get("command_type") == "Live" or "code" in m)
+        assert listed["type"] == "Echo" and "published" in listed
+        sock.send_json(
+            {
+                "type": "Record",
+                "command_type": "Signal",
+                "payload": {"to": "p_missing", "description": {"type": "offer", "sdp": "v=0"}},
+                "client_seq": 9,
+            }
+        )
+        signal = _until(sock, lambda m: m.get("type") in ("Echo", "Error"))
+        assert signal.get("code") != "rate_limited"
+    assert len(sfu.offers) == fits
