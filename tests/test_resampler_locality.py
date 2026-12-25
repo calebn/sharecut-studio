@@ -16,9 +16,9 @@ from podcast_mcp.engines.ungated_audio import (
 )
 
 SOURCE_RATE = 48000
-SOURCE_RATES = (48000, 44100)
+SOURCE_RATES = (48000, 44100, 16000, 22050, 24000, 32000, 88200, 96000)
 RATES = (8000, 16000)
-CASES = [(source, rate) for source in SOURCE_RATES for rate in RATES]
+CASES = [(source, rate) for source in SOURCE_RATES for rate in RATES if source != rate]
 SECONDS = 4
 SPEECH_WAV = os.environ.get("PODCAST_LAB_SPEECH_WAV")
 SPEECH_SECONDS = 30
@@ -216,7 +216,7 @@ def test_the_search_reaches_the_documented_ceiling():
 
 
 @pytest.mark.parametrize(
-    ("source", "rate"), [(22050, 8000), (96000, 16000), (44100, 12345), (48000, 12345)]
+    ("source", "rate"), [(11025, 8000), (11025, 16000), (44100, 12345), (48000, 12345)]
 )
 def test_other_grids_have_no_locality(source, rate):
     assert resampler_locality(source, rate) is None

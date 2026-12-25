@@ -24,6 +24,7 @@ import numpy as np
 from podcast_mcp.engines.audio_eval import Piece
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.level_profile import LevelProfile
+from podcast_mcp.engines.mono_downmix import channel_mean_pan_filter
 from podcast_mcp.engines.pcm_cache import TrackRmsCache
 from podcast_mcp.engines.ungated_audio import resampler_grid, resampler_locality
 from podcast_mcp.util.parallel import run_parallel
@@ -203,6 +204,17 @@ class _TruncatedWavError(Exception):
     """A WAV read stopped short of its declared frame count."""
 
 
+def _stereo_mean(raw: bytes, *, width: int, rate: int) -> np.ndarray:
+    """Stereo PCM frames as mono float32, mixed as the whole read mixes them.
+
+    The bytes go through the whole decode's own ``pan`` in ffmpeg: it rounds the mean of 16- and
+    32-bit input in integers, which a float mean here would not.
+    """
+    return FFmpegEngine.mix_stereo_pcm(
+        raw, width=width, rate=rate, mix_filter=channel_mean_pan_filter(2)
+    )
+
+
 def windowed_recording_rms_cache(
     path: Path,
     start_sec: float,
@@ -254,8 +266,14 @@ def windowed_recording_rms_cache(
                     raw = wf.readframes(b - a)
                 except RuntimeError as exc:  # The data chunk claims to outlast its RIFF chunk.
                     raise _TruncatedWavError from exc
-                decoded = decode_integer_pcm_mono(raw, width=width, channels=channels).astype(
-                    np.float32
+                if len(raw) != (b - a) * channels * width:
+                    raise _TruncatedWavError
+                decoded = (
+                    _stereo_mean(raw, width=width, rate=in_rate)
+                    if channels == 2
+                    else decode_integer_pcm_mono(raw, width=width, channels=channels).astype(
+                        np.float32
+                    )
                 )
                 if decoded.size != b - a:
                     raise _TruncatedWavError

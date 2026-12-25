@@ -1,4 +1,4 @@
-"""A one-cut approve reads a window of each fresh mono stem and decides as on whole stems (#6503)."""
+"""A one-cut approve reads a window of each fresh stem and decides as on whole stems (#6503)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import pytest
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import cut_application, cut_proof, cut_safety, verdict_cache
 from podcast_mcp.edits.cut_application import approve_edits
-from podcast_mcp.engines import level_profile
+from podcast_mcp.engines import level_profile, windowed_rms
 from podcast_mcp.engines.level_profile import file_level_profile, held_file_profile
 from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache
 from podcast_mcp.engines.play_audit import clear_stem_hash, stem_path, write_stem_hash
@@ -30,9 +30,13 @@ from podcast_mcp.models import (
     TranscriptWord,
 )
 from podcast_mcp.models.edit_inverses import GateFillSource
+from podcast_mcp.util.process import CalledProcessError
+from podcast_mcp.util.wav_pcm import decode_integer_pcm_mono
 from test_windowed_approve import CUTS, SECONDS, _project
 
 TRACKS = ("host", "guest")
+RATES = (16_000, 22_050, 24_000, 32_000, 44_100, 48_000, 88_200, 96_000)
+WINDOWS = ((0.0, 6.0), (18.0, 27.0), (54.0, 60.0), (57.0, 70.0))
 
 
 def _wav(path: Path, audio: np.ndarray, rate: int, *, channels: int = 1) -> None:
@@ -59,17 +63,37 @@ def _noise_stem(path: Path, rate: int, *, channels: int = 1, seconds: int = 60) 
     return path
 
 
+def _independent_stem(
+    path: Path, rate: int, *, channels: int, width: int = 2, seconds: int = 60
+) -> Path:
+    """Noise that differs between channels, with every pairing of full-scale and unit samples.
+
+    A repeated channel would not show how two channels are mixed: any mean of it is exact.
+    """
+    full = 2 ** (8 * width - 1) - 1
+    rng = np.random.default_rng(3)
+    frames = np.rint(rng.normal(0.0, 0.05, (seconds * rate, channels)) * full).astype(np.int64)
+    frames[20 * rate : 25 * rate] = 0
+    edges = (full, -full - 1, full - 1, -full, 1, -1, 0)
+    pairs = np.array([[left, right] for left in edges for right in edges])
+    for at in (rate, 19 * rate, 55 * rate, seconds * rate - len(pairs)):
+        frames[at : at + len(pairs)] = pairs[:, :channels]
+    little = frames.astype("<i4").reshape(-1, 1).view(np.uint8)[:, :width]
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(channels)
+        handle.setsampwidth(width)
+        handle.setframerate(rate)
+        handle.writeframes(little.tobytes())
+    return path
+
+
 def _held(path: Path) -> Path:
     file_level_profile(path, sample_rate=RMS_SAMPLE_RATE)
     return path
 
 
-@pytest.mark.parametrize("rate", [44_100, 48_000])
-@pytest.mark.parametrize("window", [(0.0, 6.0), (18.0, 27.0), (54.0, 60.0), (57.0, 70.0)])
-def test_a_stem_window_is_bit_identical_to_the_whole_read(
-    tmp_path: Path, rate: int, window: tuple[float, float]
-) -> None:
-    path = _noise_stem(tmp_path / "stem.wav", rate)
+def _differing_bits(path: Path, window: tuple[float, float]) -> int:
+    """Samples of the stem's window whose bits differ from the whole read's."""
     whole = TrackRmsCache.from_timeline_stem(path)
 
     found = cut_proof._stem_window(path, *window)
@@ -79,10 +103,36 @@ def test_a_stem_window_is_bit_identical_to_the_whole_read(
     assert first <= round(window[0] * RMS_SAMPLE_RATE)
     assert last >= min(round(window[1] * RMS_SAMPLE_RATE), whole.samples.size)
     assert found.total_size == whole.samples.size
-    np.testing.assert_array_equal(
-        found.held.view(np.uint32), whole.samples[first:last].view(np.uint32)
-    )
     assert found.profile is whole.profile
+    want = whole.samples[first:last]
+    assert found.held.shape == want.shape
+    return int(np.count_nonzero(found.held.view(np.uint32) != want.view(np.uint32)))
+
+
+@pytest.mark.parametrize("rate", RATES)
+@pytest.mark.parametrize(
+    ("channels", "width"), [(1, 2), (2, 2), (2, 3), (2, 4)], ids=["mono", "s16", "s24", "s32"]
+)
+def test_a_stem_window_is_bit_identical_to_the_whole_read(
+    tmp_path: Path, rate: int, channels: int, width: int
+) -> None:
+    path = _independent_stem(tmp_path / "stem.wav", rate, channels=channels, width=width)
+
+    assert [_differing_bits(path, window) for window in WINDOWS] == [0] * len(WINDOWS)
+
+
+def test_a_float_mean_of_a_stereo_stem_differs_from_the_whole_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The control for the comparison above: it sees the rounding a float mean leaves out."""
+
+    def float_mean(raw: bytes, *, width: int, rate: int) -> np.ndarray:
+        return decode_integer_pcm_mono(raw, width=width, channels=2).astype(np.float32)
+
+    path = _independent_stem(tmp_path / "stem.wav", 48_000, channels=2)
+    monkeypatch.setattr(windowed_rms, "_stereo_mean", float_mean)
+
+    assert _differing_bits(path, WINDOWS[0]) > 0
 
 
 def _truncate(path: Path) -> None:
@@ -92,13 +142,13 @@ def _truncate(path: Path) -> None:
 @pytest.mark.parametrize(
     ("rate", "channels", "truncated"),
     [
-        (48_000, 2, False),
         (8_000, 1, False),
         (8_000, 1, True),
-        (16_000, 1, False),
+        (11_025, 1, False),
         (48_000, 1, True),
+        (48_000, 3, False),
     ],
-    ids=["stereo", "8k", "8k-truncated", "16k", "48k-truncated"],
+    ids=["8k", "8k-truncated", "11025", "48k-truncated", "3-channels"],
 )
 def test_a_stem_whose_window_could_differ_is_refused(
     tmp_path: Path, rate: int, channels: int, truncated: bool
@@ -107,6 +157,32 @@ def test_a_stem_whose_window_could_differ_is_refused(
     if truncated:
         _truncate(path)
     _held(path)
+
+    assert cut_proof._stem_window(path, 10.0, 20.0) is None
+
+
+def test_a_truncated_stereo_stem_is_refused_before_ffmpeg_reads_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _noise_stem(tmp_path / "stem.wav", 48_000, channels=2)
+    _truncate(path)
+    _held(path)
+    spawned: list[int] = []
+    monkeypatch.setattr(windowed_rms, "_stereo_mean", lambda *a, **k: spawned.append(1))
+
+    assert cut_proof._stem_window(path, 55.0, 58.0) is None
+    assert spawned == []
+
+
+def test_a_stereo_stem_ffmpeg_cannot_mix_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _held(_noise_stem(tmp_path / "stem.wav", 48_000, channels=2))
+
+    def failed(*args: Any, **kwargs: Any) -> np.ndarray:
+        raise CalledProcessError(1, "ffmpeg")
+
+    monkeypatch.setattr(windowed_rms, "_stereo_mean", failed)
 
     assert cut_proof._stem_window(path, 10.0, 20.0) is None
 
@@ -258,20 +334,30 @@ def _at_end(tmp_path: Path) -> EpisodeProject:
     return project
 
 
-def _at_44100(tmp_path: Path) -> EpisodeProject:
-    project = _one_cut(tmp_path)
-    for tid in TRACKS:
-        audio, rate = _read(_raw(project, tid))
-        at = np.arange(SECONDS * 44_100) / 44_100
-        _wav(_raw(project, tid), np.interp(at, np.arange(audio.size) / rate, audio), 44_100)
-        project.track_by_id(tid).media.sample_rate = 44_100
-    return project
+def _at_rate(to_rate: int) -> Callable[[Path], EpisodeProject]:
+    def build(tmp_path: Path) -> EpisodeProject:
+        project = _one_cut(tmp_path)
+        for tid in TRACKS:
+            audio, rate = _read(_raw(project, tid))
+            at = np.arange(SECONDS * to_rate) / to_rate
+            _wav(_raw(project, tid), np.interp(at, np.arange(audio.size) / rate, audio), to_rate)
+            project.track_by_id(tid).media.sample_rate = to_rate
+        return project
+
+    return build
 
 
 def _stereo_stems(project: EpisodeProject, tracks: tuple[str, ...] = TRACKS) -> None:
+    """Each stem again as stereo, its right channel quieter than its left and with its own noise."""
     for tid in tracks:
         audio, rate = _read(stem_path(project, tid))
-        _wav(stem_path(project, tid), audio, rate, channels=2)
+        right = 0.6 * audio + np.random.default_rng(11).normal(0.0, 0.0002, audio.size)
+        pcm = (np.clip(np.stack([audio, right], axis=1), -1, 1) * 32767).astype("<i2")
+        with wave.open(str(stem_path(project, tid)), "wb") as handle:
+            handle.setnchannels(2)
+            handle.setsampwidth(2)
+            handle.setframerate(rate)
+            handle.writeframes(pcm.tobytes())
         write_stem_hash(project, tid, defaults=load_defaults())
 
 
@@ -327,8 +413,10 @@ _CASES: dict[str, tuple[Callable[[Path], EpisodeProject], tuple[str, str]]] = {
     "unsafe-edge": (_unsafe_edge, (_HELD_EDGE, "applied")),
     "cut-at-start": (_at_start, ("applied", "applied")),
     "cut-at-end": (_at_end, ("applied", "applied")),
-    "44100": (_at_44100, ("applied", "applied")),
+    "44100": (_at_rate(44_100), ("applied", "applied")),
+    "32000": (_at_rate(32_000), ("applied", "applied")),
     "stereo": (_one_cut, ("applied", "applied")),
+    "96000-stereo": (_at_rate(96_000), ("applied", "applied")),
 }
 _INTENTS = (CutIntent.PROGRAMMATIC, CutIntent.HUMAN_BOUNDARIES)
 
@@ -343,14 +431,14 @@ def test_a_windowed_one_cut_approve_passes_the_full_check(
     build, outcomes = _CASES[case]
     project = build(tmp_path)
     _render_stems(project)
-    if case == "stereo":
+    if case.endswith("stereo"):
         _stereo_stems(project)
     routes = _Routes(monkeypatch)
 
     assert _approve(project, intent).startswith(outcomes[_INTENTS.index(intent)])
 
     assert routes.verified > 0
-    assert routes.windowed and all(w is (case != "stereo") for w in routes.windowed)
+    assert routes.windowed and all(routes.windowed)
 
 
 def _observations(monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -509,7 +597,7 @@ def test_two_cuts_read_each_stem_whole(tmp_path: Path, monkeypatch: pytest.Monke
     assert sorted(reads) == ["guest", "host"]
 
 
-def test_a_stereo_stem_beside_a_mono_one_reads_each_stem_once(
+def test_a_stereo_stem_beside_a_mono_one_reads_no_stem_whole(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = _rendered(tmp_path)
@@ -519,4 +607,4 @@ def test_a_stereo_stem_beside_a_mono_one_reads_each_stem_once(
 
     assert _approve(project, CutIntent.PROGRAMMATIC) == "applied"
 
-    assert sorted(reads) == ["guest", "host"]
+    assert reads == []

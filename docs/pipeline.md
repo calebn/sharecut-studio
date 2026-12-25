@@ -904,11 +904,13 @@ with no hand-set edges still decodes every dialogue track at both rates, unless 
 
 Approving a single cut reads only the stretch around it of each fresh stem (`edits/cut_proof.py`,
 `CarriedTimelineRms`), bit-identical to the whole decode there and on the same level profile. That needs every
-dialogue track with no active effects chain to have a fresh mono PCM stem, at 44.1 or 48 kHz, whose
-profile the server already holds (the idle warm's checks leave it). Otherwise, so for a stereo or
-truncated stem, or after a restart until the server has read that stem, every track is read whole as
-before, and so is a check that reads past the stretch (a word longer than it). Batches of two or more
-and the warm itself read whole.
+dialogue track with no active effects chain to have a fresh mono or stereo PCM stem, at 16, 22.05, 24,
+32, 44.1, 48, 88.2 or 96 kHz, whose profile the server already holds (the idle warm's checks leave it).
+A stereo window goes through the whole decode's own mono mix in FFmpeg, one more short process per
+read, so it is exact too. Otherwise, so for a stem at another rate (8 kHz), with more than two channels
+or truncated, or after a restart until the server has read that stem, every track is read whole, and so
+is a check that reads past the stretch (a word longer than it). Batches of two or more and the warm
+itself read whole.
 
 ### Keeping propose's track evidence until Approve (#2359)
 
@@ -1013,7 +1015,8 @@ pads, which must equal what the entry recorded or the full check runs. A check t
 unreadable file is never stored. A batch applied from the end backward builds its timeline audio
 once and carries it while each next cut lies beyond that same reach of every applied cut
 (`CarriedTimelineRms`); a cut within reach builds the audio again from the project as the earlier
-cuts left it (#2357). At a 48 or 44.1 kHz source, a track with an effects chain whose tree
+cuts left it (#2357). At a 16, 22.05, 24, 32, 44.1, 48, 88.2 or 96 kHz source, a track with an
+effects chain whose tree
 the evaluator takes is evaluated only over the cut's reach (`WindowedTrackRmsCache`, which holds
 those samples bit for bit and raises `WindowMiss` for any read outside them, on which the check is
 made again on whole tracks); every other track is built whole. A rebuild plans every track's

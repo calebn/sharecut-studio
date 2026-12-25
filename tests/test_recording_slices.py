@@ -60,10 +60,8 @@ def _never(*_args: object) -> np.ndarray:
     raise AssertionError("the whole recording was decoded")
 
 
-@pytest.mark.parametrize(("rate", "channels"), [(48_000, 2), (44_100, 1), (RATE, 1)])
+@pytest.mark.parametrize(("rate", "channels"), [(48_000, 2), (32_000, 2), (44_100, 1), (RATE, 1)])
 def test_slices_are_the_whole_decode(project: EpisodeProject, rate: int, channels: int) -> None:
-    # FFmpeg folds 16-bit stereo to 16-bit mono; the slices keep the exact mean.
-    step = 0.0 if channels == 1 else 1 / 32768
     _record(track_audio_path(project, "host"), rate=rate, channels=channels)
     slices = join_samples(project, "host", RATE, _never)
     whole = _whole(project)
@@ -71,9 +69,9 @@ def test_slices_are_the_whole_decode(project: EpisodeProject, rate: int, channel
     assert slices.size == whole.size
     end = whole.size
     for lo, hi in [(0, 720), (5, 6), (300_000, 300_720), (300_100, 300_900), (end - 720, end)]:
-        np.testing.assert_allclose(slices[lo:hi], whole[lo:hi], rtol=0, atol=step)
+        np.testing.assert_array_equal(slices[lo:hi], whole[lo:hi])
     past = slice(end - 100, end + 900)
-    np.testing.assert_allclose(slices[past], whole[past], rtol=0, atol=step)
+    np.testing.assert_array_equal(slices[past], whole[past])
     assert slices[end : end + 720].size == slices[9:3].size == slices[end - 50 : 3].size == 0
 
 
@@ -102,8 +100,7 @@ def test_a_stereo_recording_gets_the_same_verdict(
     sliced = jc.assess_existing_join(project, "host", 20.0, defaults=defaults)
     monkeypatch.setattr(jc, "join_samples", lambda p, tid, sr, full: full(p, tid, sr))
     whole = jc.assess_existing_join(project, "host", 20.0, defaults=defaults)
-    assert sliced.verdict == whole.verdict
-    assert sliced.risk == pytest.approx(whole.risk, abs=1e-3)
+    assert sliced.to_dict() == whole.to_dict()
 
 
 def test_a_slice_that_cannot_be_read_decodes_the_whole_recording_once(

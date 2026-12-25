@@ -116,9 +116,9 @@ def render_state_digest(project: EpisodeProject, *, defaults: EffectiveConfig) -
 def _stem_window(path: Path, lo: float, hi: float) -> WindowedTrackRmsCache | None:
     """``[lo, hi]`` of a fresh stem, as a whole read of this file revision holds it.
 
-    ``None`` unless the profile of this revision is already held and the stem is a mono WAV at
-    another rate than the cache's. A stereo window differs from the whole downmix, and a
-    truncated stem at the cache's own rate would report the header's length.
+    ``None`` unless the profile of this revision is already held and the stem is a mono or stereo
+    WAV at another rate than the cache's: a truncated stem at the cache's own rate would report
+    the header's length.
     """
     try:
         revision = file_revision(path)
@@ -126,7 +126,7 @@ def _stem_window(path: Path, lo: float, hi: float) -> WindowedTrackRmsCache | No
         if profile is None:
             return None
         with open_wav(path) as wf:
-            if wf.getnchannels() != 1 or wf.getframerate() == RMS_SAMPLE_RATE:
+            if wf.getframerate() == RMS_SAMPLE_RATE:
                 return None
         window = windowed_recording_rms_cache(
             path, lo, hi, sample_rate=RMS_SAMPLE_RATE, profile=lambda: profile

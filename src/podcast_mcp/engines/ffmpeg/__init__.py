@@ -140,6 +140,33 @@ class FFmpegEngine(
         }
 
     @staticmethod
+    def mix_stereo_pcm(raw: bytes, *, width: int, rate: int, mix_filter: str) -> np.ndarray:
+        """Interleaved stereo PCM of ``width``-byte samples through ``mix_filter``, as float32.
+
+        A failed conversion raises ``CalledProcessError``, as a failed decode does.
+        """
+        cmd = [
+            runtime.resolve_ffmpeg_pair().ffmpeg,
+            "-v",
+            "error",
+            "-f",
+            f"s{8 * width}le",
+            "-ar",
+            str(rate),
+            "-ac",
+            "2",
+            "-i",
+            "pipe:0",
+            "-af",
+            mix_filter,
+            "-f",
+            "f32le",
+            "pipe:1",
+        ]
+        done = runtime.run(cmd, input=raw, capture_output=True, check=True)
+        return np.frombuffer(done.stdout, dtype="<f4")
+
+    @staticmethod
     def resample_streams(
         chunks: Iterator[np.ndarray], from_rate: int, to_rates: Iterable[int]
     ) -> dict[int, np.ndarray]:
