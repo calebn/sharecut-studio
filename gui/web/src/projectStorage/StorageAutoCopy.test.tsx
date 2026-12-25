@@ -138,6 +138,58 @@ describe("an automatic copy", () => {
     expect(toast()).toBeNull();
   });
 
+  const failure = () =>
+    snapshot({
+      id: "auto-failed",
+      status: "ok",
+      result: { total: 2, stored: 0, codes: ["storage_sync_head_failed"] },
+    });
+
+  it.each([
+    [
+      "a later automatic copy succeeded",
+      { status: "ok", result: { total: 3, stored: 3 } },
+    ],
+    [
+      "a later copy the person started succeeded",
+      {
+        automatic: undefined,
+        status: "ok",
+        result: { total: 3, stored: 3 },
+      },
+    ],
+    ["a later copy is running", { status: "running" }],
+  ] as const)("leaves an old failure unsaid when %s", (_name, later) => {
+    followAutomaticCopies(PATH, [snapshot(later), failure()]);
+
+    expect(toast()).toBeNull();
+    expect(storageRunsState().outcomes.has(PATH)).toBe(false);
+  });
+
+  it.each([
+    ["automatic", true],
+    ["started by the person", undefined],
+  ] as const)(
+    "drops a failure from the sheet once a later %s copy succeeded",
+    (_name, automatic) => {
+      act(() => followAutomaticCopies(PATH, [failure()]));
+      expect(storageRunsState().outcomes.get(PATH)?.failed).toBe(true);
+
+      act(() =>
+        followAutomaticCopies(PATH, [
+          snapshot({
+            automatic,
+            status: "ok",
+            result: { total: 3, stored: 3 },
+          }),
+          failure(),
+        ]),
+      );
+
+      expect(storageRunsState().outcomes.has(PATH)).toBe(false);
+    },
+  );
+
   it("ignores a copy the person started, and another episode's", () => {
     followAutomaticCopies(PATH, [
       snapshot({ automatic: undefined }),

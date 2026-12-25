@@ -311,49 +311,62 @@ function finish(run: StorageRun, job: PipelineJobSnapshot | null): void {
   if (outcome) say(run.projectPath, outcome);
 }
 
+/** A later copy went through, so an earlier copy's failure no longer holds. */
+function dropCopyFailure(projectPath: string): void {
+  const last = state.outcomes.get(projectPath);
+  if (last?.kind === "storage_sync" && (last.failed || last.partial)) {
+    update({ outcomes: withEntry(state.outcomes, projectPath, null) });
+  }
+}
+
 /**
- * The copies Studio started by itself, as the job status lists them: a running
- * one is followed like any other, without a toast, and one that already failed
- * is said once. A job the person started keeps the project's one run.
+ * The copies Studio started by itself, as the job status lists them, newest
+ * first. Only the project's newest copy counts: a running one is followed like
+ * any other, without a toast, and a failed one is said once. An older failure is
+ * never said after a later copy. A job the person started keeps the project's
+ * one run.
  */
 export function followAutomaticCopies(
   projectPath: string,
   jobs: readonly PipelineJobSnapshot[],
 ): void {
-  for (const job of jobs) {
-    if (
-      job.kind !== "storage_sync" ||
-      !job.automatic ||
-      job.project_path !== projectPath
-    ) {
-      continue;
-    }
-    const current = state.runs.get(projectPath);
-    if (job.status === "queued" || job.status === "running") {
-      if (!current || current.automatic) {
-        followStorageRun(
-          projectPath,
-          job.id,
-          "storage_sync",
-          UNNAMED_BUCKET,
-          false,
-          true,
-        );
-      }
-    } else if (current?.jobId !== job.id && !reported().includes(job.id)) {
-      useDawStore.getState().expectJobResult(job.id);
-      const outcome = automaticOutcome(
-        { kind: "storage_sync", bucket: UNNAMED_BUCKET, verifyOnly: false },
-        job,
+  const job = jobs.find(
+    (j) => j.kind === "storage_sync" && j.project_path === projectPath,
+  );
+  if (!job) return;
+  const current = state.runs.get(projectPath);
+  if (job.status === "queued" || job.status === "running") {
+    if (job.automatic && (!current || current.automatic)) {
+      followStorageRun(
+        projectPath,
+        job.id,
+        "storage_sync",
+        UNNAMED_BUCKET,
+        false,
+        true,
       );
-      if (!outcome) continue;
-      update({
-        outcomes: withEntry(state.outcomes, projectPath, outcome),
-        finished: state.finished + 1,
-      });
-      say(projectPath, outcome);
     }
+    return;
   }
+  const run = {
+    kind: "storage_sync",
+    bucket: UNNAMED_BUCKET,
+    verifyOnly: false,
+  } as const;
+  const ended = storageOutcome(run, job);
+  if (job.status === "ok" && !ended.failed && !ended.partial) {
+    dropCopyFailure(projectPath);
+  }
+  if (!job.automatic || current?.jobId === job.id) return;
+  if (reported().includes(job.id)) return;
+  useDawStore.getState().expectJobResult(job.id);
+  const outcome = automaticOutcome(run, job);
+  if (!outcome) return;
+  update({
+    outcomes: withEntry(state.outcomes, projectPath, outcome),
+    finished: state.finished + 1,
+  });
+  say(projectPath, outcome);
 }
 
 export function followStorageRun(

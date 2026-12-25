@@ -342,6 +342,37 @@ def test_stop_pressed_by_a_person_is_not_undone(
     assert _copied(project, profiles) == 0
 
 
+def test_an_automatic_copy_does_not_hide_a_setup_run_that_is_waiting(
+    project: Path, store: SlowStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, jobs = _studio(project)
+    monkeypatch.setattr(client.app.state.setup_runs, "waiting", lambda _path: True)  # type: ignore[attr-defined]
+    store.hold.set()
+    jobs.auto_copy.tick()
+    job = jobs.auto_copy.job
+    assert job is not None and store.started.wait(10)
+
+    status = client.get("/api/pipeline/status").json()
+
+    store.hold.clear()
+    jobs.wait(job, timeout=10)
+    assert status["running"] is True
+    assert status["waiting_for_setup"] is True
+
+
+def test_the_status_lists_the_newest_copy_first(project: Path) -> None:
+    jobs = _served(project)
+    first = _tick(jobs)
+    _add(project, "c", CHARLIE)
+    second = _tick(jobs)
+    third = jobs.wait(jobs.start_copy(project), timeout=10)
+    assert first is not None and second is not None
+
+    listed = jobs.status(str(project))["jobs"]
+
+    assert [job["id"] for job in listed] == [third.id, second.id, first.id]
+
+
 def test_free_up_space_stops_the_automatic_copy_and_the_copy_resumes(
     project: Path, profiles: ByoProfileStore, store: SlowStore
 ) -> None:

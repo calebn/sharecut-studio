@@ -38,7 +38,7 @@ from podcast_mcp.gui.schemas import (
     RenderPreviewRequest,
 )
 from podcast_mcp.pipeline import STEP_NAMES
-from podcast_mcp.services.jobs import JobManager, JobSlotBusyError
+from podcast_mcp.services.jobs import LIVE_JOB_STATUSES, JobManager, JobSlotBusyError
 from podcast_mcp.services.pipeline import (
     OnnxOverrideUnsupportedError,
     build_config_payload,
@@ -125,9 +125,13 @@ def pipeline_status(
     served = getattr(request.app.state, "served_project", None)
     status = _jobs(request).status(project_path=str(served) if served is not None else None)
     view: dict[str, Any] = {**status}
+    # A copy Studio started by itself is not work the person is waiting on.
+    busy = any(
+        job["status"] in LIVE_JOB_STATUSES and not job.get("automatic") for job in status["jobs"]
+    )
     if (
         served is not None
-        and not status["running"]
+        and not busy
         and request.app.state.setup_runs_enabled
         and request.app.state.setup_runs.waiting(served)
     ):
