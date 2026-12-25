@@ -42,17 +42,15 @@ def _settle_approval(job: Job, held: HeldApproval) -> None:
         return job.cancel_requested
 
     svc = DocumentSyncService.open(Path(job.project_path))
-    project = restore_freed(svc.ws, cancel_check=cancel_check)
-    item = next((e for e in project.edit_decisions if e.id == held.item_id), None)
-    if item is None or item.command_proposal is None:
-        raise CancelledProgress(_REJECTED)
-    proposal = item.command_proposal
-    payload = validate_payload(proposal.command_type, proposal.payload)
-    job.config = dict(admit_agent_run(project, payload))
+    restore_freed(svc.ws, cancel_check=cancel_check)
     with svc.ws.transaction() as locked:
         raise_if_cancel_requested(cancel_check)
-        if all(e.id != held.item_id for e in locked.edit_decisions):
+        item = next((e for e in locked.edit_decisions if e.id == held.item_id), None)
+        if item is None or item.command_proposal is None:
             raise CancelledProgress(_REJECTED)
+        proposal = item.command_proposal
+        payload = validate_payload(proposal.command_type, proposal.payload)
+        job.config = dict(admit_agent_run(locked, payload))
         reply = host_command_result(submit_approval(svc, held, "run"))
     if held.item_id not in reply.get("approved_ids", []):
         stayed: Mapping[str, Any] = next(iter(reply.get("held") or []), {})

@@ -329,6 +329,51 @@ async def test_a_failed_check_keeps_the_item_and_runs_nothing(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("run_first", [True, False])
+async def test_a_correction_approved_in_the_same_click_stops_the_run(
+    project: Path, steps: Steps, jobs: jobs_manager.JobManager, run_first: bool
+) -> None:
+    item = await _hold(project, from_step="clean_audio")
+    await _raw(
+        project,
+        "correct_transcript_tool",
+        track_id="host",
+        word_index=0,
+        new_text="MINE",
+    )
+    correction = next(i for i in _pending(project) if i != item)
+    ids = (item, correction) if run_first else (correction, item)
+
+    _approve(project, *ids)
+    job = _finish(jobs)
+
+    assert (job.status, job.error_code) == ("error", "transcript_refine_required")
+    assert _pending(project) == [item]
+    assert steps.ran == []
+
+
+@pytest.mark.asyncio
+async def test_a_gate_reopened_after_the_restore_stops_the_run(
+    project: Path, steps: Steps, jobs: jobs_manager.JobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = await _hold(project, from_step="clean_audio")
+    real = pipeline_run_job.restore_freed
+
+    def reopen_after(*args: Any, **kwargs: Any) -> Any:
+        restored = real(*args, **kwargs)
+        _open_gates(project)
+        return restored
+
+    monkeypatch.setattr(pipeline_run_job, "restore_freed", reopen_after)
+
+    job = _run(project, jobs, item)
+
+    assert (job.status, job.error_code) == ("error", "align_accept_required")
+    assert _pending(project) == [item]
+    assert steps.ran == []
+
+
+@pytest.mark.asyncio
 async def test_a_busy_slot_keeps_the_item_and_two_clicks_start_one_job(
     project: Path, steps: Steps, jobs: jobs_manager.JobManager, before_settle: PauseBeforeSettle
 ) -> None:
