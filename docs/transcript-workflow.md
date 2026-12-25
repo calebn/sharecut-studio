@@ -425,7 +425,7 @@ media re-transcribes automatically. Transcripts edited through `correct_word`,
 cleanup are flagged `user_edited`. An unattended (Batch) run refuses to replace one, before
 any ASR, both when overwrite was requested and when its audio changed (its word
 times are stale); the error names each track and reason. A host's run can be attended to replace
-them with a warning (an assistant's run cannot at `agent_review` `required`), or use Studio **Re-transcribe** (after a names or terms change) or Prepare, Advanced, **Run again from here** on **Transcribe each track**,
+them with a warning (an assistant's run cannot at `agent_review` `required`), or use Studio **Re-transcribe** (after a names or terms change) or Prepare, Advanced, **More** on **Transcribe each track**, **Run again from here**,
 each of which names the edited tracks and asks before replacing them.
 
 **What counts as an edit:** `user_edited` is set by `TranscriptService` (`correct_word`,
@@ -528,7 +528,8 @@ path: they run ASR even when a transcript exists (the ASR disk cache still count
 replace only the transcripts they produce, keeping other tracks and extra-source
 transcripts, and log a warning when they replace a `user_edited` one. While the host's
 `agent_review` is `required`, an assistant's `transcribe_track` or `pipeline_run` that would
-replace one is refused (`actor_not_permitted`). Either call otherwise waits for the host's
+replace one is refused (`actor_not_permitted`), at the call or, when its original was freed,
+at approval. Either call otherwise waits for the host's
 approval and then runs as a Studio job ([decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)).
 
 Set context before transcribe when possible:

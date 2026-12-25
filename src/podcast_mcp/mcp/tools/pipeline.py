@@ -242,7 +242,7 @@ def pipeline_run(
     ``forced_alignment.reason`` in ``transcript_timing.json`` says what a run resolved to.
     Replacing edited transcripts is refused when
     ``unattended``; the host runs attended, or confirms in Studio (Prepare, Advanced,
-    Run again from here on Transcribe each track).
+    More on Transcribe each track, Run again from here).
     While the host's ``agent_review`` is ``required``, the call runs nothing: it is held, the reply
     is ``pending_host_approval``, and ``config`` is not saved to the working set. Stop and wait; do
     not call it again. When the host approves in Studio, a background job runs exactly the listed

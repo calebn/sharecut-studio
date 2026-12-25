@@ -197,7 +197,7 @@ it("says what the card says while the request still waits", () => {
     });
   });
   expect(toast()?.message).toBe(
-    "Pipeline failed. This run would replace words you fixed by hand, which your assistant can't do. Reject it. To replace them yourself, open Prepare, then Advanced, and choose Run again from here on Transcribe each track. The steps after it run again too.",
+    "Pipeline failed. This run would replace words you fixed by hand, which your assistant can't do. Reject it. To replace them yourself, open Prepare, then Advanced, open More on Transcribe each track, and choose Run again from here. The steps after it run again too.",
   );
 });
 

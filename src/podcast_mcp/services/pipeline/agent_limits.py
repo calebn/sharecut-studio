@@ -180,7 +180,8 @@ def refuse_held_agent_transcript_overwrite(
         named = ", ".join(job.label for job in jobs if job.key in edited)
         message = (
             f"this run would replace hand-edited transcripts ({named}), which only the host "
-            "can confirm (Studio: Prepare, Advanced, Run again from here)"
+            "can confirm (Studio: Prepare, Advanced, More on Transcribe each track, "
+            "Run again from here)"
         )
         if only_step == TRANSCRIBE_STEP:
             message += ". transcribe_track the other tracks"

@@ -42,7 +42,7 @@ export const codedCopy = (code: string | null | undefined) =>
   code ? HELD_COPY[code] : undefined;
 
 export const REPLACE_FIXES_YOURSELF =
-  "To replace them yourself, open Prepare, then Advanced, and choose Run again from here on Transcribe each track. The steps after it run again too.";
+  "To replace them yourself, open Prepare, then Advanced, open More on Transcribe each track, and choose Run again from here. The steps after it run again too.";
 
 /** What `actor_not_permitted` means for an approved pipeline run. */
 export const RUN_WOULD_REPLACE_FIXES = `This run would replace words you fixed by hand, which your assistant can't do. Reject it. ${REPLACE_FIXES_YOURSELF}`;

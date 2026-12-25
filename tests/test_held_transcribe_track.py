@@ -287,6 +287,15 @@ async def test_an_assistant_cannot_stage_run_only_settings_onto_the_hosts_run(
     assert asr.decodes == 2 * decoded
 
 
+@pytest.mark.parametrize("transcribe_value", [None, "x", []])
+def test_a_transcribe_setting_that_is_not_a_mapping_is_stored(
+    project: Path, transcribe_value: object
+) -> None:
+    stored = config_store().put(project, config={"transcribe": transcribe_value})
+
+    assert stored.config["transcribe"] == transcribe_value
+
+
 @pytest.mark.asyncio
 async def test_no_one_submits_a_transcription_but_the_tools(project: Path) -> None:
     reply = await _raw(

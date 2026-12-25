@@ -1342,14 +1342,14 @@ plain line in the host's words: what failed and what the host can do, or that it
 repeats the server's advice to whoever ran the pipeline.
 
 `transcribe_track` submits the same `RunPipeline`, held for an agent by default: the transcribe
-step alone, with `transcribe.overwrite`, `transcribe.reuse_asr_cache` (unchanged audio, model and
-prompt run no Whisper) and, for a named track of any role, `transcribe.track_ids`. The card says
+step alone, with `transcribe.overwrite`, `transcribe.reuse_asr_cache` (unchanged audio and
+transcription settings run no Whisper) and, for a named track of any role, `transcribe.track_ids`. The card says
 which track, or all dialogue tracks, is transcribed, states that it replaces the transcript, and
 lists any other changed setting. It follows the
 rules above: a track gone by the time the job starts keeps the item (`track_not_found`), and so does
 a transcript hand-edited by then (`actor_not_permitted`). The host's edits made while it runs are
-kept, and the new transcripts are one Undo step. Unlike the direct call, the run restores every
-freed original, writes `transcript_timing.json` and drops looped words from reused transcripts.
+kept, and the new transcripts are one Undo step. Unlike the direct call, the run also writes
+`transcript_timing.json`.
 
 `pipeline_set_config_tool` is still not held, but at `required` an agent cannot use it or
 `pipeline_run` to get past a review. The run treats both gates (`analysis.transcript_refine.mode`,
@@ -1374,8 +1374,8 @@ At `required` an agent also cannot replace a hand-edited transcript. Refused
 `transcribe.overwrite` or changed audio), and a `transcribe_track` that names or includes one.
 An agent's run never carries an `overwrite_edited` already staged in the working set, and its
 transcribe step refuses to replace a transcript the host edits after approving
-(`transcript_overwrite_refused`). The host replaces them in Studio (Prepare, Advanced, **Run again
-from here** on **Transcribe each track**). Transcripts nobody edited
+(`transcript_overwrite_refused`). The host replaces them in Studio (Prepare, Advanced, **More** on
+**Transcribe each track**, **Run again from here**). Transcripts nobody edited
 are transcribed once the host approves, and at `off` all three tools behave as for the host.
 
 `precorrect_transcript_tool` is held for an agent by default (not at `agent_review: off`) and only with `dry_run=false`: it submits the
