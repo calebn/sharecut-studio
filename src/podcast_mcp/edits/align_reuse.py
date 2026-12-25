@@ -38,6 +38,7 @@ from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.align_artifact import align_artifact_path
+from podcast_mcp.edits.align_settle import cut_lanes
 from podcast_mcp.engines.ungated_audio import ffmpeg_build_id
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
@@ -50,7 +51,7 @@ log = logging.getLogger(__name__)
 
 # Bump whenever the planner, apply or artifact writer changes what they produce from the
 # same inputs, so a sidecar an older build wrote never skips a run of the new one.
-ALGO_VERSION = 19
+ALGO_VERSION = 20
 REUSE_SUMMARY = "reused alignment (inputs unchanged)"
 
 # Track fields later pipeline steps or the mixer write and the planner never reads.
@@ -121,6 +122,7 @@ def align_input_key(project: EpisodeProject, defaults: EffectiveConfig) -> str |
         "algo": ALGO_VERSION,
         "align": {k: v for k, v in cfg.items() if k != "accept"},
         **audio,
+        "cut_lanes": sorted(cut_lanes(project)),
         "ingest_alignment": {
             k: v.model_dump(mode="json")
             for k, v in sorted((project.meta.ingest_alignment or {}).items())

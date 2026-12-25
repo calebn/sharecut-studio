@@ -18,6 +18,8 @@ BLEED_LAG_KEPT_METHOD = "bleed_lag_kept"
 # Keep their placement: hold/manual unless align.realign; kept on every run.
 LOCKED_METHODS = frozenset({"hold", "manual", BLEED_LAG_KEPT_METHOD})
 UNCONFIRMED_HOLD = "unconfirmed_hold"
+# Line up could not tell where the clip belongs.
+UNSURE_METHODS = frozenset({UNCONFIRMED_HOLD, "weak_hold"})
 LARGE_MOVE_SEC = 1.0  # moves above this need waveform xcorr confirmation
 
 

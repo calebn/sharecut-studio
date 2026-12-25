@@ -15,6 +15,7 @@ from podcast_mcp.engines.transcript_align import WordToken
 from podcast_mcp.models import Clip, EpisodeProject, Track, TrackRole
 
 DURATION_EPS_SEC = 0.05  # same_length only when durations match within probe noise
+MIN_OVERLAP_SEC = 1e-3  # clips that meet at a cut overlap by a rounding
 
 
 def resolve_align_bound_sec(
@@ -141,17 +142,30 @@ def _reference_shift(ref_clips: list[Clip]) -> float:
     return _base_shift(ref_clips[0]) if ref_clips else 0.0
 
 
-def _reference_shift_at(clip: Clip, ref_clips: list[Clip]) -> float:
-    """Shift of the reference clip overlapping ``clip`` most on the timeline, else the first."""
+def beside_reference(clip: Clip, ref_clips: list[Clip]) -> tuple[Clip | None, float]:
+    """The reference clip that plays longest at the same time as *clip*, and how long all do."""
     best: Clip | None = None
-    best_overlap = 0.0
-    for ref in ref_clips:
+    best_overlap = total = 0.0
+    for ref in _same_kind(clip, ref_clips):
         overlap = min(ref.timeline_end, clip.timeline_end) - max(
             ref.timeline_start, clip.timeline_start
         )
-        if overlap > best_overlap:
-            best, best_overlap = ref, overlap
-    return _base_shift(best) if best is not None else _reference_shift(ref_clips)
+        if overlap > MIN_OVERLAP_SEC:
+            total += overlap
+            if overlap > best_overlap:
+                best, best_overlap = ref, overlap
+    return best, total
+
+
+def _same_kind(clip: Clip, ref_clips: list[Clip]) -> list[Clip]:
+    """The reference's own recording for a clip of a track's own: a pickup has another clock."""
+    return [ref for ref in ref_clips if ref.source_id == clip.source_id] or ref_clips
+
+
+def _reference_shift_at(clip: Clip, ref_clips: list[Clip]) -> float:
+    """Shift of the reference clip overlapping ``clip`` most on the timeline, else the first."""
+    best, _overlap = beside_reference(clip, ref_clips)
+    return _base_shift(best) if best else _reference_shift(_same_kind(clip, ref_clips))
 
 
 def _co_timed(clip: Clip, ref_clips: list[Clip]) -> bool:

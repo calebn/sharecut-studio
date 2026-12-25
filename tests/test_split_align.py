@@ -10,12 +10,16 @@ import pytest
 import bleed_helpers as bh
 from pause_policy_public_helpers import RATE, room, voice, write_wav
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.align_clips import pick_reference_track
 from podcast_mcp.edits.align_plan import AlignResult
 from podcast_mcp.edits.conversation_align import run_conversation_align
+from podcast_mcp.edits.late_recording import join_earlier_cuts
+from podcast_mcp.edits.ripple import RippleRemoval
 from podcast_mcp.edits.speaker_split import SplitMediaIdentity, split_track_by_speaker
 from podcast_mcp.edits.split_align import APART, fold_split_lanes, settle_split_lanes
+from podcast_mcp.edits.timeline_ops import _write_ripple_delete
 from podcast_mcp.engines.alignment_key import ingest_alignment_entry
-from podcast_mcp.engines.clips_ops import move_clips
+from podcast_mcp.engines.clips_ops import clips_for_track, move_clips
 from podcast_mcp.engines.speaker_split import SpeakerAttribution, SpeakerTurn
 from podcast_mcp.models import (
     Clip,
@@ -303,3 +307,69 @@ def test_a_project_without_a_split_is_aligned_as_it_is(episode: EpisodeProject) 
     folded = fold_split_lanes(episode)
     assert folded.view is episode
     assert (folded.followers, folded.loose) == ([], [])
+
+
+def _arrives_after_two_cuts(project: EpisodeProject, track_id: str) -> None:
+    """Take the track's recording away, cut 20-21 s and 50-52 s, and bring it back whole."""
+    [track] = [t for t in project.tracks if t.id == track_id]
+    clips, words = clips_for_track(project, track_id), project.transcripts
+    project.tracks.remove(track)
+    project.clips = [c for c in project.clips if c.track_id != track_id]
+    project.transcripts = [t for t in words if t.track_id != track_id]
+    for start, end in ((50.0, 52.0), (20.0, 21.0)):
+        _write_ripple_delete(
+            project, RippleRemoval.of([], unselected=[(start, end)]), defaults=DEFAULTS
+        )
+    project.tracks.append(track)
+    project.clips += clips
+    project.transcripts += [t for t in words if t.track_id == track_id]
+
+
+def _pieces(project: EpisodeProject, track_id: str) -> list[tuple[float, float]]:
+    """Where in the file and where in the episode each clip of the track starts."""
+    clips = clips_for_track(project, track_id)
+    return [(round(c.source_start, 2), round(c.timeline_start, 2)) for c in clips]
+
+
+def test_a_late_recording_of_two_people_gets_the_earlier_cuts_in_one_place(
+    episode: EpisodeProject,
+) -> None:
+    _arrives_after_two_cuts(episode, ANA)
+    _split(episode)
+
+    align_tracks(episode, DEFAULTS)
+
+    pieces = _pieces(episode, ANA)
+    assert pieces == _pieces(episode, BEN)
+    [(_, first), (second, _), (third, _)] = pieces
+    assert first == pytest.approx(LATE, abs=0.7)
+    assert (second, third) == pytest.approx((21.0 - first, 52.0 - first), abs=0.02)
+
+
+def test_a_late_recording_of_two_people_waits_when_one_of_them_was_edited(
+    episode: EpisodeProject,
+) -> None:
+    _arrives_after_two_cuts(episode, ANA)
+    _split(episode)
+    [ben] = clips_for_track(episode, BEN)
+    rest = ben.model_copy(update={"id": "rest", "source_start": 30.5, "timeline_start": 30.5})
+    ben.source_end = 30.0
+    episode.clips.append(rest)
+
+    assert join_earlier_cuts(episode, defaults=DEFAULTS) == []
+
+
+def test_a_later_lane_of_a_split_can_be_the_reference(episode: EpisodeProject) -> None:
+    episode.track_by_id(HOST).label = "Zoe"
+    _split(episode, ["Bea", "Host"])
+    lanes = [t.id for t in episode.tracks if t.id != HOST]
+    assert pick_reference_track([episode.track_by_id(t) for t in lanes]).id == lanes[1]
+    _arrives_after_two_cuts(episode, HOST)
+    before = [_pieces(episode, lane) for lane in lanes]
+
+    assert join_earlier_cuts(episode, defaults=DEFAULTS) == [HOST]
+
+    assert [_pieces(episode, lane) for lane in lanes] == before
+    [(first, _), (second, _), (third, _)] = _pieces(episode, HOST)
+    assert first == pytest.approx(LATE, abs=0.7)
+    assert (second, third) == pytest.approx((21.0 + first, 52.0 + first), abs=0.02)

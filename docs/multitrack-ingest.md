@@ -52,6 +52,31 @@ When an existing timing map keeps an estimated move from being applied, the step
 lists the clip as kept. The alignment artifact records the plan's offset and the
 clip's resulting relative drift for review and export checks.
 
+### A recording that arrives after the episode was cut
+
+A dialogue track that is added after ripple cuts still plays its whole file in one piece, so one
+offset can't keep it with the others: after each cut it would play too late by what was cut.
+Before placing the clips, `align_tracks` therefore makes the edit log's cuts on such a track
+(`edits/late_recording.py`). It measures the file against the episode as it was recorded, with
+every other track whole and its cut words back, and then replays the cuts in order, with the gaps
+they left. The words in those cuts leave the Script, and the track is added to each cut in the
+log, so Restore brings its audio back with everybody else's. A gap gets no room tone on it.
+
+Only a dialogue track that plays its whole file from 0:00 and that no cut in the log names gets
+the cuts. It stays in one piece when its place is pinned or unsure, when every other track
+carries clock correction, or when no other track has audio at every cut and plays at least 90%
+of its file where the log's cuts put it, for example after time was put in or a passage was
+moved. After a speaker split, all lanes of one file get the cuts, or none do.
+
+A clip that plays where the reference has none, past its end for example, moves as far as its
+lane does for most of the time the two play together. So a drag of that clip alone stays.
+A pickup on the reference track has a clock of its own, so it places nobody else's recording.
+
+Restore finds a cut by the seconds of each file beside it. So a lane that a cut in the log holds
+stays where it is (`edits/align_settle.py`) when words and pauses place it less than 0.1 s away,
+or can't tell. Bleed measures finer and still moves it. So does `align.realign`, except where
+Line up can't tell.
+
 ### Recorder latency from bleed
 
 #### Decision: Shift a lane only when its direct track trails its own bleed

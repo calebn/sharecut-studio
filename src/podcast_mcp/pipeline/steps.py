@@ -65,7 +65,9 @@ def align_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSumma
     from podcast_mcp.edits.align_accept_status import ALIGN_GATE
     from podcast_mcp.edits.clipped_onsets import flag_clipped_word_starts
     from podcast_mcp.edits.conversation_align import run_conversation_align
+    from podcast_mcp.edits.late_recording import join_earlier_cuts
 
+    joined = join_earlier_cuts(project, defaults=defaults)
     clips = [clip.model_copy(deep=True) for clip in project.clips]
     try:
         before = ALIGN_GATE.load(project)
@@ -112,8 +114,12 @@ def align_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSumma
             skipped_reason=skipped_reason,
             summary=summary,
         )
-    note = onsets.note()
-    return f"{summary}; {note}" if note else summary
+    notes = [summary]
+    if joined:
+        notes.append(f"{', '.join(joined)} cut where the episode already was")
+    if note := onsets.note():
+        notes.append(note)
+    return "; ".join(notes)
 
 
 def require_align_accept(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
