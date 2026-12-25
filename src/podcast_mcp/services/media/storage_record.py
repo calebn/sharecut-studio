@@ -43,6 +43,24 @@ def released_paths(project: EpisodeProject) -> set[str]:
     }
 
 
+def heard_paths(project: EpisodeProject) -> set[str]:
+    """The files the episode's sound is played from."""
+    used = {clip.source_id for clip in project.clips if clip.source_id}
+    return {track.media.path for track in project.tracks if track.media is not None} | {
+        source.path for source in project.sources if source.id in used
+    }
+
+
+def freed_sound_paths(project: EpisodeProject) -> set[str]:
+    """The freed originals that sound needs: not the picture of a camera."""
+    freed = released_paths(project)
+    if not freed:
+        return freed
+    heard = heard_paths(project)
+    seen_only = {s.path for s in project.sources if s.video is not None and s.path not in heard}
+    return freed - seen_only
+
+
 def _owned_mode(storage: MediaStorage | None) -> StorageMode:
     return "clone" if storage is not None and storage.mode == "clone" else "copy"
 
@@ -225,6 +243,7 @@ __all__ = [
     "StorageRecordError",
     "clear_released",
     "freed_remotes",
+    "freed_sound_paths",
     "held_project",
     "record_missing_sources",
     "record_release",

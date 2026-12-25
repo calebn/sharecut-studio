@@ -547,7 +547,7 @@ class VideoRenderService:
 
         plan(opts.master_audio_path)
         ws_root = ws.path.parent.expanduser().resolve()
-        resolve_camera_sources(ws, ws_root, (start_sec, end_sec))
+        resolve_camera_sources(ws, ws_root, (start_sec, end_sec), to_fetch=True)
         refusal = sync_refusal(ws.project, unsynced_cameras_in(ws.project, start_sec, end_sec))
         if refusal is not None:
             raise _err(refusal)

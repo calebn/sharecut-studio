@@ -179,10 +179,11 @@ def _size(output: ProgramOutput, stream: VideoStreamInfo) -> tuple[int, int]:
 
 def _media_key(source: SourceRecording) -> str:
     storage = source.storage
-    if storage is not None and storage.sha256:
-        return f"sha256:{storage.sha256}"
+    # First the one that every camera file has: a bucket copy adds a sha256 later.
     if storage is not None and storage.quick_fp:
         return f"qfp:{storage.quick_fp}"
+    if storage is not None and storage.sha256:
+        return f"sha256:{storage.sha256}"
     return f"src:{source.id}"
 
 

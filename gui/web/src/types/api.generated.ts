@@ -4214,7 +4214,7 @@ export interface StorageFiles {
   cloud_only: FileTally;
   missing: FileTally;
   outside: FileTally;
-  video: FileTally;
+  kept_for_picture: FileTally;
   freeable_bytes: number;
   last_checked_at: string | null;
 }

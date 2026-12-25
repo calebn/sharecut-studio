@@ -54,8 +54,7 @@ export function copiesView(files: Files): CopiesView {
   const { total, done, waitingBytes } = copyCounts(files);
   const originals = plural(total, "original");
   if (total === 0) {
-    const audio = [files.missing, files.outside, files.video];
-    const none = audio.every((t) => t.count === 0);
+    const none = [files.missing, files.outside].every((t) => t.count === 0);
     return {
       line: none ? "No recordings yet." : "Nothing to copy yet.",
       action: null,
@@ -92,12 +91,7 @@ export function copiesView(files: Files): CopiesView {
 /** The help lines under Copies, only the true ones. */
 export function copyNotes(files: Files, bucket: string): string[] {
   const notes: string[] = [];
-  const { video, outside, missing } = files;
-  if (video.count > 0) {
-    notes.push(
-      `Video isn't copied yet. ${video.count} video ${plural(video.count, "file")} ${video.count === 1 ? "stays" : "stay"} on this computer.`,
-    );
-  }
+  const { outside, missing } = files;
   if (outside.count > 0) {
     notes.push(
       `${outside.count} ${plural(outside.count, "file")} ${outside.count === 1 ? "is" : "are"} kept outside the episode folder and ${outside.count === 1 ? "isn't" : "aren't"} copied.`,
@@ -123,16 +117,21 @@ export function freeView(panel: StoragePanelResponse) {
   if (effective_mode !== "hybrid" || used === 0) return null;
   const count = panel.freeable_count;
   const uses = `Originals use ${formatStorageBytes(used)} here.`;
+  const { count: kept } = files.kept_for_picture;
+  const stay =
+    kept > 0
+      ? ` ${kept} video or picture ${plural(kept, "file")} ${kept === 1 ? "stays" : "stay"}: overlays always do, cameras until their video is prepared.`
+      : "";
   if (count === 0) {
     return {
-      line: `${uses} Only originals copied to your bucket can be freed.`,
+      line: `${uses}${stay || " Only originals copied to your bucket can be freed."}`,
       confirm: null,
     };
   }
   const size = formatStorageBytes(files.freeable_bytes);
   const one = count === 1;
   return {
-    line: `${uses} Up to ${size} can be freed.`,
+    line: `${uses} Up to ${size} can be freed.${stay}`,
     confirm: {
       prompt: `Delete ${count} ${plural(count, "original")} from this computer? ${one ? "Its copy" : "Each copy"} in ${byo_profile} is checked first. Playing, exporting and processing fetch ${one ? "it" : "them"} back, so you'll need a connection. Some edit checks wait until you get ${one ? "it" : "them"} back.`,
       action: `Free up ${size}`,

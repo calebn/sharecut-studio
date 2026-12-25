@@ -210,7 +210,6 @@ export const NoRecordings: Story = {
       files: {
         here: { count: 0, bytes: 0 },
         copied: { count: 0, bytes: 0 },
-        video: { count: 2, bytes: GB },
         outside: { count: 1, bytes: GB },
       },
     }),

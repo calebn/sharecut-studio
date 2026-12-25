@@ -15,6 +15,10 @@ const STOPPED: Readonly<Record<string, { title: string; detail: string }>> = {
     title: "The disk is too full to prepare more video",
     detail: "Free up space on it, then try again.",
   },
+  source_released: {
+    title: "A camera file is only in your bucket",
+    detail: "Get originals back in Storage to prepare its video.",
+  },
   video_file_changed: {
     title: "A camera file changed since it was imported",
     detail: "Relink the original in Cameras, or import the new file.",
@@ -55,11 +59,17 @@ function statusRow({
     .map((row) => STOPPED[row.error_code ?? ""])
     .find((copy) => copy !== undefined);
   if (stopped) {
+    const inBucket = stopped === STOPPED.source_released;
     return {
       state: "needs-you",
       title: stopped.title,
       detail: `${ready}. ${stopped.detail}`,
-      action: tryAgain,
+      action: inBucket
+        ? {
+            label: "Open Storage",
+            onAction: () => useDawStore.getState().setStorageSheetOpen(true),
+          }
+        : tryAgain,
     };
   }
   if (cameras.some((row) => row.state === "failed")) {

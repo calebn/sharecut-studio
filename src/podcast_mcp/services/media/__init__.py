@@ -218,7 +218,7 @@ if TYPE_CHECKING:
         ByoProfileError,
         ByoProfileStore,
     )
-    from podcast_mcp.services.media.storage_record import released_paths
+    from podcast_mcp.services.media.storage_record import freed_sound_paths
     from podcast_mcp.services.media.storage_release import (
         ReleaseResult,
         check_can_release,
@@ -689,6 +689,7 @@ __all__ = [
     "find_auto_framing",
     "find_landed_segment",
     "freeable_paths",
+    "freed_sound_paths",
     "guest_check",
     "gui_media_chunk_max_bytes",
     "gui_media_max_bytes",
@@ -750,7 +751,6 @@ __all__ = [
     "read_status",
     "record_raw_path",
     "release_local",
-    "released_paths",
     "relink_camera_media",
     "remove_camera",
     "remove_profile",

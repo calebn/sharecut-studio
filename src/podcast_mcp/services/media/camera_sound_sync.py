@@ -184,6 +184,8 @@ def _listen(
     try:
         path = camera_source_path(ws.path.parent, file.source, file.camera_id)
     except CodedValueError as exc:
+        if exc.code == "source_released":
+            raise
         raise FileNotFoundError(file.source.path) from exc
     if file.lead is None:
         raise FileNotFoundError(file.name)

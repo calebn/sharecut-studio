@@ -8,6 +8,7 @@ import logging
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from io import BytesIO
 from pathlib import Path
 from typing import Any, BinaryIO, Literal, Protocol, TypeAlias
 
@@ -26,7 +27,7 @@ RANGE_REJECTED_STATUSES = frozenset({403, 416})
 
 
 class ByteSink(Protocol):
-    def write(self, data: bytes, /) -> int: ...
+    def write(self, data: bytes | memoryview, /) -> int: ...
 
 
 class ObjectTooLargeError(ValueError):
@@ -292,7 +293,7 @@ class ObjectStoreClient:
                 raise RangeRejectedError(
                     f"the store refused the range ({_http_status(exc)})"
                 ) from exc
-            if _is_transient(exc):
+            if is_transient(exc):
                 raise RangeReadError(type(exc).__name__) from exc
             raise
         body = resp["Body"]
@@ -306,7 +307,7 @@ class ObjectStoreClient:
         except RangeReadError:
             raise
         except Exception as exc:
-            if _is_transient(exc):
+            if is_transient(exc):
                 raise RangeReadError(type(exc).__name__) from exc
             raise
         finally:
@@ -377,6 +378,7 @@ class ObjectStoreClient:
         *,
         content_type: str = "application/octet-stream",
         checksum: PartChecksumMode = "sha256",
+        metadata: Mapping[str, str] | None = None,
     ) -> str:
         params: dict[str, Any] = {
             "Bucket": self._cfg.bucket,
@@ -386,8 +388,26 @@ class ObjectStoreClient:
         }
         if checksum == "sha256":
             params["ChecksumAlgorithm"] = "SHA256"
+        if metadata:
+            params["Metadata"] = dict(metadata)
         resp = self._client.create_multipart_upload(**params)
         return str(resp["UploadId"])
+
+    def upload_part(
+        self, object_key: str, upload_id: str, part_number: int, body: BytesIO
+    ) -> MultipartPart:
+        """Send one part of an upload made with ``checksum="md5"``, checked by its MD5."""
+        size = body.getbuffer().nbytes
+        resp = self._client.upload_part(
+            Bucket=self._cfg.bucket,
+            Key=object_key,
+            UploadId=upload_id,
+            PartNumber=part_number,
+            Body=body,
+            ContentLength=size,
+            ContentMD5=part_checksum_b64("md5", body.getvalue()),
+        )
+        return MultipartPart(part_number, size, str(resp["ETag"]))
 
     def presign_upload_part(
         self,
@@ -565,7 +585,7 @@ def _http_status(exc: BaseException) -> int:
     return int(status) if isinstance(status, int) else 0
 
 
-def _is_transient(exc: BaseException) -> bool:
+def is_transient(exc: BaseException) -> bool:
     from botocore.exceptions import BotoCoreError
 
     if isinstance(exc, (BotoCoreError, OSError)):
@@ -647,6 +667,7 @@ __all__ = [
     "PartChecksumMode",
     "RangeReadError",
     "RangeRejectedError",
+    "is_transient",
     "load_object_store_config",
     "part_checksum_b64",
     "resolve_object_store_client",

@@ -20,7 +20,6 @@ import threading
 from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from enum import StrEnum
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -28,11 +27,19 @@ from filelock import Timeout
 from typing_extensions import TypedDict
 
 from podcast_mcp.config.runtime import ObjectStoreConfig
-from podcast_mcp.models import EpisodeProject, workspace_artifacts_dir
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, StorageTarget
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.models.video import RemoteCopy
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.storage_ledger import (
+    LEDGER_RELPATH,
+    LedgerEntry,
+    SyncState,
+    ledger_path,
+    read_ledger,
+    write_ledger,
+)
 from podcast_mcp.services.media.storage_modes import status_of
 from podcast_mcp.services.media.storage_profiles import BucketLocation, ByoProfileStore
 from podcast_mcp.services.media.storage_record import (
@@ -40,19 +47,25 @@ from podcast_mcp.services.media.storage_record import (
     record_release,
     released_paths,
 )
-from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
+from podcast_mcp.services.media.storage_transfer import (
+    FileChangedError,
+    HashedFile,
+    PartDigests,
+    PartStore,
+    goes_in_parts,
+    upload_in_parts,
+)
+from podcast_mcp.services.media.streamed_download import RangeStore
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.datetime_utils import now_iso
 from podcast_mcp.util.file_locks import acquire_file_lock, shared_file_lock
-from podcast_mcp.util.fingerprint import file_stamp
+from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.object_store import ByteSink, ObjectHead, ObjectStoreClient
 from podcast_mcp.util.progress import CancelledProgress, raise_if_cancel_requested
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 log = logging.getLogger(__name__)
 
-LEDGER_RELPATH = Path("storage") / "sync-ledger.json"
-LEDGER_VERSION = 1
 SHA256_METADATA = "sha256"
 _HASH_CHUNK = 1024 * 1024
 _SAFE_SUFFIX = re.compile(r"\.[a-z0-9]{1,8}")
@@ -60,17 +73,11 @@ _SAFE_SUFFIX = re.compile(r"\.[a-z0-9]{1,8}")
 SyncAction = Literal["uploaded", "already_stored", "verified", "failed", "pending", "missing_local"]
 
 
-class SyncState(StrEnum):
-    UPLOADING = "uploading"
-    STORED = "stored"
-    FAILED = "failed"
-
-
 class StorageSyncError(CodedValueError):
     code = "storage_sync_refused"
 
 
-class SyncStore(Protocol):
+class FileStore(Protocol):
     def head_object(self, object_key: str) -> ObjectHead | None: ...
 
     def download_file(self, object_key: str, dest: ByteSink) -> None: ...
@@ -86,6 +93,9 @@ class SyncStore(Protocol):
     ) -> None: ...
 
     def delete_object(self, object_key: str) -> None: ...
+
+
+class SyncStore(FileStore, PartStore, RangeStore, Protocol): ...
 
 
 ClientFactory = Callable[[ObjectStoreConfig], SyncStore]
@@ -118,45 +128,9 @@ class SyncResultWire(TypedDict):
     failed: int
     pending: int
     missing_local: int
-    skipped_video: list[str]
+    kept_outside: list[str]
     warnings: list[str]
     items: list[SyncItem]
-
-
-class LedgerRow(TypedDict):
-    size_bytes: int | None
-    sha256: str | None
-    key: str | None
-    profile: str
-    state: str
-    verified_at: str | None
-    error: str | None
-    bucket_id: str | None
-
-
-@dataclass(frozen=True)
-class LedgerEntry:
-    path: str
-    size_bytes: int | None
-    sha256: str | None
-    key: str | None
-    profile: str
-    state: SyncState
-    verified_at: str | None = None
-    error: str | None = None
-    bucket_id: str | None = None
-
-    def wire(self) -> LedgerRow:
-        return {
-            "size_bytes": self.size_bytes,
-            "sha256": self.sha256,
-            "key": self.key,
-            "profile": self.profile,
-            "state": self.state.value,
-            "verified_at": self.verified_at,
-            "error": self.error,
-            "bucket_id": self.bucket_id,
-        }
 
 
 @dataclass(frozen=True)
@@ -164,7 +138,7 @@ class SyncResult:
     profile: str
     verify_only: bool
     items: list[SyncItem]
-    skipped_video: list[str] = field(default_factory=list)
+    kept_outside: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
     def _count(self, action: SyncAction) -> int:
@@ -180,63 +154,10 @@ class SyncResult:
             "failed": self._count("failed"),
             "pending": self._count("pending"),
             "missing_local": self._count("missing_local"),
-            "skipped_video": list(self.skipped_video),
+            "kept_outside": list(self.kept_outside),
             "warnings": list(self.warnings),
             "items": list(self.items),
         }
-
-
-def ledger_path(project: EpisodeProject) -> Path:
-    return workspace_artifacts_dir(project.workspace_path()) / LEDGER_RELPATH
-
-
-def _entry_from_row(path: str, row: object) -> LedgerEntry | None:
-    if not isinstance(row, Mapping):
-        return None
-    try:
-        state = SyncState(str(row.get("state")))
-    except ValueError:
-        return None
-    size = row.get("size_bytes")
-    sha256, key, profile = row.get("sha256"), row.get("key"), row.get("profile")
-    verified_at, error = row.get("verified_at"), row.get("error")
-    bucket_id = row.get("bucket_id")
-    optional = (sha256, key, verified_at, error, bucket_id)
-    if (
-        not isinstance(profile, str)
-        or (size is not None and not isinstance(size, int))
-        or any(v is not None and not isinstance(v, str) for v in optional)
-    ):
-        return None
-    return LedgerEntry(path, size, sha256, key, profile, state, verified_at, error, bucket_id)
-
-
-def read_ledger(path: Path) -> tuple[dict[str, LedgerEntry], list[str]]:
-    """The ledger's entries, and a coded warning when the file cannot be used."""
-    try:
-        data = load_json_object(path)
-    except ValueError:
-        return {}, [
-            "storage_sync_ledger_unreadable: the sync record could not be read, so every file "
-            "is checked again. Nothing is uploaded twice."
-        ]
-    rows = (data or {}).get("entries")
-    entries: dict[str, LedgerEntry] = {}
-    for name, row in (rows if isinstance(rows, Mapping) else {}).items():
-        entry = _entry_from_row(str(name), row)
-        if entry is not None:
-            entries[entry.path] = entry
-    return entries, []
-
-
-def _write_ledger(path: Path, entries: Mapping[str, LedgerEntry]) -> None:
-    write_json_atomic(
-        path,
-        {
-            "version": LEDGER_VERSION,
-            "entries": {name: entries[name].wire() for name in sorted(entries)},
-        },
-    )
 
 
 def sync_lock_path(project: EpisodeProject) -> Path:
@@ -303,28 +224,38 @@ class _Original:
 
 
 def local_originals(project: EpisodeProject) -> tuple[list[_Original], list[str]]:
-    """The audio originals the project references, and the video ones left for Vault."""
+    """The originals the project references, and the camera files used where they are.
+
+    A camera file outside the project folder is not ShareCut's to copy: Collect media brings it in.
+    """
     found: dict[str, _Original] = {}
-    video: list[str] = []
+    outside: list[str] = []
     for source in project.sources:
-        if source.video is not None:
-            video.append(source.path)
-            continue
         try:
             resolved: Path | None = resolve_under_workspace(project, source.path)
         except ValueError:
             resolved = None
+            if source.video is not None:
+                outside.append(source.path)
+                continue
         found.setdefault(source.path, _Original(source.path, resolved))
-    return list(found.values()), video
+    return list(found.values()), outside
 
 
-def sha256_of(path: Path, cancel_check: Callable[[], bool] | None = None) -> tuple[str, int]:
+def sha256_of(
+    path: Path,
+    cancel_check: Callable[[], bool] | None = None,
+    parts: PartDigests | None = None,
+) -> tuple[str, int]:
+    """The sha256 and size of *path*; *parts* takes its digest from the same read."""
     digest = hashlib.sha256()
     total = 0
     with path.open("rb") as handle:
         while chunk := handle.read(_HASH_CHUNK):
             raise_if_cancel_requested(cancel_check)
             digest.update(chunk)
+            if parts is not None:
+                parts.update(chunk)
             total += len(chunk)
     return digest.hexdigest(), total
 
@@ -371,7 +302,6 @@ def adopt_missing_copies(
             or entry.key is None
             or entry.sha256 is None
             or entry.size_bytes is None
-            or any(s.video is not None for s in sources)
             or any(
                 s.storage is not None and (s.storage.remote or s.storage.mode == "reference")
                 for s in sources
@@ -415,7 +345,9 @@ class _Run:
         bucket_id: str,
         cancel_check: Callable[[], bool] | None = None,
         on_step: Callable[[SyncStep], None] | None = None,
+        elsewhere: Callable[[LedgerEntry], SyncStore | None] = lambda _entry: None,
     ) -> None:
+        self.elsewhere = elsewhere
         self.project = project
         self.profile = profile
         self.client = client
@@ -455,7 +387,7 @@ class _Run:
 
     def persist(self, entry: LedgerEntry) -> None:
         self.entries[entry.path] = entry
-        _write_ledger(self.ledger_file, self.entries)
+        write_ledger(self.ledger_file, self.entries)
 
     def record(self, entry: LedgerEntry, action: SyncAction) -> None:
         self.persist(entry)
@@ -483,9 +415,15 @@ class _Run:
             log.warning("storage sync could not remove a stale upload: %s", type(exc).__name__)
 
     def head(
-        self, entry: LedgerEntry, keep: LedgerEntry | None = None
+        self,
+        entry: LedgerEntry,
+        keep: LedgerEntry | None = None,
+        otherwise: LedgerEntry | None = None,
     ) -> tuple[ObjectHead | None, bool]:
-        """HEAD ``entry``'s object. An unreachable bucket says nothing, so ``keep`` stays as it is."""
+        """HEAD ``entry``'s object. An unreachable bucket says nothing, so ``keep`` stays as it is.
+
+        ``otherwise`` is the row to mark failed in place of ``entry``.
+        """
         assert entry.key is not None
         try:
             return self.client.head_object(entry.key), True
@@ -495,7 +433,7 @@ class _Run:
             if keep is not None and keep.state is SyncState.STORED:
                 self._item(replace(keep, error=code), "failed")
             else:
-                self.fail(entry, code)
+                self.fail(otherwise or entry, code)
             return None, False
 
     def sync(self, original: _Original) -> None:
@@ -510,9 +448,16 @@ class _Run:
         )
         if original.abs_path is None:
             return self.fail(base, "storage_sync_source_outside_workspace")
+        known = self.entries.get(original.path)
+        if known is not None and known.upload_id is not None:
+            base = known  # what the bucket has of it is still wanted, or still to be ended
         try:
-            before = file_stamp(original.abs_path).content
-            sha256, size = sha256_of(original.abs_path, self.cancel_check)
+            before = file_stamp(original.abs_path)
+            sha256, parts_md5 = _read_before(known, before)
+            if sha256 is None or parts_md5 is None:
+                parts = PartDigests()
+                sha256, _size = sha256_of(original.abs_path, self.cancel_check, parts)
+                parts_md5 = parts.digest()
         except FileNotFoundError:
             stored = self.entries.get(original.path)
             if stored is not None and stored.state is SyncState.STORED:
@@ -520,31 +465,46 @@ class _Run:
             return self.fail(base, "storage_sync_source_missing")
         except OSError:
             return self.fail(base, "storage_sync_source_missing")
+        size = before.size
         key = remote_key(self.project, sha256, original.path)
-        entry = replace(base, size_bytes=size, sha256=sha256, key=key)
-        known = self.entries.get(original.path)
+        entry = LedgerEntry(
+            original.path,
+            size,
+            sha256,
+            key,
+            self.profile,
+            SyncState.FAILED,
+            bucket_id=self.bucket_id,
+            mtime_ns=before.mtime_ns,
+            ctime_ns=before.ctime_ns,
+            parts_md5=parts_md5,
+        )
         same = known is not None and known.key == key and known.bucket_id in (None, self.bucket_id)
-        head, ok = self.head(entry, keep=known if same else None)
+        if known is not None and same:
+            entry = replace(entry, upload_id=known.upload_id)
+        pending = known if known is not None and known.upload_id is not None else None
+        head, ok = self.head(entry, keep=known if same else None, otherwise=pending)
         if not ok:
             return
+        if pending is not None and (head is not None or entry.upload_id is None):
+            self.drop_upload(pending)
+            entry = replace(entry, upload_id=None)
         action: SyncAction = "already_stored"
         if head is None:
             self.persist(replace(entry, state=SyncState.UPLOADING, error=None))
             try:
-                self.client.upload_file(
-                    original.abs_path,
-                    key,
-                    content_type=mimetypes.guess_type(original.path)[0]
-                    or "application/octet-stream",
-                    metadata={SHA256_METADATA: sha256},
-                    on_bytes=self.sent,
-                )
+                self.upload(original.abs_path, entry, before)
             except CancelledProgress:
                 raise
+            except FileChangedError:
+                # What was read is not what the file has now, so the next run reads it again.
+                unread = replace(self.entries[entry.path], mtime_ns=None)
+                return self.fail(unread, "storage_sync_source_changed")
             except Exception as exc:
                 raise_if_cancel_requested(self.cancel_check)
                 log.warning("storage sync upload failed: %s", type(exc).__name__)
-                return self.fail(entry, "storage_sync_upload_failed")
+                return self.fail(self.entries[entry.path], "storage_sync_upload_failed")
+            entry = replace(entry, upload_id=None)
             head, ok = self.head(entry)
             if not ok:
                 return
@@ -554,15 +514,56 @@ class _Run:
         if not _matches(head, size, sha256):
             return self.fail(entry, "storage_sync_remote_mismatch")
         try:
-            after = file_stamp(original.abs_path).content
+            after = file_stamp(original.abs_path)
         except OSError:
             return self.fail(entry, "storage_sync_source_changed")
-        if after != before:
+        # An upload in parts proved its bytes. Of any other, only the stamp says it is one version.
+        proven = action == "uploaded" and goes_in_parts(size)
+        if after.content != before.content if proven else after != before:
             if action == "uploaded":
                 self.discard(key)
             return self.fail(entry, "storage_sync_source_changed")
         self.record(
             replace(entry, state=SyncState.STORED, error=None, verified_at=now_iso()), action
+        )
+
+    def drop_upload(self, entry: LedgerEntry) -> None:
+        """The bucket keeps, and charges for, the parts of an upload that nobody ends."""
+        if entry.upload_id is None or entry.key is None:
+            return
+        try:
+            client = self.client if entry.bucket_id == self.bucket_id else self.elsewhere(entry)
+            if client is not None:
+                client.abort(entry.key, entry.upload_id)
+        except Exception as exc:
+            log.warning("storage sync could not end an upload: %s", type(exc).__name__)
+
+    def drop_gone(self, paths: Collection[str]) -> None:
+        """End the uploads of files the project no longer has."""
+        for path, entry in list(self.entries.items()):
+            if entry.upload_id is not None and path not in paths:
+                self.drop_upload(entry)
+                self.persist(replace(entry, upload_id=None, state=SyncState.FAILED))
+
+    def upload(self, path: Path, entry: LedgerEntry, stamp: FileStamp) -> None:
+        key, size = entry.key or "", entry.size_bytes or 0
+        content_type = mimetypes.guess_type(entry.path)[0] or "application/octet-stream"
+        metadata = {SHA256_METADATA: entry.sha256 or ""}
+        if not goes_in_parts(size):
+            return self.client.upload_file(
+                path, key, content_type=content_type, metadata=metadata, on_bytes=self.sent
+            )
+        started = replace(entry, state=SyncState.UPLOADING, error=None)
+        upload_in_parts(
+            self.client,
+            HashedFile(path, stamp, entry.parts_md5 or ""),
+            key,
+            content_type=content_type,
+            metadata=metadata,
+            upload_id=entry.upload_id,
+            on_upload_id=lambda new: self.persist(replace(started, upload_id=new)),
+            on_bytes=self.sent,
+            cancel_check=self.cancel_check,
         )
 
     def verify(self, original: _Original) -> None:
@@ -599,6 +600,17 @@ class _Run:
         )
 
 
+def _read_before(entry: LedgerEntry | None, stamp: FileStamp) -> tuple[str | None, str | None]:
+    """The sha256 and parts digest that the ledger has, unless the file was written since.
+
+    Hours of camera video would take minutes to read again after each take. ``release-local``
+    reads every file before it deletes one.
+    """
+    if entry is None or (entry.size_bytes, entry.mtime_ns, entry.ctime_ns) != stamp[2:]:
+        return None, None
+    return entry.sha256, entry.parts_md5
+
+
 def _size_or_zero(path: Path | None) -> int:
     try:
         return 0 if path is None else os.stat(path).st_size
@@ -617,7 +629,7 @@ def sync_project(
     cancel_check: Callable[[], bool] | None = None,
     on_step: Callable[[SyncStep], None] | None = None,
 ) -> SyncResult:
-    """Copy the project's audio originals to its bucket and verify each one.
+    """Copy the project's originals to its bucket and verify each one.
 
     Refuses with ``storage_sync_local`` unless the project is Hybrid or Vault on a bring-your-own
     bucket that this computer can use, and with ``storage_sync_running`` while another sync or a
@@ -635,10 +647,20 @@ def sync_project(
             ws = ProjectWorkspace.open(project_path, adopt=True)
             record_missing_sources(ws)
             project = ws.project
-        originals, skipped_video = local_originals(project)
-        client = (client_factory or ObjectStoreClient)(config)
+        originals, outside = local_originals(project)
+        make_client = client_factory or ObjectStoreClient
+        client = make_client(config)
         location = location_of(config)
-        run = _Run(project, name, client, progress, location.bucket_id(), cancel_check, on_step)
+
+        def elsewhere(entry: LedgerEntry) -> SyncStore | None:
+            """The bucket that has the entry's upload, where this computer still knows it."""
+            other = store.object_store_config(entry.profile)
+            known = other is not None and location_of(other).bucket_id() == entry.bucket_id
+            return make_client(other) if other is not None and known else None
+
+        run = _Run(
+            project, name, client, progress, location.bucket_id(), cancel_check, on_step, elsewhere
+        )
         freed = released_paths(project)
         if not verify_only:
             freed |= adopt_missing_copies(
@@ -651,8 +673,10 @@ def sync_project(
             )
             return run.verify if verify_only or gone else run.sync
 
+        if not verify_only:
+            run.drop_gone({original.path for original in originals})
         run.visit_all(originals, act)
-    return SyncResult(name, verify_only, run.items, skipped_video, run.warnings)
+    return SyncResult(name, verify_only, run.items, outside, run.warnings)
 
 
 __all__ = [

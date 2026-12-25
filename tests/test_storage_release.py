@@ -401,8 +401,8 @@ def test_a_file_that_changes_while_it_is_hashed_is_skipped(
 ) -> None:
     real = storage_release.sha256_of
 
-    def hash_then_touch(path: Path) -> tuple[str, int]:
-        found = real(path)
+    def hash_then_touch(path: Path, *cancel: Any) -> tuple[str, int]:
+        found = real(path, *cancel)
         if path.name == "a.wav":
             with path.open("ab") as handle:
                 handle.write(b"more")
@@ -1295,19 +1295,7 @@ def test_sync_re_adopts_a_stored_file_that_is_absent_locally(
     assert (_raw(synced) / "a.wav").read_bytes() == ALPHA
 
 
-def test_release_leaves_a_video_source_alone(
-    synced: Path, profiles: ByoProfileStore, store: MemStore
-) -> None:
-    _edit_sources(synced, lambda s: _video(s) if s.id == "b" else None)
-
-    result = _release(synced, profiles, store)
-
-    assert _statuses(result) == {"raw/a.wav": "released", "raw/b.wav": "skipped_video"}
-    assert (_raw(synced) / "b.wav").read_bytes() == BRAVO
-    assert _remote(synced, "b") is None
-
-
-def test_adoption_skips_a_video_source(
+def test_sync_re_adopts_a_stored_video_that_is_absent_locally(
     synced: Path, profiles: ByoProfileStore, store: MemStore
 ) -> None:
     _edit_sources(synced, lambda s: _video(s) if s.id == "a" else None)
@@ -1315,8 +1303,7 @@ def test_adoption_skips_a_video_source(
 
     _sync(synced, profiles, store)
 
-    assert _remote(synced, "a") is None
-    assert profiles.holds("studio") == ()
+    assert _released_flags(synced) == {"a": True, "b": None}
 
 
 def test_adoption_skips_a_reference_source(

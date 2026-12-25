@@ -5,17 +5,20 @@ import hashlib
 import logging
 import os
 import shutil
+import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.file_locks import flock_exclusive_nonblocking
 from podcast_mcp.util.object_store import (
     ObjectChangedError,
+    ObjectRange,
     ObjectStoreClient,
     RangeReadError,
     RangeRejectedError,
@@ -29,6 +32,7 @@ WINDOW = 2
 DISK_RESERVE_BYTES = 2 * 1024**3
 RANGE_ATTEMPTS = 3
 RANGE_BACKOFF_S = 0.5
+RANGE_BACKOFF_MAX_S = 5.0
 PARTIAL_SUFFIX = ".partial"
 PARTIAL_OPEN_ATTEMPTS = 3
 
@@ -77,8 +81,14 @@ def free_disk_bytes(directory: Path) -> int:
     return shutil.disk_usage(directory).free
 
 
+class RangeStore(Protocol):
+    def get_range(
+        self, object_key: str, start: int, end: int, *, if_match: str, into: memoryview
+    ) -> ObjectRange: ...
+
+
 def _read_range(
-    client: ObjectStoreClient,
+    client: RangeStore,
     object_key: str,
     start: int,
     end: int,
@@ -86,9 +96,14 @@ def _read_range(
     buffer: bytearray,
     sleep: Callable[[float], None],
     size: int,
+    patience_s: float,
+    stopped: Callable[[], bool],
 ) -> memoryview:
     view = memoryview(buffer)[: end - start + 1]
-    for attempt in range(1, RANGE_ATTEMPTS + 1):
+    gives_up = time.monotonic() + patience_s
+    attempt = 0
+    while True:
+        attempt += 1
         try:
             got = client.get_range(object_key, start, end, if_match=etag, into=view)
             if (got.total >= 0 and got.total != size) or (
@@ -101,13 +116,13 @@ def _read_range(
                 "The store refused to hand over the staged copy. Check the bucket access and try again."
             ) from exc
         except RangeReadError as exc:
-            if attempt == RANGE_ATTEMPTS:
+            tried = attempt >= RANGE_ATTEMPTS and time.monotonic() >= gives_up
+            if tried or stopped():
                 raise DownloadRangeFailed(
                     "The staged copy could not be read. Check the connection and try again."
                 ) from exc
             log.warning("range %d-%d retry after %s", start, end, type(exc).__name__)
-            sleep(RANGE_BACKOFF_S * attempt)
-    raise AssertionError("unreachable")
+            sleep(min(RANGE_BACKOFF_S * attempt, RANGE_BACKOFF_MAX_S))
 
 
 def _write_all(fd: int, data: memoryview) -> None:
@@ -169,23 +184,34 @@ def _open_partial(partial: Path) -> int:
     return fd
 
 
-def _stream_to_partial(
-    client: ObjectStoreClient,
+def stream_object(
+    client: RangeStore,
     object_key: str,
-    fd: int,
+    write: Callable[[memoryview], object],
+    *,
     size: int,
     etag: str,
-    cancel: Callable[[], bool] | None,
-    sleep: Callable[[float], None],
-) -> str:
-    digest = hashlib.sha256()
-    starts = list(range(0, size, RANGE_BYTES))
-    buffers = [bytearray(min(RANGE_BYTES, size)) for _ in range(min(WINDOW, len(starts)))]
+    range_bytes: int,
+    cancel: Callable[[], bool] | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    patience_s: float = 0.0,
+) -> None:
+    """Hand the object to *write* in order, reading a range again where the connection drops.
+
+    A range is tried ``RANGE_ATTEMPTS`` times, and for at least *patience_s* seconds.
+    """
+    ended = threading.Event()
+
+    def stopped() -> bool:
+        return ended.is_set() or (cancel is not None and cancel())
+
+    starts = list(range(0, size, range_bytes))
+    buffers = [bytearray(min(range_bytes, size)) for _ in range(min(WINDOW, len(starts)))]
     pending: dict[int, Future[memoryview]] = {}
 
     def submit(pool: ThreadPoolExecutor, index: int) -> None:
         start = starts[index]
-        end = min(start + RANGE_BYTES, size) - 1
+        end = min(start + range_bytes, size) - 1
         pending[index] = pool.submit(
             _read_range,
             client,
@@ -196,6 +222,8 @@ def _stream_to_partial(
             buffers[index % WINDOW],
             sleep,
             size,
+            patience_s,
+            stopped,
         )
 
     with ThreadPoolExecutor(max_workers=WINDOW) as pool:
@@ -205,14 +233,46 @@ def _stream_to_partial(
             for index in range(len(starts)):
                 if cancel is not None and cancel():
                     raise DownloadCancelled("The download was cancelled.")
-                view = pending.pop(index).result()
-                digest.update(view)
-                _write_all(fd, view)
+                try:
+                    read = pending.pop(index).result()
+                except DownloadRangeFailed as exc:
+                    if cancel is not None and cancel():
+                        raise DownloadCancelled("The download was cancelled.") from exc
+                    raise
+                write(read)
                 if index + WINDOW < len(starts):
                     submit(pool, index + WINDOW)
         finally:
+            ended.set()
             for future in pending.values():
                 future.cancel()
+
+
+def _stream_to_partial(
+    client: ObjectStoreClient,
+    object_key: str,
+    fd: int,
+    size: int,
+    etag: str,
+    cancel: Callable[[], bool] | None,
+    sleep: Callable[[float], None],
+) -> str:
+    digest = hashlib.sha256()
+
+    def write(view: memoryview) -> None:
+        digest.update(view)
+        _write_all(fd, view)
+
+    stream_object(
+        client,
+        object_key,
+        write,
+        size=size,
+        etag=etag,
+        range_bytes=RANGE_BYTES,
+        cancel=cancel,
+        sleep=sleep,
+    )
     os.fsync(fd)
     return digest.hexdigest()
 
@@ -320,6 +380,8 @@ __all__ = [
     "DownloadPaused",
     "DownloadRangeFailed",
     "DownloadResult",
+    "RangeStore",
     "download_object_to_file",
     "free_disk_bytes",
+    "stream_object",
 ]

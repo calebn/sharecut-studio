@@ -424,6 +424,10 @@ class VideoProxyService:
         """Run ffmpeg on *source*, and drop what it made when another file took its place."""
 
         def run(argv: Sequence[str]) -> None:
+            if source.freed and not source.source_path.is_file():
+                raise CodedValueError(
+                    "This camera file is only in your bucket.", code="source_released"
+                )
             require_same_file(source.source_path, source.quick_fp)
             self._runner(argv)
             require_same_file(source.source_path, source.quick_fp)
@@ -507,13 +511,7 @@ class VideoProxyService:
         """``(published, planned)`` sprite sheets and proxy segments for *source*."""
         fp = _require_source(source)
         cached = _cached_assets(self.cache_location(), fp)
-        planned = [
-            job
-            for job in plan_proxy_build_queue(
-                fp, source.duration_sec, include_1080p_local=include_1080p_local
-            )
-            if source.needs(job)
-        ]
+        planned = source.previews(include_1080p_local=include_1080p_local)
         return sum(job.asset_key in cached for job in planned), len(planned)
 
     @staticmethod

@@ -375,6 +375,32 @@ def test_publish_no_clobber_reports_a_filesystem_without_hard_links(tmp_path: Pa
     assert [p.name for p in tmp_path.iterdir()] == []
 
 
+def test_a_windows_disk_without_hard_links_gets_the_file(tmp_path: Path) -> None:
+    staged, dest = tmp_path / ".a.wav.staged", tmp_path / "a.wav"
+    staged.write_bytes(b"ours")
+
+    class IncorrectFunction(OSError):
+        winerror = 1
+
+    with patch.object(os, "link", side_effect=IncorrectFunction(22, "Incorrect function")):
+        atomic_file.publish_no_clobber(staged, dest, claim=True)
+    assert dest.read_bytes() == b"ours"
+
+
+def test_a_claimed_name_is_free_again_when_the_file_cannot_be_moved_there(tmp_path: Path) -> None:
+    staged = tmp_path / ".a.wav.staged"
+    staged.write_bytes(b"ours")
+
+    with (
+        patch.object(os, "link", side_effect=PermissionError(1, "no links")),
+        patch.object(os, "replace", side_effect=OSError(5, "io error")),
+        pytest.raises(OSError, match="io error"),
+    ):
+        atomic_file.publish_no_clobber(staged, tmp_path / "a.wav", claim=True)
+
+    assert [p.name for p in tmp_path.iterdir()] == []
+
+
 def test_publish_completed_file_retries_transient_windows_sharing_on_replace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

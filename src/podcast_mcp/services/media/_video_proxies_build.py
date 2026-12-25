@@ -29,6 +29,7 @@ from podcast_mcp.engines.video_proxy_plan import (
     ProxyTier,
     SpriteGridPlan,
     compute_proxy_dimensions,
+    plan_proxy_build_queue,
 )
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.services.media._video_ffmpeg_run import run_video_ffmpeg
@@ -112,6 +113,8 @@ class CameraVideoSource:
     #: The parts of the file that the show uses, in seconds, for a file that needs no more than
     #: those and no filmstrip. A camera's file is prepared whole.
     only_spans: tuple[tuple[float, float], ...] | None = None
+    #: ``release-local`` freed the file: until it is fetched back only finished previews play.
+    freed: bool = False
 
     def __post_init__(self) -> None:
         validate_quick_fp(self.quick_fp)
@@ -141,6 +144,13 @@ class CameraVideoSource:
             job.start_sec < end and job.end_sec > start for start, end in self.only_spans
         )
 
+    def previews(self, *, include_1080p_local: bool = False) -> list[ProxyBuildJob]:
+        """Everything that is made from this file, in order."""
+        jobs = plan_proxy_build_queue(
+            self.quick_fp, self.duration_sec, include_1080p_local=include_1080p_local
+        )
+        return [job for job in jobs if self.needs(job)]
+
 
 def video_source(
     src: SourceRecording,
@@ -164,6 +174,7 @@ def video_source(
         v.codec.lower(),
         colors=source_colors(v),
         only_spans=only_spans,
+        freed=bool(src.storage and src.storage.remote and src.storage.remote.released),
     )
 
 

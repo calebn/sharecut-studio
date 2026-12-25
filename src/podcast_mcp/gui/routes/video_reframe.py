@@ -37,7 +37,7 @@ router = APIRouter()
 _USUAL_LINES = CaptionSettings().max_lines
 _T = TypeVar("_T")
 
-_CONFLICT_CODES = frozenset({"no_video", "video_metadata_missing"})
+_CONFLICT_CODES = frozenset({"no_video", "source_released", "video_metadata_missing"})
 CropAspect = Literal["16:9", "9:16", "1:1", "4:5"]
 CaptionFmt = Literal["ass", "srt", "vtt"]
 

@@ -101,13 +101,22 @@ def concat_line(chunk_path: Path) -> str:
 
 
 def resolve_camera_sources(
-    ws: ProjectWorkspace, ws_root: Path, window: tuple[float, float] | None = None
+    ws: ProjectWorkspace,
+    ws_root: Path,
+    window: tuple[float, float] | None = None,
+    *,
+    to_fetch: bool = False,
 ) -> Mapping[str, Path]:
-    """The camera files by ``source_id``. Refuses when one that the show or *window* shows is gone."""
+    """The camera files by ``source_id``. Refuses when one that the show or *window* shows is gone.
+
+    One that is only in the bucket counts as gone, unless it is still *to_fetch*.
+    """
     start, end = window or (0.0, _episode_duration_sec(ws.project))
     files = find_camera_files(ws.project, ws_root, start, end)
     if files.refusal is not None:
         raise CodedValueError(files.refusal, code="missing_media")
+    if files.not_fetched is not None and not to_fetch:
+        raise CodedValueError(files.not_fetched, code="source_released")
     return files.found
 
 

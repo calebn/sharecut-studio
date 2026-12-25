@@ -14,6 +14,7 @@ from podcast_mcp.models.video import Camera, CameraMedia
 from podcast_mcp.services.media._video_export_paths import _episode_duration_sec, camera_source_path
 from podcast_mcp.services.media.camera_sync import camera_file_name
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 WINDOW_EPS = 1e-9
 _SEEN_SEC = 0.05  # a clip that only grazes a shot does not show it
@@ -88,6 +89,9 @@ class CameraFiles:
     found: dict[str, Path] = field(default_factory=dict)
     #: The camera's label, for each file that the show needs and that isn't there.
     missing: dict[str, str] = field(default_factory=dict)
+    #: The same for each one that is only in the bucket. It is in ``found`` too: an export fetches
+    #: it before it starts.
+    in_bucket: dict[str, str] = field(default_factory=dict)
 
     @property
     def refusal(self) -> str | None:
@@ -98,6 +102,16 @@ class CameraFiles:
                 "the import. Relink them in Cameras."
             )
         return None if self.found else "No camera has a file. Import one in Cameras."
+
+    @property
+    def not_fetched(self) -> str | None:
+        """What to tell someone whose render would read a file that was freed."""
+        if not self.in_bucket:
+            return None
+        return (
+            f"The show was edited while its export started, and files of "
+            f"{_names(self.in_bucket.values())} are only in your bucket. Export it again."
+        )
 
 
 def _names(labels: Iterable[str]) -> str:
@@ -208,6 +222,26 @@ def _shown_sources(project: EpisodeProject, start: float, end: float) -> Mapping
     }
 
 
+def program_picture_paths(project: EpisodeProject) -> set[str]:
+    """The files, by stored path, that an export of the whole episode reads.
+
+    A camera that runs on after the end is not read there, but every overlay is.
+    """
+    overlays = {overlay.ref for overlay in project.timeline.program.overlays}
+    return shown_picture_paths(project, 0.0, _episode_duration_sec(project)) | {
+        source.path for source in project.sources if source.id in overlays
+    }
+
+
+def shown_picture_paths(project: EpisodeProject, start: float, end: float) -> set[str]:
+    """The files, by stored path, that a picture of *start* to *end* is made from."""
+    overlays = project.timeline.program.overlays
+    ids = {*_shown_sources(project, start, end)} | {
+        overlay.ref for overlay in overlays if overlay.start < end and overlay.end > start
+    }
+    return {source.path for source in project.sources if source.id in ids}
+
+
 def find_camera_files(
     project: EpisodeProject, ws_root: Path, start: float, end: float
 ) -> CameraFiles:
@@ -225,8 +259,12 @@ def find_camera_files(
                 continue  # such a file never gives a picture
             try:
                 files.found[source_id] = camera_source_path(ws_root, source, camera.id)
-            except CodedValueError:
-                if source_id in shown:
+            except CodedValueError as exc:
+                if exc.code == "source_released":
+                    files.found[source_id] = resolve_under_workspace(project, source.path)
+                    if source_id in shown:
+                        files.in_bucket[source_id] = shown[source_id]
+                elif source_id in shown:
                     files.missing[source_id] = shown[source_id]
                 else:
                     away[source_id] = _name(camera)
