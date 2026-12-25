@@ -11,11 +11,14 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.frozen_view import (
     cached_timeline_snapshot,
-    is_pinned_frozen,
 )
 from podcast_mcp.services.collaboration.review_versions import (
     REVIEW_ARTIFACTS_RELDIR,
     get_version,
+)
+from podcast_mcp.services.collaboration.share_capabilities import (
+    ReviewRole,
+    review_role_for_capabilities,
 )
 from podcast_mcp.services.collaboration.share_pause import paused_snapshot_for
 from podcast_mcp.services.media import review_guest_audio_path
@@ -52,8 +55,13 @@ def require_current_live_audio(ws: ProjectWorkspace, kind: str, track_id: str | 
         )
 
 
+def keeps_pinned_mix(row: Mapping[str, Any]) -> bool:
+    role = review_role_for_capabilities(list(row.get("capabilities") or []))
+    return not row.get("follow_latest") and role != ReviewRole.EDITOR
+
+
 def review_mix_is_shareable(row: Mapping[str, Any], ws: Any, version_id: str) -> bool:
-    if is_pinned_frozen(row):
+    if keeps_pinned_mix(row):
         return True
     get_version(ws.project, version_id)
     with operation(project_ref(ws.project)) as workspace:

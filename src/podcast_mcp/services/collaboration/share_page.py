@@ -9,8 +9,10 @@ from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.config.runtime import load_relay_config
-from podcast_mcp.services.collaboration.frozen_view import is_pinned_frozen
-from podcast_mcp.services.collaboration.guest_audio import review_mix_is_shareable
+from podcast_mcp.services.collaboration.guest_audio import (
+    keeps_pinned_mix,
+    review_mix_is_shareable,
+)
 from podcast_mcp.services.collaboration.review_versions import get_version
 from podcast_mcp.services.collaboration.share_capabilities import CAP_PLAY, has_capability
 
@@ -187,7 +189,7 @@ def share_audio_url_for_preview(
     vid = str(row.get("review_version_id") or "")
     if not vid:
         return api_url
-    if not is_pinned_frozen(row):
+    if not keeps_pinned_mix(row):
         return api_url
     try:
         from podcast_mcp.services.media import presigned_review_audio_url

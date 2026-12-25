@@ -567,7 +567,8 @@ The host keeps every file.
 - **Link previews and peaks.** A refused version adds no `og:audio` tag and its peaks are `[]`.
   A live link never hands out an object-store URL for the mix, because such a URL would outlive a
   later cut; it streams through the share.
-- **Pinned and Listen links** play their version's own timeline, so its mix is unchanged.
+- **Pinned and Listen links** keep their published version's mix, including a pinned play-only
+  link. A pinned Editor link sees the live edit, so it follows the live-link rule.
 - **Paused links** are judged against the timeline saved at pause. Pause saves the premix only when
   it is current.
 
