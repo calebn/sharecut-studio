@@ -28,6 +28,10 @@ ISOLATED: dict[str, str] = {
     "podcast_mcp.export.render_record:_SHA256_CACHE": (
         "Keyed by resolved path, size, mtime_ns and ctime_ns; cleared so tests stubbing file hashing stay isolated."
     ),
+    "podcast_mcp.services.record.inbox.cipher:_backend_has_mlkem": (
+        "Whether cryptography's backend has ML-KEM; tests patch the key class to simulate a "
+        "backend without it and must not leave that answer behind."
+    ),
     "podcast_mcp.engines.gate_fill:_COMFORT_SPECTRA": (
         "Tests can instrument the source spectrum measurement without changing the media."
     ),
