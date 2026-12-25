@@ -111,13 +111,14 @@ def _name(camera: Camera) -> str:
 
 def _name_to_sync(camera: Camera) -> str:
     """The camera's name, with its files that need a sync when the others don't."""
-    files = _unsynced_files(camera)
+    files = unsynced_files(camera)
     if len(files) == len(camera.media):
         return _name(camera)
     return f"{_name(camera)} ({', '.join(camera_file_name(camera, media) for media in files)})"
 
 
-def _unsynced_files(camera: Camera) -> list[CameraMedia]:
+def unsynced_files(camera: Camera) -> list[CameraMedia]:
+    """The camera's files that can't show a picture, since nothing says where they belong."""
     return [media for media in camera.media if not any(row.usable for row in media.sync)]
 
 
@@ -150,7 +151,7 @@ def _to_sync(project: EpisodeProject) -> list[Camera]:
         camera
         for camera in project.timeline.cameras
         if (camera.id in chosen or (camera.media and not shots))
-        and (not camera.media or _unsynced_files(camera))
+        and (not camera.media or unsynced_files(camera))
     ]
 
 
@@ -164,7 +165,7 @@ def unsynced_cameras(project: EpisodeProject) -> list[Camera]:
     return [
         camera
         for camera in _to_sync(project)
-        if len(_unsynced_files(camera)) == len(camera.media)
+        if len(unsynced_files(camera)) == len(camera.media)
         or _lacks_picture(project, timeline, camera, 0.0, math.inf)
     ]
 

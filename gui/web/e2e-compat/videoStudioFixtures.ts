@@ -837,6 +837,7 @@ export async function enableVideoCapabilityAndStubApi(
         bytes_written: 102_400,
         duration_sec: 120.5,
         master_audio_muxed: true,
+        warnings: [],
       });
       return;
     }
@@ -862,6 +863,7 @@ export async function enableVideoCapabilityAndStubApi(
         bytes_written: 32_768,
         duration_sec: 30,
         master_audio_muxed: true,
+        warnings: [],
       });
       return;
     }

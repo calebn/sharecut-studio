@@ -536,8 +536,8 @@ soname. When the user turns on a Settings switch that shows Cisco's attribution
 text, the app downloads Cisco's own binary from Cisco and puts it in front of
 the stub. OpenH264 presets are Constrained Baseline unless a spike proves High
 works. x264 is never used, and the GPL gate in `scripts/ffmpeg_payload.py`
-stays. 4K export defaults to H.264. HEVC export is offered only with a hardware
-encoder, and only after the Legal review.
+stays. 4K export defaults to H.264. HEVC export will be offered only with a hardware
+encoder, and only after the Legal review, so the app has no switch for it yet.
 
 The H.264 level follows the rate:
 
@@ -1303,7 +1303,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   `engines/ffmpeg/_video_args_common.py`):** rejects `_GPL_ENCODERS`
   (`libx264`, `libx264rgb`, `libx265`), allows `_ALLOWED_H264_HW` and
   `_ALLOWED_HEVC_HW` (only with `allow_hevc_hardware` and `hevc_legal_cleared`; every preset is
-  H.264 and the app offers no HEVC switch until its license question on #6029 is settled),
+  H.264, and nothing in the app asks for HEVC yet),
   and falls back to opted-in `libopenh264` (`constrained_baseline`, capped at
   `OPENH264_MAX_BITRATE_KBPS`) via `/api/video/openh264/enable`. On mid-export
   `video_render_failed` errors at `<= 1080p`, `_video_render_fallback.py` steps

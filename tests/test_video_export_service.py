@@ -386,6 +386,8 @@ class TestCheckVideoExportReadiness:
         assert res.status == "blocked"
         names = " and ".join(camera.label for camera in ws.project.timeline.cameras)
         assert res.episode_blockers == (f"First sync {names} in Cameras.",)
+        # Without a sync there is no picture either, and once is enough to say so.
+        assert not any("black" in warning for warning in res.warnings)
 
         # Confirmed low-confidence or manual sync counts as synced via CameraSync.usable.
         ws_conf = _make_workspace(tmp_path / "c", synced=False, confirmed=True)
