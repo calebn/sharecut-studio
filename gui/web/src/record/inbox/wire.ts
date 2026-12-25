@@ -94,10 +94,15 @@ export function ascii(text: string): Uint8Array<ArrayBuffer> {
   return new TextEncoder().encode(text);
 }
 
+const HEX_DIGITS = Array.from({ length: 256 }, (_, byte) =>
+  byte.toString(16).padStart(2, "0"),
+);
+
+/* A table, as stores hash suite 2's 1216-byte keys and 2452-byte headers. */
 export function toHex(data: Uint8Array): string {
-  return Array.from(data, (byte) => byte.toString(16).padStart(2, "0")).join(
-    "",
-  );
+  let out = "";
+  for (const byte of data) out += HEX_DIGITS[byte];
+  return out;
 }
 
 export function fromHex(text: string): Uint8Array<ArrayBuffer> {
