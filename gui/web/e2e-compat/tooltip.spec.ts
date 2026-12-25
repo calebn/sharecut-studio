@@ -7,6 +7,7 @@ import {
   createRelocatedE2eProject,
   removeRelocatedE2eProject,
 } from "../e2e/liveProject";
+import { expectNoNativeTips } from "../e2e/nativeTips";
 import { switchE2eProject } from "../e2e/shareableProject";
 import { goToStage, openPanel, openProject } from "../e2e/stageNav";
 
@@ -126,6 +127,7 @@ async function hoverMatchesFocus(
   await expect(tooltip(page)).toContainText("Opening");
   await expect(tooltip(page)).toHaveAttribute("aria-hidden", "true");
   expect(await described(opening)).toEqual([null, null, null]);
+  await expectNoNativeTips(page);
   await page.clock.resume();
   await page.screenshot({
     path: screenshot,

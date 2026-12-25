@@ -58,7 +58,7 @@ it("shows a hovered control's tip after the delay, hidden from assistive tech", 
   ]);
 });
 
-it("opens nothing for a touch, a held button, or a title on hover", async () => {
+it("opens nothing for a touch, a held button, or a title", async () => {
   hoverOver(button({ "data-tip": "a" }), "touch");
   button({ "data-tip": "b" }).dispatchEvent(
     new PointerEvent("pointermove", {
@@ -103,8 +103,8 @@ it("closes a hover tip whose control moved out from under the pointer", async ()
   expect(bubble()).toBeNull();
 });
 
-it("shows the focused control's title at once, hidden from assistive tech", () => {
-  button({ title: "Undo Cut (Ctrl+Z)" }).focus();
+it("shows the focused control's tip at once, hidden from assistive tech", () => {
+  button({ "data-tip": "Undo Cut (Ctrl+Z)" }).focus();
   expect(bubble()).toHaveTextContent("Undo Cut (Ctrl+Z)");
   expect(bubble()).toHaveAttribute("aria-hidden", "true");
 });
@@ -129,12 +129,12 @@ it("Escape hides the tip without consuming the key or moving focus", () => {
 });
 
 it("follows text that changes and closes when it goes", async () => {
-  const undo = button({ title: "Undo Cut" });
+  const undo = button({ "data-tip": "Undo Cut" });
   undo.focus();
-  undo.title = "Undo Fade";
+  undo.setAttribute("data-tip", "Undo Fade");
   await wait(0);
   expect(bubble()).toHaveTextContent("Undo Fade");
-  undo.removeAttribute("title");
+  undo.removeAttribute("data-tip");
   await wait(0);
   expect(bubble()).toBeNull();
 });

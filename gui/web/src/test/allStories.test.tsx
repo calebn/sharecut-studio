@@ -43,6 +43,25 @@ const stories = Object.entries(modules).flatMap(([path, module]) =>
 
 const STORY_TIMEOUT_MS = 20_000;
 
+/** How many tipped elements the sweep saw, so a selector that stops matching cannot pass quietly. */
+let tipsSeen = 0;
+
+/** Catches a `title` that arrives through a built object, which the source scan cannot see. */
+function expectNoNativeTips() {
+  expect(
+    [...document.querySelectorAll("[title]:not(iframe), svg title")].map(
+      (element) => element.outerHTML.slice(0, 120),
+    ),
+  ).toEqual([]);
+  for (const tipped of document.querySelectorAll("[data-tip]")) {
+    tipsSeen += 1;
+    for (const id of tipped.getAttribute("aria-describedby")?.split(/\s+/) ??
+      []) {
+      expect(document.getElementById(id), `describedby ${id}`).not.toBeNull();
+    }
+  }
+}
+
 const pointerMarkerStories = new Map([
   ["../system/MarkerLane.stories.tsx", ["Selecting", "Moving", "ReadOnly"]],
   ["../timeline/MarkerLaneHost.stories.tsx", ["AllMarkers"]],
@@ -91,10 +110,15 @@ describe("all Storybook stories", () => {
           document.body,
           Story.parameters.a11y?.config?.rules,
         );
+        expectNoNativeTips();
       } finally {
         canvasElement.remove();
       }
     },
     STORY_TIMEOUT_MS,
   );
+
+  it("saw tips to check", () => {
+    expect(tipsSeen).toBeGreaterThan(0);
+  });
 });

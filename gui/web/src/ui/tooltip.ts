@@ -1,6 +1,6 @@
 /**
  * The one tooltip. Hovering a `data-tip` control shows it after a rest (mouse and pen, never touch); keyboard focus
- * shows it at once. Focus also reads `title`, which only a mouse shows by itself (#6510 ONB-06).
+ * shows it at once (#6510 ONB-06).
  *
  * The bubble is `aria-hidden` and takes no pointer events: the control already says it, and a click lands on what is
  * under it. Escape hides it without being consumed (WCAG 1.4.13), and the pointer can cross onto it without it
@@ -25,12 +25,7 @@ const TEXT_ENTRY =
 
 const NAV_KEY = /^(Tab|Arrow(Up|Down|Left|Right)|Home|End|Page(Up|Down))$/;
 
-const TIP_ATTRIBUTES = [
-  "data-tip",
-  "data-tip-detail",
-  "data-tip-side",
-  "title",
-];
+const TIP_ATTRIBUTES = ["data-tip", "data-tip-detail", "data-tip-side"];
 
 type Point = { x: number; y: number };
 
@@ -52,14 +47,6 @@ function focusVisible(element: Element): boolean {
     return true;
   }
 }
-
-function focusTip(element: Element): TipText | null {
-  const title = element.getAttribute("title")?.trim();
-  return readTip(element) ?? (title ? { text: title } : null);
-}
-
-const tipFor = (element: Element, by: "hover" | "focus") =>
-  by === "focus" ? focusTip(element) : readTip(element);
 
 const within = (rect: AnchorRect, { x, y }: Point) =>
   rect.right > rect.left &&
@@ -232,15 +219,15 @@ class Tooltips {
     this.focusWatch?.disconnect();
     if (target.matches(TEXT_ENTRY) || !focusVisible(target)) return;
     this.watchFocused(target);
-    const drawn = focusTip(target);
+    const drawn = readTip(target);
     if (drawn) this.send({ type: "focus", anchor: target, drawn });
   };
 
   /** A focused control can gain its tip later, as a track name does when a status arrives. */
   private watchFocused(target: Element) {
-    let had = focusTip(target) !== null;
+    let had = readTip(target) !== null;
     this.focusWatch = new this.view.MutationObserver(() => {
-      const drawn = focusTip(target);
+      const drawn = readTip(target);
       if (drawn && !had && this.state.at === "idle") {
         this.send({ type: "focus", anchor: target, drawn });
       }
@@ -335,7 +322,7 @@ class Tooltips {
       this.send({ type: "gone", anchor, now: this.view.performance.now() });
       return;
     }
-    const drawn = tipFor(anchor, by);
+    const drawn = readTip(anchor);
     const lines = [...bubble.element.children].map((line) => line.textContent);
     const same =
       drawn !== null && lines[0] === drawn.text && lines[1] === drawn.detail;
@@ -352,7 +339,7 @@ class Tooltips {
       this.send({ type: "gone", anchor: bubble.anchor, now });
       return;
     }
-    const tip = tipFor(bubble.anchor, bubble.by);
+    const tip = readTip(bubble.anchor);
     if (tip && this.placedFor(bubble) !== bubble.placedFor) {
       this.place(bubble, tip);
     }
