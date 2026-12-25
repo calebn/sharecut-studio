@@ -1,0 +1,38 @@
+import type { PipelineJobSnapshot } from "../../types/pipeline";
+import { ownerRow } from "../../utils/prepareRows";
+import type { ReadyRowId } from "./ReadyList";
+
+/**
+ * The assistant's run, once it has failed or stopped. It asked for its own
+ * steps and settings, so Prepare reports only a step of a row that failed and
+ * offers no retry: Prepare's own run is every step, unattended (#3125).
+ */
+export function endedAgentRun(
+  job: PipelineJobSnapshot | null,
+): PipelineJobSnapshot | null {
+  return job?.agent_run &&
+    (job.status === "error" || job.status === "cancelled")
+    ? job
+    : null;
+}
+
+/** The failure of a step this row owns, if the run had one. */
+export function ownFailure(job: PipelineJobSnapshot, row: ReadyRowId) {
+  const failed = job.steps.find(
+    (step) => step.status === "error" && ownerRow(step.name) === row,
+  );
+  return failed
+    ? {
+        state: "failed" as const,
+        error: failed.error ?? job.error ?? "This step did not finish.",
+      }
+    : null;
+}
+
+/** An assistant's run fails the Sources only when transcribing is what failed. */
+export function sessionFailed(job: PipelineJobSnapshot | null): boolean {
+  const agentRun = endedAgentRun(job);
+  return agentRun
+    ? ownFailure(agentRun, "transcribe") !== null
+    : job?.status === "error";
+}

@@ -23,6 +23,7 @@ import {
 } from "../../utils/prepareRows";
 import { formatTimeShort } from "../../utils/time";
 import { timeLeftText } from "../../utils/timeLeft";
+import { endedAgentRun, ownFailure, sessionFailed } from "./agentRun";
 import type { CleanupSettings } from "./PrepareView";
 import type { PreparePhase } from "./prepareAnnouncement";
 import type { PrepareSession, PrepareSource } from "./prepareTypes";
@@ -277,10 +278,7 @@ function sessionStatus(
       return { status: "running" };
     }
   }
-  const agentRun = endedAgentRun(job);
-  if (agentRun ? ownFailure(agentRun, "transcribe") : job?.status === "error") {
-    return { status: "failed" };
-  }
+  if (sessionFailed(job)) return { status: "failed" };
   if (sources.some((t) => input.newTrackIds?.has(t.id))) {
     return { status: "new" };
   }
@@ -811,32 +809,6 @@ function stepSummary(
   return step?.summary ?? undefined;
 }
 
-/**
- * The assistant's run, once it has failed or stopped. It asked for its own
- * steps and settings, so Prepare reports only a step of a row that failed and
- * offers no retry: Prepare's own run is every step, unattended (#3125).
- */
-function endedAgentRun(
-  job: PipelineJobSnapshot | null,
-): PipelineJobSnapshot | null {
-  return job?.agent_run &&
-    (job.status === "error" || job.status === "cancelled")
-    ? job
-    : null;
-}
-
-function ownFailure(job: PipelineJobSnapshot, row: ReadyRowId): Outcome | null {
-  const failed = job.steps.find(
-    (step) => step.status === "error" && ownerRow(step.name) === row,
-  );
-  return failed
-    ? {
-        state: "failed",
-        error: failed.error ?? job.error ?? "This step did not finish.",
-      }
-    : null;
-}
-
 function failedRow(
   id: ReadyRowId,
   error: string,
@@ -895,7 +867,6 @@ export function readyRows(input: ReadyInput): ReadyRowData[] {
   const jobless = job === null;
   const settled = jobless && input.transcribed && !input.starting;
   const rows: ReadyRowData[] = [];
-
   const files = plural(input.fileCount, "file", "files");
   const addOutcome = outcomeOf("add");
   if (input.ingestBusy || addOutcome?.state === "running") {
