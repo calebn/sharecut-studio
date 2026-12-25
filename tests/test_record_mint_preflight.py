@@ -565,7 +565,7 @@ def test_stalled_audio_only_means_nothing_to_land_and_the_mint_just_reports_it(
 
 
 def test_a_removed_guest_with_an_unfinished_upload_is_reported_not_cleared(
-    minimal_project, sample_wav, tmp_workspace, monkeypatch
+    minimal_project, sample_wav, tmp_workspace
 ):
     ws = _seed(minimal_project, sample_wav)
     old, [ava, bea], svc = _stopped_room(ws, ["Ava", "Bea"])
@@ -573,10 +573,7 @@ def test_a_removed_guest_with_an_unfinished_upload_is_reported_not_cleared(
     _partial(ws, old, bea)
     svc.submit(_cmd("RemoveParticipant", payload={"participant_id": bea}), now_wall_ms=STOP_AT + 1)
     snap = RecordControlService(ws).snapshot()
-    assert (snap["unlanded_saving"], snap["unlanded_stalled"]) == (1, 0)  # they may still send
-    _at(monkeypatch, STOP_AT + 11 * 60 * 1000)
-    snap = RecordControlService(ws).snapshot()
-    assert (snap["unlanded_saving"], snap["unlanded_stalled"]) == (0, 1)
+    assert (snap["unlanded_saving"], snap["unlanded_stalled"]) == (0, 1)  # cannot finish, now
     new = ShareService(ws).create_record_room(land_first=True)
     assert len(new["landed_first"]["clips"]) == 1 and new["left_behind"] == 1
 
