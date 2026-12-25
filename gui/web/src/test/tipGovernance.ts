@@ -12,6 +12,35 @@ function writesDescription(attribute: ts.JsxAttributeLike): boolean {
   );
 }
 
+/** `{ title }` in a spread, also behind `? :`, `&&`, `||` or `??`. */
+function spreadsTitle(node: ts.Expression): boolean {
+  if (ts.isParenthesizedExpression(node)) return spreadsTitle(node.expression);
+  if (ts.isConditionalExpression(node)) {
+    return spreadsTitle(node.whenTrue) || spreadsTitle(node.whenFalse);
+  }
+  if (ts.isBinaryExpression(node)) return spreadsTitle(node.right);
+  return (
+    ts.isObjectLiteralExpression(node) &&
+    node.properties.some(
+      (p) =>
+        p.name &&
+        (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) &&
+        p.name.text === "title",
+    )
+  );
+}
+
+/** `disabledAttrs(reason)` without `own`: its tip's id and the element's describedby overwrite each other. */
+function dropsDescription(attribute: ts.JsxAttributeLike): boolean {
+  if (!ts.isJsxSpreadAttribute(attribute)) return false;
+  const spread = attribute.expression;
+  return (
+    ts.isCallExpression(spread) &&
+    spread.expression.getText() === "disabledAttrs" &&
+    spread.arguments.length === 1
+  );
+}
+
 /**
  * The ways a native browser tooltip, or a tip the engine cannot keep, can get back into source. Each message is one
  * rule; `ui/tip.ts` is the only writer of `data-tip`.
@@ -38,21 +67,21 @@ export function tipViolations(rel: string, text: string): string[] {
     if (tag === "title") report(node, "no <title> element");
     const host = /^[a-z]/.test(tag);
     let tipped = false;
+    const described = node.attributes.properties.some(
+      (a) => ts.isJsxAttribute(a) && a.name.getText() === "aria-describedby",
+    );
     for (const attribute of node.attributes.properties) {
       if (tipped && writesDescription(attribute)) {
         report(attribute, "tip() goes after any describedby");
+      }
+      if (described && dropsDescription(attribute)) {
+        report(attribute, "disabledAttrs() takes the describedby as own");
       }
       if (ts.isJsxSpreadAttribute(attribute)) {
         if (/^(tip|tipUnless)\(/.test(attribute.expression.getText())) {
           tipped = true;
         }
-        const spread = attribute.expression;
-        if (
-          host &&
-          tag !== "iframe" &&
-          ts.isObjectLiteralExpression(spread) &&
-          spread.properties.some((p) => p.name && keyOf(p.name) === "title")
-        ) {
+        if (host && tag !== "iframe" && spreadsTitle(attribute.expression)) {
           report(attribute, "no title on a host element");
         }
         continue;

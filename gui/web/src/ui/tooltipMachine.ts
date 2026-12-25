@@ -53,6 +53,8 @@ export type TooltipEvent =
   | { type: "escape" }
   | { type: "key"; nav: boolean; typedIn: Element | null }
   | { type: "changed"; anchor: Element; drawn: TipText | null }
+  /** The pointer left the spot a wide control's tip was drawn at. */
+  | { type: "strayed"; anchor: Element; now: number }
   /** The control left the page or moved out from under the pointer. */
   | { type: "gone"; anchor: Element; now: number };
 
@@ -73,9 +75,9 @@ function underPointer<T extends Shown>(shown: T, under: boolean): T {
   return shown.under === under ? shown : { ...shown, under };
 }
 
-/** A hover tip does not give way at once to a control in its own tip box: the pointer may be crossing to it. */
+/** A hover tip beside its tip box does not give way at once to a control in the box: the pointer may be crossing to it. */
 function boxed(shown: Shown, other: Element): boolean {
-  if (shown.by !== "hover") return false;
+  if (shown.by !== "hover" || shown.drawn.side !== "beside") return false;
   return shown.anchor.closest("[data-tip-box]")?.contains(other) === true;
 }
 
@@ -112,7 +114,10 @@ function move(
       return now < state.warmUntil ? openNow() : arm(null);
     case "arming": {
       const { keep } = state;
-      if (!tip) return keep ? restore(keep, false) : idle(state);
+      if (!tip) {
+        if (keep?.by === "focus") return restore(keep, false);
+        return idle(state, keep ? now + WARM_MS : 0);
+      }
       if (tip.anchor === state.anchor) {
         const openAt = Math.max(state.since + HOVER_MS, now + REST_MS);
         return { ...state, openAt };
@@ -251,6 +256,23 @@ export function step(state: State, event: TooltipEvent): State {
       }
       return state;
     }
+    case "strayed":
+      // Arms again rather than closing warm, which would reopen it on the next move.
+      if (
+        state.at !== "open" ||
+        state.by !== "hover" ||
+        state.anchor !== event.anchor
+      ) {
+        return state;
+      }
+      return {
+        at: "arming",
+        anchor: state.anchor,
+        since: event.now,
+        openAt: event.now + HOVER_MS,
+        keep: null,
+        ...memory(state),
+      };
     case "gone":
       if (state.at === "open" && state.anchor === event.anchor) {
         return idle(state, state.by === "hover" ? event.now + WARM_MS : 0);

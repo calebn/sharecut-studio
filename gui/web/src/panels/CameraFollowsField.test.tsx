@@ -94,6 +94,18 @@ describe("CameraFollowsField", () => {
     expect(picker()).toHaveAccessibleDescription("Host is gone");
   });
 
+  it("is still described by the error while cameras are busy", async () => {
+    vi.mocked(submitDocumentCommand).mockRejectedValue(
+      new Error("Host is gone"),
+    );
+    const { rerender } = render(field());
+    await userEvent.selectOptions(picker(), "Ben");
+    await screen.findByText("Host is gone");
+    rerender(field([ANN, BEN], "Wait"));
+    expect(picker()).toBeDisabled();
+    expect(picker()).toHaveAccessibleDescription("Host is gone");
+  });
+
   it("is plain text with nobody else to pick, and waits while cameras are busy", () => {
     const { rerender } = render(field([ANN]));
     expect(screen.queryByRole("combobox")).toBeNull();

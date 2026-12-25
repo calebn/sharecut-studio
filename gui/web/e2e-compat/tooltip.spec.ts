@@ -180,6 +180,32 @@ test.describe("desktop 1280x800", () => {
     await page.mouse.up();
   });
 
+  test("a clip's tip leaves when the pointer works away from its spot", async ({
+    page,
+  }) => {
+    await open(page);
+    const clip = page.locator(".clip-hit").first();
+    const box = await boxOf(clip);
+    expect(box.width).toBeGreaterThan(320);
+    const at = { x: box.x + 40, y: box.y + box.height / 2 };
+    await page.mouse.move(at.x, at.y);
+    await page.clock.runFor(500);
+    await expect(tooltip(page)).toContainText("Select ");
+
+    const onBubble = await boxOf(tooltip(page));
+    await page.mouse.move(
+      onBubble.x + onBubble.width * 0.75,
+      onBubble.y + onBubble.height / 2,
+      { steps: 20 },
+    );
+    await expect(tooltip(page)).toHaveCount(1);
+
+    await page.mouse.move(at.x + 280, at.y, { steps: 6 });
+    await expect(tooltip(page)).toHaveCount(0);
+    await page.clock.runFor(500);
+    await expect(tooltip(page)).toHaveCount(1);
+  });
+
   test("a focus bubble holds only for a pointer that came from its control", async ({
     page,
   }) => {

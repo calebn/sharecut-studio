@@ -21,6 +21,10 @@
   pointer-events: none;
 }
 
+.ui-tip-text {
+  white-space: pre-line;
+}
+
 .ui-tip-text:not(:only-child) {
   font-weight: 600;
 }

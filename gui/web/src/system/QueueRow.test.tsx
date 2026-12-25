@@ -8,6 +8,8 @@ import {
   resetViewport,
   trackInterruptSignals,
 } from "../test/pageInterrupts";
+import { bubble, restOn, withTooltips } from "../test/tooltip";
+import { KIND_META } from "./decisionKinds";
 import { QueueRow } from "./QueueRow";
 
 const swipe = (el: Element, dx: number) => {
@@ -22,6 +24,20 @@ const swipe = (el: Element, dx: number) => {
 };
 
 describe("QueueRow", () => {
+  withTooltips();
+
+  it.each([
+    ["kind", KIND_META.filler.label],
+    ["offline clock", "Waiting to send"],
+  ])(
+    "draws the %s icon's tip on hover in a row without fullText",
+    (_, name) => {
+      render(<QueueRow kind="filler" snippet="um" time="18:36" offline />);
+      restOn(screen.getByRole("img", { name }));
+      expect(bubble()).toHaveTextContent(name);
+    },
+  );
+
   it("puts fullText on the row button as its title, and no title without it", () => {
     const { rerender } = render(
       <QueueRow kind="filler" snippet="um…" time="18:36" fullText="um, well" />,

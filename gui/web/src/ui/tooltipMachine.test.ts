@@ -247,3 +247,36 @@ describe("the control itself", () => {
     expect(step(open, key(false, b))).toBe(open);
   });
 });
+
+describe("a tip box", () => {
+  const box = document.createElement("div");
+  box.setAttribute("data-tip-box", "");
+  const name = document.createElement("button");
+  const mute = document.createElement("button");
+  box.append(name, mute);
+  const tipped = (
+    anchor: Element,
+    now: number,
+    side?: "beside",
+  ): TooltipEvent => ({
+    type: "move",
+    tip: { anchor, drawn: side ? { ...drawn, side } : drawn },
+    now,
+  });
+
+  it("closes a beside tip when the pointer passes a sibling and leaves", () => {
+    const state = run(
+      tipped(name, 0, "beside"),
+      due(HOVER_MS),
+      tipped(mute, 600),
+      over(null, 700),
+    );
+    expect(state.at).toBe("idle");
+    expect(step(state, over(b, 700 + WARM_MS - 1)).at).toBe("open");
+  });
+
+  it("swaps a plain tip to its sibling at once", () => {
+    const state = run(tipped(name, 0), due(HOVER_MS), tipped(mute, 600));
+    expect(shown(state)).toBe(mute);
+  });
+});

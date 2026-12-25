@@ -58,6 +58,7 @@ describe("Player time field", () => {
     expect(goTo()).toHaveAccessibleName("12:04. Go to time");
     const chevron = screen.getByRole("button", { name: "Expand player" });
     expect(chevron).toHaveClass("sys-player-expand");
+    expect(chevron).toHaveAccessibleDescription("Expand player");
     await userEvent.click(chevron);
     expect(onExpand).toHaveBeenCalledOnce();
   });
@@ -528,6 +529,9 @@ describe("Player", () => {
       const names = Array.from(
         document.querySelectorAll(".sys-listen-dock-transport button"),
       ).map((el) => el.getAttribute("aria-label"));
+      expect(
+        screen.getByRole("button", { name: "Chapters" }),
+      ).toHaveAccessibleDescription("Chapters");
       expect(names).toEqual([
         "Chapters",
         "Back 15 seconds",
@@ -808,7 +812,9 @@ describe("Player", () => {
     expect(
       screen.getByRole("button", { name: /The long way round/ }),
     ).not.toHaveAttribute("aria-current");
-    await user.click(screen.getByRole("button", { name: "Collapse player" }));
+    const collapse = screen.getByRole("button", { name: "Collapse player" });
+    expect(collapse).toHaveAccessibleDescription("Collapse player");
+    await user.click(collapse);
     expect(onCollapse).toHaveBeenCalledOnce();
   });
 
@@ -826,6 +832,11 @@ describe("Player", () => {
         screen.getByRole("button", { name: "Forward 15 seconds" }),
       );
       expect(onSkip.mock.calls).toEqual([[-15], [15]]);
+      for (const name of ["Back 15 seconds", "Forward 15 seconds"]) {
+        expect(
+          screen.getByRole("button", { name }),
+        ).toHaveAccessibleDescription(name);
+      }
     },
   );
 

@@ -2,6 +2,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { createElement, createRef, useState } from "react";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { SplitPopover } from "../system/SplitPopover";
+import { partial, rule } from "../test/cssRules";
 import { bubble, hoverOver, pointAway, withTooltips } from "../test/tooltip";
 import { closeTip, installTooltips } from "./tooltip";
 import { HOVER_MS } from "./tooltipMachine";
@@ -234,9 +235,12 @@ it("keeps a box's hover tip while the pointer crosses a tipped control in it", a
   const box = document.createElement("div");
   box.setAttribute("data-tip-box", "");
   document.body.append(box);
-  const name = button({ "data-tip": "Maya" });
+  const name = button({ "data-tip": "Maya", "data-tip-side": "beside" });
   const mute = button({ "data-tip": "Mute" });
   box.append(name, mute);
+  vi.spyOn(box, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ x: 0, y: 0, width: 5000, height: 72 }),
+  );
   const outside = button({ "data-tip": "Zoom out" });
   hoverOver(name);
   await wait(HOVER_MS);
@@ -254,6 +258,71 @@ it("keeps a box's hover tip while the pointer crosses a tipped control in it", a
   hoverOver(mute);
   hoverOver(outside);
   expect(bubble()).toHaveTextContent("Zoom out");
+});
+
+it("closes a plain tip over blank space in its tip box", async () => {
+  const box = document.createElement("div");
+  box.setAttribute("data-tip-box", "");
+  document.body.append(box);
+  const mute = button({ "data-tip": "Mute" });
+  box.append(mute);
+  vi.spyOn(box, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ x: 0, y: 0, width: 5000, height: 72 }),
+  );
+  hoverOver(mute);
+  await wait(HOVER_MS);
+  hoverOver(box);
+  expect(bubble()).toBeNull();
+});
+
+async function restOnWide() {
+  const wide = button({ "data-tip": "Select clip" });
+  vi.spyOn(wide, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ x: 0, y: 80, width: 900, height: 40 }),
+  );
+  const moveTo = (clientX: number, clientY: number) =>
+    wide.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        pointerType: "mouse",
+        clientX,
+        clientY,
+      }),
+    );
+  moveTo(100, 100);
+  await wait(HOVER_MS);
+  vi.spyOn(bubble()!, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ x: -60, y: 124, width: 320, height: 36 }),
+  );
+  return moveTo;
+}
+
+it("closes a wide control's tip once the pointer leaves its spot, until it rests again", async () => {
+  const moveTo = await restOnWide();
+  moveTo(400, 100);
+  expect(bubble()).toBeNull();
+  await wait(HOVER_MS - 1);
+  expect(bubble()).toBeNull();
+  await wait(1);
+  expect(bubble()).not.toBeNull();
+});
+
+it.each([
+  ["within 1 rem of its spot", [[110, 100]]],
+  [
+    "on a slanted way onto the bubble",
+    [
+      [125, 112],
+      [150, 123],
+      [170, 140],
+    ],
+  ],
+])("keeps a wide control's tip for a pointer %s", async (_, path) => {
+  const moveTo = await restOnWide();
+  for (const [x, y] of path) {
+    moveTo(x!, y!);
+    expect(bubble()).not.toBeNull();
+  }
 });
 
 it("keeps a hover tip that focus then lands on, until blur", async () => {
@@ -385,4 +454,10 @@ it("shows the trigger's tip again after Enter opens its popover and Escape close
   key(chevron.current!, "Enter");
   arrowThenEscape();
   expect(bubble()).toHaveTextContent("Split options");
+});
+
+it("keeps the line breaks of a two-line tip", () => {
+  expect(rule(partial("tooltip.css"), ".ui-tip-text")).toMatch(
+    /white-space:\s*pre-line/,
+  );
 });

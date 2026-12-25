@@ -468,6 +468,7 @@ with axe before the collected results are asserted.
 | hover at 500 ms draws the bubble keyboard focus draws, in light | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
 | hover at 500 ms draws the bubble keyboard focus draws, in dark | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
 | a neighbour opens at once, the bubble can be reached and takes no click | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
+| a clip's tip leaves when the pointer works away from its spot | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
 | a focus bubble holds only for a pointer that came from its control | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
 | a marker the arrows leave and come back to shows its tip | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
 | content moving under a still pointer opens nothing and takes an open tip with it | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
