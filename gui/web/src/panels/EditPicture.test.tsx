@@ -176,7 +176,9 @@ describe("EditPicture", () => {
     );
     expect(
       strip.getByRole("button", { name: /^Wide/ }),
-    ).toHaveAccessibleDescription("No wide camera is set");
+    ).toHaveAccessibleDescription(
+      "No camera shows everyone yet. Set one in Video, Cameras.",
+    );
   });
 
   it("hides and comes back, brings a hidden Script back, and says so", async () => {

@@ -10,7 +10,7 @@ from __future__ import annotations
 import itertools
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast, get_args
 
 from pydantic import ValidationError
@@ -300,6 +300,22 @@ def apply_director_params(
     ):
         direct_full(project)
     return _outcome(project, before)
+
+
+def apply_camera_wide(project: EpisodeProject, camera_id: str, wide: bool) -> ProgramEditOutcome:
+    """Say whether a camera shows everyone. In auto the show is cut again around it."""
+    _require_video(project)
+    camera = next((cam for cam in project.timeline.cameras if cam.id == camera_id), None)
+    if camera is None:
+        raise _refuse(f"No camera {camera_id}.", code="camera_not_found")
+    program = project.timeline.program
+    before = program.model_dump_json()
+    changed = camera.wide != wide
+    if changed:
+        camera.wide = wide
+        if program.director.enabled:
+            direct_full(project)
+    return replace(_outcome(project, before), changed=changed)
 
 
 def set_program_mode(ws: ProjectWorkspace, *, mode: str) -> ProgramMutationResult:

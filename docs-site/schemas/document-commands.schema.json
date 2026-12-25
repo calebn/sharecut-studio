@@ -13137,6 +13137,134 @@
       "title": "SetCameraFramingPayload",
       "type": "object"
     },
+    "SetCameraWideCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/SetCameraWidePayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "SetCameraWide",
+          "default": "SetCameraWide",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "SetCameraWideCommand",
+      "type": "object"
+    },
+    "SetCameraWidePayload": {
+      "additionalProperties": false,
+      "properties": {
+        "camera_id": {
+          "description": "The camera.",
+          "minLength": 1,
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "wide": {
+          "description": "Whether it shows everyone. The director uses such a camera to cover cuts and to break up long shots, and as a person's angle only when they have no other.",
+          "title": "Wide",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "camera_id",
+        "wide"
+      ],
+      "title": "SetCameraWidePayload",
+      "type": "object"
+    },
     "SetCaptionsCommand": {
       "properties": {
         "causation_id": {
@@ -21998,6 +22126,7 @@
       "SetActiveReviewVersion": "#/$defs/SetActiveReviewVersionCommand",
       "SetAgentReview": "#/$defs/SetAgentReviewCommand",
       "SetCameraFraming": "#/$defs/SetCameraFramingCommand",
+      "SetCameraWide": "#/$defs/SetCameraWideCommand",
       "SetCaptions": "#/$defs/SetCaptionsCommand",
       "SetClipAutoReduction": "#/$defs/SetClipAutoReductionCommand",
       "SetClipFade": "#/$defs/SetClipFadeCommand",
@@ -22327,6 +22456,9 @@
     },
     {
       "$ref": "#/$defs/SetDirectorParamsCommand"
+    },
+    {
+      "$ref": "#/$defs/SetCameraWideCommand"
     },
     {
       "$ref": "#/$defs/PinShotCommand"

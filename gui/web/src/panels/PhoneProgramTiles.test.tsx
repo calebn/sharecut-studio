@@ -271,7 +271,7 @@ describe("PhoneProgramTiles", () => {
     );
     for (const [name, reason] of [
       ["Third", "Still syncing"],
-      ["Wide", "No wide camera is set"],
+      ["Wide", "No camera shows everyone yet. Set one in Video, Cameras."],
       ["Grid (2-up)", "Needs more synced cameras"],
     ] as const) {
       const tile = tiles.getByRole("button", { name });

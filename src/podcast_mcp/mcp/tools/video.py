@@ -68,6 +68,9 @@ def _steer(
     if action == "params":
         _need(action, director=director)
         return "SetDirectorParams", dict(director or {})
+    if action in {"wide", "not_wide"}:
+        _need(action, cam=cam)
+        return "SetCameraWide", {"camera_id": cam, "wide": action == "wide"}
     if action == "pin":
         _need(action, cam=cam, start=start)
         span = {"start": start} if end is None else {"start": start, "end": end}
@@ -84,7 +87,9 @@ def _steer(
 
 def video_program_tool(
     project_path: str,
-    action: Literal["show", "mode", "params", "pin", "unpin", "angle", "review"],
+    action: Literal[
+        "show", "mode", "params", "wide", "not_wide", "pin", "unpin", "angle", "review"
+    ],
     mode: Literal["auto", "manual"] | None = None,
     director: dict[str, float] | None = None,
     shot_ids: list[str] | None = None,
@@ -227,7 +232,9 @@ def register(mcp: MCPServer) -> None:
             "auto cuts the whole show now and re-cuts the window around each later edit; "
             "manual keeps the shots and edits only move them. action params: director is a "
             "dict of min_shot_sec, max_shot_sec, interjection_sec, lead_in_sec, "
-            "recut_window_sec; in auto a shot-length change re-cuts the show. action pin: "
+            "recut_window_sec; in auto a shot-length change re-cuts the show. action wide: cam is "
+            "a camera that shows everyone (not_wide: it no longer is), which the director uses "
+            "to cover cuts and break up long shots; in auto it re-cuts the show. action pin: "
             "cam, start and optional end (and also for a split or grid) pins that range to a "
             "camera; with no end the pin runs to the next cut: the end of the shot under start, "
             "else the next shot's start, else the episode end. In "

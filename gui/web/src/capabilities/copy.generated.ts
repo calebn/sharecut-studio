@@ -656,6 +656,11 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Change director settings",
     tooltip: "Change shot lengths, cut lead and how far an edit re-cuts",
   },
+  "daw.video.wideCamera": {
+    label: "Camera shows everyone",
+    tooltip:
+      "Use a camera that shows everyone to cover cuts and break up long shots",
+  },
   "daw.video.pinShot": {
     label: "Switch to camera",
     tooltip:

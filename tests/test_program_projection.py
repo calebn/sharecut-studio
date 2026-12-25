@@ -63,6 +63,7 @@ from podcast_mcp.util.hashing import sha256_file
 PROGRAM_COMMANDS = (
     "SetProgramMode",
     "SetDirectorParams",
+    "SetCameraWide",
     "PinShot",
     "UnpinShots",
     "SetShotAngle",
@@ -188,12 +189,13 @@ def test_framing_captions_and_outputs_reach_the_program_view(tmp_path: Path) -> 
     assert video["outputs"] == [{"aspect": "9:16", "fps_num": 25, "fps_den": 1}]
 
 
-def test_the_six_commands_change_only_video_and_history(tmp_path: Path) -> None:
+def test_the_program_commands_change_only_video_and_history(tmp_path: Path) -> None:
     path = _manual(tmp_path)
     svc = DocumentSyncService.open(path)
     steps: list[tuple[str, Any]] = [
         ("SetProgramMode", {"mode": "auto"}),
         ("SetDirectorParams", {"recut_window_sec": 10.0}),
+        ("SetCameraWide", {"camera_id": "camB", "wide": True}),
         ("PinShot", {"cam": "camB", "start": 1.0, "end": 2.0}),
         ("SetShotAngle", lambda p: {"shot_id": p.timeline.program.shots[-1].id, "cam": "camA"}),
         ("MarkShotsReviewed", {}),

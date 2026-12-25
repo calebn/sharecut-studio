@@ -184,6 +184,47 @@ def test_a_shot_length_change_in_auto_re_directs_around_locked_shots(tmp_path: P
     assert max(s.end - s.start for s in after if s.source == "auto") <= 8.0 + 1e-6
 
 
+def _with_a_wide(tmp_path: Path) -> Path:
+    """Two people with a camera each, and a third camera that films both of them."""
+    project = talk_project(enabled=False)
+    both = media_file("camC-m0", sync_to("camC-m0", "lead-0"))
+    camera, sources = make_camera("camC", [both], track_id="track-0")
+    project.timeline.cameras.append(camera)
+    project.sources.extend(sources)
+    return _saved(tmp_path, project)
+
+
+def test_a_wide_camera_breaks_up_long_shots_and_is_nobodys_own_angle(tmp_path: Path) -> None:
+    path = _with_a_wide(tmp_path)
+    _send(path, "SetProgramMode", {"mode": "auto"})
+    _send(path, "SetDirectorParams", {"min_shot_sec": 1.0, "max_shot_sec": 4.0})
+    shots = _program(path).shots
+    assert "camC" not in {shot.cam for shot in shots}
+
+    reply = _send(path, "SetCameraWide", {"camera_id": "camC", "wide": True})
+
+    assert set(reply) == REPLY_KEYS
+    assert reply["changed"] is True
+    project = load_project(path)
+    assert [cam.wide for cam in project.timeline.cameras] == [False, False, True]
+    covers = {shot.reason for shot in project.timeline.program.shots if shot.cam == "camC"}
+    assert covers == {"monologue_cutaway"}
+    entries = _entries(path)
+    assert _send(path, "SetCameraWide", {"camera_id": "camC", "wide": True})["changed"] is False
+    assert _entries(path) == entries
+    _undo(path)
+    assert not load_project(path).timeline.cameras[2].wide
+    assert _program(path).shots == shots
+
+
+def test_a_wide_camera_in_manual_keeps_the_shots(tmp_path: Path) -> None:
+    path = _with_a_wide(tmp_path)
+    shots = _program(path).shots
+    assert _send(path, "SetCameraWide", {"camera_id": "camC", "wide": True})["changed"] is True
+    assert _program(path).shots == shots
+    assert _refused(path, "SetCameraWide", {"camera_id": "x", "wide": True}) == "camera_not_found"
+
+
 def test_a_host_agent_change_waits_for_the_host(tmp_path: Path) -> None:
     path = _manual(tmp_path)
     before = _program(path).model_dump_json()
@@ -808,6 +849,7 @@ def test_an_edit_next_to_a_pin_leaves_the_pin_alone(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("command", "payload"),
     [
+        ("SetCameraWide", {"camera_id": "camB", "wide": True}),
         ("PinShot", {"cam": "camB", "start": 2.0, "end": 4.0}),
         ("UnpinShots", {"shot_ids": ["shot-0001"]}),
         ("SetShotAngle", {"shot_id": "shot-0001", "cam": "camB"}),

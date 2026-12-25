@@ -252,6 +252,16 @@ describe("programSwitchState", () => {
         kind: "refused",
         reason: "no_wide_camera",
       });
+      const unsynced = programView({
+        cameras: [
+          programCamera("camA"),
+          programCamera("camB", { wide: true, synced: false }),
+        ],
+      });
+      expect(press({ kind: "pin_wide" }, unsynced).send).toEqual({
+        kind: "refused",
+        reason: "wide_unsynced",
+      });
       const two = programView({
         cameras: [programCamera("camA"), programCamera("camB")],
       });

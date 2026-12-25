@@ -14,6 +14,7 @@ from podcast_mcp.services.media import (
     ProgramEditOutcome,
     apply_add_overlay,
     apply_camera_framing,
+    apply_camera_wide,
     apply_captions,
     apply_colors,
     apply_director_params,
@@ -86,6 +87,17 @@ def set_director_params(ws: ProjectWorkspace, p: dict[str, Any]) -> ProgramEditR
         lambda project: apply_director_params(project, changes),
         operation="set_director_params",
         params=changes,
+    )
+    return _reply(ws, outcome)
+
+
+def set_camera_wide(ws: ProjectWorkspace, p: dict[str, Any]) -> ProgramEditReply:
+    outcome = ws.mutate(
+        "before wide camera",
+        "after wide camera",
+        lambda project: apply_camera_wide(project, p["camera_id"], p["wide"]),
+        operation="set_camera_wide",
+        params=p,
     )
     return _reply(ws, outcome)
 

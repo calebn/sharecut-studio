@@ -373,6 +373,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.media.video_program import (
         ProgramEditOutcome,
         ProgramMode,
+        apply_camera_wide,
         apply_director_params,
         apply_pin_edit,
         apply_program_mode,
@@ -625,6 +626,7 @@ __all__ = [
     "applied_report",
     "apply_add_overlay",
     "apply_camera_framing",
+    "apply_camera_wide",
     "apply_captions",
     "apply_colors",
     "apply_director_params",
