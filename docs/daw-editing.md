@@ -785,6 +785,13 @@ app. Extract the ZIP before opening the session. Keep the WAV media folder
 beside the RPP or SESX file. The AAF carries its audio inside the file.
 
 These experimental formats transfer editable clip placements and source audio.
+Every format leaves out the parts you muted, and words left out of the mix, by
+splitting the clip there (`_audible_pieces` in `export/daw_timeline.py`), so after a
+speaker split each track holds only its own turns. The full recording stays in the
+package, so you can drag a clip's edge out to bring a muted part back. A mute's short
+fades become fades of the split clips where the format carries fades. A clip's own long
+fade with a mute inside it is shortened to the clip it ends up on. A part that is
+only turned down plays at full level, and room tone under a mute is left out.
 ShareCut transcripts, comments, undo history, plugin settings and rendered
 processing stay in ShareCut. Use the WAV in **Episode file** to keep the sound
 of the rendered mix. The destination-specific sections below describe trims,
@@ -813,8 +820,8 @@ converts other sources to WAV. A failed export does not replace an existing
 destination. The saved Sharecut project is read-only during export.
 
 The editable package omits transcripts, comments, undo history, plugin and
-effect settings, and render-only features such as room tone, mute-region
-processing, and automatic join borrowing. Timing-mapped clips export as their
+effect settings, and render-only features such as room tone, ranges turned down in
+place, and automatic join borrowing. Timing-mapped clips export as their
 separate source pieces. A clip whose recorder's clock drifted (`drift_ppm` on its
 timing map) keeps its rate as the item's `PLAYRATE`, with pitch preservation off,
 as Sharecut renders it; its fades are stretched by the same rate. The exporter carries fade lengths using linear curves. Nonlinear fade shapes
@@ -942,7 +949,7 @@ does not replace an existing destination or change the saved project.
 
 Linear clip fades are written as SESX fade fields, including their session-frame
 lengths. Fade playback has not been validated in Audition. The exporter refuses
-nonlinear fades. Track and clip gain, mute, effects, transcripts, comments,
+nonlinear fades. Track and clip gain, track mute, effects, transcripts, comments,
 history, and rendered-only processing are omitted. The SESX path spelling and
 native media relinking, open, edit, playback, and save behavior remain
 unverified; this is an experimental editable geometry transfer, not rendered
