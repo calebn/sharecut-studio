@@ -73,11 +73,17 @@ function OverlayLaneRow({
   useHoldTimelineMetrics(gesture !== null);
   const window = useLaneViewportWindow(true, width);
   const rows = useMemo(() => overlayRowsOf(overlays), [overlays]);
-  const shown = drawn.filter(
-    ({ id, start, end }) =>
-      id === gesture?.origin.id ||
+  const inView = drawn.filter(
+    ({ start, end }) =>
       !window ||
       (end * pxPerSec >= window.leftPx && start * pxPerSec <= window.rightPx),
+  );
+  // The action bar points at the selected one, also off the screen.
+  const shown = drawn.filter(
+    (overlay) =>
+      overlay.id === gesture?.origin.id ||
+      overlay.id === selectedId ||
+      inView.includes(overlay),
   );
   const onSelect = useStableCallback((id: string) => {
     selectOnTimeline({ kind: "overlay", id });
@@ -93,14 +99,14 @@ function OverlayLaneRow({
   const lineShare = 100 / rows.length;
   // One Tab stop: the overlay at the playhead or the next, the selected one before others.
   const nextId = useNextOverlayId(selectedId);
-  const tabStopId = (shown.find(({ id }) => id === nextId) ?? shown[0])?.id;
+  const tabStopId = (inView.find(({ id }) => id === nextId) ?? inView[0])?.id;
   const lane = useRef<HTMLDivElement>(null);
   /** Up and Down go to the overlay of the next row that is nearest in time. */
   const onLaneStep = useStableCallback((id: string, direction: -1 | 1) => {
     const from = shown.find((overlay) => overlay.id === id);
     if (!from) return;
     const row = rows[rows.indexOf(from.row) + direction];
-    const nearest = shown
+    const nearest = inView
       .filter((overlay) => overlay.row === row)
       .toSorted(
         (a, b) =>

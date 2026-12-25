@@ -234,12 +234,19 @@ function EditActionBarImpl({
       pendingRetimeInFlight: s.pendingRetimeInFlight,
       sessionRegion: s.sessionRegion,
       activityJob: s.activityJob,
+      programSession: s.programSession,
     })),
   );
   const composing = useDawStore((s) => s.commentDraft !== null);
   const floating = form === "floating";
-  const suppressFloating =
-    useTrackActionsInTools() && floating && selection?.kind === "track";
+  // While a review shows a shot, its row in the Program bar has these buttons.
+  const inReview = useDawStore(
+    (s) =>
+      s.selection?.kind === "shot" &&
+      s.selection.id === s.programSession?.reviewShotId,
+  );
+  const trackInTools = useTrackActionsInTools() && selection?.kind === "track";
+  const suppressFloating = floating && (trackInTools || inReview);
   const facts = useMemo(
     () =>
       editFactsOf({

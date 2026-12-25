@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
@@ -6,6 +6,7 @@ import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
+import { openStudioFor } from "../video/programShotActions";
 import { VideoStudioHost } from "./VideoStudioHost";
 
 // Read before the tests, so none of them waits for its first import.
@@ -182,6 +183,19 @@ describe("VideoStudioHost", () => {
       expect(
         screen.getByRole("tablist", { name: "Video studio" }),
       ).toBeInTheDocument();
+
+      // Reframe… on a shot asks for a tab that only Workspace has.
+      await userEvent.click(screen.getByRole("radio", { name: "Controls" }));
+      await userEvent.click(screen.getByRole("button", { name: "Close" }));
+      act(() =>
+        openStudioFor({ tab: "reframe", shotId: null, cameraId: null }),
+      );
+      expect(screen.getByRole("tab", { name: "Reframe" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await userEvent.click(screen.getByRole("radio", { name: "Controls" }));
+      expect(screen.queryByRole("tab", { name: "Reframe" })).toBeNull();
     } finally {
       window.matchMedia = origMatchMedia;
     }

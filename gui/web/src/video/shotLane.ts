@@ -66,7 +66,7 @@ export type ShotLaneLayout = {
   readonly stretches: readonly Placed[];
 };
 
-/** Places the blocks in `[fromPx, toPx]`. The `keepId` shot is always drawn by itself. */
+/** Places the blocks in `[fromPx, toPx]`. The `keepId` shot is always drawn, by itself. */
 export function layoutShotLane({
   blocks,
   pxPerSec,
@@ -88,9 +88,10 @@ export function layoutShotLane({
   for (const block of blocks) {
     const leftPx = block.start * pxPerSec;
     const rightPx = block.end * pxPerSec;
-    if (rightPx < fromPx || leftPx > toPx) continue;
+    const keep = keepId !== null && block.shot?.id === keepId;
+    if (!keep && (rightPx < fromPx || leftPx > toPx)) continue;
     const widthPx = rightPx - leftPx;
-    if (widthPx >= minPx || (keepId && block.shot?.id === keepId)) {
+    if (keep || widthPx >= minPx) {
       shots.push({ ...block, leftPx, widthPx });
       inStretch = false;
       continue;

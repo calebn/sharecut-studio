@@ -20,6 +20,11 @@ export function VideoStudio({ hostPath }: { readonly hostPath: string }) {
   const [compactView, setCompactView] = useState<"phone" | "workspace">(
     "phone",
   );
+  // Only Workspace has the tab that Reframe…, Open Overlays or Inspect asks for.
+  const asksForTab = useDawStore(
+    (s) => (s.programSession?.studioIntent ?? null) !== null,
+  );
+  if (asksForTab && compactView !== "workspace") setCompactView("workspace");
 
   const handleClose = () => {
     setOpen(false);

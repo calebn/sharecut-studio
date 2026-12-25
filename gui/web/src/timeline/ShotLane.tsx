@@ -158,9 +158,12 @@ function ShotLaneRow({
   );
   // One Tab stop, on the shot at the playhead: the playhead's keys reach the others.
   const playheadShotId = usePlayheadShotId();
+  const inView = shots.filter(
+    ({ shot, leftPx, widthPx }) =>
+      shot && leftPx + widthPx >= fromPx && leftPx <= toPx,
+  );
   const tabStopId = (
-    shots.find(({ shot }) => shot?.id === playheadShotId) ??
-    shots.find(({ shot }) => shot)
+    inView.find(({ shot }) => shot?.id === playheadShotId) ?? inView[0]
   )?.shot?.id;
   const thumbs = useMemo(
     () =>
@@ -310,6 +313,7 @@ function ShotLaneRow({
             key={shot.id}
             type="button"
             className="shot-lane-shot"
+            data-shot-id={shot.id}
             style={styleOf(item)}
             aria-label={name}
             aria-pressed={shot.id === selectedId}

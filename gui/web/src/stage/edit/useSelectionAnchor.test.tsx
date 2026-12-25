@@ -25,6 +25,25 @@ describe("comment selection anchor", () => {
   });
 });
 
+describe("shot and overlay selection anchors", () => {
+  const lanes = `<div class="timeline-area"><button id="shot" data-shot-id="s1"></button><div class="overlay-lane"><span id="overlay" data-clip-id="o1"></span></div></div>`;
+  it.each([
+    ["shot", "s1"],
+    ["overlay", "o1"],
+  ] as const)(
+    "anchors to the %s, and to the timeline when it is not drawn",
+    (kind, id) => {
+      const root = document.createElement("div");
+      root.innerHTML = lanes;
+      const anchorOf = (selected: string) =>
+        renderHook(() => useSelectionAnchor(root, { kind, id: selected }, true))
+          .result.current.ref.current;
+      expect(anchorOf(id)?.id).toBe(kind);
+      expect(anchorOf("gone")?.className).toBe("timeline-area");
+    },
+  );
+});
+
 describe("words selection header exclusion", () => {
   const selection = {
     kind: "transcriptRange",

@@ -833,11 +833,19 @@ async function dispatch(
       return facts.kind === "suggestion"
         ? inspectPending(true)
         : executePointerCommand("edit.inspect", { open: true });
+    // The angles are the first thing in a shot's Inspector.
+    case "angle":
     case "fade":
     case "moveToTrack":
       return executePointerCommand("edit.inspect", { open: true });
     case "joinType":
       return setJoinType(arg);
+    case "markReviewed": {
+      const selection = useDawStore.getState().selection;
+      return selection?.kind === "shot"
+        ? executePointerCommand("video.markReviewed", { shotId: selection.id })
+        : disabled("Select a shot to mark it reviewed");
+    }
     case "level":
       return facts.count > 1 ? disabled(LEVEL_ONE_TRACK) : openTrackLevel();
     case "moveTrackUp":
@@ -909,7 +917,7 @@ export const WIRED_VERBS: Readonly<Record<EditKind, readonly BarId[]>> = {
   envelope: ["inspect"],
   envelopePoint: ["hear", "remove", "inspect"],
   bleed: ["hearBefore", "hearAfter", "keep", "inspect"],
-  shot: [],
+  shot: ["angle", "markReviewed", "inspect"],
   overlay: ["hear", "remove", "inspect"],
 };
 
@@ -1015,6 +1023,7 @@ function trackRemoveReason(facts: EditFacts): string | null {
   return facts.count > 1 ? REMOVE_ONE_TRACK : null;
 }
 
+const SAVING_SHOT = "Saving…";
 const RESTORE_IGNORED_LABEL = "Restore ignored words";
 const SPEAKER_HOST_ONLY =
   "Only the host can move a reply between speaker tracks";
@@ -1110,6 +1119,12 @@ export function barModelOf(
       if (id === "keep" && facts.kind === "bleed") {
         const reason = bleedKeepReason();
         return reason ? { id, disabledReason: reason } : item;
+      }
+      if (id === "markReviewed") {
+        const saving =
+          s.selection?.kind === "shot" &&
+          s.programSession?.inFlightShotIds.includes(s.selection.id);
+        return saving ? { id, disabledReason: SAVING_SHOT } : item;
       }
       if (id === "remove" && facts.kind === "track") {
         const reason = trackRemoveReason(facts);

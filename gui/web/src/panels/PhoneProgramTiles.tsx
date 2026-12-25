@@ -84,9 +84,9 @@ export function PhoneFramedCamera({
       >
         Show
       </ToggleButton>
-      {model.angleSheet.tiles.map((tile) => (
+      {model.angleTiles.map((tile) => (
         <ToggleButton
-          key={tile.tileId}
+          key={tile.cameraId}
           quiet
           role="radio"
           aria-checked={tile.active}
@@ -94,7 +94,7 @@ export function PhoneFramedCamera({
           disabledReason={
             model.busy
               ? BUSY_REASON
-              : tile.disabled
+              : !tile.synced
                 ? PICK_REFUSED.camera_unsynced
                 : undefined
           }

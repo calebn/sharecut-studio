@@ -1,7 +1,5 @@
 /**
- * Pure monitor compositor layout, camera fit/crop geometry,
- * phone bounds, and pre-roll clamped AV-sync evaluation (`#6035` VID-08,
- * shared phone layout resolver with `#6039` VID-12).
+ * Pure monitor compositor layout and camera fit/crop geometry (`#6035` VID-08).
  */
 
 import type { ProgramGridLayout } from "../types/programSwitch";
@@ -22,16 +20,12 @@ const CORNERS = [
   "bottom-right",
 ] as const;
 const FITS = ["cover", "contain"] as const;
-const PHONE_SIZES = ["off", "mini", "full"] as const;
-const DETENTS = ["collapsed", "half", "expanded"] as const;
 
 export type AspectRatio = (typeof RATIO_KEYS)[number];
 export type CompositorLayoutKind = (typeof LAYOUTS)[number];
 export type CompositorSlateState = (typeof SLATES)[number];
 export type PipCorner = (typeof CORNERS)[number];
 export type FitMode = (typeof FITS)[number];
-export type PhoneMonitorSize = (typeof PHONE_SIZES)[number];
-export type PhoneSheetDetent = (typeof DETENTS)[number];
 
 export type AspectRatioSpec = Readonly<{
   ratio: AspectRatio;
@@ -73,19 +67,6 @@ export type NormalizedUvRect = Readonly<{
   u1: number;
   v1: number;
 }>;
-export const PHONE_MONITOR_HEIGHTS_PX = {
-  off: 0,
-  mini: 88,
-  full: 219,
-} as const;
-
-export type PhoneMonitorCollapseReason =
-  | "none"
-  | "audio_only_project"
-  | "sheet_open"
-  | "caret_in_script"
-  | "script_floor_guard";
-
 type CropOpts = Readonly<{ focalX?: number; focalY?: number; zoom?: number }>;
 export type CameraFitGeometryInput = CropOpts &
   Readonly<{
@@ -147,32 +128,6 @@ export type CompositorFramePlan = Readonly<{
   activeCameraCount: number;
   slateCount: number;
 }>;
-export type PhoneMonitorLayoutInput = Readonly<{
-  requestedSize: PhoneMonitorSize;
-  hasVideo: boolean;
-  viewportWidth: number;
-  viewportHeight: number;
-  sheetDetent?: PhoneSheetDetent;
-  caretInScript?: boolean;
-  textScale?: number;
-  baseLineHeightPx?: number;
-  headerHeightPx?: number;
-  controlsHeightPx?: number;
-  sheetCollapsedHeightPx?: number;
-  sheetHalfHeightFraction?: number;
-}>;
-export type PhoneMonitorLayoutResult = Readonly<{
-  requestedSize: PhoneMonitorSize;
-  effectiveSize: PhoneMonitorSize;
-  heightPx: number;
-  collapseReason: PhoneMonitorCollapseReason;
-  availableScriptHeightPx: number;
-  lineHeightPx: number;
-  visibleScriptLines: number;
-  requiredScriptLines: number;
-  meetsScriptFloor: boolean;
-}>;
-
 function oneOf<T extends string>(
   v: unknown,
   list: readonly T[],
@@ -413,70 +368,5 @@ export function planCompositorFrame(
     slots,
     activeCameraCount,
     slateCount: slots.length - activeCameraCount,
-  };
-}
-
-export function resolvePhoneMonitorLayout(
-  input: PhoneMonitorLayoutInput,
-): PhoneMonitorLayoutResult {
-  const req = oneOf(input.requestedSize, PHONE_SIZES, "requestedSize");
-  const detent = oneOf(input.sheetDetent ?? "collapsed", DETENTS, "detent");
-  const vw = pos(input.viewportWidth, "viewportWidth");
-  const vh = pos(input.viewportHeight, "viewportHeight");
-  const lineH =
-    pos(input.baseLineHeightPx ?? 24, "baseLH") *
-    pos(input.textScale ?? 1, "textScale");
-  const headerH = nonNeg(input.headerHeightPx ?? 48, "headerHeightPx");
-  const collapsed = nonNeg(input.sheetCollapsedHeightPx ?? 56, "collapsed");
-  const halfH = Math.round(
-    vh * frac01(input.sheetHalfHeightFraction ?? 0.42, "halfFrac"),
-  );
-  const sheetH =
-    detent === "collapsed"
-      ? collapsed
-      : detent === "half"
-        ? halfH
-        : Math.max(halfH, vh - headerH);
-  const chrome =
-    headerH + nonNeg(input.controlsHeightPx ?? 64, "controls") + sheetH;
-  const reqLines = vw <= 360 || vh <= 600 ? 2 : 4;
-  const avail = (s: PhoneMonitorSize) =>
-    Math.max(0, Math.floor(vh - chrome - PHONE_MONITOR_HEIGHTS_PX[s]));
-
-  let size: PhoneMonitorSize = req;
-  let reason: PhoneMonitorCollapseReason = "none";
-  if (!input.hasVideo) {
-    [size, reason] = ["off", "audio_only_project"];
-  } else {
-    if (
-      size === "full" &&
-      (detent !== "collapsed" || (input.caretInScript ?? false))
-    ) {
-      [size, reason] = [
-        "mini",
-        detent !== "collapsed" ? "sheet_open" : "caret_in_script",
-      ];
-    }
-    let cur = Math.floor(avail(size) / lineH);
-    for (const cand of ["mini", "off"] as const) {
-      if (size === "off" || cur >= reqLines) break;
-      if (cand === size) continue;
-      const nextLines = Math.floor(avail(cand) / lineH);
-      if (nextLines > cur)
-        [size, cur, reason] = [cand, nextLines, "script_floor_guard"];
-    }
-  }
-  const availPx = avail(size);
-  const visLines = Math.floor(availPx / lineH);
-  return {
-    requestedSize: req,
-    effectiveSize: size,
-    heightPx: PHONE_MONITOR_HEIGHTS_PX[size],
-    collapseReason: reason,
-    availableScriptHeightPx: availPx,
-    lineHeightPx: lineH,
-    visibleScriptLines: visLines,
-    requiredScriptLines: reqLines,
-    meetsScriptFloor: visLines >= reqLines,
   };
 }

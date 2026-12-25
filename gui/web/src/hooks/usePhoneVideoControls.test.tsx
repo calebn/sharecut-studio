@@ -121,13 +121,11 @@ describe("usePhoneVideoControls", () => {
     expect(result.current.cameras).toEqual([]);
   });
 
-  it("enforces 360p mobile tier, clamps sheet height, blanks label fallback, and saves WireReframeAspect only", async () => {
+  it("enforces 360p mobile tier, blanks label fallback, and saves WireReframeAspect only", async () => {
     const { result } = renderHook(() =>
       usePhoneVideoControls({
         enabled: true,
         projectPath: PROJECT_A,
-        viewportWidth: 360,
-        viewportHeight: 410,
       }),
     );
 
@@ -136,9 +134,7 @@ describe("usePhoneVideoControls", () => {
       expect(result.current.activeManifest).not.toBeNull();
     });
     expect(result.current.tierDecision.tier).toBe("proxy_360p");
-    expect(result.current.angleSheet.sheet.clamped).toBe(true);
-    expect(result.current.angleSheet.sheet.meetsScriptFloor).toBe(true);
-    expect(result.current.angleSheet.tiles[0]?.label).toBe("cam-a");
+    expect(result.current.angleTiles[0]?.label).toBe("cam-a");
     expect(
       result.current.reframeButtons.some((btn) => btn.label === "4:5"),
     ).toBe(false);
@@ -219,7 +215,7 @@ describe("usePhoneVideoControls", () => {
     expect(result.current.reframeState.zoom).toBe(1.25);
   });
 
-  it("handles control chars in labels, non-positive viewports, and prefers synced default camera", async () => {
+  it("handles control chars in labels, and prefers synced default camera", async () => {
     showEpisode(PROJECT_A, {
       cameras: [
         programCamera("cam-unsynced", { synced: false }),
@@ -247,8 +243,6 @@ describe("usePhoneVideoControls", () => {
       usePhoneVideoControls({
         enabled: true,
         projectPath: PROJECT_A,
-        viewportWidth: 0,
-        viewportHeight: -100,
       }),
     );
 
@@ -256,8 +250,8 @@ describe("usePhoneVideoControls", () => {
       expect(result.current.visible).toBe(true);
     });
     expect(result.current.activeCameraId).toBe("cam-synced");
-    expect(result.current.angleSheet.tiles[0]?.label).toBe("Unsynced");
-    expect(result.current.angleSheet.tiles[1]?.label).toBe("Guest cam");
+    expect(result.current.angleTiles[0]?.label).toBe("Unsynced");
+    expect(result.current.angleTiles[1]?.label).toBe("Guest cam");
 
     act(() => {
       result.current.selectCamera("cam-unsynced");
@@ -265,7 +259,7 @@ describe("usePhoneVideoControls", () => {
     expect(result.current.activeCameraId).toBe("cam-synced");
   });
 
-  it("isolates inflight reframe errors and monitor/detent state across project switches", async () => {
+  it("isolates inflight reframe errors and the preview size across project switches", async () => {
     let rejectReframe!: (err: Error) => void;
     vi.mocked(submitDocumentCommand).mockImplementation(
       () =>
@@ -285,7 +279,6 @@ describe("usePhoneVideoControls", () => {
 
     act(() => {
       result.current.setMonitorSize("full");
-      result.current.setSheetDetent("expanded");
     });
 
     let pendingPromise!: Promise<void>;
@@ -297,7 +290,6 @@ describe("usePhoneVideoControls", () => {
     rerender({ path: PROJECT_B });
     expect(result.current.busy).toBe(false);
     expect(result.current.monitorSize).toBe("mini");
-    expect(result.current.sheetDetent).toBe("half");
 
     await act(async () => {
       rejectReframe(new Error("Stale reframe error"));

@@ -9,11 +9,9 @@ import {
   type CompositorLayoutKind,
   type CompositorSlateState,
   computeCameraFitGeometry,
-  PHONE_MONITOR_HEIGHTS_PX,
   type PipCorner,
   type PixelRect,
   planCompositorFrame,
-  resolvePhoneMonitorLayout,
 } from "./compositorLayout";
 import { gridSize, isGrid, PROGRAM_GRIDS } from "./programGrids";
 
@@ -99,9 +97,8 @@ function makeCameras(count: number): readonly CompositorCameraInput[] {
 }
 
 describe("compositorLayout", () => {
-  describe("constants and aspect ratios", () => {
-    it("exports expected monitor constants and aspect ratios", () => {
-      expect(PHONE_MONITOR_HEIGHTS_PX).toEqual({ off: 0, mini: 88, full: 219 });
+  describe("aspect ratios", () => {
+    it("exports the aspect ratios", () => {
       expect(ASPECT_RATIOS["16:9"].aspect).toBeCloseTo(16 / 9, 6);
       expect(ASPECT_RATIOS["9:16"].orientation).toBe("portrait");
       expect(ASPECT_RATIOS["4:5"].orientation).toBe("portrait");
@@ -420,137 +417,6 @@ describe("compositorLayout", () => {
     });
   });
 
-  describe("resolvePhoneMonitorLayout", () => {
-    it("allows full monitor on 390x844 standard phone with >= 4 script lines", () => {
-      const res = resolvePhoneMonitorLayout({
-        requestedSize: "full",
-        hasVideo: true,
-        viewportWidth: 390,
-        viewportHeight: 844,
-      });
-      expect(res.effectiveSize).toBe("full");
-      expect(res.heightPx).toBe(219);
-      expect(res.collapseReason).toBe("none");
-      expect(res.requiredScriptLines).toBe(4);
-      expect(res.visibleScriptLines).toBeGreaterThanOrEqual(4);
-      expect(res.meetsScriptFloor).toBe(true);
-    });
-
-    it("satisfies >= 2 script lines on compact 320x568 phone", () => {
-      const res = resolvePhoneMonitorLayout({
-        requestedSize: "full",
-        hasVideo: true,
-        viewportWidth: 320,
-        viewportHeight: 568,
-      });
-      expect(res.requiredScriptLines).toBe(2);
-      expect(res.visibleScriptLines).toBeGreaterThanOrEqual(2);
-      expect(res.meetsScriptFloor).toBe(true);
-    });
-
-    it("auto-steps full -> mini on landscape 844x390 and mini -> off under textScale 2.0 on short landscape", () => {
-      const landscape = resolvePhoneMonitorLayout({
-        requestedSize: "full",
-        hasVideo: true,
-        viewportWidth: 844,
-        viewportHeight: 390,
-      });
-      expect(landscape.effectiveSize).toBe("mini");
-      expect(landscape.heightPx).toBe(88);
-      expect(landscape.collapseReason).toBe("script_floor_guard");
-      expect(landscape.visibleScriptLines).toBeGreaterThanOrEqual(2);
-      expect(landscape.meetsScriptFloor).toBe(true);
-
-      const shortLandscapeLargeText = resolvePhoneMonitorLayout({
-        requestedSize: "full",
-        hasVideo: true,
-        viewportWidth: 844,
-        viewportHeight: 340,
-        textScale: 2.0,
-      });
-      expect(shortLandscapeLargeText.effectiveSize).toBe("off");
-      expect(shortLandscapeLargeText.heightPx).toBe(0);
-      expect(shortLandscapeLargeText.collapseReason).toBe("script_floor_guard");
-      expect(shortLandscapeLargeText.visibleScriptLines).toBeGreaterThanOrEqual(
-        2,
-      );
-      expect(shortLandscapeLargeText.meetsScriptFloor).toBe(true);
-    });
-
-    it("auto-collapses full -> mini for open sheet (half/expanded) or caretInScript", () => {
-      const halfSheet = resolvePhoneMonitorLayout({
-        requestedSize: "full",
-        hasVideo: true,
-        viewportWidth: 390,
-        viewportHeight: 844,
-        sheetDetent: "half",
-      });
-      expect(halfSheet.effectiveSize).toBe("mini");
-      expect(halfSheet.collapseReason).toBe("sheet_open");
-      expect(halfSheet.visibleScriptLines).toBeGreaterThanOrEqual(4);
-
-      const expandedSheet = resolvePhoneMonitorLayout({
-        requestedSize: "full",
-        hasVideo: true,
-        viewportWidth: 390,
-        viewportHeight: 844,
-        sheetDetent: "expanded",
-      });
-      expect(expandedSheet.effectiveSize).toBe("mini");
-      expect(expandedSheet.collapseReason).toBe("sheet_open");
-
-      const caretActive = resolvePhoneMonitorLayout({
-        requestedSize: "full",
-        hasVideo: true,
-        viewportWidth: 390,
-        viewportHeight: 844,
-        caretInScript: true,
-      });
-      expect(caretActive.effectiveSize).toBe("mini");
-      expect(caretActive.collapseReason).toBe("caret_in_script");
-    });
-
-    it("forces off for audio-only projects (!hasVideo)", () => {
-      const audioOnly = resolvePhoneMonitorLayout({
-        requestedSize: "full",
-        hasVideo: false,
-        viewportWidth: 390,
-        viewportHeight: 844,
-      });
-      expect(audioOnly.effectiveSize).toBe("off");
-      expect(audioOnly.heightPx).toBe(0);
-      expect(audioOnly.collapseReason).toBe("audio_only_project");
-    });
-
-    it("steps multi-hop full -> off when mini still yields 0 lines (844x300 @ 2.0, 667x275 @ 1.0)", () => {
-      const tinyLargeText = resolvePhoneMonitorLayout({
-        requestedSize: "full",
-        hasVideo: true,
-        viewportWidth: 844,
-        viewportHeight: 300,
-        textScale: 2.0,
-      });
-      expect(tinyLargeText.effectiveSize).toBe("off");
-      expect(tinyLargeText.heightPx).toBe(0);
-      expect(tinyLargeText.collapseReason).toBe("script_floor_guard");
-      expect(tinyLargeText.visibleScriptLines).toBe(2);
-      expect(tinyLargeText.meetsScriptFloor).toBe(true);
-
-      const ultraShort = resolvePhoneMonitorLayout({
-        requestedSize: "full",
-        hasVideo: true,
-        viewportWidth: 667,
-        viewportHeight: 275,
-        textScale: 1.0,
-      });
-      expect(ultraShort.effectiveSize).toBe("off");
-      expect(ultraShort.heightPx).toBe(0);
-      expect(ultraShort.collapseReason).toBe("script_floor_guard");
-      expect(ultraShort.visibleScriptLines).toBe(4);
-      expect(ultraShort.meetsScriptFloor).toBe(true);
-    });
-  });
-
   describe("RangeError input validation", () => {
     it("rejects non-finite, non-positive, and out-of-range inputs", () => {
       expect(() =>
@@ -617,15 +483,6 @@ describe("compositorLayout", () => {
           pipInsetFraction: 0.6,
         }),
       ).toThrow(RangeError);
-      expect(() =>
-        resolvePhoneMonitorLayout({
-          requestedSize: "full",
-          hasVideo: true,
-          viewportWidth: 390,
-          viewportHeight: 844,
-          textScale: 0,
-        }),
-      ).toThrow(RangeError);
     });
 
     it("rejects invalid runtime enum inputs with RangeError", () => {
@@ -685,23 +542,6 @@ describe("compositorLayout", () => {
           cameras: [
             { cameraId: "cam-1", slate: bad<CompositorSlateState>("broken") },
           ],
-        }),
-      ).toThrow(RangeError);
-      expect(() =>
-        resolvePhoneMonitorLayout({
-          requestedSize: bad("giant"),
-          hasVideo: true,
-          viewportWidth: 390,
-          viewportHeight: 844,
-        }),
-      ).toThrow(RangeError);
-      expect(() =>
-        resolvePhoneMonitorLayout({
-          requestedSize: "full",
-          hasVideo: true,
-          viewportWidth: 390,
-          viewportHeight: 844,
-          sheetDetent: bad("quarter"),
         }),
       ).toThrow(RangeError);
     });

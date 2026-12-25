@@ -24,6 +24,7 @@ import * as reveal from "../../commands/timelineReveal";
 import { clearClipboard } from "../../edit/clipboard";
 import { makeRangeTarget } from "../../edit/rangeSelection";
 import { useDawStore } from "../../state/dawStore";
+import { emptyProgramSession } from "../../state/programSessionSlice";
 import { expectNoA11yViolations } from "../../test/a11y";
 import {
   EDIT_SELECTIONS,
@@ -38,6 +39,12 @@ import {
   minimalProject,
   sampleTrack,
 } from "../../test/fixtures";
+import {
+  programCamera,
+  programOverlay,
+  programShot,
+  programView,
+} from "../../test/programFixtures";
 import {
   FakeResizeObserver,
   stubResizeObserver,
@@ -919,6 +926,7 @@ function Scrolled({
             <div data-clip-id="a" ref={measured} />
           </div>
         </div>
+        <div data-shot-id="shot-1" ref={measured} />
       </div>
       <EditActionBar form={form} root={root} clear={clear} />
       {extraDock ? (
@@ -955,6 +963,18 @@ function OnScreenTimeline({ selection: _s }: { selection?: unknown }) {
             className="timeline-ruler"
             ref={box({ left: 0, top: 0, right: 800, bottom: 30 })}
           />
+          <div className="shot-lane">
+            <span
+              data-shot-id="shot-1"
+              ref={box({ left: 200, top: 30, right: 300, bottom: 40 })}
+            />
+          </div>
+          <div className="overlay-lane">
+            <span
+              data-clip-id="ov-1"
+              ref={box({ left: 200, top: 30, right: 300, bottom: 40 })}
+            />
+          </div>
           <div
             className="marker-lane"
             ref={box({ left: 0, top: 30, right: 800, bottom: 60 })}
@@ -1023,6 +1043,26 @@ describe("a selection that is on screen is never pinned", () => {
     expect(document.querySelector(".sys-actions--pinned")).toBeNull();
   });
 
+  it.each([
+    ["a camera shot", { kind: "shot", id: "shot-1" }],
+    ["an overlay", { kind: "overlay", id: "ov-1" }],
+  ])("%s, in a row above the marker lane", (_name, selection) => {
+    host(selection, {
+      project: {
+        ...editFixtureProject(),
+        video: programView({
+          cameras: [programCamera("cam-1")],
+          shots: [programShot("shot-1", 0, 6, "cam-1")],
+          overlays: [programOverlay("ov-1", 0, 6)],
+        }),
+      },
+    });
+    render(<OnScreenTimeline />);
+    // Under the marker lane, which ends at 60.
+    expect(floatingBar()).toHaveStyle({ top: "68px" });
+    expect(screen.queryByRole("button", { name: /^Show / })).toBeNull();
+  });
+
   it("still shows the comment's bar, beside its pin", () => {
     host(EDIT_SELECTIONS.comment);
     render(<OnScreenTimeline />);
@@ -1041,6 +1081,37 @@ describe("EditActionBar pinned to the viewport", () => {
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(200);
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it("shows a shot's bar beside it, but not while its review row has the same buttons", () => {
+    const programSession = emptyProgramSession("/tmp/episode");
+    host(
+      { kind: "shot", id: "shot-1" },
+      {
+        programSession,
+        project: {
+          ...editFixtureProject(),
+          video: programView({
+            cameras: [programCamera("cam-1")],
+            shots: [programShot("shot-1", 0, 6, "cam-1")],
+          }),
+        },
+      },
+    );
+    render(<Scrolled />);
+    const bar = floatingBar()!;
+    expect(within(bar).getByRole("button", { name: /^Angle/ })).toBeVisible();
+    expect(
+      within(bar).getByRole("button", { name: /^Mark reviewed/ }),
+    ).toBeVisible();
+
+    act(() =>
+      useDawStore.setState({
+        programSession: { ...programSession, reviewShotId: "shot-1" },
+      }),
+    );
+    expect(floatingBar()).toBeNull();
+    act(() => useDawStore.setState({ programSession: null }));
+  });
 
   it("shows no Show control while the selection is in view", () => {
     host(EDIT_SELECTIONS.suggestion);

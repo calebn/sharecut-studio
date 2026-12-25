@@ -5,6 +5,7 @@ import type { EditFacts } from "../edit/editSelection";
 import { sourceMapOf } from "../edit/pickupTarget";
 import { markScriptRange } from "../edit/rangeSelection";
 import { useDawStore } from "../state/dawStore";
+import { emptyProgramSession } from "../state/programSessionSlice";
 import { inspectorOpenFor } from "../state/selection";
 import { barDisplay } from "../system/editActionSets";
 import {
@@ -23,6 +24,11 @@ import {
   sampleTrack,
   VIEWER_CAPABILITIES,
 } from "../test/fixtures";
+import {
+  programCamera,
+  programShot,
+  programView,
+} from "../test/programFixtures";
 import { HISTORY_ROOT_ID } from "../types/project";
 import { BUSY_REASON } from "../ui/disabledReason";
 import {
@@ -3173,6 +3179,55 @@ describe("Save as segment", () => {
       reason: "Select a clip or a range to save",
     });
     expect(useDawStore.getState().chrome.saveSegmentOpen).toBe(false);
+  });
+});
+
+describe("a camera shot", () => {
+  const SHOT = { kind: "shot", id: "shot-1" };
+  const showing = (reviewed: boolean) =>
+    host(SHOT, {
+      project: {
+        ...editFixtureProject(),
+        video: programView({
+          cameras: [programCamera("cam-1")],
+          shots: [programShot("shot-1", 0, 6, "cam-1", { reviewed })],
+        }),
+      },
+    });
+  const bar = () =>
+    barModelOf(factsOf()!, useDawStore.getState()).items.map(({ id }) => id);
+
+  it("offers its angle, Mark reviewed and Inspect", () => {
+    showing(false);
+    expect(bar()).toEqual(["angle", "markReviewed", "inspect"]);
+    showing(true);
+    expect(bar()).toEqual(["angle", "inspect"]);
+  });
+
+  it("holds Mark reviewed while the shot is saved", () => {
+    showing(false);
+    useDawStore.setState({
+      programSession: {
+        ...emptyProgramSession("/tmp/episode"),
+        inFlightShotIds: ["shot-1"],
+      },
+    });
+    expect(barModelOf(factsOf()!, useDawStore.getState()).items).toContainEqual(
+      { id: "markReviewed", disabledReason: "Saving…" },
+    );
+    useDawStore.setState({ programSession: null });
+  });
+
+  it("opens the angles in the Inspector, and marks that shot reviewed", async () => {
+    const mark = vi.fn(() => ({ status: "ok" as const }));
+    registerCommand("video.markReviewed", mark);
+    showing(false);
+    await runEditVerb("markReviewed", factsOf()!);
+    expect(mark.mock.calls[0]).toContainEqual({ shotId: "shot-1" });
+
+    await runEditVerb("angle", factsOf()!);
+    const { selection, inspectorKey } = useDawStore.getState();
+    expect(inspectorOpenFor(selection, inspectorKey)).toBe(true);
   });
 });
 

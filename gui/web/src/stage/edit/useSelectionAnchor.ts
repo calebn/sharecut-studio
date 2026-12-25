@@ -62,9 +62,12 @@ function pinBox(node: HTMLElement): AnchorRect {
   const width = scroll.clientWidth || rect.width;
   const height = scroll.clientHeight || rect.height;
   const timeline = scroll.matches(".timeline-scroll");
-  // The ruler and marker lane are sticky: markers in them never scroll up under
-  // the chrome, so only an anchor in a lane answers to the chrome's bottom edge.
-  const inChrome = node.closest(".timeline-ruler, .marker-lane") !== null;
+  // The ruler, the camera shots, the overlays and the marker lane are sticky: what
+  // they hold never scrolls up under the chrome, so only an anchor in a track's lane
+  // answers to the chrome's bottom edge.
+  const inChrome =
+    node.closest(".timeline-ruler, .shot-lane, .overlay-lane, .marker-lane") !==
+    null;
   return {
     left: Math.max(
       box.left,
@@ -148,6 +151,18 @@ function findSelectionAnchor(
           `[data-applied-mute-id="${esc(selection.id)}"]`,
         ) ??
         laneOf(root, selection.trackId)
+      );
+    case "shot":
+      return (
+        root.querySelector<HTMLElement>(
+          `[data-shot-id="${esc(selection.id)}"]`,
+        ) ?? timeline()
+      );
+    case "overlay":
+      return (
+        root.querySelector<HTMLElement>(
+          `.overlay-lane [data-clip-id="${esc(selection.id)}"]`,
+        ) ?? timeline()
       );
     case "seam":
     case "bleedAttenuation":
@@ -495,7 +510,14 @@ export function useSelectionAnchor(
     const el = ref.current;
     if (!el?.isConnected) return null;
     const measured = measureNode(el);
-    return measured.lost ? null : measured.rect;
+    if (measured.lost) return null;
+    const row = el.closest(".shot-lane, .overlay-lane");
+    const scroll = row?.closest(".timeline-scroll");
+    if (!scroll) return measured.rect;
+    // These rows sit above the marker lane, which a bar right under them would cover.
+    const { left, top, right, bottom } = measured.rect;
+    const under = Math.max(bottom, timelineChromeBottom(scroll));
+    return { left, top, right, bottom: under };
   }, []);
 
   const placeClearOfFind = useCallback<PanelPlacer>(

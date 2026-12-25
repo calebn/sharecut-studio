@@ -514,6 +514,7 @@ const FIELD_VERBS: ReadonlySet<BarId> = new Set([
   "adjustBounds",
   "fade",
   "moveToTrack",
+  "angle",
 ]);
 /** The room half needs to hold the dock and a few fields, in rem so large text asks for more. */
 const DOCK_ROOM_REM = 26.25;
