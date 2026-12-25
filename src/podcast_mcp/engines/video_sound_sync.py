@@ -474,31 +474,58 @@ def _place_step(
     return (low + high) / 2.0
 
 
-def _around_step(
-    lead: Sound, camera: Sound, at_sec: float, offsets: tuple[float, float], loud: float
-) -> tuple[list[_Window], bool]:
-    """Short windows around the jump at *at_sec*: the part between *offsets* that they show,
-    or whether the camera hears something there, louder than *loud*, that nothing explains."""
-    size, pad = _PLACE_WINDOW_SEC, _FINE_RADIUS_SEC
-    low, high = offsets
-    middles = [at_sec + k * size / 4.0 for k in range(-6, 7)]
-    heard = [camera.read(middle - size / 2.0, size, _FINE_RATE) for middle in middles]
-    # How clear, at what offset and how loud in the lead each window was found at best.
+def _best_fits(
+    lead: Sound,
+    middles: Sequence[float],
+    heard: Sequence[FloatArray],
+    spans: Sequence[tuple[float, float]],
+    check: Callable[[], None],
+) -> list[tuple[float, float, float]]:
+    """For each window: how clear it was found in *spans* of offsets at best, at what offset,
+    and how loud the lead is there."""
+    pad, size = _FINE_RADIUS_SEC, _PLACE_WINDOW_SEC
     best = [(0.0, 0.0, 0.0)] * len(middles)
-    pieces = max(1, math.ceil((high - low) / _BETWEEN_PIECE_SEC))
-    for a, b in itertools.pairwise(map(float, np.linspace(low, high, pieces + 1))):
+    for low, high in spans:
+        check()
         near = lead.read(
-            middles[0] - size / 2.0 + a - pad,
-            middles[-1] - middles[0] + size + b - a + 2 * pad,
+            middles[0] - size / 2.0 + low - pad,
+            middles[-1] - middles[0] + size + high - low + 2 * pad,
             _FINE_RATE,
         )
-        reach = round((b - a + 2 * pad) * _FINE_RATE)
+        reach = round((high - low + 2 * pad) * _FINE_RATE)
         for k, middle in enumerate(middles):
             begin = round((middle - middles[0]) * _FINE_RATE)
             piece = near[begin : begin + reach + heard[k].size]
             lag, clear = _lag(piece, heard[k], reach)
             if clear > best[k][0]:
-                best[k] = (clear, a - pad + lag / _FINE_RATE, _rms(piece))
+                best[k] = (clear, low - pad + lag / _FINE_RATE, _rms(piece))
+    return best
+
+
+def _around_step(
+    lead: Sound,
+    camera: Sound,
+    at_sec: float,
+    offsets: tuple[float, float],
+    loud: float,
+    check: Callable[[], None],
+) -> tuple[list[_Window], bool]:
+    """Short windows around the jump at *at_sec*: the part between *offsets* that they show,
+    or whether the camera hears something there, louder than *loud*, that nothing explains."""
+    size = _PLACE_WINDOW_SEC
+    low, high = offsets
+    middles = [at_sec + k * size / 4.0 for k in range(-6, 7)]
+    heard = [camera.read(middle - size / 2.0, size, _FINE_RATE) for middle in middles]
+    sides = _best_fits(lead, middles, heard, [(low, low), (high, high)], check)
+    if all(
+        _rms(sound) <= loud
+        or (clear >= _FINE_MIN_Z and min(abs(at - low), abs(at - high)) <= _STEP_SEC)
+        for sound, (clear, at, _rms_there) in zip(heard, sides, strict=True)
+    ):
+        return [], False  # the two sides account for all of it: don't read what lies between
+    pieces = max(1, math.ceil((high - low) / _BETWEEN_PIECE_SEC))
+    edges = map(float, np.linspace(low, high, pieces + 1))
+    best = _best_fits(lead, middles, heard, list(itertools.pairwise(edges)), check)
     between: list[_Window] = []
     unexplained = longest = 0
     for middle, sound, (clear, offset, lead_rms) in zip(middles, heard, best, strict=True):
@@ -533,7 +560,7 @@ def _steps(
         ends = (low.offset_sec, high.offset_sec)
         at_sec = _place_step(lead, camera, between, ends)
         loud = _LOUD_SHARE * min(low.camera_rms, high.camera_rms)
-        part, unexplained = _around_step(lead, camera, at_sec, ends, loud)
+        part, unexplained = _around_step(lead, camera, at_sec, ends, loud, check)
         if part:
             parts.insert(k + 1, part)
             offsets.insert(k + 1, float(np.median([row.start(line.slope) for row in part])))
