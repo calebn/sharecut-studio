@@ -988,6 +988,7 @@ function RecordStageBody({
           projectPath={projectPath}
           betweenTakes={toneAvailable}
           stopped={state === "stopped"}
+          snapshot={snapshot}
         />
       }
       notices={notices}
