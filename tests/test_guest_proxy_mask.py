@@ -249,9 +249,7 @@ def test_sync_resuming_after_the_cut_prune_uploads_and_signs_nothing(
 
     bucket = _bucket(monkeypatch)
     _tone_in_uncle(world)
-    proxy_media.upload_track_proxy_to_object_store(
-        ProjectWorkspace.open(world.path), "reference"
-    )
+    proxy_media.upload_track_proxy_to_object_store(ProjectWorkspace.open(world.path), "reference")
     ws = ProjectWorkspace.open(world.path)
     planned_before_the_cut = guest_manifest(ws)
 
@@ -336,9 +334,7 @@ def test_ignored_word_is_silent_for_the_guest(world: AlignedShareWorld, tmp_path
     assert _rms(_chunk(world, _reference_url(_manifest(world)), tmp_path), a, b) < 20
 
 
-def test_occurrence_artifact_is_silent_where_cut(
-    world: AlignedShareWorld, tmp_path: Path
-) -> None:
+def test_occurrence_artifact_is_silent_where_cut(world: AlignedShareWorld, tmp_path: Path) -> None:
     a, b = _tone_in_uncle(world)
     _edit_reference_clips(world, lambda clip: setattr(clip, "auto_reduction", False))
     before = _occurrence_rms(world, _manifest(world), tmp_path, (a, b))
