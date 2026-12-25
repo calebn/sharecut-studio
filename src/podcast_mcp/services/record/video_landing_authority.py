@@ -84,19 +84,32 @@ def _roster(project: EpisodeProject, session_id: str) -> RecordSnapshot | None:
     return None if recovered is None else recovered[0]
 
 
-def _declined_spans(take: TakeState, participant_id: str) -> list[tuple[int, int | None]]:
+def _declined_spans(
+    take: TakeState, participant_id: str, cut: RemovedCut | None
+) -> list[tuple[int, int | None]]:
     lead_ms, declined = take_consent_bounds(take, participant_id, None)
     spans: list[tuple[int, int | None]] = [(0, lead_ms)] if lead_ms else []
     spans += [(start, start + length) for start, length in declined]
     left = take.consent_windows[participant_id][-1].end_wall_ms
-    if left is not None and (take.stopped_wall_ms is None or left < take.stopped_wall_ms):
+    if left is None:
+        return spans
+    left_ms = recording_ms_at(take, wall_ms=left)
+    if cut is not None:
+        # The cut bounds what follows the removal, with its own slack.
+        return [span for span in spans if span[0] < left_ms]
+    if take.stopped_wall_ms is None or left < take.stopped_wall_ms:
         # Open-ended also once the take stopped: a start past its end is not agreed time either.
-        spans.append((recording_ms_at(take, wall_ms=left), None))
+        spans.append((left_ms, None))
     return spans
 
 
 def outside_consent(
-    take: TakeState, participant_id: str, start_sec: float, duration_sec: float | None
+    take: TakeState,
+    participant_id: str,
+    start_sec: float,
+    duration_sec: float | None,
+    *,
+    cut: RemovedCut | None = None,
 ) -> bool:
     """Whether a video segment holds time the person had not agreed to be recorded.
 
@@ -112,7 +125,7 @@ def outside_consent(
     start_ms = start_sec * 1000
     end_ms = start_ms if duration_sec is None else start_ms + duration_sec * 1000
     stopped = take.stopped_wall_ms is not None
-    for begin, end in _declined_spans(take, participant_id):
+    for begin, end in _declined_spans(take, participant_id, cut):
         if end is not None and start_ms >= end - ROUNDING_MS:
             continue
         # Someone who left in the final pause agreed to all that was recorded, so their last
@@ -134,11 +147,39 @@ def removed_cut(
     return limits.get(take_index)
 
 
-def past_cut(cut: RemovedCut | None, start_sec: float, duration_sec: float | None) -> bool:
+def _past_cut(cut: RemovedCut, start_sec: float, duration_sec: float | None) -> bool:
     """Whether a segment runs on after ``cut``."""
-    if cut is None:
-        return False
     return (start_sec + (duration_sec or 0)) * 1000 > cut.end_ms + ROUNDING_MS
+
+
+def segment_agreed(
+    snap: RecordSnapshot,
+    person: ParticipantState,
+    take: TakeState,
+    start_sec: float,
+    duration_sec: float | None,
+    *,
+    reserved_ns: int | None,
+) -> bool:
+    """Whether a segment is agreed time, and from before the removal if there was one.
+
+    ``reserved_ns`` is the ledger row's ``resumed_ns``, None when there is no row. The row
+    names the file's SHA-256, so one reserved before the removal was recorded before it and
+    only the consent windows apply.
+    """
+    pid = person.participant_id
+    removed_at = person.removed_wall_ms
+    before_removal = not person.removed or (
+        reserved_ns is not None and (removed_at is None or reserved_ns < removed_at * 1_000_000)
+    )
+    if before_removal and not outside_consent(take, pid, start_sec, duration_sec):
+        return True
+    cut = removed_cut(snap, person, take.take_index)
+    return (
+        cut is not None
+        and not _past_cut(cut, start_sec, duration_sec)
+        and not outside_consent(take, pid, start_sec, duration_sec, cut=cut)
+    )
 
 
 def decide(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
@@ -164,11 +205,12 @@ def decide(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
         return Verdict(VerdictKind.REFUSED, VideoSegmentReason.NOT_RECORDED_ROLE)
     probed = row.probe_json
     length = None if probed is None else VideoSegmentFacts.from_json(probed).duration_sec
-    cut = removed_cut(snap, person, take.take_index)
-    start = row.start_session_sec
-    if outside_consent(take, row.participant_id, start, length) or past_cut(cut, start, length):
+    if not segment_agreed(
+        snap, person, take, row.start_session_sec, length, reserved_ns=row.resumed_ns
+    ):
         return Verdict(VerdictKind.REFUSED, VideoSegmentReason.CONSENT_WITHDRAWN)
     until = None
+    cut = removed_cut(snap, person, take.take_index)
     if cut is not None and person.removed_wall_ms is not None:
         until = person.removed_wall_ms + REMOVED_SEND_MS
     return Verdict(VerdictKind.GO, take=take, person=person, send_until_wall_ms=until)
@@ -180,7 +222,7 @@ __all__ = [
     "VerdictKind",
     "decide",
     "outside_consent",
-    "past_cut",
     "removed_cut",
+    "segment_agreed",
     "take_live",
 ]
