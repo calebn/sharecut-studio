@@ -2027,7 +2027,7 @@ def share_daw_waveform_status(token: str) -> WaveformStatusResult:
     """Raw-media pyramid status for guests (``view``); stems are host-only.
 
     Like the host route, this queues missing pyramids: it is the only builder for
-    media that predates the eager hooks. The build pool dedupes by (slug, key), so
+    media that predates the eager hooks. The build pool dedupes by output file, so
     a guest can cause at most one build per missing ref.
     """
     from podcast_mcp.services.media import waveform_status
