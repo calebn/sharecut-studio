@@ -3191,7 +3191,9 @@ decides this; it needs the saved lease, the same link and the current room.
 - **Parts.** `POST .../upload` accepts keeper parts under the ingest lock, before anything is
   written, only if each carries `join_offset_ms`, the offset matches the one stored for the
   segment, `segment_index` is under 5000, the segment ends at or before the take's limit
-  (1 ms rounding), and all the guest's audio for the take is at most the limit plus 500 ms.
+  (1 ms rounding), and all the guest's audio for the take is at most the time they agreed to
+  (their consent windows) plus 500 ms. A part that had fully arrived and passed its check
+  before the removal counts as sent before it.
   A changed part is refused as for anyone. The response carries no `clips`. Room tone is refused.
 - **Direct upload.** `presign` answers `relay`; `commit` answers `409 direct_upload_unavailable`
   and deletes the staged object, also when the removal lands during the download. Only the
@@ -3200,12 +3202,12 @@ decides this; it needs the saved lease, the same link and the current room.
   room-tone upload and delete, video, recovery links and the guest inbox. `bootstrap`,
   `ice-servers` and `features` take no participant and answer the link as they did.
 - **Ends** at the first of: 24 hours after the removal, End room, the link expiring or being
-  revoked, a new room, or (for one take) the host discarding it. It survives a page reload, a
-  host restart and a replacement invite.
+  revoked, a new room, or (for one take) the host discarding it. Discard works while their
+  upload is unfinished. It survives a page reload, a host restart and a replacement invite.
 - **Limit of the guarantee.** `join_offset_ms` is the client's claim. The server bounds the
   claimed position and the total length, not when the sound was captured, so a modified page
-  could send later audio in place of earlier audio, never more than the agreed length. The
-  page's recording clock also starts one network delay after the server's.
+  could send later audio in place of earlier audio, never more than the agreed length plus
+  500 ms. The page's recording clock also starts one network delay after the server's.
 
 ### Participant leases
 

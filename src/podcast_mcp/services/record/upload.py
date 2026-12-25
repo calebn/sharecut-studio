@@ -8,7 +8,7 @@ import json
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,7 +17,11 @@ from typing import IO, Any, Literal, NamedTuple, Unpack
 from typing_extensions import TypedDict
 
 from podcast_mcp.models import EpisodeProject, record_artifacts_dir
-from podcast_mcp.services.record.state import ROOM_TONE_DURATION_SEC
+from podcast_mcp.services.record.state import (
+    ROOM_TONE_DURATION_SEC,
+    RecordSnapshot,
+    RemovedCut,
+)
 from podcast_mcp.services.record.upload_errors import RecordUploadError as RecordUploadError
 from podcast_mcp.services.record.upload_lock import ingest_lock
 from podcast_mcp.services.record.upload_marks import (
@@ -78,7 +82,7 @@ _SAFE_SESSION = re.compile(r"^[A-Za-z0-9._-]+$")
 
 class UploadPartExtras(TypedDict, total=False):
     input_device: str
-    removed_limit_ms: int
+    removed_cut: RemovedCut
 
 
 def sha256_hex(data: bytes) -> str:
@@ -566,7 +570,10 @@ class RecordUploadStore(LandMarks, PartRows):
             ).fetchall()
         return {int(row["take_index"]) for row in rows}
 
-    def take_manifest_terminal(self, session_id: str, take_index: int) -> bool:
+    def take_manifest_terminal(
+        self, session_id: str, take_index: int, removed: Container[str]
+    ) -> bool:
+        """Whether every held part has a finished file. ``removed`` people's parts don't count."""
         with store_access(self._workspace_ref, self._lock):
             part_rows = self._conn.execute(
                 """
@@ -583,7 +590,11 @@ class RecordUploadStore(LandMarks, PartRows):
                 (session_id, take_index),
             ).fetchall()
         acked = {(str(row["participant_id"]), int(row["segment_index"])) for row in file_rows}
-        pending = {(str(row["participant_id"]), int(row["segment_index"])) for row in part_rows}
+        pending = {
+            (str(row["participant_id"]), int(row["segment_index"]))
+            for row in part_rows
+            if str(row["participant_id"]) not in removed
+        }
         return pending <= acked
 
     def tombstone_take(self, session_id: str, take_index: int) -> None:
@@ -979,9 +990,9 @@ class RecordUploadService:
             raise RecordUploadError("empty part")
         if payload and digest != sha256_hex(payload):
             raise RecordUploadError("sha256 mismatch")
-        if (limit := extras.get("removed_limit_ms")) is not None:
+        if (cut := extras.get("removed_cut")) is not None:
             self._store.refuse_past_removal(
-                (sid, take, pid, segment), seq, len(payload), offset, limit
+                (sid, take, pid, segment), seq, len(payload), offset, cut
             )
         if payload:
             # Before anything is written: a refused part must not pin the part count.
@@ -1194,10 +1205,13 @@ class RecordUploadService:
             newest = mtime if newest is None else max(newest, mtime)
         return None if newest is None else int(newest * 1000)
 
-    def take_manifest_terminal(self, session_id: str, take_index: int) -> bool:
+    def take_manifest_terminal(
+        self, session_id: str, take_index: int, snap: RecordSnapshot
+    ) -> bool:
         return self._store.take_manifest_terminal(
             parse_session_id(session_id),
             parse_upload_index(take_index, name="take_index"),
+            {p.participant_id for p in snap.participants if p.removed},
         )
 
     def tombstone_take(self, session_id: str, take_index: int) -> None:
