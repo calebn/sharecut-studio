@@ -1,11 +1,19 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+import {
+  act,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadRecordParticipant } from "../services/offlineQueue/offlineStore";
 import { at, first } from "../test/at";
 import { deferred } from "../test/deferred";
 import { createFakeSyncOpfs, loopbackSyncWriter } from "../test/fakeSyncOpfs";
+import { seedKeeper } from "../test/inbox/keeperRig";
 import { seedPendingKeeper } from "../test/keepers";
 import { urlOf } from "../test/urlOf";
+import { GuestRoomApp } from "./GuestRoomApp";
 import {
   createOpfsSink,
   keeperMetaPath,
@@ -2220,6 +2228,68 @@ describe("useGuestRoom", () => {
       expect(result.current.accessEnded).toBe(false);
       act(() => result.current.clearError());
       expect(result.current.error).toBeNull();
+    });
+  });
+
+  describe("a 4403 close", () => {
+    const refused = () => new Response("{}", { status: 403 });
+    const granted = () =>
+      new Response(
+        JSON.stringify({
+          session_id: "room1",
+          segments: [],
+          removed_send: {
+            expires_wall_ms: Number.MAX_SAFE_INTEGER,
+            takes: [
+              { take_index: 0, limit_ms: 9_000, total_ms: 9_000, pauses: [] },
+            ],
+            discarded_takes: [],
+          },
+        }),
+        { status: 200 },
+      );
+
+    it.each([
+      ["keeps the recovery notice after an ended room", false, refused, true],
+      ["hides it from a guest told they were removed", true, refused, false],
+      ["hides it once the host grants a send", false, granted, false],
+    ])("%s", async (_name, told, status, noticeShown) => {
+      const statusReads = vi.fn();
+      stubFetch(guestBootstrap, (async (_input, init) => {
+        if (init?.method === "POST") return new Response("", { status: 500 });
+        statusReads();
+        return status();
+      }) as typeof fetch);
+      const sink = new MemorySink();
+      await seedKeeper(sink, { sessionId: "room1", participantId: "p_g" });
+      vi.mocked(createOpfsSink).mockResolvedValue(sink);
+      joinedAs = { consented: true };
+      render(<GuestRoomApp token="guest-tok" />);
+      await waitFor(() => expect(sockets).toHaveLength(1));
+      await waitFor(() => expect(sockets[0]?.commands("Join")).toHaveLength(1));
+      act(() =>
+        sockets[0]?.emit({
+          type: "Snapshot",
+          snapshot: snapshotOf({
+            state: "stopped",
+            take_index: 0,
+            participants: [{ ...guest, consented: true }],
+          }),
+        }),
+      );
+      if (told) {
+        act(() =>
+          sockets[0]?.emit({ type: "Error", code: "participant_removed" }),
+        );
+      }
+      act(() => sockets[0]?.onclose?.({ code: 4403 }));
+      await screen.findByRole("button", { name: "Save my recording" });
+      await waitFor(() => expect(statusReads).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(screen.queryByText(/fresh recovery link/) !== null).toBe(
+          noticeShown,
+        ),
+      );
     });
   });
 
