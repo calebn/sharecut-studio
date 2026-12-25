@@ -1,4 +1,4 @@
-import { type Browser, expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { KEEPER_OPFS_ROOT } from "../src/record/keeper/opfsPath";
 import {
   type KeeperRef,
@@ -10,12 +10,12 @@ import { LAPTOP, type LiveTake, withLiveTake } from "./recordLiveTake";
 import { ensureHostRecordCommand, hostRecordSnapshot } from "./recordRoom";
 
 const SAVED = "Saved to project. You can close this page.";
+const SEAL_LAG_SEC = 0.5;
 
 test.use({
   launchOptions: { args: [...CHROMIUM_FAKE_MEDIA_ARGS] },
 });
 
-/** SHA-256 of the guest's first keeper file, as it lies on their device. */
 async function deviceFileHash(page: Page, keeper: KeeperRef): Promise<string> {
   return page.evaluate(
     async ({ root, sessionId, takeIndex, participantId }) => {
@@ -44,7 +44,6 @@ async function blockUploads(guest: Page) {
   return upload;
 }
 
-/** Remove the guest, and return the recording-clock second it happened at. */
 async function removeGuest({ host, projectPath, guestId }: LiveTake) {
   const removed = await host.request.post("/api/record/command", {
     data: {
@@ -68,7 +67,6 @@ async function removeGuest({ host, projectPath, guestId }: LiveTake) {
   );
 }
 
-/** Where the guest's landed clip ends, in seconds from the start of the take. */
 async function landedClipEnd({ host, projectPath, guestId }: LiveTake) {
   const hostFile = await host.request.get("/api/record/upload", {
     params: { path: projectPath },
@@ -105,14 +103,11 @@ async function landedClipEnd({ host, projectPath, guestId }: LiveTake) {
 test.describe("a guest the host removes mid-take", () => {
   test("sends what came before the removal, though the page recorded past it", async ({
     browser,
-  }: {
-    browser: Browser;
   }) => {
     test.setTimeout(300_000);
     await withLiveTake(browser, LAPTOP, async (take) => {
       const { guest, host, projectPath, guestKeeper, guestNet } = take;
       const upload = await blockUploads(guest);
-      // The page does not hear of the removal for a while, so it records past it.
       await guestNet.drop();
       const removedAtSec = await removeGuest(take);
       const past = Math.ceil((removedAtSec + 3) * ONE_SECOND_KEEPER_PCM_BYTES);
@@ -133,22 +128,12 @@ test.describe("a guest the host removes mid-take", () => {
       await expect(guest.getByText(SAVED)).toBeVisible({ timeout: 60_000 });
 
       const end = await landedClipEnd(take);
-      console.log(
-        `removed at ${removedAtSec.toFixed(3)}s, clip ends at ${end.toFixed(3)}s, device file ${(
-          (await keeperSegmentWavBytes(guest, guestKeeper, 0)) /
-            ONE_SECOND_KEEPER_PCM_BYTES
-        ).toFixed(3)}s`,
-      );
       expect(Math.abs(end - removedAtSec)).toBeLessThan(0.1);
       expect(await deviceFileHash(guest, guestKeeper)).toBe(before);
     });
   });
 
-  test("still sends after the page is reloaded", async ({
-    browser,
-  }: {
-    browser: Browser;
-  }) => {
+  test("still sends after the page is reloaded", async ({ browser }) => {
     test.setTimeout(300_000);
     await withLiveTake(browser, LAPTOP, async (take) => {
       const { guest, host, projectPath, guestKeeper } = take;
@@ -168,12 +153,8 @@ test.describe("a guest the host removes mid-take", () => {
       ).toBeVisible();
 
       const end = await landedClipEnd(take);
-      console.log(
-        `removed at ${removedAtSec.toFixed(3)}s, clip ends at ${end.toFixed(3)}s`,
-      );
-      // The page sealed its file when it heard, a network delay after the cut.
       expect(end).toBeLessThan(removedAtSec + 0.1);
-      expect(end).toBeGreaterThan(removedAtSec - 0.5);
+      expect(end).toBeGreaterThan(removedAtSec - SEAL_LAG_SEC);
       expect(await deviceFileHash(guest, guestKeeper)).toBe(before);
     });
   });

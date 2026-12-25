@@ -473,20 +473,24 @@ export function useGuestRoom(
     settled: captureSettled,
     sink,
   });
-  // A removal can clear the snapshot. A page that learns of it on reconnect
-  // still offers its file, and a reloaded one learns its takes from the send.
   const lastSeen = useLastSeenTake(snapshot);
-  const found = removedSend.found;
-  const held = found ?? (error === RECORD_ACCESS_REMOVED ? lastSeen : null);
+  const removedTakes =
+    removedSend.found ?? (error === RECORD_ACCESS_REMOVED ? lastSeen : null);
   const keeperSessionId =
-    snapshot?.session_id ?? carried?.sessionId ?? held?.sessionId ?? null;
+    snapshot?.session_id ??
+    carried?.sessionId ??
+    removedTakes?.sessionId ??
+    null;
   const keeperParticipantId =
     me?.participant_id ??
     carried?.participantId ??
     removedSeat?.participantId ??
     null;
   const keeperTakeIndex =
-    snapshot?.take_index ?? carried?.takeIndex ?? held?.lastTakeIndex ?? null;
+    snapshot?.take_index ??
+    carried?.takeIndex ??
+    removedTakes?.lastTakeIndex ??
+    null;
   const keeperIdentity = useMemo(
     () =>
       keeperSessionId &&

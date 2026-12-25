@@ -287,8 +287,7 @@ class UploadPoller {
         let reclaimMismatch = false;
         const segments: SegmentSave[] = [];
         const lossReasons = new Set<string>();
-        // One file the host refuses is reported after the others have been sent.
-        let refusal: unknown = null;
+        let firstRefusal: unknown = null;
         for await (const {
           takeIndex: take,
           segmentIndex,
@@ -434,7 +433,7 @@ class UploadPoller {
           });
           const result = await upload.catch((error: unknown) => {
             if (!isSegmentRefusal(error)) throw error;
-            refusal ??= error;
+            firstRefusal ??= error;
             return null;
           });
           if (!result) {
@@ -459,7 +458,7 @@ class UploadPoller {
           entry.landed = entry.landed && result.landed && !result.landFailed;
           landFailed = landFailed || result.landFailed;
         }
-        if (refusal) throw refusal;
+        if (firstRefusal) throw firstRefusal;
         if (!cancelled) {
           if (!stopped || acked !== lastAcked || total !== lastTotal) {
             stalledTicks = 0;

@@ -3,7 +3,6 @@ import { SAVED_DOCK_LINE, savingPercentLine } from "../system/roomViewModel";
 import type { KeeperRecoveryActions } from "./upload/useKeeperRecoveryActions";
 import type { RemovedSend } from "./useRemovedSend";
 
-/** The covers over a recording still on this device. */
 type UnsentSource = {
   keeperActions: KeeperRecoveryActions;
   localUnreadable?: boolean;
@@ -88,7 +87,6 @@ export function unsentRecordingCover(
   };
 }
 
-/** The ended cover of a removed guest whose earlier audio the host still takes. */
 export function removedSendCover(
   source: UnsentSource,
   send: RemovedSend,

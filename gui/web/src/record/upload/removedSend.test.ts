@@ -26,8 +26,7 @@ function grant(...takes: [number, number, number][]): Grant {
   };
 }
 
-/** The memory host, answering as a removed guest's status does. */
-function host(
+function removedGuestHost(
   removed: Grant | null,
   refuse: (args: RecordUploadPutArgs) => ApiError | null = () => null,
 ) {
@@ -60,7 +59,7 @@ function host(
 
 function send(
   sink: MemorySink,
-  transport: ReturnType<typeof host>["transport"],
+  transport: ReturnType<typeof removedGuestHost>["transport"],
 ) {
   const watch = { onFiles: vi.fn(), onProgress: vi.fn() };
   return sendRemovedAudio({
@@ -90,7 +89,7 @@ describe("sendRemovedAudio", () => {
       ],
     });
     const before = wav.slice();
-    const { transport, puts } = host(grant([0, 2_500, 2_500]));
+    const { transport, puts } = removedGuestHost(grant([0, 2_500, 2_500]));
 
     expect(await send(sink, transport)).toBe("saved");
 
@@ -104,11 +103,11 @@ describe("sendRemovedAudio", () => {
 
   it("is none without a grant, and without recordings", async () => {
     const sink = new MemorySink();
-    expect(await send(sink, host(grant([0, 1_000, 1_000])).transport)).toBe(
-      "none",
-    );
+    expect(
+      await send(sink, removedGuestHost(grant([0, 1_000, 1_000])).transport),
+    ).toBe("none");
     await seedKeeper(sink, { pcmLength: second });
-    const refused = host(null);
+    const refused = removedGuestHost(null);
     expect(await send(sink, refused.transport)).toBe("none");
     expect(refused.puts).toEqual([]);
   });
@@ -118,7 +117,7 @@ describe("sendRemovedAudio", () => {
     for (const takeIndex of [0, 1, 2]) {
       await seedKeeper(sink, { takeIndex, pcmLength: second });
     }
-    const { transport, puts } = host(
+    const { transport, puts } = removedGuestHost(
       grant([1, 1_000, 1_000], [2, 1_000, 1_000]),
       (args) =>
         args.takeIndex === 1
@@ -135,7 +134,7 @@ describe("sendRemovedAudio", () => {
     const sink = new MemorySink();
     await seedKeeper(sink, { pcmLength: second });
     await seedKeeper(sink, { segmentIndex: 1, pcmLength: second });
-    const { transport } = host(
+    const { transport } = removedGuestHost(
       grant([0, 9_000, 9_000]),
       () => new ApiError("gone", "invalid_lease", 403),
     );
@@ -147,7 +146,7 @@ describe("sendRemovedAudio", () => {
     const sink = new MemorySink();
     const part = RECORD_UPLOAD_PART_PCM_BYTES;
     await seedKeeper(sink, { pcmLength: 3 * part });
-    const { transport, puts, memory } = host(
+    const { transport, puts, memory } = removedGuestHost(
       grant([0, Math.floor((2 * part) / KEEPER_BYTES_PER_MS), 600_000]),
     );
     const held = await transport.status();
@@ -181,7 +180,7 @@ describe("sendRemovedAudio", () => {
   it("finishes a file a crash left open before sending it", async () => {
     const sink = new MemorySink();
     await seedKeeper(sink, { pcmLength: second, complete: false });
-    const { transport, puts } = host(grant([0, 9_000, 9_000]));
+    const { transport, puts } = removedGuestHost(grant([0, 9_000, 9_000]));
 
     expect(await send(sink, transport)).toBe("saved");
     expect(bytesSent(puts)).toBe(second);

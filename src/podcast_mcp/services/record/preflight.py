@@ -41,8 +41,7 @@ class Unsaved:
     recording a land can save. ``saving``: takes with an upload still within the grace
     window. ``stalled``: recordings that never finished (a partial upload gone quiet,
     a removed guest's partial upload they can no longer send, or nothing arriving after the
-    grace window); a land
-    cannot save them. ``closed``: the room's staged session was already accepted or skipped,
+    grace window); a land cannot save them. ``closed``: the room's staged session was already accepted or skipped,
     so landing refuses its newer takes (set only while something is landable or saving).
     """
 

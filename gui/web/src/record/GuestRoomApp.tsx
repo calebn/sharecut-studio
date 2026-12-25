@@ -576,7 +576,6 @@ function GuestRoomSession({
     room.leave();
   };
 
-  // A removed guest gets no recovery link, so the notice is not for them.
   const endedRecoveryNotice: GuestCoverRecoveryNotice | null =
     room.accessEnded &&
     !room.removed &&

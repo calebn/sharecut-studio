@@ -667,12 +667,11 @@ export function guestCoverProps(
       coversLocalTakes(room.upload, room.local)
     ) &&
     (room.localRecording || (room.local.kind !== "read" && room.recordedHere));
-  // A removed guest's send that has not finished still has the device's file.
-  const sending =
+  const sendHoldsDeviceFile =
     room.removedSend?.phase.kind === "sending" ||
     room.removedSend?.phase.kind === "unsent";
   const keeperActions =
-    hasLocalCopy || sending
+    hasLocalCopy || sendHoldsDeviceFile
       ? room.keeperActions
       : {
           ...room.keeperActions,
