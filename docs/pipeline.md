@@ -906,9 +906,9 @@ Approving a single cut reads only the stretch around it of each fresh stem (`edi
 `CarriedTimelineRms`), bit-identical to the whole decode there and on the same level profile. That needs every
 dialogue track with no active effects chain to have a fresh mono PCM stem, at a rate the resampler converts
 locally (not 8 or 16 kHz), whose profile the server already holds (the idle warm's checks leave it). Otherwise,
-so for a stereo or truncated stem or the first approval after a restart, every track is read whole as before,
-and so is a check that needs more than the stretch (the bleed path, the speech profile). Batches of two or more
-and the warm itself read whole.
+so for a stereo or truncated stem, or after a restart until the server has read that stem, every track is read
+whole as before, and so is a check that needs more than the stretch (the bleed path, the speech profile).
+Batches of two or more and the warm itself read whole.
 
 ### Keeping propose's track evidence until Approve (#2359)
 
