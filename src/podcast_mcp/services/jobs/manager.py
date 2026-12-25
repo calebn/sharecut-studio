@@ -34,6 +34,7 @@ from podcast_mcp.services.jobs.job import (
 )
 from podcast_mcp.services.jobs.job_results import JobSnapshot
 from podcast_mcp.services.jobs.kind_runners import KIND_RUNNERS
+from podcast_mcp.services.jobs.mix_rebuild import MixRebuild
 from podcast_mcp.services.jobs.pipeline_retry import check_retry_still_valid
 from podcast_mcp.services.jobs.reporter import JobProgressReporter, SsePublishReporter
 from podcast_mcp.services.jobs.restore_job import refuse_while_restoring, run_restore, start_restore
@@ -64,13 +65,11 @@ from podcast_mcp.util.workspace_admission import WorkspaceRef, lease_worker, ope
 logger = logging.getLogger(__name__)
 
 EXPORT_PREVIEW_WAIT_S = 120.0
-MIX_REBUILD_MAX_SEC = 900.0
 RECONCILE_POLL_S = 0.1
-MIX_STILL_UPDATING = "The mix is still updating. Try again when it finishes."
 TRANSCRIPT_STILL_UPDATING = "The transcript is still updating. Try again when it finishes."
 
 
-class JobManager(StorageJobStarts):
+class JobManager(MixRebuild, StorageJobStarts):
     """Start and wait on jobs while the catalog owns their shared state."""
 
     def __init__(self, *, studio_host: bool = False) -> None:
@@ -375,43 +374,11 @@ class JobManager(StorageJobStarts):
                 if not wait_for_rebuild or self._live_mix_rebuild(scope) is None:
                     raise
 
-    def _wait_out_mix_rebuild(self, scope: str, deadline: float) -> None:
-        while (rebuild := self._live_mix_rebuild(scope)) is not None:
-            try:
-                self.wait(rebuild, timeout=max(0.0, deadline - time.monotonic()))
-            except TimeoutError:
-                raise JobSlotBusyError(MIX_STILL_UPDATING) from None
-
     def _wait_out_reconcile(self, scope: str, deadline: float) -> None:
         while reconcile_pending(Path(scope)):
             if time.monotonic() >= deadline:
                 raise JobSlotBusyError(TRANSCRIPT_STILL_UPDATING)
             time.sleep(RECONCILE_POLL_S)
-
-    def mix_rebuild_until(self, project_path: Path) -> float | None:
-        """Epoch second a live premix rebuild of *project_path* stops counting, else ``None``.
-
-        Derived from the live ``render_preview`` job, so it clears itself when the job
-        finishes, is cancelled or dies; the cap only bounds a job that never ends.
-        """
-        job = self._live_mix_rebuild(str(project_path.resolve()))
-        if job is None:
-            return None
-        started = job.started_wall_at if job.started_wall_at is not None else job.created_wall_at
-        until = started + MIX_REBUILD_MAX_SEC
-        return until if until > time.time() else None
-
-    def _live_mix_rebuild(self, scope: str) -> Job | None:
-        with self._catalog._lock:
-            job = self._catalog._job
-        if (
-            job is not None
-            and job.kind == "render_preview"
-            and job.project_path == scope
-            and job.status in LIVE_JOB_STATUSES
-        ):
-            return job
-        return None
 
     @staticmethod
     def _cancel_slot(job: Job | None, job_id: str | None) -> Job | None:
@@ -799,15 +766,6 @@ class JobManager(StorageJobStarts):
                 self._catalog._archive_job(job)
         job.publish({"type": "done", "job": job.snapshot()})
         self._announce_mix_rebuild(job)
-
-    @staticmethod
-    def _announce_mix_rebuild(job: Job) -> None:
-        """Push the premix's rebuilding flag to open tabs when a premix rebuild starts or ends."""
-        if job.kind != "render_preview":
-            return
-        from podcast_mcp.services.document_sync import notify_document_changed
-
-        notify_document_changed(job.project_path)
 
     def _execute_job(
         self,
