@@ -62,7 +62,7 @@ export function StageMenu({
             className="sys-icon-btn sys-header-more-button"
             aria-label="More"
             {...props}
-            {...tip({ text: "More", drawnOnly: true })}
+            {...tip("More")}
           >
             <SystemIcon name="ellipsis" size={16} />
           </button>

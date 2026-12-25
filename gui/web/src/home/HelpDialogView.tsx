@@ -393,7 +393,7 @@ export function HelpDialogView({
         className="sys-icon-btn"
         aria-label="Back"
         onClick={() => onStepChange("menu")}
-        {...tip({ text: "Back", drawnOnly: true })}
+        {...tip("Back")}
       >
         <SystemIcon name="chevron-left" size={16} />
       </button>

@@ -48,7 +48,7 @@ export function ReachGlyph({ reach }: { reach: LinkReach }) {
           event.stopPropagation();
           setOpen(false);
         }}
-        {...tip({ text: copy.label, drawnOnly: true })}
+        {...tip(copy.label)}
       >
         <SystemIcon
           name={reach === "network" ? "globe-off" : "globe"}

@@ -328,7 +328,7 @@ export function joinTypeRows(
               key={option.value}
               quiet
               pressed={option.value === f.mode}
-              tip={{ text: option.label, drawnOnly: true }}
+              tip={option.label}
               aria-label={option.label}
               disabledReason={f.busy ? BUSY_REASON : undefined}
               aria-describedby={waitDescription}

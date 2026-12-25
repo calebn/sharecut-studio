@@ -241,7 +241,7 @@ export function Composer(props: ComposerProps) {
             className="sys-icon-btn sys-composer-close"
             aria-label="Close"
             onClick={onClose}
-            {...tip({ text: "Close", drawnOnly: true })}
+            {...tip("Close")}
           >
             <SystemIcon name="x" size={16} />
           </button>

@@ -74,7 +74,7 @@ export function EditCornerView({
     <div className="edit-corner" role="group" aria-label="Timeline view">
       <Button
         className="edit-corner-btn"
-        tip={{ text: commandLabel("view.fit"), drawnOnly: true }}
+        tip={commandLabel("view.fit")}
         aria-label={commandLabel("view.fit")}
         onClick={onFit}
       >
@@ -82,7 +82,7 @@ export function EditCornerView({
       </Button>
       <Button
         className="edit-corner-btn"
-        tip={{ text: commandLabel("view.zoomOut"), drawnOnly: true }}
+        tip={commandLabel("view.zoomOut")}
         aria-label={commandLabel("view.zoomOut")}
         disabledReason={zoom.canZoomOut ? undefined : ZOOM_REASON.out}
         onClick={onZoomOut}
@@ -91,7 +91,7 @@ export function EditCornerView({
       </Button>
       <Button
         className="edit-corner-btn"
-        tip={{ text: commandLabel("view.zoomIn"), drawnOnly: true }}
+        tip={commandLabel("view.zoomIn")}
         aria-label={commandLabel("view.zoomIn")}
         disabledReason={zoom.canZoomIn ? undefined : ZOOM_REASON.in}
         onClick={onZoomIn}
@@ -103,7 +103,7 @@ export function EditCornerView({
         quiet
         pressed={viewOpen}
         className="edit-corner-btn edit-corner-eye"
-        tip={{ text: "View options", drawnOnly: true }}
+        tip="View options"
         aria-label="View options"
         aria-haspopup="dialog"
         aria-expanded={viewOpen}
@@ -157,7 +157,7 @@ export function EditCornerView({
           quiet
           pressed={script.shown}
           className="edit-corner-btn edit-corner-script"
-          tip={{ text: commandLabel("view.toggleScript"), drawnOnly: true }}
+          tip={commandLabel("view.toggleScript")}
           aria-label={commandLabel("view.toggleScript")}
           onClick={script.onToggle}
         >

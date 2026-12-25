@@ -305,7 +305,7 @@ function GuestAppearanceMenu({
           className="sys-icon-btn"
           aria-label="Appearance"
           {...props}
-          {...tip({ text: "Appearance", drawnOnly: true })}
+          {...tip("Appearance")}
         >
           <SystemIcon name="sun-moon" size={16} />
         </button>

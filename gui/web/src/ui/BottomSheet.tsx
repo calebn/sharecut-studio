@@ -415,10 +415,7 @@ export function BottomSheet({
           variant="link"
           type="button"
           aria-label={`Collapse to ${DETENT_TEXT[lowest].toLowerCase()}`}
-          tip={{
-            text: `Collapse to ${DETENT_TEXT[lowest].toLowerCase()}`,
-            drawnOnly: true,
-          }}
+          tip={`Collapse to ${DETENT_TEXT[lowest].toLowerCase()}`}
           onClick={() => resize(lowest)}
         >
           <Icon name="restore" size={20} />
@@ -430,10 +427,7 @@ export function BottomSheet({
           variant="link"
           type="button"
           aria-label={`Expand to ${DETENT_TEXT[higher].toLowerCase()}`}
-          tip={{
-            text: `Expand to ${DETENT_TEXT[higher].toLowerCase()}`,
-            drawnOnly: true,
-          }}
+          tip={`Expand to ${DETENT_TEXT[higher].toLowerCase()}`}
           onClick={() => resize(higher)}
         >
           <Icon name="maximize" size={20} />
@@ -446,7 +440,7 @@ export function BottomSheet({
       variant="link"
       type="button"
       aria-label={resizeLabel}
-      tip={{ text: resizeLabel, drawnOnly: true }}
+      tip={resizeLabel}
       onClick={() => onExpandedChange(!isExpanded)}
     >
       <Icon name={isExpanded ? "restore" : "maximize"} size={20} />
@@ -492,7 +486,7 @@ export function BottomSheet({
               className="ui-control dialog-close bottom-sheet-back"
               aria-label={back.label}
               onClick={back.onBack}
-              {...tip({ text: back.label, drawnOnly: true })}
+              {...tip(back.label)}
             >
               {back.icon}
             </button>

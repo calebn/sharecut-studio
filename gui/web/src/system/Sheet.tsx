@@ -73,7 +73,7 @@ function BackButton({
       className="sys-icon-btn"
       aria-label={label}
       onClick={onBack}
-      {...tip({ text: label, drawnOnly: true })}
+      {...tip(label)}
     >
       <SystemIcon name="chevron-left" size={16} />
     </button>

@@ -30,7 +30,7 @@ export function Card({
           <CloseButton
             className="sys-card-close"
             aria-label={dismissLabel ?? "Dismiss"}
-            tip={{ text: dismissLabel ?? "Dismiss", drawnOnly: true }}
+            tip={dismissLabel ?? "Dismiss"}
             onClick={onDismiss}
           />
         ) : null}

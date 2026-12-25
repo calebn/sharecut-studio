@@ -164,7 +164,7 @@ function MoreFaces({
           {...t}
           aria-label={overflowLabel(cards.length)}
           data-count={cards.length}
-          {...tip({ text: overflowLabel(cards.length), drawnOnly: true })}
+          {...tip(overflowLabel(cards.length))}
         />
       )}
     >

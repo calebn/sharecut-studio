@@ -116,7 +116,7 @@ function PictureBar({
           onClick={(event: MouseEvent<HTMLButtonElement>) =>
             onHide(event.currentTarget)
           }
-          tip={{ text: "Hide picture", drawnOnly: true }}
+          tip="Hide picture"
           aria-label="Hide picture"
         >
           <SystemIcon name="eye-off" size={20} />
