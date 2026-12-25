@@ -17,11 +17,16 @@ assessment for multitrack de-bleed:
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import numpy as np
 
+from podcast_mcp.engines.debleed_env_lag import (
+    fine_envelope,
+    fine_envelope_lag_ms,
+    pair_env_lags,
+)
 from podcast_mcp.engines.debleed_envelope import (
     DEFAULT_HOP_SEC,
     DEFAULT_WIN_SEC,
@@ -40,13 +45,13 @@ from podcast_mcp.engines.debleed_samples import (
     FRAME_CHUNK,
     Samples,
     head,
-    iter_spans,
     merged_spans,
 )
 from podcast_mcp.engines.level_profile import VOICE_FLOOR_UNDER_SPEECH_DB, LevelProfile
 from podcast_mcp.util.dsp import db_to_amplitude
 from podcast_mcp.util.parallel import map_in_order, ram_bounded_workers
 
+_DEFAULT_GRID = FrameGrid(DEFAULT_HOP_SEC, DEFAULT_WIN_SEC)
 _POWER_FLOOR_RATIO = 1e-8
 _CLASSIC_BLEED_MAX_RATIO_DB = -3.5
 _SOLO_SPEECH_UNDER_REF_DB = 14.0
@@ -292,51 +297,6 @@ def _own_speech_prob(
     return np.where(peer_active, 1.0 / (1.0 + np.exp(-2.0 * z)), 0.0)
 
 
-def _fine_envelope(
-    samples: Samples, sample_rate: int, *, chunk_frames: int = FRAME_CHUNK
-) -> np.ndarray:
-    """RMS envelope on a 2 ms hop with 16 ms windows, ``chunk_frames`` frames at a time."""
-    hop = max(1, round(0.002 * sample_rate))
-    win = max(hop, round(0.016 * sample_rate))
-    n_frames = (samples.size - win) // hop + 1 if samples.size >= win else 0
-    out = np.empty(n_frames, dtype=np.float64)
-    for f_lo, f_hi in iter_spans(n_frames, chunk_frames):
-        block = np.asarray(samples[f_lo * hop : (f_hi - 1) * hop + win], dtype=np.float64)
-        frames = np.lib.stride_tricks.sliding_window_view(block, win)[::hop][: f_hi - f_lo]
-        out[f_lo:f_hi] = np.sqrt(np.mean(frames * frames, axis=1))
-    return out
-
-
-def _fine_envelope_lag_ms(
-    victim_env: np.ndarray,
-    peer_env: np.ndarray,
-    *,
-    max_lag_ms: float = 150.0,
-) -> float:
-    """Return signed 2 ms-grid envelope lag (positive = peer leads victim)."""
-    nf = min(victim_env.size, peer_env.size)
-    if nf < 5:
-        return 0.0
-    ve = victim_env[:nf] - np.mean(victim_env[:nf])
-    pe = peer_env[:nf] - np.mean(peer_env[:nf])
-    denom = float(np.linalg.norm(ve) * np.linalg.norm(pe))
-    if denom <= NUM_GUARD:
-        return 0.0
-    ve /= np.linalg.norm(ve)
-    pe /= np.linalg.norm(pe)
-    max_s = min(round(max_lag_ms / 2.0), nf // 4)
-    best_s = 0
-    best_r = -1.0
-    for s in range(-max_s, max_s + 1):
-        r = float(np.dot(ve[s:], pe[: nf - s])) if s >= 0 else float(np.dot(ve[: nf + s], pe[-s:]))
-        if r > best_r:
-            best_r = r
-            best_s = s
-    if best_r < 0.25:
-        return 0.0
-    return float(best_s * 2.0)
-
-
 def _correlated_hf_stats(
     victim_db: np.ndarray,
     peer_db: np.ndarray,
@@ -517,8 +477,7 @@ def compute_pair_similarity(
     peer_profile: LevelProfile,
     *,
     lag_ms: float | None = None,
-    hop_sec: float = DEFAULT_HOP_SEC,
-    win_sec: float = DEFAULT_WIN_SEC,
+    grid: FrameGrid = _DEFAULT_GRID,
     direction: PairDirectionAssessment | None = None,
     env_lag_ms: float | None = None,
     shared: SharedFrames | None = None,
@@ -535,7 +494,7 @@ def compute_pair_similarity(
         victim_profile,
         peer_profile,
         lag_ms=lag_ms,
-        grid=FrameGrid(hop_sec, win_sec),
+        grid=grid,
         keep_bands=True,
         shared=shared,
     )
@@ -551,9 +510,9 @@ def compute_pair_similarity(
     if direction is None:
         if env_lag_ms is None:
             n = min(victim.size, peer.size)
-            env_lag_ms = _fine_envelope_lag_ms(
-                _fine_envelope(head(victim, n), sample_rate),
-                _fine_envelope(head(peer, n), sample_rate),
+            env_lag_ms = fine_envelope_lag_ms(
+                fine_envelope(head(victim, n), sample_rate),
+                fine_envelope(head(peer, n), sample_rate),
             )
         direction = _direction(
             frames, victim_profile, peer_profile, lag_ms=lag_ms, env_lag_ms=env_lag_ms
@@ -568,17 +527,17 @@ def compute_pair_similarity(
             frames.p_db,
             uncorr_ratio,
             peer_active,
-            hop_sec,
+            grid.hop_sec,
         ),
         own_speech_prob=_own_speech_prob(
             v_band,
             p_band,
             frames.band_corr,
             peer_active,
-            hop_sec,
+            grid.hop_sec,
             uncorr_ratio=uncorr_ratio,
         ),
-        hop_sec=hop_sec,
+        hop_sec=grid.hop_sec,
     )
 
 
@@ -630,8 +589,7 @@ def resolve_block_evidence(
                 profiles[victim_id],
                 profiles[peer_id],
                 lag_ms=lag_ms,
-                hop_sec=hop_sec,
-                win_sec=win_sec,
+                grid=FrameGrid(hop_sec, win_sec),
                 direction=given,
                 shared=frames.pair(victim_id, peer_id, lag_ms),
             )
@@ -656,29 +614,6 @@ def resample_frame_curve(values: np.ndarray, target_len: int) -> np.ndarray:
     src_x = np.linspace(0.0, 1.0, arr.size)
     dst_x = np.linspace(0.0, 1.0, target_len)
     return np.interp(dst_x, src_x, arr)
-
-
-def pair_env_lags(
-    tracks: Mapping[str, Samples],
-    sample_rate: int,
-    pairs: Sequence[Pair],
-    *,
-    max_workers: int,
-) -> dict[Pair, float]:
-    """Fine-envelope lag of each pair (positive = peer leads victim), tracks taken whole.
-
-    Each track's envelope is made once, on up to ``max_workers`` threads. The lag searches run
-    on the calling thread with that pool closed: their BLAS dot products slow down badly beside
-    worker threads, and a different kernel would change the lags.
-    """
-    track_ids = list(dict.fromkeys(tid for pair in pairs for tid in pair))
-    envelopes = map_in_order(
-        track_ids,
-        lambda tid: _fine_envelope(tracks[tid], sample_rate),
-        max_workers=max_workers,
-    )
-    fine = dict(zip(track_ids, envelopes, strict=True))
-    return {(v, p): _fine_envelope_lag_ms(fine[v], fine[p]) for v, p in pairs}
 
 
 def resolve_pair_directions(

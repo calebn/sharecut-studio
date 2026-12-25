@@ -9,7 +9,12 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.engines import debleed_envelope, debleed_hybrid, debleed_similarity
+from podcast_mcp.engines import (
+    debleed_env_lag,
+    debleed_envelope,
+    debleed_hybrid,
+    debleed_similarity,
+)
 from podcast_mcp.engines.debleed_hybrid import HybridDebleedResult, apply_hybrid_debleed
 from podcast_mcp.engines.debleed_pipeline import debleed_config_from_defaults
 from podcast_mcp.engines.debleed_samples import MutableSamples, SampleScratch, iter_spans
@@ -94,6 +99,7 @@ def _largest_item(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seconds: int)
     for module in (debleed_envelope, debleed_similarity):
         monkeypatch.setattr(module, "ram_bounded_workers", four_threads)
         monkeypatch.setattr(module, "map_in_order", one_at_a_time)
+    monkeypatch.setattr(debleed_env_lag, "map_in_order", one_at_a_time)
     _peak_bytes(tmp_path, seconds)
 
     assert len(budgets) == 2, "couplings and directions each budget their threads"

@@ -9,14 +9,15 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from podcast_mcp.engines import debleed_roomtone, debleed_similarity
+from podcast_mcp.engines import debleed_env_lag, debleed_roomtone, debleed_similarity
+from podcast_mcp.engines.debleed_env_lag import pair_env_lags
 from podcast_mcp.engines.debleed_envelope import PairBleedCoupling
 from podcast_mcp.engines.debleed_roomtone import (
     WordTiming,
     apply_off_speaker_room_tone_replacement,
 )
 from podcast_mcp.engines.debleed_samples import SampleScratch
-from podcast_mcp.engines.debleed_similarity import compute_pair_similarity, pair_env_lags
+from podcast_mcp.engines.debleed_similarity import compute_pair_similarity
 from podcast_mcp.engines.level_profile import track_profile
 
 SR = 16000
@@ -82,7 +83,7 @@ def test_room_tone_on_four_threads_equals_one(monkeypatch: pytest.MonkeyPatch) -
     planners: set[str] = set()
     searchers: set[str] = set()
     real_plan = debleed_roomtone._plan_victim
-    real_lag = debleed_similarity._fine_envelope_lag_ms
+    real_lag = debleed_env_lag.fine_envelope_lag_ms
 
     def plan(*args):
         planners.add(threading.current_thread().name)
@@ -94,7 +95,8 @@ def test_room_tone_on_four_threads_equals_one(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr(debleed_roomtone, "ram_bounded_workers", lambda items, _bytes: items)
     monkeypatch.setattr(debleed_roomtone, "_plan_victim", plan)
-    monkeypatch.setattr(debleed_similarity, "_fine_envelope_lag_ms", lag)
+    for module in (debleed_env_lag, debleed_similarity):
+        monkeypatch.setattr(module, "fine_envelope_lag_ms", lag)
     audio, spans = _replace(tracks, words)
 
     assert serial_spans

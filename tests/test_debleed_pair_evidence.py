@@ -178,7 +178,7 @@ def test_a_given_direction_skips_the_lag_search(monkeypatch: pytest.MonkeyPatch)
     def no_search(*_args, **_kwargs):
         raise AssertionError("fine envelope computed for a pair with a known direction")
 
-    monkeypatch.setattr(debleed_similarity, "_fine_envelope", no_search)
+    monkeypatch.setattr(debleed_similarity, "fine_envelope", no_search)
     directions = {pair: ev.direction for pair, ev in own.items()}
     given = resolve_block_evidence(tracks, SR, profiles, couplings, directions)
     assert set(given) == set(own)

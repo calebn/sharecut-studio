@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from podcast_mcp.engines import bleed_echo, debleed_envelope, debleed_similarity
+from podcast_mcp.engines import bleed_echo, debleed_env_lag, debleed_envelope, debleed_similarity
 from podcast_mcp.engines.debleed_envelope import (
     PairBleedCoupling,
     resolve_pair_couplings,
@@ -74,13 +74,13 @@ def test_threaded_directions_equal_serial(
         serial = resolve_pair_directions(tracks, SR, profiles, couplings)
         workers = _record_threads(monkeypatch, debleed_similarity, "pair_frames")
         searchers: set[str] = set()
-        real_lag = debleed_similarity._fine_envelope_lag_ms
+        real_lag = debleed_env_lag.fine_envelope_lag_ms
 
         def lag(*args):
             searchers.add(threading.current_thread().name)
             return real_lag(*args)
 
-        monkeypatch.setattr(debleed_similarity, "_fine_envelope_lag_ms", lag)
+        monkeypatch.setattr(debleed_env_lag, "fine_envelope_lag_ms", lag)
         threaded = resolve_pair_directions(tracks, SR, profiles, couplings, parallel=True)
 
     assert list(threaded.items()) == list(serial.items())
