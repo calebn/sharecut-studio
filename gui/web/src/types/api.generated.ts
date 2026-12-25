@@ -3026,6 +3026,7 @@ export interface RecordParticipantStateResponse {
   joined_wall_ms: number;
   connected_wall_ms?: number | null;
   removed?: boolean;
+  removed_wall_ms?: number | null;
   named_wall_ms?: number | null;
   display_label?: string | null;
   reconnecting_since_wall_ms?: number | null;
@@ -3091,6 +3092,18 @@ export interface RecordRecoveryLinkResponse {
 export interface RecordRecoveryWarningResponse {
   code: string;
   message: string;
+}
+
+/** A removed guest's open send of what was recorded before the removal. */
+export interface RecordRemovedSendResponse {
+  expires_wall_ms: number;
+  takes: Array<RecordRemovedSendTakeResponse>;
+}
+
+/** How much of one take a removed guest may still send. */
+export interface RecordRemovedSendTakeResponse {
+  take_index: number;
+  limit_ms: number;
 }
 
 /** Replace-range landing target. */
@@ -3364,6 +3377,7 @@ export interface RecordUploadStatusResponse {
   session_id: string;
   segments: Array<RecordUploadSegmentStatusResponse>;
   room_tone_status: Array<RecordRoomToneStatusResponse>;
+  removed_send?: RecordRemovedSendResponse | null;
 }
 
 /** A take someone stopped being recorded in before Stop, and when on its clock. */

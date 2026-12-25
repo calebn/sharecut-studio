@@ -343,7 +343,9 @@ gets the full window from the later trusted time of Stop, a rejoin, or that pers
 chunk, even when that chunk arrived before Stop. This partial-upload rule applies to the host's recording
 too. After the window it is stalled: reported ("N recordings never
 finished uploading and cannot be saved") but it no longer blocks. A partial upload of a
-guest the host removed is stalled at once; a removed guest with no upload row at all is not
+guest the host removed gets the same window while they may still send that take
+([Removed guests](#removed-guests-6521)), with the removal as one more time stamp, and is
+stalled at once otherwise. A removed guest with no upload row at all is not
 known and is not reported. Timestamps more than a minute in
 the future are not trusted (that upload falls back to the Stop time, or reads as stalled),
 so a skewed clock cannot keep a take "saving".
@@ -2610,14 +2612,11 @@ rosters. An empty roster authorizes no keeper uploads.
 
 A host **RemoveParticipant** (the host Record stage sends it from **Remove from
 room** on another person's tile menu, after a confirmation) drops the target from
-the current take's roster,
-expires that participant's record lease, and refuses the removed participant's
-lease even if the expiration write was interrupted. Upload status and keeper
-parts return `403 invalid lease`; removal also refuses every take and room tone
-(removal is permanent). This also blocks retries for an earlier stopped take:
-its historical consent roster remains stored, but the removed guest cannot
-upload with the revoked lease. When those outstanding parts matter, the host
-should wait for the guest's keeper upload to finish before removal. A recorded
+the current take's roster, sets `participants[].removed_wall_ms` (the first removal
+only; a repeat never moves it), expires that participant's record lease, and refuses
+the removed participant's lease even if the expiration write was interrupted.
+Removal is permanent. The one thing the saved lease still does is send audio recorded
+before the removal ([Removed guests](#removed-guests-6521)). A recorded
 participant who consented and then lost their
 connection before Start (without being removed) is still in the new take's
 roster. That way a brief network drop at Start does not cost them the take, and
@@ -2631,7 +2630,9 @@ The browser treats a 4403 close or explicit removed-participant error as termina
 and keeps that identity on reload; it does not automatically join as a new
 participant. An expired or otherwise invalid lease can rejoin with a fresh
 identity, unless the token's invite is closed (below). Removal during a take stops local microphone capture and upload; the
-guest can recover or download the retained full-quality recording after capture settles.
+guest can download the retained full-quality recording after capture settles. The web client
+does not send it yet, so the removal confirmation still says unfinished uploads will not
+reach the project.
 Join validates saved leases under the same room authority as removal, so a
 concurrent removal cannot be misreported to the browser as lease expiry.
 **Decision (#370): removal closes that invite to new identities.** When the host
@@ -3172,6 +3173,40 @@ are one `BEGIN IMMEDIATE` transaction on the record store's connection
 connections (other processes) serialize and a failed apply leaves no command
 row; `mutate_snapshot` and `reset` are transactional too (#332).
 
+### Removed guests (#6521)
+
+A removed guest may send the audio recorded before the removal, and nothing else. The server
+decides this; it needs the saved lease, the same link and the current room.
+
+- **Limits.** `removed_send_limits` derives, per take, the last recording-clock millisecond
+  that may be sent. A take cut by the removal ends at the removal (at the pause, if it was
+  paused). A take the guest was still in when it stopped, before the removal, has its full
+  recorded length. Where nothing was being recorded at the removal (a stopped or paused take)
+  500 ms are added for recorder overrun. A take the guest never accepted, declined before the
+  removal, that started after it, that was discarded, or that has no consent windows has no
+  limit. A producer, and a guest removed by a build that stored no `removed_wall_ms`, have none.
+- **Status.** `GET /api/rec/{token}/upload` answers with the guest's own upload rows plus
+  `removed_send: {expires_wall_ms, takes: [{take_index, limit_ms}]}`. No roster, name or room
+  state. With nothing to send it answers `403 invalid_lease`.
+- **Parts.** `POST .../upload` accepts keeper parts under the ingest lock, before anything is
+  written, only if each carries `join_offset_ms`, the offset matches the one stored for the
+  segment, `segment_index` is under 5000, the segment ends at or before the take's limit
+  (1 ms rounding), and all the guest's audio for the take is at most the limit plus 500 ms.
+  A changed part is refused as for anyone. The response carries no `clips`. Room tone is refused.
+- **Direct upload.** `presign` answers `relay`; `commit` answers `409 direct_upload_unavailable`
+  and deletes the staged object, also when the removal lands during the download. Only the
+  relay path checks the limits.
+- **Still refused.** WebSocket, Join, Signal, Live, comments and every other room command,
+  room-tone upload and delete, video, recovery links and the guest inbox. `bootstrap`,
+  `ice-servers` and `features` take no participant and answer the link as they did.
+- **Ends** at the first of: 24 hours after the removal, End room, the link expiring or being
+  revoked, a new room, or (for one take) the host discarding it. It survives a page reload, a
+  host restart and a replacement invite.
+- **Limit of the guarantee.** `join_offset_ms` is the client's claim. The server bounds the
+  claimed position and the total length, not when the sound was captured, so a modified page
+  could send later audio in place of earlier audio, never more than the agreed length. The
+  page's recording clock also starts one network delay after the server's.
+
 ### Participant leases
 
 A participant is bound to the **share id** of the link it joined through, not to
@@ -3483,7 +3518,7 @@ physical-device or relay listening proof.
 | Area | How |
 |------|-----|
 | Consent vs Join sheet | Explicit **Allow microphone** before the meter (`useMicPermission`; one `getUserMedia` path). Join and record disabled with `aria-describedby` until the name, mic, storage and headphones rows are done (on a phone the headphones row is done once answered). WAV tap + keeper chunks **and** room-tone PUT **zero bytes** to the host until consent (the room-tone bed is captured only after consent, on the host's countdown); Start refused while any **recorded** in-room client lacks consent unless the host skips them (`tests/test_record_start_without.py`); producers skip the gate and never call `getUserMedia`. Host Start does not require any room tone. The upload route re-checks server-side: a keeper chunk requires the uploader in that take's `consented_participant_ids`, room tone requires current `consented is True`, both returning `403 consent required` (`tests/test_record_upload.py::test_guest_keeper_upload_requires_take_consent`, `::test_guest_room_tone_upload_rejected_after_decline`, `::test_guest_keeper_upload_rechecks_consent_after_body_read`). |
-| Removed guest | The host stops consented take 0, starts take 1, then removes the guest. Take 0 retains its historical consent roster, but both take indices and room tone deny upload consent. The guest lease is revoked, so retrying take 0 returns `403 invalid lease`. Reducer coverage is `tests/test_record_reducer.py::test_remove_participant_revokes_stopped_and_current_take_upload_consent`; HTTP coverage is `tests/test_record_upload.py::test_removed_guest_cannot_upload_stopped_take_after_next_take_starts`. Current-take removal is covered by `::test_guest_keeper_upload_rejected_after_host_removal`. |
+| Removed guest | A removed guest sends only audio from before the removal ([Removed guests](#removed-guests-6521)). Limits: `tests/test_record_removed_send_limits.py`. Routes, refusals, landing and preflight: `tests/test_record_removed_send.py`. Roster: `tests/test_record_reducer.py::test_remove_participant_revokes_stopped_and_current_take_upload_consent`; an expired send stays `403 invalid lease`: `tests/test_record_upload.py::test_removed_guest_cannot_upload_stopped_take_after_next_take_starts`. |
 | Room tone | A new `room_tone.round` starts one minute of keeper-constraint PCM→WAV on named, consenting devices that are ready, including the host with the mic on when the room has no host bed (`useRoomToneRound`; a round already in the first snapshot is ignored, #2490); RMS > −35 dBFS warns "Too loud: is something playing?" and does not upload; guest PUT `kind=room_tone` only after consent (403 before consent), 403 for producer, sent as 30 s parts, rejected above 70 s of 48 kHz mono (`ROOM_TONE_MAX_DURATION_SEC`, the minute plus slack); Retry replaces the prior ACK; landing sets `track.room_tone` under the land lock; `filler_pad_mode: room_tone` prefers the bed then stem-steal; undo restores and re-lands. Producers never record it. |
 | Late-join pad | Joiner at T+10 s → clip at `join_offset_ms` = 10 s ± 1 frame (default, no in-file pad). Optional origin encoding of **segment 0 only**: leading zeros 10 s ± 1 frame at 48 kHz. Later segments never padded in-file. |
 | Progressive upload | Fake transport + HTTP resume; keys `(session_id, take, participant, segment, part_seq)`; chunk hashes; current clients declare `expected_parts` and older open tabs infer it at finalization; kill mid-session; resume on same token completes; incomplete/stalled and zero-sample keepers expose a ZIP of retained local segments and upload retry; host GET lists all participants and segments, and the host list reads "Saving to project… N of M chunks" while saving and "Saved to project" after the file ACK; only explicit `complete: true` segments upload, pending WAVs are never read during REC, Leave is held while Stop finalizes a lone segment, and **Recover partial take** (host + guest) patches the header once, re-polls upload, and reports failures outside the storage error channel. `useRecordUpload` publishes each segment as saving when its upload starts and again per chunk, not once per pass (gated-transport test); the live region announces starts and finishes only, and no chunk count sits inside any live region (`expectOutsideLiveRegions` in `GuestRoomApp.room.test.tsx`, `RecordStage.test.tsx`, `UploadStatus.test.tsx`). |
