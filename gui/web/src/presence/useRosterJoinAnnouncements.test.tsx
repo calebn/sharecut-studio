@@ -232,6 +232,126 @@ describe("episode roster announcements", () => {
     });
   });
 
+  const follow = (id: string) => () =>
+    act(() => {
+      useDawStore.getState().startFollow(id);
+    });
+  const stop = (reason: "left" | "local") => () =>
+    act(() => {
+      useDawStore.getState().stopFollow(reason);
+    });
+  const see =
+    (...people: (() => SessionClient)[]) =>
+    () =>
+      roster(...people.map((person) => person()));
+  const pause = (ms: number) => () => wait(ms);
+  const nextProject = () =>
+    act(() => {
+      useDawStore
+        .getState()
+        .hydrate("/tmp/other/episode.sharecut", minimalProject());
+      useDawStore.getState().setLocalClientId(ME);
+    });
+
+  const loseAvaThenFollowSam = [
+    see(ava, sam),
+    follow("guest-a"),
+    see(sam),
+    stop("left"),
+    pause(1_000),
+    follow("guest-s"),
+  ];
+
+  it.each([
+    {
+      when: "you follow someone else within the grace",
+      steps: [...loseAvaThenFollowSam],
+      lines: ["Following Ava", "Ava left", "Following Sam"],
+    },
+    {
+      when: "you then stop following",
+      steps: [...loseAvaThenFollowSam, stop("local")],
+      lines: [
+        "Following Ava",
+        "Ava left",
+        "Following Sam",
+        "Stopped following",
+      ],
+    },
+    {
+      when: "the second leader leaves too",
+      steps: [...loseAvaThenFollowSam, see(), stop("left")],
+      lines: ["Following Ava", "Ava left", "Following Sam", "Sam left"],
+    },
+    {
+      when: "the first leader is back within the grace, then leaves again",
+      steps: [
+        ...loseAvaThenFollowSam,
+        see(ava, sam),
+        pause(GRACE_MS),
+        see(sam),
+      ],
+      lines: [
+        "Following Ava",
+        "Ava left",
+        "Following Sam",
+        "Ava joined",
+        "Ava left",
+      ],
+    },
+    {
+      when: "both followed leaders come back after the grace",
+      steps: [
+        ...loseAvaThenFollowSam,
+        see(),
+        stop("left"),
+        pause(GRACE_MS),
+        see(ava, sam),
+        pause(GRACE_MS),
+        see(),
+      ],
+      lines: [
+        "Following Ava",
+        "Ava left",
+        "Following Sam",
+        "Sam left",
+        "Ava joined. Sam joined",
+        "Ava left. Sam left",
+      ],
+    },
+    {
+      when: "you stop following before the leader leaves",
+      steps: [see(ava), follow("guest-a"), stop("local"), see()],
+      lines: ["Following Ava", "Stopped following", "Ava left"],
+    },
+    {
+      when: "the project changes before the grace ends",
+      steps: [
+        see(ava),
+        follow("guest-a"),
+        see(),
+        stop("left"),
+        nextProject,
+        see(),
+        see(ava),
+        pause(GRACE_MS),
+        see(),
+      ],
+      lines: ["Following Ava", "Ava left", "Ava joined", "Ava left"],
+    },
+  ])("says each line once when $when", ({ steps, lines }) => {
+    const heard: string[] = [];
+    const unsubscribe = useDawStore.subscribe((s, prev) => {
+      if (s.statusAnnouncementSeq !== prev.statusAnnouncementSeq) {
+        heard.push(s.statusAnnouncement);
+      }
+    });
+    for (const step of steps) step();
+    wait(GRACE_MS);
+    unsubscribe();
+    expect(heard).toEqual(lines);
+  });
+
   it("speaks the leave of a leader whose own leader left first", () => {
     const sharing = (following: string) => ({ ...sam(), meta: { following } });
     roster(sharing("guest-a"), ava());
