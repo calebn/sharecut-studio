@@ -248,3 +248,104 @@ def test_a_typed_home_folder_is_scanned(tmp_path: Path, monkeypatch: pytest.Monk
     assert plan_vendor_video_folder(ws, "~/zoom", anywhere=True).scanned_files == 1
     with pytest.raises(CodedValueError):
         plan_vendor_video_folder(ws, "~/zoom")
+
+
+CARDS = {
+    "sony": (
+        ["PRIVATE/M4ROOT/CLIP/C0001.MP4", "PRIVATE/M4ROOT/CLIP/C0002.MP4"],
+        ["PRIVATE/M4ROOT/SUB/C0001S03.MP4", "PRIVATE/M4ROOT/CLIP/C0001M01.XML"],
+    ),
+    "gopro": (
+        ["DCIM/100GOPRO/GX010001.MP4", "DCIM/100GOPRO/GX020001.MP4"],
+        ["DCIM/100GOPRO/GX010001.THM", "MISC/version.txt"],
+    ),
+    "canon": (
+        ["DCIM/100CANON/MVI_0001.MP4", "DCIM/101CANON/MVI_0002.MP4"],
+        ["DCIM/100CANON/IMG_0003.JPG"],
+    ),
+    "dji": (["DCIM/DJI_001/DJI_20250101120000_0001_D.MP4", "DCIM/DJI_001/DJI_0002.MP4"], []),
+    "insta360": (
+        ["DCIM/Camera01/VID_20250101_120000_00_001.mp4", "Card 1/VID_20250101_120500_00_002.mp4"],
+        ["DCIM/Camera01/LRV_20250101_120000_01_001.mp4"],
+    ),
+    "sony-mp4": (["MP_ROOT/100ANV01/MAH00001.MP4", "MP_ROOT/100ANV01/MAH00002.MP4"], []),
+    "cinema": (
+        ["CONTENTS/CLIPS001/A001C001_250101AB_CANON.MP4", "B001_01011200_C001.mov"],
+        ["Proxy/B001_01011200_C001.mp4"],
+    ),
+    "android": (["20250101_120000.mp4", "PXL_20250101_120000123.mp4"], []),
+}
+
+
+@pytest.mark.parametrize("camera", CARDS)
+def test_the_clips_of_a_camera_card_are_those_of_the_person_its_folder_names(
+    tmp_path: Path, camera: str
+) -> None:
+    ws = _make_workspace(tmp_path / "ep")
+    clips, others = CARDS[camera]
+    for name in ("Bob", "Alice Smith"):
+        for file in (*clips, *others):
+            path = tmp_path / "cards" / name / file
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"v")
+
+    everyone = plan_vendor_video_folder(ws, tmp_path / "cards", anywhere=True)
+    assert [(p.speaker_label, p.suggested_track_id) for p in everyone.people] == [
+        ("Alice Smith", "trk_alice"),
+        ("Bob", "trk_bob"),
+    ]
+    for person in everyone.people:
+        root = (tmp_path / "cards" / person.speaker_label).resolve()
+        found = {Path(path).relative_to(root).as_posix() for path in person.video_paths}
+        assert found == set(clips)
+
+    (tmp_path / "cards" / "Bob").rename(tmp_path / "DCIM")
+    (one,) = plan_vendor_video_folder(ws, tmp_path / "DCIM", anywhere=True).people
+    assert (one.speaker_label, len(one.video_paths)) == ("Camera", 2)
+
+
+@pytest.mark.parametrize(
+    ("file", "person"),
+    [
+        ("IMG_1234_Alex.mov", "Alex"),
+        ("VID_20250101_120000_Alex.mp4", "Alex"),
+        ("DJI_0001_Alex.mp4", "Alex"),
+        ("C0001_Host1.MP4", "Host1"),
+        ("IMG_1234_O'Neil.MOV", "O'Neil"),
+        ("A001C001_250101_R1AB.mov", "Episode"),
+        ("001_Alex/C0001.MP4", "Alex"),
+        ("100Alice/C0001.MP4", "100Alice"),
+        ("Alex/Card A/C0001.MP4", "Alex"),
+        ("Alex/Sony A7/C0001.MP4", "Alex"),
+        ("Alex iPhone 15 Pro/IMG_1234.MOV", "Alex"),
+        ("101_Emma/C0001 (1).MP4", "Emma"),
+        ("Dr. Alex Smith/20250101_C0001.MP4", "Dr Alex Smith"),
+        ("PXL_20250101_120000123.TS.mp4", "Episode"),
+    ],
+)
+def test_a_name_that_someone_added_says_whose_clip_it_is(
+    tmp_path: Path, file: str, person: str
+) -> None:
+    ws = _make_workspace(tmp_path / "ep")
+    path = tmp_path / "Episode 12" / file
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"v")
+    found = plan_vendor_video_folder(ws, tmp_path / "Episode 12", anywhere=True)
+    assert [p.speaker_label for p in found.people] == [person]
+
+
+def test_the_photos_of_a_card_do_not_hide_its_videos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _make_workspace(tmp_path / "ep")
+    monkeypatch.setattr(folder_svc, "_MAX_SCANNED_FILES", 2)
+    card = tmp_path / "card" / "DCIM" / "100CANON"
+    card.mkdir(parents=True)
+    for number in range(30):
+        (card / f"IMG_{number:04}.JPG").write_bytes(b"p")
+    (card / "MVI_0030.MP4").write_bytes(b"v")
+
+    found = plan_vendor_video_folder(ws, tmp_path / "card", anywhere=True)
+
+    assert not found.truncated
+    assert len(found.people[0].video_paths) == 1

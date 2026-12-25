@@ -72,6 +72,70 @@ _DATE_RE = re.compile(r"\d{4}[-_]\d{2}[-_]\d{2}")
 _LONG_DIGITS_RE = re.compile(r"\d{6,}")
 _GUID_RE = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", re.IGNORECASE)
 _CAMEL_RE = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+#: What cameras and phones call their files, which names nobody. A person can add a name to it.
+_CAMERA_FILE_RE = re.compile(
+    r"""^(?:
+        (?:\d{8}_?)?C\d{4}         # Sony
+        | [A-Z]\d{3}_?(?:\d{8}_)?C\d{3}      # Blackmagic, ARRI, RED, Canon
+        | (?:MVI|MOV|DSC[FN]?|CLIP)_?\d{4,5}  # Canon, Nikon, Fujifilm
+        | P[0-9A-C]\d{6} | MAH\d{5}          # Panasonic, Olympus, Sony
+        | DJI_\d{4,} | G[XHLP]\d{6} | GOPR\d{4}
+        | IMG_?E?\d{4,}             # iPhone
+        | (?:VID|PXL)_?\d{8}        # Android, Insta360
+    )(?![A-Za-z0-9])""",
+    re.IGNORECASE | re.VERBOSE,
+)
+#: What they add after it.
+_CAMERA_SUFFIX_TOKENS = frozenset(
+    {"ts", "mp", "mv", "ls", "hdr", "cover", "night", "canon", "copy"}
+)
+#: A folder that a camera makes on its card, or the name that a card has from the camera.
+_CARD_FOLDER_RE = re.compile(
+    r"""^(?:
+        DCIM | MISC | PRIVATE | M4ROOT | XDROOT | MP_ROOT | CLIP | CONTENTS | CLIPS\d{3}
+        | PANA_GRP | AVF_INFO | DJI_\d{3} | Camera\d{2}
+        | [1-9]\d{2}(?:_PANA | _FUJI | _\d{4} | (?-i:[A-Z][A-Z0-9_]{4}))
+        | EOS_DIGITAL | NO\ NAME | UNTITLED
+    )$""",
+    re.IGNORECASE | re.VERBOSE,
+)
+_DEVICE_TOKENS = frozenset(
+    [
+        "iphone",
+        "ipad",
+        "android",
+        "pixel",
+        "samsung",
+        "galaxy",
+        "sony",
+        "canon",
+        "nikon",
+        "eos",
+        "fujifilm",
+        "fuji",
+        "panasonic",
+        "lumix",
+        "gopro",
+        "hero",
+        "dji",
+        "osmo",
+        "pocket",
+        "insta360",
+        "blackmagic",
+        "bmpcc",
+    ]
+)
+_MODEL_TOKENS = frozenset(
+    ["pro", "max", "mini", "plus", "ultra", "air", "mark", "ii", "iii", "iv", "fx", "zv"]
+)
+_NAME_WORD_RE = re.compile(
+    r"[^\W\d_]{2,}(?:['\u2019][^\W\d_]+)*|[^\W\d_]['\u2019][^\W\d_]{2,}|[^\W\d_]{3,}\d{1,2}"
+)
+_WORD_BREAK_RE = re.compile(r"[\s_\-.()\[\]]+")
+_FOLDER_NOISE_TOKENS = frozenset(
+    {"card", "sd", "day", "footage", "clips", "clip", "proxy", "videos"}
+)
+_NO_NAME = "Camera"
 _VENDOR_NOISE_TOKENS: frozenset[str] = frozenset(
     {
         "audio",
@@ -614,22 +678,68 @@ def _title_word(word: str) -> str:
     return word[:1].upper() + word[1:].lower()
 
 
-def _normalize_speaker_label(filename: str) -> str | None:
-    stem = Path(filename).stem
+def _normalize_speaker_label(stem: str, noise: frozenset[str] = _VENDOR_NOISE_TOKENS) -> str | None:
     stem = _GUID_RE.sub(" ", stem)
     stem = _DATE_RE.sub(" ", stem)
     stem = _LONG_DIGITS_RE.sub(" ", stem)
     stem = _VENDOR_WORD_RE.sub(" ", stem)
     stem = _CAMEL_RE.sub(" ", stem)
-    raw_parts = [p for p in re.split(r"[\s_\-.()\[\]]+", stem) if p]
-    words = [p for p in raw_parts if p.lower() not in _VENDOR_NOISE_TOKENS and not p.isdigit()]
+    raw_parts = [p for p in _WORD_BREAK_RE.split(stem) if p]
+    words = [p for p in raw_parts if p.lower() not in noise and not p.isdigit()]
     if not words:
         return None
     return " ".join(_title_word(w) for w in words)
 
 
-def pair_vendor_folder_media(paths: Sequence[Path], *, folder_name: str = "") -> VendorFolderPlan:
-    """Detect recording vendor and pair audio and video files by normalized speaker label."""
+def is_card_folder(name: str) -> bool:
+    """Whether a camera made a folder of this *name*, so that it says nothing about its files."""
+    return _CARD_FOLDER_RE.match(name) is not None
+
+
+def _folder_name(name: str) -> str | None:
+    """The name in a folder's, without the card or the device: ``Alex iPhone 15`` is Alex."""
+    words = _WORD_BREAK_RE.split(name)
+    if any(word.lower() in _DEVICE_TOKENS for word in words):
+        words = [
+            word
+            for word in words
+            if word.lower() not in _DEVICE_TOKENS | _MODEL_TOKENS
+            and not any(ch.isdigit() for ch in word)
+        ]
+    label = _normalize_speaker_label(" ".join(words), _VENDOR_NOISE_TOKENS | _FOLDER_NOISE_TOKENS)
+    return label if label is not None and len(label) > 1 else None  # "Card A", "A Cam"
+
+
+def _folder_label(path: Path, root: Path | None) -> str:
+    """Whose files a folder holds, by the nearest name on the way up to *root* that says so."""
+    for folder in path.parents:
+        if root is not None and not folder.is_relative_to(root):
+            break
+        label = None if is_card_folder(folder.name) else _folder_name(folder.name)
+        if label is not None:
+            return label
+        if root is None:
+            break
+    return _NO_NAME
+
+
+def _video_label(path: Path, root: Path | None) -> str:
+    camera = _CAMERA_FILE_RE.match(path.stem)
+    if camera is None:
+        return _normalize_speaker_label(path.stem) or _folder_label(path, root)
+    # One letter is a lens (DJI), and digits before letters are a reel.
+    added = filter(_NAME_WORD_RE.fullmatch, _WORD_BREAK_RE.split(path.stem[camera.end() :]))
+    names = [word for word in added if word.lower() not in _CAMERA_SUFFIX_TOKENS]
+    return _normalize_speaker_label(" ".join(names)) or _folder_label(path, root)
+
+
+def pair_vendor_folder_media(
+    paths: Sequence[Path], *, folder_name: str = "", root: Path | None = None
+) -> VendorFolderPlan:
+    """Detect recording vendor and pair audio and video files by normalized speaker label.
+
+    A video that a camera named takes the label of its folder, looked for up to *root*.
+    """
     vendor = _detect_vendor(folder_name, paths)
     audio_by_speaker: dict[str, list[Path]] = {}
     video_by_speaker: dict[str, list[Path]] = {}
@@ -642,7 +752,7 @@ def pair_vendor_folder_media(paths: Sequence[Path], *, folder_name: str = "") ->
         if not is_audio and not is_video:
             unmatched.append(path)
             continue
-        label = _normalize_speaker_label(path.name)
+        label = _video_label(path, root) if is_video else _normalize_speaker_label(path.stem)
         if label is None:
             unmatched.append(path)
             continue

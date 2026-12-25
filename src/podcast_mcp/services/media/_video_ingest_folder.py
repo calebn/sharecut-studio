@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from podcast_mcp.engines.video_identity import is_video_media_path
 from podcast_mcp.engines.video_ingest_plan import (
+    AUDIO_MEDIA_EXTENSIONS,
     CameraFamily,
     VendorKind,
     group_camera_chapters,
+    is_card_folder,
     pair_vendor_folder_media,
 )
 from podcast_mcp.models.timeline import Track, TrackRole
@@ -21,6 +24,7 @@ from podcast_mcp.util.workspace_paths import resolve_within
 
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _MAX_SCAN_DEPTH = 2
+#: Audio and video files.
 _MAX_SCANNED_FILES = 500
 
 __all__ = [
@@ -125,6 +129,33 @@ def _resolve_folder(ws_root: Path, folder_path: Path | str, *, anywhere: bool) -
     return resolved
 
 
+def _is_media(path: Path) -> bool:
+    return path.suffix.lower() in AUDIO_MEDIA_EXTENSIONS or is_video_media_path(path)
+
+
+def _holds_copies(folder: Path) -> bool:
+    """Whether a Sony card keeps small copies of its clips, or their thumbnails, in *folder*."""
+    return folder.parent.name.upper() in ("M4ROOT", "XDROOT") and folder.name.upper() in (
+        "SUB",
+        "THMBNL",
+    )
+
+
+def _is_small_copy(path: Path, files: Sequence[Path]) -> bool:
+    """Whether a camera made *path* next to a clip, to play it on a phone or edit it lightly."""
+    if path.stem.upper().startswith("LRV_"):  # Insta360
+        return True
+    if path.parent.name.lower() != "proxy":
+        return False
+    clips = path.parent.parent
+    return any(file.parent == clips and file.stem == path.stem for file in files)
+
+
+def _depth_in(folder: Path, depth: int) -> int:
+    """The depth inside *folder*. The folders that a camera makes on a card don't count."""
+    return depth if is_card_folder(folder.name) else depth + 1
+
+
 def _scan_regular_files(
     root_dir: Path,
     *,
@@ -134,6 +165,7 @@ def _scan_regular_files(
     depth_limit = _MAX_SCAN_DEPTH if max_depth is None else max_depth
     file_cap = _MAX_SCANNED_FILES if max_files is None else max_files
     files: list[Path] = []
+    others: list[Path] = []
     truncated = False
 
     def _walk(directory: Path, depth: int) -> None:
@@ -160,17 +192,25 @@ def _scan_regular_files(
             if not inside:
                 continue
             if is_file:
-                if len(files) >= file_cap:
+                # A card can hold thousands of photos before its first video.
+                if not _is_media(entry):
+                    others.append(entry)
+                elif len(files) >= file_cap:
                     truncated = True
                     return
-                files.append(entry)
-            elif is_dir and depth < depth_limit:
-                _walk(entry, depth + 1)
+                else:
+                    files.append(entry)
+            elif (
+                is_dir
+                and not _holds_copies(entry)
+                and (deep := _depth_in(entry, depth)) <= depth_limit
+            ):
+                _walk(entry, deep)
                 if truncated:
                     return
 
     _walk(root_dir, 0)
-    return files, truncated
+    return [*(file for file in files if not _is_small_copy(file, files)), *others], truncated
 
 
 def _size(path: Path) -> int:
@@ -223,7 +263,7 @@ def plan_vendor_video_folder(
     resolved_dir = _resolve_folder(ws_root, folder_path, anywhere=anywhere)
     scanned_paths, truncated = _scan_regular_files(resolved_dir)
 
-    plan = pair_vendor_folder_media(scanned_paths, folder_name=resolved_dir.name)
+    plan = pair_vendor_folder_media(scanned_paths, folder_name=resolved_dir.name, root=resolved_dir)
     people = tuple(
         VendorPersonCandidate(
             speaker_label=person.speaker_label,
