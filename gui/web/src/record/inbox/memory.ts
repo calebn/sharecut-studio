@@ -79,6 +79,8 @@ export function createMemory(clock: Clock, jitter: () => number) {
   ): Deadline => deadline(clock, kind, step, jitter, retryAfterMs);
 
   return {
+    /** A PUT failed, and no full part has been quick since: the link may be slow. */
+    slowUplink: false,
     item,
     items,
     unusable,

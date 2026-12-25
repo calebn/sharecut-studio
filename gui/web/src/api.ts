@@ -203,6 +203,7 @@ export {
   isHostProjectKey,
   NETWORK_ERROR_CODE,
   type RestoreHold,
+  sendCrossOrigin,
   setRestoreHolder,
 } from "./api/http";
 export { dropInboxFile, fetchInboxFile } from "./api/inbox";

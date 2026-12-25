@@ -3,16 +3,20 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { pcmWavHeader } from "../../audio/wavHeader";
 import {
+  type AttemptRef,
   type Auth,
   decodeKeys,
   decodePresigned,
   decodeReply,
+  decodeWithdraw,
   type InboxBroker,
   type KeysReply,
   type PresignedPut,
   type PutResult,
   type Reply,
   type Target,
+  type Unanswered,
+  type WithdrawReply,
 } from "../../record/inbox/broker";
 import {
   capTokenFor,
@@ -82,6 +86,19 @@ export type LinkKeys = {
   recoveryPk: Uint8Array;
   sessionId: string;
 };
+
+/** An unknown capability and a wrong token answer the same. */
+export class UnauthorizedError extends Error {}
+export class NotFoundError extends Error {}
+export class BadRequestError extends Error {}
+
+type Refusal = { reason: string; revocation: string | null };
+type RawSnapshot = { attempt: string; state: unknown; next: unknown };
+/** A reply as it goes over the wire, before the client has read it. */
+export type RawReply =
+  | { kind: "ok"; value: unknown; snapshot: RawSnapshot }
+  | { kind: "refused"; refused: Refusal; snapshot: RawSnapshot }
+  | Unanswered;
 
 export class FakeBroker implements InboxBroker {
   offline = false;
@@ -223,11 +240,19 @@ export class FakeBroker implements InboxBroker {
   }
 
   async intent(auth: Auth, header: Uint8Array): Promise<Reply<null>> {
+    return read(this.intentRaw(auth, header), refOf(header), () => null);
+  }
+
+  intentRaw(auth: Auth, header: Uint8Array): RawReply {
     this.record("intent", [auth.capabilityId, auth.capToken, header]);
     if (this.offline) return offline();
     const owner = this.authorize(auth);
-    const parsed = parseHeader(header);
     const attempt = toHex(headerHash(header));
+    const parsed = parsedOrNull(header);
+    if (!parsed) return unstartable(attempt, "unknown_suite");
+    if (this.foreign(owner, parsed)) {
+      return unstartable(attempt, "out_of_scope");
+    }
     const answer = decideIntent(
       this.entitlement,
       owner.cap,
@@ -236,28 +261,40 @@ export class FakeBroker implements InboxBroker {
       attempt,
       this.now(),
     );
-    if (answer.kind === "grant") {
-      owner.state = answer.capState;
-      if (!this.envelopes.has(attempt)) {
-        this.envelopes.set(attempt, {
-          owner,
-          raw: header.slice(),
-          header: parsed,
-          envelope: startEnvelope(parsed, this.now()),
-        });
-      }
-      return this.reply(owner, attempt, parsed, null);
+    if (answer.kind !== "grant") {
+      return this.reply(owner, attempt, parsed, null, answer);
     }
-    return this.reply(owner, attempt, parsed, null, answer);
+    owner.state = answer.capState;
+    if (!this.envelopes.has(attempt)) {
+      this.envelopes.set(attempt, {
+        owner,
+        raw: header.slice(),
+        header: parsed,
+        envelope: startEnvelope(parsed, this.now()),
+      });
+    }
+    return this.reply(owner, attempt, parsed, null);
   }
 
   async presign(
+    auth: Auth,
+    ref: AttemptRef,
+    target: Target,
+    ctLen: number,
+    ctSha256: Uint8Array,
+  ): Promise<Reply<PresignedPut>> {
+    const sent = this.now();
+    const raw = this.presignRaw(auth, ref.attempt, target, ctLen, ctSha256);
+    return read(raw, ref, (value) => decodePresigned(value, sent));
+  }
+
+  presignRaw(
     auth: Auth,
     attempt: string,
     target: Target,
     ctLen: number,
     ctSha256: Uint8Array,
-  ): Promise<Reply<PresignedPut>> {
+  ): RawReply {
     this.record("presign", [
       auth.capabilityId,
       auth.capToken,
@@ -268,8 +305,7 @@ export class FakeBroker implements InboxBroker {
     ]);
     if (this.offline) return offline();
     const owner = this.authorize(auth);
-    const stored = this.envelopes.get(attempt);
-    if (!stored) throw new Error("presign before intent");
+    const stored = this.held(owner, attempt);
     const answer = this.presignRefusal
       ? {
           kind: "refused" as const,
@@ -291,27 +327,21 @@ export class FakeBroker implements InboxBroker {
       if (answer.reason === "part_conflict") {
         this.advance(attempt, { type: "presign_conflicted" });
       }
-      return this.reply<PresignedPut>(
-        owner,
-        attempt,
-        stored.header,
-        null,
-        answer,
-      );
+      return this.reply(owner, attempt, stored.header, null, answer);
     }
     const url = `https://bucket.test/${answer.key}?${this.grants.size}`;
-    const expiresMs = this.now() + answer.ttlS * 1000;
+    const expiresInMs = answer.ttlS * 1000;
     this.grants.set(url, {
       key: answer.key,
       attempt,
       target,
       sha: toHex(ctSha256),
-      expiresMs,
+      expiresMs: this.now() + expiresInMs,
     });
     return this.reply(owner, attempt, stored.header, {
       url,
       headers: { "if-none-match": "*" },
-      expiresMs,
+      expiresInMs,
     });
   }
 
@@ -328,11 +358,15 @@ export class FakeBroker implements InboxBroker {
     return "stored";
   }
 
-  async complete(auth: Auth, attempt: string): Promise<Reply<null>> {
+  async complete(auth: Auth, ref: AttemptRef): Promise<Reply<null>> {
+    return read(this.completeRaw(auth, ref.attempt), ref, () => null);
+  }
+
+  completeRaw(auth: Auth, attempt: string): RawReply {
     this.record("complete", [auth.capabilityId, auth.capToken, attempt]);
     if (this.offline) return offline();
     const owner = this.authorize(auth);
-    const stored = this.required(attempt);
+    const stored = this.held(owner, attempt);
     this.reconcile(attempt);
     this.advance(attempt, { type: "completed" });
     return this.reply(owner, attempt, stored.header, null);
@@ -342,46 +376,69 @@ export class FakeBroker implements InboxBroker {
     auth: Auth,
     headers: readonly Uint8Array[],
   ): Promise<Reply<null>[]> {
+    const raw = this.statusRaw(auth, headers);
+    return raw.map((reply, at) =>
+      read(reply, refOf(headers[at] as Uint8Array), () => null),
+    );
+  }
+
+  statusRaw(auth: Auth, headers: readonly Uint8Array[]): RawReply[] {
     this.record("status", [auth.capabilityId, auth.capToken, ...headers]);
     if (this.offline) return headers.map(() => offline());
     const owner = this.authorize(auth);
     return headers.map((raw) => {
       const attempt = toHex(headerHash(raw));
+      const parsed = parsedOrNull(raw);
+      if (!parsed || this.foreign(owner, parsed)) {
+        const reason = parsed ? "out_of_scope" : "unknown_suite";
+        const { snapshot } = unstartable(attempt, reason);
+        return { kind: "ok", value: null, snapshot };
+      }
       this.reconcile(attempt);
       this.advance(attempt, { type: "tick" });
-      return this.reply(owner, attempt, parseHeader(raw), null);
+      return this.reply(owner, attempt, parsed, null);
     });
   }
 
-  async withdraw(auth: Auth, takeRef: Uint8Array): Promise<Reply<null>> {
+  async withdraw(auth: Auth, takeRef: Uint8Array): Promise<WithdrawReply> {
+    return decodeWithdraw(this.withdrawRaw(auth, takeRef));
+  }
+
+  withdrawRaw(auth: Auth, takeRef: Uint8Array): { kind: "ok" } | Unanswered {
     this.record("withdraw", [auth.capabilityId, auth.capToken, takeRef]);
     if (this.offline) return offline();
     const owner = this.authorize(auth);
-    this.revoke(auth.capabilityId, {
-      kind: "guest_withdrew",
-      at_ms: this.now(),
-      seq: owner.state.revocations.length + 1,
-      take_refs: [toHex(takeRef)],
-    });
-    return decodeReply(
-      {
-        kind: "ok",
-        value: null,
-        snapshot: { attempt: "", state: null, next: { kind: "grant" } },
-      },
-      { attempt: null, partCount: 1 },
-      () => null,
+    const take = toHex(takeRef);
+    const withdrawn = owner.state.revocations.some(
+      (item) =>
+        item.kind === "guest_withdrew" && item.take_refs?.includes(take),
     );
+    if (owner.cap.take_refs.includes(take) && !withdrawn) {
+      this.revoke(auth.capabilityId, {
+        kind: "guest_withdrew",
+        at_ms: this.now(),
+        seq: owner.state.revocations.length + 1,
+        take_refs: [take],
+      });
+    }
+    return { kind: "ok" };
   }
 
   async keys(auth: Auth, _signal?: AbortSignal): Promise<KeysReply> {
+    return decodeKeys(this.keysRaw(auth));
+  }
+
+  keysRaw(auth: Auth): { kind: "ok"; publicKeys: string } | Unanswered {
     this.record("keys", [auth.capabilityId, auth.capToken]);
-    if (this.offline && !this.keysWhileOffline) {
-      return { kind: "unreachable", retryAfterMs: null };
-    }
+    if (this.offline && !this.keysWhileOffline) return offline();
     // A lying broker answers whatever it is asked, token or not.
     const keys = this.keysOverride ?? this.authorize(auth).keys;
-    return decodeKeys({ kind: "ok", publicKeys: toHex(keys) });
+    return { kind: "ok", publicKeys: toHex(keys) };
+  }
+
+  /** Throws `UnauthorizedError` unless the token is the capability's. */
+  check(auth: Auth): void {
+    this.authorize(auth);
   }
 
   private record(method: string, values: unknown[]): void {
@@ -390,20 +447,32 @@ export class FakeBroker implements InboxBroker {
 
   private owner(capabilityId: Uint8Array): Registered {
     const found = this.capabilities.get(toHex(capabilityId));
-    if (!found) throw new Error("unknown capability");
+    if (!found) throw new UnauthorizedError("unknown capability");
     return found;
   }
 
   private authorize(auth: Auth): Registered {
     const found = this.owner(auth.capabilityId);
-    if (toHex(auth.capToken) !== found.token) throw new Error("bad token");
+    if (toHex(auth.capToken) !== found.token) {
+      throw new UnauthorizedError("bad token");
+    }
     return found;
   }
 
   private required(attempt: string): Stored {
     const stored = this.envelopes.get(attempt);
-    if (!stored) throw new Error("unknown attempt");
+    if (!stored) throw new NotFoundError("unknown attempt");
     return stored;
+  }
+
+  private held(owner: Registered, attempt: string): Stored {
+    const stored = this.required(attempt);
+    if (stored.owner !== owner) throw new NotFoundError("unknown attempt");
+    return stored;
+  }
+
+  private foreign(owner: Registered, header: InboxHeader): boolean {
+    return toHex(header.capabilityId) !== owner.cap.capability_id;
   }
 
   private prefix(
@@ -460,13 +529,13 @@ export class FakeBroker implements InboxBroker {
     return digest;
   }
 
-  private reply<T>(
+  private reply(
     owner: Registered,
     attempt: string,
     header: InboxHeader,
-    value: T | null,
-    refusal?: { reason: string; revocation: string | null },
-  ): Reply<T> {
+    value: unknown,
+    refusal?: Refusal,
+  ): RawReply {
     const stored = this.envelopes.get(attempt);
     const view = stored ? stateView(stored.envelope) : null;
     const blank = new Uint8Array(wrapLen(header.suiteId));
@@ -495,7 +564,7 @@ export class FakeBroker implements InboxBroker {
               revocation: next.revocation,
             },
     };
-    const raw = refusal
+    return refusal
       ? {
           kind: "refused",
           refused: {
@@ -505,15 +574,48 @@ export class FakeBroker implements InboxBroker {
           snapshot,
         }
       : { kind: "ok", value, snapshot };
-    return decodeReply<T>(
-      raw,
-      { attempt, partCount: partCount(header.wavByteLength) },
-      (item) =>
-        item === null ? (null as T) : (decodePresigned(item) as T | undefined),
-    );
   }
 }
 
-function offline(): { kind: "unreachable"; retryAfterMs: null } {
+/** A header the broker will not start: nothing is stored for it. */
+function unstartable(attempt: string, reason: string) {
+  const refused = { reason, revocation: null };
+  const snapshot = {
+    attempt,
+    state: null,
+    next: { kind: "refused", ...refused },
+  };
+  return { kind: "refused" as const, refused, snapshot };
+}
+
+/** Null for a header of another suite; anything else unparsable is bad. */
+function parsedOrNull(header: Uint8Array): InboxHeader | null {
+  try {
+    return parseHeader(header);
+  } catch (error) {
+    if ((error as { code?: string }).code === "inbox_unknown_suite") {
+      return null;
+    }
+    throw new BadRequestError("header");
+  }
+}
+
+function refOf(header: Uint8Array): AttemptRef {
+  const parsed = parsedOrNull(header);
+  return {
+    attempt: toHex(headerHash(header)),
+    partCount: parsed ? partCount(parsed.wavByteLength) : 0,
+  };
+}
+
+function read<T>(
+  raw: RawReply,
+  ref: AttemptRef,
+  value: (raw: unknown) => T | undefined,
+): Reply<T> {
+  return raw.kind === "unreachable" ? raw : decodeReply(raw, ref, value);
+}
+
+function offline(): Unanswered {
   return { kind: "unreachable", retryAfterMs: null };
 }

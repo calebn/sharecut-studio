@@ -52,6 +52,7 @@ id = "generic-api-key"
     paths = [
       '''^tests/fixtures/guest_inbox/suite2_vector\.json$''',
       '''^tests/fixtures/guest_inbox/receipts\.json$''',
+      '''^tests/fixtures/guest_inbox/http_protocol\.json$''',
     ]
     # The match, not the line: receipts.json keeps other fields on the same line.
     regexTarget = "match"

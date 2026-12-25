@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -16,8 +18,9 @@ from tests.guest_inbox_host import (
     GuestUpload,
     seal_upload,
 )
+from tests.guest_inbox_http_server import serving
 
-from podcast_mcp.engines.guest_inbox_host_port import AttemptRef
+from podcast_mcp.engines.guest_inbox_host_port import AttemptRef, HostBroker
 from podcast_mcp.engines.guest_inbox_wire import ROOM_TONE_TAKE_INDEX, key_id
 from podcast_mcp.models import load_project
 from podcast_mcp.services.app import ProjectWorkspace
@@ -32,6 +35,26 @@ from podcast_mcp.services.record.upload import RecordUploadService, sha256_hex
 from test_record_landing import _cmd, _consent_room, _isolate, _seed
 
 PCM = bytes(i % 251 for i in range(96_000))
+
+__all__ = ["PCM", "Rig", "inbox_transport", "make_rig"]
+
+
+@pytest.fixture(params=["direct", "http"])
+def inbox_transport(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Iterator:
+    """Runs a pickup suite on the fake broker itself, and again with HTTP in between."""
+    if request.param == "direct":
+        yield
+        return
+    with ExitStack() as servers:
+        clients: dict[int, HostBroker] = {}
+
+        def over_http(rig: Rig) -> HostBroker:
+            if id(rig.broker) not in clients:
+                clients[id(rig.broker)] = servers.enter_context(serving(rig.broker)).client()
+            return clients[id(rig.broker)]
+
+        monkeypatch.setattr(Rig, "port", over_http)
+        yield
 
 
 @dataclass
@@ -52,6 +75,10 @@ class Rig:
     def capabilities(self) -> FileCapabilities:
         return FileCapabilities(self.keys)
 
+    def port(self) -> HostBroker:
+        """What the pickup service talks to."""
+        return self.broker
+
     def workspace(self) -> ProjectWorkspace:
         return ProjectWorkspace.open(self.project_file)
 
@@ -60,7 +87,7 @@ class Rig:
 
     def service(self) -> InboxPickup:
         keys = self.keys
-        return InboxPickup(self.broker, keys, FileCapabilities(keys), self.revocations)
+        return InboxPickup(self.port(), keys, FileCapabilities(keys), self.revocations)
 
     def pickup(self) -> list[PickupOutcome]:
         """One pass by a new service over the same disk and broker."""

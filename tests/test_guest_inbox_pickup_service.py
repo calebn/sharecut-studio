@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from tests.guest_inbox_rig import Rig, make_rig
+from tests.guest_inbox_rig import Rig, inbox_transport, make_rig
 
 from podcast_mcp.engines.guest_inbox import (
     Closed,
@@ -25,11 +25,16 @@ from podcast_mcp.engines.guest_inbox_wire import (
     MANIFEST_OBJECT,
     PCM_PART_BYTES,
     part_object_name,
+    saved_mac_for,
+    sha256,
 )
 from podcast_mcp.services.record import upload_verified
 from podcast_mcp.services.record.inbox import pickup as pickup_module
 from podcast_mcp.services.record.inbox.outcomes import Deferred, SavedToProject
 from podcast_mcp.services.record.landing import RecordLandingService
+
+__all__ = ["inbox_transport"]
+pytestmark = pytest.mark.usefixtures("inbox_transport")
 
 
 @pytest.fixture
@@ -49,6 +54,28 @@ def test_a_staged_envelope_lands_once_and_is_saved(rig: Rig) -> None:
     [row] = rig.segments()
     assert row["landed"]
     assert rig.pickup() == []
+
+
+def test_a_landing_between_pages_skips_no_envelope(rig: Rig) -> None:
+    rig.broker.page_size = 1
+    uploads = [rig.seal(segment_index=n, ck=bytes([n + 1]) * 32) for n in range(3)]
+    refs = [upload.stage(rig.broker) for upload in uploads]
+    first = uploads[0]
+    mac = saved_mac_for(first.link_secret, first.header.envelope_id, sha256(first.wav))
+    listed: list[str | None] = []
+
+    def land_the_first(call: str, _ref: object, cursor: object) -> None:
+        if call != "list":
+            return
+        listed.append(cursor if isinstance(cursor, str) else None)
+        if cursor is None:
+            rig.broker.apply(refs[0], HostLanded(mac))
+
+    rig.broker.after = land_the_first
+    outcomes = rig.pickup()
+
+    assert len(listed) == 3 and len(outcomes) == 3
+    assert {ref for ref, _event in rig.broker.reports} >= set(refs[1:])
 
 
 class Killed(BaseException):

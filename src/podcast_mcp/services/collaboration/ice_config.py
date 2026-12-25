@@ -5,16 +5,13 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import http.client
 import json
 import logging
 import re
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from collections.abc import Callable, Mapping, Sequence
-from typing import IO, Any, NotRequired
+from typing import Any, NotRequired
 
 from typing_extensions import TypedDict
 
@@ -28,8 +25,8 @@ from podcast_mcp.config.runtime import (
     is_loopback_host,
     load_ice_config,
 )
-from podcast_mcp.util.asset_sources import https_context
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.https_exchange import exchange
 
 log = logging.getLogger(__name__)
 
@@ -58,23 +55,6 @@ class IceServersBundle(TypedDict):
 
 
 IceProviderFetcher = Callable[[str, int, str, str], Mapping[str, Any]]
-
-
-class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Refuse HTTP redirects so Bearer tokens are never forwarded across origins."""
-
-    def redirect_request(
-        self,
-        req: urllib.request.Request,
-        fp: IO[bytes],
-        code: int,
-        msg: str,
-        headers: http.client.HTTPMessage,
-        newurl: str,
-    ) -> urllib.request.Request | None:
-        raise urllib.error.HTTPError(
-            req.full_url, code, "redirects are not permitted for TURN providers", headers, None
-        )
 
 
 def sanitize_ice_scope(scope: str) -> str:
@@ -178,13 +158,19 @@ def _default_fetch_provider(
     }
     if bearer_token:
         headers["Authorization"] = f"Bearer {bearer_token}"
-    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
-    opener = urllib.request.build_opener(
-        urllib.request.HTTPSHandler(context=https_context()),
-        _NoRedirectHandler(),
+    status, raw = exchange(
+        "POST",
+        url,
+        headers,
+        body,
+        timeout=_PROVIDER_TIMEOUT_SEC,
+        limit=_PROVIDER_MAX_BODY_BYTES,
     )
-    with opener.open(req, timeout=_PROVIDER_TIMEOUT_SEC) as resp:
-        raw = resp.read(_PROVIDER_MAX_BODY_BYTES + 1)
+    if not 200 <= status < 300:
+        raise CodedValueError(
+            f"TURN provider answered HTTP {status}",
+            code="ice_provider_invalid_response",
+        )
     if len(raw) > _PROVIDER_MAX_BODY_BYTES:
         raise CodedValueError(
             "TURN provider response exceeded maximum allowed size",

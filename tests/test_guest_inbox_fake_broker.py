@@ -12,7 +12,7 @@ from tests.guest_inbox_traces import _event, _state_json
 
 from podcast_mcp.engines import guest_inbox as inbox
 from podcast_mcp.engines.guest_inbox_host_port import ObjectGone, SavedView
-from podcast_mcp.engines.guest_inbox_wire import part_object_name
+from podcast_mcp.engines.guest_inbox_wire import encode_header, part_object_name
 
 TRACES = json.loads(
     (Path(__file__).parent / "fixtures" / "guest_inbox" / "broker_traces.json").read_text()
@@ -53,3 +53,17 @@ def test_a_saved_attempt_drops_its_objects_and_leaves_the_listing() -> None:
     assert [a.ref for a in broker.list_attempts().attempts] == [refs[1]]
     with pytest.raises(ObjectGone):
         broker.fetch(refs[0], part_object_name(0), 10)
+
+
+def test_a_landing_between_pages_skips_no_attempt() -> None:
+    broker = FakeBroker(page_size=1)
+    headers = [fx.plain_header(wraps=bytes([n])) for n in (7, 8, 9)]
+    refs = [broker.start(encode_header(header)) for header in headers]
+    first = broker.list_attempts()
+
+    broker.report(refs[0], inbox.HostLanded(fx.saved_mac(headers[0])))
+    second = broker.list_attempts(first.next_cursor)
+    third = broker.list_attempts(second.next_cursor)
+
+    assert [a.ref for page in (first, second, third) for a in page.attempts] == refs
+    assert third.next_cursor is None

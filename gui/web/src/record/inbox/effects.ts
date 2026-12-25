@@ -4,7 +4,7 @@
  */
 
 import { createKeeperReclaimTracker } from "../keeper/reclaim";
-import type { Auth, InboxBroker, Reply } from "./broker";
+import type { Auth, InboxBroker, Reply, WithdrawReply } from "./broker";
 import { capTokenFor, takeRefFor } from "./keys";
 import type { ItemMemory, Memory } from "./memory";
 import { attemptItem, type Effect } from "./plan";
@@ -18,7 +18,9 @@ import { releaseSaved } from "./release";
 import { isDue } from "./schedule";
 import { type Answered, driveAttempt, type SendResult } from "./send";
 import { readWav } from "./source";
-import { fromHex, toHex } from "./wire";
+import { fromHex, PCM_PART_BYTES, TAG_LEN, toHex } from "./wire";
+
+const QUICK_PART_MS = 20_000;
 
 export type EffectContext = {
   deps: InboxDeps;
@@ -68,7 +70,7 @@ export function createEffects(context: EffectContext) {
    * aborted here says nothing about the broker.
    */
   const noting = (mine: ItemMemory, signal: AbortSignal): InboxBroker => {
-    function note<T>(reply: Reply<T>): Reply<T> {
+    function note<R extends Reply<unknown> | WithdrawReply>(reply: R): R {
       if (reply.kind === "unreachable" && signal.aborted) return reply;
       memory.heard([reply]);
       if (reply.kind !== "unreachable") mine.silentSince = null;
@@ -84,10 +86,22 @@ export function createEffects(context: EffectContext) {
       /* Only `openLink` asks for keys, before any upload. */
       keys: (...args) => deps.broker.keys(...args),
       put: async (...args) => {
+        const started = clock.now();
         const result = await deps.broker.put(...args);
         if (result === "failed") {
-          if (!signal.aborted) mine.putFailingSince ??= clock.now();
+          if (!signal.aborted) {
+            mine.putFailingSince ??= clock.now();
+            memory.slowUplink = true;
+          }
         } else if (result !== "expired") mine.putFailingSince = null;
+        /* At this rate three parts fit in the short limit. */
+        if (
+          result === "stored" &&
+          args[1].length === PCM_PART_BYTES + TAG_LEN &&
+          clock.now() - started <= QUICK_PART_MS
+        ) {
+          memory.slowUplink = false;
+        }
         return result;
       },
     };
@@ -170,6 +184,7 @@ export function createEffects(context: EffectContext) {
         broker: noting(mine, signal),
         sink: deps.sink,
         capturing: () => context.page("capturing"),
+        slowUplink: () => memory.slowUplink,
         hostReachable: () => context.page("hostReachable"),
         leading: context.leading,
         get: (headerHash) => store.get(headerHash),

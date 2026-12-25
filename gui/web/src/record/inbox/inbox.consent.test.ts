@@ -6,11 +6,11 @@ import { seedKeeper } from "../../test/inbox/keeperRig";
 import { fragmentOf } from "../../test/inbox/rig";
 import {
   attempts,
+  busyWithdraw,
   calls,
   item,
   items,
   openAndAccept,
-  refusedWithdraw,
   setupRigs,
   started,
   swapped,
@@ -144,7 +144,7 @@ describe("4: a withdrawal is asked until it is confirmed", () => {
     r.set({ visible });
     await seedKeeper(r.sink);
     const inbox = await started(r);
-    const seen = refusedWithdraw(r, 1);
+    const seen = busyWithdraw(r, 1);
     await inbox.withdraw(0);
     await r.run(HOUR);
     expect(seen.calls).toBeGreaterThan(1);

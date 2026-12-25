@@ -123,22 +123,14 @@ export function calls(r: Rig, method: string): number {
   return r.broker.log.filter((entry) => entry.method === method).length;
 }
 
-/** The first `times` withdrawals are refused, as a busy broker would. */
-export function refusedWithdraw(r: Rig, times: number): { calls: number } {
+/** The first `times` withdrawals get no answer, as from a busy broker. */
+export function busyWithdraw(r: Rig, times: number): { calls: number } {
   const seen = { calls: 0 };
   const withdraw = r.broker.withdraw.bind(r.broker);
   r.broker.withdraw = async (auth, takeRef) => {
     seen.calls += 1;
     if (seen.calls > times) return withdraw(auth, takeRef);
-    return {
-      kind: "refused",
-      refused: {
-        kind: "refused",
-        reason: "presign_unavailable",
-        revocation: null,
-      },
-      snapshot: { attempt: "", state: null, next: { kind: "grant" } },
-    };
+    return { kind: "unreachable", retryAfterMs: null };
   };
   return seen;
 }

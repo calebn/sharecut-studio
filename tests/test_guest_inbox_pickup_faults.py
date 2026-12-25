@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 from tests.guest_inbox_host import RECOVERY_PK, seal_upload
-from tests.guest_inbox_rig import PCM, Rig, make_rig
+from tests.guest_inbox_rig import PCM, Rig, inbox_transport, make_rig
 
 from podcast_mcp.engines.guest_inbox import (
     Closed,
@@ -61,6 +61,9 @@ from podcast_mcp.services.record.landing import RecordLandingError, RecordLandin
 from podcast_mcp.services.record.upload import RecordUploadError, RecordUploadStore
 from podcast_mcp.util.coded_error import HostSetupError
 from test_record_landing import _cmd
+
+__all__ = ["inbox_transport"]
+pytestmark = pytest.mark.usefixtures("inbox_transport")
 
 
 @pytest.fixture

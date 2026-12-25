@@ -27,6 +27,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tests import guest_inbox_fixtures as fx
+from tests.guest_inbox_http_vectors import http_protocol_fixture
 from tests.guest_inbox_suite2_vector import suite2_vector_fixture
 from tests.guest_inbox_traces import NS_PER_MS, document, traces_fixture
 
@@ -350,6 +351,7 @@ def build_fixtures() -> dict[str, str]:
         SUITE2_NAME: suite2_vector_fixture(suite2),
         "broker_traces.json": traces_fixture(),
         "constants.json": constants_fixture(),
+        "http_protocol.json": http_protocol_fixture(),
         "receipts.json": receipts_fixture(),
         "wire_rejects.json": wire_rejects_fixture(),
     }

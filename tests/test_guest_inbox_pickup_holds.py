@@ -8,7 +8,7 @@ import stat
 from pathlib import Path
 
 import pytest
-from tests.guest_inbox_rig import PCM, Rig, make_rig
+from tests.guest_inbox_rig import PCM, Rig, inbox_transport, make_rig
 
 from podcast_mcp.engines.guest_inbox import GuestWithdrew
 from podcast_mcp.engines.guest_inbox_host_port import AttemptRef, BrokerUnavailable, Page
@@ -22,6 +22,9 @@ from podcast_mcp.services.record.inbox.outcomes import SavedToProject
 from podcast_mcp.services.record.landing import RecordLandingService
 from podcast_mcp.services.record.upload import sha256_hex
 from podcast_mcp.util.wav import pcm_wav_header
+
+__all__ = ["inbox_transport"]
+pytestmark = pytest.mark.usefixtures("inbox_transport")
 
 DAY_NS = 86_400 * 10**9
 

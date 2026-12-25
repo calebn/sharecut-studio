@@ -39,7 +39,7 @@ export function inboxSupported(scope: typeof globalThis = globalThis): boolean {
  */
 export const KEYS_DEADLINE_MS = 30_000;
 
-/** The broker could not hand over a suite 2 link's keys, or refused to. */
+/** The broker could not hand over a suite 2 link's keys. */
 export class InboxKeysUnavailableError extends Error {
   readonly code = "inbox_keys_unavailable";
 

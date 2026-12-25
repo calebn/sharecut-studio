@@ -284,7 +284,7 @@ describe("21: the reply decoder", () => {
   it("caps how long a broker can ask it to wait", () => {
     const reply = decodeReply(
       { kind: "unreachable", retryAfterMs: 10 ** 12 },
-      { attempt: null, partCount: 1 },
+      { attempt: "ab".repeat(32), partCount: 1 },
       () => null,
     );
     expect(reply).toEqual({ kind: "unreachable", retryAfterMs: 900_000 });

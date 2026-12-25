@@ -102,6 +102,24 @@ function resolve(
   return [`${audience.base(audience.token)}${route.guest}`, init];
 }
 
+/**
+ * A call to another origin, such as the inbox broker or a bucket: no cookie,
+ * referrer, cache, redirect or header of this app's. `apiSend` must not be used
+ * for one, because it adds the host token.
+ */
+export function sendCrossOrigin(
+  url: string,
+  init: RequestInit,
+): Promise<Response> {
+  return fetch(url, {
+    ...init,
+    credentials: "omit",
+    redirect: "error",
+    referrerPolicy: "no-referrer",
+    cache: "no-store",
+  });
+}
+
 const RESTORE_JOB_HEADER = "X-Sharecut-Restore-Job";
 
 export type RestoreHold = {
