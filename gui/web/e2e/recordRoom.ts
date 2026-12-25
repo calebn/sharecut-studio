@@ -326,8 +326,6 @@ export async function joinAsGuest(
   await headphones.click();
   await expect(headphones).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Join and record" }).click();
-  // The button reads "Joining…" until the server has the consent, and a Start
-  // sent in between is refused.
   await expect(
     page.getByRole("button", { name: /^(Join and record|Joining…)$/ }),
   ).toHaveCount(0);

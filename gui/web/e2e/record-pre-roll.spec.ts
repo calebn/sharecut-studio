@@ -51,7 +51,6 @@ test.describe("Quiet please", () => {
         });
         await expect(record).toBeEnabled();
 
-        // Measured before the host has the guest, the tile is not there to hold still.
         await expectHostSeesJoined(host, roomDlg, "Ava");
         const tileBefore = await roomTile(host, "Ava").boundingBox();
         await record.click();

@@ -592,7 +592,6 @@ export async function enableVideoCapabilityAndStubApi(
                   file_sizes: [1024],
                 },
               ],
-              // The fixture project's second track: not the one "Follows" starts on.
               suggested_track_id: "guest",
             },
             {

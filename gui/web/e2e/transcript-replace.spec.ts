@@ -438,8 +438,6 @@ test("floating ActionBar with Show selection stays clear of FindBar Replace row 
       bar.getByRole("button", { name: "Show selection" }),
     ).toBeVisible();
 
-    // "Show selection" widens the bar for a moment before the placer caps its
-    // width and moves it clear: judge where it comes to rest.
     const overlap = () =>
       page.evaluate(() => {
         const findEl = document.querySelector(".sys-edit-find");
