@@ -1,4 +1,4 @@
-"""Video segment landing, continuity auditing, and reclaim ledger service (VID-14)."""
+"""Video segment landing and continuity auditing service (VID-14)."""
 
 from __future__ import annotations
 
@@ -83,31 +83,6 @@ class VideoSegmentSpec:
 
 
 @dataclass(frozen=True)
-class SegmentReclaimRequest:
-    """Caller-side capture/ack flags paired with live project verification for segment reclaim."""
-
-    file_ack_received: bool = False
-    is_active_capture: bool = False
-    already_reclaimed: bool = False
-    durable_bytes: int | None = None
-    verify_disk_sha256: bool = True
-
-
-@dataclass(frozen=True)
-class SegmentTransportResult(_DictResult):
-    """Result of transport selection across bucket multipart, direct ICE pair, or device hold."""
-
-    transport: _eng.LandingTransportKind
-    allowed_to_send: bool
-    hold_bytes_on_device: bool
-    notice_code: _eng.TransportNoticeCode
-    guest_message: str
-    host_notice: str
-    local_candidate_type: str | None = None
-    remote_candidate_type: str | None = None
-
-
-@dataclass(frozen=True)
 class SegmentContinuitySpanResult(_DictResult):
     """Serialized continuity span view for one landed segment."""
 
@@ -158,22 +133,6 @@ class LandVideoSegmentResult(_DictResult):
     synced: bool
     missing_segment_indices: tuple[int, ...]
     continuity: CameraContinuityAuditResult
-
-
-@dataclass(frozen=True)
-class SegmentReclaimEvaluationResult(_DictResult):
-    """Fail-closed reclaim decision combining caller flags and verified project/disk state."""
-
-    take_id: str
-    camera_id: str
-    segment_index: int
-    reclaimable: bool
-    reclaimable_bytes: int
-    blocking_reasons: tuple[_eng.ReclaimBlockReason, ...]
-    host_landed: bool
-    sha256_verified: bool
-    sync_row_recorded: bool
-    landed_media_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -396,27 +355,6 @@ def _fps_fraction(fps: float) -> Fraction:
     if frac.numerator <= 0 or frac.denominator <= 0 or frac.numerator > MAX_FPS * frac.denominator:
         raise _err(f"fps {fps!r} must be > 0 and <= {MAX_FPS}.")
     return frac
-
-
-def select_segment_landing_transport(
-    *,
-    bucket_configured: bool,
-    local_candidate_type: str | None = None,
-    remote_candidate_type: str | None = None,
-    pair_succeeded: bool = False,
-    pair_nominated: bool = False,
-    relay_pair_detected: bool = False,
-) -> SegmentTransportResult:
-    """Select segment upload transport: bucket multipart, verified direct ICE, or hold on device."""
-    decision = _eng.select_landing_transport(
-        bucket_configured=bucket_configured,
-        local_candidate_type=local_candidate_type,
-        remote_candidate_type=remote_candidate_type,
-        pair_succeeded=pair_succeeded,
-        pair_nominated=pair_nominated,
-        relay_pair_detected=relay_pair_detected,
-    )
-    return SegmentTransportResult(**asdict(decision))
 
 
 def _verify_segment_file(
@@ -683,31 +621,6 @@ def audit_camera_segment_continuity(
     return _to_continuity_result(cont)
 
 
-def _disk_sha_verified(
-    project: EpisodeProject, ws_root: Path, media: CameraMedia, *, on_disk: bool
-) -> bool:
-    src = project.source_by_id(media.source_id)
-    if (
-        src is None
-        or src.storage is None
-        or not src.storage.sha256
-        or _SHA256_HEX_RE.fullmatch(src.storage.sha256) is None
-    ):
-        return False
-    if not on_disk:
-        return True
-    try:
-        res = _resolve_contained_path(ws_root, src.path, label="segment_path")
-    except CodedValueError:
-        return False
-    if not res.is_file():
-        return False
-    size = res.stat().st_size
-    if size <= 0 or (src.storage.size_bytes is not None and size != src.storage.size_bytes):
-        return False
-    return hmac.compare_digest(sha256_file(res).lower(), src.storage.sha256.lower())
-
-
 def segment_media_take_id(media: CameraMedia) -> str | None:
     if media.kind != "segment":
         return None
@@ -736,65 +649,3 @@ def find_landed_segment(
             if stored is not None and hmac.compare_digest(stored.lower(), digest):
                 return item.id
     return None
-
-
-def _find_reclaim_media(cam: Camera, take_id: str, segment_index: int) -> CameraMedia | None:
-    for item in cam.media:
-        if item.kind != "segment":
-            continue
-        meta = _decode_segment_meta(item.label, item.id)
-        if meta.take_id == take_id and meta.segment_index == segment_index:
-            return item
-    return None
-
-
-def evaluate_segment_reclaim(
-    ws: ProjectWorkspace,
-    *,
-    camera_id: str,
-    segment_index: int,
-    take_id: str,
-    reclaim: SegmentReclaimRequest | None = None,
-) -> SegmentReclaimEvaluationResult:
-    """Evaluate fail-closed segment reclaim against real project state and disk SHA-256."""
-    if reclaim is not None and not isinstance(reclaim, SegmentReclaimRequest):
-        raise _err("reclaim must be a SegmentReclaimRequest or None.")
-    cfg = reclaim if reclaim is not None else SegmentReclaimRequest()
-    if not isinstance(cfg.verify_disk_sha256, bool):
-        raise _err("verify_disk_sha256 must be a bool.")
-    cam = _require_camera(ws.project, camera_id)
-    tid = _clean_str(take_id, "take_id")
-    if isinstance(segment_index, bool) or not isinstance(segment_index, int) or segment_index < 0:
-        raise _err("segment_index must be an integer >= 0.")
-    matched = _find_reclaim_media(cam, tid, segment_index)
-    src = ws.project.source_by_id(matched.source_id) if matched is not None else None
-    stored_bytes = src.storage.size_bytes if src is not None and src.storage is not None else None
-    bytes_match = (
-        cfg.durable_bytes is None or stored_bytes is None or cfg.durable_bytes == stored_bytes
-    )
-    fallback_b = stored_bytes if stored_bytes is not None and stored_bytes >= 1 else 1
-    nbytes = cfg.durable_bytes if cfg.durable_bytes is not None else fallback_b
-    host_landed = matched is not None
-    sha_ok = bool(
-        matched is not None
-        and bytes_match
-        and _disk_sha_verified(ws.project, ws.path.parent, matched, on_disk=cfg.verify_disk_sha256)
-    )
-    sync_ok = any(row.usable for row in matched.sync) if matched is not None else False
-    mid = matched.id if matched is not None else None
-    state = _eng.SegmentReclaimState(
-        tid,
-        segment_index,
-        nbytes,
-        cfg.file_ack_received,
-        host_landed,
-        sha_ok,
-        mid,
-        sync_ok,
-        is_active_capture=cfg.is_active_capture,
-        already_reclaimed=cfg.already_reclaimed,
-    )
-    decision = _eng.evaluate_segment_reclaim(state)
-    head = (tid, cam.id, segment_index, decision.reclaimable, decision.reclaimable_bytes)
-    tail = (host_landed, sha_ok, sync_ok, mid)
-    return SegmentReclaimEvaluationResult(*head, decision.blocking_reasons, *tail)
