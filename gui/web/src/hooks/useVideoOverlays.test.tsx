@@ -534,6 +534,223 @@ describe("useVideoOverlays", () => {
     expect(result.current.error).toBeNull();
   });
 
+  it("goes on adding a file after the panel is closed, and says how it went", async () => {
+    useDawStore.setState({ projectPath: PROJECT_A });
+    type Kept = Awaited<ReturnType<typeof keepOverlayFile>>;
+    const waiting: {
+      readonly resolve: (kept: Kept) => void;
+      readonly reject: (reason: Error) => void;
+    }[] = [];
+    vi.mocked(keepOverlayFile).mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          waiting.push({ resolve, reject });
+        }),
+    );
+    const addAndClose = async () => {
+      const { result, unmount } = renderHook(() =>
+        useVideoOverlays({ enabled: true, projectPath: PROJECT_A }),
+      );
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      act(() => {
+        result.current.setKind("still");
+        result.current.setMediaPath("/Users/ada/a.png");
+      });
+      let adding!: Promise<void>;
+      act(() => {
+        adding = result.current.addOverlay();
+      });
+      unmount();
+      return adding;
+    };
+    const file = { ref: "a", media_path: "raw/a.png", kind: "still" } as const;
+
+    const added = addAndClose();
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    waiting[0]!.resolve(file);
+    await added;
+    expect(submitDocumentCommand).toHaveBeenCalledOnce();
+    expect(announceStatus).toHaveBeenLastCalledWith("Added overlay", {
+      undo: "head-2",
+    });
+
+    const failed = addAndClose();
+    await waitFor(() => expect(waiting).toHaveLength(2));
+    waiting[1]!.reject(new Error("The disk is full."));
+    await failed;
+    expect(announceStatus).toHaveBeenLastCalledWith(
+      "Could not save the overlay change: The disk is full.",
+      { tone: "error" },
+    );
+
+    // Another show was opened since.
+    const left = addAndClose();
+    await waitFor(() => expect(waiting).toHaveLength(3));
+    useDawStore.setState({ projectPath: PROJECT_B });
+    waiting[2]!.resolve(file);
+    await left;
+    expect(submitDocumentCommand).toHaveBeenCalledOnce();
+    useDawStore.setState({ projectPath: "" });
+  });
+
+  it("says what failed after the panel is closed, whatever the edit was", async () => {
+    useDawStore.setState({ projectPath: PROJECT_A });
+    serve([overlayEntry({ id: "ov-1" })]);
+    let refuse!: (reason: Error) => void;
+    vi.mocked(submitDocumentCommand).mockReturnValue(
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+    );
+    const { result, unmount } = renderHook(() =>
+      useVideoOverlays({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.overlays).toHaveLength(1));
+    let removing!: Promise<void>;
+    act(() => {
+      removing = result.current.removeOverlay("ov-1");
+    });
+    await waitFor(() => expect(submitDocumentCommand).toHaveBeenCalled());
+    unmount();
+    refuse(new Error("The show is read-only."));
+    await removing;
+    expect(announceStatus).toHaveBeenLastCalledWith(
+      "Could not save the overlay change: The show is read-only.",
+      { tone: "error" },
+    );
+    useDawStore.setState({ projectPath: "" });
+  });
+
+  it("leaves another overlay's copy alone when an edit is cancelled", async () => {
+    serve([overlayEntry({ id: "ov-1" })]);
+    let kept!: (file: Awaited<ReturnType<typeof keepOverlayFile>>) => void;
+    vi.mocked(keepOverlayFile).mockReturnValue(
+      new Promise((resolve) => {
+        kept = resolve;
+      }),
+    );
+    const { result } = renderHook(() =>
+      useVideoOverlays({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.overlays).toHaveLength(1));
+    act(() => {
+      result.current.startEditingOverlay("ov-1");
+      result.current.setKind("still");
+      result.current.setMediaPath("a.png");
+    });
+    let adding!: Promise<void>;
+    act(() => {
+      adding = result.current.addOverlay();
+    });
+    await waitFor(() => expect(result.current.copying).toBe(true));
+    act(() => result.current.cancelEditingOverlay());
+    expect(result.current.editingOverlayId).toBeNull();
+    await act(async () => {
+      kept({ ref: "a", media_path: "a.png", kind: "still" });
+      await adding;
+    });
+    expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+      PROJECT_A,
+      "AddOverlay",
+      expect.objectContaining({ ref: "a" }),
+    );
+  });
+
+  it("keeps a clip's start when its own file is chosen again, and drops one typed for another", async () => {
+    serve([
+      overlayEntry({
+        id: "ov-roll",
+        kind: "broll",
+        ref: "desk",
+        media_path: "raw/desk.mp4",
+        start_sec: 1,
+        end_sec: 5,
+        source_start: 3,
+      }),
+    ]);
+    const { result } = renderHook(() =>
+      useVideoOverlays({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.overlays).toHaveLength(1));
+    vi.mocked(keepOverlayFile).mockResolvedValue({
+      ref: "desk",
+      media_path: "raw/desk.mp4",
+      kind: "broll",
+    });
+    act(() => result.current.startEditingOverlay("ov-roll"));
+    act(() => result.current.setEditMediaPath("/show/raw/desk.mp4"));
+    await act(() => result.current.saveOverlayEdit());
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
+
+    act(() => result.current.startEditingOverlay("ov-roll"));
+    act(() => result.current.setEditSourceStartText("5"));
+    act(() => result.current.setEditMediaPath("/Users/ada/new.mp4"));
+    expect(result.current.editDraft?.sourceStartText).toBe("0");
+    act(() => result.current.setEditSourceStartText("2"));
+    vi.mocked(keepOverlayFile).mockResolvedValue({
+      ref: "new",
+      media_path: "raw/overlays/new.mp4",
+      kind: "broll",
+    });
+    await act(() => result.current.saveOverlayEdit());
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_A,
+      "UpdateOverlay",
+      {
+        overlay_id: "ov-roll",
+        ref: "new",
+        media_path: "raw/overlays/new.mp4",
+        source_start: 2,
+      },
+    );
+  });
+
+  it("ends the copy of an edit that is cancelled", async () => {
+    serve([
+      overlayEntry({
+        id: "ov-roll",
+        kind: "broll",
+        ref: "desk",
+        media_path: "raw/desk.mp4",
+        source_start: 3,
+      }),
+    ]);
+    let ended: AbortSignal | undefined;
+    vi.mocked(keepOverlayFile).mockImplementation(
+      (_path, _file, _kind, signal) =>
+        new Promise((_, reject) => {
+          ended = signal;
+          signal?.addEventListener("abort", () => reject(signal.reason));
+        }),
+    );
+    const { result } = renderHook(() =>
+      useVideoOverlays({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.overlays).toHaveLength(1));
+    act(() => result.current.startEditingOverlay("ov-roll"));
+    expect(result.current.editDraft?.sourceStartText).toBe("3");
+    act(() => result.current.setEditMediaPath("/Users/ada/new.mp4"));
+    // Three seconds into the old clip means nothing in the new one.
+    expect(result.current.editDraft?.sourceStartText).toBe("0");
+    act(() => result.current.setEditMediaPath("raw/desk.mp4"));
+    expect(result.current.editDraft?.sourceStartText).toBe("3");
+    act(() => result.current.setEditMediaPath("/Users/ada/new.mp4"));
+    let saving!: Promise<void>;
+    act(() => {
+      saving = result.current.saveOverlayEdit();
+    });
+    await waitFor(() => expect(result.current.copying).toBe(true));
+    await act(async () => {
+      result.current.cancelEditingOverlay();
+      await saving;
+    });
+    expect(ended?.aborted).toBe(true);
+    expect(result.current.editingOverlayId).toBeNull();
+    expect(result.current.busy).toBe(false);
+    expect(result.current.error).toBeNull();
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
+  });
+
   it("gives an overlay another file, and only when it was changed", async () => {
     const still = overlayEntry({
       id: "ov-still",

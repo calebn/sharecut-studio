@@ -205,8 +205,7 @@ for _mod, _syms in (
     ),
     (
         "video_overlay_files",
-        "KeptOverlayFile OverlayFile OverlayMediaKind keep_overlay_file overlay_file_types "
-        "read_overlay_file",
+        "OverlayMediaKind keep_overlay_file overlay_file_types read_overlay_file",
     ),
     (
         "video_overlays",

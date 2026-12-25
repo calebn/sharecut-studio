@@ -248,9 +248,12 @@ export const TOAST_COPY = {
   "frameRate.saved": (rate: string) => `Exports now run at ${rate}`,
   "overlay.added": "Added overlay",
   "overlay.changed": "Changed overlay",
+  "overlay.copyCancelled": "Copying the file was cancelled",
   "overlay.moved": "Moved overlay",
   "overlay.queued": "Overlay change queued. Reconnect to send it.",
   "overlay.removed": "Removed overlay",
+  "overlay.saveFailed": (detail: string) =>
+    `Could not save the overlay change: ${detail}`,
   "overlay.trimmed": "Trimmed overlay",
   "palette.shortcutConflict": (key: string, label: string) =>
     `${key} is already ${label}`,

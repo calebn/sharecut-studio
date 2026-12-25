@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useMemo } from "react";
+import { type ReactNode, useId, useMemo, useRef } from "react";
 import type {
   OverlayCanvasAspect,
   OverlayEntryResponse,
@@ -267,6 +267,7 @@ export function VideoOverlaysPanelView({
   readonly speakerOptions?: readonly VideoOverlaySpeakerOption[];
   readonly getPlayheadSec?: () => number;
 }) {
+  const panel = useRef<HTMLElement>(null);
   const refInputId = useId();
   const startInputId = useId();
   const endInputId = useId();
@@ -285,6 +286,8 @@ export function VideoOverlaysPanelView({
 
   return (
     <section
+      ref={panel}
+      tabIndex={-1}
       className="video-overlays-panel"
       aria-label={SECTION_LABEL}
       aria-busy={model.busy || model.loading || undefined}
@@ -590,11 +593,25 @@ export function VideoOverlaysPanelView({
         ) : null}
       </div>
 
-      {model.copying ? (
-        <p className="video-overlays-meta" role="status">
-          Adding the file to the project. A large video can take a while.
-        </p>
-      ) : null}
+      <div className="video-overlays-row">
+        {/* Always here, so that a screen reader hears it fill. */}
+        <span className="video-overlays-meta" role="status">
+          {model.copying
+            ? "Copying the file into the project. A large video can take a while."
+            : null}
+        </span>
+        {model.copying ? (
+          <Button
+            onClick={() => {
+              model.cancelCopy();
+              // The button goes away, and the keyboard's place with it.
+              panel.current?.focus({ preventScroll: true });
+            }}
+          >
+            Cancel copy
+          </Button>
+        ) : null}
+      </div>
       <InlineError message={model.error} />
     </section>
   );

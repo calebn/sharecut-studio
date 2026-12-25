@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 from pathlib import Path
@@ -152,6 +153,84 @@ def test_a_file_in_the_project_folder_stays_where_it_is(show: Path, picture: Pat
         _keep(show, link, anywhere=False)
 
 
+def test_a_name_a_program_would_misread_is_made_plain(show: Path, picture: Path) -> None:
+    # An older FFmpeg takes %20d for the number of a frame.
+    odd = picture.with_name("Beach%20day.png")
+    picture.rename(odd)
+    assert _keep(show, odd).media_path == "raw/overlays/Beach_20day.png"
+
+
+def test_two_files_with_the_longest_name_both_fit(show: Path, picture: Path) -> None:
+    long = picture.with_name("é" * 125 + ".png")
+    picture.rename(long)
+    first = _keep(show, long)
+    long.write_bytes(_png_bytes(20, 20))
+    second = _keep(show, long)
+    assert first.media_path == f"raw/overlays/{'é' * 100}.png"
+    assert second.media_path == f"raw/overlays/{'é' * 100}_2.png"
+
+
+@pytest.mark.parametrize(
+    ("number", "status", "said"),
+    [
+        (errno.ENOSPC, 507, "disk is full"),
+        (errno.EACCES, 500, "could not write to the project folder"),
+        (errno.EMFILE, 400, "could not be copied into the project folder"),
+    ],
+)
+def test_a_copy_that_fails_says_why(
+    show: Path, picture: Path, monkeypatch: pytest.MonkeyPatch, number: int, status: int, said: str
+) -> None:
+    def fails(*_args: Any) -> None:
+        raise OSError(number, "no")
+
+    monkeypatch.setattr(video_overlay_files, "publish_completed_file", fails)
+    here = TestClient(create_app(served_project=show, host_mcp=False), client=HERE)
+    told = here.post("/api/video/overlays/files", json={"file": str(picture), "kind": "still"})
+    assert told.status_code == status
+    assert said in told.json()["detail"]
+    assert list((show.parent / "raw" / "overlays").iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("typed", "said"),
+    [
+        ("x" * 300 + ".png", "can be read"),
+        (f"{os.sep}{'x' * 300}.png", "can't be read"),
+        ("~nobody-has-this-name/x.png", "unknown account"),
+        ("art/gone.png", "isn't a file"),
+    ],
+)
+def test_a_typed_path_that_leads_nowhere_says_so(show: Path, typed: str, said: str) -> None:
+    here = TestClient(create_app(served_project=show, host_mcp=False), client=HERE)
+    told = here.post("/api/video/overlays/files", json={"file": typed, "kind": "still"})
+    assert told.status_code == 400
+    assert said in told.json()["detail"]
+
+
+def test_a_file_that_may_not_be_opened_says_so(
+    picture: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def closed(self: Path, *_args: Any, **_kw: Any) -> Any:
+        raise PermissionError(errno.EPERM, "Operation not permitted", str(self))
+
+    monkeypatch.setattr(Path, "open", closed)
+    with pytest.raises(CodedValueError, match="ShareCut may open it"):
+        read_overlay_file(picture)
+
+
+def test_a_failing_card_is_blamed_and_not_the_project_folder(
+    show: Path, picture: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fails(_path: Path) -> Any:
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(video_overlay_files, "compute_quick_fp", fails)
+    with pytest.raises(CodedValueError, match="the disk it is on") as refused:
+        _keep(show, picture)
+    assert refused.value.code == "source_unreadable"
+
+
 def test_a_full_disk_stops_the_copy(
     show: Path, picture: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -160,7 +239,7 @@ def test_a_full_disk_stops_the_copy(
     with pytest.raises(CodedValueError, match="has no room") as refused:
         _keep(show, picture)
     assert refused.value.code == "insufficient_disk_space"
-    assert list((show.parent / "raw" / "overlays").iterdir()) == []
+    assert not (show.parent / "raw" / "overlays").exists()
 
 
 def test_choosing_then_adding_through_the_studio(
@@ -169,8 +248,8 @@ def test_choosing_then_adding_through_the_studio(
     here = TestClient(create_app(served_project=show, host_mcp=False), client=HERE)
     asked: list[Any] = []
 
-    def window(title: str, *, kind: str, extensions: Any) -> HostPickResult:
-        asked.append((title, kind, ".mp4" in extensions))
+    def window(title: str, *, kind: str, extensions: Any, several: bool) -> HostPickResult:
+        asked.append((title, kind, ".mp4" in extensions, several))
         return HostPickResult(paths=(str(picture),))
 
     monkeypatch.setattr(routes, "pick_files", window)
@@ -179,8 +258,8 @@ def test_choosing_then_adding_through_the_studio(
     assert chosen == {"path": str(picture.resolve()), "kind": "still", "duration_sec": None}
     assert here.post(pick, json={"kind": "still"}).json() == chosen
     assert asked == [
-        ("Choose a picture or video", "Pictures and videos", True),
-        ("Choose a picture", "Pictures", False),
+        ("Choose a picture or video", "Pictures and videos", True, False),
+        ("Choose a picture", "Pictures", False, False),
     ]
     wrong = here.post(pick, json={"kind": "broll"})
     assert (wrong.status_code, wrong.json()["detail"]) == (

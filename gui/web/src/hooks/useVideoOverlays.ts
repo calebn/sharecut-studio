@@ -1,30 +1,35 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchVideoOverlays,
-  keepOverlayFile,
   type OverlayCanvasAspect,
   type OverlayEntryResponse,
   type OverlayFileChoice,
   type OverlayKindWire,
   type OverlayLayoutPlanResponse,
-  type OverlayMediaKind,
   planVideoOverlayLayout,
 } from "../api";
+import { useDawStore } from "../state/dawStore";
 import { errorMessage, isAbortError } from "../utils/apiError";
 import { type ToastKey, toastCopy } from "../utils/toastCatalog";
 import {
   lowerThirdTextPayload,
   type OverlayCommand,
   overlayEditCommand,
-  sendOverlayCommand,
 } from "../video/overlayCommands";
+import {
+  cancelOverlayFileCopy,
+  copyOverlayFile,
+  useOverlayFileCopying,
+} from "../video/overlayFileCopy";
 import { announceVideoEdit } from "../video/videoEdits";
 import {
   chosenEndText,
   defaultDraft,
+  editDraftOf,
   type LowerThirdTextDraft,
   seedEditDraft,
   sortOverlays,
+  type TypedOverlayEdit,
   type VideoOverlayDraft,
   type VideoOverlayEditDraft,
   type VideoOverlaySpeakerOption,
@@ -33,6 +38,12 @@ import {
   validateLayoutInput,
 } from "../video/videoOverlaysDraft";
 import { useProjectMutation } from "./useProjectMutation";
+import {
+  isOpenShow,
+  type MakeOverlayCommand,
+  type SentOverlayCommand,
+  useSendOverlay,
+} from "./useSendOverlay";
 
 export type {
   VideoOverlayDraft,
@@ -90,6 +101,7 @@ export type VideoOverlaysModel = {
   readonly chooseFile: (file: OverlayFileChoice) => void;
   /** A file is being copied into the project folder. */
   readonly copying: boolean;
+  readonly cancelCopy: () => void;
   readonly setText: (text: Partial<LowerThirdTextDraft>) => void;
   readonly setSourceStartText: (value: string) => void;
   readonly setZText: (value: string) => void;
@@ -120,6 +132,13 @@ function ownValue<T>(
   return Object.hasOwn(record, key) ? record[key] : undefined;
 }
 
+function announceSent({ command, reply }: SentOverlayCommand): void {
+  announceVideoEdit(reply, {
+    done: toastCopy(DONE_TOAST[command.kind]),
+    queued: toastCopy("overlay.queued"),
+  });
+}
+
 /**
  * Host-only Video Overlays & Lower Thirds hook (`VID-18` Slice 4):
  * loads overlays on active host video projects, enforces `visible === false`
@@ -140,7 +159,6 @@ export function useVideoOverlays(
   const [settledKey, setSettledKey] = useState<string | null>(null);
   const [errorOwner, setErrorOwner] = useState<string | null>(null);
   const [busyPath, setBusyPath] = useState<string | null>(null);
-  const [copying, setCopying] = useState(false);
   const [loadingPath, setLoadingPath] = useState<string | null>(null);
   const [draftByPath, setDraftByPath] = useState<
     Readonly<Record<string, VideoOverlayDraft>>
@@ -150,7 +168,7 @@ export function useVideoOverlays(
   >({});
   /** Only the fields typed in; the others follow the overlay, which a cut can move. */
   const [typedByPath, setTypedByPath] = useState<
-    Readonly<Record<string, Partial<VideoOverlayEditDraft>>>
+    Readonly<Record<string, TypedOverlayEdit>>
   >({});
 
   const {
@@ -160,6 +178,8 @@ export function useVideoOverlays(
   } = useProjectMutation("video-overlays");
 
   const mountedRef = useRef(true);
+  const send = useSendOverlay(mountedRef, announceSent);
+  const copying = useOverlayFileCopying(projectPath);
   const requestIdRef = useRef(0);
   const loadControllerRef = useRef<AbortController | null>(null);
   const mutationControllerRef = useRef<AbortController | null>(null);
@@ -184,8 +204,6 @@ export function useVideoOverlays(
       requestIdRef.current += 1;
       loadControllerRef.current?.abort();
       loadControllerRef.current = null;
-      mutationControllerRef.current?.abort();
-      mutationControllerRef.current = null;
     };
   }, []);
 
@@ -194,6 +212,8 @@ export function useVideoOverlays(
   useEffect(() => {
     projectPathRef.current = projectPath;
     return () => {
+      // Closing the panel ends nothing: a file can still be on its way into the show.
+      if (isOpenShow(projectPath)) return;
       mutationControllerRef.current?.abort();
       mutationControllerRef.current = null;
     };
@@ -380,7 +400,7 @@ export function useVideoOverlays(
       action: (targetPath: string, signal: AbortSignal) => Promise<T>,
       onSuccess: (targetPath: string, result: T) => void,
     ): Promise<void> => {
-      if (!active || mutationControllerRef.current !== null) return;
+      if (!active || copying || mutationControllerRef.current !== null) return;
       const controller = new AbortController();
       mutationControllerRef.current = controller;
       const targetPath = projectPath;
@@ -427,7 +447,7 @@ export function useVideoOverlays(
         }
       }
     },
-    [active, projectPath, runMutation],
+    [active, copying, projectPath, runMutation],
   );
 
   const clearEditingForPath = useCallback((targetPath: string) => {
@@ -464,10 +484,8 @@ export function useVideoOverlays(
   const editingOverlayId = activeEditingOverlay?.id ?? null;
   const editDraft = useMemo<VideoOverlayEditDraft | null>(
     () =>
-      activeEditingOverlay && {
-        ...seedEditDraft(activeEditingOverlay),
-        ...ownValue(typedByPath, projectPath),
-      },
+      activeEditingOverlay &&
+      editDraftOf(activeEditingOverlay, ownValue(typedByPath, projectPath)),
     [activeEditingOverlay, projectPath, typedByPath],
   );
 
@@ -482,13 +500,19 @@ export function useVideoOverlays(
     [active, overlays, projectPath],
   );
 
+  const cancelCopy = useCallback(() => {
+    cancelOverlayFileCopy(projectPath);
+    useDawStore.getState().announceStatus(toastCopy("overlay.copyCancelled"));
+  }, [projectPath]);
+
   const cancelEditingOverlay = useCallback(() => {
     if (!active) return;
+    if (editingOverlayId) cancelOverlayFileCopy(projectPath, editingOverlayId);
     clearEditingForPath(projectPath);
-  }, [active, clearEditingForPath, projectPath]);
+  }, [active, clearEditingForPath, editingOverlayId, projectPath]);
 
   const updateEditDraft = useCallback(
-    (patch: Partial<VideoOverlayEditDraft>) => {
+    (patch: TypedOverlayEdit) => {
       if (!active || !activeEditingOverlay) return;
       setTypedByPath((prev) => ({
         ...prev,
@@ -520,7 +544,8 @@ export function useVideoOverlays(
   );
 
   const setEditMediaPath = useCallback(
-    (mediaPath: string) => updateEditDraft({ mediaPath }),
+    (mediaPath: string) =>
+      updateEditDraft({ mediaPath, sourceStartText: undefined }),
     [updateEditDraft],
   );
 
@@ -539,44 +564,11 @@ export function useVideoOverlays(
     [activeEditingOverlay, editDraft, isPhone],
   );
 
-  /** The file of an overlay in the project folder, copied there when it is not in it. */
-  const keepFile = useCallback(
-    async (
-      targetPath: string,
-      file: string,
-      kind: OverlayMediaKind,
-      signal: AbortSignal,
-    ) => {
-      setCopying(true);
-      try {
-        return await keepOverlayFile(targetPath, file, kind, signal);
-      } finally {
-        if (mountedRef.current) setCopying(false);
-      }
-    },
-    [],
-  );
-
   const sendCommand = useCallback(
-    async (
-      make: (
-        targetPath: string,
-        signal: AbortSignal,
-      ) => Promise<OverlayCommand | null> | OverlayCommand,
-    ): Promise<void> => {
+    async (make: MakeOverlayCommand): Promise<void> => {
       let applied = false;
       await runAction(
-        async (targetPath, signal) => {
-          const command = await make(targetPath, signal);
-          // Another show may have opened while the file was copied.
-          signal.throwIfAborted();
-          return (
-            command && {
-              command,
-              reply: await sendOverlayCommand(targetPath, command),
-            }
-          );
-        },
+        (targetPath, signal) => send(make, targetPath, signal),
         (targetPath, sent) => {
           if (sent === null) {
             clearEditingForPath(targetPath);
@@ -584,10 +576,6 @@ export function useVideoOverlays(
           }
           const { command, reply } = sent;
           applied = !reply.queued;
-          announceVideoEdit(reply, {
-            done: toastCopy(DONE_TOAST[command.kind]),
-            queued: toastCopy("overlay.queued"),
-          });
           if (command.kind === "add") {
             // The next one is for someone else, or another clip.
             if (command.payload.kind === "lower_third") {
@@ -605,7 +593,7 @@ export function useVideoOverlays(
       );
       if (applied) await refresh();
     },
-    [clearEditingForPath, refresh, runAction, updateDraft],
+    [clearEditingForPath, refresh, runAction, send, updateDraft],
   );
 
   const addOverlay = useCallback(async (): Promise<void> => {
@@ -626,11 +614,13 @@ export function useVideoOverlays(
           payload: { kind, ref: draft.ref.trim(), ...times, ...text },
         };
       }
-      const file = draft.mediaPath.trim();
-      const { ref, media_path } = await keepFile(
-        targetPath,
-        file,
-        kind,
+      const { ref, media_path } = await copyOverlayFile(
+        {
+          projectPath: targetPath,
+          path: draft.mediaPath.trim(),
+          kind,
+          overlayId: null,
+        },
         signal,
       );
       return {
@@ -644,15 +634,7 @@ export function useVideoOverlays(
         },
       };
     });
-  }, [
-    active,
-    addValidation,
-    draft,
-    keepFile,
-    projectPath,
-    sendCommand,
-    setError,
-  ]);
+  }, [active, addValidation, draft, projectPath, sendCommand, setError]);
 
   const saveOverlayEdit = useCallback(async (): Promise<void> => {
     if (!active || !activeEditingOverlay || !editDraft || !editValidation) {
@@ -673,12 +655,19 @@ export function useVideoOverlays(
     const { kind } = overlay;
     const file = editDraft.mediaPath.trim();
     if (kind !== "lower_third" && file !== seedEditDraft(overlay).mediaPath) {
-      await sendCommand(async (targetPath, signal) =>
-        overlayEditCommand(overlay, {
+      await sendCommand(async (targetPath, signal) => {
+        const kept = await copyOverlayFile(
+          { projectPath: targetPath, path: file, kind, overlayId: overlay.id },
+          signal,
+        );
+        // The file it has already, by another path, goes on from where it was.
+        const same = kept.ref === overlay.ref && !next.sourceStartTyped;
+        return overlayEditCommand(overlay, {
           ...next,
-          ...(await keepFile(targetPath, file, kind, signal)),
-        }),
-      );
+          ...kept,
+          ...(same ? { sourceStartSec: overlay.source_start ?? 0 } : {}),
+        });
+      });
       return;
     }
     const command = overlayEditCommand(overlay, {
@@ -693,7 +682,6 @@ export function useVideoOverlays(
     clearEditingForPath,
     editDraft,
     editValidation,
-    keepFile,
     projectPath,
     sendCommand,
     setError,
@@ -748,7 +736,8 @@ export function useVideoOverlays(
     setError,
   ]);
 
-  const busy = active && busyPath === projectPath;
+  // A copy that another mount of the panel began counts too.
+  const busy = active && (copying || busyPath === projectPath);
   const loading =
     active && (loadingPath === projectPath || settledKey !== projectPath);
   const visibleError = active && errorOwner === projectPath ? error : null;
@@ -774,7 +763,8 @@ export function useVideoOverlays(
     setEndText,
     setMediaPath,
     chooseFile,
-    copying: busy && copying,
+    copying,
+    cancelCopy,
     setText: updateDraft,
     setSourceStartText,
     setZText,
