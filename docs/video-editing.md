@@ -396,12 +396,14 @@ up to 48 short windows are matched closely (`engines/video_sound_sync.py`). That
 offset, the drift between the two clocks and each jump of a frame or more. Where a stretch
 of the camera matches no place next to it, as after a paused recorder, that stretch is
 looked for in the part of the recording that is left for it. Around each jump, 2 second
-windows look for a part too short for the others, so parts of 3 seconds or more between two
-pauses are placed. Where the camera hears something around a jump that the track does not
-account for, as when a pause falls while the track's speaker is silent and another person
-talks, the camera is left unsynced. A part of less than about 25 seconds next to sound that the
-recording does not have can be missed, and so can a pause in the last 5 seconds or so of the
-camera's file. Only those windows are read, so a camera file of many gigabytes takes seconds
+windows look for a part too short for the others, down to about 3 seconds between two pauses;
+some such parts are still missed. Where the camera hears something around a jump that the
+track does not account for, the camera is left unsynced. With two speakers and a track that
+carries only one, this often happens for a single pause in the other speaker's turn. A camera
+reported synced can still have a pause that was missed: within about 14 seconds of the start of
+its file or 10 seconds of the end, in a part of less than about 25 seconds next to sound that
+the recording does not have, or while the track's speaker is silent. Check such a camera
+against the sound. Only those windows are read, so a camera file of many gigabytes takes seconds
 to a few minutes, not a full read.
 
 The files are read before anything is saved, and all cameras that were found are saved in
