@@ -251,6 +251,7 @@ const EVERY_KIND: Record<SelectionKind, NonNullable<Selection>> = {
   social: { kind: "social", id: "s1" },
   comment: { kind: "comment", id: "k1" },
   shot: { kind: "shot", id: "shot-1" },
+  overlay: { kind: "overlay", id: "ov-1" },
   envelope: { kind: "envelope", trackId: "host" },
   envelopePoint: { kind: "envelopePoint", trackId: "host", pointId: "e1" },
 };

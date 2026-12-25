@@ -194,6 +194,7 @@ export function inspectKeyOf(selection: Selection): string | null {
     case "social":
     case "comment":
     case "shot":
+    case "overlay":
       return `${selection.kind}:${selection.id}`;
     case "track":
     case "envelope":

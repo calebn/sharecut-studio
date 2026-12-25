@@ -311,6 +311,17 @@ export interface ProgramOutputView {
   fps_den: number;
 }
 
+/** What a timeline needs to draw an overlay; ``GET /api/video/overlays`` has the rest. */
+export interface ProgramOverlayView {
+  id: string;
+  kind: "broll" | "still" | "lower_third";
+  label: string;
+  start: number;
+  end: number;
+  row: number;
+  source_start: number;
+}
+
 export interface ProgramShotView {
   id: string;
   start: number;
@@ -333,6 +344,7 @@ export interface ProgramView {
   summary: string;
   cameras: Array<ProgramCameraView>;
   shots: Array<ProgramShotView>;
+  overlays: Array<ProgramOverlayView>;
   unreviewed_ids: Array<string>;
   captions: ProgramCaptionsView;
   colors: ProgramColorsView;

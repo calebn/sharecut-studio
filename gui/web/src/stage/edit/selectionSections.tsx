@@ -6,6 +6,7 @@ import { useBleedSections } from "./bleedSections";
 import { useChapterSections } from "./chapterSections";
 import { useClipSections } from "./clipSections";
 import { useCommentSections } from "./commentSections";
+import { useOverlaySections } from "./overlaySections";
 import { usePendingSections } from "./pendingSections";
 import { rangeSection } from "./rangeSection";
 import { useSeamSections } from "./seamSections";
@@ -31,6 +32,7 @@ export function useSelectionSections(
   const chapter = useChapterSections(selection);
   const social = useSocialSections(selection);
   const shot = useShotSections(selection);
+  const overlay = useOverlaySections(selection);
   if (word) return word;
   const rest =
     seam ??
@@ -42,7 +44,8 @@ export function useSelectionSections(
     track ??
     chapter ??
     social ??
-    shot;
+    shot ??
+    overlay;
   if (!rest) return null;
   return rangeActionsInSheet && showRange ? [rangeSection, ...rest] : rest;
 }

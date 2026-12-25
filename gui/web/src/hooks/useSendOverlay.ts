@@ -6,6 +6,7 @@ import {
   type OverlayCommand,
   sendOverlayCommand,
 } from "../video/overlayCommands";
+import { announceOverlayEdit } from "../video/overlayEdits";
 import type { VideoEditReply } from "../video/videoEdits";
 
 /** Makes the command to send, after the file it names is in the project folder. */
@@ -26,10 +27,7 @@ export const isOpenShow = (projectPath: string): boolean =>
  * Sends an overlay command that may wait for a file. Copying a large video takes minutes, so
  * it goes on after the panel is closed, and only a cancel or leaving the show ends it.
  */
-export function useSendOverlay(
-  mounted: { readonly current: boolean },
-  announce: (sent: SentOverlayCommand) => void,
-) {
+export function useSendOverlay(mounted: { readonly current: boolean }) {
   /** Sends what *make* gives, or null when there is nothing to change. */
   return useCallback(
     async (
@@ -44,7 +42,7 @@ export function useSendOverlay(
         if (command === null || !here()) return null;
         const reply = await sendOverlayCommand(targetPath, command);
         const sent = { command, reply };
-        if (!signal.aborted && here()) announce(sent);
+        if (!signal.aborted && here()) announceOverlayEdit(command, reply);
         return sent;
       } catch (failure: unknown) {
         // The panel shows it, unless it is gone.
@@ -59,6 +57,6 @@ export function useSendOverlay(
         throw failure;
       }
     },
-    [announce, mounted],
+    [mounted],
   );
 }

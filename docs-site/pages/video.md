@@ -79,6 +79,8 @@ With **Captions on** saved in the same tab, the picture in Edit and the video mo
 
 On the Edit timeline, the row under the ruler shows the camera shots with their pictures. Press a shot to go to it, then press 1 to 9, W or G to change its angle. On a touch screen, double-tap the shot instead. Press Esc to go back to switching at the playhead. The pictures appear once the video previews are ready.
 
+Below the shots, the timeline shows your pictures, b-roll and name titles. Drag one to move it, or drag its edge to trim it. Press **Remove** to take it off the show, or **Inspect** and then **Edit in Overlays** to change the rest.
+
 ### Overlays
 
 | Method | Route | Gate | Purpose |

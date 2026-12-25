@@ -43,6 +43,7 @@ const NO_PROGRAM: ProgramView = {
   summary: "",
   cameras: [],
   shots: [],
+  overlays: [],
   unreviewed_ids: [],
   captions: { enabled: false, style_id: null, max_lines: 2 },
   colors: USUAL_VIDEO_COLORS,

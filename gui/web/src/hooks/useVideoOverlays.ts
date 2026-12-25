@@ -10,10 +10,9 @@ import {
 } from "../api";
 import { useDawStore } from "../state/dawStore";
 import { errorMessage, isAbortError } from "../utils/apiError";
-import { type ToastKey, toastCopy } from "../utils/toastCatalog";
+import { toastCopy } from "../utils/toastCatalog";
 import {
   lowerThirdTextPayload,
-  type OverlayCommand,
   overlayEditCommand,
 } from "../video/overlayCommands";
 import {
@@ -21,7 +20,6 @@ import {
   copyOverlayFile,
   useOverlayFileCopying,
 } from "../video/overlayFileCopy";
-import { announceVideoEdit } from "../video/videoEdits";
 import {
   chosenEndText,
   defaultDraft,
@@ -41,7 +39,6 @@ import { useProjectMutation } from "./useProjectMutation";
 import {
   isOpenShow,
   type MakeOverlayCommand,
-  type SentOverlayCommand,
   useSendOverlay,
 } from "./useSendOverlay";
 
@@ -50,14 +47,6 @@ export type {
   VideoOverlayEditDraft,
   VideoOverlaySpeakerOption,
 };
-
-const DONE_TOAST = {
-  add: "overlay.added",
-  move: "overlay.moved",
-  trim: "overlay.trimmed",
-  update: "overlay.changed",
-  remove: "overlay.removed",
-} as const satisfies Record<OverlayCommand["kind"], ToastKey>;
 
 const LOAD_FAILED = "Couldn't read project overlays. Try again.";
 
@@ -132,13 +121,6 @@ function ownValue<T>(
   return Object.hasOwn(record, key) ? record[key] : undefined;
 }
 
-function announceSent({ command, reply }: SentOverlayCommand): void {
-  announceVideoEdit(reply, {
-    done: toastCopy(DONE_TOAST[command.kind]),
-    queued: toastCopy("overlay.queued"),
-  });
-}
-
 /**
  * Host-only Video Overlays & Lower Thirds hook (`VID-18` Slice 4):
  * loads overlays on active host video projects, enforces `visible === false`
@@ -178,7 +160,7 @@ export function useVideoOverlays(
   } = useProjectMutation("video-overlays");
 
   const mountedRef = useRef(true);
-  const send = useSendOverlay(mountedRef, announceSent);
+  const send = useSendOverlay(mountedRef);
   const copying = useOverlayFileCopying(projectPath);
   const requestIdRef = useRef(0);
   const loadControllerRef = useRef<AbortController | null>(null);

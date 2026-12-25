@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef } from "react";
 import type {
   OverlayCanvasAspect,
   OverlayEntryResponse,
@@ -30,6 +30,7 @@ import {
   overlayPreviewSeekSec,
   resolveOverlayRefLabel,
 } from "../video/videoOverlaysDraft";
+import { overlayKindLabel } from "../video/videoOverlaysModel";
 import { ClipStartField } from "./ClipStartField";
 import { LowerThirdTextFields } from "./LowerThirdTextFields";
 import { OverlayFileField } from "./OverlayFileField";
@@ -57,12 +58,6 @@ const ASPECT_OPTIONS: readonly {
   { id: "1:1", label: "1:1" },
   { id: "4:5", label: "4:5" },
 ];
-
-function kindLabel(kind: OverlayKindWire): string {
-  if (kind === "broll") return "B-Roll";
-  if (kind === "still") return "Still";
-  return "Lower third";
-}
 
 function kindTone(kind: OverlayKindWire): PillTone {
   if (kind === "lower_third") return "ok";
@@ -321,7 +316,7 @@ export function VideoOverlaysPanelView({
                 <div className="video-overlays-card-header">
                   <div className="video-overlays-row">
                     <Pill tone={kindTone(overlay.kind)}>
-                      {kindLabel(overlay.kind)}
+                      {overlayKindLabel(overlay.kind)}
                     </Pill>
                     <span className="video-overlays-meta">
                       {overlaySummary(overlay, speakerOptions)}
@@ -584,7 +579,7 @@ export function VideoOverlaysPanelView({
                     key={`${item.overlay_id}-${item.row}-${item.z_index}`}
                     className="video-overlays-meta"
                   >
-                    {`${item.overlay_id} (${kindLabel(item.kind)}, row ${item.row}): ${item.rect.width}x${item.rect.height} @ alpha ${item.alpha.toFixed(2)}`}
+                    {`${item.overlay_id} (${overlayKindLabel(item.kind)}, row ${item.row}): ${item.rect.width}x${item.rect.height} @ alpha ${item.alpha.toFixed(2)}`}
                   </li>
                 ))}
               </ul>
@@ -638,6 +633,20 @@ function VideoOverlaysPanelHost({
     historyHead,
     isPhone: isPhone ?? viewportIsPhone,
   });
+  // The overlay selected on the timeline opens in its form.
+  const selectedId = useDawStore((s) =>
+    s.selection?.kind === "overlay" ? s.selection.id : null,
+  );
+  const listed = model.overlays.some(({ id }) => id === selectedId);
+  const { startEditingOverlay } = model;
+  const openedId = useRef<string | null>(null);
+  useEffect(() => {
+    if (selectedId === openedId.current || !(listed || selectedId === null)) {
+      return;
+    }
+    openedId.current = selectedId;
+    if (selectedId !== null) startEditingOverlay(selectedId);
+  }, [listed, selectedId, startEditingOverlay]);
   if (!model.visible) {
     if (model.error) {
       return (

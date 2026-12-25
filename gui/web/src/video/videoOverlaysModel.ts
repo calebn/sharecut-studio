@@ -22,6 +22,13 @@ const MEDIA = ["broll", "still"] as const;
 export type OverlayKind = (typeof KINDS)[number];
 export type OverlayFitMode = (typeof FITS)[number];
 export type LowerThirdAlignment = (typeof ALIGNS)[number];
+/** What the screen calls each kind. */
+export function overlayKindLabel(kind: OverlayKind): string {
+  if (kind === "broll") return "B-Roll";
+  if (kind === "still") return "Still";
+  return "Lower third";
+}
+
 type Rec = Record<string, unknown>;
 type DimPair = readonly [number, number];
 type Dims = DimPair | { readonly width: number; readonly height: number };

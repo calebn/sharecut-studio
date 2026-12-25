@@ -13428,6 +13428,55 @@
         "title": "ProgramOutputView",
         "type": "object"
       },
+      "ProgramOverlayView": {
+        "description": "What a timeline needs to draw an overlay; ``GET /api/video/overlays`` has the rest.",
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "broll",
+              "still",
+              "lower_third"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "source_start": {
+            "title": "Source Start",
+            "type": "number"
+          },
+          "start": {
+            "title": "Start",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "start",
+          "end",
+          "row",
+          "source_start"
+        ],
+        "title": "ProgramOverlayView",
+        "type": "object"
+      },
       "ProgramShotView": {
         "properties": {
           "also": {
@@ -13577,6 +13626,13 @@
             "title": "Outputs",
             "type": "array"
           },
+          "overlays": {
+            "items": {
+              "$ref": "#/components/schemas/ProgramOverlayView"
+            },
+            "title": "Overlays",
+            "type": "array"
+          },
           "shots": {
             "items": {
               "$ref": "#/components/schemas/ProgramShotView"
@@ -13603,6 +13659,7 @@
           "summary",
           "cameras",
           "shots",
+          "overlays",
           "unreviewed_ids",
           "captions",
           "colors",

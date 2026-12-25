@@ -38,7 +38,7 @@ const meta: Meta<typeof Clip> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          "A clip on a lane (design-system element 17): a 6 px rounded block in the track's colour with its peaks. The label shows only when the clip is wider than 80 px, and the clip is always named for assistive tech. On hover the 8 px trim zones at both edges show a resize cursor and the 10 px fade knobs appear at the top corners. Selected, the clip gets a 2 px accent outline, the trim handles become 6 × 24 tabs and the knobs stay. Fades draw as a curve in the top corners with the faded area at 40 % of the clip's ink. A muted region is a grey diagonal hatch with a speaker-off glyph at its foot. Under a coarse pointer the handles' hit areas grow to 44 px, always inside the clip: the trim zones at the edges and a fade knob on each side of the middle. An unselected clip's edges stay part of the body, so a touch there selects, and a swipe that starts on an unselected clip pans the lane. A selected clip's body moves under one finger.\n\nThe clip is a view. Every callback takes the clip's `id` first. A press on the body or a handle reports `onDragStart` (return `false` to refuse it), `onDrag` (client x and y, pixels from the press, Shift and Alt) and `onDragEnd`, and the host turns pixels into time and the pointer into a lane. Escape, a window blur, the browser or leaving the page ends a drag as not committed. The clip body is one tab stop. Once it is selected, Alt with Left or Right walks focus along its four handles, which are sliders with the edge time or fade length. Left or Right on a handle nudges the edge 10 ms (Shift 100 ms) with `onNudge` and `onNudgeEnd` closes the undo step. Up and Down report `onLaneStep`. A guest sees no handles and cannot drag. `ghost` draws the clip as a move's destination. Seams between clips and the readout chip are drawn by the lane, not here.\n\n**Motion.** None. Handles and knobs appear without easing.",
+          "A clip on a lane (design-system element 17): a 6 px rounded block in the track's colour with its peaks. The label shows only when the clip is wider than 80 px, and the clip is always named for assistive tech. On hover the 8 px trim zones at both edges show a resize cursor and the 10 px fade knobs appear at the top corners. Selected, the clip gets a 2 px accent outline, the trim handles become 6 × 24 tabs and the knobs stay. Fades draw as a curve in the top corners with the faded area at 40 % of the clip's ink. A muted region is a grey diagonal hatch with a speaker-off glyph at its foot. Under a coarse pointer the handles' hit areas grow to 44 px, always inside the clip: the trim zones at the edges and a fade knob on each side of the middle. An unselected clip's edges stay part of the body, so a touch there selects, and a swipe that starts on an unselected clip pans the lane. A selected clip's body moves under one finger.\n\nThe clip is a view. Every callback takes the clip's `id` first. A press on the body or a handle reports `onDragStart` (return `false` to refuse it), `onDrag` (client x and y, pixels from the press, Shift and Alt) and `onDragEnd`, and the host turns pixels into time and the pointer into a lane. Escape, a window blur, the browser or leaving the page ends a drag as not committed. The clip body is one tab stop. Once it is selected, Alt with Left or Right walks focus along its four handles, which are sliders with the edge time or fade length. Left or Right on a handle nudges the edge 10 ms (Shift 100 ms) with `onNudge` and `onNudgeEnd` closes the undo step. Up and Down report `onLaneStep`. A guest sees no handles and cannot drag. `ghost` draws the clip as a move's destination. Seams between clips and the readout chip are drawn by the lane, not here.\n\n`slim` is a clip in a lane too low for sound, such as the overlays: a bar with its name in the middle and trim edges, without fade knobs.\n\n**Motion.** None. Handles and knobs appear without easing.",
       },
     },
   },
@@ -248,6 +248,24 @@ export const Selected: Story = {
       10,
       { repeat: false },
     );
+  },
+};
+
+/** In a lane too low for sound, as the overlays have: a bar with a name and two trim edges. */
+export const Slim: Story = {
+  args: {
+    slim: true,
+    selected: true,
+    peaks: undefined,
+    name: "Still: desk.png",
+  },
+  render: (args) => (
+    <div style={{ blockSize: "1.5rem" }}>
+      <Clip {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getAllByRole("slider")).toHaveLength(2);
   },
 };
 

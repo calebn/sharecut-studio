@@ -305,6 +305,14 @@ def _store(
     project.timeline.program.overlays = sorted(overlays, key=_sort_key)
 
 
+def overlay_label(project: EpisodeProject, overlay: Overlay) -> str:
+    """What to call an overlay on screen: the name it shows, or its file's name."""
+    if overlay.kind == "lower_third":
+        return lower_third_name(project, overlay)
+    source = project.source_by_id(overlay.ref)
+    return Path(source.path).name if source else overlay.ref
+
+
 def apply_add_overlay(
     project: EpisodeProject, ws_root: Path, payload: Mapping[str, Any]
 ) -> OverlayEditOutcome:

@@ -10,9 +10,11 @@ from tests.video_fixtures import (
     talk_project,
 )
 
-from podcast_mcp.models import EpisodeProject, Shot, TimelineComment
+from podcast_mcp.models import EpisodeProject, Shot, SourceRecording, TimelineComment
+from podcast_mcp.models.video import Overlay
 from podcast_mcp.services.document.video_probe import (
     ProgramCameraView,
+    ProgramOverlayView,
     ProgramShotView,
     ProgramView,
     program_view,
@@ -82,6 +84,31 @@ def test_program_view_is_frozen() -> None:
         assert type(exc).__name__ == "ValidationError"
     else:
         raise AssertionError("ProgramShotView must be frozen")
+
+
+def test_program_view_names_overlays_as_the_timeline_draws_them() -> None:
+    project = talk_project()
+    project.sources.append(SourceRecording(id="desk", path="raw/overlays/desk.mp4"))
+    project.timeline.tracks[0].speaker = "Ada"
+    project.timeline.program.overlays = [
+        Overlay(id="o3", kind="still", start=9, end=12, ref="gone"),
+        Overlay(
+            id="o2", kind="lower_third", start=4, end=7, ref=project.timeline.tracks[0].id, z=1
+        ),
+        Overlay(id="o1", kind="broll", start=4, end=8, ref="desk", source_start=2.5),
+    ]
+
+    assert program_view(project).overlays == [
+        ProgramOverlayView(
+            id="o1", kind="broll", label="desk.mp4", start=4, end=8, row=0, source_start=2.5
+        ),
+        ProgramOverlayView(
+            id="o2", kind="lower_third", label="Ada", start=4, end=7, row=1, source_start=0
+        ),
+        ProgramOverlayView(
+            id="o3", kind="still", label="gone", start=9, end=12, row=0, source_start=0
+        ),
+    ]
 
 
 def _no_media():

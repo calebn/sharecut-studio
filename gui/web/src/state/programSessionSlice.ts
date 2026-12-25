@@ -8,7 +8,8 @@ export const NO_SHOT_IN_FLIGHT = "none";
 
 export type StudioIntent = Readonly<{
   tab: "reframe" | "overlays" | "program";
-  shotId: string;
+  /** The shot to work on, or null to leave it as it was. */
+  shotId: string | null;
   cameraId: string | null;
 }>;
 

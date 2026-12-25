@@ -16,7 +16,8 @@ export function selectionToWire(
     !sel ||
     sel.kind === "bleedAttenuation" ||
     sel.kind === "appliedMute" ||
-    sel.kind === "shot"
+    sel.kind === "shot" ||
+    sel.kind === "overlay"
   ) {
     return null;
   }
@@ -96,6 +97,7 @@ function selectionExists(
     case "bleedAttenuation":
     case "appliedMute":
     case "shot":
+    case "overlay":
       return false;
     case "clip":
       return Object.values(project.clips.tracks).some((clips) =>

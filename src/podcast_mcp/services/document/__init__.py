@@ -312,6 +312,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.document.video_probe import (
         CameraFrameProbe,
         ProgramCameraView,
+        ProgramOverlayView,
         ProgramShotView,
         ProgramView,
         camera_frame_probe,
@@ -433,6 +434,7 @@ __all__ = [
     "ProfileWarmCancelResult",
     "ProfileWarmResult",
     "ProgramCameraView",
+    "ProgramOverlayView",
     "ProgramShotView",
     "ProgramView",
     "ProposeSplitResult",
@@ -771,6 +773,7 @@ _MODULE_BY_NAME = {
     "WordsIgnoredResult": "transcript_flag_results",
     "CameraFrameProbe": "video_probe",
     "ProgramCameraView": "video_probe",
+    "ProgramOverlayView": "video_probe",
     "ProgramShotView": "video_probe",
     "ProgramView": "video_probe",
     "camera_frame_probe": "video_probe",

@@ -356,6 +356,7 @@ if TYPE_CHECKING:
         apply_remove_overlay,
         apply_update_overlay,
         list_project_overlays,
+        overlay_label,
         plan_project_overlay_layout,
     )
     from podcast_mcp.services.media.video_prepare import (
@@ -704,6 +705,7 @@ __all__ = [
     "original_proxy_chunk_path",
     "original_proxy_manifest",
     "overlay_file_types",
+    "overlay_label",
     "parse_mode",
     "parse_stage_id",
     "parse_target",
