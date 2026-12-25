@@ -8,6 +8,7 @@ import {
   type VideoSendSummary,
   videoAllowsClose,
   videoCover,
+  videoDockLine,
   videoRoomPhase,
   videoSendSummary,
 } from "./videoSendStatus";
@@ -245,6 +246,7 @@ describe("video send rules", () => {
     expect(where((name) => asksBeforeLeave(summaries[name]))).toEqual([
       "sending",
       "waiting",
+      "held",
       "pageOnly",
     ]);
     expect(where((name) => videoAllowsClose(summaries[name]))).toEqual([
@@ -253,6 +255,42 @@ describe("video send rules", () => {
       "sent",
     ]);
     expect(asksBeforeLeave(parkedVideoSend(summaries.pageOnly))).toBe(false);
+    expect(asksBeforeLeave(of([held("no_bucket")]))).toBe(false);
+  });
+
+  it.each<[string, VideoSendSummary, string | undefined]>([
+    ["sending", summaries.sending, "Saving video · 50% · keep this page open"],
+    ["waiting", summaries.waiting, "Saving video · 0% · keep this page open"],
+    ["held", summaries.held, "Video not sent yet · keep this page open"],
+    [
+      "held on the page only",
+      summaries.pageOnly,
+      "Video not sent yet · keep this page open",
+    ],
+    [
+      "no bucket",
+      of([held("no_bucket")]),
+      "Video not sent · still on this device",
+    ],
+    [
+      "no bucket on the page only",
+      of([held("no_bucket", false)]),
+      "Video not sent yet · keep this page open",
+    ],
+    ["stopped", summaries.stopped, "Video couldn't be sent · let Hana know"],
+    ["gone", parkedVideoSend(summaries.pageOnly), undefined],
+    ["checking", summaries.checking, undefined],
+    ["discarded", summaries.discarded, undefined],
+    ["sent", summaries.sent, undefined],
+    ["none", summaries.none, undefined],
+  ])("words the dock line: %s", (_, video, line) => {
+    expect(videoDockLine(video, "Hana")).toBe(line);
+  });
+
+  it("names the host plainly when the room has no host name", () => {
+    expect(videoDockLine(summaries.stopped, "")).toBe(
+      "Video couldn't be sent · let the host know",
+    );
   });
 
   it("never lets a cover say the page can close over unsent video", () => {

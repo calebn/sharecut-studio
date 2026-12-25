@@ -292,6 +292,8 @@ const SUMMARIES = {
   sent: summary({ phase: "sent" }),
 };
 
+const noBucket = summary({ phase: "held", reason: "no_bucket", ...unsent });
+
 const SAFE = new Set(["none", "discarded", "sent"]);
 const CLAIMS = /close this page|Saved to project/;
 
@@ -315,6 +317,7 @@ function mount(over: Over = {}, video: VideoSendSummary | null = null) {
 const page = () => `${document.title}\n${document.body.textContent ?? ""}`;
 const pill = () =>
   document.querySelector(".sys-room-view-header .sys-pill-text")?.textContent;
+const dockLine = () => document.querySelector(".sys-dock-status")?.textContent;
 const ownTile = () =>
   screen.getByRole("group", { name: /^Ava/ }).getAttribute("aria-label");
 const leaveButton = () => screen.getByRole("button", { name: "Leave room" });
@@ -363,10 +366,30 @@ describe("GuestRoomApp never says the page can close over unsent video", () => {
 
   it("shows the video percent on the dock and the own tile while sending", () => {
     mount({}, SUMMARIES.sending);
-    expect(
-      screen.getByText("Saving · 40% · keep this page open"),
-    ).toBeInTheDocument();
+    expect(dockLine()).toBe("Saving video · 40% · keep this page open");
     expect(ownTile()).toContain("40%");
+    expect(screen.queryByRole("button", { name: "Mute" })).toBeNull();
+  });
+
+  it.each([
+    ["held", SUMMARIES.held, "Video not sent yet · keep this page open"],
+    ["gone", SUMMARIES.gone, undefined],
+    ["no bucket", noBucket, "Video not sent · still on this device"],
+    ["stopped", SUMMARIES.stopped, "Video couldn't be sent · let Hana know"],
+    ["checking", SUMMARIES.checking, undefined],
+  ])("words the dock while video is %s", (_, video, line) => {
+    mount({}, video);
+    expect(dockLine()).toBe(line);
+  });
+
+  it.each([
+    ["saving", "Saving · 0 of 1 · keep this page open"],
+    ["partly-saved", /Part of take 1 is missing/],
+    ["not-recorded", /wasn't recorded on this device/],
+  ] as const)("keeps the audio line while audio is %s", (audio, line) => {
+    mount({ audio }, SUMMARIES.held);
+    expect(dockLine()).toMatch(line);
+    expect(dockLine()).not.toMatch(/video/i);
   });
 
   const covers: [string, Over][] = [
@@ -512,25 +535,37 @@ describe("GuestRoomApp Leave with video to send", () => {
     expect(actions.resumeVideo).toHaveBeenCalledOnce();
   });
 
-  it("does not reopen by itself when video goes held and then sends again", async () => {
+  it("asks before leaving while video is held on the device", async () => {
+    mount({}, SUMMARIES.held);
+    await userEvent.click(leaveButton());
+    expect(dialog()).toHaveAccessibleDescription(VIDEO_TEXT);
+    expect(actions.leave).not.toHaveBeenCalled();
+    await press("Finish sending");
+    expect(actions.resumeVideo).toHaveBeenCalledOnce();
+  });
+
+  it("does not reopen by itself when video stops asking and then sends again", async () => {
     mount({}, SUMMARIES.sending);
     await userEvent.click(leaveButton());
-    report(SUMMARIES.held);
+    report(noBucket);
     expect(dialog()).toBeNull();
     report(SUMMARIES.sending);
     expect(dialog()).toBeNull();
   });
 
-  it.each(["checking", "held", "stopped", "sent", "never"] as const)(
-    "does not ask when video is %s",
-    async (name) => {
-      mount({}, SUMMARIES[name]);
-      const exit = SAFE.has(name) ? done() : leaveButton();
-      await userEvent.click(exit);
-      expect(dialog()).toBeNull();
-      expect(actions.leave).toHaveBeenCalledOnce();
-    },
-  );
+  it.each([
+    ["checking", SUMMARIES.checking],
+    ["held with no bucket", noBucket],
+    ["stopped", SUMMARIES.stopped],
+    ["sent", SUMMARIES.sent],
+    ["never", SUMMARIES.never],
+  ])("does not ask when video is %s", async (name, video) => {
+    mount({}, video);
+    const exit = SAFE.has(name) ? done() : leaveButton();
+    await userEvent.click(exit);
+    expect(dialog()).toBeNull();
+    expect(actions.leave).toHaveBeenCalledOnce();
+  });
 });
 
 describe("GuestRoomApp Done with video to send", () => {
@@ -545,8 +580,15 @@ describe("GuestRoomApp Done with video to send", () => {
         expect(window.close).not.toHaveBeenCalled();
       });
 
-      it("leaves without closing the window while video is held", async () => {
+      it("asks while video is held on the device", async () => {
         mount({ audio }, SUMMARIES.held);
+        await userEvent.click(done());
+        expect(dialog()).toHaveAccessibleDescription(VIDEO_TEXT);
+        expect(window.close).not.toHaveBeenCalled();
+      });
+
+      it("leaves without closing the window while the host takes no video", async () => {
+        mount({ audio }, noBucket);
         await userEvent.click(done());
         expect(actions.leave).toHaveBeenCalledOnce();
         expect(window.close).not.toHaveBeenCalled();
@@ -565,10 +607,12 @@ describe("GuestRoomApp Done with video to send", () => {
 });
 
 describe("GuestRoomApp beforeunload for video", () => {
-  it("asks while video sends and stops once it is held", () => {
+  it("asks while video sends or is held, and stops when Finish sending cannot help", () => {
     mount({}, SUMMARIES.sending);
     expect(unloadAsks()).toBe(true);
     report(SUMMARIES.held);
+    expect(unloadAsks()).toBe(true);
+    report(noBucket);
     expect(unloadAsks()).toBe(false);
   });
 

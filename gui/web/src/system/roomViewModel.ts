@@ -83,6 +83,7 @@ export type DeviceWork = {
   /** The keeper is still writing the take. */
   finishing?: boolean;
   capturingTone?: boolean;
+  videoLine?: string;
 };
 
 export type NotePeek = {
@@ -316,6 +317,9 @@ function roomDock(
       : { kind: "controls" };
   }
   const exit = guestExit(phase, device, viewerWidth);
+  if (device.videoLine) {
+    return { kind: "status", text: device.videoLine, ...exit };
+  }
   if (saving) {
     return { kind: "status", text: savingLine(saving), ...exit };
   }
