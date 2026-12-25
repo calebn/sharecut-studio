@@ -60,6 +60,7 @@ import {
   WAITING_FOR_SNAPSHOT,
 } from "../utils/audioErrorLabel";
 import { sortedVolumePoints } from "../utils/envelopes";
+import { type PageFrame, requestPageFrame } from "../utils/pageFrames";
 import { projectHasSourceAudio } from "../utils/projectMedia";
 import { isSavedCopyFresh } from "../utils/savedCopyAge";
 import { toastCopy } from "../utils/toastCatalog";
@@ -150,7 +151,7 @@ export function useProxyTransport(): boolean {
   const ctxRef = useRef<{ scope: string; ctx: AudioContext } | null>(null);
   const lastAcceptedRef = useRef<ProxyManifest | null>(null);
   const prevEngineRetryRef = useRef(0);
-  const rafRef = useRef<number | null>(null);
+  const frameRef = useRef<PageFrame | null>(null);
   const lastSnapshotRef = useRef<{
     project: ProjectView;
     accepted: NonNullable<typeof accepted>;
@@ -712,24 +713,20 @@ export function useProxyTransport(): boolean {
         if (state.playheadSeekRevision === appliedSeekRevision.current) {
           setPlayheadSec(engine.currentTimeSec(), "playback");
         }
-        rafRef.current = requestAnimationFrame(tick);
+        frameRef.current = requestPageFrame(tick);
       };
-      rafRef.current = requestAnimationFrame(tick);
+      frameRef.current = requestPageFrame(tick);
     } else {
       // Keep the store playhead (Stop may have rewound it); the seek effect
       // below moves the paused engine there.
       engine.pause();
-      if (rafRef.current != null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
+      frameRef.current?.cancel();
+      frameRef.current = null;
     }
     return () => {
       cancelled = true;
-      if (rafRef.current != null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
+      frameRef.current?.cancel();
+      frameRef.current = null;
     };
   }, [isPlaying, active, timelineActive, setPlayheadSec]);
 
@@ -779,7 +776,7 @@ export function useProxyTransport(): boolean {
         useDawStore.getState().isPlaying &&
         useDawStore.getState().playheadSeekRevision ===
           appliedSeekRevision.current &&
-        rafRef.current != null
+        frameRef.current != null
           ? (engineRef.current?.currentTimeSec() ?? null)
           : null,
       () => ctxRef.current?.ctx ?? null,

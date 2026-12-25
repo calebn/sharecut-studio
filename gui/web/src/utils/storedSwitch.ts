@@ -1,28 +1,27 @@
 import { useSyncExternalStore } from "react";
 import { isLocalStorageEvent, readLocal, writeLocal } from "./storage";
 
-export type StoredSwitch = {
-  readonly get: () => boolean;
-  readonly set: (on: boolean) => void;
+type Stored<T> = {
+  readonly get: () => T;
+  readonly set: (value: T) => void;
   /** Renders again when it changes, in this tab or another. */
-  readonly use: () => boolean;
+  readonly use: () => T;
 };
 
-/** An on or off choice kept in this browser. */
-export function createStoredSwitch(
+export type StoredSwitch = Stored<boolean>;
+
+/** A choice kept in this browser, the same everywhere in the page. */
+export function createStoredChoice<T extends string | boolean>(
   key: string,
-  fallback: boolean,
-): StoredSwitch {
+  read: (saved: string | null) => T,
+  write: (value: T) => string,
+): Stored<T> {
   const listeners = new Set<() => void>();
   /** Where the browser keeps nothing, the choice lasts until the page closes. */
-  let unsaved: boolean | null = null;
-  const get = () => {
-    if (unsaved !== null) return unsaved;
-    const saved = readLocal(key);
-    return saved === null ? fallback : saved === "on";
-  };
-  const set = (on: boolean) => {
-    unsaved = writeLocal(key, on ? "on" : "off") ? null : on;
+  let unsaved: { readonly value: T } | null = null;
+  const get = () => (unsaved ? unsaved.value : read(readLocal(key)));
+  const set = (value: T) => {
+    unsaved = writeLocal(key, write(value)) ? null : { value };
     for (const listener of [...listeners]) listener();
   };
   const subscribe = (listener: () => void) => {
@@ -44,6 +43,18 @@ export function createStoredSwitch(
   return {
     get,
     set,
-    use: () => useSyncExternalStore(subscribe, get, () => fallback),
+    use: () => useSyncExternalStore(subscribe, get, () => read(null)),
   };
+}
+
+/** An on or off choice kept in this browser. */
+export function createStoredSwitch(
+  key: string,
+  fallback: boolean,
+): StoredSwitch {
+  return createStoredChoice(
+    key,
+    (saved) => (saved === null ? fallback : saved === "on"),
+    (on) => (on ? "on" : "off"),
+  );
 }

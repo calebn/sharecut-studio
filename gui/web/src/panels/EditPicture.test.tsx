@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -9,18 +16,22 @@ import {
 } from "../api";
 import { execute } from "../commands/execute";
 import { registerDawCommands } from "../commands/register";
+import { useMonitorAspect } from "../hooks/useMonitorAspect";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { emptyProgramSession } from "../state/programSessionSlice";
 import { expectNoA11yViolations } from "../test/a11y";
+import { stubPictureWindow } from "../test/pictureWindow";
 import { programCamera } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import { videoCamera, videoManifest } from "../test/videoMonitorFixtures";
 import { showEpisode } from "../test/videoReframeFixtures";
 import { stubViewportShell } from "../test/viewportShell";
 import { editPicture } from "../video/editPicturePref";
+import { closePictureWindow } from "../video/pictureWindow";
 import { sendProgramCommand } from "../video/programCommands";
 import { EditPicture } from "./EditPicture";
+import { PictureWindowHost } from "./PictureWindowHost";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
@@ -282,5 +293,119 @@ describe("EditPicture", () => {
     const { container } = show();
     expect(container).toBeEmptyDOMElement();
     expect(fetchVideoCameras).not.toHaveBeenCalled();
+  });
+
+  describe("in its own window", () => {
+    let own: ReturnType<typeof stubPictureWindow>;
+    const showBoth = () =>
+      render(
+        <ModelsContext.Provider value={models}>
+          <EditPicture />
+          <PictureWindowHost />
+        </ModelsContext.Provider>,
+      );
+    const openIt = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(
+        await screen.findByRole("button", {
+          name: "Open the picture in its own window",
+        }),
+      );
+      return within(own.view.document.body).findByRole("region", {
+        name: "Compositor viewport",
+      });
+    };
+    beforeEach(() => {
+      own = stubPictureWindow();
+    });
+    afterEach(() => {
+      act(closePictureWindow);
+      own.remove();
+    });
+
+    it("moves there, keeps the cameras here, and comes back", async () => {
+      const user = userEvent.setup();
+      const { container } = showBoth();
+      await openIt(user);
+      const stages = () =>
+        container.querySelectorAll(".video-monitor-stage").length;
+      expect(stages()).toBe(0);
+      expect(own.view.document.title).toMatch(/^Picture/);
+      screen.getByRole("group", { name: "Camera angle strip" });
+      expect(useDawStore.getState().programSession?.editPictureShown).toBe(
+        true,
+      );
+      await expectNoA11yViolations(container);
+
+      const back = screen.getByRole("button", { name: "Put the picture back" });
+      back.focus();
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(stages()).toBe(1));
+      expect(own.close).toHaveBeenCalled();
+      expect(own.view.document.body).toBeEmptyDOMElement();
+      expect(
+        screen.getByRole("button", {
+          name: "Open the picture in its own window",
+        }),
+      ).toHaveFocus();
+    });
+
+    it("stays open while Edit hides the picture, and closes with the episode", async () => {
+      const user = userEvent.setup();
+      showBoth();
+      await openIt(user);
+      await user.click(screen.getByRole("button", { name: "Hide picture" }));
+      await hidden();
+      expect(own.close).not.toHaveBeenCalled();
+      // The picture is still in sight, so Alt+1 to 9 preview a camera in it.
+      expect(
+        await execute("video.previewAngle", { index: 1, on: true }),
+      ).toMatchObject({ status: "ok" });
+      act(() => useDawStore.setState({ project: null, projectPath: "" }));
+      await waitFor(() => expect(own.close).toHaveBeenCalled());
+    });
+
+    it("keeps the focus on the button when the page never had the picture", async () => {
+      const user = userEvent.setup();
+      showBoth();
+      await openIt(user);
+      act(() => editPicture.set(false));
+      await hidden();
+      act(() => editPicture.set(true));
+      const back = await screen.findByRole("button", {
+        name: "Put the picture back",
+      });
+      back.focus();
+      await user.keyboard("{Enter}");
+      const again = screen.getByRole("button", {
+        name: "Open the picture in its own window",
+      });
+      expect(again).toHaveFocus();
+      await screen.findByRole("region", { name: "Compositor viewport" });
+      expect(again).toHaveFocus();
+    });
+
+    it("follows the shape picked in another picture", async () => {
+      showBoth();
+      const stage = await openIt(userEvent.setup());
+      expect(stage).toHaveAttribute("data-aspect", "16:9");
+      const { result } = renderHook(() => useMonitorAspect());
+      act(() => result.current[1]("9:16"));
+      expect(stage).toHaveAttribute("data-aspect", "9:16");
+    });
+
+    it("says what to do when the browser refuses the window", async () => {
+      const user = userEvent.setup();
+      own.open.mockReturnValueOnce(null);
+      const { container } = showBoth();
+      await user.click(
+        await screen.findByRole("button", {
+          name: "Open the picture in its own window",
+        }),
+      );
+      await screen.findByText(/Allow pop-ups for this page/);
+      expect(container.querySelector(".video-monitor-stage")).not.toBeNull();
+      await openIt(user);
+      expect(screen.queryByText(/Allow pop-ups for this page/)).toBeNull();
+    });
   });
 });

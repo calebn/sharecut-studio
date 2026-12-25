@@ -1214,6 +1214,17 @@ On a computer or tablet the host's Review shows the same picture above the Queue
 (`panels/HostReviewPicture.tsx`, #6044; both draw `panels/ShowPicture.tsx`), without the camera
 buttons. **Hide picture** and **Show picture** there are Review's own, and this browser remembers.
 
+In a browser, **Open the picture in its own window** beside **Hide picture** moves it to a window for a
+second screen (`video/pictureWindow.ts`, #6035). It stays open on every stage and fills what the window
+gives it. A key pressed there lands where the page was left (`passKeysFrom` in `keymap/listener.ts`), so Space plays,
+1 to 9 switch cameras in Edit and Enter decides in Review; a key that opens a text field, as C does, brings the page
+to the front. Edit keeps the camera buttons, and
+there and in Review **Put the picture back**, or closing the window, brings it back. The window closes
+with the page and with the episode. `panels/PictureWindowHost.tsx` draws in it through a React portal,
+so it shares the page's sound clock and data; `utils/pageFrames.ts` keeps that clock going on the window's frames
+while the page itself is covered. A browser that blocks the window gets a line that says to allow
+pop-ups. The desktop app has no such button yet: its web view opens no windows for a page.
+
 ## Chunked FFmpeg render engine
 
 Implemented in `src/podcast_mcp/services/media/video_render.py` with

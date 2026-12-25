@@ -108,7 +108,10 @@ function useFocusFallback(): Pick<
   });
   return {
     onFocus: ({ target }) => {
-      held.current = { button: target, surface: target.closest("section") };
+      held.current = {
+        button: target,
+        surface: target.closest("section, main"),
+      };
     },
     // React sends no blur for an element it removes. A window that loses focus sends
     // one too, but keeps the button as its active element.
