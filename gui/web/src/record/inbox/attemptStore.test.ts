@@ -32,7 +32,7 @@ function frozen(headerByte: number, linkKey = "s/p/c1/k1"): Frozen {
     wavPath: "keeper/s/1/p/0.wav",
     fileSha256: bytes(3),
     wavByteLength: 1044,
-    header: bytes(headerByte, 276),
+    header: bytes(headerByte, 2452),
   };
 }
 
