@@ -109,6 +109,7 @@ export function useRemovedSend({
         if (abort.signal.aborted) return;
         if (result === "pending") again(CONFIRM_MS);
         else setPhase({ kind: result });
+        if (result === "saved") window.removeEventListener("online", online);
       } catch (error) {
         if (abort.signal.aborted) return;
         if (isPermanentRejection(error)) {

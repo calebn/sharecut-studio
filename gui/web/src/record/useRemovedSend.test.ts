@@ -70,6 +70,16 @@ describe("useRemovedSend", () => {
     expect(pass).toHaveBeenCalledTimes(1);
   });
 
+  it("stays saved when the network flaps afterwards", async () => {
+    pass.mockResolvedValueOnce("saved").mockRejectedValue(new TypeError("x"));
+    const { result } = renderHook(() => useRemovedSend(args));
+    await turn();
+    window.dispatchEvent(new Event("online"));
+    await turn(10_000);
+    expect(result.current.phase).toEqual({ kind: "saved" });
+    expect(pass).toHaveBeenCalledTimes(1);
+  });
+
   it("sends again when asked", async () => {
     pass.mockResolvedValueOnce("unsent").mockResolvedValue("saved");
     const { result } = renderHook(() => useRemovedSend(args));
