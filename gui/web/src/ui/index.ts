@@ -55,6 +55,7 @@ export {
   type ToastState,
 } from "./Toast";
 export { ToggleButton } from "./ToggleButton";
+export { tip } from "./tip";
 export { type UseCommandResult, useCommand } from "./useCommand";
 export {
   type DialogModalMode,
