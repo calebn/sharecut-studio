@@ -133,7 +133,15 @@ def test_corrupt_archive_fails_before_tar_open_or_execution(payload, tmp_path, m
 
 @pytest.mark.parametrize(
     "damage",
-    ["mixed-pair", "source-pin", "missing-notice", "missing-source", "wrong-target", "recipe"],
+    [
+        "mixed-pair",
+        "source-pin",
+        "missing-notice",
+        "missing-source",
+        "wrong-target",
+        "recipe",
+        "encoders",
+    ],
 )
 def test_manifest_and_materials_fail_before_execution(payload, tmp_path, monkeypatch, damage):
     owner, origin, _, _, manifest, pack, _ = payload
@@ -153,7 +161,10 @@ def test_manifest_and_materials_fail_before_execution(payload, tmp_path, monkeyp
     else:
         name = "rebuild/contracts/ffmpeg-build.json"
         recipe = json.loads((origin / name).read_text())
-        recipe["ffmpeg_configure"].append("--enable-gpl")
+        if damage == "encoders":
+            recipe["desktop_ffmpeg_configure"]["Linux"].remove("--enable-nvenc")
+        else:
+            recipe["ffmpeg_configure"].append("--enable-gpl")
         (origin / name).write_text(json.dumps(recipe))
         manifest["files"][name] = owner.sha256_file(origin / name)
     pack()
@@ -885,3 +896,14 @@ def test_importer_cli_forwards_the_cdn_base(payload, tmp_path, monkeypatch):
 def test_importer_script_names_no_host_or_repository():
     source = (SCRIPTS / "ffmpeg_payload.py").read_text(encoding="utf-8")
     assert "GITHUB_REPOSITORY" not in source and "cdn.sharecut.studio" not in source
+
+
+def test_a_packed_payload_is_what_the_importer_takes(payload, tmp_path, monkeypatch):
+    owner, origin, _, catalog, _, _, _ = payload
+    packed = tmp_path / "packed.tar.xz"
+    hashes = load_script("build_ffmpeg").pack_payload(origin, packed)
+    entry = {"url": "https://fixtures.example.test/release.tar.xz", **hashes}
+    catalog.write_text(json.dumps({"version": "9.0.2", "targets": {TARGET: entry}}))
+    monkeypatch.setattr(owner, "_download", lambda _artifact, dest: shutil.copyfile(packed, dest))
+    install(payload, tmp_path / "installed")
+    assert (tmp_path / "installed/bin/ffmpeg").read_bytes() == b"ffmpeg9"
