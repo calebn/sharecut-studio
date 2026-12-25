@@ -156,10 +156,12 @@ test("people in a record room hear each other, and a producer hears them", async
         await guest.getByRole("button", { name: /^Unmute/ }).click();
         await expectHears(host, GUEST_HZ, "host hears the guest again");
 
+        await guest.goto("about:blank");
         await joinAsGuest(guest, room.guest.token, "Sam");
         await expectHears(guest, HOST_HZ, "rejoined guest hears the host");
         await expectHears(host, GUEST_HZ, "host hears the rejoined guest");
 
+        await producer.goto("about:blank");
         await joinAsProducer(producer, room.producer.token, "Pat");
         await expectHears(
           producer,

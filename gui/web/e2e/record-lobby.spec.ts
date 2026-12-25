@@ -1510,6 +1510,7 @@ async function reachJoinState(
     if (blocked) sessionStorage.setItem("e2eStorage", "blocked");
     else sessionStorage.removeItem("e2eStorage");
   }, state === "storage");
+  await page.goto("about:blank");
   await openRecordLink(page, token);
   await fillDisplayNameField(page, "Ava");
   const allow = page.getByRole("button", { name: "Allow microphone" });
