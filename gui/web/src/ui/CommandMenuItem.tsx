@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { announceFailure } from "../commands/refusal";
 import { ariaKeyShortcutsFor, displayShortcutFor } from "../keymap/registry";
 import { MenuItem } from "./Menu";
+import type { TipSpec } from "./tip";
 import { useCommand } from "./useCommand";
 
 type Props = {
@@ -12,7 +13,7 @@ type Props = {
   /** Show the command's declared `shortLabel` when there are no children. */
   short?: boolean;
   className?: string;
-  title?: string;
+  tip?: TipSpec;
   /** Called after clicking (e.g. close menu). */
   onSelect?: () => void;
   /**
@@ -36,7 +37,7 @@ export function CommandMenuItem({
   children,
   short = false,
   className,
-  title,
+  tip,
   onSelect,
   onPointerEnter,
   onPointerLeave,
@@ -54,7 +55,7 @@ export function CommandMenuItem({
   return (
     <MenuItem
       className={className}
-      title={title}
+      tip={tip}
       disabledReason={disabledReason}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}

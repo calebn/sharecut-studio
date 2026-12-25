@@ -16,6 +16,7 @@ import { ClipLed } from "../ui/ClipLed";
 import { useDisabledReasonNote } from "../ui/disabledReason";
 import { Icon } from "../ui/Icon";
 import { LevelMeter } from "../ui/LevelMeter";
+import { tip } from "../ui/tip";
 import { keepActivationKeys } from "./trackHeaderKeys";
 
 const NO_CLIPPING_REASON = "No clipping to clear.";
@@ -122,7 +123,7 @@ export function TrackPlaybackMeter({
     <div
       className={`track-playback-meter${inspector ? " track-playback-meter--inspector" : ""}`}
       data-available={available}
-      title="Sample peak at track output, before premix and master"
+      {...tip("Sample peak at track output, before premix and master")}
     >
       <LevelMeter
         {...levels}
@@ -149,14 +150,8 @@ export function TrackPlaybackMeter({
         type="button"
         className={`track-clip-clear${inspector ? " ui-control" : ""}`}
         aria-label={`Clear clip light for ${label}`}
-        title={
-          clipped
-            ? "Clipping detected. Clear clip light"
-            : "No clipping detected"
-        }
         disabled={inspector ? undefined : !clipped}
         aria-disabled={inspectorReason ? true : undefined}
-        {...clearDescribedBy}
         onKeyDown={keepActivationKeys}
         onClick={(event) => {
           event.stopPropagation();
@@ -165,9 +160,15 @@ export function TrackPlaybackMeter({
           state.current = { ...state.current, clipped: false };
           setLevels(state.current);
         }}
+        {...tip(
+          clipped
+            ? "Clipping detected. Clear clip light"
+            : "No clipping detected",
+          clearDescribedBy,
+        )}
       >
         {clipped ? (
-          <Icon name="warning" title="Clipping detected" size={12} />
+          <Icon name="warning" label="Clipping detected" size={12} />
         ) : (
           <ClipLed lit={false} />
         )}

@@ -166,13 +166,12 @@ export function BucketForm({
         )}
       </Field>
       {replacing ? null : (
-        <Field label="Name">
+        <Field label="Name" hint="Lowercase letters, digits, - and _">
           {(control) => (
             <input
               {...control}
               required
               pattern="[a-z0-9][a-z0-9_\-]{0,63}"
-              title="Lowercase letters, digits, - and _"
               spellCheck={false}
               autoCapitalize="none"
               value={name}

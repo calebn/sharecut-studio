@@ -33,7 +33,8 @@ export type IconName =
 
 type Props = {
   name: IconName;
-  title?: string;
+  /** Accessible name. Without it the icon is decorative (`aria-hidden`). */
+  label?: string;
   className?: string;
   size?: number;
 } & Omit<SVGProps<SVGSVGElement>, "children" | "ref">;
@@ -229,7 +230,7 @@ const PATHS: Record<IconName, ReactElement> = {
 };
 
 /** Compact 16px stroke icons for transport / tool chrome (`currentColor`). */
-export function Icon({ name, title, className, size = 16, ...rest }: Props) {
+export function Icon({ name, label, className, size = 16, ...rest }: Props) {
   return (
     <svg
       {...rest}
@@ -242,10 +243,10 @@ export function Icon({ name, title, className, size = 16, ...rest }: Props) {
       strokeWidth={1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
-      aria-hidden={title ? undefined : true}
-      role={title ? "img" : undefined}
+      aria-hidden={label ? undefined : true}
+      role={label ? "img" : undefined}
+      aria-label={label}
     >
-      {title ? <title>{title}</title> : null}
       {PATHS[name]}
     </svg>
   );

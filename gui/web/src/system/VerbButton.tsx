@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes } from "react";
+import { type TipSpec, tip } from "../ui/tip";
 import type { SystemIconName } from "./icons";
 import { SystemIcon } from "./SystemIcon";
 import { hintOf, verbOf } from "./verbDisplay";
@@ -6,9 +7,11 @@ import type { VerbId } from "./verbs";
 
 type Props = Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
-  "children" | "aria-label"
+  "children" | "aria-label" | "title"
 > & {
   verb: VerbId;
+  /** Overrides the verb's name and key as the tip. */
+  tip?: TipSpec;
   /** Show the verb's second icon (Pause for Play). */
   alt?: boolean;
   /** Overrides the verb label as the accessible name. */
@@ -38,6 +41,7 @@ export function VerbButton({
   caption,
   showLabel,
   className,
+  tip: tipProp,
   ...rest
 }: Props) {
   const def = verbOf(verb);
@@ -48,8 +52,8 @@ export function VerbButton({
       type="button"
       className={className ? `sys-icon-btn ${className}` : "sys-icon-btn"}
       aria-label={name}
-      title={`${name}${hintOf(def)}`}
       {...rest}
+      {...tip(tipProp ?? `${name}${hintOf(def)}`, rest)}
     >
       {icon ? <SystemIcon name={icon} size={size} /> : null}
       {showLabel ? <span aria-hidden="true">{name}</span> : null}

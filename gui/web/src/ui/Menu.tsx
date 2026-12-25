@@ -13,6 +13,7 @@ import { createPortal } from "react-dom";
 import { placeAnchored, tokenPx, visualViewportBox } from "./anchoredPlacement";
 import { type DisabledReasonProps, unavailableReason } from "./disabledReason";
 import { MenuCloseContext } from "./menuClose";
+import { type TipSpec, tip } from "./tip";
 import { popoverSupported, showInTopLayer } from "./topLayerFloor";
 import { focusFirstMenuItem, useMenuKeyboard } from "./useMenuKeyboard";
 import { useOutsidePointerDown } from "./useOutsidePointerDown";
@@ -339,7 +340,7 @@ type MenuItemProps = DisabledReasonProps & {
   children: ReactNode;
   onSelect?: () => void;
   className?: string;
-  title?: string;
+  tip?: TipSpec;
   /** Display-only shortcut, right-aligned; hidden from the accessible name. */
   shortcut?: string;
   onPointerEnter?: () => void;
@@ -380,7 +381,7 @@ export function MenuItem({
   children,
   onSelect,
   className,
-  title,
+  tip: tipProp,
   disabledReason,
   onPointerEnter,
   onPointerLeave,
@@ -436,12 +437,15 @@ export function MenuItem({
         aria-checked={checked}
         tabIndex={-1}
         className={classes}
-        title={reason ?? title ?? ariaDescription}
         aria-keyshortcuts={keyShortcuts}
         aria-disabled={reason ? true : undefined}
-        aria-describedby={
-          caption ? reasonId : ariaDescription ? noteId : undefined
-        }
+        {...tip(reason ?? tipProp ?? ariaDescription, {
+          "aria-describedby": caption
+            ? reasonId
+            : ariaDescription
+              ? noteId
+              : undefined,
+        })}
         {...dataAttrs}
         onPointerDown={onPointerDown}
         onPointerEnter={onPointerEnter}

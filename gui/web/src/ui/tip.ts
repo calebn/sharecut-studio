@@ -12,7 +12,12 @@ export type TipText = {
 };
 
 /** A string is drawn and is the control's description; `drawnOnly` is for what its name or visible text already says. */
-export type TipSpec = string | (TipText & { drawnOnly: true });
+export type TipSpec =
+  | string
+  | (Omit<TipText, "text"> & {
+      text: string | null | undefined;
+      drawnOnly: true;
+    });
 
 export type TipAttrs = {
   "data-tip"?: string;
@@ -21,7 +26,7 @@ export type TipAttrs = {
   "aria-describedby"?: string;
 };
 
-type Described = { "aria-describedby"?: string | undefined };
+export type Described = { "aria-describedby"?: string | undefined };
 
 /**
  * `own` is the control's own description id, which wins over the tip's text. Pass a conditional one here rather than
@@ -35,13 +40,22 @@ export function tip(
   const kept = id ? { "aria-describedby": id } : undefined;
   const { text, detail, side } =
     typeof spec === "string" ? { text: spec } : (spec ?? { text: "" });
-  if (!text.trim()) return { ...kept };
+  if (!text?.trim()) return { ...kept };
   return {
     "data-tip": text,
     ...(detail?.trim() ? { "data-tip-detail": detail } : {}),
     ...(side ? { "data-tip-side": side } : {}),
     ...(kept ?? (typeof spec === "string" ? describedBy(text) : {})),
   };
+}
+
+/** For text the element shows only some of the time: drawn only while `shown` already says it. */
+export function tipUnless(
+  text: string | null | undefined,
+  shown: string | null | undefined,
+  own?: Described,
+): TipAttrs {
+  return tip(text === shown ? { text, drawnOnly: true } : text, own);
 }
 
 /** Hovering here counts as hovering the tipped control inside. */

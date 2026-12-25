@@ -10,6 +10,7 @@ import type {
   Resolved,
 } from "../../types/feedView";
 import { Button } from "../../ui";
+import { tip } from "../../ui/tip";
 import {
   AGENT_MARK,
   fieldOf,
@@ -36,7 +37,13 @@ export type OnEdit = (edit: FeedEdit, undo?: Undo) => void;
 export function Mark({ text }: { text: string }) {
   const guest = text === GUEST_MARK;
   return (
-    <span className="fd-mark" title={guest ? GUEST_MARK_WHY : undefined}>
+    <span
+      className="fd-mark"
+      {...tip({
+        text: guest ? GUEST_MARK_WHY : undefined,
+        drawnOnly: true,
+      })}
+    >
       {text === AGENT_MARK ? (
         <SystemIcon name="wand-sparkles" size={12} />
       ) : null}
@@ -181,8 +188,8 @@ export function FeedValue({ field, fact, edit, onEdit }: Props) {
                   <button
                     type="button"
                     className="fd-value"
-                    title={`Edit ${spec.label}`}
                     onClick={() => edit.begin(field)}
+                    {...tip(`Edit ${spec.label}`)}
                   >
                     {value}
                   </button>

@@ -1,15 +1,17 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
-import { type DisabledReasonProps, disabledAttrs } from "./disabledReason";
+import { type DisabledReasonProps, unavailableReason } from "./disabledReason";
+import { type TipSpec, tip } from "./tip";
 
 type Props = Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
-  "aria-pressed" | "disabled"
+  "aria-pressed" | "disabled" | "title"
 > &
   DisabledReasonProps & {
     pressed: boolean;
     ref?: Ref<HTMLButtonElement>;
     /** Quieter chrome (tabs, segmented tools). */
     quiet?: boolean;
+    tip?: TipSpec;
     children: ReactNode;
   };
 
@@ -20,10 +22,11 @@ export function ToggleButton({
   className,
   type = "button",
   disabledReason,
+  tip: tipProp,
   children,
   ...rest
 }: Props) {
-  const attrs = disabledAttrs(disabledReason);
+  const reason = unavailableReason(disabledReason);
   const checkable = rest.role === "menuitemradio" || rest.role === "radio";
   const stateProps = checkable
     ? { "aria-checked": pressed }
@@ -41,7 +44,8 @@ export function ToggleButton({
       type={type}
       className={classes}
       {...rest}
-      {...attrs}
+      {...(reason === undefined ? {} : { disabled: true })}
+      {...tip(reason ?? tipProp, rest)}
       {...stateProps}
     >
       {children}

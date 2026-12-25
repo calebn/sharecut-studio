@@ -4,6 +4,9 @@
  * must give an empty diff. The output is evidence, not a committed fixture.
  *
  *   npm run build-storybook && npx vite-node scripts/a11y-baseline.ts /tmp/names.txt [story-id-substring]
+ *
+ * With `--tips` the lines are `story | tag | name | drawn tip` instead: what a pointer resting on an element shows,
+ * which the accessibility tree cannot say.
  */
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -12,6 +15,7 @@ import { preview } from "vite";
 import { storyUrl } from "../e2e-storybook/storyUrl.ts";
 
 const PAGES = 3;
+const TIPS = process.argv.includes("--tips");
 /** Layout boxes and bare wrappers: they say nothing, and their text is in the name of what holds them. */
 const SILENT = new Set(["InlineTextBox", "StaticText", "LineBreak", "none"]);
 
@@ -48,6 +52,35 @@ function lines(nodes: AXNode[]): string[] {
   return out;
 }
 
+/** Runs in the page: each element that draws a tip, with the role-ish facts that place it. */
+function drawnTips(): string[] {
+  const out: string[] = [];
+  for (const element of document.querySelectorAll("body *")) {
+    if (element.closest(".ui-tip")) continue;
+    const svgTitle =
+      element.tagName.toLowerCase() === "svg"
+        ? element.querySelector(":scope > title")?.textContent
+        : undefined;
+    const tip =
+      element.getAttribute("data-tip") ??
+      element.getAttribute("title") ??
+      svgTitle;
+    if (!tip?.trim()) continue;
+    const role = element.getAttribute("role") ?? "";
+    const label = element.getAttribute("aria-label") ?? "";
+    const text = (element.textContent ?? "").replace(/\s+/g, " ").trim();
+    out.push(
+      JSON.stringify([
+        element.tagName.toLowerCase(),
+        role,
+        label || text.slice(0, 80),
+        tip,
+      ]),
+    );
+  }
+  return out;
+}
+
 async function dump(page: Page, base: string, id: string): Promise<string[]> {
   await page.goto(`${base}${storyUrl(id, { theme: "light" })}`);
   await page.waitForFunction(() => {
@@ -61,6 +94,7 @@ async function dump(page: Page, base: string, id: string): Promise<string[]> {
   await page.evaluate(() => document.fonts.ready);
   const session = await page.context().newCDPSession(page);
   const read = async () => {
+    if (TIPS) return page.evaluate(drawnTips);
     const tree = await session.send("Accessibility.getFullAXTree");
     return lines(tree.nodes as AXNode[]);
   };
@@ -101,8 +135,9 @@ async function worker(
   }
 }
 
-const [out, only = ""] = process.argv.slice(2);
-if (!out) throw new Error("usage: a11y-baseline.ts <out-file> [id-substring]");
+const [out, only = ""] = process.argv.slice(2).filter((a) => a !== "--tips");
+if (!out)
+  throw new Error("usage: a11y-baseline.ts [--tips] <out-file> [id-substring]");
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const server = await preview({

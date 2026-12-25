@@ -17,19 +17,19 @@ export function HistoryVerbButton({
   unavailable,
   reason,
   onClick,
-  title,
+  tip,
   className,
   ...rest
 }: HistoryVerbButtonProps) {
   const noteId = useId();
   const note = unavailable ? reason : undefined;
-  const shownTitle = unavailable ? note : title;
+  const shownTip = unavailable ? note : tip;
   const button = (
     <VerbButton
       {...rest}
       {...(unavailable ? { "aria-disabled": true } : {})}
       {...(note ? { "aria-describedby": noteId } : {})}
-      {...(shownTitle ? { title: shownTitle } : {})}
+      {...(shownTip ? { tip: shownTip } : {})}
       onClick={
         unavailable
           ? note
@@ -123,7 +123,7 @@ export function HistoryButtons({
           verb="undo"
           unavailable={loading || !canUndo}
           reason={loading ? undefined : undoReason}
-          {...(undoTitle ? { title: undoTitle } : {})}
+          {...(undoTitle ? { tip: undoTitle } : {})}
           onClick={onUndo}
         />
       </CoachTip>
