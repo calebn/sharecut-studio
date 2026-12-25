@@ -32,3 +32,6 @@ a5196409e638910e42d2e5d77cfcb085b8418881:tests/test_transcript_replace_preview_w
 06909ce2b5109029d30069daec54d7c1d8ce94e5:tests/fixtures/guest_inbox/suite1_vector.json:generic-api-key:22
 06909ce2b5109029d30069daec54d7c1d8ce94e5:tests/fixtures/guest_inbox/suite1_vector.json:generic-api-key:30
 06909ce2b5109029d30069daec54d7c1d8ce94e5:tests/fixtures/guest_inbox/receipts.json:generic-api-key:3
+
+# Guest inbox protocol vector on claude/project-thread-cp4tuz: the public golden link secret that .gitleaks.toml already allowlists on other paths.
+7698f0db23e1360ef29e928cebf55e1349ed9315:tests/fixtures/guest_inbox/http_protocol.json:generic-api-key:6
