@@ -1353,6 +1353,7 @@ Guest WS fanout (host→guest) is unlimited; only inbound guest→host text fram
 | `PODCAST_RELAY_WS_CONCURRENT` | Max guest ShareCut Studio WS per share token (default 8) |
 | `PODCAST_RELAY_WS_MSG_RPM` / `_BURST` | Inbound guest→host WS text frames (non-presence) |
 | `PODCAST_RELAY_WS_PRESENCE_RPM` / `_BURST` | Inbound guest→host Presence frames (coarse pre-filter; host limiter is authoritative) |
+| `PODCAST_RELAY_WS_RECORD_BYTES_BURST` / `_RPM` | Tunnel backlog bytes one record link's guest frames may take (8 MiB at once, 16 MiB a minute back); past it a frame is dropped |
 | `PODCAST_RELAY_REGISTER_RPM` / `_BURST` | Tunnel hello/register |
 | `PODCAST_RATE_LIMIT` | `0` disables host limits (default on) |
 | `PODCAST_RATE_LIMIT_READ_RPM` / `_BURST` | Host JSON reads + MCP reads |
@@ -1668,7 +1669,7 @@ socket closes with 4403 without disconnecting other room participants; the
 relay forwards the host's close. A relayed `Join` without a valid lease on a
 token whose participant was removed gets `invite_closed` and then a 4403 close (same handler as direct; the relay keeps that order, which the guest UI relies on, and `tests/test_relay_ws.py::test_record_ws_relays_invite_closed_error_before_4403` checks it).
 
-Old tunnel clients ignore unknown frame types (guest socket stays silent; HTTP poll still works). See [session-sync.md](session-sync.md) § Guest dual-plane WebSocket. Record rate buckets: host `guest_ws_record` / `guest_ws_record_token` for room commands, plus `guest_ws_record_signal` / `guest_ws_record_signal_token` for WebRTC `Signal` ICE/SDP and media server `Live` commands (Heartbeat and HeadphonesAck stay exempt), and `guest_ws_record_live_bytes` / `guest_ws_record_live_bytes_token` for the bytes of `Live` frames (4 MiB at once and a minute per connection, 16 MiB per link), since one may be far larger than any other. The relay closes a guest socket with 4400 on a frame over its limit: 4 KiB on the DAW socket, and on the record socket the largest record frame, a media server `Live` description of about 876 KiB (`util/ws_limits.py`). The host then holds each record command to its own limit ([recording-session.md](recording-session.md), "grow with the room"). A relay older than the `Live` limit closes the record socket on a frame over 16 KiB.
+Old tunnel clients ignore unknown frame types (guest socket stays silent; HTTP poll still works). See [session-sync.md](session-sync.md) § Guest dual-plane WebSocket. Record rate buckets: host `guest_ws_record` / `guest_ws_record_token` for room commands, plus `guest_ws_record_signal` / `guest_ws_record_signal_token` for WebRTC `Signal` ICE/SDP and media server `Live` commands (Heartbeat and HeadphonesAck stay exempt), and `guest_ws_record_live_bytes` / `guest_ws_record_live_bytes_token` for the bytes of `Live` frames (4 MiB at once and a minute per connection, 16 MiB per link), since one may be far larger than any other. The relay closes a guest socket with 4400 on a frame over its limit: 4 KiB on the DAW socket, and on the record socket the largest record frame, a media server `Live` description of about 876 KiB (`util/ws_limits.py`). A record frame over 16 KiB must be printable ASCII, as a browser's JSON of an SDP is; any other closes the socket with 4400 `malformed frame`. Each record frame also spends the bytes it takes on the tunnel backlog from its link's `relay_ws_record_bytes` budget (8 MiB at once, 16 MiB a minute back, `PODCAST_RELAY_WS_RECORD_BYTES_BURST` / `_RPM`), so one link cannot fill the backlog that every share on the host shares; a frame past it is dropped like any rate-limited frame, without spending a message token. The host then holds each record command to its own limit ([recording-session.md](recording-session.md), "grow with the room"). A relay older than the `Live` limit closes the record socket on a frame over 16 KiB.
 
 ## Public diagnostics report intake
 
@@ -1765,7 +1766,11 @@ clients reconnect and recover their application state. Generic relay streams
 never receive a fabricated document resync frame.
 
 A shared tunnel backlog closes that tunnel with `1013`. Every guest using it
-then reconnects through the existing host-online flow. A full individual guest
+then reconnects through the existing host-online flow. Guests' own frames may
+fill only half of it (128 frames, 16 MiB by default): a guest frame past that
+half closes only that guest's socket with `1013` `tunnel busy`, and the tunnel
+and every other guest stay up. The backlog counts a frame as its JSON, where a
+control character a guest sends takes six bytes. A full individual guest
 queue closes that guest without blocking another guest's output. A replacement
 tunnel retires the old connection and releases its queues. Late advertisements
 and teardown from that old connection cannot change the replacement's routing.

@@ -1021,6 +1021,8 @@ read pipeline settings.
 | `PODCAST_RELAY_HOST_CONCURRENT` | `96` | Relay in-flight requests per host. |
 | `PODCAST_RELAY_AUDIO_CONCURRENT` | `8` | Relay in-flight audio requests. |
 | `PODCAST_RELAY_WS_CONCURRENT` | `8` | Relay concurrent websockets per share token. |
+| `PODCAST_RELAY_WS_RECORD_BYTES_BURST` | `8388608` | Tunnel backlog bytes one recording link's guests may queue at once on the relay. |
+| `PODCAST_RELAY_WS_RECORD_BYTES_RPM` | `16777216` | Tunnel backlog bytes per minute a recording link earns back on the relay. |
 | `PODCAST_GUI_MAX_BODY_BYTES` |  | Largest Studio request body. |
 | `PODCAST_GUI_MEDIA_MAX_BYTES` |  | Largest media upload. |
 | `PODCAST_GUI_MEDIA_CHUNK_MAX_BYTES` |  | Largest media upload chunk. |

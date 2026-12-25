@@ -70,6 +70,12 @@ class PendingHttp:
             self.queue.put_nowait(RuntimeError("host delivery incomplete"))
 
 
+def queued_bytes(frame: dict[str, Any]) -> int:
+    """How much of the tunnel's backlog a frame to the host takes: its JSON, where each control
+    character a guest sends is six characters."""
+    return len(json.dumps(frame).encode("utf-8"))
+
+
 @dataclass
 class TunnelSession:
     host_id: str
@@ -92,10 +98,7 @@ class TunnelSession:
     # handlers never await tunnel send_json directly (avoids TestClient nested
     # WebSocket deadlocks and keeps the tunnel receive loop responsive).
     to_host: WsFrameQueue[dict[str, Any]] = field(
-        default_factory=lambda: WsFrameQueue(
-            lambda frame: len(json.dumps(frame).encode("utf-8")),
-            max_bytes=2 * relay_ws_max_size(),
-        )
+        default_factory=lambda: WsFrameQueue(queued_bytes, max_bytes=2 * relay_ws_max_size())
     )
     writer: SerializedWsWriter[dict[str, Any]] = field(init=False, repr=False)
     connected_at: float = field(default_factory=time.time)
@@ -117,6 +120,18 @@ class TunnelSession:
         except asyncio.QueueFull:
             await self.writer.close(1013, "tunnel backlog full")
             raise
+
+    def enqueue_guest_frame(self, payload: dict[str, Any], size: int) -> bool:
+        """Queue a guest socket's frame (*size* from ``queued_bytes``) only while guests' frames
+        leave half the backlog free. ``False`` means the caller closes that guest's socket: a
+        flood of guest frames must not reach the full backlog, which closes the whole tunnel and
+        every guest on every share."""
+        return self.to_host.put_within(
+            payload,
+            maxsize=self.to_host.maxsize // 2,
+            max_bytes=self.to_host.max_bytes // 2,
+            size=size,
+        )
 
     async def send(self, payload: dict[str, Any]) -> None:
         await self.writer.send(payload)

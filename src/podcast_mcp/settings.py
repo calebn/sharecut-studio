@@ -566,6 +566,16 @@ VARIABLES: tuple[Variable, ...] = (
         ("PODCAST_RELAY_HOST_CONCURRENT", "Relay in-flight requests per host.", "96"),
         ("PODCAST_RELAY_AUDIO_CONCURRENT", "Relay in-flight audio requests.", "8"),
         ("PODCAST_RELAY_WS_CONCURRENT", "Relay concurrent websockets per share token.", "8"),
+        (
+            "PODCAST_RELAY_WS_RECORD_BYTES_BURST",
+            "Tunnel backlog bytes one recording link's guests may queue at once on the relay.",
+            "8388608",
+        ),
+        (
+            "PODCAST_RELAY_WS_RECORD_BYTES_RPM",
+            "Tunnel backlog bytes per minute a recording link earns back on the relay.",
+            "16777216",
+        ),
         ("PODCAST_GUI_MAX_BODY_BYTES", "Largest Studio request body."),
         ("PODCAST_GUI_MEDIA_MAX_BYTES", "Largest media upload."),
         ("PODCAST_GUI_MEDIA_CHUNK_MAX_BYTES", "Largest media upload chunk."),

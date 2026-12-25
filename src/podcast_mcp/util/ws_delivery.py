@@ -141,6 +141,23 @@ class WsFrameQueue(Generic[T]):
     async def put(self, frame: T | None) -> None:
         self.put_nowait(frame)
 
+    def put_within(
+        self, frame: T, *, maxsize: int, max_bytes: int, size: int | None = None
+    ) -> bool:
+        """Queue *frame* only if the queue then stays within these bounds as well as its own.
+        ``False`` leaves it out and changes nothing; so does a closed queue. *size* saves measuring
+        a frame the caller already measured with the queue's own measure."""
+        size = self._frame_bytes(frame) if size is None else size
+        if (
+            self._closed
+            or self.qsize() >= min(maxsize, self.maxsize)
+            or self._bytes + size > min(max_bytes, self.max_bytes)
+        ):
+            return False
+        self._queue.put_nowait((frame, size))
+        self._bytes += size
+        return True
+
     def _take(self, item: tuple[T, int] | None) -> T | None:
         if item is None:
             return None
