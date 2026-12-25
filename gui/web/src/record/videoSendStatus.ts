@@ -139,7 +139,8 @@ export function videoSendSummary(
 export function parkedVideoSend(summary: VideoSendSummary): VideoSendSummary {
   if (summary.phase === "checking") return summary;
   if (summary.pageOnly) return { ...summary, phase: "held", reason: "gone" };
-  if (summary.phase === "waiting" || summary.phase === "sending") {
+  const { phase, reason } = summary;
+  if (phase === "waiting" || phase === "sending" || reason === "other") {
     return { ...summary, phase: "held", reason: null };
   }
   return summary;
