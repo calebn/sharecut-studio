@@ -1211,6 +1211,7 @@ enforced-by:
 - tests/test_agent_pipeline_limits.py::test_an_approved_run_stops_at_a_gate_the_default_batch_mode_would_waive
 - tests/test_agent_pipeline_limits.py::test_an_agent_cannot_change_what_the_gates_and_speaker_count_read
 - tests/test_held_pipeline_run.py::test_a_held_call_runs_nothing_and_downloads_nothing
+- tests/test_held_transcribe_track.py::test_a_named_track_alone_is_transcribed_after_approval_in_one_undo_step
 - tests/test_agent_pipeline_limits.py::test_an_agent_cannot_open_studio_off_loopback
 - tests/test_agent_pipeline_limits.py::test_an_agent_cannot_replace_a_hand_edited_transcript
 - tests/test_agent_share_record_limits.py::test_an_agent_makes_and_ends_links
@@ -1327,7 +1328,8 @@ is still waiting in Review, so it does not ask again; once it is gone (a run tha
 approved and before its first step leaves no item) the request is closed, and it asks again only if
 the host wants it. Once steps ran, it must ask again. Without
 Studio, `podcast edit approve` keeps the item (`approval_needs_studio`): approve it in Studio, or
-reject it and run `podcast pipeline run` yourself. Approving a run that includes `debleed_tracks`
+reject it and run `podcast pipeline run` (or `podcast transcribe`)
+yourself. Approving a run that includes `debleed_tracks`
 is the host's approval of that de-bleed, so it is not held a second time.
 With Studio open, `podcast edit approve` says the run started and exits 0. A job an assistant
 asked for carries `agent_run`: once any step of it has run, Prepare reports a failure or stop
@@ -1335,6 +1337,15 @@ asked for carries `agent_run`: once any step of it has run, Prepare reports a fa
 step, unattended. When such a run fails or is stopped, Studio replaces its running toast with a
 plain line in the host's words: what failed and what the host can do, or that it stopped. It never
 repeats the server's advice to whoever ran the pipeline.
+
+`transcribe_track` submits the same `RunPipeline`, held for an agent by default: the transcribe
+step alone, with `transcribe.overwrite`, `transcribe.reuse_asr_cache` (unchanged audio, model and
+prompt run no Whisper) and, for a named track of any role, `transcribe.track_ids`. The card says
+which track, or all dialogue tracks, is transcribed again and lists those settings. It follows the
+rules above: a track gone by the time the job starts keeps the item (`track_not_found`), and so does
+a transcript hand-edited by then (`actor_not_permitted`). The host's edits made while it runs are
+kept, and the new transcripts are one Undo step. Unlike the direct call, the run restores every
+freed original, writes `transcript_timing.json` and drops looped words from reused transcripts.
 
 `pipeline_set_config_tool` is still not held, but at `required` an agent cannot use it or
 `pipeline_run` to get past a review. The run treats both gates (`analysis.transcript_refine.mode`,
@@ -1360,7 +1371,7 @@ At `required` an agent also cannot replace a hand-edited transcript. Refused
 An agent's run never carries an `overwrite_edited` already staged in the working set, and its
 transcribe step refuses to replace a transcript the host edits after approving
 (`transcript_overwrite_refused`). The host uses Studio Re-transcribe. Transcripts nobody edited
-are transcribed as before, and at `off` all three tools behave as for the host.
+are transcribed once the host approves, and at `off` all three tools behave as for the host.
 
 `precorrect_transcript_tool` is held for an agent by default (not at `agent_review: off`) and only with `dry_run=false`: it submits the
 `PrecorrectTranscript` command. The default dry run writes
@@ -1378,12 +1389,12 @@ accepted plan digest) pinned in the payload. `set_transcript_vocabulary_tool`,
 `debleed_tracks_tool` and `set_track_debleed_tool` submit `DebleedTracks` and `SetTrackDebleed`, held for an agent by default (the host's approval in Studio starts a de-bleed job and the item stays until it lands as one History step, and `set_track_debleed_tool` pins the track id the agent named). `speaker_gate_track_tool` and `speaker_attribute_tool` submit `ApplySpeakerPlan` and `speaker_move_lane_span_tool` submits `MoveLaneSpan`, held for an agent by default. The two plan tools compute the words they would change outside every lock, on a copy of the project, and store that plan under `artifacts/held_plans/` named by its sha256 (an artifact, not part of the project file). The held item carries only the plan's digest and its counts by track name, so the host approves the words the agent saw; the approval checks the digest (`speaker_plan_mismatch`), that the transcripts, recordings and voiceprints are the ones the plan was computed from (`speaker_plan_stale`; the inputs are read before the plan is computed, a plan whose recordings or voiceprints changed during the run is computed once more, and a tool refuses a stale plan before holding it) and applies the words in one credited History step; the plan stays for a day after that, so an undone approval can be approved again. A dry run that would change a word returns `plan_token`, the same digest (null when the project folder cannot be written): pass it back with `dry_run=false` to apply exactly that plan. A plan that changes no word is answered without holding. A re-enrolled voiceprint with the same embeddings does not make a plan stale; a different one does. A plan no pending item names is dropped by the first plan tool call a day or more after it was written or last applied. `speaker_move_lane_span_tool` is cheap, so the move is worked out again when the host approves; the tool refuses a move that cannot run (same lane, lanes of different splits, an empty span) before holding. `speaker_split_tool` submits `SplitSpeakers`, held for an agent by default. It runs the split's checks and hears the speakers before holding, outside every lock, and stores the turns under `artifacts/held_plans/` like the plan tools; the item carries the plan's digest, the lane names, the speaker and turn counts and the crosstalk settings, so the host approves the voices the agent heard. The approval checks the digest and the names (`speaker_plan_mismatch`) and that the recording file is the one that was heard (`speaker_plan_stale`, also the answer, before holding, for a recording that is not a file inside the project folder), splits in one credited History step; the plan stays for a day after that, so an undone approval can be approved again. A dry run returns `plan_token` (null when the project folder cannot be written). `speaker_enroll_tool` writes only a voiceprint cache (derived), so it stays open to an
 agent, and `propose_grounded_copy_tool` already writes only pending proposals the host decides,
 so it is not held a second time; its `replace_pending` drops only agent-authored pending rows (all assistants share that author) and never a row the host wrote; an identical agent proposal leaves the host's row as it is. `set_active_review_version_tool` and `clear_review_approval_tool` submit `SetActiveReviewVersion` and `ClearReviewApproval`, held for an agent by default. The version item pins the active choice and what links that follow the latest version play before and after; if one of those differs at approval, the item stays pending (`review_version_changed`). The approval item names each reviewer and pins when each approved: if one was cleared or approved again, none is cleared (`review_approval_changed`), and an approval given after the hold stays. `record_assign_track_tool` submits `AssignRecordTrack`, held for an agent by default. The item pins the open room, the person, both tracks, whether takes are staged and whether a replace follows: another open room keeps the item pending (`record_room_changed`), and so does a plan that differs otherwise (`track_assignment_changed`, or the move's own refusal). A call to these three tools that would change nothing is answered at once. A guest reads the applied-edit record of an approved one as "Edited by host". The tools below are not
-yet held and stay open to an agent, apart from the `pipeline_set_config_tool` and
-`transcribe_track` refusals above. PR 9 still decides jobs, publication,
+yet held and stay open to an agent, apart from the `pipeline_set_config_tool` refusals above.
+PR 9 still decides jobs, publication,
 landing and storage sync:
 `render_final`, `render_preview`, `export_audio_tool`,
 `bounce_audio_tool`, `export_transcript`, `audio_diagnostics_tool`,
-`ingest_verify_alignment_tool`, `transcribe_track`, `ingest_import_folder_tool`,
+`ingest_verify_alignment_tool`, `ingest_import_folder_tool`,
 `episode_create`, `model_download`, `pipeline_set_config_tool`, `feed_write`,
 `export_social_clips_tool`, `export_video_tool`, `kit_save_tool`, `segment_save_tool`,
 `record_target_tool`, `record_land_tool`,

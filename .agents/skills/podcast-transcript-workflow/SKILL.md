@@ -43,7 +43,8 @@ Do **not** run focus, tighten, or narrative cuts until refine status is **done**
 While the host reviews agent edits (`agent_review` `required`, the default), an agent cannot
 replace a hand-edited transcript through `transcribe_track` or `pipeline_run`
 (`actor_not_permitted`); only the host confirms that, with Studio Re-transcribe. An agent's
-`pipeline_run` also waits for the host's approval (`pending_host_approval`).
+`transcribe_track` and `pipeline_run` also wait for the host's approval (`pending_host_approval`):
+tell the user, stop, and do not call again.
 
 Pipeline, CLI `podcast transcribe`, and MCP `transcribe_track` use the same
 `transcribe.language` setting, `en` by default. Set it to YAML `null` in pipeline
