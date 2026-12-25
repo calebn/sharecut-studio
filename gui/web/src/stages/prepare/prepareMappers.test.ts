@@ -3008,3 +3008,57 @@ describe("a finished row speaks plainly and keeps the engine text behind Details
     );
   });
 });
+
+describe("an assistant's run that failed (#3125)", () => {
+  const agentJob = (steps: ReturnType<typeof step>[] = []) =>
+    pipelineJobSnapshot({
+      status: "error",
+      agent_run: true,
+      error: "Transcript refine is required",
+      steps,
+    });
+  const rows = (job: ReturnType<typeof agentJob>) =>
+    readyRows({ ...base, transcribed: true, job });
+
+  it("marks no row failed when it failed its start check", () => {
+    const job = agentJob();
+    expect(rows(job)).toEqual(readyRows({ ...base, transcribed: true }));
+    expect(
+      prepareSessions({
+        ...sessionBase,
+        tracks: [sampleTrack({ id: "a" })],
+        job,
+      })[0]?.status,
+    ).not.toBe("failed");
+  });
+
+  it("offers no retry for the row whose step failed, and blames no other", () => {
+    const failed = rows(
+      agentJob([step("clean_audio", "error", { error: "disk full" })]),
+    ).filter((row) => row.state === "failed");
+    expect(failed.map((row) => [row.id, row.action])).toEqual([
+      ["clean", undefined],
+    ]);
+    const { failure } = preparePhase({
+      sources: 3,
+      ingestBusy: false,
+      checking: false,
+      model: null,
+      waiting: false,
+      waitingForSetup: false,
+      plan: false,
+      rows: failed,
+    });
+    expect(failure?.retry).toBe(false);
+  });
+
+  it("blames no row when a step outside the rows failed", () => {
+    const failed = rows(
+      agentJob([
+        step("assemble_timeline", "ok"),
+        step("export_deliverables", "error", { error: "File exists" }),
+      ]),
+    ).filter((row) => row.state === "failed");
+    expect(failed).toEqual([]);
+  });
+});

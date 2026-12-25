@@ -3961,6 +3961,7 @@ export interface SlotJobSnapshot {
   id: string;
   retry_of?: string;
   item_id?: string;
+  agent_run?: boolean;
   project_path: string;
   from_step: string | null;
   only_step: string | null;

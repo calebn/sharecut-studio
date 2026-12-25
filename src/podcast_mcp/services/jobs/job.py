@@ -17,6 +17,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
 from podcast_mcp.engines.models.whisper import DEFAULT_WHISPER_MODEL
+from podcast_mcp.models.actor import agent_slug_of
 from podcast_mcp.pipeline.results import StepReuse
 from podcast_mcp.services.jobs.events import (
     TERMINAL_JOB_STATUSES,
@@ -24,6 +25,7 @@ from podcast_mcp.services.jobs.events import (
     publish_job_event,
 )
 from podcast_mcp.services.jobs.job_results import (
+    AgentRunRef,
     BootstrapJobSnapshot,
     GuestJob,
     GuestJobsStatus,
@@ -583,10 +585,14 @@ class Job:
                 {"step_progress": step_progress} if step_progress is not None else {}
             )
             held: HeldItemRef = {} if self.held is None else {"item_id": self.held.item_id}
+            agent: AgentRunRef = (
+                {"agent_run": True} if agent_slug_of(self.author) is not None else {}
+            )
             return {
                 "id": self.id,
                 **retry,
                 **held,
+                **agent,
                 "project_path": "" if self.kind == "agent" else self.project_path,
                 "from_step": self.from_step,
                 "only_step": self.only_step,

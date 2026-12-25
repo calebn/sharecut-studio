@@ -41,6 +41,8 @@ export interface PipelineJobSnapshot {
   id: string;
   retry_of?: string;
   item_id?: string;
+  /** An assistant asked for this run; Prepare never retries it (#3125). */
+  agent_run?: boolean;
   project_path: string;
   from_step: string | null;
   only_step: string | null;
