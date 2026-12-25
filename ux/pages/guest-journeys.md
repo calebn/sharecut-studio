@@ -494,7 +494,8 @@ flowchart TD
    asks before a refresh or close. The left and ended covers say that video is
    still on this device or is gone, or that it couldn't be checked, instead of
    saying the page can be closed.
-   Video that has not been sent can be copied off the device. Under the
+   Video that has not been sent and is stored on the device can be copied off it;
+   video held only on the page cannot. Under the
    room's send line, between takes, a list headed "Unsent video on this device
    (2 parts)" opens when the send is held or stopped, and stays closed
    while it sends or waits; on the left and ended covers it is open. Each row

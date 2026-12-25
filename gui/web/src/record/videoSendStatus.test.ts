@@ -82,6 +82,15 @@ describe("videoSendSummary", () => {
     expect(of(entries)).toMatchObject({ inProject, deviceCopy });
   });
 
+  it.each<[string, SendEntry[], boolean]>([
+    ["unsent on disk", [held("other")], true],
+    ["unsent on the page", [held("other", false)], false],
+    ["discarded", [stopped("discarded")], false],
+    ["sent", [sent()], false],
+  ])("knows video is on the device: %s", (_, entries, onDevice) => {
+    expect(of(entries).onDevice).toBe(onDevice);
+  });
+
   it("is none without an uploader or anything to send", () => {
     expect(videoSendSummary(null, null)).toEqual(NO_VIDEO_SEND);
     expect(of([])).toMatchObject({ phase: "none", unsentCount: 0 });

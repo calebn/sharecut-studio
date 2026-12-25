@@ -1074,9 +1074,10 @@ browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
   changes nothing about what is sent. The copy is the recorded length, or the
   whole file when there is no usable record ("may end early"). It has no sound,
   because the camera recording has none. The host imports it as a new video and
-  lines it up by eye. A piece or folder that cannot be read, or storage the
-  browser refuses, leaves the rest of the list and shows that not everything was
-  read, with **Check again**.
+  lines it up by eye. A piece or folder that cannot be read leaves the rest of
+  the list and shows that not everything was read, with **Check again**. So does
+  storage the browser refuses while unsent video is on the device; a cover also
+  shows it when the send was never checked.
 - **Handover.** The share sheet on a touch device that can share the file,
   otherwise a download. The browser does not say when a download has finished,
   so nothing says the video was saved. Each copy needs free space of its own.

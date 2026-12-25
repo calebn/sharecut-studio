@@ -21,6 +21,7 @@ export type VideoSendSummary = {
   readonly percent: number;
   readonly unsentCount: number;
   readonly pageOnly: boolean;
+  readonly onDevice: boolean;
   readonly inProject: boolean;
   readonly deviceCopy: "all" | "some" | "none";
 };
@@ -38,6 +39,7 @@ export const NO_VIDEO_SEND: VideoSendSummary = {
   percent: 0,
   unsentCount: 0,
   pageOnly: false,
+  onDevice: false,
   inProject: false,
   deviceCopy: "all",
 };
@@ -102,6 +104,7 @@ export function videoSendSummary(
   let sentBytes = 0;
   let unsentCount = 0;
   let pageOnly = false;
+  let onDevice = false;
   for (const entry of view.entries) {
     if (entry.state === "sent") {
       totalBytes += entry.bytes;
@@ -115,6 +118,7 @@ export function videoSendSummary(
     if (isDiscarded(entry)) continue;
     unsentCount += 1;
     pageOnly ||= !entry.durable;
+    onDevice ||= entry.durable;
   }
   const percent =
     totalBytes > 0
@@ -127,6 +131,7 @@ export function videoSendSummary(
     percent,
     unsentCount,
     pageOnly,
+    onDevice,
     ...keptOf(view.entries),
   };
 }

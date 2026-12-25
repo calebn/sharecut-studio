@@ -450,7 +450,7 @@ function GuestRoomSession({
     sends: Boolean(room.videoUploader) && videoCapable,
     onAir,
   });
-  const loadCoverCopies = useCoverVideoCopies(keeperIdentity);
+  const loadCoverCopies = useCoverVideoCopies(keeperIdentity, video.summary);
   const roomPhase = videoRoomPhase(phase, video.summary);
   const lostTake = producer ? null : lostTakeDockLine(phase, host);
   const alerts = guestRoomAlerts(
