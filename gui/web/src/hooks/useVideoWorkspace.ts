@@ -128,7 +128,9 @@ export function useVideoWorkspace(
   useEffect(() => {
     if (!active || !intent) return;
     useDawStore.getState().patchProgramSession({ studioIntent: null });
-    setFocusedShotByPath((prev) => ({ ...prev, [cleanPath]: intent.shotId }));
+    if (intent.shotId !== null) {
+      setFocusedShotByPath((prev) => ({ ...prev, [cleanPath]: intent.shotId }));
+    }
     if (intent.cameraId !== null) {
       const cameraId = intent.cameraId;
       setFocusedCameraByPath((prev) => ({ ...prev, [cleanPath]: cameraId }));

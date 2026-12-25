@@ -16,9 +16,16 @@ from podcast_mcp.edits.program_direct import (
 from podcast_mcp.engines.camera_frame import CameraFrame, Hole, Picture
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Director, EpisodeProject
-from podcast_mcp.models.video import Aspect, FrameBox, ShotSource, VideoFont
+from podcast_mcp.models.video import (
+    Aspect,
+    FrameBox,
+    Overlay,
+    OverlayKind,
+    ShotSource,
+    VideoFont,
+)
 from podcast_mcp.services.document.read_only_open import open_read_only
-from podcast_mcp.services.media import ProgramEditOutcome, ProgramMode
+from podcast_mcp.services.media import ProgramEditOutcome, ProgramMode, overlay_label
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -96,6 +103,22 @@ class ProgramOutputView(BaseModel):
     fps_den: int
 
 
+class ProgramOverlayView(BaseModel):
+    """What a timeline needs to draw an overlay; ``GET /api/video/overlays`` has the rest."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    kind: OverlayKind
+    #: The name on a title, or the file name of a picture or clip.
+    label: str
+    start: float
+    end: float
+    row: int
+    #: The second of its clip that b-roll starts at, so its start can be drawn back that far.
+    source_start: float
+
+
 class ProgramView(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -105,6 +128,7 @@ class ProgramView(BaseModel):
     summary: str
     cameras: list[ProgramCameraView]
     shots: list[ProgramShotView]
+    overlays: list[ProgramOverlayView]
     unreviewed_ids: list[str]
     captions: ProgramCaptionsView
     colors: ProgramColorsView
@@ -139,6 +163,18 @@ def camera_frame_probe(project_path: Path | str, camera_id: str, at_sec: float) 
 
 def _framing_view(box: FrameBox) -> ProgramFramingView:
     return ProgramFramingView(aspect=box.aspect, cx=box.cx, cy=box.cy, zoom=box.zoom)
+
+
+def _overlay_view(project: EpisodeProject, overlay: Overlay) -> ProgramOverlayView:
+    return ProgramOverlayView(
+        id=overlay.id,
+        kind=overlay.kind,
+        label=overlay_label(project, overlay),
+        start=overlay.start,
+        end=overlay.end,
+        row=overlay.z,
+        source_start=overlay.source_start,
+    )
 
 
 def program_view(project: EpisodeProject) -> ProgramView:
@@ -180,6 +216,10 @@ def program_view(project: EpisodeProject) -> ProgramView:
                 framing=[_framing_view(box) for box in (s.framing or {}).values()],
             )
             for s in program.shots
+        ],
+        overlays=[
+            _overlay_view(project, overlay)
+            for overlay in sorted(program.overlays, key=lambda o: (o.start, o.z, o.id))
         ],
         unreviewed_ids=[s.id for s in program.shots if s.source == "auto" and not s.reviewed],
         captions=ProgramCaptionsView(

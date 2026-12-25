@@ -77,6 +77,10 @@ export const SELECTION_SURFACES: {
     screens: ANYWHERE,
     body: () => <SectionsBody withRange={false} />,
   },
+  overlay: {
+    screens: ANYWHERE,
+    body: () => <SectionsBody withRange={false} />,
+  },
   seam: {
     screens: ANYWHERE,
     body: () => <SectionsBody withRange={false} />,

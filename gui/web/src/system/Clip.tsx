@@ -102,6 +102,8 @@ export type ClipProps = {
    * handles and no hit area, and hidden from assistive tech.
    */
   ghost?: boolean;
+  /** A bar in a lane too low for sound: no fade knobs, and the name in its middle. */
+  slim?: boolean;
   /** The body's tab stop. A lane that walks focus itself passes -1 for all but one clip. */
   tabIndex?: 0 | -1;
   /** The body button, so a lane can move focus to this clip. */
@@ -207,6 +209,7 @@ export const Clip = memo(function Clip({
   touch = false,
   dragging = null,
   ghost = false,
+  slim = false,
   tabIndex = 0,
   bodyRef,
   hitProps,
@@ -228,7 +231,8 @@ export const Clip = memo(function Clip({
   const width = duration * pxPerSecond;
   const fadeInPx = (fadeIn / 1000) * pxPerSecond;
   const fadeOutPx = (fadeOut / 1000) * pxPerSecond;
-  const narrow = width < CLIP_NARROW_WIDTH;
+  /** No fade knobs: there is no room for them, or nothing to fade. */
+  const plain = slim || width < CLIP_NARROW_WIDTH;
   const end = start + duration;
   const durationMs = duration * 1000;
   const editable = !readOnly && !ghost;
@@ -269,9 +273,9 @@ export const Clip = memo(function Clip({
     const mounted =
       grip === "move"
         ? !ghost
-        : editable && (!narrow || grip.startsWith("trim"));
+        : editable && (!plain || grip.startsWith("trim"));
     if (!mounted) abort();
-  }, [abort, editable, ghost, narrow]);
+  }, [abort, editable, ghost, plain]);
 
   const down = (grip: ClipGrip) => (event: PointerEvent<HTMLElement>) => {
     dragged.current = false;
@@ -344,7 +348,7 @@ export const Clip = memo(function Clip({
 
   const focusStep = (from: ClipHandle | "body", direction: -1 | 1) => {
     const order = FOCUS_ORDER.filter(
-      (part) => !narrow || part === "body" || part.startsWith("trim"),
+      (part) => !plain || part === "body" || part.startsWith("trim"),
     );
     const next = order[order.indexOf(from) + direction];
     if (!next) return;
@@ -481,7 +485,8 @@ export const Clip = memo(function Clip({
       {...anchorProps}
       data-selected={selected || undefined}
       data-readonly={readOnly || undefined}
-      data-narrow={narrow || undefined}
+      data-narrow={width < CLIP_NARROW_WIDTH || undefined}
+      data-slim={slim || undefined}
       data-compact={width < CLIP_TOUCH_FADE_MIN_WIDTH || undefined}
       data-touch={touch || undefined}
       data-ghost={ghost || undefined}
@@ -571,8 +576,8 @@ export const Clip = memo(function Clip({
       {editable ? (
         <>
           {handle("trim-in")}
-          {narrow ? null : handle("fade-in")}
-          {narrow ? null : handle("fade-out")}
+          {plain ? null : handle("fade-in")}
+          {plain ? null : handle("fade-out")}
           {handle("trim-out")}
         </>
       ) : null}

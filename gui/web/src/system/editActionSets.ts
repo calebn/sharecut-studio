@@ -204,6 +204,10 @@ export const ACTION_SETS: Readonly<Record<EditKind, ActionSet>> = {
     more: [],
   },
   shot: { bar: [], more: [] },
+  overlay: {
+    bar: [bar("hear"), bar("remove"), bar("inspect")],
+    more: [],
+  },
 };
 
 const hasNoBounds = (facts: EditFacts) =>

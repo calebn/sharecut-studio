@@ -211,7 +211,7 @@ for _mod, _syms in (
         "video_overlays",
         "OverlayEditOutcome OverlayPlanOptions OverlayEntryView OverlayListResult "
         "OverlayLayoutItemView OverlayLayoutPlanResult apply_add_overlay apply_move_overlay "
-        "apply_remove_overlay apply_update_overlay list_project_overlays "
+        "apply_remove_overlay apply_update_overlay list_project_overlays overlay_label "
         "plan_project_overlay_layout",
     ),
     (

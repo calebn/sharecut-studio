@@ -737,6 +737,7 @@ export type Selection =
     }
   | { kind: "pending"; id: string; trackId: string }
   | { kind: "shot"; id: string }
+  | { kind: "overlay"; id: string }
   /** `id` is the server's edit boundary id (`eb:{left}:{right}`). */
   | { kind: "seam"; id: string; trackId: string }
   /** `id` is the applied edit record id in `project.applied_edits.records`. */

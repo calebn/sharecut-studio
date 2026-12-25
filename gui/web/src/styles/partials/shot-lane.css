@@ -1,14 +1,33 @@
-/* The show's camera shots under the ruler (timeline/ShotLane.tsx). On the root,
-   as what the stage and the sheets keep clear of the lanes counts it too. */
+/* The show's camera shots (timeline/ShotLane.tsx) and overlays (timeline/OverlayLane.tsx)
+   under the ruler. On the root, as what the stage and the sheets keep clear of the lanes
+   counts them too. */
 :root:has(.shot-lane) {
-  --shot-lane-height: 2.5rem;
+  --shot-row-height: 2.5rem;
+  --overlay-lines: 0;
+  --shot-lane-height: calc(
+    var(--shot-row-height) +
+    var(--overlay-lines) *
+    1.5rem
+  );
+}
+
+:root:has(.overlay-lane[data-lines="1"]) {
+  --overlay-lines: 1;
+}
+
+:root:has(.overlay-lane[data-lines="2"]) {
+  --overlay-lines: 2;
+}
+
+:root:has(.overlay-lane[data-lines="3"]) {
+  --overlay-lines: 3;
 }
 
 .shot-lane {
   position: sticky;
   top: var(--ruler-height);
   z-index: var(--z-timeline-chrome);
-  height: var(--shot-lane-height);
+  height: var(--shot-row-height);
   overflow: clip;
   background: var(--color-timeline-well);
   border-bottom: 1px solid var(--color-timeline-border);
@@ -102,4 +121,34 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.overlay-lane {
+  position: sticky;
+  top: calc(var(--ruler-height) + var(--shot-row-height));
+  z-index: var(--z-timeline-chrome);
+  height: calc(var(--shot-lane-height) - var(--shot-row-height));
+  overflow: clip;
+  background: var(--color-timeline-well);
+  border-bottom: 1px solid var(--color-timeline-border);
+  box-sizing: border-box;
+}
+
+.overlay-lane-item {
+  position: absolute;
+  padding-block: 1px;
+  box-sizing: border-box;
+}
+
+.overlay-lane-time {
+  position: absolute;
+  inset-block-start: 1px;
+  margin-inline-start: var(--space-2);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }

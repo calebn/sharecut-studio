@@ -22,6 +22,7 @@ import {
 } from "../../test/fixtures";
 import {
   programCamera,
+  programOverlay,
   programShot,
   programView,
 } from "../../test/programFixtures";
@@ -93,6 +94,7 @@ const project = () =>
     video: programView({
       cameras: [programCamera("cam-1"), programCamera("cam-2")],
       shots: [programShot("shot-1", 0, 6, "cam-1")],
+      overlays: [programOverlay("ov-1", 1, 4)],
     }),
     tracks: [sampleTrack({ id: "host" }), sampleTrack({ id: "guest" })],
     edit_boundaries: editBoundaries(hostClips),
@@ -216,6 +218,7 @@ const SELECTIONS: Record<SelectionKind, NonNullable<Selection>> = {
   social: { kind: "social", id: "s1" },
   comment: { kind: "comment", id: "k1" },
   shot: { kind: "shot", id: "shot-1" },
+  overlay: { kind: "overlay", id: "ov-1" },
   envelope: { kind: "envelope", trackId: "host" },
   envelopePoint: { kind: "envelopePoint", trackId: "host", pointId: "e1" },
 };
@@ -252,6 +255,7 @@ const REACH: Record<SelectionKind, Reach[]> = {
   social: [{ role: "spinbutton", name: "End" }],
   comment: [{ role: "button", name: "Reply" }],
   shot: [{ role: "button", name: "Pin shot" }],
+  overlay: [{ role: "button", name: "Edit in Overlays" }],
   envelope: [{ role: "button", name: "Show volume envelope" }],
   envelopePoint: [
     { role: "spinbutton", name: "Time" },
@@ -274,6 +278,7 @@ const AGENT_RANGE_ADOPTION: Record<SelectionKind, boolean> = {
   social: true,
   comment: true,
   shot: true,
+  overlay: true,
   envelope: true,
   envelopePoint: true,
 };

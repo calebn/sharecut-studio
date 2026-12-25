@@ -32,7 +32,8 @@ export type EditKind =
   | "envelope"
   | "envelopePoint"
   | "bleed"
-  | "shot";
+  | "shot"
+  | "overlay";
 
 export type PendingSuggestedAction = NonNullable<
   PendingEditView["suggested_action"]
@@ -101,6 +102,8 @@ export function selectionKind(selection: Selection): EditKind {
       return "bleed";
     case "shot":
       return "shot";
+    case "overlay":
+      return "overlay";
     default: {
       const unhandled: never = selection;
       return unhandled;
@@ -196,6 +199,14 @@ export function selectionSpan(
         (entry) => entry.id === selection.id,
       );
       return shot ? { start: shot.start, end: shot.end, trackIds: [] } : null;
+    }
+    case "overlay": {
+      const overlay = project.video?.overlays.find(
+        (entry) => entry.id === selection.id,
+      );
+      return overlay
+        ? { start: overlay.start, end: overlay.end, trackIds: [] }
+        : null;
     }
     case "chapter":
       return { start: selection.time, end: selection.time, trackIds: [] };

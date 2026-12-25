@@ -43,9 +43,12 @@ export function useInspectorOpen(
     rangeArmed && rangeDraft != null && !isRangeSelection(selection);
   const open =
     drafting ||
-    // The Video studio covers the shot's Inspector, which is back when it closes.
+    // The Video studio covers the Inspector of a shot or overlay, which is back when it closes.
     (selection != null &&
-      !(studioOpen && selection.kind === "shot") &&
+      !(
+        studioOpen &&
+        (selection.kind === "shot" || selection.kind === "overlay")
+      ) &&
       inspectorOpenFor(selection, inspectorKey) &&
       (!touch || opensSheet(selection, screen)));
   const close = useCallback(() => {

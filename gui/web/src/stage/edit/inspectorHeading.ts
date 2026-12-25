@@ -152,6 +152,8 @@ export function inspectorHeading(
       return { icon: "message-square", name: "Comment" };
     case "shot":
       return { icon: "camera", name: "Shot" };
+    case "overlay":
+      return { icon: "layers", name: "Overlay" };
     case "bleedAttenuation":
       return { icon: "shield-check", name: "Auto reduction" };
     case "envelope":

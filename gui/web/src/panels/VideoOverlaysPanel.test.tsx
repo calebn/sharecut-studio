@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -405,6 +405,26 @@ describe("VideoOverlaysPanel", () => {
     );
     expect(submitDocumentCommand).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("opens the overlay selected on the timeline in its form, once", async () => {
+    setHostProject();
+    serve([overlayEntry({ id: "ov-ada" })]);
+    act(() =>
+      useDawStore.setState({ selection: { kind: "overlay", id: "ov-ada" } }),
+    );
+    const user = userEvent.setup();
+    render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoOverlaysPanel />
+      </ModelsContext.Provider>,
+    );
+    const form = await screen.findByRole("form", { name: /^Edit / });
+    await user.click(within(form).getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Refresh overlays" }));
+    await waitFor(() => expect(fetchVideoOverlays).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("form", { name: /^Edit / })).toBeNull();
+    act(() => useDawStore.setState({ selection: null }));
   });
 
   it("shows error with Retry action when initial load fails", async () => {

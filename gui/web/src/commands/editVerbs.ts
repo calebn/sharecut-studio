@@ -74,6 +74,7 @@ import {
   speakerLaneMoveTarget,
 } from "../utils/speakerSplit";
 import { toastCopy } from "../utils/toastCatalog";
+import { editOverlay } from "../video/overlayEdits";
 import {
   bounceRunning,
   cancelBounce,
@@ -225,6 +226,10 @@ async function hearVerb(facts: EditFacts): Promise<ExecuteResult> {
       return facts.span
         ? playSpan(facts.span.start, facts.span.end, 0)
         : disabled("Select a clip to hear it");
+    case "overlay":
+      return facts.span
+        ? playSpan(facts.span.start, facts.span.end, 0)
+        : disabled("This overlay is gone");
     case "seam": {
       const seam = currentSeam();
       return seam ? hearAcross(seam) : disabled("This seam is gone");
@@ -487,6 +492,8 @@ async function runCutSelection(
     case "chapter":
     case "envelopePoint":
       return removeMarker(selection);
+    case "overlay":
+      return removeOverlay(selection.id);
     default:
       if (!selection && s.isPlaying && s.stage === "edit")
         return selectWordUnderPlayhead();
@@ -573,6 +580,18 @@ const removeComment = (id: string) =>
     "Only the host can remove a comment",
     deleteComment,
   );
+
+/** It says itself why the host refused. */
+async function removeOverlay(id: string): Promise<ExecuteResult> {
+  const { projectPath } = useDawStore.getState();
+  if (!canManageProjects(projectPath))
+    return disabled("Only the host can remove an overlay");
+  await editOverlay(projectPath, {
+    kind: "remove",
+    payload: { overlay_id: id },
+  });
+  return OK;
+}
 
 async function resolveComment(): Promise<ExecuteResult> {
   const s = useDawStore.getState();
@@ -836,6 +855,7 @@ async function dispatch(
       const selection = useDawStore.getState().selection;
       if (selection?.kind === "social") return removeSocial(selection.id);
       if (selection?.kind === "comment") return removeComment(selection.id);
+      if (selection?.kind === "overlay") return removeOverlay(selection.id);
       if (selection?.kind === "track")
         return executePointerCommand("track.remove");
       return selection?.kind === "chapter" ||
@@ -942,6 +962,7 @@ export const WIRED_VERBS: Readonly<Record<EditKind, readonly BarId[]>> = {
   envelopePoint: ["hear", "remove", "inspect"],
   bleed: ["hearBefore", "hearAfter", "keep", "inspect"],
   shot: [],
+  overlay: ["hear", "remove", "inspect"],
 };
 
 const WIRED_MORE: ReadonlySet<string> = new Set([

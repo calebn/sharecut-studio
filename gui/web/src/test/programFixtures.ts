@@ -1,5 +1,6 @@
 import type {
   ProgramCameraView,
+  ProgramOverlayView,
   ProgramShotView,
   ProgramView,
 } from "../types/project.generated";
@@ -46,6 +47,24 @@ export function programShot(
   };
 }
 
+export function programOverlay(
+  id: string,
+  start: number,
+  end: number,
+  overrides: Partial<ProgramOverlayView> = {},
+): ProgramOverlayView {
+  return {
+    id,
+    kind: "still",
+    label: `${id}.png`,
+    start,
+    end,
+    row: 0,
+    source_start: 0,
+    ...overrides,
+  };
+}
+
 export function programView(overrides: Partial<ProgramView> = {}): ProgramView {
   const shots = overrides.shots ?? [];
   return {
@@ -55,6 +74,7 @@ export function programView(overrides: Partial<ProgramView> = {}): ProgramView {
     summary: "",
     cameras: [programCamera("camA"), programCamera("camB")],
     shots,
+    overlays: [],
     unreviewed_ids: shots
       .filter((s) => s.source === "auto" && !s.reviewed)
       .map((s) => s.id),

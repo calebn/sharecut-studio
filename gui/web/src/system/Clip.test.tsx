@@ -100,6 +100,14 @@ describe("Clip label and size", () => {
     ).toEqual(["trim-in", "trim-out"]);
   });
 
+  it("has no fade knobs in a low lane, however wide it is", () => {
+    const { container } = setup({ slim: true, selected: true });
+    expect(
+      screen.getAllByRole("slider").map((s) => s.getAttribute("data-handle")),
+    ).toEqual(["trim-in", "trim-out"]);
+    expect(container.querySelector(".sys-clip")).toHaveAttribute("data-slim");
+  });
+
   it("describes the muted part and places it by seconds", () => {
     const { container } = setup({ mutedRegions: [{ start: 1, end: 2.5 }] });
     expect(body()).toHaveAccessibleDescription("Part of this clip is muted");

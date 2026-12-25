@@ -146,13 +146,20 @@ def test_program_commands_map_to_the_program_projection() -> None:
     assert {projection_for_command(c) for c in PROGRAM_COMMANDS} == {ViewProjection.PROGRAM}
 
 
-def test_an_overlay_command_changes_only_history_in_the_view(tmp_path: Path) -> None:
+def test_an_overlay_command_reaches_the_program_view(tmp_path: Path) -> None:
     path = _manual(tmp_path)
     before = _dump(path, "shell")
     overlay = {"kind": "lower_third", "ref": "track-0", "start": 1.0, "end": 4.0}
     _send(DocumentSyncService.open(path), "AddOverlay", overlay, 1)
     assert projection_for_command("AddOverlay") is ViewProjection.PROGRAM
-    assert _changed_roots(before, _dump(path, "shell")) == {"history"}
+    after = _dump(path, "shell")
+    assert _changed_roots(before, after) == {"history", "video"}
+    assert {key for key, row in after["video"].items() if row != before["video"][key]} == {
+        "overlays"
+    }
+    assert [(o["kind"], o["start"], o["end"]) for o in after["video"]["overlays"]] == [
+        ("lower_third", 1.0, 4.0)
+    ]
 
 
 def test_framing_captions_and_outputs_reach_the_program_view(tmp_path: Path) -> None:

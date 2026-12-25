@@ -34,7 +34,31 @@ function replacementOf(
   );
 }
 
+/** The patch that keeps the selected shot or overlay, and the review, on what *next* holds. */
 export function shotFollowPatch(
+  state: ShotFollowState,
+  next: DawStore["project"],
+): Partial<DawStore> {
+  const { selection: held } = state;
+  if (
+    held?.kind === "overlay" &&
+    !next?.video?.overlays.some(({ id }) => id === held.id)
+  ) {
+    return {
+      ...reviewFollowPatch(state, next),
+      ...selectionPatch(
+        held,
+        null,
+        state.inspectorKey,
+        state.pendingRefineGate,
+        null,
+      ),
+    };
+  }
+  return reviewFollowPatch(state, next);
+}
+
+function reviewFollowPatch(
   state: ShotFollowState,
   next: DawStore["project"],
 ): Partial<DawStore> {
