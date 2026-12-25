@@ -1487,7 +1487,7 @@ class RecordLandingService:
         snap = self._snapshot()
         if snap.take_index == take and snap.state in ("recording", "paused"):
             raise RecordLandingError("take is still open")
-        if not self._upload.take_manifest_terminal(self.session_id, take):
+        if not self._upload.take_manifest_terminal(self.session_id, take, snap):
             raise RecordLandingError("take manifest is not terminal")
         prefix = f"rec-{self.session_id}-{take}-"
         comment_ids = self._comments.ids_for_take(self.session_id, take)

@@ -22,13 +22,15 @@ def removed_send(
     """What a removed guest may still upload, or None. For the upload helpers only."""
     if participant_id == HOST_PARTICIPANT_ID:
         return None
-    with operation(room._workspace), room._authority_lock:
-        snap = room._model()
-        limits = removed_send_limits(snap, participant_id, now_wall_ms=time.time_ns() // 1_000_000)
-        if not limits or not room._participants.matches(
+    with operation(room._workspace):
+        if not room._participants.matches(
             participant_id, lease, share_id=share_id, session_id=room.session_id
         ):
             return None
+        snap = room._model()
+    limits = removed_send_limits(snap, participant_id, now_wall_ms=time.time_ns() // 1_000_000)
+    if not limits:
+        return None
     discarded = RecordUploadService(room.project).tombstoned_takes(room.session_id)
     takes = {index: limit for index, limit in limits.items() if index not in discarded}
     person = find_participant(snap, participant_id)

@@ -34,6 +34,7 @@ from podcast_mcp.services.record import (
     LandFailed,
     RecordSessionService,
     RecordUploadService,
+    RemovedCut,
     RemovedSend,
     StreamedPartSpec,
     UploadPartExtras,
@@ -101,7 +102,7 @@ class RecordUploadPartMeta:
     clipping: str | None = None
     clipping_truncated: bool = False
     input_device: str | None = None
-    removed_limit_ms: int | None = None
+    removed_cut: RemovedCut | None = None
 
 
 def record_upload_body_limit(kind: str | None) -> int:
@@ -225,10 +226,10 @@ def authorize_guest_record_upload(
     lease: str | None,
     kind: str | None,
     take_index: int,
-) -> tuple[ProjectWorkspace, str, str, Callable[[], int | None]]:
+) -> tuple[ProjectWorkspace, str, str, Callable[[], RemovedCut | None]]:
     """Verify guest or recovery upload auth/consent and return a re-check callback.
 
-    The callback returns the cut (recording ms) for a removed guest, else None.
+    The callback returns the take's cut for a removed guest, else None.
     """
     is_recovery, bound_pid = is_recovery_upload_token(token)
     _uploader, session, session_id, share_id, ws = guest_upload_ctx(token)
@@ -236,7 +237,7 @@ def authorize_guest_record_upload(
         pid = require_recovery_participant(ws, session_id, bound_pid, participant_id)
         require_recovery_upload_consent(ws, session_id, pid, kind, take_index)
 
-        def _before_recovery_ingest() -> int | None:
+        def _before_recovery_ingest() -> RemovedCut | None:
             still_recovery, current_bound = is_recovery_upload_token(token)
             if not still_recovery:
                 raise CodedPermissionError(
@@ -248,15 +249,15 @@ def authorize_guest_record_upload(
 
         return ws, session_id, pid, _before_recovery_ingest
 
-    def _before_guest_ingest() -> int | None:
+    def _before_guest_ingest() -> RemovedCut | None:
         sender, send = require_guest_or_removed_sender(session, share_id, participant_id, lease)
         if send is None:
             require_guest_upload_consent(session, sender, kind, take_index)
             return None
-        limit = send.limits.get(take_index)
-        if limit is None or parse_upload_kind(kind) == UPLOAD_KIND_ROOM_TONE:
+        cut = send.limits.get(take_index)
+        if cut is None or parse_upload_kind(kind) == UPLOAD_KIND_ROOM_TONE:
             raise CodedPermissionError("consent required", code="record_consent_required")
-        return limit
+        return cut
 
     _before_guest_ingest()
     return ws, session_id, parse_participant_id(participant_id), _before_guest_ingest
@@ -292,7 +293,7 @@ async def _land_after_ack(
         clips = list(outcome.clips)
     if meta.clip_scope is not None:
         clips = [clip for clip in clips if clip.get("participant_id") == meta.clip_scope]
-    if meta.removed_limit_ms is None:
+    if meta.removed_cut is None:
         result["clips"] = clips
 
 
@@ -369,8 +370,8 @@ async def complete_record_upload_part(
     extras: UploadPartExtras = {}
     if meta.input_device and parsed_kind == UPLOAD_KIND_ROOM_TONE:
         extras["input_device"] = meta.input_device
-    if meta.removed_limit_ms is not None:
-        extras["removed_limit_ms"] = meta.removed_limit_ms
+    if meta.removed_cut is not None:
+        extras["removed_cut"] = meta.removed_cut
     ack = await asyncio.to_thread(
         uploader.ingest_part,
         session_id=meta.session_id,
@@ -397,7 +398,7 @@ async def ingest_record_upload_request(
     uploader: RecordUploadService,
     *,
     meta: RecordUploadPartMeta,
-    before_ingest: Callable[[], int | None] | None = None,
+    before_ingest: Callable[[], RemovedCut | None] | None = None,
 ) -> dict[str, Any] | JSONResponse:
     """Read one part's capped body and ingest it; ``input_device`` comes from the request."""
     parsed_kind = parse_upload_kind(meta.kind)
@@ -409,7 +410,7 @@ async def ingest_record_upload_request(
     if before_ingest is not None:
         # Re-check authorization after the (possibly slow) body read so a
         # consent change or removal that landed mid-upload applies to this part.
-        meta = replace(meta, removed_limit_ms=before_ingest())
+        meta = replace(meta, removed_cut=before_ingest())
     return await complete_record_upload_part(
         uploader,
         meta=replace(

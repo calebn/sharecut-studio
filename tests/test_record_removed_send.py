@@ -34,7 +34,11 @@ from podcast_mcp.services.record import (
 )
 from podcast_mcp.services.record.commands import RecordCommand
 from podcast_mcp.services.record.service import RecordSessionService, next_record_client_seq
-from podcast_mcp.services.record.state import REMOVED_SEND_MS, REMOVED_SEND_SLACK_MS
+from podcast_mcp.services.record.state import (
+    REMOVED_SEND_MS,
+    REMOVED_SEND_SLACK_MS,
+    RemovedCut,
+)
 from podcast_mcp.services.record.upload import RecordUploadError, sha256_hex
 from podcast_mcp.util.wav import pcm_wav_header
 
@@ -354,7 +358,7 @@ def test_two_parallel_parts_that_only_fit_alone_store_one(send: _Send) -> None:
                 data=data,
                 digest=sha256_hex(data),
                 join_offset_ms=0,
-                removed_limit_ms=3_000,
+                removed_cut=RemovedCut(3_000, 3_500),
             )
         except RecordUploadError:
             return False

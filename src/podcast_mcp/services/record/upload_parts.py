@@ -7,7 +7,7 @@ import threading
 import time
 from typing import Any
 
-from podcast_mcp.services.record.state import MAX_REPORTED_SEGMENTS, REMOVED_SEND_SLACK_MS
+from podcast_mcp.services.record.state import MAX_REPORTED_SEGMENTS, RemovedCut
 from podcast_mcp.services.record.upload_errors import RecordUploadError
 from podcast_mcp.services.session_sync import store_access
 from podcast_mcp.util.workspace_admission import WorkspaceRef
@@ -134,7 +134,7 @@ class PartRows:
         seq: int,
         size: int,
         join_offset_ms: int | None,
-        limit_ms: int,
+        cut: RemovedCut,
     ) -> None:
         """Bound a removed guest's part by the recording time before the removal.
 
@@ -172,8 +172,10 @@ class PartRows:
         ]
         segment_bytes = size + sum(length for segment, length in others if segment == segment_index)
         take_bytes = size + sum(length for _segment, length in others)
+        if not segment_bytes:
+            raise RecordUploadError("missing parts")
         if (
-            join_offset_ms * _BYTES_PER_MS + segment_bytes > (limit_ms + 1) * _BYTES_PER_MS
-            or take_bytes > (limit_ms + REMOVED_SEND_SLACK_MS) * _BYTES_PER_MS
+            join_offset_ms * _BYTES_PER_MS + segment_bytes > (cut.end_ms + 1) * _BYTES_PER_MS
+            or take_bytes > cut.total_ms * _BYTES_PER_MS
         ):
             raise RecordUploadError("audio runs past the removal")

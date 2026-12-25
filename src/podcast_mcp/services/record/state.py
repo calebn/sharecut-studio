@@ -498,24 +498,31 @@ def guest_upload_consented(
     return participant_id in take.consented_participant_ids
 
 
+class RemovedCut(NamedTuple):
+    """One take's bound: the last recording-clock ms, and the total audio, in ms."""
+
+    end_ms: int
+    total_ms: int
+
+
 class RemovedSend(NamedTuple):
     """A removed guest's open send: when it ends, and the cut for each take."""
 
     expires_wall_ms: int
-    limits: Mapping[int, int]
+    limits: Mapping[int, RemovedCut]
 
 
 def removed_send_limits(
     snap: RecordSnapshot, participant_id: str, *, now_wall_ms: int
-) -> Mapping[int, int]:
-    """Take index -> last recording-clock ms this removed person may send. Empty means none."""
+) -> Mapping[int, RemovedCut]:
+    """Take index -> what this removed person may send. Empty means none."""
     person = find_participant(snap, participant_id)
     if person is None or not person.removed or person.role not in RECORDED_ROLES:
         return {}
     removed_at = person.removed_wall_ms
     if removed_at is None or now_wall_ms >= removed_at + REMOVED_SEND_MS:
         return {}
-    limits: dict[int, int] = {}
+    limits: dict[int, RemovedCut] = {}
     for take in snap.takes:
         windows = take.consent_windows.get(participant_id)
         if not windows or take.session_start_wall_ms > removed_at:
@@ -527,9 +534,20 @@ def removed_send_limits(
                 for entry in take.pauses
             )
             slack = REMOVED_SEND_SLACK_MS if paused else 0
-            limits[take.take_index] = recording_ms_at(take, wall_ms=removed_at) + slack
+            end_ms = recording_ms_at(take, wall_ms=removed_at) + slack
         elif participant_id in take.consented_participant_ids and take.stopped_wall_ms is not None:
-            limits[take.take_index] = take_recording_duration_ms(take) + REMOVED_SEND_SLACK_MS
+            end_ms = take_recording_duration_ms(take) + REMOVED_SEND_SLACK_MS
+        else:
+            continue
+        agreed_ms = sum(
+            recording_ms_at(
+                take,
+                wall_ms=removed_at if window.end_wall_ms is None else window.end_wall_ms,
+            )
+            - recording_ms_at(take, wall_ms=window.start_wall_ms)
+            for window in windows
+        )
+        limits[take.take_index] = RemovedCut(end_ms, agreed_ms + REMOVED_SEND_SLACK_MS)
     return limits
 
 
