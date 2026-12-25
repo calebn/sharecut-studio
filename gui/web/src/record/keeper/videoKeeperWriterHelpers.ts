@@ -127,40 +127,51 @@ export async function openOpfsRoot(
 }
 
 export function createMemoryWriterSink(): VideoWriterSink {
-  const pending = new Map<number, Uint8Array[]>();
-  const flushed = new Map<number, Uint8Array>();
+  const chunks = new Map<number, Uint8Array[]>();
+  const durableLengths = new Map<number, number>();
 
   return {
     durable: false,
     open: async (segmentIndex: number) => {
       let index = segmentIndex;
-      while (pending.get(index)?.length) index += 1;
-      pending.set(index, []);
+      while (chunks.get(index)?.length) index += 1;
+      chunks.set(index, []);
       return index;
     },
     append: (segmentIndex: number, data: Uint8Array) => {
-      const list = pending.get(segmentIndex) ?? [];
+      const list = chunks.get(segmentIndex) ?? [];
       list.push(new Uint8Array(data));
-      pending.set(segmentIndex, list);
+      chunks.set(segmentIndex, list);
     },
     flush: async (segmentIndex: number) => {
-      const parts = pending.get(segmentIndex) ?? [];
+      const parts = chunks.get(segmentIndex) ?? [];
       const total = parts.reduce((sum, part) => sum + part.byteLength, 0);
-      const merged = new Uint8Array(total);
-      let offset = 0;
-      for (const part of parts) {
-        merged.set(part, offset);
-        offset += part.byteLength;
-      }
-      flushed.set(segmentIndex, merged);
+      durableLengths.set(segmentIndex, total);
     },
     read: async (
       segmentIndex: number,
       startBytes: number,
       endBytes: number,
     ) => {
-      const data = flushed.get(segmentIndex) ?? new Uint8Array(0);
-      return data.slice(startBytes, endBytes);
+      const length = durableLengths.get(segmentIndex) ?? 0;
+      const clamp = (at: number) =>
+        at < 0 ? Math.max(length + at, 0) : Math.min(at, length);
+      const start = clamp(startBytes);
+      const end = Math.max(start, clamp(endBytes));
+      const data = new Uint8Array(end - start);
+      let offset = 0;
+      for (const part of chunks.get(segmentIndex) ?? []) {
+        if (offset >= end) break;
+        const next = offset + part.byteLength;
+        if (next > start) {
+          data.set(
+            part.subarray(Math.max(start - offset, 0), end - offset),
+            Math.max(offset - start, 0),
+          );
+        }
+        offset = next;
+      }
+      return data;
     },
   };
 }

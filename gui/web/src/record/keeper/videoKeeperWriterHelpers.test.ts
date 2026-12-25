@@ -1,3 +1,5 @@
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -56,5 +58,100 @@ describe("createMemoryWriterSink", () => {
     expect(index).toBe(2);
     await writer.flush(0);
     expect(await writer.read(0, 0, 2)).toEqual(new Uint8Array([1, 2]));
+  });
+});
+
+function fill(length: number, first: number): Uint8Array {
+  return Uint8Array.from({ length }, (_, i) => first + i);
+}
+
+async function sinkWithThreeChunks() {
+  const writer = createMemoryWriterSink();
+  await writer.open(0, "avc1");
+  for (const first of [0, 3, 6]) {
+    await writer.append(0, fill(3, first));
+    await writer.flush(0);
+  }
+  return writer;
+}
+
+describe("createMemoryWriterSink reads", () => {
+  it("returns every byte in order after several flushes", async () => {
+    const writer = await sinkWithThreeChunks();
+
+    expect(await writer.read(0, 0, 9)).toEqual(fill(9, 0));
+  });
+
+  it("returns ranges that start and end inside chunks", async () => {
+    const writer = await sinkWithThreeChunks();
+    const whole = fill(9, 0);
+
+    for (let start = -10; start <= 10; start += 1) {
+      for (let end = -10; end <= 10; end += 1) {
+        expect(await writer.read(0, start, end)).toEqual(
+          whole.slice(start, end),
+        );
+      }
+    }
+  });
+
+  it("shows nothing before flush and only flushed bytes after it", async () => {
+    const writer = createMemoryWriterSink();
+    await writer.open(0, "avc1");
+    await writer.append(0, fill(3, 0));
+    expect(await writer.read(0, 0, 3)).toEqual(new Uint8Array(0));
+
+    await writer.flush(0);
+    await writer.append(0, fill(3, 3));
+
+    expect(await writer.read(0, 0, 6)).toEqual(fill(3, 0));
+  });
+
+  it("returns a copy of the appended bytes", async () => {
+    const writer = createMemoryWriterSink();
+    await writer.open(0, "avc1");
+    const data = fill(3, 0);
+    await writer.append(0, data);
+    await writer.flush(0);
+    data.fill(9);
+
+    (await writer.read(0, 0, 3)).fill(7);
+
+    expect(await writer.read(0, 0, 3)).toEqual(fill(3, 0));
+  });
+
+  it("does not hand out a flushed index again", async () => {
+    const writer = await sinkWithThreeChunks();
+
+    const index = await writer.open(0, "avc1");
+    await writer.append(1, fill(3, 20));
+    await writer.flush(1);
+
+    expect(index).toBe(1);
+    expect(await writer.read(0, 0, 9)).toEqual(fill(9, 0));
+    expect(await writer.read(1, 0, 3)).toEqual(fill(3, 20));
+  });
+
+  it("holds each flushed byte once", async () => {
+    setFlagsFromString("--expose-gc");
+    const collect: () => void = runInNewContext("gc");
+    const retained = async () => {
+      for (let i = 0; i < 3; i += 1) {
+        collect();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return process.memoryUsage().arrayBuffers;
+    };
+    const writer = createMemoryWriterSink();
+    await writer.open(0, "avc1");
+    const before = await retained();
+
+    for (let i = 0; i < 16; i += 1) {
+      await writer.append(0, new Uint8Array(MIB));
+      await writer.flush(0);
+    }
+
+    expect((await retained()) - before).toBeLessThan(24 * MIB);
+    expect((await writer.read(0, 0, 16 * MIB)).byteLength).toBe(16 * MIB);
   });
 });
