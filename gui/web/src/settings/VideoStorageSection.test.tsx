@@ -11,6 +11,7 @@ import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { deferred } from "../test/deferred";
+import { expectTip } from "../test/expectTip";
 import { minimalProject } from "../test/fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
@@ -267,7 +268,7 @@ describe("VideoStorageSection", () => {
       if (!clearable) {
         expect(clear).toBeDisabled();
         expect(clear).toHaveAttribute(
-          "title",
+          "data-tip",
           "A video export is using these parts. Refresh when it ends.",
         );
         return;
@@ -323,7 +324,10 @@ describe("VideoStorageSection", () => {
     });
 
     expect(button).toBeDisabled();
-    expect(button).toHaveAttribute("title", "No unused video cache to clear.");
+    expect(button).toHaveAttribute(
+      "data-tip",
+      "No unused video cache to clear.",
+    );
   });
 
   it("clears unused cache with active_quick_fps pinned, refreshes usage, and announces result", async () => {
@@ -469,7 +473,7 @@ describe("VideoStorageSection", () => {
     await user.click(retryBtn);
     expect(section).toHaveAttribute("aria-busy", "true");
     expect(retryBtn).toBeDisabled();
-    expect(retryBtn).toHaveAttribute("title", "Refreshing video cache status.");
+    expectTip(retryBtn, "Refreshing video cache status.");
 
     retryPending.resolve(videoStorageStatus());
     const refreshBtn = await within(section).findByRole("button", {
@@ -530,12 +534,12 @@ describe("VideoStorageSection", () => {
     await user.click(refreshBtn);
     expect(section).toHaveAttribute("aria-busy", "true");
     expect(refreshBtn).toBeDisabled();
-    expect(refreshBtn).toHaveAttribute(
-      "title",
+    expectTip(refreshBtn, "Refreshing video cache status.");
+    expect(clearBtn).toBeDisabled();
+    expect(clearBtn).toHaveAttribute(
+      "data-tip",
       "Refreshing video cache status.",
     );
-    expect(clearBtn).toBeDisabled();
-    expect(clearBtn).toHaveAttribute("title", "Refreshing video cache status.");
 
     pendingRefresh.resolve(refreshedStatus);
     await waitFor(() =>

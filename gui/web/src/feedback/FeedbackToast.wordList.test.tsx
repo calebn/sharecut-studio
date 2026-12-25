@@ -264,7 +264,7 @@ describe("FeedbackToast word list states", () => {
       await user.click(screen.getByRole("button", { name: ADD_LABEL }));
       const undo = screen.getByRole("button", { name: "Undo" });
       expect(undo).toBeDisabled();
-      expect(undo).toHaveAttribute("title", BUSY_REASON);
+      expect(undo).toHaveAttribute("data-tip", BUSY_REASON);
       await act(async () => open());
     });
 
@@ -275,7 +275,7 @@ describe("FeedbackToast word list states", () => {
       });
       const add = screen.getByRole("button", { name: ADD_LABEL });
       expect(add).toBeDisabled();
-      expect(add).toHaveAttribute("title", BUSY_REASON);
+      expect(add).toHaveAttribute("data-tip", BUSY_REASON);
     });
 
     it("keeps Add live while a different step's Undo is queued", () => {

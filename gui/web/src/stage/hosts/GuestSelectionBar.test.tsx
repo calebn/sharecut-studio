@@ -7,6 +7,7 @@ import {
   shownTranscriptOf,
 } from "../../document/shownTranscript";
 import { useDawStore } from "../../state/dawStore";
+import { expectTip } from "../../test/expectTip";
 import {
   COMMENTER_CAPABILITIES,
   clipRow,
@@ -164,10 +165,7 @@ describe("the guest selection bar", () => {
     select();
     const comment = screen.getByRole("button", { name: "Comment" });
     expect(comment).toBeDisabled();
-    expect(comment).toHaveAttribute(
-      "title",
-      "Refreshing the transcript. Try again in a moment.",
-    );
+    expectTip(comment, "Refreshing the transcript. Try again in a moment.");
     expect(
       screen.getByRole("button", { name: "Suggest a cut" }),
     ).toBeDisabled();

@@ -11,6 +11,7 @@ import { setClipFade, setClipsFade, setClipsGain } from "../../api";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { first as firstItem } from "../../test/at";
+import { expectTip } from "../../test/expectTip";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import type { ClipRow } from "../../types/project";
 import { BUSY_REASON } from "../../ui/disabledReason";
@@ -453,7 +454,7 @@ describe("several clips: fade shape", () => {
     expect(button).toBeDisabled();
     const reason =
       "Shape ignored: every selected clip's join here is a cut or a crossfade";
-    expect(button).toHaveAttribute("title", reason);
+    expectTip(button, reason);
     expect(screen.getAllByText(reason)[0]).toBeVisible();
   });
 

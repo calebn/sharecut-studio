@@ -51,6 +51,7 @@ import {
   setTranscriptWordAutomatic,
   setTranscriptWordSuppressed,
 } from "../../api";
+import { expectTip } from "../../test/expectTip";
 
 function project() {
   return minimalProject({
@@ -394,7 +395,6 @@ describe("word sections", () => {
       expect(status).toHaveTextContent(/^$/);
       for (const button of buttons) {
         expect(button).toBeEnabled();
-        expect(button).not.toHaveAttribute("aria-describedby");
         expect(button).not.toHaveAccessibleDescription(BUSY_REASON);
       }
     },
@@ -403,10 +403,7 @@ describe("word sections", () => {
   it("marks which action changes audio", () => {
     render(<Word trackId="host" wordIndex={0} />);
     const suppress = screen.getByRole("button", { name: "Suppress" });
-    expect(suppress).toHaveAttribute(
-      "title",
-      expect.stringMatching(/audio is unchanged/),
-    );
+    expectTip(suppress, expect.stringMatching(/audio is unchanged/));
     expect(suppress.className).not.toMatch(/\bprimary\b/);
   });
 
@@ -464,7 +461,7 @@ describe("word sections", () => {
     expect(useDawStore.getState().transcriptInlineEditFailure).toBeNull();
     expect(action).toBeEnabled();
     expect(status).toHaveTextContent(/^$/);
-    expect(action).not.toHaveAttribute("aria-describedby");
+    expect(action).not.toHaveAccessibleDescription(BUSY_REASON);
   });
 });
 

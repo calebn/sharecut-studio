@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { FILLER_EXCERPT, FILLER_WAVEFORM } from "../storybook/reviewFixtures";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { DecisionCard, type DecisionCardProps } from "./DecisionCard";
 import { Suggestion } from "./Suggestion";
@@ -70,10 +71,7 @@ describe("DecisionCard", () => {
 
   it("the Later button title leads with the down arrow", () => {
     render(<DecisionCard {...base()} />);
-    expect(screen.getByRole("button", { name: "Later" })).toHaveAttribute(
-      "title",
-      "Later (\u2193)",
-    );
+    expectTip(screen.getByRole("button", { name: "Later" }), "Later (\u2193)");
   });
 
   it("puts Keep before the verb, and the verb last", () => {
@@ -969,10 +967,7 @@ describe("DecisionCard compact fields", () => {
     );
     const reject = screen.getByRole("button", { name: "Reject" });
     expect(reject).toBeDisabled();
-    expect(reject).toHaveAttribute(
-      "title",
-      "Wait for the current action to finish.",
-    );
+    expectTip(reject, "Wait for the current action to finish.");
     await userEvent.click(reject);
     expect(onKeep).not.toHaveBeenCalled();
   });
@@ -1020,7 +1015,7 @@ describe("DecisionCard compact fields", () => {
       const openInEdit = screen.getByRole("button", { name: "Open in Edit" });
       for (const btn of [fixText, openInEdit]) {
         expect(btn).toBeDisabled();
-        expect(btn).toHaveAttribute("title", UNAVAILABLE_REASON);
+        expectTip(btn, UNAVAILABLE_REASON);
       }
       expect(screen.getAllByText(UNAVAILABLE_REASON).length).toBeGreaterThan(0);
       expect(openInEdit).toHaveAccessibleDescription(UNAVAILABLE_REASON);
@@ -1044,7 +1039,7 @@ describe("DecisionCard compact fields", () => {
       const keep = screen.getByRole("button", { name: "Keep" });
       for (const btn of [cut, keep]) {
         expect(btn).toBeDisabled();
-        expect(btn).toHaveAttribute("title", UNAVAILABLE_REASON);
+        expectTip(btn, UNAVAILABLE_REASON);
       }
       await userEvent.click(cut);
       await userEvent.click(keep);

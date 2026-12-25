@@ -1,13 +1,12 @@
 const NAMING_ATTRIBUTES = [
   "aria-label",
-  "title",
   "placeholder",
   "aria-description",
   "data-tip",
   "data-tip-detail",
 ];
 
-function descriptions(el: Element): string[] {
+export function descriptions(el: Element): string[] {
   const ids = el.getAttribute("aria-describedby")?.split(/\s+/) ?? [];
   return ids.map((id) => {
     const node = el.ownerDocument.getElementById(id);

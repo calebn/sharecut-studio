@@ -1,6 +1,7 @@
 import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import {
   Presence,
   type PresencePerson,
@@ -267,8 +268,8 @@ describe("Presence group flags", () => {
 
   it("names its members in the tooltip, three and then a count", () => {
     const { container } = groupSetup();
-    expect(container.querySelector("button")).toHaveAttribute(
-      "title",
+    expectTip(
+      container.querySelector("button"),
       "Ada Lovelace, Bo Chen, Cy Young",
     );
     const four = flagsOf([
@@ -276,8 +277,8 @@ describe("Presence group flags", () => {
       { id: "d", name: "Di Park", colorIndex: 3, playhead: 5.1 },
     ]);
     const { container: other } = setup({ flags: four, jumpable: everyone });
-    expect(other.querySelector("button")).toHaveAttribute(
-      "title",
+    expectTip(
+      other.querySelector("button"),
       "Ada Lovelace, Di Park, Bo Chen and 1 more",
     );
   });

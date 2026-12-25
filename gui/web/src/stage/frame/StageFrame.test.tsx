@@ -15,6 +15,7 @@ import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { first } from "../../test/at";
 import { blockStorage } from "../../test/blockStorage";
+import { expectTip } from "../../test/expectTip";
 import {
   minimalProject,
   sampleTrack,
@@ -334,7 +335,7 @@ describe("StageFrame roles", () => {
     expect(
       within(bar())
         .getAllByRole("tab")
-        .map((tab) => tab.getAttribute("title")),
+        .map((tab) => tab.getAttribute("data-tip")),
     ).toEqual(["Edit (Ctrl+3)", "Review (Ctrl+4)", "Deliver (Ctrl+5)"]);
   });
 
@@ -434,12 +435,14 @@ describe("StageFrame roles", () => {
           "true",
         );
       }
-      expect(
+      expectTip(
         within(player).getByRole("button", { name: "Undo" }),
-      ).toHaveAttribute("title", "There is nothing of yours to undo.");
-      expect(
+        "There is nothing of yours to undo.",
+      );
+      expectTip(
         within(player).getByRole("button", { name: "Redo" }),
-      ).toHaveAttribute("title", "There is nothing of yours to redo.");
+        "There is nothing of yours to redo.",
+      );
       await userEvent.click(
         within(player).getByRole("button", { name: /Expand player/ }),
       );
@@ -761,7 +764,7 @@ describe("StageFrame while following", () => {
       .getAllByText(/^Following Ada$/)
       .map((el) => el.closest<HTMLElement>(".sys-player-pill"))
       .find(Boolean);
-    expect(pill?.title).toBe(
+    expect(pill?.getAttribute("data-tip")).toBe(
       "Following Ada · Listening in Mix · in Pipeline (host-only) · auditioning FX",
     );
     expect(

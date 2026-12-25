@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { Button, type ButtonVariant } from "./Button";
 
 const variants: ButtonVariant[] = ["default", "primary", "danger", "link"];
@@ -31,7 +32,7 @@ describe("Button", () => {
     const button = screen.getByRole("button", { name: "Save" });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription("Name the episode to save.");
-    expect(button).toHaveAttribute("title", "Name the episode to save.");
+    expectTip(button, "Name the episode to save.");
   });
 
   it("has no native disabled prop, so a dead control needs a reason", () => {
@@ -53,6 +54,6 @@ describe("unavailable reason contract", () => {
     );
     rerender(<Button>Save</Button>);
     expect(button).toBeEnabled();
-    expect(button).not.toHaveAttribute("title");
+    expect(button).not.toHaveAttribute("data-tip");
   });
 });

@@ -4,8 +4,10 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { SRC_ROOT } from "../test/sourceFiles";
+import { getByTip } from "../test/tipQueries";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { NotesRail, type NotesRailProps } from "./NotesRail";
 import type { NoteItem } from "./notesRailModel";
@@ -103,8 +105,8 @@ describe("NotesRail", () => {
   it("gives the full note text as the row button's title, not an inner span", () => {
     setup();
     const row = screen.getByRole("button", { name: /Keep the laugh/ });
-    expect(row).toHaveAttribute("title", "Keep the laugh");
-    expect(screen.getByTitle("Keep the laugh")).toBe(row);
+    expectTip(row, "Keep the laugh");
+    expect(getByTip(document.body, "Keep the laugh")).toBe(row);
   });
 
   it("gives a marker row no title", () => {
@@ -113,7 +115,7 @@ describe("NotesRail", () => {
       .getAllByRole("button")
       .filter((b) => /Marker/.test(b.textContent ?? ""));
     expect(markers.length).toBeGreaterThan(0);
-    for (const m of markers) expect(m).not.toHaveAttribute("title");
+    for (const m of markers) expect(m).not.toHaveAttribute("data-tip");
   });
 
   it("shows the empty line when a guest sees nothing", () => {
@@ -188,7 +190,7 @@ describe("NotesRail", () => {
     const user = userEvent.setup();
     const onSend = vi.fn();
     setup({ draft: "Keep it", draftTime: null, onSend });
-    expect(send()).toHaveAttribute("title", "Post");
+    expectTip(send(), "Post");
     expect(send().querySelector("svg.lucide-arrow-up")).not.toBeNull();
     await user.click(send());
     expect(onSend).toHaveBeenCalledWith({
@@ -203,7 +205,7 @@ describe("NotesRail", () => {
     const onSend = vi.fn();
     setup({ draft: "   ", onSend });
     expect(send()).toHaveAttribute("aria-disabled", "true");
-    expect(send()).toHaveAttribute("title", "Write a comment to post.");
+    expectTip(send(), "Write a comment to post.");
     expect(screen.getByText("Write a comment to post.")).toBeVisible();
     await user.click(send());
     field().focus();
@@ -255,10 +257,7 @@ describe("NotesRail", () => {
       "Comments open when the take starts.",
     );
     expect(send()).toHaveAttribute("aria-disabled", "true");
-    expect(send()).toHaveAttribute(
-      "title",
-      "Comments open when the take starts.",
-    );
+    expectTip(send(), "Comments open when the take starts.");
     await user.click(send());
     expect(props.onSend).not.toHaveBeenCalled();
   });
@@ -274,7 +273,7 @@ describe("NotesRail", () => {
       expect(field()).toBeDisabled();
       expect(field()).toHaveAccessibleDescription(UNAVAILABLE_REASON);
       expect(send()).toHaveAttribute("aria-disabled", "true");
-      expect(send()).toHaveAttribute("title", UNAVAILABLE_REASON);
+      expectTip(send(), UNAVAILABLE_REASON);
       const note = screen.getByText(UNAVAILABLE_REASON);
       expect(send()).toHaveAttribute("aria-describedby", note.id);
       await user.click(send());

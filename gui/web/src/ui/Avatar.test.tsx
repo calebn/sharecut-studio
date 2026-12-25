@@ -1,6 +1,7 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { Avatar } from "./Avatar";
 
 describe("Avatar", () => {
@@ -18,7 +19,8 @@ describe("Avatar", () => {
       <Avatar name="Agent" sessionRole="agent" colorIndex={1} />,
     );
     expect(container.querySelector(".ui-icon")).toBeTruthy();
-    expect(container.querySelector("svg title")?.textContent).toBe("Agent");
+    expect(container.querySelector(".ui-icon")).toHaveAccessibleName("Agent");
+    expectTip(container.querySelector(".ui-avatar"), "Agent");
     await expectNoA11yViolations(container);
   });
 });

@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { first } from "../test/at";
+import { expectTip } from "../test/expectTip";
 import { notesNaming, readableText } from "../test/readableText";
 import { SRC_ROOT } from "../test/sourceFiles";
 import { stubViewportShell } from "../test/viewportShell";
@@ -761,7 +762,7 @@ describe("RoomView as the host", () => {
     hostRoom({ phase: { kind: "reconnecting", paused: false, clockSec: 43 } });
     const record = screen.getByRole("button", { name: "Record" });
     expect(record).toBeDisabled();
-    expect(record).toHaveAttribute("title", "Reconnecting");
+    expectTip(record, "Reconnecting");
   });
 
   it("starts a take from the Record button", async () => {
@@ -813,8 +814,8 @@ describe("RoomView as the host", () => {
     });
     const record = screen.getByRole("button", { name: "Record" });
     expect(record).toBeDisabled();
-    expect(record).toHaveAttribute(
-      "title",
+    expectTip(
+      record,
       "Your mic is off. Start is available when a guest has accepted.",
     );
   });
@@ -884,7 +885,7 @@ describe("RoomView as the host", () => {
     });
     const leave = screen.getByRole("button", { name: "Leave room" });
     expect(leave).toHaveAttribute("aria-disabled", "true");
-    expect(leave).toHaveAttribute("title", "Your recording is still saving");
+    expectTip(leave, "Your recording is still saving");
   });
 
   it("lets a guest leave once saving has failed, with no saving line", () => {
@@ -1178,8 +1179,8 @@ describe("RoomView as the host", () => {
         recordDisabledReason: "Joining the room.",
       });
       expect(screen.getByRole("button", { name: "Record" })).toBeDisabled();
-      expect(screen.getByRole("button", { name: "Record" })).toHaveAttribute(
-        "title",
+      expectTip(
+        screen.getByRole("button", { name: "Record" }),
         "Joining the room.",
       );
     });
@@ -1330,10 +1331,7 @@ describe("RoomView as the host", () => {
         });
         const button = screen.getByRole("button", { name: "End room" });
         expect(button).toBeDisabled();
-        expect(button).toHaveAttribute(
-          "title",
-          "Ending the room is already under way.",
-        );
+        expectTip(button, "Ending the room is already under way.");
       });
     });
 

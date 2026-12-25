@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { expectTip } from "../test/expectTip";
 import { RoomStatusPill } from "./RoomStatusPill";
 import { clockText, roomPillRendering } from "./roomPhase";
 
@@ -137,9 +138,10 @@ describe("RoomStatusPill", () => {
         }}
       />,
     );
-    expect(
+    expectTip(
       screen.getByText("Saved 1 of 2").closest(".sys-pill"),
-    ).toHaveAttribute("title", "Ava: nothing recorded");
+      "Ava: nothing recorded",
+    );
     expect(screen.getByText(", Ava: nothing recorded")).toHaveClass("sr-only");
   });
 });

@@ -162,7 +162,7 @@ for (const size of SIZES) {
         const savedCopy = guest.locator(".sys-save--unreachable");
         await expect(savedCopy).toBeVisible();
         await expect(savedCopy.locator(".sys-save-btn")).toHaveAttribute(
-          "title",
+          "data-tip",
           /^Saved copy/,
         );
         await expect(guest.locator("main h1")).toHaveCount(0);

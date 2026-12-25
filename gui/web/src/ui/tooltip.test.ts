@@ -330,3 +330,34 @@ it("installs once per document and stops listening once stopped", () => {
   button({ "data-tip": "Stop" }).focus();
   expect(bubble()).toBeNull();
 });
+
+/** Opens the popover, moves inside it with a navigation key, and closes it with Escape. */
+function arrowThenEscape() {
+  act(() => chevron.current!.click());
+  act(() => {
+    key(document.activeElement!, "ArrowDown");
+    key(document.activeElement!, "Escape");
+  });
+  expect(chevron.current).toHaveFocus();
+}
+
+it.each(["mouse", "touch"])(
+  "stays quiet on the trigger after a %s press opens its popover and Escape closes it",
+  (pointerType) => {
+    render(createElement(Split));
+    onTestFinished(cleanup);
+    press(chevron.current!, pointerType);
+    arrowThenEscape();
+    expect(bubble()).toBeNull();
+  },
+);
+
+it("shows the trigger's tip again after Enter opens its popover and Escape closes it", () => {
+  render(createElement(Split));
+  onTestFinished(cleanup);
+  key(chevron.current!, "Tab");
+  act(() => chevron.current!.focus());
+  key(chevron.current!, "Enter");
+  arrowThenEscape();
+  expect(bubble()).toHaveTextContent("Split options");
+});

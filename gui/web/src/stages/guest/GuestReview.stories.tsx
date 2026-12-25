@@ -190,7 +190,9 @@ export const OfflineQueued: Story = {
     const view = within(canvasElement);
     await expect(view.getByText("2 waiting")).toBeInTheDocument();
     await expect(view.getByText("2 edits waiting to send")).toBeInTheDocument();
-    await expect(view.getAllByTitle("Waiting to send")).toHaveLength(2);
+    await expect(
+      view.getAllByRole("img", { name: "Waiting to send" }),
+    ).toHaveLength(2);
     await expectNoBanner(canvasElement);
   },
 };
@@ -250,7 +252,9 @@ export const Reconnected: Story = {
   },
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
-    await expect(view.queryByTitle("Waiting to send")).toBeNull();
+    await expect(
+      view.queryByRole("img", { name: "Waiting to send" }),
+    ).toBeNull();
     await expect(view.queryByText(/waiting/)).toBeNull();
     await expect(
       view.getByRole("button", { name: "Hear your cut at 12:04" }),

@@ -227,7 +227,6 @@ export const StemOutOfDate: Story = {
     await expect(select).toHaveAccessibleDescription(
       "Rebuilding. Stem out of date: trim changed",
     );
-    await expect(select).not.toHaveAttribute("title");
     await pointAt(select);
     await expect(await shownTip()).toHaveTextContent(
       "Stem out of date: trim changed",

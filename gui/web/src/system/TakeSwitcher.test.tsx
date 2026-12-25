@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { TakeSwitcher, type TakeSwitcherProps } from "./TakeSwitcher";
 
 const props = (over: Partial<TakeSwitcherProps> = {}): TakeSwitcherProps => ({
@@ -36,10 +37,7 @@ describe("TakeSwitcher", () => {
     const onSelect = vi.fn();
     render(<TakeSwitcher {...props({ onSelect })} />);
     expect(next()).toBeDisabled();
-    expect(next()).toHaveAttribute(
-      "title",
-      "Take 3 cannot be placed: Too short.",
-    );
+    expectTip(next(), "Take 3 cannot be placed: Too short.");
     await userEvent.click(next());
     expect(onSelect).not.toHaveBeenCalled();
   });
@@ -47,7 +45,7 @@ describe("TakeSwitcher", () => {
   it("disables Previous on the first take and Next on the last", () => {
     const { rerender } = render(<TakeSwitcher {...props({ selected: 0 })} />);
     expect(previous()).toBeDisabled();
-    expect(previous()).toHaveAttribute("title", "This is the first take.");
+    expectTip(previous(), "This is the first take.");
     rerender(
       <TakeSwitcher
         {...props({
@@ -56,7 +54,7 @@ describe("TakeSwitcher", () => {
         })}
       />,
     );
-    expect(next()).toHaveAttribute("title", "This is the last take.");
+    expectTip(next(), "This is the last take.");
   });
 
   it("explains a chosen take that Accept would refuse", () => {

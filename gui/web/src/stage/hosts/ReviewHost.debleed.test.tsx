@@ -9,6 +9,7 @@ import { ReviewStage } from "../../review/ReviewStage";
 import { useDawStore } from "../../state/dawStore";
 import { holdMixForApproval, resetDebleedRuns } from "../../state/debleedRuns";
 import { resetFeedbackRepeatForTests } from "../../state/uiSlice";
+import { expectTip } from "../../test/expectTip";
 import {
   minimalProject,
   pendingEditView,
@@ -158,7 +159,7 @@ it("shows progress and Stop on a running item and refuses Reject", async () => {
   );
   expect(button(/^Approve/)).toBeNull();
   expect(button("Reject")).toBeDisabled();
-  expect(button("Reject")).toHaveAttribute("title", "Stop it first");
+  expectTip(button("Reject"), "Stop it first");
   await userEvent.click(screen.getByRole("button", { name: "Stop" }));
   expect(cancelPipelineRun).toHaveBeenCalledWith("job-1");
   expect(button("Stop")).toHaveAccessibleDescription("Already stopping.");

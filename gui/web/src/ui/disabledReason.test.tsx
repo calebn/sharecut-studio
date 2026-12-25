@@ -69,7 +69,13 @@ describe("unavailableReason and isUnavailable", () => {
     expect(unavailableReason(input)).toBe(expected);
     expect(isUnavailable(input)).toBe(unavailable);
     expect(disabledAttrs(input)).toEqual(
-      expected === undefined ? {} : { disabled: true, title: expected },
+      expected === undefined
+        ? {}
+        : {
+            disabled: true,
+            "data-tip": expected,
+            "aria-describedby": expect.any(String),
+          },
     );
   });
 });

@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
+import { expectTip } from "../../test/expectTip";
 import { ArchiveLink } from "./ArchiveLink";
 
 const ARCHIVE = {
@@ -43,8 +44,5 @@ it("is a disabled button with the reason while an export runs", () => {
     name: "Download all 5 files, 2 KB",
   });
   expect(button).toBeDisabled();
-  expect(button).toHaveAttribute(
-    "title",
-    "Exporting now. Download when it finishes.",
-  );
+  expectTip(button, "Exporting now. Download when it finishes.");
 });

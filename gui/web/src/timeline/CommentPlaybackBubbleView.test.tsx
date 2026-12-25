@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { sampleComment } from "../test/fixtures";
 import { CommentPlaybackBubbleView } from "./CommentPlaybackBubbleView";
 
@@ -23,7 +24,7 @@ describe("CommentPlaybackBubbleView", () => {
     const button = screen.getByRole("button");
     expect(button).toHaveTextContent("caleb");
     expect(button).toHaveTextContent("Tighten the open");
-    expect(button).toHaveAttribute("title", "caleb: Tighten the open");
+    expectTip(button, "caleb: Tighten the open");
     expect((button as HTMLElement).style.left).toBe("120px");
     button.click();
     expect(onSelect).toHaveBeenCalledWith(comment);
@@ -44,7 +45,7 @@ describe("CommentPlaybackBubbleView", () => {
     expect(
       button.querySelector(".comment-playback-bubble-body"),
     ).toHaveTextContent(`${"x".repeat(79)}…`);
-    expect(button).toHaveAttribute("title", `caleb: ${body}`);
+    expectTip(button, `caleb: ${body}`);
   });
 
   it("renders nothing for a null comment", () => {

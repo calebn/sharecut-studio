@@ -152,7 +152,7 @@ export const DisabledWithReason: Story = {
     await expect(
       within(canvasElement).getByRole("button", { name: "Record" }),
     ).toHaveAttribute(
-      "title",
+      "data-tip",
       "Your mic is off. Start is available when a guest has accepted.",
     );
   },

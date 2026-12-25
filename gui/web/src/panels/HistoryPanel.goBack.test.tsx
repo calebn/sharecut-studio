@@ -35,6 +35,7 @@ import {
 import { DawProvider } from "../state/store";
 import { transportAvailability } from "../state/transportAvailability";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { minimalProject } from "../test/fixtures";
 import type {
   HistoryEntryId,
@@ -420,8 +421,8 @@ describe("History preview", () => {
     expect(transportAvailability(useDawStore.getState()).togglePlay).toBe(
       HISTORY_PREVIEW_PLAY_REASON,
     );
-    expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute(
-      "title",
+    expectTip(
+      screen.getByRole("button", { name: "Undo" }),
       HISTORY_PREVIEW_REASON,
     );
     act(() => {

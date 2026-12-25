@@ -12,6 +12,7 @@ import { useVideoExport } from "../hooks/useVideoExport";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import {
   minimalProject,
   pipelineJobSnapshot,
@@ -95,7 +96,7 @@ describe("VideoExportPanel", () => {
     );
     const episode = await screen.findByRole("button", { name: "Render video" });
     expect(episode).toBeDisabled();
-    expect(episode).toHaveAttribute("title", text);
+    expectTip(episode, text);
     expect(
       screen.getByRole("button", { name: "Render social clip" }),
     ).not.toBeDisabled();
@@ -313,10 +314,8 @@ describe("VideoExportPanel", () => {
     expect(
       screen.getByRole("button", { name: "Plan social clip" }),
     ).toBeDisabled();
-    expect(
+    expectTip(
       screen.getByRole("button", { name: "Plan social clip" }),
-    ).toHaveAttribute(
-      "title",
       "Social clip end time must be after start time.",
     );
 
@@ -376,7 +375,7 @@ describe("VideoExportPanel", () => {
 
     await user.click(retryBtn);
     await waitFor(() => expect(retryBtn).toBeDisabled());
-    expect(retryBtn).toHaveAttribute("title", "Checking export readiness.");
+    expectTip(retryBtn, "Checking export readiness.");
 
     resolveRetry(videoExportReadiness({ status: "ready" }));
     await waitFor(() => {
@@ -580,15 +579,9 @@ describe("VideoExportPanel", () => {
       name: "Render social clip",
     });
     expect(renderVideoBtn).toBeDisabled();
-    expect(renderVideoBtn).toHaveAttribute(
-      "title",
-      "Master audio export required",
-    );
+    expectTip(renderVideoBtn, "Master audio export required");
     expect(renderSocialBtn).toBeDisabled();
-    expect(renderSocialBtn).toHaveAttribute(
-      "title",
-      "Master audio export required",
-    );
+    expectTip(renderSocialBtn, "Master audio export required");
 
     await user.click(screen.getByRole("button", { name: "Refresh readiness" }));
     await waitFor(() => expect(renderVideoBtn).not.toBeDisabled());

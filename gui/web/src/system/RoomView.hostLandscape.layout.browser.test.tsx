@@ -398,7 +398,7 @@ describe("the embedded host's room on a short landscape phone", () => {
       const pill = room.querySelector(".sys-pill") as Element;
       expect(rect(pill).right).toBeLessThanOrEqual(rect(end).left + 0.5);
       const chipText = room.querySelector(
-        ".sys-target-chip--locked > span[title]",
+        ".sys-target-chip--locked > span[data-tip]",
       ) as HTMLElement;
       expect(chipText.title).toBe(chipText.textContent);
       expect(
@@ -532,7 +532,9 @@ describe("the host landscape header keeps the session name readable (#4660)", ()
               ).toBeLessThanOrEqual(header.clientWidth + 1);
               const chipText = (
                 chip === "locked"
-                  ? room.querySelector(".sys-target-chip--locked > span[title]")
+                  ? room.querySelector(
+                      ".sys-target-chip--locked > span[data-tip]",
+                    )
                   : room.querySelector(".sys-target-trigger > span")
               ) as HTMLElement;
               expect(chipText, "the chip text is there").not.toBeNull();

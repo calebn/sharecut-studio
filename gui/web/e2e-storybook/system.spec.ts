@@ -624,7 +624,7 @@ const measureBar = () => {
         problems.push(`${kind} text is cut off without an ellipsis`);
     }
     const text = pill.querySelector(".sys-player-pill-text");
-    if (text && !shown(text) && !pill.getAttribute("title"))
+    if (text && !shown(text) && !pill.getAttribute("data-tip"))
       problems.push(`glyph-only ${kind} has no tooltip`);
     const stop = pill.querySelector<HTMLElement>(".sys-pill-x");
     if (
@@ -2204,14 +2204,14 @@ test("System/Player in a short frame an Audio error keeps its pill and Retry, an
   const host = await wideBar(page, BAR_STATES.followerrstale);
   await phone();
   await foldFrame(page);
-  await expect(host.getByTitle("Audio error")).toBeVisible();
+  await expect(host.locator('[data-tip="Audio error"]')).toBeVisible();
   await expect(host.getByRole("button", { name: "Retry" })).toBeVisible();
   await expect(host.getByRole("button", { name: "Comment" })).toHaveCount(0);
 
   const guest = await wideBar(page, BAR_STATES.guesterr);
   await phone();
   await foldFrame(page);
-  await expect(guest.getByTitle("Audio error")).toBeVisible();
+  await expect(guest.locator('[data-tip="Audio error"]')).toBeVisible();
   await expect(guest.getByRole("button", { name: "Retry" })).toBeVisible();
   await expect(
     guest.getByRole("button", { name: "Comment", exact: true }),

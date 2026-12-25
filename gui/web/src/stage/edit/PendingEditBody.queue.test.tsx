@@ -7,6 +7,7 @@ import { registerDawCommands } from "../../commands/register";
 import { QUEUED_NOTICE_POLL_MS } from "../../inspector/useQueuedReviewNotice";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { expectTip } from "../../test/expectTip";
 import { minimalProject, pendingEditView } from "../../test/fixtures";
 import { decide } from "../../test/pendingDecision";
 import { PENDING_REVIEW_QUEUED_MESSAGE } from "../../utils/pendingEditLabels";
@@ -255,8 +256,8 @@ describe("pending timing queue settlement", () => {
     mocks.loadHostCommandQueue.mockResolvedValue([command]);
     render(<PendingEditBody edit={edit} />);
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Keep" })).toHaveAttribute(
-        "title",
+      expectTip(
+        screen.getByRole("button", { name: "Keep" }),
         "Wait for the current action to finish.",
       ),
     );

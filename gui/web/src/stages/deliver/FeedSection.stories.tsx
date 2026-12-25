@@ -5,6 +5,7 @@ import {
   studioViewports,
   viewportStoryParameters,
 } from "../../storybook/storyLayout";
+import { getByTip } from "../../test/tipQueries";
 import type { FeedView, WriteRequest } from "../../types/feedView";
 import { FeedSection } from "./FeedSection";
 import {
@@ -312,9 +313,9 @@ export const EditorGuest: Story = {
     await expect(
       view.getByText(/You can edit this listing/),
     ).toBeInTheDocument();
-    await expect(view.getByTitle("Set with an edit link")).toHaveTextContent(
-      "Guest",
-    );
+    await expect(
+      getByTip(canvasElement, "Set with an edit link"),
+    ).toHaveTextContent("Guest");
     await userEvent.click(
       view.getByRole("button", { name: /^Ana asked the question/ }),
     );

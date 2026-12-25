@@ -8,6 +8,7 @@ import type {
 } from "../../record";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { at, first } from "../../test/at";
+import { expectTip } from "../../test/expectTip";
 import type { TunnelStatus } from "../../types/tunnel";
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { EndedSessionCard } from "./EndedSessionCard";
@@ -543,7 +544,7 @@ describe("EndedSessionCard", () => {
       );
       const rename = screen.getByRole("button", { name: "Rename session" });
       expect(rename).toBeDisabled();
-      expect(rename).toHaveAttribute("title", BUSY_REASON);
+      expectTip(rename, BUSY_REASON);
     });
 
     it("has no axe violations while editing", async () => {

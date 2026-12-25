@@ -59,6 +59,7 @@ import { SheetHost } from "../frame/SheetHost";
 import { DeliverStage } from "./DeliverStage";
 import { ExportFlowProvider } from "./exportFlow";
 import "../../test/allStages";
+import { findByTip, queryByTip } from "../../test/tipQueries";
 import { StageHost } from "./StageHost";
 import { ShareFlowProvider } from "./shareFlow";
 
@@ -331,7 +332,7 @@ describe("Listen link on the Deliver stage", () => {
     ];
     const writeText = installClipboard();
     render(<Host />);
-    await listen().findByTitle("http://127.0.0.1:8765/r/listen-1");
+    await findByTip(document.body, "http://127.0.0.1:8765/r/listen-1");
     await userEvent.click(
       listen().getByRole("button", { name: "Copy listen link" }),
     );
@@ -552,7 +553,7 @@ describe("Listen link on the Deliver stage", () => {
     ];
     act(() => useDawStore.setState({ stage: "deliver" }));
     expect(
-      await screen.findByTitle("http://127.0.0.1:8765/r/added-meanwhile"),
+      await findByTip(document.body, "http://127.0.0.1:8765/r/added-meanwhile"),
     ).toBeVisible();
     expect(server.shareListRequests).toBe(2);
     server.shares = [
@@ -566,10 +567,13 @@ describe("Listen link on the Deliver stage", () => {
     act(() => asHost(OTHER));
     showOutput("listen");
     expect(
-      await screen.findByTitle("http://127.0.0.1:8765/r/other-project-link"),
+      await findByTip(
+        document.body,
+        "http://127.0.0.1:8765/r/other-project-link",
+      ),
     ).toBeVisible();
     expect(
-      screen.queryByTitle("http://127.0.0.1:8765/r/added-meanwhile"),
+      queryByTip(document.body, "http://127.0.0.1:8765/r/added-meanwhile"),
     ).toBeNull();
   });
 });
@@ -598,9 +602,12 @@ describe("the Invite sheet over any stage", () => {
       screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
     ).toEqual(["Review links", "Record links", "Listen link"]);
     expect(
-      await sheet().findByTitle("http://127.0.0.1:8765/r/sample-review-link"),
+      await findByTip(
+        document.body,
+        "http://127.0.0.1:8765/r/sample-review-link",
+      ),
     ).toBeVisible();
-    expect(screen.queryByTitle(/\/r\/gone$/)).toBeNull();
+    expect(queryByTip(document.body, /\/r\/gone$/)).toBeNull();
     expect(screen.getByText("Record room")).toBeVisible();
     expect(server.shareListRequests).toBe(1);
     await expectNoA11yViolations(

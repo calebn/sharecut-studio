@@ -87,7 +87,7 @@ for (const size of SIZES) {
         });
         expect(Date.now() - away.refused.first).toBeLessThan(LIGHT_WITHIN_MS);
         await expect(light(guest).locator(".sys-save-btn")).toHaveAttribute(
-          "title",
+          "data-tip",
           HOST_AWAY,
         );
         await expect(
@@ -131,7 +131,7 @@ for (const size of SIZES) {
           timeout: LIGHT_WITHIN_MS,
         });
         await expect(light(guest).locator(".sys-save-btn")).toHaveAttribute(
-          "title",
+          "data-tip",
           DEVICE_AWAY,
         );
         expect(DEVICE_AWAY).toBe("You're offline");

@@ -599,7 +599,7 @@ describe("Toast", () => {
     );
     const undo = screen.getByRole("button", { name: "Undo" });
     expect(undo).toBeDisabled();
-    expect(undo).toHaveAttribute("title", BUSY_REASON);
+    expect(undo).toHaveAttribute("data-tip", BUSY_REASON);
   });
 
   it("keeps Undo pressable and describes why it will not act at once with undoNote, paused while shown", async () => {

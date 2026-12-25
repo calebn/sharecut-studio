@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { Dialog } from "./Dialog";
 import { InlineConfirm } from "./InlineConfirm";
@@ -142,7 +143,7 @@ describe("InlineConfirm", () => {
         screen.getByRole("group", { name: PROMPT }),
       ).getAllByRole("button")) {
         expect(button).toBeDisabled();
-        expect(button).toHaveAttribute("title", UNAVAILABLE_REASON);
+        expectTip(button, UNAVAILABLE_REASON);
       }
       await userEvent.keyboard("{Escape}");
       expect(onKeep).not.toHaveBeenCalled();

@@ -22,6 +22,7 @@ import {
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { minimalProject } from "../test/fixtures";
 import { programShot, programView } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
@@ -176,10 +177,8 @@ describe("VideoReframePanel", () => {
       ),
     );
 
-    expect(
+    expectTip(
       within(panel).getByRole("button", { name: "Save shot framing" }),
-    ).toHaveAttribute(
-      "title",
       "The shot at the playhead is from another camera. Pick a shot here.",
     );
     await user.selectOptions(
@@ -658,7 +657,7 @@ describe("VideoReframePanel", () => {
       name: "Retry",
     });
     expect(busyRetry).toBeDisabled();
-    expect(busyRetry).toHaveAttribute("title", "Refreshing cameras.");
+    expectTip(busyRetry, "Refreshing cameras.");
     expect(
       within(errView.container).getByRole("region", {
         name: "Video reframe and captions",
@@ -686,7 +685,7 @@ describe("VideoReframePanel", () => {
       name: "Refresh",
     });
     expect(busyRefresh).toBeDisabled();
-    expect(busyRefresh).toHaveAttribute("title", "Refreshing cameras.");
+    expectTip(busyRefresh, "Refreshing cameras.");
     expect(recoveredPanel).toHaveAttribute("aria-busy", "true");
 
     resolveToolbarRefresh({

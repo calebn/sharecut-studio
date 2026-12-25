@@ -4,6 +4,7 @@ import { useDawStore } from "../state/dawStore";
 import { DawProvider } from "../state/store";
 import { expectNoA11yViolations } from "../test/a11y";
 import { at, first } from "../test/at";
+import { expectTip } from "../test/expectTip";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { TrackMuteSoloButtons } from "./TrackMuteSoloButtons";
 
@@ -45,8 +46,8 @@ describe("TrackMuteSoloButtons (#386)", () => {
     expect(mute).toHaveAttribute("data-mute-state", "saved");
     expect(mute).toHaveAttribute("aria-pressed", "true");
     expect(mute).not.toHaveAttribute("aria-disabled");
-    expect(mute).toHaveAttribute(
-      "title",
+    expectTip(
+      mute,
       "Unmute (M). Muted in the mix, for everyone and every export",
     );
     expect(mute.className).not.toContain("mute-listen");
@@ -61,7 +62,9 @@ describe("TrackMuteSoloButtons (#386)", () => {
     });
     expect(mute).toHaveAttribute("data-mute-state", "saved");
     expect(mute).toHaveAttribute("aria-disabled", "true");
-    expect(mute.title).toContain("Only the host and editors can unmute it");
+    expect(mute.getAttribute("data-tip")).toContain(
+      "Only the host and editors can unmute it",
+    );
   });
 
   it("dashes a guest's listen-only mute", async () => {
@@ -73,7 +76,7 @@ describe("TrackMuteSoloButtons (#386)", () => {
     expect(mute).toHaveAttribute("data-mute-state", "listen");
     expect(mute).toHaveAttribute("aria-pressed", "true");
     expect(mute.className).toContain("mute-listen");
-    expect(mute).toHaveAttribute("title", "Unmute (M). Muted for you only");
+    expectTip(mute, "Unmute (M). Muted for you only");
     await expectNoA11yViolations(container);
   });
 
@@ -84,10 +87,7 @@ describe("TrackMuteSoloButtons (#386)", () => {
     expect(mute).toHaveAccessibleDescription(
       "Mute (M). Not muted: silent because you soloed another track, and only you hear it that way",
     );
-    expect(solo).toHaveAttribute(
-      "title",
-      "Solo (Shift+S). Solos the track for you only",
-    );
+    expectTip(solo, "Solo (Shift+S). Solos the track for you only");
   });
 
   it("keeps a saved mute saved while you solo that track", () => {
@@ -99,15 +99,9 @@ describe("TrackMuteSoloButtons (#386)", () => {
   it("marks solo as listen-only", () => {
     const { mute, solo } = renderButtons({ soloTracks: { host: true } });
     expect(solo).toHaveAttribute("aria-pressed", "true");
-    expect(solo).toHaveAttribute(
-      "title",
-      "Unsolo (Shift+S). Soloed for you only",
-    );
+    expectTip(solo, "Unsolo (Shift+S). Soloed for you only");
     expect(mute).toHaveAttribute("data-mute-state", "off");
-    expect(mute).toHaveAttribute(
-      "title",
-      "Mute (M). Mutes the track in the mix, for everyone",
-    );
+    expectTip(mute, "Mute (M). Mutes the track in the mix, for everyone");
   });
 
   it("names M and S after the track", async () => {
@@ -124,8 +118,10 @@ describe("TrackMuteSoloButtons (#386)", () => {
     });
     const mute = screen.getByRole("button", { name: "Mute Caleb" });
     const solo = screen.getByRole("button", { name: "Solo Caleb" });
-    expect(mute.title.startsWith("Mute (M)")).toBe(true);
-    expect(solo.title.startsWith("Solo (Shift+S)")).toBe(true);
+    expect(mute.getAttribute("data-tip")?.startsWith("Mute (M)")).toBe(true);
+    expect(solo.getAttribute("data-tip")?.startsWith("Solo (Shift+S)")).toBe(
+      true,
+    );
     await expectNoA11yViolations(container);
   });
 
@@ -135,9 +131,6 @@ describe("TrackMuteSoloButtons (#386)", () => {
       shareCapabilities: ["view"],
     });
     expect(mute).toHaveAttribute("data-mute-state", "off");
-    expect(mute).toHaveAttribute(
-      "title",
-      "Mute (M). Mutes the track for you only",
-    );
+    expectTip(mute, "Mute (M). Mutes the track for you only");
   });
 });

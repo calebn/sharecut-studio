@@ -14,6 +14,7 @@ import { shareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { inspectKeyOf } from "../../state/selection";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { expectTip } from "../../test/expectTip";
 import {
   appliedEditRecord,
   clipRow,
@@ -146,7 +147,7 @@ describe("appliedMuteSections", () => {
     expect(screen.getByText(message)).toBeTruthy();
     const restore = screen.getByRole("button", { name: "Restore" });
     expect(restore).toBeDisabled();
-    expect(restore).toHaveAttribute("title", message);
+    expectTip(restore, message);
 
     await act(async () => {
       fireEvent.click(restore);
@@ -161,7 +162,7 @@ describe("appliedMuteSections", () => {
     expect(screen.getByText(UNDO_IN_HISTORY)).toBeTruthy();
     const restore = screen.getByRole("button", { name: "Restore" });
     expect(restore).toBeDisabled();
-    expect(restore).toHaveAttribute("title", UNDO_IN_HISTORY);
+    expectTip(restore, UNDO_IN_HISTORY);
   });
 
   it("hides Restore for non-editor share guests while allowing inspection", async () => {

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { expectTip } from "../test/expectTip";
 import {
   dragInterrupts,
   pageRotations,
@@ -25,9 +26,9 @@ describe("QueueRow", () => {
     const { rerender } = render(
       <QueueRow kind="filler" snippet="um…" time="18:36" fullText="um, well" />,
     );
-    expect(screen.getByRole("button")).toHaveAttribute("title", "um, well");
+    expectTip(screen.getByRole("button"), "um, well");
     rerender(<QueueRow kind="filler" snippet="um…" time="18:36" />);
-    expect(screen.getByRole("button")).not.toHaveAttribute("title");
+    expect(screen.getByRole("button")).not.toHaveAttribute("data-tip");
   });
 
   it("selects on click and marks the current row", async () => {
@@ -149,7 +150,9 @@ describe("QueueRow", () => {
       />,
     );
     expect(screen.getByRole("img", { name: "Unread" })).toBeInTheDocument();
-    expect(screen.getByText("Waiting to send")).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "Waiting to send" }),
+    ).toBeInTheDocument();
   });
 
   it("reads a session-level note with no time chip", () => {

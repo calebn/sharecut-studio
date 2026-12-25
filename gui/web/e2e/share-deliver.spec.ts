@@ -207,7 +207,7 @@ test.describe("Invite sheet", () => {
       const assistantItem = page.getByRole("menuitem", {
         name: "Copy assistant link",
       });
-      await expect(assistantItem).toHaveAttribute("title", "MCP URL");
+      await expect(assistantItem).toHaveAttribute("data-tip", "MCP URL");
       await expect(assistantItem).toContainText("MCP URL for an AI assistant");
       await assistantItem.click();
       expect(await clipboard(page)).toBe(made?.mcp_url);

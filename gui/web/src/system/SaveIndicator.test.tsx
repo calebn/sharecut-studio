@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { storageSentence } from "../state/storageHealth";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { SaveIndicator, type SaveIndicatorProps } from "./SaveIndicator";
 
 const SAVED_AT = Date.UTC(2026, 2, 9, 12);
@@ -67,7 +68,7 @@ describe("SaveIndicator light", () => {
       render(<SaveIndicator {...props} />);
       const button = screen.getByRole("button", { name });
       expect(screen.getAllByRole("button")).toHaveLength(1);
-      expect(button).toHaveAttribute("title", name);
+      expectTip(button, name);
       expect(button).toHaveAttribute("aria-haspopup", "dialog");
       expect(button).toHaveAttribute("aria-expanded", "false");
       expect(button.closest(".sys-save")).not.toBeNull();

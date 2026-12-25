@@ -25,6 +25,7 @@ import { useDawKeymapListener } from "../../keymap/listener";
 import { reviewHear } from "../../review/reviewHear";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { expectTip } from "../../test/expectTip";
 import {
   minimalProject,
   pendingEditView,
@@ -123,10 +124,10 @@ describe("PlayerBar", () => {
     render(<PlayerBar />);
     const bButton = () => screen.getByRole("button", { name: "Edited" });
 
-    expect(bButton()).toHaveAttribute("title", "Hear the edit — Full mix (B)");
+    expectTip(bButton(), "Hear the edit — Full mix (B)");
     await user.click(screen.getByRole("button", { name: "Original" }));
     await waitFor(() => expect(audition()).toBe("raw"));
-    expect(bButton()).toHaveAttribute("title", "Hear the edit — Full mix (B)");
+    expectTip(bButton(), "Hear the edit — Full mix (B)");
 
     fireEvent.contextMenu(screen.getByRole("group", { name: "Audition" }));
     await user.click(
@@ -135,17 +136,11 @@ describe("PlayerBar", () => {
       }),
     );
     await waitFor(() => expect(audition()).toBe("fx"));
-    expect(bButton()).toHaveAttribute(
-      "title",
-      "Hear the edit — Without mix processing (B)",
-    );
+    expectTip(bButton(), "Hear the edit — Without mix processing (B)");
 
     await user.click(screen.getByRole("button", { name: "Original" }));
     await waitFor(() => expect(audition()).toBe("raw"));
-    expect(bButton()).toHaveAttribute(
-      "title",
-      "Hear the edit — Without mix processing (B)",
-    );
+    expectTip(bButton(), "Hear the edit — Without mix processing (B)");
   });
 
   it("waits on the project: Play says it is loading", () => {

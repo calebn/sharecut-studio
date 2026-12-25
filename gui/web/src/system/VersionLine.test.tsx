@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { getByTip } from "../test/tipQueries";
 import { NEW_VERSION_PILL_MS, VersionLine } from "./VersionLine";
 
 describe("VersionLine", () => {
@@ -184,7 +185,9 @@ describe("VersionLine", () => {
       />,
     );
     expect(screen.getByText("Updates paused")).toBeInTheDocument();
-    expect(screen.getByTitle("Host paused live updates")).toBeInTheDocument();
+    expect(
+      getByTip(document.body, "Host paused live updates"),
+    ).toBeInTheDocument();
     expect(screen.getByRole("status").textContent).toBe(
       "Host paused live updates",
     );

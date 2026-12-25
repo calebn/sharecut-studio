@@ -247,7 +247,7 @@ export const PickupTakeSwitcher: Story = {
     const next = card.getByRole("button", { name: "Next take" });
     await expect(next).toBeDisabled();
     await expect(next).toHaveAttribute(
-      "title",
+      "data-tip",
       "Take 3 cannot be placed: It is shorter than the 25 s it replaces.",
     );
     await userEvent.click(card.getByRole("button", { name: "Previous take" }));

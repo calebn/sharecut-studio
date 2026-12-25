@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { first } from "../../test/at";
+import { expectTip } from "../../test/expectTip";
+import { getByTip } from "../../test/tipQueries";
 import type { FeedView, WriteRequest } from "../../types/feedView";
 import { FeedSection } from "./FeedSection";
 import {
@@ -744,7 +746,7 @@ describe("FeedSection", () => {
         name: /^Export episode: The feed needs an export/,
       });
       expect(run).toBeDisabled();
-      expect(run).toHaveAttribute("title", "Only the host can change this.");
+      expectTip(run, "Only the host can change this.");
       const needs = within(
         screen.getByRole("list", { name: "Needed for the feed file" }),
       );
@@ -868,7 +870,7 @@ describe("FeedSection", () => {
         },
       };
       setup(guest, { access: "editor" });
-      const mark = screen.getByTitle("Set with an edit link");
+      const mark = getByTip(document.body, "Set with an edit link");
       expect(mark).not.toHaveAttribute("tabindex");
       expect(mark).toHaveTextContent("Guest, Set with an edit link");
     });
@@ -885,9 +887,9 @@ describe("FeedSection", () => {
         },
       };
       setup(guest, { access: "editor" });
-      expect(screen.getByTitle("Set with an edit link")).toHaveTextContent(
-        /^Guest/,
-      );
+      expect(
+        getByTip(document.body, "Set with an edit link"),
+      ).toHaveTextContent(/^Guest/);
     });
 
     it("reads only for a Viewer link and hides Edit chapters for a Commenter link", async () => {

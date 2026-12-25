@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { expectTip } from "../../test/expectTip";
 import { stubRaf } from "../../test/raf";
 import {
   CREATE_ITEM_ATTR,
@@ -213,7 +214,7 @@ describe("CreateMenu row note", () => {
     render(<CreateMenu {...props({ rows: noted() })} />);
     const split = screen.getByRole("menuitem", { name: "Split here" });
     expect(split).toHaveAccessibleDescription(NOTE);
-    expect(split).toHaveAttribute("title", NOTE);
+    expectTip(split, NOTE);
     expect(split.textContent).not.toContain(NOTE);
     expect(
       screen.getByRole("menuitem", { name: "Comment here" }),
@@ -224,7 +225,7 @@ describe("CreateMenu row note", () => {
     render(<CreateMenu {...phoneProps({ rows: noted() })} />);
     const split = await screen.findByRole("button", { name: "Split here" });
     expect(split).toHaveAccessibleDescription(NOTE);
-    expect(split).toHaveAttribute("title", NOTE);
+    expectTip(split, NOTE);
     expect(split.textContent).toBe("Split here");
   });
 });

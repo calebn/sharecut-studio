@@ -114,7 +114,7 @@ describe("AppliedEditOverlay", () => {
     );
     const tick = container.querySelector(".applied-tick");
     expect(tick).not.toBeNull();
-    expect(tick).not.toHaveAttribute("title");
+    expect(tick).not.toHaveAttribute("data-tip");
   });
 
   it("keeps ticks decorative: no focus stop and no button role", () => {

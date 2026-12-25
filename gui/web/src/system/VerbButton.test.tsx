@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { expectTip } from "../test/expectTip";
 import { VerbButton } from "./VerbButton";
 
 describe("VerbButton", () => {
@@ -15,12 +16,12 @@ describe("VerbButton", () => {
   it("shows the canonical verb label without changing the shortcut tooltip or accessible name", () => {
     const { rerender } = render(<VerbButton verb="comment" />);
     const button = screen.getByRole("button", { name: "Comment" });
-    const title = button.title;
-    expect(title).not.toBe("");
+    const title = button.getAttribute("data-tip");
+    expect(title).toBeTruthy();
     rerender(<VerbButton verb="comment" showLabel />);
     expect(button).toHaveTextContent("Comment");
     expect(button).toHaveAccessibleName("Comment");
-    expect(button).toHaveAttribute("title", title);
+    expectTip(button, title);
   });
 
   it("without a caption renders no label", () => {

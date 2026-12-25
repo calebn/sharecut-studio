@@ -7,6 +7,7 @@ import { useDawStore } from "../../state/dawStore";
 import type { DawState } from "../../state/types";
 import { useDaw } from "../../state/useDaw";
 import { reviewContent } from "../../storybook/reviewContent";
+import { expectTip } from "../../test/expectTip";
 import {
   minimalProject,
   offlineConflict,
@@ -187,7 +188,7 @@ describe("the live guest conflict row", () => {
       await settle();
       const hear = screen.getByRole("button", { name: /^Hear your cut/ });
       expect(hear).toBeDisabled();
-      expect(hear).toHaveAttribute("title", "This share cannot play audio");
+      expectTip(hear, "This share cannot play audio");
     });
 
     it("also refuses in the handler, with an announcement", async () => {

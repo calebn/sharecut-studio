@@ -26,7 +26,7 @@ type Sampled = { frames: Layout[]; releasedAt: number | null };
  */
 const LAYOUT = `Array.from(document.querySelectorAll('.lane-row')).map((lane) =>
   Array.from(lane.querySelectorAll('[data-testid="timeline-clip"]'))
-    .map((el) => el.style.left + '|' + el.style.width + '|' + el.title.split(' · ')[0])
+    .map((el) => el.style.left + '|' + el.style.width + '|' + el.getAttribute('data-tip').split(' · ')[0])
     .sort()
     .join(',')
 ).join(' / ')`;

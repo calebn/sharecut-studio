@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type CssRule, cssRules } from "../test/cssRules";
+import { expectTip } from "../test/expectTip";
 import {
   dragInterrupts,
   pageInterrupts,
@@ -460,7 +461,7 @@ describe("Player", () => {
         .getByText("Mix out of date")
         .closest(".sys-player-pill") as HTMLElement;
       expect(pill).toHaveTextContent("Mix out of date");
-      expect(pill).toHaveAttribute("title", "Mix out of date");
+      expectTip(pill, "Mix out of date");
     },
   );
 
@@ -492,10 +493,7 @@ describe("Player", () => {
           name: "Playback speed, 1.5×",
         });
         expect(button).toHaveTextContent("1.5×");
-        expect(button).toHaveAttribute(
-          "title",
-          "Playback speed 1.5×. Next: 2×",
-        );
+        expectTip(button, "Playback speed 1.5×. Next: 2×");
         expect(document.querySelector(holder)).toContainElement(button);
         expect(screen.queryByRole("status", { name: /Playback speed/ })).toBe(
           null,
@@ -606,7 +604,7 @@ describe("Player", () => {
           name: "Playback speed, 1×",
         });
         expect(button).toHaveAttribute("aria-disabled", "true");
-        expect(button).toHaveAttribute("title", UNAVAILABLE_REASON);
+        expectTip(button, UNAVAILABLE_REASON);
         const note = screen.getByText(UNAVAILABLE_REASON);
         expect(note).toBeVisible();
         expect(button).toHaveAttribute("aria-describedby", note.id);
@@ -720,9 +718,10 @@ describe("Player", () => {
         onRetry={onRetry}
       />,
     );
-    expect(
+    expectTip(
       screen.getByText("Audio failed to load").closest(".pill"),
-    ).toHaveAttribute("title", "Audio failed to load");
+      "Audio failed to load",
+    );
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalledTimes(2);
   });
@@ -774,19 +773,13 @@ describe("Player", () => {
         state="mix-updating"
       />,
     );
-    expect(screen.getByText("Solo Rosa").closest(".pill")).toHaveAttribute(
-      "title",
-      SOLO_DETAIL,
-    );
-    expect(screen.getByText("Updating mix").closest(".pill")).toHaveAttribute(
-      "title",
+    expectTip(screen.getByText("Solo Rosa").closest(".pill"), SOLO_DETAIL);
+    expectTip(
+      screen.getByText("Updating mix").closest(".pill"),
       "Updating mix",
     );
     rerender(<Player {...base} state="error" />);
-    expect(screen.getByText("Audio error").closest(".pill")).toHaveAttribute(
-      "title",
-      "Audio error",
-    );
+    expectTip(screen.getByText("Audio error").closest(".pill"), "Audio error");
   });
 
   it("tells a chapter row's index, and collapses with a named icon button", async () => {
@@ -863,8 +856,8 @@ describe("Player", () => {
       />,
     );
     const pill = document.querySelector(".sys-player-following");
-    expect(pill).toHaveAttribute(
-      "title",
+    expectTip(
+      pill,
       "Following Rosa · in Pipeline (host-only) · auditioning FX",
     );
     expect(document.querySelector("[data-follow-detail]")).toHaveTextContent(
@@ -959,8 +952,8 @@ describe("Player", () => {
         onUnfollow={vi.fn()}
       />,
     );
-    expect(container.querySelector(".sys-player-following")).toHaveAttribute(
-      "title",
+    expectTip(
+      container.querySelector(".sys-player-following"),
       "Following Rosa",
     );
     expect(screen.queryByRole("button", { name: /Stop following/ })).toBeNull();
@@ -1189,8 +1182,8 @@ describe("Player", () => {
     it("names the edit hear mode in B's title, preserves editMode while original is active, and falls back when omitted", () => {
       const onMode = vi.fn();
       const { rerender } = render(<Player {...base} abKeys={{ b: "B" }} />);
-      expect(screen.getByRole("button", { name: "Edited" })).toHaveAttribute(
-        "title",
+      expectTip(
+        screen.getByRole("button", { name: "Edited" }),
         "Hear the edit (B)",
       );
       rerender(
@@ -1200,8 +1193,8 @@ describe("Player", () => {
           hearMenu={{ mode: "mix", onMode }}
         />,
       );
-      expect(screen.getByRole("button", { name: "Edited" })).toHaveAttribute(
-        "title",
+      expectTip(
+        screen.getByRole("button", { name: "Edited" }),
         "Hear the edit — Full mix (B)",
       );
       rerender(
@@ -1211,8 +1204,8 @@ describe("Player", () => {
           hearMenu={{ mode: "edited", onMode }}
         />,
       );
-      expect(screen.getByRole("button", { name: "Edited" })).toHaveAttribute(
-        "title",
+      expectTip(
+        screen.getByRole("button", { name: "Edited" }),
         "Hear the edit — Without mix processing (B)",
       );
       rerender(
@@ -1222,8 +1215,8 @@ describe("Player", () => {
           hearMenu={{ mode: "original", editMode: "edited", onMode }}
         />,
       );
-      expect(screen.getByRole("button", { name: "Edited" })).toHaveAttribute(
-        "title",
+      expectTip(
+        screen.getByRole("button", { name: "Edited" }),
         "Hear the edit — Without mix processing (B)",
       );
       rerender(
@@ -1233,8 +1226,8 @@ describe("Player", () => {
           hearMenu={{ mode: "original", editMode: "mix", onMode }}
         />,
       );
-      expect(screen.getByRole("button", { name: "Edited" })).toHaveAttribute(
-        "title",
+      expectTip(
+        screen.getByRole("button", { name: "Edited" }),
         "Hear the edit — Full mix (B)",
       );
       rerender(
@@ -1244,8 +1237,8 @@ describe("Player", () => {
           hearMenu={{ mode: "original", onMode }}
         />,
       );
-      expect(screen.getByRole("button", { name: "Edited" })).toHaveAttribute(
-        "title",
+      expectTip(
+        screen.getByRole("button", { name: "Edited" }),
         "Hear the edit (B)",
       );
     });
@@ -1528,7 +1521,7 @@ describe("Player Solo pill", () => {
     render(<Player {...base} solo={rosa} onClearSolo={onClearSolo} />);
     expect(screen.getByText("Solo Rosa")).toBeInTheDocument();
     const clear = screen.getByRole("button", { name: "Clear solo" });
-    expect(clear).toHaveAttribute("title", "Clear solo");
+    expectTip(clear, "Clear solo");
     expect(clear).toHaveClass("sys-pill-x");
     await userEvent.click(clear);
     expect(onClearSolo).toHaveBeenCalledOnce();
@@ -1536,8 +1529,8 @@ describe("Player Solo pill", () => {
 
   it("puts the detail in the pill's tooltip", () => {
     render(<Player {...base} solo={SOLO_TWO} onClearSolo={vi.fn()} />);
-    expect(screen.getByText("Solo 2 tracks").closest(".pill")).toHaveAttribute(
-      "title",
+    expectTip(
+      screen.getByText("Solo 2 tracks").closest(".pill"),
       SOLO_TWO.detail,
     );
   });
@@ -1576,7 +1569,7 @@ describe("Player Solo pill", () => {
 
   it("keeps the solo detail out of the reading flow and still describes Play with it", () => {
     render(<Player {...base} solo={rosa} onClearSolo={vi.fn()} />);
-    const detail = screen.getAllByText(SOLO_DETAIL, { ignore: "[title]" });
+    const detail = screen.getAllByText(SOLO_DETAIL);
     expect(detail.every((el) => el.hasAttribute("hidden"))).toBe(true);
   });
 

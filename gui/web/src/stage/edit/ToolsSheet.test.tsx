@@ -9,6 +9,7 @@ import {
   EDIT_SELECTIONS,
   editFixtureProject,
 } from "../../test/actionBarFixtures";
+import { expectTip } from "../../test/expectTip";
 import { clipRow, minimalProject, sampleTrack } from "../../test/fixtures";
 import { ToolsButton } from "./ToolsButton";
 import { ToolsSheet } from "./ToolsSheet";
@@ -167,10 +168,7 @@ describe("ToolsSheet", () => {
     const { unmount } = render(<ToolsSheet />);
     const over = screen.getByRole("button", { name: "Record over" });
     expect(over).toBeVisible();
-    expect(over).toHaveAttribute(
-      "title",
-      "Opens Record to replace this part (R)",
-    );
+    expectTip(over, "Opens Record to replace this part (R)");
     expect(screen.queryByRole("button", { name: /^Record here/ })).toBeNull();
     unmount();
     useDawStore.setState({

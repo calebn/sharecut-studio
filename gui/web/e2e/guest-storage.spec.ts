@@ -147,7 +147,7 @@ for (const { cell, theme } of withAppearance(["blocked", "full"] as const)) {
       async (guest, token, projectPath) => {
         await expect(light(guest)).toContainText(LIGHT);
         await expect(light(guest).locator(".sys-save-btn")).toHaveAttribute(
-          "title",
+          "data-tip",
           LIGHT,
         );
         await expect(guest.getByText("Save failed")).toHaveCount(0);
@@ -196,7 +196,7 @@ test("a request that runs out of room tells the guest that the device is full", 
         .toBeGreaterThan(0);
       await expect(light(guest)).toContainText(LIGHT);
       await expect(light(guest).locator(".sys-save-btn")).toHaveAttribute(
-        "title",
+        "data-tip",
         LIGHT,
       );
       await expect.poll(() => timesSaid(guest, FULL_SENTENCE)).toBe(1);

@@ -11,6 +11,7 @@ import type { Question } from "../../feedback/ask";
 import { useDawStore } from "../../state/dawStore";
 import { answerQuestions } from "../../test/ask";
 import { first } from "../../test/at";
+import { expectTip } from "../../test/expectTip";
 import { EXPORT_PRESETS } from "../../test/exportPresets";
 import { minimalProject, pendingEditView } from "../../test/fixtures";
 import {
@@ -195,10 +196,7 @@ describe("Find more in the Review host", () => {
     await waitFor(async () => expect(await button()).toBeEnabled());
     setJob(job({ id: "other", only_step: null }));
     expect(await button()).toBeDisabled();
-    expect(await button()).toHaveAttribute(
-      "title",
-      "Wait for the current action to finish.",
-    );
+    expectTip(await button(), "Wait for the current action to finish.");
   });
 
   it.each(["Remove bleed", "Turn off bleed removal"])(

@@ -563,7 +563,7 @@ test.describe("Keep on words", () => {
       exact: true,
     });
     await expect(keep).toBeDisabled();
-    await expect(keep).toHaveAttribute("title", "Undo this in History");
+    await expect(keep).toHaveAttribute("data-tip", "Undo this in History");
   });
 
   test("a muted word offers no Keep", async ({ page }) => {
@@ -598,7 +598,7 @@ test.describe("Record over", () => {
     const bar = selectionBar(page);
     await expect(
       bar.getByRole("button", { name: "Record over" }),
-    ).toHaveAttribute("title", /Opens Record to replace these words/);
+    ).toHaveAttribute("data-tip", /Opens Record to replace these words/);
     await bar.getByRole("button", { name: "Record over" }).click();
     const note = page.getByRole("region", { name: "Record target" });
     await expect(note).toContainText("delighted");

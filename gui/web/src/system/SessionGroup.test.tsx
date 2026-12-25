@@ -2,6 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { expectTip } from "../test/expectTip";
 import { SessionGroup, type SessionGroupProps } from "./SessionGroup";
 
 function Group(props: Partial<SessionGroupProps>) {
@@ -228,7 +229,7 @@ describe("SessionGroup", () => {
       render(<Group onRename={vi.fn()} renameDisabledReason="Busy" />);
       const rename = screen.getByRole("button", { name: "Rename session" });
       expect(rename).toBeDisabled();
-      expect(rename).toHaveAttribute("title", "Busy");
+      expectTip(rename, "Busy");
     });
 
     function Busy({ onRename }: { onRename: (name: string) => void }) {
