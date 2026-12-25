@@ -21,6 +21,7 @@ from podcast_mcp.models.social import SocialClipCandidate
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
     SocialClipRenderOptions,
+    check_video_export_readiness,
     social_clip_request,
     video_export_job,
     video_render,
@@ -68,6 +69,25 @@ def test_the_show_exports_from_both(show: ProjectWorkspace) -> None:
     assert said == f"Exported {done['output_relpath']} (10.0 s, {done['encoder_used']})\n"
     tall = json.loads(_cli(show, "export", "--preset", "social_vertical", "--json"))
     assert tall["preset_id"] == "social_vertical"
+
+
+def test_both_say_where_the_picture_is_black(show: ProjectWorkspace) -> None:
+    assert _tool(show)["warnings"] == []
+    project = load_project(show.path)
+    source = next(s for s in project.sources if s.id == "cam")
+    assert source.video is not None
+    source.duration_sec = source.video.duration_sec = 7.0
+    save_project(project, show.path)
+    [warning] = _tool(show)["warnings"]
+    assert warning.startswith("The picture is black from 0:07.0 to 0:10.0 of the episode")
+    assert f"Warning: {warning}\n" in _cli(show, "export")
+    # The saved clip, 2 to 5 s, has its picture all the way.
+    assert _tool(show, clip_id="best")["warnings"] == []
+    [warning] = _tool(show, clip_id="end", start_s=6.0, end_s=9.0)["warnings"]
+    assert "from 0:07.0 to 0:09.0 of the episode" in warning
+    ready = check_video_export_readiness(ProjectWorkspace.open(show.path), probe=_PROBE)
+    assert ready.warnings[-1].startswith("The picture is black from 0:07.0 to 0:10.0")
+    assert ready.status == "warning"
 
 
 def test_a_saved_clip_exports_on_its_own_range(show: ProjectWorkspace) -> None:

@@ -56,6 +56,23 @@ const HANDOFF_FORMAT_OPTIONS: readonly {
   { id: "fcpxml", label: "FCPXML (.fcpxml)" },
 ];
 
+function WarningList({
+  label,
+  warnings,
+}: {
+  readonly label: string;
+  readonly warnings: readonly string[];
+}) {
+  if (warnings.length === 0) return null;
+  return (
+    <ul className="video-export-list" aria-label={label}>
+      {warnings.map((warning) => (
+        <li key={warning}>{`Warning: ${warning}`}</li>
+      ))}
+    </ul>
+  );
+}
+
 function statusTone(status: VideoDeliverReadinessStatus | undefined): PillTone {
   if (status === "ready") return "ok";
   if (status === "warning" || status === "blocked") return "warning";
@@ -169,13 +186,7 @@ export function VideoExportPanelView({
               ))}
             </ul>
           ) : null}
-          {warnings.length > 0 ? (
-            <ul className="video-export-list" aria-label="Export warnings">
-              {warnings.map((warning) => (
-                <li key={warning}>{`Warning: ${warning}`}</li>
-              ))}
-            </ul>
-          ) : null}
+          <WarningList label="Export warnings" warnings={warnings} />
         </div>
       ) : null}
 
@@ -226,12 +237,6 @@ export function VideoExportPanelView({
               onChange={(event) => model.setOutputName(event.target.value)}
             />
           </label>
-          <ToggleButton
-            pressed={draft.allowHevcHardware}
-            onClick={() => model.setAllowHevcHardware(!draft.allowHevcHardware)}
-          >
-            Allow HEVC hardware
-          </ToggleButton>
           <Button
             disabledReason={model.busy ? BUSY_REASON : undefined}
             onClick={() => void model.runExportPlan()}
@@ -261,6 +266,10 @@ export function VideoExportPanelView({
             {`Rendered ${model.lastRender.preset_id} to ${model.lastRender.output_relpath} (${formatBytes(model.lastRender.bytes_written)}, ${model.lastRender.duration_sec.toFixed(1)}s, ${model.lastRender.chunks_rendered}/${model.lastRender.total_chunks} rendered, ${model.lastRender.cache_hits} cached, ${model.lastRender.encoder_used}, ${model.lastRender.master_audio_muxed ? "master audio muxed" : "no master audio"}).`}
           </p>
         ) : null}
+        <WarningList
+          label="Rendered video warnings"
+          warnings={model.lastRender?.warnings ?? []}
+        />
       </div>
 
       <div className="video-export-section" aria-label="NLE handoff export">
@@ -444,6 +453,10 @@ export function VideoExportPanelView({
             {`Rendered social clip ${model.lastSocialRender.clip_id} to ${model.lastSocialRender.video_relpath}${model.lastSocialRender.sidecar_relpath ? ` · ${model.lastSocialRender.sidecar_relpath}` : ""} (${formatBytes(model.lastSocialRender.bytes_written)}, ${model.lastSocialRender.duration_sec.toFixed(1)}s, ${model.lastSocialRender.encoder_used}, captions: ${model.lastSocialRender.captions_burned_in ? "burned in" : "off"}, ${model.lastSocialRender.master_audio_muxed ? "master audio muxed" : "no master audio"}).`}
           </p>
         ) : null}
+        <WarningList
+          label="Rendered clip warnings"
+          warnings={model.lastSocialRender?.warnings ?? []}
+        />
       </form>
 
       <InlineError

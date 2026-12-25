@@ -107,7 +107,6 @@ describe("useVideoExport", () => {
 
     act(() => {
       result.current.setPresetId("youtube_4k");
-      result.current.setAllowHevcHardware(true);
       result.current.setHandoffFormat("fcpxml");
       result.current.setSocialClipId("clip-1");
       result.current.setSocialStartText("12");
@@ -265,7 +264,6 @@ describe("useVideoExport", () => {
 
     act(() => {
       result.current.setPresetId("youtube_4k");
-      result.current.setAllowHevcHardware(true);
       result.current.setSocialClipId("clip-1");
       result.current.setSocialStartText("5");
       result.current.setSocialEndText("20");
@@ -289,7 +287,6 @@ describe("useVideoExport", () => {
       expect.objectContaining({
         projectPath: PROJECT_A,
         presetId: "youtube_4k",
-        allowHevcHardware: true,
       }),
     );
     expect(vi.mocked(renderVideoExport).mock.calls[0]?.[0]).not.toHaveProperty(
@@ -312,7 +309,6 @@ describe("useVideoExport", () => {
         burnCaptions: true,
         highlightActiveWord: true,
         writeSidecar: true,
-        allowHevcHardware: true,
       }),
     );
     expect(result.current.lastSocialRender?.captions_burned_in).toBe(true);

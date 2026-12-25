@@ -819,6 +819,7 @@ def test_render_routes_mocked_roundtrip_scrubbing_and_errors(
             bytes_written=4096,
             duration_sec=135.0,
             master_audio_muxed=True,
+            warnings=("The picture is black.",),
         )
 
     monkeypatch.setattr(f"{render}.render_project_video", _fake_render_video)
@@ -853,6 +854,7 @@ def test_render_routes_mocked_roundtrip_scrubbing_and_errors(
         "bytes_written": 4096,
         "duration_sec": 135.0,
         "master_audio_muxed": True,
+        "warnings": ["The picture is black."],
     }
 
     captured_clip: list[tuple[str, float, float, Any]] = []
@@ -879,6 +881,7 @@ def test_render_routes_mocked_roundtrip_scrubbing_and_errors(
             bytes_written=2048,
             duration_sec=10.0,
             master_audio_muxed=False,
+            warnings=(),
         )
 
     monkeypatch.setattr(f"{render}.render_project_social_clip", _fake_render_clip)
@@ -914,6 +917,7 @@ def test_render_routes_mocked_roundtrip_scrubbing_and_errors(
         "bytes_written": 2048,
         "duration_sec": 10.0,
         "master_audio_muxed": False,
+        "warnings": [],
     }
 
     # Error mapping & host path scrubbing across render routes.

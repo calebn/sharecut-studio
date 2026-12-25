@@ -15,6 +15,11 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._video_export_notes import (
+    black_parts,
+    black_warning,
+    encoder_change,
+)
 from podcast_mcp.services.media._video_ffmpeg_run import disk_full_said_plainly
 from podcast_mcp.services.media._video_master import check_master, held_master
 from podcast_mcp.services.media._video_piece_cache import PIECE_DIR_REL, prune_pieces
@@ -134,6 +139,8 @@ class VideoRenderResult(_DictResult):
     bytes_written: int
     duration_sec: float
     master_audio_muxed: bool
+    #: What to know about the file, such as parts where the picture is black.
+    warnings: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -150,6 +157,8 @@ class SocialClipRenderResult(_DictResult):
     bytes_written: int
     duration_sec: float
     master_audio_muxed: bool
+    #: What to know about the file, such as parts where the picture is black.
+    warnings: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -180,6 +189,16 @@ def _refuse_undrawn_clip_text(
     blocker = text_blocker(ws.project, probe, captions=captions, span=span)
     if blocker is not None:
         raise _err(blocker, "no_text_drawing")
+
+
+def _file_warnings(
+    ws: ProjectWorkspace,
+    span: tuple[float, float],
+    planned: _veo.EncoderCandidate,
+    encoder_used: str,
+) -> tuple[str, ...]:
+    notes = (black_warning(ws.project, *span), encoder_change(planned, encoder_used))
+    return tuple(note for note in notes if note is not None)
 
 
 class VideoRenderService:
@@ -431,6 +450,9 @@ class VideoRenderService:
             bytes_written=size,
             duration_sec=plan.duration_sec,
             master_audio_muxed=muxed,
+            warnings=_file_warnings(
+                ws, (0.0, plan.duration_sec), ladder[0], run.candidate.encoder_name
+            ),
         )
 
     def _social_clip_setup(
@@ -517,12 +539,7 @@ class VideoRenderService:
         refusal = sync_refusal(unsynced_cameras_in(ws.project, start_sec, end_sec))
         if refusal is not None:
             raise _err(refusal)
-        shown = SessionTimeline(ws.project, frozen=True).picture_spans(start_sec, end_sec)
-        covered = any(
-            ov.kind in ("broll", "still") and ov.start < end_sec and ov.end > start_sec
-            for ov in ws.project.timeline.program.overlays
-        )
-        if not covered and all(span.camera_id is None for span in shown):
+        if black_parts(ws.project, start_sec, end_sec) == [(start_sec, end_sec)]:
             raise _err("No synced camera recorded this part of the episode.", "missing_media")
         _refuse_undrawn_clip_text(ws, self._probe(), opts, (start_sec, end_sec))
         check_master(ws, opts.master_audio_path, required=opts.require_master_audio)
@@ -624,6 +641,12 @@ class VideoRenderService:
             bytes_written=size,
             duration_sec=clip_plan.duration_sec,
             master_audio_muxed=muxed,
+            warnings=_file_warnings(
+                ws,
+                (clip_plan.start_sec, clip_plan.end_sec),
+                ladder[0],
+                win_avail.encoder_name or "",
+            ),
         )
 
 

@@ -490,6 +490,8 @@ def _export(ws: ProjectWorkspace, request: VideoExportRequest, json_out: bool) -
         return
     path = result.get("output_relpath") or result["video_relpath"]
     typer.echo(f"Exported {path} ({result['duration_sec']:.1f} s, {result['encoder_used']})")
+    for warning in result["warnings"]:
+        typer.echo(f"Warning: {warning}", err=True)
 
 
 @video_app.command("export")
