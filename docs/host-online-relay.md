@@ -1667,7 +1667,7 @@ socket closes with 4403 without disconnecting other room participants; the
 relay forwards the host's close. A relayed `Join` without a valid lease on a
 token whose participant was removed gets `invite_closed` and then a 4403 close (same handler as direct; the relay keeps that order, which the guest UI relies on, and `tests/test_relay_ws.py::test_record_ws_relays_invite_closed_error_before_4403` checks it).
 
-Old tunnel clients ignore unknown frame types (guest socket stays silent; HTTP poll still works). See [session-sync.md](session-sync.md) § Guest dual-plane WebSocket. Record rate buckets: host `guest_ws_record` / `guest_ws_record_token` for room commands, plus `guest_ws_record_signal` / `guest_ws_record_signal_token` for WebRTC `Signal` ICE/SDP (Heartbeat and HeadphonesAck stay exempt).
+Old tunnel clients ignore unknown frame types (guest socket stays silent; HTTP poll still works). See [session-sync.md](session-sync.md) § Guest dual-plane WebSocket. Record rate buckets: host `guest_ws_record` / `guest_ws_record_token` for room commands, plus `guest_ws_record_signal` / `guest_ws_record_signal_token` for WebRTC `Signal` ICE/SDP and media server `Live` commands (Heartbeat and HeadphonesAck stay exempt). The relay closes a guest socket with 4400 on a frame over its limit: 4 KiB on the DAW socket, and on the record socket the largest record frame, a media server `Live` description of about 876 KiB (`util/ws_limits.py`). The host then holds each record command to its own limit ([recording-session.md](recording-session.md), "grow with the room"). A relay older than the `Live` limit closes the record socket on a frame over 16 KiB.
 
 ## Public diagnostics report intake
 

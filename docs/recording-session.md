@@ -639,6 +639,17 @@ peer to peer, with no SFU. The camera never touches the audio path:
   (`util/ws_limits.py`), on the host and on the relay. The host still drops every
   other guest frame over 4 KiB. A relay from before this change closes a guest's socket on
   such an offer, so deploy the relay before turning video on for relayed rooms.
+- **A media server room's descriptions grow with the room.** With a media server
+  (`docs/record-sfu.md`), each browser has one connection that carries an m-section for every
+  track it sends and receives, so three people with cameras already pass 12 KiB. A `Live`
+  command has its own limits, sized from its track caps (8 sent, 64 received): 6 KiB per
+  m-section plus 4 KiB of session lines, about 436 KiB per description, and twice that plus
+  4 KiB per frame, as JSON escaping can at most double a description (about 876 KiB). The relay
+  allows a record guest frame up to the `Live` limit and the host holds each command to its
+  own: `Live`, then `Signal` at 16 KiB, then 4 KiB for everything else. A frame over its limit
+  is dropped, as before. A relay from before this change closes a guest's socket on a `Live`
+  frame over 16 KiB, about three people with cameras, so the relay must run this version for
+  larger media server rooms.
 - **Who sends.** Only a consented recorded person whose camera is on in the
   room sends. Producers never send. They receive like everyone else.
 - **The host's camera is live only, for now.** The host page runs no video
