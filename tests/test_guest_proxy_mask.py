@@ -1,0 +1,233 @@
+from __future__ import annotations
+
+import wave
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock
+
+import numpy as np
+import pytest
+
+from aligned_share_world import UNCLE, AlignedShareWorld, build_aligned_share_world
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.models import load_project
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.util.object_store import ObjectStoreConfig
+from test_share_frozen_timeline import _api, _cut
+
+RATE = 48_000
+AMPLITUDE = 12_000
+
+
+def _pcm(path: Path) -> np.ndarray:
+    return FFmpegEngine().decode_full_f32(path, sample_rate=RATE, layout=["-ac", "1"]) * 32768
+
+
+def _rms(samples: np.ndarray, start: float, end: float) -> float:
+    part = samples[int(start * RATE) : int(end * RATE)]
+    return float(np.sqrt(np.mean(np.square(part)))) if len(part) else 0.0
+
+
+def _write_reference(world: AlignedShareWorld, spans: list[tuple[float, float]]) -> None:
+    raw = load_project(world.path).workspace_path() / "raw" / "reference.wav"
+    with wave.open(str(raw)) as handle:
+        rate, frames, channels = (
+            handle.getframerate(),
+            handle.getnframes(),
+            handle.getnchannels(),
+        )
+    seconds = np.arange(frames) / rate
+    wanted = np.zeros(frames, dtype=bool)
+    for start, end in spans:
+        wanted |= (seconds >= start) & (seconds < end)
+    tone = np.where(wanted, AMPLITUDE * np.sin(2 * np.pi * 440 * seconds), 0)
+    with wave.open(str(raw), "wb") as handle:
+        handle.setnchannels(channels)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        handle.writeframes(np.repeat(tone.astype("<i2"), channels).tobytes())
+
+
+@pytest.fixture
+def world(tmp_path: Path, tmp_workspace: Path) -> AlignedShareWorld:
+    built = build_aligned_share_world(
+        tmp_path,
+        {
+            "viewer": capabilities_for_role("viewer"),
+            "editor": capabilities_for_role("editor"),
+        },
+        unpinned={"viewer", "editor"},
+    )
+    return built
+
+
+def _word(world: AlignedShareWorld) -> Any:
+    return load_project(world.path).transcripts[0].words[UNCLE]
+
+
+def _tone_in_uncle(world: AlignedShareWorld) -> tuple[float, float]:
+    word = _word(world)
+    _write_reference(world, [(word.start, word.end)])
+    return word.start + 0.05, word.end - 0.05
+
+
+def _manifest(world: AlignedShareWorld, link: str = "viewer") -> dict[str, Any]:
+    res = world.client.get(_api(world, link, "daw/proxy/manifest"))
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def _restore(world: AlignedShareWorld) -> None:
+    ids = [edit.id for edit in load_project(world.path).editorial.edit_log]
+    res = world.host("RestoreAppliedEdit", {"ids": ids[-1:]})
+    assert res.status_code == 200, res.text
+
+
+def _chunk(world: AlignedShareWorld, url: str, tmp_path: Path) -> np.ndarray:
+    res = world.client.get(url)
+    assert res.status_code == 200, res.text
+    path = tmp_path / "chunk.mp3"
+    path.write_bytes(res.content)
+    return _pcm(path)
+
+
+def _reference_url(manifest: dict[str, Any]) -> str:
+    return manifest["tracks"]["reference"]["urls"][0]
+
+
+def _refused(world: AlignedShareWorld, url: str) -> str:
+    res = world.client.get(url)
+    assert res.status_code == 404, res.status_code
+    return res.headers["X-Sharecut-Error-Code"]
+
+
+def test_cut_audio_is_silent_and_its_old_url_dies_until_restore(
+    world: AlignedShareWorld, tmp_path: Path
+) -> None:
+    a, b = _tone_in_uncle(world)
+    before = _manifest(world)
+    assert _rms(_chunk(world, _reference_url(before), tmp_path), a, b) > 3000
+
+    _cut(world)
+    assert _refused(world, _reference_url(before)) == "proxy_generation_unavailable"
+    after = _manifest(world)
+    assert _rms(_chunk(world, _reference_url(after), tmp_path), a, b) < 20
+    assert after["tracks"]["reference"]["hash"] != before["tracks"]["reference"]["hash"]
+
+    _restore(world)
+    restored = _manifest(world)
+    assert _rms(_chunk(world, _reference_url(restored), tmp_path), a, b) > 3000
+    assert restored["tracks"]["reference"]["hash"] != after["tracks"]["reference"]["hash"]
+
+
+def test_muted_lane_is_silent_and_unmute_brings_it_back(
+    world: AlignedShareWorld, tmp_path: Path
+) -> None:
+    a, b = _tone_in_uncle(world)
+    assert world.host("SetTrackMute", {"track_id": "reference", "muted": True}).status_code == 200
+    muted = _manifest(world)
+    assert _rms(_chunk(world, _reference_url(muted), tmp_path), 0, 59) < 20
+
+    assert world.host("SetTrackMute", {"track_id": "reference", "muted": False}).status_code == 200
+    assert _rms(_chunk(world, _reference_url(_manifest(world)), tmp_path), a, b) > 3000
+
+
+def test_lane_with_every_clip_deleted_is_silent(world: AlignedShareWorld, tmp_path: Path) -> None:
+    _tone_in_uncle(world)
+    ids = [c.id for c in load_project(world.path).clips if c.track_id == "reference"]
+    res = world.host("DeleteClip", {"clip_ids": ids, "mode": "gap"})
+    assert res.status_code == 200, res.text
+    assert _rms(_chunk(world, _reference_url(_manifest(world)), tmp_path), 0, 59) < 20
+
+
+def test_kept_audio_near_a_cut_edge_stays_close_to_the_host_chunk(
+    world: AlignedShareWorld, tmp_path: Path
+) -> None:
+    word = _word(world)
+    _write_reference(world, [(0.5, 6.0)])
+    host = _chunk(world, _reference_url(_manifest(world)), tmp_path)
+    _cut(world)
+    guest = _chunk(world, _reference_url(_manifest(world)), tmp_path)
+    clips = sorted(
+        (c for c in load_project(world.path).clips if c.track_id == "reference"),
+        key=lambda c: c.source_start,
+    )
+    cut_start, cut_end = clips[0].source_end, clips[1].source_start
+    assert cut_start < word.end and cut_end > word.start
+    assert _rms(guest, cut_start + 0.03, cut_end - 0.03) < 20
+    for start, end in ((cut_start - 0.5, cut_start - 0.02), (cut_end + 0.02, cut_end + 0.5)):
+        assert _rms(guest - host, start, end) < 0.03 * AMPLITUDE
+    for start, end in ((cut_start - 0.02, cut_start), (cut_end, cut_end + 0.02)):
+        assert _rms(guest - host, start, end) < 0.5 * AMPLITUDE
+
+
+def test_host_proxy_keeps_the_cut_audio(world: AlignedShareWorld, tmp_path: Path) -> None:
+    a, b = _tone_in_uncle(world)
+    _cut(world)
+    _manifest(world)
+    res = world.client.get(f"/api/proxy/manifest?path={world.path}")
+    assert res.status_code == 200, res.text
+    url = res.json()["tracks"]["reference"]["urls"][0]
+    assert _rms(_chunk(world, url, tmp_path), a, b) > 3000
+
+
+def test_paused_link_serves_only_the_masked_chunks_of_its_snapshot(
+    world: AlignedShareWorld, tmp_path: Path
+) -> None:
+    a, b = _tone_in_uncle(world)
+    _cut(world)
+    res = world.client.post(
+        f"/api/shares/{world.tokens['viewer']}/pause",
+        json={"path": str(world.path), "paused": True},
+    )
+    assert res.status_code == 200, res.text
+    _restore(world)
+    paused = _manifest(world)
+    assert _rms(_chunk(world, _reference_url(paused), tmp_path), a, b) < 20
+
+
+class _Bucket:
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.client = MagicMock()
+        self.client.upload_fileobj.side_effect = lambda source, key: self.objects.__setitem__(
+            key, source.read()
+        )
+        self.client.delete_object.side_effect = lambda key: self.objects.pop(key, None)
+        self.client.presigned_get_url.side_effect = lambda key, expires_in: (
+            f"https://cdn.test/{key}"
+        )
+
+
+def test_bucket_holds_only_current_guest_chunks(
+    world: AlignedShareWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.media import proxy_media
+
+    bucket = _Bucket()
+    config = ObjectStoreConfig(
+        endpoint_url="https://s3.example.test",
+        region="us-test-1",
+        bucket="b",
+        access_key_id="k",
+        secret_access_key="s",
+    )
+    monkeypatch.setattr(proxy_media, "ObjectStoreClient", lambda _cfg: bucket.client)
+    monkeypatch.setattr(proxy_media, "load_object_store_config", lambda: config)
+    a, b = _tone_in_uncle(world)
+    ws = ProjectWorkspace.open(world.path)
+    proxy_media.upload_track_proxy_to_object_store(ws, "reference")
+    (old_key,) = bucket.objects
+    assert old_key.startswith("guest-proxy/")
+
+    _cut(world)
+    proxy_media.prune_guest_proxy_objects(ProjectWorkspace.open(world.path).project)
+    assert old_key not in bucket.objects
+
+    _manifest(world)
+    (new_key,) = bucket.objects
+    assert new_key != old_key
+    path = tmp_path / "bucket.mp3"
+    path.write_bytes(bucket.objects[new_key])
+    assert _rms(_pcm(path), a, b) < 20
