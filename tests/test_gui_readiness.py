@@ -645,7 +645,8 @@ def test_job_manager_mix_rebuild_until_lifecycle_and_expiry(minimal_project, tmp
     import time
 
     from podcast_mcp.services.jobs.job import Job
-    from podcast_mcp.services.jobs.manager import MIX_REBUILD_MAX_SEC, JobManager
+    from podcast_mcp.services.jobs.manager import JobManager
+    from podcast_mcp.services.jobs.mix_rebuild import MIX_REBUILD_MAX_SEC
 
     mgr = JobManager()
     assert mgr.mix_rebuild_until(minimal_project) is None
