@@ -12,9 +12,9 @@ from podcast_mcp.mcp.tools.review_approval import (
     clear_review_approval_tool,
     review_approval_status_tool,
 )
+from podcast_mcp.models.actor import agent_is_held
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ReviewService, effective_review_version_id
-from podcast_mcp.services.pipeline import agent_is_held
 
 
 def publish_review_version_tool(

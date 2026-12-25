@@ -4,8 +4,8 @@ from mcp.server import MCPServer
 
 from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.serialize import to_json
+from podcast_mcp.models.actor import agent_is_held
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.pipeline import agent_is_held
 from podcast_mcp.services.record import RecordControlService
 
 

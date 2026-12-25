@@ -13,7 +13,6 @@ from podcast_mcp.edits.transcript_reuse import (
 )
 from podcast_mcp.engines.asr_options import AsrOptions
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.actor import HostAgent, peek_actor
 from podcast_mcp.pipeline.meta import set_by_path
 from podcast_mcp.pipeline.runner import STEP_NAMES, TRANSCRIBE_STEP, select_pipeline_steps
 from podcast_mcp.services.pipeline.config import (
@@ -34,11 +33,6 @@ _GATES = {"require_align_accept": ALIGN_GATE, "require_transcript_refine": REFIN
 _GATE_STEPS = frozenset(_GATES)
 _OVERWRITE_EDITED_PATH = "transcribe.overwrite_edited"
 _PROTECT_EDITED_PATH = "transcribe.protect_edited"
-
-
-def agent_is_held(project: EpisodeProject) -> bool:
-    actor = peek_actor()
-    return isinstance(actor, HostAgent) and project.meta.agent_review == "required"
 
 
 def _refuse(message: str) -> CodedPermissionError:
