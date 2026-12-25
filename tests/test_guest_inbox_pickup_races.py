@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from tests.guest_inbox_rig import PCM, Rig, make_rig
+from tests.guest_inbox_rig import PCM, Rig, inbox_transport, make_rig
 
 from podcast_mcp.engines.guest_inbox import (
     Closed,
@@ -37,6 +37,9 @@ from podcast_mcp.services.record.landing import RecordLandingError, RecordLandin
 from podcast_mcp.services.record.upload import sha256_hex
 from podcast_mcp.util.wav import pcm_wav_header
 from test_record_landing import _cmd
+
+__all__ = ["inbox_transport"]
+pytestmark = pytest.mark.usefixtures("inbox_transport")
 
 OTHER = bytes(i % 7 for i in range(96_000))
 ROOM_TONE = {"take_index": ROOM_TONE_TAKE_INDEX}
@@ -439,7 +442,7 @@ def test_sending_held_audio_directly_releases_it(rig: Rig, monkeypatch: pytest.M
 def test_a_revoked_room_tone_is_never_brought_back(
     rig: Rig, monkeypatch: pytest.MonkeyPatch, when: str
 ) -> None:
-    rig.broker.now_ns = time.time_ns()
+    rig.broker.now_ns = time.time_ns() // 1_000_000 * 1_000_000
     ref = rig.stage(**ROOM_TONE)
 
     def revoke() -> None:
@@ -462,7 +465,8 @@ def test_a_revoked_room_tone_is_never_brought_back(
 
 def test_room_tone_sent_after_a_revoke_is_picked_up(rig: Rig) -> None:
     rig.uploader().revoke_room_tone(rig.session_id, rig.guest)
-    rig.broker.now_ns = time.time_ns()
+    # The broker's clock ticks in whole milliseconds; this one is after the revoke.
+    rig.broker.now_ns = (time.time_ns() // 1_000_000 + 1) * 1_000_000
     rig.stage(**ROOM_TONE)
 
     assert rig.pickup() == [SavedToProject()]

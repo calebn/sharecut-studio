@@ -29,7 +29,7 @@ from cryptography.x509.oid import NameOID  # noqa: E402
 BODY = b"model bytes"
 
 
-def _certificate(directory: Path, name: str) -> tuple[Path, Path]:
+def _certificate(directory: Path, name: str, address: str = "127.0.0.1") -> tuple[Path, Path]:
     key = ec.generate_private_key(ec.SECP256R1())
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
     now = datetime.datetime.now(datetime.UTC)
@@ -57,7 +57,7 @@ def _certificate(directory: Path, name: str) -> tuple[Path, Path]:
             critical=True,
         )
         .add_extension(
-            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),
+            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(address))]),
             critical=False,
         )
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)

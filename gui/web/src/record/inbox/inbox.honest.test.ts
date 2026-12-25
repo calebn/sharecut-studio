@@ -21,6 +21,7 @@ import {
   view,
 } from "../../test/inbox/scenarios";
 import { roomToneWavPath } from "../keeper/store";
+import type { InboxBroker } from "./broker";
 import { digestWav } from "./digest.worker";
 import type { LeaseLocks } from "./ports";
 import {
@@ -241,11 +242,12 @@ describe("withdraw while files are slow to read", () => {
     const r = rig();
     await seedKeeper(r.sink);
     let sent: AbortSignal | undefined;
-    r.broker.put = (_url: unknown, _body: unknown, signal?: AbortSignal) => {
+    const broker: InboxBroker = Object.create(r.broker);
+    broker.put = (_url, _body, _limitMs, signal) => {
       sent = signal;
       return new Promise(() => {});
     };
-    const inbox = r.client();
+    const inbox = r.client({ broker });
     await openAndAccept(inbox);
     void inbox.start();
     await r.pause();

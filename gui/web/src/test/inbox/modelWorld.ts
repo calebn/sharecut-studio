@@ -12,7 +12,7 @@ import {
   createAttemptStore,
   StoreBlockedError,
 } from "../../record/inbox/attemptStore";
-import type { InboxBroker } from "../../record/inbox/broker";
+import type { AttemptRef, InboxBroker } from "../../record/inbox/broker";
 import { digestWav } from "../../record/inbox/digest.worker";
 import { takeRefFor } from "../../record/inbox/keys";
 import { COPY_WITHDRAWN } from "../../record/inbox/receipt";
@@ -137,7 +137,8 @@ export async function createModelWorld(options: {
             sealedFor(name, toHex(capabilityId), header.inboxKeyId);
           }
           if (name === "presign" || name === "complete") {
-            const stored = r.broker.envelopes.get(args[1] as string);
+            const { attempt } = args[1] as AttemptRef;
+            const stored = r.broker.envelopes.get(attempt);
             sealedFor(name, toHex(capabilityId), stored?.header.inboxKeyId);
           }
         }
@@ -151,9 +152,9 @@ export async function createModelWorld(options: {
           return result;
         }
         if (name === "presign") {
-          const [, attempt, target, , sha] = args as [
+          const [, { attempt }, target, , sha] = args as [
             unknown,
-            string,
+            AttemptRef,
             unknown,
             number,
             Uint8Array,
@@ -175,7 +176,7 @@ export async function createModelWorld(options: {
           const hash =
             name === "intent"
               ? toHex(sha256(args[1] as Uint8Array))
-              : (args[1] as string);
+              : (args[1] as AttemptRef).attempt;
           refusals.set(hash, (refusals.get(hash) ?? 0) + 1);
         }
         return hollow && name !== "put" ? emptied(result) : result;

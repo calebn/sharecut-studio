@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { decodePresigned, decodeReply } from "./broker";
+import {
+  decodeKeys,
+  decodePresigned,
+  decodeReply,
+  decodeWithdraw,
+} from "./broker";
 
 const ATTEMPT = "ab".repeat(32);
 const expected = { attempt: ATTEMPT, partCount: 3 };
@@ -90,15 +95,46 @@ describe("decoding what an untrusted broker says", () => {
     ).toEqual(unreachable);
   });
 
-  it("decodes a presigned PUT and refuses a broken one", () => {
-    const good = {
-      url: "https://bucket.test/o",
-      headers: { "if-none-match": "*" },
-      expiresMs: 5,
-    };
-    expect(decodePresigned(good)).toEqual(good);
-    expect(decodePresigned({ ...good, url: 5 })).toBeUndefined();
-    expect(decodePresigned({ ...good, headers: { a: 1 } })).toBeUndefined();
-    expect(decodePresigned({ ...good, expiresMs: "5" })).toBeUndefined();
+  const put = {
+    url: "https://bucket.test/o",
+    headers: { "if-none-match": "*", "x-amz-acl": "private" },
+    expiresInMs: 900_000,
+  };
+
+  it("times a presigned PUT on this device's clock", () => {
+    expect(decodePresigned(put, 1000)).toEqual({
+      url: put.url,
+      headers: put.headers,
+      expiresMs: 901_000,
+    });
+    for (const url of ["http://127.0.0.1:1/o", "http://[::1]/o"]) {
+      expect(decodePresigned({ ...put, url }, 0)?.url).toBe(url);
+    }
+  });
+
+  it.each([
+    ["no URL", { url: 5 }],
+    ["plain http", { url: "http://bucket.test/o" }],
+    ["userinfo", { url: "https://a:b@bucket.test/o" }],
+    ["a fragment", { url: "https://bucket.test/o#x" }],
+    ["no time", { expiresInMs: 0 }],
+    ["too long", { expiresInMs: 900_001 }],
+    ["a string time", { expiresInMs: "5" }],
+    ["a missing signed header", { headers: {} }],
+    ["another condition", { headers: { "if-none-match": "x" } }],
+    [
+      "a forbidden header",
+      { headers: { "if-none-match": "*", authorization: "x" } },
+    ],
+    ["a number", { headers: { "if-none-match": "*", "x-amz-a": 1 } }],
+  ])("refuses a presigned PUT with %s", (_name, patch) => {
+    expect(decodePresigned({ ...put, ...patch }, 0)).toBeUndefined();
+  });
+
+  it("answers keys and withdraw ok or unreachable", () => {
+    const refused = { kind: "refused", refused: { reason: "expired" } };
+    expect(decodeKeys(refused)).toEqual(unreachable);
+    expect(decodeWithdraw(refused)).toEqual(unreachable);
+    expect(decodeWithdraw({ kind: "ok", more: 1 })).toEqual({ kind: "ok" });
   });
 });

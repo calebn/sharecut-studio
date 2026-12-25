@@ -105,6 +105,14 @@ class Page:
 HostEvent = HostFetched | HostNeedsReview | HostRefused | HostLanded
 
 
+class HostCredentials(Protocol):
+    """The host's own credential for one request. Safe to call from several threads."""
+
+    def __call__(self, method: str, url: str) -> Mapping[str, str]:
+        """The headers for one ``method`` request to ``url``, which has no query, as DPoP's ``htu`` wants."""
+        ...
+
+
 class HostBroker(Protocol):
     def list_attempts(self, cursor: str | None = None) -> Page:
         """Every attempt that is not Saved, as it is after ``Tick``."""

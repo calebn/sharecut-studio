@@ -138,11 +138,11 @@ async function stalledUpload() {
   const signals: AbortSignal[] = [];
   const broker: InboxBroker = Object.assign(Object.create(r.broker), {
     put: (...args: Parameters<InboxBroker["put"]>) => {
-      const [, , signal] = args;
-      signals.push(signal as AbortSignal);
+      const [, , , signal] = args;
+      signals.push(signal);
       if (signals.length > 1) return r.broker.put(args[0], args[1]);
       return new Promise<"failed">((resolve) => {
-        signal?.addEventListener("abort", () => resolve("failed"));
+        signal.addEventListener("abort", () => resolve("failed"));
       });
     },
   });

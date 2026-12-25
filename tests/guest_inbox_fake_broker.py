@@ -55,6 +55,8 @@ def view_of(state: inbox.InboxState) -> InboxStateView:
 class _Attempt:
     header: bytes
     state: inbox.InboxState
+    created: int
+    """The listing's cursor: an immutable creation order, never an offset."""
     objects: dict[str, bytes] = field(default_factory=dict)
     digests: dict[str, inbox.PartStaged] = field(default_factory=dict)
 
@@ -71,11 +73,15 @@ class FakeBroker:
         self.before: Fault | None = None
         self.after: Fault | None = None
         self._lock = threading.RLock()
+        self._created = 0
 
     def start(self, header: bytes) -> AttemptRef:
         parsed = parse_header(header)
         ref = AttemptRef(parsed.capability_id, parsed.envelope_id, header_hash(parsed))
-        self.attempts[ref] = _Attempt(header, inbox.start_envelope(parsed, self.now_ns))
+        known = self.attempts.get(ref)
+        self._created += known is None
+        order = known.created if known else self._created
+        self.attempts[ref] = _Attempt(header, inbox.start_envelope(parsed, self.now_ns), order)
         return ref
 
     def put(self, ref: AttemptRef, name: str, data: bytes) -> None:
@@ -114,17 +120,20 @@ class FakeBroker:
 
     def list_attempts(self, cursor: str | None = None) -> Page:
         self._hook(self.before, "list", None, cursor)
+        after = int(cursor or 0)
         with self._lock:
-            listed: list[ListedAttempt] = []
-            for ref, attempt in self.attempts.items():
-                state = self.state(ref)
-                view = view_of(state)
+            listed: list[tuple[int, ListedAttempt]] = []
+            for ref, attempt in sorted(self.attempts.items(), key=lambda item: item[1].created):
+                if attempt.created <= after:
+                    continue
+                view = view_of(self.state(ref))
                 if isinstance(view, SavedView):
                     continue
-                listed.append(ListedAttempt(ref, attempt.header, view, dict(attempt.digests)))
-        start = int(cursor or 0)
-        end = start + self.page_size
-        page = Page(tuple(listed[start:end]), str(end) if end < len(listed) else None)
+                item = ListedAttempt(ref, attempt.header, view, dict(attempt.digests))
+                listed.append((attempt.created, item))
+        shown = listed[: self.page_size]
+        more = len(listed) > len(shown)
+        page = Page(tuple(item for _, item in shown), str(shown[-1][0]) if more else None)
         self._hook(self.after, "list", None, cursor)
         return page
 

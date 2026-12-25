@@ -16,16 +16,15 @@ import json
 import logging
 import re
 import urllib.error
-import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import IO, Any, Literal
+from typing import Any, Literal
 
 from typing_extensions import TypedDict
 
 from podcast_mcp.config.live_media import LiveMediaConfig
-from podcast_mcp.util.asset_sources import https_context
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.https_exchange import exchange
 from podcast_mcp.util.ws_limits import RECORD_LIVE_FRAME_MAX_BYTES
 
 log = logging.getLogger(__name__)
@@ -78,35 +77,10 @@ class TracksResult:
     tracks: tuple[TrackResult, ...] = field(default_factory=tuple)
 
 
-class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Refuse redirects so the app secret is never sent to another origin."""
-
-    def redirect_request(
-        self,
-        req: urllib.request.Request,
-        fp: IO[bytes],
-        code: int,
-        msg: str,
-        headers: http.client.HTTPMessage,
-        newurl: str,
-    ) -> urllib.request.Request | None:
-        raise urllib.error.HTTPError(
-            req.full_url, code, "redirects are not permitted for the media server", headers, None
-        )
-
-
 def _default_transport(
     method: str, url: str, headers: Mapping[str, str], body: bytes | None
 ) -> tuple[int, bytes]:
-    request = urllib.request.Request(url, data=body, method=method, headers=dict(headers))
-    opener = urllib.request.build_opener(
-        urllib.request.HTTPSHandler(context=https_context()), _NoRedirectHandler()
-    )
-    try:
-        with opener.open(request, timeout=_TIMEOUT_SEC) as response:
-            return response.status, response.read(_MAX_BODY_BYTES + 1)
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read(_MAX_BODY_BYTES + 1) if exc.fp is not None else b""
+    return exchange(method, url, headers, body, timeout=_TIMEOUT_SEC, limit=_MAX_BODY_BYTES)
 
 
 def _unavailable(detail: str) -> CodedValueError:

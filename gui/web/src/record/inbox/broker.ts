@@ -21,10 +21,14 @@ export type Snapshot = {
   state: WireState | null;
   next: Exclude<NextAttempt, Unreachable>;
 };
+/** No answer the client can use. */
+export type Unanswered = { kind: "unreachable"; retryAfterMs: number | null };
 export type Reply<T> =
   | { kind: "ok"; value: T; snapshot: Snapshot }
   | { kind: "refused"; refused: Refused; snapshot: Snapshot }
-  | { kind: "unreachable"; retryAfterMs: number | null };
+  | Unanswered;
+/** The upload a call is about. Its part count bounds what a reply may name. */
+export type AttemptRef = { attempt: string; partCount: number };
 export type Target = { kind: "part"; seq: number } | { kind: "manifest" };
 export type PresignedPut = {
   url: string;
@@ -37,10 +41,8 @@ export type PutResult = "stored" | "exists" | "expired" | "failed";
  * broker holds them from Studio's registration. They are checked against the
  * link's pins before any use, so the broker cannot swap them.
  */
-export type KeysReply =
-  | { kind: "ok"; publicKeys: Uint8Array }
-  | { kind: "refused"; refused: Refused }
-  | { kind: "unreachable"; retryAfterMs: number | null };
+export type KeysReply = { kind: "ok"; publicKeys: Uint8Array } | Unanswered;
+export type WithdrawReply = { kind: "ok" } | Unanswered;
 
 export interface InboxBroker {
   intent(
@@ -50,16 +52,22 @@ export interface InboxBroker {
   ): Promise<Reply<null>>;
   presign(
     auth: Auth,
-    attempt: string,
+    ref: AttemptRef,
     target: Target,
     ctLen: number,
     ctSha256: Uint8Array,
     signal: AbortSignal,
   ): Promise<Reply<PresignedPut>>;
-  put(url: PresignedPut, body: Sealed, signal: AbortSignal): Promise<PutResult>;
+  /** `limitMs` is how long the whole transfer may take. */
+  put(
+    url: PresignedPut,
+    body: Sealed,
+    limitMs: number,
+    signal: AbortSignal,
+  ): Promise<PutResult>;
   complete(
     auth: Auth,
-    attempt: string,
+    ref: AttemptRef,
     signal: AbortSignal,
   ): Promise<Reply<null>>;
   status(
@@ -71,12 +79,9 @@ export interface InboxBroker {
     auth: Auth,
     takeRef: Uint8Array,
     signal: AbortSignal,
-  ): Promise<Reply<null>>;
+  ): Promise<WithdrawReply>;
   keys(auth: Auth, signal: AbortSignal): Promise<KeysReply>;
 }
-
-/** What the reply must be about. `attempt` is null for a take-wide answer. */
-export type Expected = { attempt: string | null; partCount: number };
 
 type Fields = Record<string, unknown>;
 
@@ -100,7 +105,7 @@ function isCount(value: unknown): value is number {
 export function decodeRefused(value: unknown): Refused | null {
   const raw = fields(value);
   if (!raw || !oneOf(REFUSAL_REASONS, raw.reason)) return null;
-  const revocation = raw.revocation ?? null;
+  const { revocation } = raw;
   if (revocation !== null && !oneOf(REVOCATION_KINDS, revocation)) return null;
   return { kind: "refused", reason: raw.reason, revocation };
 }
@@ -133,7 +138,7 @@ export function decodeState(
         : null;
     }
     case "closed": {
-      const detail = raw.detail ?? null;
+      const { detail } = raw;
       return oneOf(CLOSE_CAUSES, raw.cause) &&
         (detail === null || typeof detail === "string")
         ? { kind: "closed", cause: raw.cause, detail }
@@ -144,12 +149,10 @@ export function decodeState(
   }
 }
 
-function decodeSnapshot(value: unknown, expected: Expected): Snapshot | null {
+function decodeSnapshot(value: unknown, expected: AttemptRef): Snapshot | null {
   const raw = fields(value);
   if (!raw || typeof raw.attempt !== "string") return null;
-  if (expected.attempt !== null && raw.attempt !== expected.attempt) {
-    return null;
-  }
+  if (raw.attempt !== expected.attempt) return null;
   const state =
     raw.state === null ? null : decodeState(raw.state, expected.partCount);
   if (raw.state !== null && !state) return null;
@@ -164,22 +167,55 @@ function decodeSnapshot(value: unknown, expected: Expected): Snapshot | null {
   };
 }
 
-export function decodePresigned(value: unknown): PresignedPut | undefined {
+const LOOPBACK_HOSTS = ["127.0.0.1", "[::1]", "localhost"];
+
+/** `https`, or `http` to this computer only. */
+export function isSecureOrLoopback(url: URL): boolean {
+  return (
+    url.protocol === "https:" ||
+    (url.protocol === "http:" && LOOPBACK_HOSTS.includes(url.hostname))
+  );
+}
+
+/** A presigned URL lives 900 s; a broker cannot make the client wait longer. */
+const MAX_PRESIGN_MS = 900_000;
+const SIGNED_HEADER = /^(if-none-match|content-type|x-amz-[a-z0-9-]+)$/;
+
+function isPutUrl(value: unknown): value is string {
+  if (typeof value !== "string" || value.includes("#")) return false;
+  try {
+    const url = new URL(value);
+    return isSecureOrLoopback(url) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+/** `requestedAtMs` is this device's clock when the presign was asked for. */
+export function decodePresigned(
+  value: unknown,
+  requestedAtMs: number,
+): PresignedPut | undefined {
   const raw = fields(value);
   const headers = fields(raw?.headers);
   if (
     !raw ||
-    typeof raw.url !== "string" ||
-    !isCount(raw.expiresMs) ||
+    !isPutUrl(raw.url) ||
+    !isCount(raw.expiresInMs) ||
+    raw.expiresInMs < 1 ||
+    raw.expiresInMs > MAX_PRESIGN_MS ||
     !headers ||
-    !Object.values(headers).every((item) => typeof item === "string")
+    headers["if-none-match"] !== "*" ||
+    !Object.entries(headers).every(
+      ([name, item]) => SIGNED_HEADER.test(name) && typeof item === "string",
+    )
   ) {
     return undefined;
   }
   return {
     url: raw.url,
     headers: headers as Record<string, string>,
-    expiresMs: raw.expiresMs,
+    expiresMs: requestedAtMs + raw.expiresInMs,
   };
 }
 
@@ -188,25 +224,25 @@ const UNREADABLE = { kind: "unreachable", retryAfterMs: null } as const;
 /** What a `keys` reply says. Only the length is checked here; the pins later. */
 export function decodeKeys(value: unknown): KeysReply {
   const raw = fields(value);
-  if (raw?.kind === "ok") {
-    const hex = raw.publicKeys;
-    return typeof hex === "string" && /^([0-9a-f]{2}){2432}$/.test(hex)
-      ? { kind: "ok", publicKeys: fromHex(hex) }
-      : UNREADABLE;
-  }
-  if (raw?.kind === "refused") {
-    const refused = decodeRefused(raw.refused);
-    return refused ? { kind: "refused", refused } : UNREADABLE;
-  }
-  return UNREADABLE;
+  const hex = raw?.publicKeys;
+  return raw?.kind === "ok" &&
+    typeof hex === "string" &&
+    /^([0-9a-f]{2}){2432}$/.test(hex)
+    ? { kind: "ok", publicKeys: fromHex(hex) }
+    : UNREADABLE;
 }
+
+export function decodeWithdraw(value: unknown): WithdrawReply {
+  return fields(value)?.kind === "ok" ? { kind: "ok" } : UNREADABLE;
+}
+
 /** However long a broker asks, the client looks again within this. */
-const MAX_RETRY_AFTER_MS = 15 * 60_000;
+export const MAX_RETRY_AFTER_MS = 15 * 60_000;
 
 /** `decodeValue` returns undefined when the value of an `ok` reply is wrong. */
 export function decodeReply<T>(
   value: unknown,
-  expected: Expected,
+  expected: AttemptRef,
   decodeValue: (raw: unknown) => T | undefined,
 ): Reply<T> {
   const raw = fields(value);

@@ -16,6 +16,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "guest_inbox"
 COMMITTED = (
     "tests/fixtures/guest_inbox/broker_traces.json",
     "tests/fixtures/guest_inbox/constants.json",
+    "tests/fixtures/guest_inbox/http_protocol.json",
     "tests/fixtures/guest_inbox/receipts.json",
     "tests/fixtures/guest_inbox/suite2_vector.json",
     "tests/fixtures/guest_inbox/wire_rejects.json",
@@ -53,6 +54,35 @@ def test_the_receipt_rows_cover_every_cause_copy_and_next_attempt(built: dict[st
         for local in ("present", "absent", "unknown")
         for attempt in nexts
     }
+
+
+def test_the_http_rows_cover_every_route_error_and_given(built: dict[str, str]) -> None:
+    fixture = json.loads(built["http_protocol.json"])
+    rows, givens = fixture["rows"], fixture["givens"]
+    assert len({(row["side"], row["name"]) for row in rows}) == len(rows)
+    assert {(row["side"], row["op"]) for row in rows} == {
+        *(("guest", op) for op in ("keys", "intent", "presign", "complete", "status", "withdraw")),
+        *(("host", op) for op in ("list", "fetch", "report")),
+    }
+    codes = {
+        body["code"]
+        for row in rows
+        if isinstance(body := row["response"].get("body"), dict) and body.get("kind") == "error"
+    }
+    assert codes == {
+        "bad_request",
+        "unauthorized",
+        "forbidden",
+        "turnstile_required",
+        "turnstile_failed",
+        "not_found",
+        "object_gone",
+        "too_large",
+        "rate_limited",
+        "unavailable",
+        "internal",
+    }
+    assert {row["given"] for row in rows} - {None} <= set(givens)
 
 
 def test_the_traces_cover_the_named_behaviors(built: dict[str, str]) -> None:

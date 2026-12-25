@@ -6,7 +6,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { holdKeeperReclaim } from "../keeper/reclaim";
 import type { ByteSink } from "../keeper/store";
-import type { Auth, InboxBroker, Reply, Target } from "./broker";
+import type { AttemptRef, Auth, InboxBroker, Reply, Target } from "./broker";
 import { REASON_CLASS, type Refused } from "./policy";
 import type { Attempt } from "./records";
 import { type Call, pastUploading } from "./reduce";
@@ -19,12 +19,19 @@ import {
 import { readWav } from "./source";
 import { parseHeader, partBounds, partCount, WAV_HEADER_LEN } from "./wire";
 
+/* Three parts at once need about 576 kbit/s; one alone in the long limit, 77. */
+const PUT_LIMIT_MS = 120_000;
+/* Well inside the 900 s a presigned URL lives. */
+const SLOW_PUT_LIMIT_MS = 300_000;
+
 export type Answered<T> = Exclude<Reply<T>, { kind: "unreachable" }>;
 
 export type SendDeps = {
   broker: InboxBroker;
   sink: ByteSink;
   capturing: () => boolean;
+  /** Parts then go one at a time, each with longer to arrive. */
+  slowUplink: () => boolean;
   hostReachable: () => boolean;
   leading: () => boolean;
   get: (headerHash: string) => Promise<Attempt | "lost">;
@@ -122,17 +129,11 @@ export async function driveAttempt(
     const digest = sha256(body);
     for (let tries = 0; tries < 2; tries += 1) {
       const url = await accept(() =>
-        deps.broker.presign(
-          auth,
-          headerHash,
-          target,
-          body.length,
-          digest,
-          signal,
-        ),
+        deps.broker.presign(auth, ref, target, body.length, digest, signal),
       );
       check();
-      const put = await deps.broker.put(url, body, signal);
+      const limitMs = deps.slowUplink() ? SLOW_PUT_LIMIT_MS : PUT_LIMIT_MS;
+      const put = await deps.broker.put(url, body, limitMs, signal);
       check();
       if (put === "stored" || put === "exists") return;
       if (put === "failed") break;
@@ -141,6 +142,10 @@ export async function driveAttempt(
   };
 
   const header = parseHeader(frozen.header);
+  const ref: AttemptRef = {
+    attempt: headerHash,
+    partCount: partCount(frozen.wavByteLength),
+  };
 
   const readPart = async (seq: number): Promise<Uint8Array> => {
     const [start, end] = partBounds(frozen.wavByteLength, seq);
@@ -185,9 +190,9 @@ export async function driveAttempt(
     deps.stored(headerHash, seq);
   };
 
-  /** Three parts at once, one while capturing, counted before each part. */
+  /** Three parts at once, one while capturing or slow, counted before each. */
   const sendMissing = async (landed: readonly number[]): Promise<void> => {
-    const queue = [...Array(partCount(frozen.wavByteLength)).keys()].filter(
+    const queue = [...Array(ref.partCount).keys()].filter(
       (seq) => !landed.includes(seq),
     );
     const flying = new Set<Promise<void>>();
@@ -196,7 +201,7 @@ export async function driveAttempt(
       while (
         halted === null &&
         queue.length &&
-        flying.size < (deps.capturing() ? 1 : 3)
+        flying.size < (deps.capturing() || deps.slowUplink() ? 1 : 3)
       ) {
         const part: Promise<void> = sendPart(queue.shift() as number)
           .catch((error) => {
@@ -239,7 +244,7 @@ export async function driveAttempt(
       await upload({ kind: "manifest" }, body);
     }
     await stillSending();
-    await accept(() => deps.broker.complete(auth, headerHash, signal));
+    await accept(() => deps.broker.complete(auth, ref, signal));
     return attempt.last?.state?.kind === "uploading"
       ? { kind: "backoff" }
       : { kind: "staged" };
