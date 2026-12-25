@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { postDocumentCommand } from "./documentCommand";
 import { e2eProjectPath } from "./env";
+import { expectNoNativeTips } from "./nativeTips";
 import { openPhoneTimeline, rememberInspectorDetent } from "./phoneTimeline";
 import {
   goToStage,
@@ -110,6 +111,7 @@ for (const [index, viewport] of VIEWPORTS.entries()) {
         await openPanel(page, name);
         await expect(page.locator(selector)).toBeVisible();
         await expectEditorAxeClean(page, selector);
+        await expectNoNativeTips(page);
         if (name === "History") {
           // History is a sheet over the stage: close it to reach the next panel.
           await page.keyboard.press("Escape");
