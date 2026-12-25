@@ -15689,6 +15689,47 @@
         "title": "RecordRecoveryDeclinedSpanResponse",
         "type": "object"
       },
+      "RecordRemovedSendResponse": {
+        "description": "A removed guest's open send of what was recorded before the removal.",
+        "properties": {
+          "expires_wall_ms": {
+            "title": "Expires Wall Ms",
+            "type": "integer"
+          },
+          "takes": {
+            "items": {
+              "$ref": "#/components/schemas/RecordRemovedSendTakeResponse"
+            },
+            "title": "Takes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expires_wall_ms",
+          "takes"
+        ],
+        "title": "RecordRemovedSendResponse",
+        "type": "object"
+      },
+      "RecordRemovedSendTakeResponse": {
+        "description": "How much of one take a removed guest may still send.",
+        "properties": {
+          "limit_ms": {
+            "title": "Limit Ms",
+            "type": "integer"
+          },
+          "take_index": {
+            "title": "Take Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "take_index",
+          "limit_ms"
+        ],
+        "title": "RecordRemovedSendTakeResponse",
+        "type": "object"
+      },
       "RecordRoomToneStatusResponse": {
         "description": "Upload status for a participant's room-tone recording.",
         "properties": {
@@ -16287,6 +16328,16 @@
       "RecordUploadStatusResponse": {
         "description": "Wire payload for ``GET /api/record/upload`` and ``GET /api/rec/{token}/upload``.",
         "properties": {
+          "removed_send": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordRemovedSendResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "room_tone_status": {
             "items": {
               "$ref": "#/components/schemas/RecordRoomToneStatusResponse"
