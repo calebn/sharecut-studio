@@ -20,6 +20,7 @@ import type { SystemIconName } from "../system/icons";
 import { SystemIcon } from "../system/SystemIcon";
 import { Button, Dialog, InlineError } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import { tip } from "../ui/tip";
 
 export type { HelpStep };
 
@@ -391,8 +392,8 @@ export function HelpDialogView({
         type="button"
         className="sys-icon-btn"
         aria-label="Back"
-        title="Back"
         onClick={() => onStepChange("menu")}
+        {...tip({ text: "Back", drawnOnly: true })}
       >
         <SystemIcon name="chevron-left" size={16} />
       </button>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { tip } from "../ui/tip";
 import { SystemIcon } from "./SystemIcon";
 
 /** How long the New version pill stays open before it folds into the version line. */
@@ -58,9 +59,9 @@ export function VersionLine({
         <button
           type="button"
           className={open ? "sys-version-pill" : "sys-version-line"}
-          title={open ? undefined : `${named}. Listen`}
           aria-label={open ? `${named}. Listen` : `${label}. ${named}. Listen`}
           onClick={update.onListen}
+          {...tip(open ? undefined : `${named}. Listen`)}
         >
           {open ? (
             <>
@@ -88,7 +89,7 @@ export function VersionLine({
           {sharingPaused ? (
             <span
               className="sys-version-paused"
-              title="Host paused live updates"
+              {...tip("Host paused live updates")}
             >
               <SystemIcon name="pause" size={12} />
               <span>Updates paused</span>

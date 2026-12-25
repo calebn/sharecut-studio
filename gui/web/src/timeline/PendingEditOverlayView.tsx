@@ -48,6 +48,7 @@ import {
 import { pendingOverlayWidthPx } from "./pendingOverlayWidth";
 import { snapActive } from "./snapOverlay";
 import "./PendingEditOverlay.css";
+import { tip } from "../ui/tip";
 
 export interface PendingEditOverlayViewProps {
   edits: readonly PendingEditView[];
@@ -752,7 +753,6 @@ function PendingEditRegion({
         style={regionStyle}
         data-coarse-handles={coarseHandles ? "ready" : undefined}
         data-coarse-pointer={coarsePointer ? "true" : undefined}
-        title={`${pendingReasonLabel(edit.reason, edit.kind)}`}
         onPointerEnter={() => setLabelActive(true)}
         onPointerLeave={() =>
           setLabelActive(
@@ -765,6 +765,7 @@ function PendingEditRegion({
             setLabelActive(false);
           }
         }}
+        {...tip(`${pendingReasonLabel(edit.reason, edit.kind)}`)}
       >
         <button
           type="button"

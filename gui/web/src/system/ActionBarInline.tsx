@@ -96,7 +96,7 @@ export function ActionBarInline({
       <Button
         variant="link"
         onClick={onOpenInEdit}
-        title={editTitle}
+        tip={editTitle}
         disabledReason={openInEditDisabledReason}
         aria-describedby={
           isUnavailable(openInEditDisabledReason) ? openInEditNoteId : undefined
@@ -107,7 +107,7 @@ export function ActionBarInline({
       </Button>
     ) : null;
   const comment = onComment ? (
-    <Button variant="link" onClick={onComment} title={commentButton.title}>
+    <Button variant="link" onClick={onComment} tip={commentButton.title}>
       <SystemIcon name={commentButton.icon} size={16} />
       {commentButton.label}
     </Button>

@@ -13,6 +13,7 @@ import {
   TRANSCRIPT_AUDIBILITY_LOCKED_TIP,
   TRANSCRIPT_SUSPECT_HALLUCINATION_TIP,
 } from "../transcript/transcriptModeCopy";
+import { tip } from "../ui/tip";
 import { SpeakerLabel } from "./ScriptSpeakerLabel";
 import { Seam, type SeamRoll } from "./Seam";
 import { Suggestion } from "./Suggestion";
@@ -269,20 +270,20 @@ const WordView = memo(function WordView({
       data-playing={playing ? "" : undefined}
       data-selected={selected ? "" : undefined}
       {...wordFlagAttributes(word)}
-      title={
-        [
-          word.locked && TRANSCRIPT_AUDIBILITY_LOCKED_TIP,
-          word.hallucination && TRANSCRIPT_SUSPECT_HALLUCINATION_TIP,
-        ]
-          .filter(Boolean)
-          .join("\n") || undefined
-      }
       data-found={found}
       tabIndex={tabbable ? 0 : -1}
       aria-label={wordLabel(word, { selected, found })}
       aria-current={playing ? "true" : undefined}
       onClick={(event) => actions.click(index, event)}
       onKeyDown={(event) => actions.key(event, index)}
+      {...tip(
+        [
+          word.locked && TRANSCRIPT_AUDIBILITY_LOCKED_TIP,
+          word.hallucination && TRANSCRIPT_SUSPECT_HALLUCINATION_TIP,
+        ]
+          .filter(Boolean)
+          .join("\n") || undefined,
+      )}
     >
       {word.text}
       {word.locked ? (

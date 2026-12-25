@@ -41,7 +41,7 @@ export function AbAudition({
         <ToggleButton
           quiet
           pressed={side === "A"}
-          title={shortcuts ? `${before.label}${hintOf(before)}` : before.label}
+          tip={shortcuts ? `${before.label}${hintOf(before)}` : before.label}
           aria-keyshortcuts={shortcuts ? before.keys[0]?.key : undefined}
           onClick={choose("A")}
         >
@@ -50,7 +50,7 @@ export function AbAudition({
         <ToggleButton
           quiet
           pressed={side === "B"}
-          title={shortcuts ? `${after.label}${hintOf(after)}` : after.label}
+          tip={shortcuts ? `${after.label}${hintOf(after)}` : after.label}
           aria-keyshortcuts={shortcuts ? after.keys[0]?.key : undefined}
           onClick={choose("B")}
         >

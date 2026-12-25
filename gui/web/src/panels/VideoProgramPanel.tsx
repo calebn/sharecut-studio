@@ -93,7 +93,7 @@ export function VideoProgramPanelView({
                   key={option.mode}
                   quiet
                   pressed={option.selected}
-                  title={option.description}
+                  tip={option.description}
                   onClick={() => model.setProgramMode(option.mode)}
                 >
                   {option.label}

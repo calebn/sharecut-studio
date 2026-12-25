@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { HostCause } from "../state/hostReach";
 import { STORAGE_LIGHT, type StorageCause } from "../state/storageHealth";
+import { tip } from "../ui/tip";
 import { SavePopover } from "./SavePopover";
 import { SystemIcon } from "./SystemIcon";
 
@@ -244,7 +245,6 @@ export function SaveIndicator(props: SaveIndicatorProps) {
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
           aria-label={name}
-          title={name}
           onClick={() => {
             if (open) {
               close();
@@ -254,6 +254,7 @@ export function SaveIndicator(props: SaveIndicatorProps) {
             triggerRef.current?.focus({ preventScroll: true });
             setOpen(true);
           }}
+          {...tip({ text: name, drawnOnly: true })}
         >
           <Glyph state={state} />
           <Words props={props} name={name} />

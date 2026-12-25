@@ -94,7 +94,7 @@ function ClipMenu({
         <Button
           {...props}
           aria-label={`${more.label} for ${name}`}
-          title={`${more.label}${hintOf(more)}`}
+          tip={`${more.label}${hintOf(more)}`}
         >
           <SystemIcon name={iconOf("more")} size={16} />
         </Button>

@@ -15,6 +15,7 @@ import {
   useDisabledReasonNote,
 } from "../../ui/disabledReason";
 import { InlineError } from "../../ui/InlineError";
+import { tip } from "../../ui/tip";
 import { findCountText, replacementOk } from "./findMatches";
 
 /** Why Replace waits when the search has no hits. */
@@ -326,11 +327,11 @@ export const FindBar = forwardRef<FindBarHandle, FindBarProps>(function FindBar(
             type="button"
             className="sys-icon-btn"
             aria-label="Show replace"
-            title={replace.open ? "Hide replace" : "Show replace"}
             aria-expanded={replace.open}
             aria-controls={replace.open ? replaceId : undefined}
             onClick={() => replace.onOpenChange(!replace.open)}
             onKeyDown={onButtonKey}
+            {...tip(replace.open ? "Hide replace" : "Show replace")}
           >
             <SystemIcon
               name={replace.open ? "chevron-down" : "chevron-right"}
@@ -392,13 +393,13 @@ export const FindBar = forwardRef<FindBarHandle, FindBarProps>(function FindBar(
               type="button"
               className="sys-icon-btn"
               aria-label="Replace"
-              title="Replace"
               aria-disabled={oneUnavailable || undefined}
-              {...(replaceUnavailable
-                ? replaceDescribedBy
-                : oneNote.describedBy)}
               onClick={replaceOne}
               onKeyDown={onButtonKey}
+              {...tip(
+                { text: "Replace", drawnOnly: true },
+                replaceUnavailable ? replaceDescribedBy : oneNote.describedBy,
+              )}
             >
               <SystemIcon name="replace" size={16} />
             </button>
@@ -407,11 +408,13 @@ export const FindBar = forwardRef<FindBarHandle, FindBarProps>(function FindBar(
             type="button"
             className="sys-icon-btn"
             aria-label="Replace all"
-            title="Replace all"
             aria-disabled={replaceUnavailable || undefined}
-            {...replaceDescribedBy}
             onClick={replaceAll}
             onKeyDown={onButtonKey}
+            {...tip(
+              { text: "Replace all", drawnOnly: true },
+              replaceDescribedBy,
+            )}
           >
             <SystemIcon name="replace-all" size={16} />
           </button>

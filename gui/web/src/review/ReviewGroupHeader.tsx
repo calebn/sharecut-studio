@@ -91,7 +91,7 @@ export function GroupHeader({
             }
             aria-describedby={group.held > 0 ? heldId : undefined}
             onClick={() => onBulk?.(group)}
-            title={`${bulkLabel}${hintOf(verbOf("applyAll"))}`}
+            tip={`${bulkLabel}${hintOf(verbOf("applyAll"))}`}
           >
             <SystemIcon name={verb.icon} size={14} />
             {bulkLabel}

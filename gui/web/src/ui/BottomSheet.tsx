@@ -18,6 +18,7 @@ import { LARGE_TEXT_ROOT_PX, viewportRem } from "./crampedScreen";
 import { revealBelowChrome } from "./focusAndReveal";
 import { Icon } from "./Icon";
 import { SheetHostPlacement } from "./sheetHost";
+import { tip } from "./tip";
 import { useDialogModal } from "./useDialogModal";
 import {
   DETENT_MOTION_ATTR,
@@ -414,7 +415,10 @@ export function BottomSheet({
           variant="link"
           type="button"
           aria-label={`Collapse to ${DETENT_TEXT[lowest].toLowerCase()}`}
-          title={`Collapse to ${DETENT_TEXT[lowest].toLowerCase()}`}
+          tip={{
+            text: `Collapse to ${DETENT_TEXT[lowest].toLowerCase()}`,
+            drawnOnly: true,
+          }}
           onClick={() => resize(lowest)}
         >
           <Icon name="restore" size={20} />
@@ -426,7 +430,10 @@ export function BottomSheet({
           variant="link"
           type="button"
           aria-label={`Expand to ${DETENT_TEXT[higher].toLowerCase()}`}
-          title={`Expand to ${DETENT_TEXT[higher].toLowerCase()}`}
+          tip={{
+            text: `Expand to ${DETENT_TEXT[higher].toLowerCase()}`,
+            drawnOnly: true,
+          }}
           onClick={() => resize(higher)}
         >
           <Icon name="maximize" size={20} />
@@ -439,7 +446,7 @@ export function BottomSheet({
       variant="link"
       type="button"
       aria-label={resizeLabel}
-      title={resizeLabel}
+      tip={{ text: resizeLabel, drawnOnly: true }}
       onClick={() => onExpandedChange(!isExpanded)}
     >
       <Icon name={isExpanded ? "restore" : "maximize"} size={20} />
@@ -484,8 +491,8 @@ export function BottomSheet({
               type="button"
               className="ui-control dialog-close bottom-sheet-back"
               aria-label={back.label}
-              title={back.label}
               onClick={back.onBack}
+              {...tip({ text: back.label, drawnOnly: true })}
             >
               {back.icon}
             </button>

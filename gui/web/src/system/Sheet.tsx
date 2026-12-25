@@ -7,6 +7,7 @@ import {
 } from "react";
 import { BottomSheet, CloseButton, Dialog } from "../ui";
 import type { DrawerDetent } from "../ui/BottomSheet";
+import { tip } from "../ui/tip";
 import type { SystemIconName } from "./icons";
 import { SystemIcon } from "./SystemIcon";
 
@@ -71,8 +72,8 @@ function BackButton({
       type="button"
       className="sys-icon-btn"
       aria-label={label}
-      title={label}
       onClick={onBack}
+      {...tip({ text: label, drawnOnly: true })}
     >
       <SystemIcon name="chevron-left" size={16} />
     </button>

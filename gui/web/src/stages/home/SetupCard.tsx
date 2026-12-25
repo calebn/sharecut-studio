@@ -11,6 +11,7 @@ import { percentOf } from "../../system/progress";
 import { StatusRow } from "../../system/StatusRow";
 import { SystemIcon } from "../../system/SystemIcon";
 import { Button, Menu, MenuItem } from "../../ui";
+import { tip } from "../../ui/tip";
 import { focusSetupAction } from "./setupFocus";
 
 export type SetupState =
@@ -91,8 +92,8 @@ function NotNowMenu({ onNotNow }: Pick<SetupCardProps, "onNotNow">) {
           type="button"
           className="sys-icon-btn"
           aria-label="More about setup"
-          title="More"
           {...props}
+          {...tip("More")}
         >
           <SystemIcon name="ellipsis" size={16} />
         </button>
@@ -179,8 +180,8 @@ function SetupBody({
             type="button"
             className="sys-icon-btn sys-setup-cancel"
             aria-label="Cancel the download"
-            title="Cancel"
             onClick={onCancel}
+            {...tip("Cancel")}
           >
             <SystemIcon name="x" size={16} />
           </button>

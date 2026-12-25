@@ -15,6 +15,7 @@ import type {
   SocialClipView,
   TimelineComment,
 } from "../types/project";
+import { tip } from "../ui/tip";
 import { isChapterRefusal } from "../utils/apiError";
 import {
   chapterEditRefusal,
@@ -325,11 +326,11 @@ export function MarkerLaneHost({
                   width: Math.max(0, (flag.end - flag.start) * zoomPxPerSec),
                 }}
                 aria-label={`Clipping on ${flag.label} at ${formatTimeShort(flag.start)}${note}`}
-                title={`Clipping on ${flag.label}${note}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelectClipping?.(flag);
                 }}
+                {...tip(`Clipping on ${flag.label}${note}`)}
               />
             );
           })}

@@ -27,9 +27,7 @@ export function WordActions(ref: WordRef) {
         <Button
           disabledReason={reason}
           {...wait.describedBy}
-          title={
-            suppressed ? TRANSCRIPT_UNSUPPRESS_TIP : TRANSCRIPT_SUPPRESS_TIP
-          }
+          tip={suppressed ? TRANSCRIPT_UNSUPPRESS_TIP : TRANSCRIPT_SUPPRESS_TIP}
           onClick={() =>
             void runForWord(
               "suppressed",
@@ -54,7 +52,7 @@ export function WordActions(ref: WordRef) {
           <Button
             disabledReason={reason}
             {...wait.describedBy}
-            title={TRANSCRIPT_RETURN_TO_AUTOMATIC_TIP}
+            tip={TRANSCRIPT_RETURN_TO_AUTOMATIC_TIP}
             onClick={() =>
               void (async () => {
                 const { failed } = await runForWord(

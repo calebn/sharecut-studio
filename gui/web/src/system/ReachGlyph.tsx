@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from "react";
+import { tip } from "../ui/tip";
 import { useOutsidePointerDown } from "../ui/useOutsidePointerDown";
 import { SystemIcon } from "./SystemIcon";
 
@@ -40,7 +41,6 @@ export function ReachGlyph({ reach }: { reach: LinkReach }) {
         aria-label={copy.label}
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        title={copy.label}
         onClick={() => setOpen(!open)}
         // Escape closes the popover and nothing under it (the sheet it sits in).
         onKeyDown={(event) => {
@@ -48,6 +48,7 @@ export function ReachGlyph({ reach }: { reach: LinkReach }) {
           event.stopPropagation();
           setOpen(false);
         }}
+        {...tip({ text: copy.label, drawnOnly: true })}
       >
         <SystemIcon
           name={reach === "network" ? "globe-off" : "globe"}

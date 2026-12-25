@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { Button, Menu, MenuItem } from "../ui";
+import { tip } from "../ui/tip";
 import type { SystemIconName } from "./icons";
 import { SystemIcon } from "./SystemIcon";
 import {
@@ -160,7 +161,7 @@ export function SessionTargetChip(props: SessionTargetChipProps) {
         aria-describedby={reasonId}
       >
         <SystemIcon name="lock" size={14} />
-        <span title={text}>{text}</span>
+        <span {...tip({ text: text, drawnOnly: true })}>{text}</span>
         <span id={reasonId} className="sys-target-reason">
           Set when the first take landed
         </span>

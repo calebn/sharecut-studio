@@ -4,6 +4,7 @@ import { useDawStore } from "../state/dawStore";
 import { selectedClipIdsOf } from "../state/selection";
 import { xAtTime } from "../system/rulerMath";
 import { useRem } from "../system/useRem";
+import { tip } from "../ui/tip";
 import { bandSelected, type SessionBand } from "./sessionBands";
 import { layoutPills } from "./sessionPillLayout";
 
@@ -58,11 +59,11 @@ export const SessionBandLayer = memo(function SessionBandLayer({
             key={band.sessionId}
             type="button"
             className="timeline-session-pill"
-            title={band.title}
             aria-label={`${band.label}, ${band.title}: select its clips`}
             data-selected={selected || undefined}
             style={{ insetInlineStart: left }}
             onClick={() => select(band)}
+            {...tip(band.title)}
           >
             <span className="timeline-session-pill-text">{band.label}</span>
           </button>

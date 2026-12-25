@@ -14,7 +14,7 @@ export function TimelineSnapToggle() {
       disabledReason={
         hasProject ? undefined : "Open a project to change snapping"
       }
-      title={commandLabel("view.toggleSnap")}
+      tip={{ text: commandLabel("view.toggleSnap"), drawnOnly: true }}
       aria-label={commandLabel("view.toggleSnap")}
       onClick={() => runPointerCommand("view.toggleSnap")}
     >

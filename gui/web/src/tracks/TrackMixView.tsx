@@ -1,4 +1,5 @@
 import { type CSSProperties, type ReactNode, useId } from "react";
+import { tip } from "../ui/tip";
 import type { MuteState } from "../utils/audio";
 import { MUTE_STATE_ROW_CLASS } from "./muteRowClass";
 import { TrackFaderView } from "./TrackFaderView";
@@ -114,7 +115,10 @@ function MixRow({
       <span className="track-mix-identity" aria-hidden="true">
         {row.initials}
       </span>
-      <span className="track-mix-name" title={row.label}>
+      <span
+        className="track-mix-name"
+        {...tip({ text: row.label, drawnOnly: true })}
+      >
         {row.label}
       </span>
       <TrackMuteSoloButtonsView

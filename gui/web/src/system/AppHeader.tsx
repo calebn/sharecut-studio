@@ -23,6 +23,7 @@ import {
 } from "../ui";
 import { useMenuClose } from "../ui/menuClose";
 import { rootFontPx } from "../ui/rootFont";
+import { tip } from "../ui/tip";
 import { roleCan } from "../utils/can";
 import { AppearanceControl } from "./AppearanceControl";
 import { AppMenuItems } from "./AppMenuItems";
@@ -303,8 +304,8 @@ function GuestAppearanceMenu({
           type="button"
           className="sys-icon-btn"
           aria-label="Appearance"
-          title="Appearance"
           {...props}
+          {...tip({ text: "Appearance", drawnOnly: true })}
         >
           <SystemIcon name="sun-moon" size={16} />
         </button>

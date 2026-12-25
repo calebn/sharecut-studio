@@ -232,10 +232,10 @@ export const TrackHeader = memo(function TrackHeader({
             aria-pressed={muted}
             aria-disabled={readOnly && mute === "saved" ? true : undefined}
             aria-label={`Mute ${name}`}
-            title={muteButtonTitle(mute, !readOnly)}
             onClick={
               readOnly && mute === "saved" ? undefined : () => onMute(id)
             }
+            {...tip(muteButtonTitle(mute, !readOnly))}
           >
             <SystemIcon name="volume-x" size={16} />
           </button>
@@ -246,12 +246,12 @@ export const TrackHeader = memo(function TrackHeader({
             {...anchorProps?.solo}
             aria-pressed={solo}
             aria-label={`Solo ${name}`}
-            title={
+            onClick={() => onSolo(id)}
+            {...tip(
               solo
                 ? "Unsolo. Soloed for you only"
-                : "Solo. Solos the track for you only"
-            }
-            onClick={() => onSolo(id)}
+                : "Solo. Solos the track for you only",
+            )}
           >
             <SystemIcon name="headphones" size={16} />
           </button>

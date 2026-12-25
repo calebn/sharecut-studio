@@ -10,6 +10,7 @@ import {
   type MenuTriggerProps,
   useCommand,
 } from "../../ui";
+import { tip } from "../../ui/tip";
 import type { AudioDropHandlers } from "./useAudioDrop";
 
 export type PlusMenuProps = {
@@ -51,8 +52,8 @@ export function PlusMenu({
           type="button"
           className={`track-add-row plus-menu-trigger${dropOver ? " lane-drop-target" : ""}`}
           {...t}
-          title="Add a track, import audio or add a chapter"
           {...dropHandlers}
+          {...tip("Add a track, import audio or add a chapter")}
         >
           {dropOver ? newTracksDropLabel(fileCount) : "+"}
         </button>

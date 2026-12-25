@@ -22,7 +22,7 @@ export function TrackKindControl({
           quiet
           pressed={current === kind}
           aria-label={label}
-          title={label}
+          tip={{ text: label, drawnOnly: true }}
           disabledReason={disabledReason}
           aria-describedby={describedBy}
           onClick={() => onPick(kind)}

@@ -120,7 +120,7 @@ function ClearButton({
         floating ? "sys-icon-btn sys-actions-icon" : "sys-actions-dock-btn"
       }
       aria-label="Clear selection"
-      title="Clear selection"
+      tip={{ text: "Clear selection", drawnOnly: true }}
       onClick={keepFocus}
     >
       <SystemIcon name="x" size={floating ? 16 : 20} />
@@ -168,7 +168,7 @@ function RevealButton({
         floating ? "sys-icon-btn sys-actions-reveal" : "sys-actions-dock-btn"
       }
       aria-label={label}
-      title={label}
+      tip={{ text: label, drawnOnly: true }}
       data-reveal-selection=""
     >
       <SystemIcon name="locate" size={floating ? 16 : 20} />
@@ -404,7 +404,7 @@ function EditActionBarImpl({
         <SelectionObject
           icon={inspectorHeading(selection, project).icon}
           name={named ? wordText : inspectorShortName(selection, project)}
-          title={
+          tip={
             named && word && isLowConfidenceWord(word)
               ? `${wordText}, low confidence`
               : undefined

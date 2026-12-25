@@ -99,7 +99,7 @@ export function RecordMoreSheet({
           pressed={guestsSeeNotes}
           aria-describedby={busy ? undefined : helpId}
           aria-disabled={busy || undefined}
-          title={busy ? BUSY_REASON : undefined}
+          tip={busy ? BUSY_REASON : undefined}
           onClick={() => {
             if (!busy) {
               onGuestsSeeNotesChange(!guestsSeeNotes);
@@ -126,7 +126,7 @@ export function RecordMoreSheet({
           pressed={preRollEnabled}
           aria-describedby={preRollHelpId}
           aria-disabled={preRollUnavailable !== undefined || undefined}
-          title={preRollUnavailable}
+          tip={preRollUnavailable}
           onClick={() => {
             if (preRollUnavailable === undefined) {
               onPreRollChange(!preRollEnabled);
@@ -148,7 +148,7 @@ export function RecordMoreSheet({
           pressed={micOn}
           aria-describedby={micHelpId}
           aria-disabled={micUnavailable !== undefined || undefined}
-          title={micUnavailable}
+          tip={micUnavailable}
           onClick={() => {
             if (micUnavailable === undefined) {
               onMicChange(!micOn);

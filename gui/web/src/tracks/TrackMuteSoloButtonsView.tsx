@@ -52,7 +52,7 @@ export function TrackMuteSoloButtonsView({
         }
         aria-label={muteButtonLabel(trackLabel)}
         className={`trk-btn ui-control--compact${muteClass}`}
-        title={muteButtonTitle(muteState, editsMix, shortcuts?.mute)}
+        tip={muteButtonTitle(muteState, editsMix, shortcuts?.mute)}
         data-mute-state={muteState}
         {...presenceAnchorProps(presenceAnchor("track", trackId, "mute"))}
         onClick={onMute}
@@ -64,7 +64,7 @@ export function TrackMuteSoloButtonsView({
         pressed={solo}
         aria-label={soloButtonLabel(trackLabel)}
         className={`trk-btn ui-control--compact${solo ? " solo" : ""}`}
-        title={soloButtonTitle(solo, shortcuts?.solo)}
+        tip={soloButtonTitle(solo, shortcuts?.solo)}
         {...presenceAnchorProps(presenceAnchor("track", trackId, "solo"))}
         onClick={onSolo}
         onKeyDown={keepActivationKeys}

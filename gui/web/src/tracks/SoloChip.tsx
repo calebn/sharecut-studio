@@ -42,7 +42,7 @@ function SoloChipButton() {
         "pill--action",
         large ? "solo-chip solo-chip--large-text" : "solo-chip",
       )}
-      title={capabilityTooltip("daw.track.clearSolo")}
+      tip={capabilityTooltip("daw.track.clearSolo")}
       onClick={handleClick}
     >
       <span>{SOLO_CHIP_STATE}</span> <span className="solo-chip-dot">·</span>{" "}
