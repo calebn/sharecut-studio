@@ -4,6 +4,7 @@ import itertools
 import re
 from collections.abc import Mapping
 from datetime import datetime
+from functools import cache
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -38,12 +39,20 @@ OverlayKind = Literal["broll", "still", "lower_third"]
 LowerThirdAlign = Literal["left", "center", "right"]
 
 
+@cache
+def _defaults(model: type[BaseModel]) -> tuple[tuple[str, Any], ...]:
+    """Kept per class: asking pydantic again for each of a long show's shots slows every edit."""
+    return tuple(
+        (name, field.get_default(call_default_factory=True))
+        for name, field in model.model_fields.items()
+        if not field.is_required()
+    )
+
+
 def _drop_defaults(model: BaseModel, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
     data: dict[str, Any] = handler(model)
-    for name, field in type(model).model_fields.items():
-        if field.is_required() or name not in data:
-            continue
-        if getattr(model, name) == field.get_default(call_default_factory=True):
+    for name, default in _defaults(type(model)):
+        if name in data and getattr(model, name) == default:
             del data[name]
     return data
 
