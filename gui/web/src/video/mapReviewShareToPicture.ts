@@ -45,7 +45,6 @@ export type MapReviewShareToPictureInput = {
   readonly egressExhausted?: boolean;
   readonly storageKeyScope?: string;
   readonly cameraId?: string;
-  readonly previousVideoTier?: "proxy_360p" | "proxy_540p";
   readonly quantizedTimeSec?: number;
   readonly sourceSec?: number;
   readonly online?: boolean;
@@ -71,7 +70,6 @@ export type MappedReviewPictureOptions = {
   readonly egressExhausted?: boolean;
   readonly storageKeyScope?: string;
   readonly cameraId?: string;
-  readonly previousVideoTier?: "proxy_360p" | "proxy_540p";
   readonly quantizedTimeSec?: number;
   readonly sourceSec?: number;
   readonly online?: boolean;
@@ -241,7 +239,6 @@ export function mapReviewShareToPicture(
     egressExhausted: input.egressExhausted,
     storageKeyScope: resolveStorageScope(input),
     cameraId: input.cameraId,
-    previousVideoTier: input.previousVideoTier,
     quantizedTimeSec: input.quantizedTimeSec,
     sourceSec: input.sourceSec,
     online: input.online ?? true,

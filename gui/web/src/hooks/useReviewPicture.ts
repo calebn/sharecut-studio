@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useDawStore } from "../state/dawStore";
 import { errorMessage } from "../utils/apiError";
 import { readLocal, removeLocal, writeLocal } from "../utils/storage";
@@ -48,7 +48,6 @@ export type UseReviewPictureOptions = {
   readonly egressExhausted?: boolean;
   readonly storageKeyScope?: string;
   readonly cameraId?: string;
-  readonly previousVideoTier?: "proxy_360p" | "proxy_540p";
   readonly quantizedTimeSec?: number;
   readonly sourceSec?: number;
   readonly online?: boolean;
@@ -216,7 +215,6 @@ export function useReviewPicture(
     egressExhausted,
     storageKeyScope = "",
     cameraId = "cam-primary",
-    previousVideoTier,
     quantizedTimeSec,
     sourceSec,
     online = true,
@@ -344,6 +342,11 @@ export function useReviewPicture(
       : 0;
   const tiersHere = tiersAt(sanitizedManifest, safeQuantizedSec);
 
+  // The size that played last, so a connection near the limit doesn't switch back and forth.
+  const lastVideoTier = useRef<{
+    readonly scopeKey: string;
+    readonly tier: "proxy_360p" | "proxy_540p";
+  }>(undefined);
   const tierSelection = selectReviewVideoTier({
     pictureEnabled: visible && !pinnedUnavailable,
     userSaveDataOverride,
@@ -357,9 +360,18 @@ export function useReviewPicture(
     online,
     availableTiers: tiersHere,
     downlinkMbps: bandwidthMbps,
-    previousVideoTier,
+    previousVideoTier:
+      lastVideoTier.current?.scopeKey === scopeKey
+        ? lastVideoTier.current.tier
+        : undefined,
     egressBudget,
   });
+  const { tier } = tierSelection;
+  useEffect(() => {
+    if (tier === "proxy_360p" || tier === "proxy_540p") {
+      lastVideoTier.current = { scopeKey, tier };
+    }
+  }, [scopeKey, tier]);
 
   const pictureOff = visible && saveDataChoice === "off";
   const pictureOn = visible && !pictureOff && !pinnedUnavailable;
