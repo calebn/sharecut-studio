@@ -324,8 +324,8 @@ function dropCopyFailure(projectPath: string): void {
  * first. Only the project's newest copy counts: a running one is followed like
  * any other, without a toast. A finished one it was not following still moves
  * `finished`, so an open sheet rereads, and a failed one is said once. An older
- * failure is never said after a later copy. A job the person started keeps the project's
- * one run.
+ * failure is never said after a later copy. A job the person started keeps the
+ * project's one run.
  */
 export function followAutomaticCopies(
   projectPath: string,

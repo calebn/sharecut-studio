@@ -130,7 +130,6 @@ class JobCatalog:
         return running
 
     def _awaited_jobs_locked(self) -> list[Job]:
-        """The live jobs someone is waiting on: not the copies Studio starts by itself."""
         return [job for job in self._running_jobs_locked() if not job.automatic]
 
     def _visible_jobs_locked(self) -> list[Job]:
