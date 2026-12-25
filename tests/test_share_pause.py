@@ -12,7 +12,13 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from aligned_share_world import MOODY, UNCLE, AlignedShareWorld, build_aligned_share_world
+from aligned_share_world import (
+    MOODY,
+    UNCLE,
+    AlignedShareWorld,
+    build_aligned_share_world,
+    render_stems,
+)
 from podcast_mcp.cli.main import app
 from podcast_mcp.gui.response_schemas_review import GuestProxyManifestResponse
 from podcast_mcp.mcp.server import set_review_share_paused_tool
@@ -32,6 +38,7 @@ from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.review_versions import (
     TimelineSnapshot,
     read_review_timeline_snapshot,
+    version_mp3_path,
 )
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.collaboration.share_pause import (
@@ -440,8 +447,9 @@ def test_paused_proxy_manifest_chunks_and_premix_survive_host_evictions(
     live_manifest = GuestProxyManifestResponse.model_validate(live_manifest_res.json())
     assert live_manifest.tracks
 
+    render_stems(world)
     live_premix_path = resolve_viewer_audio(ws, kind="premix", rerender=False)
-    live_premix_bytes = b"PAUSE-PREMIX-MAGIC-V1" + live_premix_path.read_bytes()[21:]
+    live_premix_bytes = live_premix_path.read_bytes()[:-16] + b"PAUSE-PREMIX-V1!"
     live_premix_path.write_bytes(live_premix_bytes)
 
     paused_res = world.client.post(
@@ -781,7 +789,7 @@ def test_a_link_paused_by_an_earlier_version_without_audio_serves_no_live_audio(
         assert res.headers.get("X-Sharecut-Error-Code") == "paused_review_view_unavailable"
 
 
-def test_a_link_paused_with_a_recording_missing_serves_only_the_premix_saved_at_pause(
+def test_a_link_paused_with_a_recording_missing_cannot_vouch_for_the_premix(
     world: AlignedShareWorld,
 ) -> None:
     token = world.tokens["live_viewer"]
@@ -791,7 +799,9 @@ def test_a_link_paused_with_a_recording_missing_serves_only_the_premix_saved_at_
     data = recording.read_bytes()
     recording.unlink()
     premix = load_project(world.path).artifacts_dir() / "premix.wav"
-    saved = premix.read_bytes()
+    project = load_project(world.path)
+    published = version_mp3_path(project, project.review.versions[0].id)
+    assert published is not None
 
     assert _pause_res(world, "live_viewer").status_code == 200
 
@@ -805,7 +815,7 @@ def test_a_link_paused_with_a_recording_missing_serves_only_the_premix_saved_at_
         assert res.headers.get("X-Sharecut-Error-Code") == "paused_review_view_unavailable"
     res = world.client.get(_api(world, "live_viewer", "daw/audio?kind=premix"))
     assert res.status_code == 200, res.text
-    assert res.content == saved
+    assert res.content == published.read_bytes()
 
 
 @pytest.mark.parametrize("keep_clips", (False, True))

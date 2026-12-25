@@ -7,20 +7,20 @@ import os
 import re
 import tempfile
 import threading
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.engines.clips_ops import MuteIndex, crossfade_borrow_sec
+from podcast_mcp.engines.clips_ops import MuteIndex
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.heard_audio import Span, lane_spans, merge_spans
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions
 from podcast_mcp.engines.session_timeline import origin_resolver
 from podcast_mcp.engines.source_proxy_audio import render_source_proxy_inputs
-from podcast_mcp.engines.timed_pieces import expand_timed_pieces
-from podcast_mcp.models import Clip, EpisodeProject, load_project
+from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.models.timeline import ProxyManifestGeneration, ProxyPublishedArtifact
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import proxy_media
@@ -52,35 +52,9 @@ _SILENCE_RATE = 48_000
 _BUILD_ATTEMPTS = 5
 _CHUNK_ID = re.compile(r"(?:[0-9a-f]{16}|[0-9a-f]{64})\Z")
 
-Span = tuple[float, float]
-
 
 def _digest(payload: object) -> str:
     return short_digest(json.dumps(payload, sort_keys=True, separators=(",", ":")), 64)
-
-
-def _merge(spans: Iterable[Span]) -> tuple[Span, ...]:
-    out: list[Span] = []
-    for start, end in sorted(spans):
-        if end <= start:
-            continue
-        if out and start <= out[-1][1] + 1e-6:
-            out[-1] = out[-1][0], max(out[-1][1], end)
-        else:
-            out.append((start, end))
-    return tuple(out)
-
-
-def _without(span: Span, silent: Iterable[Span]) -> Iterator[Span]:
-    start, end = span
-    for low, high in _merge(silent):
-        if high <= start or low >= end:
-            continue
-        if low > start:
-            yield start, low
-        start = max(start, high)
-    if end > start:
-        yield start, end
 
 
 def _chunk_window(artifact: ProxyPublishedArtifact, index: int) -> Span:
@@ -112,7 +86,7 @@ class GuestArtifact:
 
     @classmethod
     def masked(cls, artifact: ProxyPublishedArtifact, spans: Iterable[Span]) -> GuestArtifact:
-        kept = _merge(spans)
+        kept = merge_spans(spans)
         ids = tuple(
             _digest(
                 [
@@ -185,27 +159,6 @@ class GuestPlan:
         }
 
 
-def _lane_spans(
-    project: EpisodeProject, clips: list[Clip], mutes: MuteIndex, ignored: IgnoredWordRegions
-) -> Iterator[tuple[Clip, Span]]:
-    pieces = expand_timed_pieces(sorted(clips, key=lambda c: c.timeline_start))[0]
-    borrow = [0.0] * (len(pieces) + 1)
-    for index in range(1, len(pieces)):
-        borrow[index] = crossfade_borrow_sec(project, pieces[index - 1], pieces[index], mutes)
-    for index, clip in enumerate(pieces):
-        silent = [
-            (r.start_s + r.fade_out_ms / 1000, r.end_s - r.fade_in_ms / 1000)
-            for r in [*clip.mute_regions, *ignored.for_clip(clip)]
-            if r.gain_db is None
-        ]
-        played = (
-            clip.source_start - borrow[index] / clip.time_scale,
-            clip.source_end + borrow[index + 1] / clip.time_scale,
-        )
-        for span in _without(played, silent):
-            yield clip, span
-
-
 def plan_guest(project: EpisodeProject, generation: ProxyManifestGeneration) -> GuestPlan:
     with batch_scope():
         origin = origin_resolver(project)
@@ -224,7 +177,7 @@ def plan_guest(project: EpisodeProject, generation: ProxyManifestGeneration) -> 
                 if track.id in track_spans and not track.timeline_empty and track.id not in origins:
                     track_spans[track.id].append((0.0, generation.tracks[track.id].duration_sec))
                 continue
-            for clip, span in _lane_spans(project, clips, mutes, ignored):
+            for clip, span in lane_spans(project, clips, mutes, ignored):
                 binding = generation.occurrences.get(clip.id)
                 if binding is not None:
                     artifact_spans[binding.artifact_id].append(span)

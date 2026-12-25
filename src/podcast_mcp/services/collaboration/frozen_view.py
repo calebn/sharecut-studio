@@ -18,6 +18,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from podcast_mcp.engines.heard_audio import heard_spans
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.collaboration.review_versions import (
     REVIEW_ARTIFACTS_RELDIR,
@@ -96,7 +97,9 @@ def build_timeline_snapshot(dumped: Mapping[str, Any], project: EpisodeProject) 
         view["render_status"] = {**rs, "premix": premix}
     # Stored without cameras too: an absent plan means an older version, which shows the live edit.
     picture = plan_review_picture(project).to_json()
-    return TimelineSnapshot(format=TIMELINE_SNAPSHOT_FORMAT, view=view, picture=picture)
+    return TimelineSnapshot(
+        format=TIMELINE_SNAPSHOT_FORMAT, view=view, picture=picture, heard=heard_spans(project)
+    )
 
 
 def is_frozen_role(caps: Sequence[str] | None) -> bool:

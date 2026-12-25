@@ -17,6 +17,7 @@ from pathlib import Path
 
 from podcast_mcp.engines.asr_silence import peak_envelope
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.services.collaboration.guest_audio import review_mix_is_shareable
 from podcast_mcp.services.collaboration.review_versions import get_version, review_artifacts_dir
 from podcast_mcp.services.collaboration.share import open_share_workspace
 from podcast_mcp.services.collaboration.share_capabilities import CAP_PLAY, has_capability
@@ -112,7 +113,9 @@ def episode_peaks(project: EpisodeProject, version_id: str) -> list[float]:
         return peaks
 
 
-def review_peaks_target(token: str, version_id: str | None = None) -> tuple[EpisodeProject, str]:
+def review_peaks_target(
+    token: str, version_id: str | None = None
+) -> tuple[EpisodeProject, str | None]:
     """Authorize a peaks read: the play capability, and a matching version when one is asked.
 
     Returns ``(project, version_id)``. Checked before any rate bucket or audio slot is
@@ -126,10 +129,10 @@ def review_peaks_target(token: str, version_id: str | None = None) -> tuple[Epis
     resolved = str(row["review_version_id"])
     if version_id is not None and version_id != resolved:
         raise CodedKeyError("this link does not play that version", code="review_version_mismatch")
-    return ws.project, resolved
+    return ws.project, resolved if review_mix_is_shareable(row, ws, resolved) else None
 
 
 def share_review_peaks(token: str, version_id: str | None = None) -> list[float]:
     """Peaks for the share's review version; needs the play capability like ``/audio``."""
     project, vid = review_peaks_target(token, version_id)
-    return episode_peaks(project, vid)
+    return [] if vid is None else episode_peaks(project, vid)

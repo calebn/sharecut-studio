@@ -225,9 +225,12 @@ def _snapshot_proxy_manifest(ws: ProjectWorkspace, directory: Path) -> Mapping[s
 
 
 def _snapshot_premix_audio(ws: ProjectWorkspace, directory: Path) -> bool:
+    from podcast_mcp.services.collaboration.guest_audio import premix_matches_timeline
     from podcast_mcp.services.document import PlayService
 
     try:
+        if not premix_matches_timeline(ws.project, ws.effective_config()):
+            return False
         src = PlayService(ws).resolve_transport_path("premix", rerender=False).path
     except (CodedFileNotFoundError, CodedValueError, FileNotFoundError, OSError):
         log.debug("Skipping premix capture for paused snapshot", exc_info=True)
@@ -481,6 +484,9 @@ def paused_premix_audio_path(
     share_id = str(row.get("id") or "")
     if not _SAFE_SHARE_ID_RE.fullmatch(share_id):
         return None
+    snapshot = paused_snapshot_for(row, ws)
+    if snapshot is None or "heard" not in snapshot:
+        return None
     premix = paused_snapshot_dir(ws.project, share_id) / PAUSED_PREMIX_NAME
     return premix if premix.is_file() else None
 
@@ -506,16 +512,17 @@ def resolve_snapshot_audio_path(
 ) -> Path | None:
     """Resolve frozen/paused audio path (refusing live stems), or ``None`` if live."""
     from podcast_mcp.services.collaboration.frozen_view import refuse_if_frozen
-    from podcast_mcp.services.media import review_guest_audio_path
 
     if snapshot_for_share(row, ws) is None:
         return None
     if kind_norm != "premix":
         refuse_if_frozen(row, ws, "Live stem audio")
         refuse_if_paused(row, "Live stem audio")
-    return paused_premix_audio_path(
-        row, ws, requested_version_id=requested_version_id
-    ) or review_guest_audio_path(ws.project, resolve_version())
+    if premix := paused_premix_audio_path(row, ws, requested_version_id=requested_version_id):
+        return premix
+    from podcast_mcp.services.collaboration.guest_audio import shared_review_audio_path
+
+    return shared_review_audio_path(row, ws, resolve_version())
 
 
 def _paused_waveform_refs(row: Mapping[str, Any], ws: Any) -> set[str] | None:
