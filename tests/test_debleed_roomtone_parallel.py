@@ -1,0 +1,169 @@
+"""Room tone plans victims side by side: the same audio and spans as one at a time (#6689)."""
+
+from __future__ import annotations
+
+import threading
+import tracemalloc
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from podcast_mcp.engines import debleed_roomtone, debleed_similarity
+from podcast_mcp.engines.debleed_envelope import PairBleedCoupling
+from podcast_mcp.engines.debleed_roomtone import (
+    WordTiming,
+    apply_off_speaker_room_tone_replacement,
+)
+from podcast_mcp.engines.debleed_samples import SampleScratch
+from podcast_mcp.engines.debleed_similarity import compute_pair_similarity, pair_env_lags
+from podcast_mcp.engines.level_profile import track_profile
+
+SR = 16000
+IDS = ("t0", "t1", "t2", "t3")
+TURN_SEC = 7
+DELAY = SR // 200  # 5 ms of bleed delay
+INCOHERENT = ("t0", "t2")
+SILENT_PEER = "t3"
+
+
+def _voice(rng: np.random.Generator, size: int, pitch: float) -> np.ndarray:
+    t = np.arange(size) / SR
+    tone = sum(np.sin(2 * np.pi * pitch * h * t + rng.uniform(0, 6)) / h for h in range(1, 20))
+    syllables = np.clip(np.sin(2 * np.pi * 3.5 * t), 0, 1) ** 0.5
+    return (0.08 * tone + 0.02 * rng.standard_normal(size)) * (0.1 + 0.9 * syllables)
+
+
+def _episode(seconds: int) -> tuple[dict[str, np.ndarray], dict[str, list[WordTiming]]]:
+    """Four speakers taking turns, each bleeding into the others; the last has no words."""
+    rng = np.random.default_rng(6689)
+    size = seconds * SR
+    own = {tid: np.zeros(size) for tid in IDS}
+    words: dict[str, list[WordTiming]] = {tid: [] for tid in IDS}
+    for turn, start in enumerate(range(0, seconds - TURN_SEC + 1, TURN_SEC)):
+        tid = IDS[turn % len(IDS)]
+        lo, hi = start * SR, (start + TURN_SEC - 1) * SR
+        own[tid][lo:hi] = _voice(rng, hi - lo, 110 + 40 * IDS.index(tid))
+        if tid != SILENT_PEER:
+            words[tid] += [
+                WordTiming(start + 0.4 * k, start + 0.4 * k + 0.3)
+                for k in range(int((TURN_SEC - 1) / 0.4))
+            ]
+    tracks = {}
+    for tid in IDS:
+        mix = own[tid] + 0.0015 * rng.standard_normal(size)
+        for other in IDS:
+            if other != tid:
+                mix[DELAY:] += 0.18 * own[other][:-DELAY]
+        tracks[tid] = mix.astype(np.float32)
+    return tracks, words
+
+
+def _couplings() -> dict[tuple[str, str], PairBleedCoupling]:
+    return {
+        (v, p): PairBleedCoupling(v, p, 5.0, 0.8, 9.0, (v, p) != INCOHERENT)
+        for v in IDS
+        for p in IDS
+        if v != p
+    }
+
+
+def _replace(tracks, words):
+    edited = {tid: arr.copy() for tid, arr in tracks.items()}
+    spans = apply_off_speaker_room_tone_replacement(edited, words, SR, couplings=_couplings())
+    return edited, spans
+
+
+def test_room_tone_on_four_threads_equals_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    tracks, words = _episode(56)
+    monkeypatch.setattr(debleed_roomtone, "ram_bounded_workers", lambda _items, _bytes: 1)
+    serial_audio, serial_spans = _replace(tracks, words)
+
+    planners: set[str] = set()
+    searchers: set[str] = set()
+    real_plan = debleed_roomtone._plan_victim
+    real_lag = debleed_similarity._fine_envelope_lag_ms
+
+    def plan(*args):
+        planners.add(threading.current_thread().name)
+        return real_plan(*args)
+
+    def lag(*args):
+        searchers.add(threading.current_thread().name)
+        return real_lag(*args)
+
+    monkeypatch.setattr(debleed_roomtone, "ram_bounded_workers", lambda items, _bytes: items)
+    monkeypatch.setattr(debleed_roomtone, "_plan_victim", plan)
+    monkeypatch.setattr(debleed_similarity, "_fine_envelope_lag_ms", lag)
+    audio, spans = _replace(tracks, words)
+
+    assert serial_spans
+    assert spans == serial_spans
+    assert list(audio) == list(serial_audio)
+    for tid in IDS:
+        np.testing.assert_array_equal(audio[tid], serial_audio[tid])
+    assert threading.current_thread().name not in planners
+    assert searchers == {threading.current_thread().name}
+
+
+def test_a_given_envelope_lag_gives_the_same_similarity() -> None:
+    episode, _ = _episode(28)
+    # The first turn only: the other mics hold nothing but its bleed, so the lag is not zero.
+    tracks = {tid: arr[: TURN_SEC * SR] for tid, arr in episode.items()}
+    pairs = [("t0", "t1"), ("t1", "t0"), ("t2", "t0")]
+    lags = pair_env_lags(tracks, SR, pairs, max_workers=3)
+    profiles = {tid: track_profile(arr, SR) for tid, arr in tracks.items()}
+    assert any(lags.values())
+    for victim, peer in pairs:
+        args = (tracks[victim], tracks[peer], SR, profiles[victim], profiles[peer])
+        want = compute_pair_similarity(*args, lag_ms=5.0)
+        got = compute_pair_similarity(*args, lag_ms=5.0, env_lag_ms=lags[victim, peer])
+        assert got.direction == want.direction
+        for curve in ("band_corr", "uncorr_ratio", "sim_bleed_prob", "own_speech_prob"):
+            np.testing.assert_array_equal(getattr(got, curve), getattr(want, curve))
+
+
+def _largest_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seconds: int):
+    """``(bytes, budget)`` of the largest victim plan, planned one at a time."""
+    budgets: list[int] = []
+    peaks: list[int] = []
+
+    def four_threads(count: int, bytes_per_worker: int) -> int:
+        budgets.append(bytes_per_worker)
+        return min(4, count)
+
+    def one_at_a_time(values, fn, *, max_workers):
+        results = []
+        for value in values:
+            tracemalloc.reset_peak()
+            before = tracemalloc.get_traced_memory()[0]
+            results.append(fn(value))
+            peaks.append(tracemalloc.get_traced_memory()[1] - before)
+        return results
+
+    monkeypatch.setattr(debleed_roomtone, "ram_bounded_workers", four_threads)
+    monkeypatch.setattr(debleed_roomtone, "map_in_order", one_at_a_time)
+    arrays, words = _episode(seconds)
+    with SampleScratch(tmp_path) as scratch:
+        tracks = {}
+        for tid, arr in arrays.items():
+            tracks[tid] = scratch.allocate(arr.size, np.float32)
+            tracks[tid][0 : arr.size] = arr
+        tracemalloc.start()
+        try:
+            apply_off_speaker_room_tone_replacement(tracks, words, SR, couplings=_couplings())
+        finally:
+            tracemalloc.stop()
+    assert len(budgets) == 1
+    assert len(peaks) == len(IDS)
+    return max(peaks), budgets[0]
+
+
+def test_each_victim_plan_fits_the_bytes_budgeted_for_its_thread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    short, short_budget = _largest_plan(tmp_path, monkeypatch, 56)
+    long, long_budget = _largest_plan(tmp_path, monkeypatch, 224)
+
+    assert long <= long_budget, (long, long_budget)
+    assert long - short <= long_budget - short_budget, (short, long)
