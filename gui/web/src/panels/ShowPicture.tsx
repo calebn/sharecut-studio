@@ -157,7 +157,7 @@ export function ShowPicture({
             onClick={() =>
               away ? closePictureWindow() : setRefused(!openPictureWindow())
             }
-            title={away ? undefined : OPEN_WINDOW}
+            tip={away ? undefined : OPEN_WINDOW}
             aria-label={away ? undefined : OPEN_WINDOW}
           >
             {away ? (
