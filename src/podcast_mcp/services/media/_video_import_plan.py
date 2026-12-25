@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from itertools import combinations
 from pathlib import Path
+from typing import Any
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ffmpeg.probe import ProbeInvalidData
@@ -68,6 +69,9 @@ class CameraImportPlan:
     @property
     def ready(self) -> bool:
         return self.enough_space is not False and all(row.refusal is None for row in self.files)
+
+    def to_dict(self) -> Mapping[str, Any]:
+        return {**asdict(self), "files": [asdict(row) for row in self.files], "ready": self.ready}
 
 
 def _look(raw: Path, probe: VideoProbeFn) -> tuple[VideoPreflightInput, VideoProbeMetadata]:

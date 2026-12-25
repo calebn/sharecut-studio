@@ -643,6 +643,33 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip:
       "Read which frame a camera shows at a timeline second, or why it has none",
   },
+  "daw.video.cameras": {
+    label: "Show cameras",
+    tooltip:
+      "See every camera, where its files are and whether each is in sync",
+  },
+  "daw.video.checkCameraFiles": {
+    label: "Check camera files",
+    tooltip:
+      "See what an import would do with camera files or a folder of them",
+  },
+  "daw.video.importCamera": {
+    label: "Import camera",
+    tooltip: "Add camera files to the show and line them up by their sound",
+  },
+  "daw.video.syncCameras": {
+    label: "Line cameras up",
+    tooltip: "Line cameras up with the sound of the track they follow",
+  },
+  "daw.video.relinkCamera": {
+    label: "Relink camera file",
+    tooltip: "Find a camera file that was moved",
+  },
+  "daw.video.removeCamera": {
+    label: "Remove camera",
+    tooltip:
+      "Take a camera or one of its files out of the show; the files stay on disk",
+  },
   "daw.video.program": {
     label: "Show the camera Program",
     tooltip:

@@ -1,0 +1,299 @@
+"""``podcast video camera``: the cameras of a show, from the command line."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+import typer
+
+from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE, sigint_cancel
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media import (
+    CameraFileRow,
+    cameras_in_folder,
+    check_camera_paths,
+    import_camera,
+    import_cameras,
+    list_cameras,
+    place_camera,
+    plan_vendor_video_folder,
+    relink_camera_media,
+    remove_camera,
+    sync_cameras_from_sound,
+)
+from podcast_mcp.util.progress import CancelledProgress
+
+camera_app = typer.Typer(
+    help="The show's cameras: list, check files, import, sync, relink, remove."
+)
+
+_PROJECT = typer.Option(..., "--project")
+_JSON = typer.Option(False, "--json")
+_PATHS = typer.Argument(..., help="Camera files, or one folder with everyone's")
+_FILE = typer.Option(None, "--file", help="One file of the camera, by its id in the list")
+_STORAGE = typer.Option("auto", "--storage", help="auto, reference (keep in place), clone or copy")
+_SAME_TIME = (
+    "Some were recorded at the same time. If they are two cameras, import one camera at a time."
+)
+_LIP = typer.Option(0.0, "--lip-offset", help="Milliseconds the picture is late in the file")
+
+
+def _say(result: object, json_out: bool, *lines: str) -> None:
+    if json_out:
+        typer.echo(json.dumps(result, indent=2))
+        return
+    for line in lines:
+        typer.echo(line)
+
+
+@contextmanager
+def _cancellable(kept: str) -> Iterator[Callable[[], bool]]:
+    with sigint_cancel() as cancel_requested:
+        try:
+            yield cancel_requested
+        except CancelledProgress:
+            typer.echo(f"Cancelled. {kept}", err=True)
+            raise typer.Exit(CANCELLED_EXIT_CODE) from None
+
+
+def _full(paths: list[Path]) -> list[Path]:
+    """*paths* from the root and without "..". A link stays one, which an import refuses."""
+    whole = [path.expanduser().absolute() for path in paths]
+    return [p.resolve() if p.name == ".." else p.parent.resolve() / p.name for p in whole]
+
+
+def _heard_lines(heard: Mapping[str, Any]) -> list[str]:
+    said = {
+        "synced": "In sync",
+        "not_heard": "Sound does not match, set --offset",
+        "missing": "File not on this computer",
+    }
+    return [f"{text}: {', '.join(heard[key])}" for key, text in said.items() if heard[key]]
+
+
+def _file_line(row: CameraFileRow) -> str:
+    if row.synced:
+        sync = f"in sync at {row.starts_at_sec or 0.0:.3f}s ({row.sync_method})"
+    else:
+        sync = "not in sync"
+    return f"  {row.media_id}  {row.name}  {row.state}  {sync}"
+
+
+@camera_app.command("list")
+def camera_list_cmd(project: Path = _PROJECT, json_out: bool = _JSON) -> None:
+    """Every camera with its files: where each one is, and whether it is in sync."""
+    ws = ProjectWorkspace.open(project, adopt=False)
+    rows = list_cameras(ws.project, ws.path.parent)
+    lines = [
+        line
+        for row in rows
+        for line in (
+            f"{row.camera_id}  {row.label}  follows {row.follows_track_id}"
+            f"{'  shows everyone' if row.wide else ''}",
+            *map(_file_line, row.files),
+        )
+    ]
+    _say({"cameras": [row.to_dict() for row in rows]}, json_out, *(lines or ["No cameras yet."]))
+
+
+@camera_app.command("check")
+def camera_check_cmd(
+    paths: list[Path] = _PATHS,
+    project: Path = _PROJECT,
+    camera: str | None = typer.Option(None, "--camera", help="Camera the files are to go to"),
+    storage: str = _STORAGE,
+    json_out: bool = _JSON,
+) -> None:
+    """What an import would do with these files or this folder. Changes nothing.
+
+    Exits 1 if there is nothing to import, or a file or the disk stops it.
+    """
+    ws = ProjectWorkspace.open(project, adopt=False)
+    plan = check_camera_paths(ws, _full(paths), camera_id=camera, storage_mode=storage)
+    _say(plan, json_out, *(_folder_lines(plan) if "cameras" in plan else _plan_lines(plan)))
+    if not plan["ready"]:
+        raise typer.Exit(1)
+
+
+def _folder_lines(plan: Mapping[str, Any]) -> list[str]:
+    lines = [
+        f"{row['label']}: {len(row['source_paths'])} file(s), follows {row['follows_track_id']}"
+        for row in plan["cameras"]
+    ]
+    lines += [f"{row['label']}: not taken. {row['reason']}" for row in plan["left_out"]]
+    return [*lines, _room_line(plan)] if lines else ["No camera files here."]
+
+
+def _room_line(plan: Mapping[str, Any]) -> str:
+    room = "" if plan["enough_space"] is not False else " There isn't enough disk space."
+    return f"Copies {plan['copy_bytes']} bytes, previews take {plan['preview_bytes']}.{room}"
+
+
+def _plan_lines(plan: Mapping[str, Any]) -> list[str]:
+    lines = []
+    for row in plan["files"]:
+        kept = f"{row['storage_mode']}, {row['size_bytes']} bytes"
+        lines.append(f"{row['path']}: {row['refusal'] or kept}")
+    if plan["same_time"]:
+        lines.append(_SAME_TIME)
+    return [*lines, _room_line(plan)]
+
+
+@camera_app.command("import")
+def camera_import_cmd(
+    paths: list[Path] = _PATHS,
+    project: Path = _PROJECT,
+    track: str | None = typer.Option(None, "--track", help="Track of the person it films"),
+    camera: str | None = typer.Option(None, "--camera", help="Add the files to this camera"),
+    label: str | None = typer.Option(None, "--label", help="Name of a new camera"),
+    offset: float | None = typer.Option(
+        None,
+        "--offset",
+        help="Second of the recording at which the file starts, below 0 for one that "
+        "started earlier; heard if left out",
+    ),
+    lip_offset: float = _LIP,
+    storage: str = _STORAGE,
+    json_out: bool = _JSON,
+) -> None:
+    """Import one camera's files, or a folder with everyone's, and line them up by sound.
+
+    A folder takes the people whose name is a track's; the others need their files and --track.
+    Exits 1 if someone is left out or the folder has no camera files. A camera whose sound does
+    not match is in the show, and the output says so.
+    """
+    files = _full(paths)
+    if len(files) == 1 and files[0].is_dir():
+        if track or camera or label or offset is not None:
+            raise typer.BadParameter("a folder takes only --storage and --lip-offset")
+        _import_folder(project, files[0], storage, lip_offset, json_out)
+        return
+    if (track is None) == (camera is None):
+        raise typer.BadParameter("give --track for a new camera, or --camera to add files to one")
+    if len(files) > 1:
+        ws = ProjectWorkspace.open(project, adopt=False)
+        if check_camera_paths(ws, files, camera_id=camera, storage_mode=storage)["same_time"]:
+            typer.echo(f"Warning: {_SAME_TIME}", err=True)
+    with _cancellable("A camera that was already in stays; sync lines it up.") as cancel_requested:
+        done = import_camera(
+            project,
+            source_paths=files,
+            follows_track_id=track,
+            camera_id=camera,
+            label=label,
+            storage_mode=storage,
+            offset_sec=offset,
+            lip_offset_ms=lip_offset,
+            cancel_check=cancel_requested,
+        )
+    lines = [f"{done.camera.camera_id}  {done.camera.label}: {len(done.camera.media)} file(s)"]
+    lines += _heard_lines(done.sound.to_dict()) if done.sound is not None else []
+    if done.sync_failed:
+        lines.append("The camera is in, but it could not be lined up. Run sync.")
+    _say(done.to_dict(), json_out, *lines, *(f"Warning: {w}" for w in done.camera.warnings))
+
+
+def _import_folder(
+    project: Path, folder: Path, storage: str, lip_offset: float, json_out: bool
+) -> None:
+    ws = ProjectWorkspace.open(project)
+    cameras, left = cameras_in_folder(ws, plan_vendor_video_folder(ws, folder, anywhere=True))
+    with _cancellable("The cameras before it stay in the show.") as cancel_requested:
+        done = import_cameras(
+            project,
+            cameras=cameras,
+            storage_mode=storage,
+            lip_offset_ms=lip_offset,
+            cancel_check=cancel_requested,
+        )
+    refused = [*done.refused, *left]
+    result = done.to_dict()
+    lines = [f"Imported: {', '.join(done.imported)}"] if done.imported else []
+    lines += [f"Already in the show: {', '.join(done.present)}"] if done.present else []
+    lines += [f"{row.label}: not taken. {row.reason}" for row in refused]
+    lines += _heard_lines(result)
+    if done.sync_failed:
+        lines.append("The cameras are in, but they could not be lined up. Run sync.")
+    wire = {**result, "refused": [{"label": r.label, "reason": r.reason} for r in refused]}
+    _say(wire, json_out, *(lines or ["No camera files here."]))
+    if refused or not lines:
+        raise typer.Exit(1)
+
+
+@camera_app.command("sync")
+def camera_sync_cmd(
+    project: Path = _PROJECT,
+    camera: str | None = typer.Option(None, "--camera", help="One camera; all if left out"),
+    file: str | None = _FILE,
+    offset: float | None = typer.Option(
+        None,
+        "--offset",
+        help="Second of the recording at which the file starts, instead of listening",
+    ),
+    again: bool = typer.Option(
+        False, "--again", help="Also measure files that are in sync, as --camera does"
+    ),
+    lip_offset: float = _LIP,
+    json_out: bool = _JSON,
+) -> None:
+    """Line cameras up with the sound of the track they follow, or put one at --offset."""
+    if camera is None and (file is not None or offset is not None):
+        raise typer.BadParameter("--file and --offset need --camera")
+    if offset is not None and again:
+        raise typer.BadParameter("--again listens, so it doesn't go with --offset")
+    if camera is not None and offset is not None:
+        placed = place_camera(
+            ProjectWorkspace.open(project),
+            camera_id=camera,
+            media_id=file,
+            offset_sec=offset,
+            lip_offset_ms=lip_offset,
+        )
+        _say(placed.to_dict(), json_out, f"{camera} {placed.media_id} at {offset:.3f}s")
+        return
+    with _cancellable("No sync was changed.") as cancel_requested:
+        heard = sync_cameras_from_sound(
+            project,
+            camera_id=camera,
+            media_id=file,
+            remeasure=again or camera is not None,
+            lip_offset_ms=lip_offset,
+            cancel_check=cancel_requested,
+        ).to_dict()
+    _say(
+        heard, json_out, *(_heard_lines(heard) or ["Nothing to line up: every camera has a sync."])
+    )
+
+
+@camera_app.command("relink")
+def camera_relink_cmd(
+    folders: list[Path] = typer.Argument(..., help="Folders to search for the moved file"),
+    project: Path = _PROJECT,
+    camera: str = typer.Option(..., "--camera"),
+    file: str = typer.Option(..., "--file", help="The file, by its id in the list"),
+    json_out: bool = _JSON,
+) -> None:
+    """Point a camera file at the place it was moved to. It must be the same file."""
+    done = relink_camera_media(
+        ProjectWorkspace.open(project),
+        camera_id=camera,
+        media_id=file,
+        search_roots=_full(folders),
+    )
+    _say(done.to_dict(), json_out, f"{camera} {file} is at {done.path}")
+
+
+@camera_app.command("remove")
+def camera_remove_cmd(
+    project: Path = _PROJECT,
+    camera: str = typer.Option(..., "--camera"),
+    file: str | None = _FILE,
+    json_out: bool = _JSON,
+) -> None:
+    """Take a camera, or one of its files, out of the show. The files stay on disk."""
+    done = remove_camera(ProjectWorkspace.open(project), camera_id=camera, media_id=file)
+    _say(done.to_dict(), json_out, f"Removed {len(done.media_ids)} file(s) of {done.label}")

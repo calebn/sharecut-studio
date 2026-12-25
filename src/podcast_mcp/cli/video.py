@@ -9,6 +9,7 @@ from typing import Any, cast
 import typer
 
 from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE, sigint_cancel
+from podcast_mcp.cli.video_camera import camera_app
 from podcast_mcp.models.video import Aspect
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import camera_frame_probe, program_show
@@ -35,6 +36,7 @@ overlay_app = typer.Typer(
 video_app.add_typer(overlay_app, name="overlay")
 framing_app = typer.Typer(help="Crop the picture: one shot, or every shot of a camera.")
 video_app.add_typer(framing_app, name="framing")
+video_app.add_typer(camera_app, name="camera")
 
 
 @video_app.command("frame")

@@ -376,7 +376,8 @@ the mapped PTS moves later by that amount.
 `method` is `ledger`, `audio`, `clap`, `timecode` or `manual`, tried in that
 order: the capture clock ledger, the audio inside the video file, clap or flash
 detection, timecode, then a manual nudge. A step of more than 0.5 s back is a pause of the
-camera: it has no picture for that long before `at_sec`. A typed offset within 1 s of the one
+camera: it has no picture for that long before `at_sec`. A typed offset is
+the second of the recording at which the file starts, whatever the clock inside the file says. One within 1 s of the one
 found (`NUDGE_MAX_SEC`) keeps the drift and the pauses that were found.
 
 A camera media with confidence under 3 (peak ratio), or with no method that
@@ -468,6 +469,10 @@ copied before the project is held, so the show can be edited meanwhile
 of the show already has is not imported again; the scan marks it **In the show**, by name and size.
 A person with several recordings, or without a track of that name, is placed with **Use for
 import**, since those can be one camera or two.
+
+`podcast video camera` lists, checks, imports, lines up, relinks and removes cameras from the
+command line, by the same rules (`cli/video_camera.py`), and `video_cameras_tool` gives an assistant
+the list and the check. Adding, moving or removing media stays with the host.
 
 ### Checking an import
 
@@ -1041,7 +1046,7 @@ Video follows the `models/` → `engines/` → `services/` → adapters (`cli/`,
 | Engines | `src/podcast_mcp/engines/camera_frame.py`, `media_seek.py`, `video_*.py`, `engines/ffmpeg/video_args.py`, `video_composite_args.py`, `_video_args_common.py` | Frame geometry (`HoleSpan`), `MediaSeek`, proxy/sprite planning, Yunet face detection (`video_face_yunet`), director, captions, overlays, OpenH264 & encoder-tier probing, non-GPL FFmpeg args |
 | Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_multipart.py`, `video_native_capture.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
 | Services (sync / record) | `services/document/video_probe.py`, `services/document_sync/payloads_video.py`, `handlers/video.py`, `registry_video.py`, `services/record/video_upload_caps.py` | Typed `SetProgramMode` / `SetDirectorParams` / `PinShot` / `UnpinShots` / `SetShotAngle` / `MarkShotsReviewed`, `AddOverlay` / `MoveOverlay` / `TrimOverlay` / `UpdateOverlay` / `RemoveOverlay` and `SetShotFraming` / `SetCameraFraming` / `SetCaptions` / `SetOutputs` commands and record upload caps |
-| Adapters | `src/podcast_mcp/cli/video.py`, `src/podcast_mcp/mcp/tools/video.py`, `src/podcast_mcp/gui/routes/video_*.py` | `podcast video` CLI, `camera_frame_tool` / `video_program_tool` / `video_overlay_tool` / `video_picture_tool` / `export_video_tool` MCP tools, `/api/video/*` FastAPI routers |
+| Adapters | `src/podcast_mcp/cli/video*.py`, `src/podcast_mcp/mcp/tools/video*.py`, `src/podcast_mcp/gui/routes/video_*.py` | `podcast video` CLI, `video_cameras_tool` / `camera_frame_tool` / `video_program_tool` / `video_overlay_tool` / `video_picture_tool` / `export_video_tool` MCP tools, `/api/video/*` FastAPI routers |
 | Web UI | `gui/web/src/panels/`, `gui/web/src/video/`, `gui/web/src/hooks/useVideoWorkspace.ts`, `gui/web/src/record/keeper/videoCapabilities.ts` | Studio workspace, audio-clock sync, Phone Edit controls, Record room live video, Guest Review with Picture |
 
 ## Background preview preparation

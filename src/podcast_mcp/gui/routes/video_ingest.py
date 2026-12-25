@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from dataclasses import replace
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Query, Request
@@ -33,16 +32,19 @@ from podcast_mcp.models import (
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs import JobManager
 from podcast_mcp.services.media import (
+    CameraFileState,
     SyncEvidence,
     VideoImportOptions,
     camera_file_name,
+    camera_file_state,
     camera_syncs,
     collect_media,
     import_video_camera,
-    looks_changed,
     plan_camera_import,
     relink_camera_media,
     remove_camera,
+    shown_media_path,
+    stored_media_path,
     sync_camera_to_track,
 )
 from podcast_mcp.util.coded_error import CodedValueError
@@ -50,11 +52,6 @@ from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.video_gate import video_enabled
 
 router = APIRouter()
-
-#: "changed" is another file in the place of the imported one.
-CameraFileState = Literal["present", "changed", "missing", "released"]
-
-_DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
 
 
 class _FromAttr(BaseModel):
@@ -260,50 +257,9 @@ class VideoCameraSyncResponse(BaseModel):
     results: list[VideoCameraSyncItemResponse]
 
 
-def _scrub_display_path(raw: str, workspace: Path) -> str:
-    if not raw:
-        return ""
-    normalized = raw.replace("\\", "/")
-    if normalized.startswith(("/", "~")) or _DRIVE_PREFIX_RE.match(normalized):
-        if Path(raw).is_absolute():
-            try:
-                return Path(raw).resolve().relative_to(workspace.expanduser().resolve()).as_posix()
-            except ValueError:
-                pass
-        return PurePosixPath(normalized).name
-    posix = PurePosixPath(normalized)
-    if ".." in posix.parts:
-        return posix.name
-    return posix.as_posix()
-
-
 def _base_options(request: Request) -> VideoImportOptions:
     opts = getattr(request.app.state, "video_ingest_options", None)
     return opts if isinstance(opts, VideoImportOptions) else VideoImportOptions()
-
-
-def _file_state(source: SourceRecording | None, workspace: Path) -> CameraFileState:
-    """Whether a camera file is on this computer and still the imported one: Cameras says so.
-
-    A file this computer cannot reach (no permission, a stale network mount) reads as
-    missing; the check never fails the camera list.
-    """
-    if source is None:
-        return "missing"
-    remote = source.storage.remote if source.storage is not None else None
-    try:
-        path, storage = _stored_path(source, workspace), source.storage
-        if path.is_file():
-            changed = storage and looks_changed(path, storage.quick_fp, storage.size_bytes)
-            return "changed" if changed else "present"
-    except (OSError, RuntimeError, ValueError):
-        pass
-    return "released" if remote is not None and remote.released else "missing"
-
-
-def _stored_path(source: SourceRecording, workspace: Path) -> Path:
-    stored = Path(source.path).expanduser()
-    return stored if stored.is_absolute() else workspace / stored
 
 
 def _outside_project(source: SourceRecording | None, workspace: Path) -> bool:
@@ -311,7 +267,7 @@ def _outside_project(source: SourceRecording | None, workspace: Path) -> bool:
     if source is None or source.storage is None or source.storage.mode != "reference":
         return False
     try:
-        stored = _stored_path(source, workspace)
+        stored = stored_media_path(source, workspace)
         # Collect media copies a link's bytes too, wherever it points.
         return stored.is_symlink() or not stored.resolve().is_relative_to(workspace.resolve())
     except (OSError, RuntimeError, ValueError):
@@ -352,7 +308,7 @@ def _media_view(
         source_id=media.source_id,
         kind=media.kind,
         label=camera_file_name(camera, media),
-        display_path=_scrub_display_path(source.path, workspace) if source is not None else "",
+        display_path=shown_media_path(source.path, workspace) if source is not None else "",
         storage_mode=storage.mode if storage is not None else None,
         quick_fp=storage.quick_fp if storage is not None else None,
         size_bytes=storage.size_bytes if storage is not None else None,
@@ -367,7 +323,7 @@ def _media_view(
         display_width=disp_w,
         display_height=disp_h,
         codec=video.codec if video is not None else None,
-        file_state=_file_state(source, workspace),
+        file_state=camera_file_state(source, workspace),
         outside_project=_outside_project(source, workspace),
         synced=bool(in_sync),
         sync=sync_rows,
@@ -468,7 +424,7 @@ def video_cameras_import(
     )
     media_rows = [
         VideoImportedMediaResponse.model_validate(item).model_copy(
-            update={"path": _scrub_display_path(item.path, workspace)}
+            update={"path": shown_media_path(item.path, workspace)}
         )
         for item in result.media
     ]
@@ -521,7 +477,7 @@ def video_cameras_preflight(
     wire.files.extend(unusable)
     wire.ready = wire.ready and not unusable
     for row in wire.files:
-        row.path = _scrub_display_path(row.path, workspace)
+        row.path = shown_media_path(row.path, workspace)
         if row.refusal and mentions_host_path(row.refusal):
             row.refusal = "This file can't be imported."
     return wire
@@ -571,8 +527,8 @@ def video_camera_relink(
         camera_id=result.camera_id,
         media_id=result.media_id,
         source_id=result.source_id,
-        previous_path=_scrub_display_path(result.previous_path, workspace),
-        path=_scrub_display_path(result.path, workspace),
+        previous_path=shown_media_path(result.previous_path, workspace),
+        path=shown_media_path(result.path, workspace),
         verified_by=result.verified_by,
     )
 

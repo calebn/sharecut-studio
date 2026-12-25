@@ -246,6 +246,12 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Grounded show notes | project | `list_grounded_copy_tool`, `propose_grounded_copy_tool`, `decide_grounded_copy_tool` | `podcast feed copy` | `podcast-show-notes` | — |
 | Read Deliver status | view | `deliver_status_tool` | `podcast deliver status` | — | — |
 | Probe a camera frame | view | `camera_frame_tool` | `podcast video frame` | — | — |
+| Show cameras | view | `video_cameras_tool` | `podcast video camera list` | — | — |
+| Check camera files | view | `video_cameras_tool` | `podcast video camera check` | — | — |
+| Import camera | project | — | `podcast video camera import` | — | — |
+| Line cameras up | project | — | `podcast video camera sync` | — | — |
+| Relink camera file | project | — | `podcast video camera relink` | — | — |
+| Remove camera | project | — | `podcast video camera remove` | — | — |
 | Show the camera Program | view | `video_program_tool` | `podcast video program show` | — | — |
 | Change director settings | project | `video_program_tool` | `podcast video program params` | — | — |
 | Camera shows everyone | project | `video_program_tool` | `podcast video program wide` | — | — |

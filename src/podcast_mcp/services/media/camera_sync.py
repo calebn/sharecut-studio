@@ -7,7 +7,7 @@ usable evidence is saved as an honest ``unsynced`` row; confidence is never inve
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any, TypeVar
 
 from podcast_mcp.edits.program_direct import camera_media_spans, redirect_after_media
@@ -48,6 +48,7 @@ class SyncEvidence:
     sound: CameraSyncMeasurement | None = None
     clap: ClapFlashEvidence | None = None
     timecode: TimecodeInfo | None = None
+    #: Typed: the second of the recording at which the file starts.
     manual_offset_sec: float | None = None
     lip_offset_ms: float = 0.0
 
@@ -129,6 +130,13 @@ def lead_source(project: EpisodeProject, track: Track, *, create: bool = False) 
             project.sources.append(source)
         return source
     raise _refuse(f"Track {track.id!r} has no audio recording to sync a camera against.")
+
+
+def by_file_clock(evidence: SyncEvidence | None, starts_at: float) -> SyncEvidence | None:
+    """*evidence* for a file whose own clock reads *starts_at* where the file starts."""
+    if evidence is None or evidence.manual_offset_sec is None:
+        return evidence
+    return replace(evidence, manual_offset_sec=evidence.manual_offset_sec - starts_at)
 
 
 def measure_sync(
@@ -220,9 +228,10 @@ def locate_camera_media(
 def _put_row(
     project: EpisodeProject, evidence: SyncEvidence | None, camera_id: str, media_id: str
 ) -> tuple[CameraSync, str]:
-    camera, media, _ = locate_camera_media(project, camera_id, media_id)
+    camera, media, source = locate_camera_media(project, camera_id, media_id)
     lead = lead_source(project, dialogue_track(project, camera.follows_track_id), create=True)
-    measured = measure_sync(evidence, lead, media.id)
+    clock = source.video.start_pts_sec if source.video is not None else 0.0
+    measured = measure_sync(by_file_clock(evidence, clock), lead, media.id)
     row = sync_row(measured, f"{media.id}_sync")
     slot = next((i for i, r in enumerate(media.sync) if r.lead_source_id == lead.id), None)
     if slot is None:
@@ -287,6 +296,29 @@ def sync_camera_to_track(
         row.offset_sec,
         row.usable,
         detail,
+    )
+
+
+def place_camera(
+    ws: ProjectWorkspace,
+    *,
+    camera_id: str,
+    offset_sec: float,
+    media_id: str | None = None,
+    lip_offset_ms: float = 0.0,
+) -> SyncCameraResult:
+    """Start one camera file *offset_sec* into its recording. *media_id* picks one of several."""
+    camera = next((c for c in ws.project.timeline.cameras if c.id == camera_id), None)
+    if camera is None:
+        raise _refuse(f"Unknown camera {camera_id!r} in this project.")
+    if media_id is None and len(camera.media) != 1:
+        # Its files started at different moments, so one offset is wrong for all but one.
+        raise _refuse("An offset fits one file. Pick a file of the camera.")
+    return sync_camera_to_track(
+        ws,
+        camera_id=camera_id,
+        media_id=media_id if media_id is not None else camera.media[0].id,
+        evidence=SyncEvidence(manual_offset_sec=offset_sec, lip_offset_ms=lip_offset_ms),
     )
 
 

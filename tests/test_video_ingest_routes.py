@@ -22,6 +22,7 @@ from podcast_mcp.services.media import (
     ImportVideoCameraResult,
     SyncCameraResult,
     VideoImportOptions,
+    shown_media_path,
 )
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedValueError
@@ -503,13 +504,13 @@ def test_path_scrubbing_for_errors_warnings_details_and_display_paths(
 
     # Display path scrubbing direct checks (empty, inside workspace, outside, Windows, tilde, ..).
     inside = workspace / "raw" / "video" / "clip.mov"
-    assert vi_routes._scrub_display_path("", workspace) == ""
-    assert vi_routes._scrub_display_path(str(inside), workspace) == "raw/video/clip.mov"
-    assert vi_routes._scrub_display_path(str(tmp_path / "ext" / "a.mov"), workspace) == "a.mov"
-    assert vi_routes._scrub_display_path(r"C:\Users\alice\cam.mov", workspace) == "cam.mov"
-    assert vi_routes._scrub_display_path("~/Movies/cam.mov", workspace) == "cam.mov"
-    assert vi_routes._scrub_display_path("../escape/cam.mov", workspace) == "cam.mov"
-    assert vi_routes._scrub_display_path("raw/video/clip.mov", workspace) == "raw/video/clip.mov"
+    assert shown_media_path("", workspace) == ""
+    assert shown_media_path(str(inside), workspace) == "raw/video/clip.mov"
+    assert shown_media_path(str(tmp_path / "ext" / "a.mov"), workspace) == "a.mov"
+    assert shown_media_path(r"C:\Users\alice\cam.mov", workspace) == "cam.mov"
+    assert shown_media_path("~/Movies/cam.mov", workspace) == "cam.mov"
+    assert shown_media_path("../escape/cam.mov", workspace) == "cam.mov"
+    assert shown_media_path("raw/video/clip.mov", workspace) == "raw/video/clip.mov"
 
     # Missing source for CameraMedia degrades cleanly in GET /api/video/cameras.
     missing_src_proj = _save_video_project(tmp_path / "ep_nosrc", missing_source=True)

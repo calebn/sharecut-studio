@@ -5382,6 +5382,138 @@
       }
     },
     {
+      "id": "daw.video.cameras",
+      "label": "Show cameras",
+      "effect": "view",
+      "service": "camera_overview.list_cameras",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video camera list",
+        "mcp": [
+          "video_cameras_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "The Video studio's Cameras tab; CLI and MCP"
+      },
+      "tooltip": "See every camera, where its files are and whether each is in sync",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.checkCameraFiles",
+      "label": "Check camera files",
+      "effect": "view",
+      "service": "camera_batch_import.check_camera_paths",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video camera check",
+        "mcp": [
+          "video_cameras_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "The Video studio's Cameras tab; CLI and MCP"
+      },
+      "tooltip": "See what an import would do with camera files or a folder of them",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.importCamera",
+      "label": "Import camera",
+      "effect": "project",
+      "service": "camera_batch_import.import_camera, import_cameras",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video camera import"
+      },
+      "omit": {
+        "keyboard_reason": "The Video studio's Cameras tab; CLI. The host adds, lines up and removes media, so MCP has only the list and the check"
+      },
+      "tooltip": "Add camera files to the show and line them up by their sound",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.syncCameras",
+      "label": "Line cameras up",
+      "effect": "project",
+      "service": "camera_sound_sync.sync_cameras_from_sound, camera_sync.place_camera",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video camera sync"
+      },
+      "omit": {
+        "keyboard_reason": "The Video studio's Cameras tab; CLI. The host adds, lines up and removes media, so MCP has only the list and the check"
+      },
+      "tooltip": "Line cameras up with the sound of the track they follow",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.relinkCamera",
+      "label": "Relink camera file",
+      "effect": "project",
+      "service": "video_ingest.relink_camera_media",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video camera relink"
+      },
+      "omit": {
+        "keyboard_reason": "The Video studio's Cameras tab; CLI. The host adds, lines up and removes media, so MCP has only the list and the check"
+      },
+      "tooltip": "Find a camera file that was moved",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.removeCamera",
+      "label": "Remove camera",
+      "effect": "project",
+      "service": "camera_remove.remove_camera",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video camera remove"
+      },
+      "omit": {
+        "keyboard_reason": "The Video studio's Cameras tab; CLI. The host adds, lines up and removes media, so MCP has only the list and the check"
+      },
+      "tooltip": "Take a camera or one of its files out of the show; the files stay on disk",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.video.program",
       "label": "Show the camera Program",
       "effect": "view",
