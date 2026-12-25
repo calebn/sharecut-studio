@@ -3,9 +3,8 @@
 Rating one join reads about a tenth of a second beside it and two dozen short stretches for the
 track's natural baseline. Decoding the whole recording for that cost most of an assistant's first
 cut on a long episode. :class:`RecordingSlices` answers a slice with the samples the whole decode
-holds and decodes the whole recording once if it cannot. A mono recording's slices are bit for bit
-the same (``windowed_rms``); FFmpeg rounds the mean of 16-bit stereo to 16 bits and a slice does
-not, so those differ by under one 16-bit step.
+holds and decodes the whole recording once if it cannot. The slices of a mono or stereo recording
+are bit for bit the same (``windowed_rms``).
 """
 
 from __future__ import annotations

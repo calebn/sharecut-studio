@@ -320,6 +320,10 @@ def track_profile(samples: Samples, sample_rate: int) -> LevelProfile:
 
 
 _RESAMPLE_CHUNK_SEC = 30.0
+# The source rates framed in chunks here. The chunks mix stereo as a float mean, not as the whole
+# decode does, and the profile is kept on disk, so a rate the resampler calibrates for
+# (``resampler_locality``) does not join this list by itself.
+_CHUNKED_RESAMPLE_RATES = (44100, 48000)
 _MAX_RESAMPLED_NONZERO_CHUNKS = 6
 
 
@@ -365,6 +369,8 @@ def _wav_native_frame_levels_db(
 def _wav_resampled_frame_levels_db(
     wf: wave.Wave_read, *, in_rate: int, out_rate: int, channels: int, width: int, nframes: int
 ) -> np.ndarray | None:
+    if in_rate not in _CHUNKED_RESAMPLE_RATES:
+        return None
     loc = resampler_locality(in_rate, out_rate)
     if loc is None:
         return None

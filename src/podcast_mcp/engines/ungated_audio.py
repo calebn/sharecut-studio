@@ -56,10 +56,9 @@ def _decode_f32(
     )
 
 
-# A policy gate, not a technical need: calibration is generic over the rate, so another source rate
-# is one more entry here and a test parametrization. The reference points below assume a source of
-# at least 44.1 kHz (``_calibrate_locality`` refuses a signal too short to hold them).
-_LOCALITY_SOURCE_RATES = (44100, 48000)
+# A policy gate, not a technical need: calibration is generic over the rate. A new source rate also
+# needs a test parametrization. Chunked level profiles keep their own list (``level_profile``).
+_LOCALITY_SOURCE_RATES = (16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000)
 _LOCALITY_RATES = (8000, 16000)
 _LOCALITY_CEILING = 8192
 # Reference points in input samples; each is rounded down to a whole period (``resampler_grid``)
@@ -169,9 +168,9 @@ def resampler_locality(from_rate: int, rate: int) -> tuple[int, int] | None:
     dropping the outputs before it, or feeding the input up to ``guard`` samples past a cut and
     keeping only the outputs that end at least ``guard`` samples before it, reproduces the
     continuous run bit for bit. A period is ``resampler_grid(from_rate, rate)``: 6 input samples
-    for 48 kHz into 8 kHz, 441 for 44.1 kHz; both widths are whole periods. Only 48 and 44.1 kHz
-    into 8 and 16 kHz are calibrated. The result is measured on the running ffmpeg build and cached
-    per build. It is ``None`` when no width up to the ceiling (8192 samples, rounded down to a
+    for 48 kHz into 8 kHz, 441 for 44.1 kHz; both widths are whole periods. The source rates in
+    ``_LOCALITY_SOURCE_RATES`` into 8 and 16 kHz are calibrated. The result is measured on the
+    running ffmpeg build and cached per build. It is ``None`` when no width up to the ceiling (8192 samples, rounded down to a
     whole period) works or when blocks stitched with the widths found differ from the continuous
     run.
     """

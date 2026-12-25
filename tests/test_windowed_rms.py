@@ -263,8 +263,7 @@ def test_a_window_the_same_rate_is_a_slice_of_the_track() -> None:
 
 
 def test_a_rate_the_resampler_is_not_calibrated_for_has_no_window() -> None:
-    assert resampled_window(_Array(_noise(1, 1.0)), 22_050, RATE, 0, 10) is None
-    assert resampled_window(_Array(_noise(1, 1.0)), 16_000, RATE, 0, 10) is None
+    assert resampled_window(_Array(_noise(1, 1.0)), 11_025, RATE, 0, 10) is None
 
 
 def test_a_conversion_shorter_than_its_input_implies_has_no_window(
@@ -683,13 +682,14 @@ def test_verifying_evidence_compares_a_window_with_the_whole_track(
             track_evidence._verify_window(broken, entry)
 
 
-def test_a_44_1_khz_track_is_windowed_and_verified_against_the_whole_track(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("mono_rate", [16000, 22050, 24000, 32000, 44100, 88200, 96000])
+def test_a_track_at_another_calibrated_rate_is_windowed_and_verified_against_the_whole_track(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mono_rate: int
 ) -> None:
     _ffmpeg_or_skip()
     # With VERIFY_ENV set, the window check raises AssertionError on any difference from the whole.
     monkeypatch.setenv(track_evidence.VERIFY_ENV, "1")
-    project = _project(tmp_path, "mixed joins and pads", mono_rate=44100)
+    project = _project(tmp_path, "mixed joins and pads", mono_rate=mono_rate)
     with batch_scope():
         assert _window(project, "caleb", load_defaults(), 2.0, 5.0) is not None
 
@@ -743,7 +743,7 @@ def test_a_track_at_a_rate_the_resampler_is_not_calibrated_for_keeps_the_render(
     tmp_path: Path,
 ) -> None:
     _ffmpeg_or_skip()
-    project = _project(tmp_path, "mixed joins and pads", mono_rate=22050)
+    project = _project(tmp_path, "mixed joins and pads", mono_rate=11025)
     assert _window_of(project) is None
 
 

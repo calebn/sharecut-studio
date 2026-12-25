@@ -677,7 +677,11 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # calls it, so recorded samples and keys are unchanged.
 # #6503: raw_tracks_on_timeline is a moved loop in ungated_audio that track_evidence never calls,
 # so recorded samples and keys are unchanged.
-EVIDENCE_CODE_PIN = "08eda5bd59a59300"
+# #6503: the resampler is calibrated at more source rates, so a tree at one of them is evaluated as a
+# window instead of from the render (bit-identical), windowed_recording_rms_cache mixes stereo through
+# ffmpeg (additive FFmpegEngine.mix_stereo_pcm, which track_evidence never calls), and load_mono_full
+# and recorded samples and keys are unchanged.
+EVIDENCE_CODE_PIN = "4e41d729e298815d"
 EVIDENCE_RECORD_REV_PIN = 3
 
 
