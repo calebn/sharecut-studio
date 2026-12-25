@@ -8,9 +8,11 @@ import pytest
 from mcp.client import Client
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from model_pin_helpers import isolate_model_env
 from podcast_mcp.cli.main import app
 from podcast_mcp.mcp import server as mcp_server
+from podcast_mcp.models.actor import acting_as
 from podcast_mcp.services.jobs import manager as jobs_manager
 
 runner = CliRunner()
@@ -45,8 +47,10 @@ def test_cli_transcribe_without_the_model_leaves_the_project_unchanged(
 
 @pytest.mark.asyncio
 async def test_mcp_transcribe_track_without_the_model_is_a_coded_refusal(
-    minimal_project: Path,
+    minimal_project: Path, sample_wav: Path
 ) -> None:
+    with acting_as(HOST_PERSON):
+        mcp_server.track_add(str(minimal_project), "host", str(sample_wav), role="dialogue")
     before = minimal_project.read_bytes()
     async with Client(mcp_server.mcp) as client:
         result = await client.call_tool(

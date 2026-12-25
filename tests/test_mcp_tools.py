@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 
 import join_quality_fixtures
+from actors import HOST_PERSON
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import (
     EditDecision,
@@ -18,6 +19,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
+from podcast_mcp.models.actor import acting_as
 from podcast_mcp.services.document import EditService, JoinLabelResult, TimelineService
 from podcast_mcp.services.pipeline import AudioExportResult
 
@@ -151,7 +153,8 @@ def test_episode_create_and_track_add(tmp_path, sample_wav, mcp_acts_as_host):
         assert pre_out["ok"] is True
     with patch("podcast_mcp.mcp.tools.transcript.TranscriptService") as tr:
         tr.return_value.transcribe.return_value = ["host"]
-        ids = json.loads(mcp_server.transcribe_track(path, "host"))
+        with acting_as(HOST_PERSON):
+            ids = json.loads(mcp_server.transcribe_track(path, "host"))
         assert ids == ["host"]
     with patch("podcast_mcp.mcp.tools.pipeline.PipelineService") as pipe:
         pipe.return_value.render_preview.return_value = {"path": "/tmp/p.wav"}
