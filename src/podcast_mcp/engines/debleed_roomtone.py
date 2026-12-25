@@ -41,11 +41,14 @@ from podcast_mcp.engines.debleed_samples import (
     iter_spans,
 )
 from podcast_mcp.engines.debleed_similarity import (
+    Pair,
     compute_pair_similarity,
+    pair_env_lags,
     resample_frame_curve,
 )
 from podcast_mcp.engines.level_profile import LevelProfile
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB
+from podcast_mcp.util.parallel import map_in_order, ram_bounded_workers
 
 _NUM_GUARD = 1e-12
 _LIVE_FLOOR_FALLBACK_UNDER_REF_DB = 42.0
@@ -296,6 +299,26 @@ class _RoomToneContext:
     total_samples: int
     sample_rate: int
     cfg: OffSpeakerRoomToneConfig
+    env_lags: Mapping[Pair, float]
+
+
+def _compared_pairs(
+    track_ids: Sequence[str],
+    prof_map: Mapping[str, LevelProfile],
+    couplings: Mapping[tuple[str, str], PairBleedCoupling],
+) -> list[Pair]:
+    """``(victim, peer)`` pairs a victim's plan may compare: both live, bleed coherent."""
+    out: list[Pair] = []
+    for victim_id in track_ids:
+        for peer_id in track_ids:
+            if peer_id == victim_id:
+                continue
+            if not prof_map[victim_id].live or not prof_map[peer_id].live:
+                continue
+            coupling = couplings.get((victim_id, peer_id))
+            if coupling is not None and coupling.coherent:
+                out.append((victim_id, peer_id))
+    return out
 
 
 def _collect_peer_bleed_signals(
@@ -310,12 +333,10 @@ def _collect_peer_bleed_signals(
     matched_bleed = np.zeros(n_frames, dtype=bool)
     uncorr_own = np.zeros(n_frames, dtype=bool)
     per_peer_masks: dict[str, np.ndarray] = {}
-    for peer_id in ctx.track_ids:
-        if peer_id == victim_id or not ctx.prof_map[peer_id].live:
+    for pair in _compared_pairs(ctx.track_ids, ctx.prof_map, ctx.couplings):
+        if pair[0] != victim_id:
             continue
-        coupling = ctx.couplings.get((victim_id, peer_id))
-        if coupling is None or not coupling.coherent:
-            continue
+        peer_id = pair[1]
         p_mask = _peer_turn_mask(
             ctx.words_by_track.get(peer_id, ()), n_frames, cfg.hop_sec, cfg.max_peer_word_gap_sec
         )
@@ -327,9 +348,10 @@ def _collect_peer_bleed_signals(
             ctx.sample_rate,
             v_prof,
             ctx.prof_map[peer_id],
-            lag_ms=coupling.lag_ms,
+            lag_ms=ctx.couplings[pair].lag_ms,
             hop_sec=cfg.hop_sec,
             win_sec=cfg.win_sec,
+            env_lag_ms=ctx.env_lags[pair],
         )
         if not sim.direction.allow_bleed:
             continue
@@ -484,6 +506,16 @@ def apply_off_speaker_room_tone_replacement(
     resolved_cpls = resolve_pair_couplings(
         detect_src, sample_rate, prof_map, total_samples, couplings=couplings
     )
+    frames = total_samples // max(1, round(cfg.hop_sec * sample_rate))
+    live = sum(1 for tid in track_ids if prof_map[tid].live)
+    # One thread plans one victim at a time, so this is what one victim's peers hold at once.
+    workers = ram_bounded_workers(live, (192 << 20) + 600 * frames)
+    env_lags = pair_env_lags(
+        {tid: head(detect_src[tid], total_samples) for tid in track_ids},
+        sample_rate,
+        _compared_pairs(track_ids, prof_map, resolved_cpls),
+        max_workers=workers,
+    )
     ctx = _RoomToneContext(
         track_ids=track_ids,
         tracks=tracks,
@@ -496,8 +528,10 @@ def apply_off_speaker_room_tone_replacement(
         total_samples=total_samples,
         sample_rate=sample_rate,
         cfg=cfg,
+        env_lags=env_lags,
     )
-    plans = {tid: _plan_victim(tid, ctx) for tid in track_ids}
+    planned = map_in_order(track_ids, lambda tid: _plan_victim(tid, ctx), max_workers=workers)
+    plans = dict(zip(track_ids, planned, strict=True))
     applied_spans: list[OffSpeakerRoomToneSpan] = []
     for victim_id, plan in plans.items():
         if plan is None:

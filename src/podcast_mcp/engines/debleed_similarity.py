@@ -17,7 +17,7 @@ assessment for multitrack de-bleed:
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -520,11 +520,13 @@ def compute_pair_similarity(
     hop_sec: float = DEFAULT_HOP_SEC,
     win_sec: float = DEFAULT_WIN_SEC,
     direction: PairDirectionAssessment | None = None,
+    env_lag_ms: float | None = None,
     shared: SharedFrames | None = None,
 ) -> PairSimilarityProfile:
     """Compute gain-invariant sub-band similarity and directionality for ``(victim, peer)``.
 
-    A given ``direction`` is returned as is, without the fine envelopes and lag search.
+    A given ``direction`` is returned as is, without the fine envelopes and lag search. A given
+    ``env_lag_ms`` (from :func:`pair_env_lags` over the same samples) skips them too.
     """
     frames = pair_frames(
         victim,
@@ -547,11 +549,12 @@ def compute_pair_similarity(
     peer_active = frames.p_db >= p_floor + 2.0
     uncorr_ratio = _agc_uncorrelated_ratio(v_band, p_band, frames.band_corr, peer_active)
     if direction is None:
-        n = min(victim.size, peer.size)
-        env_lag_ms = _fine_envelope_lag_ms(
-            _fine_envelope(head(victim, n), sample_rate),
-            _fine_envelope(head(peer, n), sample_rate),
-        )
+        if env_lag_ms is None:
+            n = min(victim.size, peer.size)
+            env_lag_ms = _fine_envelope_lag_ms(
+                _fine_envelope(head(victim, n), sample_rate),
+                _fine_envelope(head(peer, n), sample_rate),
+            )
         direction = _direction(
             frames, victim_profile, peer_profile, lag_ms=lag_ms, env_lag_ms=env_lag_ms
         )
@@ -655,6 +658,29 @@ def resample_frame_curve(values: np.ndarray, target_len: int) -> np.ndarray:
     return np.interp(dst_x, src_x, arr)
 
 
+def pair_env_lags(
+    tracks: Mapping[str, Samples],
+    sample_rate: int,
+    pairs: Sequence[Pair],
+    *,
+    max_workers: int,
+) -> dict[Pair, float]:
+    """Fine-envelope lag of each pair (positive = peer leads victim), tracks taken whole.
+
+    Each track's envelope is made once, on up to ``max_workers`` threads. The lag searches run
+    on the calling thread with that pool closed: their BLAS dot products slow down badly beside
+    worker threads, and a different kernel would change the lags.
+    """
+    track_ids = list(dict.fromkeys(tid for pair in pairs for tid in pair))
+    envelopes = map_in_order(
+        track_ids,
+        lambda tid: _fine_envelope(tracks[tid], sample_rate),
+        max_workers=max_workers,
+    )
+    fine = dict(zip(track_ids, envelopes, strict=True))
+    return {(v, p): _fine_envelope_lag_ms(fine[v], fine[p]) for v, p in pairs}
+
+
 def resolve_pair_directions(
     tracks: Mapping[str, Samples],
     sample_rate: int,
@@ -674,13 +700,7 @@ def resolve_pair_directions(
         hop = max(1, round(DEFAULT_HOP_SEC * sample_rate))
         frames_per_pair = max(tracks[tid].size for tid in track_ids) // hop
         workers = ram_bounded_workers(len(pairs), (192 << 20) + 200 * frames_per_pair)
-    envelopes = map_in_order(
-        track_ids, lambda tid: _fine_envelope(tracks[tid], sample_rate), max_workers=workers
-    )
-    fine = dict(zip(track_ids, envelopes, strict=True))
-    # The lag search stays on this thread with no pool open: its BLAS dot products slow down
-    # badly beside worker threads, and a different kernel would change the lags.
-    env_lags = {(v, p): _fine_envelope_lag_ms(fine[v], fine[p]) for v, p in pairs}
+    env_lags = pair_env_lags(tracks, sample_rate, pairs, max_workers=workers)
 
     def _assess(pair: tuple[str, str]) -> PairDirectionAssessment:
         victim_id, peer_id = pair
