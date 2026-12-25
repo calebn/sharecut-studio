@@ -2284,7 +2284,6 @@ describe("GuestRoomApp", () => {
       ).toBeNull();
     });
 
-    // A removed guest's page relies on this (docs/recording-session.md, Removed guests).
     it.each(["left to finish later", "cut off from the room"])(
       "keeps sending a finished segment from a page %s",
       async (how) => {
