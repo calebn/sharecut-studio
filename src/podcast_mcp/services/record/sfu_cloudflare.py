@@ -26,14 +26,18 @@ from typing_extensions import TypedDict
 from podcast_mcp.config.live_media import LiveMediaConfig
 from podcast_mcp.util.asset_sources import https_context
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.ws_limits import RECORD_LIVE_FRAME_MAX_BYTES
 
 log = logging.getLogger(__name__)
 
 CLOUDFLARE_SFU_BASE = "https://rtc.live.cloudflare.com/v1"
 _TIMEOUT_SEC = 5.0
-_MAX_BODY_BYTES = 262_144
 # Cloudflare takes at most 64 tracks in one request.
 MAX_TRACKS_PER_REQUEST = 64
+# A reply's session description goes back to the browser in a Live reply, so it may be as large
+# as a browser's (JSON-escaped, in a Live frame's bound); each track's entry adds well under
+# 512 bytes.
+_MAX_BODY_BYTES = RECORD_LIVE_FRAME_MAX_BYTES + MAX_TRACKS_PER_REQUEST * 512
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 # (method, url, headers, body) -> (status, body bytes)

@@ -91,7 +91,12 @@ from podcast_mcp.services.record import (
 from podcast_mcp.services.remote_mcp import get_host_limiters, host_rate_limit_enabled
 from podcast_mcp.services.session_sync import get_hub
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
-from podcast_mcp.util.ws_limits import GUEST_FRAME_MAX_BYTES, RECORD_SIGNAL_FRAME_MAX_BYTES
+from podcast_mcp.util.ws_limits import (
+    GUEST_FRAME_MAX_BYTES,
+    RECORD_GUEST_FRAME_MAX_BYTES,
+    RECORD_LIVE_FRAME_MAX_BYTES,
+    RECORD_SIGNAL_FRAME_MAX_BYTES,
+)
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -146,8 +151,15 @@ def _record_still_valid(token: str) -> bool:
 
 #: A guest page closes with this code when the person chose Leave: no reconnect hold.
 RECORD_LEFT_CLOSE_CODE = 4100
-#: Commands that carry a WebRTC description: a bigger frame and the signaling rate limit.
-_SDP_COMMANDS = frozenset({"Signal", "Live"})
+#: Commands that carry a WebRTC description, with their own frame limit; every other guest
+#: frame keeps the plain guest limit. A media server description carries every track the
+#: person sends and receives, so ``Live`` takes the most.
+_FRAME_MAX_BYTES: dict[str, int] = {
+    "Signal": RECORD_SIGNAL_FRAME_MAX_BYTES,
+    "Live": RECORD_LIVE_FRAME_MAX_BYTES,
+}
+#: Those commands also share the signaling rate limit.
+_SDP_COMMANDS = frozenset(_FRAME_MAX_BYTES)
 
 
 def _parse_record_role(raw: object) -> RecordRole | None:
@@ -161,15 +173,17 @@ def _parse_record_role(raw: object) -> RecordRole | None:
 
 def _guest_frame(text: str) -> Any:
     """The parsed frame. ``ValueError`` when it is malformed or over the limit for its kind."""
-    if len(text) > RECORD_SIGNAL_FRAME_MAX_BYTES:
+    if len(text) > RECORD_GUEST_FRAME_MAX_BYTES:
         raise ValueError("frame too large")
     try:
         msg = json.loads(text)
     except RecursionError as exc:
         raise ValueError("frame nested too deeply") from exc
-    if len(text) > GUEST_FRAME_MAX_BYTES and not (
-        isinstance(msg, dict) and msg.get("command_type") in _SDP_COMMANDS
-    ):
+    command_type = msg.get("command_type") if isinstance(msg, dict) else None
+    limit = GUEST_FRAME_MAX_BYTES
+    if isinstance(command_type, str):
+        limit = _FRAME_MAX_BYTES.get(command_type, GUEST_FRAME_MAX_BYTES)
+    if len(text) > limit:
         raise ValueError("frame too large")
     return msg
 

@@ -45,24 +45,27 @@ from podcast_mcp.services.record.sfu_cloudflare import (
 from podcast_mcp.services.record.state import RecordRole
 from podcast_mcp.services.session_sync import get_hub
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
-from podcast_mcp.util.ws_limits import RECORD_SIGNAL_SDP_MAX_CHARS
+from podcast_mcp.util.ws_limits import (
+    RECORD_LIVE_MAX_PUBLISHED_TRACKS,
+    RECORD_LIVE_MAX_PULLED_TRACKS,
+    RECORD_LIVE_SDP_MAX_CHARS,
+)
 
 log = logging.getLogger(__name__)
 
 LIVE_COMMAND = "Live"
 OFF_CODE = "live_media_off"
 GONE_CODE = "live_track_gone"
-# A person publishes a microphone and a camera, and maybe a screen; room to spare.
-MAX_PUBLISHED_TRACKS = 8
-# Nine others' microphone, camera and screen, with room to spare.
-MAX_PULLED_TRACKS = 64
+# Kept in `util/ws_limits.py`, which sizes a Live frame's description from them.
+MAX_PUBLISHED_TRACKS = RECORD_LIVE_MAX_PUBLISHED_TRACKS
+MAX_PULLED_TRACKS = RECORD_LIVE_MAX_PULLED_TRACKS
 _NAME = r"^[a-z0-9]{1,24}$"
 _MID = r"^[A-Za-z0-9_-]{1,32}$"
 _RID = r"^[A-Za-z0-9_-]{1,16}$"
 _PARTICIPANT = r"^[A-Za-z0-9_]{1,64}$"
 _REQUEST_ID = r"^[A-Za-z0-9_-]{1,32}$"
 _OPS: dict[str, LiveOp] = {op: op for op in ("publish", "pull", "answer", "layer", "close", "list")}
-_Sdp = Annotated[str, Field(min_length=1, max_length=RECORD_SIGNAL_SDP_MAX_CHARS)]
+_Sdp = Annotated[str, Field(min_length=1, max_length=RECORD_LIVE_SDP_MAX_CHARS)]
 _Mid = Annotated[str, Field(pattern=_MID)]
 
 

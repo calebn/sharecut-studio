@@ -10,7 +10,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from podcast_mcp.util.relay_protocol.protocol import msg, new_id
 from podcast_mcp.util.ws_delivery import SerializedWsWriter
 from podcast_mcp.util.ws_delivery import TextWsStream as GuestWsStream
-from podcast_mcp.util.ws_limits import GUEST_FRAME_MAX_BYTES, RECORD_SIGNAL_FRAME_MAX_BYTES
+from podcast_mcp.util.ws_limits import GUEST_FRAME_MAX_BYTES, RECORD_GUEST_FRAME_MAX_BYTES
 from podcast_relay.limits import (
     get_relay_limiters,
     is_presence_ws_text,
@@ -209,14 +209,15 @@ def build_guest_ws_router(state: RelayState) -> APIRouter:
 
     @router.websocket("/api/rec/{token}/ws")
     async def record_guest_ws(websocket: WebSocket, token: str) -> None:
-        # The host still holds every record command except Signal to the smaller guest limit.
+        # The largest record frame (a media server `Live` description); the host holds each
+        # command to its own limit, every command but Live and Signal to the plain guest one.
         await bridge_guest_ws(
             state,
             websocket,
             token,
             path="api/rec/ws",
             required_cap="monitor",
-            max_frame_bytes=RECORD_SIGNAL_FRAME_MAX_BYTES,
+            max_frame_bytes=RECORD_GUEST_FRAME_MAX_BYTES,
         )
 
     return router

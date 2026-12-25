@@ -22,7 +22,7 @@ from websockets.sync.client import connect as ws_connect
 from podcast_mcp.util.relay_protocol.protocol import new_id
 from podcast_mcp.util.relay_protocol.share_claims import attach_share_claims
 from podcast_mcp.util.ws_delivery import TextWsStream as GuestWsStream
-from podcast_mcp.util.ws_limits import GUEST_FRAME_MAX_BYTES, RECORD_SIGNAL_FRAME_MAX_BYTES
+from podcast_mcp.util.ws_limits import GUEST_FRAME_MAX_BYTES, RECORD_GUEST_FRAME_MAX_BYTES
 from podcast_relay.app import _parse_host_tokens, create_relay_app, main, relay_log_config
 from podcast_relay.state import RelayState, TunnelSession
 
@@ -704,7 +704,7 @@ def test_record_ws_bridged(monkeypatch):
 @pytest.mark.parametrize(
     ("path", "limit"),
     [
-        ("api/rec/tok/ws", RECORD_SIGNAL_FRAME_MAX_BYTES),
+        ("api/rec/tok/ws", RECORD_GUEST_FRAME_MAX_BYTES),
         ("api/review/tok/daw/ws", GUEST_FRAME_MAX_BYTES),
     ],
 )

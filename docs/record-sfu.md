@@ -479,8 +479,12 @@ their own recording carries on.
 With Cloudflare, each person's browser asks the host to make its media server calls with a
 `Live` command on the record socket (`{"type": "Record", "command_type": "Live",
 "payload": {...}}`), checked like a `Signal` (on the roster, not removed, the current
-connection, `monitor` capability for guests) and sharing its bigger frame size and rate limit
-(`services/record/live_media.py`). The host answers with an `Echo` whose `command_type` is
+connection, `monitor` capability for guests) and sharing its rate limit
+(`services/record/live_media.py`). Its frames may be larger than a `Signal`'s: a browser's one
+connection carries an m-section for every track it sends and receives, so a description may be
+about 436 KiB and a frame about 876 KiB, sized from the track caps below
+(`util/ws_limits.py`, recording-session.md, "grow with the room"). A relay older than this
+limit closes the guest's socket on a frame over 16 KiB, about three people with cameras. The host answers with an `Echo` whose `command_type` is
 `Live`, carrying back the payload's optional `request_id` so a browser with several requests
 in flight can match each reply. A refusal comes back the same way, as that reply with an
 `error` (`code` and the guest's `detail`); only a permission refusal is an `Error` frame. The
