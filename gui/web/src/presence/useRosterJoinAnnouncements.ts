@@ -58,6 +58,7 @@ export function RosterJoinAnnouncements(): null {
   const localClientId = useDawStore((s) => s.localClientId);
   const live = useDawStore((s) => s.sessionRosterLive);
   const projectPath = useDawStore((s) => s.projectPath);
+  const followedLeft = useDawStore((s) => s.followedLeftClientId);
   const { others } = useLivePresenceClients(clients, localClientId);
   const watch = useRef<Watch>({
     projectPath,
@@ -78,7 +79,19 @@ export function RosterJoinAnnouncements(): null {
     const present = peopleOf(others, identities, localClientId);
     const joined: string[] = [];
     for (const [key, person] of present) {
-      if (hasBaseline && !people.has(key)) joined.push(`${person.name} joined`);
+      const known = people.get(key);
+      const followSaidLeft =
+        followedLeft !== null && person.clientIds.includes(followedLeft);
+      // Follow has already said "left", so even a return within the grace is news.
+      if (
+        hasBaseline &&
+        (!known || (followSaidLeft && known.goneAt !== null))
+      ) {
+        joined.push(`${person.name} joined`);
+      }
+      if (followSaidLeft) {
+        useDawStore.setState({ followedLeftClientId: null });
+      }
       people.set(key, { ...person, goneAt: null, quietWhenGone: false });
     }
     for (const [key, person] of people) {
@@ -125,6 +138,6 @@ export function RosterJoinAnnouncements(): null {
     };
     arm();
     return () => window.clearTimeout(timer);
-  }, [others, identities, localClientId, live, projectPath]);
+  }, [others, identities, localClientId, live, projectPath, followedLeft]);
   return null;
 }
