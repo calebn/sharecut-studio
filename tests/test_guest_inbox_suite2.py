@@ -371,7 +371,7 @@ def test_an_old_suite_1_header_or_fragment_is_refused() -> None:
     text = str(_vector()["fragment"])
     version_1 = base64.urlsafe_b64encode(b"\x01" + base64.urlsafe_b64decode(text + "=")[1:])
     _refused("inbox_bad_fragment", parse_fragment, version_1.decode().rstrip("="))
-    # A header that names suite 1 is refused by the capability, the seal and the cipher.
+    # A header that names suite 1 is refused by the capability, the encoder and the cipher.
     cap = _suite2_capability()
     header = replace(_fresh_header(Suite2Cipher()), suite_id=SuiteId(1))
     assert in_scope(cap, header) == Refused("unknown_suite")
