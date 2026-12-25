@@ -26,7 +26,7 @@ import {
 } from "./roomKeyWrap";
 
 /** A clock the test moves by hand. */
-function fakeTime() {
+function fakeTime(settle: () => Promise<void>) {
   let now = 0;
   let timers: Array<{ at: number; fn: () => void }> = [];
   const schedule: Schedule = (fn, ms) => {
@@ -46,16 +46,14 @@ function fakeTime() {
       timers = timers.filter((t) => t !== due);
       now = due.at;
       due.fn();
-      await flush();
+      await settle();
     }
     now = until;
   };
   return { schedule, advance, now: () => now };
 }
 
-const flush = async () => {
-  for (let i = 0; i < 20; i += 1) await new Promise((r) => setTimeout(r, 0));
-};
+const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
 /** Records what a browser was told to do with its keys. */
 function sink() {
@@ -98,7 +96,7 @@ function gatedWrap(target: string, fail = false) {
 }
 
 async function room(wrap?: typeof wrapRoomKey) {
-  const time = fakeTime();
+  const time = fakeTime(() => settle());
   const identity = await generateHostIdentity();
   const linkSecret = newLinkSecret();
   const authKey = await linkAuthKey(linkSecret);
@@ -126,6 +124,11 @@ async function room(wrap?: typeof wrapRoomKey) {
     now: time.now,
     wrap,
   });
+  const settle = async () => {
+    await host.onHello("", null);
+    await Promise.all([...guests.values()].map((g) => g.onKey(null)));
+    await tick();
+  };
   const join = async (participantId: string, key = authKey) => {
     const side = sink();
     const guest = new RoomKeyGuest({
@@ -143,13 +146,14 @@ async function room(wrap?: typeof wrapRoomKey) {
     });
     guests.set(participantId, guest);
     await guest.hello();
-    await flush();
+    await settle();
     return { guest, ...side };
   };
   return {
     host,
     hostSide,
     join,
+    settle,
     time,
     errors,
     badHellos,
@@ -193,11 +197,11 @@ describe("room keys through the host (#6557)", () => {
   });
 
   it("a hello before the first key is sealed once the key is made", async () => {
-    const { host, join } = await room();
+    const { host, join, settle } = await room();
     const ava = await join("p_ava");
     expect(ava.log).toEqual([]);
     await host.start();
-    await flush();
+    await settle();
     expect(ava.log).toEqual(["add 1", "send 1"]);
   });
 
@@ -241,11 +245,11 @@ describe("room keys through the host (#6557)", () => {
   });
 
   it("a hello again after a reconnect gets the same key without a second switch", async () => {
-    const { host, join, guests } = await room();
+    const { host, join, guests, settle } = await room();
     await host.start();
     const ava = await join("p_ava");
     await guests.get("p_ava")?.hello();
-    await flush();
+    await settle();
     expect(ava.log).toEqual(["add 1", "send 1"]);
   });
 
@@ -287,7 +291,7 @@ describe("room keys through the host (#6557)", () => {
   });
 
   it("a leave while their hello is still being checked keeps them out", async () => {
-    const { host, join, time, hellos, seals } = await room();
+    const { host, join, time, hellos, seals, settle } = await room();
     await host.start();
     await join("p_ava");
     const hello = hellos.get("p_ava");
@@ -295,7 +299,7 @@ describe("room keys through the host (#6557)", () => {
     // A reconnect's hello, then the leave, before the hello is checked.
     void host.onHello("p_ava", hello);
     host.onLeave("p_ava");
-    await flush();
+    await settle();
     await time.advance(MIN_ROTATE_MS);
     expect(host.currentEpoch).toBe(2);
     expect(seals.filter(([id]) => id === "p_ava")).toEqual([]);
@@ -305,7 +309,7 @@ describe("room keys through the host (#6557)", () => {
   });
 
   it("a hello checked across a leave tells nothing, good or bad", async () => {
-    const { host, join, hellos, badHellos, goodHellos } = await room();
+    const { host, join, hellos, badHellos, goodHellos, settle } = await room();
     // Full length, so it passes the parser, but with no valid proof.
     const forged = {
       type: "E2eeHello",
@@ -319,7 +323,7 @@ describe("room keys through the host (#6557)", () => {
     host.onLeave("p_ava");
     void host.onHello("p_eve", forged);
     host.onLeave("p_eve");
-    await flush();
+    await settle();
     expect(goodHellos).toEqual([]);
     expect(badHellos).toEqual([]);
     // The same bad hello with no leave is told.
@@ -349,26 +353,26 @@ describe("room keys through the host (#6557)", () => {
 
   it("stopping while a seal is being made sends nothing", async () => {
     const gate = gatedWrap("p_ava");
-    const { host, hostSide, join, seals } = await room(gate.wrap);
+    const { host, hostSide, join, seals, settle } = await room(gate.wrap);
     await host.start();
     void join("p_ava");
     await gate.hit;
     host.stop();
     gate.release();
-    await flush();
+    await settle();
     expect(seals).toEqual([]);
     expect(hostSide.log).toEqual(["add 1", "send 1"]);
   });
 
   it("someone who leaves while their seal is being made never gets it", async () => {
     const gate = gatedWrap("p_ava");
-    const { host, join, seals } = await room(gate.wrap);
+    const { host, join, seals, settle } = await room(gate.wrap);
     await host.start();
     void join("p_ava");
     await gate.hit;
     host.onLeave("p_ava");
     gate.release();
-    await flush();
+    await settle();
     expect(seals.filter(([id]) => id === "p_ava")).toEqual([]);
   });
 
@@ -389,16 +393,16 @@ describe("room keys through the host (#6557)", () => {
   });
 
   it("a first key made while stopping is never sent under", async () => {
-    const { host, hostSide } = await room();
+    const { host, hostSide, settle } = await room();
     const started = host.start();
     host.stop();
     await started;
-    await flush();
+    await settle();
     expect(hostSide.log).toEqual([]);
   });
 
   it("a key the browser couldn't take is taken when the host sends it again", async () => {
-    const { host, guests, authKey, fingerprint } = await room();
+    const { host, guests, authKey, fingerprint, settle } = await room();
     await host.start();
     // A browser for the same seat whose sink fails once.
     let failOnce = true;
@@ -427,10 +431,10 @@ describe("room keys through the host (#6557)", () => {
     });
     guests.set("p_cai", flaky);
     await flaky.hello();
-    await flush();
+    await settle();
     expect(taken).toEqual([]);
     await flaky.hello();
-    await flush();
+    await settle();
     expect(taken).toEqual(["add 1", "send 1"]);
   });
 
