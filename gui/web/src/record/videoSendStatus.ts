@@ -179,6 +179,7 @@ export function asksBeforeLeave(summary: VideoSendSummary): boolean {
 }
 
 const CLOSE_PAGE = "You can close this page.";
+const SENTENCE_END = /[.!?…]$/;
 
 export function videoCover<T extends { readonly children?: unknown }>(
   cover: T,
@@ -188,7 +189,8 @@ export function videoCover<T extends { readonly children?: unknown }>(
 ): T {
   if (videoAllowsClose(summary)) return cover;
   const text = typeof cover.children === "string" ? cover.children : "";
-  const rest = text.replace(CLOSE_PAGE, "").trim();
+  const kept = text.replace(CLOSE_PAGE, "").trim();
+  const rest = kept && !SENTENCE_END.test(kept) ? `${kept}.` : kept;
   if (summary.unsentCount === 0) {
     const unchecked = "We couldn't check whether all your video was sent.";
     return {

@@ -97,6 +97,7 @@ type Over = {
   captureSettled?: boolean;
   error?: string;
   identity?: boolean;
+  removedSend?: { kind: "sending"; percent: number } | { kind: "saved" };
 };
 
 const actions = {
@@ -152,8 +153,12 @@ function fakeRoom(over: Over = {}) {
     clearError: vi.fn(),
     accessEnded: over.accessEnded ?? false,
     inviteClosed: over.inviteClosed ?? false,
-    removed: false,
-    removedSend: { phase: { kind: "none" }, found: null, retry: vi.fn() },
+    removed: over.removedSend !== undefined,
+    removedSend: {
+      phase: over.removedSend ?? { kind: "none" },
+      found: null,
+      retry: vi.fn(),
+    },
     mic: {
       status: "granted",
       request: vi.fn(),
@@ -631,6 +636,23 @@ describe("GuestRoomApp offers a copy of unsent video on the covers", () => {
     return view;
   }
 
+  it("lists the video on a removed guest's reloaded page, which never heard from the send queue", async () => {
+    device("sealed");
+    mount({
+      accessEnded: true,
+      identity: true,
+      removedSend: { kind: "saved" },
+    });
+
+    expect(
+      await screen.findByRole("button", { name: "Save a copy of take 1, part 1" }),
+    ).toBeInTheDocument();
+    expect(page()).toContain(
+      "Saved to project. We couldn't check whether all your video was sent.",
+    );
+    expect(page()).not.toContain("close this page");
+  });
+
   it.each([
     ["left", { left: true }],
     ["session ended", { accessEnded: true }],
@@ -732,5 +754,30 @@ describe("GuestRoomApp offers a copy of unsent video on the covers", () => {
         { timeout: 4000 },
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe("a removed guest's cover with video unsent", () => {
+  it("says only the audio is saved once the removed send finishes", () => {
+    const view = mount({}, SUMMARIES.held);
+    view.change({ accessEnded: true, removedSend: { kind: "saved" } });
+
+    expect(page()).toContain(
+      "Your audio is saved to Hana's project. Some of your video is still on this device and hasn't been sent.",
+    );
+    expect(page()).not.toContain("close this page");
+  });
+
+  it("ends the sending line before the video sentence", () => {
+    const view = mount({}, SUMMARIES.held);
+    view.change({
+      audio: "saving",
+      accessEnded: true,
+      removedSend: { kind: "sending", percent: 40 },
+    });
+
+    expect(page()).toContain(
+      "Saving · 40% · keep this page open. Some of your video is still on this device and hasn't been sent.",
+    );
   });
 });

@@ -1090,9 +1090,12 @@ browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
   page has its salvage wait for the hold.
 - **Limits.** Video held only on the page has no copy button, because building
   a copy in memory could get the tab killed and lose the only copy. The
-  recovery link page offers audio only. An ended or dead link, or a removed
-  guest's page, opened after a reload knows no session. Neither offers video. A
-  piece whose `sent` record failed to write is offered although it was sent.
+  recovery link page offers audio only. An ended or dead link opened after a
+  reload knows no session, so it offers no video. A removed guest's reloaded
+  page learns the session only when the host grants a send and the device holds
+  audio of theirs ([Removed guests](#removed-guests-6521)); it then lists the
+  unsent video too, and otherwise offers none. A piece whose `sent` record
+  failed to write is offered although it was sent.
 
 ### Freeing the guest's video copy
 
