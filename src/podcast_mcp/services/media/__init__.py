@@ -217,8 +217,6 @@ if TYPE_CHECKING:
         status_of,
     )
     from podcast_mcp.services.media.storage_profiles import (
-        PROFILES_FILENAME,
-        SECRETS_FILENAME,
         ByoCredentials,
         ByoProfile,
         ByoProfileError,
@@ -419,10 +417,8 @@ __all__ = [
     "EXPIRE_REC_UPLOADS_RULE_ID",
     "PINNED_OPENH264_DIGESTS",
     "PLAN_COMMAND",
-    "PROFILES_FILENAME",
     "REC_UPLOADS_EXPIRE_DAYS",
     "REC_UPLOADS_PREFIX",
-    "SECRETS_FILENAME",
     "SPLIT_COMMAND",
     "AdminCredentials",
     "AutoFraming",

@@ -25,8 +25,6 @@ MODULE_BY_NAME: dict[str, str] = {
     "add_profile": "storage_relocate",
     "set_mode": "storage_modes",
     "status_of": "storage_modes",
-    "PROFILES_FILENAME": "storage_profiles",
-    "SECRETS_FILENAME": "storage_profiles",
     "ByoCredentials": "storage_profiles",
     "ByoProfile": "storage_profiles",
     "ByoProfileError": "storage_profiles",
