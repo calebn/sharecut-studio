@@ -44,8 +44,21 @@ export const codedCopy = (code: string | null | undefined) =>
 export const REPLACE_FIXES_YOURSELF =
   "To replace them yourself, open Prepare, then Advanced, open More on Transcribe each track, and choose Run again from here. The steps after it run again too.";
 
+const WOULD_REPLACE =
+  "This run would replace words you fixed by hand, which your assistant can't do. Reject it.";
+
 /** What `actor_not_permitted` means for an approved pipeline run. */
-export const RUN_WOULD_REPLACE_FIXES = `This run would replace words you fixed by hand, which your assistant can't do. Reject it. ${REPLACE_FIXES_YOURSELF}`;
+export const RUN_WOULD_REPLACE_FIXES = `${WOULD_REPLACE} ${REPLACE_FIXES_YOURSELF}`;
+
+/** The server names a command for each track Run again from here does not transcribe. */
+function runWouldReplaceFixes(error: string | null | undefined): string {
+  const commands = error?.match(/`podcast transcribe --project [^`]+`/g);
+  if (!commands) return RUN_WOULD_REPLACE_FIXES;
+  const lead = error?.includes("Run again from here")
+    ? `${REPLACE_FIXES_YOURSELF} For the other tracks`
+    : "To replace them yourself";
+  return `${WOULD_REPLACE} ${lead}, run ${commands.join(" and ")}.`;
+}
 
 export function heldCopy(
   code: string | null | undefined,
@@ -59,7 +72,7 @@ export function heldCopy(
 /** Why a run failed, as the card of the item still waiting on it says it. */
 export const failedRunCopy = (job: PipelineJobSnapshot) =>
   job.kind === "pipeline" && job.error_code === "actor_not_permitted"
-    ? RUN_WOULD_REPLACE_FIXES
+    ? runWouldReplaceFixes(job.error)
     : heldCopy(job.error_code, job.error ?? job.message);
 
 export const runningToast = (reason: string) =>

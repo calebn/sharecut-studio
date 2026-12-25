@@ -177,13 +177,24 @@ def refuse_held_agent_transcript_overwrite(
         )
     except TranscriptOverwriteRefused as exc:
         edited = {t.key for t in project.transcripts if t.user_edited}
-        named = ", ".join(job.label for job in jobs if job.key in edited)
+        named = ", ".join(job.label for job in exc.refused)
+        dialogue = requested_jobs(project, None)
+        covered = {job.key for job in dialogue}
+        ways = [
+            f"{job.label}: `podcast transcribe --project <episode> --track {job.track_id}`"
+            for job in exc.refused
+            if job.key not in covered
+        ]
+        if any(job.key in covered for job in exc.refused):
+            ways.insert(
+                0, "Studio: Prepare, Advanced, More on Transcribe each track, Run again from here"
+            )
         message = (
             f"this run would replace hand-edited transcripts ({named}), which only the host "
-            "can confirm (Studio: Prepare, Advanced, More on Transcribe each track, "
-            "Run again from here)"
+            f"can confirm ({'; '.join(ways)})"
         )
-        if only_step == TRANSCRIBE_STEP:
+        others = any(job.source_id is None and job.key not in edited for job in dialogue)
+        if only_step == TRANSCRIBE_STEP and others:
             message += ". transcribe_track the other tracks"
         skip = {*(skip_steps or ()), TRANSCRIBE_STEP} - _GATE_STEPS
         if select_pipeline_steps(from_step, only_step, skip):

@@ -9,19 +9,31 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from typer.testing import CliRunner
 
 from hold_support import held_items, host
+from podcast_mcp.cli.main import app
 from podcast_mcp.engines import transcribe
 from podcast_mcp.engines.models import registry
 from podcast_mcp.gui.routes.pipeline_jobs import start_pipeline_job
 from podcast_mcp.mcp import server as mcp_server
-from podcast_mcp.models import MediaAsset, Track, TrackRole, load_project
+from podcast_mcp.models import (
+    MediaAsset,
+    Track,
+    TrackRole,
+    Transcript,
+    TranscriptWord,
+    load_project,
+)
 from podcast_mcp.pipeline import runner
 from podcast_mcp.pipeline import steps as pipeline_steps
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.document import transcript as document_transcript
 from podcast_mcp.services.document.pending_mapper import map_pending_edits_to_timeline
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.jobs import manager as jobs_manager
 from podcast_mcp.services.pipeline import build_config_payload, config_store
+from podcast_mcp.util.hashing import sha256_file
 from test_held_pipeline_run import (
     AUTHOR,
     _approve,
@@ -88,6 +100,20 @@ async def _refused(path: Path, **arguments: Any) -> str:
     assert reply.is_error
     assert _pending(path) == []
     return str(reply.content[0].text)
+
+
+def _add_music(path: Path, sample_wav: Path) -> None:
+    (path.parent / "raw" / "music.wav").write_bytes(sample_wav.read_bytes())
+    loaded = load_project(path)
+    loaded.tracks.append(
+        Track(
+            id="music",
+            label="Music",
+            role=TrackRole.MUSIC,
+            media=MediaAsset(path="raw/music.wav", duration_sec=1.0),
+        )
+    )
+    _save(loaded)
 
 
 def _words(path: Path) -> dict[str, str]:
@@ -164,17 +190,7 @@ async def test_all_dialogue_tracks_reuse_the_asr_cache(
 async def test_a_track_that_is_not_dialogue_is_transcribed(
     project: Path, asr: FakeWhisper, jobs: jobs_manager.JobManager, sample_wav: Path
 ) -> None:
-    (project.parent / "raw" / "music.wav").write_bytes(sample_wav.read_bytes())
-    loaded = load_project(project)
-    loaded.tracks.append(
-        Track(
-            id="music",
-            label="Music",
-            role=TrackRole.MUSIC,
-            media=MediaAsset(path="raw/music.wav", duration_sec=1.0),
-        )
-    )
-    _save(loaded)
+    _add_music(project, sample_wav)
 
     item = await _hold(project, track_id="music")
     assert _run(project, jobs, item).status == "ok"
@@ -205,6 +221,49 @@ async def test_a_hand_edited_transcript_is_refused_at_hold(project: Path, asr: F
     for arguments in ({}, {"track_id": "host"}):
         assert "Track host" in await _refused(project, **arguments)
     assert asr.decodes == 0
+
+
+@pytest.mark.asyncio
+async def test_a_refused_run_names_only_the_transcripts_it_would_replace(
+    project: Path, asr: FakeWhisper
+) -> None:
+    loaded = load_project(project)
+    for transcript in loaded.transcripts:
+        transcript.user_edited = True
+        audio = project.parent / "raw" / f"{transcript.track_id}.wav"
+        changed = transcript.track_id == "guest"
+        transcript.audio_sha256 = "0" * 64 if changed else sha256_file(audio)
+    _save(loaded)
+
+    reply = await _raw(project, "pipeline_run", only_step="transcribe_tracks")
+
+    message = reply.content[0].text
+    assert "(Track guest)" in message
+    assert "Track host" not in message
+    assert "other tracks" not in message
+
+
+@pytest.mark.asyncio
+async def test_a_refused_non_dialogue_track_names_a_command_that_replaces_it(
+    project: Path, asr: FakeWhisper, sample_wav: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(document_transcript, "require_model", lambda *a, **k: None)
+    _add_music(project, sample_wav)
+    loaded = load_project(project)
+    mine = TranscriptWord(text="MINE", start=0.1, end=0.4)
+    loaded.transcripts.append(Transcript(track_id="music", words=[mine], user_edited=True))
+    _save(loaded)
+
+    message = await _refused(project, track_id="music")
+
+    assert "Run again from here" not in message
+    command = message.split("`")[1].split()
+    assert command[:2] == ["podcast", "transcribe"]
+    argv = [str(project) if part == "<episode>" else part for part in command[1:]]
+    with write_grant(WriteGrantKind.DISPATCHER):  # the CLI's direct write only warns outside tests
+        result = CliRunner().invoke(app, argv)
+    assert result.exit_code == 0, result.output
+    assert _words(project)["music"] == "MACHINE"
 
 
 @pytest.mark.asyncio

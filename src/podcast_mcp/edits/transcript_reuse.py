@@ -43,6 +43,10 @@ class TranscriptOverwriteRefused(CodedError, RuntimeError):
 
     code = "transcript_overwrite_refused"
 
+    def __init__(self, message: str, refused: Sequence[TranscribeJob] = ()) -> None:
+        super().__init__(message)
+        self.refused = tuple(refused)
+
 
 @dataclass
 class TranscribePlan:
@@ -212,6 +216,7 @@ def plan_transcription(
     plan = TranscribePlan(overwrite=overwrite)
     refused_forced: list[str] = []
     refused_changed: list[str] = []
+    refused: list[TranscribeJob] = []
     for job in jobs:
         current = existing.get(job.key)
         sha, stats = audio_identity(job, current)
@@ -236,11 +241,12 @@ def plan_transcription(
         if current.user_edited:
             if unattended and not allow_edited:
                 (refused_forced if matches else refused_changed).append(job.label)
+                refused.append(job)
                 continue
             plan.overwrite_edited.append(job.track_id)
         plan.run.append(job)
-    if refused_forced or refused_changed:
-        raise TranscriptOverwriteRefused(_refusal_message(refused_forced, refused_changed))
+    if refused:
+        raise TranscriptOverwriteRefused(_refusal_message(refused_forced, refused_changed), refused)
     return plan
 
 
