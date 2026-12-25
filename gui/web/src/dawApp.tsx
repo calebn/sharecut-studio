@@ -24,6 +24,7 @@ import { usePointerType } from "./hooks/usePointerType";
 import { useProjectBootstrap } from "./hooks/useProjectBootstrap";
 import { useDawKeymapListener } from "./keymap/listener";
 import { ModelsSheet } from "./models";
+import { PictureWindowHost } from "./panels/PictureWindowHost";
 import { VideoStudioHost } from "./panels/VideoStudioHost";
 import { StorageHost } from "./projectStorage/StorageHost";
 import {
@@ -306,6 +307,7 @@ export function DawApp({
                   </ProfilePreparation>
                 </EditorCutTotalProvider>
                 <VideoStudioHost />
+                <PictureWindowHost />
               </div>
               <CommandPalette />
               <HostMcpDialog

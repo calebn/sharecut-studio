@@ -14,6 +14,9 @@ export function isTypingTarget(el: EventTarget | null): boolean {
 
 export const SPACE_PLAYS = { "data-space-plays": "" } as const;
 
+/** On a stage with keys of its own: it gets those of the picture's window while the page has no better place. */
+export const TAKES_WINDOW_KEYS = { "data-takes-window-keys": "" } as const;
+
 export function spacePlaysOn(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement && target.hasAttribute("data-space-plays")

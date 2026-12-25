@@ -55,7 +55,54 @@
   flex: none;
 }
 
-.edit-picture-bar > .sys-icon-btn {
+.edit-picture-actions {
+  display: flex;
   flex: none;
+  align-items: center;
+  gap: var(--space-1);
   margin-inline-start: auto;
+}
+
+/* The picture in a window of its own: all of it, as large as the window lets it. */
+.picture-window {
+  margin: 0;
+  background: var(--color-bg-canvas);
+}
+
+.picture-window > main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  block-size: 100dvh;
+}
+
+.picture-window .video-monitor-stage-frame {
+  flex: 1 1 0;
+  align-items: center;
+  min-block-size: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  container-type: size;
+}
+
+.picture-window .video-monitor-stage {
+  --shape: 16 / 9;
+
+  inline-size: min(100cqi, 100cqb * var(--shape));
+  block-size: auto;
+  max-block-size: none;
+}
+
+.picture-window .video-monitor-stage[data-aspect="9:16"] {
+  --shape: 9 / 16;
+}
+
+.picture-window .video-monitor-stage[data-aspect="1:1"] {
+  --shape: 1;
+}
+
+.picture-window .video-monitor-stage[data-aspect="4:5"] {
+  --shape: 4 / 5;
 }

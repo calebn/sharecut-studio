@@ -289,3 +289,84 @@ export function useDawKeymapListener(): void {
     };
   }, []);
 }
+
+/** Keys that the focused button or link in the other window needs itself. */
+function otherWindowKeepsKey(event: KeyboardEvent): boolean {
+  if (event.key === "Tab") return true;
+  const target = event.target as Partial<Element> | null;
+  return (
+    (event.key === "Enter" || event.key === " ") &&
+    target?.closest?.("button, a") != null
+  );
+}
+
+const CONTROL =
+  "button, a, summary, input, [role='spinbutton'], [role='slider'], [role='separator'], [role='radio'], [role^='menuitem'], [role='option'], [role='tab'], [tabindex='0']";
+
+/** Where a key from another window lands: where this page was left, but on no control, which would take it as its own. */
+function keyLanding(): Element {
+  const active = document.activeElement;
+  if (!active || isTypingTarget(active)) return document.body;
+  if (active === document.body || active.closest(".edit-picture")) {
+    return document.querySelector("[data-takes-window-keys]") ?? document.body;
+  }
+  let at: Element | null = active;
+  for (;;) {
+    const control: Element | null = at?.closest(CONTROL) ?? null;
+    if (!control) return at ?? document.body;
+    at = control.parentElement;
+  }
+}
+
+/**
+ * The shortcuts work in a window that this page draws in too: its keys go on to
+ * the listener above, and to the stage that this page was left on.
+ */
+export function passKeysFrom(view: Window): () => void {
+  let left = document.activeElement;
+  const enter = () => {
+    left = document.activeElement;
+  };
+  /** A key from the window opened a field here, such as a comment's. */
+  const typesHere = () =>
+    document.activeElement !== left && isTypingTarget(document.activeElement);
+  const pass = (event: KeyboardEvent) => {
+    if (otherWindowKeepsKey(event)) return;
+    if (typesHere() && event.key !== "Escape") {
+      window.focus();
+      return;
+    }
+    const { type, key, code, location, repeat, isComposing } = event;
+    const { shiftKey, ctrlKey, altKey, metaKey } = event;
+    const taken = !keyLanding().dispatchEvent(
+      new KeyboardEvent(type, {
+        key,
+        code,
+        location,
+        repeat,
+        isComposing,
+        shiftKey,
+        ctrlKey,
+        altKey,
+        metaKey,
+        modifierAltGraph: event.getModifierState("AltGraph"),
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    if (taken) event.preventDefault();
+    if (typesHere()) window.focus();
+  };
+  // Lets go of a key held there, as when this page loses the focus.
+  const blur = () => window.dispatchEvent(new Event("blur"));
+  view.addEventListener("keydown", pass);
+  view.addEventListener("keyup", pass);
+  view.addEventListener("blur", blur);
+  view.addEventListener("focus", enter);
+  return () => {
+    view.removeEventListener("keydown", pass);
+    view.removeEventListener("keyup", pass);
+    view.removeEventListener("blur", blur);
+    view.removeEventListener("focus", enter);
+  };
+}

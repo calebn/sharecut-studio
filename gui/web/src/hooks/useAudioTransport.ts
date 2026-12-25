@@ -7,6 +7,7 @@ import { useDawStore } from "../state/dawStore";
 import { pickDaw, useDaw } from "../state/useDaw";
 import { errorMessage } from "../utils/apiError";
 import { AUDITION_STOP_EPS_SEC } from "../utils/auditionStop";
+import { type PageFrame, requestPageFrame } from "../utils/pageFrames";
 import { useStableCallback } from "../utils/useStableCallback";
 import { useReviewVersion } from "./useReviewVersion";
 
@@ -85,7 +86,7 @@ export function useAudioTransport(enabled = true): void {
     key: "source-preview" | "premix";
     el: HTMLAudioElement;
   } | null>(null);
-  const rafRef = useRef<number | null>(null);
+  const frameRef = useRef<PageFrame | null>(null);
   const appliedSeekRevision = useRef(playheadSeekRevision);
   const drivingPlayheadRef = useRef(false);
 
@@ -109,10 +110,8 @@ export function useAudioTransport(enabled = true): void {
         disposePlayer(playerRef.current.el);
         playerRef.current = null;
       }
-      if (rafRef.current != null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
+      frameRef.current?.cancel();
+      frameRef.current = null;
       return;
     }
     const {
@@ -261,10 +260,8 @@ export function useAudioTransport(enabled = true): void {
 
     if (!isPlaying) {
       el.pause();
-      if (rafRef.current != null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
+      frameRef.current?.cancel();
+      frameRef.current = null;
       drivingPlayheadRef.current = false;
       return;
     }
@@ -378,7 +375,7 @@ export function useAudioTransport(enabled = true): void {
             el.pause();
             return;
           }
-          rafRef.current = requestAnimationFrame(tick);
+          frameRef.current = requestPageFrame(tick);
           return;
         }
         if (!el.paused && !el.ended) {
@@ -393,14 +390,14 @@ export function useAudioTransport(enabled = true): void {
             stopAudition(until);
             return;
           }
-          rafRef.current = requestAnimationFrame(tick);
+          frameRef.current = requestPageFrame(tick);
           return;
         }
         if (el.ended) {
           stopAudition(playbackInputs().playUntilSec ?? el.currentTime);
         }
       };
-      rafRef.current = requestAnimationFrame(tick);
+      frameRef.current = requestPageFrame(tick);
     };
 
     void run();
@@ -408,10 +405,8 @@ export function useAudioTransport(enabled = true): void {
     return () => {
       cancelled = true;
       runEvents.abort();
-      if (rafRef.current != null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
+      frameRef.current?.cancel();
+      frameRef.current = null;
     };
   }, [
     enabled,

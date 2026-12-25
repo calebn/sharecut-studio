@@ -11,7 +11,7 @@ import {
 } from "react";
 import type { TranscriptDetailView } from "../document/useTranscriptDetail";
 import { useShortLayoutViewport } from "../hooks/useShortLayoutViewport";
-import { isTypingTarget } from "../keymap/typing";
+import { isTypingTarget, TAKES_WINDOW_KEYS } from "../keymap/typing";
 import type { AuditionSide } from "../system/auditionWindow";
 import { DecisionCard } from "../system/DecisionCard";
 import { Sheet } from "../system/Sheet";
@@ -618,6 +618,7 @@ export function ReviewStage({
     <div
       ref={root}
       className="rv-stage"
+      {...TAKES_WINDOW_KEYS}
       onPointerDownCapture={onEngage}
       onKeyDownCapture={onEngage}
       onWheelCapture={onEngage}

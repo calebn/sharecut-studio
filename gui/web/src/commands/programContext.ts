@@ -1,5 +1,6 @@
 import type { DawStore, ShellBreakpoint } from "../state/types";
 import { pictureOffered } from "../video/editPicturePref";
+import { pictureWindowOpen } from "../video/pictureWindow";
 import {
   canDirect,
   hasUnreviewed,
@@ -50,7 +51,8 @@ export function programContext(s: DawStore): ProgramContext {
     programStudioOpen: session?.studioOpen ?? false,
     programPictureOffered: pictureOffered(s),
     programPictureShown:
-      (session?.studioOpen || session?.editPictureShown) ?? false,
+      session !== null &&
+      (session.studioOpen || session.editPictureShown || pictureWindowOpen()),
     programLivePin: session?.livePin != null,
     shotSelected:
       session !== null &&
