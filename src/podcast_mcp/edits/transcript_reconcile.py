@@ -6,6 +6,7 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.audio_quality import _filter_rows_by_time
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 from podcast_mcp.engines.audio_audit import compute_word_audibility_map, list_flagged_words
+from podcast_mcp.engines.off_record import heard_project
 from podcast_mcp.engines.overlap_report import overlap_duplicate_report as overlap_duplicate_report
 from podcast_mcp.engines.reconciliation_state import (
     reconciliation_is_stale,
@@ -24,6 +25,7 @@ def audibility_map(
     progress: ProgressReporter | None = None,
     defaults: EffectiveConfig,
 ) -> list[dict[str, Any]]:
+    project = heard_project(project)
     return compute_word_audibility_map(
         project, track_id=track_id, policy=policy, progress=progress, defaults=defaults
     )
@@ -37,6 +39,7 @@ def flagged_words(
     progress: ProgressReporter | None = None,
     defaults: EffectiveConfig,
 ) -> list[dict[str, Any]]:
+    project = heard_project(project)
     return list_flagged_words(
         project, track_id=track_id, policy=policy, progress=progress, defaults=defaults
     )

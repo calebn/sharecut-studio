@@ -8,6 +8,7 @@ from typing import Any
 from podcast_mcp.config.defaults import EffectiveConfig, unsure_word_confidence
 from podcast_mcp.edits.review_gate import ReviewGate, ReviewRequiredError
 from podcast_mcp.edits.unsure_words import is_unsure_word
+from podcast_mcp.engines.off_record import heard_transcripts
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.atomic_json import load_json_object
 from podcast_mcp.util.hashing import short_digest
@@ -66,7 +67,7 @@ def build_refine_brief(project: EpisodeProject, defaults: EffectiveConfig) -> di
     unsure_line = unsure_word_confidence(defaults)
     suspect_count = 0
     suspect_sample: list[dict[str, Any]] = []
-    for tr in project.transcripts:
+    for tr in heard_transcripts(project):
         for index, w in enumerate(tr.words or []):
             if w.suppressed:
                 continue

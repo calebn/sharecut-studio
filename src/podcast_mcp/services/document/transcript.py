@@ -59,6 +59,7 @@ from podcast_mcp.edits.unsure_words import UnsureWord, unsure_predicate, unsure_
 from podcast_mcp.engines import TranscriptionEngine
 from podcast_mcp.engines.models.registry import require_model
 from podcast_mcp.engines.models.whisper import resolve_whisper_model
+from podcast_mcp.engines.off_record import heard_transcripts
 from podcast_mcp.engines.transcribe import (
     TranscribeJob,
     dialogue_transcribe_jobs,
@@ -298,7 +299,7 @@ class TranscriptService(WorkspaceService):
             return transcript.model_dump_json(indent=2)
         import json
 
-        return json.dumps([t.model_dump() for t in p.transcripts], indent=2)
+        return json.dumps([t.model_dump() for t in heard_transcripts(p)], indent=2)
 
     def export(
         self,

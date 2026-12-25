@@ -11,6 +11,7 @@ from typing import Any, NotRequired, cast
 from pydantic import BaseModel, ConfigDict, field_serializer
 from typing_extensions import TypedDict
 
+from podcast_mcp.engines.off_record import heard_transcript, is_off_record
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.models.words_revision import set_word
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
@@ -184,9 +185,10 @@ def word_timing_context(
         neighbors=[
             WordTimingNeighbor(word_index=i, text=w.text, start=w.start, end=w.end)
             for i, w in enumerate(
-                transcript.words[max(0, first - 3) : last + 4],
+                heard_transcript(project, transcript).words[max(0, first - 3) : last + 4],
                 start=max(0, first - 3),
             )
+            if not is_off_record(w)
         ],
         media=media.view(),
         window={"start": start, "end": end},

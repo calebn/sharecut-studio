@@ -13,6 +13,7 @@ from podcast_mcp.edits.transcript_correct import (
     correct_transcript_word,
     text_source_for_writer,
 )
+from podcast_mcp.engines.off_record import heard_transcripts, is_off_record
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.models.words_revision import set_words
 from podcast_mcp.util.coded_error import CodedValueError
@@ -114,9 +115,11 @@ def plan_transcript_replacement(
             "Transcript source identities are ambiguous; regenerate the transcript.",
             code="transcript_source_ambiguous",
         )
-    for transcript in project.transcripts:
+    for transcript in heard_transcripts(project):
         words = transcript.words
-        skipped += sum(bool(word.suppressed or word.ignored) for word in words)
+        skipped += sum(
+            bool(word.suppressed or word.ignored) and not is_off_record(word) for word in words
+        )
         index = 0
         while index + len(query) <= len(words):
             selected = tuple(words[index : index + len(query)])

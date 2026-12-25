@@ -9,6 +9,7 @@ from podcast_mcp.edits.timeline_span import (
     timeline_span_dicts,
 )
 from podcast_mcp.engines.clips_ops import clips_for_track
+from podcast_mcp.engines.off_record import boundary_word_index, heard_project, is_off_record
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     SourceSpanMapper,
@@ -17,9 +18,9 @@ from podcast_mcp.engines.session_timeline import (
 from podcast_mcp.engines.utterance_runs import (
     RowTextKey,
     TrackWordSummary,
+    shown_runs,
     subset_flagged_word_indices,
     track_word_summary,
-    utterance_runs,
     utterance_speaker,
     utterance_text,
     word_in_source_window,
@@ -130,7 +131,7 @@ def _words_for_utterance(
     index = index if index is not None else _mapped_word_index(project, timeline, track_id)
     selected = _covered_word_ordinals(index.words, index.intervals, source_start, source_end)
     selected.update(extra_indices)
-    return [index.views[i] for i in sorted(selected)]
+    return [index.views[i] for i in sorted(selected) if not is_off_record(index.words[i])]
 
 
 def _flagged_word_indices_for_utterance(
@@ -314,8 +315,8 @@ def _suppressed_only_rows(
             continue
         speaker = utterance_speaker(project, track_id)
         mappers = recording.span_mappers(timeline)
-        for run in utterance_runs(words):
-            run_words = words[run.start : run.stop]
+        for shown in shown_runs(words):
+            run_words = [words[i] for i in shown]
             row = _mapped_row(
                 mappers,
                 {
@@ -334,11 +335,11 @@ def _suppressed_only_rows(
                         project, timeline, track_id, recording, is_unsure
                     )
                 views = word_indexes[recording.key].views
-                row["words"] = [views[i] for i in run]
-            ignored = [i for i in run if bool(getattr(words[i], "ignored", False))]
+                row["words"] = [views[i] for i in shown]
+            ignored = [i for i in shown if bool(getattr(words[i], "ignored", False))]
             if ignored:
                 row["ignored_word_indices"] = ignored
-            locked = [i for i in run if bool(getattr(words[i], "audibility_locked", False))]
+            locked = [i for i in shown if bool(getattr(words[i], "audibility_locked", False))]
             if locked:
                 row["locked_word_indices"] = locked
             rows.append(row)
@@ -560,6 +561,7 @@ def map_transcript_utterances_to_timeline(
     utterances = transcript.get("utterances")
     if not isinstance(utterances, list):
         return transcript
+    project = heard_project(project)
     timeline = SessionTimeline(project)
     recordings = LaneRecordings(project)
     rows: list[dict[str, Any]] = []
@@ -721,25 +723,6 @@ def _spans_overlap_clip(spans: list[tuple[Any, Any]], clip: Clip) -> bool:
     return any(float(s) < clip_end and float(e) > clip_start for s, e in spans)
 
 
-def _boundary_word_index(
-    transcript: Transcript,
-) -> tuple[list[tuple[int, int, Any]], HalfOpenIntervalIndex]:
-    active_words = transcript.words
-    preview_words: list[tuple[int, int, Any]] = [
-        (index, ordinal, word)
-        for index, (ordinal, word) in enumerate(transcript.active_words_with_ordinals())
-    ]
-    preview_words.extend(
-        (len(active_words) + index, entry.ordinal, entry.word)
-        for index, entry in enumerate(transcript.archived_words)
-    )
-    ordered = sorted(preview_words, key=lambda row: (row[2].start, row[1], row[0]))
-    intervals = HalfOpenIntervalIndex.build(
-        word_source_span(word.start, word.end) for _, _, word in ordered
-    )
-    return ordered, intervals
-
-
 def map_edit_boundaries(project: EpisodeProject) -> list[dict[str, Any]]:
     """Derive edit boundaries from neighbouring clips + transcript words.
 
@@ -747,6 +730,7 @@ def map_edit_boundaries(project: EpisodeProject) -> list[dict[str, Any]]:
     abut (see ``clips_abut``) or a timeline gap separates them, so the transcript
     marks each one. The row is keyed on the pair, not on the join tolerance.
     """
+    project = heard_project(project)
     rows: list[dict[str, Any]] = []
     timeline = SessionTimeline(project)
     transcript_cache: dict[tuple[str, str | None], Transcript | None] = {}
@@ -784,7 +768,7 @@ def map_edit_boundaries(project: EpisodeProject) -> list[dict[str, Any]]:
                 assert left_transcript is not None
                 tr_id = id(left_transcript)
                 if tr_id not in boundary_words:
-                    boundary_words[tr_id] = _boundary_word_index(left_transcript)
+                    boundary_words[tr_id] = boundary_word_index(left_transcript)
                 ordered_preview, preview_intervals = boundary_words[tr_id]
                 for pos in sorted(
                     preview_intervals.overlapping_ordinals(cutaway_start, cutaway_end)

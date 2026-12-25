@@ -29,6 +29,7 @@ from podcast_mcp.edits.tighten_reasons import reason_flags
 from podcast_mcp.edits.unsure_words import unsure_words_by_edit
 from podcast_mcp.engines.audio_audit import build_track_rms_caches, compute_word_audibility_map
 from podcast_mcp.engines.level_profile import LevelProfile, recording_profile
+from podcast_mcp.engines.off_record import heard_project
 from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
@@ -638,6 +639,7 @@ def build_review_triage_bundle(
     join_qa_by_edit: Mapping[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build the ranked single-call review triage bundle for ``project``."""
+    project = heard_project(project)
     if limit < 1:
         raise CodedValueError("limit must be >= 1", code="invalid_arguments")
     bucket_filter: set[str] | None = None

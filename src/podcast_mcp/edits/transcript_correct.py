@@ -5,6 +5,7 @@ from typing import Any, TypeVar
 
 from podcast_mcp.edits.unsure_words import is_unsure_word
 from podcast_mcp.engines.lane_words import lane_transcript
+from podcast_mcp.engines.off_record import heard_transcripts
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.models.actor import agent_slug_of
 from podcast_mcp.models.word_text_source import TextSource, WrittenSource, next_text_source
@@ -375,13 +376,15 @@ def list_low_confidence(project: EpisodeProject, threshold: float) -> list[dict[
     Suppressed words are not listed.
     """
     out: list[dict[str, Any]] = []
-    for tr in project.transcripts:
+    for tr in heard_transcripts(project):
         for i, w in enumerate(tr.words):
             if not is_unsure_word(w, threshold):
                 continue
             conf = float(w.confidence or 0.0)
-            ctx_before = " ".join(x.text for x in tr.words[max(0, i - 3) : i])
-            ctx_after = " ".join(x.text for x in tr.words[i + 1 : min(len(tr.words), i + 4)])
+            ctx_before = " ".join(x.text for x in tr.words[max(0, i - 3) : i] if x.text)
+            ctx_after = " ".join(
+                x.text for x in tr.words[i + 1 : min(len(tr.words), i + 4)] if x.text
+            )
             out.append(
                 {
                     **transcript_word_record(tr, i),
