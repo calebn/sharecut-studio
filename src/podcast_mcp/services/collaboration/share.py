@@ -43,6 +43,7 @@ from podcast_mcp.services.collaboration.frozen_view import (
     require_frozen_timeline,
 )
 from podcast_mcp.services.collaboration.guest_audio import (
+    keeps_pinned_mix,
     require_current_live_audio,
     require_current_range_mix,
     shared_review_audio_path,
@@ -2614,7 +2615,7 @@ def resolve_share_audio_redirect(token: str) -> str | None:
         raise CodedPermissionError(
             "share does not allow playback", code="share_capability_required"
         )
-    if not is_pinned_frozen(row):
+    if not keeps_pinned_mix(row):
         return None
     with operation(project_ref(ws.project)):
         vid = str(row["review_version_id"])
