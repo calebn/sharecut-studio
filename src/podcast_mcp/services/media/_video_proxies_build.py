@@ -23,7 +23,6 @@ from podcast_mcp.engines.video_cache import (
 )
 from podcast_mcp.engines.video_colors import SourceColors, source_colors
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
-from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.engines.video_proxy_plan import (
     PROXY_TIER_SPECS,
     ProxyBuildJob,
@@ -160,7 +159,7 @@ def video_source(
         quick_fp,
         media_path,
         duration,
-        *effective_display_dimensions(v.width, v.height, v.rotation),
+        *v.shown_size,
         v.fps_num / v.fps_den,
         v.codec.lower(),
         colors=source_colors(v),

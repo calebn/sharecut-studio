@@ -445,6 +445,19 @@ def test_validation_uri_security_overlap_and_bool_rejections() -> None:
         )
 
 
+def test_fcpxml_names_the_stored_size_of_a_file_with_oblong_pixels() -> None:
+    spec = _sample_spec()
+    hdv = replace(spec.assets[0], width=1920, height=1080, oblong=(1440, 1080, Fraction(4, 3)))
+    root = ET.fromstring(render_fcpxml(replace(spec, assets=(hdv, *spec.assets[1:]))))
+    formats = {row.get("id"): row for row in root.iter("format")}
+    (asset,) = (row for row in root.iter("asset") if row.get("format"))
+    shown = formats[asset.get("format")]
+    assert [shown.get(name) for name in ("width", "height", "paspH", "paspV")] == [
+        "1440", "1080", "4", "3",
+    ]  # fmt: skip
+    assert formats["r1"].get("paspH") is None
+
+
 def test_mixed_rate_otio_zero_drift_quantized_overrun_and_formats() -> None:
     # 1) 10x 0.6s B-roll cuts of 24fps asset on 30fps timeline stay exact (6.000s == A1) without -166.7ms drift.
     broll = HandoffMediaAsset(

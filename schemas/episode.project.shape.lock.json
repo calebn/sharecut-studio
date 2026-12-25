@@ -1,5 +1,5 @@
 {
-  "project_version": "2.35",
+  "project_version": "2.36",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -1314,7 +1314,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.35",
+              "default": "2.36",
               "type": "string"
             }
           },
@@ -2199,7 +2199,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.35",
+              "default": "2.36",
               "type": "string"
             }
           },
@@ -5116,7 +5116,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.35",
+              "default": "2.36",
               "type": "string"
             }
           },
@@ -6336,6 +6336,16 @@
                 180,
                 270
               ],
+              "type": "integer"
+            },
+            "sar_den": {
+              "default": 1,
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            "sar_num": {
+              "default": 1,
+              "exclusiveMinimum": 0,
               "type": "integer"
             },
             "start_pts_sec": {
@@ -7711,7 +7721,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.35",
+              "default": "2.36",
               "type": "string"
             }
           },
@@ -8596,7 +8606,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.35",
+              "default": "2.36",
               "type": "string"
             }
           },
@@ -11609,7 +11619,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.35",
+              "default": "2.36",
               "type": "string"
             }
           },
@@ -12829,6 +12839,16 @@
                 180,
                 270
               ],
+              "type": "integer"
+            },
+            "sar_den": {
+              "default": 1,
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            "sar_num": {
+              "default": 1,
+              "exclusiveMinimum": 0,
               "type": "integer"
             },
             "start_pts_sec": {

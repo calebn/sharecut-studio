@@ -73,6 +73,10 @@ def _round_aligned(value: float, align: int, *, upper: int) -> int:
     return max(align, min(max_aligned, rounded))
 
 
+def _square_pixels(size: tuple[int, int] | None) -> str:
+    return "" if size is None else f"scale={size[0]}:{size[1]}:flags=lanczos,setsar=1,"
+
+
 @dataclass(frozen=True)
 class PixelCrop:
     """Even-aligned integer pixel crop rectangle inside a source video frame."""
@@ -81,12 +85,38 @@ class PixelCrop:
     y: int
     width: int
     height: int
+    #: The size a picture with oblong pixels gets first, as the crop counts in square ones.
+    squared: tuple[int, int] | None = None
 
     def ffmpeg_filter(self) -> str:
-        return f"crop={self.width}:{self.height}:{self.x}:{self.y}"
+        return f"{_square_pixels(self.squared)}crop={self.width}:{self.height}:{self.x}:{self.y}"
 
     def to_dict(self) -> dict[str, int]:
         return {"x": self.x, "y": self.y, "width": self.width, "height": self.height}
+
+
+@dataclass(frozen=True, slots=True)
+class OverlayCrop:
+    """The part of b-roll or a still to show, as large as *aspect* lets it be, then zoomed.
+
+    FFmpeg works it out from the picture it decoded. That can be turned upright by an Exif
+    note, so a size read from the file beforehand need not be the one it has.
+    """
+
+    aspect: AspectRatio
+    cx: float = 0.5
+    cy: float = 0.5
+    zoom: float = 1.0
+    #: As in :class:`PixelCrop`.
+    squared: tuple[int, int] | None = None
+
+    def ffmpeg_filter(self) -> str:
+        """The ``crop`` filter, which itself keeps the box inside the picture."""
+        w, h = ASPECT_RATIO_VALUES[self.aspect]
+        return (
+            f"{_square_pixels(self.squared)}crop=w=min(iw\\,ih*{w}/{h})/{self.zoom:.6f}:h=min(ih\\,iw*{h}/{w})/{self.zoom:.6f}"
+            f":x=iw*{self.cx:.6f}-ow/2:y=ih*{self.cy:.6f}-oh/2"
+        )
 
 
 @dataclass(frozen=True)

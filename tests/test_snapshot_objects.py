@@ -68,7 +68,7 @@ def test_a_snapshot_file_is_stamped_compact_and_holds_references(tmp_path: Path)
     stored = (ws.path.parent / entry.snapshot_file).read_bytes()
     assert not stored.startswith(b"{")
     raw = zlib.decompress(stored)
-    assert raw.startswith(b'{"version":"2.35",') and b"\n" not in raw
+    assert raw.startswith(b'{"version":"2.36",') and b"\n" not in raw
     document = json.loads(raw)
     assert next(iter(document)) == "version"
     host = document["transcripts"]["per_track"][0]
@@ -161,7 +161,7 @@ def test_an_old_snapshot_is_read_in_memory_and_its_file_is_never_rewritten(
     seen: list[list[list[str]]] = []
     for entry in project.history.entries:
         snapshot = read_history_snapshot(project, entry)
-        assert snapshot.version == "2.35"
+        assert snapshot.version == "2.36"
         seen.append(_snapshot_texts(snapshot))
     after = {p: p.read_bytes() for p in workspace.rglob("*") if p.is_file()}
     assert after == before
@@ -178,7 +178,7 @@ def test_undo_redo_and_goto_cross_the_objects_step(release: str, tmp_path: Path)
     assert (workspace / OBJECTS_DIRNAME).is_dir()
     stamped = ws.project.history.entries[-1]
     raw = snapshot_document(workspace / stamped.snapshot_file)
-    assert raw["version"] == "2.35"
+    assert raw["version"] == "2.36"
     total = len(ws.project.history.entries)
     for _ in range(total - 1):
         ws.undo()
@@ -203,7 +203,7 @@ def test_saving_an_old_entry_as_a_named_snapshot_publishes_its_objects(tmp_path:
     assert not (workspace / OBJECTS_DIRNAME).exists()
     saved, _ = manager.save_snapshot(ws.project, "Old state", old, entry_id=entry.id)
     path = workspace / saved.snapshot_file
-    assert snapshot_document(path)["version"] == "2.35"
+    assert snapshot_document(path)["version"] == "2.36"
     again = read_snapshot_file(path, workspace, saved.name)
     assert _snapshot_texts(again) == texts
     assert snapshots_equal(again, old)
@@ -251,7 +251,7 @@ def test_upgrade_migrates_history_and_saved_snapshots_and_carries_their_blobs(
         files = sorted((output / "history" / folder).glob("*.json"))
         assert files
         for file in files:
-            assert snapshot_document(file)["version"] == "2.35"
+            assert snapshot_document(file)["version"] == "2.36"
             snapshot = read_snapshot_file(file, output, file.name)
             old = read_snapshot_file(source / "history" / folder / file.name, source, file.name)
             assert _snapshot_texts(snapshot) == _snapshot_texts(old)
@@ -286,7 +286,7 @@ def test_an_older_project_keeps_its_video_settings_through_the_upgrade(
     ws = ProjectWorkspace.open(workspace / PROJECT)
     ws.save()
     after = json.loads((workspace / PROJECT).read_bytes())
-    assert after["version"] == "2.35"
+    assert after["version"] == "2.36"
     assert after["timeline"] == before["timeline"]
     assert _word_texts(load_project(ws.path)) == [
         [w["text"] for w in t["words"]] for t in before["transcripts"]["per_track"]
@@ -312,7 +312,7 @@ def test_edits_and_saved_snapshots_are_written_compressed(tmp_path: Path) -> Non
     assert any(name.startswith("history/saved/") for name in files)
     for data in files.values():
         assert not data.startswith(b"{")
-        assert zlib.decompress(data).startswith(b'{"version":"2.35",')
+        assert zlib.decompress(data).startswith(b'{"version":"2.36",')
     newest = ws.project.history.entries[-1].snapshot_file
     assert zlib.decompress(files[newest]) == b"".join(
         snapshot_json_chunks(snapshot_from_project(ws.project))
@@ -348,11 +348,11 @@ def test_a_damaged_compressed_snapshot_is_refused_with_a_code(
 
 def _as_2_30(workspace: Path) -> None:
     for relative, data in _snapshot_files(workspace).items():
-        plain = zlib.decompress(data).replace(b'{"version":"2.35",', b'{"version":"2.30",', 1)
+        plain = zlib.decompress(data).replace(b'{"version":"2.36",', b'{"version":"2.30",', 1)
         (workspace / relative).write_bytes(plain)
     project = workspace / PROJECT
     project.write_bytes(
-        project.read_bytes().replace(b'{"version":"2.35",', b'{"version":"2.30",', 1)
+        project.read_bytes().replace(b'{"version":"2.36",', b'{"version":"2.30",', 1)
     )
 
 
@@ -486,7 +486,7 @@ def test_cat_prints_a_step_and_a_saved_snapshot_without_reading_words(tmp_path: 
         result = _cat(workspace, snapshot_id)
         assert result.exit_code == 0, result.output
         assert json.loads(result.output) == snapshot_document(workspace / relative)
-        assert result.output.startswith('{\n  "version": "2.35"')
+        assert result.output.startswith('{\n  "version": "2.36"')
     plain = workspace / entry.snapshot_file
     plain.write_bytes(zlib.decompress(plain.read_bytes()))
     assert json.loads(_cat(workspace, entry.id).output) == snapshot_document(plain)

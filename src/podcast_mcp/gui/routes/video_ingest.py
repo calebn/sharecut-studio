@@ -344,9 +344,7 @@ def _media_view(
     ]
     rotation = video.rotation if video is not None else None
     if video is not None:
-        disp_w, disp_h = (
-            (video.height, video.width) if rotation in (90, 270) else (video.width, video.height)
-        )
+        disp_w, disp_h = video.shown_size
     else:
         disp_w, disp_h = None, None
     return VideoCameraMediaResponse(

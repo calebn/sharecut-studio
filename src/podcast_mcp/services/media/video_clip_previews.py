@@ -10,7 +10,6 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.video import Overlay
 from podcast_mcp.services.media._video_export_paths import _resolve_contained_path
@@ -75,7 +74,7 @@ def project_clip_files(project: EpisodeProject, workspace: Path) -> Mapping[str,
         if source is None or source.video is None:
             continue
         video = source.video
-        width, height = effective_display_dimensions(video.width, video.height, video.rotation)
+        width, height = video.shown_size
         files[ref] = ClipFile(clip.quick_fp, width, height, clip.duration_sec)
     return files
 

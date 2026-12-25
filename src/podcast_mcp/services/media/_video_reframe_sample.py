@@ -21,7 +21,6 @@ from podcast_mcp.engines.video_face_yunet import (
     FaceDetection,
     YuNetSession,
 )
-from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.engines.video_reframe import SampledFrameDetections
 from podcast_mcp.models.video import Camera, Shot
 from podcast_mcp.services.app import ProjectWorkspace
@@ -175,7 +174,7 @@ def _camera_files(
         seconds = [
             max(0.0, pts - video.start_pts_sec) for pts in picked.get(media.id, ())
         ] or sample_timestamps(float(source.duration_sec or video.duration_sec or 0.0), count)
-        size = effective_display_dimensions(video.width, video.height, video.rotation)
+        size = video.shown_size
         try:
             path = camera_source_path(ws.path.parent, source, camera.id)
         except CodedValueError as exc:

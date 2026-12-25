@@ -76,11 +76,7 @@ def framing_for(
 
 
 def pixel_crop(stream: VideoStreamInfo, dest: Rect, box: FrameBox | None) -> Rect:
-    w, h = (
-        (stream.height, stream.width)
-        if stream.rotation in (90, 270)
-        else (stream.width, stream.height)
-    )
+    w, h = stream.shown_size
     cx, cy, zoom = (0.5, 0.5, 1.0) if box is None else (box.cx, box.cy, box.zoom)
     target = Fraction(dest.w, dest.h)
     source = Fraction(w, h)

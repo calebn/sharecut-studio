@@ -348,7 +348,7 @@ def test_source_anchor_invariants_and_2_18_persistence_round_trip(tmp_path: Path
     )
     path = save_project(p)
     raw = json.loads(path.read_text(encoding="utf-8"))
-    assert raw["version"] == "2.35"
+    assert raw["version"] == "2.36"
     assert raw["review"]["comments"][0]["source_anchors"][0]["source_start"] == 1.0
     assert load_project(path).comments[0].source_anchors == c.source_anchors
 
@@ -865,7 +865,7 @@ def test_time_mentions_punch_replace_invariants_and_2_18_upgrade(tmp_path: Path)
     raw["review"]["comments"][0].pop("time_mentions", None)
     saved.write_text(json.dumps(raw), encoding="utf-8")
     loaded = load_project(saved)
-    assert loaded.version == "2.35"
+    assert loaded.version == "2.36"
     assert loaded.comments[0].time_mentions == []
 
 

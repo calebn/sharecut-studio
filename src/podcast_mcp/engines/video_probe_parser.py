@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 from fractions import Fraction
 from typing import Any, Literal
 
-from podcast_mcp.models.video import VideoStreamInfo
+from podcast_mcp.models.video import VideoStreamInfo, shown_dimensions
 from podcast_mcp.util.coded_error import CodedValueError
 
 RotationDegrees = Literal[0, 90, 180, 270]
@@ -40,6 +40,7 @@ _UNSUPPORTED_CODEC = "unsupported_codec"
 _CLOCK_TAG_RE = re.compile(r"(\d{1,3}):([0-5]\d):([0-5]\d(?:\.\d+)?)")
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _FRACTION_RE = re.compile(r"\A(\d{1,12})(?:/(\d{1,12}))?\Z", re.ASCII)
+_PIXEL_SHAPE_RE = re.compile(r"\A0*([1-9]\d{0,8}):0*([1-9]\d{0,8})\Z", re.ASCII)
 _UINT_RE = re.compile(r"\A\d{1,12}\Z", re.ASCII)
 _FLOAT_RE = re.compile(r"\A[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d{1,4})?\Z", re.ASCII)
 _SMPTE_TIMECODE_RE = re.compile(r"\A(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d([:;])[0-5]\d\Z", re.ASCII)
@@ -146,6 +147,7 @@ class VideoProbeMetadata:
     display_width: int
     display_height: int
     rotation_deg: RotationDegrees
+    pixel_shape: Fraction
     duration_sec: float | None
     start_time_sec: float | None
     #: Where the file's clock starts, which is what FFmpeg counts a seek from.
@@ -160,6 +162,7 @@ class VideoProbeMetadata:
     def to_dict(self) -> dict[str, Any]:
         """Serialize to a JSON-compatible dictionary."""
         data = asdict(self)
+        data["pixel_shape"] = str(self.pixel_shape)
         data["audio_streams"] = [stream.to_dict() for stream in self.audio_streams]
         return data
 
@@ -344,12 +347,22 @@ def extract_video_rotation_deg(stream: Mapping[str, Any]) -> RotationDegrees:
     return _normalize_rotation(rotate_val) if rotate_val is not None else 0
 
 
+def extract_pixel_shape(stream: Mapping[str, Any]) -> Fraction:
+    """How wide the stream's pixels are for their height: 1 where it says nothing usable."""
+    raw = _clean_optional_str(stream.get("sample_aspect_ratio"), "sample_aspect_ratio")
+    match = _PIXEL_SHAPE_RE.fullmatch(raw or "")
+    shape = Fraction(int(match[1]), int(match[2])) if match else Fraction(1)
+    # No camera makes one further off than this, and a wrong tag can say anything.
+    return shape if Fraction(1, 4) <= shape <= 4 else Fraction(1)
+
+
 def effective_display_dimensions(
     width: int,
     height: int,
     rotation_deg: RotationDegrees,
+    pixel_shape: Fraction = Fraction(1),
 ) -> tuple[int, int]:
-    """Return display ``(width, height)`` after applying right-angle video rotation."""
+    """Return display ``(width, height)``: with square pixels, then turned upright."""
     valid_w = _parse_int(width, "width", min_value=1, allow_str=False)
     valid_h = _parse_int(height, "height", min_value=1, allow_str=False)
     if (
@@ -358,7 +371,7 @@ def effective_display_dimensions(
         or rotation_deg not in _ROTATION_MAP
     ):
         raise CodedValueError("rotation_deg must be one of 0, 90, 180, or 270", code=_INVALID_ARGS)
-    return (valid_h, valid_w) if rotation_deg in (90, 270) else (valid_w, valid_h)
+    return shown_dimensions(valid_w, valid_h, rotation_deg, pixel_shape)
 
 
 def _relative_divergence(a: float, b: float) -> float:
@@ -627,8 +640,9 @@ def parse_video_probe_payload(payload: Mapping[str, Any]) -> VideoProbeMetadata:
     coded_width = _parse_int(video_stream.get("width"), "width", min_value=1, allow_str=False)
     coded_height = _parse_int(video_stream.get("height"), "height", min_value=1, allow_str=False)
     rotation_deg = extract_video_rotation_deg(video_stream)
+    pixel_shape = extract_pixel_shape(video_stream)
     display_width, display_height = effective_display_dimensions(
-        coded_width, coded_height, rotation_deg
+        coded_width, coded_height, rotation_deg, pixel_shape
     )
 
     duration_sec = _parse_optional_finite_float(
@@ -666,6 +680,7 @@ def parse_video_probe_payload(payload: Mapping[str, Any]) -> VideoProbeMetadata:
         display_width=display_width,
         display_height=display_height,
         rotation_deg=rotation_deg,
+        pixel_shape=pixel_shape,
         duration_sec=file_sec,
         start_time_sec=start_time_sec,
         container_start_sec=container_start_sec or 0.0,
@@ -715,6 +730,8 @@ def video_stream_info_from_probe(meta: VideoProbeMetadata) -> VideoStreamInfo:
         fps_den=fps.denominator,
         vfr=meta.frame_rate.is_vfr,
         rotation=meta.rotation_deg,
+        sar_num=meta.pixel_shape.numerator,
+        sar_den=meta.pixel_shape.denominator,
         duration_sec=meta.duration_sec or 0.0,
         start_pts_sec=meta.container_start_sec,
         pix_fmt=meta.color.pix_fmt,
