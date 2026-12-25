@@ -107,8 +107,8 @@ export type PhoneVideoControlsModel = {
   readonly activeManifest: VideoManifestResponse | null;
   /** The show as it is cut, to preview while no camera is picked. */
   readonly showFrame: MonitorFrame | null;
-  /** The shot on screen has a crop of its own, which the reframe buttons leave as it is. */
-  readonly shotHasOwnCrop: boolean;
+  /** The shot on screen with a crop of its own, which the reframe buttons leave as it is. */
+  readonly shotWithOwnCrop: string | null;
   readonly manifestLoading: boolean;
   /** Cameras whose picture is not known yet. */
   readonly loadingCameraIds: readonly string[];
@@ -591,7 +591,7 @@ export function usePhoneVideoControls(
     activeEntry,
     activeManifest,
     showFrame,
-    shotHasOwnCrop: shotCrop !== null,
+    shotWithOwnCrop: shotCrop ? (shownPicture?.shotId ?? null) : null,
     manifestLoading: activeEntry !== null && awaitsManifest(activeEntry),
     loadingCameraIds,
     prepare,
