@@ -43,10 +43,8 @@ const stories = Object.entries(modules).flatMap(([path, module]) =>
 
 const STORY_TIMEOUT_MS = 20_000;
 
-/** How many tipped elements the sweep saw, so a selector that stops matching cannot pass quietly. */
 let tipsSeen = 0;
 
-/** Catches a `title` that arrives through a built object, which the source scan cannot see. */
 function expectNoNativeTips() {
   expect(
     [...document.querySelectorAll("[title]:not(iframe), svg title")].map(

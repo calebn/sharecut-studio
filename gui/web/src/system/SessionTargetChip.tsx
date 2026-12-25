@@ -161,7 +161,7 @@ export function SessionTargetChip(props: SessionTargetChipProps) {
         aria-describedby={reasonId}
       >
         <SystemIcon name="lock" size={14} />
-        <span {...tip({ text: text, drawnOnly: true })}>{text}</span>
+        <span {...tip({ text, drawnOnly: true })}>{text}</span>
         <span id={reasonId} className="sys-target-reason">
           Set when the first take landed
         </span>

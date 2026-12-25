@@ -4,11 +4,11 @@ import { appliedMuteLabel, appliedMutesOnTrack } from "../edit/appliedMute";
 import { SPACE_PLAYS } from "../keymap/typing";
 import { SystemIcon } from "../system/SystemIcon";
 import type { AppliedEditRecord, ClipRow } from "../types/project";
+import { tip } from "../ui/tip";
 import { appliedEditTitle } from "../utils/appliedRecords";
 import { hitTargetProps } from "./hitTargets";
 import type { LaneViewportWindow } from "./useLaneViewportWindow";
 import "./AppliedMuteLayer.css";
-import { tip } from "../ui/tip";
 
 interface AppliedMuteLayerProps {
   records: readonly AppliedEditRecord[];

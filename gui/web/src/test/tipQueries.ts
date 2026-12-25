@@ -14,18 +14,8 @@ function queryAllByTip(
   return queryAllByAttribute("data-tip", container, text, options);
 }
 
-const [queryByTip, getAllByTip, getByTip, findAllByTip, findByTip] =
-  buildQueries(
-    queryAllByTip,
-    (_, text) => `Found more than one element with the tip: ${String(text)}`,
-    (_, text) => `Found no element with the tip: ${String(text)}`,
-  );
-
-export {
-  findAllByTip,
-  findByTip,
-  getAllByTip,
-  getByTip,
+export const [queryByTip, , getByTip, , findByTip] = buildQueries(
   queryAllByTip,
-  queryByTip,
-};
+  (_, text) => `Found more than one element with the tip: ${String(text)}`,
+  (_, text) => `Found no element with the tip: ${String(text)}`,
+);

@@ -34,6 +34,7 @@ import {
   ToggleButton,
 } from "../ui";
 import { isUnavailable, useDisabledReasonNote } from "../ui/disabledReason";
+import { tip } from "../ui/tip";
 import type { ModelNeeded } from "../utils/apiError";
 import { useStableCallback } from "../utils/useStableCallback";
 import type { ConflictSuggestion } from "./conflictRows";
@@ -43,7 +44,6 @@ import { type BulkProgress, BulkRow, GroupHeader } from "./ReviewGroupHeader";
 
 export type { BulkProgress };
 
-import { tip } from "../ui/tip";
 import {
   type ReviewDetailKind,
   reviewCompletenessOf,

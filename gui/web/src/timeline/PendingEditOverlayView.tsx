@@ -9,6 +9,7 @@ import { SPACE_PLAYS } from "../keymap/typing";
 import { canRetimePendingEdit } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import type { ClipRow, PendingEditView } from "../types/project";
+import { tip } from "../ui/tip";
 import { describedBy } from "../ui/tipStore";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { errorMessage } from "../utils/apiError";
@@ -48,7 +49,6 @@ import {
 import { pendingOverlayWidthPx } from "./pendingOverlayWidth";
 import { snapActive } from "./snapOverlay";
 import "./PendingEditOverlay.css";
-import { tip } from "../ui/tip";
 
 export interface PendingEditOverlayViewProps {
   edits: readonly PendingEditView[];
@@ -765,7 +765,7 @@ function PendingEditRegion({
             setLabelActive(false);
           }
         }}
-        {...tip(`${pendingReasonLabel(edit.reason, edit.kind)}`)}
+        {...tip(pendingReasonLabel(edit.reason, edit.kind))}
       >
         <button
           type="button"
