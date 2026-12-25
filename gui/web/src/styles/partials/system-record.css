@@ -2259,12 +2259,6 @@ html:not([data-shell="phone"], [data-shell="tablet"])
   line-height: 1.45;
 }
 
-.sys-cover .video-copies {
-  padding: var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-}
-
 /* Leave room confirmation dialog when unsent segments remain on this device. */
 .sys-leave-dialog {
   max-inline-size: 28rem;
