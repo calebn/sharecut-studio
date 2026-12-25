@@ -173,7 +173,7 @@ def upload_track_proxy_to_object_store(
         plan = guest_manifest(ws)
         if track_id not in plan.tracks:
             raise KeyError(f"track proxy missing: {track_id}")
-        sync_guest_objects(ws.project, plan, client, track_id)
+        sync_guest_objects(ws, plan, client, track_id)
         _delete_host_objects(ws.project, client, track_id)
         prefix = guest_object_prefix(ws.project, track_id)
         track = ws.project.track_by_id(track_id)
@@ -265,7 +265,7 @@ def guest_bucket_urls(
         try:
             if track.proxy.object_store_prefix.startswith("proxy/"):
                 upload_track_proxy_to_object_store(ws, tid)
-            keys = sync_guest_objects(ws.project, plan, client, tid)
+            keys = sync_guest_objects(ws, plan, client, tid)
         except Exception:
             log.warning(
                 "Proxy upload failed for track %s; guests use the share", tid, exc_info=True

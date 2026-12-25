@@ -49,6 +49,7 @@ OBJECT_PREFIX = "guest-proxy/"
 _UPLOADS = "guest-uploads.json"
 _MASK_REVISION = "guest-proxy-v1"
 _SILENCE_RATE = 48_000
+_BUILD_ATTEMPTS = 5
 _CHUNK_ID = re.compile(r"(?:[0-9a-f]{16}|[0-9a-f]{64})\Z")
 
 Span = tuple[float, float]
@@ -357,6 +358,16 @@ def _prune_local(project: EpisodeProject, plan: GuestPlan) -> None:
 
 
 def guest_manifest(ws: ProjectWorkspace) -> GuestPlan:
+    for _ in range(_BUILD_ATTEMPTS - 1):
+        try:
+            return _build_guest_manifest(ws)
+        except CodedValueError as error:
+            if error.code != "proxy_inputs_changed":
+                raise
+    return _build_guest_manifest(ws)
+
+
+def _build_guest_manifest(ws: ProjectWorkspace) -> GuestPlan:
     from podcast_mcp.services.media import ensure_proxy_manifest
 
     with render_lock(ws.project):
@@ -448,11 +459,19 @@ def delete_guest_objects(
 
 
 def sync_guest_objects(
-    project: EpisodeProject, plan: GuestPlan, client: ObjectStoreClient, track_id: str
+    ws: ProjectWorkspace, plan: GuestPlan, client: ObjectStoreClient, track_id: str
 ) -> list[str]:
+    project = ws.project
     prefix = guest_object_prefix(project, track_id)
     item = plan.tracks[track_id]
     with render_lock(project):
+        with ws.transaction() as latest:
+            generations = latest.render.proxy_manifests
+            replanned = (
+                plan_guest(latest, generations[0]).tracks.get(track_id) if generations else None
+            )
+        if replanned is None or replanned.chunk_ids != item.chunk_ids:
+            raise CodedValueError("Proxy inputs changed; retry", code="proxy_inputs_changed")
         current = _current_keys(project, plan)
         keys = uploaded_keys(project)
         wanted = [f"{prefix}{chunk_id}.mp3" for chunk_id in item.chunk_ids]
