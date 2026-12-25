@@ -107,6 +107,17 @@ export function isTransientUploadFailure(error: unknown): boolean {
   );
 }
 
+/**
+ * True when the host refused this file alone, such as one from a discarded take,
+ * so the other files are still worth sending.
+ */
+export function isSegmentRefusal(error: unknown): boolean {
+  return (
+    isPermanentRejection(error) &&
+    !(error instanceof ApiError && error.code === "invalid_lease")
+  );
+}
+
 /** True when the server permanently rejected the recovery token or participant. */
 export function isPermanentUploadRefusal(error: unknown): boolean {
   return isPermanentRejection(error);

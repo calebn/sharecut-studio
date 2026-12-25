@@ -1286,6 +1286,37 @@ describe("useRecordUpload", () => {
     );
   }
 
+  it("still sends the other takes when the host refuses one file", async () => {
+    const memory = memoryUploadTransport();
+    const sent: number[] = [];
+    const transport: RecordUploadTransport = {
+      status: () => memory.status(),
+      put: async (args) => {
+        if (args.takeIndex === 0) {
+          throw new ApiError("discarded", "record_upload_refused", 400);
+        }
+        sent.push(args.takeIndex);
+        return memory.put(args);
+      },
+    };
+    const sink = sinkForTakes();
+    const { result, unmount } = renderHook(() =>
+      useRecordUpload({
+        enabled: true,
+        roomState: "stopped",
+        captureSettled: true,
+        sessionId: "room1",
+        takeIndex: 1,
+        participantId: "p_a",
+        transport,
+        sink,
+      }),
+    );
+    await waitFor(() => expect(result.current.error).toBeTruthy());
+    expect(sent).toEqual([1]);
+    unmount();
+  });
+
   it("does not stall on a reclaimed segment whose host row disappears", async () => {
     vi.useFakeTimers();
     const sink = new MemorySink();
