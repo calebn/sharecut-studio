@@ -19,6 +19,7 @@ import {
 } from "vitest";
 import {
   addTrackCommand,
+  fetchProjectStorage,
   landHostRecordSession,
   loadHostRecordFeed,
   loadHostRecordSessions,
@@ -61,6 +62,7 @@ import {
   sessionSuggestionView,
 } from "../../test/fixtures";
 import { seedPendingKeeper } from "../../test/keepers";
+import { localPanel, storagePanel } from "../../test/storageFixtures";
 import { stubViewportShell } from "../../test/viewportShell";
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { takeAutoRoom, writeOpenIntent } from "../../utils/openIntent";
@@ -141,6 +143,7 @@ vi.mock("../../document/applyDocumentUpdate", () => ({
 
 vi.mock("../../api", () => ({
   loadHostRecordState: vi.fn(async () => null),
+  fetchProjectStorage: vi.fn(),
   addTrackCommand: vi.fn(),
   setRecordSessionNameCommand: vi.fn(),
   loadHostRecordSessions: vi.fn(async () => []),
@@ -254,6 +257,8 @@ beforeEach(() => {
   vi.mocked(refreshDocumentProject).mockReset();
   vi.mocked(refreshDocumentProject).mockResolvedValue(minimalProject());
   vi.mocked(addTrackCommand).mockReset();
+  vi.mocked(fetchProjectStorage).mockReset();
+  vi.mocked(fetchProjectStorage).mockResolvedValue(localPanel());
   vi.mocked(setRecordSessionNameCommand).mockReset();
   vi.mocked(loadHostRecordState).mockReset();
   vi.mocked(loadHostRecordState).mockImplementation(
@@ -5272,5 +5277,59 @@ describe("Record stage session target", () => {
     await waitFor(() => expect(trigger()).toBeDisabled());
     finish({ status: "ok" });
     await waitFor(() => expect(trigger()).toBeEnabled());
+  });
+});
+
+describe("Record stage storage line (#6124)", () => {
+  const HERE = "Recordings are saved on this computer.";
+  const COPIED = "Saved here first, then copied to your bucket.";
+
+  beforeEach(() => {
+    setRoom({ participants: [hostPerson()] });
+  });
+
+  it.each([
+    ["a Local project", localPanel(), HERE],
+    ["a project that copies to a bucket", storagePanel(), COPIED],
+    [
+      "a bucket this computer has no key for",
+      storagePanel({ status: { effective_mode: "local" } }),
+      HERE,
+    ],
+  ])("says where recordings go for %s", async (_name, panel, line) => {
+    vi.mocked(fetchProjectStorage).mockResolvedValue(panel);
+    mount();
+    expect(await screen.findByText(line)).toBeVisible();
+    expect(screen.queryByText(line === HERE ? COPIED : HERE)).toBeNull();
+  });
+
+  it("says nothing when the project's storage cannot be read", async () => {
+    vi.mocked(fetchProjectStorage).mockRejectedValue(new Error("offline"));
+    mount();
+    await waitFor(() => expect(fetchProjectStorage).toHaveBeenCalled());
+    expect(screen.queryByText(HERE)).toBeNull();
+    expect(screen.queryByText(COPIED)).toBeNull();
+  });
+
+  it("leaves the line out while a take runs", async () => {
+    mount();
+    expect(await screen.findByText(HERE)).toBeVisible();
+    act(() => {
+      setRoom({
+        state: "recording",
+        take_index: 0,
+        participants: [hostPerson()],
+      });
+    });
+    expect(screen.queryByText(HERE)).toBeNull();
+  });
+
+  it("reads again when the Storage sheet closes", async () => {
+    mount();
+    expect(await screen.findByText(HERE)).toBeVisible();
+    vi.mocked(fetchProjectStorage).mockResolvedValue(storagePanel());
+    act(() => useDawStore.getState().setStorageSheetOpen(true));
+    act(() => useDawStore.getState().setStorageSheetOpen(false));
+    expect(await screen.findByText(COPIED)).toBeVisible();
   });
 });
