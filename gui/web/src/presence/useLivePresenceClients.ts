@@ -32,9 +32,8 @@ export type LivePresenceClients = {
  * store update; once none is live the tick stops, and a fresh heartbeat (a
  * store update) re-renders and restarts it. `others` is memoised on the
  * roster and its live ids, so a render that only ticks the clock or changes
- * an unrelated prop hands callers the same array. Shared by every presence
- * surface that filters the roster by staleness (`TimelinePresence`,
- * `AvatarStack`, `PresenceGhostLayer`).
+ * an unrelated prop hands callers the same array. Shared by everything that
+ * filters the roster by staleness.
  */
 export function useLivePresenceClients(
   clients: SessionClient[],

@@ -47,6 +47,14 @@ function isQuiet(): boolean {
   return useDawStore.getState().stage === "deliver" || roleBubbleUp();
 }
 
+function forgetFollowLeft(clientIds: readonly string[]): void {
+  const said = useDawStore.getState().followedLeftClientIds;
+  const rest = said.filter((id) => !clientIds.includes(id));
+  if (rest.length !== said.length) {
+    useDawStore.setState({ followedLeftClientIds: rest });
+  }
+}
+
 function speak(lines: readonly string[]): void {
   if (!lines.length || isQuiet()) return;
   useDawStore.getState().announceStatus(lines.join(". "), { toast: false });
@@ -58,7 +66,7 @@ export function RosterJoinAnnouncements(): null {
   const localClientId = useDawStore((s) => s.localClientId);
   const live = useDawStore((s) => s.sessionRosterLive);
   const projectPath = useDawStore((s) => s.projectPath);
-  const followedLeft = useDawStore((s) => s.followedLeftClientId);
+  const followedLeft = useDawStore((s) => s.followedLeftClientIds);
   const { others } = useLivePresenceClients(clients, localClientId);
   const watch = useRef<Watch>({
     projectPath,
@@ -80,8 +88,9 @@ export function RosterJoinAnnouncements(): null {
     const joined: string[] = [];
     for (const [key, person] of present) {
       const known = people.get(key);
-      const followSaidLeft =
-        followedLeft !== null && person.clientIds.includes(followedLeft);
+      const followSaidLeft = person.clientIds.some((id) =>
+        followedLeft.includes(id),
+      );
       // Follow has already said "left", so even a return within the grace is news.
       if (
         hasBaseline &&
@@ -89,9 +98,7 @@ export function RosterJoinAnnouncements(): null {
       ) {
         joined.push(`${person.name} joined`);
       }
-      if (followSaidLeft) {
-        useDawStore.setState({ followedLeftClientId: null });
-      }
+      forgetFollowLeft(person.clientIds);
       people.set(key, { ...person, goneAt: null, quietWhenGone: false });
     }
     for (const [key, person] of people) {
@@ -104,7 +111,7 @@ export function RosterJoinAnnouncements(): null {
   });
 
   const flushLeaves = useEffectEvent(() => {
-    const { followedLeftClientId } = useDawStore.getState();
+    const { followedLeftClientIds } = useDawStore.getState();
     const left: string[] = [];
     for (const [key, person] of watch.current.people) {
       if (person.goneAt === null) continue;
@@ -112,8 +119,8 @@ export function RosterJoinAnnouncements(): null {
       watch.current.people.delete(key);
       const alreadySaid =
         person.quietWhenGone ||
-        (followedLeftClientId !== null &&
-          person.clientIds.includes(followedLeftClientId));
+        person.clientIds.some((id) => followedLeftClientIds.includes(id));
+      forgetFollowLeft(person.clientIds);
       if (!alreadySaid) left.push(`${person.name} left`);
     }
     speak(left);
