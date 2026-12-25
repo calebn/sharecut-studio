@@ -615,7 +615,7 @@ describe("computeMonitorVideoSyncAction", () => {
     });
   });
 
-  it("maps framing_default and sourceUv into CSS box placement vars or undefined when absent", () => {
+  it("maps a crop and sourceUv into CSS box placement vars or undefined when absent", () => {
     expect(monitorSlotMediaFramingVars(undefined)).toBeUndefined();
     expect(monitorSlotMediaFramingVars(null)).toBeUndefined();
 

@@ -130,7 +130,7 @@ On the Edit timeline, the row under the ruler shows the camera shots with their 
 ## Render & encoder invariants
 
 - **Audio sovereignty:** The episode's WAV-backed `EpisodeProject` timeline stays authoritative. `build_mux_master_args` aligns audio using `MediaSeek` (`atrim` + `asetpts=PTS-STARTPTS`) and muxes `-c:v copy -c:a aac -movflags +faststart -use_editlist 1`.
-- **Multicam, cover crops & holes:** Supports `Shot.also` 2-up to 9-up composite tiles (`compute_composite_tile_rects`, max 9 tiles), per-camera `Camera.framing_default` and `Shot.framing` cover crops, `hold` freeze-frames (`tpad=stop_mode=clone`), `HoleSpan` black slates, `broll`/`still` images (PNG, JPEG, GIF, BMP, WebP), and `lower_third` ASS overlays.
+- **Multicam, cover crops & holes:** Supports `Shot.also` 2-up to 9-up composite tiles (`compute_composite_tile_rects`, max 9 tiles), per-camera `Camera.framing` and `Shot.framing` cover crops, `hold` freeze-frames (`tpad=stop_mode=clone`), `HoleSpan` black slates, `broll`/`still` images (PNG, JPEG, GIF, BMP, WebP), and `lower_third` ASS overlays.
 - **Non-GPL encoder ladder (`resolve_safe_video_encoder`):** Rejects `libx264`, `libx264rgb`, and `libx265`. Uses hardware H.264/HEVC encoders (HEVC requires `allow_hevc_hardware` and `hevc_legal_cleared`) or opted-in `libopenh264` (`constrained_baseline`, capped at `OPENH264_MAX_BITRATE_KBPS`).
 
 ## Browser compatibility matrix

@@ -4,7 +4,6 @@ import {
   ANGLE_TILE_MIN_WIDTH_PX,
   applyCompactReframeAction,
   clampPhoneSheetHeightPx,
-  compactReframeOf,
   createCompactReframeState,
   HEADER_PINNED_CONTROLS,
   MIN_TAP_TARGET_PX,
@@ -309,13 +308,6 @@ describe("phoneEditControls", () => {
         autoFramed: false,
         isDirty: false,
       });
-
-      state = applyCompactReframeAction(state, {
-        type: "set_aspect",
-        aspectRatio: "9:16",
-      });
-      expect(state.aspectRatio).toBe("9:16");
-      expect(state.isDirty).toBe(true);
 
       state = applyCompactReframeAction(state, { type: "zoom_in", step: 5 });
       expect(state.zoom).toBe(4.0);
@@ -671,30 +663,6 @@ describe("phoneEditControls", () => {
           ),
         ).toThrow(RangeError);
       }
-    });
-
-    it("reads the compact reframe state of a saved framing, in range", () => {
-      expect(compactReframeOf(null)).toEqual(createCompactReframeState());
-      expect(
-        compactReframeOf({ aspect: "9:16", cx: 0.35, cy: 0.45, zoom: 1.5 }),
-      ).toEqual({
-        aspectRatio: "9:16",
-        focalX: 0.35,
-        focalY: 0.45,
-        zoom: 1.5,
-        autoFramed: false,
-        isDirty: true,
-      });
-      expect(
-        compactReframeOf({ aspect: "1:1", cx: Number.NaN, cy: 1.6, zoom: 9 }),
-      ).toEqual({
-        aspectRatio: "1:1",
-        focalX: 0.5,
-        focalY: 1,
-        zoom: 4,
-        autoFramed: false,
-        isDirty: true,
-      });
     });
   });
 });

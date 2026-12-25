@@ -17,7 +17,7 @@ export function programCamera(
     synced: true,
     media_ids: [],
     synced_media_ids: [],
-    framing_default: null,
+    framing: [],
     ...overrides,
   };
 }

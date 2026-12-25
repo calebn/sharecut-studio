@@ -48,7 +48,7 @@ def test_program_view_lists_cameras_in_order_with_synced_flag() -> None:
             synced=True,
             media_ids=["camA-m0"],
             synced_media_ids=["camA-m0"],
-            framing_default=None,
+            framing=[],
         ),
         ProgramCameraView(
             id="camB",
@@ -58,7 +58,7 @@ def test_program_view_lists_cameras_in_order_with_synced_flag() -> None:
             synced=False,
             media_ids=["camB-m0"],
             synced_media_ids=[],
-            framing_default=None,
+            framing=[],
         ),
     ]
 

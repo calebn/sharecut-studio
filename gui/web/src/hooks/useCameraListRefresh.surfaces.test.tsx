@@ -35,7 +35,7 @@ function hostHas(...cameras: VideoCameraResponse[]) {
   const rows = cameras.map(({ camera_id: id, media: _media, ...rest }) => ({
     id,
     synced: true,
-    framing_default: null,
+    framing: [],
     ...rest,
   }));
   act(() =>

@@ -190,7 +190,7 @@ def _make_workspace(
                 id="cam1",
                 label="Host Cam",
                 follows_track_id="t_host",
-                framing_default=FrameBox(aspect="16:9", cx=0.5, cy=0.5, zoom=1.0),
+                framing={"16:9": FrameBox(aspect="16:9", cx=0.5, cy=0.5, zoom=1.0)},
                 media=[
                     CameraMedia(
                         id="cam1_m1",
@@ -766,9 +766,9 @@ class TestExportVideoHandoff:
                 ),
             ]
         )
-        ws.project.timeline.cameras[1].framing_default = FrameBox(
-            aspect="16:9", cx=0.7, cy=0.5, zoom=1.3
-        )
+        ws.project.timeline.cameras[1].framing = {
+            "16:9": FrameBox(aspect="16:9", cx=0.7, cy=0.5, zoom=1.3)
+        }
         ws.project.timeline.cameras.append(
             Camera(
                 id="cam3",
@@ -1238,33 +1238,33 @@ def test_plan_subplan_hash_tracks_shot_also_normalization_and_cap(
     assert (lay_cap11, h_cap11) == (lay_cap9, h_cap9)
 
 
-def test_plan_subplan_hash_tracks_co_camera_framing_default_and_single_invariance(
+def test_plan_subplan_hash_tracks_co_camera_framing_and_single_invariance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(ve, "probe_video_encoder_tier", lambda: HW_PROBE)
     ws = _make_workspace(tmp_path / "ep_framing_also", duration_sec=20.0, with_shots=False)
 
-    # Single-camera shot hash and crop_key stay invariant when cam2.framing_default mutates.
+    # Single-camera shot hash and crop_key stay invariant when cam2.framing mutates.
     ws.project.timeline.program.shots = [Shot(id="s1", start=0.0, end=20.0, cam="cam1")]
     base_single = plan_project_video_export(ws, probe=HW_PROBE)
     base_crop_key = base_single.chunks[0].shot_spans[0].crop_key
-    ws.project.timeline.cameras[1].framing_default = FrameBox(
-        aspect="16:9", cx=0.2, cy=0.5, zoom=2.0
-    )
+    ws.project.timeline.cameras[1].framing = {
+        "16:9": FrameBox(aspect="16:9", cx=0.2, cy=0.5, zoom=2.0)
+    }
     after_single = plan_project_video_export(ws, probe=HW_PROBE)
     assert after_single.chunks[0].shot_spans[0].crop_key == base_crop_key
     assert after_single.render_plan.entries[0].chunk_hash == (
         base_single.render_plan.entries[0].chunk_hash
     )
 
-    # Multi-camera shot folds cam2.framing_default cleanly and invalidates subplan_hash.
+    # Multi-camera shot folds cam2.framing cleanly and invalidates subplan_hash.
     ws.project.timeline.program.shots = [
         Shot(id="s1", start=0.0, end=20.0, cam="cam1", also=["cam2"])
     ]
     split_left = plan_project_video_export(ws, probe=HW_PROBE)
-    ws.project.timeline.cameras[1].framing_default = FrameBox(
-        aspect="16:9", cx=0.8, cy=0.5, zoom=2.0
-    )
+    ws.project.timeline.cameras[1].framing = {
+        "16:9": FrameBox(aspect="16:9", cx=0.8, cy=0.5, zoom=2.0)
+    }
     split_right = plan_project_video_export(ws, probe=HW_PROBE)
     assert "cam2=16:9:0.2000:0.5000:2.0000" in split_left.chunks[0].shot_spans[0].crop_key
     assert "cam2=16:9:0.8000:0.5000:2.0000" in split_right.chunks[0].shot_spans[0].crop_key

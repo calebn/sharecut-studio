@@ -16,6 +16,7 @@ import { BUSY_REASON } from "../ui/disabledReason";
 import { toastCopy } from "../utils/toastCatalog";
 import {
   ASPECT_RATIOS,
+  type AspectRatio,
   type PhoneMonitorSize,
   type PhoneSheetDetent,
 } from "../video/compositorLayout";
@@ -73,12 +74,6 @@ function tierLabel(tier: SlotBadge): string {
 function actionForReframeButton(
   btn: CompactReframeButton,
 ): CompactReframeAction {
-  if (btn.kind === "aspect") {
-    return {
-      type: "set_aspect",
-      aspectRatio: btn.label as "16:9" | "9:16" | "1:1",
-    };
-  }
   if (btn.id === "zoom_in") return { type: "zoom_in" };
   if (btn.id === "zoom_out") return { type: "zoom_out" };
   if (btn.id === "auto_frame") return { type: "auto_frame_face" };
@@ -93,6 +88,8 @@ function buttonDisabledReason(
   hasSyncedCamera: boolean,
   hasCamera: boolean,
 ): string | undefined {
+  // The shape is only how the show is looked at.
+  if (btn.kind === "aspect") return undefined;
   if (busy) return BUSY_REASON;
   if (!hasCamera) return "The show has no camera here.";
   if (!hasSyncedCamera) return "Wait for camera sync to finish.";
@@ -325,7 +322,9 @@ function PhoneVideoControlsView({
                 pressed={btn.active}
                 disabledReason={disabledReason}
                 onClick={() =>
-                  void model.stepReframe(actionForReframeButton(btn))
+                  btn.kind === "aspect"
+                    ? model.setAspect(btn.label as AspectRatio)
+                    : void model.stepReframe(actionForReframeButton(btn))
                 }
               >
                 {btn.label}

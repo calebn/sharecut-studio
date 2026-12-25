@@ -730,10 +730,13 @@ describe("VideoIngestPanel", () => {
     showEpisode(PROJECT_PATH, {
       cameras: [
         programCamera("cam-a", {
-          framing_default: { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1.25 },
+          framing: [
+            { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1.25 },
+            { aspect: "1:1", cx: 0.5, cy: 0.5, zoom: 1 },
+          ],
         }),
         programCamera("cam-b", {
-          framing_default: { aspect: "16:9", cx: 0.5, cy: 0.5, zoom: 1 },
+          framing: [{ aspect: "16:9", cx: 0.5, cy: 0.5, zoom: 1 }],
         }),
       ],
     });
@@ -773,7 +776,7 @@ describe("VideoIngestPanel", () => {
     const { container } = renderPanel(true);
     const panel = await screen.findByRole("region", { name: "Video cameras" });
 
-    expect(within(panel).getByText("9:16 · 1.25x")).toBeInTheDocument();
+    expect(within(panel).getByText("9:16 1.25x, 1:1")).toBeInTheDocument();
     expect(within(panel).getByText("16:9")).toBeInTheDocument();
     expect(within(panel).getByText("Rotated 90°")).toBeInTheDocument();
     expect(within(panel).getByText("Rotated 270°")).toBeInTheDocument();

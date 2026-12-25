@@ -441,7 +441,7 @@ describe("VideoMonitor", () => {
     showEpisode(PROJECT_PATH, {
       cameras: [
         programCamera("cam-a", {
-          framing_default: { aspect: "16:9", cx: 0.32, cy: 0.68, zoom: 1.6 },
+          framing: [{ aspect: "16:9", cx: 0.32, cy: 0.68, zoom: 1.6 }],
         }),
         programCamera("cam-b"),
       ],

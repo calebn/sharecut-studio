@@ -63,13 +63,14 @@ export function cameraName(
   return shared ? `${name} (${camera.camera_id})` : name;
 }
 
+/** A camera's crops, such as "16:9, 9:16 1.40x". */
 export function framingBadgeLabel(
-  framing: ProgramFramingView | null,
+  crops: readonly ProgramFramingView[],
 ): string | null {
-  if (!framing) return null;
-  return framing.zoom > 1.005
-    ? `${framing.aspect} · ${framing.zoom.toFixed(2)}x`
-    : framing.aspect;
+  const named = crops.map(({ aspect, zoom }) =>
+    zoom > 1.005 ? `${aspect} ${zoom.toFixed(2)}x` : aspect,
+  );
+  return named.join(", ") || null;
 }
 
 export function rotationBadgeLabel(

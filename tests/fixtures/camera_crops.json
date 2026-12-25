@@ -1,0 +1,21 @@
+{
+  "about": "Camera.crop_for (models/video.py) and cameraCropFor (videoReframeMath.ts) read these alike.",
+  "crops": {
+    "16:9": { "aspect": "16:9", "cx": 0.6, "cy": 0.4, "zoom": 1.2 },
+    "9:16": { "aspect": "9:16", "cx": 0.3, "cy": 0.5, "zoom": 1.5 },
+    "1:1": { "aspect": "1:1", "cx": 0.7, "cy": 0.5, "zoom": 2 }
+  },
+  "cases": [
+    { "why": "its own crop", "has": ["16:9", "9:16", "1:1"], "for": "16:9", "gives": "16:9", "whole": true },
+    { "why": "its own crop", "has": ["16:9", "9:16", "1:1"], "for": "9:16", "gives": "9:16", "whole": true },
+    { "why": "its own crop", "has": ["16:9", "9:16", "1:1"], "for": "1:1", "gives": "1:1", "whole": true },
+    { "why": "4:5 borrows the upright crop", "has": ["1:1", "9:16"], "for": "4:5", "gives": "9:16", "whole": true },
+    { "why": "or the square one", "has": ["16:9", "1:1"], "for": "4:5", "gives": "1:1", "whole": true },
+    { "why": "the wide show is not zoomed for clips", "has": ["9:16"], "for": "16:9", "gives": "9:16", "whole": false },
+    { "why": "the nearer shape gives the center", "has": ["9:16", "1:1"], "for": "16:9", "gives": "1:1", "whole": false },
+    { "why": "the nearer shape gives the center", "has": ["16:9", "1:1"], "for": "9:16", "gives": "1:1", "whole": false },
+    { "why": "the nearer shape gives the center", "has": ["16:9", "9:16"], "for": "1:1", "gives": "9:16", "whole": false },
+    { "why": "only a wide crop", "has": ["16:9"], "for": "4:5", "gives": "16:9", "whole": false },
+    { "why": "no crop", "has": [], "for": "9:16", "gives": null, "whole": true }
+  ]
+}

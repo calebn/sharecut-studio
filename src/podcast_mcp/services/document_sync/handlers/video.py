@@ -211,7 +211,7 @@ def set_camera_framing(ws: ProjectWorkspace, p: dict[str, Any]) -> PictureEditRe
     return _edit_picture(
         ws,
         "camera framing",
-        lambda project: apply_camera_framing(project, p["camera_id"], _box(p)),
+        lambda project: apply_camera_framing(project, p["camera_id"], _box(p), p.get("clear")),
         p,
     )
 

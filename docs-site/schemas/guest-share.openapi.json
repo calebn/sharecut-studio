@@ -13263,15 +13263,12 @@
             "title": "Follows Track Id",
             "type": "string"
           },
-          "framing_default": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProgramFramingView"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "framing": {
+            "items": {
+              "$ref": "#/components/schemas/ProgramFramingView"
+            },
+            "title": "Framing",
+            "type": "array"
           },
           "id": {
             "title": "Id",
@@ -13312,7 +13309,7 @@
           "synced",
           "media_ids",
           "synced_media_ids",
-          "framing_default"
+          "framing"
         ],
         "title": "ProgramCameraView",
         "type": "object"
@@ -19536,10 +19533,21 @@
             "type": "string"
           },
           "clear": {
-            "default": false,
-            "description": "Instead of framing: remove the camera's crop.",
-            "title": "Clear",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "enum": [
+                  "16:9",
+                  "9:16",
+                  "1:1"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Instead of framing: the aspect whose crop to remove.",
+            "title": "Clear"
           },
           "framing": {
             "anyOf": [
@@ -19550,7 +19558,7 @@
                 "type": "null"
               }
             ],
-            "description": "The crop for this camera's shots that have none of their own."
+            "description": "The crop, for its aspect, of this camera's shots that have none of their own. The camera's other aspects keep theirs."
           }
         },
         "required": [

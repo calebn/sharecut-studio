@@ -172,14 +172,6 @@ export function usePhoneVideoRequests(
     [],
   );
 
-  const showError = useCallback(
-    (message: string) => {
-      setErrorOwner(projectPath);
-      setError(message);
-    },
-    [projectPath, setError],
-  );
-
   const runAction = useCallback(
     async (
       action: (
@@ -254,7 +246,6 @@ export function usePhoneVideoRequests(
     error,
     reloadEpoch,
     isActing,
-    showError,
     runAction,
     refresh,
   };

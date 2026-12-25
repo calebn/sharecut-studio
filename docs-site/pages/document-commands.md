@@ -115,7 +115,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetActionDone` | `action_id` (string), `by` (string), `comment_id` (string) | `done` (boolean) |
 | `SetActiveReviewVersion` | `active_version_id` (string \| null), `plays_after` (object \| null), `plays_now` (object \| null), `version_id` (string \| null) | — |
 | `SetAgentReview` | `mode` (required \| off) | — |
-| `SetCameraFraming` | `camera_id` (string) | `clear` (boolean), `framing` (object \| null) |
+| `SetCameraFraming` | `camera_id` (string) | `clear` (16:9 \| 9:16 \| 1:1 \| null), `framing` (object \| null) |
 | `SetCaptions` | — | `enabled` (boolean \| null), `max_lines` (integer \| null), `style_id` (default \| bold \| clean \| null) |
 | `SetClipAutoReduction` | `auto_reduction` (boolean), `clip_id` (string), `expected` (object) | — |
 | `SetClipFade` | `clip_id` (string), `expected` (object), `fade_in_ms` (integer), `fade_out_ms` (integer) | `fade_in_curve` (linear \| equal_power \| s \| null), `fade_out_curve` (linear \| equal_power \| s \| null) |

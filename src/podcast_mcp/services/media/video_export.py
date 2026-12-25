@@ -303,18 +303,14 @@ def _build_window_chunk(
         if cam is None:
             raise _invalid(f"Shot {sh.id!r} references unknown camera {sh.cam!r}.")
         sid = cam.media[0].source_id if cam.media else cam.id
-        fk = _framing_key(sh.framing, preset.aspect, cam.framing_default)
+        fk = _framing_key(sh.framing, preset.aspect, cam)
         ordered = normalize_shot_cameras(cam.id, sh.also)
         if len(ordered) > 1:
             lay = "split:" + ",".join(ordered[1:])
             co_parts = []
             for cid in ordered[1:]:
                 co_cam = cams.get(cid)
-                co_fk = (
-                    "slate"
-                    if co_cam is None
-                    else _framing_key(None, preset.aspect, co_cam.framing_default)
-                )
+                co_fk = "slate" if co_cam is None else _framing_key(None, preset.aspect, co_cam)
                 co_parts.append(f"{cid}={co_fk}")
             crop_key = f"{fk};" + ";".join(co_parts)
         else:
@@ -326,7 +322,7 @@ def _build_window_chunk(
             spans.append(_vo.ChunkShotSpan(sid, src_a, src_b, cam.id, lay, eff_crop))
     if not spans:
         sid = first.media[0].source_id if first.media else first.id
-        fk = _framing_key(None, preset.aspect, first.framing_default)
+        fk = _framing_key(None, preset.aspect, first)
         for src_a, src_b, is_gap in shot_source_or_gap_windows(project, tl, first.id, s0, s1, s0):
             eff_crop = f"{fk}|gap" if is_gap else fk
             spans.append(_vo.ChunkShotSpan(sid, src_a, src_b, first.id, "single", eff_crop))

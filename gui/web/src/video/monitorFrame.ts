@@ -23,7 +23,7 @@ import type { ShownPicture } from "./shownPicture";
 import {
   clampFramingDraft,
   type FramingDraft,
-  savedShotFraming,
+  savedCropFor,
 } from "./videoReframeMath";
 
 /** One size for every ratio, so the gap between tiles stays as thin on each. */
@@ -84,31 +84,6 @@ export function planMonitorFrame({
   });
 }
 
-/** An aspect pressed for a camera; it counts while that camera's crop has it. */
-export type AspectPress = {
-  readonly cameraId: string;
-  readonly aspect: AspectRatio;
-};
-
-/**
- * One aspect for the whole show, so that a cut never changes the frame's shape:
- * that of the newest press still in effect, else of the first crop there is.
- */
-export function showAspectOf(
-  presses: readonly AspectPress[],
-  cameraCrops: ReadonlyMap<string, ProgramFramingView | null>,
-  shots: ProgramView["shots"],
-): AspectRatio {
-  const kept = presses.find(
-    ({ cameraId, aspect }) => cameraCrops.get(cameraId)?.aspect === aspect,
-  );
-  const crops = [
-    ...cameraCrops.values(),
-    ...shots.flatMap((shot) => shot.framing),
-  ];
-  return kept?.aspect ?? crops.find((crop) => crop)?.aspect ?? "16:9";
-}
-
 /** The crop the shot on screen has of its own for its lead camera. */
 export function leadShotCrop(
   program: Pick<ProgramView, "shots"> | null | undefined,
@@ -117,7 +92,7 @@ export function leadShotCrop(
 ): ProgramFramingView | null {
   const shot = program?.shots.find((s) => s.id === picture?.shotId);
   return shot && shot.cam === picture?.cameras[0]
-    ? savedShotFraming(shot, aspect)
+    ? savedCropFor(shot.framing, aspect)
     : null;
 }
 

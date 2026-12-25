@@ -368,11 +368,11 @@ def framing_camera_cmd(
     cx: float = _CX,
     cy: float = _CY,
     zoom: float = _ZOOM,
-    clear: bool = typer.Option(False, "--clear", help="Remove the camera's crop"),
+    clear: bool = typer.Option(False, "--clear", help="Remove the camera's crop for this aspect"),
     json_out: bool = typer.Option(False, "--json"),
 ) -> None:
-    change = {"clear": True} if clear else {"framing": _crop(aspect, cx, cy, zoom)}
-    done = f"{'cleared' if clear else 'framed'} {camera}"
+    change = {"clear": aspect} if clear else {"framing": _crop(aspect, cx, cy, zoom)}
+    done = f"{'cleared' if clear else 'framed'} {camera} {aspect}"
     _picture_edit(project, "SetCameraFraming", done, json_out, {"camera_id": camera, **change})
 
 

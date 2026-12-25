@@ -1176,10 +1176,10 @@ export interface SetAgentReviewPayload {
 export interface SetCameraFramingPayload {
   /** The camera to frame. */
   camera_id: string;
-  /** The crop for this camera's shots that have none of their own. */
+  /** The crop, for its aspect, of this camera's shots that have none of their own. The camera's other aspects keep theirs. */
   framing?: FramingBox | null;
-  /** Instead of framing: remove the camera's crop. */
-  clear?: boolean;
+  /** Instead of framing: the aspect whose crop to remove. */
+  clear?: "16:9" | "9:16" | "1:1" | null;
 }
 
 export interface SetCaptionsPayload {

@@ -175,7 +175,7 @@ def test_framing_captions_and_outputs_reach_the_program_view(tmp_path: Path) -> 
         assert _changed_roots(before, _dump(path, "shell")) == {"video", "history"}, kind
     video = _dump(path, "program")["video"]
     assert video["shots"][0]["framing"] == [box]
-    assert video["cameras"][0]["framing_default"] == box
+    assert video["cameras"][0]["framing"] == [box]
     assert video["captions"]["enabled"] is True
     assert video["colors"]["text"] == "#FFEE00"
     assert video["outputs"] == [{"aspect": "9:16", "fps_num": 25, "fps_den": 1}]

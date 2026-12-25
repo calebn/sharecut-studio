@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
+from typing import Any
+
 import pytest
 
 from podcast_mcp.engines.video_plan_layers import (
@@ -13,6 +17,8 @@ from podcast_mcp.engines.video_reframe import center_crop_rect
 from podcast_mcp.models import Camera, Shot
 from podcast_mcp.models.video import FrameBox, ProgramOutput, VideoStreamInfo
 from podcast_mcp.util.coded_error import CodedValueError
+
+CROPS = json.loads((Path(__file__).parent / "fixtures/camera_crops.json").read_text("utf-8"))
 
 
 def stream(width: int = 1920, height: int = 1080, rotation: int = 0) -> VideoStreamInfo:
@@ -71,13 +77,28 @@ def test_a_rotated_stream_crops_its_upright_frame() -> None:
 
 def test_framing_prefers_the_shot_then_the_camera_then_the_output() -> None:
     shot_box = FrameBox(aspect="9:16", cx=0.2)
-    cam_box = FrameBox(aspect="9:16", cx=0.4)
+    cam_box = FrameBox(aspect="9:16", cx=0.4, zoom=1.5)
     out_box = FrameBox(aspect="9:16", cx=0.6)
-    camera = Camera(id="cam0", label="A", follows_track_id="t", framing_default=cam_box)
+    camera = Camera(id="cam0", label="A", follows_track_id="t", framing={"9:16": cam_box})
     bare = Camera(id="cam1", label="B", follows_track_id="t")
     shot = Shot(id="s", start=0.0, end=1.0, cam="cam0", framing={"9:16": shot_box})
     output = ProgramOutput(id="o", aspect="9:16", framing_default=out_box)
     assert framing_for("9:16", camera, shot, output) == shot_box
-    assert framing_for("16:9", camera, shot, output) == cam_box
+    assert framing_for("9:16", camera, None, output) == cam_box
+    # Another shape takes only where the crop looks, not how close it is.
+    assert framing_for("16:9", camera, shot, output) == FrameBox(aspect="9:16", cx=0.4)
     assert framing_for("9:16", bare, shot, output) == out_box
     assert framing_for("9:16", bare, None, ProgramOutput(id="o", aspect="9:16")) is None
+
+
+@pytest.mark.parametrize("case", CROPS["cases"], ids=lambda c: f"{c['for']} from {c['has']}")
+def test_a_camera_crops_each_shape_for_itself(case: dict[str, Any]) -> None:
+    boxes = {name: FrameBox.model_validate(box) for name, box in CROPS["crops"].items()}
+    framing = {name: boxes[name] for name in case["has"]} or None
+    camera = Camera.model_validate(
+        {"id": "c", "label": "A", "follows_track_id": "t", "framing": framing}
+    )
+    box = None if case["gives"] is None else boxes[case["gives"]]
+    if box is not None and not case["whole"]:
+        box = box.model_copy(update={"zoom": 1.0})
+    assert camera.crop_for(case["for"]) == box

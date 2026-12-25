@@ -53,6 +53,7 @@ const sentFraming = () =>
 
 describe("usePhoneVideoControls", () => {
   beforeEach(() => {
+    window.localStorage.clear();
     showEpisode(PROJECT_A);
     useDawStore.setState({ announceStatus });
     vi.mocked(fetchVideoCameras).mockResolvedValue({
@@ -142,23 +143,8 @@ describe("usePhoneVideoControls", () => {
       result.current.reframeButtons.some((btn) => btn.label === "4:5"),
     ).toBe(false);
 
-    await act(async () => {
-      await result.current.stepReframe({
-        type: "set_aspect",
-        aspectRatio: "4:5",
-      });
-    });
+    act(() => result.current.setAspect("9:16"));
     expect(submitDocumentCommand).not.toHaveBeenCalled();
-    expect(result.current.error).toBe(
-      "Camera reframe supports 16:9, 9:16, or 1:1 aspects.",
-    );
-
-    await act(async () => {
-      await result.current.stepReframe({
-        type: "set_aspect",
-        aspectRatio: "9:16",
-      });
-    });
     await act(async () => {
       await result.current.stepReframe({ type: "zoom_in" });
     });
@@ -177,7 +163,10 @@ describe("usePhoneVideoControls", () => {
     await act(async () => {
       await result.current.stepReframe({ type: "reset" });
     });
-    expect(sentFraming()?.[2]).toEqual({ camera_id: "cam-a", clear: true });
+    expect(sentFraming()?.[2]).toEqual({
+      camera_id: "cam-a",
+      clear: "9:16",
+    });
     expect(announceStatus).toHaveBeenLastCalledWith(
       "Cleared camera framing",
       expect.objectContaining({ undo: expect.any(String) }),
@@ -519,6 +508,12 @@ describe("usePhoneVideoControls", () => {
     await act(async () => result.current.faceModelAsk?.again());
     expect(result.current.faceModelAsk).toBeNull();
     expect(autoReframeCamera).toHaveBeenCalledOnce();
+
+    // An ask is for the shape on screen.
+    await act(() => result.current.stepReframe({ type: "auto_frame_face" }));
+    expect(result.current.faceModelAsk).not.toBeNull();
+    act(() => result.current.setAspect("1:1"));
+    expect(result.current.faceModelAsk).toBeNull();
   });
 
   it("saves the auto frame it computed and drops its label once the crop moves on", async () => {
@@ -577,81 +572,53 @@ describe("usePhoneVideoControls", () => {
     expect(result.current.lastAutoReframe).toBeNull();
   });
 
-  it.each([
-    { saved: "9:16", shown: "16:9" },
-    { saved: "16:9", shown: "9:16" },
-  ] as const)(
-    "keeps a $saved camera at $saved while the show is $shown",
-    async ({ saved, shown }) => {
-      vi.mocked(fetchCameraTimelines).mockResolvedValue(
-        showTimelines({}, [[0, 60, "cam-b", []]]),
-      );
-      const crop = { cx: 0.4, cy: 0.5, zoom: 2 };
-      showEpisode(PROJECT_A, {
-        cameras: [
-          programCamera("cam-a", {
-            framing_default: { aspect: shown, ...crop },
-          }),
-          programCamera("cam-b", {
-            framing_default: { aspect: saved, ...crop },
-          }),
-        ],
-      });
-      vi.mocked(autoReframeCamera).mockImplementation(async ({ aspect }) =>
-        autoReframeResult({ aspect, cx: 0.3, cy: 0.5, zoom: 1 }),
-      );
-      const { result } = renderHook(() =>
-        usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
-      );
-      await waitFor(() => expect(result.current.activeCameraId).toBe("cam-b"));
-      const step = (action: Parameters<typeof result.current.stepReframe>[0]) =>
-        act(() => result.current.stepReframe(action));
-      const saves = (framing: object) =>
-        expect(sentFraming()?.[2]).toEqual({
-          camera_id: "cam-b",
-          framing: { aspect: saved, ...framing },
-        });
-
-      await step({ type: "zoom_in" });
-      saves({ ...crop, zoom: 2.25 });
-      await step({ type: "nudge_pan", direction: "right" });
-      saves({ ...crop, cx: 0.45, zoom: 2.25 });
-      await step({ type: "auto_frame_face" });
-      // The tall crop knows where the face is; a full-width one is centered.
-      expect(vi.mocked(autoReframeCamera).mock.lastCall?.[0].aspect).toBe(
-        "9:16",
-      );
-      saves({ cx: 0.3, cy: 0.5, zoom: 1 });
-      expect(result.current.reframeState).toMatchObject({
-        aspectRatio: shown,
-        autoFramed: true,
-      });
-      expect(result.current.showFrame?.framePlan.aspectRatio).toBe(shown);
-
-      await step({ type: "set_aspect", aspectRatio: "1:1" });
-      expect(sentFraming()?.[2]).toMatchObject({ framing: { aspect: "1:1" } });
-      expect(result.current.showFrame?.framePlan.aspectRatio).toBe("1:1");
-    },
-  );
-
-  it("saves the show's aspect for a camera without a crop", async () => {
+  it("frames the shape on screen, and leaves the crop of another shape alone", async () => {
+    const upright = { aspect: "9:16", cx: 0.4, cy: 0.5, zoom: 2 } as const;
     showEpisode(PROJECT_A, {
-      cameras: [
-        programCamera("cam-a"),
-        programCamera("cam-b", {
-          framing_default: { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1 },
-        }),
-      ],
+      cameras: [programCamera("cam-a", { framing: [upright] })],
     });
+    vi.mocked(autoReframeCamera).mockImplementation(async ({ aspect }) =>
+      autoReframeResult({ aspect, cx: 0.3, cy: 0.5, zoom: 1.5 }),
+    );
     const { result } = renderHook(() =>
       usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
     );
     await waitFor(() => expect(result.current.activeCameraId).toBe("cam-a"));
-    await act(() => result.current.stepReframe({ type: "zoom_in" }));
-    expect(sentFraming()?.[2]).toMatchObject({
-      camera_id: "cam-a",
-      framing: { aspect: "9:16" },
+    const step = (action: Parameters<typeof result.current.stepReframe>[0]) =>
+      act(() => result.current.stepReframe(action));
+    const saved = () => shownProgram().cameras[0]?.framing;
+
+    // The wide show looks where the upright crop does, without its zoom.
+    expect(result.current.reframeState).toMatchObject({
+      aspectRatio: "16:9",
+      focalX: 0.4,
+      zoom: 1,
     });
+    const reset = () => result.current.reframeButtons.at(-1);
+    expect(reset()).toMatchObject({ id: "reset", disabled: true });
+    await step({ type: "zoom_in" });
+    expect(saved()).toEqual([
+      upright,
+      { aspect: "16:9", cx: 0.4, cy: 0.5, zoom: 1.25 },
+    ]);
+    expect(reset()).toMatchObject({ disabled: false });
+    await step({ type: "auto_frame_face" });
+    expect(vi.mocked(autoReframeCamera).mock.lastCall?.[0].aspect).toBe("16:9");
+    expect(saved()?.[1]).toEqual({
+      aspect: "16:9",
+      cx: 0.3,
+      cy: 0.5,
+      zoom: 1.5,
+    });
+    await step({ type: "reset" });
+    expect(saved()).toEqual([upright]);
+
+    act(() => result.current.setAspect("9:16"));
+    expect(result.current.reframeState).toMatchObject({
+      aspectRatio: "9:16",
+      zoom: 2,
+    });
+    expect(result.current.showFrame?.framePlan.aspectRatio).toBe("9:16");
   });
 
   it("keeps the newer list of previews when an older answer comes last", async () => {
@@ -679,46 +646,43 @@ describe("usePhoneVideoControls", () => {
   it("shows each camera's saved framing and follows Undo and other windows", async () => {
     const [camA, camB] = shownProgram().cameras;
     if (!camA || !camB) throw new Error("Two cameras expected.");
-    const frame = (framing_default: typeof camA.framing_default) =>
+    const square = { aspect: "1:1", cx: 0.6, cy: 0.5, zoom: 2 } as const;
+    const frame = (framing: typeof camA.framing) =>
       moveProgram({
         cameras: [
-          { ...camA, framing_default },
-          {
-            ...camB,
-            framing_default: { aspect: "1:1", cx: 0.6, cy: 0.5, zoom: 2 },
-          },
+          { ...camA, framing },
+          { ...camB, framing: [square] },
         ],
       });
-    frame({ aspect: "9:16", cx: 0.35, cy: 0.4, zoom: 1.5 });
+    frame([{ aspect: "16:9", cx: 0.35, cy: 0.4, zoom: 1.5 }]);
     const { result } = renderHook(() =>
       usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
     );
     await waitFor(() => expect(result.current.visible).toBe(true));
     expect(result.current.reframeState).toMatchObject({
-      aspectRatio: "9:16",
       focalX: 0.35,
       zoom: 1.5,
     });
     act(() => {
-      frame({ aspect: "16:9", cx: 0.25, cy: 0.5, zoom: 2 });
+      frame([{ aspect: "16:9", cx: 0.25, cy: 0.5, zoom: 2 }]);
     });
     expect(result.current.reframeState).toMatchObject({
-      aspectRatio: "16:9",
       focalX: 0.25,
       zoom: 2,
     });
     act(() => {
-      frame(null);
+      frame([]);
     });
-    expect(result.current.reframeState.zoom).toBe(1);
-    // The other camera's aspect is left, and there is no crop to reset.
-    expect(result.current.reframeState.aspectRatio).toBe("1:1");
+    expect(result.current.reframeState).toMatchObject({ focalX: 0.5, zoom: 1 });
     expect(result.current.reframeButtons.at(-1)).toMatchObject({
       id: "reset",
       disabled: true,
     });
-    act(() => result.current.selectCamera("cam-b"));
-    expect(result.current.reframeState.aspectRatio).toBe("1:1");
+    act(() => {
+      result.current.selectCamera("cam-b");
+      result.current.setAspect("1:1");
+    });
+    expect(result.current.reframeState.zoom).toBe(2);
     expect(fetchVideoCameras).toHaveBeenCalledOnce();
   });
 

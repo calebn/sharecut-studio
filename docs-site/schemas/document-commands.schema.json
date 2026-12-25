@@ -13101,10 +13101,22 @@
           "type": "string"
         },
         "clear": {
-          "default": false,
-          "description": "Instead of framing: remove the camera's crop.",
-          "title": "Clear",
-          "type": "boolean"
+          "anyOf": [
+            {
+              "enum": [
+                "16:9",
+                "9:16",
+                "1:1"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Instead of framing: the aspect whose crop to remove.",
+          "title": "Clear"
         },
         "framing": {
           "anyOf": [
@@ -13116,7 +13128,7 @@
             }
           ],
           "default": null,
-          "description": "The crop for this camera's shots that have none of their own."
+          "description": "The crop, for its aspect, of this camera's shots that have none of their own. The camera's other aspects keep theirs."
         }
       },
       "required": [

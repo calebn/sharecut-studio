@@ -182,12 +182,17 @@ def _camera_dimensions(project: EpisodeProject, camera: Camera) -> tuple[int, in
     )
 
 
-def apply_camera_framing(project: EpisodeProject, camera_id: str, box: FrameBox | None) -> bool:
-    """Set the crop a camera's shots use when they have none of their own, or clear it."""
+def apply_camera_framing(
+    project: EpisodeProject, camera_id: str, box: FrameBox | None, clear: Aspect | None
+) -> bool:
+    """Set one aspect's crop for the camera's shots that have none of their own, or remove it."""
     _require_video(project)
     camera = _find_camera(project, camera_id)
-    changed = camera.framing_default != box
-    camera.framing_default = box
+    framing = {k: v for k, v in (camera.framing or {}).items() if k != clear}
+    if box is not None:
+        framing[box.aspect] = box
+    changed = (camera.framing or {}) != framing
+    camera.framing = framing or None
     return changed
 
 

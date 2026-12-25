@@ -222,26 +222,6 @@ export function framingToNormalizedBox(
 }
 
 /**
- * The aspect to auto-frame a camera for when its crop is saved for one and shown
- * in another. The smaller crop, as one as wide as the picture is always centered
- * and would lose the face in the other.
- */
-export function autoFrameAspect<A extends CropReframeAspect>(
-  savedAspect: A,
-  shownAspect: A,
-  sourceAspect: number,
-): A {
-  const areaOf = (targetAspect: A) => {
-    const { baseW, baseH } = resolveCropBaseDimensions({
-      targetAspect,
-      sourceAspect,
-    });
-    return baseW * baseH;
-  };
-  return areaOf(shownAspect) < areaOf(savedAspect) ? shownAspect : savedAspect;
-}
-
-/**
  * Convert a normalized `[0, 1]` crop box back into clamped `{ cx, cy, zoom }`,
  * inverting `framingToNormalizedBox` for `(targetAspect, sourceAspect)`.
  */
@@ -351,37 +331,60 @@ export function asWireAspect(
 export function cameraFramingScopeKey(
   projectPath: string,
   cameraId: string | null | undefined,
+  aspect: CropReframeAspect,
 ): string {
-  return `${projectPath}\0${cameraId ?? ""}`;
+  return `${projectPath}\0${cameraId ?? ""}\0${aspect}`;
 }
 
-export function savedCameraFraming(
-  program: ProgramView | null | undefined,
-  cameraId: string | null,
-): ProgramFramingView | null {
-  return (
-    program?.cameras.find((cam) => cam.id === cameraId)?.framing_default ?? null
-  );
-}
+type Crops = readonly ProgramFramingView[];
 
-/** The crop an export of `aspect` takes from the shot; 4:5 borrows 9:16, then 1:1. */
-export function savedShotFraming(
-  shot: ProgramShotView,
+/** The crop made for `aspect`; 4:5 borrows 9:16, then 1:1 (`crop_for` in models/video.py). */
+export function savedCropFor(
+  crops: Crops,
   aspect: CropReframeAspect,
 ): ProgramFramingView | null {
   const held = aspect === "4:5" ? ["9:16", "1:1"] : [aspect];
   return (
     held
-      .map((want) => shot.framing.find((box) => box.aspect === want))
+      .map((want) => crops.find((box) => box.aspect === want))
       .find((box) => box !== undefined) ?? null
   );
 }
 
+/** The other crops to take the center from, best first (`Camera.crop_for`). */
+const CENTER_FROM: Readonly<Record<CropReframeAspect, readonly string[]>> = {
+  "16:9": ["1:1", "9:16"],
+  "9:16": ["1:1", "16:9"],
+  "1:1": ["9:16", "16:9"],
+  "4:5": ["16:9"],
+};
+
+/** A camera's crop for `aspect`, or the center of another one without its zoom. */
+export function cameraCropFor(
+  crops: Crops,
+  aspect: CropReframeAspect,
+): ProgramFramingView | null {
+  const own = savedCropFor(crops, aspect);
+  if (own) return own;
+  const near = CENTER_FROM[aspect]
+    .map((name) => crops.find((box) => box.aspect === name))
+    .find((box) => box !== undefined);
+  return near ? { ...near, zoom: 1 } : null;
+}
+
+export function savedCameraCrops(
+  program: ProgramView | null | undefined,
+  cameraId: string | null,
+): Crops {
+  return program?.cameras.find((cam) => cam.id === cameraId)?.framing ?? [];
+}
+
 /** The crop a camera shows with no local edits. */
-export function shownCameraCrop(saved: ProgramFramingView | null): ShownCrop {
-  return saved
-    ? { aspect: saved.aspect, ...clampFramingDraft(saved) }
-    : { aspect: "9:16", ...DEFAULT_FRAMING };
+export function shownCameraCrop(
+  saved: FramingDraft | null,
+  aspect: CropReframeAspect,
+): ShownCrop {
+  return { aspect, ...(saved ? clampFramingDraft(saved) : DEFAULT_FRAMING) };
 }
 
 /** One crop the panel can show and change: a shot's for one aspect, or the camera's. */
@@ -400,43 +403,40 @@ export type CropScope = {
   readonly own: boolean;
 };
 
-/**
- * The crop of `shot`, or of the camera without one. The aspect is always the
- * camera's, so going from shot to shot keeps the one being worked on; `shotAspect`
- * reads another one.
- */
+/** The crop of `shot` for `aspect`, or of the camera without one. */
 export function cropScope(
-  edits: EditsByKey<ShownCrop>,
+  edits: EditsByKey<FramingDraft>,
   program: ProgramView | null,
   projectPath: string,
   cameraId: string | null,
   shot: ProgramShotView | null,
-  shotAspect?: CropReframeAspect,
+  aspect: CropReframeAspect,
 ): CropScope {
-  const cameraKey = cameraFramingScopeKey(projectPath, cameraId);
-  const savedCamera = shownCameraCrop(savedCameraFraming(program, cameraId));
+  const cameraKey = cameraFramingScopeKey(projectPath, cameraId, aspect);
+  const savedCamera = shownCameraCrop(
+    cameraCropFor(savedCameraCrops(program, cameraId), aspect),
+    aspect,
+  );
   const heldCamera = {
     ...savedCamera,
     ...liveQueued(ownGet(edits, cameraKey), program)?.values,
   };
-  const camera = { ...savedCamera, ...shownEdits(edits, cameraKey, program) };
   if (!shot) {
+    const crop = { ...savedCamera, ...shownEdits(edits, cameraKey, program) };
     return {
       cameraId,
       cameraKey,
       shotId: null,
       key: cameraKey,
       saved: savedCamera,
-      crop: camera,
-      cameraCrop: camera,
+      crop,
+      cameraCrop: crop,
       own: false,
     };
   }
-  const aspect = shotAspect ?? camera.aspect;
-  const key = `${cameraKey}\0${shot.id}\0${aspect}`;
-  const box = savedShotFraming(shot, aspect);
-  const cameraCrop = { ...heldCamera, aspect };
-  const saved = { ...cameraCrop, ...(box ? clampFramingDraft(box) : {}) };
+  const key = `${cameraKey}\0${shot.id}`;
+  const box = savedCropFor(shot.framing, aspect);
+  const saved = { ...heldCamera, ...(box ? clampFramingDraft(box) : {}) };
   const queued = liveQueued(ownGet(edits, key), program);
   return {
     cameraId,
@@ -445,7 +445,7 @@ export function cropScope(
     key,
     saved,
     crop: { ...saved, ...shownEdits(edits, key, program) },
-    cameraCrop,
+    cameraCrop: heldCamera,
     own: box !== null || queued !== undefined,
   };
 }
@@ -540,40 +540,6 @@ export function resolveSelectedShotId(params: {
 }
 
 export const DEFAULT_FRAMING: FramingDraft = { cx: 0.5, cy: 0.5, zoom: 1 };
-
-export function resolveAppliedAutoBox(
-  result: {
-    readonly aspect: string;
-    readonly cx: number;
-    readonly cy: number;
-    readonly zoom: number;
-  },
-  requestedWire: WireReframeAspect | null,
-): {
-  readonly framing: FramingDraft;
-  readonly box: {
-    readonly aspect: WireReframeAspect;
-    readonly cx: number;
-    readonly cy: number;
-    readonly zoom: number;
-  } | null;
-} {
-  const framing = clampFramingDraft({
-    cx: result.cx,
-    cy: result.cy,
-    zoom: result.zoom,
-  });
-  const aspect =
-    result.aspect === "16:9" ||
-    result.aspect === "9:16" ||
-    result.aspect === "1:1"
-      ? result.aspect
-      : requestedWire;
-  return {
-    framing,
-    box: aspect !== null ? { aspect, ...framing } : null,
-  };
-}
 
 export function stepFramingCenter(
   cur: FramingDraft,

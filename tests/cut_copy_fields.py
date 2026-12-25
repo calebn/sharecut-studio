@@ -8,7 +8,7 @@ copy in ``SECTION_COPIES`` instead.
 from __future__ import annotations
 
 SHARED_FIELDS: dict[str, str] = {
-    "Camera": ("follows_track_id framing_default id label media wide"),
+    "Camera": ("follows_track_id framing id label media wide"),
     "CameraMedia": ("id kind label source_id sync"),
     "CameraSync": (
         "confidence confirmed drift_ppm id lead_source_id lip_offset_ms method offset_sec steps"

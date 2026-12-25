@@ -68,7 +68,8 @@ class ProgramCameraView(BaseModel):
     #: Its files, so a screen that lists them sees one come, go or get its sync.
     media_ids: list[str]
     synced_media_ids: list[str]
-    framing_default: ProgramFramingView | None
+    #: Its crops, one for each aspect that has one.
+    framing: list[ProgramFramingView]
 
 
 class ProgramCaptionsView(BaseModel):
@@ -159,9 +160,7 @@ def program_view(project: EpisodeProject) -> ProgramView:
                 synced=cam.is_synced,
                 media_ids=[media.id for media in cam.media],
                 synced_media_ids=[m.id for m in cam.media if any(row.usable for row in m.sync)],
-                framing_default=(
-                    None if cam.framing_default is None else _framing_view(cam.framing_default)
-                ),
+                framing=[_framing_view(box) for box in (cam.framing or {}).values()],
             )
             for cam in project.timeline.cameras
         ],

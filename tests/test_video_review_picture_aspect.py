@@ -75,7 +75,7 @@ def _camera_project(
             id="cam_a",
             label="Cam A",
             follows_track_id="t1",
-            framing_default=framing,
+            framing=None if framing is None else {framing.aspect: framing},
             media=[CameraMedia(id="cm_a", source_id="src_cam_a")],
         )
     ]
@@ -167,7 +167,7 @@ def test_project_builder_maps_display_dimensions_and_rotation(
     assert res["aspectRatio"] == expected
 
 
-def test_project_builder_prefers_framing_default_and_respects_listen_omission(
+def test_an_upright_crop_leaves_the_guest_picture_wide_and_a_listen_link_has_none(
     tmp_path: Path,
 ) -> None:
     proj = _camera_project(
@@ -188,7 +188,7 @@ def test_project_builder_prefers_framing_default_and_respects_listen_omission(
         frozen_review=False,
     )
     assert res is not None
-    assert res["aspectRatio"] == "9:16"
+    assert res["aspectRatio"] == "16:9"
 
     assert (
         proxy_svc.build_guest_review_picture(
@@ -202,3 +202,19 @@ def test_project_builder_prefers_framing_default_and_respects_listen_omission(
         )
         is None
     )
+
+
+def test_a_wide_crop_makes_an_upright_file_wide_for_guests(tmp_path: Path) -> None:
+    ws = tmp_path / "ep_wide_crop"
+    proj = _camera_project(ws, width=1080, height=1920, framing=FrameBox(aspect="16:9"))
+    res = VideoProxyService(ws).build_guest_review_picture(
+        proj,
+        token="tok-1",
+        video_enabled=True,
+        deliver_listen=False,
+        capabilities=("play", "view"),
+        guest_mode="view",
+        frozen_review=False,
+    )
+    assert res is not None
+    assert res["aspectRatio"] == "16:9"

@@ -120,7 +120,7 @@ export const DEFAULT_STUDIO_PROGRAM: ProgramView = {
     synced: cam.media.some((m) => m.synced),
     media_ids: cam.media.map((m) => m.media_id),
     synced_media_ids: cam.media.filter((m) => m.synced).map((m) => m.media_id),
-    framing_default: null,
+    framing: [],
   })),
   shots: [
     {
@@ -147,13 +147,13 @@ export const DEFAULT_STUDIO_PROGRAM: ProgramView = {
 
 /** The studio Program with the first camera framed as given. */
 export function framedProgram(
-  framing_default: ProgramFramingView | null,
+  framing: ProgramFramingView | null,
   overrides: Partial<ProgramView> = {},
 ): ProgramView {
   return {
     ...DEFAULT_STUDIO_PROGRAM,
     cameras: DEFAULT_STUDIO_PROGRAM.cameras.map((cam, idx) =>
-      idx === 0 ? { ...cam, framing_default } : cam,
+      idx === 0 ? { ...cam, framing: framing ? [framing] : [] } : cam,
     ),
     ...overrides,
   };

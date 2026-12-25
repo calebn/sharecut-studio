@@ -179,7 +179,7 @@ def test_auto_reframe_headroom_outliers_and_two_face_split(tmp_path: Path) -> No
     assert abs(res.cx - 0.32) < 0.03
     assert res.pixel_crop["width"] % 2 == 0 and res.pixel_crop["height"] % 2 == 0
     assert res.to_dict()["pixel_crop"] == res.pixel_crop
-    assert ws.project.timeline.cameras[0].framing_default is None  # it only computes
+    assert ws.project.timeline.cameras[0].framing is None  # it only computes
 
     # 3+ unsorted faces: largest two sorted first by (area, score), not input order
     unsorted_three = [

@@ -115,6 +115,19 @@ export function moveProgram(patch: Partial<ProgramView>): string {
   return head_id;
 }
 
+/** The crops of a shot or a camera with one aspect's set, or cleared. */
+function cropsWith(
+  crops: readonly ProgramFramingView[],
+  edit: SetCameraFramingPayload | SetShotFramingPayload,
+): ProgramFramingView[] {
+  const box = boxOf(edit);
+  const aspect = box?.aspect ?? edit.clear;
+  return [
+    ...crops.filter((own) => own.aspect !== aspect),
+    ...(box ? [box] : []),
+  ];
+}
+
 const boxOf = (
   payload: SetCameraFramingPayload | SetShotFramingPayload,
 ): ProgramFramingView | null =>
@@ -127,25 +140,20 @@ function applied(type: string, payload: unknown): Partial<ProgramView> {
     return {
       cameras: video.cameras.map((cam) =>
         cam.id === edit.camera_id
-          ? { ...cam, framing_default: boxOf(edit) }
+          ? { ...cam, framing: cropsWith(cam.framing, edit) }
           : cam,
       ),
     };
   }
   if (type === "SetShotFraming") {
     const edit = payload as SetShotFramingPayload;
-    const box = boxOf(edit);
-    const aspect = box?.aspect ?? edit.clear;
     return {
       shots: video.shots.map((shot) =>
         shot.id === edit.shot_id
           ? {
               ...shot,
-              source: box ? "pinned" : shot.source,
-              framing: [
-                ...shot.framing.filter((own) => own.aspect !== aspect),
-                ...(box ? [box] : []),
-              ],
+              source: edit.framing ? "pinned" : shot.source,
+              framing: cropsWith(shot.framing, edit),
             }
           : shot,
       ),

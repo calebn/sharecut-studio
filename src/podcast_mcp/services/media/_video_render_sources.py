@@ -353,7 +353,7 @@ def _resolve_composite_tile(
         box = resolve_frame_box(
             shot_framing.framing if shot_framing is not None else None,
             aspect,
-            cam.framing_default,
+            cam,
         )
         if box is not None:
             crop = compute_tile_cover_crop(dims, rect, cx=box.cx, cy=box.cy, zoom=box.zoom)
@@ -386,7 +386,7 @@ def _single_slice_crop(
     box = resolve_frame_box(
         shot.framing if shot is not None else None,
         aspect,
-        cam.framing_default if cam is not None else None,
+        cam,
     )
     if box is None:
         return compute_tile_cover_crop(dims, rect)
