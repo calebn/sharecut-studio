@@ -1,0 +1,174 @@
+import { expect, type Page, test } from "@playwright/test";
+import { openHostProject } from "../e2e/overlayReachability";
+import type { ProgramView } from "../src/types/project.generated";
+import {
+  DEFAULT_STUDIO_PROGRAM,
+  enableVideoCapabilityAndStubApi,
+} from "./videoStudioFixtures";
+
+const SHOW: ProgramView = {
+  ...DEFAULT_STUDIO_PROGRAM,
+  overlays: [
+    {
+      id: "ov-1",
+      kind: "lower_third",
+      label: "Host",
+      start: 1,
+      end: 3,
+      row: 0,
+      source_start: 0,
+    },
+  ],
+};
+
+const OPEN_WINDOW = "Open the picture in its own window";
+const PUT_BACK = "Put the picture back";
+
+const picture = (page: Page) => page.getByRole("region", { name: "Picture" });
+const stage = (page: Page) => page.locator(".video-monitor-stage");
+
+async function openPictureWindow(page: Page): Promise<Page> {
+  const opened = page.waitForEvent("popup");
+  await picture(page).getByRole("button", { name: OPEN_WINDOW }).click();
+  const view = await opened;
+  await expect(stage(view)).toBeVisible();
+  await expect(stage(page)).toHaveCount(0);
+  return view;
+}
+
+/** How wide the picture is for its height, and whether it reaches an edge of its window. */
+async function pictureFit(view: Page) {
+  return stage(view).evaluate((el) => {
+    const { width, height } = el.getBoundingClientRect();
+    const { innerWidth, innerHeight } =
+      el.ownerDocument.defaultView ?? globalThis;
+    return {
+      shape: Math.round((width / height) * 100) / 100,
+      fills:
+        Math.abs(width - innerWidth) <= 1 ||
+        Math.abs(height - innerHeight) <= 1,
+      fits: width <= innerWidth + 1 && height <= innerHeight + 1,
+    };
+  });
+}
+
+test.describe("video in Edit across browsers", () => {
+  test("opens the show's picture in its own window, takes keys there, and comes back on Chromium and WebKit", async ({
+    page,
+  }) => {
+    const pageErrors: Error[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error));
+    await enableVideoCapabilityAndStubApi(page, { programVideo: SHOW });
+    await openHostProject(page);
+    await expect(stage(page)).toBeVisible();
+
+    const view = await openPictureWindow(page);
+    await expect(view).toHaveTitle(/^Picture/);
+    await expect
+      .poll(() => pictureFit(view))
+      .toEqual({ shape: 1.78, fills: true, fits: true });
+    await view.setViewportSize({ width: 500, height: 700 });
+    await expect
+      .poll(() => pictureFit(view))
+      .toEqual({ shape: 1.78, fills: true, fits: true });
+
+    // Edit keeps the cameras, and its keys work in the window.
+    const angles = page.getByRole("group", { name: "Camera angle strip" });
+    const guest = angles.getByRole("button", { name: /^Guest camera/ });
+    await view.bringToFront();
+    await view.keyboard.down("Alt");
+    await view.keyboard.down("Digit2");
+    await expect(guest).toContainText("Preview");
+    await view.keyboard.up("Digit2");
+    await view.keyboard.up("Alt");
+    await expect(guest).not.toContainText("Preview");
+    const play = page.getByRole("button", { name: "Play", exact: true });
+    await expect(play).toBeVisible();
+    await view.keyboard.press("Space");
+    await expect(
+      page.getByRole("button", { name: "Pause", exact: true }),
+    ).toBeVisible();
+    await view.keyboard.press("Space");
+    await expect(play).toBeVisible();
+
+    const closed = view.waitForEvent("close");
+    await picture(page).getByRole("button", { name: PUT_BACK }).click();
+    await closed;
+    await expect(stage(page)).toBeVisible();
+
+    // Closing it brings the picture back as well, and so does a reload, which empties it.
+    const again = await openPictureWindow(page);
+    await again.close();
+    await expect(stage(page)).toBeVisible();
+    const third = await openPictureWindow(page);
+    const gone = third.waitForEvent("close");
+    await third.evaluate(() => window.location.reload()).catch(() => undefined);
+    await gone;
+    await expect(stage(page)).toBeVisible();
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("moves and trims an overlay on the timeline with the mouse on Chromium and WebKit", async ({
+    page,
+  }) => {
+    const pageErrors: Error[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error));
+    const stub = await enableVideoCapabilityAndStubApi(page, {
+      programVideo: SHOW,
+      initialOverlays: [
+        {
+          id: "ov-1",
+          kind: "lower_third",
+          start_sec: 1,
+          end_sec: 3,
+          duration_sec: 2,
+          ref: "speaker-1",
+          z: 0,
+          display_name: "Host",
+        },
+      ],
+    });
+    await openHostProject(page);
+
+    const shots = page.getByRole("group", { name: "Camera shots" });
+    await expect(shots.getByRole("button").first()).toBeVisible();
+    const overlay = page
+      .getByRole("group", { name: "Overlays" })
+      .getByRole("button", { name: /Host/ })
+      .first();
+    await expect(overlay).toBeVisible();
+    const drag = async (fromX: number, y: number, byX: number) => {
+      await page.mouse.move(fromX, y);
+      await page.mouse.down();
+      await page.mouse.move(fromX + byX / 2, y, { steps: 4 });
+      await page.mouse.move(fromX + byX, y, { steps: 4 });
+      await page.mouse.up();
+    };
+
+    const before = await overlay.boundingBox();
+    if (!before) throw new Error("The overlay has no box");
+    const y = before.y + before.height / 2;
+    // Two seconds are as wide as the overlay itself.
+    await drag(before.x + before.width / 2, y, before.width);
+    await expect.poll(() => stub.overlayCommandCalls.length).toBe(1);
+    const [move] = stub.overlayCommandCalls;
+    expect(move).toMatchObject({
+      type: "MoveOverlay",
+      payload: { overlay_id: "ov-1" },
+    });
+    expect(Number(move?.payload.start)).toBeGreaterThan(2);
+    expect(Number(move?.payload.start)).toBeLessThan(4);
+
+    await page.reload();
+    await expect(overlay).toBeVisible();
+    const again = await overlay.boundingBox();
+    if (!again) throw new Error("The overlay has no box");
+    await drag(again.x + again.width - 2, y, again.width / 2);
+    await expect.poll(() => stub.overlayCommandCalls.length).toBe(2);
+    expect(stub.overlayCommandCalls[1]).toMatchObject({
+      type: "TrimOverlay",
+      payload: { overlay_id: "ov-1" },
+    });
+    expect(pageErrors).toEqual([]);
+  });
+});
