@@ -264,13 +264,13 @@ is the fix, enforced in copy review.
   Join sheet pattern: the disabled "Join and record" button + an
   `aria-describedby` reason next to it. `Button`, `ToggleButton` and `CommandButton` omit the
   native `disabled` prop: pass `disabledReason="..."` (what is missing
-  and what to do), and the control is disabled, titled and described
-  with it. A reason touch users must see (no hover) also gets a visible
+  and what to do), and the control is disabled, described with it and
+  shows it in its tooltip. A reason touch users must see (no hover) also gets a visible
   note: `useDisabledReasonNote(reason)` returns the `<p>` and the
   `aria-describedby` to spread on the control. Only `undefined` means enabled; an empty or whitespace-only
   reason uses "This action is unavailable right now." `CommandButton`
   preserves an explicit blank reason and guards pointer activation. These
-  generic shared controls still use native disabled buttons with title-based
+  generic shared controls still use native disabled buttons with tooltip-only
   reasons, which a keyboard or touch user does not see. A control a person
   reaches by key or touch uses `aria-disabled` instead, keeps the same node
   focusable, guards activation, and points to a visible reason beside it
@@ -799,6 +799,7 @@ shipped at the port; #1031 shipped it. The adjacent MCP note shipped in #1027.
 
 ## Changelog
 
+- 2026-12-25 Every hover tip is the ShareCut Studio bubble (#6729): controls, rows and icons that used the browser's own tooltip now show the shared one, on hover and keyboard focus, with the same words as before and never on touch. No control's name changes.
 - 2026-12-25 The host's Record stage words what waits in temporary storage (#5268): each line says why the recording is there, the next step if the host has one, and "Temporary copy deleted by {date}." No line promises a retry or calls the audio safe. The pill reads Received only when nothing of theirs is stored, held or missing, and adds the labels **Takes received**, **Room tone waiting** and **Not confirmed**. The first two show today for direct-route room tone; the lines and **Not confirmed** are dormant. A toast for a recording nothing names reads "A recording needs attention. Open Record to see it." A held take no longer reads Sending. Spec deviation recorded in docs/gui-surface-audit.md; the frozen spec is unchanged.
 - 2026-12-25 The Storage sheet gets **Free up space…** (#6124). The confirm names the count, the bucket and what fetches the files back, and notes that some edit checks wait for them; **Keep them here** is the safe choice. The radio help no longer says originals always stay here. While it waits for other work on the episode it reads "Waiting for ShareCut to finish with this episode". No new term.
 - 2026-12-23 Originals in your own bucket get a Storage sheet (#6124, host only): Settings lists **Storage** first among the rows that open another sheet when an episode is open, and the command palette has **Storage**. The sheet connects a bucket (checked by writing, reading and deleting a test object), keeps originals **On this computer and in your bucket**, copies with **Copy now**, verifies with **Check copies**, stops a copy (finished copies are kept) and brings originals back. Failures are worded by code, never by the service's message, and a bucket key is never shown again. The Terminology table gains "Storage", "Bucket" and "Originals". Spec deviation recorded in docs/gui-surface-audit.md; the frozen spec is unchanged.
