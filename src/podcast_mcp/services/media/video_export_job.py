@@ -14,6 +14,7 @@ from podcast_mcp.services.media.video_render import (
     VideoRenderResult,
     VideoRenderService,
 )
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,27 @@ class VideoExportRequest:
     clip: SocialClipRequest | None = None
 
 
+def social_clip_request(
+    ws: ProjectWorkspace,
+    clip_id: str,
+    *,
+    start_sec: float | None = None,
+    end_sec: float | None = None,
+    options: SocialClipRenderOptions | None = None,
+) -> SocialClipRequest:
+    """The clip to render: a saved clip's own range, unless ``start_sec`` or ``end_sec`` says."""
+    saved = next((c for c in ws.project.social_clip_candidates if c.id == clip_id), None)
+    if saved is not None:
+        start_sec = saved.start if start_sec is None else start_sec
+        end_sec = saved.end if end_sec is None else end_sec
+    if start_sec is None or end_sec is None:
+        raise CodedValueError(
+            f"No social clip named {clip_id!r}. Give a start and an end to export a new range.",
+            code="social_clip_not_found",
+        )
+    return SocialClipRequest(clip_id, start_sec, end_sec, options or SocialClipRenderOptions())
+
+
 def check_video_export(ws: ProjectWorkspace, request: VideoExportRequest) -> None:
     """Refuse a request that can't be rendered, before any work starts."""
     service = VideoRenderService()
@@ -52,7 +74,8 @@ def render_video_export(
     *,
     cancel_check: Callable[[], bool] | None = None,
 ) -> VideoRenderResult | SocialClipRenderResult:
-    """Render the request. A cancel stops FFmpeg itself, and finished pieces stay cached."""
+    """Render the request. A cancel stops FFmpeg itself, and a show's finished pieces stay cached."""
+    check_video_export(ws, request)  # before anything is fetched from the bucket
     service = VideoRenderService()
     clip = request.clip
     options = request.program if clip is None else clip.options

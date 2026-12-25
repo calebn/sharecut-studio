@@ -2,7 +2,7 @@
 name: podcast-social-clips
 description: >-
   Find and export short social-media clip candidates from podcast transcripts.
-  Audio export today; video crop/captions are TODO. Use for TikTok, Reels,
+  Exports audio, or video when the episode has cameras. Use for TikTok, Reels,
   Shorts, LinkedIn clips via MCP or CLI.
 ---
 
@@ -10,9 +10,9 @@ description: >-
 
 ## Harness
 
-**MCP:** `propose_social_clips_tool`, `list_social_clips_tool`, `social_clip_report_tool`, `approve_social_clips_tool`, `reject_social_clips_tool`, `export_social_clips_tool`.
+**MCP:** `propose_social_clips_tool`, `list_social_clips_tool`, `social_clip_report_tool`, `approve_social_clips_tool`, `reject_social_clips_tool`, `export_social_clips_tool`, `export_video_tool`.
 
-**CLI:** `podcast clips propose`, `podcast clips report`, `podcast clips approve`, `podcast clips export`.
+**CLI:** `podcast clips propose`, `podcast clips report`, `podcast clips approve`, `podcast clips export`, `podcast video clip`.
 
 ## Workflow
 
@@ -32,9 +32,9 @@ description: >-
 - Narrow boundaries with `cut_time_range_tool` on the source track if a clip starts/ends late (re-propose optional).
 - Use `search_transcript_tool` when user asks for clips about a topic (*"clips about pricing"*).
 
-## Video (TODO)
+## Video
 
-Not implemented yet. Exported JSON includes `start`/`end` for a future video pipeline (9:16 crop, burned-in captions, multicam). Do not promise MP4 export in v1.
+When the episode has cameras, `export_video_tool` with `clip_id` (CLI `podcast video clip ID`) writes the clip as an MP4 to `export/clips/`, on the clip's own range and with the current mix. `preset` picks the shape: `social_vertical` (9:16, the usual one), `social_square` or `social_portrait` (4:5). `burn_captions` draws the captions and marks the word being said. Crops come from the Reframe tab or `video_picture_tool`. Without cameras it answers `no_video`: export audio instead.
 
 ## Clocks
 

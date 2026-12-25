@@ -258,6 +258,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Title and caption colors | project | `video_picture_tool` | `podcast video colors` | — | — |
 | Title and caption font | project | `video_picture_tool` | `podcast video font` | — | — |
 | Export frame rates | project | `video_picture_tool` | `podcast video outputs` | — | — |
+| Export the show or a clip as a video | project | `export_video_tool` | `podcast video export` | — | — |
 
 ## Hub skills
 

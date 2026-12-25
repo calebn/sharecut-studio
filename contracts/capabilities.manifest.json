@@ -6054,6 +6054,30 @@
         "cursor": "none",
         "follow": "none"
       }
+    },
+    {
+      "id": "daw.video.export",
+      "label": "Export the show or a clip as a video",
+      "effect": "project",
+      "service": "render_video_export",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video export",
+        "mcp": [
+          "export_video_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "Buttons in the Video studio's Export tab; CLI and MCP"
+      },
+      "tooltip": "Write the show, or one social clip, as an MP4 with the current mix",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
     }
   ]
 }

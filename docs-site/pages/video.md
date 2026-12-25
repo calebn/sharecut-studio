@@ -124,8 +124,8 @@ On the Edit timeline, the row under the ruler shows the camera shots with their 
 ## Document commands, CLI & MCP
 
 - **Document commands ([#/document-commands](#/document-commands)):** `SetProgramMode` (`auto` | `manual`) and `SetDirectorParams` (`min_shot_sec`, `max_shot_sec`, `interjection_sec`, `lead_in_sec`, `recut_window_sec`) mutate `Program` through the typed document command pipeline. `AddOverlay`, `MoveOverlay`, `TrimOverlay`, `UpdateOverlay` and `RemoveOverlay` change its overlays, and `SetShotFraming`, `SetCameraFraming`, `SetCaptions`, `SetVideoColors`, `SetVideoFont` and `SetOutputs` its crops, captions, title and caption colors and font, and export frame rates, each in one undo step.
-- **CLI (`podcast video …`, `cli/video.py`):** `podcast video frame`, `podcast video program show`, `podcast video program mode`, `podcast video program params`, `podcast video overlay list|add|move|trim|update|remove`, `podcast video framing shot|camera`, `podcast video captions`, `podcast video colors`, `podcast video font`, `podcast video outputs`.
-- **MCP (`mcp/tools/video.py`):** `camera_frame_tool`, `video_program_tool`, `video_overlay_tool`, `video_picture_tool`.
+- **CLI (`podcast video …`, `cli/video.py`):** `podcast video frame`, `podcast video program show`, `podcast video program mode`, `podcast video program params`, `podcast video overlay list|add|move|trim|update|remove`, `podcast video framing shot|camera`, `podcast video captions`, `podcast video colors`, `podcast video font`, `podcast video outputs`, `podcast video export`, `podcast video clip`.
+- **MCP (`mcp/tools/video.py`):** `camera_frame_tool`, `video_program_tool`, `video_overlay_tool`, `video_picture_tool`, `export_video_tool`.
 
 ## Render & encoder invariants
 

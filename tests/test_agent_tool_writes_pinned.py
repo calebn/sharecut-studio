@@ -107,6 +107,7 @@ AGENT_UNGATED_TOOLS = {
             "pipeline_set_config_tool",
             "feed_write",
             "export_social_clips_tool",
+            "export_video_tool",
             "kit_save_tool",
             "segment_save_tool",
             "record_target_tool",

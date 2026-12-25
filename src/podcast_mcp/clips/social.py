@@ -552,7 +552,7 @@ def format_social_clip_report(project: EpisodeProject) -> str:
         if c.reasons:
             lines.append(f"  - reasons: {', '.join(c.reasons)}")
     lines.append(
-        "\n> Video export (9:16 crop, captions) is not implemented yet; "
-        "timestamps are canonical for a future video pipeline."
+        "\n> With cameras in the episode, export_video_tool (podcast video clip ID) "
+        "writes a clip as a video, 9:16 unless you pick another preset."
     )
     return "\n".join(lines)

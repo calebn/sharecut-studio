@@ -130,7 +130,7 @@ After MCP is connected, these skills guide LLM clients:
 - `podcast-edit-natural-language` — transcript search, cuts (the host approves by default), preview
 - `podcast-timeline-comments` — review comments + action items (MCP/CLI work queue)
 - `podcast-open-gui` — start the DAW viewer via `open_gui_tool`
-- `podcast-social-clips` — propose/export short clips (audio; video TODO)
+- `podcast-social-clips` — propose/export short clips (audio, or video when there are cameras)
 - `podcast-tighten-dialogue`, `podcast-pipeline-run`, `podcast-history`, etc.
 
 `PODCAST_ACTOR` sets who a CLI command runs as: `host` (the default, a person at the terminal), `agent` or `agent:<name>`. Set `agent:<name>` for a coding agent that drives the CLI. Only some of its CLI edits are held: a held one waits for the host to approve by default, or applies at once when the host lets assistants apply directly (`Held for host review:` is a success, exit 0), and is credited `agent:<name>`. Writers that are not held yet apply at once even with `PODCAST_ACTOR=agent`, including the gate stamps (`transcript refine-done`/`refine-waive`, `align done`/`waive`), the speaker writers (`speaker gate-track --apply`, `speaker attribute --apply`, `speaker split --apply`, `speaker move-lane-span`, `speaker set-speaker-count`), `edit debleed`, `edit set-debleed`, `transcript context set`, `transcript glossary add`/`remove`, `episode add-track` and `episode mark-streams-current`, so an agent edits through the MCP tools. Commands that edit nothing, such as `podcast doctor`, still run. The MCP server always runs as the host agent.

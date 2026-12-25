@@ -129,6 +129,7 @@ TOOL_TIMEBASE: dict[str, TimebaseKind] = {
     "pipeline_run": "na",
     "bounce_audio_tool": "timeline",
     "export_audio_tool": "timeline",
+    "export_video_tool": "timeline",
 }
 
 TIME_PARAM_NAMES = frozenset(

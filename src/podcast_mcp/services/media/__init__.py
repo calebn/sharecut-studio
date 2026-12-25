@@ -289,6 +289,7 @@ if TYPE_CHECKING:
         VideoExportRequest,
         check_video_export,
         render_video_export,
+        social_clip_request,
     )
     from podcast_mcp.services.media.video_ingest import (
         CAMERA_FILE_TYPES,
@@ -746,6 +747,7 @@ __all__ = [
     "set_mode",
     "setup_bucket_cors",
     "setup_bucket_lifecycle",
+    "social_clip_request",
     "status_of",
     "suggest_alignment_for_manifest",
     "suggest_result_to_dict",
