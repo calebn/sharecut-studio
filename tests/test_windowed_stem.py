@@ -16,7 +16,7 @@ from podcast_mcp.edits.cut_application import approve_edits
 from podcast_mcp.engines import level_profile
 from podcast_mcp.engines.level_profile import file_level_profile, held_file_profile
 from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache
-from podcast_mcp.engines.play_audit import stem_path, write_stem_hash
+from podcast_mcp.engines.play_audit import clear_stem_hash, stem_path, write_stem_hash
 from podcast_mcp.engines.timeline_render import render_track_from_timeline
 from podcast_mcp.engines.windowed_rms import WindowedTrackRmsCache
 from podcast_mcp.models import (
@@ -353,11 +353,7 @@ def test_a_windowed_one_cut_approve_passes_the_full_check(
     assert routes.windowed and all(w is (case != "stereo") for w in routes.windowed)
 
 
-@pytest.mark.parametrize("intent", _INTENTS, ids=["programmatic", "human"])
-def test_a_long_fade_into_the_cut_is_observed_as_on_whole_stems(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, intent: CutIntent
-) -> None:
-    """A long fade near the cut has no verdict key, so the verify flag cannot compare it."""
+def _observations(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     observed: list[str] = []
     real = cut_safety.observe_source_cut
 
@@ -367,6 +363,15 @@ def test_a_long_fade_into_the_cut_is_observed_as_on_whole_stems(
         return found
 
     monkeypatch.setattr(cut_safety, "observe_source_cut", spy)
+    return observed
+
+
+@pytest.mark.parametrize("intent", _INTENTS, ids=["programmatic", "human"])
+def test_a_long_fade_into_the_cut_is_observed_as_on_whole_stems(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, intent: CutIntent
+) -> None:
+    """A long fade near the cut has no verdict key, so the verify flag cannot compare it."""
+    observed = _observations(monkeypatch)
     project = _long_fade(tmp_path)
     _render_stems(project)
     for tid in TRACKS:
@@ -464,11 +469,31 @@ def test_a_window_miss_reads_each_stem_once_and_decides_the_same(
     _render_stems(project)
     for tid in TRACKS:
         _held(stem_path(project, tid))
+    whole = project.model_copy(deep=True)
+    observed = _observations(monkeypatch)
     routes = _Routes(monkeypatch)
     reads = _whole_reads(monkeypatch, project)
+
     assert _approve(project, CutIntent.PROGRAMMATIC) == "applied"
     assert routes.windowed == [True]
     assert sorted(reads) == ["guest", "host"]
+    monkeypatch.setattr(cut_proof.CarriedTimelineRms, "_first_window", lambda *args: None)
+    assert _approve(whole, CutIntent.PROGRAMMATIC) == "applied"
+
+    assert len(observed) == 2 and observed[0] == observed[1]
+    assert [c.model_dump(exclude={"id"}) for c in project.clips] == [
+        c.model_dump(exclude={"id"}) for c in whole.clips
+    ]
+
+
+def test_a_stale_stem_is_not_windowed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _rendered(tmp_path)
+    clear_stem_hash(project, "guest")
+    routes = _Routes(monkeypatch)
+
+    assert _approve(project, CutIntent.PROGRAMMATIC) == "applied"
+
+    assert routes.windowed == [False]
 
 
 def test_two_cuts_read_each_stem_whole(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
