@@ -896,9 +896,11 @@ the audio a clip on the shared timeline plays (see
    `chunk_hashes`; an id names the chunk's render and the spans kept in it, so an edit changes only
    the chunks it touches. A chunk that needs zeroing is encoded from a lossless render of the
    artifact kept beside the guest chunks, never from the MP3. The chunk route serves an id only
-   while the timeline still calls for it (else 404 `proxy_generation_unavailable`), and
-   superseded bucket objects are deleted after each edit and before each manifest answer.
-   Unmasked `proxy/` objects from an earlier upload are deleted at the next upload. A pinned
+   while the timeline still calls for it (else 404 `proxy_generation_unavailable`).
+   Superseded bucket objects are deleted after an edit that the running document service applies,
+   and when the next manifest answer syncs the track. Unmasked `proxy/` objects from an earlier
+   upload are deleted at the next upload only if the track's render is unchanged since then. After
+   a render change they stay in the bucket. A pinned
    Viewer or Commenter link is refused the manifest (`frozen_review_view`) and plays the review MP3.
    On a live link, when the host has freed originals to their bucket, opening the link downloads
    nothing: the manifest answers 404 `source_released` and the guest reads that Play fetches the
