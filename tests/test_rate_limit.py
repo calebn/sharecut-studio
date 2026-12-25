@@ -17,10 +17,13 @@ from podcast_mcp.util.rate_limit import (
     ConcurrencyGate,
     KeyedLimiter,
     RateLimitDecision,
+    Spend,
     TokenBucket,
+    allow_all,
     env_flag,
     is_review_audio_path,
     rate_limit_detail,
+    refund_all,
 )
 from podcast_relay.limits import (
     check_proxy_rpm,
@@ -62,6 +65,44 @@ def test_keyed_limiter_isolates_keys():
     assert lim.allow("a").allowed
     assert not lim.allow("a").allowed
     assert lim.allow("b").allowed
+
+
+def test_a_refund_gives_back_what_was_taken_up_to_the_burst():
+    now = [0.0]
+    bucket = TokenBucket(rate_per_min=0.0, burst=10.0, clock=lambda: now[0])
+    assert bucket.try_take(8)[0]
+    bucket.refund(5)
+    assert bucket.try_take(7)[0] and not bucket.try_take(1)[0]
+    bucket.refund(50)
+    assert bucket.try_take(10)[0] and not bucket.try_take(1)[0], "never past the burst"
+
+
+def test_allow_all_spends_from_every_bucket_or_from_none():
+    first = KeyedLimiter(rate_per_min=0.0, burst=3.0, bucket_name="first")
+    second = KeyedLimiter(rate_per_min=0.0, burst=10.0, bucket_name="second")
+    last = KeyedLimiter(rate_per_min=0.0, burst=100.0, bucket_name="last")
+
+    def spends(n: float) -> list[Spend]:
+        return [Spend(first, "k"), Spend(second, "k", 4), Spend(last, "k", n)]
+
+    assert allow_all(spends(60)) == RateLimitDecision(allowed=True, bucket="last")
+    refused = allow_all(spends(60))  # the last bucket has 40 left
+    assert (refused.allowed, refused.bucket) == (False, "last")
+    # The refusal left the earlier buckets as they were (first 2, second 6): one more fits, then
+    # the second refuses.
+    assert allow_all(spends(10)).allowed
+    refused = allow_all(spends(10))
+    assert (refused.allowed, refused.bucket) == (False, "second")
+    assert first.allow("k").allowed, "the second's refusal gave the first its token back"
+    assert allow_all([]).allowed
+
+
+def test_refund_all_gives_back_an_allowed_spend():
+    lim = KeyedLimiter(rate_per_min=0.0, burst=5.0, bucket_name="t")
+    spends = [Spend(lim, "k", 5)]
+    assert allow_all(spends).allowed and not allow_all(spends).allowed
+    refund_all(spends)
+    assert allow_all(spends).allowed
 
 
 def test_concurrency_gate():

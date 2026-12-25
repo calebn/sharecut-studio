@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -97,6 +97,12 @@ class TokenBucket:
                 return False, 60.0
             return False, deficit / self.rate_per_sec
 
+    def refund(self, n: float) -> None:
+        """Give back *n* that ``try_take`` took for something that then did not happen."""
+        with self._lock:
+            self._refill()
+            self._tokens = min(self.burst, self._tokens + max(0.0, float(n)))
+
     def charge(self, n: float) -> None:
         """Take *n* that was already used, even past zero: then ``try_take`` says no for a while."""
         with self._lock:
@@ -141,6 +147,10 @@ class KeyedLimiter:
             retry_after_sec=retry,
         )
 
+    def refund(self, key: str, n: float = 1.0) -> None:
+        """Give back what ``allow`` took for *key* when the work it allowed did not happen."""
+        self._bucket_for(key).refund(n)
+
     def charge(self, key: str, n: float) -> None:
         """Count *n* that *key* already used, such as bytes sent."""
         self._bucket_for(key).charge(n)
@@ -160,6 +170,35 @@ class KeyedLimiter:
     def reset(self) -> None:
         with self._lock:
             self._buckets.clear()
+
+
+@dataclass(frozen=True)
+class Spend:
+    """*n* from *key*'s bucket in *limiter*: one of the buckets a request must fit."""
+
+    limiter: KeyedLimiter
+    key: str
+    n: float = 1.0
+
+
+def allow_all(spends: Sequence[Spend]) -> RateLimitDecision:
+    """Spend from every bucket or from none: when one refuses, what the earlier ones took goes
+    back, so a refused request never uses up another bucket. The refusal is the first one met."""
+    taken: list[Spend] = []
+    for spend in spends:
+        decision = spend.limiter.allow(spend.key, spend.n)
+        if not decision.allowed:
+            refund_all(taken)
+            return decision
+        taken.append(spend)
+    bucket = spends[-1].limiter.bucket_name if spends else ""
+    return RateLimitDecision(allowed=True, bucket=bucket)
+
+
+def refund_all(spends: Sequence[Spend]) -> None:
+    """Give back spends that ``allow_all`` allowed for work that then did not happen."""
+    for spend in spends:
+        spend.limiter.refund(spend.key, spend.n)
 
 
 class ConcurrencyGate:
