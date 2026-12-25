@@ -234,6 +234,7 @@ def build_track_rms_caches(
             caches[tid] = TrackRmsCache.from_timeline_stem(
                 proc,
                 reuse_published=identity is not None and not private_copy and tid not in chained,
+                record_dir=None if tid in chained else project.artifacts_dir() / "level_profiles",
             )
             continue
 

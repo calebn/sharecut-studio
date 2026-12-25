@@ -30,7 +30,9 @@ from podcast_mcp.engines.envelope_lag import (
 from podcast_mcp.engines.level_profile import (
     LevelProfile,
     file_level_profile,
+    record_stem_profile,
     speech_level_profile,
+    stem_profile_key,
     track_profile,
 )
 from podcast_mcp.engines.ungated_audio import (
@@ -140,14 +142,20 @@ class TrackRmsCache:
         sample_rate: int = RMS_SAMPLE_RATE,
         reuse_published: bool = False,
         cancel_check: Callable[[], bool] | None = None,
+        record_dir: Path | None = None,
     ) -> TrackRmsCache:
+        """The whole decode of a stem. ``record_dir`` also records its level profile there, so
+        a later process can window the stem (``read_stem_profile``)."""
         load = load_published_stem_mono if reuse_published else load_mono_full
+        key = None if record_dir is None else stem_profile_key(path, sample_rate)
         samples = (
             load(path, sample_rate=sample_rate)
             if cancel_check is None or reuse_published
             else load_mono_full(path, sample_rate=sample_rate, cancel_check=cancel_check)
         )
         profile = file_level_profile(path, samples, sample_rate=sample_rate)
+        if record_dir is not None:
+            record_stem_profile(record_dir, path, key, samples, sample_rate)
         return cls(samples=samples, sample_rate=sample_rate, recording_profile=profile)
 
     @classmethod

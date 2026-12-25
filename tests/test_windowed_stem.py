@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import re
+import shutil
 import wave
 from collections.abc import Callable
 from pathlib import Path
@@ -14,6 +17,7 @@ from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import cut_application, cut_proof, cut_safety, verdict_cache
 from podcast_mcp.edits.cut_application import approve_edits
 from podcast_mcp.engines import level_profile, windowed_rms
+from podcast_mcp.engines.audio_audit import build_track_rms_caches
 from podcast_mcp.engines.level_profile import file_level_profile, held_file_profile
 from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache
 from podcast_mcp.engines.play_audit import clear_stem_hash, stem_path, write_stem_hash
@@ -92,11 +96,15 @@ def _held(path: Path) -> Path:
     return path
 
 
+def _window(path: Path, lo: float, hi: float) -> WindowedTrackRmsCache | None:
+    return cut_proof._stem_window(path, lo, hi, path.parent / "records")
+
+
 def _differing_bits(path: Path, window: tuple[float, float]) -> int:
     """Samples of the stem's window whose bits differ from the whole read's."""
     whole = TrackRmsCache.from_timeline_stem(path)
 
-    found = cut_proof._stem_window(path, *window)
+    found = _window(path, *window)
 
     assert found is not None
     first, last = found.coverage
@@ -158,7 +166,7 @@ def test_a_stem_whose_window_could_differ_is_refused(
         _truncate(path)
     _held(path)
 
-    assert cut_proof._stem_window(path, 10.0, 20.0) is None
+    assert _window(path, 10.0, 20.0) is None
 
 
 def test_a_truncated_stereo_stem_is_refused_before_ffmpeg_reads_it(
@@ -170,7 +178,7 @@ def test_a_truncated_stereo_stem_is_refused_before_ffmpeg_reads_it(
     spawned: list[int] = []
     monkeypatch.setattr(windowed_rms, "_stereo_mean", lambda *a, **k: spawned.append(1))
 
-    assert cut_proof._stem_window(path, 55.0, 58.0) is None
+    assert _window(path, 55.0, 58.0) is None
     assert spawned == []
 
 
@@ -184,13 +192,13 @@ def test_a_stereo_stem_ffmpeg_cannot_mix_is_refused(
 
     monkeypatch.setattr(windowed_rms, "_stereo_mean", failed)
 
-    assert cut_proof._stem_window(path, 10.0, 20.0) is None
+    assert _window(path, 10.0, 20.0) is None
 
 
 def test_a_stem_without_a_held_profile_is_refused_and_not_measured(tmp_path: Path) -> None:
     path = _noise_stem(tmp_path / "stem.wav", 48_000)
 
-    assert cut_proof._stem_window(path, 10.0, 20.0) is None
+    assert _window(path, 10.0, 20.0) is None
     assert held_file_profile(path, RMS_SAMPLE_RATE) is None
 
 
@@ -207,7 +215,7 @@ def test_a_stem_replaced_during_the_read_is_refused(
 
     monkeypatch.setattr(cut_proof, "windowed_recording_rms_cache", replaced)
 
-    assert cut_proof._stem_window(path, 10.0, 20.0) is None
+    assert _window(path, 10.0, 20.0) is None
 
 
 def test_a_stem_the_resampler_cannot_window_is_refused(
@@ -216,7 +224,7 @@ def test_a_stem_the_resampler_cannot_window_is_refused(
     path = _held(_noise_stem(tmp_path / "stem.wav", 48_000))
     monkeypatch.setattr("podcast_mcp.engines.windowed_rms.resampler_locality", lambda *args: None)
 
-    assert cut_proof._stem_window(path, 10.0, 20.0) is None
+    assert _window(path, 10.0, 20.0) is None
 
 
 def _render_stems(project: EpisodeProject) -> None:
@@ -608,3 +616,134 @@ def test_a_stereo_stem_beside_a_mono_one_reads_no_stem_whole(
     assert _approve(project, CutIntent.PROGRAMMATIC) == "applied"
 
     assert reads == []
+
+
+def _restart() -> None:
+    level_profile._FILE_PROFILES.clear()
+    verdict_cache._STORE.clear()
+
+
+def _stem_records(project: EpisodeProject) -> Path:
+    return project.artifacts_dir() / "level_profiles" / "stems"
+
+
+def _read_every_stem_whole(project: EpisodeProject) -> None:
+    build_track_rms_caches(project, unprocessed=True, defaults=load_defaults())
+
+
+def _written(project: EpisodeProject) -> str:
+    """The cut as written (clips, decisions, log with its pads), less its random ids and times."""
+    found = json.dumps(
+        {
+            "clips": [c.model_dump(mode="json") for c in project.clips],
+            "decisions": [d.model_dump(mode="json") for d in project.edit_decisions],
+            "log": [r.model_dump(mode="json") for r in project.editorial.edit_log],
+        }
+    )
+    found = re.sub(r"clip_[0-9a-f]{8}", "clip", found)
+    return re.sub(r'"(id|applied_at)": "[^"]*"', r'"\1": ""', found)
+
+
+def _silent_guest(tmp_path: Path) -> EpisodeProject:
+    project = _one_cut(tmp_path)
+    audio, rate = _read(_raw(project, "guest"))
+    _wav(_raw(project, "guest"), np.zeros_like(audio), rate)
+    return project
+
+
+_RECORDED_CASES: dict[str, Callable[[Path], EpisodeProject]] = {
+    "one-cut": _one_cut,
+    "44100": _at_rate(44_100),
+    "peer-speech": _peer_speech,
+    "silent-lane": _silent_guest,
+    "one-chained-track": _chained_track,
+}
+
+
+@pytest.mark.parametrize("intent", _INTENTS, ids=["programmatic", "human"])
+@pytest.mark.parametrize("stereo", [False, True], ids=["mono", "stereo"])
+@pytest.mark.parametrize("case", list(_RECORDED_CASES))
+def test_after_a_restart_recorded_profiles_decide_and_write_as_whole_reads_do(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+    stereo: bool,
+    intent: CutIntent,
+) -> None:
+    project = _RECORDED_CASES[case](tmp_path)
+    _render_stems(project)
+    if stereo:
+        _stereo_stems(project)
+    _read_every_stem_whole(project)
+    again = project.model_copy(deep=True)
+    observed = _observations(monkeypatch)
+    reads = _whole_reads(monkeypatch, project)
+
+    _restart()
+    recorded = _approve(project, intent)
+
+    assert reads == []
+    split = len(observed)
+
+    shutil.rmtree(_stem_records(project))
+    _restart()
+    whole = _approve(again, intent)
+
+    assert reads
+    assert recorded == whole
+    assert observed[:split] == observed[split:] and split > 0
+    assert _written(project) == _written(again)
+
+
+def _forge(project: EpisodeProject, *, signed: bool) -> None:
+    """Every level of every stem record 60 dB up, with a matching checksum when ``signed``."""
+    records = sorted(_stem_records(project).glob("*.json"))
+    assert len(records) == len(TRACKS)
+    for record in records:
+        found = json.loads(record.read_text(encoding="utf-8"))
+        for name in ("room_db", "speech_db", "loud_db"):
+            found["profile"][name] += 60.0
+        if signed:
+            found["sum"] = level_profile._stem_record_sum(found["key"], found["profile"])
+        record.write_text(json.dumps(found), encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("signed", "outcome"), [(True, "asked"), (False, _HELD_PEER)], ids=["signed", "edited"]
+)
+def test_a_record_with_an_intact_checksum_decides_and_an_edited_one_is_not_read(
+    tmp_path: Path, signed: bool, outcome: str
+) -> None:
+    """The signed case is the control: it shows that the approval does read the record."""
+    project = _peer_speech(tmp_path)
+    _render_stems(project)
+    _read_every_stem_whole(project)
+    _forge(project, signed=signed)
+    _restart()
+
+    assert _approve(project, CutIntent.PROGRAMMATIC).startswith(outcome)
+
+
+def test_an_unwritable_records_folder_does_not_fail_the_approval(tmp_path: Path) -> None:
+    project = _one_cut(tmp_path)
+    _render_stems(project)
+    _stem_records(project).parent.mkdir(parents=True, exist_ok=True)
+    _stem_records(project).write_text("not a folder", encoding="utf-8")
+    _restart()
+
+    assert _approve(project, CutIntent.PROGRAMMATIC) == "applied"
+
+
+def test_a_re_render_leaves_one_record_per_stem(tmp_path: Path) -> None:
+    project = _one_cut(tmp_path)
+    _render_stems(project)
+    _read_every_stem_whole(project)
+    first = {p.name: p.read_bytes() for p in _stem_records(project).iterdir()}
+
+    _render_stems(project)
+    _restart()
+    _read_every_stem_whole(project)
+    second = {p.name: p.read_bytes() for p in _stem_records(project).iterdir()}
+
+    assert sorted(first) == sorted(second) == ["guest.json", "host.json"]
+    assert all(first[name] != second[name] for name in first)

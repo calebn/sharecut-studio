@@ -11,7 +11,12 @@ from podcast_mcp.edits.approve_window_log import ApproveTrace
 from podcast_mcp.edits.audio_cache import TrackAudioCache, build_track_audio_caches
 from podcast_mcp.engines.audio_audit import build_track_rms_caches, has_active_chain
 from podcast_mcp.engines.clips_ops import clips_for_track
-from podcast_mcp.engines.level_profile import LevelProfile, held_file_profile
+from podcast_mcp.engines.level_profile import (
+    LevelProfile,
+    held_file_profile,
+    read_stem_profile,
+    stem_profile_key,
+)
 from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache, TrackRmsCacheSet
 from podcast_mcp.engines.play_audit import (
     read_stem_hash,
@@ -113,16 +118,20 @@ def render_state_digest(project: EpisodeProject, *, defaults: EffectiveConfig) -
     return short_digest(repr(parts))
 
 
-def _stem_window(path: Path, lo: float, hi: float) -> WindowedTrackRmsCache | None:
+def _stem_window(
+    path: Path, lo: float, hi: float, record_dir: Path
+) -> WindowedTrackRmsCache | None:
     """``[lo, hi]`` of a fresh stem, as a whole read of this file revision holds it.
 
-    ``None`` unless the profile of this revision is already held and the stem is a mono or stereo
-    WAV at another rate than the cache's: a truncated stem at the cache's own rate would report
+    ``None`` unless the profile of this revision is already held or recorded in ``record_dir``, and
+    the stem is a mono or stereo WAV at another rate than the cache's: a truncated stem at the cache's own rate would report
     the header's length.
     """
     try:
         revision = file_revision(path)
-        profile = held_file_profile(path, RMS_SAMPLE_RATE)
+        profile = held_file_profile(path, RMS_SAMPLE_RATE) or read_stem_profile(
+            record_dir, path, stem_profile_key(path, RMS_SAMPLE_RATE)
+        )
         if profile is None:
             return None
         with open_wav(path) as wf:
@@ -355,9 +364,10 @@ class CarriedTimelineRms:
         plain = {tid: ok for tid, ok in zip(tracks, fresh, strict=True) if tid not in chained}
         if not plain or not all(plain.values()):
             return None
+        record_dir = project.artifacts_dir() / "level_profiles"
         windows: dict[str, WindowedTrackRmsCache] = {}
         for tid in plain:
-            window = _stem_window(stem_path(project, tid), lo, hi)
+            window = _stem_window(stem_path(project, tid), lo, hi, record_dir)
             if window is None:
                 return None
             windows[tid] = window

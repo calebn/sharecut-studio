@@ -5,8 +5,11 @@ Planning paths read ``artifacts/level_profiles`` but never write it; the pipelin
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import subprocess
+import sys
 import wave
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,7 +26,8 @@ from podcast_mcp.edits.audio_cache import (
     record_track_level_profiles,
     track_level_profile,
 )
-from podcast_mcp.engines import level_profile
+from podcast_mcp.engines import level_profile, pcm_cache
+from podcast_mcp.engines.pcm_cache import TrackRmsCache
 from podcast_mcp.models import EpisodeProject, MediaAsset, Track, TrackRole
 
 RATE = 16_000
@@ -502,3 +506,140 @@ def test_active_profile_cancel_preserves_foreground_and_exact_records(
     assert got.samples.tobytes() == expected.samples.tobytes()
     assert got.profile == expected.profile
     assert path.read_bytes() == saved and raw.read_bytes() == source
+
+
+def _stem(path: Path, *, seed: int = 3) -> Path:
+    samples = np.random.default_rng(seed).normal(0.0, 0.05, 4 * RATE)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(RATE)
+        handle.writeframes(np.rint(samples * 32767).astype("<i2").tobytes())
+    return path
+
+
+def _read_stem(records: Path, stem: Path, rate: int = JUMP_SAMPLE_RATE):
+    return level_profile.read_stem_profile(
+        records, stem, level_profile.stem_profile_key(stem, rate)
+    )
+
+
+def _recorded_stem(tmp_path: Path, name: str = "host") -> tuple[Path, Path, TrackRmsCache]:
+    records = tmp_path / "records"
+    stem = _stem(tmp_path / "stems" / f"{name}.wav", seed=len(name))
+    cache = TrackRmsCache.from_timeline_stem(stem, record_dir=records)
+    return records, stem, cache
+
+
+def test_a_whole_read_of_a_stem_records_the_profile_of_its_samples(tmp_path: Path) -> None:
+    records, stem, cache = _recorded_stem(tmp_path)
+    level_profile._FILE_PROFILES.clear()
+
+    assert _read_stem(records, stem) == level_profile.track_profile(cache.samples, JUMP_SAMPLE_RATE)
+    assert level_profile.held_file_profile(stem, JUMP_SAMPLE_RATE) is None
+
+
+@pytest.mark.parametrize("damage", ["truncated", "list", "edited", "another-stems"])
+def test_a_stem_record_that_is_not_the_one_written_is_refused(tmp_path: Path, damage: str) -> None:
+    records, stem, _ = _recorded_stem(tmp_path)
+    record = records / "stems" / "host.json"
+    assert _read_stem(records, stem) is not None
+    text = record.read_text(encoding="utf-8")
+
+    if damage == "truncated":
+        record.write_text(text[: len(text) // 2], encoding="utf-8")
+    elif damage == "list":
+        record.write_text("[1, 2, 3]", encoding="utf-8")
+    elif damage == "edited":
+        found = json.loads(text)
+        found["profile"]["room_db"] += 1.0
+        record.write_text(json.dumps(found), encoding="utf-8")
+    else:
+        _recorded_stem(tmp_path, "guest")
+        shutil.copyfile(records / "stems" / "guest.json", record)
+
+    assert _read_stem(records, stem) is None
+
+
+@pytest.mark.parametrize("change", ["moved", "ffmpeg", "rate"])
+def test_a_stem_record_is_bound_to_the_file_the_decoder_and_the_rate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    records, stem, _ = _recorded_stem(tmp_path)
+    rate = JUMP_SAMPLE_RATE
+
+    if change == "moved":
+        copy = tmp_path / "copy"
+        shutil.copytree(records, copy / "records")
+        (copy / "stems").mkdir()
+        shutil.copy2(stem, copy / "stems" / stem.name)
+        records, stem = copy / "records", copy / "stems" / stem.name
+    elif change == "ffmpeg":
+        monkeypatch.setattr(level_profile, "ffmpeg_build_id", lambda: ("ffmpeg", "other", 1))
+    else:
+        rate = WAVEFORM_SAMPLE_RATE
+
+    assert _read_stem(records, stem, rate) is None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="st_ctime is the creation time on Windows")
+def test_a_stem_rewritten_in_place_with_its_size_and_mtime_is_measured_again(
+    tmp_path: Path,
+) -> None:
+    records, stem, _ = _recorded_stem(tmp_path)
+    before = stem.stat()
+    data = bytearray(stem.read_bytes())
+    data[-1] ^= 1
+    with stem.open("r+b") as handle:
+        handle.write(data)
+    os.utime(stem, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert (stem.stat().st_size, stem.stat().st_mtime_ns) == (before.st_size, before.st_mtime_ns)
+
+    assert _read_stem(records, stem) is None
+
+
+def test_a_stem_replaced_during_its_decode_records_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stem = _stem(tmp_path / "host.wav")
+    real = pcm_cache.load_mono_full
+
+    def replaced(path: Path, **kwargs: object) -> np.ndarray:
+        samples = real(path, **kwargs)
+        _stem(tmp_path / "new.wav", seed=4).replace(path)
+        return samples
+
+    monkeypatch.setattr(pcm_cache, "load_mono_full", replaced)
+
+    TrackRmsCache.from_timeline_stem(stem, record_dir=tmp_path / "records")
+
+    assert not (tmp_path / "records").exists()
+
+
+def test_a_stem_record_is_measured_from_the_decode_not_from_a_held_profile(
+    tmp_path: Path,
+) -> None:
+    stem = _stem(tmp_path / "host.wav")
+    held = level_profile.LevelProfile(room_db=-1.0, speech_db=-1.0, loud_db=-1.0)
+    level_profile._FILE_PROFILES.put(level_profile._profile_key(stem, JUMP_SAMPLE_RATE), held)
+
+    cache = TrackRmsCache.from_timeline_stem(stem, record_dir=tmp_path / "records")
+
+    assert cache.recording_profile == held
+    assert _read_stem(tmp_path / "records", stem) == level_profile.track_profile(
+        cache.samples, JUMP_SAMPLE_RATE
+    )
+
+
+def test_a_silent_stem_is_recorded(tmp_path: Path) -> None:
+    stem = tmp_path / "host.wav"
+    with wave.open(str(stem), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(RATE)
+        handle.writeframes(bytes(2 * RATE))
+
+    TrackRmsCache.from_timeline_stem(stem, record_dir=tmp_path / "records")
+
+    assert _read_stem(tmp_path / "records", stem) == level_profile.SILENT
