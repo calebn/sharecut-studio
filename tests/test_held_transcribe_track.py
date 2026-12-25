@@ -40,9 +40,7 @@ pytestmark = pytest.mark.refine_gate
 __all__ = ["jobs", "project", "steps"]
 
 
-class Asr:
-    """The Whisper model: counts decodes, and can hold one open."""
-
+class FakeWhisper:
     def __init__(self) -> None:
         self.decodes = 0
         self.blocked = False
@@ -60,7 +58,7 @@ class Asr:
 
 
 @pytest.fixture
-def asr(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Asr:
+def asr(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> FakeWhisper:
     real = pipeline_steps.transcribe_tracks
     request.getfixturevalue("steps")
     monkeypatch.setitem(runner._STEP_MAP, "transcribe_tracks", real)
@@ -69,7 +67,7 @@ def asr(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Asr:
         "PIPELINE_STEPS",
         [(n, real if n == "transcribe_tracks" else fn) for n, fn in runner.PIPELINE_STEPS],
     )
-    model = Asr()
+    model = FakeWhisper()
     monkeypatch.setattr(registry, "require_model", lambda *a, **k: None)
     monkeypatch.setattr(transcribe.TranscriptionEngine, "_get_model", lambda _self: model)
     return model
@@ -103,7 +101,7 @@ def _card(path: Path) -> dict[str, Any]:
 
 @pytest.mark.asyncio
 async def test_a_named_track_alone_is_transcribed_after_approval_in_one_undo_step(
-    project: Path, asr: Asr, jobs: jobs_manager.JobManager
+    project: Path, asr: FakeWhisper, jobs: jobs_manager.JobManager
 ) -> None:
     item = await _hold(project, track_id="guest")
     assert (asr.decodes, _words(project)) == (0, {"host": "HOST", "guest": "GUEST"})
@@ -124,7 +122,7 @@ async def test_a_named_track_alone_is_transcribed_after_approval_in_one_undo_ste
 
 @pytest.mark.asyncio
 async def test_all_dialogue_tracks_reuse_the_asr_cache(
-    project: Path, asr: Asr, jobs: jobs_manager.JobManager
+    project: Path, asr: FakeWhisper, jobs: jobs_manager.JobManager
 ) -> None:
     config_store().put(project, config={"transcribe": {"language": "de"}})
     first = await _hold(project)
@@ -145,7 +143,7 @@ async def test_all_dialogue_tracks_reuse_the_asr_cache(
 
 @pytest.mark.asyncio
 async def test_a_track_that_is_not_dialogue_is_transcribed(
-    project: Path, asr: Asr, jobs: jobs_manager.JobManager, sample_wav: Path
+    project: Path, asr: FakeWhisper, jobs: jobs_manager.JobManager, sample_wav: Path
 ) -> None:
     (project.parent / "raw" / "music.wav").write_bytes(sample_wav.read_bytes())
     loaded = load_project(project)
@@ -167,7 +165,7 @@ async def test_a_track_that_is_not_dialogue_is_transcribed(
 
 @pytest.mark.asyncio
 async def test_a_host_edit_made_while_it_transcribes_is_kept(
-    project: Path, asr: Asr, jobs: jobs_manager.JobManager
+    project: Path, asr: FakeWhisper, jobs: jobs_manager.JobManager
 ) -> None:
     asr.blocked = True
     item = await _hold(project, track_id="guest")
@@ -183,7 +181,7 @@ async def test_a_host_edit_made_while_it_transcribes_is_kept(
 
 
 @pytest.mark.asyncio
-async def test_a_hand_edited_transcript_is_refused_at_hold(project: Path, asr: Asr) -> None:
+async def test_a_hand_edited_transcript_is_refused_at_hold(project: Path, asr: FakeWhisper) -> None:
     _edit_transcript(project)
     for arguments in ({}, {"track_id": "host"}):
         assert "Track host" in await _refused(project, **arguments)
@@ -192,7 +190,7 @@ async def test_a_hand_edited_transcript_is_refused_at_hold(project: Path, asr: A
 
 @pytest.mark.asyncio
 async def test_a_transcript_edited_after_the_hold_is_refused_at_approval(
-    project: Path, asr: Asr, jobs: jobs_manager.JobManager
+    project: Path, asr: FakeWhisper, jobs: jobs_manager.JobManager
 ) -> None:
     item = await _hold(project, track_id="host")
     _edit_transcript(project)
@@ -206,7 +204,7 @@ async def test_a_transcript_edited_after_the_hold_is_refused_at_approval(
 
 @pytest.mark.asyncio
 async def test_an_unknown_track_is_refused_at_hold_and_a_removed_one_at_approval(
-    project: Path, asr: Asr, jobs: jobs_manager.JobManager
+    project: Path, asr: FakeWhisper, jobs: jobs_manager.JobManager
 ) -> None:
     assert "nobody" in await _refused(project, track_id="nobody")
     item = await _hold(project, track_id="guest")
@@ -223,7 +221,7 @@ async def test_an_unknown_track_is_refused_at_hold_and_a_removed_one_at_approval
 
 @pytest.mark.asyncio
 async def test_a_staged_track_choice_does_not_narrow_all_tracks(
-    project: Path, asr: Asr, jobs: jobs_manager.JobManager
+    project: Path, asr: FakeWhisper, jobs: jobs_manager.JobManager
 ) -> None:
     config_store().put(project, config={"transcribe": {"track_ids": ["guest"]}})
 

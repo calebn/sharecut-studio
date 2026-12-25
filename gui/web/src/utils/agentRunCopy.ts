@@ -87,7 +87,6 @@ export function agentRunAdvice(
     return `${agentRunCause(job)} It is still waiting in Review. Approve it again or reject it.`;
   }
   const cause = agentRunCause(job);
-  // Studio retries a run that stopped for a model once that model is in.
   if (modelNeededOfJob(job)) return `${cause} Studio then runs it again.`;
   return BY_CODE[job.error_code ?? ""]?.[1] === REPLACE_FIXES_YOURSELF
     ? cause

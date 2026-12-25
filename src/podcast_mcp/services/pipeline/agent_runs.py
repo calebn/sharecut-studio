@@ -144,8 +144,7 @@ def admit_agent_run(project: EpisodeProject, payload: Mapping[str, Any]) -> Mapp
     return config
 
 
-def _transcribes_again(payload: Mapping[str, Any]) -> str | None:
-    """The summary of a run that only transcribes again, as ``transcribe_track`` plans it."""
+def _transcribe_again_summary(payload: Mapping[str, Any]) -> str | None:
     transcribe = payload["settings"].get("transcribe", {})
     label = payload.get("track_label")
     if (
@@ -159,7 +158,7 @@ def _transcribes_again(payload: Mapping[str, Any]) -> str | None:
 
 def run_summary(payload: Mapping[str, Any]) -> str:
     """One line for the host: which steps, and the effects of those that are switched on."""
-    if again := _transcribes_again(payload):
+    if again := _transcribe_again_summary(payload):
         return again
     steps, settings = list(payload["steps"]), payload["settings"]
     if len(steps) == 1:
@@ -188,7 +187,7 @@ def run_details(payload: Mapping[str, Any]) -> list[str]:
     skipped, settings = payload["skip_steps"], payload["settings"]
     left_out = [step_meta(n).title for n in dict.fromkeys(STEP_NAMES) if n in skipped]
     lines = [f"Leaves out: {', '.join(left_out)}"] if left_out else []
-    if _transcribes_again(payload):
+    if _transcribe_again_summary(payload):
         plural = "" if payload.get("track_label") else "s"
         lines.append(f"Replaces the current transcript{plural}")
         transcribe = {
