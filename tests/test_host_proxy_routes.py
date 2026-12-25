@@ -101,7 +101,22 @@ def test_host_and_guest_read_the_same_generation_and_guest_urls_are_unchanged(
     assert host.pop("mode") == "edited"
     assert "mode" not in guest_body
 
-    assert host["project_basis"] == guest_body["project_basis"]
+    def shape(body):
+        def geometry(descriptor):
+            return {
+                k: v for k, v in descriptor.items() if k not in {"hash", "chunk_hashes", "urls"}
+            }
+
+        return {
+            "project_basis": body["project_basis"],
+            "tracks": {k: geometry(v) for k, v in body["tracks"].items()},
+            "occurrences": {
+                k: {**v, "artifactId": geometry(body["artifacts"][v["artifactId"]])}
+                for k, v in body["occurrences"].items()
+            },
+        }
+
+    assert shape(host) == shape(guest_body)
     entry = guest_body["tracks"]["host"]
     assert entry["urls"] == [
         f"/api/review/{token}/daw/proxy/host/{chunk}/{i}"
