@@ -49,14 +49,16 @@ id = "generic-api-key"
     [[rules.allowlists]]
     description = "Exact synthetic guest-inbox conformance values derived from public seed strings (#5268)"
     condition = "AND"
+    # suite1_vector.json is gone at head but stays listed: the all-refs history scan still reads it.
     paths = [
+      '''^tests/fixtures/guest_inbox/suite1_vector\.json$''',
       '''^tests/fixtures/guest_inbox/suite2_vector\.json$''',
-      '''^tests/fixtures/guest_inbox/receipts\.json$''',
       '''^tests/fixtures/guest_inbox/http_protocol\.json$''',
+      '''^tests/fixtures/guest_inbox/receipts\.json$''',
     ]
     # The match, not the line: receipts.json keeps other fields on the same line.
     regexTarget = "match"
     regexes = [
-      '''link_secret_hex": ?"(6baa93c10d31b20faf0fdb7fc6f081301e1cbdf5f1818b6e2c93e0b0afc02313|d2a536457d821c2939969c1d63b714c812857001dc1f6ee24426061d48936cbd)"''',
-      '''cap_token_hex": ?"e8a590fc7347b1d06e2d344f20f04ec41f92eb74969cf1560a031ae7f685f94d"''',
+      '''link_secret_hex": ?"(6baa93c10d31b20faf0fdb7fc6f081301e1cbdf5f1818b6e2c93e0b0afc02313|d2a536457d821c2939969c1d63b714c812857001dc1f6ee24426061d48936cbd|a3859e29c6be83b0cf50e730fc040fc85b71b9855fab924b6ab726befdd48f8c|ebbbb1e8476f7a71d9cb752a7bd7da7f554686c794a87f60c6e108694de53069)"''',
+      '''cap_token_hex": ?"(e8a590fc7347b1d06e2d344f20f04ec41f92eb74969cf1560a031ae7f685f94d|70b0535e2e3f37c3cdd3a67b313c485e94be3c91d00b4196c7732f3e0758d3ca)"''',
     ]

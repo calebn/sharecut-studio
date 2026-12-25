@@ -158,7 +158,7 @@ def test_secret_scan_covers_changes_and_scheduled_history() -> None:
 def test_gitleaksignore_holds_only_exact_fingerprints() -> None:
     lines = (ROOT / ".gitleaksignore").read_text(encoding="utf-8").splitlines()
     entries = [ln for ln in lines if ln.strip() and not ln.startswith("#")]
-    assert len(entries) == 21
+    assert len(entries) == 17
     assert frozenset(entries) == frozenset(
         {
             "0c5d8a26d75ad65cf4485665431a5f4104715a56:tests/test_promote.py:generic-api-key:864",
@@ -178,10 +178,6 @@ def test_gitleaksignore_holds_only_exact_fingerprints() -> None:
             "5a86d66674cf36b4c16d005ccddce4de647eba02:tests/test_transcript_replace_preview_wire.py:generic-api-key:84",
             "a5196409e638910e42d2e5d77cfcb085b8418881:tests/test_transcript_replace_preview_wire.py:generic-api-key:372",
             "9439c6ab49f40e4f6b1ead4e973cdc4cb5761bd3:tests/test_diagnostics.py:generic-api-key:182",
-            "06909ce2b5109029d30069daec54d7c1d8ce94e5:tests/fixtures/guest_inbox/suite1_vector.json:generic-api-key:22",
-            "06909ce2b5109029d30069daec54d7c1d8ce94e5:tests/fixtures/guest_inbox/suite1_vector.json:generic-api-key:30",
-            "06909ce2b5109029d30069daec54d7c1d8ce94e5:tests/fixtures/guest_inbox/receipts.json:generic-api-key:3",
-            "7698f0db23e1360ef29e928cebf55e1349ed9315:tests/fixtures/guest_inbox/http_protocol.json:generic-api-key:6",
         }
     )
     for entry in entries:
@@ -261,7 +257,24 @@ def test_gitleaks_guest_inbox_allowlist_matches_only_the_synthetic_vector_fields
     assert allow["regexTarget"] == "match"
     names = ("suite2_vector", "receipts", "http_protocol")
     paths = [f"tests/fixtures/guest_inbox/{name}.json" for name in names]
-    assert len(allow["paths"]) == 3
+    absent_at_head = "tests/fixtures/guest_inbox/suite1_vector.json"
+    assert len(allow["paths"]) == 4
+    assert any(re.fullmatch(pattern, absent_at_head) for pattern in allow["paths"])
+    values = {
+        "link_secret_hex": (
+            "6baa93c10d31b20faf0fdb7fc6f081301e1cbdf5f1818b6e2c93e0b0afc02313",
+            "d2a536457d821c2939969c1d63b714c812857001dc1f6ee24426061d48936cbd",
+            "a3859e29c6be83b0cf50e730fc040fc85b71b9855fab924b6ab726befdd48f8c",
+            "ebbbb1e8476f7a71d9cb752a7bd7da7f554686c794a87f60c6e108694de53069",
+        ),
+        "cap_token_hex": (
+            "e8a590fc7347b1d06e2d344f20f04ec41f92eb74969cf1560a031ae7f685f94d",
+            "70b0535e2e3f37c3cdd3a67b313c485e94be3c91d00b4196c7732f3e0758d3ca",
+        ),
+    }
+    assert allow["regexes"] == [
+        f'{field}": ?"({"|".join(exact)})"' for field, exact in values.items()
+    ]
     fields = re.compile(r'"(link_secret_hex|cap_token_hex)"')
 
     def allowed(line: str) -> bool:
