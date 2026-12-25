@@ -1,6 +1,9 @@
-"""Suite 1: RFC 9180 HPKE to X25519 wraps the content key, AES-256-GCM seals the content.
+"""Studio's inbox cipher: suite 2 only, HPKE with the X-Wing KEM wraps the content key and
+AES-256-GCM seals the content (#6557).
 
-``cryptography`` is imported where it is used, so the package imports on a host without it.
+Studio opens no suite 1 envelope: its keys are X-Wing keys, so a suite 1 header names a key id
+Studio never has and is never unwrapped. ``cryptography`` is imported where it is used, so the
+package imports on a host without it; using the cipher on such a host raises ``HostSetupError``.
 """
 
 from __future__ import annotations
@@ -8,44 +11,80 @@ from __future__ import annotations
 from typing import Any
 
 from podcast_mcp.engines.guest_inbox_ports import InboxCipherError
-from podcast_mcp.engines.guest_inbox_wire import SUITE_1, SuiteId
+from podcast_mcp.engines.guest_inbox_suite2 import split_public_key, xwing_expand
+from podcast_mcp.engines.guest_inbox_wire import SUITE_2, SuiteId
+from podcast_mcp.util.coded_error import HostSetupError
+
+_NO_XWING = (
+    "the guest inbox needs cryptography 48 or later with ML-KEM (HPKE's X-Wing KEM); "
+    "this Python's cryptography lacks it"
+)
 
 
-def _suite() -> Any:
-    from cryptography.hazmat.primitives import hpke
+def _hpke() -> Any:
+    """cryptography's HPKE module, provided it has X-Wing and its backend has ML-KEM."""
+    try:
+        from cryptography.hazmat.primitives import hpke
+        from cryptography.hazmat.primitives.asymmetric import mlkem
+    except ImportError:
+        raise HostSetupError(_NO_XWING, code="inbox_no_xwing") from None
+    if not hasattr(hpke.KEM, "MLKEM768_X25519") or not hasattr(mlkem, "MLKEM768PrivateKey"):
+        raise HostSetupError(_NO_XWING, code="inbox_no_xwing")
+    return hpke
 
-    return hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.AES_256_GCM)
 
-
-def public_key_of(secret_key: bytes) -> bytes:
-    """The raw X25519 public key of a raw secret key."""
+def _private_keys(seed: bytes) -> tuple[Any, Any]:
+    _hpke()
+    from cryptography.exceptions import UnsupportedAlgorithm
+    from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
     from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
-    return X25519PrivateKey.from_private_bytes(secret_key).public_key().public_bytes_raw()
+    mlkem_seed, x25519_sk = xwing_expand(seed)
+    try:
+        mlkem = MLKEM768PrivateKey.from_seed_bytes(mlkem_seed)
+    except UnsupportedAlgorithm:
+        raise HostSetupError(_NO_XWING, code="inbox_no_xwing") from None
+    return mlkem, X25519PrivateKey.from_private_bytes(x25519_sk)
 
 
-class Suite1Cipher:
-    """The ``InboxCipher`` port for suite 1."""
+def xwing_public_key(seed: bytes) -> bytes:
+    """The 1216-byte X-Wing public key of a 32-byte X-Wing seed."""
+    mlkem, x25519 = _private_keys(seed)
+    return mlkem.public_key().public_bytes_raw() + x25519.public_key().public_bytes_raw()
 
-    suite_id: SuiteId = SUITE_1
+
+class Suite2Cipher:
+    """The ``InboxCipher`` port for suite 2. Secret keys are 32-byte X-Wing seeds."""
+
+    suite_id: SuiteId = SUITE_2
+
+    def __init__(self) -> None:
+        hpke = _hpke()
+        self._suite = hpke.Suite(
+            hpke.KEM.MLKEM768_X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.AES_256_GCM
+        )
 
     def public_key(self, recipient_sk: bytes) -> bytes:
-        return public_key_of(recipient_sk)
+        return xwing_public_key(recipient_sk)
 
     def wrap(self, public_key: bytes, info: bytes, ck: bytes) -> bytes:
+        from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
         from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
 
-        key = X25519PublicKey.from_public_bytes(public_key)
-        return bytes(_suite().encrypt(ck, key, info=info))
+        pk_m, pk_x = split_public_key(public_key)
+        key = _hpke().MLKEM768X25519PublicKey(
+            MLKEM768PublicKey.from_public_bytes(pk_m), X25519PublicKey.from_public_bytes(pk_x)
+        )
+        return bytes(self._suite.encrypt(ck, key, info=info))
 
     def unwrap(self, recipient_sk: bytes, info: bytes, wrapped: bytes) -> bytes:
         from cryptography.exceptions import InvalidTag
-        from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
-        key = X25519PrivateKey.from_private_bytes(recipient_sk)
+        mlkem, x25519 = _private_keys(recipient_sk)
+        key = _hpke().MLKEM768X25519PrivateKey(mlkem, x25519)
         try:
-            return bytes(_suite().decrypt(wrapped, key, info=info))
-        except InvalidTag as exc:
+            return bytes(self._suite.decrypt(wrapped, key, info=info))
+        except (InvalidTag, ValueError) as exc:
             raise InboxCipherError("key wrap did not open") from exc
 
     def seal(self, ck: bytes, nonce: bytes, context: bytes, pt: bytes) -> bytes:

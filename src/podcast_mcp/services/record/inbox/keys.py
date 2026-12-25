@@ -1,4 +1,8 @@
-"""The host's inbox keys, one generation per ``inbox_key_id``. The recovery seed is never stored here."""
+"""The host's inbox keys, one generation per ``inbox_key_id``. The recovery seed is never stored here.
+
+Every generation is a suite 2 (X-Wing) generation: the inbox key is the X-Wing seed derived from
+``inbox_root`` and the recovery key is stored as its X-Wing public key (#6557).
+"""
 
 from __future__ import annotations
 
@@ -8,8 +12,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from podcast_mcp.engines.guest_inbox_wire import LABEL_INBOX_KEM, KeyId, hkdf_sha256, key_id
-from podcast_mcp.services.record.inbox.cipher import public_key_of
+from podcast_mcp.engines.guest_inbox_suite2 import PublicKeys, inbox_kem_seed
+from podcast_mcp.engines.guest_inbox_wire import XWING_PK_LEN, KeyId, key_id
+from podcast_mcp.services.record.inbox.cipher import xwing_public_key
 from podcast_mcp.services.record.inbox.private_json import (
     FILE_MODE,
     checksum,
@@ -22,10 +27,11 @@ from podcast_mcp.util.coded_error import HostSetupError
 from podcast_mcp.util.file_locks import hold_shared_file_lock
 
 KEYS_FILENAME = "keys.json"
-_VERSION = 1
+# Version 2: X-Wing keys. Version 1 held X25519 keys; no build ever wrote one.
+_VERSION = 2
 _PREFIX = "inbox_keys"
 _LOCK_TIMEOUT_SEC = 10.0
-_SECRET_LENGTHS = {"inbox_root": 32, "link_root": 32, "recovery_pk": 32}
+_SECRET_LENGTHS = {"inbox_root": 32, "link_root": 32, "recovery_pk": XWING_PK_LEN}
 
 
 @dataclass(frozen=True)
@@ -37,7 +43,12 @@ class InboxKeyGeneration:
 
     @property
     def inbox_sk(self) -> bytes:
-        return hkdf_sha256(self.inbox_root, LABEL_INBOX_KEM)
+        return inbox_kem_seed(self.inbox_root)
+
+    @property
+    def public_keys(self) -> PublicKeys:
+        """The two X-Wing public keys the broker hands a version 2 link's guest."""
+        return PublicKeys(xwing_public_key(self.inbox_sk), self.recovery_pk)
 
 
 class HostInboxKeys(Protocol):
@@ -47,7 +58,7 @@ class HostInboxKeys(Protocol):
 
 
 def _inbox_key_id(inbox_root: bytes) -> KeyId:
-    return key_id(public_key_of(hkdf_sha256(inbox_root, LABEL_INBOX_KEM)))
+    return key_id(xwing_public_key(inbox_kem_seed(inbox_root)))
 
 
 def _damaged(path: Path) -> HostSetupError:

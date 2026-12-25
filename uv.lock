@@ -1692,7 +1692,7 @@ requires-dist = [
     { name = "certifi", specifier = ">=2024.2.2" },
     { name = "coolname", specifier = ">=5.0.0" },
     { name = "coverage", extras = ["toml"], marker = "extra == 'dev'", specifier = ">=7.16.2" },
-    { name = "cryptography", marker = "sys_platform != 'ios'", specifier = ">=47" },
+    { name = "cryptography", marker = "sys_platform != 'ios'", specifier = ">=48" },
     { name = "cryptography", marker = "extra == 'all'", specifier = ">=47" },
     { name = "cryptography", marker = "extra == 'relay'", specifier = ">=47" },
     { name = "deptry", marker = "extra == 'dev'", specifier = ">=0.23.0" },

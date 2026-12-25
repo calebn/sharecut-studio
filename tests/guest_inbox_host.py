@@ -29,7 +29,7 @@ from podcast_mcp.engines.guest_inbox_wire import (
     take_ref_for,
 )
 from podcast_mcp.models import EpisodeProject, save_project
-from podcast_mcp.services.record.inbox.cipher import Suite1Cipher, public_key_of
+from podcast_mcp.services.record.inbox.cipher import Suite2Cipher, xwing_public_key
 from podcast_mcp.services.record.inbox.keys import InboxKeyGeneration
 from podcast_mcp.util.wav import pcm_wav_header
 
@@ -38,7 +38,7 @@ GUEST = "p_aa"
 CAPABILITY = CapabilityId(b"c" * 16)
 INBOX_ROOT = bytes(range(32))
 LINK_ROOT = bytes(range(32, 64))
-RECOVERY_PK = public_key_of(bytes(range(64, 96)))
+RECOVERY_PK = xwing_public_key(bytes(range(64, 96)))
 
 
 @dataclass(frozen=True)
@@ -68,7 +68,7 @@ def seal_upload(
     join_offset_ms: int | None = None,
     file_sha256: bytes | None = None,
 ) -> GuestUpload:
-    cipher = Suite1Cipher()
+    cipher = Suite2Cipher()
     wav = pcm_wav_header(len(pcm)) + pcm
     digest = Sha256(file_sha256) if file_sha256 else sha256(wav)
     secret = link_secret_for(generation.link_root, capability_id, participant_id)
@@ -83,7 +83,7 @@ def seal_upload(
         segment_index=segment_index,
         wav_byte_length=WAV_HEADER_LEN + len(pcm),
         saved_commit=saved_commit_for(secret, envelope_id, digest),
-        inbox_pk=public_key_of(generation.inbox_sk),
+        inbox_pk=generation.public_keys.inbox_pk,
         recovery_pk=generation.recovery_pk,
     )
     chunks = [pcm[i : i + PCM_PART_BYTES] for i in range(0, len(pcm), PCM_PART_BYTES)]

@@ -29,7 +29,7 @@ The broker origin is fixed by app configuration and never read from a link.
 
 `P` is `sharecut/inbox/v1/`. `HKDF` is HKDF-SHA256 with an empty salt and 32 bytes of output.
 
-- `inbox_root` (32 random bytes per workspace). Suite 1: `inbox_sk = HKDF(inbox_root, P"kem/x25519")`. Suite 2: the X-Wing decapsulation key `inbox_seed = HKDF(inbox_root, P"kem/xwing")`. Studio stores the root and the recovery public keys.
+- `inbox_root` (32 random bytes per workspace). Suite 1: `inbox_sk = HKDF(inbox_root, P"kem/x25519")`. Suite 2: the X-Wing decapsulation key `inbox_seed = HKDF(inbox_root, P"kem/xwing")`. Studio holds suite 2 keys only: it stores the root and the recovery X-Wing public key.
 - `recovery_seed` (32 random bytes, shown once). Suite 1: `recovery_sk = HKDF(recovery_seed, P"recovery/x25519")`. Suite 2: `recovery_xwing_seed = HKDF(recovery_seed, P"recovery/xwing")`. Required before the inbox can be turned on, so a lost laptop does not lose staged audio.
 - `link_root = HKDF(recovery_seed, P"link-root" || inbox_key_id)`. Studio computes it at setup while the seed is in memory and stores it beside `inbox_root`.
 - `link_secret = HKDF(link_root, P"link" || capability_id || participant_id)`. One link, one capability, one participant. The guest holds it in the link fragment. Pickup derives it from the participant the manifest claims, so a guest who claims someone else fails the origin MAC.
@@ -162,7 +162,7 @@ Suite 2 protects staged audio against an adversary who records the ciphertext no
 
 The suite byte sits in `header_core`, so changing it breaks both wraps, the part and manifest keys and the origin MAC.
 
-**Suite 1** stays in both parsers and in the cipher port, so an envelope or link from before suite 2 can still be read. No code in this repository mints a suite 1 link, and none was ever minted, because the Studio mint is a later slice.
+**Suite 1** stays in both parsers, the engine and the guest client, so an envelope or link from before suite 2 can still be parsed. Studio's pickup cannot open one: its only cipher is suite 2 and its keys are X-Wing keys, so a suite 1 header names a key id Studio never holds. No code in this repository mints a suite 1 link, and none was ever minted, because the Studio mint is a later slice.
 
 ## Capability
 
@@ -402,7 +402,7 @@ A transfer that differs from the broker's digest is tried once more; twice gives
 
 ### Studio storage
 
-Keys and capability rows live in `guest-inbox/` under the config folder, not in the episode ([persistence.md](persistence.md)). `keys.json` holds one generation per `inbox_key_id` (`inbox_root`, `link_root`, `recovery_pk`); the recovery seed never enters it. Each capability has one write-once file naming its session, participant and takes. Key and capability files are 0600 in a 0700 folder. On POSIX a file that others can read is refused. Every row carries a checksum, because a damaged `link_root` would otherwise refuse good envelopes, and a damaged file is reported, never repaired. Host revocations come through the `HostInboxRevocations` port, which has no implementation yet. The production cipher is `Suite1Cipher` (`cipher.py`); iOS builds ship without `cryptography` and have no pickup.
+Keys and capability rows live in `guest-inbox/` under the config folder, not in the episode ([persistence.md](persistence.md)). `keys.json` (version 2) holds one generation per `inbox_key_id` (`inbox_root`, `link_root`, and `recovery_pk`, the 1216-byte X-Wing key); the recovery seed never enters it. The inbox key id is that of the X-Wing key derived from `inbox_root`. A version 1 file, which held X25519 keys and which no build wrote, reads as damaged. Each capability has one write-once file naming its session, participant and takes. It reads back as a suite 2 capability carrying its generation's two public keys, and a row whose key ids are not that generation's reads as damaged. Key and capability files are 0600 in a 0700 folder. On POSIX a file that others can read is refused. Every row carries a checksum, because a damaged `link_root` would otherwise refuse good envelopes, and a damaged file is reported, never repaired. Host revocations come through the `HostInboxRevocations` port, which has no implementation yet. The production cipher is `Suite2Cipher` (`cipher.py`), and Studio has no suite 1 cipher. Where `cryptography` lacks the X-Wing KEM or ML-KEM, the cipher and the key store refuse to run (`inbox_no_xwing`). iOS builds ship without `cryptography` and have no pickup.
 
 ## Time limits
 
@@ -436,11 +436,11 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 - Studio, before launch: a host override for `recovered` and `landed_different`. No verdict accepts them, so that audio can only expire. The same override has to cover a held file: a land conflict, or room tone waiting for the host.
 - Guest client wiring: Withdraw, which the direct route must honor first.
 - Guest client: the suite must open every test envelope with both the inbox and the recovery key.
-- Studio mint: mint with `pin_fragment` only, register the capability as suite 2 with both keys, and keep the X-Wing seeds (or `inbox_root`) in the key store.
+- Studio mint: mint with `pin_fragment` only and register the capability as suite 2 with both keys. The key store already holds X-Wing generations (`InboxKeyGeneration.public_keys`).
 - Broker: serve `keys` under `cap_token`, from the keys Studio registered and nothing else, for as long as the capability exists.
 - Studio pickup: pick the cipher by the header's suite and the secret key by its key id, and never open a header with a key of another suite.
 - Audit lane: check X-Wing against the draft's own test vectors, which were not available offline here.
-- Production pickup: `pyproject.toml` allows `cryptography>=43`, but suite 2 needs `hpke.KEM.MLKEM768_X25519` (the lock has 51.0.1). The slice that makes `cryptography` a core dependency must raise the floor to a version that has it. Until then the suite 2 tests skip with that reason outside CI and fail in CI.
+- Production pickup: `cryptography>=48` is a core dependency (not on iOS). HPKE with `KEM.MLKEM768_X25519` arrived in 47, and 48 is the first whose wheels carry ML-KEM. A build from source against an OpenSSL without ML-KEM refuses pickup (`inbox_no_xwing`); the suite 2 tests skip there outside CI and fail in CI.
 - Guest client wiring: the live room page uploads the same files and publishes no hold, so it does not stop another tab's inbox.
 - Link fragment: the inbox reads everything after `#ib=` as its fragment, so it cannot yet share a link's fragment with the live room's keys.
 
@@ -459,7 +459,7 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 11. Stolen Studio key. It opens every envelope staged under that root, and the key store also holds `link_root`, so a thief can forge origin and Saved for links under that key. Staged data has no forward secrecy. Bounded by delete-on-Saved and the 14 day TTL. The key store is a 0600 file today; an OS keychain, with an optional passphrase fallback, belongs to a later slice. Rotating needs the recovery code entered once; the code does not change.
 12. Lost Studio and lost recovery code. Staged ciphertext is unrecoverable. A staged envelope closes as `key_retired`, or as `expired` when no retire event ever arrives, and an unfinished one closes as `abandoned`. The broker cannot tell the guest about an event it never receives.
 13. Broker metadata. The broker sees opaque ids, sizes (so duration), segment counts and timing.
-14. Harvest now, decrypt later. Mitigated for suite 2, provided ML-KEM-768 holds: the content key is wrapped with X-Wing, and every other secret (`link_secret`, the MACs, AES-256-GCM) is symmetric. The browser's ML-KEM is `@noble/post-quantum`, plain JavaScript that has not been independently audited and is not guaranteed constant-time (risk 20), and no official X-Wing draft vector is checked here (risk 18). A suite 1 envelope stays classical; none exists, since no link was ever minted.
+14. Harvest now, decrypt later. Mitigated for suite 2, provided ML-KEM-768 holds: the content key is wrapped with X-Wing, and every other secret (`link_secret`, the MACs, AES-256-GCM) is symmetric. The browser's ML-KEM is `@noble/post-quantum`, plain JavaScript that has not been independently audited and is not guaranteed constant-time (risk 22), and no official X-Wing draft vector is checked here (risk 18). A suite 1 envelope stays classical; none exists, since no link was ever minted.
 15. JavaScript X25519 timing. The HPKE library carries its own copy of the noble X25519 curve code (in `@hpke/common`), and JavaScript BigInt arithmetic is not constant-time; the guest key is ephemeral and single use, so exposure is one wrap.
 16. Guest memory. Closed in slice 2: the guest hashes a WAV in one pass, one part at a time, in a worker. Time and memory on a phone are not measured.
 17. Not run on devices. The browser suite ran in Chromium and in Playwright's WebKit. iOS 15.2, Apple's Safari 17 and Firefox are still unproven, and CI does not run that suite.

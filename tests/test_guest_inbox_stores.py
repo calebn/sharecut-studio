@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.engines.guest_inbox_wire import (
+    SUITE_2,
     CapabilityId,
     KeyId,
     key_id,
@@ -18,13 +19,14 @@ from podcast_mcp.engines.guest_inbox_wire import (
     take_ref_for,
 )
 from podcast_mcp.services.record.inbox.capabilities import CapabilityRow, FileCapabilities
-from podcast_mcp.services.record.inbox.cipher import public_key_of
+from podcast_mcp.services.record.inbox.cipher import xwing_public_key
 from podcast_mcp.services.record.inbox.keys import FileInboxKeys, InboxKeyGeneration
+from podcast_mcp.services.record.inbox.private_json import checksum
 from podcast_mcp.util.coded_error import HostSetupError
 
 ROOT = bytes(range(32))
 LINK_ROOT = bytes(range(32, 64))
-RECOVERY_PK = bytes(range(64, 96))
+RECOVERY_PK = xwing_public_key(bytes(range(64, 96)))
 CAPABILITY = CapabilityId(b"c" * 16)
 
 
@@ -64,7 +66,9 @@ def test_a_key_is_private_and_found_by_its_id(
 ) -> None:
     assert keys.is_set_up()
     assert keys.generation(generation.key_id) == generation
-    assert key_id(public_key_of(generation.inbox_sk)) == generation.key_id
+    assert key_id(xwing_public_key(generation.inbox_sk)) == generation.key_id
+    assert generation.public_keys.inbox_pk == xwing_public_key(generation.inbox_sk)
+    assert generation.public_keys.recovery_pk == RECOVERY_PK
     if os.name == "posix":
         assert keys.path.stat().st_mode & 0o777 == 0o600
         assert keys.folder.stat().st_mode & 0o777 == 0o700
@@ -89,7 +93,13 @@ def _break(path: Path, change: str) -> None:
     if change == "link_root":
         data["generations"][name]["link_root"] = "00" * 32
     elif change == "newer":
-        data["version"] = 2
+        data["version"] = 3
+    elif change == "x25519":
+        data["version"] = 1
+    elif change == "short_recovery":
+        row = data["generations"][name]
+        row["recovery_pk"] = row["recovery_pk"][:64]
+        row["check"] = checksum(row)
     elif change == "moved":
         data["generations"] = {"00" * 8: data["generations"][name]}
     path.write_text("{" if change == "truncated" else json.dumps(data))
@@ -101,6 +111,8 @@ def _break(path: Path, change: str) -> None:
         ("link_root", "inbox_keys_damaged"),
         ("truncated", "inbox_keys_damaged"),
         ("newer", "inbox_keys_newer"),
+        ("x25519", "inbox_keys_damaged"),
+        ("short_recovery", "inbox_keys_damaged"),
         ("moved", None),
     ],
 )
@@ -143,6 +155,8 @@ def test_a_capability_row_recomputes_its_take_refs(
     secret = link_secret_for(LINK_ROOT, CAPABILITY, "p_aa")
     assert scope.capability.take_refs == {take_ref_for(secret, "room1", t) for t in (0, 1)}
     assert (scope.session_id, scope.participant_id, scope.takes) == ("room1", "p_aa", (0, 1))
+    assert scope.capability.suite_id == SUITE_2
+    assert scope.capability.public_keys == generation.public_keys
     with pytest.raises(HostSetupError, match="already"):
         capabilities.add(row(generation, takes=(0,)))
 
@@ -165,6 +179,16 @@ def test_a_damaged_capability_row_is_an_error_not_an_absent_row(
 
     assert caught.value.code == "inbox_capability_damaged"
     assert path.read_text() == text
+
+
+def test_a_row_whose_recovery_key_is_not_its_generations_is_damaged(
+    keys: FileInboxKeys, generation: InboxKeyGeneration
+) -> None:
+    capabilities = FileCapabilities(keys, keys.folder)
+    capabilities.add(row(generation, recovery_key_id=KeyId(b"\x02" * 8)))
+    with pytest.raises(HostSetupError) as caught:
+        capabilities.get(CAPABILITY)
+    assert caught.value.code == "inbox_capability_damaged"
 
 
 def test_a_row_for_a_missing_key_is_an_error(
