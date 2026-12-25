@@ -186,7 +186,7 @@ describe("track playback peak meter", () => {
     await expectNoA11yViolations(container);
     act(() => setPlaybackTrackClipped("host", true));
     expect(clear).not.toHaveAttribute("aria-disabled");
-    expect(clear).not.toHaveAttribute("aria-describedby");
+    expect(clear).not.toHaveAccessibleDescription(/No clipping to clear/);
     expect(screen.queryByText("No clipping to clear.")).toBeNull();
   });
 

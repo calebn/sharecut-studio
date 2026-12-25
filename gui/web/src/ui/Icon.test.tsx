@@ -12,11 +12,13 @@ describe("Icon", () => {
     expect(svg?.getAttribute("role")).toBeNull();
   });
 
-  it("exposes title as an img when provided", () => {
-    const { container } = render(<Icon name="fit" title="Fit" />);
+  it("exposes label as an img when provided", () => {
+    const { container } = render(<Icon name="fit" label="Fit" />);
     const svg = container.querySelector("svg");
     expect(svg?.getAttribute("role")).toBe("img");
     expect(svg?.getAttribute("aria-hidden")).toBeNull();
+    expect(svg).toHaveAccessibleName("Fit");
+    expect(container.querySelector("title")).toBeNull();
   });
 
   it.each(["play", "pause", "stop"] as const)(

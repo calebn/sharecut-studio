@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { expectTip } from "../test/expectTip";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { DeclinedScrim } from "./DeclinedScrim";
 import * as joinSheetModel from "./joinSheetModel";
@@ -80,7 +81,7 @@ describe("DeclinedScrim", () => {
       expect(panel).toHaveAttribute("tabindex", "0");
       const join = screen.getByRole("button", { name: "Join recording" });
       expect(join).toBeDisabled();
-      expect(join).toHaveAttribute("title", UNAVAILABLE_REASON);
+      expectTip(join, UNAVAILABLE_REASON);
       const note = screen.getByText(UNAVAILABLE_REASON);
       expect(note).toBeVisible();
       expect(join.getAttribute("aria-describedby")).toContain(note.id);

@@ -35,7 +35,7 @@ describe("folded Tools button", () => {
       name: "Tools, Timeline, range armed",
     });
     expect(armed.hasAttribute("data-range-armed")).toBe(true);
-    expect(armed.getAttribute("title")).toBe("Tools");
+    expect(armed.getAttribute("data-tip")).toBe("Tools");
   });
 
   it("names an armed range without the surface off the phone", () => {

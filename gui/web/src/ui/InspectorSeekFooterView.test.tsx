@@ -94,8 +94,8 @@ describe("InspectorSeekFooterView", () => {
     expect(ab).not.toBeDisabled();
     expect(suggested).toHaveAccessibleDescription(reason);
     expect(ab).toHaveAccessibleDescription(reason);
-    expect(suggested).not.toHaveAttribute("title");
-    expect(ab).not.toHaveAttribute("title");
+    expect(suggested).not.toHaveAttribute("data-tip");
+    expect(ab).not.toHaveAttribute("data-tip");
     expect(screen.getByRole("button", { name: "Current" })).not.toHaveAttribute(
       "aria-disabled",
     );
@@ -239,7 +239,7 @@ describe("InspectorSeekFooterView", () => {
     });
     expect(play).toBeEnabled();
     expect(play).toHaveAttribute("aria-disabled", "true");
-    expect(play).not.toHaveAttribute("title");
+    expect(play).not.toHaveAttribute("data-tip");
     expect(play).toHaveAccessibleDescription(reason);
     expect(screen.getByText(reason)).toBeVisible();
     play.focus();

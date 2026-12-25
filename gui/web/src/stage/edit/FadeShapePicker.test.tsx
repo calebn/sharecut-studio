@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { expectTip } from "../../test/expectTip";
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { UNAVAILABLE_REASON } from "../../utils/disabledReason";
 import { FadeShapePicker } from "./FadeShapePicker";
@@ -22,7 +23,7 @@ describe("FadeShapePicker", () => {
       expect(note).toBeVisible();
       const s = screen.getByRole("button", { name: "S" });
       expect(s).toBeDisabled();
-      expect(s).toHaveAttribute("title", UNAVAILABLE_REASON);
+      expectTip(s, UNAVAILABLE_REASON);
       expect(s).toHaveAttribute("aria-describedby", note.id);
       await userEvent.click(s);
       expect(onPick).not.toHaveBeenCalled();

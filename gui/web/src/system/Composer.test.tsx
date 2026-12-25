@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { createRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { stubMatchMedia } from "../test/matchMedia";
 import { Composer, type ComposerProps } from "./Composer";
 import { composerBlock } from "./composerBlock";
@@ -107,7 +108,7 @@ describe("Composer", () => {
   it("keeps the empty-field reason off reply and Ask fields, which still show the busy reason", () => {
     const { rerender } = render(<Harness compact />);
     expect(screen.queryByText("Write a comment to post.")).toBeNull();
-    expect(submit()).toHaveAttribute("title", "Write a comment to post.");
+    expectTip(submit(), "Write a comment to post.");
     rerender(<Harness compact start="Hi" state="posting" />);
     expect(
       screen.getByText("Wait for the current action to finish."),
@@ -239,7 +240,7 @@ describe("Composer", () => {
   it("keeps Post off until the body has text, and says why", async () => {
     render(<Harness />);
     expect(submit()).toBeDisabled();
-    expect(submit()).toHaveAttribute("title", "Write a comment to post.");
+    expectTip(submit(), "Write a comment to post.");
     await userEvent.type(field(), "  ");
     expect(submit()).toBeDisabled();
     await userEvent.type(field(), "Cut this");

@@ -7,6 +7,7 @@ import { reviewContent } from "../storybook/reviewContent";
 import { QUEUE_WITHOUT_CHECKS } from "../storybook/reviewFixtures";
 import { ReviewStageHarness } from "../storybook/reviewHarness";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { offlineConflict } from "../test/fixtures";
 import { DocumentCommand } from "../types/documentCommands.generated";
 import { TRANSCRIPT_REFINE_REFUSAL } from "../utils/apiError";
@@ -2021,12 +2022,12 @@ describe("ReviewQueue header chrome", () => {
     expect(button).toBeDisabled();
     expect(button).toHaveTextContent("Find more");
     expect(button).toHaveAttribute("aria-describedby");
-    expect(button).toHaveAttribute("title", "Wait for the settings to load.");
+    expectTip(button, "Wait for the settings to load.");
 
     rerender(view({ findMoreDisabled: undefined }));
     expect(button).toBeEnabled();
-    expect(button.getAttribute("title")).toMatch(/^Find more/);
-    expect(button.getAttribute("title")).not.toBe(
+    expect(button.getAttribute("data-tip")).toMatch(/^Find more/);
+    expect(button.getAttribute("data-tip")).not.toBe(
       "Wait for the settings to load.",
     );
   });

@@ -93,7 +93,7 @@ describe("TrackColumn deselect well and corner", () => {
     expect(overlay?.tagName).toBe("DIV");
     expect(overlay).toHaveAttribute("role", "presentation");
     expect(overlay).not.toHaveAttribute("aria-hidden");
-    expect(overlay).not.toHaveAttribute("title");
+    expect(overlay).not.toHaveAttribute("data-tip");
     await user.click(overlay as HTMLElement);
     expect(execute).toHaveBeenCalledWith(
       "track.deselectAll",
@@ -398,7 +398,6 @@ describe("TrackColumn stems", () => {
     expect(select("Host")).toHaveAccessibleDescription(
       "Rebuilding. Stem out of date",
     );
-    expect(select("Host")).not.toHaveAttribute("title");
     expect(select("Guest")).not.toHaveAccessibleDescription();
   });
 

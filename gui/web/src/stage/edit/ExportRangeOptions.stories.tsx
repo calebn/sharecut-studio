@@ -98,7 +98,7 @@ export const NoSoloedTrack: Story = {
     });
     await expect(soloed).toBeDisabled();
     await expect(soloed).toHaveAttribute(
-      "title",
+      "data-tip",
       "Solo one or more tracks first.",
     );
   },

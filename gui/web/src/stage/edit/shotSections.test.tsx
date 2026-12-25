@@ -6,6 +6,7 @@ import { registerDawCommands } from "../../commands/register";
 import { useDawStore } from "../../state/dawStore";
 import { emptyProgramSession } from "../../state/programSessionSlice";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { expectTip } from "../../test/expectTip";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import {
   programCamera,
@@ -91,9 +92,10 @@ describe("Shot sections", () => {
     expect(
       within(chips).getByRole("button", { name: "Third Cam (3)" }),
     ).toBeDisabled();
-    expect(
+    expectTip(
       within(chips).getByRole("button", { name: "Third Cam (3)" }),
-    ).toHaveAttribute("title", "Still syncing");
+      "Still syncing",
+    );
     expect(within(chips).getByRole("button", { name: "4-up" })).toBeDisabled();
     expect(screen.getByText("Why this angle")).toBeInTheDocument();
     expect(
@@ -149,7 +151,7 @@ describe("Shot sections", () => {
     );
     const sixUp = screen.getByRole("button", { name: "6-up" });
     expect(sixUp).toHaveAttribute("aria-pressed", "true");
-    expect(sixUp).toHaveAttribute("title", "Needs more synced cameras");
+    expectTip(sixUp, "Needs more synced cameras");
   });
 
   it("fills the Inspector body for a selected shot", () => {
@@ -207,7 +209,7 @@ describe("Shot sections", () => {
     );
     const pin = screen.getByRole("button", { name: "Pin shot" });
     expect(pin).toBeDisabled();
-    expect(pin).toHaveAttribute("title", "Saving…");
+    expectTip(pin, "Saving…");
   });
 
   it("opens Reframe and Overlays on this shot through the Video studio", async () => {

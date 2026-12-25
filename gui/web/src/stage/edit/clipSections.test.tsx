@@ -22,6 +22,7 @@ import { getClipPlacement } from "../../edit/clipPlacement";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { first } from "../../test/at";
+import { expectTip } from "../../test/expectTip";
 import {
   editBoundaries,
   minimalProject,
@@ -1604,8 +1605,8 @@ describe("fade shape", () => {
 
   it("explains Equal power", () => {
     open();
-    expect(choice("Fade in shape", "Equal power")).toHaveAttribute(
-      "title",
+    expectTip(
+      choice("Fade in shape", "Equal power"),
       "Quarter sine; a true equal-power pair needs a crossfade",
     );
   });
@@ -1642,10 +1643,7 @@ describe("fade shape", () => {
     const pressed = choice("Fade in shape", "S");
     expect(pressed).toHaveAttribute("aria-pressed", "true");
     expect(pressed).toBeDisabled();
-    expect(pressed).toHaveAttribute(
-      "title",
-      "Shape ignored: the join into this clip is a cut",
-    );
+    expectTip(pressed, "Shape ignored: the join into this clip is a cut");
     expect(
       screen.getByText("Shape ignored: the join into this clip is a cut", {
         selector: ".fade-shape-reason",
@@ -1658,8 +1656,8 @@ describe("fade shape", () => {
     cleanup();
     open([clip, cut], {}, clip);
     expect(choice("Fade out shape", "Linear")).toBeDisabled();
-    expect(choice("Fade out shape", "Linear")).toHaveAttribute(
-      "title",
+    expectTip(
+      choice("Fade out shape", "Linear"),
       "Shape ignored: the join after this clip is a cut",
     );
   });
@@ -1672,14 +1670,14 @@ describe("fade shape", () => {
     };
     open([clip, blended], {}, blended);
     expect(choice("Fade in shape", "Linear")).toBeDisabled();
-    expect(choice("Fade in shape", "Linear")).toHaveAttribute(
-      "title",
+    expectTip(
+      choice("Fade in shape", "Linear"),
       "Shape ignored: the crossfade into this clip replaces its fade-in",
     );
     cleanup();
     open([clip, blended], {}, clip);
-    expect(choice("Fade out shape", "Linear")).toHaveAttribute(
-      "title",
+    expectTip(
+      choice("Fade out shape", "Linear"),
       "Shape ignored: the crossfade after this clip replaces its fade-out",
     );
   });

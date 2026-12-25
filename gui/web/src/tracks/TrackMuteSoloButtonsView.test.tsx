@@ -56,6 +56,6 @@ describe("TrackMuteSoloButtonsView", () => {
     );
     expect(
       screen.getByRole("button", { name: "Mute Mira" }),
-    ).not.toHaveAttribute("aria-describedby");
+    ).not.toHaveAccessibleDescription(/why/);
   });
 });

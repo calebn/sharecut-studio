@@ -3,18 +3,21 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FeedbackToast } from "../feedback/FeedbackToast";
 import { useDawStore } from "../state/dawStore";
+import { expectTip } from "../test/expectTip";
 import { HistoryButtons } from "./HistoryButtons";
 
 describe("HistoryButtons", () => {
   it("names the step Undo would take back in its tooltip, not in its name", () => {
     render(<HistoryButtons undoStep="Muted track Host" />);
     const undo = screen.getByRole("button", { name: "Undo" });
-    expect(undo.getAttribute("title")).toMatch(/^Undo Muted track Host/);
+    expect(undo.getAttribute("data-tip")).toMatch(/^Undo Muted track Host/);
   });
 
   it("keeps the plain tooltip when it has no step and the reason when Undo is off", () => {
     const { rerender } = render(<HistoryButtons />);
-    expect(screen.getByRole("button", { name: "Undo" }).title).toMatch(/^Undo/);
+    expect(
+      screen.getByRole("button", { name: "Undo" }).getAttribute("data-tip"),
+    ).toMatch(/^Undo/);
     rerender(
       <HistoryButtons
         canUndo={false}
@@ -22,10 +25,7 @@ describe("HistoryButtons", () => {
         undoStep="X"
       />,
     );
-    expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute(
-      "title",
-      "Nothing to undo.",
-    );
+    expectTip(screen.getByRole("button", { name: "Undo" }), "Nothing to undo.");
   });
 
   it("keeps an unavailable Undo and Redo focusable, described by their reason, and inert", async () => {

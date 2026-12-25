@@ -16,6 +16,7 @@ import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { at, first as firstItem } from "../test/at";
 import { deferred } from "../test/deferred";
+import { expectTip } from "../test/expectTip";
 import { stubViewportShell } from "../test/viewportShell";
 import { ApiError } from "../utils/apiError";
 import { kit as kitRow } from "./fixtures";
@@ -143,7 +144,7 @@ describe("KitEditorSheet", () => {
     ).toBeVisible();
     const save = screen.getByRole("button", { name: "Save kit" });
     expect(save).toBeDisabled();
-    expect(save).toHaveAttribute("title", "Add at least one segment.");
+    expectTip(save, "Add at least one segment.");
     expect(within(dialog).queryByText("Saves a new kit.")).toBeNull();
     await userEvent.type(within(dialog).getByLabelText("Name"), "Weekly");
     expect(within(dialog).getByText("Saves a new kit.")).toBeVisible();
@@ -427,10 +428,7 @@ describe("KitEditorSheet", () => {
     const save = within(dialog).getByRole("button", { name: "Save kit" });
     view.rerender(<Section rows={null} />);
     expect(save).toBeDisabled();
-    expect(save).toHaveAttribute(
-      "title",
-      "Load the segment library to check these versions.",
-    );
+    expectTip(save, "Load the segment library to check these versions.");
     view.rerender(<Section rows={[{ ...MULTI_VERSION, versions: [2, 3] }]} />);
     expect(select()).toHaveValue("1");
     expect(select()).toHaveAccessibleDescription(
@@ -592,10 +590,7 @@ describe("KitEditorSheet", () => {
     ).toBeVisible();
     const save = screen.getByRole("button", { name: "Save kit" });
     expect(save).toBeDisabled();
-    expect(save).toHaveAttribute(
-      "title",
-      "Remove the segments that are no longer in the library.",
-    );
+    expectTip(save, "Remove the segments that are no longer in the library.");
     await user.click(
       screen.getByRole("button", {
         name: "Remove A removed segment from the kit",
@@ -640,7 +635,7 @@ describe("KitEditorSheet", () => {
     expect(entries(dialog)).toHaveLength(32);
     const button = screen.getByRole("button", { name: "Add Cold open" });
     expect(button).toBeDisabled();
-    expect(button).toHaveAttribute("title", "A kit holds up to 32 segments.");
+    expectTip(button, "A kit holds up to 32 segments.");
     expect(button).toHaveAccessibleDescription(
       "A kit holds up to 32 segments.",
     );

@@ -23,6 +23,7 @@ import { registerDawCommands } from "../../commands/register";
 import { shareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { expectTip } from "../../test/expectTip";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { SAVED_MUTE_READ_ONLY_NOTE } from "../../tracks/trackMuteCopy";
 import type { ProjectView, TrackView } from "../../types/project";
@@ -850,7 +851,7 @@ describe("track content", () => {
         ]);
         const use = screen.getByRole("button", { name: "Use this room tone" });
         expect(use).toBeDisabled();
-        expect(use).toHaveAttribute("title", "Choose a session first");
+        expectTip(use, "Choose a session first");
 
         await user.selectOptions(picker, "Session 1: Ava (current)");
         expect(replaceRoomToneBedCommand).not.toHaveBeenCalled();

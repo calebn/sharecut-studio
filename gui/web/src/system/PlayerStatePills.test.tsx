@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { Player, type PlayerProps } from "./Player";
 
 const base: PlayerProps = {
@@ -22,9 +23,10 @@ describe("Player mix pills", () => {
       />,
     );
     expect(screen.getByText("Couldn't update mix")).toBeInTheDocument();
-    expect(
+    expectTip(
       screen.getByText("Couldn't update mix").closest(".sys-player-pill"),
-    ).toHaveAttribute("title", "It plays edited stems meanwhile. Disk full");
+      "It plays edited stems meanwhile. Disk full",
+    );
     await userEvent.click(
       screen.getByRole("button", { name: "Retry mix update" }),
     );

@@ -12,6 +12,7 @@ import userEvent from "@testing-library/user-event";
 import { Profiler, StrictMode, useLayoutEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import {
   dragInterrupts,
   pageRotations,
@@ -72,9 +73,10 @@ describe("BottomSheet", () => {
         <p>Body</p>
       </BottomSheet>,
     );
-    expect(
+    expectTip(
       screen.getByRole("button", { name: "Expand to half height" }),
-    ).toHaveAttribute("title", "Expand to half height");
+      "Expand to half height",
+    );
     expect(screen.getByRole("button", { name: "Close" })).toBeVisible();
     await expectNoA11yViolations(document.body);
   });

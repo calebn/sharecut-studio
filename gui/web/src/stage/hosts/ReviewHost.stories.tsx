@@ -166,7 +166,7 @@ export const FindMoreBusy: Story = {
     });
     await expect(find).toBeDisabled();
     await expect(find).toHaveAttribute(
-      "title",
+      "data-tip",
       "Wait for the current action to finish.",
     );
   },

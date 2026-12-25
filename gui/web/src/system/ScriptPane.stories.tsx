@@ -282,7 +282,7 @@ export const SuspectHallucination: Story = {
     const marked = canvasElement.querySelectorAll("[data-hallucination]");
     await expect(marked).toHaveLength(2);
     await expect(marked[1]).toHaveAttribute(
-      "title",
+      "data-tip",
       "Possible transcription with no matching speech",
     );
   },
@@ -309,7 +309,7 @@ export const LockedWords: Story = {
       name: "found (suppression locked)",
     });
     await expect(found).toHaveAttribute(
-      "title",
+      "data-tip",
       "Suppression locked: set directly, not by a heuristic pass. Reconcile and auto-suppress leave it alone.",
     );
     for (const name of ["small (muted)", "can (muted)"]) {

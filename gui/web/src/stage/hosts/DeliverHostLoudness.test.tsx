@@ -23,6 +23,7 @@ import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { at, first } from "../../test/at";
 import { deferred } from "../../test/deferred";
+import { expectTip } from "../../test/expectTip";
 import {
   EXPORT_FINISHED,
   EXPORT_MODEL_NEEDED,
@@ -716,10 +717,7 @@ describe("host export loudness", () => {
     expect(missing).toHaveAttribute("aria-pressed", "true");
     const feed = await feedExport();
     expect(feed).toBeDisabled();
-    expect(feed).toHaveAttribute(
-      "title",
-      "Remove unavailable formats before exporting.",
-    );
+    expectTip(feed, "Remove unavailable formats before exporting.");
     await userEvent.click(feed);
     expect(server.exportRequests).toEqual([]);
     showOutput("episode");

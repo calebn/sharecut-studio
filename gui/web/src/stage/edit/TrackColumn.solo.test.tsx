@@ -6,6 +6,7 @@ import { registerDawCommands } from "../../commands/register";
 import { useDawStore } from "../../state/dawStore";
 import { DawProvider } from "../../state/store";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { expectTip } from "../../test/expectTip";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { TrackColumn, type TrackColumnProps } from "./TrackColumn";
 
@@ -50,8 +51,8 @@ describe("TrackColumn Solo on chip", () => {
       .querySelector(":scope > .track-headers-chrome");
     expect(chip.parentElement).toBe(corner);
     expect(corner?.nextElementSibling).toHaveClass("track-column-row");
-    expect(chip).toHaveAttribute(
-      "title",
+    expectTip(
+      chip,
       "Other tracks are silent for you only. Clear solo plays every track again",
     );
     await expectNoA11yViolations(container);

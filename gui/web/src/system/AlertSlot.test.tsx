@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
+import { expectTip } from "../test/expectTip";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { AlertSlot, type AlertSlotItem } from "./AlertSlot";
 
@@ -61,7 +62,7 @@ it.each(["", "   "])(
     );
     const btn = screen.getByRole("button", { name: "Try again" });
     expect(btn).toBeDisabled();
-    expect(btn).toHaveAttribute("title", UNAVAILABLE_REASON);
+    expectTip(btn, UNAVAILABLE_REASON);
     expect(screen.getByText(UNAVAILABLE_REASON)).toBeVisible();
     await userEvent.click(btn);
     expect(onAction).not.toHaveBeenCalled();

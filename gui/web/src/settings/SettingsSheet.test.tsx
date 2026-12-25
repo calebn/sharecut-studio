@@ -39,9 +39,11 @@ import { expectNoA11yViolations } from "../test/a11y";
 import { setChrome } from "../test/chrome";
 import { deferred } from "../test/deferred";
 import { waitForDialogFocus } from "../test/dialogFocus";
+import { expectTip } from "../test/expectTip";
 import { minimalProject } from "../test/fixtures";
 import { openH264Status } from "../test/openh264Fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
+import { getByTip } from "../test/tipQueries";
 import { videoStorageStatus } from "../test/videoStorageFixtures";
 import { ApiError } from "../utils/apiError";
 import {
@@ -163,9 +165,10 @@ describe("SettingsHost rows", () => {
       "Segment library",
       "Commands and shortcuts",
     ]);
-    expect(
+    expectTip(
       within(sheet).getByText("/Users/ada/Episodes/ep-12"),
-    ).toHaveAttribute("title", "/Users/ada/Episodes/ep-12");
+      "/Users/ada/Episodes/ep-12",
+    );
     await expectNoA11yViolations(sheet);
   });
 
@@ -799,9 +802,7 @@ describe("Move…", () => {
         name: "Open episode",
       });
       expect(reopen).toHaveFocus();
-      expect(
-        within(sheet).getByTitle("/Users/ada/Archive/ep-12"),
-      ).toBeVisible();
+      expect(getByTip(sheet, "/Users/ada/Archive/ep-12")).toBeVisible();
       expect(
         within(sheet).queryByRole("button", { name: /mov(e|ing)…/i }),
       ).toBeNull();

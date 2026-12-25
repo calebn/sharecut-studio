@@ -19,6 +19,6 @@ export const Default: Story = {
     });
     await userEvent.click(button);
     await expect(args.onClick).toHaveBeenCalledOnce();
-    await expect(button).toHaveAttribute("title", "Close (Esc)");
+    await expect(button).toHaveAttribute("data-tip", "Close (Esc)");
   },
 };

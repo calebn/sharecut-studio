@@ -14,6 +14,7 @@ import { PHONE_MQ } from "../hooks/useViewportClass";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
@@ -227,8 +228,8 @@ describe("VideoOverlaysPanel", () => {
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("radio", { name: "B-Roll" }));
-    expect(screen.getByRole("button", { name: "Add overlay" })).toHaveAttribute(
-      "title",
+    expectTip(
+      screen.getByRole("button", { name: "Add overlay" }),
       "Choose a video.",
     );
     // Without the computer's file window, as here, the path is typed.

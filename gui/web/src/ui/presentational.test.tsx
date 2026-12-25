@@ -68,10 +68,10 @@ describe("Pill", () => {
 describe("Timecode", () => {
   it("shows the total only when provided", () => {
     const { container, rerender } = render(
-      <Timecode current="00:01.000" total="01:00.000" title="t" />,
+      <Timecode current="00:01.000" total="01:00.000" />,
     );
     expect(container.textContent).toBe("00:01.000 / 01:00.000");
-    rerender(<Timecode current="00:01.000" title="t" />);
+    rerender(<Timecode current="00:01.000" />);
     expect(container.querySelector(".timecode-total")).toBeNull();
   });
 });

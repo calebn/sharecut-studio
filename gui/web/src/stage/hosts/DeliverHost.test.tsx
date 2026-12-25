@@ -69,6 +69,7 @@ import { READY } from "../../stages/deliver/feedFixture";
 import { KEY } from "../../stages/deliver/feedLogic";
 import { useDawStore } from "../../state/dawStore";
 import { commandLocks } from "../../test/commandLocks";
+import { expectTip } from "../../test/expectTip";
 import { fakeExportServer } from "../../test/fakeExportServer";
 import {
   minimalProject,
@@ -1041,7 +1042,7 @@ describe("Deliver host export while a save is in flight", () => {
     await waitFor(() => expect(wire.post).toHaveBeenCalledOnce());
     const held = screen.getAllByRole("button", { name: "Export" })[0];
     expect(held).toBeDisabled();
-    expect(held).toHaveAttribute("title", "Saving your changes first.");
+    expectTip(held, "Saving your changes first.");
     await act(async () => finish());
     await waitFor(() =>
       expect(
@@ -1067,7 +1068,7 @@ describe("Deliver host export while an edit is not saved", () => {
     await removeMiddle();
     await screen.findByRole("status");
     expect(exportHeld()).toBeDisabled();
-    expect(exportHeld()).toHaveAttribute("title", "Saving your changes first.");
+    expectTip(exportHeld(), "Saving your changes first.");
     network.mode = "up";
     await act(async () => requestHostDrain(PATH));
     await waitFor(() => expect(exportHeld()).toBeEnabled());
@@ -1156,10 +1157,7 @@ describe("Deliver host export while an edit is not saved", () => {
     await removeMiddle();
     const alert = await screen.findByRole("alert");
     expect(exportHeld()).toBeDisabled();
-    expect(exportHeld()).toHaveAttribute(
-      "title",
-      "Some chapter or clip changes are not saved.",
-    );
+    expectTip(exportHeld(), "Some chapter or clip changes are not saved.");
     await userEvent.click(
       within(alert).getByRole("button", { name: "Show the saved version" }),
     );
@@ -1633,8 +1631,8 @@ describe("Deliver host Find clips", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /Find clips/ })).toBeDisabled(),
     );
-    expect(screen.getByRole("button", { name: /Find clips/ })).toHaveAttribute(
-      "title",
+    expectTip(
+      screen.getByRole("button", { name: /Find clips/ }),
       "Finding clips…",
     );
     release();

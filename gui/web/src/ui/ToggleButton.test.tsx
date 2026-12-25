@@ -65,6 +65,6 @@ describe("ToggleButton", () => {
 
     rerender(<ToggleButton pressed={false}>Comments</ToggleButton>);
     expect(button).toBeEnabled();
-    expect(button).not.toHaveAttribute("title");
+    expect(button).not.toHaveAttribute("data-tip");
   });
 });

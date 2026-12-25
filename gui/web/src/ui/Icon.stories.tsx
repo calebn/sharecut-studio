@@ -50,7 +50,7 @@ const meta: Meta<typeof Icon> = {
 export default meta;
 type Story = StoryObj<typeof Icon>;
 
-export const Default: Story = { args: { name: "fit", title: "Fit" } };
+export const Default: Story = { args: { name: "fit", label: "Fit" } };
 
 export const AllIcons: Story = {
   render: () => (

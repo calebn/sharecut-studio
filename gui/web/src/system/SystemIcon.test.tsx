@@ -27,18 +27,19 @@ describe("SystemIcon", () => {
     expect(new Set(SYSTEM_ICON_NAMES).size).toBe(SYSTEM_ICON_NAMES.length);
   });
 
-  it("is decorative unless it has a title", () => {
+  it("is decorative unless it has a label", () => {
     const decorative = render(<SystemIcon name="scissors" />).container;
     expect(decorative.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
       "true",
     );
-    const named = render(<SystemIcon name="record" title="Record" />).container;
+    const named = render(<SystemIcon name="record" label="Record" />).container;
     const svg = named.querySelector("svg");
     expect(svg?.getAttribute("aria-hidden")).toBeNull();
     expect(svg?.getAttribute("role")).toBe("img");
-    expect(svg?.querySelector("title")?.textContent).toBe("Record");
-    const lucide = render(<SystemIcon name="ear" title="Hear" />).container;
-    expect(lucide.querySelector("svg title")?.textContent).toBe("Hear");
+    expect(svg).toHaveAccessibleName("Record");
+    expect(named.querySelector("title")).toBeNull();
+    const lucide = render(<SystemIcon name="ear" label="Hear" />).container;
+    expect(lucide.querySelector("svg")).toHaveAccessibleName("Hear");
   });
 
   it("keeps the stroke the design system names, scaled to Lucide's grid", () => {

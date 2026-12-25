@@ -307,7 +307,7 @@ test("a guest sees an audio-load error and can retry after a failed chunk reques
     const retry = guest.getByRole("button", { name: "Retry", exact: true });
     await expect(retry).toBeVisible({ timeout: 15_000 });
     const pill = guest.locator(".sys-player-pill.sys-pill--danger");
-    await expect(pill).toHaveAttribute("title", "Audio failed to load");
+    await expect(pill).toHaveAttribute("data-tip", "Audio failed to load");
     await expect(pill).toHaveText("Audio failed to load");
     expect(chunks.started).toBeGreaterThan(0);
 

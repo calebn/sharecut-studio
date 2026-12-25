@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { first } from "../test/at";
 import { SRC_ROOT } from "../test/sourceFiles";
+import { getByTip, queryByTip } from "../test/tipQueries";
 import { ListenerAvatar, ListenerRow, RoomTile } from "./RoomTile";
 import {
   clampLevel,
@@ -59,7 +60,7 @@ describe("RoomTile states in words", () => {
     ).toBe("Maya Okafor, muted, not wearing headphones");
     render(<RoomTile {...props} />);
     expect(
-      within(screen.getByRole("group")).getByTitle("Not wearing headphones"),
+      getByTip(screen.getByRole("group"), "Not wearing headphones"),
     ).toBeInTheDocument();
     expect(roomTileLabel(live({}))).toBe("Maya Okafor");
   });
@@ -71,7 +72,8 @@ describe("RoomTile states in words", () => {
     );
     render(<RoomTile {...props} />);
     expect(
-      within(screen.getByRole("group")).getByTitle(
+      getByTip(
+        screen.getByRole("group"),
         "Can't hear the room: their link is out of date. Copy it from Invite and send it again.",
       ),
     ).toBeInTheDocument();
@@ -84,7 +86,8 @@ describe("RoomTile states in words", () => {
     );
     const { rerender } = render(<RoomTile {...browser} />);
     expect(
-      within(screen.getByRole("group")).getByTitle(
+      getByTip(
+        screen.getByRole("group"),
         "Can't hear the room: their browser can't encrypt live audio. Ask them to update it or switch to a current Chrome, Edge, Firefox or Safari.",
       ),
     ).toBeInTheDocument();
@@ -94,7 +97,8 @@ describe("RoomTile states in words", () => {
     );
     rerender(<RoomTile {...link} />);
     expect(
-      within(screen.getByRole("group")).getByTitle(
+      getByTip(
+        screen.getByRole("group"),
         "Can't hear the room: their link is incomplete. Copy it from Invite and send it again.",
       ),
     ).toBeInTheDocument();
@@ -104,7 +108,8 @@ describe("RoomTile states in words", () => {
     );
     rerender(<RoomTile {...refused} />);
     expect(
-      within(screen.getByRole("group")).getByTitle(
+      getByTip(
+        screen.getByRole("group"),
         "Live audio or video stopped: their browser couldn't encrypt it. Ask them to update it or switch to a current Chrome, Edge, Firefox or Safari.",
       ),
     ).toBeInTheDocument();
@@ -200,13 +205,13 @@ describe("RoomTile states in words", () => {
 
   it("shows the signal beside the ear glyph only when a listener is weak or lost", () => {
     const { rerender } = render(<RoomTile {...live({ listener: true })} />);
-    expect(screen.getByTitle("Listening")).toBeInTheDocument();
-    expect(screen.queryByTitle("Good connection")).toBeNull();
+    expect(getByTip(document.body, "Listening")).toBeInTheDocument();
+    expect(queryByTip(document.body, "Good connection")).toBeNull();
     rerender(<RoomTile {...live({ listener: true, connection: "weak" })} />);
-    expect(screen.getByTitle("Listening")).toBeInTheDocument();
-    expect(screen.getByTitle("Weak signal")).toBeInTheDocument();
+    expect(getByTip(document.body, "Listening")).toBeInTheDocument();
+    expect(getByTip(document.body, "Weak signal")).toBeInTheDocument();
     rerender(<RoomTile {...live({ listener: true, connection: "lost" })} />);
-    expect(screen.getByTitle("Connection lost")).toBeInTheDocument();
+    expect(getByTip(document.body, "Connection lost")).toBeInTheDocument();
   });
 
   it("normalises the clip count for badge and label", () => {
@@ -227,8 +232,8 @@ describe("RoomTile states in words", () => {
       <RoomTile {...live({ muted: true, connection: "weak" })} />,
     );
     const group = screen.getByRole("group");
-    expect(within(group).getByTitle("Muted")).toBeInTheDocument();
-    expect(within(group).getByTitle("Weak signal")).toBeInTheDocument();
+    expect(getByTip(group, "Muted")).toBeInTheDocument();
+    expect(getByTip(group, "Weak signal")).toBeInTheDocument();
     expect(container.querySelector("[aria-live]")).toBeNull();
   });
 

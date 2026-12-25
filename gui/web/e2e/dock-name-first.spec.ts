@@ -75,7 +75,7 @@ async function expectNameFirst(
   const name = nameOf(page);
   await expect(name).toHaveText(text);
   await expect(name).toBeVisible();
-  await expect(objectOf(page)).toHaveAttribute("title", text);
+  await expect(objectOf(page)).toHaveAttribute("data-tip", text);
   if (cue) await expect(objectOf(page).locator("svg")).toBeVisible();
   else await expect(objectOf(page).locator("svg")).toBeHidden();
   const fit = await name.evaluate((el) => ({
@@ -315,7 +315,7 @@ for (const { width, height } of SIZES) {
       await labelTracks(LONG_NAME);
       await selectTrackAtDock(page);
       await expectDockFits(page, width);
-      await expect(objectOf(page)).toHaveAttribute("title", LONG_NAME);
+      await expect(objectOf(page)).toHaveAttribute("data-tip", LONG_NAME);
       const name = nameOf(page);
       await expect(name).toHaveText(LONG_NAME);
       const fit = await name.evaluate((el) => ({

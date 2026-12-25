@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { CloseButton } from "./CloseButton";
 
 describe("CloseButton", () => {
@@ -8,7 +9,7 @@ describe("CloseButton", () => {
     render(<CloseButton />);
     const button = screen.getByRole("button", { name: "Close" });
     expect(button).toHaveAttribute("type", "button");
-    expect(button).toHaveAttribute("title", "Close (Esc)");
+    expectTip(button, "Close (Esc)");
   });
 
   it("appends a custom className to the shared dialog-close class", () => {
@@ -19,11 +20,8 @@ describe("CloseButton", () => {
   });
 
   it("lets a custom title override the default", () => {
-    render(<CloseButton title="Dismiss" />);
-    expect(screen.getByRole("button", { name: "Close" })).toHaveAttribute(
-      "title",
-      "Dismiss",
-    );
+    render(<CloseButton tip="Dismiss" />);
+    expectTip(screen.getByRole("button", { name: "Close" }), "Dismiss");
   });
 
   it("is axe-clean", async () => {

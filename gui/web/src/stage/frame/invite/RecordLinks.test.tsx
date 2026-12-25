@@ -11,6 +11,7 @@ import { shareOptionsFixture } from "../../../stages/deliver/shareFixture";
 import { ONLINE_SHARING_GUIDE_URL } from "../../../stages/deliver/tunnelStatusCopy";
 import { expectNoA11yViolations } from "../../../test/a11y";
 import { partial, rule } from "../../../test/cssRules";
+import { expectTip } from "../../../test/expectTip";
 import {
   hostShareRow,
   recordParticipant,
@@ -305,7 +306,7 @@ describe("Create record links with a current room", () => {
   it("is held with its reason while a take is running", async () => {
     const onCreateRecord = withRoom({ state: "recording" });
     expect(create()).toBeDisabled();
-    expect(create()).toHaveAttribute("title", CREATE_HELD_LIVE);
+    expectTip(create(), CREATE_HELD_LIVE);
     expect(screen.getByText(CREATE_HELD_LIVE)).toBeVisible();
     expect(create()).toHaveAccessibleDescription(CREATE_HELD_LIVE);
     await userEvent.click(create());
@@ -315,7 +316,7 @@ describe("Create record links with a current room", () => {
   it("is held while the take is paused", async () => {
     const onCreateRecord = withRoom({ state: "paused", take_index: 0 });
     expect(create()).toBeDisabled();
-    expect(create()).toHaveAttribute("title", CREATE_HELD_LIVE);
+    expectTip(create(), CREATE_HELD_LIVE);
     expect(screen.getByText(CREATE_HELD_LIVE)).toBeVisible();
     await userEvent.click(create());
     expect(onCreateRecord).not.toHaveBeenCalled();

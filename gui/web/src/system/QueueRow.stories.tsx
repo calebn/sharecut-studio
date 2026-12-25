@@ -119,7 +119,7 @@ export const Offline: Story = {
   },
   play: async ({ canvasElement }) => {
     await expect(
-      within(canvasElement).getByText("Waiting to send"),
+      within(canvasElement).getByRole("img", { name: "Waiting to send" }),
     ).toBeInTheDocument();
   },
 };

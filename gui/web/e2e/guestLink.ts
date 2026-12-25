@@ -159,9 +159,9 @@ export async function expectServerWordsAbsent(
 ) {
   const reachable = await page.evaluate(() => ({
     text: document.body.innerText,
-    labels: [...document.querySelectorAll("[title], [aria-label]")].flatMap(
+    labels: [...document.querySelectorAll("[data-tip], [aria-label]")].flatMap(
       (el) => [
-        el.getAttribute("title") ?? "",
+        el.getAttribute("data-tip") ?? "",
         el.getAttribute("aria-label") ?? "",
       ],
     ),

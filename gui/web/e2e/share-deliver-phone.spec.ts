@@ -704,7 +704,7 @@ for (const { cell, theme } of withAppearance(SENTENCE_CELLS)) {
         expect
           .soft(sentenceBox.y)
           .toBeGreaterThanOrEqual(chips.y + chips.height - SLACK);
-        const made = sheet.locator(".sys-link-text[title]").first();
+        const made = sheet.locator(".sys-link-text[data-tip]").first();
         await made.scrollIntoViewIfNeeded();
         const line = await made.evaluate((el) => {
           const style = getComputedStyle(el);
@@ -1379,7 +1379,7 @@ test.describe("phone system share sheet for Listen link (H10)", () => {
       });
       await shareBtn.tap();
       await expect(shareBtn).toBeVisible();
-      await expect(region.locator(".sys-link-text[title]")).toBeVisible();
+      await expect(region.locator(".sys-link-text[data-tip]")).toBeVisible();
 
       await page.evaluate(() => {
         const w = window as unknown as {

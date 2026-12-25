@@ -2,6 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations, expectOutsideLiveRegions } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import { stubViewportShell } from "../test/viewportShell";
 import { GuestRoomApp } from "./GuestRoomApp";
@@ -257,7 +258,7 @@ describe("GuestRoomApp in the room", () => {
     });
     render(<GuestRoomApp token="t" />);
     expect(leave()).toHaveAttribute("aria-disabled", "true");
-    expect(leave()).toHaveAttribute("title", "Your recording is still saving");
+    expectTip(leave(), "Your recording is still saving");
     expect(screen.getByText("Saving · 33%")).toBeInTheDocument();
   });
 
@@ -319,7 +320,7 @@ describe("GuestRoomApp in the room", () => {
       screen.getByText("Saving · 0 of 1 · keep this page open"),
     ).toBeInTheDocument();
     expect(leave()).toHaveAttribute("aria-disabled", "true");
-    expect(leave()).toHaveAttribute("title", "Your recording is still saving");
+    expectTip(leave(), "Your recording is still saving");
   });
 
   it("does not hold Leave on the device count before the server has the file", () => {
@@ -1470,10 +1471,7 @@ describe("GuestRoomApp Leave holds", () => {
     });
     render(<GuestRoomApp token="t" />);
     expect(leave()).toHaveAttribute("aria-disabled", "true");
-    expect(leave()).toHaveAttribute(
-      "title",
-      "Your recording is still finishing",
-    );
+    expectTip(leave(), "Your recording is still finishing");
   });
 
   it("holds Leave while room tone records on this device", () => {
@@ -1483,10 +1481,7 @@ describe("GuestRoomApp Leave holds", () => {
     });
     render(<GuestRoomApp token="t" />);
     expect(leave()).toHaveAttribute("aria-disabled", "true");
-    expect(leave()).toHaveAttribute(
-      "title",
-      "Finish or cancel the room tone first",
-    );
+    expectTip(leave(), "Finish or cancel the room tone first");
   });
 });
 
@@ -1857,10 +1852,10 @@ describe("GuestRoomApp when the host is gone mid-take", () => {
     render(<GuestRoomApp token="t" />);
     wait(59_000);
     expect(leave()).toHaveAttribute("aria-disabled", "true");
-    expect(leave()).toHaveAttribute("title", "You can leave after this take.");
+    expectTip(leave(), "You can leave after this take.");
     wait(1000);
     expect(leave()).not.toHaveAttribute("aria-disabled");
-    expect(leave()).toHaveAttribute("title", WARNING);
+    expectTip(leave(), WARNING);
     expect(leave()).toHaveAccessibleDescription(WARNING);
     act(() => leave().click());
     expect(room.leave).toHaveBeenCalledOnce();

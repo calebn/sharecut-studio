@@ -28,6 +28,7 @@ import {
 import { PENDING } from "../../stages/deliver/feedFixture";
 import { useDawStore } from "../../state/dawStore";
 import { deferred } from "../../test/deferred";
+import { expectTip } from "../../test/expectTip";
 import {
   EXPORT_FINISHED,
   EXPORT_MODEL_NEEDED,
@@ -159,7 +160,7 @@ describe("Export on the Deliver stage", () => {
     expect.soft(exportButton()).toBeDisabled();
     expect
       .soft(exportButton())
-      .toHaveAttribute("title", "Choose a format first.");
+      .toHaveAttribute("data-tip", "Choose a format first.");
     await userEvent.click(exportButton());
     expect(server.exportRequests).toEqual([]);
   });
@@ -244,7 +245,7 @@ describe("Export on the Deliver stage", () => {
     await user.click(mp3());
     expect(mp3()).toHaveAttribute("aria-pressed", "false");
     expect(exportButton()).toBeDisabled();
-    expect(exportButton()).toHaveAttribute("title", "Choose a format first.");
+    expectTip(exportButton(), "Choose a format first.");
 
     for (const control of await feedControls()) {
       expect.soft(control).toBeDisabled();
@@ -346,7 +347,7 @@ describe("Export on the Deliver stage", () => {
         postsWhilePending = server.exportRequests.length;
         expect.soft(server.exportRequests).toEqual([]);
         const reason = [
-          pendingAction.getAttribute("title"),
+          pendingAction.getAttribute("data-tip"),
           ...page()
             .queryAllByText(/Loading export settings/)
             .map((node) => node.textContent),
@@ -883,10 +884,7 @@ describe("Export on the Deliver stage", () => {
     render(<Host />);
     const button = await screen.findAllByRole("button", { name: "Export" });
     expect(button[0]).toBeDisabled();
-    expect(button[0]).toHaveAttribute(
-      "title",
-      "Wait for the settings to load.",
-    );
+    expectTip(button[0], "Wait for the settings to load.");
     expect(server.exportRequests).toEqual([]);
   });
 
@@ -895,10 +893,7 @@ describe("Export on the Deliver stage", () => {
     render(<Host />);
     const button = await screen.findAllByRole("button", { name: "Export" });
     expect(button[0]).toBeDisabled();
-    expect(button[0]).toHaveAttribute(
-      "title",
-      "Host-only (not available on review links)",
-    );
+    expectTip(button[0], "Host-only (not available on review links)");
   });
 });
 
@@ -958,16 +953,14 @@ describe("the export command", () => {
     await waitFor(() =>
       expect(server.configRequests.length).toBeGreaterThan(0),
     );
-    await waitFor(() =>
-      expect(exportButton()).toHaveAttribute("title", "Choose a format first."),
-    );
+    await waitFor(() => expectTip(exportButton(), "Choose a format first."));
     expect(await execute("export.deliverables", {})).toEqual({ status: "ok" });
     await waitFor(() =>
       expect(useDawStore.getState().chrome.exportRequested).toBe(false),
     );
     expect(server.exportRequests).toEqual([]);
     expect(exportButton()).toBeDisabled();
-    expect(exportButton()).toHaveAttribute("title", "Choose a format first.");
+    expectTip(exportButton(), "Choose a format first.");
     expect(screen.queryByText("Exported")).toBeNull();
   });
 

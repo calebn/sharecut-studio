@@ -12,6 +12,7 @@ import { executePointerCommand } from "../commands/pointer";
 import { useDawStore } from "../state/dawStore";
 import { DawProvider } from "../state/store";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import {
   HISTORY_ROOT_ID,
@@ -406,8 +407,8 @@ describe("HistoryPanel list", () => {
     const redo = screen.getByRole("button", { name: "Redo" });
     expect(undo).toBeDisabled();
     expect(redo).toBeDisabled();
-    expect(undo).toHaveAttribute("title", "Nothing to undo");
-    expect(redo).toHaveAttribute("title", "Nothing to redo");
+    expectTip(undo, "Nothing to undo");
+    expectTip(redo, "Nothing to redo");
   });
 
   it("runs Undo for an Editor", async () => {
@@ -719,7 +720,7 @@ describe("HistoryPanel in plain words", () => {
     const time = container.querySelector("time");
     expect(time?.textContent).toBe("5 min ago");
     expect(time?.getAttribute("datetime")).toBe("2026-10-14T10:00:00.000Z");
-    expect(time?.getAttribute("title")).toMatch(/2026/);
+    expect(time?.getAttribute("data-tip")).toMatch(/2026/);
   });
 
   it("marks the newest step You are here and no row as Undone", () => {

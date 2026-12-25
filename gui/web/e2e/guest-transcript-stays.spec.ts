@@ -186,7 +186,7 @@ test("a slow word detail leaves the same busy Script, whose held words do not se
       await expect(bar).toBeVisible();
       const comment = bar.getByRole("button", { name: "Comment" });
       await expect(comment).toBeDisabled();
-      await expect(comment).toHaveAttribute("title", REASON);
+      await expect(comment).toHaveAttribute("data-tip", REASON);
 
       await expect(section).not.toHaveAttribute("aria-busy", "true", {
         timeout: 15_000,

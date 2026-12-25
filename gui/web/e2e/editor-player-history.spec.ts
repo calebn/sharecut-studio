@@ -162,9 +162,9 @@ for (const touch of [false, true]) {
           const undo = player.getByRole("button", { name: "Undo" });
           const redo = player.getByRole("button", { name: "Redo" });
           await expect(undo).toBeDisabled();
-          await expect(undo).toHaveAttribute("title", UNDO);
+          await expect(undo).toHaveAttribute("data-tip", UNDO);
           await expect(redo).toBeDisabled();
-          await expect(redo).toHaveAttribute("title", REDO);
+          await expect(redo).toHaveAttribute("data-tip", REDO);
           const response = await guest.request.post(
             `/api/review/${links.editor}/daw/document/command`,
             {
@@ -188,7 +188,7 @@ for (const touch of [false, true]) {
           await expect(chapter).toBeVisible();
           await afterFrames(guest);
           await expect(redo).toBeDisabled();
-          await expect(redo).toHaveAttribute("title", REDO);
+          await expect(redo).toHaveAttribute("data-tip", REDO);
           if (touch) {
             await guest.clock.install();
             const box = await undo.boundingBox();
@@ -539,7 +539,7 @@ test("the History sheet names each step in plain words and marks what Undo took 
     await expect(history.getByText("2 steps")).toBeVisible();
     await expect(history).not.toContainText(/render|pipeline:/i);
     await expect(history.locator("time").first()).toHaveAttribute(
-      "title",
+      "data-tip",
       /20\d\d/,
     );
     await expect(history.locator('[aria-current="step"]')).toContainText(
@@ -548,7 +548,7 @@ test("the History sheet names each step in plain words and marks what Undo took 
     await expect(history.getByText("Undone")).toHaveCount(0);
     await expect(
       page.locator('button[aria-label="Undo"]').first(),
-    ).toHaveAttribute("title", /^Undo Muted track reference/);
+    ).toHaveAttribute("data-tip", /^Undo Muted track reference/);
 
     const undone = page.waitForResponse(isCommand("UndoHistory"));
     await history.getByRole("button", { name: "Undo", exact: true }).click();

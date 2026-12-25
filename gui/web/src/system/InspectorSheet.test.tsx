@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { type PageInterrupt, pageInterrupts } from "../test/pageInterrupts";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import {
@@ -922,12 +923,12 @@ describe("InspectorSheet takeover", () => {
         onClose={vi.fn()}
       />,
     );
-    expect(screen.getByRole("button", { name: /^Undo/ })).toHaveAttribute(
-      "title",
+    expectTip(
+      screen.getByRole("button", { name: /^Undo/ }),
       "There is nothing of yours to undo.",
     );
-    expect(screen.getByRole("button", { name: /^Redo/ })).toHaveAttribute(
-      "title",
+    expectTip(
+      screen.getByRole("button", { name: /^Redo/ }),
       "There is nothing of yours to redo.",
     );
   });

@@ -191,7 +191,9 @@ test("Settings opens the confirmed destination after the browser stays on the ol
       expect(fs.existsSync(movedPath)).toBe(true);
       const reopen = sheet.getByRole("button", { name: "Open episode" });
       await expect(reopen).toBeFocused();
-      await expect(sheet.getByTitle(path.dirname(movedPath))).toBeVisible();
+      await expect(
+        sheet.locator(`[data-tip="${path.dirname(movedPath)}"]`),
+      ).toBeVisible();
       await expect(
         sheet.getByRole("button", { name: /mov(e|ing)…/i }),
       ).toHaveCount(0);

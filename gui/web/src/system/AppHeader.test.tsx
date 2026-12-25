@@ -12,6 +12,7 @@ import { StrictMode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ScriptDivider } from "../stage/edit/ScriptDivider";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { systemCss } from "../test/systemCss";
 import { Dialog } from "../ui";
@@ -1578,18 +1579,18 @@ describe("AppHeader disabled Undo and Redo", () => {
     expect(undo).toHaveAccessibleDescription(
       "There is nothing of yours to undo.",
     );
-    expect(undo).toHaveAttribute("title", "There is nothing of yours to undo.");
-    expect(redo).toHaveAttribute("title", "There is nothing of yours to redo.");
+    expectTip(undo, "There is nothing of yours to undo.");
+    expectTip(redo, "There is nothing of yours to redo.");
   });
 
   it("keep the key hint as the title while they are on", () => {
     setup({ canUndo: true, canRedo: true, undoReason: "unused" });
     expect(screen.getByRole("button", { name: "Undo" })).not.toHaveAttribute(
-      "title",
+      "data-tip",
       "unused",
     );
     expect(
-      screen.getByRole("button", { name: "Undo" }).getAttribute("title"),
+      screen.getByRole("button", { name: "Undo" }).getAttribute("data-tip"),
     ).toMatch(/^Undo/);
   });
 });

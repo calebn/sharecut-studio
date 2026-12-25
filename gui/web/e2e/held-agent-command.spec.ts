@@ -174,7 +174,7 @@ test("an approved de-bleed runs in the background and then leaves the queue", as
       ).toBeDisabled();
       await expect(
         stage.getByRole("button", { name: /Reject/ }),
-      ).toHaveAttribute("title", "Stop it first");
+      ).toHaveAttribute("data-tip", "Stop it first");
       await expect(
         stage.getByRole("button", { name: "Approve", exact: true }),
       ).toHaveCount(0);

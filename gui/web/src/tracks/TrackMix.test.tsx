@@ -140,14 +140,14 @@ describe("TrackMix", () => {
     );
     expect(
       screen.getByRole("button", { name: "Mute Mira voice" }),
-    ).not.toHaveAttribute("aria-describedby");
+    ).not.toHaveAccessibleDescription(SAVED_MUTE_READ_ONLY_NOTE);
   });
   it("shows an editor no saved mute note", () => {
     setup();
     expect(screen.queryByText(SAVED_MUTE_READ_ONLY_NOTE)).toBeNull();
     expect(
       screen.getByRole("button", { name: "Mute music" }),
-    ).not.toHaveAttribute("aria-describedby");
+    ).not.toHaveAccessibleDescription(SAVED_MUTE_READ_ONLY_NOTE);
   });
   it("targets row IDs without changing inspector selection", async () => {
     setup();

@@ -21,6 +21,7 @@ import {
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { programCamera } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
@@ -562,7 +563,7 @@ describe("VideoMonitor", () => {
     await user.click(retryButton);
     const busyRetry = screen.getByRole("button", { name: "Retry" });
     expect(busyRetry).toBeDisabled();
-    expect(busyRetry).toHaveAttribute("title", "Refreshing cameras.");
+    expectTip(busyRetry, "Refreshing cameras.");
     expect(busyRetry).toHaveAttribute("aria-busy", "true");
     expect(
       screen.getByRole("region", { name: "Video monitor" }),
@@ -587,7 +588,7 @@ describe("VideoMonitor", () => {
       name: "Refresh",
     });
     expect(busyRefresh).toBeDisabled();
-    expect(busyRefresh).toHaveAttribute("title", "Refreshing cameras.");
+    expectTip(busyRefresh, "Refreshing cameras.");
     expect(busyRefresh).toHaveAttribute("aria-busy", "true");
     expect(monitor).toHaveAttribute("aria-busy", "true");
 

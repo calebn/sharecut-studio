@@ -176,7 +176,7 @@ export const ShotSaving: Story = {
   play: async ({ canvasElement }) => {
     await expect(
       await within(canvasElement).findByRole("button", { name: "Pin shot" }),
-    ).toHaveAttribute("title", "Saving…");
+    ).toHaveAttribute("data-tip", "Saving…");
   },
 };
 

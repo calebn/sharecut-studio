@@ -80,7 +80,7 @@ test.describe("guest leaves a take once the host is gone", () => {
 
       const droppedAt = await cutHost(take);
       await expect(leave).toHaveAttribute("aria-disabled", "true");
-      await expect(leave).toHaveAttribute("title", HELD_TITLE);
+      await expect(leave).toHaveAttribute("data-tip", HELD_TITLE);
 
       await expect(leave).not.toHaveAttribute("aria-disabled", "true", {
         timeout: 75_000,
@@ -88,7 +88,7 @@ test.describe("guest leaves a take once the host is gone", () => {
       const waited = Date.now() - droppedAt;
       expect(waited).toBeGreaterThanOrEqual(WAIT_MS - 1_000);
       expect(waited).toBeLessThan(WAIT_MS + 15_000);
-      await expect(leave).toHaveAttribute("title", WARNING);
+      await expect(leave).toHaveAttribute("data-tip", WARNING);
       await expect(leave).toHaveAccessibleDescription(WARNING);
       const note = guest.locator(".sys-dock-hint");
       await expect(note).toBeVisible();

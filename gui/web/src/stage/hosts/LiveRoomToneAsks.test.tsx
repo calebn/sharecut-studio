@@ -74,6 +74,6 @@ describe("LiveRoomToneAsks", () => {
     render(<LiveRoomToneAsks busy />);
     expect(
       screen.getByRole("button", { name: "Keep current" }),
-    ).toHaveAttribute("title");
+    ).toHaveAttribute("data-tip");
   });
 });

@@ -75,6 +75,7 @@ import type {
 } from "../../types/project";
 import { ApiError } from "../../utils/apiError";
 import "../../test/allStages";
+import { expectTip } from "../../test/expectTip";
 import { StageHost } from "./StageHost";
 
 let runs = 0;
@@ -584,8 +585,8 @@ describe("Review host pickups", () => {
       const card = within(screen.getByRole("article"));
       const accept = card.getByRole("button", { name: "Replace" });
       await waitFor(() =>
-        expect(accept).toHaveAttribute(
-          "title",
+        expectTip(
+          accept,
           "This take cannot be placed: It is shorter than the range.",
         ),
       );
@@ -599,8 +600,8 @@ describe("Review host pickups", () => {
       mount([REPLACE]);
       const next = screen.getByRole("button", { name: "Next take" });
       await waitFor(() =>
-        expect(next).toHaveAttribute(
-          "title",
+        expectTip(
+          next,
           "Take 3 cannot be placed: It is shorter than the range.",
         ),
       );

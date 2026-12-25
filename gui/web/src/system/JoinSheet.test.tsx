@@ -4,6 +4,7 @@ import { useLayoutEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { at } from "../test/at";
+import { expectTip } from "../test/expectTip";
 import { notesNaming } from "../test/readableText";
 import { BUSY_REASON } from "../ui/disabledReason";
 import { JoinSheet, type JoinSheetProps } from "./JoinSheet";
@@ -343,7 +344,7 @@ describe("JoinSheet guest", () => {
     expect(allow).toHaveAttribute("aria-busy", "true");
     expect(allow).toHaveAttribute("aria-disabled", "true");
     expect(allow).not.toBeDisabled();
-    expect(allow).toHaveAttribute("title", BUSY_REASON);
+    expectTip(allow, BUSY_REASON);
     await userEvent.click(allow);
     expect(onMicAction).not.toHaveBeenCalled();
   });

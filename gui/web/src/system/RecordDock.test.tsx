@@ -2,6 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { expectTip } from "../test/expectTip";
 import { RecordDock } from "./RecordDock";
 
 const record = { face: "idle", onStart: vi.fn(), onStop: vi.fn() } as const;
@@ -140,7 +141,7 @@ describe("RecordDock", () => {
       );
       const leave = screen.getByRole("button", { name: "Leave room" });
       expect(leave).not.toHaveAttribute("aria-disabled");
-      expect(leave).toHaveAttribute("title", warning);
+      expectTip(leave, warning);
       expect(leave).toHaveAccessibleDescription(warning);
       const note = document.getElementById(
         leave.getAttribute("aria-describedby") ?? "",
@@ -250,7 +251,7 @@ describe("RecordDock", () => {
       );
       const leave = screen.getByRole("button", { name: "Leave room" });
       expect(leave).toHaveAttribute("aria-disabled", "true");
-      expect(leave).toHaveAttribute("title", "You can leave after this take.");
+      expectTip(leave, "You can leave after this take.");
       const note = document.getElementById(
         leave.getAttribute("aria-describedby") ?? "",
       );
@@ -296,10 +297,7 @@ describe("RecordDock", () => {
       expect(done).toHaveAccessibleDescription(
         "Your recording is still finishing",
       );
-      expect(done).toHaveAttribute(
-        "title",
-        "Your recording is still finishing",
-      );
+      expectTip(done, "Your recording is still finishing");
       act(() => done.click());
       expect(onDone).not.toHaveBeenCalled();
     });
@@ -729,7 +727,9 @@ describe("RecordDock", () => {
       rerender(<RecordDock seat="host" record={paused} onStop={onStop} />);
       expect(resume).toBeEnabled();
       expect(stop).toBeEnabled();
-      expect(stop).not.toHaveAttribute("aria-describedby");
+      expect(stop).not.toHaveAccessibleDescription(
+        "Wait for the current action to finish.",
+      );
       await userEvent.click(stop);
       expect(onStop).toHaveBeenCalledOnce();
     });

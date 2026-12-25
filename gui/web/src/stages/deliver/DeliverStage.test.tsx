@@ -13,6 +13,7 @@ import { clearRegisteredCommands, execute } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { useDawStore } from "../../state/dawStore";
 import { first } from "../../test/at";
+import { expectTip } from "../../test/expectTip";
 import { minimalProject } from "../../test/fixtures";
 import { loudnessGroup } from "../../test/loudness";
 import {
@@ -1264,7 +1265,7 @@ describe("export settings reach the stage", () => {
     await userEvent.click(screen.getByRole("button", { name: /^WAV/ }));
     const button = screen.getByRole("button", { name: /^Export/ });
     expect(button).toBeDisabled();
-    expect(button).toHaveAttribute("title", "Choose a format first.");
+    expectTip(button, "Choose a format first.");
     await userEvent.click(button);
     expect(all.onExport).not.toHaveBeenCalled();
   });
@@ -2184,7 +2185,7 @@ describe("round three of the audit: what the page shows", () => {
     const { all } = setup({ exportState: NEEDS_MODEL });
     const button = screen.getByRole("button", { name: /^Export/ });
     expect(button).toBeDisabled();
-    expect(button).toHaveAttribute("title", "Needs the transcription model.");
+    expectTip(button, "Needs the transcription model.");
     pressExport();
     expect(all.onExport).not.toHaveBeenCalled();
   });
@@ -2408,10 +2409,7 @@ describe("round three of the audit: the listen link through the stage", () => {
     "passes the whole link on %s",
     (layout) => {
       const { container } = setup({ open: "listen", layout, link });
-      expect(container.querySelector(".sys-link-text")).toHaveAttribute(
-        "title",
-        URL,
-      );
+      expectTip(container.querySelector(".sys-link-text"), URL);
     },
   );
 
@@ -2583,7 +2581,7 @@ describe("round four of the audit", () => {
     setup({ exportState: { phase: "running", progress: 0.2, detail: "x" } });
     const button = screen.getByRole("button", { name: /^Export/ });
     expect(button).toBeDisabled();
-    expect(button).toHaveAttribute("title", "Exporting now.");
+    expectTip(button, "Exporting now.");
   });
 
   it.each([
@@ -3940,7 +3938,7 @@ describe("the loading blocker", () => {
     setup({ state: "loading", layout: "phone" });
     const button = screen.getByRole("button", { name: /^Export/ });
     expect(button).toBeDisabled();
-    expect(button).toHaveAttribute("title", "Still loading.");
+    expectTip(button, "Still loading.");
   });
 });
 
@@ -4840,9 +4838,10 @@ describe("host export options", () => {
 
   it("blocks Export with no format when WAV is not written", () => {
     setup({ initialSettings: { ...SETTINGS, formats: [] } });
-    expect(
+    expectTip(
       screen.getAllByRole("button", { name: "Export" })[0],
-    ).toHaveAttribute("title", "Choose a format first.");
+      "Choose a format first.",
+    );
   });
 
   it("shows why the settings did not load", () => {
@@ -4870,9 +4869,10 @@ describe("host export options", () => {
       "Loading export settings…",
     );
     expect(screen.queryByRole("group", { name: "Formats" })).toBeNull();
-    expect(
+    expectTip(
       screen.getAllByRole("button", { name: "Export" })[0],
-    ).toHaveAttribute("title", "Wait for the settings to load.");
+      "Wait for the settings to load.",
+    );
     pressExport();
     expect(all.onExport).not.toHaveBeenCalled();
   });
@@ -4965,7 +4965,7 @@ describe("host export options", () => {
     });
     const button = screen.getAllByRole("button", { name: "Export" })[0];
     expect(button).toBeDisabled();
-    expect(button).toHaveAttribute("title", "No project loaded");
+    expectTip(button, "No project loaded");
     expect(foot().getByText("No project loaded")).toBeInTheDocument();
     expect(
       within(
@@ -4998,10 +4998,8 @@ describe("host export options", () => {
     });
     expect(screen.queryByRole("progressbar")).toBeNull();
     expect(screen.getByText("Starting export…")).toBeInTheDocument();
-    expect(
+    expectTip(
       screen.getByRole("button", { name: "Cancel export" }),
-    ).toHaveAttribute(
-      "title",
       "The export is still starting. Cancel once it has started.",
     );
     expect(screen.getByRole("alert")).toHaveTextContent(

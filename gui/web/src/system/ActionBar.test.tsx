@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { barScene, EDIT_SELECTIONS, itemsOf } from "../test/actionBarFixtures";
 import { cssRules } from "../test/cssRules";
+import { expectTip } from "../test/expectTip";
 import { systemCss } from "../test/systemCss";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { ActionBar, SelectionCount } from "./ActionBar";
@@ -781,9 +782,9 @@ describe("ActionBar dock", () => {
     expect(keep).toBeDisabled();
     expect(keep).toHaveAccessibleDescription("Restore the later cut first.");
     expect(screen.getByText("Restore the later cut first.")).toBeVisible();
-    expect(screen.getByRole("button", { name: /Hear/ })).not.toHaveAttribute(
-      "aria-describedby",
-    );
+    expect(
+      screen.getByRole("button", { name: /Hear/ }),
+    ).not.toHaveAccessibleDescription(/Restore/);
   });
 
   it("shows only Hear and Comment to a read-only guest", () => {
@@ -875,10 +876,7 @@ describe("ActionBar inline", () => {
       />,
     );
     const button = screen.getByRole("button", { name: "Record over" });
-    expect(button).toHaveAttribute(
-      "title",
-      "Opens Record to replace these words (R)",
-    );
+    expectTip(button, "Opens Record to replace these words (R)");
   });
 
   it("disables the primary only for a real gate, with the reason", () => {
@@ -891,8 +889,8 @@ describe("ActionBar inline", () => {
       />,
     );
     expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Cut" })).toHaveAttribute(
-      "title",
+    expectTip(
+      screen.getByRole("button", { name: "Cut" }),
       "Check the word first.",
     );
   });
@@ -947,7 +945,7 @@ describe("ActionBar floating", () => {
     expect(keep).toHaveAccessibleDescription("Restore the later cut first.");
     expect(
       within(bar).getByRole("button", { name: "Hear" }),
-    ).not.toHaveAttribute("aria-describedby");
+    ).not.toHaveAccessibleDescription(/Restore/);
   });
 
   it("draws a trailing control last in the row, after the primary", () => {
@@ -1164,7 +1162,7 @@ describe("ActionBar split item", () => {
     expect(screen.getByRole("button", { name: /^Export$/ })).toBeDisabled();
     const chevron = screen.getByRole("button", { name: "Export options" });
     expect(chevron).toBeDisabled();
-    expect(chevron).toHaveAttribute("title", "Select a range first.");
+    expectTip(chevron, "Select a range first.");
   });
 
   it("splits the floating icon verb the same way", async () => {
@@ -1296,7 +1294,7 @@ describe("ActionBar dock with a split item", () => {
         );
         const keep = screen.getByRole("button", { name: "Keep" });
         expect(keep).toBeDisabled();
-        expect(keep).toHaveAttribute("title", UNAVAILABLE_REASON);
+        expectTip(keep, UNAVAILABLE_REASON);
         expect(keep).toHaveAccessibleDescription(UNAVAILABLE_REASON);
         expect(screen.getByText(UNAVAILABLE_REASON)).toBeVisible();
         await userEvent.click(keep);

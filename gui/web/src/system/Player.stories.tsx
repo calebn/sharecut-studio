@@ -193,7 +193,7 @@ export const FollowingPartial: Story = {
     await expect(
       canvasElement.querySelector(".sys-player-following"),
     ).toHaveAttribute(
-      "title",
+      "data-tip",
       "Following Rosa · in Pipeline (host-only) · auditioning FX",
     );
   },
@@ -213,7 +213,7 @@ export const FollowingGuestListeningInMix: Story = {
     await expect(
       canvasElement.querySelector(".sys-player-following"),
     ).toHaveAttribute(
-      "title",
+      "data-tip",
       "Following Rosa · Listening in Mix · auditioning FX",
     );
   },
@@ -315,7 +315,7 @@ export const ExpandedSpeed: Story = {
     const button = canvas.getByRole("button", { name: "Playback speed, 1.5×" });
     await expect(button).toBeVisible();
     await expect(button).toHaveAttribute(
-      "title",
+      "data-tip",
       "Playback speed 1.5×. Next: 2×",
     );
     await userEvent.click(button);

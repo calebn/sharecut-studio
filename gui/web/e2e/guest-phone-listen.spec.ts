@@ -79,7 +79,7 @@ async function expectCommentsReadable(
     // The author is the row's avatar: its initial shows, its title names them.
     expect(text).toMatch(/^[DE] /);
     await expect(
-      rows.nth(i).locator('[title="Dee"], [title="Eli"]').first(),
+      rows.nth(i).locator('[data-tip="Dee"], [data-tip="Eli"]').first(),
     ).toBeVisible();
     expect(text).toMatch(/\d+:\d\d/);
     expect(text).toMatch(/Cut candidate: long pause|Level feels low here/);
@@ -309,7 +309,7 @@ test("a Commenter can scrub a folded dock with Chapters at 32 px text on a 320 p
       await play.tap();
       await expect(
         guest.locator(".sys-player-pill.sys-pill--danger"),
-      ).toHaveAttribute("title", "Audio failed to load");
+      ).toHaveAttribute("data-tip", "Audio failed to load");
       const retry = guest.getByRole("button", { name: "Retry", exact: true });
       await expectReached(guest.locator(".sys-listen-dock-elapsed"));
       for (const control of [

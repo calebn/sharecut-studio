@@ -336,7 +336,7 @@ for (const { name, options, large } of [
           else await choice.press("Enter");
           await expect.poll(() => commands.length).toBe(1);
           await expect(chip).toBeDisabled();
-          await expect(chip).toHaveAttribute("title", WAIT);
+          await expect(chip).toHaveAttribute("data-tip", WAIT);
           await expect(chip).toHaveAccessibleDescription(WAIT);
           await expect(local).toHaveText(WAIT);
           const localId = await local.getAttribute("id");

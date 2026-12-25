@@ -252,13 +252,13 @@ export const FindReplaceAllOnly: Story = {
     await expect(canvas.queryByRole("button", { name: "Replace" })).toBeNull();
     await expect(
       canvas.getByRole("button", { name: "Replace all" }),
-    ).toHaveAttribute("title", "Replace all");
+    ).toHaveAttribute("data-tip", "Replace all");
     await expect(
       canvas.getByRole("button", { name: "Show replace" }),
     ).toHaveAttribute("aria-expanded", "true");
     await expect(
       canvas.getByRole("button", { name: "Show replace" }),
-    ).toHaveAttribute("title", "Hide replace");
+    ).toHaveAttribute("data-tip", "Hide replace");
   },
 };
 

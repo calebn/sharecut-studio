@@ -28,6 +28,7 @@ import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { first } from "../test/at";
+import { expectTip } from "../test/expectTip";
 import {
   minimalProject,
   pipelineJobSnapshot,
@@ -893,10 +894,7 @@ describe("VideoIngestPanel", () => {
       name: "Scan folder",
     });
     expect(scanBtn).toBeDisabled();
-    expect(scanBtn).toHaveAttribute(
-      "title",
-      "Enter or choose a folder to scan.",
-    );
+    expectTip(scanBtn, "Enter or choose a folder to scan.");
 
     const folderInput = within(discoverGroup).getByLabelText("Vendor folder");
     await user.type(folderInput, "imports/riverside");
@@ -1342,10 +1340,8 @@ describe("VideoIngestPanel", () => {
       "/shoot/A.MOV",
     );
     expect(screen.queryByRole("group", { name: "Follows" })).toBeNull();
-    expect(
+    expectTip(
       screen.getByRole("button", { name: "Import camera" }),
-    ).toHaveAttribute(
-      "title",
       "Add the show's sound first. A camera follows one person's track.",
     );
   });
@@ -1378,7 +1374,7 @@ describe("VideoIngestPanel", () => {
       name: "Refresh cameras",
     });
     expect(refreshBtn).toBeDisabled();
-    expect(refreshBtn).toHaveAttribute("title", "Refreshing cameras.");
+    expectTip(refreshBtn, "Refreshing cameras.");
     expect(refreshBtn).toHaveAttribute("aria-busy", "true");
 
     initialLoad.reject(new Error("Cameras offline"));
@@ -1399,9 +1395,10 @@ describe("VideoIngestPanel", () => {
     expect(
       within(panel).getByRole("button", { name: "Refresh cameras" }),
     ).toBeDisabled();
-    expect(
+    expectTip(
       within(panel).getByRole("button", { name: "Refresh cameras" }),
-    ).toHaveAttribute("title", "Refreshing cameras.");
+      "Refreshing cameras.",
+    );
 
     retryLoad.resolve({
       visible: true,

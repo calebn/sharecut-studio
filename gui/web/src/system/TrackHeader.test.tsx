@@ -224,7 +224,6 @@ describe("TrackHeader controls", () => {
     expect(select()).toHaveAccessibleDescription(
       "Rebuilding. Clipped in playback. Stem out of date: trim changed",
     );
-    expect(select()).not.toHaveAttribute("title");
     restOn(select());
     const tip = bubble();
     expect(tip).toHaveTextContent("Maya");
@@ -615,14 +614,16 @@ describe("TrackHeader name tip", () => {
     await waitFor(() => expect(bubble()).toBeNull());
   });
 
-  it("is not opened by Mute or Solo", () => {
+  it("shows Mute's and Solo's own tips, not the name, when they are hovered", () => {
     stubClipped(true);
     timers();
     setup({ name: LONG });
     hover(muteOf(LONG));
+    wait(500);
+    expect(bubble()).toHaveTextContent(/^Mute/);
     hover(screen.getByRole("button", { name: `Solo ${LONG}` }));
     wait(1000);
-    expect(bubble()).toBeNull();
+    expect(bubble()).toHaveTextContent(/^Solo/);
   });
 
   it("is not part of the accessible name or description", () => {
@@ -680,7 +681,7 @@ describe("TrackHeader name tip", () => {
         clientX,
         clientY,
       });
-    move(muteOf(LONG), 40, 70);
+    move(header, 40, 70);
     move(document.body, 172, 30);
     move(document.body, 200, 30);
     expect(bubble()).not.toBeNull();
@@ -696,7 +697,8 @@ describe("TrackHeader name tip", () => {
     wait(200);
     hover(muteOf(LONG));
     wait(1000);
-    expect(bubble()).toBeNull();
+    expect(bubble()).toHaveTextContent(/^Mute/);
+    expect(bubble()).not.toHaveTextContent(LONG);
   });
 
   it("a press keeps it closed while the pointer rests on the name, through the blur the press causes", () => {

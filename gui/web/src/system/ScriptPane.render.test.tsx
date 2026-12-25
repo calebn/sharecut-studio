@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { expectTip } from "../test/expectTip";
 import type { ScriptPaneProps } from "./ScriptPane";
 import { ScriptPane } from "./ScriptPane";
 import {
@@ -161,13 +162,13 @@ describe("ScriptPane hallucination marker", () => {
     const marked = container.querySelectorAll("[data-hallucination]");
     expect(marked).toHaveLength(1);
     const word = marked[0] as HTMLElement;
-    expect(word).toHaveAttribute("title", TIP);
+    expectTip(word, TIP);
     expect(word).toHaveAttribute(
       "aria-label",
       `${word.textContent} (possible transcription with no matching speech)`,
     );
     expect(word).not.toHaveAttribute("data-unsure");
-    expect(container.querySelectorAll("[title]")).toHaveLength(1);
+    expect(container.querySelectorAll("[data-tip]")).toHaveLength(1);
   });
 
   it("leaves the unsure count alone when a word is only flagged", () => {
@@ -202,7 +203,7 @@ describe("ScriptPane hallucination marker", () => {
     );
     const word = container.querySelector("[data-hallucination]") as HTMLElement;
     expect(word).toHaveAttribute("data-selected");
-    expect(word).toHaveAttribute("title", TIP);
+    expectTip(word, TIP);
   });
 
   it("names both notes when a word is also unsure", () => {
@@ -235,7 +236,7 @@ describe("ScriptPane locked marker", () => {
     const marked = container.querySelectorAll("[data-locked]");
     expect(marked).toHaveLength(1);
     const word = marked[0] as HTMLElement;
-    expect(word).toHaveAttribute("title", LOCK_TIP);
+    expectTip(word, LOCK_TIP);
     expect(word).toHaveAttribute(
       "aria-label",
       `${word.textContent} (suppression locked)`,
@@ -244,7 +245,7 @@ describe("ScriptPane locked marker", () => {
       word.querySelectorAll('svg.sys-script-lock[aria-hidden="true"]'),
     ).toHaveLength(1);
     expect(word.textContent).toBe("found");
-    expect(container.querySelectorAll("[title]")).toHaveLength(1);
+    expect(container.querySelectorAll("[data-tip]")).toHaveLength(1);
   });
 
   it("keeps a muted run one run when one of its words is locked", () => {
@@ -280,7 +281,7 @@ describe("ScriptPane locked marker", () => {
     );
     const word = container.querySelector("[data-locked]") as HTMLElement;
     expect(word).toHaveAttribute("data-hallucination");
-    expect(word).toHaveAttribute("title", `${LOCK_TIP}\n${HALLUCINATION_TIP}`);
+    expectTip(word, `${LOCK_TIP}\n${HALLUCINATION_TIP}`);
     expect(word).toHaveAttribute(
       "aria-label",
       `${word.textContent} (suppression locked, possible transcription with no matching speech)`,

@@ -150,7 +150,7 @@ export const WithNote: Story = {
       "Cuts at this time, not the playhead",
     );
     await expect(split).toHaveAttribute(
-      "title",
+      "data-tip",
       "Cuts at this time, not the playhead",
     );
   },

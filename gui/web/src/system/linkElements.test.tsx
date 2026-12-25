@@ -2,6 +2,8 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
+import { getByTip } from "../test/tipQueries";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { LinkRow } from "./LinkRow";
 import { middleTruncate } from "./linkText";
@@ -35,7 +37,7 @@ describe("RoleChip", () => {
       );
       const editor = screen.getByRole("button", { name: "Editor: can edit" });
       expect(editor).toBeDisabled();
-      expect(editor).toHaveAttribute("title", UNAVAILABLE_REASON);
+      expectTip(editor, UNAVAILABLE_REASON);
       await userEvent.click(editor);
       expect(onChange).not.toHaveBeenCalled();
     },
@@ -138,8 +140,8 @@ describe("LinkRow", () => {
       "true",
     );
     expect(screen.getByRole("button", { name: "Copy" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Copy" })).toHaveAttribute(
-      "title",
+    expectTip(
+      screen.getByRole("button", { name: "Copy" }),
       "This link has no address to copy yet.",
     );
   });
@@ -267,7 +269,7 @@ describe("LinkRow", () => {
       screen.getByRole("img", { name: "Opened by Rosa, Jon" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Pinned to Rough cut")).toBeInTheDocument();
-    expect(screen.getByTitle(LINK)).toBeInTheDocument();
+    expect(getByTip(document.body, LINK)).toBeInTheDocument();
   });
 
   it("marks the row after an export and drops the role word on phone", () => {
@@ -322,7 +324,7 @@ describe("LinkRow", () => {
     render(<LinkRow access="viewer" link={null} onCopy={onCopy} />);
     const sentence = screen.getByText("Made when you copy it");
     expect(sentence).toHaveAttribute("data-placeholder", "true");
-    expect(sentence).not.toHaveAttribute("title");
+    expect(sentence).not.toHaveAttribute("data-tip");
     await userEvent.click(screen.getByRole("button", { name: "Copy" }));
     expect(onCopy).toHaveBeenCalledOnce();
   });
@@ -701,7 +703,7 @@ describe("LinkRow pin, people count, More and role", () => {
       expect(note).toBeVisible();
       expect(pin).toHaveAttribute("aria-disabled", "true");
       expect(pin).toHaveAttribute("aria-describedby", note.id);
-      expect(pin).toHaveAttribute("title", UNAVAILABLE_REASON);
+      expectTip(pin, UNAVAILABLE_REASON);
       await userEvent.click(pin);
       expect(onChange).not.toHaveBeenCalled();
     },

@@ -15,6 +15,7 @@ import { useDawKeymapListener } from "../keymap/listener";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { at, first } from "../test/at";
+import { expectTip } from "../test/expectTip";
 import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
 import { place, press } from "../test/hitDom";
 import {
@@ -2511,9 +2512,9 @@ describe("ClipBlock waveform", () => {
     const hit = getByRole("button", {
       name: "Select Host clip at 00:04.000, 6s",
     });
-    expect(hit).toHaveAttribute("title", "Select Host clip at 00:04.000, 6s");
-    expect(container.querySelector(".clip-block")).toHaveAttribute(
-      "title",
+    expectTip(hit, "Select Host clip at 00:04.000, 6s");
+    expectTip(
+      container.querySelector(".clip-block"),
       "Select Host clip at 00:04.000, 6s",
     );
     expect(container.querySelector(".clip-label")).toBeNull();
@@ -2579,7 +2580,7 @@ describe("ClipBlock waveform", () => {
     expect(
       getByRole("button", { name: "Select Host clip at 00:00.000, 2s" }),
     ).toHaveAttribute(
-      "title",
+      "data-tip",
       "Select Host clip at 00:00.000, 2s · Scrub Start or tap a track in the clip inspector to move a clip; clip-body drag also moves clips",
     );
   });
@@ -2968,7 +2969,9 @@ describe("ClipBlock waveform", () => {
       />,
     );
     const block = container.querySelector(".clip-block") as HTMLElement;
-    expect(block.title).toBe("Select Dialogue clip at 00:01.235, 2s");
+    expect(block.getAttribute("data-tip")).toBe(
+      "Select Dialogue clip at 00:01.235, 2s",
+    );
   });
 });
 

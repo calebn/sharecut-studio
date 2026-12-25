@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import { AbAudition } from "./AbAudition";
 import { auditionSegments } from "./auditionWindow";
 
@@ -83,12 +84,9 @@ describe("AbAudition", () => {
     for (const name of ["A", "B"]) {
       const button = screen.getByRole("button", { name });
       expect(button).not.toHaveAttribute("aria-keyshortcuts");
-      expect(button.getAttribute("title")).not.toMatch(/\(.\)|\[.\]/);
+      expect(button.getAttribute("data-tip")).not.toMatch(/\(.\)|\[.\]/);
     }
-    expect(screen.getByRole("button", { name: "A" })).toHaveAttribute(
-      "title",
-      "Hear before",
-    );
+    expectTip(screen.getByRole("button", { name: "A" }), "Hear before");
   });
 
   it("announces its caption politely", () => {

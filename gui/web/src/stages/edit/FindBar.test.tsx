@@ -4,6 +4,7 @@ import { createRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { deferred } from "../../test/deferred";
+import { expectTip } from "../../test/expectTip";
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { FindBar, type FindBarHandle, type FindBarProps } from "./FindBar";
 
@@ -149,15 +150,16 @@ describe("FindBar", () => {
     const { rerender } = render(<FindBar {...props({ replace })} />);
     const toggle = screen.getByRole("button", { name: "Show replace" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(toggle).toHaveAttribute("title", "Show replace");
+    expectTip(toggle, "Show replace");
     expect(screen.queryByRole("textbox", { name: "Replace with" })).toBeNull();
     await user.click(toggle);
     expect(replace.onOpenChange).toHaveBeenCalledWith(true);
     const open = replaceProps();
     rerender(<FindBar {...props({ replace: open })} />);
-    expect(
+    expectTip(
       screen.getByRole("button", { name: "Show replace" }),
-    ).toHaveAttribute("title", "Hide replace");
+      "Hide replace",
+    );
     expect(screen.getByRole("textbox", { name: "Replace with" })).toHaveValue(
       "space",
     );
@@ -173,7 +175,7 @@ describe("FindBar", () => {
     render(<FindBar {...props({ replace: replaceProps() })} />);
     for (const name of ["Replace", "Replace all"]) {
       const button = screen.getByRole("button", { name });
-      expect(button).toHaveAttribute("title", name);
+      expectTip(button, name);
       expect(button).toHaveClass("sys-icon-btn");
       expect(button).toHaveTextContent("");
     }
@@ -183,9 +185,10 @@ describe("FindBar", () => {
     const { rerender } = render(
       <FindBar {...props({ replace: replaceProps() })} />,
     );
-    expect(
+    expectTip(
       screen.getByRole("button", { name: "Show replace" }),
-    ).toHaveAttribute("title", "Hide replace");
+      "Hide replace",
+    );
     rerender(<FindBar {...props({ busy: true })} />);
     expect(
       screen.getByRole("button", { name: "Cut all 12" }),

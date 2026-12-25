@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { shareOptionsFixture } from "../../stages/deliver/shareFixture";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { expectTip } from "../../test/expectTip";
 import { hostShareRow } from "../../test/fixtures";
 import { InviteSheetView } from "./InviteSheet";
 
@@ -72,7 +73,7 @@ describe("InviteSheet S2 polish", () => {
     const assistantItem = screen.getByRole("menuitem", {
       name: "Copy assistant link",
     });
-    expect(assistantItem).toHaveAttribute("title", "MCP URL");
+    expectTip(assistantItem, "MCP URL");
     expect(assistantItem).toHaveTextContent("MCP URL for an AI assistant");
     await userEvent.click(assistantItem);
     expect(onCopy).toHaveBeenCalledWith(
@@ -103,10 +104,7 @@ describe("InviteSheet S2 polish", () => {
     const madeLink = dialog.querySelector('.sys-link[data-made="true"]');
     expect(madeLink).not.toBeNull();
     const note = madeLink?.querySelector(".sys-link-note");
-    expect(note).toHaveAttribute(
-      "title",
-      expect.stringContaining("Follows latest: Share mix"),
-    );
+    expectTip(note, expect.stringContaining("Follows latest: Share mix"));
     expect(
       screen.queryByText(/People who open a review link/),
     ).not.toBeInTheDocument();

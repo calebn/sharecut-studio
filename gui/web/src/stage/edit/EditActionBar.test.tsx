@@ -32,6 +32,7 @@ import {
   JONAS,
   MIRA,
 } from "../../test/actionBarFixtures";
+import { expectTip } from "../../test/expectTip";
 import { EXPORT_PRESETS } from "../../test/exportPresets";
 import {
   COMMENTER_CAPABILITIES,
@@ -49,6 +50,7 @@ import {
   FakeResizeObserver,
   stubResizeObserver,
 } from "../../test/resizeObserver";
+import { getByTip } from "../../test/tipQueries";
 import { BounceRunContext } from "../hosts/bounceRunnerContext";
 import { ExportPresetContext } from "../hosts/exportFlowContext";
 import { EditActionBar } from "./EditActionBar";
@@ -206,7 +208,7 @@ describe("EditActionBar on the phone dock", () => {
     host(EDIT_SELECTIONS.rangeOnAllTracks);
     const { container } = render(<EditActionBar form="dock" root={null} />);
     const bar = screen.getByRole("group", { name: "Edit actions" });
-    expect(within(bar).getByTitle("Change the tracks")).toBeTruthy();
+    expect(getByTip(bar, "Change the tracks")).toBeTruthy();
     expect(names().at(-1)).toBe("Cut");
     for (const verb of ["Hear", "Split", "More"]) {
       expect(
@@ -222,10 +224,7 @@ describe("EditActionBar on the phone dock", () => {
     await userEvent.click(screen.getByRole("button", { name: "More" }));
     const over = screen.getAllByRole("menuitem", { name: "Record over" });
     expect(over).toHaveLength(1);
-    expect(over[0]).toHaveAttribute(
-      "title",
-      "Opens Record to replace this part (R)",
-    );
+    expectTip(over[0], "Opens Record to replace this part (R)");
     expect(screen.queryByRole("menuitem", { name: "Record here" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: /Re-record/ })).toBeNull();
   });
@@ -311,7 +310,7 @@ describe("EditActionBar on the phone dock", () => {
     render(<EditActionBar form="dock" root={null} />);
     const cut = screen.getByRole("button", { name: "Cut" });
     expect(cut).toBeDisabled();
-    expect(cut).toHaveAttribute("title", "Range action in progress");
+    expectTip(cut, "Range action in progress");
   });
 
   it.each([
@@ -384,13 +383,13 @@ describe("EditActionBar on the phone dock", () => {
   it("toggles a range between every dialogue track and the one it began on", async () => {
     host(EDIT_SELECTIONS.rangeOnAllTracks);
     render(<EditActionBar form="dock" root={null} />);
-    await userEvent.click(screen.getByTitle("Change the tracks"));
+    await userEvent.click(getByTip(document.body, "Change the tracks"));
     const narrowed = useDawStore.getState().selection;
     expect(narrowed).toMatchObject({ kind: "range" });
     expect(
       narrowed?.kind === "range" ? narrowed.target.track_ids : [],
     ).toHaveLength(1);
-    await userEvent.click(screen.getByTitle("Change the tracks"));
+    await userEvent.click(getByTip(document.body, "Change the tracks"));
     const widened = useDawStore.getState().selection;
     expect(widened?.kind === "range" ? widened.target.track_ids : []).toEqual([
       MIRA,

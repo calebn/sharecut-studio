@@ -474,7 +474,7 @@ for (const { name, width, height, touch } of LAYOUTS) {
       await expect(await scriptWord(page)).toContainText("Wazzu");
       const undo = page.locator('button[aria-label="Undo"]:visible').first();
       await expect(undo).toHaveAttribute(
-        "title",
+        "data-tip",
         /^Undo Applied the word list/,
       );
       await press(undo, touch);

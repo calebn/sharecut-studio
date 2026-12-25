@@ -135,7 +135,7 @@ export const ReviewingSaving: Story = {
   play: async ({ canvasElement }) => {
     await expect(
       within(canvasElement).getByRole("button", { name: /^Mark reviewed/ }),
-    ).toHaveAttribute("title", "Saving…");
+    ).toHaveAttribute("data-tip", "Saving…");
   },
 };
 

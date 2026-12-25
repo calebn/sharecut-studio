@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { first as firstItem } from "../../test/at";
+import { expectTip } from "../../test/expectTip";
 import { ClipsRow } from "./ClipsRow";
 import { CLIPS, TOTAL } from "./deliverFixture";
 
@@ -110,7 +111,7 @@ describe("ClipsRow Find clips", () => {
       name: "Find clips in this episode",
     });
     expect(find).toBeDisabled();
-    expect(find).toHaveAttribute("title", "Finding clips…");
+    expectTip(find, "Finding clips…");
     await userEvent.click(find);
     expect(onFind).not.toHaveBeenCalled();
   });

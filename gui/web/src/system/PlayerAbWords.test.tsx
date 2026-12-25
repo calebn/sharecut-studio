@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { expectTip } from "../test/expectTip";
 import { AbAudition } from "./AbAudition";
 import { Player, type PlayerProps } from "./Player";
 import { findFitLevel, MAX_FIT_LEVEL } from "./useBarFit";
@@ -174,16 +175,13 @@ describe("the Player's key hints", () => {
     for (const name of ["Original", "Edited"]) {
       const button = screen.getByRole("button", { name });
       expect(button).not.toHaveAttribute("aria-keyshortcuts");
-      expect(button.getAttribute("title")).not.toMatch(/\(.\)/);
+      expect(button.getAttribute("data-tip")).not.toMatch(/\(.\)/);
     }
-    expect(screen.getByRole("button", { name: "Original" })).toHaveAttribute(
-      "title",
+    expectTip(
+      screen.getByRole("button", { name: "Original" }),
       "Hear the original",
     );
-    expect(screen.getByRole("button", { name: "Edited" })).toHaveAttribute(
-      "title",
-      "Hear the edit",
-    );
+    expectTip(screen.getByRole("button", { name: "Edited" }), "Hear the edit");
   });
 
   it("advertises only the key it is given, in the title and aria-keyshortcuts", () => {
@@ -191,9 +189,9 @@ describe("the Player's key hints", () => {
     const original = screen.getByRole("button", { name: "Original" });
     const edited = screen.getByRole("button", { name: "Edited" });
     expect(original).toHaveAttribute("aria-keyshortcuts", "A");
-    expect(original).toHaveAttribute("title", "Hear the original (A)");
+    expectTip(original, "Hear the original (A)");
     expect(edited).not.toHaveAttribute("aria-keyshortcuts");
-    expect(edited).toHaveAttribute("title", "Hear the edit");
+    expectTip(edited, "Hear the edit");
   });
 
   it("advertises both keys when both are given, with the mode in B's title", () => {
@@ -208,8 +206,8 @@ describe("the Player's key hints", () => {
       "aria-keyshortcuts",
       "B",
     );
-    expect(screen.getByRole("button", { name: "Edited" })).toHaveAttribute(
-      "title",
+    expectTip(
+      screen.getByRole("button", { name: "Edited" }),
       expect.stringMatching(/^Hear the edit — .+ \(B\)$/),
     );
   });

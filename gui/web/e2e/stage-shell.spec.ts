@@ -523,7 +523,7 @@ test.describe("Stage shell on desktop", () => {
     await expect(soloToggle).toHaveAttribute("aria-pressed", "true");
     const pill = player(page).locator(".sys-player-solo");
     await expect(pill).toHaveCount(1);
-    await expect(pill).toHaveAttribute("title", /^Solo .+\. Other tracks/);
+    await expect(pill).toHaveAttribute("data-tip", /^Solo .+\. Other tracks/);
     await goToStage(page, "review");
     await expect(pill).toHaveCount(1);
     await expectPageAxeClean(page);

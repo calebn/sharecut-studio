@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EXPORT_RANGE_STORAGE_KEY } from "../../edit/exportRange";
 import { makeRangeTarget } from "../../edit/rangeSelection";
 import { useDawStore } from "../../state/dawStore";
+import { expectTip } from "../../test/expectTip";
 import { EXPORT_PRESETS } from "../../test/exportPresets";
 import { clipRow, minimalProject, sampleTrack } from "../../test/fixtures";
 import {
@@ -109,7 +110,7 @@ describe("ExportRangeOptions", () => {
     renderOptions();
     const soloed = screen.getByRole("button", { name: "Soloed" });
     expect(soloed).toBeDisabled();
-    expect(soloed).toHaveAttribute("title", "Solo one or more tracks first.");
+    expectTip(soloed, "Solo one or more tracks first.");
     expect(
       screen.getByText("Soloed: Solo one or more tracks first."),
     ).toBeVisible();
@@ -142,10 +143,7 @@ describe("ExportRangeOptions", () => {
     renderOptions();
     const mix = screen.getByRole("button", { name: "Full mix" });
     expect(mix).toBeDisabled();
-    expect(mix).toHaveAttribute(
-      "title",
-      "Deselect the tracks to export the full mix.",
-    );
+    expectTip(mix, "Deselect the tracks to export the full mix.");
     expect(
       screen.getByRole("button", { name: "Selected tracks" }),
     ).toHaveAttribute("aria-pressed", "true");

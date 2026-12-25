@@ -427,7 +427,7 @@ describe("AvatarStackView link roles", () => {
     expect(face.getAttribute("aria-label")).toBe(
       "Guest 3, Commenter, Review, 23:14",
     );
-    expect(face.getAttribute("title")).toBe(
+    expect(face.getAttribute("data-tip")).toBe(
       "Guest ·3, Commenter, Review, 23:14",
     );
   });

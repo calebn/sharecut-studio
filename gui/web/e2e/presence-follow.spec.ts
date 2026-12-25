@@ -757,7 +757,7 @@ test.describe("presence follow guest share", () => {
         await setAudition(host, "fx");
         const pill = followDetail(guest);
         await expect(pill).toContainText(/auditioning FX/);
-        await expect(pill).toHaveAttribute("title", /auditioning FX/);
+        await expect(pill).toHaveAttribute("data-tip", /auditioning FX/);
         const shellBox = await guest.locator(".stage-frame").boundingBox();
         const stopBox = await pill
           .getByRole("button", { name: /^Stop following/ })

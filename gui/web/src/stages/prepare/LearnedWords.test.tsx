@@ -127,12 +127,15 @@ describe("LearnedWords copy and states", () => {
 
   it("uses only plain words for the person", () => {
     const { view } = setup(ready([row(1, { active: false })]));
-    const names = [...view.container.querySelectorAll("[aria-label],[title]")]
+    const names = [
+      ...view.container.querySelectorAll("[aria-label],[data-tip]"),
+    ]
       .map(
         (one) =>
-          `${one.getAttribute("aria-label")} ${one.getAttribute("title")}`,
+          `${one.getAttribute("aria-label")} ${one.getAttribute("data-tip")}`,
       )
       .join(" ");
+    expect(names).toContain("Remove from word list");
     expect(`${view.container.textContent} ${names}`).not.toMatch(
       /learned|glossary|rule|toast|custom dictionary/i,
     );
@@ -146,7 +149,7 @@ describe("LearnedWords rows and the Show all toggle", () => {
     const names = buttons.map((one) => one.getAttribute("aria-label"));
     expect(names[0]).toBe("Remove “heard 1 → Fixed 1” from the word list");
     expect(new Set(names).size).toBe(names.length);
-    expect(buttons[0]?.getAttribute("title")).toBe("Remove from word list");
+    expect(buttons[0]?.getAttribute("data-tip")).toBe("Remove from word list");
   });
 
   it("is a list for assistive technology", () => {
