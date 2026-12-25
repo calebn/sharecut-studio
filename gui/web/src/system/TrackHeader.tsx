@@ -178,8 +178,9 @@ export const TrackHeader = memo(function TrackHeader({
         type="button"
         className="sys-track-main"
         aria-pressed={selected}
-        aria-describedby={facts.length > 0 ? statusId : undefined}
-        {...tip(nameTip)}
+        {...tip(nameTip, {
+          "aria-describedby": facts.length > 0 ? statusId : undefined,
+        })}
         onClick={(event) => {
           // A pointer press has closed the tip already; a key press has not.
           if (event.detail === 0) closeTip(event.currentTarget);

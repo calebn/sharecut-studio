@@ -9,6 +9,7 @@ import { SPACE_PLAYS } from "../keymap/typing";
 import { canRetimePendingEdit } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import type { ClipRow, PendingEditView } from "../types/project";
+import { describedBy } from "../ui/tipStore";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { errorMessage } from "../utils/apiError";
 import { markerVariant, pendingKind } from "../utils/editMarkerRegistry";
@@ -19,11 +20,7 @@ import {
 } from "../utils/pendingEditLabels";
 import { clipsForOriginTrack } from "../utils/timebase";
 import { hitTargetProps, OWN_TAP_HIT_SURFACE_PROPS } from "./hitTargets";
-import {
-  ariaDescription,
-  LANE_ITEM_HINT,
-  returnFocusOnEscape,
-} from "./itemFocus";
+import { LANE_ITEM_HINT, returnFocusOnEscape } from "./itemFocus";
 import {
   canShowPendingCoarseHandles,
   pendingCoarseHandleCenters,
@@ -680,7 +677,6 @@ function PendingEditRegion({
         )}
         tabIndex={-1}
         aria-label={edge === "start" ? "Start edge" : "End edge"}
-        {...ariaDescription(PENDING_EDGE_HINT)}
         aria-describedby={edgeHintId}
         onClick={(event) => {
           event.stopPropagation();
@@ -785,7 +781,7 @@ function PendingEditRegion({
           tabIndex={tabStop ? 0 : -1}
           data-lane-start={span.start}
           data-lane-end={span.end}
-          {...ariaDescription(LANE_ITEM_HINT)}
+          {...describedBy(LANE_ITEM_HINT)}
           onClick={(event) => {
             event.stopPropagation();
             event.currentTarget.focus({ preventScroll: true });

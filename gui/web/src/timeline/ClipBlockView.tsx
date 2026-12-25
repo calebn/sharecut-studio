@@ -14,6 +14,7 @@ import { SPACE_PLAYS } from "../keymap/typing";
 import type { CoachHint } from "../system/CoachTip";
 import type { ClipRow } from "../types/project";
 import { RippleMark } from "../ui/RippleMark";
+import { describedBy } from "../ui/tipStore";
 import { clipLabels } from "../utils/clipLabels";
 import {
   clipTimingDelta,
@@ -25,11 +26,7 @@ import type { ClipBlockGeometry } from "./clipBlockGeometry";
 import { fittedClipLabel } from "./clipLabelFit";
 import { FadeCurves } from "./FadeCurves";
 import { HIT_SURFACE_PROPS, hitTargetProps } from "./hitTargets";
-import {
-  ariaDescription,
-  LANE_ITEM_HINT,
-  returnFocusOnEscape,
-} from "./itemFocus";
+import { LANE_ITEM_HINT, returnFocusOnEscape } from "./itemFocus";
 import { RippleArrow } from "./RippleArrow";
 import { timelineTestIds } from "./selectors";
 import { TrimHint } from "./TrimHint";
@@ -311,7 +308,7 @@ export function ClipBlockView({
           tabIndex={tabStop ? 0 : -1}
           data-lane-start={clip.timeline_start}
           data-lane-end={savedEnd}
-          {...ariaDescription(LANE_ITEM_HINT)}
+          {...describedBy(LANE_ITEM_HINT)}
           {...(canMove
             ? hitTargetProps("clip", clip.id, savedStart, {
                 selected,
@@ -394,7 +391,7 @@ export function ClipBlockView({
           title={FADE_TIP}
           tabIndex={-1}
           aria-label={`Fade in, ${fadeInMs} ms`}
-          {...ariaDescription(
+          {...describedBy(
             `${FADE_TIP}. ${HANDLE_KEYS} The Inspector also sets the length.`,
           )}
           onPointerDown={(e) => onHandlePointerDown?.("fade-in", e)}
@@ -425,7 +422,7 @@ export function ClipBlockView({
           title={FADE_TIP}
           tabIndex={-1}
           aria-label={`Fade out, ${fadeOutMs} ms`}
-          {...ariaDescription(
+          {...describedBy(
             `${FADE_TIP}. ${HANDLE_KEYS} The Inspector also sets the length.`,
           )}
           onPointerDown={(e) => onHandlePointerDown?.("fade-out", e)}
@@ -460,7 +457,7 @@ export function ClipBlockView({
             title={`${TRIM_TIP} · start`}
             tabIndex={-1}
             aria-label="Trim start"
-            {...ariaDescription(
+            {...describedBy(
               `${TRIM_TIP}, ripple: later clips move. ${HANDLE_KEYS}`,
             )}
             onPointerDown={(e) => onHandlePointerDown?.("trim-in", e)}
@@ -485,7 +482,7 @@ export function ClipBlockView({
             title={`${TRIM_TIP} · end`}
             tabIndex={-1}
             aria-label="Trim end"
-            {...ariaDescription(
+            {...describedBy(
               `${TRIM_TIP}, ripple: later clips move. ${HANDLE_KEYS}`,
             )}
             onPointerDown={(e) => onHandlePointerDown?.("trim-out", e)}

@@ -1,5 +1,10 @@
+import { render, screen } from "@testing-library/react";
+import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { readTip, TIP_AREA, tip, tipOwner } from "./tip";
+
+const saidBy = (id: string | undefined) =>
+  document.getElementById(id ?? "")?.getAttribute("alt");
 
 function element(html: string): Element {
   const host = document.createElement("div");
@@ -9,10 +14,35 @@ function element(html: string): Element {
 
 describe("tip", () => {
   it("draws a string and gives it to assistive tech as the description", () => {
-    expect(tip("Undo (Ctrl+Z)")).toEqual({
+    const attrs = tip("Undo (Ctrl+Z)");
+    expect(attrs).toEqual({
       "data-tip": "Undo (Ctrl+Z)",
-      "aria-description": "Undo (Ctrl+Z)",
+      "aria-describedby": expect.any(String),
     });
+    expect(saidBy(attrs["aria-describedby"])).toBe("Undo (Ctrl+Z)");
+    render(createElement("button", { type: "button", ...attrs }, "Undo"));
+    expect(
+      screen.getByRole("button", { name: "Undo" }),
+    ).toHaveAccessibleDescription("Undo (Ctrl+Z)");
+  });
+
+  it("keeps the caller's description id, whatever the tip is", () => {
+    const own = { "aria-describedby": "status" };
+    expect(tip("Offline", own)).toEqual({
+      "data-tip": "Offline",
+      "aria-describedby": "status",
+    });
+    expect(tip({ text: "Cut", drawnOnly: true }, own)).toEqual({
+      "data-tip": "Cut",
+      "aria-describedby": "status",
+    });
+    expect(tip("  ", own)).toEqual(own);
+    expect(tip(undefined, own)).toEqual(own);
+  });
+
+  it("describes a control whose own id is undefined", () => {
+    const attrs = tip("Redo", { "aria-describedby": undefined });
+    expect(saidBy(attrs["aria-describedby"])).toBe("Redo");
   });
 
   it("only draws what the name or another description already says", () => {

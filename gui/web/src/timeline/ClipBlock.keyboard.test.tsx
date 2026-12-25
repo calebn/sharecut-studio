@@ -98,7 +98,7 @@ describe("ClipBlock keyboard stops", () => {
     }
   });
 
-  it("gives handles short names with the instructions in aria-description", () => {
+  it("gives handles short names with the instructions in the description", () => {
     const { handles } = mount();
     const names = handles.map((h) => h.getAttribute("aria-label") ?? "");
     expect(names).toEqual([
@@ -109,9 +109,7 @@ describe("ClipBlock keyboard stops", () => {
     ]);
     for (const handle of handles) {
       expect((handle.getAttribute("aria-label") ?? "").length).toBeLessThan(40);
-      expect(handle.getAttribute("aria-description") ?? "").toMatch(
-        /arrow keys/i,
-      );
+      expect(handle).toHaveAccessibleDescription(/arrow keys/i);
     }
   });
 

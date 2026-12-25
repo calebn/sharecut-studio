@@ -3,9 +3,21 @@ const NAMING_ATTRIBUTES = [
   "title",
   "placeholder",
   "aria-description",
+  "data-tip",
+  "data-tip-detail",
 ];
 
-/** A screen reader speaks the naming attributes and a tooltip shows `title`, so a copy rule has to read them as well as the text. */
+function descriptions(el: Element): string[] {
+  const ids = el.getAttribute("aria-describedby")?.split(/\s+/) ?? [];
+  return ids.map((id) => {
+    const node = el.ownerDocument.getElementById(id);
+    const said =
+      node instanceof HTMLImageElement ? node.alt : node?.textContent;
+    return said?.trim() ?? "";
+  });
+}
+
+/** A screen reader speaks the naming and description attributes and a tooltip shows its own, so a copy rule has to read them as well as the text. */
 export function readableText(root: HTMLElement): string[] {
   const out: string[] = [];
   const text = root.textContent?.trim();
@@ -15,6 +27,7 @@ export function readableText(root: HTMLElement): string[] {
       const value = el.getAttribute(attribute)?.trim();
       if (value) out.push(value);
     }
+    out.push(...descriptions(el).filter(Boolean));
   }
   return out;
 }

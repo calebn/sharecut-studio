@@ -269,7 +269,8 @@ describe("PendingEditOverlay handles", () => {
     expect(hintId).toBeTruthy();
     const expectedHint =
       "Drag to adjust. Press Enter or Space to select, then I to open the inspector and use Source start or Source end for keyboard adjustment.";
-    expect(start).toHaveAttribute("aria-description", expectedHint);
+    expect(start).toHaveAccessibleDescription(expectedHint);
+    expect(start).not.toHaveAttribute("aria-description");
     expect(document.getElementById(hintId!)).toHaveTextContent(expectedHint);
     start.focus();
     await user.keyboard("{Enter}");
