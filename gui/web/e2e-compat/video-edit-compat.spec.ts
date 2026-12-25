@@ -171,4 +171,69 @@ test.describe("video in Edit across browsers", () => {
     });
     expect(pageErrors).toEqual([]);
   });
+
+  test("changes a shot's camera from the timeline, and frames a shot by dragging the crop on Chromium and WebKit", async ({
+    page,
+  }) => {
+    const pageErrors: Error[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error));
+    const stub = await enableVideoCapabilityAndStubApi(page, {
+      programVideo: SHOW,
+    });
+    await openHostProject(page);
+
+    const shot = page
+      .getByRole("group", { name: "Camera shots" })
+      .getByRole("button")
+      .first();
+    await shot.click();
+    await page.keyboard.press("2");
+    await expect.poll(() => stub.shotCommandCalls.length).toBe(1);
+    expect(stub.shotCommandCalls[0]).toMatchObject({
+      type: "SetShotAngle",
+      payload: { shot_id: "shot-1", cam: "cam-b" },
+    });
+
+    await page.getByRole("button", { name: "Video", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Video studio" });
+    await dialog.getByRole("tab", { name: "Reframe", exact: true }).click();
+    const reframe = dialog.getByRole("region", {
+      name: "Video reframe and captions",
+    });
+    await reframe
+      .getByRole("group", { name: "Reframe aspect" })
+      .getByRole("button", { name: "9:16", exact: true })
+      .click();
+    const crop = reframe.locator(".video-reframe-crop-box");
+    await expect(crop).toHaveAttribute("data-movable", "true");
+    await crop.scrollIntoViewIfNeeded();
+    const dragCrop = async (byX: number) => {
+      const box = await crop.boundingBox();
+      if (!box) throw new Error("The crop has no box");
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 4;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + byX, y, { steps: 5 });
+      await page.mouse.up();
+    };
+    await dragCrop(40);
+    await expect.poll(() => stub.shotCommandCalls.length).toBe(2);
+    const framed = stub.shotCommandCalls[1];
+    expect(framed).toMatchObject({
+      type: "SetShotFraming",
+      payload: { shot_id: "shot-1", framing: { aspect: "9:16" } },
+    });
+    const { cx } = framed?.payload.framing as { readonly cx: number };
+    expect(cx).toBeGreaterThan(0.5);
+
+    await page.keyboard.down("Shift");
+    await dragCrop(-40);
+    await page.keyboard.up("Shift");
+    await expect.poll(() => stub.framingCommandCalls.length).toBe(1);
+    expect(stub.framingCommandCalls[0]?.payload).toMatchObject({
+      camera_id: "cam-a",
+    });
+    expect(pageErrors).toEqual([]);
+  });
 });

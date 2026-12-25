@@ -591,6 +591,7 @@ with axe before the collected results are asserted.
 | Auto-frame crops the show in the Phone preview, and a picked camera shows its crop box on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | opens the show's picture in its own window, takes keys there, and comes back on Chromium and WebKit | `gui/web/e2e-compat/video-edit-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | moves and trims an overlay on the timeline with the mouse on Chromium and WebKit | `gui/web/e2e-compat/video-edit-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| changes a shot's camera from the timeline, and frames a shot by dragging the crop on Chromium and WebKit | `gui/web/e2e-compat/video-edit-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | keeps Guest Review strictly audio-only with zero /api/video requests when PODCAST_VIDEO is off | `gui/web/e2e-compat/video-guest-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | renders Guest Review picture, toggles data saver, attaches/removes frame, and passes axe on Chromium and WebKit | `gui/web/e2e-compat/video-guest-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | renders Guest Review picture with 9:16 portrait aspect geometry, passes axe, and avoids overflow on Chromium and WebKit | `gui/web/e2e-compat/video-guest-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
