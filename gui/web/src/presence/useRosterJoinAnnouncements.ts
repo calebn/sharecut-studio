@@ -7,25 +7,17 @@ import { type PersonIdentity, selectPersonIdentities } from "./personIdentity";
 import { sessionClientList } from "./roster";
 import { useLivePresenceClients } from "./useLivePresenceClients";
 
-/** A person gone for less than this (a reload, a dropped socket) never left. */
 const LEAVE_GRACE_MS = 5_000;
 
 type Person = { name: string; clientIds: string[] };
-/** `quiet` is read when they go, so a skipped leave is never spoken later. */
-type Known = Person & { goneAt: number | null; quiet: boolean };
+type Known = Person & { goneAt: number | null; quietWhenGone: boolean };
 
 type Watch = {
   projectPath: string;
-  /** False until a roster has been read silently: at first, and after a reconnect. */
-  settled: boolean;
+  hasBaseline: boolean;
   people: Map<string, Known>;
 };
 
-/**
- * The remote roster as people. The local owner's tabs are this person, so a
- * host hears none of them. An agent's connections under one name are one agent.
- * A guest tab is a person, as its face is.
- */
 function peopleOf(
   others: readonly SessionClient[],
   identities: ReadonlyMap<string, PersonIdentity>,
@@ -51,7 +43,6 @@ function peopleOf(
   return out;
 }
 
-/** Deliver never speaks background changes, and a role bubble owns the status slot. */
 function isQuiet(): boolean {
   return useDawStore.getState().stage === "deliver" || roleBubbleUp();
 }
@@ -61,12 +52,7 @@ function speak(lines: readonly string[]): void {
   useDawStore.getState().announceStatus(lines.join(". "), { toast: false });
 }
 
-/**
- * Says "<name> joined" and "<name> left" once for each change of the episode
- * roster, under the names the faces show. A join is spoken at once, a leave
- * after `LEAVE_GRACE_MS`.
- */
-function useRosterJoinAnnouncements(): void {
+export function RosterJoinAnnouncements(): null {
   const clients = useDawStore((s) => sessionClientList(s.sessionClients));
   const identities = useDawStore(selectPersonIdentities);
   const localClientId = useDawStore((s) => s.localClientId);
@@ -75,33 +61,32 @@ function useRosterJoinAnnouncements(): void {
   const { others } = useLivePresenceClients(clients, localClientId);
   const watch = useRef<Watch>({
     projectPath,
-    settled: false,
+    hasBaseline: false,
     people: new Map(),
   });
 
   const observe = useEffectEvent(() => {
     if (watch.current.projectPath !== projectPath) {
-      watch.current = { projectPath, settled: false, people: new Map() };
+      watch.current = { projectPath, hasBaseline: false, people: new Map() };
     }
-    const { people, settled } = watch.current;
+    const { people, hasBaseline } = watch.current;
     if (!live || !localClientId) {
-      // Offline, the roster only goes stale: hold what was last known.
-      watch.current.settled = false;
+      watch.current.hasBaseline = false;
       for (const person of people.values()) person.goneAt = null;
       return;
     }
     const present = peopleOf(others, identities, localClientId);
     const joined: string[] = [];
     for (const [key, person] of present) {
-      if (settled && !people.has(key)) joined.push(`${person.name} joined`);
-      people.set(key, { ...person, goneAt: null, quiet: false });
+      if (hasBaseline && !people.has(key)) joined.push(`${person.name} joined`);
+      people.set(key, { ...person, goneAt: null, quietWhenGone: false });
     }
     for (const [key, person] of people) {
       if (present.has(key) || person.goneAt !== null) continue;
       person.goneAt = Date.now();
-      person.quiet = isQuiet();
+      person.quietWhenGone = isQuiet();
     }
-    watch.current.settled = true;
+    watch.current.hasBaseline = true;
     speak(joined);
   });
 
@@ -112,12 +97,11 @@ function useRosterJoinAnnouncements(): void {
       if (person.goneAt === null) continue;
       if (Date.now() - person.goneAt < LEAVE_GRACE_MS) continue;
       watch.current.people.delete(key);
-      // Ending Follow already said the leader left.
-      const said =
-        person.quiet ||
+      const alreadySaid =
+        person.quietWhenGone ||
         (followedLeftClientId !== null &&
           person.clientIds.includes(followedLeftClientId));
-      if (!said) left.push(`${person.name} left`);
+      if (!alreadySaid) left.push(`${person.name} left`);
     }
     speak(left);
   });
@@ -142,10 +126,5 @@ function useRosterJoinAnnouncements(): void {
     arm();
     return () => window.clearTimeout(timer);
   }, [others, identities, localClientId, live, projectPath]);
-}
-
-/** Draws nothing. A component, so a roster update re-renders only this. */
-export function RosterJoinAnnouncements(): null {
-  useRosterJoinAnnouncements();
   return null;
 }
