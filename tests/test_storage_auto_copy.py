@@ -10,9 +10,11 @@ from tests.polling import wait_for
 from tests.test_storage_jobs import SlowStore
 from tests.test_storage_restore import ALPHA, BRAVO, _make, profiles
 
+from podcast_mcp.gui.routes import handoff
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.models.timeline import SourceRecording
+from podcast_mcp.services.app.recent_projects import record_recent
 from podcast_mcp.services.jobs import JobManager, storage_jobs
 from podcast_mcp.services.jobs.job import Job
 from podcast_mcp.services.media import (
@@ -356,8 +358,40 @@ def test_an_automatic_copy_does_not_hide_a_setup_run_that_is_waiting(
 
     store.hold.clear()
     jobs.wait(job, timeout=10)
-    assert status["running"] is True
     assert status["waiting_for_setup"] is True
+
+
+def test_an_automatic_copy_is_not_work_the_person_is_waiting_on(
+    project: Path, store: SlowStore
+) -> None:
+    client, jobs = _studio(project)
+    record_recent(project)
+    agent = jobs.adopt_agent_job(tool_id="t", label="Agent edit", claim="c")
+    jobs.complete_agent_job(agent, status="error", error="boom")
+
+    def card() -> dict[str, object]:
+        [only] = client.get("/api/projects/recent").json()["projects"]
+        return {"stage": only["stage"], "chip": only["chip"]}
+
+    idle = card()
+    store.hold.set()
+    jobs.auto_copy.tick()
+    copy = jobs.auto_copy.job
+    assert copy is not None and store.started.wait(10)
+
+    during = card()
+    status = client.get("/api/pipeline/status").json()
+    notice = handoff._busy_notice(client.app, str(project))
+
+    store.hold.clear()
+    jobs.wait(copy, timeout=10)
+    after = client.get("/api/pipeline/status").json()
+    assert during == idle
+    assert (status["running"], status["running_count"]) == (False, 0)
+    assert status["job"]["id"] == agent.id
+    assert copy.id in [job["id"] for job in status["jobs"]]
+    assert notice is None
+    assert after["job"]["id"] == agent.id
 
 
 def test_the_status_lists_the_newest_copy_first(project: Path) -> None:
