@@ -37,7 +37,7 @@ export function CameraWideToggle({
         aria-busy={busy || undefined}
         aria-describedby={error ? errorId : undefined}
         disabledReason={disabledReason}
-        title="The show uses this camera to cover cuts and break up long shots."
+        tip="The show uses this camera to cover cuts and break up long shots."
         onClick={() =>
           void pick(
             !shown,
