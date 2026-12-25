@@ -688,7 +688,9 @@ describe("useGuestRoom", () => {
           .slice(before)
           .map((row) => (row as { payload?: { kind?: string } }).payload)
           .filter((payload) => payload?.kind === "cant");
-      expect(sockets[1]?.commands("E2ee").length).toBeGreaterThan(0);
+      await vi.waitFor(() =>
+        expect(sockets[1]?.commands("E2ee").length).toBeGreaterThan(0),
+      );
       if (refuses) {
         expect(cants()).toContainEqual({
           kind: "cant",
