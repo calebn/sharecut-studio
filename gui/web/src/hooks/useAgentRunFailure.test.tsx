@@ -201,6 +201,25 @@ it("says what the card says while the request still waits", () => {
   );
 });
 
+it("names the command, not Run again from here, for a non-dialogue track", () => {
+  mount();
+  const command = "`podcast transcribe --project <episode> --track music`";
+  act(() => {
+    waitingItem();
+    useDawStore.setState({
+      pipelineJob: failed({
+        item_id: "item",
+        error_code: "actor_not_permitted",
+        error: `only the host can confirm (Music: ${command})`,
+      }),
+    });
+  });
+  expect(toast()?.message).toContain(
+    `To replace them yourself, run ${command}.`,
+  );
+  expect(toast()?.message).not.toContain("Run again from here");
+});
+
 it("does not tell the host to ask again for a run Studio retries after a download", () => {
   const job = failed({
     error_code: "model_needed",
