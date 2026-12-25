@@ -1,9 +1,10 @@
 """Studio copies new originals to the project's bucket by itself.
 
-It looks at the project Studio serves: when the project is opened with originals waiting, and when
-the project file gains one (a landed take, an import). One flag says another run is due, so nothing
-queues. It is never a reason to refuse a person: a start that needs the episode waits, and a
-person's action that needs the copy stopped takes over through ``yielding``.
+It looks at the project Studio serves. A run is due when an original starts waiting for the
+project's bucket: the project is opened, gains a file (a landed take, an import), is switched to a
+bucket, or gets its bucket connected. One flag says another run is due, so nothing queues. It is
+never a reason to refuse a person: a start that needs the episode waits, and a person's action that
+needs the copy stopped takes over through ``yielding``.
 """
 
 from __future__ import annotations
@@ -42,9 +43,16 @@ class AutoCopy:
         self._lock = threading.RLock()
         self._project: str | None = None
         self._stamp: object = None
-        self._seen: frozenset[tuple[str, int]] | None = None
+        # Each waiting original, by the bucket it waits for.
+        self._seen: frozenset[tuple[str | None, str, int]] = frozenset()
         self._due = False
         self.job: Job | None = None
+
+    def look_now(self) -> None:
+        """Look without waiting, after a person changed where originals are kept."""
+        with self._lock:
+            self._stamp = None  # a saved bucket key leaves the project file as it was
+            self.tick()
 
     def tick(self) -> None:
         """One look at the served project, starting a copy when one is due."""
@@ -52,7 +60,8 @@ class AutoCopy:
             self._settle()
             served = self._served()
             if served != self._project:
-                self._project, self._stamp, self._seen, self._due = served, None, None, False
+                self._project, self._stamp = served, None
+                self._seen, self._due = frozenset(), False
             if served is None:
                 return
             self._look(Path(served))
@@ -67,9 +76,14 @@ class AutoCopy:
             self._due = True
         self.job = None
 
-    def _originals(self, project_path: Path) -> tuple[bool, frozenset[tuple[str, int]]]:
+    def _waiting(self, project_path: Path) -> frozenset[tuple[str | None, str, int]]:
+        """The originals a copy would take now: none while the project cannot use a bucket."""
         project = ProjectWorkspace.open(project_path, adopt=False).project
-        return originals_to_copy(project)
+        usable, waiting = originals_to_copy(project)
+        if not usable or project.storage is None:
+            return frozenset()
+        bucket = project.storage.byo_profile
+        return frozenset((bucket, path, size) for path, size in waiting)
 
     def _look(self, project_path: Path) -> None:
         """Note what is waiting whenever the project file changed."""
@@ -81,19 +95,17 @@ class AutoCopy:
             return
         self._stamp = stamp
         try:
-            usable, waiting = self._originals(project_path)
+            waiting = self._waiting(project_path)
         except Exception as exc:
             log.warning("automatic copy could not read the project: %s", type(exc).__name__)
             return
-        # Choosing a bucket starts nothing: what waited already is copied at the next opening.
-        if usable and (waiting if self._seen is None else waiting - self._seen):
+        if waiting - self._seen:
             self._due = True
         self._seen = waiting
 
     def _start(self, project_path: Path) -> None:
         try:
-            usable, waiting = self._originals(project_path)
-            if usable and waiting:
+            if self._waiting(project_path):
                 self.job = self._jobs.start_copy(project_path, automatic=True)
         except CodedError:
             return  # a room, a release, a fetch or another copy holds it: look again

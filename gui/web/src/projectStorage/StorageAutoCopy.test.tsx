@@ -182,7 +182,7 @@ describe("an automatic copy", () => {
         name: "On this computer and in your bucket",
       }),
     ).toHaveAccessibleDescription(
-      "New originals are copied to studio automatically. They stay here until you free up space.",
+      "Originals are copied to studio automatically. They stay here until you free up space.",
     );
   });
 });

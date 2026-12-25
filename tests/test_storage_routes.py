@@ -16,11 +16,13 @@ from tests.test_storage_restore import ALPHA, BRAVO, _make
 
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project
+from podcast_mcp.models.storage import StorageTarget
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.jobs import restore_job
 from podcast_mcp.services.media import (
     storage_connect,
+    storage_modes,
     storage_release,
     storage_restore,
     storage_sync,
@@ -217,9 +219,7 @@ def test_a_relayed_request_is_refused_on_every_route(
 def test_a_held_bucket_names_the_episodes_and_is_not_removed(
     client: TestClient, project: Path, cloud: ProbeStore
 ) -> None:
-    client.post("/api/storage/buckets", json=BUCKET)
-    body = {"path": str(project), "mode": "hybrid", "byo_profile": "studio"}
-    client.post("/api/project/storage/mode", json=body)
+    _connected(client, project)
     storage_sync.sync_project(str(project))
     storage_release.release_local(str(project), apply=True)
 
@@ -248,9 +248,15 @@ class HeldUpload(ProbeStore):
 
 
 def _connected(client: TestClient, project: Path) -> None:
-    client.post("/api/storage/buckets", json=BUCKET)
-    body = {"path": str(project), "mode": "hybrid", "byo_profile": "studio"}
-    assert client.post("/api/project/storage/mode", json=body).status_code == 200
+    """A connected episode, set up outside the mode route so Studio starts no copy of its own."""
+    assert client.post("/api/storage/buckets", json=BUCKET).status_code == 200
+    storage_modes.set_mode(
+        str(project),
+        storage_modes.parse_mode("hybrid"),
+        target=StorageTarget.BYO,
+        byo_profile="studio",
+        apply=True,
+    )
 
 
 def _remove(client: TestClient, project: Path) -> Any:

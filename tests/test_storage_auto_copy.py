@@ -22,7 +22,11 @@ from podcast_mcp.services.media import (
     storage_summary,
     storage_sync,
 )
-from podcast_mcp.services.media.storage_profiles import ByoProfileStore
+from podcast_mcp.services.media.storage_profiles import (
+    ByoCredentials,
+    ByoProfile,
+    ByoProfileStore,
+)
 from podcast_mcp.services.media.storage_summary import read_status
 
 __all__ = ["profiles"]
@@ -103,26 +107,151 @@ def test_a_manual_copy_is_not_marked_automatic(project: Path) -> None:
     assert "automatic" not in job.snapshot()
 
 
-def test_a_local_project_is_not_copied_and_switching_to_the_bucket_waits_for_a_new_file(
+def _switch(project: Path, mode: str, bucket: str = "studio") -> None:
+    """Change where originals are kept outside Studio, as the CLI and MCP do."""
+    storage_modes.set_mode(
+        str(project),
+        storage_modes.parse_mode(mode),
+        target=storage_modes.StorageTarget.BYO if mode == "hybrid" else None,
+        byo_profile=bucket if mode == "hybrid" else None,
+        apply=True,
+    )
+
+
+def test_a_local_project_is_copied_once_it_is_switched_to_the_bucket(
     tmp_workspace: Path, profiles: ByoProfileStore
 ) -> None:
     project = _make(tmp_workspace, {"a.wav": ALPHA}, hybrid=False)
     jobs = _served(project)
     assert _tick(jobs) is None
 
-    storage_modes.set_mode(
-        str(project),
-        storage_modes.parse_mode("hybrid"),
-        target=storage_modes.StorageTarget.BYO,
-        byo_profile="studio",
-        apply=True,
-    )
-    assert _tick(jobs) is None
+    _switch(project, "hybrid")
 
-    _add(project, "c", CHARLIE)
+    assert _tick(jobs) is not None
+    assert _copied(project, profiles) == 1
+
+
+def test_switching_to_another_bucket_copies_what_waits_there(
+    project: Path, profiles: ByoProfileStore, store: SlowStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    profiles.add(
+        ByoProfile("spare", "https://s3.example.test", "auto", "other"),
+        ByoCredentials("id", "secret"),
+    )
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise ConnectionError("down")
+
+    jobs = _served(project)
+    with monkeypatch.context() as broken:
+        broken.setattr(store, "upload_file", refuse)
+        assert _tick(jobs) is not None
+
+    _switch(project, "hybrid", "spare")
 
     assert _tick(jobs) is not None
     assert _copied(project, profiles) == 2
+
+
+def _studio(project: Path) -> tuple[TestClient, JobManager]:
+    """Studio without its background look, so a copy seen here was started by the request."""
+    client = TestClient(create_app(served_project=project), client=("127.0.0.1", 5000))
+    return client, client.app.state.jobs  # type: ignore[attr-defined]
+
+
+def test_choosing_the_bucket_in_the_sheet_starts_the_copy_at_once(
+    tmp_workspace: Path, profiles: ByoProfileStore
+) -> None:
+    project = _make(tmp_workspace, {"a.wav": ALPHA}, hybrid=False)
+    client, jobs = _studio(project)
+    jobs.auto_copy.tick()
+    body = {"path": str(project), "mode": "hybrid", "byo_profile": "studio"}
+
+    assert client.post("/api/project/storage/mode", json=body).status_code == 200
+
+    job = jobs.auto_copy.job
+    assert job is not None and jobs.wait(job, timeout=10).status == "ok"
+    assert job.snapshot()["automatic"] is True
+    assert _copied(project, profiles) == 1
+
+
+def test_choosing_the_bucket_waits_for_the_recording_room_to_close(
+    tmp_workspace: Path, profiles: ByoProfileStore, room: list[str]
+) -> None:
+    project = _make(tmp_workspace, {"a.wav": ALPHA}, hybrid=False)
+    client, jobs = _studio(project)
+    jobs.auto_copy.tick()
+    room.append("sess")
+    body = {"path": str(project), "mode": "hybrid", "byo_profile": "studio"}
+
+    assert client.post("/api/project/storage/mode", json=body).status_code == 200
+    assert jobs.auto_copy.job is None
+
+    room.clear()
+    assert _tick(jobs) is not None
+    assert _copied(project, profiles) == 1
+
+
+def test_connecting_the_missing_bucket_starts_the_copy_at_once(
+    project: Path, profiles: ByoProfileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.gui.routes import storage as routes
+
+    def connect(profile: ByoProfile, credentials: ByoCredentials, *, replace: bool) -> None:
+        profiles.add(profile, credentials, replace=replace)
+
+    monkeypatch.setattr(routes, "connect_profile", connect)
+    made = load_project(project)
+    assert made.storage is not None
+    made.storage = made.storage.model_copy(update={"byo_profile": "spare"})
+    save_project(made)
+    client, jobs = _studio(project)
+    jobs.auto_copy.tick()
+    assert jobs.auto_copy.job is None
+    bucket = {
+        "name": "spare",
+        "endpoint_url": "https://s3.example.test",
+        "region": "auto",
+        "bucket": "other",
+        "access_key_id": "id",
+        "secret_access_key": "secret",
+    }
+
+    assert client.post("/api/storage/buckets", json=bucket).status_code == 200
+
+    job = jobs.auto_copy.job
+    assert job is not None and jobs.wait(job, timeout=10).status == "ok"
+    assert _copied(project, profiles) == 2
+
+
+def test_connecting_another_bucket_does_not_undo_stop(
+    project: Path, profiles: ByoProfileStore, store: SlowStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.gui.routes import storage as routes
+
+    monkeypatch.setattr(routes, "connect_profile", lambda *_a, **_kw: None)
+    client, jobs = _studio(project)
+    store.hold.set()
+    jobs.auto_copy.tick()
+    job = jobs.auto_copy.job
+    assert job is not None and store.started.wait(10)
+    jobs.cancel(job.id)
+    jobs.wait(job, timeout=10)
+    store.hold.clear()
+    bucket = {
+        "name": "spare",
+        "endpoint_url": "https://s3.example.test",
+        "region": "auto",
+        "bucket": "other",
+        "access_key_id": "id",
+        "secret_access_key": "secret",
+    }
+
+    assert client.post("/api/storage/buckets", json=bucket).status_code == 200
+
+    jobs.auto_copy.tick()
+    assert jobs.auto_copy.job is None
+    assert _copied(project, profiles) == 0
 
 
 def test_a_file_added_during_a_copy_is_copied_by_one_more_run(
