@@ -37,9 +37,10 @@ def storage_status_tool(project_path: str) -> str:
     Returns ``{stored_mode, effective_mode, target, byo_profile, workspace_id, warnings, reason,
     files}``. ``reason`` is null, or why it works as less than it asks for:
     ``storage_secrets_not_private``, ``storage_profile_missing`` or ``storage_hosted_unavailable``.
-    ``files`` puts each audio original in exactly one of ``here``, ``copied``, ``changed``,
-    ``failed``, ``cloud_only``, ``missing`` and ``outside``, counts ``video`` apart (each
-    ``{count, bytes}``), and gives ``freeable_bytes`` and ``last_checked_at``. It hashes no file
+    ``files`` puts each original, camera video too, in exactly one of ``here``, ``copied``, ``changed``,
+    ``failed``, ``cloud_only``, ``missing`` and ``outside`` (each ``{count, bytes}``).
+    ``kept_for_picture`` counts the copied ones that can't be freed yet, because the app makes the
+    picture from the file. It also gives ``freeable_bytes`` and ``last_checked_at``. It hashes no file
     and calls no bucket, so a same-size edit of a copied file is not seen.
     ``stored_mode`` is what the project asks for (``local``, ``hybrid`` or ``vault``);
     ``effective_mode`` is the lesser of that and what this computer allows, computed and never
@@ -81,14 +82,17 @@ def storage_set_mode_tool(
 
 
 def storage_sync_tool(project_path: str, verify_only: bool = False) -> CallToolResult:
-    """Copy this project's audio originals to its bucket and verify them (``podcast storage sync``).
+    """Copy this project's originals to its bucket and verify them (``podcast storage sync``).
 
     Hybrid or Vault on a bring-your-own bucket only. Each original goes to a content-addressed
     key and counts as stored only after the bucket shows the same size and sha256; no local file
     is ever changed or deleted. ``verify_only=true`` re-checks files already stored and uploads
-    nothing. Video, proxies, snapshots and review media are not synced yet. Returns
+    nothing. Recorded and imported camera video goes too, large files in parts, so a stopped copy
+    goes on where it was. ``kept_outside`` lists camera files used from outside the project, which
+    are not copied (``storage_collect_tool`` brings them in); proxies, snapshots and review media
+    are not synced. Returns
     ``{profile, verify_only, uploaded, already_stored, verified, failed, pending, missing_local,
-    skipped_video, warnings, items}``; each item is ``{path, state, action, key, error}`` with
+    kept_outside, warnings, items}``; each item is ``{path, state, action, key, error}`` with
     ``state`` one of ``uploading``, ``stored``, ``failed``. A file stored earlier whose local copy
     is gone is first re-adopted as a freed original when the bucket still shows its size and
     sha256 (the project record is written again, ``verify_only`` never writes it; a deliberate
@@ -139,7 +143,10 @@ def storage_release_tool(
     read, and it is not a ``reference`` or a link; any doubt skips it with a code and deletes
     nothing. The project record (``storage.remote.released``) is saved before the one verified
     file is deleted. Proxies and waveforms stay. Not an undo step; undo never drops the record.
-    These fetch every freed original back from the bucket first: play, bounce, the exports
+    A camera is freed only once its previews are made, and a picture or b-roll of an overlay
+    never (``skipped_picture``), since the app shows them from the file.
+    These fetch every freed audio original back from the bucket first, and a video export the
+    camera files it shows: play, bounce, the exports
     (episode, Part, DAW session, social clip, saved segment, video), render and pipeline runs,
     ``transcribe_track``, the speaker tools (enroll, attribute, gate, split, score, compare,
     label), bleed removal, room tone extraction, ``ingest consolidate`` and undo or redo with
@@ -151,7 +158,7 @@ def storage_release_tool(
     and keeps the files left with ``storage_release_render_busy`` only after an hour of that.
     Cancelling the request stops it before the next delete.
     Returns
-    ``{profile, apply, would_release, released, already_released, skipped_reference, skipped_video, local_missing, not_synced,
+    ``{profile, apply, would_release, released, already_released, skipped_reference, skipped_picture, local_missing, not_synced,
     local_changed, missing_remote, checksum_mismatch, failed, failures, bytes_freed,
     bytes_to_free, warnings, items}``; each item is ``{path, status, key, bytes, error}``. The
     result is text content with ``isError`` set when ``apply`` is true and ``failures`` is above
@@ -163,7 +170,7 @@ def storage_release_tool(
     ``storage_release_profile_mismatch``, ``storage_release_source_outside_workspace``,
     ``storage_release_record_failed``, ``storage_release_unlink_failed``,
     ``storage_release_render_busy``,
-    ``storage_release_video_not_synced``.
+    ``storage_release_no_previews``, ``storage_release_in_picture``.
     """
     if apply:
         refuse_host_agent("storage_release_tool")

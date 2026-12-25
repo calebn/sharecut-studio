@@ -103,6 +103,12 @@ def camera_source_path(ws_root: Path, source: SourceRecording, camera_id: str) -
                 return resolved
         except OSError as exc:
             raise _invalid(f"The file of {label} can't be read.", "missing_media") from exc
+        if storage is not None and storage.remote is not None and storage.remote.released:
+            raise _invalid(
+                f"The original of {label} is only in your bucket. Get originals back in Storage, "
+                "or run: podcast storage restore-local PROJECT",
+                "source_released",
+            )
         raise _invalid(f"Camera {camera_id!r} media file is absent on disk.", "missing_media")
     try:
         if ".." in path.parts or path.is_symlink() or not path.is_file():

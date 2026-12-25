@@ -1405,7 +1405,7 @@ landing and storage sync:
 `record_target_tool`, `record_land_tool`,
 `storage_sync_tool` and `storage_restore_tool`. `record_target_tool` with `target="start"` makes
 the room's session, when it lands, move everything already in the episode later. `storage_sync_tool` is an outward upload of
-the audio originals that writes its ledger under `artifacts/` (and, to re-adopt a freed original,
+the originals that writes its ledger under `artifacts/` (and, to re-adopt a freed original,
 the project's `storage.remote` record), and `storage_restore_tool` puts back originals this
 computer lacks and clears `released` on the record of a freed one, so both are jobs and not
 document edits. The record is a fact about the bucket, not an edit, and neither tool deletes a file.

@@ -99,6 +99,24 @@ describe("VideoPrepareStatus", () => {
     },
   );
 
+  it("leads to Storage when a camera file is only in the bucket", async () => {
+    renderStatus({
+      cameras: [
+        videoPrepareRow({
+          state: "failed",
+          total: 10,
+          error_code: "source_released",
+        }),
+      ],
+    });
+    expect(
+      screen.getByText("A camera file is only in your bucket"),
+    ).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Open Storage" }));
+    expect(useDawStore.getState().chrome.storageSheetOpen).toBe(true);
+    useDawStore.getState().setStorageSheetOpen(false);
+  });
+
   it("speaks once when a build it was showing stops, and not for a stop it opened on", () => {
     const failed = [videoPrepareRow({ state: "failed", total: 10 })];
     const building = [videoPrepareRow({ state: "building", total: 10 })];

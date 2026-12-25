@@ -2,7 +2,7 @@
 
 ``release_local`` is a dry run unless ``apply`` is true. A source is freed only when every check
 holds now: the project is Hybrid or Vault on a bucket this computer can use, the source is not a
-reference or a link, the sync ledger holds it ``stored``, the local file hashes to the ledger's
+reference or a link, the picture is not made from the file itself, the sync ledger holds it ``stored``, the local file hashes to the ledger's
 sha256 and size and does not change while it is read, and a fresh HEAD shows the same size and
 sha256 in the bucket object's metadata. Any doubt skips the source with a coded reason. The
 project record (``storage.remote.released``) is saved first and the one verified file is
@@ -29,6 +29,8 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.models.video import RemoteCopy
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.storage_ledger import write_ledger
+from podcast_mcp.services.media.storage_picture import kept_for_picture
 from podcast_mcp.services.media.storage_profiles import ByoProfileStore
 from podcast_mcp.services.media.storage_record import clear_released, record_release
 from podcast_mcp.services.media.storage_restore import restore_lock
@@ -64,7 +66,7 @@ ReleaseStatus = Literal[
     "released",
     "already_released",
     "skipped_reference",
-    "skipped_video",
+    "skipped_picture",
     "local_missing",
     "not_synced",
     "local_changed",
@@ -88,7 +90,6 @@ OUTSIDE_WORKSPACE = "storage_release_source_outside_workspace"
 RECORD_FAILED = "storage_release_record_failed"
 UNLINK_FAILED = "storage_release_unlink_failed"
 UNKNOWN_SOURCE = "storage_release_unknown_source"
-VIDEO_SKIPPED = "storage_release_video_not_synced"
 RESTORING = "storage_release_restoring"
 RENDER_BUSY = "storage_release_render_busy"
 ON_DEMAND = (
@@ -123,7 +124,7 @@ class ReleaseResultWire(TypedDict):
     released: int
     already_released: int
     skipped_reference: int
-    skipped_video: int
+    skipped_picture: int
     local_missing: int
     not_synced: int
     local_changed: int
@@ -168,7 +169,7 @@ class ReleaseResult:
             "released": counts["released"],
             "already_released": counts["already_released"],
             "skipped_reference": counts["skipped_reference"],
-            "skipped_video": counts["skipped_video"],
+            "skipped_picture": counts["skipped_picture"],
             "local_missing": counts["local_missing"],
             "not_synced": counts["not_synced"],
             "local_changed": counts["local_changed"],
@@ -221,12 +222,12 @@ def linked_in_place(root: Path, relative: str, resolved: Path) -> bool:
     return stat.S_ISREG(info.st_mode) and info.st_nlink > 1
 
 
-def _look(path: Path) -> _Looked:
+def _look(path: Path, cancel_check: Callable[[], bool] | None) -> _Looked:
     try:
         if not stat.S_ISREG(os.lstat(path).st_mode):
             return "changed"
         before = file_stamp(path)
-        sha256, size = sha256_of(path)
+        sha256, size = sha256_of(path, cancel_check)
         after = file_stamp(path)
     except FileNotFoundError:
         return "absent"
@@ -258,6 +259,7 @@ class _Run:
         self._client: SyncStore | None = None
         self.entries, self.warnings = read_ledger(ledger_path(self.project))
         self.items: list[ReleaseItem] = []
+        self.picture = kept_for_picture(self.project)
         self.cancel_check = cancel_check
         self.stopped = False
         self.lock_timed_out = False
@@ -286,8 +288,6 @@ class _Run:
         storages = [s.storage for s in sources]
         if any(st is not None and st.mode == "reference" for st in storages):
             return self.add(path, "skipped_reference")
-        if any(s.video is not None for s in sources):
-            return self.add(path, "skipped_video", error=VIDEO_SKIPPED)
         remote = next((st.remote for st in storages if st is not None and st.remote), None)
         try:
             local = resolve_under_workspace(self.project, path)
@@ -295,6 +295,8 @@ class _Run:
             return self.add(path, "failed", error=OUTSIDE_WORKSPACE)
         if linked_in_place(self.project.workspace_path(), path, local):
             return self.add(path, "skipped_reference", error=LINKED)
+        if path in self.picture and os.path.lexists(local):
+            return self.add(path, "skipped_picture", error=self.picture[path])
         if self.lock_timed_out and os.path.lexists(local):
             return self.add(path, "failed", error=RENDER_BUSY)
         try:
@@ -315,7 +317,7 @@ class _Run:
             self.add(path, "failed", error=RENDER_BUSY)
 
     def look_and_free(self, local: Path, path: str, remote: RemoteCopy | None) -> None:
-        looked = _look(local)
+        looked = _look(local, self.cancel_check)
         if looked == "absent":
             if remote is not None and remote.released:
                 return self.add(path, "already_released", remote.key, remote.size_bytes)
@@ -340,6 +342,9 @@ class _Run:
         if entry.profile != self.profile:
             return self.add(path, "failed", key, error=PROFILE_MISMATCH)
         if (seen.sha256, seen.size) != (entry.sha256, entry.size_bytes):
+            if self.apply:  # the ledger took it for the file it knew, so a sync has to read it
+                self.entries[path] = replace(entry, mtime_ns=None)
+                write_ledger(ledger_path(self.project), self.entries)
             return self.add(path, "local_changed", key, error=LOCAL_CHANGED)
         if remote is not None and (remote.key, remote.sha256, remote.size_bytes) != (
             key,
@@ -373,6 +378,16 @@ class _Run:
         if self.cancelled():
             self.stopped = True
             return
+        # Reading the file and waiting for the lock can take an hour, in which people edit.
+        try:
+            needed = kept_for_picture(self.ws.reload(), path)
+        except (Timeout, CancelledProgress):
+            raise
+        except Exception as exc:
+            log.warning("storage release could not read the project: %s", type(exc).__name__)
+            return self.add(path, "failed", key, error=RECORD_FAILED)
+        if path in needed:
+            return self.add(path, "skipped_picture", error=needed[path])
         if remote is None or not remote.released:
             copy = RemoteCopy(
                 profile=self.profile,

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -20,8 +20,13 @@ from filelock import Timeout
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.storage_profiles import ByoProfileStore
-from podcast_mcp.services.media.storage_record import released_paths
-from podcast_mcp.services.media.storage_restore import RestoreStep, restore_local, restore_lock
+from podcast_mcp.services.media.storage_record import freed_sound_paths, released_paths
+from podcast_mcp.services.media.storage_restore import (
+    RestoreStep,
+    empty_claim,
+    restore_local,
+    restore_lock,
+)
 from podcast_mcp.services.media.storage_summary import cloud_only_paths
 from podcast_mcp.services.media.storage_sync import StorageSyncError
 from podcast_mcp.util.coded_error import CodedError
@@ -44,6 +49,7 @@ _REASONS = {
     "storage_restore_checksum_mismatch": "checksum_mismatch",
     "storage_restore_profile_mismatch": "profile_unavailable",
     "storage_restore_local_changed": "local_changed",
+    "storage_restore_disk_full": "disk_full",
 }
 
 _LOCK_POLL_SEC = 0.25
@@ -65,11 +71,18 @@ class RestoreUnderLockError(RuntimeError):
     """``restore_freed`` was called while this thread held a project or render lock."""
 
 
-def _missing(project: EpisodeProject) -> set[str]:
+def _missing(
+    project: EpisodeProject, picture: Collection[str] = (), *, sound: bool = True
+) -> set[str]:
+    """The freed originals that are not here: those of the sound, and the *picture* files."""
     missing: set[str] = set()
-    for path in released_paths(project):
+    wanted = released_paths(project) & set(picture)
+    if sound:
+        wanted |= freed_sound_paths(project)
+    for path in wanted:
         try:
-            if not resolve_under_workspace(project, path).is_file():
+            file = resolve_under_workspace(project, path)
+            if not file.is_file() or empty_claim(file):
                 missing.add(path)
         except ValueError:
             continue
@@ -123,13 +136,19 @@ def _locked(project: EpisodeProject, cancel_check: Callable[[], bool] | None) ->
         lock.__exit__(None, None, None)
 
 
-def _restore_missing(ws: ProjectWorkspace, cancel_check: Callable[[], bool] | None) -> None:
+def _restore_missing(
+    ws: ProjectWorkspace,
+    cancel_check: Callable[[], bool] | None,
+    picture: Collection[str] = (),
+    *,
+    sound: bool = True,
+) -> None:
     with _locked(ws.project, cancel_check):
-        paths = _missing(ws.reload())
+        paths = _missing(ws.reload(), picture, sound=sound)
         if not paths:
             return
         reason = _restore(ws.path, paths, cancel_check)
-        if _missing(ws.reload()):
+        if _missing(ws.reload(), picture, sound=sound):
             raise _failure(reason)
 
 
@@ -137,7 +156,9 @@ def _restore_all(ws: ProjectWorkspace, cancel_check: Callable[[], bool] | None) 
     """Every original that is only in the bucket, freed or merely absent: Get originals back."""
     with _locked(ws.project, cancel_check):
         project = ws.reload()
-        paths = cloud_only_paths(project, ByoProfileStore()) | _missing(project)
+        paths = cloud_only_paths(project, ByoProfileStore()) | _missing(
+            project, released_paths(project)
+        )
         if not paths:
             return
         reason = _restore(ws.path, paths, cancel_check)
@@ -185,9 +206,14 @@ def restore_freed(
     wait: bool = True,
     guest: bool = False,
     cancel_check: Callable[[], bool] | None = None,
+    picture: Collection[str] = (),
+    sound: bool = True,
 ) -> EpisodeProject:
-    """Return the project with no freed original missing, else raise.
+    """Return the project with no freed original of its sound missing, else raise.
 
+    Camera video is left in the bucket, since it can be hundreds of gigabytes and only an export
+    needs it: *picture* names those files, by stored path, and a request has to wait for them.
+    Without *sound* only they are fetched.
     Raises ``source_released`` with why the restore failed, or, with ``wait=False``,
     ``source_restoring`` while a restore job runs. A ``guest`` request does not restart a
     restore the host cancelled. ``cancel_check`` stops a waiting restore.
@@ -197,14 +223,14 @@ def restore_freed(
         raise RestoreUnderLockError("restore_freed must run before the project or render lock")
     if any(not (project.workspace_path() / s.path).is_file() for s in project.sources):
         project = ws.reload()
-    if not _missing(project):
+    if not _missing(project, picture, sound=sound):
         with _guard:
             _failed.pop(ws.path, None)
             _cancelled.discard(ws.path)
         return project
     if not wait:
         _request_restore(ws.path, guest=guest)
-    _restore_missing(ws, cancel_check)
+    _restore_missing(ws, cancel_check, picture, sound=sound)
     return ws.reload()
 
 

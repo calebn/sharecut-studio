@@ -523,7 +523,8 @@ its other camera actions wait. A cancel removes the copies made so far and leave
 the project as it was. A camera file whose original is gone, or that
 this computer cannot read, shows **Offline: relink to use**. One whose place another
 file took shows **Changed: relink to use**, and one freed to your bucket shows **In your
-bucket** (`file_state`: `present`, `missing`, `changed` or `released`). The list compares
+bucket**. Its previews play on. Where one is missing, the video status says **A camera file is
+only in your bucket** and leads to Storage (`file_state`: `present`, `missing`, `changed` or `released`). The list compares
 only the size, and an answer that this process already has, because reading the file could
 download it from a cloud drive. A changed file gets no previews. One kept outside the project
 folder doesn't export either. A copy inside it does, since a tool that writes a title or a

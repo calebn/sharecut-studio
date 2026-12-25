@@ -1,15 +1,15 @@
 """What a project's originals are doing: ``podcast storage status`` and ``storage_status_tool``.
 
 Built from the project file, the sync ledger and one ``stat`` per file. Nothing is hashed and no
-bucket is called, so a same-size edit of a copied file is not seen here; ``sync`` and
-``release-local`` both hash, so they catch it.
+bucket is called, so a same-size edit of a copied file is not seen here; ``sync`` reads
+a file again when its times changed, and ``release-local`` reads every file it deletes.
 """
 
 from __future__ import annotations
 
 import os
 import shutil
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -22,6 +22,7 @@ from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, Stora
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.storage_modes import StorageStatus, StorageStatusWire, status_of
+from podcast_mcp.services.media.storage_picture import kept_for_picture
 from podcast_mcp.services.media.storage_profiles import ByoProfileStore
 from podcast_mcp.services.media.storage_record import released_paths
 from podcast_mcp.services.media.storage_release import linked_in_place
@@ -35,7 +36,7 @@ from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 
 class FileState(StrEnum):
-    """Where one audio original stands. Each original has exactly one."""
+    """Where one original stands. Each has exactly one."""
 
     HERE = "here"
     COPIED = "copied"
@@ -59,7 +60,8 @@ class StorageFiles(TypedDict):
     cloud_only: FileTally
     missing: FileTally
     outside: FileTally
-    video: FileTally
+    #: Copied originals that stay for now, since the picture is made from the file itself.
+    kept_for_picture: FileTally
     freeable_bytes: int
     last_checked_at: str | None
 
@@ -87,6 +89,7 @@ class _Original:
     state: FileState
     size: int
     freeable: bool = False
+    in_picture: bool = False
     checked_at: str | None = None
     error: str | None = None
 
@@ -156,7 +159,7 @@ def _absent(
 
 
 def _present(
-    size: int, entry: LedgerEntry | None, bucket: _Bucket, *, deletable: bool
+    size: int, entry: LedgerEntry | None, bucket: _Bucket, *, deletable: bool, in_picture: bool
 ) -> _Original:
     if (
         entry is None
@@ -170,7 +173,13 @@ def _present(
         return _Original(FileState.HERE, size)
     if entry.size_bytes != size:
         return _Original(FileState.CHANGED, size)
-    return _Original(FileState.COPIED, size, freeable=deletable, checked_at=entry.verified_at)
+    return _Original(
+        FileState.COPIED,
+        size,
+        freeable=deletable and not in_picture,
+        in_picture=in_picture,
+        checked_at=entry.verified_at,
+    )
 
 
 def _original(
@@ -180,6 +189,7 @@ def _original(
     entry: LedgerEntry | None,
     freed: bool,
     bucket: _Bucket,
+    kept: Collection[str],
 ) -> _Original:
     try:
         local = resolve_under_workspace(project, path)
@@ -190,7 +200,7 @@ def _original(
         return _absent(sources, entry, freed, bucket)
     kept_in_place = any(s.storage is not None and s.storage.mode == "reference" for s in sources)
     deletable = not kept_in_place and not linked_in_place(project.workspace_path(), path, local)
-    return _present(size, entry, bucket, deletable=deletable)
+    return _present(size, entry, bucket, deletable=deletable, in_picture=path in kept)
 
 
 def _uncovered(project: EpisodeProject) -> Mapping[str, _Original]:
@@ -212,37 +222,36 @@ def _uncovered(project: EpisodeProject) -> Mapping[str, _Original]:
 
 
 def _originals(
-    project: EpisodeProject, profiles: ByoProfileStore
-) -> tuple[dict[str, _Original], list[int], list[str]]:
-    """Each audio file by path, the video sizes, and the ledger's warnings."""
+    project: EpisodeProject, profiles: ByoProfileStore, *, to_free: bool = False
+) -> tuple[dict[str, _Original], list[str]]:
+    """Each original by path, and the ledger's warnings.
+
+    Only *to_free* looks for the previews of every camera.
+    """
     entries, warnings = read_ledger(ledger_path(project))
     bucket = _bucket_of(project.storage, profiles)
     freed = released_paths(project)
     grouped: dict[str, list[SourceRecording]] = {}
     for source in project.sources:
         grouped.setdefault(source.path, []).append(source)
-    originals: dict[str, _Original] = {}
-    video: list[int] = []
-    for path, sources in grouped.items():
-        if any(s.video is not None for s in sources):
-            video.append(_size_of(project.workspace_path() / path) or 0)
-            continue
-        originals[path] = _original(
-            project, path, sources, entries.get(path), path in freed, bucket
-        )
+    kept = kept_for_picture(project) if to_free else ()
+    originals = {
+        path: _original(project, path, sources, entries.get(path), path in freed, bucket, kept)
+        for path, sources in grouped.items()
+    }
     originals.update(_uncovered(project))
-    return originals, video, warnings
+    return originals, warnings
 
 
 def cloud_only_paths(project: EpisodeProject, profiles: ByoProfileStore) -> set[str]:
-    """The audio originals that are not here and are in the project's bucket."""
+    """The originals that are not here and are in the project's bucket."""
     originals = _originals(project, profiles)[0]
     return {path for path, o in originals.items() if o.state is FileState.CLOUD_ONLY}
 
 
 def freeable_paths(project: EpisodeProject, profiles: ByoProfileStore | None = None) -> list[str]:
     """The originals "Free up space" deletes: copied, inside the project, and not linked."""
-    originals = _originals(project, profiles or ByoProfileStore())[0]
+    originals = _originals(project, profiles or ByoProfileStore(), to_free=True)[0]
     return [path for path, o in originals.items() if o.freeable]
 
 
@@ -256,16 +265,20 @@ def file_problems(project: EpisodeProject, profiles: ByoProfileStore) -> list[Fi
     ]
 
 
+def _tally(originals: Iterable[_Original]) -> FileTally:
+    sizes = [o.size for o in originals]
+    return {"count": len(sizes), "bytes": sum(sizes)}
+
+
 def summarize_files(
     project: EpisodeProject, profiles: ByoProfileStore, *, can_free: bool
 ) -> tuple[StorageFiles, list[str]]:
-    """Every audio original in one state, video counted apart, and the ledger's warnings."""
-    by_path, video, warnings = _originals(project, profiles)
+    """Every original in one state, and the ledger's warnings."""
+    by_path, warnings = _originals(project, profiles, to_free=can_free)
     originals = list(by_path.values())
 
     def tally(state: FileState) -> FileTally:
-        sizes = [o.size for o in originals if o.state is state]
-        return {"count": len(sizes), "bytes": sum(sizes)}
+        return _tally(o for o in originals if o.state is state)
 
     files: StorageFiles = {
         "here": tally(FileState.HERE),
@@ -275,7 +288,7 @@ def summarize_files(
         "cloud_only": tally(FileState.CLOUD_ONLY),
         "missing": tally(FileState.MISSING),
         "outside": tally(FileState.OUTSIDE),
-        "video": {"count": len(video), "bytes": sum(video)},
+        "kept_for_picture": _tally(o for o in originals if o.in_picture),
         "freeable_bytes": sum(o.size for o in originals if o.freeable) if can_free else 0,
         "last_checked_at": max((o.checked_at for o in originals if o.checked_at), default=None),
     }

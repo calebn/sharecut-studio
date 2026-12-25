@@ -393,7 +393,7 @@ def test_each_original_has_one_state(
     assert (files["last_checked_at"] is not None) == (state == "copied")
 
 
-def test_references_links_video_and_outside_files_are_counted_apart(
+def test_references_links_and_outside_files_are_counted_apart(
     tmp_workspace: Path, profiles: ByoProfileStore, store: MemStore, tmp_path: Path
 ) -> None:
     outside = tmp_path / "outside.wav"
@@ -417,11 +417,9 @@ def test_references_links_video_and_outside_files_are_counted_apart(
 
     files = _files(path)
 
-    assert _counts(path) == {"copied": 3, "outside": 1}
+    assert _counts(path) == {"copied": 4, "outside": 1}
     assert files["outside"]["bytes"] == len(BRAVO)
-    assert files["video"] == {"count": 1, "bytes": len(b"picture")}
-    assert sum(files[s]["count"] for s in STATES) == 4
-    assert files["freeable_bytes"] == len(ALPHA)
+    assert files["freeable_bytes"] == len(ALPHA) + len(b"picture")
 
 
 def test_status_reads_no_file_and_opens_no_socket(

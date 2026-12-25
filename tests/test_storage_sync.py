@@ -346,28 +346,6 @@ def test_verify_only_on_a_project_never_synced_leaves_every_file_pending(
     assert store.uploads == [] and not ledger_path(load_project(project)).exists()
 
 
-def test_video_sources_are_listed_and_left_for_vault(
-    tmp_workspace: Path, profiles: ByoProfileStore, factory: Any, store: FakeStore
-) -> None:
-    from podcast_mcp.models.video import VideoStreamInfo
-
-    made = load_project(_make(tmp_workspace, {"a.wav": b"audio"}))
-    (made.raw_dir() / "cam.mp4").write_bytes(b"video")
-    made.sources.append(
-        SourceRecording(
-            id="cam",
-            path="raw/cam.mp4",
-            video=VideoStreamInfo(
-                codec="h264", width=1920, height=1080, fps_num=30, duration_sec=1.0
-            ),
-        )
-    )
-    path = save_project(made)
-    result = _sync(path, profiles, factory)
-    assert result.skipped_video == ["raw/cam.mp4"]
-    assert len(store.objects) == 1
-
-
 def test_local_is_refused_with_a_code_and_makes_no_network_call(
     tmp_workspace: Path,
     profiles: ByoProfileStore,

@@ -415,22 +415,29 @@ def test_a_file_created_while_the_download_is_published_survives(
     assert sorted(p.name for p in raw.iterdir()) == ["a.wav", "b.wav"]
 
 
-def test_a_filesystem_without_hard_links_fails_without_clobbering(
-    project: Path, profiles: ByoProfileStore, store: MemStore, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("appeared", [False, True])
+def test_a_filesystem_without_hard_links_restores_without_clobbering(
+    project: Path,
+    profiles: ByoProfileStore,
+    store: MemStore,
+    monkeypatch: pytest.MonkeyPatch,
+    appeared: bool,
 ) -> None:
     _synced(project, profiles, store)
     raw = _raw(project)
     (raw / "a.wav").unlink()
 
     def no_links(src: Any, dst: Any, **kw: Any) -> None:
+        if appeared:
+            Path(dst).write_bytes(b"theirs")
         raise PermissionError(errno.EPERM, "links not supported")
 
     monkeypatch.setattr(os, "link", no_links)
     result = _restore(project, profiles, store)
 
-    assert _statuses(result)["raw/a.wav"] == "failed"
-    assert result.items[0]["error"] == "storage_restore_publish_unsupported"
-    assert sorted(p.name for p in raw.iterdir()) == ["b.wav"]
+    assert _statuses(result)["raw/a.wav"] == ("local_changed" if appeared else "restored")
+    assert (raw / "a.wav").read_bytes() == (b"theirs" if appeared else ALPHA)
+    assert sorted(p.name for p in raw.iterdir()) == ["a.wav", "b.wav"]
 
 
 def test_a_local_error_during_the_download_is_not_blamed_on_the_bucket(

@@ -118,6 +118,17 @@ describe("Free up space", () => {
     expect(jobs.cancel).toHaveBeenCalledWith("job-1");
   });
 
+  it("says that a camera without previews stays for now", async () => {
+    panel = storagePanel({
+      freeable_count: 0,
+      files: { freeable_bytes: 0, kept_for_picture: { count: 1, bytes: 9 } },
+    });
+    const section = await space();
+    expect(section).toHaveTextContent(
+      "1 video or picture file stays: overlays always do, cameras until their video is prepared.",
+    );
+  });
+
   it("offers nothing to free before anything is copied", async () => {
     panel = storagePanel({ freeable_count: 0, files: { freeable_bytes: 0 } });
     const section = await space();

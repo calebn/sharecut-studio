@@ -426,14 +426,14 @@ def test_captions_show_while_their_cue_runs() -> None:
     assert sample_at(plan, 75)["captions"] == []
 
 
-def test_media_keys_prefer_the_content_hash_then_the_quick_fingerprint() -> None:
+def test_a_bucket_copy_changes_no_media_key() -> None:
     project = plan_project(10.0, cameras=3)
     project.timeline.program.shots[0].also = ["cam1", "cam2"]
     storages = {s.id: s for s in project.sources}
     storages["cam0-m0"].storage = MediaStorage(mode="reference", sha256="ab" * 32, quick_fp="x")
     storages["cam2-m0"].storage = None
     plan = build_render_plan(project, OUTPUT_ID)
-    assert [m.key for m in plan.media] == ["sha256:" + "ab" * 32, "qfp:fp-cam1-m0", "src:cam2-m0"]
+    assert [m.key for m in plan.media] == ["qfp:x", "qfp:fp-cam1-m0", "src:cam2-m0"]
 
 
 def test_a_frame_outside_the_plan_is_refused() -> None:

@@ -6,6 +6,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._video_shown_camera import (
+    program_picture_paths,
+    shown_picture_paths,
+)
 from podcast_mcp.services.media.restore_on_demand import restore_freed
 from podcast_mcp.services.media.video_render import (
     SocialClipRenderOptions,
@@ -68,6 +72,12 @@ def check_video_export(ws: ProjectWorkspace, request: VideoExportRequest) -> Non
         )
 
 
+def _shown(ws: ProjectWorkspace, clip: SocialClipRequest | None) -> set[str]:
+    if clip is not None:
+        return shown_picture_paths(ws.project, clip.start_sec, clip.end_sec)
+    return program_picture_paths(ws.project)
+
+
 def render_video_export(
     ws: ProjectWorkspace,
     request: VideoExportRequest,
@@ -79,8 +89,16 @@ def render_video_export(
     service = VideoRenderService()
     clip = request.clip
     options = request.program if clip is None else clip.options
-    if options.master_audio_path is None:
-        restore_freed(ws, cancel_check=cancel_check)
+    fetched: set[str] | None = None
+    # A download takes hours, and the export shows the edits made meanwhile.
+    while (shown := _shown(ws, clip)) != fetched:
+        restore_freed(
+            ws,
+            sound=options.master_audio_path is None,
+            picture=shown,
+            cancel_check=cancel_check,
+        )
+        fetched = shown
     if clip is None:
         return service.render_project_video(ws, request.program, cancel_check=cancel_check)
     return service.render_project_social_clip(

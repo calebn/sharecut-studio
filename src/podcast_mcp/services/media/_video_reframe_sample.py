@@ -178,6 +178,8 @@ def _camera_files(
         try:
             path = camera_source_path(ws.path.parent, source, camera.id)
         except CodedValueError as exc:
+            if exc.code == "source_released":
+                raise
             logger.debug("Auto-frame skips a file of camera %s (%s)", camera.id, exc.code)
             continue
         files.append(_CameraFile(path, bounded_sample_dimensions(*size), tuple(seconds)))

@@ -80,6 +80,7 @@ class Upload:
     key: str
     upload_id: str
     algorithm: str
+    metadata: dict[str, str]
     parts: dict[int, StoredPart] = field(default_factory=dict)
 
 
@@ -90,6 +91,7 @@ class StoredObject:
     sha256_hex: str
     path: Path | None = None
     seed: str | None = None
+    metadata: dict[str, str] = field(default_factory=dict)
 
 
 def synthetic_bytes(seed: str, start: int, length: int) -> bytes:
@@ -529,13 +531,17 @@ def _make_handler(srv: FakeS3Server) -> type[BaseHTTPRequestHandler]:
             else:
                 raise _Abort(405, "MethodNotAllowed")
 
+        def _metadata(self) -> dict[str, str]:
+            found = {name.lower(): value for name, value in self.headers.items()}
+            return {name: value for name, value in found.items() if name.startswith("x-amz-meta-")}
+
         def _create(self, key: str) -> None:
             algorithm = self.headers.get("x-amz-checksum-algorithm", "")
             if algorithm and srv.reject_checksum_algorithm:
                 raise _Abort(501, "NotImplemented", "checksum algorithms are not supported")
             if algorithm and algorithm != "SHA256":
                 raise _Abort(400, "InvalidRequest", "only SHA256 is modelled")
-            upload = Upload(key, uuid.uuid4().hex, algorithm)
+            upload = Upload(key, uuid.uuid4().hex, algorithm, self._metadata())
             with srv.lock:
                 srv.uploads[upload.upload_id] = upload
             body = (
@@ -692,7 +698,11 @@ def _make_handler(srv: FakeS3Server) -> type[BaseHTTPRequestHandler]:
                 if out is not None:
                     out.close()
             return StoredObject(
-                total, f"{etags.hexdigest()}-{len(claimed)}", digest.hexdigest(), path=target
+                total,
+                f"{etags.hexdigest()}-{len(claimed)}",
+                digest.hexdigest(),
+                path=target,
+                metadata=upload.metadata,
             )
 
         def _abort(self, key: str, upload_id: str) -> None:
@@ -718,7 +728,9 @@ def _make_handler(srv: FakeS3Server) -> type[BaseHTTPRequestHandler]:
             except _Dropped:
                 path.unlink(missing_ok=True)
                 raise
-            obj = StoredObject(size, md5.hexdigest(), digest.hexdigest(), path=path)
+            obj = StoredObject(
+                size, md5.hexdigest(), digest.hexdigest(), path=path, metadata=self._metadata()
+            )
             with srv.lock:
                 srv.objects[key] = obj
             self._send(200, headers={"ETag": f'"{obj.etag}"'})
@@ -745,7 +757,7 @@ def _make_handler(srv: FakeS3Server) -> type[BaseHTTPRequestHandler]:
             match = self.headers.get("If-Match")
             if match and not srv.ignore_if_match and match.strip('"') != obj.etag:
                 raise _Abort(412, "PreconditionFailed")
-            headers = {"ETag": etag, "Accept-Ranges": "bytes"}
+            headers = {"ETag": etag, "Accept-Ranges": "bytes", **obj.metadata}
             start, end, status = 0, obj.size - 1, 200
             spec = self.headers.get("Range")
             if spec and obj.size:
