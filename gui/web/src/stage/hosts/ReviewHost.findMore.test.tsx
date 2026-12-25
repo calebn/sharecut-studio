@@ -234,6 +234,13 @@ describe("Find more in the Review host", () => {
     );
   });
 
+  it("does not call an assistant's pipeline run finding suggestions", async () => {
+    mount([]);
+    setJob(job({ id: "a", agent_run: true, current: 2, total: 5 }));
+    expect(await screen.findByText("Running the pipeline")).toBeVisible();
+    expect(screen.queryByText("Finding suggestions")).toBeNull();
+  });
+
   it("shows another running pipeline job as the top Job row with its percent", async () => {
     mount([]);
     setJob(job({ id: "prep", only_step: null, current: 2, total: 5 }));
