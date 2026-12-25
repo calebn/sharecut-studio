@@ -1,5 +1,3 @@
-"""Guest proxy audio: the accepted proxy artifacts with everything no clip plays zeroed."""
-
 from __future__ import annotations
 
 import json
@@ -141,7 +139,6 @@ class GuestPlan:
 def _lane_spans(
     project: EpisodeProject, clips: list[Clip], mutes: MuteIndex, ignored: IgnoredWordRegions
 ) -> Iterator[tuple[Clip, Span]]:
-    """Each source span a lane's clips play, crossfade borrows in and full mutes out."""
     pieces = expand_timed_pieces(sorted(clips, key=lambda c: c.timeline_start))[0]
     borrow = [0.0] * (len(pieces) + 1)
     for index in range(1, len(pieces)):
@@ -161,7 +158,6 @@ def _lane_spans(
 
 
 def plan_guest(project: EpisodeProject, generation: ProxyManifestGeneration) -> GuestPlan:
-    """What a guest may hear of each artifact of ``generation`` on the timeline as it is now."""
     with batch_scope():
         origin = origin_resolver(project)
         selection = select_manifest(project, origin=origin)
@@ -211,7 +207,6 @@ def _lossless_base(
     engine: FFmpegEngine,
     defaults: EffectiveConfig,
 ) -> Path:
-    """The artifact's render before MP3, kept so a new mask never re-encodes from MP3."""
     path = _guest_directory(project, artifact.context_track_id) / f"{artifact.input_hash}.flac"
     if path.is_file():
         return path
@@ -317,7 +312,6 @@ def _prune_local(project: EpisodeProject, plan: GuestPlan) -> None:
 
 
 def guest_manifest(ws: ProjectWorkspace) -> GuestPlan:
-    """Build every guest chunk the current timeline needs and drop the superseded ones."""
     from podcast_mcp.services.media import ensure_proxy_manifest
 
     with render_lock(ws.project):
@@ -336,7 +330,6 @@ def guest_manifest(ws: ProjectWorkspace) -> GuestPlan:
 
 
 def guest_chunk_path(ws: ProjectWorkspace, track_id: str, index: int, chunk_id: str | None) -> Path:
-    """The chunk ``chunk_id`` only while the timeline as it is now still calls for it."""
     missing = CodedKeyError("Proxy chunk is not available", code="proxy_not_found")
     if chunk_id is None or not _CHUNK_ID.fullmatch(chunk_id) or index < 0:
         raise missing
@@ -444,7 +437,6 @@ def _current_keys(project: EpisodeProject, plan: GuestPlan) -> Mapping[str, Path
 def delete_guest_objects(
     project: EpisodeProject, client: ObjectStoreClient, doomed: set[str]
 ) -> bool:
-    """Delete ``doomed`` keys and forget the ones that went; False when any stayed."""
     keys = uploaded_keys(project)
     failed = False
     for key in sorted(doomed & keys):
@@ -462,7 +454,6 @@ def delete_guest_objects(
 def sync_guest_objects(
     project: EpisodeProject, plan: GuestPlan, client: ObjectStoreClient, track_id: str
 ) -> list[str]:
-    """Upload a track's current chunks, then delete the ones they supersede."""
     prefix = guest_object_prefix(project, track_id)
     item = plan.tracks[track_id]
     with render_lock(project):
@@ -483,7 +474,6 @@ def sync_guest_objects(
 
 
 def prune_guest_objects(project: EpisodeProject, client: ObjectStoreClient) -> None:
-    """Delete every uploaded chunk the timeline no longer calls for, without encoding."""
     if not uploaded_keys(project):
         return
     with render_lock(project):
@@ -497,7 +487,6 @@ def prune_guest_objects(project: EpisodeProject, client: ObjectStoreClient) -> N
 
 
 def schedule_guest_object_prune(ws_path: Path, project: EpisodeProject) -> None:
-    """After an edit, delete superseded bucket chunks off the edit path."""
     if not (project.artifacts_dir() / "proxy" / _UPLOADS).is_file():
         return
     ref = project_ref(project)

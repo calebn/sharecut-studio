@@ -16,10 +16,6 @@ import type { ProjectView } from "../types/project";
 
 export const MISMATCH_GRACE_MS = 10_000;
 
-/**
- * What a guest's chunks are masked by. A guest holds only the audio its clips play,
- * so any change here fetches a new manifest; a host's chunks do not depend on it.
- */
 export function guestAudioKey(
   isGuest: boolean,
   project: ProjectView | null,
@@ -102,7 +98,6 @@ export function updatingMark(
   };
 }
 
-/** Keep the accepted manifest for offline play, and drop cached audio it no longer names. */
 export function saveOfflineCopy(
   token: string,
   project: ProjectView,
