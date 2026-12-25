@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 from mcp.server import MCPServer
 
 from podcast_mcp.export.part import check_part_target, parse_part_request
+from podcast_mcp.feed.writer import FEED_NOT_WRITTEN
 from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
@@ -475,9 +476,6 @@ def render_preview(project_path: str, rerender: bool = True) -> str:
         rerender=rerender, cancel_check=current_cancel_check()
     )
     return to_json(info)
-
-
-FEED_NOT_WRITTEN = "Feed not written. Call feed_write."
 
 
 def render_final(project_path: str) -> str:

@@ -85,7 +85,8 @@ def feed_write(project_path: str) -> str:
 
     Refused while ``feed_read`` shows a blocker, such as no show, no hosting address or no
     exported MP3. Idempotent: a second call with nothing changed writes nothing. The export
-    job also writes it. Returns the path, the files written and the file state.
+    job also writes it, but an export an assistant runs itself at agent review `required` does
+    not. Returns the path, the files written and the file state.
 
     At agent review `required` (the default) an assistant's call waits for the host unless a
     write would change nothing: the reply is `pending_host_approval` and nothing is written

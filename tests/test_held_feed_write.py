@@ -17,8 +17,8 @@ from podcast_mcp.feed import writer
 from podcast_mcp.feed.show_store import ShowStore, default_directory
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import EpisodeProject, load_project, save_project
-from podcast_mcp.models.actor import without_actor
-from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.models.actor import HostAgent, acting_as, without_actor
+from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import FeedService
 from podcast_mcp.services.document.pending_mapper import map_pending_edits_to_timeline
@@ -110,7 +110,8 @@ async def test_an_agent_write_waits_and_approval_writes_the_file(project: Path) 
         if row["id"] == item.id
     ]
     assert card["details"] == [
-        f"New file: {_feed(project).name}.",
+        f"Writes {_feed(project).name}, replacing the one there if there is one.",
+        "Copies the show's artwork file beside it if the show has one, replacing the earlier copy.",
         "Gives the episode its permanent ID and number if it has none.",
         "Uploads nothing.",
     ]
@@ -191,6 +192,85 @@ async def test_a_failed_first_write_keeps_the_item_and_the_retry_keeps_the_ident
     assert load_project(project).feed.guid == guid
     assert _ledger() == ledger
     assert _feed(project).is_file()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_settling_save_keeps_the_item_through_the_rest_of_the_approval(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    feed_id = (await _ask(project))["proposal_ids"][0]
+    reply = await _call(project, "feed_set", field="item.title", value="A new title")
+    other_id = json.loads(reply.content[0].text)["proposal_ids"][0]
+    commit = ProjectStore.commit
+    failed: list[bool] = []
+
+    def full_disk_once(self: ProjectStore, episode: EpisodeProject, *args: Any, **kw: Any) -> Any:
+        if not failed and feed_id not in [d.id for d in episode.edit_decisions]:
+            failed.append(True)
+            raise OSError(28, "No space left on device")
+        return commit(self, episode, *args, **kw)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ProjectStore, "commit", full_disk_once)
+        result = host(DocumentSyncService.open(project), "ApproveEdits", ids=[feed_id, other_id])
+
+    assert failed
+    assert [h["id"] for h in result["held"]] == [feed_id]
+    assert [item.id for item in _pending(project)] == [feed_id]
+    applied = [i for r in load_project(project).editorial.edit_log for i in r.decision_ids]
+    assert other_id in applied and feed_id not in applied
+
+    assert _approve(project, feed_id)["held"] == []
+    assert _pending(project) == []
+
+
+@pytest.mark.asyncio
+async def test_the_card_names_the_file_approval_writes_after_a_rename(project: Path) -> None:
+    item_id = (await _ask(project))["proposal_ids"][0]
+    old = _feed(project)
+    _edit(project, lambda p: setattr(p, "name", "Renamed ep"))
+    renamed = load_project(project)
+    stem = sanitize_export_stem(renamed.name)
+    (renamed.export_dir() / f"{stem}.mp3").write_bytes(b"x" * 100)
+
+    (card,) = [
+        row
+        for row in map_pending_edits_to_timeline(renamed, renamed.edit_decisions)
+        if row["id"] == item_id
+    ]
+    assert card["details"][0].startswith(f"Writes {stem}.feed.xml,")
+
+    assert _approve(project, item_id)["held"] == []
+    assert _feed(project).is_file()
+    assert not old.exists()
+
+
+@pytest.mark.asyncio
+async def test_a_second_show_made_later_keeps_the_item_until_one_is_linked(project: Path) -> None:
+    item_id = (await _ask(project))["proposal_ids"][0]
+    _make_show("Other Show")
+
+    result = _approve(project, item_id)
+
+    assert [h["code"] for h in result["held"]] == ["feed_blocked"]
+    assert [item.id for item in _pending(project)] == [item_id]
+    assert not _feed(project).exists()
+
+    _edit(project, lambda p: setattr(p.feed, "show_id", SHOW))
+
+    assert _approve(project, item_id)["held"] == []
+    assert _feed(project).is_file()
+
+
+def test_a_held_agents_export_logs_that_the_feed_was_not_written(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    episode = load_project(project)
+    with acting_as(HostAgent("claude-code", "cli")):
+        assert writer.write_after_export(episode) is None
+
+    assert writer.FEED_NOT_WRITTEN in caplog.messages
+    assert not _feed(project).exists()
 
 
 @pytest.mark.asyncio

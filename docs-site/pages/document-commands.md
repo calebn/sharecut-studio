@@ -178,7 +178,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UpdateSocialClip` | `end` (number), `id` (string), `start` (number) | — |
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
-| `WriteFeed` | `file_name` (string), `replaces` (boolean), `show_id` (string), `show_title` (string) | — |
+| `WriteFeed` | `show_id` (string), `show_title` (string) | — |
 
 _Generated 148 command types._
 

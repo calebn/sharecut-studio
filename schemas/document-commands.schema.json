@@ -22453,17 +22453,6 @@
     "WriteFeedPayload": {
       "additionalProperties": false,
       "properties": {
-        "file_name": {
-          "maxLength": 1000,
-          "minLength": 1,
-          "title": "File Name",
-          "type": "string"
-        },
-        "replaces": {
-          "description": "A feed file of this name existed when it was asked for.",
-          "title": "Replaces",
-          "type": "boolean"
-        },
         "show_id": {
           "description": "The episode's show when asked; approval refuses another.",
           "maxLength": 1000,
@@ -22478,9 +22467,7 @@
       },
       "required": [
         "show_id",
-        "show_title",
-        "file_name",
-        "replaces"
+        "show_title"
       ],
       "title": "WriteFeedPayload",
       "type": "object"

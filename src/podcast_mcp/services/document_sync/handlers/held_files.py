@@ -20,8 +20,14 @@ def write_then_settle(ws: ProjectWorkspace, write: Callable[[EpisodeProject], Re
     """
     with ws.transaction() as project:
         result = write(project)
-        run_pending_epilogue(project)
-        ws.save()
+        unsettled = project.editorial.model_copy(deep=True)
+        try:
+            run_pending_epilogue(project)
+            ws.save()
+        except BaseException:
+            # An approval of several items keeps this project in memory and saves it for the next.
+            project.editorial = unsettled
+            raise
     return result
 
 
@@ -33,7 +39,7 @@ def write_feed_file(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
     shows = FeedService(ws).shows
 
     def write(project: EpisodeProject) -> FeedWrite:
-        if linked_show_id(project, shows.shows()) != p["show_id"]:
+        if linked_show_id(project, shows.shows()) not in (None, p["show_id"]):
             raise DocumentConflictError(
                 "The episode now belongs to another show than the one this was asked for. "
                 "Reject it and ask again, or do it yourself.",

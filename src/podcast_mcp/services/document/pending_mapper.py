@@ -23,7 +23,7 @@ from podcast_mcp.edits.timeline_span import (
     source_remove_timeline_spans,
 )
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.models import EditDecision, EditDecisionType, EpisodeProject
+from podcast_mcp.models import CommandProposal, EditDecision, EditDecisionType, EpisodeProject
 from podcast_mcp.util.timebase import SourceSec
 
 _PENDING_OP_TYPES = frozenset(
@@ -154,13 +154,13 @@ def _resolve_track_ids(
     return (decision.track_id or ""), ids
 
 
-def _held_details(command_type: str, payload: Mapping[str, object]) -> list[str] | None:
+def _held_details(project: EpisodeProject, held: CommandProposal) -> list[str] | None:
     from podcast_mcp.feed.writer import write_details
     from podcast_mcp.services.pipeline import run_details
 
-    describers = {"RunPipeline": run_details, "WriteFeed": write_details}
-    describer = describers.get(command_type)
-    return describer(payload) if describer else None
+    if held.command_type == "WriteFeed":
+        return write_details(project)
+    return run_details(held.payload) if held.command_type == "RunPipeline" else None
 
 
 def _proposal_fields(project: EpisodeProject, decision: EditDecision) -> _ProposalFields:
@@ -175,7 +175,7 @@ def _proposal_fields(project: EpisodeProject, decision: EditDecision) -> _Propos
             "overrides_audio_checks": held.overrides_audio_checks,
             "changes_since": changes_since(project, held),
         }
-        if details := _held_details(held.command_type, held.payload):
+        if details := _held_details(project, held):
             command["details"] = details
         return command
     if decision.type == EditDecisionType.ADD_CHAPTER:

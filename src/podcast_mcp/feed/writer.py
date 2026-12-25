@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import filecmp
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -29,6 +29,8 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import render_lock
 
 log = logging.getLogger(__name__)
+
+FEED_NOT_WRITTEN = "Feed not written. Call feed_write."
 
 
 @dataclass(frozen=True)
@@ -77,7 +79,7 @@ def _publication(project: EpisodeProject, inputs: FeedInputs, view: FeedView) ->
 class WritePlan:
     path: Path
     # None when ``write_feed`` would change neither a file nor the episode.
-    request: dict[str, str | bool] | None
+    request: dict[str, str] | None
 
 
 def plan_write(project: EpisodeProject, shows: ShowSource) -> WritePlan:
@@ -97,16 +99,15 @@ def plan_write(project: EpisodeProject, shows: ShowSource) -> WritePlan:
         {
             "show_id": show_id,
             "show_title": next((s.title for s in inputs.shows if s.id == show_id), show_id),
-            "file_name": publication.destination.name,
-            "replaces": inputs.files.feed_xml is not None,
         },
     )
 
 
-def write_details(payload: Mapping[str, object]) -> list[str]:
-    name = payload.get("file_name")
+def write_details(project: EpisodeProject) -> list[str]:
+    """Worked out when the card is shown, so it names the file approval writes after a rename."""
     return [
-        f"Replaces {name}." if payload.get("replaces") else f"New file: {name}.",
+        f"Writes {feed_path(project).name}, replacing the one there if there is one.",
+        "Copies the show's artwork file beside it if the show has one, replacing the earlier copy.",
         "Gives the episode its permanent ID and number if it has none.",
         "Uploads nothing.",
     ]
@@ -212,6 +213,7 @@ def write_after_export(
     ``persist`` saves the project's new identity before the feed file is published.
     """
     if agent_is_held(project):
+        log.warning(FEED_NOT_WRITTEN)
         return None
     try:
         return write_feed(project, shows or ShowStore(default_directory()), persist=persist)
