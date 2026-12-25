@@ -186,7 +186,9 @@ remembers the dismissal under a digest of the link, never the link itself.
 
 **Joins and leaves.** When the people on the episode change, the status region
 says "Sam joined" or "Sam left", under the name on their face, to the host and
-to every link role. A leave waits 5 seconds, so a reload stays quiet. The people
+to every link role. A leave waits 5 seconds, so a reload stays quiet. The person
+you follow is the exception: Follow ends and says "Sam left" at once, then "Sam
+joined" when they are back. The people
 already there when the page loads or reconnects are not read. Nothing is read on
 Deliver or while a role or reminder bubble is up, and a skipped line is never
 queued. A guest's second tab is a second face, so it is read too ("Sam 2
