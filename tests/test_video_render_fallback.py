@@ -193,6 +193,12 @@ def _recording_runner(
     return _run
 
 
+_ENCODER_CHANGED = (
+    "The video encoder h264_videotoolbox failed during this export, so libopenh264 made the "
+    "whole file."
+)
+
+
 def test_mid_export_hw_failure_falls_back_uniformly_to_openh264(tmp_path: Path) -> None:
     ws = _setup_timeline_ws(tmp_path / "ep_fb", duration_sec=130.0)
     calls: list[list[str]] = []
@@ -216,6 +222,7 @@ def test_mid_export_hw_failure_falls_back_uniformly_to_openh264(tmp_path: Path) 
     )
     assert res.encoder_tier == "openh264"
     assert res.encoder_used == "libopenh264"
+    assert res.warnings == (_ENCODER_CHANGED,)
     assert res.total_chunks == 3
     assert res.cache_hits == 0
     assert res.chunks_rendered == 3
@@ -394,6 +401,7 @@ def test_social_clip_fallback_syncs_sidecar_and_isolates_cancel_and_mux(tmp_path
         ffmpeg_bin="/usr/bin/ffmpeg",
     )
     assert res.encoder_used == "libopenh264"
+    assert res.warnings == (_ENCODER_CHANGED,)
     sidecar = json.loads((ws.path.parent / "export/clips/clip_fb.json").read_text(encoding="utf-8"))
     assert sidecar["encoder"]["encoder_name"] == "libopenh264"
     assert sidecar["encoder"]["tier"] == "openh264"

@@ -170,6 +170,7 @@ export function videoExportRenderResult(
     bytes_written: 102400,
     duration_sec: 120.5,
     master_audio_muxed: true,
+    warnings: [],
     ...overrides,
   };
 }
@@ -188,6 +189,7 @@ export function socialVideoClipRenderResult(
     bytes_written: 32768,
     duration_sec: 30,
     master_audio_muxed: true,
+    warnings: [],
     ...overrides,
   };
 }

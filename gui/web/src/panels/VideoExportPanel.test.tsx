@@ -276,9 +276,6 @@ describe("VideoExportPanel", () => {
       screen.getByLabelText("Export preset"),
       "youtube_4k",
     );
-    await user.click(
-      screen.getByRole("button", { name: "Allow HEVC hardware" }),
-    );
     await user.click(screen.getByRole("button", { name: "Plan video export" }));
 
     await waitFor(() => {
@@ -286,7 +283,6 @@ describe("VideoExportPanel", () => {
         expect.objectContaining({
           projectPath: PROJECT_PATH,
           presetId: "youtube_4k",
-          allowHevcHardware: true,
         }),
       );
     });
@@ -549,6 +545,7 @@ describe("VideoExportPanel", () => {
         duration_sec: 95.2,
         encoder_used: "h264_videotoolbox",
         master_audio_muxed: true,
+        warnings: ["The picture is black from 0:07.0 to 0:10.0."],
       }),
     );
     vi.mocked(renderVideoSocialClip).mockResolvedValue(
@@ -561,6 +558,7 @@ describe("VideoExportPanel", () => {
         duration_sec: 15,
         encoder_used: "h264_videotoolbox",
         master_audio_muxed: false,
+        warnings: ["libopenh264 made the whole file."],
       }),
     );
 
@@ -602,7 +600,6 @@ describe("VideoExportPanel", () => {
         expect.objectContaining({
           projectPath: PROJECT_PATH,
           presetId: "youtube_1080p",
-          allowHevcHardware: false,
         }),
       ),
     );
@@ -623,7 +620,6 @@ describe("VideoExportPanel", () => {
         projectPath: PROJECT_PATH,
         presetId: "youtube_1080p",
         outputPath: "finale-cut.mp4",
-        allowHevcHardware: false,
       }),
     );
     expect(
@@ -631,6 +627,12 @@ describe("VideoExportPanel", () => {
         "Rendered youtube_1080p to export/episode.mp4 (10 MB, 95.2s, 3/4 rendered, 1 cached, h264_videotoolbox, master audio muxed).",
       ),
     ).toHaveAttribute("role", "status");
+    expect(
+      screen.getByRole("list", { name: "Rendered video warnings" }),
+    ).toHaveTextContent("Warning: The picture is black from 0:07.0 to 0:10.0.");
+    expect(
+      screen.queryByRole("list", { name: "Rendered clip warnings" }),
+    ).toBeNull();
 
     expect(
       screen.queryByRole("button", { name: "Mark the word being said" }),
@@ -653,7 +655,6 @@ describe("VideoExportPanel", () => {
           burnCaptions: true,
           highlightActiveWord: false,
           writeSidecar: false,
-          allowHevcHardware: false,
         }),
       ),
     );
@@ -662,6 +663,9 @@ describe("VideoExportPanel", () => {
         "Rendered social clip clip-1 to export/clips/clip-1.mp4 (2 MB, 15.0s, h264_videotoolbox, captions: burned in, no master audio).",
       ),
     ).toHaveAttribute("role", "status");
+    expect(
+      screen.getByRole("list", { name: "Rendered clip warnings" }),
+    ).toHaveTextContent("Warning: libopenh264 made the whole file.");
 
     await expectNoA11yViolations(container);
   });

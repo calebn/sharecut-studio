@@ -1,0 +1,49 @@
+"""What someone should know about an exported picture: black parts and a changed encoder (#6038)."""
+
+from __future__ import annotations
+
+from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.video_export_orchestrator import EncoderCandidate
+from podcast_mcp.models import EpisodeProject
+from podcast_mcp.util.intervals import subtract_intervals
+from podcast_mcp.util.timebase import clock_label
+
+_NAMED = 3
+_SHORTEST_SEC = 0.02  # under one frame at 50 fps, which only rounding leaves
+
+
+def black_parts(project: EpisodeProject, start: float, end: float) -> list[tuple[float, float]]:
+    """Where from *start* to *end* no camera has a picture and no b-roll or still covers it."""
+    gaps = SessionTimeline(project).no_camera_spans(start, end)
+    covers = [
+        (ov.start, ov.end)
+        for ov in project.timeline.program.overlays
+        if ov.kind in ("broll", "still")
+    ]
+    return [(a, b) for a, b in subtract_intervals(gaps, covers) if b - a >= _SHORTEST_SEC]
+
+
+def black_warning(project: EpisodeProject, start: float, end: float) -> str | None:
+    """Name the parts of the episode where an export of this range is black."""
+    parts = black_parts(project, start, end)
+    if not parts:
+        return None
+    named = [f"{clock_label(a)} to {clock_label(b)}" for a, b in parts[:_NAMED]]
+    if len(parts) > _NAMED:
+        named.append(f"{len(parts) - _NAMED} more")
+    where = named[0] if len(named) == 1 else f"{', '.join(named[:-1])} and {named[-1]}"
+    it = "it" if len(parts) == 1 else "them"
+    return (
+        f"The picture is black from {where} of the episode, because no camera has a picture there. "
+        f"Cut {it}, or cover {it} with b-roll or a still in Overlays."
+    )
+
+
+def encoder_change(planned: EncoderCandidate, used: str) -> str | None:
+    """Say that the encoder this computer started with failed and another one made the file."""
+    if used == planned.encoder_name:
+        return None
+    return (
+        f"The video encoder {planned.encoder_name} failed during this export, so {used} made the "
+        "whole file."
+    )

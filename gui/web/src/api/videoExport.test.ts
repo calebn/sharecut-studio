@@ -152,7 +152,6 @@ describe("videoExport API adapter", () => {
     const actual = await planVideoExport({
       projectPath: PROJECT_PATH,
       presetId: "youtube_4k",
-      allowHevcHardware: true,
       cachedChunkHashes: ["chunk-hash-0"],
     });
 
@@ -163,7 +162,6 @@ describe("videoExport API adapter", () => {
     expect(typeof init?.body).toBe("string");
     expect(JSON.parse(init?.body as string)).toEqual({
       preset_id: "youtube_4k",
-      allow_hevc_hardware: true,
       cached_chunk_hashes: ["chunk-hash-0"],
     });
   });
@@ -222,7 +220,6 @@ describe("videoExport API adapter", () => {
       outputPath: "deliverables/ep12.mp4",
       masterAudioPath: "export/master.wav",
       cacheDirRel: "cache/custom",
-      allowHevcHardware: true,
       requireMasterAudio: false,
     });
 
@@ -235,7 +232,6 @@ describe("videoExport API adapter", () => {
       output_path: "deliverables/ep12.mp4",
       master_audio_path: "export/master.wav",
       cache_dir_rel: "cache/custom",
-      allow_hevc_hardware: true,
       require_master_audio: false,
     });
 
@@ -268,7 +264,6 @@ describe("videoExport API adapter", () => {
       highlightActiveWord: true,
       writeSidecar: false,
       requireMasterAudio: false,
-      allowHevcHardware: true,
       masterAudioPath: "export/master.wav",
     });
 
@@ -285,7 +280,6 @@ describe("videoExport API adapter", () => {
       highlight_active_word: true,
       write_sidecar: false,
       require_master_audio: false,
-      allow_hevc_hardware: true,
       master_audio_path: "export/master.wav",
     });
 

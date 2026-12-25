@@ -40,7 +40,6 @@ type ExportSnapshot = {
 export type VideoExportDraft = {
   readonly presetId: VideoPresetId;
   readonly outputName: string;
-  readonly allowHevcHardware: boolean;
   readonly handoffFormat: VideoHandoffFormat;
   readonly socialClipId: string;
   readonly socialStartText: string;
@@ -77,7 +76,6 @@ export type VideoExportModel = {
   readonly lastSocialRender: SocialVideoClipRenderResponse | null;
   readonly setPresetId: (presetId: VideoPresetId) => void;
   readonly setOutputName: (outputName: string) => void;
-  readonly setAllowHevcHardware: (allow: boolean) => void;
   readonly setHandoffFormat: (fmt: VideoHandoffFormat) => void;
   readonly setSocialClipId: (clipId: string) => void;
   readonly setSocialStartText: (value: string) => void;
@@ -98,7 +96,6 @@ function defaultDraft(initialClipId: string): VideoExportDraft {
   return {
     presetId: "youtube_1080p",
     outputName: "",
-    allowHevcHardware: false,
     handoffFormat: "otio",
     socialClipId: initialClipId.trim() || "clip-1",
     socialStartText: "0",
@@ -411,10 +408,6 @@ export function useVideoExport(
     (outputName: string) => updateDraft({ outputName }),
     [updateDraft],
   );
-  const setAllowHevcHardware = useCallback(
-    (allowHevcHardware: boolean) => updateDraft({ allowHevcHardware }),
-    [updateDraft],
-  );
   const setHandoffFormat = useCallback(
     (handoffFormat: VideoHandoffFormat) => updateDraft({ handoffFormat }),
     [updateDraft],
@@ -511,7 +504,6 @@ export function useVideoExport(
         planVideoExport({
           projectPath: targetPath,
           presetId: draft.presetId,
-          allowHevcHardware: draft.allowHevcHardware,
           signal,
         }),
       (targetPath, planResult) => {
@@ -520,7 +512,7 @@ export function useVideoExport(
         );
       },
     );
-  }, [draft.allowHevcHardware, draft.presetId, runAction]);
+  }, [draft.presetId, runAction]);
 
   const renderExport = useCallback(async (): Promise<void> => {
     const cleanOutputPath = draft.outputName.trim();
@@ -530,7 +522,6 @@ export function useVideoExport(
           projectPath: targetPath,
           presetId: draft.presetId,
           ...(cleanOutputPath ? { outputPath: cleanOutputPath } : {}),
-          allowHevcHardware: draft.allowHevcHardware,
         }),
       (targetPath, renderResult) => {
         setSnapshot((prev) =>
@@ -538,7 +529,7 @@ export function useVideoExport(
         );
       },
     );
-  }, [draft.allowHevcHardware, draft.outputName, draft.presetId, runAction]);
+  }, [draft.outputName, draft.presetId, runAction]);
 
   const runHandoffExport = useCallback(async (): Promise<void> => {
     await runAction(
@@ -627,7 +618,6 @@ export function useVideoExport(
           burnCaptions: draft.socialBurnCaptions,
           highlightActiveWord: draft.socialMarkWord,
           writeSidecar: draft.socialWriteSidecar,
-          allowHevcHardware: draft.allowHevcHardware,
         }),
       (targetPath, renderResult) => {
         setSnapshot((prev) =>
@@ -636,7 +626,6 @@ export function useVideoExport(
       },
     );
   }, [
-    draft.allowHevcHardware,
     draft.socialBurnCaptions,
     draft.socialMarkWord,
     draft.socialPresetId,
@@ -676,7 +665,6 @@ export function useVideoExport(
     lastSocialRender: visible ? (snapshot?.lastSocialRender ?? null) : null,
     setPresetId,
     setOutputName,
-    setAllowHevcHardware,
     setHandoffFormat,
     setSocialClipId,
     setSocialStartText,

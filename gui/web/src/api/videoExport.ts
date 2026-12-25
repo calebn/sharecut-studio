@@ -41,6 +41,8 @@ export type VideoExportRenderResponse = {
   readonly bytes_written: number;
   readonly duration_sec: number;
   readonly master_audio_muxed: boolean;
+  /** What to know about the file, such as parts where the picture is black. */
+  readonly warnings: readonly string[];
 };
 
 /** What a finished social clip render reports as its job's `result`. */
@@ -55,6 +57,8 @@ export type SocialVideoClipRenderResponse = {
   readonly bytes_written: number;
   readonly duration_sec: number;
   readonly master_audio_muxed: boolean;
+  /** What to know about the file, such as parts where the picture is black. */
+  readonly warnings: readonly string[];
 };
 
 export type VideoPresetId = ProjectChunkExportPlanResponse["preset_id"];
@@ -87,7 +91,6 @@ export type PlanVideoExportOptions = {
     | Readonly<Record<string, string>>
     | readonly string[]
     | null;
-  readonly allowHevcHardware?: boolean;
   readonly signal?: AbortSignal;
 };
 
@@ -107,7 +110,6 @@ export type RenderVideoExportOptions = {
   readonly outputPath?: string | null;
   readonly masterAudioPath?: string | null;
   readonly cacheDirRel?: string | null;
-  readonly allowHevcHardware?: boolean;
   readonly requireMasterAudio?: boolean;
   readonly signal?: AbortSignal;
 };
@@ -122,7 +124,6 @@ export type RenderVideoSocialClipOptions = {
   readonly highlightActiveWord?: boolean;
   readonly writeSidecar?: boolean;
   readonly requireMasterAudio?: boolean;
-  readonly allowHevcHardware?: boolean;
   readonly masterAudioPath?: string | null;
   readonly signal?: AbortSignal;
 };
@@ -476,7 +477,8 @@ export function parseVideoRenderResponse(
     typeof body.plan_digest !== "string" ||
     !isFiniteNum(body.bytes_written) ||
     !isFiniteNum(body.duration_sec) ||
-    typeof body.master_audio_muxed !== "boolean"
+    typeof body.master_audio_muxed !== "boolean" ||
+    !isStringArray(body.warnings)
   ) {
     throw new Error("Invalid video export render payload.");
   }
@@ -515,7 +517,8 @@ export function parseSocialClipRenderResponse(
     typeof body.plan_digest !== "string" ||
     !isFiniteNum(body.bytes_written) ||
     !isFiniteNum(body.duration_sec) ||
-    typeof body.master_audio_muxed !== "boolean"
+    typeof body.master_audio_muxed !== "boolean" ||
+    !isStringArray(body.warnings)
   ) {
     throw new Error("Invalid social video clip render payload.");
   }
@@ -599,11 +602,9 @@ export async function planVideoExport(
   const presetId = requirePresetId(options.presetId ?? "youtube_1080p");
   const payload: {
     preset_id: VideoPresetId;
-    allow_hevc_hardware: boolean;
     cached_chunk_hashes?: Readonly<Record<string, string>> | readonly string[];
   } = {
     preset_id: presetId,
-    allow_hevc_hardware: options.allowHevcHardware === true,
   };
   if (
     options.cachedChunkHashes !== undefined &&
@@ -662,7 +663,6 @@ export async function startVideoExport(
   const presetId = requirePresetId(options.presetId ?? "youtube_1080p");
   const payload: Record<string, unknown> = {
     preset_id: presetId,
-    allow_hevc_hardware: options.allowHevcHardware === true,
     require_master_audio: options.requireMasterAudio ?? true,
   };
   const cleanOutput = options.outputPath?.trim();
@@ -707,7 +707,6 @@ export async function startVideoSocialClip(
     highlight_active_word: options.highlightActiveWord === true,
     write_sidecar: options.writeSidecar ?? true,
     require_master_audio: options.requireMasterAudio ?? true,
-    allow_hevc_hardware: options.allowHevcHardware === true,
   };
   const cleanMasterAudio = options.masterAudioPath?.trim();
   if (cleanMasterAudio) {

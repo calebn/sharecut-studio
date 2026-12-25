@@ -1250,6 +1250,12 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   warns when the pieces may not have any. It takes the pieces in the folder as usable, so
   that part is a guess. A disk that fills up during a render, a hand-off or their mix stops
   it with `disk_full`; no other encoder is tried, since it would fill the disk too.
+- **Black parts and a changed encoder (#6038):** `_video_export_notes.py` names the parts of the
+  episode where no camera has a picture and no b-roll or still covers it. Readiness says it before
+  an export, so Deliver and the Export panel show it, and it never blocks. A finished show or clip
+  carries the same line in `warnings`, and another line when the encoder failed partway and a
+  different one made the whole file. The Export panel, the command line and `export_video_tool`
+  show both. A black tile inside a split or grid is not named.
 - **Overlays & ASS captions:** `_video_render_overlays.py`
   supports `PNG`, `JPEG`, `GIF`, `BMP`, and `WebP`, the first picture of an animated one,
   alongside `broll` clips via `_append_overlays_and_ass`. FFmpeg works out each crop from the
@@ -1296,7 +1302,8 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 - **Non-GPL encoder guard (`resolve_safe_video_encoder` in
   `engines/ffmpeg/_video_args_common.py`):** rejects `_GPL_ENCODERS`
   (`libx264`, `libx264rgb`, `libx265`), allows `_ALLOWED_H264_HW` and
-  `_ALLOWED_HEVC_HW` (only with `allow_hevc_hardware` and `hevc_legal_cleared`),
+  `_ALLOWED_HEVC_HW` (only with `allow_hevc_hardware` and `hevc_legal_cleared`; every preset is
+  H.264 and the app offers no HEVC switch until its license question on #6029 is settled),
   and falls back to opted-in `libopenh264` (`constrained_baseline`, capped at
   `OPENH264_MAX_BITRATE_KBPS`) via `/api/video/openh264/enable`. On mid-export
   `video_render_failed` errors at `<= 1080p`, `_video_render_fallback.py` steps

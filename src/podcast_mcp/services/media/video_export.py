@@ -22,6 +22,7 @@ from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_export_handoff import build_handoff_spec
+from podcast_mcp.services.media._video_export_notes import black_warning
 from podcast_mcp.services.media._video_export_paths import (
     _episode_duration_sec,
     _framing_key,
@@ -232,8 +233,10 @@ def check_video_export_readiness(
         _program_fps(project, preset),
         camera_frame_rate(project),
     )
-    if uneven := frame_rate_warning(camera_fps, fps):
-        warnings, st = (*warnings, uneven), "warning" if st == "ready" else st
+    # An unsynced camera has no picture either, and the refusal above already names it.
+    black = None if unsynced else black_warning(project, 0.0, dur)
+    if told := tuple(filter(None, (black, frame_rate_warning(camera_fps, fps)))):
+        warnings, st = (*warnings, *told), "warning" if st == "ready" else st
     missing = len(files.missing) or int(not files.found)
     args = (preset.id, st, bl, warnings, has_a, len(unsynced), missing, r.estimated_output_bytes)
     tail = (
