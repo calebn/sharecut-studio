@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { initials, presenceColorVar } from "../presence/colors";
 import { Icon } from "./Icon";
+import { tip } from "./tip";
 
 type Props = {
   name: string;
@@ -9,7 +10,7 @@ type Props = {
   size?: "sm" | "md";
   ring?: "none" | "dashed" | "solid";
   badge?: number;
-  title?: string;
+  tip?: string;
 };
 
 export function Avatar({
@@ -19,8 +20,9 @@ export function Avatar({
   size = "md",
   ring = "none",
   badge,
-  title,
+  tip: tipProp,
 }: Props) {
+  const said = tipProp ?? name;
   const classes = [
     "ui-avatar",
     size === "sm" ? "ui-avatar--sm" : "",
@@ -35,14 +37,10 @@ export function Avatar({
       style={
         { "--avatar-color": presenceColorVar(colorIndex) } as CSSProperties
       }
-      title={title ?? name}
+      {...tip(said)}
     >
       {sessionRole === "agent" ? (
-        <Icon
-          name="agent"
-          title={title ?? name}
-          size={size === "sm" ? 12 : 14}
-        />
+        <Icon name="agent" label={said} size={size === "sm" ? 12 : 14} />
       ) : (
         initials(name)
       )}

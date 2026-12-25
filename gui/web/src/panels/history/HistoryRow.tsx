@@ -1,5 +1,6 @@
 import type { HistoryGroup } from "../../types/project";
 import { Icon } from "../../ui";
+import { tip } from "../../ui/tip";
 import { agentDisplayName } from "../../utils/agentDisplayName";
 import { relativeTime } from "../../utils/relativeTime";
 
@@ -57,7 +58,8 @@ export function HistoryRow({
             name="bookmark"
             size={12}
             className="history-marker"
-            title="Saved as a snapshot"
+            label="Saved as a snapshot"
+            {...tip({ text: "Saved as a snapshot", drawnOnly: true })}
           />
         ) : null}
       </span>
@@ -65,7 +67,7 @@ export function HistoryRow({
         <time
           className="history-when"
           dateTime={at.toISOString()}
-          title={TIME_TITLE.format(at)}
+          {...tip(TIME_TITLE.format(at))}
         >
           {age}
         </time>

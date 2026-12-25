@@ -2,6 +2,7 @@ import type { SystemIconName } from "../../system/icons";
 import { SystemIcon } from "../../system/SystemIcon";
 import type { Finding, Fix, Severity } from "../../types/feedView";
 import { Button, Pill } from "../../ui";
+import { tip } from "../../ui/tip";
 import {
   findingSourceArgs,
   fixLabel,
@@ -71,10 +72,15 @@ export function FeedChecks({
               className="fd-finding"
               data-severity={finding.severity}
             >
-              <SystemIcon name={glyph.icon} size={16} title={glyph.word} />
+              <SystemIcon
+                name={glyph.icon}
+                size={16}
+                label={glyph.word}
+                {...tip({ text: glyph.word, drawnOnly: true })}
+              />
               <span className="fd-finding-text">{finding.message}</span>
               {finding.platform ? (
-                <Pill title={`Matters for ${finding.platform}`}>
+                <Pill tip={`Matters for ${finding.platform}`}>
                   {finding.platform}
                 </Pill>
               ) : null}

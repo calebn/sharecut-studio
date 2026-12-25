@@ -22,7 +22,7 @@ export const SYSTEM_ICON_STROKE = (DS_ICON_STROKE * LUCIDE_GRID) / DS_GRID;
 type Props = {
   name: SystemIconName;
   /** Accessible name. Without it the icon is decorative (`aria-hidden`). */
-  title?: string;
+  label?: string;
   size?: number;
   /** 0 to 1, for `progress-ring` only. */
   progress?: number;
@@ -93,7 +93,7 @@ function customGlyph(name: CustomIconName, progress: number | undefined) {
 /** A design-system icon by DS name, on Lucide's 24 grid, `currentColor`. */
 export function SystemIcon({
   name,
-  title,
+  label,
   size = 16,
   progress,
   ...rest
@@ -102,8 +102,9 @@ export function SystemIcon({
     ...rest,
     width: size,
     height: size,
-    "aria-hidden": title ? undefined : true,
-    role: title ? "img" : undefined,
+    "aria-hidden": label ? undefined : true,
+    role: label ? "img" : undefined,
+    "aria-label": label,
   } as const;
   if (isCustomIcon(name)) {
     return (
@@ -116,15 +117,10 @@ export function SystemIcon({
         strokeLinecap="round"
         strokeLinejoin="round"
       >
-        {title ? <title>{title}</title> : null}
         {customGlyph(name, progress)}
       </svg>
     );
   }
   const Glyph = LUCIDE_ICONS[name];
-  return (
-    <Glyph {...common} strokeWidth={SYSTEM_ICON_STROKE}>
-      {title ? <title>{title}</title> : null}
-    </Glyph>
-  );
+  return <Glyph {...common} strokeWidth={SYSTEM_ICON_STROKE} />;
 }

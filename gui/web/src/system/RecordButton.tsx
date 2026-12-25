@@ -275,7 +275,7 @@ export function RecordButton({
         onPointerCancel={release}
         onKeyDown={key}
         onContextMenu={(event) => event.preventDefault()}
-        {...disabledAttrs(reason)}
+        {...disabledAttrs(reason, { "aria-describedby": described })}
       >
         {countdown ? (
           <span className="sys-record-countdown" aria-hidden="true">

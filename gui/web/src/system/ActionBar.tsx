@@ -16,6 +16,7 @@ import {
   isUnavailable,
   useDisabledReasonNote,
 } from "../ui/disabledReason";
+import { tip, tipUnless } from "../ui/tip";
 import { type AnchorExclusion, useAnchoredPanel } from "../ui/useAnchoredPanel";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import {
@@ -117,11 +118,14 @@ function LookButton({ look, item, ...rest }: LookButtonProps) {
   const common = {
     type: "button",
     "data-verb": item.id,
-    title: titleOf(item),
+    ...tipUnless(titleOf(item), label, {
+      "aria-describedby": item.describedBy,
+    }),
     "aria-keyshortcuts": display.shortcut,
     "aria-pressed": item.pressed,
-    "aria-describedby": item.describedBy,
-    ...disabledAttrs(item.disabledReason),
+    ...disabledAttrs(item.disabledReason, {
+      "aria-describedby": item.describedBy,
+    }),
     ...rest,
   } as const;
   if (look === "inline") {
@@ -188,12 +192,16 @@ function PrimaryButton({
           ? undefined
           : `sys-actions-primary sys-actions-primary--${look}`
       }
-      title={titleOf(item)}
+      tip={
+        titleOf(item) === label
+          ? { text: label, drawnOnly: true }
+          : titleOf(item)
+      }
       aria-keyshortcuts={barDisplay(item.id).shortcut}
       aria-label={look === "floating" ? label : undefined}
       onClick={() => onVerb(item.id)}
       aria-describedby={item.describedBy}
-      {...disabledAttrs(item.disabledReason)}
+      disabledReason={item.disabledReason}
     >
       {icon}
       {look === "floating" ? null : look === "dock" ? (
@@ -222,7 +230,7 @@ function SegmentedItem({
           key={option.value}
           quiet
           pressed={option.pressed}
-          title={option.label}
+          tip={{ text: option.label, drawnOnly: true }}
           aria-label={option.label}
           disabledReason={item.disabledReason}
           onClick={() => onVerb(item.id, option.value)}
@@ -257,11 +265,15 @@ function SplitItem({
         type="button"
         className="sys-icon-btn sys-actions-split-chevron"
         aria-label={split.label}
-        title={split.label}
         aria-haspopup="dialog"
         aria-expanded={open && !gated}
-        aria-describedby={item.describedBy}
-        {...disabledAttrs(item.disabledReason)}
+        {...tip(
+          { text: split.label, drawnOnly: true },
+          { "aria-describedby": item.describedBy },
+        )}
+        {...disabledAttrs(item.disabledReason, {
+          "aria-describedby": item.describedBy,
+        })}
         onClick={() => setOpen((was) => !was)}
       >
         <SystemIcon name="chevron-down" size={12} />
@@ -329,7 +341,13 @@ function MoreMenu({
             <MenuItem
               key={row.arg ? `${row.id}:${row.arg}` : row.id}
               disabledReason={row.disabledReason}
-              title={row.hint ? titleOf(row) : undefined}
+              tip={
+                row.hint
+                  ? titleOf(row) === labelOf(row)
+                    ? { text: labelOf(row), drawnOnly: true }
+                    : titleOf(row)
+                  : undefined
+              }
               onSelect={() => {
                 setOpen(false);
                 if (isOptionsRow(row)) setSheetId(row.id);
@@ -624,8 +642,8 @@ function Dock({
             type="button"
             className="sys-actions-grip"
             aria-label="Inspect"
-            title={titleOf({ id: "inspect" })}
             onClick={() => onVerb("inspect")}
+            {...tipUnless(titleOf({ id: "inspect" }), "Inspect")}
           />
         ) : null}
         <div

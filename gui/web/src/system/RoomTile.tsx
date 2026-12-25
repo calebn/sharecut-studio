@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { presenceColorVar } from "../presence/colors";
+import { tip } from "../ui/tip";
 import type { SystemIconName } from "./icons";
 import { PersonAvatar, type PersonData } from "./Person";
 import { ROOM_TILE_TEXT } from "./personStates";
@@ -198,7 +199,8 @@ function LiveTile(props: LiveProps) {
     <SystemIcon
       name={SIGNAL[connection].icon}
       size={16}
-      title={SIGNAL[connection].title}
+      label={SIGNAL[connection].title}
+      {...tip({ text: SIGNAL[connection].title, drawnOnly: true })}
       className={`sys-room-signal sys-room-signal--${connection}`}
     />
   );
@@ -232,34 +234,50 @@ function LiveTile(props: LiveProps) {
       glyphs={
         <>
           {props.muted ? (
-            <SystemIcon name="mic-off" size={16} title="Muted" />
+            <SystemIcon
+              name="mic-off"
+              size={16}
+              label="Muted"
+              {...tip({ text: "Muted", drawnOnly: true })}
+            />
           ) : null}
           {props.notWearingHeadphones ? (
             <SystemIcon
               name="headphone-off"
               size={16}
-              title="Not wearing headphones"
+              label="Not wearing headphones"
+              {...tip({ text: "Not wearing headphones", drawnOnly: true })}
             />
           ) : null}
           {props.staleLink ? (
             <SystemIcon
               name="unlink"
               size={16}
-              title={ROOM_TILE_TEXT.staleLinkTitle}
+              label={ROOM_TILE_TEXT.staleLinkTitle}
+              {...tip({ text: ROOM_TILE_TEXT.staleLinkTitle, drawnOnly: true })}
             />
           ) : null}
           {props.cantHear ? (
             <SystemIcon
               name={cantHearMark(props.cantHear).icon}
               size={16}
-              title={cantHearMark(props.cantHear).title}
+              label={cantHearMark(props.cantHear).title}
+              {...tip({
+                text: cantHearMark(props.cantHear).title,
+                drawnOnly: true,
+              })}
             />
           ) : null}
           {props.listener ? (
             <>
               {/* Quiet when fine: a listener's good signal is not worth a glyph. */}
               {connection === "good" ? null : signal}
-              <SystemIcon name="ear" size={16} title="Listening" />
+              <SystemIcon
+                name="ear"
+                size={16}
+                label="Listening"
+                {...tip({ text: "Listening", drawnOnly: true })}
+              />
             </>
           ) : (
             signal

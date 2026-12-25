@@ -15,6 +15,7 @@ import { Sheet } from "../system/Sheet";
 import { SystemIcon } from "../system/SystemIcon";
 import { Button, InlineError } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import { tipUnless } from "../ui/tip";
 import {
   AGENT_REVIEW_ALWAYS,
   AGENT_REVIEW_LABEL,
@@ -327,7 +328,10 @@ export function SettingsSheet({
           <section className="settings-sheet-section" aria-label="Saved in">
             <h3 className="settings-sheet-label">Saved in</h3>
             <div className="settings-sheet-saved">
-              <span className="settings-sheet-path" title={savedIn.folder}>
+              <span
+                className="settings-sheet-path"
+                {...tipUnless(savedIn.folder, middleTruncate(savedIn.folder))}
+              >
                 {middleTruncate(savedIn.folder)}
               </span>
               {reopen || savedIn.onReveal || savedIn.onMove ? (

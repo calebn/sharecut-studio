@@ -16,6 +16,7 @@ import { titleWithAriaKey as withKey } from "../keymap/shortcutDisplay";
 import { presenceColorVar } from "../presence/colors";
 import { Menu, MenuSection, Pill, SegmentedControl, ToggleButton } from "../ui";
 import { unavailableReason } from "../ui/disabledReason";
+import { tip } from "../ui/tip";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { formatPlaybackSpeed } from "../utils/playbackSpeedPref";
 import { SKIP_SEC } from "../utils/time";
@@ -145,8 +146,8 @@ function Skip({
       type="button"
       className="sys-icon-btn sys-player-skip"
       aria-label={label}
-      title={label}
       onClick={() => onSkip?.(seconds)}
+      {...tip({ text: label, drawnOnly: true })}
     >
       <SystemIcon name={back ? "skip-back-15" : "skip-forward-15"} size={24} />
     </button>
@@ -226,7 +227,7 @@ function PlayCluster(
 /** The cuts delta: the edited length changes, so it stays beside the time. */
 function CutsPill({ cuts }: Pick<PlayerProps, "cuts">) {
   return cuts ? (
-    <Pill className="sys-player-cuts" title="Length change from your cuts">
+    <Pill className="sys-player-cuts" tip="Length change from your cuts">
       <span className="sys-mono">{cuts}</span>
     </Pill>
   ) : null;
@@ -250,13 +251,13 @@ function SpeedButton({
       className="sys-player-speed"
       aria-label={`Playback speed, ${now}`}
       aria-disabled={blocked || undefined}
-      aria-describedby={blocked ? reasonId : undefined}
-      title={
-        reason ??
-        `Playback speed ${now}. Next: ${formatPlaybackSpeed(speed.next)}`
-      }
       data-scan={speed.scan ? "" : undefined}
       onClick={speed.onCycle}
+      {...tip(
+        reason ??
+          `Playback speed ${now}. Next: ${formatPlaybackSpeed(speed.next)}`,
+        { "aria-describedby": blocked ? reasonId : undefined },
+      )}
     >
       {now}
     </button>
@@ -286,7 +287,7 @@ function StatusLine({
 }: Pick<PlayerProps, "status"> & { id: string }) {
   return status ? (
     <span id={id} className="sys-player-status">
-      <Pill className="sys-player-pill" title={status}>
+      <Pill className="sys-player-pill" tip={{ text: status, drawnOnly: true }}>
         <SystemIcon name="triangle-alert" size={12} />
         <span className="sys-player-pill-text">{status}</span>
       </Pill>
@@ -398,7 +399,7 @@ function HearOriginal({
         quiet
         className="sys-player-a"
         pressed={original}
-        title={withKey("Hear the original", abKeys?.a)}
+        tip={withKey("Hear the original", abKeys?.a)}
         aria-keyshortcuts={abKeys?.a}
         {...hold}
       >
@@ -407,7 +408,7 @@ function HearOriginal({
       <ToggleButton
         quiet
         pressed={!original}
-        title={bTitle}
+        tip={bTitle}
         aria-keyshortcuts={abKeys?.b}
         onClick={() => onHearOriginal?.(false)}
       >
@@ -436,8 +437,8 @@ function HearOriginal({
             type="button"
             className="sys-icon-btn sys-player-hear-more"
             aria-label="Hear options"
-            title="Hear options"
             {...props}
+            {...tip({ text: "Hear options", drawnOnly: true })}
           >
             <SystemIcon name="chevron-down" size={16} />
           </button>
@@ -547,8 +548,8 @@ function Dock(
                   type="button"
                   className="sys-icon-btn sys-listen-dock-status-btn"
                   aria-label={status}
-                  title={status}
                   onClick={props.onStatusInfo}
+                  {...tip({ text: status, drawnOnly: true })}
                 >
                   <SystemIcon name="triangle-alert" size={16} />
                 </button>
@@ -571,8 +572,8 @@ function Dock(
               type="button"
               className="sys-icon-btn sys-listen-dock-chapters"
               aria-label="Chapters"
-              title="Chapters"
               onClick={props.onChapters}
+              {...tip({ text: "Chapters", drawnOnly: true })}
             >
               <SystemIcon name="list" size={20} />
             </button>
@@ -716,8 +717,8 @@ export function Player(props: PlayerProps) {
                 type="button"
                 className="sys-icon-btn sys-player-expand"
                 aria-label={expandLabel}
-                title={expandLabel}
                 onClick={onExpand}
+                {...tip({ text: expandLabel, drawnOnly: true })}
               >
                 <SystemIcon name="chevron-up" size={16} />
                 {errorMark}
@@ -778,8 +779,8 @@ export function Player(props: PlayerProps) {
             type="button"
             className="sys-icon-btn"
             aria-label="Collapse player"
-            title="Collapse player"
             onClick={onCollapse}
+            {...tip({ text: "Collapse player", drawnOnly: true })}
           >
             <SystemIcon name="chevron-down" size={16} />
           </button>

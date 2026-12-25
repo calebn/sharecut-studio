@@ -1,6 +1,7 @@
 import { type ReactNode, type Ref, useId } from "react";
 import { BrandSymbol, Button } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import { tip } from "../ui/tip";
 import { BusyLabel } from "./BusyLabel";
 import type { SystemIconName } from "./icons";
 import { SystemIcon } from "./SystemIcon";
@@ -65,14 +66,15 @@ function pressProps(
 ) {
   return {
     "data-cover-action": actionId,
-    "aria-describedby": describedBySentence ? sentenceId : undefined,
     // Only a button that shows its busy label looks like it is working; one
     // that is busy without a label keeps the shared disabled look.
     "data-working": busy && busyLabel ? "true" : undefined,
     onClick: busy ? undefined : onClick,
     "aria-busy": busy || undefined,
     "aria-disabled": busy || undefined,
-    title: busy ? BUSY_REASON : undefined,
+    ...tip(busy ? BUSY_REASON : undefined, {
+      "aria-describedby": describedBySentence ? sentenceId : undefined,
+    }),
   };
 }
 

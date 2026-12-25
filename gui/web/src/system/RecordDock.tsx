@@ -2,10 +2,10 @@ import { type ReactNode, useEffect, useId, useRef } from "react";
 import { Button } from "../ui";
 import {
   BUSY_REASON,
-  disabledAttrs,
   unavailableReason,
   useDisabledReasonNote,
 } from "../ui/disabledReason";
+import { tip } from "../ui/tip";
 import { RecordButton, type RecordButtonProps } from "./RecordButton";
 import { SystemIcon } from "./SystemIcon";
 import { usePressHint } from "./usePressHint";
@@ -126,9 +126,10 @@ export function RecordDock({
       ? openingLine
       : undefined;
   const exit = (onExit?: () => void, title?: string) => ({
-    title: leaveNote ?? title,
+    ...tip(leaveNote ?? title, {
+      "aria-describedby": leaveNote ? hintId : undefined,
+    }),
     "aria-disabled": leaveHeld ? true : undefined,
-    "aria-describedby": leaveNote ? hintId : undefined,
     onClick: leaveHeld
       ? showHeld
       : leaveConfirm
@@ -149,8 +150,8 @@ export function RecordDock({
       className={`sys-dock-btn${seat === "guest" ? " sys-dock-btn--primary" : ""}`}
       data-slot="mute"
       aria-label={muted ? "Unmute" : "Mute"}
-      title={`${muted ? "Unmute" : "Mute"}${hintOf(verbOf("mute"))}`}
       onClick={onMute}
+      {...tip(`${muted ? "Unmute" : "Mute"}${hintOf(verbOf("mute"))}`)}
     >
       <SystemIcon
         name={muted ? "mic-off" : "mic"}
@@ -182,8 +183,8 @@ export function RecordDock({
         unreadNotes > 0 ? `Comments, ${unreadNotes} unread` : "Comments"
       }
       aria-pressed={notesOpen}
-      title="Comments"
       onClick={onNotes}
+      {...tip("Comments")}
     >
       <SystemIcon name="panel-right" size={20} />
       {unreadNotes > 0 ? (
@@ -233,8 +234,9 @@ export function RecordDock({
             className="sys-dock-btn"
             size={20}
             caption={labelled ? "Stop" : undefined}
-            {...disabledAttrs(record.busy ? BUSY_REASON : undefined)}
-            {...(record.busy ? reasonNote.describedBy : {})}
+            {...(record.busy
+              ? { disabled: true, tip: BUSY_REASON, ...reasonNote.describedBy }
+              : {})}
             onClick={onStop}
           />
         ) : null}

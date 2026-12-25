@@ -1,5 +1,6 @@
 import { type ReactNode, useId } from "react";
 import { unavailableReason } from "../utils/disabledReason";
+import { type Described, tip } from "./tip";
 
 export { isUnavailable, unavailableReason } from "../utils/disabledReason";
 
@@ -10,8 +11,8 @@ export { isUnavailable, unavailableReason } from "../utils/disabledReason";
  * with the reason in place"). Write the reason as what is missing and what to
  * do, for example "Add a name to save."
  *
- * The reason is the control's `title`, which assistive technology reads as its
- * description unless the caller points `aria-describedby` at a visible note.
+ * The reason is the control's tip and its description, unless the caller points
+ * `aria-describedby` at a visible note.
  * Place that visible note beside the control where there is room (touch has no
  * hover).
  */
@@ -22,9 +23,14 @@ export type DisabledReasonProps = {
 /** Reason for a control that waits on an action already running. */
 export const BUSY_REASON = "Wait for the current action to finish.";
 
-export function disabledAttrs(reason: string | null | undefined) {
+export function disabledAttrs(
+  reason: string | null | undefined,
+  own?: Described,
+) {
   const normalized = unavailableReason(reason);
-  return normalized === undefined ? {} : { disabled: true, title: normalized };
+  return normalized === undefined
+    ? {}
+    : { disabled: true, ...tip(normalized, own) };
 }
 
 /**

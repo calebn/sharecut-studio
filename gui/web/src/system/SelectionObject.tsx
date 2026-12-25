@@ -1,4 +1,5 @@
 import { useContext } from "react";
+import { tip } from "../ui/tip";
 import { DockNameContext } from "./dockNameContext";
 import type { SystemIconName } from "./icons";
 import { SystemIcon } from "./SystemIcon";
@@ -6,13 +7,13 @@ import { SystemIcon } from "./SystemIcon";
 export function SelectionObject({
   icon,
   name,
-  title = name,
+  tip: tipProp,
   onInspect,
   dot,
 }: {
   icon: SystemIconName;
   name: string;
-  title?: string;
+  tip?: string;
   onInspect?: () => void;
   dot?: "sure" | "unsure";
 }) {
@@ -24,7 +25,7 @@ export function SelectionObject({
   return (
     <span
       className={classes.join(" ")}
-      title={title}
+      {...tip(tipProp ?? { text: name, drawnOnly: true })}
       data-inspectable={onInspect ? "" : undefined}
     >
       {dot ? (

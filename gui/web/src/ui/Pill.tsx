@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 
 import { type PillTone, pillClassName } from "./pillClassName";
+import { type TipSpec, tip } from "./tip";
 
 export type { PillTone };
 
 type Props = {
   tone?: PillTone;
-  title?: string;
+  tip?: TipSpec;
   className?: string;
   describedBy?: string;
   children: ReactNode;
@@ -15,7 +16,7 @@ type Props = {
 /** Read-only status chip (render health, errors, session region). */
 export function Pill({
   tone = "neutral",
-  title,
+  tip: tipProp,
   className,
   describedBy,
   children,
@@ -24,8 +25,7 @@ export function Pill({
   return (
     <span
       className={classes}
-      title={title}
-      aria-describedby={describedBy}
+      {...tip(tipProp, { "aria-describedby": describedBy })}
       tabIndex={describedBy ? 0 : undefined}
     >
       {children}

@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Avatar } from "../ui";
+import { tip } from "../ui/tip";
 import { type DecisionKind, KIND_META } from "./decisionKinds";
 import { SystemIcon } from "./SystemIcon";
 import { SWIPE_IGNORE_ROW, useSwipeDecision } from "./useSwipeDecision";
@@ -117,10 +118,10 @@ export function QueueRow({
         type="button"
         className="sys-queue-main"
         aria-current={selected ? "true" : undefined}
-        title={fullText}
         onClick={() => {
           if (!swipe.wasDrag()) onSelect?.();
         }}
+        {...tip(fullText)}
       >
         <span className="sys-queue-lead">
           {author ? (
@@ -130,7 +131,7 @@ export function QueueRow({
               size="sm"
             />
           ) : (
-            <SystemIcon name={meta.icon} size={16} title={meta.label} />
+            <SystemIcon name={meta.icon} size={16} label={meta.label} />
           )}
         </span>
         <span className="sys-queue-snippet" dir="auto">
@@ -171,7 +172,7 @@ export function QueueRow({
           <SystemIcon
             name="clock"
             size={14}
-            title="Waiting to send"
+            label="Waiting to send"
             className="sys-tone-warning"
           />
         ) : null}

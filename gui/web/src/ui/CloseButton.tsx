@@ -1,7 +1,11 @@
 import { type ButtonHTMLAttributes, forwardRef } from "react";
 import { Icon } from "./Icon";
+import { type TipSpec, tip } from "./tip";
 
-type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children">;
+type Props = Omit<
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  "children" | "title"
+> & { tip?: TipSpec };
 
 /**
  * The one close affordance for Dialog and BottomSheet: a borderless icon
@@ -9,7 +13,10 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children">;
  * modifier-action, so page-level action sizing never turns it into a pill.
  */
 export const CloseButton = forwardRef<HTMLButtonElement, Props>(
-  function CloseButton({ className, title = "Close (Esc)", ...rest }, ref) {
+  function CloseButton(
+    { className, tip: tipProp = "Close (Esc)", ...rest },
+    ref,
+  ) {
     return (
       <button
         ref={ref}
@@ -20,8 +27,8 @@ export const CloseButton = forwardRef<HTMLButtonElement, Props>(
             : "ui-control dialog-close"
         }
         aria-label="Close"
-        title={title}
         {...rest}
+        {...tip(tipProp, rest)}
       >
         <Icon name="close" />
       </button>

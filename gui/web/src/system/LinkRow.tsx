@@ -4,6 +4,7 @@ import { useCoarsePrimaryPointer } from "../hooks/useSystemShareUrl";
 import { Avatar, Button } from "../ui";
 import { unavailableReason, useDisabledReasonNote } from "../ui/disabledReason";
 import { Menu, MenuItem } from "../ui/Menu";
+import { tip, tipUnless } from "../ui/tip";
 import type { LinkRole } from "./linkRoles";
 import { middleTruncate } from "./linkText";
 import { type LinkReach, ReachGlyph } from "./ReachGlyph";
@@ -173,9 +174,12 @@ export function LinkRow({
           className="sys-link-text sys-mono"
           data-placeholder={link ? undefined : "true"}
           data-selected={copyState === "blocked" || undefined}
-          title={link ?? undefined}
           ref={textRef}
           tabIndex={blocked ? 0 : undefined}
+          {...tipUnless(
+            link,
+            link && copyState !== "blocked" ? middleTruncate(link) : link,
+          )}
         >
           {link
             ? copyState === "blocked"
@@ -187,7 +191,10 @@ export function LinkRow({
       {note ? (
         <span
           className="sys-link-note"
-          title={typeof note === "string" ? note : undefined}
+          {...tip({
+            text: typeof note === "string" ? note : undefined,
+            drawnOnly: true,
+          })}
         >
           {note}
         </span>
@@ -231,12 +238,11 @@ export function LinkRow({
             className="sys-icon-btn"
             aria-pressed={pin.pressed}
             aria-label="Pin to this version"
-            title={pinReason ?? "Pin to this version"}
             aria-disabled={pinReason !== undefined || undefined}
-            {...pinNote.describedBy}
             onClick={() => {
               if (pinReason === undefined) pin.onChange?.(!pin.pressed);
             }}
+            {...tip(pinReason ?? "Pin to this version", pinNote.describedBy)}
           >
             <SystemIcon name="pin" size={14} />
           </button>
@@ -282,7 +288,7 @@ export function LinkRow({
               <Button
                 {...props}
                 aria-label={linkName ? `More for ${linkName}` : "More"}
-                title="More"
+                tip="More"
               >
                 <SystemIcon name="ellipsis" size={16} />
               </Button>
@@ -293,7 +299,7 @@ export function LinkRow({
                 key={item.id}
                 checked={item.checked}
                 disabledReason={item.disabledReason}
-                title={item.title}
+                tip={item.title}
                 description={item.description}
                 ariaDescription={item.ariaDescription}
                 onSelect={() => {

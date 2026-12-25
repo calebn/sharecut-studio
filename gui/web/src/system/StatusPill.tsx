@@ -1,3 +1,4 @@
+import { tip } from "../ui/tip";
 import { StatusGlyph } from "./StatusGlyph";
 import type { StatusState } from "./statusText";
 
@@ -25,7 +26,7 @@ export function StatusPill({
     <span
       className={`sys-pill${compact ? " sys-pill--compact" : ""}`}
       data-state={state}
-      title={hint}
+      {...tip({ text: hint, drawnOnly: true })}
     >
       <StatusGlyph state={state} progress={progress} size={14} />
       <span className="sys-pill-text">{text}</span>

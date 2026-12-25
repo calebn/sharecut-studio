@@ -12,6 +12,7 @@ import { useDawStore } from "../../state/dawStore";
 import type { ShellBreakpoint } from "../../state/types";
 import { visualViewportBox } from "../../ui/anchoredPlacement";
 import { isValidFocusTarget } from "../../ui/focusTarget";
+import { readTip } from "../../ui/tip";
 import { tokenHeightPx } from "../../ui/tokenHeight";
 import { useModalOpen } from "../../ui/useModalOpen";
 import { useResizeObserver } from "../../ui/useResizeObserver";
@@ -126,9 +127,7 @@ export function useCompactTrackActions(
         restore.current = {
           key,
           label:
-            focused.getAttribute("aria-label") ??
-            focused.getAttribute("title") ??
-            "",
+            focused.getAttribute("aria-label") ?? readTip(focused)?.text ?? "",
           trigger: tools.current,
           entered: false,
         };
@@ -219,7 +218,7 @@ export function useCompactTrackActions(
         if (inDock && target.matches("button") && !restore.current.label) {
           restore.current.label =
             target.getAttribute("aria-label") ??
-            target.getAttribute("title") ??
+            readTip(target)?.text ??
             restore.current.label;
         }
         return;
@@ -265,8 +264,8 @@ export function useCompactTrackActions(
       buttons.find(
         (button) =>
           pending.label !== "" &&
-          (button.getAttribute("aria-label") ??
-            button.getAttribute("title")) === pending.label,
+          (button.getAttribute("aria-label") ?? readTip(button)?.text) ===
+            pending.label,
       ) ??
       buttons[0] ??
       frame.current?.querySelector<HTMLElement>(

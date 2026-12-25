@@ -1,6 +1,7 @@
 import { type MouseEvent, useId } from "react";
 import type { LiveSyncStatus } from "../state/liveReviewSync";
 import { Button, Pill } from "../ui";
+import { tip } from "../ui/tip";
 import { MIX_FAILED_HINT, MIX_FAILED_LABEL } from "../utils/staleRender";
 import type { PlayerProps } from "./Player";
 import { SystemIcon } from "./SystemIcon";
@@ -64,10 +65,10 @@ export function PlayerStatePills({
       {following ? (
         <Pill
           className="sys-player-pill sys-player-following"
-          title={
+          tip={
             following.detail
               ? `${followingLabel} · ${following.detail}`
-              : followingLabel
+              : { text: followingLabel, drawnOnly: true }
           }
         >
           <SystemIcon name="locate-fixed" size={12} />
@@ -85,8 +86,8 @@ export function PlayerStatePills({
               type="button"
               className="sys-pill-x"
               aria-label={`Stop following ${following.srName ?? following.name}`}
-              title="Stop following"
               onClick={onUnfollow}
+              {...tip("Stop following")}
             >
               <SystemIcon name="x" size={12} />
             </button>
@@ -99,7 +100,7 @@ export function PlayerStatePills({
         </span>
       ) : null}
       {solo && !guest ? (
-        <Pill className="sys-player-pill sys-player-solo" title={solo.detail}>
+        <Pill className="sys-player-pill sys-player-solo" tip={solo.detail}>
           <SystemIcon name="headphones" size={12} />
           <span className="sys-player-pill-text">Solo {solo.label}</span>
           {onClearSolo ? (
@@ -107,8 +108,8 @@ export function PlayerStatePills({
               type="button"
               className="sys-pill-x"
               aria-label="Clear solo"
-              title="Clear solo"
               onClick={clearSolo}
+              {...tip({ text: "Clear solo", drawnOnly: true })}
             >
               <SystemIcon name="x" size={12} />
             </button>
@@ -116,7 +117,10 @@ export function PlayerStatePills({
         </Pill>
       ) : null}
       {state === "mix-updating" ? (
-        <Pill className="sys-player-pill sys-player-mix" title="Updating mix">
+        <Pill
+          className="sys-player-pill sys-player-mix"
+          tip={{ text: "Updating mix", drawnOnly: true }}
+        >
           <SystemIcon name="progress-ring" size={12} progress={0.3} />
           <span className="sys-player-pill-text">Updating mix</span>
         </Pill>
@@ -125,7 +129,7 @@ export function PlayerStatePills({
         <Pill
           tone="warning"
           className="sys-player-pill sys-player-sync sys-player-sync--offline"
-          title="Offline — playing last version"
+          tip={{ text: "Offline — playing last version", drawnOnly: true }}
         >
           <SystemIcon name="cloud-off" size={12} />
           <span className="sys-player-pill-text">
@@ -135,7 +139,7 @@ export function PlayerStatePills({
       ) : liveSync === "updating" && state !== "mix-updating" ? (
         <Pill
           className="sys-player-pill sys-player-sync sys-player-sync--updating"
-          title="Updating…"
+          tip={{ text: "Updating…", drawnOnly: true }}
         >
           <SystemIcon name="progress-ring" size={12} progress={0.3} />
           <span className="sys-player-pill-text">Updating…</span>
@@ -144,7 +148,7 @@ export function PlayerStatePills({
         (state === undefined || state === "ready") ? (
         <Pill
           className="sys-player-pill sys-player-sync sys-player-sync--synced"
-          title="Synced with live episode"
+          tip="Synced with live episode"
         >
           <SystemIcon name="check" size={12} />
           <span className="sys-player-pill-text">Synced</span>
@@ -157,7 +161,7 @@ export function PlayerStatePills({
           </span>
           <Pill
             className="sys-player-pill sys-pill--danger"
-            title={`${MIX_FAILED_HINT} ${mixAction.reason ?? ""}`.trim()}
+            tip={`${MIX_FAILED_HINT} ${mixAction.reason ?? ""}`.trim()}
             describedBy={failureId}
           >
             <SystemIcon name="octagon-alert" size={12} />
@@ -186,7 +190,10 @@ export function PlayerStatePills({
       ) : null}
       {state === "error" ? (
         <>
-          <Pill className="sys-player-pill sys-pill--danger" title={errorLabel}>
+          <Pill
+            className="sys-player-pill sys-pill--danger"
+            tip={{ text: errorLabel, drawnOnly: true }}
+          >
             <SystemIcon name="octagon-alert" size={12} />
             <span className="sys-player-pill-text">{errorLabel}</span>
           </Pill>
