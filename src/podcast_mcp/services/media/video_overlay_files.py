@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import shutil
 import stat
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
@@ -136,12 +136,18 @@ def _video_length(path: Path) -> float:
 
 
 def keep_overlay_file(
-    ws: ProjectWorkspace, path: Path, kind: OverlayMediaKind, *, anywhere: bool
+    ws: ProjectWorkspace,
+    path: Path,
+    kind: OverlayMediaKind,
+    *,
+    anywhere: bool,
+    on_bytes: Callable[[int, int], None] = lambda _read, _of: None,
 ) -> KeptOverlayFile:
     """Give the show the file: as it is when the project folder has it, else as a copy.
 
     A file the show already has keeps its source. Without *anywhere*, only a file in the
-    project folder is taken.
+    project folder is taken. *on_bytes* is told how much of a copy is done and of how much, and
+    may raise to stop it, which leaves nothing in the project folder.
     """
     root = ws.path.parent.expanduser().resolve()
     with _reading(path):
@@ -154,7 +160,7 @@ def keep_overlay_file(
         )
     file = read_overlay_file(path, kind)
     try:
-        kept = file.path if inside else _copy(ws.project, file.path, root)
+        kept = file.path if inside else _copy(ws.project, file.path, root, on_bytes)
     except OSError as exc:
         raise project_write_failed(exc, root) or _refuse(
             f"{path.name} could not be copied into the project folder.", "source_unreadable"
@@ -164,7 +170,9 @@ def keep_overlay_file(
     )
 
 
-def _copy(project: EpisodeProject, path: Path, root: Path) -> Path:
+def _copy(
+    project: EpisodeProject, path: Path, root: Path, on_bytes: Callable[[int, int], None]
+) -> Path:
     folder = root / _FOLDER
     with _reading(path):
         fingerprint = compute_quick_fp(path)
@@ -177,9 +185,12 @@ def _copy(project: EpisodeProject, path: Path, root: Path) -> Path:
             f"The disk of the project has no room for {path.name}. Free some space and add it again.",
             "insufficient_disk_space",
         )
-    wanted = [FileToRead(path, "clone", fingerprint.size_bytes)]
-    with ready_files(wanted, folder, lambda _read: None) as [ready]:
+    size = fingerprint.size_bytes
+    on_bytes(0, size)
+    wanted = [FileToRead(path, "clone", size)]
+    with ready_files(wanted, folder, lambda read: on_bytes(read, size)) as [ready]:
         assert ready.staged is not None  # only a reference stays where it is
+        on_bytes(size, size)
         dest = claim_path(root, names(), reserved_raw_paths(project))
         return fill_claimed(dest, partial(publish_completed_file, ready.staged))
 

@@ -33,6 +33,7 @@ import {
 import { overlayKindLabel } from "../video/videoOverlaysModel";
 import { ClipStartField } from "./ClipStartField";
 import { LowerThirdTextFields } from "./LowerThirdTextFields";
+import { OverlayFileCopyRow } from "./OverlayFileCopyRow";
 import { OverlayFileField } from "./OverlayFileField";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoColorsField } from "./VideoColorsField";
@@ -591,20 +592,20 @@ export function VideoOverlaysPanelView({
       <div className="video-overlays-row">
         {/* Always here, so that a screen reader hears it fill. */}
         <span className="video-overlays-meta" role="status">
-          {model.copying
+          {model.copyId
             ? "Copying the file into the project. A large video can take a while."
             : null}
         </span>
-        {model.copying ? (
-          <Button
-            onClick={() => {
+        {model.copyId ? (
+          <OverlayFileCopyRow
+            key={model.copyId}
+            copyId={model.copyId}
+            onCancel={() => {
               model.cancelCopy();
               // The button goes away, and the keyboard's place with it.
               panel.current?.focus({ preventScroll: true });
             }}
-          >
-            Cancel copy
-          </Button>
+          />
         ) : null}
       </div>
       <InlineError message={model.error} />

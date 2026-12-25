@@ -18,7 +18,7 @@ import {
 import {
   cancelOverlayFileCopy,
   copyOverlayFile,
-  useOverlayFileCopying,
+  useOverlayFileCopyId,
 } from "../video/overlayFileCopy";
 import {
   chosenEndText,
@@ -88,8 +88,8 @@ export type VideoOverlaysModel = {
   readonly setMediaPath: (value: string) => void;
   /** Takes the chosen file, its kind, and an end that fits its length. */
   readonly chooseFile: (file: OverlayFileChoice) => void;
-  /** A file is being copied into the project folder. */
-  readonly copying: boolean;
+  /** The copy of a file into the project folder that runs, or null. */
+  readonly copyId: string | null;
   readonly cancelCopy: () => void;
   readonly setText: (text: Partial<LowerThirdTextDraft>) => void;
   readonly setSourceStartText: (value: string) => void;
@@ -161,7 +161,8 @@ export function useVideoOverlays(
 
   const mountedRef = useRef(true);
   const send = useSendOverlay(mountedRef);
-  const copying = useOverlayFileCopying(projectPath);
+  const copyId = useOverlayFileCopyId(projectPath);
+  const copying = copyId !== null;
   const requestIdRef = useRef(0);
   const loadControllerRef = useRef<AbortController | null>(null);
   const mutationControllerRef = useRef<AbortController | null>(null);
@@ -745,7 +746,7 @@ export function useVideoOverlays(
     setEndText,
     setMediaPath,
     chooseFile,
-    copying,
+    copyId,
     cancelCopy,
     setText: updateDraft,
     setSourceStartText,

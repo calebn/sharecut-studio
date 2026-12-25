@@ -29,6 +29,7 @@ from podcast_mcp.services.media import (
 from podcast_mcp.util import process
 from podcast_mcp.util.binaries import resolve_ffmpeg
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.progress import CancelledProgress
 
 HERE = ("127.0.0.1", 50000)
 
@@ -279,6 +280,46 @@ def test_choosing_then_adding_through_the_studio(
         "/api/video/overlays/files", json={"file": kept.json()["media_path"], "kind": "still"}
     )
     assert typed.json() == kept.json()
+
+
+def test_a_copy_says_how_far_it_is_and_ends_on_request(
+    show: Path, picture: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here = TestClient(create_app(served_project=show, host_mcp=False), client=HERE)
+    named = "/api/video/overlays/files/copy-of-beach"
+    size = picture.stat().st_size
+    told: list[Any] = []
+
+    def looks_in_the_middle(files: Any, folder: Path, on_bytes: Any) -> Any:
+        told.append(here.get(named).json())
+        told.append(here.delete(named).json())
+        with pytest.raises(CancelledProgress):
+            on_bytes(7)
+        told.append(here.get(named).json())
+        on_bytes(7)
+
+    monkeypatch.setattr(video_overlay_files, "ready_files", looks_in_the_middle)
+    body = {"file": str(picture), "kind": "still", "copy_id": "copy-of-beach"}
+    ended = here.post("/api/video/overlays/files", json=body)
+    assert (ended.status_code, ended.json()["detail"]) == (409, "Copying the file was cancelled.")
+    before = {"read_bytes": 0, "total_bytes": size}
+    assert told == [before, before, {"read_bytes": 7, "total_bytes": size}]
+    for gone in (here.get(named), here.delete(named)):
+        assert gone.status_code == 404
+
+
+def test_a_cancel_after_the_last_byte_still_leaves_nothing(show: Path, picture: Path) -> None:
+    reads: list[int] = []
+
+    def on_bytes(read: int, total: int) -> None:
+        reads.append(read)
+        if read == total and reads.count(total) == 2:
+            raise CancelledProgress
+
+    ws = ProjectWorkspace.open(show)
+    with pytest.raises(CancelledProgress):
+        keep_overlay_file(ws, picture, "still", anywhere=True, on_bytes=on_bytes)
+    assert list((show.parent / "raw" / "overlays").iterdir()) == []
 
 
 def test_another_device_takes_only_what_the_project_folder_has(

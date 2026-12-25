@@ -18,6 +18,7 @@ import { useVideoOverlays } from "./useVideoOverlays";
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   fetchVideoOverlays: vi.fn(),
+  endOverlayCopy: vi.fn(async () => undefined),
   keepOverlayFile: vi.fn(),
   planVideoOverlayLayout: vi.fn(),
   submitDocumentCommand: vi.fn(),
@@ -449,11 +450,12 @@ describe("useVideoOverlays", () => {
     act(() => {
       adding = result.current.addOverlay();
     });
-    await waitFor(() => expect(result.current.copying).toBe(true));
+    await waitFor(() => expect(result.current.copyId).not.toBeNull());
     expect(keepOverlayFile).toHaveBeenCalledWith(
       PROJECT_A,
       file,
       "broll",
+      result.current.copyId,
       expect.any(AbortSignal),
     );
     expect(submitDocumentCommand).not.toHaveBeenCalled();
@@ -477,7 +479,7 @@ describe("useVideoOverlays", () => {
         media_path: "raw/overlays/Beach.mov",
       },
     );
-    expect(result.current.copying).toBe(false);
+    expect(result.current.copyId).toBeNull();
     expect(result.current.draft.mediaPath).toBe("");
   });
 
@@ -497,7 +499,7 @@ describe("useVideoOverlays", () => {
       await result.current.addOverlay();
     });
     expect(result.current.error).toContain("isn't a picture or video");
-    expect(result.current.copying).toBe(false);
+    expect(result.current.copyId).toBeNull();
     expect(result.current.draft.mediaPath).toBe("notes.txt");
     expect(submitDocumentCommand).not.toHaveBeenCalled();
   });
@@ -523,9 +525,9 @@ describe("useVideoOverlays", () => {
     act(() => {
       adding = result.current.addOverlay();
     });
-    await waitFor(() => expect(result.current.copying).toBe(true));
+    await waitFor(() => expect(result.current.copyId).not.toBeNull());
     rerender({ path: PROJECT_B });
-    expect(result.current.copying).toBe(false);
+    expect(result.current.copyId).toBeNull();
     await act(async () => {
       kept({ ref: "a", media_path: "a.png", kind: "still" });
       await adding;
@@ -642,7 +644,7 @@ describe("useVideoOverlays", () => {
     act(() => {
       adding = result.current.addOverlay();
     });
-    await waitFor(() => expect(result.current.copying).toBe(true));
+    await waitFor(() => expect(result.current.copyId).not.toBeNull());
     act(() => result.current.cancelEditingOverlay());
     expect(result.current.editingOverlayId).toBeNull();
     await act(async () => {
@@ -717,7 +719,7 @@ describe("useVideoOverlays", () => {
     ]);
     let ended: AbortSignal | undefined;
     vi.mocked(keepOverlayFile).mockImplementation(
-      (_path, _file, _kind, signal) =>
+      (_path, _file, _kind, _copyId, signal) =>
         new Promise((_, reject) => {
           ended = signal;
           signal?.addEventListener("abort", () => reject(signal.reason));
@@ -739,7 +741,7 @@ describe("useVideoOverlays", () => {
     act(() => {
       saving = result.current.saveOverlayEdit();
     });
-    await waitFor(() => expect(result.current.copying).toBe(true));
+    await waitFor(() => expect(result.current.copyId).not.toBeNull());
     await act(async () => {
       result.current.cancelEditingOverlay();
       await saving;
