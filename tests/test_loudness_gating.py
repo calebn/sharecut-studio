@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from podcast_mcp.util.loudness import (
     MIN_SPEECH_BLOCKS,
+    blocks_within,
     integrated_lufs_from_blocks,
-    speech_blocks,
     speech_gated_lufs,
 )
 
@@ -26,13 +26,13 @@ def test_relative_gate_drops_quiet_blocks() -> None:
     assert integrated_lufs_from_blocks([-20.0] * 50 + [-35.0] * 50) == -20.0
 
 
-def test_speech_blocks_use_the_window_centre() -> None:
+def test_blocks_within_use_the_window_centre() -> None:
     # t=1.2 -> centre 1.0, inside (1.0, 1.5); t=1.0 -> centre 0.8, outside.
-    assert speech_blocks([(1.2, -20.0), (1.0, -30.0), (1.8, -40.0)], [(1.0, 1.5)]) == [-20.0]
+    assert blocks_within([(1.2, -20.0), (1.0, -30.0), (1.8, -40.0)], [(1.0, 1.5)]) == [(1.2, -20.0)]
 
 
-def test_speech_blocks_handle_unmerged_overlaps() -> None:
-    assert speech_blocks([(1.5, -20.0)], [(0.0, 3.0), (1.0, 1.2)]) == [-20.0]
+def test_blocks_within_handle_unmerged_overlaps() -> None:
+    assert blocks_within([(1.5, -20.0)], [(0.0, 3.0), (1.0, 1.2)]) == [(1.5, -20.0)]
 
 
 def test_bleed_outside_speech_is_excluded() -> None:

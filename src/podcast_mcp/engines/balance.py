@@ -8,6 +8,7 @@ from pathlib import Path
 from podcast_mcp.engines.effect_filters import require_rnnoise_model
 from podcast_mcp.engines.ffmpeg.render_filters import track_filter_af
 from podcast_mcp.engines.media_probe import has_several_audio_streams
+from podcast_mcp.engines.split_lanes import given_spans
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.timeline import ProcessingChain, Track
 from podcast_mcp.util.binaries import (
@@ -17,6 +18,7 @@ from podcast_mcp.util.binaries import (
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import file_stamp
+from podcast_mcp.util.intervals import subtract_intervals
 from podcast_mcp.util.model_missing import ModelMissing
 
 BALANCE_SEMANTICS_REVISION = 1
@@ -41,6 +43,17 @@ def kept_speech_intervals(
     if not speech or not kept:
         return speech
     return intersect_intervals(speech, kept) or None
+
+
+def own_blocks(
+    project: EpisodeProject, track_id: str, blocks: list[tuple[float, float]]
+) -> list[tuple[float, float]]:
+    """``blocks`` of ``track_id``'s file, less those a speaker split gave to another lane."""
+    from podcast_mcp.util.loudness import blocks_within
+
+    given = given_spans(project, track_id)
+    own = subtract_intervals([(0.0, math.inf)], given)
+    return blocks_within(blocks, own) if given else blocks
 
 
 def _rewrite_stamp(path: Path) -> list[int]:
@@ -124,6 +137,8 @@ def balance_basis_digest(project: EpisodeProject, track_id: str) -> str | None:
         "kept_speech": kept_speech_intervals(project, track_id),
         "measurement": _measurement_identity(),
     }
+    if given := given_spans(project, track_id):
+        payload["given"] = given
     if has_several_audio_streams(path):
         payload["audio_stream"] = 0
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)

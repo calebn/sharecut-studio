@@ -8,7 +8,8 @@ to another one, so a reader hears each sound once, on the lane that plays it.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator
+from bisect import bisect_right
+from collections.abc import Callable, Collection, Iterator, Sequence
 from itertools import chain
 
 from podcast_mcp.models import Clip, ClipMuteRegion, EpisodeProject, SpeakerSplit, SpeakerTurnRecord
@@ -139,6 +140,31 @@ def without_given(project: EpisodeProject, track_id: str, spans: list[Span]) -> 
         return spans
     reach = SPLIT_FADE_MS / 2000.0 + 1e-6
     return subtract_intervals(spans, [(lo - reach, hi + reach) for lo, hi in given])
+
+
+def word_owner(project: EpisodeProject, split: SpeakerSplit) -> Callable[[float], str]:
+    """Names the lane whose transcript has the word with its middle at a source second.
+
+    That is the most likely speaker of its turn, also where another lane plays the crosstalk.
+    Turns that an older version left behind after a move give way to the lane that plays.
+    """
+    starts = [turn.start_s for turn in split.turns]
+    given = {t.id: given_spans(project, t.id) for t in project.tracks if t.id in split.lanes}
+
+    def lane_at(at: float) -> str:
+        if not split.turns:
+            return split.lanes[0]
+        turn = split.turns[max(0, bisect_right(starts, at) - 1)]
+        owner = turn.speakers[0]
+        if turn.crosstalk or not covers(given.get(owner, []), at):
+            return owner
+        return next((lane for lane, spans in given.items() if not covers(spans, at)), owner)
+
+    return lane_at
+
+
+def covers(spans: Sequence[Span], at: float) -> bool:
+    return any(start <= at < end for start, end in spans)
 
 
 def split_siblings(project: EpisodeProject, track_id: str) -> set[str]:

@@ -168,6 +168,7 @@ def transcribe_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> Step
         plan_transcription,
         refresh_reused_silence_flags,
         repair_reused_loops,
+        retimed_labels,
         run_transcribe_plan,
     )
     from podcast_mcp.edits.word_spans import trim_project_word_spans
@@ -257,9 +258,7 @@ def transcribe_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> Step
     )
     asr_loops = [entry for e in engines for entry in e.asr_loop_drops] + repaired_loops
     forced_alignment: dict[str, Any] = {**options.forced_alignment.report(), "jobs": align_jobs}
-    retime_ok = {j["label"] for j in align_jobs if forced_alignment_succeeded(j)}
-    retimed = [j.label for j in plan.retime if j.label in retime_ok]
-    retime_failed = [j.label for j in plan.retime if j.label not in retime_ok]
+    retimed, retime_failed = retimed_labels(project, plan, align_jobs)
     if retime:
         forced_alignment["retime"] = {
             "retimed": retimed,
@@ -650,7 +649,11 @@ def balance_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
     keeps its ``gain_db``.
     """
     from podcast_mcp.edits.pipeline_restorers import apply_and_archive_balance
-    from podcast_mcp.engines.balance import balance_basis_digest, kept_speech_intervals
+    from podcast_mcp.engines.balance import (
+        balance_basis_digest,
+        kept_speech_intervals,
+        own_blocks,
+    )
     from podcast_mcp.util.loudness import speech_gated_lufs
 
     eng = ffmpeg()
@@ -702,7 +705,7 @@ def balance_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
             chain = next((c for c in project.processing_chains if c.track_id == track.id), None)
             # Envelope left out: its times are stem-clock mix automation, not level.
             blocks = eng.measure_loudness_blocks(path, eng.build_track_filter(chain, None))
-            measured = speech_gated_lufs(blocks, speech)
+            measured = speech_gated_lufs(own_blocks(project, track.id, blocks), speech)
             if measured.lufs is None:
                 skipped.append(track.id)
                 prog.advance(
