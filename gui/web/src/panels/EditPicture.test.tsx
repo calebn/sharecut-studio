@@ -187,7 +187,7 @@ describe("EditPicture", () => {
     show();
     await picture();
     const session = () => useDawStore.getState().programSession;
-    expect(session()?.editPictureShown).toBe(true);
+    await waitFor(() => expect(session()?.editPictureShown).toBe(true));
     const preview = () => execute("video.previewAngle", { index: 1, on: true });
     expect(await preview()).toMatchObject({ status: "ok" });
     expect(session()?.previewIndex).toBe(1);
