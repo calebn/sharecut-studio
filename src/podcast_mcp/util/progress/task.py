@@ -116,6 +116,22 @@ def bind_progress(reporter: ProgressReporter) -> Iterator[ProgressReporter]:
         _reporter_var.reset(token)
 
 
+class HandedOff(Exception):
+    """Ends a call without the call having failed: the work now waits somewhere else.
+
+    A ``ProgressTask`` it leaves through ends, with ``progress_note``, instead of failing.
+    """
+
+    progress_note = ""
+
+
+def _handed_off(exc: BaseException) -> HandedOff | None:
+    current: BaseException | None = exc
+    while current is not None and not isinstance(current, HandedOff):
+        current = current.__cause__
+    return current
+
+
 class ProgressTask:
     """One progress row; use as a context manager.
 
@@ -190,6 +206,15 @@ class ProgressTask:
                 self._flush_update()
                 reporter.cancel(self.task_id, message=str(exc) or "cancelled")
                 self._bucket.cancelled = True
+                self._closed = True
+            note_compliance(self._bucket)
+            self._reset_tokens()
+            return False
+        elif (handed_off := _handed_off(exc)) is not None:
+            if not self._closed:
+                self._flush_update()
+                reporter.end(self.task_id, message=handed_off.progress_note)
+                self._bucket.ended = True
                 self._closed = True
             note_compliance(self._bucket)
             self._reset_tokens()
