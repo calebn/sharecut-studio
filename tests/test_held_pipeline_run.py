@@ -552,6 +552,14 @@ async def test_the_card_lists_every_changed_setting_and_no_guest_reads_it(
 
 
 @pytest.mark.asyncio
+async def test_the_card_names_the_steps_left_out(project: Path, steps: Steps) -> None:
+    await _hold(project, skip_steps=["reconcile_transcript", "no_such_step"])
+    items = held_items(DocumentSyncService.open(project))
+    (row,) = map_pending_edits_to_timeline(load_project(project), items)
+    assert row["details"][0] == "Leaves out: Reconcile transcript"
+
+
+@pytest.mark.asyncio
 async def test_a_setting_the_host_staged_is_on_the_card(project: Path, steps: Steps) -> None:
     config_store().put(project, config={"align": {"max_offset_sec": 31}})
     await _hold(project)

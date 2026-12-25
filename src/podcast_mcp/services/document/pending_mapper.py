@@ -167,9 +167,9 @@ def _proposal_fields(project: EpisodeProject, decision: EditDecision) -> _Propos
             "changes_since": changes_since(project, held),
         }
         if held.command_type == "RunPipeline":
-            from podcast_mcp.services.pipeline import settings_lines
+            from podcast_mcp.services.pipeline import run_details
 
-            command["details"] = settings_lines(held.payload["settings"])
+            command["details"] = run_details(held.payload)
         return command
     if decision.type == EditDecisionType.ADD_CHAPTER:
         ch = decision.chapter_proposal
