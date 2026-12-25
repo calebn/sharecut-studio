@@ -2,10 +2,17 @@ import type { PipelineJobSnapshot } from "../../types/pipeline";
 import { ownerRow } from "../../utils/prepareRows";
 import type { ReadyRowId } from "./ReadyList";
 
+/** A run that failed or stopped with no failed row to show for it. */
+export type StoppedRun = {
+  status: "error" | "cancelled";
+  error: string | null;
+  retry?: false;
+};
+
 /**
  * The assistant's run, once it has failed or stopped. It asked for its own
- * steps and settings, so Prepare reports only a step of a row that failed and
- * offers no retry: Prepare's own run is every step, unattended (#3125).
+ * steps and settings, so only a row whose step failed is marked failed, and
+ * Prepare offers no retry: its own run is every step, unattended (#3125).
  */
 export function endedAgentRun(
   job: PipelineJobSnapshot | null,
