@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
 from podcast_mcp.edits.insert_anchor import capture_insert_anchor, capture_range_anchors
-from podcast_mcp.edits.record_placement import add_recovered_clip, place_take_clip, upsert_source
+from podcast_mcp.edits.record_placement import (
+    ClipSpan,
+    TakeSource,
+    add_recovered_clips,
+    place_take_clips,
+    upsert_source,
+)
 from podcast_mcp.edits.session_suggestions import (
     ensure_session_suggestion,
     session_suggestion_for,
@@ -27,13 +33,20 @@ from podcast_mcp.services.record.landing_errors import (
     SessionSuggestionClosedError,
 )
 from podcast_mcp.services.record.landing_math import (
+    clip_timeline_s,
+    on_record_spans,
     record_session_number,
     record_source_prefix,
     session_numbered,
 )
 from podcast_mcp.services.record.landing_plan import PlacedMedia
 from podcast_mcp.services.record.landing_rollback import PriorRegistration, capture_prior
-from podcast_mcp.services.record.state import InsertTarget, ReplaceTarget, SessionTarget
+from podcast_mcp.services.record.state import (
+    InsertTarget,
+    ReplaceTarget,
+    SessionTarget,
+    TakeState,
+)
 from podcast_mcp.services.record.track_match import TrackMatch
 
 
@@ -42,6 +55,37 @@ def clip_overlaps_window(clip: Any, timeline_s: float, duration_s: float) -> boo
     clip_end = float(clip.timeline_start) + clip_dur
     return (
         float(clip.timeline_start) < timeline_s + duration_s - 1e-3 and clip_end > timeline_s + 1e-3
+    )
+
+
+def overlaps_spans(clip: Any, spans: Sequence[ClipSpan]) -> bool:
+    return any(clip_overlaps_window(clip, s.timeline_start, s.duration_s) for s in spans)
+
+
+def clip_spans_for(
+    takes: Sequence[TakeState], take_index: int, join_offset_ms: int, take_offset_s: float
+) -> Callable[[float], list[ClipSpan]]:
+    take = next((row for row in takes if row.take_index == take_index), None)
+
+    def spans(duration_s: float) -> list[ClipSpan]:
+        return [
+            ClipSpan(
+                span.source_start_s,
+                span.source_end_s,
+                clip_timeline_s(take_offset_s, span.recording_ms),
+            )
+            for span in on_record_spans(take, join_offset_ms, duration_s)
+        ]
+
+    return spans
+
+
+def clip_holds(clip: Clip, span: ClipSpan, track_id: str) -> bool:
+    return (
+        clip.track_id == track_id
+        and abs(float(clip.source_start) - span.source_start) <= 1e-3
+        and abs(float(clip.source_end) - span.source_end) <= 1e-3
+        and abs(float(clip.timeline_start) - span.timeline_start) <= 1e-3
     )
 
 
@@ -61,14 +105,10 @@ def non_overlapping_track(
     base_track_id: str,
     base_label: str,
     *,
-    timeline_s: float,
-    duration_s: float,
+    spans: Sequence[ClipSpan],
 ) -> tuple[str, str]:
     def overlaps(tid: str) -> bool:
-        return any(
-            c.track_id == tid and clip_overlaps_window(c, timeline_s, duration_s)
-            for c in project.clips
-        )
+        return any(c.track_id == tid and overlaps_spans(c, spans) for c in project.clips)
 
     if not overlaps(base_track_id):
         return base_track_id, base_label
@@ -174,6 +214,7 @@ def stage_keeper(
         suggestion = ensure_session_suggestion(project, proposed)
     elif suggestion.status != "pending":
         raise SessionSuggestionClosedError(closed_message(suggestion))
+    on_record_s = item["spans"][0].duration_s
     upsert_staged_take(
         suggestion,
         StagedTake(
@@ -183,7 +224,7 @@ def stage_keeper(
             segment_index=int(item["segment_index"]),
             source_id=source_id,
             offset_s=float(item["staged_offset_s"]),
-            duration_s=float(item["duration_s"]),
+            duration_s=on_record_s,
         ),
     )
     placed.accepted.append({**item, "prior": prior})
@@ -196,16 +237,28 @@ def stage_keeper(
             "take_index": item["take_index"],
             "segment_index": item["segment_index"],
             "offset_s": float(item["staged_offset_s"]),
-            "duration_s": float(item["duration_s"]),
+            "duration_s": on_record_s,
             "raw_path": rel,
         }
+    )
+
+
+def _take_source(item: Mapping[str, Any], source_id: str) -> TakeSource:
+    return TakeSource(
+        source_id=source_id,
+        rel=str(item["rel"]),
+        duration_s=float(item["duration_s"]),
+        sample_rate=int(item["sample_rate"]),
+        channels=int(item["channels"]),
+        clipping_regions=item["clipping"],
+        clipping_truncated=bool(item["clipping_truncated"]),
     )
 
 
 def _record_placed_clip(
     placed: PlacedMedia,
     item: Mapping[str, Any],
-    clip: Clip,
+    clips: Sequence[Clip],
     *,
     track_id: str,
     source_id: str,
@@ -213,7 +266,7 @@ def _record_placed_clip(
 ) -> None:
     placed.touched.add(track_id)
     placed.accepted.append({**item, "source_id": source_id, "prior": prior})
-    placed.clips.append(
+    placed.clips.extend(
         {
             "clip_id": clip.id,
             "track_id": track_id,
@@ -222,9 +275,10 @@ def _record_placed_clip(
             "take_index": item["take_index"],
             "segment_index": item["segment_index"],
             "timeline_start": clip.timeline_start,
-            "duration_s": float(item["duration_s"]),
+            "duration_s": clip.source_end - clip.source_start,
             "raw_path": str(item["rel"]),
         }
+        for clip in clips
     )
 
 
@@ -241,8 +295,7 @@ def add_recovered_keeper(
         project,
         track_id,
         str(item["label"]),
-        timeline_s=float(item["timeline_s"]),
-        duration_s=float(item["duration_s"]),
+        spans=item["spans"],
     )
     prior = capture_prior(
         project,
@@ -251,21 +304,15 @@ def add_recovered_keeper(
         rel=rel,
         room_tone=False,
     )
-    clip = add_recovered_clip(
+    clips = add_recovered_clips(
         project,
         track_id=dest_track_id,
         label=dest_label,
-        source_id=dest_source_id,
-        rel=rel,
-        timeline_s=float(item["timeline_s"]),
-        duration_s=float(item["duration_s"]),
-        sample_rate=int(item["sample_rate"]),
-        channels=int(item["channels"]),
-        clipping_regions=item["clipping"],
-        clipping_truncated=bool(item["clipping_truncated"]),
+        source=_take_source(item, dest_source_id),
+        spans=item["spans"],
     )
     _record_placed_clip(
-        placed, item, clip, track_id=dest_track_id, source_id=dest_source_id, prior=prior
+        placed, item, clips, track_id=dest_track_id, source_id=dest_source_id, prior=prior
     )
 
 
@@ -282,14 +329,12 @@ def remove_replaced_clips(
     prefix_tp = (
         f"{record_source_prefix(session_id)}{int(item['take_index'])}-{item['participant_id']}-"
     )
-    item_timeline_s = float(item["timeline_s"])
-    item_duration_s = float(item["duration_s"])
     removed_clips = [
         c
         for c in project.clips
         if c.id in initial_clip_ids
         and (c.source_id or "").startswith(prefix_tp)
-        and (c.source_id == source_id or clip_overlaps_window(c, item_timeline_s, item_duration_s))
+        and (c.source_id == source_id or overlaps_spans(c, item["spans"]))
     ]
     if removed_clips:
         removed_ids = {c.id for c in removed_clips}
@@ -328,18 +373,12 @@ def place_keeper(
         and track_now.media.path in replaced_rels
     ):
         previous_rel = track_now.media.path
-    clip = place_take_clip(
+    clips = place_take_clips(
         project,
         track_id=track_id,
         label=str(item["label"]),
-        source_id=source_id,
-        rel=rel,
-        timeline_s=float(item["timeline_s"]),
-        duration_s=float(item["duration_s"]),
-        sample_rate=int(item["sample_rate"]),
-        channels=int(item["channels"]),
+        source=_take_source(item, source_id),
+        spans=item["spans"],
         previous_rel=previous_rel,
-        clipping_regions=item["clipping"],
-        clipping_truncated=bool(item["clipping_truncated"]),
     )
-    _record_placed_clip(placed, item, clip, track_id=track_id, source_id=source_id, prior=prior)
+    _record_placed_clip(placed, item, clips, track_id=track_id, source_id=source_id, prior=prior)

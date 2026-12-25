@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import NamedTuple
+
 from podcast_mcp.engines.clips_ops import new_clip_id
 from podcast_mcp.engines.room_tone import room_tone_source_id
 from podcast_mcp.models import (
@@ -15,6 +18,16 @@ from podcast_mcp.models import (
     TrackRole,
 )
 from podcast_mcp.util.tracks import unknown_track
+
+
+class ClipSpan(NamedTuple):
+    source_start: float
+    source_end: float
+    timeline_start: float
+
+    @property
+    def duration_s(self) -> float:
+        return self.source_end - self.source_start
 
 
 def ensure_track(project: EpisodeProject, track_id: str, *, label: str) -> Track:
@@ -69,138 +82,123 @@ def upsert_source(
     return src
 
 
-def upsert_clip(
+class TakeSource(NamedTuple):
+    source_id: str
+    rel: str
+    duration_s: float
+    sample_rate: int
+    channels: int
+    clipping_regions: list[SourceClippingRegion] | None = None
+    clipping_truncated: bool = False
+
+
+def _register(project: EpisodeProject, source: TakeSource, speaker: str) -> None:
+    upsert_source(
+        project,
+        source_id=source.source_id,
+        rel=source.rel,
+        speaker=speaker,
+        duration_s=source.duration_s,
+        sample_rate=source.sample_rate,
+        channels=source.channels,
+        clipping_regions=source.clipping_regions,
+        clipping_truncated=source.clipping_truncated,
+    )
+
+
+def _track_media(source: TakeSource) -> MediaAsset:
+    return MediaAsset(
+        path=source.rel,
+        duration_sec=source.duration_s,
+        sample_rate=source.sample_rate,
+        channels=source.channels,
+    )
+
+
+def _new_clip(track_id: str, source_id: str, span: ClipSpan) -> Clip:
+    return Clip(
+        id=new_clip_id(),
+        track_id=track_id,
+        source_start=span.source_start,
+        source_end=span.source_end,
+        timeline_start=span.timeline_start,
+        source_id=source_id,
+    )
+
+
+def upsert_clips(
     project: EpisodeProject,
     *,
     track_id: str,
     source_id: str,
-    timeline_s: float,
-    duration_s: float,
-) -> Clip:
-    existing = next(
-        (
-            clip
-            for clip in project.clips
-            if clip.source_id == source_id and clip.track_id == track_id
-        ),
-        None,
+    spans: Sequence[ClipSpan],
+) -> list[Clip]:
+    existing = sorted(
+        (c for c in project.clips if c.source_id == source_id and c.track_id == track_id),
+        key=lambda c: c.source_start,
     )
-    if existing is not None:
-        existing.source_start = 0.0
-        existing.source_end = duration_s
-        existing.timeline_start = timeline_s
-        return existing
-    clip = Clip(
-        id=new_clip_id(),
-        track_id=track_id,
-        source_start=0.0,
-        source_end=duration_s,
-        timeline_start=timeline_s,
-        source_id=source_id,
-    )
-    track = project.track_by_id(track_id)
-    if track is not None:
-        track.timeline_empty = False
-    project.clips.append(clip)
-    return clip
+    extra = {c.id for c in existing[len(spans) :]}
+    if extra:
+        project.clips = [c for c in project.clips if c.id not in extra]
+    clips: list[Clip] = []
+    for index, span in enumerate(spans):
+        if index < len(existing):
+            clip = existing[index]
+            clip.source_start = span.source_start
+            clip.source_end = span.source_end
+            clip.timeline_start = span.timeline_start
+        else:
+            clip = _new_clip(track_id, source_id, span)
+            track = project.track_by_id(track_id)
+            if track is not None:
+                track.timeline_empty = False
+            project.clips.append(clip)
+        clips.append(clip)
+    return clips
 
 
-def place_take_clip(
+def place_take_clips(
     project: EpisodeProject,
     *,
     track_id: str,
     label: str,
-    source_id: str,
-    rel: str,
-    timeline_s: float,
-    duration_s: float,
-    sample_rate: int,
-    channels: int,
+    source: TakeSource,
+    spans: Sequence[ClipSpan],
     previous_rel: str | None,
     register_source: bool = True,
-    clipping_regions: list[SourceClippingRegion] | None = None,
-    clipping_truncated: bool = False,
-) -> Clip:
-    """The track, source (unless already registered), clip and track media of one take.
+) -> list[Clip]:
+    """The track, source (unless already registered), clips and track media of one take.
 
     The order is part of the contract: tracks and sources append to the project lists.
+    ``spans`` are the parts of the source that go on the timeline.
     """
     ensure_track(project, track_id, label=label)
     if register_source:
-        upsert_source(
-            project,
-            source_id=source_id,
-            rel=rel,
-            speaker=label,
-            duration_s=duration_s,
-            sample_rate=sample_rate,
-            channels=channels,
-            clipping_regions=clipping_regions,
-            clipping_truncated=clipping_truncated,
-        )
-    clip = upsert_clip(
-        project,
-        track_id=track_id,
-        source_id=source_id,
-        timeline_s=timeline_s,
-        duration_s=duration_s,
-    )
+        _register(project, source, label)
+    clips = upsert_clips(project, track_id=track_id, source_id=source.source_id, spans=spans)
     track = project.track_by_id(track_id)
     if track is not None and (track.media is None or track.media.path == previous_rel):
-        track.media = MediaAsset(
-            path=rel,
-            duration_sec=duration_s,
-            sample_rate=sample_rate,
-            channels=channels,
-        )
-    return clip
+        track.media = _track_media(source)
+    return clips
 
 
-def add_recovered_clip(
+def add_recovered_clips(
     project: EpisodeProject,
     *,
     track_id: str,
     label: str,
-    source_id: str,
-    rel: str,
-    timeline_s: float,
-    duration_s: float,
-    sample_rate: int,
-    channels: int,
-    clipping_regions: list[SourceClippingRegion] | None = None,
-    clipping_truncated: bool = False,
-) -> Clip:
-    """Append a non-destructive recovered clip without overwriting any existing clip."""
+    source: TakeSource,
+    spans: Sequence[ClipSpan],
+) -> list[Clip]:
+    """Append non-destructive recovered clips without overwriting any existing clip."""
     track = ensure_track(project, track_id, label=label)
-    upsert_source(
-        project,
-        source_id=source_id,
-        rel=rel,
-        speaker=label,
-        duration_s=duration_s,
-        sample_rate=sample_rate,
-        channels=channels,
-        clipping_regions=clipping_regions,
-        clipping_truncated=clipping_truncated,
-    )
-    clip = Clip(
-        id=new_clip_id(),
-        track_id=track_id,
-        source_start=0.0,
-        source_end=duration_s,
-        timeline_start=timeline_s,
-        source_id=source_id,
-    )
+    _register(project, source, label)
+    clips = [_new_clip(track_id, source.source_id, span) for span in spans]
     track.timeline_empty = False
-    project.clips.append(clip)
+    project.clips.extend(clips)
     if track.media is None:
-        track.media = MediaAsset(
-            path=rel,
-            duration_sec=duration_s,
-            sample_rate=sample_rate,
-            channels=channels,
-        )
-    return clip
+        track.media = _track_media(source)
+    return clips
 
 
 def place_room_tone(

@@ -13,7 +13,14 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
-from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, RoomToneOrigin, SourceRecording
+from podcast_mcp.models import (
+    Clip,
+    EpisodeProject,
+    MediaAsset,
+    RoomToneOrigin,
+    SourceRecording,
+    Track,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -27,7 +34,7 @@ class PriorRegistration:
     room_tone: bool
     track_existed: bool
     source: SourceRecording | None
-    clip: Clip | None
+    clips: tuple[Clip, ...]
     media: MediaAsset | None
     origin: RoomToneOrigin | None = None
 
@@ -43,11 +50,12 @@ def capture_prior(
     """Deep-copy the state landing is about to overwrite, before it does."""
     track = project.track_by_id(track_id)
     source = project.source_by_id(source_id)
-    clip: Clip | None = None
+    clips: tuple[Clip, ...] = ()
     if not room_tone:
-        clip = next(
-            (c for c in project.clips if c.source_id == source_id and c.track_id == track_id),
-            None,
+        clips = tuple(
+            c.model_copy(deep=True)
+            for c in project.clips
+            if c.source_id == source_id and c.track_id == track_id
         )
     media: MediaAsset | None = None
     origin: RoomToneOrigin | None = None
@@ -62,7 +70,7 @@ def capture_prior(
         room_tone=room_tone,
         track_existed=track is not None,
         source=source.model_copy(deep=True) if source is not None else None,
-        clip=clip.model_copy(deep=True) if clip is not None else None,
+        clips=clips,
         media=media.model_copy(deep=True) if media is not None else None,
         origin=origin.model_copy(deep=True) if origin is not None else None,
     )
@@ -81,7 +89,7 @@ def prior_to_json(prior: PriorRegistration) -> str:
             "room_tone": prior.room_tone,
             "track_existed": prior.track_existed,
             "source": prior.source.model_dump(mode="json") if prior.source else None,
-            "clip": prior.clip.model_dump(mode="json") if prior.clip else None,
+            "clips": [clip.model_dump(mode="json") for clip in prior.clips],
             "media": prior.media.model_dump(mode="json") if prior.media else None,
             "origin": prior.origin.model_dump(mode="json") if prior.origin else None,
         }
@@ -93,7 +101,7 @@ def prior_from_json(raw: str) -> PriorRegistration:
     try:
         data = json.loads(raw)
         source = data["source"]
-        clip = data["clip"]
+        clips = data["clips"] if "clips" in data else [c for c in (data["clip"],) if c]
         media = data["media"]
         origin = data.get("origin")
         return PriorRegistration(
@@ -103,7 +111,7 @@ def prior_from_json(raw: str) -> PriorRegistration:
             room_tone=bool(data["room_tone"]),
             track_existed=bool(data["track_existed"]),
             source=SourceRecording.model_validate(source) if source is not None else None,
-            clip=Clip.model_validate(clip) if clip is not None else None,
+            clips=tuple(Clip.model_validate(clip) for clip in clips),
             media=MediaAsset.model_validate(media) if media is not None else None,
             origin=RoomToneOrigin.model_validate(origin) if origin is not None else None,
         )
@@ -147,6 +155,18 @@ def media_from_remaining_clip(
     return None
 
 
+def _restore_clips(project: EpisodeProject, prior: PriorRegistration, track: Track) -> None:
+    def registered(clip: Clip) -> bool:
+        return clip.source_id == prior.source_id and clip.track_id == prior.track_id
+
+    at = next((i for i, clip in enumerate(project.clips) if registered(clip)), len(project.clips))
+    kept = [clip for clip in project.clips if not registered(clip)]
+    restored = [clip.model_copy(deep=True) for clip in prior.clips]
+    if restored:
+        track.timeline_empty = False
+    project.clips = [*kept[:at], *restored, *kept[at:]]
+
+
 def revert_registration(project: EpisodeProject, prior: PriorRegistration) -> bool:
     """Undo the registration landing made for *prior*, if nothing else built on it.
 
@@ -181,24 +201,7 @@ def revert_registration(project: EpisodeProject, prior: PriorRegistration) -> bo
         return True
 
     if not prior.room_tone:
-        existing_idx = next(
-            (
-                i
-                for i, clip in enumerate(project.clips)
-                if clip.source_id == prior.source_id and clip.track_id == prior.track_id
-            ),
-            None,
-        )
-        if prior.clip is None:
-            if existing_idx is not None:
-                del project.clips[existing_idx]
-        else:
-            restored_clip = prior.clip.model_copy(deep=True)
-            track.timeline_empty = False
-            if existing_idx is not None:
-                project.clips[existing_idx] = restored_clip
-            else:
-                project.clips.append(restored_clip)
+        _restore_clips(project, prior, track)
 
     if prior.room_tone:
         if track.room_tone is not None and track.room_tone.path == prior.rel:

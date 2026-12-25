@@ -235,7 +235,7 @@ def test_prior_json_round_trips_populated_and_empty():
     )
     assert prior_from_json(prior_to_json(full)) == full
     empty = capture_prior(project, track_id="tx", source_id="nope", rel="raw/c.wav", room_tone=True)
-    assert empty.source is None and empty.clip is None and empty.media is None
+    assert empty.source is None and empty.clips == () and empty.media is None
     assert prior_from_json(prior_to_json(empty)) == empty
 
 
@@ -247,7 +247,7 @@ def test_prior_from_json_rejects_garbage(raw):
 
 def test_registration_present_tracks_source_path():
     project = _project()
-    prior = PriorRegistration("t1", "rec-1", "raw/x.wav", False, True, None, None, None)
+    prior = PriorRegistration("t1", "rec-1", "raw/x.wav", False, True, None, (), None)
     assert registration_present(project, prior) is False
     project.sources.append(SourceRecording(id="rec-1", path="raw/x.wav"))
     assert registration_present(project, prior) is True
@@ -296,7 +296,7 @@ def test_revert_fills_empty_track_media_from_restored_clip():
         room_tone=False,
         track_existed=True,
         source=SourceRecording(id="rec-1", path="raw/old.wav", duration_sec=5.0),
-        clip=clip.model_copy(deep=True),
+        clips=(clip.model_copy(deep=True),),
         media=MediaAsset(path="raw/old.wav", duration_sec=5.0),
     )
     assert revert_registration(project, prior) is True

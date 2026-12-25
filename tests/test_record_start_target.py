@@ -61,7 +61,7 @@ def _tone(seconds: float, hz: float) -> bytes:
 def _take(ws, room, svc, guest: str, take: int, seconds: float, hz: float) -> None:
     clock = take * 10_000
     svc.submit(_cmd("Start"), now_wall_ms=clock)
-    svc.submit(_cmd("Stop"), now_wall_ms=clock + 3_000)
+    svc.submit(_cmd("Stop"), now_wall_ms=clock + max(3_000, round(seconds * 1000)))
     pcm = _tone(seconds, hz)
     RecordUploadService(ws.project).ingest_part(
         session_id=room["session_id"],

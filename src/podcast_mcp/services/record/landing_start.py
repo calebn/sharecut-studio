@@ -47,7 +47,8 @@ def open_start_gap(
     """
     before = own_extent_s(project.clips, session_id)
     after = max(
-        (float(item["timeline_s"]) + float(item["duration_s"]) for item in items), default=before
+        (span.timeline_start + span.duration_s for item in items for span in item["spans"]),
+        default=before,
     )
     if after - before <= SPAN_EPS_S:
         return []

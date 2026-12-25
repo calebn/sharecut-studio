@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
+from typing import NamedTuple
 
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.services.record.state import (
     SessionTarget,
     TakeState,
+    recording_ms_at,
     take_recording_duration_ms,
 )
 from podcast_mcp.services.record.upload import KEEPER_SAMPLE_RATE
@@ -19,6 +21,66 @@ TAKE_GAP_MS = 2000
 _RECORD_SOURCE = re.compile(r"^rec-([0-9a-f]{12})-\d+-")
 ALIGN_DRIFT_MS = 50
 DRIFT_WINDOW_S = 60.0
+#: How far a file's measured length may run past the declared one.
+OVERRUN_TOLERANCE_SEC = 0.5
+
+
+class RecordedSpan(NamedTuple):
+    source_start_s: float
+    source_end_s: float
+    recording_ms: int
+
+    @property
+    def length_s(self) -> float:
+        return self.source_end_s - self.source_start_s
+
+
+def on_record_spans(
+    take: TakeState | None, join_offset_ms: int, duration_s: float
+) -> list[RecordedSpan]:
+    whole = [RecordedSpan(0.0, duration_s, join_offset_ms)]
+    if take is None:
+        return whole
+    spans: list[RecordedSpan] = []
+    source_s = 0.0
+    recording_ms = join_offset_ms
+    for entry in sorted(take.pauses, key=lambda row: row.pause_wall_ms):
+        pause_ms = recording_ms_at(take, wall_ms=entry.pause_wall_ms)
+        if pause_ms <= join_offset_ms:
+            continue
+        end_s = source_s + (pause_ms - recording_ms) / 1000.0
+        if end_s >= duration_s:
+            break
+        if end_s > source_s:
+            spans.append(RecordedSpan(source_s, end_s, recording_ms))
+        if entry.resume_wall_ms is None:
+            return spans
+        source_s = end_s + (entry.resume_wall_ms - entry.pause_wall_ms) / 1000.0
+        recording_ms = pause_ms
+        if source_s >= duration_s:
+            return spans
+    spans.append(RecordedSpan(source_s, duration_s, recording_ms))
+    return _cap_at_stop(spans, take_recording_duration_ms(take))
+
+
+def on_record_length_s(
+    take: TakeState, join_offset_ms: int, duration_s: float | None
+) -> float | None:
+    if duration_s is None:
+        return None
+    return sum(span.length_s for span in on_record_spans(take, join_offset_ms, duration_s))
+
+
+def _cap_at_stop(spans: list[RecordedSpan], take_ms: int) -> list[RecordedSpan]:
+    if take_ms <= 0:
+        return spans
+    last = spans[-1]
+    left_s = (take_ms - last.recording_ms) / 1000.0
+    if len(spans) > 1 and left_s <= 0:
+        return spans[:-1]
+    if left_s <= 0 or last.length_s - left_s <= OVERRUN_TOLERANCE_SEC:
+        return spans
+    return [*spans[:-1], last._replace(source_end_s=last.source_start_s + left_s)]
 
 
 def record_source_prefix(session_id: str) -> str:

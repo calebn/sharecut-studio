@@ -18,7 +18,12 @@ from podcast_mcp.edits.cut_speech import (
 )
 from podcast_mcp.edits.decisions import unplayed_pending_ids
 from podcast_mcp.edits.insert_anchor import resolve_insert_anchor, resolve_range
-from podcast_mcp.edits.record_placement import place_room_tone, place_take_clip
+from podcast_mcp.edits.record_placement import (
+    ClipSpan,
+    TakeSource,
+    place_room_tone,
+    place_take_clips,
+)
 from podcast_mcp.edits.ripple import RippleRemoval, ripple_insert_clips, ripple_track_ids
 from podcast_mcp.edits.session_gap import open_session_gap
 from podcast_mcp.edits.timeline_follow import follow_replace, pending_decisions_in_range
@@ -327,16 +332,18 @@ def _place_takes(
                 "Record the session again.",
                 code="staged_source_missing",
             )
-        clip = place_take_clip(
+        (clip,) = place_take_clips(
             project,
             track_id=take.track_id,
             label=take.track_label,
-            source_id=take.source_id,
-            rel=source.path,
-            timeline_s=at_sec + take.offset_s,
-            duration_s=take.duration_s,
-            sample_rate=source.sample_rate,
-            channels=source.channels,
+            source=TakeSource(
+                source_id=take.source_id,
+                rel=source.path,
+                duration_s=source.duration_sec or take.duration_s,
+                sample_rate=source.sample_rate,
+                channels=source.channels,
+            ),
+            spans=[ClipSpan(0.0, take.duration_s, at_sec + take.offset_s)],
             previous_rel=None,
             register_source=False,
         )

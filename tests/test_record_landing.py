@@ -4348,7 +4348,7 @@ def test_deferred_bed_rollback_without_revision_is_dropped_with_warning(
         raw_rel=rel,
         raw_revision=[],
         prior_json=prior_to_json(
-            PriorRegistration(track_id, source_id, rel, True, True, None, None, None)
+            PriorRegistration(track_id, source_id, rel, True, True, None, (), None)
         ),
     )
     with caplog.at_level(logging.WARNING, logger="podcast_mcp.services.record.landing"):

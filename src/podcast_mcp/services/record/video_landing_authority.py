@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.services.record.landing_math import OVERRUN_TOLERANCE_SEC
 from podcast_mcp.services.record.service import RecordSessionService, _store_for
 from podcast_mcp.services.record.sessions import load_session_recovery_state
 from podcast_mcp.services.record.state import (
@@ -28,8 +29,6 @@ log = logging.getLogger(__name__)
 
 LIVE_STATES = ("recording", "paused")
 ROUNDING_MS = 1
-#: How far a file's measured length may run past the declared one.
-OVERRUN_TOLERANCE_SEC = 0.5
 
 
 class VerdictKind(StrEnum):
