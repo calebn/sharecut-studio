@@ -68,7 +68,6 @@ class LandWrite:
     copies: LandCopies
     comments: list[dict[str, Any]]
     conflict_mode: LandConflictMode
-    session_closed: bool | None
     align_fallback: bool
     workspace_dir: Path
     history_params: dict[str, Any]

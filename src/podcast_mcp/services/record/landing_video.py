@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 
+from podcast_mcp.edits.cut_replay import forget_source
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import find_landed_segment, segment_media_take_id
@@ -71,6 +72,8 @@ def drop_take_media(
 ) -> tuple[set[str], set[str]]:
     drop_ids = {src.id for src in project.sources if src.id.startswith(source_prefix)}
     drop_tracks = {clip.track_id for clip in project.clips if clip.source_id in drop_ids}
+    for source_id in drop_ids:
+        forget_source(project, source_id)
     project.sources = [src for src in project.sources if src.id not in drop_ids]
     project.clips = [clip for clip in project.clips if clip.source_id not in drop_ids]
     prefix = f"{session_id}/{take}/"

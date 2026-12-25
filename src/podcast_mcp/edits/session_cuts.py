@@ -70,6 +70,24 @@ class SessionEdits:
     in_quiet: frozenset[tuple[str, str]]
     """The sides (``pre``, ``post``) of a cut that lay in time put in: no clip meets it there."""
 
+    def places(
+        self, project: EpisodeProject, secs: Sequence[float], *, defaults: EffectiveConfig
+    ) -> list[float | None]:
+        """Where these seconds of the session play now, or else the first after each that does."""
+        whole = [ClipSpan(0.0, max(secs, default=0.0) + ZERO, 0.0)]
+        clips = self.follow(project, "", "", whole, defaults=defaults).clips
+        return [
+            next(
+                (
+                    clip.timeline_start + max(0.0, sec - clip.source_start)
+                    for clip in clips
+                    if clip.source_end > sec + EPS
+                ),
+                None,
+            )
+            for sec in secs
+        ]
+
     def follow(
         self,
         project: EpisodeProject,

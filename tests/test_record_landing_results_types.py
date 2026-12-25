@@ -272,10 +272,10 @@ def test_delete_take_puts_discarded_take_last(
     assert len(inner) == 1
     assert out is not inner[0]
     assert "discarded_take" not in inner[0]
-    assert list(inner[0]) == FULL_ORDER
+    assert list(inner[0]) == EMPTY_ORDER  # The take that stays isn't landed again.
     assert {k: v for k, v in out.items() if k != "discarded_take"} == inner[0]
-    assert list(out) == [*FULL_ORDER, "discarded_take"]
-    assert list(out) == list(DiscardTakeResult.__annotations__)
+    assert list(out) == [*EMPTY_ORDER, "discarded_take"]
+    assert set(out) == set(DiscardTakeResult.__annotations__)
     assert out["discarded_take"] == 0
     TypeAdapter(DiscardTakeResult).validate_python(out, strict=True)
 

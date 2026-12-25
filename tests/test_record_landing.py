@@ -904,9 +904,9 @@ def test_refuse_delete_while_non_terminal_then_tombstone_resets_offset(
     RecordLandingService(ws).land(align=lambda _p: None)
     out = RecordLandingService(ws).delete_take(0)
     assert out["discarded_take"] == 0
-    take1 = [row for row in out["clips"] if row["take_index"] == 1]
-    assert take1
-    assert take1[0]["timeline_start"] == pytest.approx(0.0)
+    take1 = f"rec-{room['session_id']}-1-{guest}-0"
+    [clip] = [clip for clip in ws.project.clips if clip.source_id == take1]
+    assert clip.timeline_start == pytest.approx(0.0)
     status = uploader.status(session_id=room["session_id"])
     assert all(int(row["take_index"]) != 0 for row in status["segments"])
 
