@@ -37,7 +37,7 @@ from podcast_mcp.services.jobs.pipeline_retry import check_retry_still_valid
 from podcast_mcp.services.jobs.reporter import JobProgressReporter, SsePublishReporter
 from podcast_mcp.services.jobs.restore_job import refuse_while_restoring, run_restore, start_restore
 from podcast_mcp.services.jobs.status_results import JobsStatus
-from podcast_mcp.services.jobs.storage_jobs import start_copy, start_release
+from podcast_mcp.services.jobs.storage_jobs import StorageJobStarts
 from podcast_mcp.services.media import (
     BounceRequest,
     BounceService,
@@ -69,7 +69,7 @@ MIX_STILL_UPDATING = "The mix is still updating. Try again when it finishes."
 TRANSCRIPT_STILL_UPDATING = "The transcript is still updating. Try again when it finishes."
 
 
-class JobManager:
+class JobManager(StorageJobStarts):
     """Start and wait on jobs while the catalog owns their shared state."""
 
     def __init__(self, *, studio_host: bool = False) -> None:
@@ -198,12 +198,6 @@ class JobManager:
 
     def start_restore(self, project_path: Path, *, everything: bool = False) -> str | None:
         return start_restore(self._catalog, self._spawn, project_path, everything=everything)
-
-    def start_copy(self, project_path: Path, *, verify_only: bool = False) -> Job:
-        return start_copy(self._spawn, project_path, verify_only=verify_only)
-
-    def start_release(self, project_path: Path) -> Job:
-        return start_release(self._spawn, project_path)
 
     def start_analyze(self, project_path: Path, *, apply: bool) -> Job:
         """Heuristic Analyze via ``analyze_working_set`` (same single-flight slot as pipeline)."""

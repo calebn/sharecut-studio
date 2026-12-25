@@ -1,7 +1,7 @@
 """The Studio jobs that copy a project's originals to its bucket (``storage_sync``) and delete
 the copied ones from this computer (``storage_release``).
 
-Their snapshots goes into diagnostics, so it holds counts, bytes and codes only: every message here
+Their snapshots go into diagnostics, so it holds counts, bytes and codes only: every message here
 is fixed copy, and a failure keeps its code but never its text, which can name a bucket, an
 endpoint or a profile.
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import time
-from functools import partial
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -136,21 +136,6 @@ def run_storage_sync(job: Job, reporter: JobProgressReporter) -> tuple[str, dict
     return _outcome(result)
 
 
-def start_copy(spawn: Any, project_path: Path, *, verify_only: bool) -> Job:
-    def validate() -> None:
-        refuse_while_recording(ProjectWorkspace.open(project_path, adopt=False))
-
-    start = partial(
-        spawn,
-        project_path,
-        kind="storage_sync",
-        label="Check copies" if verify_only else "Copy originals",
-        config={"verify_only": verify_only},
-        validate=validate,
-    )
-    return start()
-
-
 def _freed(result: ReleaseResult) -> tuple[str, dict[str, Any]]:
     wire = result.wire()
     released, kept = wire["released"], wire["failures"]
@@ -195,8 +180,27 @@ def run_storage_release(job: Job, reporter: JobProgressReporter) -> tuple[str, d
     return _freed(result)
 
 
-def start_release(spawn: Any, project_path: Path) -> Job:
-    def validate() -> None:
-        check_can_release(ProjectWorkspace.open(project_path, adopt=False).project)
+class StorageJobStarts:
+    """The job manager's Storage starts, on its single-flight ``_spawn``."""
 
-    return spawn(project_path, kind="storage_release", label="Free up space", validate=validate)
+    _spawn: Callable[..., Job]
+
+    def start_copy(self, project_path: Path, *, verify_only: bool = False) -> Job:
+        def validate() -> None:
+            refuse_while_recording(ProjectWorkspace.open(project_path, adopt=False))
+
+        return self._spawn(
+            project_path,
+            kind="storage_sync",
+            label="Check copies" if verify_only else "Copy originals",
+            config={"verify_only": verify_only},
+            validate=validate,
+        )
+
+    def start_release(self, project_path: Path) -> Job:
+        def validate() -> None:
+            check_can_release(ProjectWorkspace.open(project_path, adopt=False).project)
+
+        return self._spawn(
+            project_path, kind="storage_release", label="Free up space", validate=validate
+        )

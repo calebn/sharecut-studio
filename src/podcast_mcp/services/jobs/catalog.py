@@ -285,9 +285,9 @@ class JobCatalog:
             raise JobSlotBusyError(_busy_message(kind))
         scope = str(Path(project_path).resolve())
         for job in self._slot_jobs_locked():
-            if job.status in LIVE_JOB_STATUSES and job.project_path == scope:
-                if (refusal := _clash(kind, job.kind)) is not None:
-                    raise JobSlotBusyError(refusal)
+            live_here = job.status in LIVE_JOB_STATUSES and job.project_path == scope
+            if live_here and (refusal := _clash(kind, job.kind)) is not None:
+                raise JobSlotBusyError(refusal)
 
     def adopt_agent_job(
         self,

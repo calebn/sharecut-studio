@@ -1,11 +1,4 @@
-import {
-  type ReactNode,
-  type Ref,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type {
   BucketInput,
   StorageBucketResponse,
@@ -16,11 +9,17 @@ import type { PipelineJobSnapshot } from "../types/pipeline";
 import { Button, InlineConfirm, InlineError } from "../ui";
 import { useDisabledReasonNote } from "../ui/disabledReason";
 import { plural } from "../utils/format";
-import {
-  jobPhaseLine,
-  pipelineProgressPercent,
-} from "../utils/pipelineProgress";
+import { pipelineProgressPercent } from "../utils/pipelineProgress";
 import { BucketForm } from "./BucketForm";
+import { SpaceSection } from "./SpaceSection";
+import {
+  Ending,
+  Help,
+  JOB_OPEN,
+  Problems,
+  RunLine,
+  Section,
+} from "./sheetParts";
 import {
   fileReason,
   KEYS_ELSEWHERE,
@@ -31,8 +30,6 @@ import {
   copiesView,
   copyNotes,
   endpointHost,
-  freeView,
-  getBackView,
   unsupportedStorage,
   usesBucket,
 } from "./storageModel";
@@ -45,7 +42,6 @@ const HERE_HELP =
 const BUCKET_LABEL = "On this computer and in your bucket";
 const EMPTY_BUCKETS =
   "Use any S3-compatible bucket, such as Cloudflare R2, Backblaze B2 or AWS S3.";
-const JOB_OPEN = storageCodeCopy("storage_job_running");
 const CONNECT_ELSEWHERE_FIRST =
   "Connect a bucket on the computer that runs ShareCut first.";
 
@@ -100,53 +96,6 @@ type FormState =
   | { kind: "add"; use: boolean; name?: string }
   | { kind: "replace"; bucket: StorageBucketResponse }
   | null;
-
-function Problems({ error }: { error: StorageSheetError | null }) {
-  if (!error) return null;
-  return (
-    <>
-      <InlineError message={error.text} />
-      {error.episodes?.length ? (
-        <ul className="storage-sheet-names">
-          {error.episodes.map((name) => (
-            <li key={name}>{name}</li>
-          ))}
-        </ul>
-      ) : null}
-    </>
-  );
-}
-
-function Section({
-  label,
-  children,
-  ref,
-}: {
-  label: string;
-  children: ReactNode;
-  /** Takes focus when the control that had it goes away. */
-  ref?: Ref<HTMLElement>;
-}) {
-  return (
-    <section
-      ref={ref}
-      tabIndex={ref ? -1 : undefined}
-      className="storage-sheet-section"
-      aria-label={label}
-    >
-      <h3 className="settings-sheet-label">{label}</h3>
-      {children}
-    </section>
-  );
-}
-
-function Help({ children, id }: { children: ReactNode; id?: string }) {
-  return (
-    <p id={id} className="settings-sheet-help">
-      {children}
-    </p>
-  );
-}
 
 function ModeRow({
   label,
@@ -318,29 +267,6 @@ function ReasonNotice({
   );
 }
 
-/** How the last job of a section ended. */
-function Ending({ outcome }: { outcome: StorageOutcome }) {
-  return outcome.failed ? (
-    <InlineError message={outcome.text} />
-  ) : (
-    <p className="settings-sheet-help" role="status">
-      {outcome.text}
-    </p>
-  );
-}
-
-/** A running job's line. Its byte count moves all the time, so only the rest is announced. */
-function RunLine({ text }: { text: string }) {
-  return (
-    <>
-      <p className="storage-sheet-line">{text}</p>
-      <span className="sr-only" role="status">
-        {jobPhaseLine(text)}
-      </span>
-    </>
-  );
-}
-
 function CopiesSection({
   panel,
   run,
@@ -431,115 +357,6 @@ function CopiesSection({
       {copyNotes(files, byo_profile ?? "the bucket").map((text) => (
         <Help key={text}>{text}</Help>
       ))}
-      <Problems error={error} />
-    </Section>
-  );
-}
-
-function SpaceSection({
-  panel,
-  run,
-  outcome,
-  busy,
-  error,
-  onStop,
-  onFetch,
-  onFree,
-}: Pick<
-  StorageSheetProps,
-  "run" | "outcome" | "busy" | "error" | "onStop" | "onFetch" | "onFree"
-> & {
-  panel: StoragePanelResponse;
-}) {
-  const view = getBackView(panel);
-  const free = freeView(panel);
-  const fetching = run?.kind === "storage_restore";
-  const freeing = run?.kind === "storage_release";
-  const ended = outcome && outcome.kind !== "storage_sync" ? outcome : null;
-  const [asking, setAsking] = useState(false);
-  const confirm = asking && !run ? free?.confirm : null;
-  const sectionRef = useRef<HTMLElement>(null);
-  const askRef = useRef<HTMLButtonElement>(null);
-  const kept = useRef(false);
-  useEffect(() => {
-    if (confirm || !kept.current) return;
-    kept.current = false;
-    askRef.current?.focus();
-  }, [confirm]);
-  const waiting = run ? JOB_OPEN : busy !== null ? "Working." : undefined;
-  const reason =
-    panel.status.effective_mode === "hybrid"
-      ? view?.disabledReason
-      : panel.secrets_file
-        ? "Make the key file private first."
-        : "Connect the bucket first.";
-  const { note, describedBy } = useDisabledReasonNote(
-    view ? reason : undefined,
-    "settings-sheet-help",
-  );
-  const running = fetching || freeing;
-  if (!view && !free && !running && !ended) return null;
-  return (
-    <Section label="Space on this computer" ref={sectionRef}>
-      {running ? (
-        <>
-          <RunLine
-            text={
-              run.job?.message ??
-              (freeing ? "Freeing up space" : "Getting originals back")
-            }
-          />
-          <div className="storage-sheet-actions">
-            <Button onClick={onStop}>Stop</Button>
-          </div>
-        </>
-      ) : (
-        <>
-          {free ? <p className="storage-sheet-line">{free.line}</p> : null}
-          {confirm ? (
-            <InlineConfirm
-              prompt={confirm.prompt}
-              keepLabel="Keep them here"
-              actionLabel={confirm.action}
-              onKeep={() => {
-                kept.current = true;
-                setAsking(false);
-              }}
-              onConfirm={() => {
-                setAsking(false);
-                sectionRef.current?.focus();
-                onFree();
-              }}
-            />
-          ) : free?.confirm ? (
-            <div className="storage-sheet-actions">
-              <Button
-                ref={askRef}
-                disabledReason={waiting}
-                onClick={() => setAsking(true)}
-              >
-                Free up space…
-              </Button>
-            </div>
-          ) : null}
-          {view ? (
-            <>
-              <p className="storage-sheet-line">{view.line}</p>
-              <div className="storage-sheet-actions">
-                <Button
-                  disabledReason={reason ?? waiting}
-                  {...describedBy}
-                  onClick={onFetch}
-                >
-                  Get originals back
-                </Button>
-              </div>
-              {note}
-            </>
-          ) : null}
-        </>
-      )}
-      {!running && ended ? <Ending outcome={ended} /> : null}
       <Problems error={error} />
     </Section>
   );
