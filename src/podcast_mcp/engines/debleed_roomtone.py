@@ -135,18 +135,20 @@ def _dilate_mask(mask: np.ndarray, pad_frames: int) -> np.ndarray:
     return np.lib.stride_tricks.sliding_window_view(padded, 2 * pad_frames + 1).max(axis=1) > 0
 
 
+def _usable_word_spans(words: Sequence[WordLike]) -> list[tuple[float, float]]:
+    """``(start, end)`` of the words that can make a speaking turn."""
+    return [
+        (max(0.0, float(w.start)), max(0.0, float(w.end)))
+        for w in words
+        if not w.suppressed and float(w.end) > float(w.start)
+    ]
+
+
 def _peer_turn_mask(
     words: Sequence[WordLike], n_frames: int, hop_sec: float, max_gap_sec: float
 ) -> np.ndarray:
     """Return frames where peer speaks an uninterrupted turn (bridging inter-word gaps)."""
-    active_words = sorted(
-        (
-            (max(0.0, float(w.start)), max(0.0, float(w.end)))
-            for w in words
-            if not w.suppressed and float(w.end) > float(w.start)
-        ),
-        key=lambda item: item[0],
-    )
+    active_words = sorted(_usable_word_spans(words), key=lambda item: item[0])
     if not active_words or n_frames <= 0:
         return np.zeros(n_frames, dtype=bool)
     merged: list[list[float]] = [[active_words[0][0], active_words[0][1]]]
@@ -308,12 +310,16 @@ def _compared_peers(
     track_ids: Sequence[str],
     prof_map: Mapping[str, LevelProfile],
     couplings: Mapping[tuple[str, str], PairBleedCoupling],
+    words_by_track: Mapping[str, Sequence[WordLike]],
 ) -> list[str]:
+    """Live, coherently coupled peers of a live victim that have words to make a turn."""
     if not prof_map[victim_id].live:
         return []
     out: list[str] = []
     for peer_id in track_ids:
         if peer_id == victim_id or not prof_map[peer_id].live:
+            continue
+        if not _usable_word_spans(words_by_track.get(peer_id, ())):
             continue
         coupling = couplings.get((victim_id, peer_id))
         if coupling is not None and coupling.coherent:
@@ -333,7 +339,10 @@ def _collect_peer_bleed_signals(
     matched_bleed = np.zeros(n_frames, dtype=bool)
     uncorr_own = np.zeros(n_frames, dtype=bool)
     per_peer_masks: dict[str, np.ndarray] = {}
-    for peer_id in _compared_peers(victim_id, ctx.track_ids, ctx.prof_map, ctx.couplings):
+    peers = _compared_peers(
+        victim_id, ctx.track_ids, ctx.prof_map, ctx.couplings, ctx.words_by_track
+    )
+    for peer_id in peers:
         pair = (victim_id, peer_id)
         p_mask = _peer_turn_mask(
             ctx.words_by_track.get(peer_id, ()), n_frames, cfg.hop_sec, cfg.max_peer_word_gap_sec
@@ -513,7 +522,9 @@ def apply_off_speaker_room_tone_replacement(
         [
             (victim_id, peer_id)
             for victim_id in track_ids
-            for peer_id in _compared_peers(victim_id, track_ids, prof_map, resolved_cpls)
+            for peer_id in _compared_peers(
+                victim_id, track_ids, prof_map, resolved_cpls, words_by_track
+            )
         ],
         max_workers=workers,
     )

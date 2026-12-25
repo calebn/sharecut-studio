@@ -174,3 +174,22 @@ def test_each_victim_plan_fits_the_bytes_budgeted_for_its_thread(
 
     assert long <= long_budget, (long, long_budget)
     assert long - short <= long_budget - short_budget, (short, long)
+
+
+def test_no_lag_is_searched_for_a_peer_with_no_usable_words(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tracks, words = _episode(28)
+    words["t1"] = [WordTiming(w.start, w.end, suppressed=True) for w in words["t1"]]
+    searched: list[tuple[str, str]] = []
+
+    def lags(tracks, sample_rate, pairs, *, max_workers):
+        searched.extend(pairs)
+        return pair_env_lags(tracks, sample_rate, pairs, max_workers=max_workers)
+
+    monkeypatch.setattr(debleed_roomtone, "pair_env_lags", lags)
+    _replace(tracks, words)
+
+    assert set(searched) == {
+        (v, p) for v, p in _couplings() if p in ("t0", "t2") and (v, p) != INCOHERENT
+    }
