@@ -6,8 +6,14 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from itertools import pairwise
 
-from podcast_mcp.engines.session_timeline import ZERO_LENGTH_WORD_PAD_SEC, clip_plays_lane
+from podcast_mcp.engines.session_timeline import (
+    ZERO_LENGTH_WORD_PAD_SEC,
+    clip_plays_lane,
+    hard_mutes_on_timeline,
+    source_span_on_timeline,
+)
 from podcast_mcp.engines.utterance_runs import (
+    UTTERANCE_GAP_SEC,
     TranscriptWordRun,
     map_word_runs,
     transcript_word_runs,
@@ -15,6 +21,12 @@ from podcast_mcp.engines.utterance_runs import (
 from podcast_mcp.export.readable_placements import ReadablePlacements
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.models.transcript import TranscriptWord
+from podcast_mcp.util.intervals import (
+    HalfOpenIntervalIndex,
+    intersect_intervals,
+    merge_intervals,
+    subtract_intervals,
+)
 
 # Clips cut at one point can overlap by a rounding error; more than this is a repeat.
 _BACKWARDS_SEC = 0.005
@@ -46,7 +58,72 @@ class WordPlay:
     whole: bool
 
 
-def heard_word_runs(project: EpisodeProject) -> list[tuple[TranscriptWordRun, list[HeardWord]]]:
+HeardRun = tuple[TranscriptWordRun, list[HeardWord]]
+
+
+def heard_word_runs(project: EpisodeProject) -> list[HeardRun]:
+    """``placed_word_runs`` without the words that the mix leaves silent.
+
+    Those are ignored words, and words with most of their time in a full mute or on a muted
+    track. A run ends where they leave a pause that would end one.
+    """
+    silences: dict[str, _Silence] = {}
+    out: list[HeardRun] = []
+    for run, words in placed_word_runs(project):
+        if run.track_id not in silences:
+            silences[run.track_id] = _Silence(project, run.track_id)
+        silence = silences[run.track_id]
+        left: list[HeardWord] = []
+        dropped = False
+        for word in words:
+            if word.word.ignored or silence.covers(word):
+                dropped = True
+                continue
+            if dropped and left and word.start - left[-1].end > UTTERANCE_GAP_SEC:
+                out.append((run, left))
+                left = []
+            left.append(word)
+            dropped = False
+        if left:
+            out.append((run, left))
+    return out
+
+
+class _Silence:
+    """When the mix plays nothing of a lane's recordings although they are on the timeline."""
+
+    def __init__(self, project: EpisodeProject, track_id: str) -> None:
+        muted_tracks = {track.id for track in project.tracks if track.muted}
+        clips = [c for c in project.clips if clip_plays_lane(project, c, track_id)]
+        self._always = not clips and track_id in muted_tracks
+        muted: list[tuple[float, float]] = []
+        audible: list[tuple[float, float]] = []
+        for clip in clips:
+            played = source_span_on_timeline(clip, clip.source_start, clip.source_end)
+            mutes = played if clip.track_id in muted_tracks else hard_mutes_on_timeline(clip)
+            # A mute can reach past the clip, into what the next one plays.
+            muted.extend(intersect_intervals(played, mutes))
+            audible.extend(subtract_intervals(played, mutes))
+        self._silent = _Spans(subtract_intervals(merge_intervals(muted), audible))
+        self._played = _Spans(merge_intervals(muted + audible))
+
+    def covers(self, word: HeardWord) -> bool:
+        """Whether most of *word* is silent. A gap put in its middle is no part of it."""
+        return self._always or self._silent.within(word) * 2 > self._played.within(word)
+
+
+class _Spans:
+    def __init__(self, spans: list[tuple[float, float]]) -> None:
+        self._spans = spans
+        self._index = HalfOpenIntervalIndex.build(spans)
+
+    def within(self, word: HeardWord) -> float:
+        """The seconds of *word* that these spans cover."""
+        spans = [self._spans[i] for i in self._index.overlapping_ordinals(word.start, word.end)]
+        return sum(min(word.end, end) - max(word.start, start) for start, end in spans)
+
+
+def placed_word_runs(project: EpisodeProject) -> list[HeardRun]:
     """Each run with its words at their timeline seconds, in the order they are heard.
 
     A part that was copied or moved plays its words again or in another order: on such a track a
@@ -55,7 +132,7 @@ def heard_word_runs(project: EpisodeProject) -> list[tuple[TranscriptWordRun, li
     """
     runs = transcript_word_runs(project)
     shuffled = _shuffled_tracks(project)
-    out: list[tuple[TranscriptWordRun, list[HeardWord]]] = []
+    out: list[HeardRun] = []
     for run, mapped in zip(runs, map_word_runs(project, runs), strict=True):
         words = [
             HeardWord(word, float(spans[0][0]), float(spans[-1][1]))
@@ -92,9 +169,7 @@ def _plays_forwards(project: EpisodeProject, track_id: str, source_id: str | Non
     return all(b.source_start >= a.source_end - _BACKWARDS_SEC for a, b in pairwise(clips))
 
 
-def _stretches(
-    runs: list[TranscriptWordRun], placements: ReadablePlacements
-) -> Iterator[tuple[TranscriptWordRun, list[HeardWord]]]:
+def _stretches(runs: list[TranscriptWordRun], placements: ReadablePlacements) -> Iterator[HeardRun]:
     plays = [
         (play, number)
         for number, run in enumerate(runs)

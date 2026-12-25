@@ -16,11 +16,10 @@ from podcast_mcp.engines import video_export_orchestrator as _vo
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines import video_overlays as _vol
 from podcast_mcp.engines.video_caption_looks import hex_to_ass_color
+from podcast_mcp.engines.video_caption_text import escape_ass_text, text_width
 from podcast_mcp.engines.video_captions import (
     KeepClear,
-    escape_ass_text,
     format_ass_timestamp,
-    text_width,
 )
 from podcast_mcp.engines.video_fonts import VIDEO_FONTS
 from podcast_mcp.models.episode import EpisodeProject

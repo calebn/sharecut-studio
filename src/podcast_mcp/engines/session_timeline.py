@@ -494,7 +494,7 @@ def source_span_on_timeline(clip: Clip, start_s: float, end_s: float) -> list[tu
     return spans
 
 
-def _hard_mutes_on_timeline(clip: Clip) -> list[tuple[float, float]]:
+def hard_mutes_on_timeline(clip: Clip) -> list[tuple[float, float]]:
     hard = [(r.start_s, r.end_s) for r in clip.mute_regions if r.gain_db is None]
     return [span for s, e in hard for span in source_span_on_timeline(clip, s, e)]
 
@@ -505,7 +505,7 @@ def audible_source_duration(clips: Iterable[Clip]) -> float:
         for clip in clips
         for span in subtract_intervals(
             source_span_on_timeline(clip, clip.source_start, clip.source_end),
-            _hard_mutes_on_timeline(clip),
+            hard_mutes_on_timeline(clip),
         )
     ]
     return sum((end - start for start, end in merge_intervals(audible)), 0.0)
@@ -515,7 +515,7 @@ def _audible_overlap_sec(a: Clip, b: Clip, lo: float, hi: float) -> float:
     """Seconds of ``[lo, hi)`` where neither clip mutes its audio."""
     if not (a.mute_regions or b.mute_regions):
         return hi - lo
-    muted = [*_hard_mutes_on_timeline(a), *_hard_mutes_on_timeline(b)]
+    muted = [*hard_mutes_on_timeline(a), *hard_mutes_on_timeline(b)]
     return sum(end - start for start, end in subtract_intervals([(lo, hi)], muted))
 
 

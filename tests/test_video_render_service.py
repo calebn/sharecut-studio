@@ -591,10 +591,10 @@ def test_chunked_video_render_cache_and_social_clip_with_mock_runner(
     assert "Inside" in captured_ass[0] and "Early" not in captured_ass[0]
     # Each word is marked in its turn, also in a piece that starts in the middle of one
     assert "0:00:00.20,0:00:00.60,Default" in captured_ass[0]
-    assert "0:00:00.60,0:00:01.00,Default" in captured_ass[0]
+    assert "0:00:00.60,0:00:01.20,Default" in captured_ass[0]
     cut_in_word = vcap.shift_ass_text(captured_ass[0], start_sec=0.4, end_sec=2.0)
     assert "0:00:00.00,0:00:00.20,Default" in cut_in_word
-    assert "0:00:00.20,0:00:00.60,Default" in cut_in_word
+    assert "0:00:00.20,0:00:00.80,Default" in cut_in_word
     assert top_res.sidecar_relpath is not None
     top_sc = json.loads(
         (tmp_path / "ep_multi" / top_res.sidecar_relpath).read_text(encoding="utf-8")

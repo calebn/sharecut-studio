@@ -17,10 +17,13 @@ from podcast_mcp.engines.utterance_runs import (
     require_clip_media,
     transcript_word_runs,
 )
+from podcast_mcp.engines.video_caption_text import columns, spaced, spaces_before
 from podcast_mcp.export.caption_neighbours import OtherTracks
 from podcast_mcp.export.heard_runs import (
+    HeardRun,
     WordPlay,
     heard_word_runs,
+    placed_word_runs,
     plays_out_of_order,
     word_plays,
 )
@@ -117,7 +120,8 @@ def timeline_utterances(
 
     With a ``window`` the utterances are rebuilt from the words inside it and shifted so the
     window starts at 0 (see ``window_words``). So are those of an episode with a copied or moved
-    part, because one utterance can then play in pieces, or twice.
+    part, because one utterance can then play in pieces, or twice. Muted words stay in, as they do
+    in the transcript on screen; only captions leave them out.
     """
     if window is None and plays_out_of_order(project):
         window = (0.0, math.inf)
@@ -345,7 +349,7 @@ def first_cue_sample(project: EpisodeProject, limits: CaptionLimits | None = Non
     if not cues:
         return None
     c = cues[0]
-    text = " ".join(c.text.split())
+    text = spaced(c.text.split("\n"))
     return f"1 {_format_srt_time(c.start)} --> {_format_srt_time(c.end)} {text}"
 
 
@@ -402,7 +406,7 @@ def _windowed_utterances(project: EpisodeProject, window: TimeWindow) -> list[Ti
             start=words[0].start,
             end=words[-1].end,
         )
-        for speaker, _, run in _timeline_runs(project)
+        for speaker, _, run in _timeline_runs(placed_word_runs(project))
         if (words := window_words(run, window))
     ]
     out.sort(key=lambda u: u.start)
@@ -412,19 +416,19 @@ def _windowed_utterances(project: EpisodeProject, window: TimeWindow) -> list[Ti
 def _timeline_word_runs(
     project: EpisodeProject, window: TimeWindow | None = None
 ) -> list[tuple[str, list[_CueWord]]]:
-    """Per-utterance-run ``(track_id, words)`` pairs, sorted, fully-cut words dropped.
+    """Per-utterance-run ``(track_id, words)`` pairs, sorted, cut and muted words dropped.
 
     With a ``window`` each run keeps only the words inside it (``window_words``).
     """
-    runs = [(track_id, words) for _, track_id, words in _timeline_runs(project)]
+    runs = [(track_id, words) for _, track_id, words in _timeline_runs(heard_word_runs(project))]
     if window is None:
         return runs
     windowed = [(track_id, window_words(words, window)) for track_id, words in runs]
     return [(track_id, words) for track_id, words in windowed if words]
 
 
-def _timeline_runs(project: EpisodeProject) -> list[tuple[str, str, list[_CueWord]]]:
-    """Per-utterance-run ``(speaker, track_id, words)`` triples, sorted, fully-cut words dropped.
+def _timeline_runs(runs: Sequence[HeardRun]) -> list[tuple[str, str, list[_CueWord]]]:
+    """Per-utterance-run ``(speaker, track_id, words)`` triples, sorted.
 
     Same clock mapping and drop-if-cut policy as ``timeline_utterances``, but keeps
     per-word timing (from ``transcript_word_runs``, the shared kept-word grouping
@@ -432,7 +436,7 @@ def _timeline_runs(project: EpisodeProject) -> list[tuple[str, str, list[_CueWor
     inside a whole utterance.
     """
     out: list[tuple[float, str, str, list[_CueWord]]] = []
-    for run, heard in heard_word_runs(project):
+    for run, heard in runs:
         # Whitespace inside a word (a blank line would end the cue early) collapses to one
         # space, and a word with no text gets no cue of its own (#2736).
         words = [
@@ -451,12 +455,13 @@ def _wrap_cue_lines(texts: list[str], limits: CaptionLimits) -> list[str] | None
 
     Never splits inside a word: a single word longer than ``max_chars_per_line``
     still gets its own (overlong) line, which is what makes the result invalid here.
+    A Chinese, Japanese or Korean letter counts as two, since it is as wide.
     """
     lines: list[str] = []
     current = ""
-    for text in texts:
-        candidate = f"{current} {text}".strip()
-        if current and len(candidate) > limits.max_chars_per_line:
+    for space, text in zip(spaces_before(texts), texts, strict=True):
+        candidate = f"{current}{space}{text}" if current else text
+        if current and columns(candidate) > limits.max_chars_per_line:
             lines.append(current)
             current = text
         else:
@@ -464,7 +469,7 @@ def _wrap_cue_lines(texts: list[str], limits: CaptionLimits) -> list[str] | None
     if current:
         lines.append(current)
     if len(lines) > limits.max_lines or any(
-        len(line) > limits.max_chars_per_line for line in lines
+        columns(line) > limits.max_chars_per_line for line in lines
     ):
         return None
     return lines
@@ -481,7 +486,7 @@ def _cue_fits(candidate: list[_CueWord], limits: CaptionLimits) -> bool:
 
 def _render_cue(words: list[_CueWord], limits: CaptionLimits, track_id: str) -> _Cue:
     """Build a ``_Cue`` from a word chunk already known to fit (or the hard fallback)."""
-    lines = _wrap_cue_lines([w.text for w in words], limits) or [" ".join(w.text for w in words)]
+    lines = _wrap_cue_lines([w.text for w in words], limits) or [spaced([w.text for w in words])]
     return _Cue(
         text="\n".join(lines),
         start=words[0].start,
@@ -637,7 +642,7 @@ class _FileCue:
 
     start_ms: int
     end_ms: int
-    tokens: tuple[str, ...]
+    text: str
 
 
 def _stamp_ms(stamp: str) -> int:
@@ -666,7 +671,7 @@ def _parse_captions(text: str) -> list[_FileCue]:
                     _FileCue(
                         start_ms=_stamp_ms(start),
                         end_ms=_stamp_ms(rest.split()[0]),
-                        tokens=tuple(" ".join(lines[i + 1 :]).split()),
+                        text=spaced([" ".join(ln.split()) for ln in lines[i + 1 :] if ln.strip()]),
                     )
                 )
                 break
@@ -676,23 +681,20 @@ def _parse_captions(text: str) -> list[_FileCue]:
 def _cue_slice_end(
     words: list[_CueWord], used: list[bool], first: int, cue: _FileCue
 ) -> int | None:
-    """Where ``cue`` ends if it is ``words[first:end]``: the same tokens in order, whole
+    """Where ``cue`` ends if it is ``words[first:end]``: the same words in order, whole
     words only, none already claimed by another cue, and the last word ending inside it."""
-    at, i = 0, first
-    while at < len(cue.tokens):
-        if i >= len(words) or used[i]:
+    text, i = "", first
+    while text != cue.text:
+        if i >= len(words) or used[i] or not cue.text.startswith(text):
             return None
-        tokens = words[i].text.split()
-        if tuple(tokens) != cue.tokens[at : at + len(tokens)]:
-            return None
-        at += len(tokens)
+        text = spaced([text, words[i].text]) if text else words[i].text
         i += 1
     return i if _time_ms(words[i - 1].end) <= cue.end_ms else None
 
 
 def _claim_slices(
     cues: list[_FileCue],
-    starts: dict[tuple[int, str], list[tuple[str, int]]],
+    starts: dict[int, list[tuple[str, int]]],
     streams: dict[str, list[_CueWord]],
     used: dict[str, list[bool]],
 ) -> bool:
@@ -703,7 +705,7 @@ def _claim_slices(
     needs. When a cue finds none, earlier picks are undone and their next candidates
     tried, within a bounded number of attempts; past it the file reads as stale.
     """
-    candidates = [starts.get((cue.start_ms, cue.tokens[0]), []) for cue in cues]
+    candidates = [starts.get(cue.start_ms, []) for cue in cues]
     if any(not options for options in candidates):
         return False
     tries = 1000 + 4 * len(cues)
@@ -747,14 +749,12 @@ def captions_match(text: str, project: EpisodeProject) -> bool:
     for track_id, words in _timeline_word_runs(project):
         streams.setdefault(track_id, []).extend(words)
     used = {track_id: [False] * len(words) for track_id, words in streams.items()}
-    starts: dict[tuple[int, str], list[tuple[str, int]]] = {}
+    starts: dict[int, list[tuple[str, int]]] = {}
     for track_id, words in streams.items():
         for i, word in enumerate(words):
-            starts.setdefault((_time_ms(word.start), word.text.split()[0]), []).append(
-                (track_id, i)
-            )
+            starts.setdefault(_time_ms(word.start), []).append((track_id, i))
     cues = _parse_captions(text)
-    if any(not cue.tokens for cue in cues):
+    if any(not cue.text for cue in cues):
         return False
     return _claim_slices(cues, starts, streams, used) and all(all(flags) for flags in used.values())
 

@@ -10,6 +10,12 @@ from typing import Any
 
 import pytest
 
+from podcast_mcp.engines.video_caption_text import (
+    escape_ass_text,
+    escape_srt_text,
+    escape_vtt_text,
+    spaced,
+)
 from podcast_mcp.engines.video_captions import (
     CaptionChunkConfig,
     CaptionCue,
@@ -19,9 +25,6 @@ from podcast_mcp.engines.video_captions import (
     build_caption_cues,
     captions_digest,
     default_caption_style,
-    escape_ass_text,
-    escape_srt_text,
-    escape_vtt_text,
     format_ass_timestamp,
     format_srt_timestamp,
     format_vtt_timestamp,
@@ -99,9 +102,9 @@ class TestBuildCaptionCues:
 
     def test_normalizes_overlapping_and_zero_duration_words_monotonically(self) -> None:
         words = [
-            CaptionWord("First", 1.0, 1.0, speaker_id="a"),
-            CaptionWord("Overlap", 1.0, 1.2, speaker_id="b"),
-            CaptionWord("Third", 1.1, 1.1, speaker_id="a"),
+            CaptionWord("First", 1.0, 1.5, speaker_id="a"),
+            CaptionWord("Overlap", 1.1, 2.0, speaker_id="b"),
+            CaptionWord("Third", 2.2, 2.2, speaker_id="a"),
         ]
         cues = build_caption_cues(words, min_cue_duration_sec=0.25)
         assert len(cues) == 3
@@ -119,6 +122,162 @@ class TestBuildCaptionCues:
             max_lines=1,
         )
         assert [c.text for c in cues] == [giant, "ok"]
+
+    def test_two_people_at_once_get_one_caption_after_the_other(self) -> None:
+        words = [
+            *_words_from_sentence("so what I wanted to say is this", start=2.0, speaker_id="a"),
+            *_words_from_sentence("no wait let me finish", start=2.7, speaker_id="b"),
+            *_words_from_sentence("go on", start=9.0, speaker_id="a"),
+        ]
+        cues = build_caption_cues(words)
+        assert [cue.text for cue in cues] == [
+            "so what I wanted to say is this",
+            "no wait let me finish",
+            "go on",
+        ]
+        assert cues[0].end_sec == pytest.approx(words[7].end_sec)
+        assert cues[1].start_sec == cues[0].end_sec
+
+    def test_a_listener_does_not_split_the_speakers_caption(self) -> None:
+        words = _words_from_sentence("the thing that nobody tells you", speaker_id="a")
+        words.append(CaptionWord("Yeah", 0.6, 0.9, speaker_id="b"))
+        assert [cue.text for cue in build_caption_cues(words)] == [
+            "the thing that nobody tells you"
+        ]
+
+    def test_an_answer_in_a_pause_gets_its_caption_between_the_two_parts(self) -> None:
+        words = [
+            *_words_from_sentence("do you agree with that plan", speaker_id="a"),
+            CaptionWord("No.", 1.85, 2.2, speaker_id="b"),
+            *_words_from_sentence("really tell me why then", start=2.35, speaker_id="a"),
+        ]
+        assert [cue.text for cue in build_caption_cues(words)] == [
+            "do you agree with that plan",
+            "No.",
+            "really tell me why then",
+        ]
+
+    def test_who_begins_and_is_talked_over_keeps_the_caption(self) -> None:
+        words = [
+            CaptionWord("But", 1.0, 1.5, speaker_id="a"),
+            *_words_from_sentence("no wait let me finish", start=1.1, speaker_id="b"),
+        ]
+        assert [cue.text for cue in build_caption_cues(words)] == ["But", "no wait let me finish"]
+
+    def test_a_long_caption_makes_the_next_two_seconds_late_at_most(self) -> None:
+        words = [
+            *_words_from_sentence("so what I wanted to say is this one thing", step=0.4),
+            *_words_from_sentence("no wait let me finish", start=0.5, speaker_id="b"),
+            CaptionWord("Later", 9.0, 9.4),
+        ]
+        cues = build_caption_cues(words)
+        assert [cue.start_sec for cue in cues] == [0.0, 2.5, 9.0]
+
+    @pytest.mark.parametrize(("room", "lines"), [(36, 2), (10, 1)])
+    def test_captions_keep_up_with_four_people_who_never_stop(self, room: int, lines: int) -> None:
+        words = [
+            CaptionWord(f"{who}{n}", at + n * 0.3, at + n * 0.3 + 0.3, speaker_id=who)
+            for at, who in enumerate("abcd")
+            for n in range(1000)
+        ]
+        cues = build_caption_cues(words, max_chars_per_line=room, max_lines=lines)
+        assert sorted(w.text for cue in cues for w in cue.words) == sorted(w.text for w in words)
+        begun = {word.text: word.start_sec for word in words}
+        assert max(cue.start_sec - begun[cue.words[0].text] for cue in cues) < 2.05
+        assert all(before.end_sec <= after.start_sec for before, after in pairwise(cues))
+
+    def test_who_talks_at_the_same_time_at_the_end_is_captioned_before_it(self) -> None:
+        words = [
+            *_words_from_sentence("and that is why we should all go home now", start=20.0),
+            *_words_from_sentence("no let me finish this", start=21.5, speaker_id="b"),
+        ]
+        cues = build_caption_cues(words)
+        assert cues[1].start_sec == pytest.approx(max(word.end_sec for word in words) - 1.0)
+
+    def test_a_late_caption_stays_for_a_second(self) -> None:
+        words = [
+            CaptionWord("Wonderful", 0.0, 2.0, speaker_id="a"),
+            CaptionWord("yes", 1.0, 2.1, speaker_id="b"),
+            CaptionWord("no", 2.2, 2.4, speaker_id="c"),
+            CaptionWord("Later", 9.0, 9.4, speaker_id="a"),
+        ]
+        spans = [(cue.start_sec, cue.end_sec) for cue in build_caption_cues(words)]
+        assert spans[:3] == [(0.0, 2.0), (2.0, 3.0), (3.0, 4.0)]
+
+    def test_a_long_caption_said_quickly_stays_up_over_the_start_of_the_next(self) -> None:
+        words = [
+            CaptionWord("the Institute of Technology in Lausanne", 0.0, 0.4, speaker_id="a"),
+            *_words_from_sentence("yes that is where it began", start=0.5, speaker_id="b"),
+            CaptionWord("Later", 9.0, 9.4),
+        ]
+        assert build_caption_cues(words)[0].end_sec == 1.0
+
+    def test_captions_catch_up_after_two_people_talked_at_once(self) -> None:
+        talk = "one two three four five six seven eight nine ten " * 12
+        words = [
+            *_words_from_sentence(talk, step=0.3, speaker_id="a"),
+            *_words_from_sentence(talk[:200], start=1.0, step=0.3, speaker_id="b"),
+        ]
+        cues = build_caption_cues(words)
+        assert sum(len(cue.words) for cue in cues) == len(words)
+        assert cues[-1].end_sec == pytest.approx(words[119].end_sec, abs=0.5)
+
+    def test_a_short_caption_stays_up_but_not_over_the_next(self) -> None:
+        words = [
+            CaptionWord("Exactly.", 1.0, 1.2),
+            CaptionWord("Right.", 5.0, 5.2, speaker_id="a"),
+            CaptionWord("So", 5.6, 7.0, speaker_id="b"),
+        ]
+        spans = [(cue.start_sec, cue.end_sec) for cue in build_caption_cues(words)]
+        assert spans == [(1.0, 2.0), (5.0, 5.6), (5.6, 7.0)]
+
+    def test_a_word_corrected_to_several_wraps_and_shares_its_time(self) -> None:
+        corrected = CaptionWord("the Institute of Technology", 1.0, 3.4)
+        (cue,) = build_caption_cues([corrected], max_chars_per_line=14)
+        assert cue.text == "the Institute\nof Technology"
+        starts = [word.start_sec for word in cue.words]
+        assert starts == pytest.approx([1.0, 1.3, 2.2, 2.4])
+
+    @pytest.mark.parametrize(
+        ("said", "then", "shown"),
+        [("New York City", "is", "New York City is"), ("今天我们", "来谈谈", "今天我们来谈谈")],
+    )
+    def test_the_parts_of_a_word_stay_before_a_next_one_that_overlaps(
+        self, said: str, then: str, shown: str
+    ) -> None:
+        words = [CaptionWord(said, 1.0, 2.0), CaptionWord(then, 1.4, 2.1)]
+        (cue,) = build_caption_cues(words)
+        assert cue.text == shown
+        lines = build_caption_cues(words, max_chars_per_line=4, max_lines=1)
+        assert spaced([cue.text for cue in lines]) == shown
+
+    @pytest.mark.parametrize("apart", [False, True])
+    def test_no_line_starts_with_a_small_kana_or_closing_punctuation(self, apart: bool) -> None:
+        said = "スーパーマーケットへ行った。とても「安い」です。"
+        words = _words_from_sentence(" ".join(said) if apart else said)
+        for room in range(6, 20):
+            cues = build_caption_cues(words, max_chars_per_line=room)
+            lines = [line.text for cue in cues for line in cue.lines]
+            assert "".join(lines) == said
+            assert not [line for line in lines if line[0] in "ーッっ。」" or line[-1] == "「"]
+
+    def test_punctuation_is_marked_with_the_letter_beside_it(self) -> None:
+        (cue,) = build_caption_cues([CaptionWord("「安い」です。", 0.0, 2.0)])
+        assert [word.text for word in cue.words] == ["「安", "い」", "で", "す。"]
+
+    @pytest.mark.parametrize(
+        ("said", "shown"),
+        [
+            ("今天 我们 来 谈谈", "今天我们\n来谈谈"),
+            ("今天我们来谈谈", "今天我们\n来谈谈"),
+            ("これは「番組」です", "これは\n「番組」\nです"),
+            ("오늘 우리 는", "오늘 우리\n는"),
+        ],
+    )
+    def test_only_korean_has_spaces_between_wide_letters(self, said: str, shown: str) -> None:
+        words = _words_from_sentence(said)
+        (cue,) = build_caption_cues(words, max_chars_per_line=9, max_lines=3)
+        assert cue.text == shown
 
     def test_config_override_can_disable_speaker_split(self) -> None:
         words = [
@@ -204,7 +363,8 @@ class TestInjectionSafeEmitters:
         assert "\\h" not in escaped
         assert "\\pos(0,0)" not in escaped
 
-        cues = build_caption_cues([CaptionWord(payload, 0.0, 2.0, speaker_id="h,o\nst")])
+        line = CaptionLine((CaptionWord(payload, 0.0, 2.0),))
+        cues = [CaptionCue(1, 0.0, 2.0, (line,), speaker_id="h,o\nst")]
         ass = render_ass(cues, default_caption_style("9:16"))
         dialogue_lines = [ln for ln in ass.splitlines() if ln.startswith("Dialogue:")]
         assert len(dialogue_lines) == 1

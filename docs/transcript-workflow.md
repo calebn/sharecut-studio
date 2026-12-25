@@ -669,10 +669,14 @@ build cues through `export/transcript.py` (`utterances_to_srt` / `utterances_to_
 one place SRT/VTT cues are built. Cues are word-timed: kept (non-suppressed) words are
 grouped per track the same way `merge_transcripts` groups a combined utterance
 (`engines/utterance_runs.transcript_word_runs`), each word is mapped source → timeline
-clock (`SessionTimeline.map_word_spans`), and a run is then greedily split into cues that
+clock (`SessionTimeline.map_word_spans`), the words that the mix leaves silent are dropped
+(ignored, on a muted track, or mostly under a full mute: `export/heard_runs.heard_word_runs`),
+and a run is then greedily split into cues that
 respect `CaptionLimits` — never splitting inside a word, preferring a sentence-ending
 (`.!?…`) break over a phrase (`,;:`) break over a hard cutoff, and wrapping each cue's
-text onto up to `max_lines` lines of at most `max_chars_per_line` characters. A single
+text onto up to `max_lines` lines of at most `max_chars_per_line` characters. A Chinese, Japanese or Korean letter counts
+as two, and there are no spaces between Chinese or Japanese ones, as in burned-in captions
+(`engines/video_caption_text.py`). A single
 word longer than `max_chars_per_line` still gets its own (overlong) line rather than being
 split. A run that already fits the limits whole stays one cue even if it contains
 internal sentence/phrase punctuation (`"Yeah, totally."` is one cue, not two): a break is
@@ -681,8 +685,8 @@ cue (`"Anyway,"` alone) — the break must leave at least two words behind it. T
 list across every track is sorted by start, so a shorter run on one track that starts
 partway through a longer run on another interleaves correctly instead of trailing it. The
 markdown transcript (`combined_transcript_markdown`) is unaffected: it stays whole
-utterances. Whitespace inside a word (a line break or a blank line) becomes one space in
-its cue, and a word with no text gets no place in any cue (#2736).
+utterances, and like the other reading formats it keeps muted words. Whitespace inside a
+word (a line break or a blank line) becomes one space in its cue, and a word with no text gets no place in any cue (#2736).
 
 **`current` for SRT and VTT.** The file does not record the limits its cues were cut with,
 so `exported()` does not rebuild it to compare (`captions_match`). Each cue must instead

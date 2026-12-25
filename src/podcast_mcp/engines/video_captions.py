@@ -12,14 +12,30 @@ import hashlib
 import json
 import math
 import re
-import unicodedata
+from bisect import bisect_left
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
+from itertools import accumulate, chain, pairwise
 from typing import Literal, TypeVar
 
+from podcast_mcp.engines.video_caption_text import (
+    CONTROL_CHARS_RE,
+    can_break,
+    clean_text,
+    columns,
+    escape_ass_text,
+    escape_srt_text,
+    escape_vtt_text,
+    marked_line,
+    spaced,
+    text_width,
+    unbreakable_parts,
+    wrapped,
+)
 from podcast_mcp.engines.video_fonts import INTER, VideoFontFace
 from podcast_mcp.engines.video_reframe import AspectRatio, parse_aspect_ratio
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.intervals import HalfOpenIntervalIndex, intersect_intervals
 
 CaptionFormat = Literal["ass", "srt", "vtt"]
 _T = TypeVar("_T")
@@ -28,20 +44,20 @@ DEFAULT_MAX_CHARS_PER_LINE = 36
 DEFAULT_MAX_LINES = 2
 #: What a line of text takes, in font sizes.
 _LINE_HEIGHT = 1.25
-#: About as wide as they are high, like the letters of Chinese and Japanese: the dash, the
-#: ellipsis and the wide Cyrillic letters too.
-_WIDE_CHARS = frozenset(
-    "MWmw@%\u2014\u2026\u0428\u0429\u0416\u041c\u042e\u0424\u0448\u0449\u0436\u043c\u044e\u0444"
-)
 DEFAULT_MAX_CUE_DURATION_SEC = 4.5
 DEFAULT_PAUSE_SPLIT_SEC = 0.65
-DEFAULT_MIN_CUE_DURATION_SEC = 0.25
+#: As in caption files (``export/transcript.py``).
+DEFAULT_MIN_CUE_DURATION_SEC = 1.0
+#: The longest turn that gets no caption when most of it is said over another person's words.
+_INTERJECTION_SEC = 0.8
+#: Latin letters that a quick reader gets through in a second.
+_READ_PER_SEC = 25
+#: No caption makes the next one later than this.
+_MOST_LATE_SEC = 2.0
+#: What a caption keeps when more is said than anyone can read, unless the next is that late.
+_SHORTEST_SEC = 0.3
 
 _ASS_COLOR_RE = re.compile(r"^&H[0-9A-Fa-f]{8}$")
-_ARROW_RUN_RE = re.compile(r"-{2,}>")
-_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
-_WORD_JOINER = "\u2060"
-_RIGHT_ARROW = "\u2192"
 
 # aspect -> (default_w, default_h, mh_frac, mv_frac, mt_frac, font_frac, max_chars)
 _ASPECT_SPECS: dict[AspectRatio, tuple[int, int, float, float, float, float, int]] = {
@@ -97,14 +113,10 @@ def _require_ass_color(value: str, name: str) -> str:
 def _require_ass_field_token(value: str, name: str) -> str:
     if not isinstance(value, str):
         raise _invalid(f"{name} must be a string")
-    cleaned = _CONTROL_CHARS_RE.sub("", value).strip()
+    cleaned = CONTROL_CHARS_RE.sub("", value).strip()
     if not cleaned or any(ch in cleaned for ch in (",", "\r", "\n", "{", "}")):
         raise _invalid(f"{name} must be non-empty and free of commas, braces, or line breaks")
     return cleaned
-
-
-def _normalize_word_text(raw: str) -> str:
-    return " ".join(_CONTROL_CHARS_RE.sub("", raw).split())
 
 
 def _to_ticks(seconds: float, scale: int) -> int:
@@ -143,13 +155,13 @@ class CaptionLine:
     words: tuple[CaptionWord, ...]
 
     def __post_init__(self) -> None:
-        if not self.words or not _normalize_word_text(" ".join(w.text for w in self.words)):
+        if not self.words or not clean_text(self.text):
             raise _invalid("CaptionLine must contain at least one non-blank word")
 
     @property
     def text(self) -> str:
-        """Plain single-line text joined by single spaces."""
-        return " ".join(word.text for word in self.words)
+        """Plain single-line text, with spaces where the language has them."""
+        return spaced([word.text for word in self.words])
 
 
 @dataclass(frozen=True)
@@ -314,44 +326,15 @@ def default_caption_style(
 
 
 def _wrap_words(
-    words: Sequence[CaptionWord],
-    max_chars_per_line: int,
-    max_lines: int,
+    words: Sequence[CaptionWord], max_chars_per_line: int, max_lines: int
 ) -> tuple[CaptionLine, ...] | None:
-    if not words:
+    lines = wrapped([word.text for word in words], max_chars_per_line, max_lines)
+    if lines is None:
         return None
-    full_len = sum(len(w.text) for w in words) + len(words) - 1
-    if full_len <= max_chars_per_line or len(words) == 1:
-        return (CaptionLine(words=tuple(words)),)
+    return tuple(CaptionLine(tuple(words[start:end])) for start, end in lines)
 
-    if max_lines == 2:
-        best: tuple[int, int, int] | None = None
-        for idx in range(1, len(words)):
-            left_len = sum(len(w.text) for w in words[:idx]) + idx - 1
-            right_len = sum(len(w.text) for w in words[idx:]) + (len(words) - idx) - 1
-            if left_len <= max_chars_per_line and right_len <= max_chars_per_line:
-                cand = (abs(left_len - right_len), 0 if left_len >= right_len else 1, idx)
-                if best is None or cand < best:
-                    best = cand
-        if best is not None:
-            return (CaptionLine(tuple(words[: best[2]])), CaptionLine(tuple(words[best[2] :])))
 
-    packed: list[list[CaptionWord]] = []
-    cur: list[CaptionWord] = []
-    cur_len = 0
-    for word in words:
-        wlen = len(word.text)
-        if not cur:
-            cur, cur_len = [word], wlen
-        elif cur_len + 1 + wlen <= max_chars_per_line:
-            cur.append(word)
-            cur_len += 1 + wlen
-        else:
-            packed.append(cur)
-            cur, cur_len = [word], wlen
-    if cur:
-        packed.append(cur)
-    return None if len(packed) > max_lines else tuple(CaptionLine(tuple(ln)) for ln in packed)
+_CueWords = tuple[list[CaptionWord], tuple[CaptionLine, ...]]
 
 
 def _clamp_words_to_cue(
@@ -370,21 +353,50 @@ def _clamp_words_to_cue(
     return tuple(out)
 
 
-def _finalize_monotonic_cues(
-    groups: Sequence[tuple[list[CaptionWord], tuple[CaptionLine, ...]]], cfg: CaptionChunkConfig
-) -> tuple[CaptionCue, ...]:
-    min_step = 0.01
-    spans: list[tuple[float, float]] = []
-    for idx, (group_words, _) in enumerate(groups):
-        start = max(group_words[0].start_sec, spans[-1][1]) if spans else group_words[0].start_sec
-        raw_end = max(w.end_sec for w in group_words)
-        end = min(max(raw_end, start + cfg.min_cue_duration_sec), start + cfg.max_cue_duration_sec)
-        if idx + 1 < len(groups):
-            next_start = groups[idx + 1][0][0].start_sec
-            fallback = min(max(raw_end, start + min_step), start + cfg.max_cue_duration_sec)
-            end = min(end, next_start) if next_start > start else fallback
-        spans.append((start, max(end, start + min_step)))
+def _cue_spans(groups: Sequence[_CueWords], cfg: CaptionChunkConfig) -> list[tuple[float, float]]:
+    """When each cue is up, one after the other.
 
+    A cue stays until its words are said, also when another person starts before that. The
+    other one's cue then comes late, and shares the time with the next cue. It is never much
+    late, and is up before the last word of all is said, where the video may end.
+    """
+    starts = [words[0].start_sec for words, _ in groups]
+    said = [max(word.end_sec for word in words) for words, _ in groups]
+    lengths = [
+        min(max(end - start, cfg.min_cue_duration_sec), cfg.max_cue_duration_sec)
+        for start, end in zip(starts, said, strict=True)
+    ]
+    reads = [sum(columns(line.text) for line in lines) / _READ_PER_SEC for _, lines in groups]
+    # When each cue has to be up, so that it and those after it have time to be read.
+    due = max(said, default=0.0)
+    latest: list[float] = []
+    for start in reversed(starts):
+        due = max(start, min(start + _MOST_LATE_SEC, due - cfg.min_cue_duration_sec))
+        latest.append(due)
+    latest.reverse()
+    spans: list[tuple[float, float]] = []
+    for idx, (start, length) in enumerate(zip(starts, lengths, strict=True)):
+        shown = max(start, spans[-1][1]) if spans else start
+        end = shown + length
+        if idx + 1 < len(groups):
+            following, its_length = starts[idx + 1], lengths[idx + 1]
+            if shown == start:
+                end = min(end, max(said[idx], following))
+            else:
+                room = following + its_length - shown
+                share = length * min(1.0, room / (length + its_length))
+                end = shown + max(share, cfg.min_cue_duration_sec)
+            end = max(end, shown + min(reads[idx], length))
+            shortest = min(shown + _SHORTEST_SEC, following + _MOST_LATE_SEC)
+            end = min(end, max(latest[idx + 1], shortest))
+        spans.append((shown, max(end, shown + 0.01)))
+    return spans
+
+
+def _finalize_monotonic_cues(
+    groups: Sequence[_CueWords], cfg: CaptionChunkConfig
+) -> tuple[CaptionCue, ...]:
+    spans = _cue_spans(groups, cfg)
     return tuple(
         CaptionCue(
             idx + 1,
@@ -419,45 +431,108 @@ def build_caption_cues(
         split_on_speaker_change=_pick(split_on_speaker_change, base.split_on_speaker_change),
     )
 
-    cleaned: list[tuple[float, int, CaptionWord]] = []
-    for pos, word in enumerate(words):
-        if word.ignored:
-            continue
-        text = _normalize_word_text(word.text)
-        if text:
-            cleaned.append((word.start_sec, pos, replace(word, text=text)))
-    if not cleaned:
-        return ()
-
-    cleaned.sort(key=lambda item: (item[0], item[1]))
-    groups: list[tuple[list[CaptionWord], tuple[CaptionLine, ...]]] = []
-    cur_words: list[CaptionWord] = []
-    cur_lines: tuple[CaptionLine, ...] = ()
-
-    for _, _, word in cleaned:
-        if not cur_words:
-            cur_words, cur_lines = [word], (CaptionLine((word,)),)
-            continue
-        speaker_changed = cfg.split_on_speaker_change and word.speaker_id != cur_words[0].speaker_id
-        pause_exceeded = (word.start_sec - cur_words[-1].end_sec) > cfg.pause_split_sec
-        dur_exceeded = (
-            max(word.end_sec, word.start_sec) - cur_words[0].start_sec
-        ) > cfg.max_cue_duration_sec
-        candidate = (
-            None
-            if (speaker_changed or pause_exceeded or dur_exceeded)
-            else _wrap_words([*cur_words, word], cfg.max_chars_per_line, cfg.max_lines)
-        )
-        if candidate is None:
-            groups.append((cur_words, cur_lines))
-            cur_words, cur_lines = [word], (CaptionLine((word,)),)
-        else:
-            cur_words.append(word)
-            cur_lines = candidate
-
-    if cur_words:
-        groups.append((cur_words, cur_lines))
+    groups = [cue for turn in _readable_turns(_turns(words, cfg)) for cue in _split_turn(turn, cfg)]
+    groups.sort(key=lambda group: group[0][0].start_sec)
     return _finalize_monotonic_cues(groups, cfg)
+
+
+def _parts(word: CaptionWord, until: float) -> Iterator[CaptionWord]:
+    """*word* where lines can break, such as one corrected to several, with its time shared out.
+
+    It ends by *until*, when the same person's next word starts.
+    """
+    texts = unbreakable_parts(word.text)
+    ends = list(accumulate(map(len, texts)))
+    per_letter = (min(word.end_sec, until) - word.start_sec) / ends[-1]
+    for text, end in zip(texts, ends, strict=True):
+        yield replace(
+            word,
+            text=text,
+            start_sec=word.start_sec + (end - len(text)) * per_letter,
+            end_sec=word.start_sec + end * per_letter,
+        )
+
+
+def _turns(words: Sequence[CaptionWord], cfg: CaptionChunkConfig) -> list[list[CaptionWord]]:
+    """What each person says without a pause, by when they start."""
+    spoken = [
+        replace(word, text=text)
+        for word in words
+        if not word.ignored and (text := clean_text(word.text))
+    ]
+    spoken.sort(key=lambda word: word.start_sec)
+    # Each person's turns, with the end of the last one.
+    turns: list[list[CaptionWord]] = []
+    current: dict[str | None, tuple[list[CaptionWord], float]] = {}
+    for word in spoken:
+        speaker = word.speaker_id if cfg.split_on_speaker_change else None
+        turn, end = current.get(speaker, ([], -math.inf))
+        if word.start_sec - end > cfg.pause_split_sec:
+            turn = []
+            turns.append(turn)
+        turn.append(word)
+        current[speaker] = (turn, max(end, word.end_sec))
+    return turns
+
+
+def _readable_turns(turns: Sequence[list[CaptionWord]]) -> Iterator[list[CaptionWord]]:
+    """*turns* without the interjections, each split where another person answers in a pause."""
+    spans = [(turn[0].start_sec, max(word.end_sec for word in turn)) for turn in turns]
+    # An interjection without length still lies in someone's word.
+    spans = [(start, max(end, start + 0.01)) for start, end in spans]
+    said = [(word.start_sec, word.end_sec) for turn in turns for word in turn]
+    turn_of = [number for number, turn in enumerate(turns) for _ in turn]
+    near_words = HalfOpenIntervalIndex.build(said)
+    near_turns = HalfOpenIntervalIndex.build(spans)
+    # The turns that stay, with the middle of each answer inside them.
+    kept: dict[int, list[float]] = {}
+    # By start, since who talks first interjects nothing. Of two at once the longer one stays.
+    for number in sorted(range(len(turns)), key=lambda n: (spans[n][0], -spans[n][1])):
+        start, end = spans[number]
+        others = [
+            said[i] for i in near_words.overlapping_ordinals(start, end) if turn_of[i] in kept
+        ]
+        talked_over = sum(b - a for a, b in intersect_intervals([(start, end)], others))
+        if talked_over * 2 <= end - start:
+            for i in near_turns.overlapping_ordinals(start, end):
+                if i in kept and spans[i][0] < start and end < spans[i][1]:
+                    kept[i].append((start + end) / 2)
+        elif end - start <= _INTERJECTION_SEC:
+            continue
+        kept[number] = []
+    for number, middles in kept.items():
+        turn = turns[number]
+        starts = [word.start_sec for word in turn]
+        splits = [bisect_left(starts, middle) for middle in sorted(middles)]
+        yield from (turn[a:b] for a, b in pairwise([0, *splits, len(turn)]) if a < b)
+
+
+def _unbroken(turn: Sequence[CaptionWord]) -> Iterator[list[CaptionWord]]:
+    """The words of *turn*, or their parts, in groups between which a line can break."""
+    group: list[CaptionWord] = []
+    nexts = [*(word.start_sec for word in turn[1:]), math.inf]
+    for part in chain.from_iterable(map(_parts, turn, nexts)):
+        if group and can_break(group[-1].text, part.text):
+            yield group
+            group = []
+        group.append(part)
+    yield group
+
+
+def _split_turn(turn: Sequence[CaptionWord], cfg: CaptionChunkConfig) -> Iterator[_CueWords]:
+    cue: list[CaptionWord] = []
+    lines: tuple[CaptionLine, ...] = ()
+    for group in _unbroken(turn):
+        fitting = None
+        if cue and group[-1].end_sec - cue[0].start_sec <= cfg.max_cue_duration_sec:
+            fitting = _wrap_words([*cue, *group], cfg.max_chars_per_line, cfg.max_lines)
+        if fitting is None:
+            if cue:
+                yield cue, lines
+            cue, fitting = [], (CaptionLine(tuple(group)),)
+        cue.extend(group)
+        lines = fitting
+    yield cue, lines
 
 
 def format_ass_timestamp(seconds: float) -> str:
@@ -475,44 +550,6 @@ def format_srt_timestamp(seconds: float) -> str:
 def format_vtt_timestamp(seconds: float) -> str:
     """Format finite non-negative seconds as overflow-safe WebVTT ``HH:MM:SS.mmm``."""
     return format_srt_timestamp(seconds).replace(",", ".")
-
-
-def escape_ass_text(text: str) -> str:
-    """Escape untrusted text so it can never inject ASS override tags or line breaks."""
-    # Composed, as ``VideoFontFace.for_line`` looks for its letters.
-    composed = unicodedata.normalize("NFC", _normalize_word_text(text))
-    escaped = composed.replace("\\", f"\\{_WORD_JOINER}")
-    return escaped.replace("{", "[").replace("}", "]")
-
-
-def escape_srt_text(text: str) -> str:
-    """Normalize untrusted single-line text for SRT cue bodies."""
-    return _ARROW_RUN_RE.sub(_RIGHT_ARROW, _normalize_word_text(text))
-
-
-def escape_vtt_text(text: str) -> str:
-    """Escape untrusted single-line text for WebVTT cue bodies."""
-    normalized = _ARROW_RUN_RE.sub(_RIGHT_ARROW, _normalize_word_text(text))
-    return normalized.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-
-def _char_width(char: str) -> float:
-    if unicodedata.category(char) in {"Mn", "Me", "Cf"}:
-        return 0.0
-    if char in _WIDE_CHARS or unicodedata.east_asian_width(char) in {"W", "F"}:
-        return 1.0
-    if char in " ijltI.,'":
-        return 0.3
-    # Letters past the Latin ones, such as Russian and Greek, run a little wider.
-    other = char > "\u024f"
-    if char.isupper():
-        return 0.72 if other else 0.65
-    return 0.58 if other else 0.52
-
-
-def text_width(text: str) -> float:
-    """About how wide *text* is in font sizes, rather too wide than too narrow in all our fonts."""
-    return sum(map(_char_width, text)) or 1.0
 
 
 def _shown(text: str, style: CaptionStyle) -> str:
@@ -537,16 +574,15 @@ def _color_tags(letters: str, outline: str) -> str:
 
 def _ass_text(cue: CaptionCue, style: CaptionStyle, *, said: int | None = None) -> str:
     """The words of *cue*, with the one at index *said* in the highlight color."""
-    words = [_ass_word(word, style) for word in cue.words]
-    if said is not None:
-        on = _color_tags(style.highlight_color, style.highlight_outline_color)
-        off = _color_tags(style.primary_color, style.outline_color)
-        words[said] = f"{on}{words[said]}{off}"
-    left = iter(words)
-    return "\\N".join(
-        tag + " ".join(next(left) for _ in line.words)
-        for line, tag in zip(cue.lines, _line_tags(cue, style), strict=True)
-    )
+    on = _color_tags(style.highlight_color, style.highlight_outline_color)
+    off = _color_tags(style.primary_color, style.outline_color)
+    lines = []
+    for line, tag in zip(cue.lines, _line_tags(cue, style), strict=True):
+        words = [_ass_word(word, style) for word in line.words]
+        here = said if said is not None and 0 <= said < len(words) else None
+        lines.append(tag + marked_line(words, here, on, off))
+        said = None if said is None else said - len(words)
+    return "\\N".join(lines)
 
 
 def _word_turns(cue: CaptionCue, start_cs: int, end_cs: int) -> Iterator[tuple[int, int, int]]:
@@ -627,7 +663,7 @@ def render_ass(
     *margins* holds the bottom margin of each cue that leaves its usual place, 0 for the others.
     """
     st = style if style is not None else default_caption_style()
-    safe_title = _normalize_word_text(title) or "ShareCut Captions"
+    safe_title = clean_text(title) or "ShareCut Captions"
     bold_flag = -1 if st.font.bold else 0
     # Border style 4 draws one box around all lines, with the shadow as its padding.
     border = f"4,0,{st.shadow_px:g}" if st.boxed else f"1,{st.outline_px:g},{st.shadow_px:g}"
@@ -648,7 +684,7 @@ def render_ass(
 
     raised = margins if margins is not None else (0,) * len(cues)
     for (cue, start_cs, end_cs), margin in zip(iter_ass_cues(cues), raised, strict=True):
-        speaker = _normalize_word_text(cue.speaker_id.replace(",", " ")) if cue.speaker_id else ""
+        speaker = clean_text(cue.speaker_id.replace(",", " ")) if cue.speaker_id else ""
         turns: Iterable[tuple[int | None, int, int]] = [(None, start_cs, end_cs)]
         if st.highlight_active_word:
             turns = _word_turns(cue, start_cs, end_cs)
@@ -744,14 +780,10 @@ __all__ = [
     "build_caption_cues",
     "captions_digest",
     "default_caption_style",
-    "escape_ass_text",
-    "escape_srt_text",
-    "escape_vtt_text",
     "format_ass_timestamp",
     "format_srt_timestamp",
     "format_vtt_timestamp",
     "render_ass",
     "render_srt",
     "render_vtt",
-    "text_width",
 ]

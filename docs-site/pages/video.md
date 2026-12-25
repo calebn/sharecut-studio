@@ -90,7 +90,7 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 
 In the Video studio's **Reframe** tab, drag the crop frame to frame the shot picked under **Shot** (`SetShotFraming`), or hold Shift when you let go to frame every shot from that camera that has no crop of its own (`SetCameraFraming`). Picking a shot goes to its start, so you frame it by its own picture. Each drag is one undo step. A line beside the crop says whether it exports sharp or soft.
 
-With **Captions on** saved in the same tab, the picture in Edit and the video monitor show the captions, and an export of the episode burns them in at the same place.
+With **Captions on** saved in the same tab, the picture in Edit and the video monitor show the captions, and an export of the episode burns them in at the same place. Muted words get no caption. When two people talk at once, their captions follow each other, and a listener's short "yeah" gets none.
 
 On the Edit timeline, the row under the ruler shows the camera shots with their pictures. Press a shot to go to it, then press 1 to 9, W or G to change its angle. On a touch screen, double-tap the shot instead. Press Esc to go back to switching at the playhead. The pictures appear once the video previews are ready.
 

@@ -91,7 +91,9 @@ def test_each_format_places_every_word_after_its_cuts(project: EpisodeProject) -
     entries = readable_transcript_entries(project)
     assert sorted((e.start, e.speaker, e.text) for e in entries) == expected
     captions = _timeline_caption_words(project)
-    assert sorted((w.start_sec, w.speaker_id, w.text) for w in captions) == expected
+    assert sorted((w.start_sec, w.speaker_id, w.text) for w in captions) == [
+        (at, speaker.lower(), text) for at, speaker, text in expected
+    ]
     srt = utterances_to_srt(project)
     assert "00:00:00,250 --> 00:00:06,750\nhost0 host1 host2 host3 host4 host5 host6\n" in srt
 

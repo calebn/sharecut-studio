@@ -14,6 +14,7 @@ from tests.test_video_render_service import _HW_PROBE, _setup_video_ws
 from tests.text_ffmpeg import needs_text_ffmpeg
 
 from podcast_mcp.engines.video_caption_looks import with_caption_colors, with_caption_look
+from podcast_mcp.engines.video_caption_text import text_width
 from podcast_mcp.engines.video_captions import (
     CaptionCue,
     CaptionLine,
@@ -24,12 +25,12 @@ from podcast_mcp.engines.video_captions import (
     raised_margins,
     render_ass,
     render_srt,
-    text_width,
 )
 from podcast_mcp.engines.video_fonts import VIDEO_FONTS
 from podcast_mcp.engines.video_reframe import AspectRatio
 from podcast_mcp.models import CaptionSettings, load_project, save_project
 from podcast_mcp.models.video import VideoColors, VideoFont
+from podcast_mcp.services.media._drawn_picture import draw_script
 from podcast_mcp.services.media.video_caption_pictures import draw_caption_picture
 from podcast_mcp.services.media.video_export import plan_project_video_export
 from podcast_mcp.services.media.video_reframe import render_project_captions
@@ -88,7 +89,8 @@ def test_a_long_word_stays_inside_the_margins(tmp_path: Path, look: str) -> None
         ("Сегодня мы расскажем вам как записывать подкасты", False),
         ("Σήμερα θα μιλήσουμε μαζί πώς ηχογραφούμε", False),
         ("यह आज का कार्यक्रम है और हम बात करेंगे", False),
-        ("今日は番組の録音方法についてゆっくり話していきたいと思います今日は番組の録音", True),
+        ("今日は番組の録音方法についてゆっくり話していきたいと思います今日は番組の録音", False),
+        ("www.example.com/internationalization-of-podcasts", True),
     ],
 )
 def test_only_a_line_that_would_pass_the_margins_is_smaller(
@@ -136,6 +138,26 @@ def test_an_export_burns_the_saved_look_in(tmp_path: Path) -> None:
     words = script.partition("[Events]")[2].splitlines()[2:]
     assert words
     assert all(line.split(",", 9)[9].isupper() for line in words)
+
+
+@pytest.mark.parametrize("said", ["שלום, לכולם וברוכים הבאים.", "مرحبا بكم في البرنامج"])
+@needs_text_ffmpeg
+def test_marking_a_word_moves_none_that_reads_from_the_right(said: str) -> None:
+    words = tuple(CaptionWord(word, at, at + 1) for at, word in enumerate(said.split()))
+    cue = CaptionCue(1, 0.0, 4.0, (CaptionLine(words),))
+    pictures = [
+        _rgba(draw_script(render_ass((cue,), style), width=1080, height=1920))
+        for style in (
+            default_caption_style("9:16", highlight_active_word=on) for on in (False, True)
+        )
+    ]
+    plain, marked = (picture[..., 3].astype(int) for picture in pictures)
+    assert np.abs(plain - marked).max() < 128, "only the edges of letters may differ"
+    yellow = (pictures[1][..., 3] > 200) & (pictures[1][..., 0] > 200) & (pictures[1][..., 2] < 60)
+    letters = np.flatnonzero((plain > 200).any(axis=0))
+    marked_at = np.flatnonzero(yellow.any(axis=0))
+    assert marked_at.max() > letters.max() - 10, "the first word is the rightmost one"
+    assert marked_at.min() > letters.mean()
 
 
 @needs_text_ffmpeg
