@@ -234,7 +234,6 @@ def test_status_pending_then_failed(tmp_path):
 
 
 def _two_projects_with_the_same_media(tmp_path):
-    """Two workspaces holding one recording: same relative path, size and mtime."""
     first = waveform_project(tmp_path / "first", frames=64 * 303)
     second = waveform_project(tmp_path / "second", frames=64 * 303)
     shutil.copystat(first.parent / "raw" / "host.wav", second.parent / "raw" / "host.wav")
