@@ -112,6 +112,23 @@ describe("a held agent command in the Review Queue", () => {
     expect(withFailedRun(entryOf(), other).content.card.notes).toBeUndefined();
   });
 
+  it.each([
+    ["align_accept_required", /lineup of the tracks isn't accepted yet/],
+    ["transcript_refine_required", /transcript isn't checked yet/],
+    ["actor_not_permitted", /replace words you fixed by hand/],
+  ])("words a %s start check for the host", (code, copy) => {
+    const job = {
+      id: "j1",
+      kind: "pipeline",
+      status: "error",
+      item_id: "cmd_1",
+      error_code: code,
+      error: "Engine text for operators.",
+    } as PipelineJobSnapshot;
+    const notes = withFailedRun(entryOf(), job).content.card.notes ?? [];
+    expect(notes).toEqual([expect.stringMatching(copy)]);
+  });
+
   it("renders the card with the author, the span, the notes and passes axe", async () => {
     const { content } = entryOf({
       changes_since: 1,

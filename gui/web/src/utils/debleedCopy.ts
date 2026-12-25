@@ -24,6 +24,10 @@ const HELD_COPY: Readonly<Record<string, string>> = {
     "There was nothing to change, so it is still waiting. Reject it, or change what it needs and approve again.",
   approval_needs_studio:
     "Open ShareCut Studio and approve it there, or reject it and run the pipeline yourself.",
+  align_accept_required:
+    "The lineup of the tracks isn't accepted yet. Check it, then approve again.",
+  transcript_refine_required:
+    "The transcript isn't checked yet. Check it, then approve again.",
   pipeline_run_changed:
     "The pipeline's steps changed since this was proposed. Reject it and ask again.",
   approval_files_unreadable:
@@ -36,6 +40,10 @@ const STOPPED = "Bleed removal stopped. Approve again to redo it.";
 
 export const codedCopy = (code: string | null | undefined) =>
   code ? HELD_COPY[code] : undefined;
+
+/** What `actor_not_permitted` means for an approved pipeline run. */
+export const RUN_WOULD_REPLACE_FIXES =
+  "This run would replace words you fixed by hand, which your assistant can't do. Reject it, or use Re-transcribe yourself.";
 
 export function heldCopy(
   code: string | null | undefined,

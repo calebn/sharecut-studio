@@ -9,6 +9,7 @@ import {
   debleedEndReason,
   debleedTitle,
   heldCopy,
+  RUN_WOULD_REPLACE_FIXES,
   RUNNING_HELD_CODE,
 } from "../../utils/debleedCopy";
 import { type HeldCut, heldReasonText } from "../../utils/pendingReviewPass";
@@ -102,7 +103,10 @@ export function withFailedRun(
 ): ReviewEntry {
   const id = job?.status === "error" ? job.item_id : undefined;
   if (!job || !id || entry.item.id !== reviewIdOf(id)) return entry;
-  const reason = heldCopy(job.error_code, job.error ?? job.message);
+  const reason =
+    job.kind === "pipeline" && job.error_code === "actor_not_permitted"
+      ? RUN_WOULD_REPLACE_FIXES
+      : heldCopy(job.error_code, job.error ?? job.message);
   return { item: entry.item, content: noted(entry.content, reason) };
 }
 
