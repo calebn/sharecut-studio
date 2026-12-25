@@ -1,0 +1,241 @@
+"""An assistant's ``transcribe_track`` waits for the host, then runs the transcribe step (#3125)."""
+
+from __future__ import annotations
+
+import json
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from hold_support import held_items, host
+from podcast_mcp.engines import transcribe
+from podcast_mcp.engines.models import registry
+from podcast_mcp.mcp import server as mcp_server
+from podcast_mcp.models import MediaAsset, Track, TrackRole, load_project
+from podcast_mcp.pipeline import runner
+from podcast_mcp.pipeline import steps as pipeline_steps
+from podcast_mcp.services.document.pending_mapper import map_pending_edits_to_timeline
+from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.jobs import manager as jobs_manager
+from podcast_mcp.services.pipeline import config_store
+from test_held_pipeline_run import (
+    AUTHOR,
+    _approve,
+    _edit_transcript,
+    _finish,
+    _pending,
+    _raw,
+    _run,
+    _save,
+    jobs,
+    project,
+    steps,
+)
+
+pytestmark = pytest.mark.refine_gate
+
+__all__ = ["jobs", "project", "steps"]
+
+
+class Asr:
+    """The Whisper model: counts decodes, and can hold one open."""
+
+    def __init__(self) -> None:
+        self.decodes = 0
+        self.blocked = False
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def transcribe(self, *_args: Any, **_kwargs: Any) -> tuple[Any, Any]:
+        self.decodes += 1
+        if self.blocked:
+            self.entered.set()
+            assert self.release.wait(60)
+        word = SimpleNamespace(word="MACHINE", start=0.1, end=0.4, probability=0.9)
+        segment = SimpleNamespace(words=[word], start=0.0, end=0.5)
+        return iter([segment]), SimpleNamespace(language="en", duration=0.5)
+
+
+@pytest.fixture
+def asr(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Asr:
+    real = pipeline_steps.transcribe_tracks
+    request.getfixturevalue("steps")
+    monkeypatch.setitem(runner._STEP_MAP, "transcribe_tracks", real)
+    monkeypatch.setattr(
+        runner,
+        "PIPELINE_STEPS",
+        [(n, real if n == "transcribe_tracks" else fn) for n, fn in runner.PIPELINE_STEPS],
+    )
+    model = Asr()
+    monkeypatch.setattr(registry, "require_model", lambda *a, **k: None)
+    monkeypatch.setattr(transcribe.TranscriptionEngine, "_get_model", lambda _self: model)
+    return model
+
+
+async def _hold(path: Path, **arguments: Any) -> str:
+    reply = await _raw(path, "transcribe_track", **arguments)
+    assert not reply.is_error, reply.content[0].text
+    body = json.loads(reply.content[0].text)
+    assert body["status"] == "pending_host_approval"
+    assert "read `run`" in body["message"]
+    return str(body["proposal_ids"][0])
+
+
+async def _refused(path: Path, **arguments: Any) -> str:
+    reply = await _raw(path, "transcribe_track", **arguments)
+    assert reply.is_error
+    assert _pending(path) == []
+    return str(reply.content[0].text)
+
+
+def _words(path: Path) -> dict[str, str]:
+    return {t.track_id: t.words[0].text for t in load_project(path).transcripts}
+
+
+def _card(path: Path) -> dict[str, Any]:
+    items = held_items(DocumentSyncService.open(path))
+    (row,) = map_pending_edits_to_timeline(load_project(path), items)
+    return dict(row)
+
+
+@pytest.mark.asyncio
+async def test_a_named_track_alone_is_transcribed_after_approval_in_one_undo_step(
+    project: Path, asr: Asr, jobs: jobs_manager.JobManager
+) -> None:
+    item = await _hold(project, track_id="guest")
+    assert (asr.decodes, _words(project)) == (0, {"host": "HOST", "guest": "GUEST"})
+    assert jobs.get_job() is None
+    card = _card(project)
+    assert card["label"] == "Transcribe Guest again"
+    assert 'transcribe.track_ids = ["guest"]' in card["details"]
+
+    assert _run(project, jobs, item).status == "ok"
+
+    assert _words(project) == {"host": "HOST", "guest": "MACHINE"}
+    history = load_project(project).history
+    assert AUTHOR in {e.author for e in history.entries}
+    mcp_server.history_undo(str(project))
+    assert _words(project) == {"host": "HOST", "guest": "GUEST"}
+
+
+@pytest.mark.asyncio
+async def test_all_dialogue_tracks_reuse_the_asr_cache(
+    project: Path, asr: Asr, jobs: jobs_manager.JobManager
+) -> None:
+    first = await _hold(project)
+    assert _card(project)["label"] == "Transcribe all dialogue tracks again"
+    assert _run(project, jobs, first).status == "ok"
+    assert _words(project) == {"host": "MACHINE", "guest": "MACHINE"}
+    decoded = asr.decodes
+    assert decoded
+
+    again = await _hold(project)
+    assert _run(project, jobs, again).status == "ok"
+
+    assert asr.decodes == decoded
+
+
+@pytest.mark.asyncio
+async def test_a_track_that_is_not_dialogue_is_transcribed(
+    project: Path, asr: Asr, jobs: jobs_manager.JobManager, sample_wav: Path
+) -> None:
+    (project.parent / "raw" / "music.wav").write_bytes(sample_wav.read_bytes())
+    loaded = load_project(project)
+    loaded.tracks.append(
+        Track(
+            id="music",
+            label="Music",
+            role=TrackRole.MUSIC,
+            media=MediaAsset(path="raw/music.wav", duration_sec=1.0),
+        )
+    )
+    _save(loaded)
+
+    item = await _hold(project, track_id="music")
+    assert _run(project, jobs, item).status == "ok"
+
+    assert _words(project) == {"host": "HOST", "guest": "GUEST", "music": "MACHINE"}
+
+
+@pytest.mark.asyncio
+async def test_a_host_edit_made_while_it_transcribes_is_kept(
+    project: Path, asr: Asr, jobs: jobs_manager.JobManager
+) -> None:
+    asr.blocked = True
+    item = await _hold(project, track_id="guest")
+    assert _approve(project, item)["held"][0]["code"] == "running"
+    assert asr.entered.wait(60)
+
+    host(DocumentSyncService.open(project), "SetTrackFader", track_id="host", fader_db=-3.0)
+    asr.release.set()
+
+    assert _finish(jobs).status == "ok"
+    assert load_project(project).track_by_id("host").fader_db == -3.0
+    assert _words(project) == {"host": "HOST", "guest": "MACHINE"}
+
+
+@pytest.mark.asyncio
+async def test_a_hand_edited_transcript_is_refused_at_hold(project: Path, asr: Asr) -> None:
+    _edit_transcript(project)
+    for arguments in ({}, {"track_id": "host"}):
+        assert "Track host" in await _refused(project, **arguments)
+    assert asr.decodes == 0
+
+
+@pytest.mark.asyncio
+async def test_a_transcript_edited_after_the_hold_is_refused_at_approval(
+    project: Path, asr: Asr, jobs: jobs_manager.JobManager
+) -> None:
+    item = await _hold(project, track_id="host")
+    _edit_transcript(project)
+
+    job = _run(project, jobs, item)
+
+    assert (job.status, job.error_code) == ("error", "actor_not_permitted")
+    assert _pending(project) == [item]
+    assert (asr.decodes, _words(project)["host"]) == (0, "MINE")
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_track_is_refused_at_hold_and_a_removed_one_at_approval(
+    project: Path, asr: Asr, jobs: jobs_manager.JobManager
+) -> None:
+    assert "nobody" in await _refused(project, track_id="nobody")
+    item = await _hold(project, track_id="guest")
+    loaded = load_project(project)
+    loaded.tracks = [t for t in loaded.tracks if t.id != "guest"]
+    _save(loaded)
+
+    job = _run(project, jobs, item)
+
+    assert (job.status, job.error_code) == ("error", "track_not_found")
+    assert _pending(project) == [item]
+    assert asr.decodes == 0
+
+
+@pytest.mark.asyncio
+async def test_a_staged_track_choice_does_not_narrow_all_tracks(
+    project: Path, asr: Asr, jobs: jobs_manager.JobManager
+) -> None:
+    config_store().put(project, config={"transcribe": {"track_ids": ["guest"]}})
+
+    item = await _hold(project)
+
+    assert _card(project)["label"] == "Transcribe all dialogue tracks again"
+    assert _run(project, jobs, item).status == "ok"
+    assert _words(project) == {"host": "MACHINE", "guest": "MACHINE"}
+
+
+@pytest.mark.asyncio
+async def test_no_one_submits_a_transcription_but_the_tools(project: Path) -> None:
+    reply = await _raw(
+        project,
+        "submit_document_command_tool",
+        command_type="RunPipeline",
+        payload={"steps": ["transcribe_tracks"], "settings": {}},
+    )
+    assert reply.is_error
+    assert "transcribe_track" in reply.content[0].text

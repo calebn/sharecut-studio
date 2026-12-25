@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -24,7 +24,9 @@ from podcast_mcp.engines.transcribe import (
     TranscribeJob,
     TranscriptionEngine,
     cached_audio_keys,
+    dialogue_transcribe_jobs,
     forced_alignment_succeeded,
+    track_transcribe_job,
 )
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptKey
 from podcast_mcp.project.transcript_context import TranscriptContext, load_transcript_context
@@ -160,6 +162,13 @@ def language_changed(recorded: str | None, requested: str | None) -> bool:
     return (
         recorded_code is not None and requested_code is not None and recorded_code != requested_code
     )
+
+
+def requested_jobs(project: EpisodeProject, track_ids: Sequence[str] | None) -> list[TranscribeJob]:
+    """The primary media of each named track (any role), else every dialogue job."""
+    if not track_ids:
+        return dialogue_transcribe_jobs(project)
+    return [track_transcribe_job(project, track_id) for track_id in track_ids]
 
 
 def _refusal_message(forced: list[str], changed: list[str]) -> str:

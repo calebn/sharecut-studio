@@ -8,6 +8,7 @@ from mcp.server import MCPServer
 from podcast_mcp.edits.transcript_timing import WordTimingTarget
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
+from podcast_mcp.mcp.tools.pipeline import hold_run
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import export_slot
 from podcast_mcp.services.document import AnalysisService, TranscriptService
@@ -22,7 +23,11 @@ from podcast_mcp.services.media import (
     TranscriptPrecorrectService,
     TranscriptRefineService,
 )
-from podcast_mcp.services.pipeline import refuse_held_agent_retranscribe
+from podcast_mcp.services.pipeline import (
+    agent_is_held,
+    plan_track_transcribe,
+    run_defaults_for,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import resolve_progress
 
@@ -35,12 +40,16 @@ def transcribe_track(project_path: str, track_id: str | None = None) -> str:
     Replaces only those transcripts (others and extra-source transcripts are kept) and
     warns when it replaces a hand-edited one; the pipeline's transcribe_tracks step
     reuses existing transcripts instead.
-    While the host's ``agent_review`` is ``required``, an assistant's call that would replace a
-    hand-edited transcript is refused (``actor_not_permitted``).
+    While the host's ``agent_review`` is ``required``, an assistant's call runs nothing: it is
+    held, the reply is ``pending_host_approval``, and approval in Studio runs the transcribe step
+    for those tracks as a background job; stop and wait, then read ``run`` from
+    ``pipeline_get_config_tool`` (see ``pipeline_run``). One that would replace a hand-edited
+    transcript is refused (``actor_not_permitted``).
     """
     ws = ProjectWorkspace.open(project_path)
-    ids = TranscriptService(ws).transcribe(track_id, admit=refuse_held_agent_retranscribe)
-    return to_json(ids)
+    if agent_is_held(ws.project):
+        return hold_run(ws, plan_track_transcribe(ws.project, run_defaults_for(ws.path), track_id))
+    return to_json(TranscriptService(ws).transcribe(track_id))
 
 
 def get_transcript(

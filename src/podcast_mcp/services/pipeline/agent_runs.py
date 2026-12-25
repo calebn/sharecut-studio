@@ -5,14 +5,15 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, NotRequired
 
 from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.transcript_reuse import requested_jobs
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.pipeline.meta import step_meta, step_noop_reason
-from podcast_mcp.pipeline.runner import STEP_NAMES, select_pipeline_steps
+from podcast_mcp.pipeline.runner import STEP_NAMES, TRANSCRIBE_STEP, select_pipeline_steps
 from podcast_mcp.services.pipeline.agent_limits import (
     held_agent_run_config,
     held_agent_skip_steps,
@@ -25,6 +26,7 @@ from podcast_mcp.services.pipeline.config import (
     merge_pipeline_config,
 )
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.dicts import deep_merge
 
 _EFFECTS = (
     ("debleed_tracks", "removes bleed"),
@@ -41,6 +43,7 @@ class AgentRunPlan(TypedDict):
     skip_steps: list[str]
     steps: list[str]
     settings: Mapping[str, Any]
+    track_label: NotRequired[str]
 
 
 def _step_names(
@@ -102,6 +105,29 @@ def plan_agent_run(
     }
 
 
+def plan_track_transcribe(
+    project: EpisodeProject, current: Mapping[str, Any], track_id: str | None
+) -> AgentRunPlan:
+    """The ``RunPipeline`` payload for ``transcribe_track``: the transcribe step alone over
+    ``current``, running again over existing transcripts but reusing the ASR cache."""
+    if track_id:
+        requested_jobs(project, [track_id])
+    transcribe: dict[str, Any] = {"overwrite": True, "reuse_asr_cache": True}
+    if track_id:
+        transcribe["track_ids"] = [track_id]
+    staged = dict(current.get("transcribe", {}))
+    staged.pop("track_ids", None)
+    staged.pop("retime_words", None)
+    config = held_agent_run_config({**current, "transcribe": deep_merge(staged, transcribe)})
+    refuse_held_agent_transcript_overwrite(project, config, None, TRANSCRIBE_STEP, None)
+    plan = plan_agent_run(config, from_step=None, only_step=TRANSCRIBE_STEP, skip_steps=None)
+    if track_id:
+        track = project.track_by_id(track_id)
+        assert track is not None
+        plan["track_label"] = track.label or track_id
+    return plan
+
+
 def admit_agent_run(project: EpisodeProject, payload: Mapping[str, Any]) -> Mapping[str, Any]:
     """Check an approved run against the project it starts on; the config it runs with."""
     from_step, only_step = payload["from_step"], payload["only_step"]
@@ -112,13 +138,31 @@ def admit_agent_run(project: EpisodeProject, payload: Mapping[str, Any]) -> Mapp
             code="pipeline_run_changed",
         )
     config = rebuild_config(payload["settings"])
+    if track_ids := config.get("transcribe", {}).get("track_ids"):
+        requested_jobs(project, track_ids)
     held_agent_skip_steps(project, config, from_step, only_step, skip_steps)
     refuse_held_agent_transcript_overwrite(project, config, from_step, only_step, skip_steps)
     return config
 
 
-def run_summary(steps: list[str], settings: Mapping[str, Any]) -> str:
+def _transcribes_again(payload: Mapping[str, Any]) -> str | None:
+    """The summary of a run that only transcribes again, as ``transcribe_track`` plans it."""
+    transcribe = payload["settings"].get("transcribe", {})
+    label = payload.get("track_label")
+    if (
+        payload["steps"] != [TRANSCRIBE_STEP]
+        or not (transcribe.get("overwrite") and transcribe.get("reuse_asr_cache"))
+        or bool(transcribe.get("track_ids")) != bool(label)
+    ):
+        return None
+    return f"Transcribe {label or 'all dialogue tracks'} again"
+
+
+def run_summary(payload: Mapping[str, Any]) -> str:
     """One line for the host: which steps, and the effects of those that are switched on."""
+    if again := _transcribes_again(payload):
+        return again
+    steps, settings = list(payload["steps"]), payload["settings"]
     if len(steps) == 1:
         text = f"Run the pipeline step {step_meta(steps[0]).title}"
     else:

@@ -6,9 +6,12 @@ from typing import Any
 
 from podcast_mcp.edits.align_accept_status import ALIGN_GATE, align_accept_stands
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
-from podcast_mcp.edits.transcript_reuse import TranscriptOverwriteRefused, plan_transcription
+from podcast_mcp.edits.transcript_reuse import (
+    TranscriptOverwriteRefused,
+    plan_transcription,
+    requested_jobs,
+)
 from podcast_mcp.engines.asr_options import AsrOptions
-from podcast_mcp.engines.transcribe import TranscribeJob, dialogue_transcribe_jobs
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import HostAgent, peek_actor
 from podcast_mcp.pipeline.meta import set_by_path
@@ -160,34 +163,28 @@ def refuse_held_agent_transcript_overwrite(
         t.user_edited for t in project.transcripts
     ):
         return
-    jobs = dialogue_transcribe_jobs(project)
+    transcribe = config.get("transcribe", {})
+    jobs = requested_jobs(project, transcribe.get("track_ids"))
     if not all(job.audio.is_file() for job in jobs):
         return
     try:
         plan_transcription(
             project,
             jobs,
-            overwrite=bool(config.get("transcribe", {}).get("overwrite")),
+            overwrite=bool(transcribe.get("overwrite")),
             unattended=True,
             language=AsrOptions.from_defaults(dict(config)).language,
         )
     except TranscriptOverwriteRefused as exc:
+        edited = {t.key for t in project.transcripts if t.user_edited}
+        named = ", ".join(job.label for job in jobs if job.key in edited)
         message = (
-            "this run would replace hand-edited transcripts, which only the host can confirm "
-            "(Studio Re-transcribe)"
+            f"this run would replace hand-edited transcripts ({named}), which only the host "
+            "can confirm (Studio Re-transcribe)"
         )
+        if only_step == TRANSCRIBE_STEP:
+            message += ". transcribe_track the other tracks"
         skip = {*(skip_steps or ()), TRANSCRIBE_STEP} - _GATE_STEPS
         if select_pipeline_steps(from_step, only_step, skip):
             message += f". Run the other steps with skip_steps={sorted(skip)}"
         raise _refuse(message) from exc
-
-
-def refuse_held_agent_retranscribe(project: EpisodeProject, jobs: list[TranscribeJob]) -> None:
-    if not agent_is_held(project):
-        return
-    edited = {t.key for t in project.transcripts if t.user_edited}
-    if labels := [job.label for job in jobs if job.key in edited]:
-        raise _refuse(
-            f"this would replace the hand-edited transcripts of {', '.join(labels)}, which only "
-            "the host can confirm (Studio Re-transcribe); transcribe_track the other tracks"
-        )

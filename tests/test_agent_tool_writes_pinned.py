@@ -88,6 +88,7 @@ AGENT_HELD_TOOLS = (
     "clear_review_approval_tool",
     "record_assign_track_tool",
     "pipeline_run",
+    "transcribe_track",
 )
 
 AGENT_UNGATED_TOOLS = {
@@ -100,7 +101,6 @@ AGENT_UNGATED_TOOLS = {
             "audio_diagnostics_tool",
             "ingest_verify_alignment_tool",
             "bounce_audio_tool",
-            "transcribe_track",
             "ingest_import_folder_tool",
             "episode_create",
             "model_download",

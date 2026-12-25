@@ -136,7 +136,7 @@ _HELD_RUN_NOTE = (
 )
 
 
-def _hold_run(ws: ProjectWorkspace, planned: AgentRunPlan) -> str:
+def hold_run(ws: ProjectWorkspace, planned: AgentRunPlan) -> str:
     from podcast_mcp.services.document_sync import HeldForHost, submit_host_command_result
 
     try:
@@ -289,7 +289,7 @@ def pipeline_run(
         planned = plan_agent_run(
             run_config, from_step=from_step, only_step=only_step, skip_steps=skip_steps
         )
-        return _hold_run(ws, planned)
+        return hold_run(ws, planned)
 
     if use_working_set:
         store.put(ws.path, config=staged, unattended=unattended)
