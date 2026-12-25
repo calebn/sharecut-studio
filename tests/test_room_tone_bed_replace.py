@@ -255,19 +255,30 @@ def test_replace_already_current_marks_a_failed_row_landed(beds: _Beds) -> None:
 def test_one_unreadable_room_tone_read_keeps_take_facts() -> None:
     from podcast_mcp.services.record.sessions_room_tone import session_upload_facts
 
+    SEGMENT = {"take_index": 0, "participant_id": "p", "segment_index": 0}
+
+    class Store:
+        def held_segments(self, session_id):
+            return set()
+
+        def inbox_segments(self, session_id):
+            return []
+
     class Uploader:
+        _store = Store()
+
         def tombstoned_takes(self, sid):
             return {3}
 
         def status(self, session_id):
-            return {"segments": [{"take_index": 0}]}
+            return {"segments": [dict(SEGMENT)]}
 
         def room_tone_status(self, session_id):
             raise OSError("unreadable")
 
-    tombstones, segments, rows = session_upload_facts(Uploader(), "rec-1")
+    tombstones, segments, rows, notes = session_upload_facts(Uploader(), "rec-1")
 
-    assert tombstones == {3} and segments == [{"take_index": 0}] and rows == []
+    assert tombstones == {3} and segments == [SEGMENT] and rows == [] and notes == []
 
 
 def test_replace_on_another_track_places_there_and_marks_the_row_landed(beds: _Beds) -> None:

@@ -439,6 +439,7 @@ export {
   listHostShares,
   loadGuestIceServers,
   loadHostIceServers,
+  loadHostRecordFeed,
   loadHostRecordSessions,
   loadHostRecordState,
   mintRecordRecoveryLink,

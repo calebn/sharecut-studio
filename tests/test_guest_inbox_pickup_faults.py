@@ -20,6 +20,7 @@ from tests.guest_inbox_rig import PCM, Rig, make_rig
 
 from podcast_mcp.engines.guest_inbox import (
     Closed,
+    GuestWithdrew,
     HostLanded,
     HostNeedsReview,
     HostRefused,
@@ -45,6 +46,7 @@ from podcast_mcp.services.record.inbox import download
 from podcast_mcp.services.record.inbox import pickup as pickup_module
 from podcast_mcp.services.record.inbox.facts import FactsUnreadable
 from podcast_mcp.services.record.inbox.outcomes import (
+    About,
     Deferred,
     Elsewhere,
     InReview,
@@ -113,7 +115,7 @@ def test_another_episodes_envelope_gets_no_report(rig: Rig, capability: bool) ->
     if capability:
         replace(rig, session_id="other-episode").add_capability()
 
-    assert rig.pickup() == [Elsewhere() if capability else Unmatched()]
+    assert rig.pickup() == [Elsewhere()]
     assert rig.broker.reports == []
     assert [name for _ref, name in rig.broker.fetched if name.startswith("p")] == []
 
@@ -548,3 +550,51 @@ def test_a_damaged_key_generation_leaves_the_other_envelopes_alone(
     assert outcomes[good] == SavedToProject()
     why = "capability_unreadable" if capability else "key_unreadable"
     assert outcomes[other_ref] == Deferred(why)
+
+
+def test_an_envelope_that_does_not_open_stays_unmatched(rig: Rig) -> None:
+    rig.stage(session_id="other-episode")
+    next(rig.capabilities.folder.glob("*.json")).unlink()
+    data = json.loads(rig.keys.path.read_text())
+    data["generations"] = {}
+    rig.keys.path.write_text(json.dumps(data))
+
+    assert rig.pickup() == [Unmatched()]
+
+
+def test_a_review_the_broker_answers_as_closed_is_not_staged(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref = rig.stage()
+    next(rig.capabilities.folder.glob("*.json")).unlink()
+    answer = rig.broker.report
+
+    def withdraws_first(where, event):
+        rig.broker.apply(ref, GuestWithdrew())
+        return answer(where, event)
+
+    monkeypatch.setattr(rig.broker, "report", withdraws_first)
+
+    assert rig.pickup() == [Deferred("not_staged")]
+
+
+def test_a_recovered_envelope_names_its_person(rig: Rig) -> None:
+    rig.stage()
+    next(rig.capabilities.folder.glob("*.json")).unlink()
+
+    (outcome,) = rig.pickup()
+
+    assert isinstance(outcome, InReview)
+    assert outcome.about == About(rig.session_id, rig.guest, 0)
+    assert not outcome.already_landed
+
+
+def test_a_recovered_envelope_already_in_the_episode_says_so(rig: Rig) -> None:
+    rig.stage()
+    assert rig.pickup() == [SavedToProject()]
+    next(rig.capabilities.folder.glob("*.json")).unlink()
+    rig.stage()
+
+    (outcome,) = rig.pickup()
+
+    assert isinstance(outcome, InReview) and outcome.already_landed

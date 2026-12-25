@@ -7,6 +7,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
+from podcast_mcp.services.record.segment_index import parse_segment_index
 from podcast_mcp.services.record.upload import (
     RECORD_UPLOAD_COPY_CHUNK,
     RECORD_UPLOAD_MAX_PARTS,
@@ -82,7 +83,7 @@ def _normalize_part(spec: StreamedPartSpec, size: int) -> _NormalizedPart:
     upload_kind = parse_upload_kind(spec.kind)
     seq = parse_upload_index(spec.part_seq, name="part_seq")
     take = parse_upload_index(spec.take_index, name="take_index")
-    segment = parse_upload_index(spec.segment_index, name="segment_index")
+    segment = parse_segment_index(spec.segment_index)
     if upload_kind == UPLOAD_KIND_ROOM_TONE:
         take = ROOM_TONE_TAKE_INDEX
         segment = ROOM_TONE_SEGMENT_INDEX

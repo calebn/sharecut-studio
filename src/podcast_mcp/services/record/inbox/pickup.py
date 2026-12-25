@@ -1,15 +1,17 @@
 """Pick up staged guest inbox envelopes into the open project (#5268).
 
 One pass lists the broker's attempts and derives everything else from that list and the upload
-store, so a pass after a crash resumes where the last one stopped. Nothing is written down about
-an envelope. The remote copy goes only when the broker sees ``Saved`` or ``Closed``.
+store, so a pass after a crash resumes where the last one stopped. What it writes about an
+envelope, the display view and the segment notes, it never reads. The remote copy goes only when
+the broker sees ``Saved`` or ``Closed``.
 """
 
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from filelock import Timeout as FileLockTimeout
@@ -23,6 +25,7 @@ from podcast_mcp.engines.guest_inbox import (
     Rejected,
     manifest_ct_len_ok,
 )
+from podcast_mcp.engines.guest_inbox_capability import in_scope
 from podcast_mcp.engines.guest_inbox_host_port import (
     BrokerUnavailable,
     ClosedView,
@@ -54,6 +57,7 @@ from podcast_mcp.engines.guest_inbox_seal import open_manifest, unwrap_content_k
 from podcast_mcp.engines.guest_inbox_wire import (
     MANIFEST_OBJECT,
     ROOM_TONE_TAKE_INDEX,
+    WAV_HEADER_LEN,
     InboxEnvelope,
     InboxHeader,
     KeyId,
@@ -83,6 +87,7 @@ from podcast_mcp.services.record.inbox.facts import (
 )
 from podcast_mcp.services.record.inbox.keys import HostInboxKeys, InboxKeyGeneration
 from podcast_mcp.services.record.inbox.outcomes import (
+    About,
     Deferred,
     Elsewhere,
     InReview,
@@ -97,6 +102,7 @@ from podcast_mcp.services.record.inbox.outcomes import (
     Waiting,
 )
 from podcast_mcp.services.record.inbox.private_json import guest_inbox_dir
+from podcast_mcp.services.record.inbox.view import InboxView, ViewItem, shown_as, write_view
 from podcast_mcp.services.record.landing import room_land_lock
 from podcast_mcp.services.record.landing_errors import LandBusyError
 from podcast_mcp.services.record.upload import (
@@ -112,18 +118,29 @@ from podcast_mcp.services.record.upload_verified import (
     VerifiedFileSpec,
     discard_dead_holds,
     discard_held,
+    forget_inbox_segment,
+    note_inbox_segment,
     store_verified_file,
+    stored_segment,
 )
 from podcast_mcp.util.coded_error import CodedValueError, HostSetupError
 from podcast_mcp.util.file_locks import exclusive_file_lock
-from podcast_mcp.util.workspace_admission import operation, project_ref
+from podcast_mcp.util.workspace_admission import (
+    WorkspaceAuthorityError,
+    operation,
+    project_ref,
+)
 
 log = logging.getLogger(__name__)
 
 _MAX_PAGES = 1_000
 _STOPPED = ("withdrawn", "refused", "key_retired")
+# The guest took it back, or it was never theirs: nothing of this take is owed for it.
+_DISOWNED = ("guest_withdrew", "bad_origin", "scope_mismatch")
 _OPEN_TAKE = ("recording", "paused")
 _STAGED = StagedView | PickedUpView | NeedsReviewView
+# 48 kHz mono 16-bit, what every guest inbox WAV is.
+_PCM_BYTES_PER_MS = 96
 
 
 class _KeyUnreadable(Exception):
@@ -244,11 +261,75 @@ class InboxPickup:
             uploader = RecordUploadService(workspace.project)
             listed = sorted(_pages(self._broker), key=self._is_room_tone)
             self._drop_dead_holds(uploader, listed)
-            return PassDone(
-                tuple((item.ref, self._pick_up(item, workspace, uploader)) for item in listed)
-            )
+            results = tuple((item, self._pick_up(item, workspace, uploader)) for item in listed)
+            self._write_view(workspace, results)
+            return PassDone(tuple((item.ref, outcome) for item, outcome in results))
         finally:
             lock.release()
+
+    def _write_view(
+        self,
+        workspace: ProjectWorkspace,
+        results: tuple[tuple[ListedAttempt, PickupOutcome], ...],
+    ) -> None:
+        """Rewrite what the host's screen shows. Only a whole pass gets here, under its lock."""
+        project = workspace.project
+        items = tuple(
+            item
+            for listed, outcome in results
+            if (item := self._view_item(listed, outcome)) is not None
+        )
+        try:
+            with operation(project_ref(project)):
+                write_view(
+                    record_artifacts_dir(project.workspace_dir),
+                    InboxView(time.time_ns(), items),
+                )
+        except (OSError, WorkspaceAuthorityError) as exc:
+            log.warning("inbox pickup could not write what it left waiting: %s", exc)
+
+    def _view_item(self, listed: ListedAttempt, outcome: PickupOutcome) -> ViewItem | None:
+        if isinstance(outcome, Deferred) and outcome.why in ("object_gone", "listing_damaged"):
+            log.warning("inbox envelope %s: %s", listed.ref.envelope_id.hex(), outcome.why)
+        shown = shown_as(outcome)
+        state = listed.state
+        header = _checked_header(listed)
+        if shown is None or header is None or not isinstance(state, _STAGED):
+            return None
+        if isinstance(outcome, InReview) and outcome.already_landed:
+            return None
+        item_state, reason = shown
+        return ViewItem(
+            envelope_id=listed.ref.envelope_id.hex(),
+            state=item_state,
+            reason=reason,
+            about=None
+            if reason in ("unverified", "unmatched", "unchecked")
+            else self._about(header, outcome),
+            segment_index=header.segment_index,
+            duration_ms=max(0, header.wav_byte_length - WAV_HEADER_LEN) // _PCM_BYTES_PER_MS,
+            completed_ns=state.completed_ns,
+            expires_ns=state.expires_ns,
+        )
+
+    def _about(self, header: InboxHeader, outcome: PickupOutcome) -> About | None:
+        """From the capability row; without one, only what a recovered envelope proved."""
+        try:
+            scope = self._capabilities.get(header.capability_id)
+        except CapabilityKeyMissing as exc:
+            return About(exc.session_id, exc.participant_id)
+        except HostSetupError:
+            return None
+        if scope is None:
+            return outcome.about if isinstance(outcome, InReview) else None
+        try:
+            generation = self._generation(header.inbox_key_id)
+        except _KeyUnreadable:
+            generation = None
+        take_index = (
+            None if generation is None else scope_take_index(header, scope, generation.link_root)
+        )
+        return About(scope.session_id, scope.participant_id, take_index)
 
     def _drop_dead_holds(self, uploader: RecordUploadService, listed: list[ListedAttempt]) -> None:
         live = {
@@ -282,6 +363,15 @@ class InboxPickup:
         if header is None:
             return Deferred("listing_damaged")
         attempt = _Attempt(listed, header, workspace, uploader)
+        outcome = self._judge(attempt)
+        state = listed.state
+        if (isinstance(outcome, Refused) and outcome.kind in _DISOWNED) or (
+            isinstance(state, ClosedView) and state.cause == "withdrawn"
+        ):
+            forget_inbox_segment(uploader, header.envelope_id.hex())
+        return outcome
+
+    def _judge(self, attempt: _Attempt) -> PickupOutcome:
         try:
             return self._by_ownership(attempt)
         except _KeyUnreadable as exc:
@@ -327,6 +417,7 @@ class InboxPickup:
             return self._prove(attempt, scope, generation)
         if not isinstance(attempt.listed.state, _STAGED):
             return Deferred("not_staged")
+        self._note_listed(attempt, scope, generation)
         if self._take_open(attempt, scope.session_id):
             return Deferred("take_open")
         if isinstance(held, HeldFile):
@@ -347,10 +438,27 @@ class InboxPickup:
             return Unmatched()
         session_id = opened.envelope.manifest.session_id
         if session_state(attempt.workspace.project, session_id) is None:
-            return Unmatched()
+            return Elsewhere()
         if self._take_open(attempt, session_id):
-            return Deferred("take_open")
-        return self._act(attempt, self._verdict(attempt, None, opened))
+            return Deferred("unchecked")
+        verdict = self._verdict(attempt, None, opened)
+        self._note_opened(attempt, opened, verdict)
+        outcome = self._act(attempt, verdict)
+        if isinstance(outcome, InReview) and outcome.reason == "recovered":
+            return self._named(attempt, outcome, opened)
+        return outcome
+
+    def _named(self, attempt: _Attempt, review: InReview, opened: _Opened) -> InReview:
+        """Say whose a recovered envelope is: its origin passed, so the manifest is the guest's."""
+        manifest = opened.envelope.manifest
+        stored = stored_segment(attempt.uploader, opened.key)
+        return replace(
+            review,
+            about=About(manifest.session_id, manifest.participant_id, manifest.take_index),
+            already_landed=stored is not None
+            and stored.landed
+            and stored.file_sha256 == manifest.file_sha256,
+        )
 
     def _open(
         self, attempt: _Attempt, generation: InboxKeyGeneration, *, report: bool = True
@@ -419,12 +527,35 @@ class InboxPickup:
             return Refuse("guest_withdrew")
         return held
 
+    def _note_listed(
+        self, attempt: _Attempt, scope: CapabilityScope, generation: InboxKeyGeneration
+    ) -> None:
+        """Note a staged envelope's segment from its header, before anything opens it."""
+        header = attempt.header
+        take_index = scope_take_index(header, scope, generation.link_root)
+        if take_index is not None and in_scope(scope.capability, header) is None:
+            key = (scope.session_id, take_index, scope.participant_id, header.segment_index)
+            note_inbox_segment(attempt.uploader, header.envelope_id.hex(), key, None)
+
+    def _note_opened(self, attempt: _Attempt, opened: _Opened, verdict: PickupVerdict) -> None:
+        """Note the file's digest once its origin held."""
+        if isinstance(verdict, Accept) or (
+            isinstance(verdict, Review) and verdict.reason != "recovered_unverified"
+        ):
+            note_inbox_segment(
+                attempt.uploader,
+                attempt.header.envelope_id.hex(),
+                opened.key,
+                opened.envelope.manifest.file_sha256.hex(),
+            )
+
     def _take_open(self, attempt: _Attempt, session_id: str) -> bool:
         snap = session_state(attempt.workspace.project, session_id)
         return snap is not None and snap.state in _OPEN_TAKE
 
     def _receive(self, attempt: _Attempt, scope: CapabilityScope, opened: _Opened) -> PickupOutcome:
         verdict = self._verdict(attempt, scope, opened)
+        self._note_opened(attempt, opened, verdict)
         if isinstance(verdict, AlreadyLanded):
             return self._prove(attempt, scope, opened.generation)
         if not isinstance(verdict, Accept):
@@ -567,7 +698,12 @@ class InboxPickup:
         if isinstance(state, UploadingView | ClosedView):
             return Deferred("not_staged")
         if not (isinstance(state, NeedsReviewView) and state.reason == reason):
-            self._broker.report(attempt.listed.ref, HostNeedsReview(reason))
+            answer = self._broker.report(attempt.listed.ref, HostNeedsReview(reason))
+            if isinstance(answer, ClosedView):
+                return Deferred("not_staged")
+            if isinstance(answer, Rejected):
+                # Still staged and still the host's to see, whatever the broker recorded.
+                log.warning("the broker rejected a review: %s", answer.reason)
         return InReview(reason)
 
 

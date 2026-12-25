@@ -77,6 +77,17 @@ export {
 export { submitHostRecordTransport } from "./hostTransport";
 export { bindRecordHostSend, sendRecordHostCommand } from "./hostWire";
 export {
+  countsForBadge,
+  deletedByLead,
+  GROUP_HEADING,
+  type GroupRow,
+  groupRows,
+  type InboxLine,
+  inboxDate,
+  inboxLines,
+  lastCheckedLine,
+} from "./inboxModel";
+export {
   type BrowserVideoCaptureFactories,
   type BrowserVideoCaptureOptions,
   type BrowserVideoCaptureSession,
@@ -175,8 +186,10 @@ export {
   recoveryEvents,
   recoveryInstructions,
   recoveryName,
+  type ShownStatus,
   sessionOwesAudio,
   sessionsOwingAudio,
+  shownStatus,
   showsRecoveryStatus,
 } from "./recoveryModel";
 export { roomAlerts } from "./roomAlerts";
@@ -216,6 +229,7 @@ export { type TakeInput, takeInputs } from "./takeInputs";
 export {
   type CaptureHealth,
   HEARING_COPY,
+  type InboxItem,
   type LandConflictMode,
   type LandConflictReason,
   LOCAL_KEEPER_COPY,

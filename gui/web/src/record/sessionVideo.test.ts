@@ -8,6 +8,8 @@ import {
 } from "./sessionVideo";
 import type { RecordSessionSummary } from "./types";
 
+const NOW = Date.parse("2026-12-24T12:00:00Z");
+
 const video = (over: Partial<SessionVideo> = {}): SessionVideo => ({
   saved_sec: 0,
   arriving_sec: 0,
@@ -152,9 +154,9 @@ describe("sessionOwesVideo", () => {
     const older = session("a", { removed_people: gone({ arriving_sec: 5 }) });
     const sessions = [older, session("b")];
     expect(sessionsOwingAudio(sessions)).toEqual([]);
-    expect(endedSessionsToDisplay(sessions, true)).toEqual([older]);
+    expect(endedSessionsToDisplay(sessions, true, NOW)).toEqual([older]);
     expect(
-      endedSessionsToDisplay(sessions, false).map((s) => s.session_id),
+      endedSessionsToDisplay(sessions, false, NOW).map((s) => s.session_id),
     ).toEqual(["a", "b"]);
   });
 });

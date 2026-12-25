@@ -2,6 +2,7 @@ import { asksHost, recoveryName } from "./recoveryModel";
 import type { RecordSessionParticipant, SessionRoomTone } from "./types";
 
 export const ROOM_TONE_ASK_STATES = [
+  "held",
   "sending",
   "saved",
   "failed",

@@ -38,9 +38,10 @@ class CapabilityKeyMissing(HostSetupError):
 
     code = "inbox_capability_no_key"
 
-    def __init__(self, message: str, session_id: str) -> None:
+    def __init__(self, message: str, session_id: str, participant_id: str) -> None:
         super().__init__(message)
         self.session_id = session_id
+        self.participant_id = participant_id
 
 
 @dataclass(frozen=True)
@@ -92,7 +93,9 @@ class FileCapabilities:
         generation = self._keys.generation(row.inbox_key_id)
         if generation is None:
             raise CapabilityKeyMissing(
-                "that capability names a key that is not here", row.session_id
+                "that capability names a key that is not here",
+                row.session_id,
+                row.participant_id,
             )
         if key_id(generation.recovery_pk) != row.recovery_key_id:
             raise HostSetupError(
@@ -127,7 +130,9 @@ class FileCapabilities:
             takes = tuple(int(take) for take in data["takes"])
             generation = self._keys.generation(inbox_key_id)
             if generation is None:
-                raise CapabilityKeyMissing(f"{path} names a key that is not here", session_id)
+                raise CapabilityKeyMissing(
+                    f"{path} names a key that is not here", session_id, participant_id
+                )
             secret = link_secret_for(generation.link_root, capability_id, participant_id)
             capability = checked_capability(
                 InboxCapability(

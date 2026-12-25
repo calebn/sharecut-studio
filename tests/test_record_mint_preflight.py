@@ -23,7 +23,7 @@ from podcast_mcp.services.record import (
     unsaved_takes,
 )
 from podcast_mcp.services.record.landing import RecordLandingService
-from podcast_mcp.services.record.state import MAX_REPORTED_SEGMENTS
+from podcast_mcp.services.record.state import MAX_KEEPER_SEGMENTS
 from podcast_mcp.services.record.upload import RecordUploadService, sha256_hex
 from podcast_mcp.util.wav import pcm_wav_header
 from test_record_returning_people import _ack, _clips_by_track, _join_guest, _room, _tracks
@@ -855,7 +855,7 @@ def test_a_count_above_the_cap_still_owes_the_trailing_segment(
     _ack_segment(ws, old, ava, 0)
     _report(svc, ava, 10**6)
     snap = _stalled_after_grace(ws, monkeypatch)
-    assert snap["unlanded_stalled"] == MAX_REPORTED_SEGMENTS - 1
+    assert snap["unlanded_stalled"] == MAX_KEEPER_SEGMENTS - 1
 
 
 def test_a_part_that_disappears_between_listing_and_stat_does_not_stall_a_live_upload(

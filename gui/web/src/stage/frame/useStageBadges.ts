@@ -93,7 +93,11 @@ export function useStageBadges(): Partial<Record<StageId, StageBadge>> {
   const recoveryAttention = useRecordHostStore(
     (s) =>
       s.recoverySessionsProject === currentProjectPath &&
-      anyNeedsAttention(s.recoverySessions),
+      anyNeedsAttention(
+        s.recoverySessions,
+        s.recoveryInboxOther,
+        s.recoveryNow,
+      ),
   );
   const recordAttention =
     !onRecord && (micLost || otherAttention || recoveryAttention);

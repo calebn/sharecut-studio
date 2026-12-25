@@ -10,6 +10,7 @@ import {
 } from "./EndedSessionCard";
 import { HostBody } from "./HostBody";
 import type { HostState, LoadFailure } from "./hostModels";
+import { InboxGroup, type InboxGroupProps } from "./InboxGroup";
 import { LiveRoomToneAsks } from "./LiveRoomToneAsks";
 import { PendingTargetNote } from "./PendingTargetNote";
 
@@ -41,8 +42,12 @@ export type RecordStageViewProps = {
   transportError: string | null;
   room: RoomViewProps | null;
   lastSession?: RecordSessionSummary | null;
+  /** The session feed's time. */
+  now: number;
   /** Ended sessions to show as cards; when omitted, falls back to `lastSession` when no room is open. */
   endedCards?: readonly EndedSessionCardProps[];
+  /** Stored recordings no card carries; shown below the cards. */
+  inbox?: InboxGroupProps;
   trackNames?: ReadonlyMap<string, string>;
   tracks?: EndedSessionCardProps["tracks"];
   movable?: EndedSessionCardProps["movable"];
@@ -74,7 +79,9 @@ function createLabel(last: RecordSessionSummary | null | undefined): string {
 function EmptyRoom({
   lookup,
   lastSession,
+  now,
   endedCards,
+  inbox,
   trackNames,
   tracks,
   movable,
@@ -95,7 +102,9 @@ function EmptyRoom({
   RecordStageViewProps,
   | "lookup"
   | "lastSession"
+  | "now"
   | "endedCards"
+  | "inbox"
   | "trackNames"
   | "tracks"
   | "movable"
@@ -126,6 +135,7 @@ function EmptyRoom({
           ? [
               {
                 session: lastSession,
+                now,
                 trackNames: trackNames ?? NO_TRACK_NAMES,
                 tracks,
                 movable,
@@ -143,8 +153,13 @@ function EmptyRoom({
       <>
         <PendingTargetNote />
         {cards.map((card) => (
-          <EndedSessionCard key={card.session.session_id} {...card} />
+          <EndedSessionCard
+            key={card.session.session_id}
+            inboxCheckedAt={inbox?.checkedAt}
+            {...card}
+          />
         ))}
+        {inbox ? <InboxGroup {...inbox} /> : null}
         <section
           className="stage-host-section stage-host-record-empty"
           aria-labelledby="record-room"
@@ -286,7 +301,9 @@ export function RecordStageView({
   transportError,
   room,
   lastSession,
+  now,
   endedCards,
+  inbox,
   trackNames,
   tracks,
   movable,
@@ -333,16 +350,23 @@ export function RecordStageView({
           </div>
           {endedCards && endedCards.length > 0
             ? endedCards.map((card) => (
-                <EndedSessionCard key={card.session.session_id} {...card} />
+                <EndedSessionCard
+                  key={card.session.session_id}
+                  inboxCheckedAt={inbox?.checkedAt}
+                  {...card}
+                />
               ))
             : null}
+          {inbox ? <InboxGroup {...inbox} /> : null}
           {more}
         </>
       ) : (
         <EmptyRoom
           lookup={lookup}
           lastSession={lastSession}
+          now={now}
           endedCards={endedCards}
+          inbox={inbox}
           trackNames={trackNames}
           tracks={tracks}
           movable={movable}

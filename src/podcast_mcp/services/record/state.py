@@ -24,6 +24,13 @@ MEDIA_SERVER_RECORDED_CAP = 10
 DEFAULT_PRODUCER_CAP = 2
 HOST_PARTICIPANT_ID = "p_host"
 MAX_REPORTED_SEGMENTS = 5000
+MAX_KEEPER_SEGMENTS = 1000
+"""Segments one participant can have in one take: indices 0 to 999.
+
+The browser keeper's own bound (``keeper/store.ts``): its scan, recovery and reclaim read no
+index past it. A keeper opens one segment per 20 minutes recorded plus one per resume or
+reload, so a take has nowhere near this many. Anything higher did not come from a keeper.
+"""
 HOST_OFFLINE_PAUSE_MS = 10_000
 PARTICIPANT_RECONNECT_GRACE_MS = 5_000
 #: How long a removed guest may still send what was recorded before the removal (#6521).
@@ -554,14 +561,15 @@ def removed_send_limits(
 def owed_segments(take: TakeState, person: ParticipantState, have_max: int) -> int:
     """How many segments ``person`` uploads for ``take``, as far as the server can tell.
 
-    A participant's own ``SegmentReport`` is the count; the uploads already in never shrink it.
-    With no report, a guest is expected to upload one segment plus one per real Resume since
+    A participant's own ``SegmentReport`` is the count; the segments already seen never shrink
+    it. With no report, a guest is expected to upload one segment plus one per real Resume since
     they consented (Stop while paused closes the open pause at the stop time: that is not a
-    Resume). The host with no report is not expected: a CLI or MCP host may run no keeper.
+    Resume), and at least every segment up to ``have_max``. The host with no report is not
+    expected: a CLI or MCP host may run no keeper. Never more than ``MAX_KEEPER_SEGMENTS``.
     """
     report = take.segment_reports.get(person.participant_id)
     if report is not None:
-        return max(report, have_max + 1)
+        return min(max(report, have_max + 1), MAX_KEEPER_SEGMENTS)
     if person.role != "guest":
         return 0
     since = person.consented_wall_ms or 0
@@ -572,4 +580,4 @@ def owed_segments(take: TakeState, person: ParticipantState, have_max: int) -> i
         and entry.resume_wall_ms != take.stopped_wall_ms
         and entry.resume_wall_ms >= since
     )
-    return 1 + resumes
+    return min(max(1 + resumes, have_max + 1), MAX_KEEPER_SEGMENTS)

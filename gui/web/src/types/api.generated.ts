@@ -2984,6 +2984,36 @@ export interface RecordIceServersResponse {
   live_media?: "mesh" | "sfu";
 }
 
+/** One recording that is in temporary storage and not on the episode. */
+export interface RecordInboxItemResponse {
+  envelope_id: string;
+  state: "waiting" | "needs_attention";
+  reason:
+    | "queued"
+    | "take_open"
+    | "unchecked"
+    | "first_take"
+    | "room_tone_exists"
+    | "refetch"
+    | "disk_full"
+    | "land_failed"
+    | "landed_different"
+    | "no_key"
+    | "record_damaged"
+    | "upload_refused"
+    | "unknown_session"
+    | "recovered"
+    | "unverified"
+    | "unmatched"
+    | "other";
+  kind: "take" | "room_tone" | null;
+  take_index: number | null;
+  session_id: string | null;
+  sent_at: string;
+  delete_by: string;
+  duration_ms: number;
+}
+
 /** Insert-at-time landing target. */
 export interface RecordInsertTargetResponse {
   kind: "insert";
@@ -3172,14 +3202,18 @@ export interface RecordSessionParticipantResponse {
   land_failed_takes: Array<number>;
   not_recorded_takes: Array<number>;
   conflict_reason: string | null;
+  held_takes?: Array<number>;
   recovery_link: RecoveryLinkSummary | null;
   room_tone?: RecordSessionRoomToneResponse | null;
   recorded_until?: Array<RecordedUntil>;
   video?: SessionVideo | null;
+  inbox?: Array<RecordInboxItemResponse>;
+  absent_takes?: Array<number>;
+  partly_absent_takes?: Array<number>;
 }
 
 export interface RecordSessionRoomToneResponse {
-  state: "sending" | "saved" | "failed" | "ask" | "kept";
+  state: "held" | "sending" | "saved" | "failed" | "ask" | "kept";
   track_id: string | null;
 }
 
@@ -3207,6 +3241,8 @@ export interface RecordSessionTakeSummaryResponse {
 /** Wire payload for ``GET /api/record/sessions``. */
 export interface RecordSessionsListResponse {
   sessions: Array<RecordSessionSummaryResponse>;
+  inbox_other?: Array<RecordInboxItemResponse>;
+  inbox_checked_at?: string | null;
 }
 
 /** Wire payload for ``POST /api/record/command``. */

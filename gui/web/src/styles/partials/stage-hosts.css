@@ -185,6 +185,26 @@
   color: var(--color-text-secondary);
 }
 
+/* People with storage lines need more space between them than short rows do. */
+.stage-host-list:has(> li > .stage-host-inbox-line) {
+  gap: var(--space-3);
+}
+
+/* A row with no card or pill needs its title to stand apart from its lines. */
+.stage-host-inbox-title {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.stage-host-inbox-line,
+.stage-host-participant-head > span {
+  overflow-wrap: anywhere;
+}
+
+.stage-host-inbox-line > .sys-glyph {
+  vertical-align: text-bottom;
+}
+
 .stage-host-participant-actions {
   margin-block-start: var(--space-1);
 }

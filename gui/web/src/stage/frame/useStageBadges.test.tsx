@@ -3,7 +3,11 @@ import { join } from "node:path";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type HostRoom, useRecordHostStore } from "../../record";
+import {
+  type HostRoom,
+  type RecordSessionParticipant,
+  useRecordHostStore,
+} from "../../record";
 import { HostRoomProvider } from "../../record/hostRoomContext";
 import {
   markTranscriptCheckDone,
@@ -117,6 +121,81 @@ describe("useStageBadges recovery needs_attention", () => {
       wrapper: wrap(room(false)),
     });
     expect(result.current.record).toEqual({ kind: "failed" });
+  });
+
+  it("badges a stored recording that needs attention, never an unmatched one", () => {
+    const item = (reason: "other" | "unmatched") => ({
+      envelope_id: reason,
+      state: "needs_attention" as const,
+      reason,
+      kind: null,
+      take_index: null,
+      session_id: null,
+      sent_at: "2026-12-24T09:12:00+00:00",
+      delete_by: "2999-01-09T14:05:00+00:00",
+      duration_ms: 1,
+    });
+    const badges = () => renderHook(() => useStageBadges()).result;
+    useDawStore.setState({ stage: "edit", projectPath: "/tmp/ep.sharecut" });
+    const set = (reason: "other" | "unmatched") =>
+      act(() =>
+        useRecordHostStore
+          .getState()
+          .setRecoverySessions("/tmp/ep.sharecut", [], Date.now(), [
+            item(reason),
+          ]),
+      );
+    set("unmatched");
+    const result = badges();
+    expect(result.current.record).toBeUndefined();
+    set("other");
+    expect(result.current.record).toBeDefined();
+  });
+
+  it("drops the badge for a recording it cannot open once the take has arrived", () => {
+    const person = (missing: number[]) => ({
+      ...needsAttentionSession,
+      participants: [
+        {
+          ...(needsAttentionSession
+            .participants[0] as RecordSessionParticipant),
+          recovery_status: missing.length
+            ? ("incomplete" as const)
+            : ("received" as const),
+          missing_takes: missing,
+          land_failed_takes: [],
+          inbox: [
+            {
+              envelope_id: "a",
+              state: "needs_attention" as const,
+              reason: "no_key" as const,
+              kind: "take" as const,
+              take_index: 0,
+              session_id: "s1",
+              sent_at: "2026-12-24T09:12:00+00:00",
+              delete_by: "2999-01-09T14:05:00+00:00",
+              duration_ms: 1,
+            },
+          ],
+        },
+      ],
+    });
+    useDawStore.setState({ stage: "edit", projectPath: "/tmp/ep.sharecut" });
+    const set = (missing: number[]) =>
+      act(() =>
+        useRecordHostStore
+          .getState()
+          .setRecoverySessions(
+            "/tmp/ep.sharecut",
+            [person(missing)],
+            Date.now(),
+          ),
+      );
+    set([0]);
+    const { result } = renderHook(() => useStageBadges());
+    expect(result.current.record).toBeDefined();
+    set([]);
+    expect(result.current.record).toBeUndefined();
   });
 
   it("hides the recovery badge when on Record or for another project", () => {

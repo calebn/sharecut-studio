@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.record.control import RecordControlService
     from podcast_mcp.services.record.guest_attach import GuestRecordAttachment
     from podcast_mcp.services.record.host_attach import HostRecordAttachment, HostRecordPorts
+    from podcast_mcp.services.record.inbox.view import ItemReason, ItemState, read_view
     from podcast_mcp.services.record.landing import (
         RecordLandingError,
         RecordLandingService,
@@ -97,6 +98,7 @@ if TYPE_CHECKING:
         persist_session_summary,
         validate_recovery_eligibility,
     )
+    from podcast_mcp.services.record.sessions_inbox import SessionsWithInbox, with_inbox
     from podcast_mcp.services.record.sessions_video import (
         RecordedUntil,
         RemovedPerson,
@@ -253,6 +255,8 @@ __all__ = [
     "HostRecordAttachment",
     "HostRecordPorts",
     "InviteClosure",
+    "ItemReason",
+    "ItemState",
     "LandConflictEntry",
     "LandConflictMode",
     "LandFailed",
@@ -291,6 +295,7 @@ __all__ = [
     "SessionLandResult",
     "SessionSuggestionClosedError",
     "SessionVideo",
+    "SessionsWithInbox",
     "StagedVideoSegment",
     "StreamedPartSpec",
     "TransitionResult",
@@ -359,6 +364,7 @@ __all__ = [
     "presign_video_multipart_parts",
     "prior_bed_path",
     "purge_session_land_rollbacks",
+    "read_view",
     "record_hub_key",
     "record_source_id",
     "recorded_cap",
@@ -387,6 +393,7 @@ __all__ = [
     "video_part_count",
     "video_segment_object_key",
     "video_segment_relpath",
+    "with_inbox",
     "with_unsaved_takes",
 ]
 
@@ -459,6 +466,11 @@ _MODULE_BY_NAME = {
     "Unsaved": "preflight",
     "land_first_would_work": "preflight",
     "list_record_sessions": "sessions",
+    "SessionsWithInbox": "sessions_inbox",
+    "with_inbox": "sessions_inbox",
+    "ItemReason": "inbox.view",
+    "ItemState": "inbox.view",
+    "read_view": "inbox.view",
     "load_session_recovery_state": "sessions",
     "persist_session_summary": "sessions",
     "validate_recovery_eligibility": "sessions",

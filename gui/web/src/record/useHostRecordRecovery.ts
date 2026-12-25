@@ -3,7 +3,7 @@ import { refreshDocumentProject } from "../document/applyDocumentUpdate";
 import { useDawStore } from "../state/dawStore";
 import { useRecordHostStore } from "./hostStore";
 import { attentionCopy, receivedCopy, recoveryEvents } from "./recoveryModel";
-import type { RecordSessionSummary } from "./types";
+import type { InboxItem, RecordSessionSummary } from "./types";
 import { useRecordSessionFeed } from "./useRecordSessionFeed";
 
 /**
@@ -23,11 +23,8 @@ export function useHostRecordRecovery(
   const rev = useDawStore((s) => s.recordSessionsRev);
   const refreshKey = `${projectEpoch}:${historyHead}:${refreshTick}:${rev}`;
 
-  const { sessions, loaded } = useRecordSessionFeed(
-    projectPath,
-    enabled,
-    refreshKey,
-  );
+  const { sessions, inboxOther, inboxCheckedAt, now, loaded } =
+    useRecordSessionFeed(projectPath, enabled, refreshKey);
 
   useEffect(() => {
     useRecordHostStore
@@ -36,13 +33,14 @@ export function useHostRecordRecovery(
     return () => {
       const store = useRecordHostStore.getState();
       store.setRecoveryFeedActive(false);
-      store.setRecoverySessions(null, []);
+      store.setRecoverySessions(null, [], 0);
     };
   }, [enabled, projectPath]);
 
   const prev = useRef<{
     projectPath: string;
     sessions: readonly RecordSessionSummary[];
+    inboxOther: readonly InboxItem[];
   } | null>(null);
 
   useEffect(() => {
@@ -53,13 +51,27 @@ export function useHostRecordRecovery(
     if (!loaded) {
       return;
     }
-    useRecordHostStore.getState().setRecoverySessions(projectPath, sessions);
+    useRecordHostStore
+      .getState()
+      .setRecoverySessions(
+        projectPath,
+        sessions,
+        now,
+        inboxOther,
+        inboxCheckedAt,
+      );
     if (prev.current === null || prev.current.projectPath !== projectPath) {
-      prev.current = { projectPath, sessions };
+      prev.current = { projectPath, sessions, inboxOther };
       return;
     }
-    const events = recoveryEvents(prev.current.sessions, sessions);
-    prev.current = { projectPath, sessions };
+    const events = recoveryEvents(
+      prev.current.sessions,
+      sessions,
+      prev.current.inboxOther,
+      inboxOther,
+      now,
+    );
+    prev.current = { projectPath, sessions, inboxOther };
     if (events.length === 0) {
       return;
     }
@@ -68,7 +80,7 @@ export function useHostRecordRecovery(
     for (const event of events) {
       if (event.kind === "received") {
         anyReceived = true;
-        announceStatus(receivedCopy(event.name));
+        announceStatus(receivedCopy(event.name, event.takesOnly));
       } else {
         announceStatus(attentionCopy(event.name, stage === "record"), {
           tone: "error",
@@ -78,5 +90,5 @@ export function useHostRecordRecovery(
     if (anyReceived) {
       void refreshDocumentProject(projectPath).catch(() => undefined);
     }
-  }, [enabled, projectPath, loaded, sessions]);
+  }, [enabled, projectPath, loaded, sessions, inboxOther, inboxCheckedAt, now]);
 }

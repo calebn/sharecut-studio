@@ -13,6 +13,7 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.engines.guest_inbox_pickup import SegmentKey, StoredSegment
 from podcast_mcp.engines.guest_inbox_wire import WAV_HEADER_LEN, Sha256
+from podcast_mcp.services.record.segment_index import parse_segment_index
 from podcast_mcp.services.record.upload import (
     RECORD_UPLOAD_MAX_ASSEMBLED,
     RECORD_UPLOAD_MAX_PARTS,
@@ -129,7 +130,7 @@ def _checked(spec: VerifiedFileSpec) -> tuple[str, list[list[int]] | None, int]:
     parse_session_id(session_id)
     parse_participant_id(participant_id)
     parse_upload_index(take_index, name="take_index")
-    parse_upload_index(segment_index, name="segment_index")
+    parse_segment_index(segment_index)
     kind = parse_upload_kind(spec.kind)
     room_tone = kind == UPLOAD_KIND_ROOM_TONE
     if room_tone != (take_index == ROOM_TONE_TAKE_INDEX) or (
@@ -214,6 +215,17 @@ def _write_rows(
             else None,
             inbox_hold=spec.envelope,
         )
+
+
+def note_inbox_segment(
+    uploader: RecordUploadService, envelope: str, key: SegmentKey, file_sha256: str | None
+) -> None:
+    """Remember that pickup saw *envelope* for this segment. A digest is never taken back."""
+    uploader._store.note_inbox_segment(envelope, key, file_sha256)
+
+
+def forget_inbox_segment(uploader: RecordUploadService, envelope: str) -> None:
+    uploader._store.forget_inbox_segment(envelope)
 
 
 def discard_held(uploader: RecordUploadService, envelope: str) -> None:

@@ -10,6 +10,8 @@ from podcast_mcp.gui.response_schemas import RecordLandResultSummary
 from podcast_mcp.gui.schemas import ProjectView
 from podcast_mcp.services.record import (
     CLIPPING_PARAM_MAX_CHARS,
+    ItemReason,
+    ItemState,
     RecordedUntil,
     RecordRole,
     RecoveryLinkSummary,
@@ -198,8 +200,24 @@ class RecordSessionTakeSummaryResponse(BaseModel):
 
 
 class RecordSessionRoomToneResponse(BaseModel):
-    state: Literal["sending", "saved", "failed", "ask", "kept"]
+    state: Literal["held", "sending", "saved", "failed", "ask", "kept"]
     track_id: str | None
+
+
+class RecordInboxItemResponse(BaseModel):
+    """One recording that is in temporary storage and not on the episode."""
+
+    envelope_id: str
+    state: ItemState
+    reason: ItemReason
+    #: None when not known.
+    kind: Literal["take", "room_tone"] | None
+    #: None for room tone and when not known.
+    take_index: int | None
+    session_id: str | None
+    sent_at: str
+    delete_by: str
+    duration_ms: int
 
 
 class RecordSessionParticipantResponse(BaseModel):
@@ -216,10 +234,16 @@ class RecordSessionParticipantResponse(BaseModel):
     land_failed_takes: list[int]
     not_recorded_takes: list[int]
     conflict_reason: str | None
+    #: Takes with a segment that arrived by the guest inbox and is not on the timeline.
+    held_takes: list[int] = Field(default_factory=list)
     recovery_link: RecoveryLinkSummary | None
     room_tone: RecordSessionRoomToneResponse | None = None
     recorded_until: list[RecordedUntil] = Field(default_factory=list)
     video: SessionVideo | None = None
+    inbox: list[RecordInboxItemResponse] = Field(default_factory=list)
+    #: Takes with an owed segment that has not arrived and has no line: none of them, or part.
+    absent_takes: list[int] = Field(default_factory=list)
+    partly_absent_takes: list[int] = Field(default_factory=list)
 
 
 class RecordSessionSummaryResponse(BaseModel):
@@ -243,6 +267,8 @@ class RecordSessionsListResponse(BaseModel):
     """Wire payload for ``GET /api/record/sessions``."""
 
     sessions: list[RecordSessionSummaryResponse]
+    inbox_other: list[RecordInboxItemResponse] = Field(default_factory=list)
+    inbox_checked_at: str | None = None
 
 
 class RecordRecoveryWarningResponse(BaseModel):
@@ -748,6 +774,7 @@ __all__ = [
     "RecordDiscardTakeResponse",
     "RecordEndTargetResponse",
     "RecordIceServersResponse",
+    "RecordInboxItemResponse",
     "RecordInsertTargetResponse",
     "RecordLiveCommentResponse",
     "RecordParticipantStateResponse",
