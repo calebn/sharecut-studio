@@ -112,10 +112,9 @@ describe("the Episode row while the export folder loads", () => {
     render(<Host />);
     await waitFor(() => expect(server.fileRequests.length).toBeGreaterThan(0));
     const rail = screen.getByRole("navigation", { name: "Deliver outputs" });
+    // The row says "Checking export settings" until those have loaded too.
+    await within(rail).findByText("Checking the last export");
     expect(within(rail).queryByText(/Never exported/)).toBeNull();
-    expect(
-      within(rail).getByText("Checking the last export"),
-    ).toBeInTheDocument();
     expect(useDawStore.getState().deliverView.open).toBeNull();
     server.holdFiles = null;
     listing.resolve();

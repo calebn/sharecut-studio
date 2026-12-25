@@ -22,6 +22,7 @@ test.use({
 const HOST_HZ = 500;
 const GUEST_HZ = 1300;
 const HEARD = 0.05;
+const HELD_READINGS = 5;
 const LAPTOP = { viewport: { width: 1280, height: 800 } };
 
 type SinkWindow = Window & { liveSinks?: HTMLMediaElement[] };
@@ -102,10 +103,21 @@ async function heard(page: Page, hz: number): Promise<number> {
   }, hz);
 }
 
+/**
+ * A tone holds from one reading to the next. Undecrypted audio decodes to loud
+ * noise, which passes the level at any one frequency only now and then (#6752).
+ */
 async function expectHears(page: Page, hz: number, who: string) {
+  let held = 0;
   await expect
-    .poll(() => heard(page, hz), { message: who, timeout: 30_000 })
-    .toBeGreaterThan(HEARD);
+    .poll(
+      async () => {
+        held = (await heard(page, hz)) > HEARD ? held + 1 : 0;
+        return held;
+      },
+      { message: who, intervals: [200], timeout: 30_000 },
+    )
+    .toBeGreaterThanOrEqual(HELD_READINGS);
 }
 
 async function expectSilent(page: Page, hz: number, who: string) {

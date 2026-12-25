@@ -74,6 +74,9 @@ SMOKE_SPECS = (
     "root-pin.spec.ts",
     "stage-shell.spec.ts",
     "export-range.spec.ts",
+    # Live audio between real browsers: unit tests can't see what an engine does with the
+    # frame encryption's transforms (#6752).
+    "record-live-audio.spec.ts",
 )
 # A pull request touching these UI surfaces (prefixes; stage* and e2e* cover sibling dirs)
 # also runs the compat reachability sweep, which otherwise runs only on dispatch and release.
