@@ -57,16 +57,21 @@ class AutoCopy:
     def tick(self) -> None:
         """One look at the served project, starting a copy when one is due."""
         with self._lock:
-            self._settle()
-            served = self._served()
-            if served != self._project:
-                self._project, self._stamp = served, None
-                self._seen, self._due = frozenset(), False
+            served = self._catch_up()
             if served is None:
                 return
             self._look(Path(served))
             if self._due and self.job is None:
                 self._start(Path(served))
+
+    def _catch_up(self) -> str | None:
+        """Take in an ended copy and a change of served project, and return that project."""
+        self._settle()
+        served = self._served()
+        if served != self._project:
+            self._project, self._stamp = served, None
+            self._seen, self._due = frozenset(), False
+        return served
 
     def _settle(self) -> None:
         job = self.job
@@ -122,7 +127,7 @@ class AutoCopy:
         with self._lock:
             job.stopped_by_person = True
             stopped = self._jobs.interrupt(job.id)
-            if job.project_path == self._project:
+            if job.project_path == self._catch_up():
                 self._look(Path(job.project_path))
                 self._due = False
             return stopped
