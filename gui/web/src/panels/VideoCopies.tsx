@@ -1,0 +1,260 @@
+import { useEffect, useRef, useState } from "react";
+import { type VideoCopy, type VideoCopyList, videoCopyName } from "../record";
+import { Button } from "../ui";
+import { shareOrSave } from "../utils/shareOrSave";
+import { formatByteCount } from "./videoSendCopy";
+
+export type VideoCopiesProps = {
+  readonly load: (signal: AbortSignal) => Promise<VideoCopyList>;
+  readonly version: string;
+  readonly place: "room" | "cover";
+  readonly startOpen?: boolean;
+};
+
+type Outcome =
+  | "idle"
+  | "preparing"
+  | "downloaded"
+  | "shared"
+  | "busy"
+  | "sent"
+  | "gone"
+  | "failed";
+
+type Pressed = {
+  readonly copy: VideoCopy;
+  readonly outcome: Outcome;
+  readonly handed: boolean;
+};
+
+const REREAD_MS = 2000;
+const SPENT: ReadonlySet<Outcome> = new Set(["sent", "gone"]);
+
+const MESSAGES: Record<Outcome, string> = {
+  idle: "",
+  preparing: "",
+  downloaded:
+    "Download started. Keep this page open until your browser says it's finished.",
+  shared:
+    "Check that the video is in Photos or Files before you close this page.",
+  busy: "This part is in use. Try again in a moment.",
+  sent: "The host already has this part.",
+  gone: "This part is no longer on this device.",
+  failed: "We couldn't read this part. Try again.",
+};
+
+const clock = (seconds: number): string => {
+  const whole = Math.floor(seconds);
+  return `${String(Math.floor(whole / 60))}:${String(whole % 60).padStart(2, "0")}`;
+};
+
+function partLine({ take, segment, bytes, span, where, writing }: VideoCopy) {
+  return [
+    `Take ${String(take + 1)}, part ${String(segment + 1)}`,
+    span
+      ? `${clock(span.startSec)} to ${clock(span.startSec + span.durationSec)}`
+      : null,
+    formatByteCount(bytes),
+    where === "page" ? "only on this page" : null,
+    span || writing ? null : "may end early",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function rowsOf(
+  list: VideoCopyList | null,
+  pressed: ReadonlyMap<string, Pressed>,
+) {
+  const rows = new Map<string, VideoCopy>(
+    list?.copies.map((copy) => [copy.key, copy]),
+  );
+  for (const [key, row] of pressed) {
+    if (rows.has(key)) continue;
+    if (list?.sent.has(key) || SPENT.has(row.outcome)) {
+      rows.set(key, row.copy);
+    }
+  }
+  return [...rows.values()].sort(
+    (a, b) => a.take - b.take || a.segment - b.segment,
+  );
+}
+
+export function VideoCopies({
+  load,
+  version,
+  place,
+  startOpen = false,
+}: VideoCopiesProps) {
+  const [list, setList] = useState<VideoCopyList | null>(null);
+  const [unread, setUnread] = useState(false);
+  const [round, setRound] = useState(0);
+  const [pressed, setPressed] = useState<ReadonlyMap<string, Pressed>>(
+    () => new Map(),
+  );
+  const [said, setSaid] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [autoOpened, setAutoOpened] = useState(false);
+  const preparing = useRef(false);
+  const [busy, setBusy] = useState(false);
+  if (startOpen && !autoOpened) {
+    setAutoOpened(true);
+    setOpen(true);
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    load(signal).then(
+      (next) => {
+        if (signal.aborted) return;
+        setList(next);
+        setUnread(!next.complete);
+      },
+      () => {
+        if (!signal.aborted) setUnread(true);
+      },
+    );
+    return () => controller.abort();
+  }, [load, version, round]);
+
+  const writing = list?.copies.some((copy) => copy.writing) ?? false;
+  useEffect(() => {
+    if (!writing) return;
+    const timer = setTimeout(() => setRound((n) => n + 1), REREAD_MS);
+    return () => clearTimeout(timer);
+  }, [writing, list]);
+
+  const note = (copy: VideoCopy, outcome: Outcome) => {
+    setSaid(copy.key);
+    setPressed((rows) => {
+      const handed =
+        outcome === "downloaded" ||
+        outcome === "shared" ||
+        (rows.get(copy.key)?.handed ?? false);
+      return new Map(rows).set(copy.key, { copy, outcome, handed });
+    });
+  };
+
+  const handOver = async (copy: VideoCopy): Promise<Outcome> => {
+    const opened = await copy.open();
+    if (opened.kind !== "ready") return opened.kind;
+    try {
+      const result = await shareOrSave({
+        blob: opened.blob,
+        filename: videoCopyName(copy),
+        type: "video/mp4",
+        revokeAfterMs: opened.holdMs,
+      });
+      if (result.kind !== "cancelled") return result.kind;
+      opened.release();
+      return "idle";
+    } catch (error) {
+      opened.release();
+      throw error;
+    }
+  };
+
+  const press = async (copy: VideoCopy) => {
+    if (preparing.current) return;
+    preparing.current = true;
+    setBusy(true);
+    note(copy, "preparing");
+    const outcome = await handOver(copy).catch((): Outcome => "failed");
+    preparing.current = false;
+    setBusy(false);
+    note(copy, outcome);
+  };
+
+  const rows = rowsOf(list, pressed);
+  if (rows.length === 0 && !unread) return null;
+
+  const outcomeOf = (copy: VideoCopy): Outcome =>
+    list?.sent.has(copy.key)
+      ? "sent"
+      : (pressed.get(copy.key)?.outcome ?? "idle");
+  const unsent = rows.filter((copy) => !SPENT.has(outcomeOf(copy))).length;
+  const heading = `Video not sent yet (${String(unsent)} ${unsent === 1 ? "part" : "parts"})`;
+  const saidRow = rows.find((copy) => copy.key === said);
+
+  const body = (
+    <>
+      <p className="video-copies-text">
+        Save a copy in case the host needs it. It has no sound: your audio is
+        recorded separately.
+      </p>
+      <p className="video-copies-text">
+        Each copy needs its own free space on this device.
+      </p>
+      <ul className="video-copies-list">
+        {rows.map((copy) => {
+          const outcome = outcomeOf(copy);
+          const handed = pressed.get(copy.key)?.handed ?? false;
+          const waiting = outcome === "preparing";
+          const spent = SPENT.has(outcome);
+          const name = `take ${String(copy.take + 1)}, part ${String(copy.segment + 1)}`;
+          return (
+            <li key={copy.key} className="video-copies-row">
+              <span className="video-copies-part">{partLine(copy)}</span>
+              {copy.writing ? (
+                <span className="video-copies-text">Finishing this part…</span>
+              ) : (
+                <Button
+                  aria-label={
+                    waiting
+                      ? undefined
+                      : handed
+                        ? `Save ${name} again`
+                        : `Save a copy of ${name}`
+                  }
+                  aria-disabled={busy || spent || undefined}
+                  aria-busy={busy || undefined}
+                  onClick={spent ? undefined : () => void press(copy)}
+                >
+                  {waiting
+                    ? "Preparing…"
+                    : handed
+                      ? "Save again"
+                      : "Save a copy"}
+                </Button>
+              )}
+              {MESSAGES[outcome] ? (
+                <p className="video-copies-note">{MESSAGES[outcome]}</p>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+
+  return (
+    <div className="video-copies">
+      {rows.length === 0 ? null : place === "room" ? (
+        <details
+          open={open}
+          onToggle={(event) => setOpen(event.currentTarget.open)}
+        >
+          <summary className="video-copies-heading">{heading}</summary>
+          {body}
+        </details>
+      ) : (
+        <section>
+          <h2 className="video-copies-heading">{heading}</h2>
+          {body}
+        </section>
+      )}
+      <p className="sr-only" role="status">
+        {saidRow ? MESSAGES[outcomeOf(saidRow)] : ""}
+      </p>
+      {unread ? (
+        <div className="video-copies-unread">
+          <p className="video-copies-text">
+            We couldn't read all the video on this device.
+          </p>
+          <Button onClick={() => setRound((n) => n + 1)}>Try again</Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}

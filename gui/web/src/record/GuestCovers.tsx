@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { Cover, type CoverProps } from "../system/Cover";
 
 export type GuestCoverRecoveryNotice = {
@@ -19,6 +19,7 @@ export function GuestCovers({
   recoveryNotice,
   onOnline,
   onlineMissed,
+  videoCopies,
 }: {
   cover: CoverProps;
   status?: string | null;
@@ -28,6 +29,7 @@ export function GuestCovers({
   onOnline?: () => void;
   /** True when the browser came back online while the last attempt was still running. */
   onlineMissed?: () => boolean;
+  videoCopies?: ReactNode;
 }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const { title } = cover;
@@ -46,7 +48,7 @@ export function GuestCovers({
     return () => window.removeEventListener("online", onOnline);
   }, [onOnline, onlineMissed]);
   const extra =
-    recoveryNotice || status ? (
+    recoveryNotice || status || videoCopies ? (
       <>
         {recoveryNotice ? (
           <div className="sys-cover-recovery">
@@ -61,6 +63,7 @@ export function GuestCovers({
             {status}
           </p>
         ) : null}
+        {videoCopies}
       </>
     ) : undefined;
   return (

@@ -106,6 +106,12 @@ export {
   localLiveVideoSendCaps,
 } from "./keeper/liveVideoPolicy";
 export {
+  type OpenedCopy,
+  type VideoCopy,
+  type VideoCopyList,
+  videoCopyName,
+} from "./keeper/videoCopies";
+export {
   type SealedSegmentDescriptor,
   type VideoWriterSink,
 } from "./keeper/videoKeeperRuntime";

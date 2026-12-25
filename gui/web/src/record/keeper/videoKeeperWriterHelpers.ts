@@ -113,6 +113,19 @@ export function hasBrowserOpfsDirectory(): boolean {
   );
 }
 
+export async function openOpfsRoot(
+  given?: FileSystemDirectoryHandle,
+): Promise<FileSystemDirectoryHandle | null> {
+  if (given) return given;
+  if (!hasBrowserOpfsDirectory()) return null;
+  return navigator.storage.getDirectory().catch((error: unknown) => {
+    if (error instanceof DOMException && error.name === "SecurityError") {
+      return null;
+    }
+    throw error;
+  });
+}
+
 export function createMemoryWriterSink(): VideoWriterSink {
   const pending = new Map<number, Uint8Array[]>();
   const flushed = new Map<number, Uint8Array>();

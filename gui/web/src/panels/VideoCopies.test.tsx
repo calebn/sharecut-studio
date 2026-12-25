@@ -1,0 +1,338 @@
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { OpenedCopy, VideoCopy, VideoCopyList } from "../record";
+import { expectNoA11yViolations } from "../test/a11y";
+import { type ExportOutcome, shareOrSave } from "../utils/shareOrSave";
+import { VideoCopies, type VideoCopiesProps } from "./VideoCopies";
+
+vi.mock("../utils/shareOrSave", () => ({ shareOrSave: vi.fn() }));
+
+const MIB = 1_048_576;
+const blob = new Blob(["mp4"], { type: "video/mp4" });
+
+const INTRO =
+  "Save a copy in case the host needs it. It has no sound: your audio is recorded separately.";
+const SPACE = "Each copy needs its own free space on this device.";
+const LIST_FAILED = "We couldn't read all the video on this device.";
+
+function copyOf(over: Partial<VideoCopy> = {}) {
+  const release = vi.fn();
+  const open = vi.fn<() => Promise<OpenedCopy>>(async () => ({
+    kind: "ready",
+    blob,
+    holdMs: 1234,
+    release,
+  }));
+  const copy: VideoCopy = {
+    key: "1:0",
+    take: 1,
+    segment: 0,
+    bytes: 357.6 * MIB,
+    span: { startSec: 0, durationSec: 300 },
+    where: "device",
+    writing: false,
+    open,
+    ...over,
+  };
+  return { copy, release, open };
+}
+
+const second = () =>
+  copyOf({ key: "1:1", segment: 1, bytes: 157.3 * MIB, span: null });
+
+const listOf = (
+  copies: readonly VideoCopy[],
+  over: Partial<VideoCopyList> = {},
+): VideoCopyList => ({ copies, sent: new Set(), complete: true, ...over });
+
+const loading = (list: VideoCopyList) => vi.fn(async () => list);
+
+async function mount(over: Partial<VideoCopiesProps> = {}) {
+  const props: VideoCopiesProps = {
+    load: loading(listOf([copyOf().copy])),
+    version: "v1",
+    place: "cover",
+    ...over,
+  };
+  const view = render(<VideoCopies {...props} />);
+  await act(async () => {});
+  const change = async (next: Partial<VideoCopiesProps>) => {
+    view.rerender(<VideoCopies {...props} {...next} />);
+    await act(async () => {});
+  };
+  return { ...view, change };
+}
+
+const rows = () =>
+  screen
+    .getAllByRole("listitem")
+    .map((item) => item.querySelector(".video-copies-part")?.textContent);
+const saveButton = (name = "Save a copy of take 2, part 1") =>
+  screen.getByRole("button", { name });
+const spoken = () => screen.getByRole("status").textContent;
+
+const outcome = (result: ExportOutcome) =>
+  vi.mocked(shareOrSave).mockResolvedValue(result);
+
+beforeEach(() => {
+  vi.mocked(shareOrSave).mockReset();
+  outcome({ kind: "downloaded", filename: "f", afterShare: false });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("VideoCopies", () => {
+  it("shows the heading, the two lines and a row a piece", async () => {
+    const view = await mount({
+      load: loading(listOf([copyOf().copy, second().copy])),
+    });
+
+    expect(
+      screen.getByRole("heading", { name: "Video not sent yet (2 parts)" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(INTRO)).toBeInTheDocument();
+    expect(screen.getByText(SPACE)).toBeInTheDocument();
+    expect(rows()).toEqual([
+      "Take 2, part 1 · 0:00 to 5:00 · 357.6 MiB",
+      "Take 2, part 2 · 157.3 MiB · may end early",
+    ]);
+    expect(saveButton()).toHaveTextContent("Save a copy");
+    expect(view.container.textContent).not.toMatch(/saved/i);
+    await expectNoA11yViolations(view.container);
+  });
+
+  it("counts one part and marks page-only video", async () => {
+    await mount({
+      load: loading(listOf([copyOf({ where: "page" }).copy])),
+    });
+
+    expect(
+      screen.getByRole("heading", { name: "Video not sent yet (1 part)" }),
+    ).toBeInTheDocument();
+    expect(rows()).toEqual([
+      "Take 2, part 1 · 0:00 to 5:00 · 357.6 MiB · only on this page",
+    ]);
+  });
+
+  it("renders nothing for an empty, complete list", async () => {
+    const view = await mount({ load: loading(listOf([])) });
+
+    expect(view.container).toBeEmptyDOMElement();
+  });
+
+  it.each([
+    ["rejects", () => vi.fn(async () => Promise.reject(new Error("disk")))],
+    [
+      "is incomplete",
+      () => loading(listOf([copyOf().copy], { complete: false })),
+    ],
+  ])("says so and reads again when the list %s", async (name, make) => {
+    const load = make();
+    await mount({ load });
+
+    expect(screen.getByText(LIST_FAILED)).toBeInTheDocument();
+    expect(screen.queryAllByRole("listitem")).toHaveLength(
+      name === "rejects" ? 0 : 1,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("hands the copy over with its type, name and hold", async () => {
+    const h = copyOf();
+    await mount({ load: loading(listOf([h.copy])) });
+
+    await userEvent.click(saveButton());
+
+    expect(shareOrSave).toHaveBeenCalledWith({
+      blob,
+      filename: "video-take-2-part-1-from-00m00s.mp4",
+      type: "video/mp4",
+      revokeAfterMs: 1234,
+    });
+    expect(h.release).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      { kind: "downloaded", filename: "f", afterShare: false },
+      "Download started. Keep this page open until your browser says it's finished.",
+    ],
+    [
+      { kind: "shared" },
+      "Check that the video is in Photos or Files before you close this page.",
+    ],
+  ] as const)("says what came of a %o", async (result, message) => {
+    outcome(result);
+    const view = await mount();
+
+    await userEvent.click(saveButton());
+
+    expect(spoken()).toBe(message);
+    const again = saveButton("Save take 2, part 1 again");
+    expect(again).toHaveTextContent("Save again");
+    expect(view.container.textContent).not.toMatch(/saved/i);
+  });
+
+  it("goes back to idle and lets go when the share sheet is closed", async () => {
+    outcome({ kind: "cancelled" });
+    const h = copyOf();
+    await mount({ load: loading(listOf([h.copy])) });
+
+    await userEvent.click(saveButton());
+
+    expect(h.release).toHaveBeenCalledOnce();
+    expect(spoken()).toBe("");
+    expect(saveButton()).toHaveTextContent("Save a copy");
+  });
+
+  it.each([
+    ["busy", "This part is in use. Try again in a moment."],
+    ["sent", "The host already has this part."],
+    ["gone", "This part is no longer on this device."],
+  ] as const)("says the piece is %s", async (kind, message) => {
+    const h = copyOf();
+    h.open.mockResolvedValue({ kind });
+    await mount({ load: loading(listOf([h.copy])) });
+
+    await userEvent.click(saveButton());
+
+    expect(spoken()).toBe(message);
+    expect(shareOrSave).not.toHaveBeenCalled();
+  });
+
+  it.each(["open", "share"])("says so when the %s fails", async (step) => {
+    const h = copyOf();
+    if (step === "open") h.open.mockRejectedValue(new Error("read"));
+    else vi.mocked(shareOrSave).mockRejectedValue(new Error("share"));
+    await mount({ load: loading(listOf([h.copy])) });
+
+    await userEvent.click(saveButton());
+
+    expect(spoken()).toBe("We couldn't read this part. Try again.");
+    expect(h.release).toHaveBeenCalledTimes(step === "share" ? 1 : 0);
+  });
+
+  it("holds every button while one prepares, keeping focus", async () => {
+    let finish: (opened: OpenedCopy) => void = () => undefined;
+    const first = copyOf();
+    first.open.mockReturnValue(new Promise((done) => (finish = done)));
+    const other = second();
+    await mount({ load: loading(listOf([first.copy, other.copy])) });
+
+    await userEvent.click(saveButton());
+
+    const pressed = screen.getByRole("button", { name: "Preparing…" });
+    expect(pressed).toHaveFocus();
+    for (const button of screen.getAllByRole("button")) {
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).toHaveAttribute("aria-busy", "true");
+      expect(button).not.toBeDisabled();
+    }
+    await userEvent.click(saveButton("Save a copy of take 2, part 2"));
+    await userEvent.click(pressed);
+    expect(other.open).not.toHaveBeenCalled();
+    expect(first.open).toHaveBeenCalledOnce();
+
+    await act(async () => finish({ kind: "busy" }));
+    expect(saveButton()).toHaveFocus();
+    expect(saveButton()).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("keeps a pressed row once its piece is sent, and drops the others", async () => {
+    const first = copyOf();
+    const other = second();
+    const view = await mount({
+      load: loading(listOf([first.copy, other.copy])),
+    });
+    await userEvent.click(saveButton());
+
+    await view.change({
+      version: "v2",
+      load: loading(listOf([], { sent: new Set(["1:0", "1:1"]) })),
+    });
+
+    const [row, ...rest] = screen.getAllByRole("listitem");
+    expect(rest).toEqual([]);
+    expect(
+      within(row!).getByText("The host already has this part."),
+    ).toBeInTheDocument();
+    expect(within(row!).getByRole("button")).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(first.release).not.toHaveBeenCalled();
+  });
+
+  it("does not release a hold when it unmounts", async () => {
+    const h = copyOf();
+    const view = await mount({ load: loading(listOf([h.copy])) });
+    await userEvent.click(saveButton());
+
+    view.unmount();
+
+    expect(h.release).not.toHaveBeenCalled();
+  });
+
+  it("offers no button while a part is being written, and reads again", async () => {
+    vi.useFakeTimers();
+    const load = vi
+      .fn()
+      .mockResolvedValueOnce(
+        listOf([copyOf({ writing: true, span: null }).copy]),
+      )
+      .mockResolvedValue(listOf([copyOf().copy]));
+    await mount({ load });
+
+    expect(screen.getByText("Finishing this part…")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(rows()).toEqual(["Take 2, part 1 · 357.6 MiB"]);
+
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(saveButton()).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts its read when it unmounts", async () => {
+    let signal: AbortSignal | null = null;
+    const view = await mount({
+      load: (given) => {
+        signal = given;
+        return new Promise(() => undefined);
+      },
+    });
+
+    view.unmount();
+
+    expect(signal!.aborted).toBe(true);
+  });
+});
+
+describe("VideoCopies in the room", () => {
+  const details = () => document.querySelector("details")!;
+  const summary = () => screen.getByText("Video not sent yet (1 part)");
+
+  it("starts closed, opens once when asked to, then stays as left", async () => {
+    const view = await mount({ place: "room" });
+    expect(details()).not.toHaveAttribute("open");
+
+    await view.change({ startOpen: true });
+    expect(details()).toHaveAttribute("open");
+
+    await userEvent.click(summary());
+    expect(details()).not.toHaveAttribute("open");
+    await view.change({ startOpen: false });
+    await view.change({ startOpen: true });
+    expect(details()).not.toHaveAttribute("open");
+  });
+
+  it("keeps one status line outside the list's disclosure", async () => {
+    await mount({ place: "room", startOpen: true });
+
+    expect(screen.getByRole("status").closest("details")).toBeNull();
+  });
+});

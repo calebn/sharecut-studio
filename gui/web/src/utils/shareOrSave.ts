@@ -22,7 +22,7 @@ export function isAbortError(error: unknown): boolean {
   );
 }
 
-function save(blob: Blob, filename: string): void {
+function save(blob: Blob, filename: string, revokeAfterMs: number): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -31,7 +31,7 @@ function save(blob: Blob, filename: string): void {
   document.body.append(anchor);
   anchor.click();
   anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER_MS);
+  window.setTimeout(() => URL.revokeObjectURL(url), revokeAfterMs);
 }
 
 /**
@@ -45,6 +45,7 @@ export async function shareOrSave(
     blob: Blob;
     filename: string;
     type?: string;
+    revokeAfterMs?: number;
   },
   signal?: AbortSignal,
 ): Promise<ExportOutcome> {
@@ -69,6 +70,6 @@ export async function shareOrSave(
     }
   }
   if (signal?.aborted) return { kind: "cancelled" };
-  save(blob, filename);
+  save(blob, filename, file.revokeAfterMs ?? REVOKE_AFTER_MS);
   return { kind: "downloaded", filename, afterShare };
 }

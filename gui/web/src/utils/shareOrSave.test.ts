@@ -141,6 +141,16 @@ describe("shareOrSave", () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:x");
   });
 
+  it("keeps the object URL as long as the caller asks", async () => {
+    vi.useFakeTimers();
+    device({ coarse: false });
+    await shareOrSave({ ...FILE, revokeAfterMs: 90_000 });
+    vi.advanceTimersByTime(89_999);
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:x");
+  });
+
   it("asks canShare about, and shares, the same single file", async () => {
     const share = vi.fn(async (_data: ShareData) => {});
     device({ coarse: true, canShare: true, share });

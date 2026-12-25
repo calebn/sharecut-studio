@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RecordRoomLiveVideoProps } from "../panels/RecordRoomLiveVideo";
 import { RECORDING_ENDED_LABEL } from "../system/roomPhase";
+import { commandLocks } from "../test/commandLocks";
+import { createFakeSyncOpfs, type FakeSyncOpfs } from "../test/fakeSyncOpfs";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import { stubViewportShell } from "../test/viewportShell";
 import { GuestRoomApp } from "./GuestRoomApp";
@@ -94,6 +96,7 @@ type Over = {
   download?: () => void;
   captureSettled?: boolean;
   error?: string;
+  identity?: boolean;
 };
 
 const actions = {
@@ -246,6 +249,9 @@ function fakeRoom(over: Over = {}) {
     resumeVideo: actions.resumeVideo,
     videoUploader: over.videoUploader === undefined ? {} : over.videoUploader,
     left: over.left ?? false,
+    keeperIdentity: over.identity
+      ? { sessionId: "room1", participantId: "p_g", takeIndex: 0 }
+      : null,
     leaseFresh: false,
     leave: actions.leave,
   };
@@ -568,5 +574,113 @@ describe("GuestRoomApp beforeunload for video", () => {
     view.change({ left: true });
     report(parkedVideoSend(pageOnly));
     expect(unloadAsks()).toBe(false);
+  });
+});
+
+const PIECE = "Sharecut Recordings/room1/0/p_g/video-0";
+
+function seedPiece(fs: FakeSyncOpfs, state: "open" | "sealed" | "sent") {
+  fs.seed(`${PIECE}.mp4`, new Uint8Array(8));
+  fs.seed(
+    `${PIECE}.json`,
+    new TextEncoder().encode(
+      JSON.stringify({
+        v: 1,
+        take: 0,
+        segment: 0,
+        rung: "1080p30",
+        startSec: 0,
+        state,
+        ...(state === "open"
+          ? {}
+          : { bytes: 8, durationSec: 2, sha256: "a".repeat(64) }),
+        ...(state === "sent" ? { atMs: 1 } : {}),
+      }),
+    ),
+  );
+}
+
+describe("GuestRoomApp offers a copy of unsent video on the covers", () => {
+  const HEADING = "Video not sent yet (1 part)";
+
+  function device(state: "open" | "sealed" | "sent" | null) {
+    const fs = createFakeSyncOpfs();
+    if (state) seedPiece(fs, state);
+    const locks = commandLocks();
+    const getDirectory = vi.fn(async () => fs.root);
+    Object.defineProperties(navigator, {
+      storage: { configurable: true, value: { getDirectory } },
+      locks: { configurable: true, value: locks },
+    });
+    return { fs, locks, getDirectory };
+  }
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "storage");
+    Reflect.deleteProperty(navigator, "locks");
+  });
+
+  async function cover(over: Over, video: VideoSendSummary) {
+    const view = mount({ identity: true }, video);
+    view.change({ identity: true, ...over });
+    report(parkedVideoSend(video));
+    await act(async () => {});
+    return view;
+  }
+
+  it.each([
+    ["left", { left: true }],
+    ["session ended", { accessEnded: true }],
+  ])("on the %s cover", async (_, over) => {
+    device("sealed");
+    await cover(over, SUMMARIES.held!);
+
+    expect(
+      await screen.findByRole("heading", { name: HEADING }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Save a copy of take 1, part 1" }),
+    ).toBeInTheDocument();
+  });
+
+  it.each(["sent", "discarded", "none"] as const)(
+    "reads nothing when video is %s",
+    async (name) => {
+      const h = device("sealed");
+      await cover({ left: true }, SUMMARIES[name]!);
+
+      expect(h.getDirectory).not.toHaveBeenCalled();
+      expect(screen.queryByText(HEADING)).toBeNull();
+    },
+  );
+
+  it("shows nothing when the device holds no unsent piece", async () => {
+    const h = device(null);
+    await cover({ left: true }, SUMMARIES.gone!);
+
+    await vi.waitFor(() => expect(h.getDirectory).toHaveBeenCalled());
+    expect(screen.queryByText(HEADING)).toBeNull();
+    expect(screen.queryByText(/We couldn't read/)).toBeNull();
+  });
+
+  it("waits for a part still being written, then offers it", async () => {
+    const h = device("open");
+    let release: () => void = () => undefined;
+    void h.locks.request(
+      "sharecut-video:room1:0:p_g:0",
+      () => new Promise<void>((done) => (release = done)),
+    );
+    await cover({ left: true }, SUMMARIES.held!);
+    expect(await screen.findByText("Finishing this part…")).toBeInTheDocument();
+
+    release();
+
+    expect(
+      await screen.findByRole(
+        "button",
+        { name: "Save a copy of take 1, part 1" },
+        { timeout: 4000 },
+      ),
+    ).toBeInTheDocument();
   });
 });
