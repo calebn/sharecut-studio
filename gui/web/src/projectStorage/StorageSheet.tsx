@@ -12,16 +12,10 @@ import { plural } from "../utils/format";
 import { pipelineProgressPercent } from "../utils/pipelineProgress";
 import { BucketForm } from "./BucketForm";
 import { SpaceSection } from "./SpaceSection";
-import {
-  Ending,
-  Help,
-  JOB_OPEN,
-  Problems,
-  RunLine,
-  Section,
-} from "./sheetParts";
+import { Ending, Help, Problems, RunLine, Section } from "./sheetParts";
 import {
   fileReason,
+  JOB_OPEN,
   KEYS_ELSEWHERE,
   SUMMARY_FAILED,
   storageCodeCopy,
