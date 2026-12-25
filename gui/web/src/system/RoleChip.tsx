@@ -34,7 +34,10 @@ export function RoleChip({
             aria-label={`${role.label}: ${DESCRIPTION[role.id]}`}
             disabled={reason !== undefined}
             onClick={() => onChange(role.id)}
-            {...tip(reason ?? { text: role.label, drawnOnly: true })}
+            {...tip(
+              reason ??
+                (compact ? role.label : { text: role.label, drawnOnly: true }),
+            )}
           >
             <SystemIcon name={role.icon} size={14} />
             {compact ? null : <span aria-hidden="true">{role.label}</span>}
@@ -49,7 +52,7 @@ export function RoleChip({
       data-role={entry.id}
       role="img"
       aria-label={`${entry.label}: ${DESCRIPTION[entry.id]}`}
-      {...tip({ text: entry.label, drawnOnly: true })}
+      {...tip(compact ? entry.label : { text: entry.label, drawnOnly: true })}
     >
       <SystemIcon name={entry.icon} size={14} />
       {compact ? null : <span aria-hidden="true">{entry.label}</span>}

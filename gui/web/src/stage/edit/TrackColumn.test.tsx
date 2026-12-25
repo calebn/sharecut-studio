@@ -76,6 +76,7 @@ describe("TrackColumn deselect well and corner", () => {
       name: "Deselect all tracks",
     });
     expect(wells).toHaveLength(1);
+    expect(first(wells)).toHaveAccessibleDescription("Deselect all tracks");
     expect(screen.getByRole("group", { name: "Tracks" })).toBeInTheDocument();
     await user.click(first(wells));
     expect(execute).toHaveBeenCalledWith(
