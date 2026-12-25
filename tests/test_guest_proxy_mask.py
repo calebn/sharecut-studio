@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import wave
 from collections.abc import Callable
 from pathlib import Path
@@ -259,6 +260,40 @@ def test_sync_resuming_after_the_cut_prune_uploads_and_signs_nothing(
 
     assert bucket.objects == {}
     assert urls == {}
+
+
+def test_cut_during_reupload_after_an_emptied_record_leaves_no_stale_chunk(
+    world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.media import proxy_media
+
+    bucket = _bucket(monkeypatch)
+    _tone_in_uncle(world)
+    proxy_media.upload_track_proxy_to_object_store(ProjectWorkspace.open(world.path), "reference")
+    _cut(world)
+    proxy_media.prune_guest_proxy_objects(load_project(world.path))
+    assert bucket.objects == {}
+    _restore(world)
+    store = bucket.client.upload_fileobj.side_effect
+    prunes: list[threading.Thread] = []
+
+    def cut_then_store(source: Any, key: str) -> None:
+        _cut(world)
+        prune = threading.Thread(
+            target=proxy_media.prune_guest_proxy_objects, args=(load_project(world.path),)
+        )
+        prune.start()
+        prune.join(1)
+        prunes.append(prune)
+        store(source, key)
+
+    bucket.client.upload_fileobj.side_effect = cut_then_store
+    proxy_media.upload_track_proxy_to_object_store(ProjectWorkspace.open(world.path), "reference")
+    for prune in prunes:
+        prune.join()
+
+    assert prunes
+    assert bucket.objects == {}
 
 
 def test_edit_saved_while_the_guest_manifest_builds_still_serves_the_restored_audio(
