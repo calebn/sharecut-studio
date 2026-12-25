@@ -17,7 +17,7 @@ import os
 import stat
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal, get_args
 
@@ -49,7 +49,12 @@ from podcast_mcp.services.media.storage_sync import (
 from podcast_mcp.util.datetime_utils import now_iso
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.object_store import ObjectStoreClient
-from podcast_mcp.util.project_state import current_cancel_check, render_lock
+from podcast_mcp.util.progress import CancelledProgress
+from podcast_mcp.util.project_state import (
+    RENDER_LOCK_TIMEOUT_SEC,
+    current_cancel_check,
+    render_lock,
+)
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 log = logging.getLogger(__name__)
@@ -91,9 +96,11 @@ ON_DEMAND = (
     "export or render, so your bucket must be reachable then. podcast storage restore-local "
     "brings every freed original back now."
 )
-# Long enough to outlast Studio's own brief holds (a playback proxy check after each project
-# write), short enough that a real render stops the run.
-_RENDER_WAIT_SEC = 5.0
+# Brief holds (Studio's playback proxy check after each project write) pass unremarked. After a
+# longer one (a render, or Studio's background transcript reconcile) the run says it is waiting,
+# waits, and checks the file again, so no old check of its copy stands for a delete.
+_RENDER_GRACE_SEC = 5.0
+_RENDER_WAIT_SEC = RENDER_LOCK_TIMEOUT_SEC
 STOPPED = "storage_release_stopped: stopped early. The files not listed were not touched."
 
 
@@ -136,7 +143,7 @@ class ReleaseResult:
     apply: bool
     items: list[ReleaseItem]
     warnings: list[str] = field(default_factory=list)
-    #: ``cancel_check`` ended the run before every file was looked at.
+    #: ``cancel_check`` kept at least one file the run would otherwise have looked at.
     stopped: bool = False
 
     @property
@@ -184,6 +191,8 @@ class ReleaseStep:
     files: int
     done_bytes: int
     total_bytes: int
+    #: The render lock is held elsewhere and the run is waiting for it.
+    waiting: bool = False
 
 
 @dataclass(frozen=True)
@@ -234,6 +243,7 @@ class _Run:
         config: ObjectStoreConfig,
         apply: bool,
         profiles: ByoProfileStore,
+        cancel_check: Callable[[], bool] | None,
     ) -> None:
         self.ws = ws
         self.profiles = profiles
@@ -245,7 +255,9 @@ class _Run:
         self._client: SyncStore | None = None
         self.entries, self.warnings = read_ledger(ledger_path(self.project))
         self.items: list[ReleaseItem] = []
-        self.render_started = False
+        self.cancel_check = cancel_check
+        self.stopped = False
+        self.lock_timed_out = False
 
     def client(self) -> SyncStore:
         if self._client is None:
@@ -262,7 +274,12 @@ class _Run:
     ) -> None:
         self.items.append(ReleaseItem(path=path, status=status, key=key, bytes=size, error=error))
 
-    def visit(self, path: str, sources: Sequence[SourceRecording]) -> None:
+    def cancelled(self) -> bool:
+        return self.cancel_check is not None and self.cancel_check()
+
+    def visit(
+        self, path: str, sources: Sequence[SourceRecording], say: Callable[[bool], None]
+    ) -> None:
         storages = [s.storage for s in sources]
         if any(st is not None and st.mode == "reference" for st in storages):
             return self.add(path, "skipped_reference")
@@ -275,8 +292,26 @@ class _Run:
             return self.add(path, "failed", error=OUTSIDE_WORKSPACE)
         if linked_in_place(self.project.workspace_path(), path, local):
             return self.add(path, "skipped_reference", error=LINKED)
-        if self.render_started and os.path.lexists(local):
+        if self.lock_timed_out and os.path.lexists(local):
             return self.add(path, "failed", error=RENDER_BUSY)
+        try:
+            while True:
+                try:
+                    return self.look_and_free(local, path, remote)
+                except Timeout:
+                    say(True)
+                    with render_lock(
+                        self.project, timeout=_RENDER_WAIT_SEC, cancel_check=self.cancel_check
+                    ):
+                        pass
+                    say(False)
+        except CancelledProgress:
+            self.stopped = True
+        except Timeout:
+            self.lock_timed_out = True
+            self.add(path, "failed", error=RENDER_BUSY)
+
+    def look_and_free(self, local: Path, path: str, remote: RemoteCopy | None) -> None:
         looked = _look(local)
         if looked == "absent":
             if remote is not None and remote.released:
@@ -326,16 +361,15 @@ class _Run:
         self, local: Path, path: str, key: str, seen: _Seen, remote: RemoteCopy | None
     ) -> None:
         """Record and delete one verified file while this run holds the render lock."""
-        try:
-            with render_lock(self.project, timeout=_RENDER_WAIT_SEC):
-                self._record_and_delete(local, path, key, seen, remote)
-        except Timeout:  # a render, or a project move that has the workspace
-            self.render_started = True
-            self.add(path, "failed", key, error=RENDER_BUSY)
+        with render_lock(self.project, timeout=_RENDER_GRACE_SEC, cancel_check=self.cancel_check):
+            self._record_and_delete(local, path, key, seen, remote)
 
     def _record_and_delete(
         self, local: Path, path: str, key: str, seen: _Seen, remote: RemoteCopy | None
     ) -> None:
+        if self.cancelled():
+            self.stopped = True
+            return
         if remote is None or not remote.released:
             copy = RemoteCopy(
                 profile=self.profile,
@@ -354,11 +388,15 @@ class _Run:
             unchanged = file_stamp(local) == seen.stamp
         except OSError:
             unchanged = False
-        if not unchanged:
+        stop = self.cancelled()
+        if stop or not unchanged:
             try:
                 clear_released(self.ws, {path}, self.profiles)
             except Exception as exc:
                 log.warning("storage release could not clear its record: %s", type(exc).__name__)
+            if stop:
+                self.stopped = True
+                return
             return self.add(path, "local_changed", key, error=LOCAL_CHANGED)
         try:
             local.unlink()
@@ -421,18 +459,24 @@ def _visit(
     run: _Run,
     paths: Sequence[str],
     grouped: Mapping[str, list[SourceRecording]],
-    cancel_check: Callable[[], bool] | None,
     on_step: Callable[[ReleaseStep], None] | None,
 ) -> bool:
-    """Look at each file in turn; true when a cancel ended the run before the last one."""
+    """Look at each file in turn; true when a cancel made the run keep any of them."""
     sizes = [_size_here(run.project, path) for path in paths]
     done = 0
     for index, (path, size) in enumerate(zip(paths, sizes, strict=True), start=1):
-        if cancel_check is not None and cancel_check():
+        if run.cancelled():
             return True
-        if on_step is not None:
-            on_step(ReleaseStep(index, len(paths), done, sum(sizes)))
-        run.visit(path, grouped[path])
+        step = ReleaseStep(index, len(paths), done, sum(sizes))
+
+        def say(waiting: bool, step: ReleaseStep = step) -> None:
+            if on_step is not None:
+                on_step(replace(step, waiting=waiting))
+
+        say(False)
+        run.visit(path, grouped[path], say)
+        if run.stopped:
+            return True
         done += size
     return False
 
@@ -455,11 +499,12 @@ def release_local(
     path the project does not have. With ``apply`` it is refused while a sync
     (``storage_sync_running``) or a restore (``storage_release_restoring``) of the project runs.
     A file is recorded and deleted only while this run holds the render lock, which stem, mix and
-    master renders take (previews, bounce and video export do not). Once one holds it for longer
-    than a few seconds, or the project is being moved, the files left on disk are kept with
-    ``storage_release_render_busy``.
+    master renders and Studio's background transcript reconcile take (previews, bounce and video
+    export do not). A held lock, or a project move, is waited out; only one still held after an
+    hour keeps the files left on disk with ``storage_release_render_busy``.
     Each source is checked on its own and a skipped one carries a coded reason; the rest continue.
-    ``cancel_check`` (by default the request's own) stops between files, keeping the rest.
+    ``cancel_check`` (by default the request's own) is read before each file and again before its
+    delete, and ends the wait, keeping every file not yet deleted.
     """
     store = profiles or ByoProfileStore()
     ws = ProjectWorkspace.open(project_path, adopt=apply)
@@ -471,14 +516,22 @@ def release_local(
         raise StorageReleaseError(
             f"The project has no source at {', '.join(unknown)}.", code=UNKNOWN_SOURCE
         )
-    run = _Run(ws, name, client_factory or ObjectStoreClient, config, apply, store)
+    run = _Run(
+        ws,
+        name,
+        client_factory or ObjectStoreClient,
+        config,
+        apply,
+        store,
+        cancel_check or current_cancel_check(),
+    )
     with (
         sole_sync(ws.project) if apply else nullcontext(),
         _no_restore(ws.project) if apply else nullcontext(),
     ):
         if apply:  # read the ledger only once no sync can be changing it
             run.entries, run.warnings = read_ledger(ledger_path(ws.project))
-        stopped = _visit(run, wanted, grouped, cancel_check or current_cancel_check(), on_step)
+        stopped = _visit(run, wanted, grouped, on_step)
     warnings = list(run.warnings)
     if stopped:
         warnings.append(STOPPED)

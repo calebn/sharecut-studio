@@ -40,6 +40,7 @@ STOPPED_FOR_RECORDING = "Stopped copying because the recording room is in use."
 CHECK_STOPPED_FOR_RECORDING = "Stopped checking because the recording room is in use."
 COPY_FAILED = "The copy could not run."
 FREE_FAILED = "Freeing up space could not run."
+WAITING_TO_FREE = "Waiting for ShareCut to finish with this episode"
 _ROOM_CHECK_SEC = 1.0
 
 
@@ -158,9 +159,9 @@ def run_storage_release(job: Job, reporter: JobProgressReporter) -> tuple[str, d
         with progress_task("storage-free", "Freeing up space", reporter=reporter) as task:
 
             def report(step: ReleaseStep) -> None:
-                task.advance_to(
-                    step.done_bytes, total=step.total_bytes, message=copy_line(step, "Freeing")
-                )
+                line = WAITING_TO_FREE if step.waiting else copy_line(step, "Freeing")
+                task.advance_to(step.done_bytes, total=step.total_bytes)
+                task.message(line)  # unthrottled, so a wait never goes unsaid
 
             result = release_local(
                 str(ws.path),
