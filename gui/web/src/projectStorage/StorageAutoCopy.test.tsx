@@ -48,7 +48,6 @@ function snapshot(
 
 const toast = () => useDawStore.getState().feedbackToast;
 
-/** Follows a running automatic copy and hands back the way to end it. */
 function follow() {
   const held: { done: (job: PipelineJobSnapshot) => void } = {
     done: () => {},
