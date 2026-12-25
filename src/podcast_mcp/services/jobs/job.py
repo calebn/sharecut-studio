@@ -357,8 +357,7 @@ class JobOrigin:
     author: str | None = None
     before_commit: Callable[[], None] | None = None
     held: HeldApproval | None = None
-    # The item a retry carries on; it has no approval left to settle.
-    item_id: str | None = None
+    retried_item_id: str | None = None
 
 
 @dataclass

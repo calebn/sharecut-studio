@@ -38,7 +38,6 @@ export function useAgentRunFailure(): void {
   }));
   useEffect(() => {
     if (!job?.agent_run) return;
-    // A toast that also offers Undo for applied edits stays.
     if (job.status === "ok" && startedToast && !startedToast.undo)
       useDawStore.getState().dismissFeedbackToast(startedToast.id);
     if (job.status !== "error" && job.status !== "cancelled") return;

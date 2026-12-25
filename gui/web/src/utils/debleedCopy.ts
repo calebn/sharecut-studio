@@ -41,7 +41,6 @@ const STOPPED = "Bleed removal stopped. Approve again to redo it.";
 export const codedCopy = (code: string | null | undefined) =>
   code ? HELD_COPY[code] : undefined;
 
-/** The control that asks the host before it replaces hand fixes: Prepare, Advanced. */
 export const REPLACE_FIXES_YOURSELF =
   "To replace them yourself, open Prepare, then Advanced, and choose Run again from here on Transcribe each track. The steps after it run again too.";
 
