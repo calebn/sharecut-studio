@@ -1155,7 +1155,7 @@ type PhaseInput = {
 
 type PhaseResult = {
   phase: PreparePhase;
-  failure?: { step: string; cause: string };
+  failure?: { step: string; cause: string; retry?: false };
 };
 
 export function preparePhase(input: PhaseInput): PhaseResult {
