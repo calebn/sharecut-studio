@@ -16,7 +16,7 @@ are unrelated segments to arrange by hand.
 
 Agents must **not** set `--unattended` / `PODCAST_BATCH` to skip the gate — clear
 it with listen + `align_done_tool` (or an explicit waive). While the host reviews agent edits,
-an agent's `pipeline_run` stops at this gate, or is refused if it starts beyond it, until the gate is
+an agent's approved `pipeline_run` stops at this gate, and one that starts beyond it is refused, until the gate is
 clear, whatever the mode or Batch setting says. The start-beyond check accepts a `done` or `waived`
 review of the current align plans until `align_tracks` resets it to pending, so host-approved cuts,
 clip moves, added media and a host undo of `align_tracks` do not re-arm it. The gate step itself stays
