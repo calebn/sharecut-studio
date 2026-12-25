@@ -74,7 +74,7 @@ def _apply(project: EpisodeProject, camera_id: str, media_id: str | None) -> Rem
         # The next camera's Auto then makes the first cuts.
         program.director = program.director.model_copy(update={"enabled": False})
     elif program.director.enabled and seen:
-        redirect_program(project, seen, 0.0)
+        redirect_program(project, seen, 0.0, cuts=False)
     return RemoveCameraResult(camera.id, camera.label, tuple(m.id for m in going), last)
 
 

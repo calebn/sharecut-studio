@@ -37,6 +37,7 @@ RAW_REFUSAL_MESSAGE: str = "Transcode RAW camera files to ProRes, H.264, or HEVC
 
 _INVALID_ARGS = "invalid_arguments"
 _UNSUPPORTED_CODEC = "unsupported_codec"
+_CLOCK_TAG_RE = re.compile(r"(\d{1,3}):([0-5]\d):([0-5]\d(?:\.\d+)?)")
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _FRACTION_RE = re.compile(r"\A(\d{1,12})(?:/(\d{1,12}))?\Z", re.ASCII)
 _UINT_RE = re.compile(r"\A\d{1,12}\Z", re.ASCII)
@@ -278,6 +279,25 @@ def _parse_stream_index(stream: Mapping[str, Any], fallback: int) -> int:
 def _stream_or_format(stream: Mapping[str, Any], fmt: Mapping[str, Any] | None, key: str) -> object:
     val = stream.get(key)
     return val if val is not None or fmt is None else fmt.get(key)
+
+
+def _picture_end_sec(
+    stream: Mapping[str, Any], fmt: Mapping[str, Any] | None, start_sec: float
+) -> float | None:
+    """When the picture of a Matroska file ends, which FFprobe gives as a tag and no length."""
+    tags = _normalize_tags_map(stream, "video_stream")
+    raw = tags.get("duration")
+    match = _CLOCK_TAG_RE.fullmatch(raw.strip()) if isinstance(raw, str) else None
+    if match is None:
+        return None
+    hours, minutes, seconds = match.groups()
+    end = int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+    # FFmpeg writes when it ends there. mkvmerge writes how long it is, and signs that with a tag
+    # that FFmpeg keeps when it writes the file again.
+    writer = str(_normalize_tags_map(fmt, "format").get("encoder"))
+    if "_statistics_writing_app" in tags and not writer.startswith("Lavf"):
+        end += start_sec
+    return end
 
 
 def parse_ffprobe_fraction(raw: object) -> Fraction | None:
@@ -624,6 +644,11 @@ def parse_video_probe_payload(payload: Mapping[str, Any]) -> VideoProbeMetadata:
     if file_sec is not None and video_stream.get("duration") is not None:
         # That is the picture's own length. The file's seconds also count the sound before it.
         file_sec += max(0.0, (start_time_sec or 0.0) - (container_start_sec or 0.0))
+    elif file_sec is not None:
+        # The sound can go on after the picture, and the file's length counts both.
+        end = _picture_end_sec(video_stream, fmt, start_time_sec or 0.0)
+        if end is not None and end > (container_start_sec or 0.0):
+            duration_sec = file_sec = min(file_sec, end - (container_start_sec or 0.0))
     has_sync_audio = any(
         a.sample_rate is not None
         and a.channels is not None

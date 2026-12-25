@@ -27,7 +27,11 @@ MIN_SYNC_CONFIDENCE = 3.0
 
 _EPS = 1e-6
 _CUTAWAY_SEC = 3.0
-_SEAM_PRE_ROLL_SEC = 0.5
+# Between two seam covers the speaker is on for at least this many covers, or a show with many
+# small cuts would show the listener most of the time.
+_COVER_REST = 3.0
+_SEAM_COVER = "seam cover"
+_UNDER_A_FRAME_SEC = 1 / 60
 
 CameraRole = Literal["speaker", "wide", "cutaway"]
 ShotKind = Literal["camera", "hold", "no_camera"]
@@ -312,7 +316,7 @@ def _pick_available_fallback(
 ) -> CameraAngle | None:
     ordered = [c for c in ctx.usable if pref_track is not None and c.follows_track_id == pref_track]
     ordered.extend(
-        c for role in ("speaker", "wide", "cutaway") for c in ctx.usable if c.role == role
+        c for role in ("wide", "speaker", "cutaway") for c in ctx.usable if c.role == role
     )
     return next((c for c in ordered if _has_media(ctx.spans_by_id[c.camera_id], a, b)), None)
 
@@ -347,7 +351,9 @@ def _build_intents(
             continue
         chosen = max(active, key=lambda x: (x[0], x[2].confidence, -len(x[2].track_id)))
         turn = chosen[2]
-        cam = _pick_by_roles(ctx.usable, ("speaker", "wide", "cutaway"), track_id=turn.track_id)
+        cam = _pick_by_roles(
+            ctx.usable, ("speaker", "wide", "cutaway"), track_id=turn.track_id
+        ) or _pick_by_roles(ctx.usable, ("wide",))
         cid = cam.camera_id if cam else None
         rsn = "cut lead 120ms" if chosen[0] < turn.start_sec - _EPS else "primary speaker"
         if (
@@ -361,6 +367,31 @@ def _build_intents(
     return out
 
 
+def _camera_on_screen(
+    ctx: _Ctx, cam_id: str | None, a: float, b: float, track_id: str | None = None
+) -> str | None:
+    """*cam_id*, or the camera that stands in for it while it has no picture."""
+    cam = next((c for c in ctx.usable if c.camera_id == cam_id), None)
+    if cam is None or _has_media(ctx.spans_by_id[cam.camera_id], a, b):
+        return cam_id
+    stand_in = _pick_available_fallback(ctx, track_id or cam.follows_track_id, a, b)
+    return stand_in.camera_id if stand_in else cam_id
+
+
+def _other_angle(ctx: _Ctx, shown: set[str | None], a: float, b: float) -> CameraAngle | None:
+    return next(
+        (
+            c
+            for role in ("wide", "cutaway", "speaker")
+            for c in ctx.usable
+            if c.role == role
+            and c.camera_id not in shown
+            and _has_media(ctx.spans_by_id[c.camera_id], a, b)
+        ),
+        None,
+    )
+
+
 def _build_seam_covers(
     ctx: _Ctx,
     rs: float,
@@ -368,11 +399,12 @@ def _build_seam_covers(
     seams: Sequence[AudioSeam],
     intents: Sequence[_IntentSegment],
     fallback_cam_id: str | None,
-) -> list[tuple[float, float, str, str]]:
+) -> dict[float, tuple[float, str]]:
+    """The angle that can hide each cut and how long it stays, by the time of the cut."""
     cover_len = min(ctx.config.min_shot_sec, re - rs)
+    covers: dict[float, tuple[float, str]] = {}
     if not ctx.usable or cover_len <= _EPS:
-        return []
-    covers: list[tuple[float, float, str, str]] = []
+        return covers
     for seam in sorted(seams, key=lambda sm: sm.time_sec):
         if seam.kind != "cut" or seam.time_sec < rs - _EPS or seam.time_sec > re + _EPS:
             continue
@@ -387,32 +419,25 @@ def _build_seam_covers(
             cam_active = next((c for c in ctx.usable if c.camera_id == active_cid), None)
             if cam_active is None or cam_active.follows_track_id != seam.track_id:
                 continue
-        c_start = max(rs, _round_t(seam.time_sec - _SEAM_PRE_ROLL_SEC))
-        c_end = min(re, _round_t(c_start + cover_len))
-        if c_end - c_start < cover_len - _EPS:
-            c_start = max(rs, _round_t(c_end - cover_len))
-        cover_cam = next(
-            (
-                c
-                for r in ("wide", "cutaway", "speaker")
-                for c in ctx.usable
-                if c.role == r
-                and c.camera_id != active_cid
-                and _has_media(ctx.spans_by_id[c.camera_id], c_start, c_end)
-            ),
-            None,
-        )
-        if cover_cam is not None and c_end - c_start > _EPS:
-            covers.append((c_start, c_end, cover_cam.camera_id, "seam cover"))
+        # Every camera jumps at the cut, so only a change of camera right there hides it.
+        c_start, c_end = _round_t(seam.time_sec), _round_t(seam.time_sec + cover_len)
+        if c_end > re + _EPS:
+            continue
+        talker = eff_seg.track_id if eff_seg else None
+        shown = _camera_on_screen(ctx, active_cid, c_start, c_end, talker)
+        if cover_cam := _other_angle(ctx, {active_cid, shown}, c_start, c_end):
+            covers[c_start] = (c_end, cover_cam.camera_id)
     return covers
 
 
 def _split_long_shot(
-    ctx: _Ctx, start_sec: float, end_sec: float, cam_id: str, reason: str
+    ctx: _Ctx, shot: tuple[float, float, str, str], then: str | None
 ) -> list[tuple[float, float, str, str]]:
+    """Break up a long *shot*. *then* is the camera that hides the cut at its end, if one does."""
+    start_sec, end_sec, cam_id, reason = shot
     cfg = ctx.config
     out: list[tuple[float, float, str, str]] = []
-    cur = start_sec
+    shown_from = cur = start_sec
     while end_sec - cur > cfg.max_shot_sec + _EPS:
         if _round_t(end_sec - cur) < 2.0 * cfg.min_shot_sec - _EPS:
             break
@@ -420,30 +445,57 @@ def _split_long_shot(
         if split_t >= end_sec - _EPS:
             break
         rem_after = _round_t(end_sec - split_t)
+        # Back to the speaker after it, wherever a shot of them still fits.
         cutaway_len = (
             max(cfg.min_shot_sec, min(_CUTAWAY_SEC, _round_t(rem_after - cfg.min_shot_sec)))
-            if rem_after > cfg.max_shot_sec + _EPS
+            if rem_after >= 2.0 * cfg.min_shot_sec - _EPS
             else rem_after
         )
         cutaway_end = min(end_sec, _round_t(split_t + cutaway_len))
-        alt = next(
+        away = {cam_id, _camera_on_screen(ctx, cam_id, split_t, cutaway_end)}
+        if cutaway_end >= end_sec - _EPS:
+            away.add(then)
+        alt = _other_angle(ctx, away, split_t, cutaway_end)
+        if alt is None:
+            cur = split_t
+            continue
+        out.append((shown_from, split_t, cam_id, reason))
+        out.append((split_t, cutaway_end, alt.camera_id, "long shot cutaway"))
+        shown_from = cur = cutaway_end
+    if end_sec - shown_from > _EPS:
+        out.append((shown_from, end_sec, cam_id, reason))
+    return out
+
+
+def _join_slivers(ctx: _Ctx, shots: Sequence[DirectorShot]) -> list[DirectorShot]:
+    """Give a piece that a camera's start or stop left too short to its neighbour's camera."""
+    out = list(shots)
+    idx = 0
+    while idx < len(out):
+        piece = out[idx]
+        near = next(
             (
-                c
-                for role in ("wide", "cutaway", "speaker")
-                for c in ctx.usable
-                if c.role == role
-                and c.camera_id != cam_id
-                and _has_media(ctx.spans_by_id[c.camera_id], split_t, cutaway_end)
+                at
+                for at in (idx - 1, idx + 1)
+                if 0 <= at < len(out)
+                and piece.kind == out[at].kind == "camera"
+                and piece.end_sec - piece.start_sec < ctx.config.min_shot_sec - _EPS
+                and (cid := out[at].camera_id) is not None
+                and (
+                    piece.end_sec - piece.start_sec < _UNDER_A_FRAME_SEC
+                    or _has_media(ctx.spans_by_id[cid], piece.start_sec, piece.end_sec)
+                )
             ),
             None,
         )
-        if alt is None:
-            break
-        out.append((cur, split_t, cam_id, reason))
-        out.append((split_t, cutaway_end, alt.camera_id, "long shot cutaway"))
-        cur = cutaway_end
-    if end_sec - cur > _EPS:
-        out.append((cur, end_sec, cam_id, reason))
+        if near is None:
+            idx += 1
+            continue
+        first, last = sorted((idx, near))
+        out[first : last + 1] = [
+            replace(out[near], start_sec=out[first].start_sec, end_sec=out[last].end_sec)
+        ]
+        idx = first
     return out
 
 
@@ -510,7 +562,7 @@ def _apply_media_and_holes(
                 "tmp", a, b, kind=kind, camera_id=out_cid, held_from_sec=held, reason=reason
             )
         )
-    return emitted
+    return _join_slivers(ctx, _coalesce_shots(emitted))
 
 
 def _direct_interval(
@@ -520,7 +572,9 @@ def _direct_interval(
     turns: Sequence[SpeechTurn],
     seams: Sequence[AudioSeam],
     seed_camera_id: str | None = None,
+    then: str | None = None,
 ) -> list[DirectorShot]:
+    """Direct one range. *then* is the camera that hides the cut at its end, if one does."""
     if re - rs <= _EPS:
         return []
     intents = _build_intents(ctx, rs, re, turns)
@@ -530,34 +584,42 @@ def _direct_interval(
     if init_cam is None:
         return _apply_media_and_holes(ctx, [], rs, re, intents)
     covers = _build_seam_covers(ctx, rs, re, seams, intents, init_cam.camera_id)
+    if rs in covers and covers[rs][1] == seed_camera_id:
+        del covers[rs]
 
-    def _desired_at(t: float, active_cam: str | None, active_reason: str) -> tuple[str, str]:
-        horizon = _round_t(t + ctx.config.min_shot_sec)
-        for cs, ce, cid, creason in covers:
-            hit = cs - _EPS <= t < ce - _EPS or (abs(t - rs) <= _EPS and cs <= rs + _EPS)
-            soon = t < cs < horizon - _EPS and ce > cs + _EPS
-            if hit or soon:
-                return cid, creason
+    # What a cover hid, for the moment it ends.
+    covered = (
+        init_cam.camera_id,
+        "default wide" if init_cam.role == "wide" else "hold primary angle",
+    )
+
+    cover = (rs, covers[rs][0] if rs in covers else rs)
+
+    def _intent_at(t: float, cam: str, reason: str) -> tuple[str, str]:
         seg = next((s for s in intents if s.start_sec - _EPS <= t < s.end_sec - _EPS), None)
-        if seg is not None:
-            return (seg.camera_id or active_cam or init_cam.camera_id), seg.reason
-        if active_cam is not None:
-            return active_cam, active_reason
-        return init_cam.camera_id, (
-            "default wide" if init_cam.role == "wide" else "hold primary angle"
-        )
+        return (seg.camera_id or cam, seg.reason) if seg is not None else (cam, reason)
+
+    def _desired_at(t: float, active_cam: str, active_reason: str) -> tuple[str, str]:
+        if t in covers and t >= cover[1] + _COVER_REST * (cover[1] - cover[0]) - _EPS:
+            return covers[t][1], _SEAM_COVER
+        if active_reason != _SEAM_COVER:
+            return _intent_at(t, active_cam, active_reason)
+        return covered if t >= cover[1] - _EPS else (active_cam, active_reason)
 
     raw_pts = [
         rs,
         re,
         *(p for s in intents for p in (s.start_sec, s.end_sec)),
-        *(p for c in covers for p in c[:2]),
+        *covers,
+        *(end for end, _ in covers.values()),
     ]
     pts = sorted({_round_t(p) for p in raw_pts if rs - _EPS <= p <= re + _EPS})
-    cur_cam, cur_reason = _desired_at(rs, None, "")
+    cur_cam, cur_reason = (covers[rs][1], _SEAM_COVER) if rs in covers else _intent_at(rs, *covered)
     cur_start, switched, idx = rs, [], 0
     while idx < len(pts) - 1:
         t0 = pts[idx]
+        if cur_reason == _SEAM_COVER:
+            covered = _intent_at(t0, *covered)
         t_cam, t_rsn = _desired_at(t0, cur_cam, cur_reason)
         if t_cam != cur_cam:
             if (
@@ -566,14 +628,11 @@ def _direct_interval(
             ):
                 if t0 > cur_start + _EPS:
                     switched.append((cur_start, t0, cur_cam, cur_reason))
+                if cur_reason != _SEAM_COVER:
+                    covered = _intent_at(t0, cur_cam, cur_reason)
+                if t_rsn == _SEAM_COVER:
+                    cover = (t0, covers[t0][0])
                 cur_cam, cur_reason, cur_start = t_cam, t_rsn, t0
-            elif (
-                t_rsn == "seam cover"
-                and cur_start == rs
-                and t0 - rs < 1.0
-                and re - rs >= ctx.config.min_shot_sec - _EPS
-            ):
-                cur_cam, cur_reason = t_cam, t_rsn
             else:
                 earliest = _round_t(cur_start + ctx.config.min_shot_sec)
                 if (
@@ -585,8 +644,11 @@ def _direct_interval(
         idx += 1
     if re - cur_start > _EPS:
         switched.append((cur_start, re, cur_cam, cur_reason))
+    covering = [cam if reason == _SEAM_COVER else None for _, _, cam, reason in switched[1:]]
     split_shots = [
-        x for s0, s1, cid, rsn in switched for x in _split_long_shot(ctx, s0, s1, cid, rsn)
+        piece
+        for shot, cam in zip(switched, [*covering, then], strict=True)
+        for piece in _split_long_shot(ctx, shot, cam)
     ]
     return _apply_media_and_holes(ctx, split_shots, rs, re, intents)
 
@@ -688,10 +750,8 @@ def redirect_window(
     window_sec: float | None = None,
 ) -> DirectorPlan:
     """Re-direct only ``[seam_sec - window_sec, seam_sec + window_sec]`` while keeping outside and locked shots intact."""
-    dur, seam_t = (
-        _require_finite(duration_sec, "duration_sec"),
-        _require_finite(seam_sec, "seam_sec"),
-    )
+    dur = _require_finite(duration_sec, "duration_sec")
+    seam_t = _require_finite(seam_sec, "seam_sec")
     cfg = config or DirectorConfig()
     half = cfg.window_sec if window_sec is None else _require_finite(window_sec, "window_sec")
     _check(
@@ -731,9 +791,9 @@ def redirect_window(
             (s.camera_id for s in reversed(preserved) if s.end_sec <= gs + _EPS and s.camera_id),
             None,
         )
-        combined.extend(
-            _coalesce_shots(_direct_interval(ctx, gs, ge, turns, seams, seed_camera_id=seed))
-        )
+        after = next((s for s in preserved if abs(s.start_sec - ge) <= _EPS), None)
+        then = after.camera_id if after and after.reason == _SEAM_COVER else None
+        combined.extend(_coalesce_shots(_direct_interval(ctx, gs, ge, turns, seams, seed, then)))
     combined.sort(key=lambda s: (s.start_sec, s.end_sec))
     return _finalize_plan(
         ctx, _coalesce_shots(combined, only_touching_tmp=True), preserve_locked_ids=True

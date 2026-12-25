@@ -39,6 +39,7 @@ from podcast_mcp.models import Clip, EpisodeProject, SourceRecording, Track
 from podcast_mcp.models.project_format import SUPPORTED_PROJECT_VERSION
 from podcast_mcp.models.timeline import MediaAsset, TrackRole
 from podcast_mcp.models.video import MAX_SYNC_STEPS
+from podcast_mcp.models.video import SyncStep as SavedStep
 from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
@@ -57,6 +58,7 @@ from podcast_mcp.services.media.video_ingest import (
     import_video_camera,
     relink_camera_media,
 )
+from podcast_mcp.services.media.video_program import set_program_mode
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_admission import (
@@ -1040,6 +1042,78 @@ def test_a_heard_sound_syncs_and_undo_restores_the_unsynced_row(
     with write_grant(WriteGrantKind.DISPATCHER):
         imported.undo()
     assert imported.project.timeline.cameras[0].media[0].sync[0].unsynced
+
+
+def test_a_typed_offset_near_the_one_found_keeps_its_pauses_and_drift(
+    imported: ProjectWorkspace,
+) -> None:
+    def pause(project: EpisodeProject) -> None:
+        row = project.timeline.cameras[0].media[0].sync[0]
+        row.offset_sec, row.confidence, row.drift_ppm = 0.5, 8.0, 40.0
+        row.steps = [SavedStep(at_sec=0.05, delta_sec=-2.0), SavedStep(at_sec=9.0, delta_sec=-3.0)]
+
+    submit_system_mutation(imported, "paused", pause, mode="mutate", client_id="system:test")
+    _sync(imported, SyncEvidence(manual_offset_sec=-0.6))
+    row = imported.project.timeline.cameras[0].media[0].sync[0]
+    assert (row.method, row.drift_ppm) == ("manual", 40.0)
+    # The first pause is before the start now, so it is in the offset.
+    assert row.offset_sec == pytest.approx(0.6 - 2.0, abs=1e-3)
+    assert [(s.at_sec, s.delta_sec) for s in row.steps] == [(pytest.approx(8.9), -3.0)]
+    _sync(imported, SyncEvidence(manual_offset_sec=-30.0))
+    row = imported.project.timeline.cameras[0].media[0].sync[0]
+    assert (row.offset_sec, row.drift_ppm, row.steps) == (30.0, 0.0, [])
+
+
+def test_a_camera_that_comes_in_or_moves_is_seen_while_the_director_is_on(
+    tmp_path: Path,
+) -> None:
+    ws = _workspace(tmp_path)
+    at_zero = SyncEvidence(manual_offset_sec=0.0)
+
+    def add(name: str, track: str) -> None:
+        _import(
+            ws,
+            [_fake_file(tmp_path / "card", name, name.encode())],
+            options=_opts(probe=_fake_probe(duration="10.0"), sync_evidence=at_zero),
+            storage_mode="reference",
+            follows_track_id=track,
+        )
+
+    def guest(project: EpisodeProject) -> None:
+        host = project.timeline.tracks[0]
+        project.timeline.tracks.append(host.model_copy(update={"id": "guest", "speaker": "G"}))
+        project.sources.append(
+            SourceRecording(id="lead2", path="raw/guest.wav", speaker="G", duration_sec=60.0)
+        )
+        project.timeline.clips = [
+            Clip(
+                id=f"c{n}",
+                track_id=track,
+                source_id=source,
+                source_start=n * 3,
+                source_end=n * 3 + 3,
+                timeline_start=n * 3,
+            )
+            for n, (track, source) in enumerate([("host", "lead"), ("guest", "lead2")])
+        ]
+
+    submit_system_mutation(ws, "guest", guest, mode="mutate", client_id="system:test")
+    add("a.mp4", "host")
+    set_program_mode(ws, mode="auto")
+
+    def shown() -> list[str]:
+        return [shot.cam for shot in ws.project.timeline.program.shots]
+
+    assert set(shown()) == {"cam1"}
+    add("b.mp4", "guest")
+    assert shown() == ["cam1", "cam2"]
+    # Moved out of the show it is not seen, and an undo has it back.
+    away = SyncEvidence(manual_offset_sec=500.0)
+    sync_camera_to_track(ws, camera_id="cam2", media_id="cam2_m1", evidence=away)
+    assert set(shown()) == {"cam1"}
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.undo()
+    assert shown() == ["cam1", "cam2"]
 
 
 @pytest.mark.parametrize(

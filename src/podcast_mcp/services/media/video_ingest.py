@@ -20,6 +20,7 @@ from itertools import chain, count
 from pathlib import Path
 from typing import Any, TypeVar
 
+from podcast_mcp.edits.program_direct import redirect_after_media
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.media_names import claim_path, reserved_raw_paths
 from podcast_mcp.engines.video_identity import (
@@ -413,6 +414,7 @@ def _apply_import(
     rows = _add_media(project, plan, camera, lead, created)
     if plan.camera_id is None:
         project.timeline.cameras.append(camera)
+    redirect_after_media(project, {row.media_id for row in rows})
     return ImportVideoCameraResult(camera.id, camera.label, track.id, lead.id, tuple(rows))
 
 

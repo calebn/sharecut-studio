@@ -190,6 +190,25 @@ def test_sync_steps_split_the_spans_where_the_camera_clock_jumps() -> None:
     assert [(s.timeline_start, s.timeline_end) for s in later] == [(60.0, 100.0)]
 
 
+def test_a_paused_camera_has_no_picture_until_it_goes_on() -> None:
+    project = lane_project(
+        [lane_clip("c1", 0.0, 0.0, 200.0)],
+        cameras=one_camera(sync_to("cam0-m0", steps=((60.0, -20.0), (100.0, -0.3)))),
+    )
+    timeline = SessionTimeline(project)
+    spans = timeline.camera_spans(CAMERA_ID, 0.0, 120.0)
+    assert [(s.timeline_start, s.timeline_end) for s in spans] == [
+        (0.0, 40.0),
+        (40.0, 60.0),
+        (60.0, 100.0),
+        (100.0, 120.0),
+    ]
+    assert [isinstance(s, CameraSpan) for s in spans] == [True, False, True, True]
+    assert the_frame(project, 39.9).pts_sec == pytest.approx(41.9)
+    assert isinstance(frame_at(project, 50.0), Hole)
+    assert the_frame(project, 60.0).pts_sec == pytest.approx(42.0)
+
+
 def test_spans_starting_inside_a_gap_skip_the_clip_before_it() -> None:
     project = lane_project(split_lane(0.8))
     spans = SessionTimeline(project).camera_spans(CAMERA_ID, 10.2, 12.0)

@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from itertools import accumulate, cycle, islice, pairwise, takewhile
 
+from podcast_mcp.engines.camera_frame import HOLD_LAST_FRAME_MAX_SEC
 from podcast_mcp.engines.clips_ops import update_timeline_duration
 from podcast_mcp.models import (
     Camera,
@@ -420,9 +421,12 @@ class CameraTruth:
     def flash(self, session_sec: float) -> Flash:
         clock = self.clock(session_sec)
         edges = [e for m in self.media for e in (m.start, m.end)]
-        margin = min(
-            [abs(clock - e) for e in edges] + [abs(session_sec - at) for at, _ in self.steps]
-        )
+        # A camera whose clock jumps back was paused for that long, and has no picture of it.
+        pauses = [(at + delta, at) for at, delta in self.steps if delta < -HOLD_LAST_FRAME_MAX_SEC]
+        jumps = [at for at, _ in self.steps] + [start for start, _ in pauses]
+        margin = min([abs(clock - e) for e in edges] + [abs(session_sec - at) for at in jumps])
+        if any(start <= session_sec < end for start, end in pauses):
+            return Flash(None, 0, clock, margin)
         for m in self.media:
             if m.start <= clock < m.end:
                 local = clock - m.start

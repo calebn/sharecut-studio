@@ -278,7 +278,7 @@ def test_seam_cover_covers_cut_but_pad_and_mute_keep_rolling() -> None:
     assert seam_shot.reason == "seam cover"
     assert seam_shot.duration_sec >= MIN_SHOT_SEC - 1e-6
 
-    # Early seam soon after cut triggers cover without a sub-2s flash.
+    # A cut soon after a change of camera stays on the speaker: a cover can't start on it.
     early_cut_plan = direct_episode(
         duration_sec=10.0,
         cameras=cams,
@@ -290,7 +290,7 @@ def test_seam_cover_covers_cut_but_pad_and_mute_keep_rolling() -> None:
     )
     _assert_contiguous_plan(early_cut_plan, 10.0)
     early_seam_shot = next(s for s in early_cut_plan.shots if s.start_sec <= 4.8 < s.end_sec)
-    assert early_seam_shot.camera_id == "cam-wide"
+    assert early_seam_shot.camera_id == "cam-a"
     assert all(s.duration_sec >= MIN_SHOT_SEC - 1e-6 for s in early_cut_plan.shots)
 
     # D-video-picture-rule #1: pad and mute keep the active camera rolling.
