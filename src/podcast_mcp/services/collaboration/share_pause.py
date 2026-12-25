@@ -200,7 +200,7 @@ def _recording_missing(project: EpisodeProject) -> bool:
 
 def _snapshot_proxy_manifest(ws: ProjectWorkspace, directory: Path) -> Mapping[str, Any] | None:
     """The manifest to freeze, or ``None`` when a missing recording stops the live build too."""
-    from podcast_mcp.services.media import guest_manifest, guest_manifest_payload
+    from podcast_mcp.services.media import guest_manifest
 
     if not _has_source_audio(ws.project):
         return _silent_proxy_manifest(ws)
@@ -211,7 +211,7 @@ def _snapshot_proxy_manifest(ws: ProjectWorkspace, directory: Path) -> Mapping[s
             raise
         return None
     _preserve_proxy_chunks(ws, directory, plan.all())
-    payload = guest_manifest_payload(plan, lambda _tid, _chunk, _index: "")
+    payload = plan.payload(lambda _tid, _chunk, _index: "")
     return {
         "revision": payload["revision"],
         "project_basis": payload["project_basis"],

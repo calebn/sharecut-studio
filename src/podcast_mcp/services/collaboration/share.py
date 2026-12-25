@@ -2108,7 +2108,7 @@ def share_proxy_manifest(
     ``restore`` says the guest pressed Play: a live link then fetches freed originals back.
     """
     from podcast_mcp.services.collaboration.share_page import object_store_cors_blocked
-    from podcast_mcp.services.media import guest_bucket_urls, guest_manifest, guest_manifest_payload
+    from podcast_mcp.services.media import guest_bucket_urls, guest_manifest
 
     row, ws = require_share_cap(token, CAP_VIEW)
     if not has_capability(row.get("capabilities"), CAP_PLAY):
@@ -2124,7 +2124,7 @@ def share_proxy_manifest(
     def chunk_url(tid: str, proxy_hash: str, index: int) -> str:
         return f"/api/review/{token}/daw/proxy/{tid}/{proxy_hash}/{index}"
 
-    out: dict[str, Any] = dict(guest_manifest_payload(plan, chunk_url, track_urls=urls))
+    out: dict[str, Any] = dict(plan.payload(chunk_url, track_urls=urls))
     store_tracks = {tid: plan.tracks[tid].chunk_ids for tid in urls}
     blocked = None if loopback_page else object_store_cors_blocked(out["tracks"], store_tracks)
     if loopback_page or blocked is not None:

@@ -99,7 +99,6 @@ if TYPE_CHECKING:
     from podcast_mcp.services.media.guest_proxy import (
         guest_chunk_path,
         guest_manifest,
-        guest_manifest_payload,
         schedule_guest_object_prune,
     )
     from podcast_mcp.services.media.import_staging import (
@@ -632,7 +631,6 @@ __all__ = [
     "guest_check",
     "guest_chunk_path",
     "guest_manifest",
-    "guest_manifest_payload",
     "gui_media_chunk_max_bytes",
     "gui_media_max_bytes",
     "hold_freed_originals",
