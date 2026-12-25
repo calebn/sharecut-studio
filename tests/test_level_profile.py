@@ -176,7 +176,7 @@ def test_chunked_pcm_wav_falls_back_for_unsupported_rate_float_truncated_and_non
     assert level_profile._wav_frame_levels_db(wav_22, 16000) is None
 
     # Rates the resampler calibrates for stay out: chunks mix stereo unlike the whole decode.
-    for rate in (22050, 32000):
+    for rate in (22050, 24000, 32000, 88200, 96000):
         stereo = _write_pcm_wav(
             tmp_path / f"stereo{rate}.wav",
             _mixed_signal(rate, 2, duration_sec=0.5),
