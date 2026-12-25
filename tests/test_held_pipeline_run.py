@@ -508,6 +508,9 @@ async def test_a_retry_after_a_model_download_keeps_the_agents_credit(
 
     assert (successor.status, successor.author) == ("ok", AUTHOR)
     assert AUTHOR in _authors(project)
+    assert successor.snapshot()["item_id"] == item
+    reply = await _raw(project, "pipeline_get_config_tool")
+    assert json.loads(reply.content[0].text)["run"]["item_id"] == item
 
 
 @pytest.mark.asyncio

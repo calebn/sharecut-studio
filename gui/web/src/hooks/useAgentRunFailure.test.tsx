@@ -197,8 +197,55 @@ it("says what the card says while the request still waits", () => {
     });
   });
   expect(toast()?.message).toBe(
-    "Pipeline failed. This run would replace words you fixed by hand, which your assistant can't do. Reject it, or use Re-transcribe yourself.",
+    "Pipeline failed. This run would replace words you fixed by hand, which your assistant can't do. Reject it. To replace them yourself, open Prepare, then Advanced, and choose Run again from here on Transcribe each track. The steps after it run again too.",
   );
+});
+
+it("does not tell the host to ask again for a run Studio retries after a download", () => {
+  const job = failed({
+    error_code: "model_needed",
+    error_model: {
+      id: "whisper",
+      label: "Whisper",
+      size: "75 MB",
+    } as PipelineJobSnapshot["error_model"],
+  });
+  mount();
+  act(() => useDawStore.setState({ pipelineJob: job }));
+
+  expect(toast()?.message).toMatch(
+    /Download it\. Studio then runs it again\.$/,
+  );
+  expect(toast()?.message).not.toMatch(/assistant/);
+});
+
+it.each([
+  ["Running the pipeline in the background"],
+  ["Transcribing Guest in the background"],
+  ["Transcribing in the background"],
+])("takes down '%s' once that run finishes", (reason) => {
+  mount();
+  act(() => useDawStore.getState().announceStatus(runningToast(reason)));
+  act(() =>
+    useDawStore.setState({ pipelineJob: failed({ status: "running" }) }),
+  );
+  expect(toast()).not.toBeNull();
+
+  act(() => useDawStore.setState({ pipelineJob: failed({ status: "ok" }) }));
+  expect(toast()).toBeNull();
+});
+
+it("replaces a transcription's started toast with why it failed", () => {
+  const job = failed();
+  mount();
+  act(() => useDawStore.setState({ pipelineJob: job }));
+  act(() =>
+    useDawStore
+      .getState()
+      .announceStatus(runningToast("Transcribing Guest in the background")),
+  );
+
+  expect(toast()?.tone).toBe("error");
 });
 
 it.each([

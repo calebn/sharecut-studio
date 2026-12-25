@@ -4,13 +4,14 @@ import {
   notDownloadedLine,
   TRANSCRIPT_REFINE_REQUIRED_CODE,
 } from "./apiError";
-import { codedCopy, failedRunCopy } from "./debleedCopy";
+import {
+  codedCopy,
+  failedRunCopy,
+  REPLACE_FIXES_YOURSELF,
+} from "./debleedCopy";
 import { plainError } from "./plainError";
 
 const AGAIN = "Ask your assistant to run it again.";
-/** The host replaces hand fixes themselves, so there is nothing to ask again. */
-const REPLACE = "To replace them, use Re-transcribe yourself.";
-
 /**
  * What happened by the job's `error_code`, then what the host can fix; both
  * hold whether or not the request is still in Review.
@@ -26,11 +27,11 @@ const BY_CODE: Readonly<Record<string, readonly [string, string?]>> = {
   ],
   actor_not_permitted: [
     "This run would replace words you fixed by hand, which your assistant can't do.",
-    REPLACE,
+    REPLACE_FIXES_YOURSELF,
   ],
   transcript_overwrite_refused: [
     "Transcribing would have replaced words you fixed by hand, so the run stopped.",
-    REPLACE,
+    REPLACE_FIXES_YOURSELF,
   ],
   pipeline_run_changed: [
     "The pipeline's steps changed since this was proposed.",
@@ -86,7 +87,9 @@ export function agentRunAdvice(
     return `${agentRunCause(job)} It is still waiting in Review. Approve it again or reject it.`;
   }
   const cause = agentRunCause(job);
-  return BY_CODE[job.error_code ?? ""]?.[1] === REPLACE
+  // Studio retries a run that stopped for a model once that model is in.
+  if (modelNeededOfJob(job)) return `${cause} Studio then runs it again.`;
+  return BY_CODE[job.error_code ?? ""]?.[1] === REPLACE_FIXES_YOURSELF
     ? cause
     : `${cause} ${AGAIN}`;
 }

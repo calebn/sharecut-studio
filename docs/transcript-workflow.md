@@ -425,8 +425,8 @@ media re-transcribes automatically. Transcripts edited through `correct_word`,
 cleanup are flagged `user_edited`. An unattended (Batch) run refuses to replace one, before
 any ASR, both when overwrite was requested and when its audio changed (its word
 times are stale); the error names each track and reason. A host's run can be attended to replace
-them with a warning (an assistant's run cannot at `agent_review` `required`), or use Studio Re-transcribe,
-which names the edited tracks and asks before replacing them.
+them with a warning (an assistant's run cannot at `agent_review` `required`), or use Studio **Re-transcribe** (after a names or terms change) or Prepare, Advanced, **Run again from here** on **Transcribe each track**,
+each of which names the edited tracks and asks before replacing them.
 
 **What counts as an edit:** `user_edited` is set by `TranscriptService` (`correct_word`,
 `correct_phrase`, `set_word_suppressed`, `set_word_automatic`, `set_words_ignored`, `verify_transcript`, transcript cleanup), and by `resolve_triage_item_tool` for keep, suppress and correct on a word,

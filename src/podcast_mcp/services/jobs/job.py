@@ -348,7 +348,7 @@ class StepTiming:
 
 @dataclass(frozen=True)
 class JobOrigin:
-    """Who a job is for: share attribution, commit guard and held approval.
+    """Who a job is for: share attribution, commit guard, held approval and held item.
 
     Only the held item's id reaches ``snapshot()``.
     """
@@ -357,6 +357,8 @@ class JobOrigin:
     author: str | None = None
     before_commit: Callable[[], None] | None = None
     held: HeldApproval | None = None
+    # The item a retry carries on; it has no approval left to settle.
+    item_id: str | None = None
 
 
 @dataclass
@@ -401,6 +403,7 @@ class Job:
     author: str | None = None
     before_commit: Callable[[], None] | None = field(default=None, repr=False)
     held: HeldApproval | None = field(default=None, repr=False)
+    retried_item_id: str | None = None
     _step_own: tuple[int, int] | None = field(default=None, repr=False)
     _step_live: dict[str, tuple[int, int]] = field(default_factory=dict, repr=False)
     _step_settled: tuple[int, int] = field(default=(0, 0), repr=False)
@@ -572,6 +575,11 @@ class Job:
                 "result": self.result,
             }
 
+    @property
+    def item_id(self) -> str | None:
+        """The approved item this job runs, or the one a retry carries on."""
+        return self.held.item_id if self.held is not None else self.retried_item_id
+
     def snapshot(self) -> JobSnapshot:
         if self.kind == "bootstrap":
             return self.bootstrap_snapshot()
@@ -584,7 +592,7 @@ class Job:
             progress: LiveStepProgress = (
                 {"step_progress": step_progress} if step_progress is not None else {}
             )
-            held: HeldItemRef = {} if self.held is None else {"item_id": self.held.item_id}
+            held: HeldItemRef = {} if self.item_id is None else {"item_id": self.item_id}
             agent: AgentRunRef = (
                 {"agent_run": True} if agent_slug_of(self.author) is not None else {}
             )

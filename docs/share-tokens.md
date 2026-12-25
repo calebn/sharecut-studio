@@ -1326,7 +1326,9 @@ started or the record is gone (a Studio restart, a later run). After a failed or
 no `steps` the agent reads `list_edit_decisions_tool`: while its proposal id is listed the request
 is still waiting in Review, so it does not ask again; once it is gone (a run that fails after it was
 approved and before its first step leaves no item) the request is closed, and it asks again only if
-the host wants it. Once steps ran, it must ask again. Without
+the host wants it. Once steps ran, it must ask again. A run that stopped for a missing model
+(`model_needed`) is the exception: Studio runs it again after the download, under the same
+`item_id`, so the agent does not ask again. Without
 Studio, `podcast edit approve` keeps the item (`approval_needs_studio`): approve it in Studio, or
 reject it and run `podcast pipeline run` (or `podcast transcribe`)
 yourself. Approving a run that includes `debleed_tracks`
@@ -1370,7 +1372,8 @@ At `required` an agent also cannot replace a hand-edited transcript. Refused
 `transcribe.overwrite` or changed audio), and a `transcribe_track` that names or includes one.
 An agent's run never carries an `overwrite_edited` already staged in the working set, and its
 transcribe step refuses to replace a transcript the host edits after approving
-(`transcript_overwrite_refused`). The host uses Studio Re-transcribe. Transcripts nobody edited
+(`transcript_overwrite_refused`). The host replaces them in Studio (Prepare, Advanced, **Run again
+from here** on **Transcribe each track**). Transcripts nobody edited
 are transcribed once the host approves, and at `off` all three tools behave as for the host.
 
 `precorrect_transcript_tool` is held for an agent by default (not at `agent_review: off`) and only with `dry_run=false`: it submits the

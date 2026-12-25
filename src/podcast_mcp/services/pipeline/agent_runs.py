@@ -174,12 +174,30 @@ def run_summary(payload: Mapping[str, Any]) -> str:
     return f"{text}: {', '.join(effects)}" if effects else text
 
 
+def run_doing(payload: Mapping[str, Any]) -> str:
+    """What the host reads once the run has started."""
+    if list(payload["steps"]) != [TRANSCRIBE_STEP]:
+        return "Running the pipeline"
+    label = payload.get("track_label")
+    return f"Transcribing {label}" if label else "Transcribing"
+
+
 def run_details(payload: Mapping[str, Any]) -> list[str]:
-    """The card's lines: the steps the run leaves out, then each changed setting."""
-    skipped = payload["skip_steps"]
+    """The card's lines: the steps the run leaves out, then each changed setting. A run that
+    only transcribes again says what it replaces, not the settings that encode that."""
+    skipped, settings = payload["skip_steps"], payload["settings"]
     left_out = [step_meta(n).title for n in dict.fromkeys(STEP_NAMES) if n in skipped]
     lines = [f"Leaves out: {', '.join(left_out)}"] if left_out else []
-    return lines + settings_lines(payload["settings"])
+    if _transcribes_again(payload):
+        plural = "" if payload.get("track_label") else "s"
+        lines.append(f"Replaces the current transcript{plural}")
+        transcribe = {
+            key: value
+            for key, value in settings["transcribe"].items()
+            if key not in ("overwrite", "reuse_asr_cache", "track_ids")
+        }
+        settings = {k: v for k, v in {**settings, "transcribe": transcribe}.items() if v != {}}
+    return lines + settings_lines(settings)
 
 
 def settings_lines(settings: Mapping[str, Any], prefix: str = "") -> list[str]:

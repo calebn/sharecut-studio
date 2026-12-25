@@ -110,9 +110,10 @@ async def test_a_named_track_alone_is_transcribed_after_approval_in_one_undo_ste
     assert jobs.get_job() is None
     card = _card(project)
     assert card["label"] == "Transcribe Guest again"
-    assert 'transcribe.track_ids = ["guest"]' in card["details"]
+    assert card["details"] == ["Replaces the current transcript"]
 
-    assert _run(project, jobs, item).status == "ok"
+    assert _approve(project, item)["held"][0]["reason"] == "Transcribing Guest in the background"
+    assert _finish(jobs).status == "ok"
 
     assert _words(project) == {"host": "HOST", "guest": "MACHINE"}
     history = load_project(project).history
@@ -125,9 +126,13 @@ async def test_a_named_track_alone_is_transcribed_after_approval_in_one_undo_ste
 async def test_all_dialogue_tracks_reuse_the_asr_cache(
     project: Path, asr: Asr, jobs: jobs_manager.JobManager
 ) -> None:
+    config_store().put(project, config={"transcribe": {"language": "de"}})
     first = await _hold(project)
-    assert _card(project)["label"] == "Transcribe all dialogue tracks again"
-    assert _run(project, jobs, first).status == "ok"
+    card = _card(project)
+    assert card["label"] == "Transcribe all dialogue tracks again"
+    assert card["details"] == ["Replaces the current transcripts", 'transcribe.language = "de"']
+    assert _approve(project, first)["held"][0]["reason"] == "Transcribing in the background"
+    assert _finish(jobs).status == "ok"
     assert _words(project) == {"host": "MACHINE", "guest": "MACHINE"}
     decoded = asr.decodes
     assert decoded

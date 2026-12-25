@@ -115,22 +115,26 @@ def start_held_run(
         hosted_job_manager,
         live_held_run,
     )
+    from podcast_mcp.services.pipeline import run_doing
 
     proposal = item.command_proposal
     assert proposal is not None
     pipeline = _background(proposal.command_type) == "pipeline"
     failed = "pipeline_failed" if pipeline else "debleed_failed"
 
+    doing = "Running the pipeline"
     try:
         payload = validate_payload(proposal.command_type, proposal.payload)
+        if pipeline:
+            doing = run_doing(payload)
         manager = hosted_job_manager()
         assert manager is not None and isinstance(actor, HostPerson)
         live = live_held_run(manager, svc.ws.path, item.id)
         if live is not None and live.cancel_requested:
-            doing = "The pipeline run" if pipeline else "Bleed removal"
+            stopping = "The run" if pipeline else "Bleed removal"
             return _stays(
                 item,
-                f"{doing} is still stopping; approve it again in a moment",
+                f"{stopping} is still stopping; approve it again in a moment",
                 "job_slot_busy",
             )
         if live is None:
@@ -166,9 +170,7 @@ def start_held_run(
     except Exception as exc:
         log.warning("held command %s could not start its job", item.id, exc_info=True)
         return _stays(item, str(exc), getattr(exc, "code", None) or failed)
-    if pipeline:
-        doing = "Running the pipeline"
-    else:
+    if not pipeline:
         doing = "Removing bleed" if payload.get("enabled", True) else "Turning off bleed removal"
     return _stays(item, f"{doing} in the background", "running")
 

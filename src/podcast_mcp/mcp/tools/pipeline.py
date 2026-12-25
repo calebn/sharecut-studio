@@ -241,7 +241,8 @@ def pipeline_run(
     default whenever that model is installed (``transcribe.forced_alignment.enabled`` unset);
     ``forced_alignment.reason`` in ``transcript_timing.json`` says what a run resolved to.
     Replacing edited transcripts is refused when
-    ``unattended``; the host runs attended, or confirms with Studio Re-transcribe.
+    ``unattended``; the host runs attended, or confirms in Studio (Prepare, Advanced,
+    Run again from here on Transcribe each track).
     While the host's ``agent_review`` is ``required``, the call runs nothing: it is held, the reply
     is ``pending_host_approval``, and ``config`` is not saved to the working set. Stop and wait; do
     not call it again. When the host approves in Studio, a background job runs exactly the listed
@@ -251,7 +252,9 @@ def pipeline_run(
     If it failed or was stopped with no ``steps``, call ``list_edit_decisions_tool``: while your
     proposal id is listed, the request is still waiting in Review, so do not ask again; once it is
     gone, the request is closed, so tell the host how it ended and ask again only if they want it.
-    If steps ran, they stay and you must ask again. Approving
+    If steps ran, they stay and you must ask again. The exception is ``error_code``
+    ``model_needed``: Studio runs it again itself once the model is downloaded, under the same
+    ``item_id``, so do not ask again. Approving
     a run is not approving a review: the align and refine gates still stop it, and a run with a
     later step but no gate step (``from_step``, ``only_step``, unticked in the working set) is
     refused up front if that gate is unclear (``align_accept_required`` /
@@ -332,8 +335,9 @@ def pipeline_get_config_tool(project_path: str) -> str:
 
     ``run`` is the newest Studio pipeline job of the project as ``{item_id, status, error,
     error_code, steps}``, or null. ``item_id`` is the proposal id of the held ``pipeline_run`` it
-    carries out, so ``run`` is yours only when that is your proposal id. It is null after a Studio restart, and a later run replaces it (a retry after a
-    model download has no ``item_id``); ``history_list`` still shows the finished steps.
+    carries out, so ``run`` is yours only when that is your proposal id; a retry after a
+    model download keeps it. It is null after a Studio restart, and a later run replaces it;
+    ``history_list`` still shows the finished steps.
     """
     from podcast_mcp.services.pipeline import build_config_payload
 
