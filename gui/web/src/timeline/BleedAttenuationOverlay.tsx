@@ -54,10 +54,7 @@ export function BleedAttenuationOverlay<TTarget>({
               {...SPACE_PLAYS}
               aria-label={bleedAttenuationRegionLabel(region)}
               aria-pressed={selectedKey === key}
-              tip={{
-                text: bleedAttenuationRegionLabel(region),
-                drawnOnly: true,
-              }}
+              tip={bleedAttenuationRegionLabel(region)}
               onClick={(event) => {
                 event.stopPropagation();
                 onSelect(key);

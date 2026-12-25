@@ -31,7 +31,7 @@ export function EditSurfaceSwitch({
       <ToggleButton
         quiet
         pressed={surface === "lanes"}
-        tip={{ text: "Timeline", drawnOnly: true }}
+        tip="Timeline"
         aria-label="Timeline"
         onClick={() => onSurfaceChange("lanes")}
       >
@@ -40,7 +40,7 @@ export function EditSurfaceSwitch({
       <ToggleButton
         quiet
         pressed={surface === "text"}
-        tip={{ text: "Script", drawnOnly: true }}
+        tip="Script"
         aria-label="Script"
         onClick={() => onSurfaceChange("text")}
       >
@@ -75,7 +75,7 @@ export function PhoneEditSurfaceView({
         {onOpenMix ? (
           <Button
             className="phone-edit-mix"
-            tip={{ text: "Mix", drawnOnly: true }}
+            tip="Mix"
             aria-label="Mix"
             onClick={onOpenMix}
           >

@@ -655,7 +655,7 @@ export function ReviewStage({
               aria-haspopup="dialog"
               aria-label="Filter the queue"
               onClick={() => setSheetOpen(true)}
-              {...tip({ text: "Filter the queue", drawnOnly: true })}
+              {...tip("Filter the queue")}
             >
               <SystemIcon name="sliders-horizontal" size={16} />
             </button>

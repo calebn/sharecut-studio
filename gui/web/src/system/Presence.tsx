@@ -1,6 +1,7 @@
 import { type CSSProperties, memo } from "react";
 import { presenceColorVar } from "../presence/colors";
 import type { PresencePerson } from "../presence/presencePeople";
+import { tipUnless } from "../ui/tip";
 import type { LaneRowBox } from "./laneMath";
 import {
   FLAG_PX,
@@ -215,7 +216,7 @@ export const Presence = memo(function Presence({
             className: "sys-presence-hit",
             "data-flag": flag.key,
             "data-side": flag.side,
-            title: groupTitle(flag),
+            ...tipUnless(groupTitle(flag), flag.text),
             style: {
               "--sys-presence-color": presenceColorVar(first.colorIndex),
               "--sys-presence-hit-left": px(span.left),

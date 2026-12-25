@@ -696,7 +696,9 @@ export function ReviewQueue({
       tip={
         isUnavailable(findMoreDisabled)
           ? undefined
-          : `Find more${hintOf(verbOf("propose"))}`
+          : hintOf(verbOf("propose"))
+            ? `Find more${hintOf(verbOf("propose"))}`
+            : { text: "Find more", drawnOnly: true }
       }
       {...reason.describedBy}
     >
@@ -742,7 +744,7 @@ export function ReviewQueue({
                 className="sys-icon-btn"
                 data-active={speaker !== null || byTime ? "true" : undefined}
                 aria-label={menuLabel}
-                {...tip({ text: menuLabel, drawnOnly: true })}
+                {...tip(menuLabel)}
               >
                 <SystemIcon name="ellipsis" size={16} />
               </button>

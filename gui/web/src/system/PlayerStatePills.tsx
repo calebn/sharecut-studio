@@ -68,7 +68,7 @@ export function PlayerStatePills({
           tip={
             following.detail
               ? `${followingLabel} · ${following.detail}`
-              : { text: followingLabel, drawnOnly: true }
+              : followingLabel
           }
         >
           <SystemIcon name="locate-fixed" size={12} />
@@ -109,7 +109,7 @@ export function PlayerStatePills({
               className="sys-pill-x"
               aria-label="Clear solo"
               onClick={clearSolo}
-              {...tip({ text: "Clear solo", drawnOnly: true })}
+              {...tip("Clear solo")}
             >
               <SystemIcon name="x" size={12} />
             </button>

@@ -317,7 +317,7 @@ function ShotLaneRow({
               // A review shows the keys of its shot by itself.
               if (event.detail === 1 && !reviewing) teach(event);
             }}
-            {...tip({ text: name, drawnOnly: true })}
+            {...tip(name)}
           >
             {label}
           </button>

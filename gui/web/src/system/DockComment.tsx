@@ -20,10 +20,9 @@ export function DockComment({
       aria-label={`Comment at ${time}`}
       onClick={unavailable ? undefined : onComment}
       aria-disabled={unavailable || undefined}
-      {...tip(
-        { text: `Comment at ${time}`, drawnOnly: true },
-        { "aria-describedby": unavailable ? statusId : undefined },
-      )}
+      {...tip(`Comment at ${time}`, {
+        "aria-describedby": unavailable ? statusId : undefined,
+      })}
     >
       <SystemIcon name="message-square" size={16} />
       <span className="sys-listen-dock-comment-label">Comment</span>

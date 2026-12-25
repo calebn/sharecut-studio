@@ -397,7 +397,7 @@ export const FindBar = forwardRef<FindBarHandle, FindBarProps>(function FindBar(
               onClick={replaceOne}
               onKeyDown={onButtonKey}
               {...tip(
-                { text: "Replace", drawnOnly: true },
+                "Replace",
                 replaceUnavailable ? replaceDescribedBy : oneNote.describedBy,
               )}
             >
@@ -411,10 +411,7 @@ export const FindBar = forwardRef<FindBarHandle, FindBarProps>(function FindBar(
             aria-disabled={replaceUnavailable || undefined}
             onClick={replaceAll}
             onKeyDown={onButtonKey}
-            {...tip(
-              { text: "Replace all", drawnOnly: true },
-              replaceDescribedBy,
-            )}
+            {...tip("Replace all", replaceDescribedBy)}
           >
             <SystemIcon name="replace-all" size={16} />
           </button>

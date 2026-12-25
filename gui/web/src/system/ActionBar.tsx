@@ -118,7 +118,7 @@ function LookButton({ look, item, ...rest }: LookButtonProps) {
   const common = {
     type: "button",
     "data-verb": item.id,
-    ...tipUnless(titleOf(item), label, {
+    ...tipUnless(titleOf(item), look === "floating" ? undefined : label, {
       "aria-describedby": item.describedBy,
     }),
     "aria-keyshortcuts": display.shortcut,
@@ -193,7 +193,7 @@ function PrimaryButton({
           : `sys-actions-primary sys-actions-primary--${look}`
       }
       tip={
-        titleOf(item) === label
+        titleOf(item) === label && look !== "floating"
           ? { text: label, drawnOnly: true }
           : titleOf(item)
       }
@@ -230,7 +230,7 @@ function SegmentedItem({
           key={option.value}
           quiet
           pressed={option.pressed}
-          tip={{ text: option.label, drawnOnly: true }}
+          tip={option.label}
           aria-label={option.label}
           disabledReason={item.disabledReason}
           onClick={() => onVerb(item.id, option.value)}
@@ -267,10 +267,7 @@ function SplitItem({
         aria-label={split.label}
         aria-haspopup="dialog"
         aria-expanded={open && !gated}
-        {...tip(
-          { text: split.label, drawnOnly: true },
-          { "aria-describedby": item.describedBy },
-        )}
+        {...tip(split.label, { "aria-describedby": item.describedBy })}
         {...disabledAttrs(item.disabledReason, {
           "aria-describedby": item.describedBy,
         })}
@@ -643,7 +640,7 @@ function Dock({
             className="sys-actions-grip"
             aria-label="Inspect"
             onClick={() => onVerb("inspect")}
-            {...tipUnless(titleOf({ id: "inspect" }), "Inspect")}
+            {...tip(titleOf({ id: "inspect" }))}
           />
         ) : null}
         <div

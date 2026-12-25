@@ -147,7 +147,7 @@ function Skip({
       className="sys-icon-btn sys-player-skip"
       aria-label={label}
       onClick={() => onSkip?.(seconds)}
-      {...tip({ text: label, drawnOnly: true })}
+      {...tip(label)}
     >
       <SystemIcon name={back ? "skip-back-15" : "skip-forward-15"} size={24} />
     </button>
@@ -438,7 +438,7 @@ function HearOriginal({
             className="sys-icon-btn sys-player-hear-more"
             aria-label="Hear options"
             {...props}
-            {...tip({ text: "Hear options", drawnOnly: true })}
+            {...tip("Hear options")}
           >
             <SystemIcon name="chevron-down" size={16} />
           </button>
@@ -549,7 +549,7 @@ function Dock(
                   className="sys-icon-btn sys-listen-dock-status-btn"
                   aria-label={status}
                   onClick={props.onStatusInfo}
-                  {...tip({ text: status, drawnOnly: true })}
+                  {...tip(status)}
                 >
                   <SystemIcon name="triangle-alert" size={16} />
                 </button>
@@ -573,7 +573,7 @@ function Dock(
               className="sys-icon-btn sys-listen-dock-chapters"
               aria-label="Chapters"
               onClick={props.onChapters}
-              {...tip({ text: "Chapters", drawnOnly: true })}
+              {...tip("Chapters")}
             >
               <SystemIcon name="list" size={20} />
             </button>
@@ -718,7 +718,7 @@ export function Player(props: PlayerProps) {
                 className="sys-icon-btn sys-player-expand"
                 aria-label={expandLabel}
                 onClick={onExpand}
-                {...tip({ text: expandLabel, drawnOnly: true })}
+                {...tip(expandLabel)}
               >
                 <SystemIcon name="chevron-up" size={16} />
                 {errorMark}
@@ -780,7 +780,7 @@ export function Player(props: PlayerProps) {
             className="sys-icon-btn"
             aria-label="Collapse player"
             onClick={onCollapse}
-            {...tip({ text: "Collapse player", drawnOnly: true })}
+            {...tip("Collapse player")}
           >
             <SystemIcon name="chevron-down" size={16} />
           </button>

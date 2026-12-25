@@ -34,7 +34,7 @@ export function CoachTipBubble({
         className="sys-icon-btn sys-coach-close"
         aria-label="Dismiss hint"
         onClick={onClose}
-        {...tip({ text: "Dismiss hint", drawnOnly: true })}
+        {...tip("Dismiss hint")}
       >
         <SystemIcon name="x" size={16} />
       </button>

@@ -40,7 +40,11 @@ export function ExportButton({
         data-focus-key="export:run"
         data-focus-then="export:cancel export:primary export:run export:retry"
         {...reason.describedBy}
-        tip={showShortcut ? `${label}${hintOf(verb)}` : label}
+        tip={
+          showShortcut && hintOf(verb)
+            ? `${label}${hintOf(verb)}`
+            : { text: label, drawnOnly: true }
+        }
         onClick={onExport}
       >
         <SystemIcon name={iconOf("export")} size={18} />

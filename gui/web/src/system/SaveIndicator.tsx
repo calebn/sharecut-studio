@@ -254,7 +254,7 @@ export function SaveIndicator(props: SaveIndicatorProps) {
             triggerRef.current?.focus({ preventScroll: true });
             setOpen(true);
           }}
-          {...tip({ text: name, drawnOnly: true })}
+          {...tip(name)}
         >
           <Glyph state={state} />
           <Words props={props} name={name} />

@@ -111,7 +111,7 @@ export const AppliedMuteLayer = memo(function AppliedMuteLayer({
                 onSelect(mute.record.id);
                 runPointerCommand("edit.inspect", { open: true });
               }}
-              {...tip({ text: label, drawnOnly: true })}
+              {...tip(label)}
             >
               <span className="applied-mute-pill" aria-hidden="true">
                 <SystemIcon name="volume-x" size={12} />
