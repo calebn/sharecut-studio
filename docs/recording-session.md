@@ -660,7 +660,10 @@ peer to peer, with no SFU. The camera never touches the audio path:
   offer is about 100 KB and joining such a room about 1 MB, so only a flood runs out. A frame
   needs room in every bucket it uses (its connection's and its link's message buckets, and for
   `Live` its person's bytes) and spends from all of them or none. A refused frame is answered
-  `rate_limited`.
+  with an `Error` frame, `rate_limited`; for a `Live` request it also carries
+  `"command_type": "Live"` and the request's `request_id`, so the browser fails that request at
+  once instead of waiting 15 seconds, and the page shows "Too many requests". A frame over its
+  size limit gets no answer.
 - **An older relay.** A relay from before these limits closes a guest's socket on a `Live`
   frame over 16 KiB, about three people with cameras, so the relay must run this version for
   larger media server rooms.

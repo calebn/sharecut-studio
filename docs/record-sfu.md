@@ -487,7 +487,12 @@ about 436 KiB and a frame about 876 KiB, sized from the track caps below
 limit closes the guest's socket on a frame over 16 KiB, about three people with cameras. The host answers with an `Echo` whose `command_type` is
 `Live`, carrying back the payload's optional `request_id` so a browser with several requests
 in flight can match each reply. A refusal comes back the same way, as that reply with an
-`error` (`code` and the guest's `detail`); only a permission refusal is an `Error` frame. The
+`error` (`code` and the guest's `detail`). A refusal the socket makes before the request reaches
+live media (a rate limit, not joined yet, a permission refusal) is an `Error` frame that also
+carries `"command_type": "Live"` and the request's `request_id` when it had a well-formed one,
+so the browser fails that request at once (`LiveChannel`) while the page still shows the error.
+A frame over its size limit, or one the relay drops for its link's byte budget, gets no answer:
+the request fails when its 15-second wait runs out. The
 payload's `op` is one of:
 
 - `publish`: `offer` (the browser's SDP) and `tracks` (`mid` and a short `name` such as `mic`

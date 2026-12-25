@@ -73,6 +73,51 @@ describe("LiveChannel", () => {
     expect((err as LiveRequestError).message).toBe("That track has stopped.");
   });
 
+  it("fails a request at once when the room refuses it unrun", async () => {
+    vi.useFakeTimers();
+    const { ch } = channel(15_000);
+    const req = ch.request("publish", { offer: "v=0" });
+    const caught = req.catch((e: unknown) => e);
+    expect(
+      ch.handleFrame({
+        plane: "record",
+        type: "Error",
+        code: "rate_limited",
+        command_type: "Live",
+        request_id: "r1",
+      }),
+    ).toBe(true);
+    const err = (await caught) as LiveRequestError;
+    expect(err).toBeInstanceOf(LiveRequestError);
+    expect(err.code).toBe("rate_limited");
+    expect(ch.waiting).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("leaves a refusal of another command or request alone", () => {
+    const { ch } = channel();
+    void ch.request("list");
+    for (const frame of [
+      { type: "Error", code: "rate_limited" },
+      {
+        type: "Error",
+        code: "rate_limited",
+        command_type: "Signal",
+        request_id: "r1",
+      },
+      {
+        type: "Error",
+        code: "rate_limited",
+        command_type: "Live",
+        request_id: "zz",
+      },
+      { type: "Error", command_type: "Live", request_id: "r1" },
+    ]) {
+      expect(ch.handleFrame(frame)).toBe(false);
+    }
+    expect(ch.waiting).toBe(1);
+  });
+
   it("ignores frames that answer nothing it sent", () => {
     const { ch } = channel();
     void ch.request("list");

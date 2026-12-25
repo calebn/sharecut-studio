@@ -530,6 +530,16 @@ def answer(
         return refusal(participant_id, payload, exc)
 
 
+def live_request_id(payload: object) -> str | None:
+    """A ``Live`` request's ``request_id`` when it is well formed, to answer a refusal with, so
+    the browser can tell which of its requests failed."""
+    if isinstance(payload, Mapping):
+        request_id = payload.get("request_id")
+        if isinstance(request_id, str) and re.fullmatch(_REQUEST_ID, request_id):
+            return request_id
+    return None
+
+
 def refusal(participant_id: str, payload: object, exc: CodedError) -> LiveEcho:
     echo: LiveEcho = {
         "plane": "record",
@@ -538,10 +548,10 @@ def refusal(participant_id: str, payload: object, exc: CodedError) -> LiveEcho:
         "participant_id": participant_id,
         "error": {"code": exc.code, "detail": exc.guest_message()},
     }
+    request_id = live_request_id(payload)
+    if request_id is not None:
+        echo["request_id"] = request_id
     if isinstance(payload, Mapping):
-        request_id = payload.get("request_id")
-        if isinstance(request_id, str) and re.fullmatch(_REQUEST_ID, request_id):
-            echo["request_id"] = request_id
         op = payload.get("op")
         if isinstance(op, str) and op in _OPS:
             echo["op"] = _OPS[op]
