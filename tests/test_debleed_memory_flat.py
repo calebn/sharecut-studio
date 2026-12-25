@@ -69,29 +69,46 @@ def test_peak_python_memory_is_flat_in_episode_length(tmp_path: Path, monkeypatc
     assert long - short < GROWTH_SHARE * RAW_BYTES_PER_SAMPLE * added_samples, (short, long)
 
 
-def test_threaded_analysis_memory_grows_within_the_workers_budgets(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """How many pairs overlap varies by run, so the limit is what the threads budgeted for."""
-    _skip_block_processing(monkeypatch)
-    budgets: list[int] = []
+def _largest_item(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seconds: int) -> tuple[int, int]:
+    """``(bytes, budget)`` of the largest analysis, after checking each one fits its budget.
 
-    def four_threads(items: int, bytes_per_worker: int) -> int:
-        workers = min(4, items)
-        budgets.append(workers * bytes_per_worker)
-        return workers
+    Items run one at a time: how many threads peak together varies by run, what each one holds
+    does not.
+    """
+    budgets: list[int] = []
+    items: list[tuple[int, int]] = []
+
+    def four_threads(count: int, bytes_per_worker: int) -> int:
+        budgets.append(bytes_per_worker)
+        return min(4, count)
+
+    def one_at_a_time(values, fn, *, max_workers):
+        results = []
+        for value in values:
+            tracemalloc.reset_peak()
+            before = tracemalloc.get_traced_memory()[0]
+            results.append(fn(value))
+            items.append((tracemalloc.get_traced_memory()[1] - before, budgets[-1]))
+        return results
 
     for module in (debleed_envelope, debleed_similarity):
         monkeypatch.setattr(module, "ram_bounded_workers", four_threads)
-    short = _peak_bytes(tmp_path, 60)
-    short_budgets = budgets.copy()
-    budgets.clear()
-    long = _peak_bytes(tmp_path, 240)
+        monkeypatch.setattr(module, "map_in_order", one_at_a_time)
+    _peak_bytes(tmp_path, seconds)
 
-    # Couplings then directions: the stages run one after the other, so the larger one counts.
-    assert len(budgets) == len(short_budgets) == 2
-    allowed = max(b - a for a, b in zip(short_budgets, budgets, strict=True))
-    assert long - short <= allowed, (short, long, allowed)
+    assert len(budgets) == 2, "couplings and directions each budget their threads"
+    assert all(used <= budget for used, budget in items), items
+    return max(items)
+
+
+def test_each_threaded_analysis_fits_the_bytes_budgeted_for_its_thread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _skip_block_processing(monkeypatch)
+    short, short_budget = _largest_item(tmp_path, monkeypatch, 60)
+    long, long_budget = _largest_item(tmp_path, monkeypatch, 240)
+
+    assert long - short <= long_budget - short_budget, (short, long)
 
 
 def _stage_peak_bytes(tmp_path: Path, seconds: int) -> int:
