@@ -324,6 +324,7 @@ def test_the_route_frees_and_the_sheet_follows_its_job(project: Path, held: Held
         "id": started.json()["job_id"],
         "kind": "storage_release",
         "verify_only": False,
+        "automatic": False,
     }
     mode = client.post("/api/project/storage/mode", json={**body, "mode": "local"})
     assert mode.headers["x-sharecut-error-code"] == "storage_job_running"
