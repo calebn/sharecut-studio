@@ -105,7 +105,9 @@ class Tooltips {
     doc.addEventListener("pointermove", this.onMove, options);
     doc.addEventListener("pointerout", this.onOut, options);
     doc.addEventListener("pointerdown", this.onPress, options);
-    doc.addEventListener("keydown", this.onKey, options);
+    // On the window, and installed before React renders, so it runs ahead of a popover's window listener that
+    // stops Tab: focus handed back to the trigger must know a navigation key moved it.
+    view.addEventListener("keydown", this.onKey, options);
     doc.addEventListener("focusin", this.onFocus, options);
     doc.addEventListener("focusout", this.onBlur, options);
   }

@@ -1,4 +1,7 @@
+import { act, cleanup, render } from "@testing-library/react";
+import { createElement, createRef, useState } from "react";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
+import { SplitPopover } from "../system/SplitPopover";
 import { bubble, hoverOver, pointAway, withTooltips } from "../test/tooltip";
 import { closeTip, installTooltips } from "./tooltip";
 import { HOVER_MS } from "./tooltipMachine";
@@ -225,6 +228,72 @@ it("places beside the control's tip box, level with the control", () => {
   own.mockReturnValue(rect(4, 250, 100, 30));
   vi.advanceTimersByTime(32);
   expect(bubble()!.style.top).toBe("250px");
+});
+
+it("keeps a hover tip that focus then lands on, until blur", async () => {
+  const undo = button({ "data-tip": "Undo" });
+  hoverOver(undo);
+  await wait(HOVER_MS);
+  key(document.body, "Tab");
+  undo.focus();
+  pointAway();
+  expect(bubble()).toHaveTextContent("Undo");
+  undo.blur();
+  expect(bubble()).toBeNull();
+});
+
+const chevron = createRef<HTMLButtonElement>();
+
+function Split() {
+  const [open, setOpen] = useState(false);
+  return createElement(
+    "span",
+    null,
+    createElement(
+      "button",
+      {
+        type: "button",
+        ref: chevron,
+        "data-tip": "Split options",
+        onClick: () => setOpen(true),
+      },
+      "v",
+    ),
+    open
+      ? createElement(SplitPopover, {
+          anchorRef: chevron,
+          label: "Split options",
+          onClose: () => setOpen(false),
+          children: createElement("button", { type: "button" }, "Last"),
+        })
+      : null,
+  );
+}
+
+function openSplit() {
+  render(createElement(Split));
+  onTestFinished(cleanup);
+  press(chevron.current!);
+  act(() => chevron.current!.click());
+  expect(document.activeElement).toHaveTextContent("Last");
+}
+
+it("shows the chevron's tip when Tab leaves its popover", () => {
+  openSplit();
+  act(() => {
+    key(document.activeElement!, "Tab");
+  });
+  expect(chevron.current).toHaveFocus();
+  expect(bubble()).toHaveTextContent("Split options");
+});
+
+it("shows nothing on the chevron when Escape closes its popover", () => {
+  openSplit();
+  act(() => {
+    key(document.activeElement!, "Escape");
+  });
+  expect(chevron.current).toHaveFocus();
+  expect(bubble()).toBeNull();
 });
 
 it("installs once per document and stops listening once stopped", () => {
