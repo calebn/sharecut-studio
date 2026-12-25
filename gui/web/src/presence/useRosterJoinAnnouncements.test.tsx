@@ -174,6 +174,80 @@ describe("episode roster announcements", () => {
     expect(said()).toBe("");
   });
 
+  describe.each([
+    { leader: "guest", viewer: "host", self: me, them: ava, name: "Ava" },
+    {
+      leader: "host",
+      viewer: "guest",
+      self: () => row("guest-me", "guest", "Sam"),
+      them: () => row("host-tab", "host", "Host"),
+      name: "Host",
+    },
+  ])("$viewer following the $leader", ({ self, them, name }) => {
+    const see = (...others: SessionClient[]) =>
+      act(() => {
+        useDawStore.getState().setSessionClients([self(), ...others]);
+      });
+
+    const followThenLose = () => {
+      act(() => {
+        useDawStore.getState().startFollow(them().client_id);
+      });
+      see();
+      act(() => {
+        useDawStore.getState().stopFollow("left");
+      });
+      expect(said()).toBe(`${name} left`);
+      silence();
+    };
+
+    const leaveForGood = () => {
+      silence();
+      see();
+      wait(GRACE_MS);
+      expect(said()).toBe(`${name} left`);
+    };
+
+    beforeEach(() => {
+      act(() => {
+        useDawStore.getState().setLocalClientId(self().client_id);
+      });
+      see(them());
+      followThenLose();
+    });
+
+    it("hears a reload as a return, and the later leave", () => {
+      wait(GRACE_MS - 1);
+      see(them());
+      expect(said()).toBe(`${name} joined`);
+      leaveForGood();
+    });
+
+    it("hears the later leave after they left and rejoined", () => {
+      wait(GRACE_MS);
+      expect(said()).toBe("");
+      see(them());
+      expect(said()).toBe(`${name} joined`);
+      leaveForGood();
+    });
+  });
+
+  it("speaks the leave of a leader whose own leader left first", () => {
+    const sharing = (following: string) => ({ ...sam(), meta: { following } });
+    roster(sharing("guest-a"), ava());
+    act(() => {
+      useDawStore.getState().startFollow("guest-s");
+    });
+    roster(sharing("guest-a"));
+    act(() => {
+      useDawStore.getState().stopFollow("left");
+    });
+    wait(GRACE_MS);
+    roster();
+    wait(GRACE_MS);
+    expect(said()).toBe("Sam left");
+  });
+
   it("stays silent on Deliver, where background changes never speak", () => {
     roster();
     act(() => {
