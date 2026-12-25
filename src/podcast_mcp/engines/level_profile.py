@@ -15,6 +15,7 @@ A track's profile is measured once per audio file revision and sample rate
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import logging
 import math
@@ -33,6 +34,7 @@ from podcast_mcp.engines.snr_adaptive import (
     voice_floor_depth_db,
 )
 from podcast_mcp.engines.ungated_audio import (
+    ffmpeg_build_id,
     load_mono_full,
     mono_chunks,
     resampler_grid,
@@ -50,6 +52,7 @@ from podcast_mcp.util.dsp import (
     frame_rms_db,
     frame_rms_db_stream,
 )
+from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.process import SubprocessError
 from podcast_mcp.util.project_state import FileRevision, file_revision
@@ -548,19 +551,23 @@ def _record_values_finite(profile: LevelProfile) -> bool:
     return profile.live and all(v is None or math.isfinite(v) for v in vars(profile).values())
 
 
+def _profile_from_values(values: object) -> LevelProfile:
+    """The profile a record holds; raises on anything that is not one."""
+    if not isinstance(values, dict):
+        raise TypeError("a level profile record is an object")
+    dr = values.get("dynamic_range_db")
+    return LevelProfile(
+        room_db=float(values["room_db"]),
+        speech_db=float(values["speech_db"]),
+        loud_db=float(values["loud_db"]),
+        dynamic_range_db=None if dr is None else float(dr),
+    )
+
+
 def _read_record(path: Path) -> LevelProfile | None:
     """A recorded measurement survives a restart: it costs a pass over the whole file."""
     try:
-        values = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(values, dict):
-            return None
-        dr = values.get("dynamic_range_db")
-        profile = LevelProfile(
-            room_db=float(values["room_db"]),
-            speech_db=float(values["speech_db"]),
-            loud_db=float(values["loud_db"]),
-            dynamic_range_db=None if dr is None else float(dr),
-        )
+        profile = _profile_from_values(json.loads(path.read_text(encoding="utf-8")))
     except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
         return None
     return profile if _record_values_finite(profile) else None
@@ -581,6 +588,78 @@ def _write_record(path: Path, profile: LevelProfile) -> None:
             old.unlink(missing_ok=True)
     except OSError:
         log.debug("level profile records not pruned in %s", path.parent, exc_info=True)
+
+
+# Bump when the decode, the framing or ``profile_from_levels`` changes a stem's recorded result.
+STEM_RECORD_REV = 1
+
+
+def stem_profile_key(stem: Path, sample_rate: int) -> str | None:
+    """What a stem's recorded profile is bound to, or ``None`` when that cannot be read.
+
+    The FFmpeg binary's path is left out (an AppImage mounts at a new one each launch), and so
+    is the device number, which can change at a reboot.
+    """
+    try:
+        resolved = stem.resolve(strict=True)
+        parts = (
+            STEM_RECORD_REV,
+            str(resolved),
+            file_stamp(resolved)[1:],
+            sample_rate,
+            ffmpeg_build_id()[1:],
+        )
+    except (OSError, ValueError, RuntimeError, SubprocessError):
+        return None
+    return short_digest(repr(parts), 64)
+
+
+def _stem_record_path(record_dir: Path, stem: Path) -> Path:
+    return record_dir / "stems" / f"{stem.stem}.json"
+
+
+def _stem_record_sum(key: str, values: object) -> str:
+    return short_digest(json.dumps([key, values], sort_keys=True), 32)
+
+
+def read_stem_profile(record_dir: Path, stem: Path, key: str | None) -> LevelProfile | None:
+    """The recorded profile of ``stem``, only under ``key`` and with an intact checksum.
+
+    The value is returned to the caller and never held for :func:`held_file_profile`.
+    """
+    if key is None:
+        return None
+    try:
+        found = json.loads(_stem_record_path(record_dir, stem).read_text(encoding="utf-8"))
+        values = found["profile"]
+        if found["key"] != key or found["sum"] != _stem_record_sum(key, values):
+            return None
+        return _profile_from_values(values)
+    except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
+        return None
+
+
+def record_stem_profile(
+    record_dir: Path, stem: Path, key: str | None, samples: Samples, sample_rate: int
+) -> None:
+    """Record the profile of ``samples``, the whole decode of ``stem`` begun under ``key``.
+
+    Measured from the samples, never from a held profile: a chunked measurement of a stereo
+    file can differ from the whole decode's. A silent stem is recorded too. Nothing is written
+    when the stem changed during the decode.
+    """
+    if key is None or read_stem_profile(record_dir, stem, key) is not None:
+        return
+    values = dataclasses.asdict(track_profile(samples, sample_rate))
+    if stem_profile_key(stem, sample_rate) != key:
+        return
+    path = _stem_record_path(record_dir, stem)
+    record = {"key": key, "profile": values, "sum": _stem_record_sum(key, values)}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_text_atomic(path, json.dumps(record))
+    except OSError:
+        log.debug("stem level profile not written to %s", path, exc_info=True)
 
 
 def recording_profile(project: EpisodeProject, track_id: str) -> LevelProfile:

@@ -685,7 +685,7 @@
       "literals": [
         "level_profiles"
       ],
-      "note": "Windowed level measurements and source caches."
+      "note": "Windowed level measurements and source caches. stems/ holds one checked 8 kHz level profile per fresh stem."
     },
     {
       "id": "room-tone-pools",
