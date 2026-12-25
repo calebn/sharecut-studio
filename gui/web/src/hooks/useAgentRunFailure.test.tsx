@@ -235,6 +235,15 @@ it.each([
   expect(toast()).toBeNull();
 });
 
+it("keeps a toast that also says why another item was held", () => {
+  const both = `${runningToast("Transcribing Guest in the background")} Transcribe Host is held: another job is running.`;
+  mount();
+  act(() => useDawStore.getState().announceStatus(both));
+  act(() => useDawStore.setState({ pipelineJob: failed({ status: "ok" }) }));
+
+  expect(toast()?.message).toBe(both);
+});
+
 it("replaces a transcription's started toast with why it failed", () => {
   const job = failed();
   mount();

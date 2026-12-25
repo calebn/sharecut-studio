@@ -254,7 +254,8 @@ def pipeline_run(
     gone, the request is closed, so tell the host how it ended and ask again only if they want it.
     If steps ran, they stay and you must ask again. The exception is ``error_code``
     ``model_needed``: Studio runs it again itself once the model is downloaded, under the same
-    ``item_id``, so do not ask again. Approving
+    ``item_id``, if the host downloads it with the project open, so do not ask again. If ``run``
+    still says ``model_needed``, ask the host before asking again. Approving
     a run is not approving a review: the align and refine gates still stop it, and a run with a
     later step but no gate step (``from_step``, ``only_step``, unticked in the working set) is
     refused up front if that gate is unclear (``align_accept_required`` /

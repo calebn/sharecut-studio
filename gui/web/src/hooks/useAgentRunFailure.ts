@@ -38,7 +38,9 @@ export function useAgentRunFailure(): void {
   }));
   useEffect(() => {
     if (!job?.agent_run) return;
-    if (job.status === "ok" && startedToast && !startedToast.undo)
+    const startedOnly =
+      startedToast?.message.replace(RUN_STARTED_TOAST, "") === "";
+    if (job.status === "ok" && startedOnly && !startedToast.undo)
       useDawStore.getState().dismissFeedbackToast(startedToast.id);
     if (job.status !== "error" && job.status !== "cancelled") return;
     if (spoken && !startedToast) return;

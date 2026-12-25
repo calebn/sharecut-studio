@@ -13,6 +13,7 @@ import pytest
 from hold_support import held_items, host
 from podcast_mcp.engines import transcribe
 from podcast_mcp.engines.models import registry
+from podcast_mcp.gui.routes.pipeline_jobs import start_pipeline_job
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import MediaAsset, Track, TrackRole, load_project
 from podcast_mcp.pipeline import runner
@@ -20,7 +21,7 @@ from podcast_mcp.pipeline import steps as pipeline_steps
 from podcast_mcp.services.document.pending_mapper import map_pending_edits_to_timeline
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.jobs import manager as jobs_manager
-from podcast_mcp.services.pipeline import config_store
+from podcast_mcp.services.pipeline import build_config_payload, config_store
 from test_held_pipeline_run import (
     AUTHOR,
     _approve,
@@ -107,8 +108,8 @@ async def test_a_named_track_alone_is_transcribed_after_approval_in_one_undo_ste
     assert (asr.decodes, _words(project)) == (0, {"host": "HOST", "guest": "GUEST"})
     assert jobs.get_job() is None
     card = _card(project)
-    assert card["label"] == "Transcribe Guest again"
-    assert card["details"] == ["Replaces the current transcript"]
+    assert card["label"] == "Transcribe Guest"
+    assert card["details"] == ["Replaces the transcript if there is one"]
 
     assert _approve(project, item)["held"][0]["reason"] == "Transcribing Guest in the background"
     assert _finish(jobs).status == "ok"
@@ -121,14 +122,32 @@ async def test_a_named_track_alone_is_transcribed_after_approval_in_one_undo_ste
 
 
 @pytest.mark.asyncio
+async def test_the_card_of_a_track_with_no_transcript_claims_none(
+    project: Path, asr: FakeWhisper
+) -> None:
+    loaded = load_project(project)
+    loaded.transcripts = [t for t in loaded.transcripts if t.track_id != "guest"]
+    _save(loaded)
+
+    await _hold(project, track_id="guest")
+
+    card = _card(project)
+    assert card["label"] == "Transcribe Guest"
+    assert card["details"] == ["Replaces the transcript if there is one"]
+
+
+@pytest.mark.asyncio
 async def test_all_dialogue_tracks_reuse_the_asr_cache(
     project: Path, asr: FakeWhisper, jobs: jobs_manager.JobManager
 ) -> None:
     config_store().put(project, config={"transcribe": {"language": "de"}})
     first = await _hold(project)
     card = _card(project)
-    assert card["label"] == "Transcribe all dialogue tracks again"
-    assert card["details"] == ["Replaces the current transcripts", 'transcribe.language = "de"']
+    assert card["label"] == "Transcribe all dialogue tracks"
+    assert card["details"] == [
+        "Replaces any transcripts they have",
+        'transcribe.language = "de"',
+    ]
     assert _approve(project, first)["held"][0]["reason"] == "Transcribing in the background"
     assert _finish(jobs).status == "ok"
     assert _words(project) == {"host": "MACHINE", "guest": "MACHINE"}
@@ -227,9 +246,45 @@ async def test_a_staged_track_choice_does_not_narrow_all_tracks(
 
     item = await _hold(project)
 
-    assert _card(project)["label"] == "Transcribe all dialogue tracks again"
+    assert _card(project)["label"] == "Transcribe all dialogue tracks"
     assert _run(project, jobs, item).status == "ok"
     assert _words(project) == {"host": "MACHINE", "guest": "MACHINE"}
+
+
+def _host_transcribes_again(path: Path, manager: jobs_manager.JobManager) -> None:
+    job = start_pipeline_job(
+        manager,
+        path,
+        config=dict(build_config_payload(path)["config"]),
+        from_step=None,
+        only_step="transcribe_tracks",
+        skip_steps=None,
+        unattended=True,
+        force_transcribe=True,
+        overwrite_edited=True,
+        retime_words=False,
+    )
+    assert manager.wait(job, timeout=60).status == "ok"
+
+
+@pytest.mark.asyncio
+async def test_an_assistant_cannot_stage_run_only_settings_onto_the_hosts_run(
+    project: Path, asr: FakeWhisper, jobs: jobs_manager.JobManager
+) -> None:
+    reply = await _raw(
+        project,
+        "pipeline_set_config_tool",
+        config={"transcribe": {"track_ids": ["guest"], "reuse_asr_cache": True}},
+    )
+    assert not reply.is_error, reply.content[0].text
+
+    _host_transcribes_again(project, jobs)
+    assert _words(project) == {"host": "MACHINE", "guest": "MACHINE"}
+    decoded = asr.decodes
+
+    _host_transcribes_again(project, jobs)
+
+    assert asr.decodes == 2 * decoded
 
 
 @pytest.mark.asyncio
