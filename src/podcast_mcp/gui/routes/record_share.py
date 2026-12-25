@@ -188,6 +188,26 @@ def _guest_frame(text: str) -> Any:
     return msg
 
 
+def _within_rate_limits(command_type: str, token: str, conn_key: str, frame_bytes: int) -> bool:
+    """Whether a guest command fits its connection's and its link's buckets. A ``Live`` frame
+    also spends its bytes, as one may be far larger than any other."""
+    lim = get_host_limiters()
+    if command_type not in _SDP_COMMANDS:
+        return (
+            lim.guest_ws_record.allow(conn_key).allowed
+            and lim.guest_ws_record_token.allow(token).allowed
+        )
+    if not (
+        lim.guest_ws_record_signal.allow(conn_key).allowed
+        and lim.guest_ws_record_signal_token.allow(token).allowed
+    ):
+        return False
+    return command_type != "Live" or (
+        lim.guest_ws_record_live_bytes.allow(conn_key, frame_bytes).allowed
+        and lim.guest_ws_record_live_bytes_token.allow(token, frame_bytes).allowed
+    )
+
+
 async def _keepalive(guard: GuestWsGuard, send_lock: asyncio.Lock) -> None:
     while not guard.closed:
         await asyncio.sleep(RECORD_KEEPALIVE_S)
@@ -374,34 +394,15 @@ async def record_ws(
             command_type = str(msg.get("command_type") or "")
             raw_payload = msg.get("payload")
             payload: dict[str, Any] = raw_payload if isinstance(raw_payload, dict) else {}
-            if host_rate_limit_enabled() and command_type not in (
-                "Heartbeat",
-                "HeadphonesAck",
+            if (
+                host_rate_limit_enabled()
+                and command_type not in ("Heartbeat", "HeadphonesAck")
+                and not _within_rate_limits(
+                    command_type, token, f"{token}:{connection_id}", len(text.encode("utf-8"))
+                )
             ):
-                lim = get_host_limiters()
-                conn_key = f"{token}:{connection_id}"
-                if command_type in _SDP_COMMANDS:
-                    if not lim.guest_ws_record_signal.allow(conn_key).allowed:
-                        await guard.send_json(
-                            {"plane": "record", "type": "Error", "code": "rate_limited"}
-                        )
-                        continue
-                    if not lim.guest_ws_record_signal_token.allow(token).allowed:
-                        await guard.send_json(
-                            {"plane": "record", "type": "Error", "code": "rate_limited"}
-                        )
-                        continue
-                else:
-                    if not lim.guest_ws_record.allow(conn_key).allowed:
-                        await guard.send_json(
-                            {"plane": "record", "type": "Error", "code": "rate_limited"}
-                        )
-                        continue
-                    if not lim.guest_ws_record_token.allow(token).allowed:
-                        await guard.send_json(
-                            {"plane": "record", "type": "Error", "code": "rate_limited"}
-                        )
-                        continue
+                await guard.send_json({"plane": "record", "type": "Error", "code": "rate_limited"})
+                continue
             try:
                 try:
                     client_seq = int(msg.get("client_seq") or 1)

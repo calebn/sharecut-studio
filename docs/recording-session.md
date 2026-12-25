@@ -647,7 +647,11 @@ peer to peer, with no SFU. The camera never touches the audio path:
   4 KiB per frame, as JSON escaping can at most double a description (about 876 KiB). The relay
   allows a record guest frame up to the `Live` limit and the host holds each command to its
   own: `Live`, then `Signal` at 16 KiB, then 4 KiB for everything else. A frame over its limit
-  is dropped, as before. A relay from before this change closes a guest's socket on a `Live`
+  is dropped, as before. `Live` frames also spend a byte budget beside the signal message
+  limits: 4 MiB at once per connection, earned back at 4 MiB a minute, and 16 MiB at once and a
+  minute for one link's guests together (`PODCAST_GUEST_WS_RECORD_LIVE_BYTES_*` and
+  `_TOKEN_*`). A whole 10-person offer is about 100 KB and joining such a room about 1 MB, so
+  only a flood runs out; a frame past the budget is answered `rate_limited`. A relay from before this change closes a guest's socket on a `Live`
   frame over 16 KiB, about three people with cameras, so the relay must run this version for
   larger media server rooms.
 - **Who sends.** Only a consented recorded person whose camera is on in the
