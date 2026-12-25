@@ -6,7 +6,6 @@ import contextlib
 import hashlib
 import json
 import re
-import sqlite3
 import threading
 import time
 from collections.abc import Callable
@@ -18,11 +17,7 @@ from typing import IO, Any, Literal, NamedTuple, Unpack
 from typing_extensions import TypedDict
 
 from podcast_mcp.models import EpisodeProject, record_artifacts_dir
-from podcast_mcp.services.record.state import (
-    MAX_REPORTED_SEGMENTS,
-    REMOVED_SEND_SLACK_MS,
-    ROOM_TONE_DURATION_SEC,
-)
+from podcast_mcp.services.record.state import ROOM_TONE_DURATION_SEC
 from podcast_mcp.services.record.upload_errors import RecordUploadError as RecordUploadError
 from podcast_mcp.services.record.upload_lock import ingest_lock
 from podcast_mcp.services.record.upload_marks import (
@@ -41,6 +36,7 @@ from podcast_mcp.services.record.upload_marks import (
     ROOM_TONE_WAITING_REASONS,
     LandMarks,
 )
+from podcast_mcp.services.record.upload_parts import PartRows
 from podcast_mcp.services.record.upload_results import UploadFileRow, UploadPartAck, UploadStatus
 from podcast_mcp.services.record.upload_schema import FILE_COLUMN_MIGRATIONS, UPLOAD_SCHEMA
 from podcast_mcp.services.record.upload_sweep import (
@@ -63,7 +59,6 @@ from podcast_mcp.util.wav import pcm_wav_header
 from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 
 KEEPER_SAMPLE_RATE = 48_000
-KEEPER_BYTES_PER_MS = KEEPER_SAMPLE_RATE * 2 // 1000
 JOIN_OFFSET_MAX_MS = 24 * 60 * 60 * 1000
 # Encoder clip regions (sample peak) sent with a segment's final part.
 CLIPPING_MAX_REGIONS = 100
@@ -83,6 +78,7 @@ _SAFE_SESSION = re.compile(r"^[A-Za-z0-9._-]+$")
 
 class UploadPartExtras(TypedDict, total=False):
     input_device: str
+    removed_limit_ms: int
 
 
 def sha256_hex(data: bytes) -> str:
@@ -303,7 +299,7 @@ _NOTE_LAND_ROLLBACK_FAILURE_SQL = (
 )
 
 
-class RecordUploadStore(LandMarks):
+class RecordUploadStore(LandMarks, PartRows):
     def __init__(self, db_path: Path, *, workspace_ref: WorkspaceRef | Path | None = None) -> None:
         self.db_path = db_path
         with open_store_operation(db_path, workspace_ref) as admitted:
@@ -334,140 +330,6 @@ class RecordUploadStore(LandMarks):
     def close(self) -> None:
         with self._lock:
             close_sqlite_connection(self._conn, self._connection_finalizer)
-
-    def part_sha256(
-        self,
-        *,
-        session_id: str,
-        take_index: int,
-        participant_id: str,
-        segment_index: int,
-        part_seq: int,
-    ) -> str | None:
-        with store_access(self._workspace_ref, self._lock):
-            row = self._conn.execute(
-                """
-                SELECT sha256 FROM record_upload_parts
-                WHERE session_id = ? AND take_index = ? AND participant_id = ?
-                  AND segment_index = ? AND part_seq = ?
-                """,
-                (session_id, take_index, participant_id, segment_index, part_seq),
-            ).fetchone()
-        if row is None:
-            return None
-        return str(row["sha256"])
-
-    def put_part(
-        self,
-        *,
-        session_id: str,
-        take_index: int,
-        participant_id: str,
-        segment_index: int,
-        part_seq: int,
-        digest: str,
-        byte_length: int,
-    ) -> bool:
-        now = time.time_ns()
-        with store_access(self._workspace_ref, self._lock):
-            row = self._conn.execute(
-                """
-                SELECT sha256 FROM record_upload_parts
-                WHERE session_id = ? AND take_index = ? AND participant_id = ?
-                  AND segment_index = ? AND part_seq = ?
-                """,
-                (session_id, take_index, participant_id, segment_index, part_seq),
-            ).fetchone()
-            if row is not None:
-                if str(row["sha256"]) != digest:
-                    raise RecordUploadError("part hash mismatch")
-                return False
-            try:
-                self._conn.execute(
-                    """
-                    INSERT INTO record_upload_parts (
-                      session_id, take_index, participant_id, segment_index, part_seq,
-                      sha256, byte_length, acked_ns
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        session_id,
-                        take_index,
-                        participant_id,
-                        segment_index,
-                        part_seq,
-                        digest,
-                        byte_length,
-                        now,
-                    ),
-                )
-            except sqlite3.IntegrityError:
-                existing = self._conn.execute(
-                    """
-                    SELECT sha256 FROM record_upload_parts
-                    WHERE session_id = ? AND take_index = ? AND participant_id = ?
-                      AND segment_index = ? AND part_seq = ?
-                    """,
-                    (session_id, take_index, participant_id, segment_index, part_seq),
-                ).fetchone()
-                if existing is None or str(existing["sha256"]) != digest:
-                    raise RecordUploadError("part hash mismatch") from None
-                return False
-        return True
-
-    def parts(
-        self,
-        *,
-        session_id: str,
-        take_index: int,
-        participant_id: str,
-        segment_index: int,
-    ) -> list[dict[str, Any]]:
-        with store_access(self._workspace_ref, self._lock):
-            rows = self._conn.execute(
-                """
-                SELECT part_seq, sha256, byte_length FROM record_upload_parts
-                WHERE session_id = ? AND take_index = ? AND participant_id = ?
-                  AND segment_index = ?
-                ORDER BY part_seq ASC
-                """,
-                (session_id, take_index, participant_id, segment_index),
-            ).fetchall()
-        return [
-            {
-                "part_seq": int(row["part_seq"]),
-                "sha256": str(row["sha256"]),
-                "byte_length": int(row["byte_length"]),
-            }
-            for row in rows
-        ]
-
-    def take_part_sizes(
-        self, *, session_id: str, take_index: int, participant_id: str
-    ) -> list[tuple[int, int, int]]:
-        """``(segment_index, part_seq, byte_length)`` for one person's parts of one take."""
-        with store_access(self._workspace_ref, self._lock):
-            rows = self._conn.execute(
-                """
-                SELECT segment_index, part_seq, byte_length FROM record_upload_parts
-                WHERE session_id = ? AND take_index = ? AND participant_id = ?
-                """,
-                (session_id, take_index, participant_id),
-            ).fetchall()
-        return [
-            (int(row["segment_index"]), int(row["part_seq"]), int(row["byte_length"]))
-            for row in rows
-        ]
-
-    def join_offset(
-        self, *, session_id: str, take_index: int, participant_id: str, segment_index: int
-    ) -> int | None:
-        with store_access(self._workspace_ref, self._lock):
-            row = self._conn.execute(
-                _FILE_COLUMNS["join_offset_ms"].select_sql,
-                (session_id, take_index, participant_id, segment_index),
-            ).fetchone()
-        return None if row is None else _load_int(row["current"])
 
     def _set_file_column(
         self,
@@ -1025,7 +887,6 @@ class RecordUploadService:
         kind: str | None = None,
         clipping: str | None = None,
         clipping_truncated: bool = False,
-        removed_limit_ms: int | None = None,
         **extras: Unpack[UploadPartExtras],
     ) -> UploadPartAck:
         sid = parse_session_id(session_id)
@@ -1050,7 +911,6 @@ class RecordUploadService:
                 expected_parts=expected_parts,
                 clipping=clipping,
                 clipping_truncated=clipping_truncated,
-                removed_limit_ms=removed_limit_ms,
                 **extras,
             )
 
@@ -1071,7 +931,6 @@ class RecordUploadService:
         upload_kind: str,
         clipping: str | None = None,
         clipping_truncated: bool = False,
-        removed_limit_ms: int | None = None,
         **extras: Unpack[UploadPartExtras],
     ) -> UploadPartAck:
         if upload_kind == UPLOAD_KIND_ROOM_TONE:
@@ -1120,9 +979,9 @@ class RecordUploadService:
             raise RecordUploadError("empty part")
         if payload and digest != sha256_hex(payload):
             raise RecordUploadError("sha256 mismatch")
-        if removed_limit_ms is not None:
-            self._refuse_past_removal(
-                (sid, take, pid, segment), seq, len(payload), offset, removed_limit_ms
+        if (limit := extras.get("removed_limit_ms")) is not None:
+            self._store.refuse_past_removal(
+                (sid, take, pid, segment), seq, len(payload), offset, limit
             )
         if payload:
             # Before anything is written: a refused part must not pin the part count.
@@ -1271,47 +1130,6 @@ class RecordUploadService:
         )
         if known is not None and known != digest:
             raise RecordUploadError("part hash mismatch")
-
-    def _refuse_past_removal(
-        self,
-        key: tuple[str, int, str, int],
-        seq: int,
-        size: int,
-        join_offset_ms: int | None,
-        limit_ms: int,
-    ) -> None:
-        """Bound a removed guest's part by the recording time before the removal.
-
-        Call under the ingest lock, before anything is written.
-        """
-        session_id, take_index, participant_id, segment_index = key
-        if join_offset_ms is None:
-            raise RecordUploadError("join_offset_ms required")
-        if segment_index >= MAX_REPORTED_SEGMENTS:
-            raise RecordUploadError("segment_index too large")
-        stored = self._store.join_offset(
-            session_id=session_id,
-            take_index=take_index,
-            participant_id=participant_id,
-            segment_index=segment_index,
-        )
-        if stored is not None and stored != join_offset_ms:
-            raise RecordUploadError("join_offset_ms mismatch")
-        others = [
-            (segment, byte_length)
-            for segment, part_seq, byte_length in self._store.take_part_sizes(
-                session_id=session_id, take_index=take_index, participant_id=participant_id
-            )
-            if not (size and (segment, part_seq) == (segment_index, seq))
-        ]
-        segment_bytes = size + sum(length for segment, length in others if segment == segment_index)
-        take_bytes = size + sum(length for _segment, length in others)
-        if (
-            join_offset_ms * KEEPER_BYTES_PER_MS + segment_bytes
-            > (limit_ms + 1) * KEEPER_BYTES_PER_MS
-            or take_bytes > (limit_ms + REMOVED_SEND_SLACK_MS) * KEEPER_BYTES_PER_MS
-        ):
-            raise RecordUploadError("audio runs past the removal")
 
     def _resend_room_tone(self, sid: str, pid: str, kind: str, file_sha256: str | None) -> bool:
         if kind != UPLOAD_KIND_ROOM_TONE:

@@ -56,6 +56,7 @@ if TYPE_CHECKING:
         RecordStateError,
         RoomFullError,
     )
+    from podcast_mcp.services.record.removed_access import removed_send
     from podcast_mcp.services.record.room_tone_replace import (
         SessionBedReplace,
         SessionBedTarget,
@@ -363,6 +364,7 @@ __all__ = [
     "refuse_land_first",
     "release_session_land_lock",
     "remove_session_land_lock_file",
+    "removed_send",
     "replace_session_bed",
     "room_in_use",
     "room_tone_waiting_reason",
@@ -477,6 +479,7 @@ _MODULE_BY_NAME = {
     "RecordCommand": "commands",
     "RecordSnapshot": "state",
     "RemovedSend": "state",
+    "removed_send": "removed_access",
     "apply_record_ws_message": "service",
     "measure_keeper_drifts": "landing",
     "record_source_id": "landing",

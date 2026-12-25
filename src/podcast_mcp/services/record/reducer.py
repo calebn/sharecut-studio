@@ -437,9 +437,7 @@ def apply_record_command(
             raise RecordStateError("unknown participant")
         target.connected = False
         target.consented = None
-        # Only the removal itself dates the send; a repeat must not move or grant it.
-        if not target.removed:
-            target.removed_wall_ms = now_wall_ms
+        target.removed_wall_ms = target.removed_wall_ms if target.removed else now_wall_ms
         target.removed = True
         _note_take_consent_if_live(out, target, accepted=False, now_wall_ms=now_wall_ms)
         return out
