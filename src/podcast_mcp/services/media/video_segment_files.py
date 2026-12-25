@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
 from podcast_mcp.models import EpisodeProject
@@ -7,7 +8,7 @@ from podcast_mcp.services.media.video_export import _resolve_contained_path
 from podcast_mcp.services.media.video_segment_landing import _decode_segment_meta
 
 
-def landed_segment_paths(project: EpisodeProject, root: Path) -> dict[tuple[str, int, str], Path]:
+def landed_segment_paths(project: EpisodeProject, root: Path) -> Mapping[tuple[str, int, str], Path]:
     """(take_id, segment_index, lowercase sha256) -> file, for segments a camera holds now."""
     sources = {source.id: source for source in project.sources}
     found: dict[tuple[str, int, str], Path] = {}
