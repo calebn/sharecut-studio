@@ -190,6 +190,8 @@ export type VideoStudioStubState = {
   readonly socialClipRenderCalls: PayloadCall[];
   readonly autoReframeCalls: AutoReframeCall[];
   readonly framingCommandCalls: PayloadCall[];
+  /** Crops and cameras set for one shot. The stub notes them and changes nothing. */
+  readonly shotCommandCalls: OverlayCommandCall[];
   manifestFetchCount: number;
   /** What the stubbed host answers about building previews. */
   prepareState: "building" | "ready" | "cancelled";
@@ -417,6 +419,7 @@ export async function enableVideoCapabilityAndStubApi(
     socialClipRenderCalls: [],
     autoReframeCalls: [],
     framingCommandCalls: [],
+    shotCommandCalls: [],
     manifestFetchCount: 0,
     prepareState: options.prepareState ?? "ready",
   };
@@ -518,6 +521,18 @@ export async function enableVideoCapabilityAndStubApi(
           body: JSON.stringify({
             command: { type, payload: { result: { changed: true } } },
             snapshot: patchDocumentEnvelope(documentState, docSections),
+          }),
+        });
+        return;
+      }
+      if (type === "SetShotFraming" || type === "SetShotAngle") {
+        const payload = parseJsonBody(body.payload);
+        state.shotCommandCalls.push({ type, payload });
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            command: { type, payload: { result: { changed: true } } },
           }),
         });
         return;
