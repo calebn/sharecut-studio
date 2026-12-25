@@ -2,6 +2,8 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  endOverlayCopy,
+  fetchOverlayCopy,
   fetchVideoOverlays,
   keepOverlayFile,
   pickOverlayFile,
@@ -25,6 +27,11 @@ import { VideoOverlaysPanel } from "./VideoOverlaysPanel";
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   fetchVideoOverlays: vi.fn(),
+  endOverlayCopy: vi.fn(async () => undefined),
+  fetchOverlayCopy: vi.fn(async () => ({
+    read_bytes: 1_000_000_000,
+    total_bytes: 4_000_000_000,
+  })),
   keepOverlayFile: vi.fn(),
   pickOverlayFile: vi.fn(),
   planVideoOverlayLayout: vi.fn(),
@@ -367,9 +374,11 @@ describe("VideoOverlaysPanel", () => {
     const announceStatus = vi.fn();
     useDawStore.setState({ announceStatus });
     let ended: AbortSignal | undefined;
+    let sent: string | undefined;
     vi.mocked(keepOverlayFile).mockImplementation(
-      (_path, _file, _kind, signal) =>
+      (_path, _file, _kind, copyId, signal) =>
         new Promise((_, reject) => {
+          sent = copyId;
           ended = signal;
           signal?.addEventListener("abort", () => reject(signal.reason));
         }),
@@ -385,8 +394,11 @@ describe("VideoOverlaysPanel", () => {
     await user.type(screen.getByLabelText("File"), "a.png");
     await user.click(screen.getByRole("button", { name: "Add overlay" }));
     await screen.findByRole("button", { name: "Cancel copy" });
+    expect(await screen.findByText("1.0 GB of 4.0 GB")).toBeInTheDocument();
+    expect(fetchOverlayCopy).toHaveBeenCalledWith(sent, expect.anything());
     first.unmount();
     expect(ended?.aborted).toBe(false);
+    expect(endOverlayCopy).not.toHaveBeenCalled();
 
     render(panel);
     const cancel = await screen.findByRole("button", { name: "Cancel copy" });
@@ -394,6 +406,7 @@ describe("VideoOverlaysPanel", () => {
     expect(screen.getByRole("button", { name: "Add overlay" })).toBeDisabled();
     await user.click(cancel);
     expect(ended?.aborted).toBe(true);
+    expect(endOverlayCopy).toHaveBeenCalledExactlyOnceWith(sent);
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Cancel copy" })).toBeNull(),
     );

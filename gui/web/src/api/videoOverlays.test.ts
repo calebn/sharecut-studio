@@ -4,6 +4,8 @@ import {
   overlayListResponse,
 } from "../test/videoOverlaysFixtures";
 import {
+  endOverlayCopy,
+  fetchOverlayCopy,
   fetchVideoOverlays,
   keepOverlayFile,
   pickOverlayFile,
@@ -144,17 +146,32 @@ describe("videoOverlays API adapter", () => {
     };
     const spy = reply(kept);
     await expect(
-      keepOverlayFile(PROJECT_PATH, "/a/B.mov", "broll"),
+      keepOverlayFile(PROJECT_PATH, "/a/B.mov", "broll", "copy-1234"),
     ).resolves.toEqual(kept);
     const [url, init] = spy.mock.calls[0]!;
     expect(url as string).toBe(`/api/video/overlays/files?${PATH_QUERY}`);
     expect(JSON.parse(init?.body as string)).toEqual({
       file: "/a/B.mov",
       kind: "broll",
+      copy_id: "copy-1234",
     });
     reply({ ...kept, media_path: undefined });
     await expect(
-      keepOverlayFile(PROJECT_PATH, "/a/B.mov", "broll"),
+      keepOverlayFile(PROJECT_PATH, "/a/B.mov", "broll", "copy-1234"),
     ).rejects.toThrow(/unreadable/);
+  });
+
+  it("asks how far a copy is, and ends it", async () => {
+    const far = { read_bytes: 7, total_bytes: 9 };
+    const asked = reply(far);
+    await expect(fetchOverlayCopy("copy-1234")).resolves.toEqual(far);
+    const path = "/api/video/overlays/files/copy-1234";
+    expect(asked.mock.calls[0]?.[0]).toBe(path);
+    reply({ read_bytes: 7 });
+    await expect(fetchOverlayCopy("copy-1234")).rejects.toThrow(/unreadable/);
+    const ended = reply(far);
+    await endOverlayCopy("copy-1234");
+    expect(ended.mock.calls.at(-1)?.[0]).toBe(path);
+    expect(ended.mock.calls.at(-1)?.[1]?.method).toBe("DELETE");
   });
 });

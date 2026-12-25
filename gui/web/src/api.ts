@@ -650,6 +650,8 @@ export type {
 } from "./api/videoOverlays";
 export {
   drawOverlayPicture,
+  endOverlayCopy,
+  fetchOverlayCopy,
   fetchVideoOverlays,
   keepOverlayFile,
   pickOverlayFile,

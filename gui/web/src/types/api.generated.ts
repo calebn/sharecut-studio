@@ -2226,6 +2226,12 @@ export interface OverlayClipResponse {
   duration_sec: number;
 }
 
+/** How far a copy is. The total is 0 until the file is known. */
+export interface OverlayCopyResponse {
+  read_bytes: number;
+  total_bytes: number;
+}
+
 export interface OverlayEntryResponse {
   id: string;
   kind: "broll" | "still" | "lower_third";
@@ -4969,6 +4975,7 @@ export interface ApiRouteResponses {
   readonly "DELETE /api/segments/{segment_id}": SegmentRemovedResponse;
   readonly "DELETE /api/storage/buckets/{name}": StorageBucketRemovedResponse;
   readonly "DELETE /api/transcript/glossary/{entry_id}": GlossaryRemoveResponse;
+  readonly "DELETE /api/video/overlays/files/{copy_id}": OverlayCopyResponse;
   readonly "GET /api/bootstrap/status": BootstrapStatusResponse;
   readonly "GET /api/bootstrap/status-job": BootstrapJobStatusResponse;
   readonly "GET /api/clips/{clip_id}/bleed": ClipBleedInspection;
@@ -5083,6 +5090,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/video/native-capture/backend": NativeCaptureBackendResponse;
   readonly "GET /api/video/openh264/status": OpenH264StatusResponse;
   readonly "GET /api/video/overlays": OverlayListResponse;
+  readonly "GET /api/video/overlays/files/{copy_id}": OverlayCopyResponse;
   readonly "GET /api/video/prepare": VideoPrepareResponse;
   readonly "GET /api/video/still/{quick_fp}": VideoStillResponse;
   readonly "GET /api/video/storage": VideoProxyStorageResponse;

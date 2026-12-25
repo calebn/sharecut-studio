@@ -105,6 +105,8 @@ Below the shots, the timeline shows your pictures, b-roll and name titles. Drag 
 | `POST` | `/api/video/overlays/layout` | `host_gate` | Plan which overlays show at a second, and where (writes nothing) |
 | `POST` | `/api/video/overlays/pick` | `host_gate` | Ask for the picture or video of an overlay in the file window of the computer that runs the Studio |
 | `POST` | `/api/video/overlays/files` | `host_gate` | Keep the file of an overlay in the project folder, and answer its `ref` and `media_path` |
+| `GET` | `/api/video/overlays/files/{copy_id}` | `host_gate` | How far a copy is, by the `copy_id` that started it |
+| `DELETE` | `/api/video/overlays/files/{copy_id}` | `host_gate` | End a copy, which leaves nothing in the project folder |
 
 ### Export & social clips
 

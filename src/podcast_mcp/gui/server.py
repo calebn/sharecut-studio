@@ -404,6 +404,7 @@ def _install_host_state(
 ) -> None:
     app.state.host_sessions = None if loopback_is_trusted else HostSessions()
     app.state.diagnostics_bundles = {}
+    app.state.overlay_copies = {}
     _install_workers(app)
     app.state.studio_host = handoff.StudioHostState(bind_host)
     handoff.set_served_project(

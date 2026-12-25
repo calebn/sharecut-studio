@@ -1,4 +1,5 @@
 import type {
+  OverlayCopyResponse,
   OverlayEntryResponse,
   OverlayFileResponse,
   OverlayFrameBoxResponse,
@@ -421,12 +422,13 @@ export function pickOverlayFile(
 /**
  * Keeps the file of an overlay in the project folder, copying it when it is somewhere
  * else, and answers the `ref` and `media_path` that an overlay command takes
- * (`POST /api/video/overlays/files`).
+ * (`POST /api/video/overlays/files`). *copyId* is new for each copy.
  */
 export async function keepOverlayFile(
   projectPath: string,
   file: string,
   kind: OverlayMediaKind,
+  copyId: string,
   signal?: AbortSignal,
 ): Promise<OverlayFileResponse> {
   const clean = requireProjectPath(projectPath);
@@ -436,7 +438,7 @@ export async function keepOverlayFile(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ file, kind }),
+      body: JSON.stringify({ file, kind, copy_id: copyId }),
       signal,
     },
   );
@@ -450,4 +452,33 @@ export async function keepOverlayFile(
     throw new Error("The overlay file's answer was unreadable.");
   }
   return { ref: body.ref, media_path: body.media_path, kind: body.kind };
+}
+
+const copyPath = (copyId: string) =>
+  `${OVERLAYS_PATH}/files/${encodeURIComponent(copyId)}`;
+
+/** How far a copy that {@link keepOverlayFile} started is (`GET /api/video/overlays/files/{copy_id}`). */
+export async function fetchOverlayCopy(
+  copyId: string,
+  signal?: AbortSignal,
+): Promise<OverlayCopyResponse> {
+  const res = await apiFetch(HOST_KEY, { host: copyPath(copyId) }, { signal });
+  const body: unknown = await res.json();
+  if (
+    !isRecord(body) ||
+    !isFiniteNum(body.read_bytes) ||
+    !isFiniteNum(body.total_bytes)
+  ) {
+    throw new Error("How far the copy is was unreadable.");
+  }
+  return { read_bytes: body.read_bytes, total_bytes: body.total_bytes };
+}
+
+/** Ends a copy on the host, which leaves nothing in the project (`DELETE …/files/{copy_id}`). */
+export async function endOverlayCopy(copyId: string): Promise<void> {
+  await apiFetch(
+    HOST_KEY,
+    { host: copyPath(copyId) },
+    { method: "DELETE", keepalive: true },
+  );
 }

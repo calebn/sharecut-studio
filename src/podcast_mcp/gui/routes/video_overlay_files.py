@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from fastapi import APIRouter, Query, Request
@@ -18,7 +19,7 @@ from podcast_mcp.gui.routes._video_ingest_common import (
     require_video_enabled,
     resolve_input_path,
 )
-from podcast_mcp.gui.routes.deps import host_pick, is_loopback_peer
+from podcast_mcp.gui.routes.deps import coded_http_error, host_pick, is_loopback_peer
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
     OverlayMediaKind,
@@ -26,6 +27,7 @@ from podcast_mcp.services.media import (
     overlay_file_types,
     read_overlay_file,
 )
+from podcast_mcp.util.progress import CancelledProgress
 
 router = APIRouter()
 
@@ -62,6 +64,8 @@ OverlayPickResponse = (
 class OverlayFileRequest(_Strict):
     file: StrictStr = Field(..., min_length=1)
     kind: OverlayMediaKind
+    #: The sender's own name for this copy, to ask how far it is or to end it.
+    copy_id: str | None = Field(None, pattern=r"^[A-Za-z0-9-]{8,64}$")
 
 
 class OverlayFileResponse(BaseModel):
@@ -72,6 +76,41 @@ class OverlayFileResponse(BaseModel):
     ref: str
     media_path: str
     kind: OverlayMediaKind
+
+
+class OverlayCopyResponse(BaseModel):
+    """How far a copy is. The total is 0 until the file is known."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    read_bytes: int
+    total_bytes: int
+
+
+@dataclass
+class OverlayCopy:
+    """A file on its way into a show. Not a job: those wait for a video export to end."""
+
+    read_bytes: int = 0
+    total_bytes: int = 0
+    cancelled: bool = False
+
+    def on_bytes(self, read: int, total: int) -> None:
+        self.read_bytes, self.total_bytes = read, total
+        if self.cancelled:
+            raise CancelledProgress
+
+
+def _running(request: Request) -> dict[str, OverlayCopy]:
+    copies: dict[str, OverlayCopy] = request.app.state.overlay_copies
+    return copies
+
+
+def _copy_named(request: Request, copy_id: str) -> OverlayCopy:
+    copy = _running(request).get(copy_id)
+    if copy is None:
+        raise coded_http_error(404, "That copy has ended.", code="overlay_copy_ended")
+    return copy
 
 
 @router.post(
@@ -104,12 +143,40 @@ def video_overlays_file(
     """Keep the file of an overlay in the project folder, and name it as an overlay takes it."""
     require_video_enabled()
     project_path = require_project(request, path)
-    kept = answered(
-        lambda: keep_overlay_file(
-            ProjectWorkspace.open(project_path),
-            resolve_input_path(body.file, project_path.parent, field_name="file"),
-            body.kind,
-            anywhere=is_loopback_peer(request),
+    copy = OverlayCopy()
+    if body.copy_id is not None:
+        _running(request)[body.copy_id] = copy
+    try:
+        kept = answered(
+            lambda: keep_overlay_file(
+                ProjectWorkspace.open(project_path),
+                resolve_input_path(body.file, project_path.parent, field_name="file"),
+                body.kind,
+                anywhere=is_loopback_peer(request),
+                on_bytes=copy.on_bytes,
+            )
         )
-    )
+    except CancelledProgress as exc:
+        raise coded_http_error(
+            409, "Copying the file was cancelled.", code="overlay_copy_cancelled"
+        ) from exc
+    finally:
+        if body.copy_id is not None:
+            _running(request).pop(body.copy_id, None)
     return OverlayFileResponse.model_validate(kept)
+
+
+@router.get("/api/video/overlays/files/{copy_id}", response_model=OverlayCopyResponse)
+def video_overlays_copy(copy_id: str, request: Request) -> OverlayCopyResponse:
+    """How far the copy is that its sender named *copy_id*."""
+    require_video_enabled()
+    return OverlayCopyResponse.model_validate(_copy_named(request, copy_id))
+
+
+@router.delete("/api/video/overlays/files/{copy_id}", response_model=OverlayCopyResponse)
+def video_overlays_copy_cancel(copy_id: str, request: Request) -> OverlayCopyResponse:
+    """End the copy that its sender named *copy_id*, which leaves nothing in the project."""
+    require_video_enabled()
+    copy = _copy_named(request, copy_id)
+    copy.cancelled = True
+    return OverlayCopyResponse.model_validate(copy)

@@ -716,8 +716,11 @@ seconds. A file that an export could not show is refused here, before it is in t
 overlay** then keeps it with the show (`POST /api/video/overlays/files`,
 `services/media/video_overlay_files.py`): a file inside the project folder stays where it is, any
 other is copied to `raw/overlays/` (a clone on a Mac, which takes no space), and the same file is copied once.
-Choosing alone copies nothing. The copy shows no progress. It goes on when the panel is closed, and a
-message says how it went; **Cancel copy** and leaving the show drop the change. In the edit form the
+Choosing alone copies nothing. The copy says how far it is
+(`GET /api/video/overlays/files/{copy_id}`, `panels/OverlayFileCopyRow.tsx`). It isn't a job, because
+those wait for a video export to end. It goes on when the panel is closed, and a
+message says how it went; **Cancel copy** and leaving the show drop the change and end the copy on
+the host, which leaves nothing in the project folder. In the edit form the
 same button gives an overlay another file of its kind, from the start of that file. The window opens only for a browser on the
 computer that runs the Studio, and only that computer may add a file from outside the project
 folder; anywhere else the path of a file inside it can be typed.
@@ -1425,6 +1428,8 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/overlays/layout` | `host_gate` | `video_overlays:video_overlays_layout` |
 | `POST` | `/api/video/overlays/pick` | `host_gate` | `video_overlay_files:video_overlays_pick` |
 | `POST` | `/api/video/overlays/files` | `host_gate` | `video_overlay_files:video_overlays_file` |
+| `GET` | `/api/video/overlays/files/{copy_id}` | `host_gate` | How far a copy is, by the `copy_id` that started it |
+| `DELETE` | `/api/video/overlays/files/{copy_id}` | `host_gate` | End a copy, which leaves nothing in the project folder |
 
 ## Studio & Guest UI surfaces
 
