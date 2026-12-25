@@ -1,0 +1,98 @@
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../utils/apiError";
+import { MemorySink } from "./keeper/store";
+import type { RecordSnapshot } from "./types";
+import type { RemovedSendWatch } from "./upload/removedSend";
+import { useLastSeenTake, useRemovedSend } from "./useRemovedSend";
+
+const { pass } = vi.hoisted(() => ({
+  pass: vi.fn<(args: { watch: RemovedSendWatch }) => Promise<string>>(),
+}));
+vi.mock("./upload/removedSend", () => ({ sendRemovedAudio: pass }));
+
+const found = { sessionId: "s1", lastTakeIndex: 0 };
+const args = {
+  token: "tok",
+  seat: { participantId: "p_g", lease: "saved" },
+  settled: true,
+  sink: new MemorySink(),
+};
+
+const turn = (ms = 0) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+
+describe("useRemovedSend", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    pass.mockReset();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("waits for a removed seat and settled capture", async () => {
+    renderHook(() => useRemovedSend({ ...args, seat: null }));
+    renderHook(() => useRemovedSend({ ...args, settled: false }));
+    await turn();
+    expect(pass).not.toHaveBeenCalled();
+  });
+
+  it("retries a dropped send by itself and ends on saved", async () => {
+    pass
+      .mockImplementationOnce(async ({ watch }) => {
+        watch.onFiles(found);
+        throw new TypeError("offline");
+      })
+      .mockImplementationOnce(async () => "pending")
+      .mockImplementationOnce(async () => "saved");
+    const { result } = renderHook(() => useRemovedSend(args));
+    await turn();
+    expect(result.current.phase).toEqual({ kind: "unsent" });
+    expect(result.current.found).toEqual(found);
+    await turn(4_000);
+    await turn(1_500);
+    expect(result.current.phase).toEqual({ kind: "saved" });
+    await turn(60_000);
+    expect(pass).toHaveBeenCalledTimes(3);
+  });
+
+  it("shows the ended page as before once the grant is over", async () => {
+    pass.mockImplementation(async ({ watch }) => {
+      watch.onFiles(found);
+      throw new ApiError("gone", "invalid_lease", 403);
+    });
+    const { result } = renderHook(() => useRemovedSend(args));
+    await turn(60_000);
+    expect(result.current.phase).toEqual({ kind: "none" });
+    expect(pass).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends again when asked", async () => {
+    pass.mockResolvedValueOnce("unsent").mockResolvedValue("saved");
+    const { result } = renderHook(() => useRemovedSend(args));
+    await turn();
+    expect(result.current.phase).toEqual({ kind: "unsent" });
+    await act(async () => {
+      result.current.retry();
+    });
+    await turn();
+    expect(result.current.phase).toEqual({ kind: "saved" });
+  });
+});
+
+describe("useLastSeenTake", () => {
+  it("keeps the take after a removal clears the snapshot", () => {
+    const snapshot = { session_id: "s1", take_index: 1 } as RecordSnapshot;
+    const { result, rerender } = renderHook(
+      (current: RecordSnapshot | null) => useLastSeenTake(current),
+      { initialProps: null as RecordSnapshot | null },
+    );
+    expect(result.current).toBeNull();
+    rerender(snapshot);
+    rerender(null);
+    expect(result.current).toEqual({ sessionId: "s1", lastTakeIndex: 1 });
+  });
+});

@@ -576,8 +576,10 @@ function GuestRoomSession({
     room.leave();
   };
 
+  // A removed guest gets no recovery link, so the notice is not for them.
   const endedRecoveryNotice: GuestCoverRecoveryNotice | null =
     room.accessEnded &&
+    !room.removed &&
     !producer &&
     !saved &&
     !keeperActions.downloaded &&
@@ -595,7 +597,8 @@ function GuestRoomSession({
     { onRetry, phase, outcome },
   );
   const audioSaved =
-    outcome?.kind === "saved" && room.captureSettled && !room.inviteClosed;
+    room.removedSend.phase.kind === "saved" ||
+    (outcome?.kind === "saved" && room.captureSettled && !room.inviteClosed);
   const cover =
     baseCover && (room.left || room.accessEnded)
       ? videoCover(baseCover, video.summary, host, audioSaved)

@@ -459,6 +459,34 @@ describe("useRecordSync", () => {
     }
   });
 
+  it("hands a reloaded removed guest their saved place to send with", async () => {
+    vi.useFakeTimers();
+    loadRecordParticipant.mockResolvedValue({
+      participant_id: "p_g",
+      lease: "saved",
+    });
+    try {
+      const { result } = renderHook(() => useRecordSync("tok", "Ava"));
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(result.current.removedSeat).toBeNull();
+      await act(async () => {
+        at(FakeWebSocket.instances, 0).emit({
+          type: "Error",
+          code: "participant_removed",
+        });
+      });
+      expect(result.current.removedSeat).toEqual({
+        participantId: "p_g",
+        lease: "saved",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("lists the terminal access reasons", () => {
     expect(isRecordAccessEnded("access_removed")).toBe(true);
     expect(isRecordAccessEnded("invite_closed")).toBe(true);

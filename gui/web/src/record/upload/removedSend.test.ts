@@ -1,0 +1,236 @@
+import { describe, expect, it, vi } from "vitest";
+import { PARTICIPANT, SESSION, seedKeeper } from "../../test/inbox/keeperRig";
+import { ApiError } from "../../utils/apiError";
+import { MemorySink } from "../keeper/store";
+import { RECORD_UPLOAD_PART_PCM_BYTES } from "./chunker";
+import { planRemovedSend, sendRemovedAudio } from "./removedSend";
+import {
+  memoryUploadTransport,
+  type RecordUploadPutArgs,
+  type RecordUploadStatus,
+} from "./transport";
+import { KEEPER_BYTES_PER_MS } from "./trimKeeperWav";
+
+type Grant = NonNullable<RecordUploadStatus["removed_send"]>;
+
+const second = 1_000 * KEEPER_BYTES_PER_MS;
+
+function grant(...takes: [number, number, number][]): Grant {
+  return {
+    expires_wall_ms: Number.MAX_SAFE_INTEGER,
+    takes: takes.map(([take_index, limit_ms, total_ms]) => ({
+      take_index,
+      limit_ms,
+      total_ms,
+    })),
+  };
+}
+
+/** The memory host, answering as a removed guest's status does. */
+function host(
+  removed: Grant | null,
+  refuse: (args: RecordUploadPutArgs) => ApiError | null = () => null,
+) {
+  const memory = memoryUploadTransport();
+  const puts: RecordUploadPutArgs[] = [];
+  return {
+    puts,
+    memory,
+    transport: {
+      async status() {
+        const status = await memory.status();
+        return {
+          session_id: SESSION,
+          segments: status.segments.map((row) => ({
+            ...row,
+            participant_id: PARTICIPANT,
+          })),
+          removed_send: removed,
+        };
+      },
+      async put(args: RecordUploadPutArgs) {
+        const refusal = refuse(args);
+        if (refusal) throw refusal;
+        puts.push(args);
+        return memory.put(args);
+      },
+    },
+  };
+}
+
+function send(
+  sink: MemorySink,
+  transport: ReturnType<typeof host>["transport"],
+) {
+  const watch = { onFiles: vi.fn(), onProgress: vi.fn() };
+  return sendRemovedAudio({
+    sink,
+    transport,
+    participantId: PARTICIPANT,
+    signal: new AbortController().signal,
+    watch,
+  });
+}
+
+const bytesSent = (puts: RecordUploadPutArgs[], take = 0, segment = 0) =>
+  puts
+    .filter((p) => p.takeIndex === take && p.segmentIndex === segment)
+    .reduce((sum, p) => sum + p.data.byteLength, 0);
+
+describe("sendRemovedAudio", () => {
+  it("sends up to the cut and leaves the device file byte-identical", async () => {
+    const sink = new MemorySink();
+    const { wavPath, wav } = await seedKeeper(sink, {
+      pcmLength: 3 * second,
+      joinOffsetMs: 1_000,
+      clippingRegions: [
+        { startMs: 100, endMs: 200 },
+        { startMs: 1_400, endMs: 1_600 },
+        { startMs: 2_000, endMs: 2_100 },
+      ],
+    });
+    const before = wav.slice();
+    const { transport, puts } = host(grant([0, 2_500, 2_500]));
+
+    expect(await send(sink, transport)).toBe("saved");
+
+    expect(bytesSent(puts)).toBe(1.5 * second);
+    expect(puts.at(-1)?.clippingRegions).toEqual([
+      { startMs: 100, endMs: 200 },
+      { startMs: 1_400, endMs: 1_500 },
+    ]);
+    expect(await sink.read(wavPath)).toEqual(before);
+  });
+
+  it("is none without a grant, and without recordings", async () => {
+    const sink = new MemorySink();
+    expect(await send(sink, host(grant([0, 1_000, 1_000])).transport)).toBe(
+      "none",
+    );
+    await seedKeeper(sink, { pcmLength: second });
+    const refused = host(null);
+    expect(await send(sink, refused.transport)).toBe("none");
+    expect(refused.puts).toEqual([]);
+  });
+
+  it("sends the other takes past a refused file and a take with no grant", async () => {
+    const sink = new MemorySink();
+    for (const takeIndex of [0, 1, 2]) {
+      await seedKeeper(sink, { takeIndex, pcmLength: second });
+    }
+    const { transport, puts } = host(
+      grant([1, 1_000, 1_000], [2, 1_000, 1_000]),
+      (args) =>
+        args.takeIndex === 1
+          ? new ApiError("refused", "record_consent_required", 403)
+          : null,
+    );
+
+    expect(await send(sink, transport)).toBe("unsent");
+
+    expect(puts.map((p) => p.takeIndex)).toEqual([2]);
+  });
+
+  it("stops at once when the grant ends", async () => {
+    const sink = new MemorySink();
+    await seedKeeper(sink, { pcmLength: second });
+    await seedKeeper(sink, { segmentIndex: 1, pcmLength: second });
+    const { transport } = host(
+      grant([0, 9_000, 9_000]),
+      () => new ApiError("gone", "invalid_lease", 403),
+    );
+
+    await expect(send(sink, transport)).rejects.toThrow("gone");
+  });
+
+  it("sends a shorter file from the first part over parts held for the longer one", async () => {
+    const sink = new MemorySink();
+    const part = RECORD_UPLOAD_PART_PCM_BYTES;
+    await seedKeeper(sink, { pcmLength: 3 * part });
+    const { transport, puts, memory } = host(
+      grant([0, Math.floor((2 * part) / KEEPER_BYTES_PER_MS), 600_000]),
+    );
+    const held = await transport.status();
+    vi.spyOn(transport, "status").mockResolvedValueOnce({
+      ...held,
+      segments: [
+        {
+          take_index: 0,
+          participant_id: PARTICIPANT,
+          segment_index: 0,
+          acked_parts: [0],
+          expected_parts: 3,
+          file_ack: false,
+          landed: false,
+          land_failed: false,
+          file_sha256: null,
+          byte_length: null,
+        },
+      ],
+    });
+
+    expect(await send(sink, transport)).toBe("saved");
+
+    expect(puts.map((p) => [p.partSeq, p.expectedParts])).toEqual([
+      [0, 2],
+      [1, 2],
+    ]);
+    expect(memory.puts).toBe(2);
+  });
+
+  it("finishes a file a crash left open before sending it", async () => {
+    const sink = new MemorySink();
+    await seedKeeper(sink, { pcmLength: second, complete: false });
+    const { transport, puts } = host(grant([0, 9_000, 9_000]));
+
+    expect(await send(sink, transport)).toBe("saved");
+    expect(bytesSent(puts)).toBe(second);
+  });
+});
+
+describe("planRemovedSend", () => {
+  const file = (segmentIndex: number, joinOffsetMs: number, ms: number) => ({
+    takeIndex: 0,
+    segmentIndex,
+    wavPath: `${segmentIndex}.wav`,
+    state: "complete" as const,
+    byteLength: 44 + ms * KEEPER_BYTES_PER_MS,
+    joinOffsetMs,
+  });
+
+  it("holds the take to its total, counting what the host already has", () => {
+    const rows = [
+      {
+        take_index: 0,
+        participant_id: PARTICIPANT,
+        segment_index: 0,
+        acked_parts: [0],
+        file_ack: true,
+        byte_length: 44 + second,
+      },
+    ];
+    const plan = planRemovedSend(
+      [file(0, 0, 1_000), file(1, 1_000, 2_000), file(2, 3_000, 2_000)],
+      grant([0, 9_000, 4_000]).takes,
+      rows,
+      PARTICIPANT,
+    );
+    expect(plan.refused).toBe(0);
+    expect(
+      plan.send.map((item) => [item.file.segmentIndex, item.keptBytes]),
+    ).toEqual([
+      [1, 2 * second],
+      [2, second],
+    ]);
+  });
+
+  it("leaves out what starts past the cut without calling it refused", () => {
+    const plan = planRemovedSend(
+      [file(0, 5_000, 1_000)],
+      grant([0, 5_000, 5_000]).takes,
+      [],
+      PARTICIPANT,
+    );
+    expect(plan).toEqual({ send: [], refused: 0 });
+  });
+});

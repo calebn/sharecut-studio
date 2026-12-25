@@ -5,6 +5,7 @@ import {
   parseClipRegions,
   serializeClipRegions,
   takeRelativeMs,
+  trimClipRegions,
 } from "./clipRegions";
 import { KEEPER_SAMPLE_RATE } from "./pcm";
 
@@ -169,6 +170,24 @@ describe("takeRelativeMs", () => {
   it("applies the join offset and keeps the segment start", () => {
     expect(takeRelativeMs(2, 5000, [{ startMs: 100, endMs: 200 }])).toEqual([
       { segmentIndex: 2, startMs: 5100, endMs: 5200, segmentStartMs: 100 },
+    ]);
+  });
+});
+
+describe("trimClipRegions", () => {
+  it("drops regions past the cut and ends the one that crosses it", () => {
+    expect(
+      trimClipRegions(
+        [
+          { startMs: 0, endMs: 100 },
+          { startMs: 400, endMs: 900 },
+          { startMs: 500, endMs: 600 },
+        ],
+        500,
+      ),
+    ).toEqual([
+      { startMs: 0, endMs: 100 },
+      { startMs: 400, endMs: 500 },
     ]);
   });
 });

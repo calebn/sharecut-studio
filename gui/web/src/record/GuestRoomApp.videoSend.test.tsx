@@ -152,6 +152,8 @@ function fakeRoom(over: Over = {}) {
     clearError: vi.fn(),
     accessEnded: over.accessEnded ?? false,
     inviteClosed: over.inviteClosed ?? false,
+    removed: false,
+    removedSend: { phase: { kind: "none" }, found: null, retry: vi.fn() },
     mic: {
       status: "granted",
       request: vi.fn(),

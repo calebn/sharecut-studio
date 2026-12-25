@@ -133,7 +133,7 @@ const LEAVE_WARNING_SHORT =
 const LEAVE_WHILE_SAVING_REASON = "Your recording is still saving";
 const LEAVE_WHILE_FINISHING_REASON = "Your recording is still finishing";
 const LEAVE_DURING_TONE_REASON = "Finish or cancel the room tone first";
-const SAVED_DOCK_LINE = "Saved to project. You can close this page.";
+export const SAVED_DOCK_LINE = "Saved to project. You can close this page.";
 
 export const isPhoneWidth = (width: ViewerWidth) => width !== "desktop";
 
@@ -266,7 +266,11 @@ function savingLine(phase: Extract<RoomPhase, { kind: "saving" }>): string {
   const percent = savingPercent(phase);
   return percent === null
     ? `Saving · ${phase.savedPeople} of ${phase.totalPeople} · keep this page open`
-    : `Saving · ${percent}% · keep this page open`;
+    : savingPercentLine(percent);
+}
+
+export function savingPercentLine(percent: number): string {
+  return `Saving · ${percent}% · keep this page open`;
 }
 
 function guestExit(
