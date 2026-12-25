@@ -174,6 +174,12 @@ async def _hold(path: Path, **arguments: Any) -> str:
     return str(body["proposal_ids"][0])
 
 
+async def _listed(path: Path) -> list[str]:
+    reply = await _raw(path, "list_edit_decisions_tool")
+    assert not reply.is_error, reply.content[0].text
+    return [row["id"] for row in json.loads(reply.content[0].text)]
+
+
 def _approve(path: Path, *ids: str) -> dict[str, Any]:
     return host(DocumentSyncService.open(path), "ApproveEdits", ids=list(ids))
 
@@ -487,9 +493,12 @@ async def test_a_retry_after_a_model_download_keeps_the_agents_credit(
         )
 
     item = await _hold(project, only_step="transcribe_tracks")
+    assert item in await _listed(project)
     monkeypatch.setattr(pipeline_config, "ensure_whisper_cached_for_run", missing)
     job = _run(project, jobs, item)
     assert job.error_code == "model_needed"
+    assert job.steps == []
+    assert item not in await _listed(project)
     assert _pending(project) == []
     monkeypatch.setattr(pipeline_config, "ensure_whisper_cached_for_run", lambda *a, **k: None)
 

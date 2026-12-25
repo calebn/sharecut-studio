@@ -18930,7 +18930,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"
             },
-            "description": "Nested config, only what differs from the shipped defaults.",
+            "description": "Nested config, only what differs from the defaults this install loads.",
             "title": "Settings",
             "type": "object"
           },

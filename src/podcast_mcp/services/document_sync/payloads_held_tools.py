@@ -209,7 +209,7 @@ class RunPipelinePayload(BaseModel):
     skip_steps: list[str] = Field(default_factory=list)
     steps: list[str] = Field(min_length=1, description="What runs, resolved and in order.")
     settings: dict[str, JsonValue] = Field(
-        description="Nested config, only what differs from the shipped defaults."
+        description="Nested config, only what differs from the defaults this install loads."
     )
     track_label: str | None = Field(default=None, description="The one track a run is for.")
 

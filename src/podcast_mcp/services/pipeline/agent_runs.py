@@ -62,7 +62,7 @@ def _diff(run: Mapping[str, Any], base: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def rebuild_config(settings: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The config a held run uses: the shipped defaults plus ``settings``, under the gate
+    """The config a held run uses: ``load_defaults()`` plus ``settings``, under the gate
     and transcript rules an assistant's run always has."""
     return held_agent_run_config(merge_pipeline_config(settings))
 
@@ -76,7 +76,8 @@ def plan_agent_run(
 ) -> AgentRunPlan:
     """The ``RunPipeline`` payload for a checked run. Downloads nothing and writes nothing.
 
-    ``settings`` holds only what differs from the shipped defaults, whoever staged it.
+    ``settings`` holds only what differs from ``load_defaults()`` (the shipped defaults with
+    the host's Whisper model pick), whoever staged it.
     """
     ensure_word_aligner_override_supported_for_run(
         run_config, from_step=from_step, only_step=only_step, skip_steps=skip_steps

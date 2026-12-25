@@ -248,8 +248,10 @@ def pipeline_run(
     steps with the settings on the card; read ``run`` from ``pipeline_get_config_tool`` to see how
     it went. ``run`` is the project's newest pipeline job. It is yours only if ``run.item_id`` is
     your proposal id; any other value, or null, means yours has not started or its record is gone.
-    If it failed or was stopped with no ``steps``, your request may still be waiting in Review: do
-    not ask again. If steps ran, they stay and you must ask again. Approving
+    If it failed or was stopped with no ``steps``, call ``list_edit_decisions_tool``: while your
+    proposal id is listed, the request is still waiting in Review, so do not ask again; once it is
+    gone, the request is closed, so tell the host how it ended and ask again only if they want it.
+    If steps ran, they stay and you must ask again. Approving
     a run is not approving a review: the align and refine gates still stop it, and a run with a
     later step but no gate step (``from_step``, ``only_step``, unticked in the working set) is
     refused up front if that gate is unclear (``align_accept_required`` /
