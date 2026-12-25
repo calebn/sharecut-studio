@@ -41,6 +41,9 @@ def _whisper_installed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
         "podcast_mcp.services.pipeline.config.ensure_whisper_cached_for_run", lambda **_k: None
     )
+    monkeypatch.setattr(
+        "podcast_mcp.services.pipeline.agent_runs.ensure_whisper_cached_for_run", lambda **_k: None
+    )
 
 
 def test_explicit_flag_with_the_model_missing_names_the_download() -> None:
