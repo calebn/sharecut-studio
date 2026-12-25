@@ -663,7 +663,7 @@ def build_pyramid(
     *out* must be ``pyramid_path(peaks_dir, slug, key)``. Reports progress as
     ``waveform.build``.
     """
-    slug = _slug_from_out(out, key)
+    slug = _checked_slug(out, key)
     peaks_dir = out.parent
     lock_path = waveform_lock_path(peaks_dir)
     with progress_task("waveform.build", f"Waveform {ref}", total=1) as prog:
@@ -687,7 +687,7 @@ def build_pyramid(
     return out
 
 
-def _slug_from_out(out: Path, key: str) -> str:
+def _checked_slug(out: Path, key: str) -> str:
     suffix = f".{key}.wfpk"
     if not _KEY_RE.fullmatch(key) or not out.name.endswith(suffix):
         raise CodedValueError(
@@ -704,8 +704,7 @@ _POOL_LOCK = threading.Lock()
 _JOBS: list[Future[None]] = []
 _JOBS_LOCK = threading.Lock()
 # Pending output paths, and (peaks_dir, key) of failed builds mapped to
-# (time.monotonic() retry deadline, consecutive failures) (bounded LRU). Both
-# name the workspace: a key alone repeats across projects holding the same file.
+# (time.monotonic() retry deadline, consecutive failures) (bounded LRU).
 # A failure can be transient (ffmpeg missing until bootstrap, ENOSPC, a
 # watchdog kill, media still being copied), so it is retried, but the window
 # doubles per failure up to FAILED_RETRY_MAX_SEC so a file that never decodes
@@ -844,7 +843,7 @@ def schedule_pyramid_build(
     while *key* is inside the retry window of a failed build (``FAILED_RETRY_SEC``,
     doubling per repeat failure up to ``FAILED_RETRY_MAX_SEC``).
     """
-    _slug_from_out(out, key)  # refuses an *out* that does not name *key*
+    _checked_slug(out, key)
     with _JOBS_LOCK:
         if out in _PENDING:
             return True
