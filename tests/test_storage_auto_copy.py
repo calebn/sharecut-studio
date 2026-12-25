@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -342,6 +344,164 @@ def test_stop_pressed_by_a_person_is_not_undone(
 
     assert _tick(jobs) is None
     assert _copied(project, profiles) == 0
+
+
+def _copying(jobs: JobManager, store: SlowStore) -> Job:
+    """An automatic copy held mid-upload."""
+    store.hold.set()
+    jobs.auto_copy.tick()
+    job = jobs.auto_copy.job
+    assert job is not None and store.started.wait(10)
+    return job
+
+
+def _stop(jobs: JobManager, store: SlowStore, job: Job) -> None:
+    jobs.cancel(job.id)
+    jobs.wait(job, timeout=10)
+    store.hold.clear()
+
+
+@pytest.mark.parametrize("looked", [True, False], ids=["seen", "not_yet_seen"])
+def test_stop_also_stops_the_extra_run_for_a_file_added_before_it(
+    project: Path, profiles: ByoProfileStore, store: SlowStore, looked: bool
+) -> None:
+    jobs = _served(project)
+    job = _copying(jobs, store)
+    _add(project, "c", CHARLIE)
+    if looked:
+        jobs.auto_copy.tick()
+
+    _stop(jobs, store, job)
+
+    assert _tick(jobs) is None
+    assert _copied(project, profiles) == 0
+
+
+def test_a_file_added_after_stop_starts_a_copy_again(
+    project: Path, profiles: ByoProfileStore, store: SlowStore
+) -> None:
+    jobs = _served(project)
+    _stop(jobs, store, _copying(jobs, store))
+
+    _add(project, "c", CHARLIE)
+
+    assert _tick(jobs) is not None
+    assert _copied(project, profiles) == 3
+
+
+def test_stop_on_a_copy_the_room_already_stopped_is_not_undone(
+    project: Path, store: SlowStore, room: list[str]
+) -> None:
+    jobs = _served(project)
+    store.on_chunk = lambda: room.append("sess")
+    jobs.auto_copy.tick()
+    job = jobs.auto_copy.job
+    assert job is not None and jobs.wait(job, timeout=10).status == "ok"
+
+    jobs.cancel(job.id)
+    room.clear()
+
+    assert _tick(jobs) is None
+
+
+@pytest.mark.parametrize(
+    "action",
+    [lambda j, p: j.start_release(p), lambda j, p: j.start_copy(p, verify_only=True)],
+    ids=["free_up_space", "check_copies"],
+)
+def test_an_action_taken_while_a_stopped_copy_winds_down_does_not_restart_it(
+    project: Path, store: SlowStore, action: Callable[[JobManager, Path], Job]
+) -> None:
+    storage_sync.sync_project(str(project))
+    _add(project, "c", CHARLIE)
+    _add(project, "d", CHARLIE + b"d")
+    jobs = _served(project)
+    gate = threading.Event()
+    store.on_chunk = lambda: gate.wait(10)
+    jobs.auto_copy.tick()
+    job = jobs.auto_copy.job
+    assert job is not None and store.started.wait(10)
+
+    jobs.cancel(job.id)
+    opener = threading.Timer(0.2, gate.set)
+    opener.start()
+    taken = action(jobs, project)
+    jobs.wait(taken, timeout=10)
+    opener.join()
+
+    assert job.status == "cancelled"
+    jobs.auto_copy.tick()
+    assert jobs.auto_copy.job is None
+
+
+def test_stop_on_copy_now_also_stops_the_copy_it_took_over_from(
+    project: Path, store: SlowStore
+) -> None:
+    jobs = _served(project)
+    automatic = _copying(jobs, store)
+    manual = jobs.start_copy(project)
+    assert automatic.status == "cancelled"
+
+    _stop(jobs, store, manual)
+
+    assert _tick(jobs) is None
+
+
+def test_stop_on_a_check_leaves_the_copy_it_took_over_from_due(
+    project: Path, profiles: ByoProfileStore, store: SlowStore
+) -> None:
+    jobs = _served(project)
+    _copying(jobs, store)
+    check = jobs.start_copy(project, verify_only=True)
+
+    _stop(jobs, store, check)
+
+    assert _tick(jobs) is not None
+    assert _copied(project, profiles) == 2
+
+
+def test_stop_on_free_up_space_leaves_the_copy_it_took_over_from_due(
+    project: Path, profiles: ByoProfileStore, store: SlowStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    storage_sync.sync_project(str(project))
+    _add(project, "c", CHARLIE)
+    jobs = _served(project)
+    _copying(jobs, store)
+    gate = threading.Event()
+    held = storage_jobs.release_local
+
+    def slow_release(*args: object, **kwargs: object) -> object:
+        gate.wait(10)
+        return held(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(storage_jobs, "release_local", slow_release)
+    release = jobs.start_release(project)
+
+    jobs.cancel(release.id)
+    gate.set()
+    jobs.wait(release, timeout=10)
+    store.hold.clear()
+
+    assert _tick(jobs) is not None
+    assert _copied(project, profiles) == 3
+
+
+def test_stop_on_get_originals_back_leaves_the_automatic_copy_due(
+    project: Path, profiles: ByoProfileStore, store: SlowStore
+) -> None:
+    jobs = _served(project)
+    job = _copying(jobs, store)
+    _add(project, "c", CHARLIE)
+    jobs.auto_copy.tick()
+    restore = jobs.start_restore(project, everything=True)
+    assert restore is not None
+
+    jobs.cancel(restore)
+    store.hold.clear()
+    jobs.wait(job, timeout=10)
+
+    assert _tick(jobs) is not None
+    assert _copied(project, profiles) == 3
 
 
 def test_an_automatic_copy_does_not_hide_a_setup_run_that_is_waiting(
