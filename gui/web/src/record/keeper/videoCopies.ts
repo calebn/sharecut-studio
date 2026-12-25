@@ -39,6 +39,11 @@ export type VideoCopy = {
   open(): Promise<OpenedCopy>;
 };
 
+export type VideoCopiesSource = {
+  readonly version: string;
+  readonly load: (signal: AbortSignal) => Promise<VideoCopyList>;
+};
+
 export type VideoCopyList = {
   readonly copies: readonly VideoCopy[];
   readonly sent: ReadonlySet<string>;
