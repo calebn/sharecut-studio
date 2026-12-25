@@ -77,7 +77,7 @@ export type PrepareViewProps = {
   dropActive?: boolean;
   /** Files dragged over the window; left out when the browser will not say. */
   dropCount?: number;
-  failure?: { step: string; cause: string };
+  failure?: { step: string; cause: string; retry?: false };
   sourceActions: SourceActions;
   onTarget?: (sessionId: string, target: PrepareSession["target"]) => void;
   onImport: () => void;
