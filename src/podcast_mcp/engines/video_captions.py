@@ -13,7 +13,7 @@ import json
 import math
 import re
 import unicodedata
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, TypeVar
 
@@ -60,6 +60,7 @@ _ASS_COLOR_ATTRS = (
     "secondary_color",
     "highlight_color",
     "outline_color",
+    "highlight_outline_color",
     "back_color",
 )
 
@@ -224,6 +225,7 @@ class CaptionStyle:
     secondary_color: str = "&H00B8B8B8"
     highlight_color: str = "&H0000D4FF"
     outline_color: str = "&H00000000"
+    highlight_outline_color: str = "&H00000000"
     back_color: str = "&H80000000"
     outline_px: float = 3.0
     shadow_px: float = 1.5
@@ -529,41 +531,33 @@ def _line_tags(cue: CaptionCue, style: CaptionStyle) -> tuple[str, ...]:
     return style.font.line_tags(list(zip(lines, sizes, strict=True)), style.font_size)
 
 
-def _format_ass_highlight_payload(
-    cue: CaptionCue, style: CaptionStyle, *, start_cs: int, end_cs: int
-) -> str:
-    total_cs = max(1, end_cs - start_cs)
-    flat_words = cue.words
-    lead_cs = max(0, min(total_cs, _to_ticks(flat_words[0].start_sec, 100) - start_cs))
-    remaining = total_cs - lead_cs
+def _color_tags(letters: str, outline: str) -> str:
+    return f"{{\\1c&H{letters[4:]}&\\3c&H{outline[4:]}&}}"
 
-    durations: list[int] = []
-    cursor = lead_cs
-    for idx in range(len(flat_words)):
-        end_c = (
-            total_cs
-            if idx == len(flat_words) - 1
-            else max(
-                cursor, min(total_cs, _to_ticks(flat_words[idx + 1].start_sec, 100) - start_cs)
-            )
-        )
-        durations.append(max(0, end_c - cursor))
-        cursor += durations[-1]
-    if remaining > 0 and sum(durations) != remaining:
-        durations[-1] += remaining - sum(durations)
 
-    prefix = f"{{\\k{lead_cs}}}" if lead_cs > 0 else ""
-    word_idx = 0
-    rendered_lines: list[str] = []
-    for line, tag in zip(cue.lines, _line_tags(cue, style), strict=True):
-        parts = [tag]
-        for pos, word in enumerate(line.words):
-            parts.append(
-                f"{{\\k{durations[word_idx]}}}{' ' if pos > 0 else ''}{_ass_word(word, style)}"
-            )
-            word_idx += 1
-        rendered_lines.append("".join(parts))
-    return prefix + "\\N".join(rendered_lines)
+def _ass_text(cue: CaptionCue, style: CaptionStyle, *, said: int | None = None) -> str:
+    """The words of *cue*, with the one at index *said* in the highlight color."""
+    words = [_ass_word(word, style) for word in cue.words]
+    if said is not None:
+        on = _color_tags(style.highlight_color, style.highlight_outline_color)
+        off = _color_tags(style.primary_color, style.outline_color)
+        words[said] = f"{on}{words[said]}{off}"
+    left = iter(words)
+    return "\\N".join(
+        tag + " ".join(next(left) for _ in line.words)
+        for line, tag in zip(cue.lines, _line_tags(cue, style), strict=True)
+    )
+
+
+def _word_turns(cue: CaptionCue, start_cs: int, end_cs: int) -> Iterator[tuple[int, int, int]]:
+    """Each word's index with the centiseconds until the next word, from *start_cs* to *end_cs*."""
+    turns = [min(end_cs, max(start_cs, _to_ticks(w.start_sec, 100))) for w in cue.words]
+    turns[0] = start_cs
+    at = start_cs
+    for index, until in enumerate([*turns[1:], end_cs]):
+        if until > at:
+            yield index, at, until
+            at = until
 
 
 @dataclass(frozen=True, slots=True)
@@ -634,8 +628,6 @@ def render_ass(
     """
     st = style if style is not None else default_caption_style()
     safe_title = _normalize_word_text(title) or "ShareCut Captions"
-    primary_col = st.highlight_color if st.highlight_active_word else st.primary_color
-    secondary_col = st.primary_color if st.highlight_active_word else st.secondary_color
     bold_flag = -1 if st.font.bold else 0
     # Border style 4 draws one box around all lines, with the shadow as its padding.
     border = f"4,0,{st.shadow_px:g}" if st.boxed else f"1,{st.outline_px:g},{st.shadow_px:g}"
@@ -646,7 +638,7 @@ def render_ass(
         f"PlayResX: {st.play_res_x}\nPlayResY: {st.play_res_y}",
         f"\n[V4+ Styles]\nFormat: {_ASS_STYLE_FIELDS}",
         (
-            f"Style: {st.name},{st.font.family},{st.font.size(st.font_size)},{primary_col},{secondary_col},"
+            f"Style: {st.name},{st.font.family},{st.font.size(st.font_size)},{st.primary_color},{st.secondary_color},"
             f"{st.outline_color},{st.back_color},{bold_flag},0,0,0,100,100,0,0,"
             f"{border},{st.alignment},"
             f"{st.margin_l},{st.margin_r},{st.effective_margin_v},1"
@@ -657,16 +649,15 @@ def render_ass(
     raised = margins if margins is not None else (0,) * len(cues)
     for (cue, start_cs, end_cs), margin in zip(iter_ass_cues(cues), raised, strict=True):
         speaker = _normalize_word_text(cue.speaker_id.replace(",", " ")) if cue.speaker_id else ""
+        turns: Iterable[tuple[int | None, int, int]] = [(None, start_cs, end_cs)]
         if st.highlight_active_word:
-            payload = _format_ass_highlight_payload(cue, st, start_cs=start_cs, end_cs=end_cs)
-        else:
-            payload = "\\N".join(
-                tag + " ".join(_ass_word(w, st) for w in ln.words)
-                for ln, tag in zip(cue.lines, _line_tags(cue, st), strict=True)
+            turns = _word_turns(cue, start_cs, end_cs)
+        for said, from_cs, until_cs in turns:
+            when = (
+                f"{format_ass_timestamp(from_cs / 100.0)},{format_ass_timestamp(until_cs / 100.0)}"
             )
-        start_s = format_ass_timestamp(start_cs / 100.0)
-        end_s = format_ass_timestamp(end_cs / 100.0)
-        lines.append(f"Dialogue: 0,{start_s},{end_s},{st.name},{speaker},0,0,{margin},,{payload}")
+            text = _ass_text(cue, st, said=said)
+            lines.append(f"Dialogue: 0,{when},{st.name},{speaker},0,0,{margin},,{text}")
     return "\n".join(lines) + "\n"
 
 

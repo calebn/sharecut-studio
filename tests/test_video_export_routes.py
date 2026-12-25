@@ -901,6 +901,7 @@ def test_render_routes_mocked_roundtrip_scrubbing_and_errors(
     assert captured_clip[0][1] == 5.0
     assert captured_clip[0][2] == 15.0
     assert captured_clip[0][3].burn_captions is True
+    assert captured_clip[0][3].highlight_active_word is True
     assert captured_clip[0][3].write_sidecar is False
     assert clip_result == {
         "clip_id": "hook_99",

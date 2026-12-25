@@ -310,6 +310,7 @@ describe("useVideoExport", () => {
         endSec: 20,
         presetId: "social_vertical",
         burnCaptions: true,
+        highlightActiveWord: true,
         writeSidecar: true,
         allowHevcHardware: true,
       }),

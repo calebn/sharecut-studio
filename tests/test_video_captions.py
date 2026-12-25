@@ -5,6 +5,7 @@ from __future__ import annotations
 import itertools
 import math
 import re
+from itertools import pairwise
 from typing import Any
 
 import pytest
@@ -31,8 +32,6 @@ from podcast_mcp.engines.video_captions import (
 from podcast_mcp.engines.video_fonts import VideoFontFace
 from podcast_mcp.engines.video_reframe import ASPECT_RATIO_VALUES, AspectRatio
 from podcast_mcp.util.coded_error import CodedValueError
-
-_K_TAG_RE = re.compile(r"\{\\k(\d+)\}")
 
 
 def _words_from_sentence(
@@ -219,7 +218,7 @@ class TestInjectionSafeEmitters:
         assert "}" not in shown
         assert "\\pos(0,0)" not in parts[9]
 
-    def test_ass_active_word_highlight_conserves_exact_centiseconds(self) -> None:
+    def test_ass_marks_only_the_word_being_said_until_the_next_one(self) -> None:
         words = [
             CaptionWord("ShareCut", 1.00, 1.42, speaker_id="host"),
             CaptionWord("renders", 1.50, 1.95, speaker_id="host"),
@@ -229,15 +228,19 @@ class TestInjectionSafeEmitters:
         cues = build_caption_cues(words, max_chars_per_line=20, max_lines=2)
         assert len(cues) == 1
         style = default_caption_style("9:16", highlight_active_word=True)
-        ass = render_ass(cues, style)
-        assert f",{style.highlight_color},{style.primary_color}," in ass
-        dialogue = next(ln for ln in ass.splitlines() if ln.startswith("Dialogue:"))
-        text_field = dialogue.split(",", 9)[9]
-        k_durations = [int(match) for match in _K_TAG_RE.findall(text_field)]
-        assert len(k_durations) >= len(words)
-        assert sum(k_durations) == round((cues[0].end_sec - cues[0].start_sec) * 100)
-        assert "[clean]" in text_field
-        assert "{clean}" not in text_field
+        dialogues = [
+            line.split(",", 9)
+            for line in render_ass(cues, style).splitlines()
+            if line.startswith("Dialogue:")
+        ]
+        end = format_ass_timestamp(cues[0].end_sec)
+        turns = ["0:00:01.00", "0:00:01.50", "0:00:02.00", "0:00:02.63", end]
+        assert [(d[1], d[2]) for d in dialogues] == list(pairwise(turns))
+        on, off = "{\\1c&H00D4FF&\\3c&H000000&}", "{\\1c&HFFFFFF&\\3c&H000000&}"
+        shown = ["ShareCut", "renders", "[clean]", "captions"]
+        for dialogue, word in zip(dialogues, shown, strict=True):
+            assert f"{on}{word}{off}" in dialogue[9]
+            assert re.sub(r"\{[^}]*\}", "", dialogue[9]).replace("\\N", " ").split() == shown
 
     def test_srt_and_vtt_escape_arrows_blank_lines_and_html_tags(self) -> None:
         assert "-->" not in escape_srt_text("go --> there ---> now")
@@ -325,7 +328,3 @@ class TestDigestAndInvalidContracts:
         assert len(dialogues) == 2
         assert dialogues[0].startswith("Dialogue: 0,0:00:01.00,0:00:01.01,")
         assert dialogues[1].startswith("Dialogue: 0,0:00:01.01,0:00:01.50,")
-        k_first = [int(m) for m in _K_TAG_RE.findall(dialogues[0].split(",", 9)[9])]
-        k_second = [int(m) for m in _K_TAG_RE.findall(dialogues[1].split(",", 9)[9])]
-        assert sum(k_first) == 1
-        assert sum(k_second) == 49

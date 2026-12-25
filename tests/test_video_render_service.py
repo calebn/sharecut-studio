@@ -544,7 +544,8 @@ def test_chunked_video_render_cache_and_social_clip_with_mock_runner(
     ]
     ws.project.transcript_data.per_track[0].words = [
         TranscriptWord(text="Before", start=1.0, end=2.0),
-        TranscriptWord(text="Inside", start=65.2, end=66.0),
+        TranscriptWord(text="Inside", start=65.2, end=65.6),
+        TranscriptWord(text="here", start=65.6, end=66.0),
         TranscriptWord(text="After", start=78.0, end=79.0),
     ]
     save_project(ws.project, ws.path)
@@ -568,7 +569,9 @@ def test_chunked_video_render_cache_and_social_clip_with_mock_runner(
         clip_id="clip_top_1",
         start_sec=65.0,
         end_sec=75.0,
-        options=svc.SocialClipRenderOptions(burn_captions=True, write_sidecar=True),
+        options=svc.SocialClipRenderOptions(
+            burn_captions=True, highlight_active_word=True, write_sidecar=True
+        ),
         probe=_SW_PROBE,
         runner=_capture_ass_runner,
         ffmpeg_bin="ffmpeg",
@@ -581,8 +584,13 @@ def test_chunked_video_render_cache_and_social_clip_with_mock_runner(
         tok == "atrim=start=1.000000:duration=10.000000,asetpts=PTS-STARTPTS"
         for tok in calls_top[1]
     )
-    assert captured_ass and "0:00:00.20,0:00:01.00" in captured_ass[0]
     assert "Before" not in captured_ass[0] and "After" not in captured_ass[0]
+    # Each word is marked in its turn, also in a piece that starts in the middle of one
+    assert "0:00:00.20,0:00:00.60,Default" in captured_ass[0]
+    assert "0:00:00.60,0:00:01.00,Default" in captured_ass[0]
+    cut_in_word = vcap.shift_ass_text(captured_ass[0], start_sec=0.4, end_sec=2.0)
+    assert "0:00:00.00,0:00:00.20,Default" in cut_in_word
+    assert "0:00:00.20,0:00:00.60,Default" in cut_in_word
     assert top_res.sidecar_relpath is not None
     top_sc = json.loads(
         (tmp_path / "ep_multi" / top_res.sidecar_relpath).read_text(encoding="utf-8")
@@ -618,30 +626,6 @@ def test_chunked_video_render_cache_and_social_clip_with_mock_runner(
     assert "TooShortStart" not in graze_shifted and "Kept" in graze_shifted
     graze_tail = vcap.shift_ass_text(graze_ass, start_sec=10.0, end_sec=14.994)
     assert "Kept" not in graze_tail and "TooShortStart" in graze_tail
-
-    # Straddling karaoke {\k}/{\kf}/{\ko} trimming consumes elapsed lead centiseconds
-    karaoke_ass = (
-        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
-        "Dialogue: 0,0:00:08.00,0:00:11.00,Default,Host,0,0,0,,{\\k50}{\\k80}First{\\k40} second{\\k60} third\n"
-        "Dialogue: 0,0:00:08.50,0:00:10.50,Default,Host,0,0,0,,{\\b1\\kf60}{\\ko50}Alpha\n"
-        "Dialogue: 0,0:00:09.00,0:00:10.00,Default,Host,0,0,0,,{\\k20}Short\n"
-        "Dialogue: 0,0:00:11.00,0:00:12.00,Default,Host,0,0,0,,{\\k30}Intact\n"
-    )
-    k_shifted = vcap.shift_ass_text(karaoke_ass, start_sec=9.0, end_sec=15.0)
-    assert "{\\k0}{\\k30}First{\\k40} second{\\k60} third" in k_shifted
-    assert "{\\b1\\kf10}{\\ko50}Alpha" in k_shifted
-    assert "{\\k20}Short" in k_shifted
-    assert "{\\k30}Intact" in k_shifted
-    assert vcap.trim_karaoke_tags("{\\k20}Done", 100) == "{\\k0}Done"
-    assert vcap.trim_karaoke_tags("{\\k20\\k50}Dual", 20) == "{\\k0\\k50}Dual"
-    assert vcap.trim_karaoke_tags("plain", 50) == "plain"
-    sub_cs_trim = vcap.shift_ass_text(
-        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
-        "Dialogue: 0,0:00:09.00,0:00:10.00,Default,Host,0,0,0,,{\\k30}MicroTrim\n",
-        start_sec=9.002,
-        end_sec=10.0,
-    )
-    assert "{\\k30}MicroTrim" in sub_cs_trim
 
     empty_win = vcap.shift_ass_text(sample_ass, start_sec=100.0, end_sec=105.0)
     assert "Dialogue:" not in empty_win and "[Events]" in empty_win
@@ -1090,15 +1074,14 @@ def test_multicam_multishot_sync_cache_start_pts_and_xx5_ass(
 ) -> None:
     monkeypatch.setattr(ve, "probe_video_encoder_tier", lambda *_a: _HW_PROBE)
 
-    # Exact .xx5 centisecond half-up rounding parity between format_ass_timestamp and trim_karaoke_tags
+    # Times that end in half a centisecond round up
     xx5_ass = (
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
-        "Dialogue: 0,0:00:00.00,0:00:01.00,Default,Host,0,0,0,,{\\k5}{\\k20}HalfUp\n"
+        "Dialogue: 0,0:00:00.00,0:00:01.00,Default,Host,0,0,0,,HalfUp\n"
     )
     xx5_shifted = vcap.shift_ass_text(xx5_ass, start_sec=0.025, end_sec=1.0)
     assert "0:00:00.00,0:00:00.98" in xx5_shifted
-    assert "{\\k2}{\\k20}HalfUp" in xx5_shifted
 
     # Setup 2-camera project with non-zero container start_pts_sec=100.0 on cam_a
     ws_dir = tmp_path / "ep_mc"

@@ -271,7 +271,7 @@ def test_captions_render_ass_srt_vtt_and_digest(tmp_path: Path) -> None:
     assert "RedactedSecret" not in ass_plain.text
     assert "RedactedSecret" not in srt.text and "RedactedSecret" not in vtt.text
     assert "Style: Default," in ass_plain.text
-    assert r"{\k" in ass_kar.text
+    assert r"{\1c&H" in ass_kar.text
     assert "-->" in srt.text and "world" in srt.text
     assert vtt.text.startswith("WEBVTT\n") and "ShareCut" in vtt.text
     assert len(ass_plain.captions_digest) == 64

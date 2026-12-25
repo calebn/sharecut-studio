@@ -1258,8 +1258,9 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   letters it draws. A line with any other letter, such as Russian in Bebas Neue, is drawn in Inter. The font is
   in the same keys as the colors.
 - **Captions (#6037):** an episode export burns them in while `captions.enabled` is on, and a
-  social clip when its own **Burn captions** is. A piece without words keeps its key, so
-  turning captions on makes only the pieces with words again
+  social clip when its own **Burn captions** is. **Mark the word being said** is on for a clip
+  unless turned off. Its script then has one event per word, each up until the next one starts.
+  A piece without words keeps its key, so turning captions on makes only the pieces with words again
   (`chunk_caption_cache_key`). A caption moves above a name title that is up in
   its place, for all of its time (`raised_margins`). An FFmpeg without libass can't
   draw text: readiness then blocks a video that needs it, before anything is rendered.

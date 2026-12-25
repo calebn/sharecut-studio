@@ -415,6 +415,14 @@ export function VideoExportPanelView({
           >
             Burn captions
           </ToggleButton>
+          {draft.socialBurnCaptions && (
+            <ToggleButton
+              pressed={draft.socialMarkWord}
+              onClick={() => model.setSocialMarkWord(!draft.socialMarkWord)}
+            >
+              Mark the word being said
+            </ToggleButton>
+          )}
           <Button type="submit" disabledReason={socialDisabledReason}>
             Plan social clip
           </Button>
