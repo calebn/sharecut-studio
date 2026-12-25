@@ -54,7 +54,12 @@ function stageBadges(
   const job = input.activityJob ?? input.pipelineJob;
   if (isPipelineSlotBusy(job)) {
     badges.prepare = { kind: "running" };
-  } else if (job?.status === "error" && isPipelineKindJob(job)) {
+  } else if (
+    job?.status === "error" &&
+    isPipelineKindJob(job) &&
+    // An assistant's run that failed its start check ran nothing.
+    !(job.agent_run && job.steps.length === 0)
+  ) {
     badges.prepare = { kind: "failed" };
   }
   if (input.recordAttention) {

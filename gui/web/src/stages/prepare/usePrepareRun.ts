@@ -467,6 +467,7 @@ export function usePrepareRun(input: PrepareRunInput) {
   // stays a failed row, and Try again asks.
   const refusal = useDawStore((s) =>
     s.pipelineJob?.status === "error" &&
+    !s.pipelineJob.agent_run &&
     s.pipelineJob.error_code === OVERWRITE_REFUSED
       ? s.pipelineJob.id
       : null,

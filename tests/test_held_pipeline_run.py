@@ -488,10 +488,12 @@ async def test_a_direct_studio_run_is_credited_to_who_started_it(
         reply = await _raw(project, "pipeline_run", only_step="ingest_tracks")
         assert reply.content[0].text.startswith("Completed through ingest_tracks")
         assert AUTHOR in _authors(project)
+        assert _finish(jobs).snapshot()["agent_run"] is True
     else:
         text = mcp_server.pipeline_run(str(project), only_step="ingest_tracks")
         assert text.startswith("Completed through ingest_tracks")
         assert AUTHOR not in _authors(project)
+        assert "agent_run" not in _finish(jobs).snapshot()
 
 
 @pytest.mark.asyncio

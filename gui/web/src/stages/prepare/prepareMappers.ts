@@ -277,7 +277,10 @@ function sessionStatus(
       return { status: "running" };
     }
   }
-  if (job?.status === "error") return { status: "failed" };
+  const agentRun = endedAgentRun(job);
+  if (agentRun ? ownFailure(agentRun, "transcribe") : job?.status === "error") {
+    return { status: "failed" };
+  }
   if (sources.some((t) => input.newTrackIds?.has(t.id))) {
     return { status: "new" };
   }
@@ -808,10 +811,37 @@ function stepSummary(
   return step?.summary ?? undefined;
 }
 
+/**
+ * The assistant's run, once it has failed or stopped. It asked for its own
+ * steps and settings, so Prepare reports only a step of a row that failed and
+ * offers no retry: Prepare's own run is every step, unattended (#3125).
+ */
+function endedAgentRun(
+  job: PipelineJobSnapshot | null,
+): PipelineJobSnapshot | null {
+  return job?.agent_run &&
+    (job.status === "error" || job.status === "cancelled")
+    ? job
+    : null;
+}
+
+function ownFailure(job: PipelineJobSnapshot, row: ReadyRowId): Outcome | null {
+  const failed = job.steps.find(
+    (step) => step.status === "error" && ownerRow(step.name) === row,
+  );
+  return failed
+    ? {
+        state: "failed",
+        error: failed.error ?? job.error ?? "This step did not finish.",
+      }
+    : null;
+}
+
 function failedRow(
   id: ReadyRowId,
   error: string,
   detail?: string,
+  retry = true,
 ): ReadyRowData {
   const plain = plainError(error);
   return {
@@ -819,7 +849,7 @@ function failedRow(
     state: "failed",
     title: ROW_TITLE[id],
     detail: detail ?? plain,
-    action: { label: "Try again", run: "try-again" },
+    action: retry ? { label: "Try again", run: "try-again" } : undefined,
     details: error === plain ? undefined : error,
   };
 }
@@ -851,17 +881,23 @@ export function readyRows(input: ReadyInput): ReadyRowData[] {
   if (input.plan) return planRows(input.plan);
   // A finished run says nothing about audio that arrived after it, unless it
   // ran on this audio and a source simply has no speech to show.
+  const agentRun = endedAgentRun(input.job);
   const job =
-    input.job?.status === "ok" && !input.transcribed && !input.jobCoversMedia
+    agentRun ||
+    (input.job?.status === "ok" && !input.transcribed && !input.jobCoversMedia)
       ? null
       : input.job;
+  const outcomeOf = (row: ReadyRowId) =>
+    agentRun ? ownFailure(agentRun, row) : rowOutcome(job, row);
+  const failed = (id: ReadyRowId, error: string, detail?: string) =>
+    failedRow(id, error, detail, !agentRun);
   const live = isLive(job);
   const jobless = job === null;
   const settled = jobless && input.transcribed && !input.starting;
   const rows: ReadyRowData[] = [];
 
   const files = plural(input.fileCount, "file", "files");
-  const addOutcome = rowOutcome(job, "add");
+  const addOutcome = outcomeOf("add");
   if (input.ingestBusy || addOutcome?.state === "running") {
     rows.push({
       id: "add",
@@ -870,7 +906,7 @@ export function readyRows(input: ReadyInput): ReadyRowData[] {
       detail: "Adding files",
     });
   } else if (addOutcome?.state === "failed") {
-    rows.push(failedRow("add", addOutcome.error ?? ""));
+    rows.push(failed("add", addOutcome.error ?? ""));
   } else {
     rows.push({
       id: "add",
@@ -880,7 +916,7 @@ export function readyRows(input: ReadyInput): ReadyRowData[] {
     });
   }
 
-  const transcribe = rowOutcome(job, "transcribe");
+  const transcribe = outcomeOf("transcribe");
   const terminalTranscribe = terminalRowResult(job, "transcribe");
   const speakers = plural(input.sourceCount, "speaker", "speakers");
   if (input.waitingForSetup && !live && !input.model) {
@@ -924,12 +960,12 @@ export function readyRows(input: ReadyInput): ReadyRowData[] {
   } else if (transcribe?.state === "failed") {
     rows.push(
       job?.error_code === OVERWRITE_REFUSED
-        ? failedRow(
+        ? failed(
             "transcribe",
             transcribe.error ?? "",
             "The audio changed on a track with hand fixes.",
           )
-        : failedRow("transcribe", transcribe.error ?? ""),
+        : failed("transcribe", transcribe.error ?? ""),
     );
   } else if (transcribe?.state === "running") {
     rows.push({
@@ -1036,10 +1072,10 @@ export function readyRows(input: ReadyInput): ReadyRowData[] {
     suggest: fallback.suggest,
   };
   for (const id of ["align", "clean", "suggest"] as const) {
-    const outcome = rowOutcome(job, id);
+    const outcome = outcomeOf(id);
     const terminal = terminalRowResult(job, id);
     if (outcome?.state === "failed") {
-      rows.push(failedRow(id, outcome.error ?? ""));
+      rows.push(failed(id, outcome.error ?? ""));
     } else if (outcome?.state === "running") {
       rows.push({
         id,
@@ -1163,6 +1199,7 @@ export function preparePhase(input: PhaseInput): PhaseResult {
       failure: {
         step: ROW_ACTIVITY[failed.id],
         cause: failed.details ?? failed.detail ?? "It did not finish.",
+        ...(failed.action ? {} : { retry: false }),
       },
     };
   }

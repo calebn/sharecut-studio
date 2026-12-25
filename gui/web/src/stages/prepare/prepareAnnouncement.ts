@@ -26,7 +26,7 @@ type AnnouncementInput = {
   dropActive?: boolean;
   /** The hand-off label, spoken when everything is done. */
   handoffLabel: string;
-  failure?: { step: string; cause: string };
+  failure?: { step: string; cause: string; retry?: false };
 };
 
 function files(count: number | undefined): string {
@@ -75,7 +75,7 @@ export function prepareAnnouncement({
       return `Done. ${handoffLabel}.`;
     case "failed":
       return failure
-        ? `${failure.step} failed. Try again. ${failure.cause}`
+        ? `${failure.step} failed. ${failure.retry === false ? "" : "Try again. "}${failure.cause}`
         : "A step failed. Try again.";
   }
 }

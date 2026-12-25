@@ -330,6 +330,7 @@ export function usePrepareModel(): PrepareModel {
     !run.model &&
     !run.keepFixes &&
     !run.startError &&
+    !job?.agent_run &&
     (job?.status === "error" || job?.status === "cancelled")
       ? {
           status: job.status === "cancelled" ? "cancelled" : "error",
