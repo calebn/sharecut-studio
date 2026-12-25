@@ -357,7 +357,6 @@ it("installs once per document and stops listening once stopped", () => {
   expect(bubble()).toBeNull();
 });
 
-/** Opens the popover, moves inside it with a navigation key, and closes it with Escape. */
 function arrowThenEscape() {
   act(() => chevron.current!.click());
   act(() => {

@@ -49,7 +49,7 @@ export function tip(
   };
 }
 
-/** For text the element shows only some of the time: drawn only while `shown` already says it. */
+/** For text the element shows only some of the time: `drawnOnly` while `shown` equals it, else also its description. */
 export function tipUnless(
   text: string | null | undefined,
   shown: string | null | undefined,

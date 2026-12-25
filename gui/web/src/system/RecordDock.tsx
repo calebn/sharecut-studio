@@ -125,8 +125,8 @@ export function RecordDock({
     : openedShown && !leaveHeld
       ? openingLine
       : undefined;
-  const exit = (onExit?: () => void, title?: string) => ({
-    ...tip(leaveNote ?? title, {
+  const exit = (onExit?: () => void, idleTip?: string) => ({
+    ...tip(leaveNote ?? idleTip, {
       "aria-describedby": leaveNote ? hintId : undefined,
     }),
     "aria-disabled": leaveHeld ? true : undefined,

@@ -52,7 +52,7 @@ function lines(nodes: AXNode[]): string[] {
   return out;
 }
 
-/** Runs in the page: each element that draws a tip, with the role-ish facts that place it. */
+/** Runs in the page. */
 function drawnTips(): string[] {
   const out: string[] = [];
   for (const element of document.querySelectorAll("body *")) {
