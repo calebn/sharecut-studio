@@ -135,10 +135,13 @@ class PartRows:
         size: int,
         join_offset_ms: int | None,
         cut: RemovedCut,
-    ) -> None:
+        declared_parts: int | None = None,
+    ) -> bool:
         """Bound a removed guest's part by the recording time before the removal.
 
-        Call under the ingest lock, before anything is written.
+        Call under the ingest lock, before anything is written. True when this part
+        restarts an unfinished segment as a re-cut file with fewer parts, so the
+        caller drops what is held for it first.
         """
         session_id, take_index, participant_id, segment_index = key
         if join_offset_ms is None:
@@ -148,7 +151,7 @@ class PartRows:
         with store_access(self._workspace_ref, self._lock):
             stored = self._conn.execute(
                 """
-                SELECT join_offset_ms FROM record_upload_files
+                SELECT join_offset_ms, expected_parts, acked_ns FROM record_upload_files
                 WHERE session_id = ? AND take_index = ? AND participant_id = ?
                   AND segment_index = ?
                 """,
@@ -163,11 +166,21 @@ class PartRows:
             ).fetchall()
         if stored is not None and stored["join_offset_ms"] not in (None, join_offset_ms):
             raise RecordUploadError("join_offset_ms mismatch")
+        recut = (
+            size > 0
+            and seq == 0
+            and declared_parts is not None
+            and stored is not None
+            and stored["acked_ns"] is None
+            and stored["expected_parts"] is not None
+            and declared_parts < stored["expected_parts"]
+        )
         others = [
             (int(row["segment_index"]), int(row["byte_length"]))
             for row in rows
             if not (
-                size and (int(row["segment_index"]), int(row["part_seq"])) == (segment_index, seq)
+                int(row["segment_index"]) == segment_index
+                and (recut or (size and int(row["part_seq"]) == seq))
             )
         ]
         segment_bytes = size + sum(length for segment, length in others if segment == segment_index)
@@ -179,3 +192,4 @@ class PartRows:
             or take_bytes > cut.total_ms * _BYTES_PER_MS
         ):
             raise RecordUploadError("audio runs past the removal")
+        return recut

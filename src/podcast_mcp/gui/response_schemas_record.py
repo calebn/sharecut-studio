@@ -325,6 +325,7 @@ class RecordRemovedSendTakeResponse(BaseModel):
 
     take_index: int
     limit_ms: int
+    total_ms: int
 
 
 class RecordRemovedSendResponse(BaseModel):
