@@ -8,10 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from podcast_mcp.engines.guest_inbox_capability import InboxCapability
+from podcast_mcp.engines.guest_inbox_capability import InboxCapability, checked_capability
 from podcast_mcp.engines.guest_inbox_pickup import CapabilityScope
 from podcast_mcp.engines.guest_inbox_wire import (
-    SUITE_1,
+    SUITE_2,
     CapabilityId,
     KeyId,
     link_secret_for,
@@ -115,15 +115,18 @@ class FileCapabilities:
             if generation is None:
                 raise CapabilityKeyMissing(f"{path} names a key that is not here", session_id)
             secret = link_secret_for(generation.link_root, capability_id, participant_id)
-            capability = InboxCapability(
-                capability_id=capability_id,
-                workspace_ref=workspace_ref(data["workspace_ref"]),
-                take_refs=frozenset(take_ref_for(secret, session_id, take) for take in takes),
-                max_segments_per_take=int(data["max_segments_per_take"]),
-                max_bytes=int(data["max_bytes"]),
-                inbox_key_id=inbox_key_id,
-                recovery_key_id=KeyId(bytes.fromhex(data["recovery_key_id"])),
-                suite_id=SUITE_1,
+            capability = checked_capability(
+                InboxCapability(
+                    capability_id=capability_id,
+                    workspace_ref=workspace_ref(data["workspace_ref"]),
+                    take_refs=frozenset(take_ref_for(secret, session_id, take) for take in takes),
+                    max_segments_per_take=int(data["max_segments_per_take"]),
+                    max_bytes=int(data["max_bytes"]),
+                    inbox_key_id=inbox_key_id,
+                    recovery_key_id=KeyId(bytes.fromhex(data["recovery_key_id"])),
+                    suite_id=SUITE_2,
+                    public_keys=generation.public_keys,
+                )
             )
         except HostSetupError:
             raise

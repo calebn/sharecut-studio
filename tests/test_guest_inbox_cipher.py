@@ -1,59 +1,86 @@
-"""Studio's suite 1 cipher and the test reference cipher read each other and the vector (#5268)."""
+"""Studio's inbox cipher is suite 2 only; the suite 1 vector still opens with the reference cipher
+(#5268, #6557)."""
 
 from __future__ import annotations
 
 import json
+import sys
+import types
 from pathlib import Path
 
 import pytest
 from tests.guest_inbox_reference_cipher import ReferenceCipher, golden_inputs
+from tests.guest_inbox_suite2_cipher import Suite2Cipher, suite2_inputs
 
 from podcast_mcp.engines.guest_inbox_ports import InboxCipherError
 from podcast_mcp.engines.guest_inbox_seal import (
     open_manifest,
     open_part,
-    seal_manifest,
     seal_part,
     unwrap_content_key,
 )
-from podcast_mcp.engines.guest_inbox_wire import SUITE_1, parse_header, wrap_info
-from podcast_mcp.services.record.inbox.cipher import Suite1Cipher, public_key_of
+from podcast_mcp.engines.guest_inbox_wire import SUITE_2, parse_header
+from podcast_mcp.services.record.inbox import cipher as studio_cipher
+from podcast_mcp.util.coded_error import HostSetupError
 
-VECTOR = json.loads(
-    (Path(__file__).parent / "fixtures" / "guest_inbox" / "suite1_vector.json").read_text()
-)
+FIXTURES = Path(__file__).parent / "fixtures" / "guest_inbox"
+SUITE1_VECTOR = json.loads((FIXTURES / "suite1_vector.json").read_text())
+SUITE2_VECTOR = json.loads((FIXTURES / "suite2_vector.json").read_text())
 
 
-@pytest.mark.parametrize("cipher", [Suite1Cipher(), ReferenceCipher()], ids=["studio", "reference"])
-def test_the_golden_vector_opens(cipher: Suite1Cipher | ReferenceCipher) -> None:
+def test_the_suite_1_golden_vector_opens_with_the_reference_cipher() -> None:
     g = golden_inputs()
-    header = parse_header(bytes.fromhex(VECTOR["header_hex"]))
+    cipher = ReferenceCipher()
+    header = parse_header(bytes.fromhex(SUITE1_VECTOR["header_hex"]))
     for recipient, secret in (("inbox", g.inbox_sk), ("recovery", g.recovery_sk)):
         assert unwrap_content_key(cipher, header, secret, recipient) == g.ck
-    manifest = open_manifest(cipher, g.ck, header, bytes.fromhex(VECTOR["manifest_ciphertext_hex"]))
+    sealed = bytes.fromhex(SUITE1_VECTOR["manifest_ciphertext_hex"])
+    manifest = open_manifest(cipher, g.ck, header, sealed)
     assert manifest.file_sha256 == g.manifest.file_sha256
     for seq, plain in enumerate(g.pcm_parts):
-        sealed = seal_part(cipher, g.ck, header, seq, plain, manifest.part_sha256)
-        assert open_part(cipher, g.ck, header, seq, sealed, manifest.part_sha256) == plain
+        part = seal_part(cipher, g.ck, header, seq, plain, manifest.part_sha256)
+        assert open_part(cipher, g.ck, header, seq, part, manifest.part_sha256) == plain
 
 
-def test_each_cipher_opens_what_the_other_seals() -> None:
-    g = golden_inputs()
-    header = parse_header(bytes.fromhex(VECTOR["header_hex"]))
-    studio, reference = Suite1Cipher(), ReferenceCipher()
-    assert studio.suite_id == SUITE_1
-    assert public_key_of(g.inbox_sk) == g.inbox_pk
-    for sealer, opener in ((studio, reference), (reference, studio)):
-        wrapped = sealer.wrap(g.inbox_pk, wrap_info(header), g.ck)
-        assert opener.unwrap(g.inbox_sk, wrap_info(header), wrapped) == g.ck
-        sealed = seal_manifest(sealer, g.ck, header, g.manifest)
-        assert open_manifest(opener, g.ck, header, sealed) == g.manifest
+def test_studio_has_only_the_suite_2_cipher() -> None:
+    assert Suite2Cipher().suite_id == SUITE_2
+    assert not hasattr(studio_cipher, "Suite1Cipher")
+
+
+def test_studio_refuses_a_suite_1_header_before_any_unwrap() -> None:
+    g = suite2_inputs()
+    header = parse_header(bytes.fromhex(SUITE1_VECTOR["header_hex"]))
+    with pytest.raises(InboxCipherError, match="another cipher suite"):
+        unwrap_content_key(Suite2Cipher(), header, g.inbox_sk, "inbox")
+
+
+def test_studio_opens_the_suite_2_vector() -> None:
+    g = suite2_inputs()
+    cipher = Suite2Cipher()
+    header = parse_header(bytes.fromhex(SUITE2_VECTOR["header_hex"]))
+    for recipient, secret in (("inbox", g.inbox_sk), ("recovery", g.recovery_sk)):
+        assert unwrap_content_key(cipher, header, secret, recipient) == g.ck
 
 
 def test_a_tampered_ciphertext_or_wrap_is_a_cipher_error() -> None:
-    g = golden_inputs()
-    cipher = Suite1Cipher()
+    g = suite2_inputs()
+    cipher = Suite2Cipher()
     with pytest.raises(InboxCipherError):
         cipher.open(g.ck, b"\x00" * 12, b"", b"\x00" * 32)
+    wrapped = bytearray(cipher.wrap(g.public_keys.inbox_pk, b"info", g.ck))
+    wrapped[-1] ^= 1
     with pytest.raises(InboxCipherError):
-        cipher.unwrap(g.inbox_sk, b"info", b"\x01" * 80)
+        cipher.unwrap(g.inbox_sk, b"info", bytes(wrapped))
+
+
+def test_a_python_without_x_wing_is_a_setup_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    Suite2Cipher()  # skips outside CI where cryptography really lacks X-Wing
+    import cryptography.hazmat.primitives as primitives
+
+    old = types.SimpleNamespace(KEM=types.SimpleNamespace(X25519=object()))
+    monkeypatch.setattr(primitives, "hpke", old)
+    monkeypatch.setitem(sys.modules, "cryptography.hazmat.primitives.hpke", old)
+    for build in (studio_cipher.Suite2Cipher, lambda: studio_cipher.xwing_public_key(b"\x00" * 32)):
+        with pytest.raises(HostSetupError) as caught:
+            build()
+        assert caught.value.code == "inbox_no_xwing"

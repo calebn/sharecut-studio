@@ -29,8 +29,10 @@ dependencies = [
     "certifi>=2024.2.2",
     # TypedDict for pydantic on Python 3.11 (typing.TypedDict is rejected below 3.12).
     "typing-extensions>=4.12",
-    # Guest inbox pickup opens suite 1 with RFC 9180 HPKE, which arrived in 47 (#5268).
-    "cryptography>=47; sys_platform != 'ios'",
+    # Guest inbox pickup opens suite 2 only: RFC 9180 HPKE with the X-Wing KEM (#5268, #6557).
+    # HPKE arrived in 47, but 48 is the first whose wheels carry ML-KEM (OpenSSL 3.5). Lower it
+    # only if suite 2 is dropped, which would leave pickup without post-quantum protection.
+    "cryptography>=48; sys_platform != 'ios'",
 ]
 
 [project.optional-dependencies]

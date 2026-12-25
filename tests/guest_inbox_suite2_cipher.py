@@ -1,8 +1,10 @@
-"""Test-only suite 2 cipher (X-Wing HPKE + AES-256-GCM from cryptography) and its golden inputs.
+"""Suite 2 test helpers: Studio's cipher gated for tests, X-Wing by hand, and golden inputs.
 
-`Suite2Cipher` wraps through cryptography's own HPKE with the MLKEM768-X25519 (X-Wing) KEM. The
-functions below it rebuild X-Wing and the RFC 9180 key schedule by hand from ML-KEM-768, X25519
-and SHA3-256, so a test can show the library's KEM is the X-Wing the browser uses.
+`Suite2Cipher` is Studio's own (`services/record/inbox/cipher.py`), which wraps through
+cryptography's HPKE with the MLKEM768-X25519 (X-Wing) KEM; here it skips outside CI when that KEM
+is missing. The functions below rebuild X-Wing and the RFC 9180 key schedule by hand from
+ML-KEM-768, X25519 and SHA3-256, so a test can show the library's KEM is the X-Wing the browser
+uses.
 """
 
 from __future__ import annotations
@@ -14,9 +16,8 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from tests.guest_inbox_reference_cipher import ReferenceCipher, _hpke, _seed, golden_inputs
+from tests.guest_inbox_reference_cipher import _hpke, _seed, golden_inputs
 
-from podcast_mcp.engines.guest_inbox_ports import InboxCipherError
 from podcast_mcp.engines.guest_inbox_suite2 import (
     XWING_KEM_ID,
     PublicKeys,
@@ -28,17 +29,17 @@ from podcast_mcp.engines.guest_inbox_suite2 import (
     xwing_expand,
 )
 from podcast_mcp.engines.guest_inbox_wire import (
-    SUITE_2,
     XWING_ENC_LEN,
     CapabilityId,
     InboxManifest,
-    SuiteId,
     TakeRef,
     key_id,
     link_root_for,
     link_secret_for,
     take_ref_for,
 )
+from podcast_mcp.services.record.inbox.cipher import Suite2Cipher as StudioSuite2Cipher
+from podcast_mcp.services.record.inbox.cipher import xwing_public_key as studio_public_key
 
 _HKDF_SHA256 = 0x0001
 _AES_256_GCM = 0x0002
@@ -46,7 +47,7 @@ HPKE_SUITE_ID = b"HPKE" + bytes.fromhex(f"{XWING_KEM_ID:04x}{_HKDF_SHA256:04x}{_
 
 
 XWING_SKIP_REASON = (
-    "cryptography lacks HPKE's X-Wing KEM (hpke.KEM.MLKEM768_X25519; pyproject allows >=43, "
+    "cryptography lacks HPKE's X-Wing KEM (hpke.KEM.MLKEM768_X25519; pyproject requires >=48, "
     "the lock has 51.0.1); suite 2 tests skipped"
 )
 
@@ -74,8 +75,9 @@ def _keys(seed: bytes) -> tuple[Any, Any]:
 
 
 def xwing_public_key(seed: bytes) -> bytes:
-    mlkem, x25519 = _keys(seed)
-    return mlkem.public_key().public_bytes_raw() + x25519.public_key().public_bytes_raw()
+    """Studio's X-Wing public key of a seed, skipped where cryptography lacks X-Wing."""
+    _xwing_hpke()
+    return studio_public_key(seed)
 
 
 def xwing_decapsulate(seed: bytes, ciphertext: bytes) -> bytes:
@@ -131,43 +133,12 @@ def hpke_open_by_hand(seed: bytes, info: bytes, wrapped: bytes) -> bytes:
     return AESGCM(key).decrypt(nonce, ct, b"")
 
 
-def _hpke_public_key(public_key: bytes) -> Any:
-    from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
-    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
-
-    hpke = _xwing_hpke()
-    pk_m, pk_x = split_public_key(public_key)
-    return hpke.MLKEM768X25519PublicKey(
-        MLKEM768PublicKey.from_public_bytes(pk_m), X25519PublicKey.from_public_bytes(pk_x)
-    )
-
-
-class Suite2Cipher(ReferenceCipher):
-    """Wraps with HPKE(X-Wing, HKDF-SHA256, AES-256-GCM). Secret keys are 32-byte X-Wing seeds."""
-
-    suite_id: SuiteId = SUITE_2
+class Suite2Cipher(StudioSuite2Cipher):
+    """Studio's suite 2 cipher, skipped outside CI where cryptography lacks X-Wing."""
 
     def __init__(self) -> None:
-        hpke = _xwing_hpke()
-        self._suite = hpke.Suite(
-            hpke.KEM.MLKEM768_X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.AES_256_GCM
-        )
-
-    def public_key(self, recipient_sk: bytes) -> bytes:
-        return xwing_public_key(recipient_sk)
-
-    def wrap(self, recipient_pk: bytes, info: bytes, ck: bytes) -> bytes:
-        return bytes(self._suite.encrypt(ck, _hpke_public_key(recipient_pk), info=info))
-
-    def unwrap(self, recipient_sk: bytes, info: bytes, wrapped: bytes) -> bytes:
-        from cryptography.exceptions import InvalidTag
-
-        mlkem, x25519 = _keys(recipient_sk)
-        key = _xwing_hpke().MLKEM768X25519PrivateKey(mlkem, x25519)
-        try:
-            return bytes(self._suite.decrypt(wrapped, key, info=info))
-        except (InvalidTag, ValueError) as exc:
-            raise InboxCipherError("key wrap did not open") from exc
+        _xwing_hpke()
+        super().__init__()
 
 
 @dataclass(frozen=True)

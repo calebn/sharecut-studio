@@ -67,7 +67,7 @@ from podcast_mcp.models import record_artifacts_dir
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.record.acked_landing import Landed, LandFailed, land_acked
 from podcast_mcp.services.record.inbox.capabilities import CapabilityKeyMissing, FileCapabilities
-from podcast_mcp.services.record.inbox.cipher import Suite1Cipher
+from podcast_mcp.services.record.inbox.cipher import Suite2Cipher
 from podcast_mcp.services.record.inbox.download import (
     TransferFailed,
     download_parts,
@@ -223,7 +223,7 @@ class InboxPickup:
         self._keys = keys
         self._capabilities = capabilities
         self._revocations = revocations
-        self._cipher = cipher or Suite1Cipher()
+        self._cipher = cipher or Suite2Cipher()
         self._lock_dir = lock_dir
 
     def pickup_once(self, workspace: ProjectWorkspace) -> PassResult:

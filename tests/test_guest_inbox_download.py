@@ -12,7 +12,7 @@ from tests.guest_inbox_host import INBOX_ROOT, LINK_ROOT, RECOVERY_PK, GuestUplo
 from podcast_mcp.engines.guest_inbox_host_port import BrokerUnavailable
 from podcast_mcp.engines.guest_inbox_seal import open_manifest, unwrap_content_key
 from podcast_mcp.engines.guest_inbox_wire import PCM_PART_BYTES, part_object_name, sha256
-from podcast_mcp.services.record.inbox.cipher import Suite1Cipher
+from podcast_mcp.services.record.inbox.cipher import Suite2Cipher
 from podcast_mcp.services.record.inbox.download import (
     FETCH_WINDOW,
     TransferFailed,
@@ -36,7 +36,7 @@ def upload(generation: InboxKeyGeneration) -> GuestUpload:
 
 def run(broker: FakeBroker, upload: GuestUpload, generation: InboxKeyGeneration, dest: Path):
     ref = upload.stage(broker)
-    cipher = Suite1Cipher()
+    cipher = Suite2Cipher()
     ck = unwrap_content_key(cipher, upload.header, generation.inbox_sk, "inbox")
     manifest = open_manifest(cipher, ck, upload.header, upload.manifest_ct)
     objects = broker.attempts[ref].digests
@@ -107,7 +107,7 @@ def test_the_brokers_own_bytes_that_do_not_open_are_read_twice(
     broker.attempts[ref].digests[part_object_name(1)] = type(
         broker.attempts[ref].digests[part_object_name(1)]
     )(len(tampered), sha256(tampered))
-    cipher = Suite1Cipher()
+    cipher = Suite2Cipher()
     ck = unwrap_content_key(cipher, upload.header, generation.inbox_sk, "inbox")
 
     observed = download_parts(
