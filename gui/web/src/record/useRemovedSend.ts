@@ -78,7 +78,7 @@ export function useRemovedSend({
     const pass = async () => {
       if (running || abort.signal.aborted) return;
       running = true;
-      let first: number | null = null;
+      let firstSentBytes: number | null = null;
       try {
         const result = await sendRemovedAudio({
           sink,
@@ -95,12 +95,11 @@ export function useRemovedSend({
               );
             },
             onProgress: (sent, total) => {
-              first ??= sent;
-              // A retry says it is sending only once something new gets through.
-              const moved = sent > first;
+              firstSentBytes ??= sent;
+              const gotNewBytesThrough = sent > firstSentBytes;
               const percent = total > 0 ? Math.floor((sent * 100) / total) : 0;
               setPhase((current) =>
-                current.kind === "unsent" && !moved
+                current.kind === "unsent" && !gotNewBytesThrough
                   ? current
                   : { kind: "sending", percent },
               );
@@ -113,7 +112,6 @@ export function useRemovedSend({
       } catch (error) {
         if (abort.signal.aborted) return;
         if (isPermanentRejection(error)) {
-          // The grant is over: End room, the link, or a day gone by.
           setPhase({ kind: "none" });
           return;
         }

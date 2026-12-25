@@ -573,7 +573,7 @@ def test_a_removed_guest_with_an_unfinished_upload_is_waited_for_then_reported(
     _partial(ws, old, bea)
     svc.submit(_cmd("RemoveParticipant", payload={"participant_id": bea}), now_wall_ms=STOP_AT + 1)
     snap = RecordControlService(ws).snapshot()
-    assert (snap["unlanded_saving"], snap["unlanded_stalled"]) == (1, 0)  # may still send
+    assert (snap["unlanded_saving"], snap["unlanded_stalled"]) == (1, 0)
     _at(monkeypatch, STOP_AT + GRACE + 2)
     snap = RecordControlService(ws).snapshot()
     assert (snap["unlanded_saving"], snap["unlanded_stalled"]) == (0, 1)

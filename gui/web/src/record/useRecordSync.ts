@@ -152,7 +152,6 @@ export function useRecordSync(
   const [echoed, setEchoed] = useState(false);
   const [meId, setMeId] = useState<string | null>(null);
   const [lease, setLease] = useState<string | null>(null);
-  // The saved place of a guest the host removed: it can still send earlier audio.
   const [removedSeat, setRemovedSeat] = useState<RemovedSeat | null>(null);
   const [counted, setCounted] = useState(false);
   const sendRef = useRef<WsSender | null>(null);

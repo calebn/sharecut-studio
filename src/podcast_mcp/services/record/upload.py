@@ -1131,7 +1131,6 @@ class RecordUploadService:
         cut: RemovedCut,
         declared_parts: int | None,
     ) -> None:
-        """Bound a removed guest's part, and let a re-cut file replace an unfinished one."""
         if not self._store.refuse_past_removal(key, seq, size, join_offset_ms, cut, declared_parts):
             return
         session_id, take_index, participant_id, segment_index = key

@@ -129,7 +129,6 @@ export async function sendRemovedAudio(args: {
   const sessionId = remote.session_id;
   if (!grant || !sessionId) return "none";
   const lastGranted = Math.max(-1, ...grant.takes.map((t) => t.take_index));
-  // A file a failed recovery leaves open is counted below as not sent.
   await recoverLocalKeepers(sink, sessionId, participantId, lastGranted).catch(
     () => undefined,
   );
@@ -144,10 +143,10 @@ export async function sendRemovedAudio(args: {
     (file) => segmentPcmBytes(file.byteLength) > 0,
   );
   const complete = withAudio.filter((file) => file.state === "complete");
-  const stranded = withAudio.filter(
+  const unsendable = withAudio.filter(
     (file) => file.state === "unrecoverable" || file.state === "recoverable",
   );
-  if (complete.length === 0 && stranded.length === 0) return "none";
+  if (complete.length === 0 && unsendable.length === 0) return "none";
   watch.onFiles({ sessionId, lastTakeIndex: scan.maxTakeIndex });
 
   const plan = planRemovedSend(
@@ -156,7 +155,7 @@ export async function sendRemovedAudio(args: {
     remote.segments,
     participantId,
   );
-  let refused = plan.refused + stranded.length;
+  let refused = plan.refused + unsendable.length;
   const totalBytes = plan.send.reduce((sum, item) => sum + item.keptBytes, 0);
   let doneBytes = 0;
   const sent: RemovedSegment[] = [];
@@ -176,7 +175,6 @@ export async function sendRemovedAudio(args: {
       file.segmentIndex,
       participantId,
     );
-    // Parts held for the longer file are sent again from the first.
     const recut =
       row?.expected_parts != null &&
       row.expected_parts !== keeperPcmParts(cut).length;
@@ -199,7 +197,6 @@ export async function sendRemovedAudio(args: {
       });
       sent.push(item);
     } catch (error) {
-      // One refused file does not hold back the others.
       if (!isSegmentRefusal(error)) throw error;
       refused += 1;
     }
@@ -211,7 +208,6 @@ export async function sendRemovedAudio(args: {
     try {
       verified = await transport.status(signal);
     } catch (error) {
-      // A grant that ended between the last part and this read leaves nothing to confirm.
       if (!isPermanentRejection(error)) throw error;
       return "unsent";
     }
