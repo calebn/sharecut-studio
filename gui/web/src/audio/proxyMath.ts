@@ -27,6 +27,8 @@ export interface ProxyArtifactManifest {
   readonly chunk_count: number;
   readonly duration_sec: number;
   readonly urls: readonly string[];
+  /** Guest manifests name each chunk, so an edit refetches only the chunks it changed. */
+  readonly chunk_hashes?: readonly string[];
 }
 
 export interface ProxyClipBasis {
@@ -169,6 +171,12 @@ function parseArtifact(value: unknown): ProxyArtifactManifest {
     raw.urls.length !== chunk_count
   )
     throw new Error("Invalid proxy chunk descriptor");
+  const hashes = raw.chunk_hashes ?? undefined;
+  if (
+    hashes !== undefined &&
+    (!Array.isArray(hashes) || hashes.length !== chunk_count)
+  )
+    throw new Error("Invalid proxy chunk descriptor");
   return {
     hash,
     chunk_sec,
@@ -176,6 +184,7 @@ function parseArtifact(value: unknown): ProxyArtifactManifest {
     chunk_count,
     duration_sec,
     urls: raw.urls.map(text),
+    ...(hashes !== undefined && { chunk_hashes: hashes.map(text) }),
   };
 }
 
@@ -345,10 +354,13 @@ export function manifestChunkRefs(
     kind: ImmutableChunkRef["kind"],
     descriptors: Readonly<Record<string, ProxyArtifactManifest>>,
   ) => {
-    for (const [artifactId, { hash, urls }] of Object.entries(descriptors))
-      urls.forEach((url, index) =>
-        refs.push({ kind, artifactId, hash, index, url }),
-      );
+    for (const [artifactId, { hash, urls, chunk_hashes }] of Object.entries(
+      descriptors,
+    ))
+      urls.forEach((url, index) => {
+        const chunk = chunk_hashes?.[index] ?? hash;
+        refs.push({ kind, artifactId, hash: chunk, index, url });
+      });
   };
   name("track", manifest.tracks);
   name("artifact", manifest.artifacts);
@@ -507,7 +519,7 @@ export function buildSchedule(
         chunk: {
           kind: binding ? "artifact" : "track",
           artifactId,
-          hash: descriptor.hash,
+          hash: descriptor.chunk_hashes?.[index] ?? descriptor.hash,
           index,
           url,
         },

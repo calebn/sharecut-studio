@@ -1126,7 +1126,7 @@ describe("useProxyTransport", () => {
   );
 
   it.each([true, false])(
-    "reschedules without a fetch or a pause after a clip timeline change while playing is %s",
+    "reschedules at once and refetches the mask without a pause after a clip change while playing is %s",
     async (playing) => {
       const fixture = moveFixture();
       useDawStore.getState().setProject(fixture.base);
@@ -1139,7 +1139,7 @@ describe("useProxyTransport", () => {
       project.clips.tracks = fixture.moved.clips.tracks;
       act(() => useDawStore.getState().setProject(project));
       await act(async () => {});
-      expect(loadProxyManifest).toHaveBeenCalledOnce();
+      expect(loadProxyManifest).toHaveBeenCalledTimes(2);
       expect(engine.pause).not.toHaveBeenCalled();
       expect(engine.setSnapshot.mock.lastCall?.[0].clipsByTrack).toEqual(
         fixture.moved.clips.tracks,
@@ -1759,7 +1759,7 @@ describe("useProxyTransport", () => {
     expect(useDawStore.getState().isPlaying).toBe(true);
     expect(engine.pause).not.toHaveBeenCalled();
     expect(useDawStore.getState().audioError).toBeNull();
-    expect(loadProxyManifest).toHaveBeenCalledTimes(fetches);
+    expect(loadProxyManifest).toHaveBeenCalledTimes(fetches + 1);
     const snapshot = engine.setSnapshot.mock.lastCall?.[0];
     expect(snapshot.clipsByTrack.host.map((c: { id: string }) => c.id)).toEqual(
       ["c1-a", "c1-b"],
@@ -1777,6 +1777,34 @@ describe("useProxyTransport", () => {
     await act(async () => {});
 
     expect(frames.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["restore", () => guestEdit.cut(), () => guestEdit.before()],
+    [
+      "unmute",
+      () => ({
+        ...guestEdit.before(),
+        tracks: [sampleTrack({ id: "host", muted: true })],
+      }),
+      () => guestEdit.before(),
+    ],
+  ])("fetches the guest's audio again after a %s", async (_, from, to) => {
+    await playGuestAt(26);
+    act(() => useDawStore.getState().setProject(from()));
+    await act(async () => {});
+    const fetches = vi.mocked(loadProxyManifest).mock.calls.length;
+    const refreshed = { ...manifestFor(to()), revision: "unmasked" };
+    vi.mocked(loadProxyManifest).mockResolvedValueOnce(refreshed);
+
+    act(() => useDawStore.getState().setProject(to()));
+    await act(async () => {});
+
+    expect(loadProxyManifest).toHaveBeenCalledTimes(fetches + 1);
+    expect(engine.setSnapshot.mock.lastCall?.[0].manifest.revision).toBe(
+      "unmasked",
+    );
+    expect(engine.pause).not.toHaveBeenCalled();
   });
 
   it("keeps playing when the host moves a clip", async () => {

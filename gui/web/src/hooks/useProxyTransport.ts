@@ -11,7 +11,7 @@ import {
   loadProxyManifest,
   NETWORK_ERROR_CODE,
 } from "../api";
-import { cachedFetchArrayBuffer, pruneLinkAudio } from "../audio/chunkCache";
+import { cachedFetchArrayBuffer } from "../audio/chunkCache";
 import { installTransportE2eHook } from "../audio/e2eTransportHook";
 import { bindPlaybackClock } from "../audio/playbackClock";
 import { bindPlaybackMeterSource } from "../audio/playbackMeterSource";
@@ -21,7 +21,6 @@ import {
   chunkRefKey,
   type ImmutableChunkRef,
   LegacyProxyOccurrencesError,
-  manifestChunkRefs,
   type ProxyManifest,
   type ProxyManifestMode,
   parseProxyManifest,
@@ -32,16 +31,12 @@ import {
 } from "../audio/proxyMath";
 import { TransportUnavailableError } from "../audio/transport/transportNode";
 import { recoverDocument } from "../document/applyDocumentUpdate";
-import {
-  loadOfflineSnapshot,
-  mergeOfflineSnapshot,
-} from "../services/offlineQueue/offlineStore";
+import { loadOfflineSnapshot } from "../services/offlineQueue/offlineStore";
 import { isShareProjectKey, shareTokenFromKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { useHostBackCount } from "../state/hostReach";
 import { useLiveReviewSync } from "../state/liveReviewSync";
 import { setProxyPitchStretchAvailable } from "../state/playbackSpeed";
-import { reportStorageFailure, reportStorageOk } from "../state/storageHealth";
 import { pauseFromSystem } from "../state/systemPlayhead";
 import { transportAvailability } from "../state/transportAvailability";
 import { useDaw } from "../state/useDaw";
@@ -66,8 +61,11 @@ import { isSavedCopyFresh } from "../utils/savedCopyAge";
 import { toastCopy } from "../utils/toastCatalog";
 import {
   audibleSnapshotKey,
+  guestAudioKey,
   MISMATCH_GRACE_MS,
   mayAnnounceEpisodeUpdate,
+  sameAudio,
+  saveOfflineCopy,
   updatingMark,
 } from "./proxyGuestSync";
 
@@ -128,6 +126,10 @@ export function useProxyTransport(): boolean {
   );
   const keyOf = isGuest ? proxyArtifactKey : proxyBasisKey;
   const basisKey = basis ? keyOf(basis) : "";
+  const maskKey = useMemo(
+    () => guestAudioKey(isGuest, project),
+    [isGuest, project],
+  );
   const [accepted, setAccepted] = useState<{
     path: string;
     epoch: number;
@@ -473,6 +475,7 @@ export function useProxyTransport(): boolean {
       try {
         if (!engineRef.current) return;
         let cachedFallback = false;
+        if (isGuest) manifestByModeRef.current.clear();
         const cachedModeManifest = manifestByModeRef.current.get(modeCacheKey);
         let manifest =
           cachedModeManifest ??
@@ -549,13 +552,14 @@ export function useProxyTransport(): boolean {
         lastAcceptedRef.current = manifest;
         manifestByModeRef.current.set(modeCacheKey, manifest);
         acceptedKeyRef.current = basisKey;
-        setAccepted({
+        const next = {
           path: projectPath,
           epoch: projectEpoch,
           key: basisKey,
           mode: proxyMode,
           manifest,
-        });
+        };
+        setAccepted((held) => (isGuest ? sameAudio(held, next) : next));
         if (engineFaultRef.current === null) {
           const state = useDawStore.getState();
           if (state.audioError === ownedErrorRef.current)
@@ -563,32 +567,8 @@ export function useProxyTransport(): boolean {
           ownedErrorRef.current = null;
         }
         const token = shareTokenFromKey(projectPath);
-        if (token && !cachedFallback) {
-          void mergeOfflineSnapshot(
-            token,
-            { project: displayed, manifest },
-            {
-              matchesSavedProject: (saved) => {
-                try {
-                  return (
-                    keyOf(projectProxyBasis(saved as ProjectView)) === basisKey
-                  );
-                } catch {
-                  return false;
-                }
-              },
-            },
-          )
-            .then(
-              (written) => {
-                if (written) reportStorageOk("snapshot");
-                if (written && current())
-                  return pruneLinkAudio(token, manifestChunkRefs(manifest));
-              },
-              (error: unknown) => reportStorageFailure("snapshot", error),
-            )
-            .catch(() => undefined);
-        }
+        if (token && !cachedFallback)
+          saveOfflineCopy(token, displayed, manifest, keyOf, basisKey, current);
       } catch (error) {
         if (current()) blockLiveGuest(error);
       } finally {
@@ -605,6 +585,7 @@ export function useProxyTransport(): boolean {
     projectPath,
     projectEpoch,
     basisKey,
+    maskKey,
     proxyMode,
     hasSourceAudio,
     refresh,
