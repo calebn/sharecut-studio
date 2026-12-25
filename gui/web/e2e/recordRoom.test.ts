@@ -49,9 +49,16 @@ describe("createRecordRoom", () => {
 describe("record links", () => {
   it("builds an E2E-enabled record link and navigates to it", async () => {
     expect(recordLinkPath("a b")).toBe("/rec/a%20b?e2e=1");
-    const goto = vi.fn(async () => null);
+    const goto = vi.fn(async () => ({}));
     await openRecordLink({ goto } as never, "guest-token");
     expect(goto).toHaveBeenCalledWith("/rec/guest-token?e2e=1");
+  });
+
+  it("reloads a page that is already on the link", async () => {
+    const goto = vi.fn(async () => null);
+    const reload = vi.fn(async () => null);
+    await openRecordLink({ goto, reload } as never, "guest-token");
+    expect(reload).toHaveBeenCalledOnce();
   });
 
   it("adds the room's keys from the host page that made it (#6557)", async () => {
@@ -60,7 +67,7 @@ describe("record links", () => {
     const evaluate = vi.fn(async () => "#e2ee=abc.def");
     Object.assign(page, { evaluate, isClosed: () => false });
     await createRecordRoom(page as never, "/p/x.json");
-    const goto = vi.fn(async () => null);
+    const goto = vi.fn(async () => ({}));
     await openRecordLink({ goto } as never, "keyed-guest");
     expect(goto).toHaveBeenCalledWith("/rec/keyed-guest?e2e=1#e2ee=abc.def");
     expect(evaluate).toHaveBeenCalledWith(expect.any(Function), "sess-1");

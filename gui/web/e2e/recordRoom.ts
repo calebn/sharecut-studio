@@ -94,9 +94,14 @@ export function recordLinkPath(token: string): string {
   return `/rec/${encodeURIComponent(token)}?e2e=1`;
 }
 
-/** Navigate a guest or producer page to its record link. */
+/**
+ * Navigate a guest or producer page to its record link. A page already on the
+ * link is reloaded: the link ends in a key fragment, so the browser would only
+ * move within the page (`goto` then returns no response).
+ */
 export async function openRecordLink(page: Page, token: string): Promise<void> {
-  await page.goto(recordLinkPath(token) + (await roomLinkFragment(token)));
+  const url = recordLinkPath(token) + (await roomLinkFragment(token));
+  if (!(await page.goto(url))) await page.reload();
 }
 
 export type HostRecordTakePause = {
