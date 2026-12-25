@@ -1232,7 +1232,9 @@ for (const { width, touch, short } of [
         });
         await active.scrollIntoViewIfNeeded();
         await expect(active).toBeEnabled();
-        await expect(active).not.toHaveAttribute("aria-describedby");
+        await expect(active).toHaveAccessibleDescription(
+          (await active.getAttribute("data-tip"))!,
+        );
         const status = body.getByRole("status");
         await expect(status).toHaveCount(1);
         await expect(status).toHaveText("");
@@ -1321,7 +1323,9 @@ for (const { width, touch, short } of [
           .getByRole("button")
           .all()) {
           await expect(button).toBeEnabled();
-          await expect(button).not.toHaveAttribute("aria-describedby");
+          await expect(button).toHaveAccessibleDescription(
+            (await button.getAttribute("data-tip")) ?? "",
+          );
           await expect(button).not.toHaveAccessibleDescription(
             WORD_WAIT_REASON,
           );

@@ -17,7 +17,7 @@ type Shown = {
 
 type Phase =
   | { at: "idle"; warmUntil: number }
-  /** `keep` is a focus tip that stays drawn while another control arms. */
+  /** `keep` is a focus tip, or a box's own hover tip, that stays drawn while another control arms. */
   | {
       at: "arming";
       anchor: Element;
@@ -73,6 +73,12 @@ function underPointer<T extends Shown>(shown: T, under: boolean): T {
   return shown.under === under ? shown : { ...shown, under };
 }
 
+/** A hover tip does not give way at once to a control in its own tip box: the pointer may be crossing to it. */
+function boxed(shown: Shown, other: Element): boolean {
+  if (shown.by !== "hover") return false;
+  return shown.anchor.closest("[data-tip-box]")?.contains(other) === true;
+}
+
 function move(
   state: State,
   { tip, now }: Extract<TooltipEvent, { type: "move" }>,
@@ -112,7 +118,9 @@ function move(
         return { ...state, openAt };
       }
       if (tip.anchor === keep?.anchor) return restore(keep, true);
-      return arm(keep);
+      return keep?.by === "hover" && !boxed(keep, tip.anchor)
+        ? openNow()
+        : arm(keep);
     }
     case "open":
       if (state.by === "focus") {
@@ -122,7 +130,8 @@ function move(
         return underPointer(state, tip !== null);
       }
       if (!tip) return idle(state, now + WARM_MS);
-      return tip.anchor === state.anchor ? state : openNow();
+      if (tip.anchor === state.anchor) return state;
+      return boxed(state, tip.anchor) ? arm(state) : openNow();
     case "muted":
       if (tip?.anchor === state.anchor) return { ...state, under: true };
       if (tip) return arm(null);

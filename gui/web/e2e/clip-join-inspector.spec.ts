@@ -416,7 +416,9 @@ for (const { width, touch, short } of [
               await expect(option).not.toHaveAccessibleDescription(
                 JOIN_WAIT_REASON,
               );
-              await expect(option).not.toHaveAttribute("aria-describedby");
+              await expect(option).toHaveAccessibleDescription(
+                (await option.getAttribute("data-tip"))!,
+              );
             }
             for (const name of ["Start", "Gain"]) {
               const field = dialog.getByRole("spinbutton", {

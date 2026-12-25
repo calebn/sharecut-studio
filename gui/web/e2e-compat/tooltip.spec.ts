@@ -62,7 +62,7 @@ async function centre(locator: Locator) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-const AWAY = { x: 640, y: 700 };
+const AWAY = { x: 400, y: 640 };
 
 async function hover(page: Page, target: Locator) {
   const at = await centre(target);
