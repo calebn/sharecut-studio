@@ -1,12 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import {
   type CameraSegmentContinuitySnapshot,
-  evaluateCameraSegmentReclaim,
   fetchCameraSegmentContinuity,
   fetchVideoCameras,
-  type SegmentReclaimEvaluationResponse,
-  type SegmentTransportResponse,
-  selectSegmentLandingTransport,
   type VideoCameraResponse,
 } from "../api";
 import { ApiError, errorMessage, isAbortError } from "../utils/apiError";
@@ -129,24 +125,6 @@ type SegmentLandingSnapshot = {
   readonly continuity: CameraSegmentContinuitySnapshot | null;
 };
 
-export type SegmentTransportDraft = {
-  readonly bucketConfigured: boolean;
-  readonly localCandidateType: string;
-  readonly remoteCandidateType: string;
-  readonly pairSucceeded: boolean;
-  readonly pairNominated: boolean;
-  readonly relayPairDetected: boolean;
-};
-
-export type SegmentReclaimDraft = {
-  readonly takeId: string;
-  readonly segmentIndexText: string;
-  readonly fileAckReceived: boolean;
-  readonly isActiveCapture: boolean;
-  readonly alreadyReclaimed: boolean;
-  readonly verifyDiskSha256: boolean;
-};
-
 export type UseVideoSegmentLandingOptions = {
   readonly enabled: boolean;
   readonly projectPath: string;
@@ -157,73 +135,13 @@ export type UseVideoSegmentLandingOptions = {
 export type VideoSegmentLandingModel = {
   readonly visible: boolean;
   readonly loading: boolean;
-  readonly busy: boolean;
   readonly error: string | null;
   readonly cameras: readonly VideoCameraResponse[];
   readonly selectedCameraId: string | null;
   readonly continuity: CameraSegmentContinuitySnapshot | null;
-  readonly transportDraft: SegmentTransportDraft;
-  readonly transportResult: SegmentTransportResponse | null;
-  readonly reclaimDraft: SegmentReclaimDraft;
-  readonly reclaimValidationError: string | null;
-  readonly reclaimResult: SegmentReclaimEvaluationResponse | null;
   readonly selectCamera: (cameraId: string) => void;
-  readonly updateTransportDraft: (
-    patch: Partial<SegmentTransportDraft>,
-  ) => void;
-  readonly updateReclaimDraft: (patch: Partial<SegmentReclaimDraft>) => void;
   readonly refresh: () => Promise<void>;
-  readonly checkTransport: () => Promise<void>;
-  readonly checkReclaim: () => Promise<void>;
 };
-
-const DEFAULT_TRANSPORT_DRAFT: SegmentTransportDraft = {
-  bucketConfigured: false,
-  localCandidateType: "srflx",
-  remoteCandidateType: "prflx",
-  pairSucceeded: true,
-  pairNominated: true,
-  relayPairDetected: false,
-};
-
-function defaultReclaimDraft(takeId: string): SegmentReclaimDraft {
-  return {
-    takeId,
-    segmentIndexText: "0",
-    fileAckReceived: false,
-    isActiveCapture: false,
-    alreadyReclaimed: false,
-    verifyDiskSha256: true,
-  };
-}
-
-function parseNonNegIntText(value: string): number | null {
-  const trimmed = value.trim();
-  if (!/^\d+$/.test(trimmed)) return null;
-  const parsed = Number(trimmed);
-  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
-}
-
-function validateReclaimDraft(draft: SegmentReclaimDraft):
-  | {
-      readonly ok: true;
-      readonly takeId: string;
-      readonly segmentIndex: number;
-    }
-  | { readonly ok: false; readonly reason: string } {
-  const takeId = draft.takeId.trim();
-  if (!takeId) {
-    return { ok: false, reason: "Enter a take ID to check reclaim." };
-  }
-  const segmentIndex = parseNonNegIntText(draft.segmentIndexText);
-  if (segmentIndex === null) {
-    return {
-      ok: false,
-      reason: "Segment index must be zero or a positive whole number.",
-    };
-  }
-  return { ok: true, takeId, segmentIndex };
-}
 
 function scopeKey(projectPath: string, cameraId: string | null): string {
   return `${projectPath}::${cameraId ?? ""}`;
@@ -244,11 +162,11 @@ function pickCameraId(
 }
 
 /**
- * Host-only Video Segment Landing, Continuity & Reclaim hook (`VID-14` Slice 5):
- * loads project cameras & per-camera segment continuity when `enabled` and on
- * a host episode, isolates state per project and camera, swallows aborted or
- * stale-project rejections before `useProjectMutation` catch, and enforces
- * `visible === false` audio-only sovereignty.
+ * Host-only video segment continuity hook (`VID-14` Slice 5): loads project
+ * cameras and per-camera segment continuity when `enabled` and on a host
+ * episode, isolates state per project and camera, drops aborted or
+ * stale-project loads, and enforces `visible === false` audio-only
+ * sovereignty.
  */
 export function useVideoSegmentLanding(
   options: UseVideoSegmentLandingOptions,
@@ -275,30 +193,12 @@ export function useVideoSegmentLanding(
   const [settledKey, setSettledKey] = useState<string | null>(null);
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const [errorOwner, setErrorOwner] = useState<string | null>(null);
-  const [busyPath, setBusyPath] = useState<string | null>(null);
-  const [transportDraftByScope, setTransportDraftByScope] = useState<
-    Readonly<Record<string, SegmentTransportDraft>>
-  >({});
-  const [transportByScope, setTransportByScope] = useState<
-    Readonly<Record<string, SegmentTransportResponse>>
-  >({});
-  const [reclaimDraftByScope, setReclaimDraftByScope] = useState<
-    Readonly<Record<string, SegmentReclaimDraft>>
-  >({});
-  const [reclaimByScope, setReclaimByScope] = useState<
-    Readonly<Record<string, SegmentReclaimEvaluationResponse>>
-  >({});
 
-  const {
-    run: runMutation,
-    setError,
-    error,
-  } = useProjectMutation("video-segment-landing");
+  const { setError, error } = useProjectMutation("video-segment-landing");
 
   const mountedRef = useRef(true);
   const requestIdRef = useRef(0);
   const loadControllerRef = useRef<AbortController | null>(null);
-  const mutationControllerRef = useRef<AbortController | null>(null);
   const projectPathRef = useRef(projectPath);
 
   const active = enabled && projectPath.trim() !== "";
@@ -338,15 +238,11 @@ export function useVideoSegmentLanding(
       requestIdRef.current += 1;
       loadControllerRef.current?.abort();
       loadControllerRef.current = null;
-      mutationControllerRef.current?.abort();
-      mutationControllerRef.current = null;
     };
   }, []);
 
   useEffect(() => {
     projectPathRef.current = projectPath;
-    mutationControllerRef.current?.abort();
-    mutationControllerRef.current = null;
     if (!active) {
       requestIdRef.current += 1;
       loadControllerRef.current?.abort();
@@ -414,20 +310,6 @@ export function useVideoSegmentLanding(
     : EMPTY_CAMERAS;
   const selectedCameraId = visible ? (snapshot?.cameraId ?? null) : null;
   const continuity = visible ? (snapshot?.continuity ?? null) : null;
-  const currentScope = scopeKey(projectPath, selectedCameraId);
-
-  const transportDraft =
-    ownGet(transportDraftByScope, currentScope) ?? DEFAULT_TRANSPORT_DRAFT;
-  const transportResult = visible
-    ? ownGet(transportByScope, currentScope)
-    : null;
-  const defaultTakeId = continuity?.take_id.trim() || "take-1";
-  const reclaimDraft =
-    ownGet(reclaimDraftByScope, currentScope) ??
-    defaultReclaimDraft(defaultTakeId);
-  const reclaimResult = visible ? ownGet(reclaimByScope, currentScope) : null;
-  const reclaimValidation = validateReclaimDraft(reclaimDraft);
-
   const selectCamera = (cameraId: string) => {
     if (!active) return;
     const clean = cameraId.trim();
@@ -438,24 +320,6 @@ export function useVideoSegmentLanding(
       setPendingCameraEcho({ projectPath, expected });
     }
     onSelectCamera?.(clean);
-  };
-
-  const updateTransportDraft = (patch: Partial<SegmentTransportDraft>) => {
-    if (!active || !selectedCameraId) return;
-    setTransportDraftByScope((prev) => {
-      const base = ownGet(prev, currentScope) ?? DEFAULT_TRANSPORT_DRAFT;
-      return { ...prev, [currentScope]: { ...base, ...patch } };
-    });
-  };
-
-  const updateReclaimDraft = (patch: Partial<SegmentReclaimDraft>) => {
-    if (!active || !selectedCameraId) return;
-    const fallbackTake = continuity?.take_id.trim() || "take-1";
-    setReclaimDraftByScope((prev) => {
-      const base =
-        ownGet(prev, currentScope) ?? defaultReclaimDraft(fallbackTake);
-      return { ...prev, [currentScope]: { ...base, ...patch } };
-    });
   };
 
   const refresh = async (): Promise<void> => {
@@ -508,110 +372,6 @@ export function useVideoSegmentLanding(
     }
   };
 
-  const runAction = async <T>(
-    action: (targetPath: string, signal: AbortSignal) => Promise<T>,
-    onSuccess: (targetScope: string, result: T) => void,
-  ): Promise<void> => {
-    if (!active || mutationControllerRef.current !== null) return;
-    const controller = new AbortController();
-    mutationControllerRef.current = controller;
-    const targetPath = projectPath;
-    const targetScope = currentScope;
-    setBusyPath(targetPath);
-    try {
-      let settledNormally = true;
-      const outcome = await runMutation(async () => {
-        try {
-          const result = await action(targetPath, controller.signal);
-          if (
-            mountedRef.current &&
-            !controller.signal.aborted &&
-            projectPathRef.current === targetPath
-          ) {
-            onSuccess(targetScope, result);
-          }
-          return result;
-        } catch (failure: unknown) {
-          if (
-            isAbortError(failure) ||
-            controller.signal.aborted ||
-            projectPathRef.current !== targetPath
-          ) {
-            settledNormally = false;
-            return null;
-          }
-          throw failure;
-        }
-      });
-      if (
-        settledNormally &&
-        mountedRef.current &&
-        !controller.signal.aborted &&
-        projectPathRef.current === targetPath
-      ) {
-        setErrorOwner(outcome === undefined ? targetPath : null);
-      }
-    } finally {
-      if (mutationControllerRef.current === controller) {
-        mutationControllerRef.current = null;
-      }
-      if (mountedRef.current) {
-        setBusyPath((cur) => (cur === targetPath ? null : cur));
-      }
-    }
-  };
-
-  const checkTransport = async (): Promise<void> => {
-    if (!active || !visible || !selectedCameraId) return;
-    const draft = transportDraft;
-    await runAction(
-      (targetPath, signal) =>
-        selectSegmentLandingTransport({
-          projectPath: targetPath,
-          bucketConfigured: draft.bucketConfigured,
-          localCandidateType: draft.localCandidateType.trim() || null,
-          remoteCandidateType: draft.remoteCandidateType.trim() || null,
-          pairSucceeded: draft.pairSucceeded,
-          pairNominated: draft.pairNominated,
-          relayPairDetected: draft.relayPairDetected,
-          signal,
-        }),
-      (targetScope, resp) => {
-        setTransportByScope((prev) => ({ ...prev, [targetScope]: resp }));
-      },
-    );
-  };
-
-  const checkReclaim = async (): Promise<void> => {
-    if (!active || !visible || !selectedCameraId) return;
-    if (!reclaimValidation.ok) {
-      setErrorOwner(projectPath);
-      setError(reclaimValidation.reason);
-      return;
-    }
-    const cameraId = selectedCameraId;
-    const draft = reclaimDraft;
-    const { takeId, segmentIndex } = reclaimValidation;
-    await runAction(
-      (targetPath, signal) =>
-        evaluateCameraSegmentReclaim({
-          projectPath: targetPath,
-          cameraId,
-          takeId,
-          segmentIndex,
-          fileAckReceived: draft.fileAckReceived,
-          isActiveCapture: draft.isActiveCapture,
-          alreadyReclaimed: draft.alreadyReclaimed,
-          verifyDiskSha256: draft.verifyDiskSha256,
-          signal,
-        }),
-      (targetScope, resp) => {
-        setReclaimByScope((prev) => ({ ...prev, [targetScope]: resp }));
-      },
-    );
-  };
-
-  const busy = active && busyPath === projectPath;
   const loading =
     active &&
     (loadingKey === activeScopeRequestKey ||
@@ -621,23 +381,11 @@ export function useVideoSegmentLanding(
   return {
     visible,
     loading,
-    busy,
     error: visibleError,
     cameras,
     selectedCameraId,
     continuity,
-    transportDraft,
-    transportResult,
-    reclaimDraft,
-    reclaimValidationError: reclaimValidation.ok
-      ? null
-      : reclaimValidation.reason,
-    reclaimResult,
     selectCamera,
-    updateTransportDraft,
-    updateReclaimDraft,
     refresh,
-    checkTransport,
-    checkReclaim,
   };
 }

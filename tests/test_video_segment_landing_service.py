@@ -1,4 +1,4 @@
-"""Tests for video segment landing, continuity auditing, and reclaim ledger service."""
+"""Tests for video segment landing and continuity auditing service."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from podcast_mcp.engines.video_probe_parser import parse_video_probe_payload
 from podcast_mcp.models import (
     Camera,
     CameraMedia,
-    CameraSync,
     Clip,
     EpisodeProject,
     FrameBox,
@@ -33,14 +32,9 @@ from podcast_mcp.services.media import video_segment_landing as svc
 from podcast_mcp.services.media.video_segment_landing import (
     CameraContinuityAuditResult,
     LandVideoSegmentResult,
-    SegmentReclaimEvaluationResult,
-    SegmentReclaimRequest,
-    SegmentTransportResult,
     VideoSegmentSpec,
     audit_camera_segment_continuity,
-    evaluate_segment_reclaim,
     land_video_segment,
-    select_segment_landing_transport,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -123,52 +117,6 @@ def _make_workspace(
     return ws
 
 
-class TestTransportSelection:
-    def test_bucket_direct_relay_unverified_and_hold(self) -> None:
-        bucket = select_segment_landing_transport(bucket_configured=True)
-        assert isinstance(bucket, SegmentTransportResult)
-        assert bucket.transport == "bucket_multipart"
-        assert bucket.allowed_to_send is True
-        assert bucket.hold_bytes_on_device is False
-        assert bucket.to_dict()["notice_code"] == "bucket_ready"
-
-        direct = select_segment_landing_transport(
-            bucket_configured=False,
-            local_candidate_type="host",
-            remote_candidate_type="srflx",
-            pair_succeeded=True,
-            pair_nominated=True,
-        )
-        assert direct.transport == "direct_datachannel"
-        assert direct.allowed_to_send is True
-        assert direct.notice_code == "direct_pair_verified"
-
-        relay = select_segment_landing_transport(
-            bucket_configured=False,
-            local_candidate_type="relay",
-            remote_candidate_type="host",
-            pair_succeeded=True,
-            pair_nominated=True,
-            relay_pair_detected=True,
-        )
-        assert relay.transport == "hold_on_device"
-        assert relay.allowed_to_send is False
-        assert relay.hold_bytes_on_device is True
-        assert relay.notice_code == "relay_pair_refused"
-
-        unverified = select_segment_landing_transport(
-            bucket_configured=False,
-            local_candidate_type="prflx",
-            pair_succeeded=False,
-        )
-        assert unverified.transport == "hold_on_device"
-        assert unverified.notice_code == "direct_pair_unverified"
-
-        held = select_segment_landing_transport(bucket_configured=False)
-        assert held.transport == "hold_on_device"
-        assert held.notice_code == "no_bucket_and_no_direct_pair"
-
-
 class TestAudioOnlySovereigntyAndSecurity:
     def test_refuses_audio_only_projects(self, tmp_path: Path) -> None:
         ws = _make_workspace(tmp_path, with_video=False)
@@ -189,9 +137,6 @@ class TestAudioOnlySovereigntyAndSecurity:
         for fn in (
             lambda: land_video_segment(ws, segment=spec, segment_path="raw/segments/s0.mp4"),
             lambda: audit_camera_segment_continuity(ws, camera_id="cam_host"),
-            lambda: evaluate_segment_reclaim(
-                ws, camera_id="cam_host", segment_index=0, take_id="take1"
-            ),
         ):
             with pytest.raises(CodedValueError) as exc:
                 fn()
@@ -845,7 +790,7 @@ class TestLandingContinuityAndUndo:
             )
 
 
-class TestContinuityAuditAndReclaim:
+class TestContinuityAudit:
     def test_continuity_audit_errors_and_metadata_validation(self, tmp_path: Path) -> None:
         ws = _make_workspace(tmp_path)
         ws_root = ws.path.parent
@@ -976,221 +921,6 @@ class TestContinuityAuditAndReclaim:
         src.video = None
         with pytest.raises(CodedValueError, match="missing video source"):
             audit_camera_segment_continuity(ws, camera_id="cam_host", take_id="t1")
-
-    def test_evaluate_segment_reclaim_fail_closed_and_verified(self, tmp_path: Path) -> None:
-        ws = _make_workspace(tmp_path, extra_file_media=True)
-        ws_root = ws.path.parent
-        seg_file, sha0, bytes0 = _write_seg(ws_root, "raw/segments/r0.mp4", b"reclaim-seg0")
-
-        # Parameter guards
-        for fn in (
-            lambda: evaluate_segment_reclaim(
-                ws,
-                camera_id="cam_host",
-                segment_index=0,
-                take_id="t1",
-                reclaim="bad",  # type: ignore[arg-type]
-            ),
-            lambda: evaluate_segment_reclaim(
-                ws,
-                camera_id="cam_host",
-                segment_index=0,
-                take_id="t1",
-                reclaim=SegmentReclaimRequest(verify_disk_sha256="yes"),  # type: ignore[arg-type]
-            ),
-            lambda: evaluate_segment_reclaim(ws, camera_id="cam_host", segment_index=0, take_id=""),
-            lambda: evaluate_segment_reclaim(
-                ws, camera_id="cam_host", segment_index=True, take_id="t1"
-            ),
-        ):
-            with pytest.raises(CodedValueError) as exc:
-                fn()
-            assert exc.value.code == "invalid_arguments"
-
-        # 1. Segment never landed in project -> fail-closed
-        unlanded = evaluate_segment_reclaim(
-            ws,
-            camera_id="cam_host",
-            segment_index=0,
-            take_id="t1",
-            reclaim=SegmentReclaimRequest(file_ack_received=True, durable_bytes=bytes0),
-        )
-        assert isinstance(unlanded, SegmentReclaimEvaluationResult)
-        assert unlanded.reclaimable is False
-        assert unlanded.host_landed is False
-        assert set(unlanded.blocking_reasons) == {
-            "not_host_landed",
-            "sha256_unverified",
-            "missing_landed_media_id",
-            "sync_row_missing",
-        }
-
-        # 2. Land segment properly
-        res = land_video_segment(
-            ws,
-            segment=VideoSegmentSpec(
-                take_id="t1",
-                participant_id="p1",
-                camera_id="cam_host",
-                segment_index=0,
-                rung_id="1080p",
-                width=1920,
-                height=1080,
-                fps=30.0,
-                start_session_sec=0.0,
-                duration_sec=300.0,
-                sha256=sha0,
-            ),
-            segment_path="raw/segments/r0.mp4",
-        )
-
-        # Missing file_ack_received -> blocked
-        no_ack = evaluate_segment_reclaim(ws, camera_id="cam_host", segment_index=0, take_id="t1")
-        assert no_ack.reclaimable is False
-        assert no_ack.blocking_reasons == ("missing_file_ack",)
-
-        # Active capture -> blocked
-        active = evaluate_segment_reclaim(
-            ws,
-            camera_id="cam_host",
-            segment_index=0,
-            take_id="t1",
-            reclaim=SegmentReclaimRequest(file_ack_received=True, is_active_capture=True),
-        )
-        assert active.reclaimable is False
-        assert "active_capture_segment" in active.blocking_reasons
-
-        # Already reclaimed -> idempotent 0 bytes, no errors
-        done = evaluate_segment_reclaim(
-            ws,
-            camera_id="cam_host",
-            segment_index=0,
-            take_id="t1",
-            reclaim=SegmentReclaimRequest(file_ack_received=True, already_reclaimed=True),
-        )
-        assert done.reclaimable is False
-        assert done.reclaimable_bytes == 0
-        assert done.blocking_reasons == ()
-
-        # Genuine two-gate verified -> reclaimable!
-        ok = evaluate_segment_reclaim(
-            ws,
-            camera_id="cam_host",
-            segment_index=0,
-            take_id="t1",
-            reclaim=SegmentReclaimRequest(file_ack_received=True),
-        )
-        assert ok.reclaimable is True
-        assert ok.reclaimable_bytes == bytes0
-        assert ok.landed_media_id == res.media_id
-        assert ok.sha256_verified is True
-        assert ok.sync_row_recorded is True
-        assert ok.to_dict()["reclaimable_bytes"] == bytes0
-
-        # Non-disk mode & unsynced row
-        seg_media = next(m for m in ws.project.timeline.cameras[0].media if m.kind == "segment")
-        orig_sync = list(seg_media.sync)
-        seg_media.sync = [
-            CameraSync(
-                id="sync_unsynced",
-                lead_source_id="lead_audio",
-                offset_sec=0.0,
-                method="timecode",
-                confidence=1.0,
-                confirmed=False,
-            )
-        ]
-        unsynced = evaluate_segment_reclaim(
-            ws,
-            camera_id="cam_host",
-            segment_index=0,
-            take_id="t1",
-            reclaim=SegmentReclaimRequest(file_ack_received=True, verify_disk_sha256=False),
-        )
-        assert unsynced.reclaimable is False
-        assert unsynced.blocking_reasons == ("sync_row_missing",)
-        seg_media.sync = orig_sync
-
-        # Corrupted / missing / escaped disk file blocks reclaim via sha256_unverified
-        seg_file.write_bytes(b"corrupted-on-disk")
-        corrupt = evaluate_segment_reclaim(
-            ws,
-            camera_id="cam_host",
-            segment_index=0,
-            take_id="t1",
-            reclaim=SegmentReclaimRequest(file_ack_received=True),
-        )
-        assert corrupt.reclaimable is False
-        assert corrupt.blocking_reasons == ("sha256_unverified",)
-
-        seg_file.unlink()
-        missing = evaluate_segment_reclaim(
-            ws,
-            camera_id="cam_host",
-            segment_index=0,
-            take_id="t1",
-            reclaim=SegmentReclaimRequest(file_ack_received=True),
-        )
-        assert missing.reclaimable is False
-        assert missing.blocking_reasons == ("sha256_unverified",)
-
-        src = ws.project.source_by_id(seg_media.source_id)
-        assert src is not None and src.storage is not None
-        orig_path = src.path
-        src.path = "../outside.mp4"
-        bad_path = evaluate_segment_reclaim(
-            ws,
-            camera_id="cam_host",
-            segment_index=0,
-            take_id="t1",
-            reclaim=SegmentReclaimRequest(file_ack_received=True),
-        )
-        assert bad_path.reclaimable is False
-        assert bad_path.blocking_reasons == ("sha256_unverified",)
-
-        # Querying another segment index when segment 0 is present also returns not_host_landed.
-        other_idx = evaluate_segment_reclaim(
-            ws, camera_id="cam_host", segment_index=99, take_id="t1"
-        )
-        assert other_idx.host_landed is False
-        assert "not_host_landed" in other_idx.blocking_reasons
-
-        # Caller durable_bytes mismatch against persisted size_bytes fails closed as sha256_unverified.
-        size_mismatch = evaluate_segment_reclaim(
-            ws,
-            camera_id="cam_host",
-            segment_index=0,
-            take_id="t1",
-            reclaim=SegmentReclaimRequest(
-                file_ack_received=True, durable_bytes=bytes0 + 1, verify_disk_sha256=False
-            ),
-        )
-        assert size_mismatch.reclaimable is False
-        assert size_mismatch.blocking_reasons == ("sha256_unverified",)
-
-        # Bad hex format in persisted storage.sha256 fails closed even when verify_disk_sha256=False.
-        src.path = orig_path
-        src.storage.sha256 = "not-a-sha"
-        bad_hex = evaluate_segment_reclaim(
-            ws,
-            camera_id="cam_host",
-            segment_index=0,
-            take_id="t1",
-            reclaim=SegmentReclaimRequest(file_ack_received=True, verify_disk_sha256=False),
-        )
-        assert bad_hex.reclaimable is False
-        assert bad_hex.blocking_reasons == ("sha256_unverified",)
-
-        src.storage.sha256 = None
-        no_sha = evaluate_segment_reclaim(
-            ws,
-            camera_id="cam_host",
-            segment_index=0,
-            take_id="t1",
-            reclaim=SegmentReclaimRequest(file_ack_received=True),
-        )
-        assert no_sha.reclaimable is False
-        assert no_sha.blocking_reasons == ("sha256_unverified",)
 
 
 def test_land_video_segment_probes_real_rotated_mp4_metadata(tmp_path: Path) -> None:

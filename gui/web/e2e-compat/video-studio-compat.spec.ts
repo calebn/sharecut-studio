@@ -430,7 +430,7 @@ test.describe("video studio cross-browser compatibility", () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test("renders Export video and social clip with Burn captions, and prefills Segments reclaim then opens Monitor on Chromium and WebKit", async ({
+  test("renders Export video and social clip with Burn captions, and shows Segments continuity then opens Monitor on Chromium and WebKit", async ({
     page,
     browserName,
   }) => {
@@ -499,11 +499,10 @@ test.describe("video studio cross-browser compatibility", () => {
       name: "Video segment landing",
     });
     await expect(segmentsRegion).toBeVisible();
-    await segmentsRegion
-      .getByRole("button", { name: "Use segment #0 for reclaim" })
-      .click();
-    await expect(segmentsRegion.getByLabel("Take ID")).toHaveValue("take-1");
-    await expect(segmentsRegion.getByLabel("Segment index")).toHaveValue("0");
+    await expect(
+      segmentsRegion.getByRole("list", { name: "Landed camera segments" }),
+    ).toContainText("1080p30 (1920x1080 @ 30fps)");
+    await expect(segmentsRegion.getByText("Continuous")).toBeVisible();
 
     await segmentsRegion
       .getByRole("button", { name: "Open in Monitor", exact: true })

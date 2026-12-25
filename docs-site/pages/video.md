@@ -102,14 +102,11 @@ Below the shots, the timeline shows your pictures, b-roll and name titles. Drag 
 | `POST` | `/api/video/export/social-clip` | `host_gate` | Plan a vertical/square/4:5/landscape social clip with optional JSON sidecar |
 | `POST` | `/api/video/export/social-clip/render` | `host_gate` | Start a job that renders a social clip with optional burned captions and sidecar |
 
-### Segment landing, multipart & native capture
+### Segment continuity, multipart & native capture
 
 | Method | Route | Gate | Purpose |
 |---|---|---|---|
 | `GET` | `/api/video/cameras/{camera_id}/segments/continuity` | `host_gate` | Check segment sequence continuity for a camera |
-| `POST` | `/api/video/cameras/{camera_id}/segments/reclaim` | `host_gate` | Reclaim stale/orphaned video upload segments |
-| `POST` | `/api/video/segments/land` | `host_gate` | Land uploaded video segments onto a project camera |
-| `POST` | `/api/video/segments/transport` | `host_gate` | Report or select segment transport parameters |
 | `POST` | `/api/video/multipart/bucket/evaluate` | `host_gate` | Evaluate object-store multipart bucket settings |
 | `POST` | `/api/video/multipart/plan` | `host_gate` | Plan multipart object-store upload parts |
 | `GET` | `/api/video/native-capture/backend` | `host_gate` | Report available native capture backend |

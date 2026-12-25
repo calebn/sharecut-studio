@@ -1,4 +1,4 @@
-"""Pure video segment landing, multi-rung continuity, and reclaim ledger engine (#6108)."""
+"""Pure video segment landing and multi-rung continuity engine (#6108)."""
 
 from __future__ import annotations
 
@@ -14,60 +14,12 @@ from typing import Any, Literal
 from podcast_mcp.util.coded_error import CodedValueError
 
 DEFAULT_SEGMENT_DURATION_SEC: float = 300.0
-DIRECT_CANDIDATE_TYPES: tuple[str, ...] = ("host", "srflx", "prflx")
 CONTINUITY_GAP_EPSILON_SEC: float = 1e-3
 
-LandingTransportKind = Literal["bucket_multipart", "direct_datachannel", "hold_on_device"]
-DirectCandidateType = Literal["host", "srflx", "prflx"]
-ReclaimBlockReason = Literal[
-    "missing_file_ack",
-    "not_host_landed",
-    "land_failed",
-    "sha256_unverified",
-    "missing_landed_media_id",
-    "sync_row_missing",
-    "active_capture_segment",
-]
-TransportNoticeCode = Literal[
-    "bucket_ready",
-    "direct_pair_verified",
-    "relay_pair_refused",
-    "direct_pair_unverified",
-    "no_bucket_and_no_direct_pair",
-]
-_DIRECT_CANDIDATE_SET = frozenset(DIRECT_CANDIDATE_TYPES)
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _SHA256_HEX_RE = re.compile(r"\A[0-9a-fA-F]{64}\Z")
 _QUICK_FP_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
 _FPS_TRANSITION_EPS: float = 1e-6
-
-_TRANSPORT_COPY: dict[TransportNoticeCode, tuple[LandingTransportKind, str, str]] = {
-    "bucket_ready": (
-        "bucket_multipart",
-        "Your video recording is uploading to cloud storage.",
-        "Bucket multipart upload configured; segments upload via presigned multipart.",
-    ),
-    "direct_pair_verified": (
-        "direct_datachannel",
-        "Your video recording is transferring directly to the host.",
-        "Verified direct ICE pair ({local} -> {remote}); direct data-channel transfer enabled.",
-    ),
-    "relay_pair_refused": (
-        "hold_on_device",
-        "Your video recording is saved safely on this device; direct upload isn't available on this relayed connection.",
-        "Direct transfer refused because ICE resolved to a TURN relay pair; keeper bytes remain on device.",
-    ),
-    "direct_pair_unverified": (
-        "hold_on_device",
-        "Your video recording is saved safely on this device while the direct connection is verified.",
-        "Direct transfer held because the ICE candidate pair is not verified as a nominated direct path.",
-    ),
-    "no_bucket_and_no_direct_pair": (
-        "hold_on_device",
-        "Your video recording is saved safely on this device until upload storage or a direct connection is available.",
-        "No bucket configured and no direct ICE candidate pair available; keeper bytes remain on device.",
-    ),
-}
 
 
 def _invalid(message: str) -> CodedValueError:
@@ -239,54 +191,6 @@ class TakeContinuityPlan(_Record):
     has_gaps: bool
     total_playable_duration_sec: float
     remux_required: bool = False
-
-
-@dataclass(frozen=True)
-class SegmentReclaimState(_Record):
-    take_id: str
-    segment_index: int
-    durable_bytes: int
-    file_ack_received: bool
-    host_landed: bool
-    sha256_verified: bool
-    landed_media_id: str | None = None
-    sync_row_recorded: bool = True
-    land_failed: bool = False
-    is_active_capture: bool = False
-    already_reclaimed: bool = False
-
-
-@dataclass(frozen=True)
-class SegmentReclaimDecision(_Record):
-    take_id: str
-    segment_index: int
-    reclaimable: bool
-    reclaimable_bytes: int
-    blocking_reasons: tuple[ReclaimBlockReason, ...]
-
-
-@dataclass(frozen=True)
-class SteadyStateBacklogReport(_Record):
-    total_recorded_bytes: int
-    reclaimed_bytes: int
-    reclaimable_now_bytes: int
-    pending_upload_bytes: int
-    awaiting_ack_bytes: int
-    device_resident_bytes: int
-    segment_count: int
-    reclaimed_count: int
-
-
-@dataclass(frozen=True)
-class LandingTransportDecision(_Record):
-    transport: LandingTransportKind
-    allowed_to_send: bool
-    hold_bytes_on_device: bool
-    notice_code: TransportNoticeCode
-    guest_message: str
-    host_notice: str
-    local_candidate_type: str | None = None
-    remote_candidate_type: str | None = None
 
 
 def _validate_anchors(value: object, name: str) -> tuple[SegmentLedgerAnchor, ...]:
@@ -547,95 +451,3 @@ def build_take_continuity_plan(
         playable,
         False,
     )
-
-
-def evaluate_segment_reclaim(seg: SegmentReclaimState) -> SegmentReclaimDecision:
-    """Evaluate two-gate reclaim eligibility for one device-held video segment."""
-    if not isinstance(seg, SegmentReclaimState):
-        raise _invalid("seg must be a SegmentReclaimState")
-    take_id = _require_clean_str(seg.take_id, "take_id")
-    idx = _require_int(seg.segment_index, "segment_index")
-    nbytes = _require_int(seg.durable_bytes, "durable_bytes", minimum=1)
-    media_id = _optional_clean_str(seg.landed_media_id, "landed_media_id")
-    checks: tuple[tuple[bool, ReclaimBlockReason], ...] = (
-        (not _require_bool(seg.file_ack_received, "file_ack_received"), "missing_file_ack"),
-        (not _require_bool(seg.host_landed, "host_landed"), "not_host_landed"),
-        (_require_bool(seg.land_failed, "land_failed"), "land_failed"),
-        (not _require_bool(seg.sha256_verified, "sha256_verified"), "sha256_unverified"),
-        (not media_id, "missing_landed_media_id"),
-        (not _require_bool(seg.sync_row_recorded, "sync_row_recorded"), "sync_row_missing"),
-        (_require_bool(seg.is_active_capture, "is_active_capture"), "active_capture_segment"),
-    )
-    if _require_bool(seg.already_reclaimed, "already_reclaimed"):
-        return SegmentReclaimDecision(take_id, idx, False, 0, ())
-    reasons = tuple(reason for blocked, reason in checks if blocked)
-    return SegmentReclaimDecision(take_id, idx, not reasons, 0 if reasons else nbytes, reasons)
-
-
-def compute_steady_state_backlog(
-    segments: Sequence[SegmentReclaimState],
-) -> SteadyStateBacklogReport:
-    """Compute exact steady-state byte accounting across all segments in a device ledger."""
-    if not _is_seq(segments):
-        raise _invalid("segments must be a sequence of SegmentReclaimState")
-    seen: set[tuple[str, int]] = set()
-    tot = rec = now = pend = wait = rec_n = 0
-    for seg in segments:
-        decision = evaluate_segment_reclaim(seg)
-        key = (decision.take_id, decision.segment_index)
-        if key in seen:
-            raise _conflict(f"duplicate segment state for {key!r}")
-        seen.add(key)
-        tot += seg.durable_bytes
-        if seg.already_reclaimed:
-            rec += seg.durable_bytes
-            rec_n += 1
-        elif decision.reclaimable:
-            now += seg.durable_bytes
-        elif seg.file_ack_received or seg.host_landed:
-            wait += seg.durable_bytes
-        else:
-            pend += seg.durable_bytes
-    return SteadyStateBacklogReport(tot, rec, now, pend, wait, tot - rec, len(seen), rec_n)
-
-
-def _transport_decision(
-    code: TransportNoticeCode, local: str | None, remote: str | None
-) -> LandingTransportDecision:
-    transport, guest_msg, host_tpl = _TRANSPORT_COPY[code]
-    allowed = transport != "hold_on_device"
-    host_msg = host_tpl.format(local=local, remote=remote)
-    return LandingTransportDecision(
-        transport, allowed, not allowed, code, guest_msg, host_msg, local, remote
-    )
-
-
-def select_landing_transport(
-    *,
-    bucket_configured: bool,
-    local_candidate_type: str | None = None,
-    remote_candidate_type: str | None = None,
-    pair_succeeded: bool = False,
-    pair_nominated: bool = False,
-    relay_pair_detected: bool = False,
-) -> LandingTransportDecision:
-    """Select landing transport: bucket multipart, verified direct ICE pair, or hold on device."""
-    bucket_ok = _require_bool(bucket_configured, "bucket_configured")
-    loc = (_optional_clean_str(local_candidate_type, "local_candidate_type") or "").lower() or None
-    rem = (
-        _optional_clean_str(remote_candidate_type, "remote_candidate_type") or ""
-    ).lower() or None
-    ok = _require_bool(pair_succeeded, "pair_succeeded")
-    nom = _require_bool(pair_nominated, "pair_nominated")
-    relay = _require_bool(relay_pair_detected, "relay_pair_detected")
-    if bucket_ok:
-        code: TransportNoticeCode = "bucket_ready"
-    elif relay or loc == "relay" or rem == "relay":
-        code = "relay_pair_refused"
-    elif ok and nom and loc in _DIRECT_CANDIDATE_SET and rem in _DIRECT_CANDIDATE_SET:
-        code = "direct_pair_verified"
-    elif loc is not None or rem is not None or ok or nom:
-        code = "direct_pair_unverified"
-    else:
-        code = "no_bucket_and_no_direct_pair"
-    return _transport_decision(code, loc, rem)

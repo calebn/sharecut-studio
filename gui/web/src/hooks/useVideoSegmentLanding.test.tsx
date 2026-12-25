@@ -74,7 +74,7 @@ describe("useVideoSegmentLanding", () => {
     expect(contSpy).not.toHaveBeenCalled();
   });
 
-  it("loads cameras and continuity, supports camera switching, transport preview, and reclaim check", async () => {
+  it("loads cameras and continuity and supports camera switching", async () => {
     const camA = videoCamera({ camera_id: "cam-a", label: "   " });
     const camB = videoCamera({ camera_id: "cam-b", label: "Guest B" });
     vi.spyOn(api, "fetchVideoCameras").mockResolvedValue({
@@ -84,32 +84,6 @@ describe("useVideoSegmentLanding", () => {
     const contSpy = vi
       .spyOn(api, "fetchCameraSegmentContinuity")
       .mockImplementation(async ({ cameraId }) => makeContinuity(cameraId));
-    const transportSpy = vi
-      .spyOn(api, "selectSegmentLandingTransport")
-      .mockResolvedValue({
-        transport: "hold_on_device",
-        allowed_to_send: false,
-        hold_bytes_on_device: true,
-        notice_code: "relay_pair_refused",
-        guest_message: "Direct connection required.",
-        host_notice: "Relay ICE pair refused; holding segment on device.",
-        local_candidate_type: "relay",
-        remote_candidate_type: "srflx",
-      });
-    const reclaimSpy = vi
-      .spyOn(api, "evaluateCameraSegmentReclaim")
-      .mockResolvedValue({
-        take_id: "take-1",
-        camera_id: "cam-b",
-        segment_index: 0,
-        reclaimable: false,
-        reclaimable_bytes: 0,
-        blocking_reasons: ["missing_file_ack", "sha256_unverified"],
-        host_landed: true,
-        sha256_verified: false,
-        sync_row_recorded: true,
-        landed_media_id: "cam-b-m0",
-      });
 
     const { result } = renderHook(() =>
       useVideoSegmentLanding({ enabled: true, projectPath: PROJECT_A }),
@@ -126,32 +100,6 @@ describe("useVideoSegmentLanding", () => {
     expect(contSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({ cameraId: "cam-b" }),
     );
-
-    act(() => {
-      result.current.updateTransportDraft({ relayPairDetected: true });
-    });
-    await act(async () => {
-      await result.current.checkTransport();
-    });
-    expect(transportSpy).toHaveBeenCalledTimes(1);
-    expect(result.current.transportResult?.notice_code).toBe(
-      "relay_pair_refused",
-    );
-
-    await act(async () => {
-      await result.current.checkReclaim();
-    });
-    expect(reclaimSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        cameraId: "cam-b",
-        takeId: "take-1",
-        segmentIndex: 0,
-      }),
-    );
-    expect(result.current.reclaimResult?.blocking_reasons).toEqual([
-      "missing_file_ack",
-      "sha256_unverified",
-    ]);
   });
 
   it("syncs initialCameraId and onSelectCamera without clobbering manual selection on parent echo", async () => {
@@ -200,20 +148,25 @@ describe("useVideoSegmentLanding", () => {
     await waitFor(() => expect(result.current.selectedCameraId).toBe("cam-a"));
   });
 
-  it("isolates state across project switches and swallows aborted in-flight mutations", async () => {
+  it("isolates state across project switches and drops a stale project's late continuity", async () => {
     vi.spyOn(api, "fetchVideoCameras").mockResolvedValue({
       visible: true,
       cameras: [videoCamera({ camera_id: "cam-a" })],
     });
+    const projectAPending =
+      deferred<Awaited<ReturnType<typeof api.fetchCameraSegmentContinuity>>>();
+    let projectASignal: AbortSignal | undefined;
     vi.spyOn(api, "fetchCameraSegmentContinuity").mockImplementation(
-      async ({ cameraId }) => makeContinuity(cameraId),
-    );
-    let rejectStale: (err: Error) => void = () => {};
-    vi.spyOn(api, "selectSegmentLandingTransport").mockImplementation(
-      () =>
-        new Promise((_, reject) => {
-          rejectStale = reject;
-        }),
+      ({ projectPath, cameraId, signal }) => {
+        if (projectPath === PROJECT_A) {
+          projectASignal = signal;
+          return projectAPending.promise;
+        }
+        return Promise.resolve({
+          ...makeContinuity(cameraId),
+          take_id: "take-b",
+        });
+      },
     );
 
     const { result, rerender } = renderHook(
@@ -221,25 +174,18 @@ describe("useVideoSegmentLanding", () => {
         useVideoSegmentLanding({ enabled: true, projectPath: props.path }),
       { initialProps: { path: PROJECT_A } },
     );
-    await waitFor(() => expect(result.current.visible).toBe(true));
-
-    let pendingAction: Promise<void> | undefined;
-    act(() => {
-      pendingAction = result.current.checkTransport();
-    });
-    expect(result.current.busy).toBe(true);
+    await waitFor(() => expect(projectASignal).toBeDefined());
 
     rerender({ path: PROJECT_B });
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.error).toBeNull();
-    expect(result.current.busy).toBe(false);
+    expect(projectASignal?.aborted).toBe(true);
+    expect(result.current.continuity?.take_id).toBe("take-b");
 
-    const abortErr = new Error("Aborted");
-    abortErr.name = "AbortError";
-    rejectStale(abortErr);
     await act(async () => {
-      await pendingAction;
+      projectAPending.resolve(makeContinuity("cam-a"));
+      await Promise.resolve();
     });
+    expect(result.current.continuity?.take_id).toBe("take-b");
     expect(result.current.error).toBeNull();
   });
 
@@ -275,7 +221,6 @@ describe("useVideoSegmentLanding", () => {
     expect(result.current.selectedCameraId).toBe("cam-a");
     expect(result.current.error).toBeNull();
     expect(result.current.continuity?.spans).toEqual([]);
-    expect(result.current.reclaimDraft.takeId).toBe("take-1");
 
     act(() => {
       result.current.selectCamera("cam-a");

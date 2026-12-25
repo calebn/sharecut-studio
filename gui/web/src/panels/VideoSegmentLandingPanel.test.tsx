@@ -128,8 +128,7 @@ describe("VideoSegmentLandingPanel", () => {
     );
   });
 
-  it("renders camera fallback label, continuity spans, TURN refusal, reclaim blockers, and passes axe", async () => {
-    const user = userEvent.setup();
+  it("renders camera fallback label and continuity spans, and passes axe", async () => {
     setHostProject();
 
     vi.spyOn(api, "fetchVideoCameras").mockResolvedValue({
@@ -173,29 +172,6 @@ describe("VideoSegmentLandingPanel", () => {
       total_playable_duration_sec: 600,
       remux_required: false,
     });
-    vi.spyOn(api, "selectSegmentLandingTransport").mockResolvedValue({
-      transport: "hold_on_device",
-      allowed_to_send: false,
-      hold_bytes_on_device: true,
-      notice_code: "relay_pair_refused",
-      guest_message: "Direct connection required.",
-      host_notice: "Relay ICE pair refused; keeping segment on guest device.",
-      local_candidate_type: "relay",
-      remote_candidate_type: "srflx",
-    });
-    vi.spyOn(api, "evaluateCameraSegmentReclaim").mockResolvedValue({
-      take_id: "take-1",
-      camera_id: "cam-a",
-      segment_index: 0,
-      reclaimable: false,
-      reclaimable_bytes: 0,
-      blocking_reasons: ["missing_file_ack", "active_capture_segment"],
-      host_landed: true,
-      sha256_verified: true,
-      sync_row_recorded: true,
-      landed_media_id: "m-0",
-    });
-
     const { container } = renderPanel(true);
     expect(await screen.findByText("Video segment landing")).toBeTruthy();
     expect(screen.getByRole("radio", { name: "cam-a" })).toBeTruthy();
@@ -208,25 +184,10 @@ describe("VideoSegmentLandingPanel", () => {
     expect(screen.getByText("Rung change")).toBeTruthy();
     expect(screen.getByText("Gap 5.00s")).toBeTruthy();
 
-    await user.click(
-      screen.getByRole("button", { name: "Relay ICE detected (TURN)" }),
-    );
-    await user.click(screen.getByRole("button", { name: "Check transport" }));
-    expect(
-      await screen.findByText(
-        "Relay ICE pair refused; keeping segment on guest device.",
-      ),
-    ).toBeTruthy();
-
-    await user.click(screen.getByRole("button", { name: "Check reclaim" }));
-    expect(await screen.findByText("Reclaim blocked")).toBeTruthy();
-    expect(screen.getByText("Waiting for file acknowledgement")).toBeTruthy();
-    expect(screen.getByText("Segment is currently recording")).toBeTruthy();
-
     await expectNoA11yViolations(container);
   });
 
-  it("renders empty-segment notice on HTTP 400 has no landed segments without blocking transport/reclaim", async () => {
+  it("renders empty-segment notice on HTTP 400 has no landed segments", async () => {
     setHostProject();
     vi.spyOn(api, "fetchVideoCameras").mockResolvedValue({
       visible: true,
@@ -245,10 +206,6 @@ describe("VideoSegmentLandingPanel", () => {
     expect(
       screen.getByText("No video segments landed for this camera yet."),
     ).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Check transport" }),
-    ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Check reclaim" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
@@ -279,7 +236,7 @@ describe("VideoSegmentLandingPanel", () => {
     await expectNoA11yViolations(container);
   });
 
-  it("wires Monitor/Reframe camera actions and prefills reclaim from landed segment cards", async () => {
+  it("wires Monitor/Reframe camera actions and camera switching", async () => {
     const user = userEvent.setup();
     setHostProject();
     const onOpenMonitor = vi.fn();
@@ -340,35 +297,22 @@ describe("VideoSegmentLandingPanel", () => {
       onOpenReframe,
     });
 
-    const seg3Button = await screen.findByRole("button", {
-      name: "Use segment #3 for reclaim",
-    });
+    await screen.findByRole("button", { name: "Open in Monitor" });
     await user.click(screen.getByRole("button", { name: "Open in Monitor" }));
     await user.click(screen.getByRole("button", { name: "Reframe" }));
     expect(onOpenMonitor).toHaveBeenCalledWith("cam-b");
     expect(onOpenReframe).toHaveBeenCalledWith("cam-b");
 
-    const takeInput = screen.getByLabelText("Take ID");
-    await user.clear(takeInput);
-    await user.type(takeInput, "manual-take");
-    await user.click(seg3Button);
-    expect(screen.getByLabelText("Take ID")).toHaveValue("take-b");
-    expect(screen.getByLabelText("Segment index")).toHaveValue(3);
-
-    // Switch to cam-a where continuity.take_id is blank: existing Take ID stays intact.
     await user.click(screen.getByRole("radio", { name: "Cam A" }));
     expect(onSelectCamera).toHaveBeenCalledWith("cam-a");
-    await screen.findByRole("button", { name: "Use segment #3 for reclaim" });
-    const camATake = screen.getByLabelText("Take ID");
-    await user.clear(camATake);
-    await user.type(camATake, "custom-operator-take");
-    await user.click(
-      screen.getByRole("button", { name: "Use segment #3 for reclaim" }),
+    await waitFor(() =>
+      expect(screen.getByRole("radio", { name: "Cam A" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      ),
     );
-    expect(screen.getByLabelText("Take ID")).toHaveValue(
-      "custom-operator-take",
-    );
-    expect(screen.getByLabelText("Segment index")).toHaveValue(3);
+    await user.click(screen.getByRole("button", { name: "Open in Monitor" }));
+    expect(onOpenMonitor).toHaveBeenLastCalledWith("cam-a");
 
     await expectNoA11yViolations(container);
   });

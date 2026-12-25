@@ -1,7 +1,5 @@
-/* Video Segment Landing, Continuity & Reclaim panel (panels/VideoSegmentLandingPanel.tsx). */
+/* Video segment continuity panel (panels/VideoSegmentLandingPanel.tsx). */
 .video-segment-landing-panel {
-  container-type: inline-size;
-  container-name: video-segment-landing;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -73,38 +71,6 @@
   background: var(--color-bg-surface);
 }
 
-.video-segment-landing-fields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-
-.video-segment-landing-field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  font-size: var(--font-size-small);
-  color: var(--color-text-secondary);
-  min-inline-size: 8.5rem;
-}
-
-.video-segment-landing-input {
-  min-block-size: var(--control-height);
-  padding: 0 var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg-surface);
-  color: var(--color-text-primary);
-  font: inherit;
-  font-size: var(--font-size-field);
-}
-
-.video-segment-landing-result {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
 .video-segment-landing-meta {
   margin: 0;
   font-family: var(--font-family-mono);
@@ -117,10 +83,4 @@
   margin: 0;
   font-size: var(--font-size-small);
   color: var(--color-text-secondary);
-}
-
-@container video-segment-landing (min-width: 34rem) {
-  .video-segment-landing-fields {
-    flex-wrap: nowrap;
-  }
 }

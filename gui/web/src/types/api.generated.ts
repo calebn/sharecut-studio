@@ -2040,25 +2040,6 @@ export interface LandConflictEntry {
   reason: string;
 }
 
-export interface LandVideoSegmentResponse {
-  media_id: string;
-  source_id: string;
-  camera_id: string;
-  take_id: string;
-  segment_index: number;
-  rung_id: string;
-  relpath: string;
-  sha256: string;
-  quick_fp: string;
-  durable_bytes: number;
-  deduplicated: boolean;
-  sync_method: "ledger" | "timecode";
-  sync_confidence: number;
-  synced: boolean;
-  missing_segment_indices: Array<number>;
-  continuity: CameraContinuityAuditResponse;
-}
-
 export interface LinkCalloutHit {
   at_sec: number;
   end_sec: number;
@@ -2894,15 +2875,6 @@ export interface RecentProjectsResponse {
   projects: Array<RecentCard>;
 }
 
-export type ReclaimBlockReason =
-  | "missing_file_ack"
-  | "not_host_landed"
-  | "land_failed"
-  | "sha256_unverified"
-  | "missing_landed_media_id"
-  | "sync_row_missing"
-  | "active_capture_segment";
-
 /** Wire payload for ``POST /api/record/assign-track``. */
 export interface RecordAssignTrackResponse {
   participant_id: string;
@@ -3647,19 +3619,6 @@ export interface SegmentInsertPreviewResponse {
   timeline_revision?: string | null;
 }
 
-export interface SegmentReclaimEvaluationResponse {
-  take_id: string;
-  camera_id: string;
-  segment_index: number;
-  reclaimable: boolean;
-  reclaimable_bytes: number;
-  blocking_reasons: Array<ReclaimBlockReason>;
-  host_landed: boolean;
-  sha256_verified: boolean;
-  sync_row_recorded: boolean;
-  landed_media_id?: string | null;
-}
-
 /** Where a clip came from in the segment library, kept so a later slice can see drift. ``content_sha256`` is the stored version's ``SegmentFile.content_sha256`` at insert time. */
 export interface SegmentRef {
   segment_id: string;
@@ -3670,22 +3629,6 @@ export interface SegmentRef {
 /** Wire payload for ``DELETE /api/segments/{segment_id}``. */
 export interface SegmentRemovedResponse {
   removed: string;
-}
-
-export interface SegmentTransportResponse {
-  transport: "bucket_multipart" | "direct_datachannel" | "hold_on_device";
-  allowed_to_send: boolean;
-  hold_bytes_on_device: boolean;
-  notice_code:
-    | "bucket_ready"
-    | "direct_pair_verified"
-    | "relay_pair_refused"
-    | "direct_pair_unverified"
-    | "no_bucket_and_no_direct_pair";
-  guest_message: string;
-  host_notice: string;
-  local_candidate_type?: string | null;
-  remote_candidate_type?: string | null;
 }
 
 /** Wire payload for the read-only selected-clip segment update preview. */
@@ -5295,7 +5238,6 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/cameras/{camera_id}/auto-reframe": AutoReframeResponse;
   readonly "POST /api/video/cameras/{camera_id}/relink": VideoCameraRelinkResponse;
   readonly "POST /api/video/cameras/{camera_id}/remove": VideoCameraRemoveResponse;
-  readonly "POST /api/video/cameras/{camera_id}/segments/reclaim": SegmentReclaimEvaluationResponse;
   readonly "POST /api/video/captions/render": RenderedCaptionsResponse;
   readonly "POST /api/video/export/handoff": VideoHandoffExportResponse;
   readonly "POST /api/video/export/plan": ProjectChunkExportPlanResponse;
@@ -5317,8 +5259,6 @@ export interface ApiRouteResponses {
     | ProjectPickUnavailableResponse;
   readonly "POST /api/video/prepare": VideoPrepareResponse;
   readonly "POST /api/video/prepare/cancel": VideoPrepareResponse;
-  readonly "POST /api/video/segments/land": LandVideoSegmentResponse;
-  readonly "POST /api/video/segments/transport": SegmentTransportResponse;
   readonly "POST /api/video/storage/evict": VideoCacheEvictionResponse;
   readonly "POST /auth/agent-credential": AgentCredentialResponse;
   readonly "POST /auth/logout": AuthLogoutResponse;

@@ -1,4 +1,4 @@
-"""Tests for pure video segment landing, multi-rung continuity, and reclaim ledger (#6108)."""
+"""Tests for pure video segment landing and multi-rung continuity (#6108)."""
 
 from __future__ import annotations
 
@@ -11,30 +11,18 @@ import pytest
 from podcast_mcp.engines.video_segment_landing import (
     CONTINUITY_GAP_EPSILON_SEC,
     DEFAULT_SEGMENT_DURATION_SEC,
-    DIRECT_CANDIDATE_TYPES,
     CameraMediaDescriptor,
     CameraSyncRow,
     ContinuitySpan,
-    DirectCandidateType,
-    LandingTransportDecision,
-    LandingTransportKind,
-    ReclaimBlockReason,
     SegmentLandingInput,
     SegmentLandingPlan,
     SegmentLedgerAnchor,
-    SegmentReclaimDecision,
-    SegmentReclaimState,
     SegmentReconcileResult,
-    SteadyStateBacklogReport,
     TakeContinuityPlan,
-    TransportNoticeCode,
     build_take_continuity_plan,
-    compute_steady_state_backlog,
     derive_segment_media_id,
-    evaluate_segment_reclaim,
     plan_segment_landing,
     reconcile_landed_segments,
-    select_landing_transport,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -81,45 +69,10 @@ def _make_input(
     )
 
 
-def _make_reclaim(
-    *,
-    take_id: str = "take-001",
-    segment_index: int = 0,
-    durable_bytes: int = 250_000_000,
-    file_ack_received: bool = True,
-    host_landed: bool = True,
-    sha256_verified: bool = True,
-    landed_media_id: str | None = "camseg-0123456789abcdef",
-    sync_row_recorded: bool = True,
-    land_failed: bool = False,
-    is_active_capture: bool = False,
-    already_reclaimed: bool = False,
-) -> SegmentReclaimState:
-    return SegmentReclaimState(
-        take_id=take_id,
-        segment_index=segment_index,
-        durable_bytes=durable_bytes,
-        file_ack_received=file_ack_received,
-        host_landed=host_landed,
-        sha256_verified=sha256_verified,
-        landed_media_id=landed_media_id,
-        sync_row_recorded=sync_row_recorded,
-        land_failed=land_failed,
-        is_active_capture=is_active_capture,
-        already_reclaimed=already_reclaimed,
-    )
-
-
 class TestConstantsAndMediaId:
-    def test_constants_and_type_aliases(self) -> None:
+    def test_constants(self) -> None:
         assert DEFAULT_SEGMENT_DURATION_SEC == 300.0
-        assert DIRECT_CANDIDATE_TYPES == ("host", "srflx", "prflx")
         assert CONTINUITY_GAP_EPSILON_SEC == 1e-3
-        # Ensure public type aliases stay importable and well-formed.
-        assert LandingTransportKind is not None
-        assert DirectCandidateType is not None
-        assert ReclaimBlockReason is not None
-        assert TransportNoticeCode is not None
 
     def test_derive_segment_media_id_deterministic_and_normalized(self) -> None:
         id_lower = derive_segment_media_id("take-1", "cam-1", 0, _SHA_A)
@@ -583,340 +536,12 @@ class TestTakeContinuityPlan:
         assert exc_inf.value.code == "invalid_arguments"
 
 
-class TestTwoGateReclaimAndSteadyStateBacklog:
-    def test_reclaimable_when_all_gates_pass(self) -> None:
-        seg = _make_reclaim(durable_bytes=400_000_000)
-        decision = evaluate_segment_reclaim(seg)
-        assert isinstance(decision, SegmentReclaimDecision)
-        assert decision.reclaimable is True
-        assert decision.reclaimable_bytes == 400_000_000
-        assert decision.blocking_reasons == ()
-        assert json.dumps({"state": seg.to_dict(), "decision": decision.to_dict()})
-
-    def test_already_reclaimed_is_idempotent(self) -> None:
-        seg = _make_reclaim(
-            file_ack_received=False,
-            host_landed=False,
-            sha256_verified=False,
-            landed_media_id=None,
-            sync_row_recorded=False,
-            land_failed=True,
-            is_active_capture=True,
-            already_reclaimed=True,
-        )
-        decision = evaluate_segment_reclaim(seg)
-        assert decision.reclaimable is False
-        assert decision.reclaimable_bytes == 0
-        assert decision.blocking_reasons == ()
-
-    @pytest.mark.parametrize(
-        ("overrides", "expected_reason"),
-        [
-            ({"file_ack_received": False}, "missing_file_ack"),
-            ({"host_landed": False}, "not_host_landed"),
-            ({"land_failed": True}, "land_failed"),
-            ({"sha256_verified": False}, "sha256_unverified"),
-            ({"landed_media_id": None}, "missing_landed_media_id"),
-            ({"landed_media_id": ""}, "missing_landed_media_id"),
-            ({"landed_media_id": "   "}, "missing_landed_media_id"),
-            ({"sync_row_recorded": False}, "sync_row_missing"),
-            ({"is_active_capture": True}, "active_capture_segment"),
-        ],
+def test_extreme_float_median_overflow_rejected() -> None:
+    huge = 1e308
+    item_med = _make_input(
+        segment_index=0,
+        ledger_anchors=(SegmentLedgerAnchor(0.0, huge), SegmentLedgerAnchor(1.0, huge)),
     )
-    def test_each_individual_reclaim_gate_blocks(
-        self, overrides: dict[str, Any], expected_reason: str
-    ) -> None:
-        decision = evaluate_segment_reclaim(_make_reclaim(**overrides))
-        assert decision.reclaimable is False
-        assert decision.reclaimable_bytes == 0
-        assert decision.blocking_reasons == (expected_reason,)
-
-    def test_all_seven_blocking_reasons_reported_in_order(self) -> None:
-        decision = evaluate_segment_reclaim(
-            _make_reclaim(
-                file_ack_received=False,
-                host_landed=False,
-                land_failed=True,
-                sha256_verified=False,
-                landed_media_id=None,
-                sync_row_recorded=False,
-                is_active_capture=True,
-            )
-        )
-        assert decision.reclaimable is False
-        assert decision.reclaimable_bytes == 0
-        assert decision.blocking_reasons == (
-            "missing_file_ack",
-            "not_host_landed",
-            "land_failed",
-            "sha256_unverified",
-            "missing_landed_media_id",
-            "sync_row_missing",
-            "active_capture_segment",
-        )
-
-    @pytest.mark.parametrize(
-        "overrides",
-        [
-            None,
-            {"take_id": ""},
-            {"segment_index": -1},
-            {"durable_bytes": 0},
-            {"file_ack_received": 1},
-            {"host_landed": "yes"},
-            {"sha256_verified": 0},
-            {"landed_media_id": "bad\x00id"},
-            {"landed_media_id": 123},
-            {"sync_row_recorded": None},
-            {"land_failed": 1},
-            {"is_active_capture": 0},
-            {"already_reclaimed": "no"},
-        ],
-    )
-    def test_evaluate_segment_reclaim_validation(self, overrides: dict[str, Any] | None) -> None:
-        bad_input: Any = "not-a-state" if overrides is None else _make_reclaim(**overrides)
-        with pytest.raises(CodedValueError) as exc_info:
-            evaluate_segment_reclaim(bad_input)
-        assert exc_info.value.code == "invalid_arguments"
-
-    def test_steady_state_backlog_accounting_and_invariants(self) -> None:
-        # Simulate a 2-hour 5-min rotated recording (24 segments):
-        # - 20 already reclaimed
-        # - 1 reclaimable now (both gates passed)
-        # - 1 awaiting host_landed (file_ack received)
-        # - 1 awaiting file_ack (host_landed received, land_failed=False)
-        # - 1 active capture pending upload (neither gate)
-        seg_bytes = 300_000_000
-        segments: list[SegmentReclaimState] = [
-            _make_reclaim(segment_index=i, durable_bytes=seg_bytes, already_reclaimed=True)
-            for i in range(20)
-        ]
-        segments.extend(
-            [
-                _make_reclaim(segment_index=20, durable_bytes=seg_bytes),
-                _make_reclaim(
-                    segment_index=21,
-                    durable_bytes=seg_bytes,
-                    file_ack_received=True,
-                    host_landed=False,
-                ),
-                _make_reclaim(
-                    segment_index=22,
-                    durable_bytes=seg_bytes,
-                    file_ack_received=False,
-                    host_landed=True,
-                ),
-                _make_reclaim(
-                    segment_index=23,
-                    durable_bytes=150_000_000,
-                    file_ack_received=False,
-                    host_landed=False,
-                    sha256_verified=False,
-                    landed_media_id=None,
-                    is_active_capture=True,
-                ),
-            ]
-        )
-        report = compute_steady_state_backlog(segments)
-        assert isinstance(report, SteadyStateBacklogReport)
-        assert report.segment_count == 24
-        assert report.reclaimed_count == 20
-        assert report.total_recorded_bytes == 23 * seg_bytes + 150_000_000
-        assert report.reclaimed_bytes == 20 * seg_bytes
-        assert report.reclaimable_now_bytes == seg_bytes
-        assert report.awaiting_ack_bytes == 2 * seg_bytes
-        assert report.pending_upload_bytes == 150_000_000
-        assert report.device_resident_bytes == (
-            report.pending_upload_bytes + report.awaiting_ack_bytes + report.reclaimable_now_bytes
-        )
-        assert report.total_recorded_bytes == report.reclaimed_bytes + report.device_resident_bytes
-        assert json.dumps(report.to_dict())
-
-    def test_steady_state_backlog_empty_multi_take_and_errors(self) -> None:
-        empty = compute_steady_state_backlog([])
-        assert empty.total_recorded_bytes == 0
-        assert empty.device_resident_bytes == 0
-        assert empty.segment_count == 0
-        assert empty.reclaimed_count == 0
-
-        # Same segment_index across distinct takes is valid.
-        multi = compute_steady_state_backlog(
-            [
-                _make_reclaim(take_id="take-1", segment_index=0, durable_bytes=100),
-                _make_reclaim(take_id="take-2", segment_index=0, durable_bytes=200),
-            ]
-        )
-        assert multi.segment_count == 2
-        assert multi.reclaimable_now_bytes == 300
-
-        with pytest.raises(CodedValueError) as exc_dup:
-            compute_steady_state_backlog(
-                [
-                    _make_reclaim(take_id="take-1", segment_index=0),
-                    _make_reclaim(take_id="take-1", segment_index=0),
-                ]
-            )
-        assert exc_dup.value.code == "conflict"
-
-        bad_seq: Any = "not-a-seq"
-        with pytest.raises(CodedValueError) as exc_seq:
-            compute_steady_state_backlog(bad_seq)
-        assert exc_seq.value.code == "invalid_arguments"
-
-
-class TestSelectLandingTransport:
-    def test_bucket_configured_takes_priority(self) -> None:
-        decision = select_landing_transport(
-            bucket_configured=True,
-            local_candidate_type="RELAY",
-            remote_candidate_type="host",
-            relay_pair_detected=True,
-        )
-        assert isinstance(decision, LandingTransportDecision)
-        assert decision.transport == "bucket_multipart"
-        assert decision.allowed_to_send is True
-        assert decision.hold_bytes_on_device is False
-        assert decision.notice_code == "bucket_ready"
-        assert decision.local_candidate_type == "relay"
-        assert decision.remote_candidate_type == "host"
-        assert json.dumps(decision.to_dict())
-
-    @pytest.mark.parametrize(
-        ("kwargs",),
-        [
-            (
-                {
-                    "relay_pair_detected": True,
-                    "local_candidate_type": "host",
-                    "remote_candidate_type": "srflx",
-                    "pair_succeeded": True,
-                    "pair_nominated": True,
-                },
-            ),
-            (
-                {
-                    "local_candidate_type": "relay",
-                    "remote_candidate_type": "host",
-                    "pair_succeeded": True,
-                    "pair_nominated": True,
-                },
-            ),
-            (
-                {
-                    "local_candidate_type": "host",
-                    "remote_candidate_type": " RELAY ",
-                    "pair_succeeded": True,
-                    "pair_nominated": True,
-                },
-            ),
-        ],
-    )
-    def test_turn_relay_pair_always_refused_without_bucket(self, kwargs: dict[str, Any]) -> None:
-        decision = select_landing_transport(bucket_configured=False, **kwargs)
-        assert decision.transport == "hold_on_device"
-        assert decision.allowed_to_send is False
-        assert decision.hold_bytes_on_device is True
-        assert decision.notice_code == "relay_pair_refused"
-        assert "saved safely on this device" in decision.guest_message
-        assert "TURN relay pair" in decision.host_notice
-
-    @pytest.mark.parametrize("local", ["host", "SRFLX", " prflx "])
-    @pytest.mark.parametrize("remote", ["host", "srflx", "PRFLX"])
-    def test_verified_direct_pair_allowed_without_bucket(self, local: str, remote: str) -> None:
-        decision = select_landing_transport(
-            bucket_configured=False,
-            local_candidate_type=local,
-            remote_candidate_type=remote,
-            pair_succeeded=True,
-            pair_nominated=True,
-        )
-        assert decision.transport == "direct_datachannel"
-        assert decision.allowed_to_send is True
-        assert decision.hold_bytes_on_device is False
-        assert decision.notice_code == "direct_pair_verified"
-        assert decision.local_candidate_type == local.strip().lower()
-        assert decision.remote_candidate_type == remote.strip().lower()
-
-    @pytest.mark.parametrize(
-        "kwargs",
-        [
-            {
-                "local_candidate_type": "host",
-                "remote_candidate_type": "srflx",
-                "pair_succeeded": False,
-                "pair_nominated": True,
-            },
-            {
-                "local_candidate_type": "host",
-                "remote_candidate_type": "srflx",
-                "pair_succeeded": True,
-                "pair_nominated": False,
-            },
-            {
-                "local_candidate_type": "host",
-                "remote_candidate_type": None,
-                "pair_succeeded": True,
-                "pair_nominated": True,
-            },
-            {
-                "local_candidate_type": "unknown",
-                "remote_candidate_type": "host",
-                "pair_succeeded": True,
-                "pair_nominated": True,
-            },
-            {
-                "local_candidate_type": None,
-                "remote_candidate_type": None,
-                "pair_succeeded": True,
-                "pair_nominated": False,
-            },
-        ],
-    )
-    def test_unverified_direct_pair_holds_on_device(self, kwargs: dict[str, Any]) -> None:
-        decision = select_landing_transport(bucket_configured=False, **kwargs)
-        assert decision.transport == "hold_on_device"
-        assert decision.allowed_to_send is False
-        assert decision.hold_bytes_on_device is True
-        assert decision.notice_code == "direct_pair_unverified"
-        assert decision.guest_message
-        assert decision.host_notice
-
-    def test_no_bucket_and_no_direct_pair_holds_on_device(self) -> None:
-        decision = select_landing_transport(
-            bucket_configured=False,
-            local_candidate_type="",
-            remote_candidate_type="   ",
-        )
-        assert decision.transport == "hold_on_device"
-        assert decision.allowed_to_send is False
-        assert decision.hold_bytes_on_device is True
-        assert decision.notice_code == "no_bucket_and_no_direct_pair"
-        assert decision.local_candidate_type is None
-        assert decision.remote_candidate_type is None
-
-    @pytest.mark.parametrize(
-        "kwargs",
-        [
-            {"bucket_configured": 1},
-            {"bucket_configured": False, "pair_succeeded": 1},
-            {"bucket_configured": False, "pair_nominated": "yes"},
-            {"bucket_configured": False, "relay_pair_detected": 0},
-            {"bucket_configured": True, "local_candidate_type": "host\n"},
-            {"bucket_configured": False, "remote_candidate_type": "srflx\x85"},
-            {"bucket_configured": False, "local_candidate_type": 123},
-        ],
-    )
-    def test_select_landing_transport_validation(self, kwargs: dict[str, Any]) -> None:
-        with pytest.raises(CodedValueError) as exc_info:
-            select_landing_transport(**kwargs)
-        assert exc_info.value.code == "invalid_arguments"
-
-    def test_extreme_float_median_overflow_rejected(self) -> None:
-        huge = 1e308
-        item_med = _make_input(
-            segment_index=0,
-            ledger_anchors=(SegmentLedgerAnchor(0.0, huge), SegmentLedgerAnchor(1.0, huge)),
-        )
-        with pytest.raises(CodedValueError) as exc_med:
-            plan_segment_landing(item_med)
-        assert exc_med.value.code == "invalid_arguments"
+    with pytest.raises(CodedValueError) as exc_med:
+        plan_segment_landing(item_med)
+    assert exc_med.value.code == "invalid_arguments"
