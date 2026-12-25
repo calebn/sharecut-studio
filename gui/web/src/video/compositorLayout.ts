@@ -1,6 +1,6 @@
 /**
- * Pure desktop & phone monitor compositor layout, camera fit/crop geometry,
- * responsive bounds, and pre-roll clamped AV-sync evaluation (`#6035` VID-08,
+ * Pure monitor compositor layout, camera fit/crop geometry,
+ * phone bounds, and pre-roll clamped AV-sync evaluation (`#6035` VID-08,
  * shared phone layout resolver with `#6039` VID-12).
  */
 
@@ -78,9 +78,6 @@ export const PHONE_MONITOR_HEIGHTS_PX = {
   mini: 88,
   full: 219,
 } as const;
-export const DESKTOP_MONITOR_MAX_HEIGHT_FRACTION = 0.45;
-export const DESKTOP_MONITOR_MIN_HEIGHT_PX = 225;
-export const DESKTOP_MONITOR_WIDE_COLUMN_PX = 400;
 
 export type PhoneMonitorCollapseReason =
   | "none"
@@ -149,23 +146,6 @@ export type CompositorFramePlan = Readonly<{
   slots: readonly CompositorSlotPlan[];
   activeCameraCount: number;
   slateCount: number;
-}>;
-export type DesktopMonitorBoundsInput = Readonly<{
-  viewportHeight: number;
-  rightColumnWidth: number;
-  aspectRatio: AspectRatio;
-  chromeOverheadPx?: number;
-}>;
-export type DesktopMonitorBounds = Readonly<{
-  panelWidth: number;
-  panelHeight: number;
-  minHeightPx: number;
-  maxHeightPx: number;
-  contentWidth: number;
-  contentHeight: number;
-  canvasRect: PixelRect;
-  meetsMinHeightFloor: boolean;
-  clampedByMaxHeight: boolean;
 }>;
 export type PhoneMonitorLayoutInput = Readonly<{
   requestedSize: PhoneMonitorSize;
@@ -433,46 +413,6 @@ export function planCompositorFrame(
     slots,
     activeCameraCount,
     slateCount: slots.length - activeCameraCount,
-  };
-}
-
-export function computeDesktopMonitorBounds(
-  input: DesktopMonitorBoundsInput,
-): DesktopMonitorBounds {
-  const aspectRatio = oneOf(input.aspectRatio, RATIO_KEYS, "aspectRatio");
-  const vh = pos(input.viewportHeight, "viewportHeight");
-  const colW = pos(input.rightColumnWidth, "rightColumnWidth");
-  const overhead = Math.ceil(nonNeg(input.chromeOverheadPx ?? 0, "chrome"));
-  const panelWidth = Math.floor(colW);
-  const maxHeightPx = Math.floor(vh * DESKTOP_MONITOR_MAX_HEIGHT_FRACTION);
-  if (panelWidth < 1 || maxHeightPx - overhead < 1) {
-    throw new RangeError("viewport/column too small");
-  }
-  const minHeightPx =
-    colW >= DESKTOP_MONITOR_WIDE_COLUMN_PX
-      ? Math.min(DESKTOP_MONITOR_MIN_HEIGHT_PX, maxHeightPx)
-      : 0;
-  const spec = ASPECT_RATIOS[aspectRatio];
-  const ideal = Math.max(1, Math.round(panelWidth / spec.aspect)) + overhead;
-  const lower = Math.min(maxHeightPx, Math.max(minHeightPx, overhead + 1));
-  const panelHeight = Math.min(maxHeightPx, Math.max(lower, ideal));
-  const contentHeight = Math.max(1, panelHeight - overhead);
-  const canvasRect = computeCameraFitGeometry({
-    sourceWidth: spec.widthRatio,
-    sourceHeight: spec.heightRatio,
-    slotRect: r(0, 0, panelWidth, contentHeight),
-    fit: "contain",
-  }).destRect;
-  return {
-    panelWidth,
-    panelHeight,
-    minHeightPx,
-    maxHeightPx,
-    contentWidth: panelWidth,
-    contentHeight,
-    canvasRect,
-    meetsMinHeightFloor: panelHeight >= DESKTOP_MONITOR_MIN_HEIGHT_PX,
-    clampedByMaxHeight: ideal > maxHeightPx,
   };
 }
 

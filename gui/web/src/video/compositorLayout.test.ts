@@ -9,10 +9,6 @@ import {
   type CompositorLayoutKind,
   type CompositorSlateState,
   computeCameraFitGeometry,
-  computeDesktopMonitorBounds,
-  DESKTOP_MONITOR_MAX_HEIGHT_FRACTION,
-  DESKTOP_MONITOR_MIN_HEIGHT_PX,
-  DESKTOP_MONITOR_WIDE_COLUMN_PX,
   PHONE_MONITOR_HEIGHTS_PX,
   type PipCorner,
   type PixelRect,
@@ -106,9 +102,6 @@ describe("compositorLayout", () => {
   describe("constants and aspect ratios", () => {
     it("exports expected monitor constants and aspect ratios", () => {
       expect(PHONE_MONITOR_HEIGHTS_PX).toEqual({ off: 0, mini: 88, full: 219 });
-      expect(DESKTOP_MONITOR_MAX_HEIGHT_FRACTION).toBe(0.45);
-      expect(DESKTOP_MONITOR_MIN_HEIGHT_PX).toBe(225);
-      expect(DESKTOP_MONITOR_WIDE_COLUMN_PX).toBe(400);
       expect(ASPECT_RATIOS["16:9"].aspect).toBeCloseTo(16 / 9, 6);
       expect(ASPECT_RATIOS["9:16"].orientation).toBe("portrait");
       expect(ASPECT_RATIOS["4:5"].orientation).toBe("portrait");
@@ -427,63 +420,6 @@ describe("compositorLayout", () => {
     });
   });
 
-  describe("computeDesktopMonitorBounds", () => {
-    it("enforces the 45% viewport cap and 225px floor when right column >= 400px", () => {
-      const portraitCapped = computeDesktopMonitorBounds({
-        viewportHeight: 1000,
-        rightColumnWidth: 480,
-        aspectRatio: "9:16",
-      });
-      expect(portraitCapped.maxHeightPx).toBe(450);
-      expect(portraitCapped.minHeightPx).toBe(225);
-      expect(portraitCapped.panelHeight).toBe(450);
-      expect(portraitCapped.clampedByMaxHeight).toBe(true);
-      expect(portraitCapped.meetsMinHeightFloor).toBe(true);
-      expect(isInsideCanvas(portraitCapped.canvasRect, 480, 450)).toBe(true);
-
-      const floorHeld = computeDesktopMonitorBounds({
-        viewportHeight: 900,
-        rightColumnWidth: 400,
-        aspectRatio: "16:9",
-      });
-      expect(floorHeld.panelHeight).toBe(225);
-      expect(floorHeld.meetsMinHeightFloor).toBe(true);
-      expect(floorHeld.clampedByMaxHeight).toBe(false);
-
-      // Narrow column (< 400 px) drops the 225 px floor
-      const narrowCol = computeDesktopMonitorBounds({
-        viewportHeight: 1000,
-        rightColumnWidth: 320,
-        aspectRatio: "16:9",
-      });
-      expect(narrowCol.minHeightPx).toBe(0);
-      expect(narrowCol.panelHeight).toBe(180);
-      expect(narrowCol.meetsMinHeightFloor).toBe(false);
-    });
-
-    it("accounts for chromeOverheadPx and keeps canvasRect inside content box", () => {
-      const bounds = computeDesktopMonitorBounds({
-        viewportHeight: 900,
-        rightColumnWidth: 440,
-        aspectRatio: "1:1",
-        chromeOverheadPx: 40,
-      });
-      // maxHeight = floor(900 * 0.45) = 405; ideal = 440 + 40 = 480 -> clamped to 405
-      expect(bounds.panelHeight).toBe(405);
-      expect(bounds.contentHeight).toBe(365);
-      expect(bounds.clampedByMaxHeight).toBe(true);
-      expect(
-        isInsideCanvas(
-          bounds.canvasRect,
-          bounds.contentWidth,
-          bounds.contentHeight,
-        ),
-      ).toBe(true);
-      expect(bounds.canvasRect.width).toBe(365);
-      expect(bounds.canvasRect.height).toBe(365);
-    });
-  });
-
   describe("resolvePhoneMonitorLayout", () => {
     it("allows full monitor on 390x844 standard phone with >= 4 script lines", () => {
       const res = resolvePhoneMonitorLayout({
@@ -682,13 +618,6 @@ describe("compositorLayout", () => {
         }),
       ).toThrow(RangeError);
       expect(() =>
-        computeDesktopMonitorBounds({
-          viewportHeight: -100,
-          rightColumnWidth: 400,
-          aspectRatio: "16:9",
-        }),
-      ).toThrow(RangeError);
-      expect(() =>
         resolvePhoneMonitorLayout({
           requestedSize: "full",
           hasVideo: true,
@@ -756,13 +685,6 @@ describe("compositorLayout", () => {
           cameras: [
             { cameraId: "cam-1", slate: bad<CompositorSlateState>("broken") },
           ],
-        }),
-      ).toThrow(RangeError);
-      expect(() =>
-        computeDesktopMonitorBounds({
-          viewportHeight: 900,
-          rightColumnWidth: 400,
-          aspectRatio: bad("3:2"),
         }),
       ).toThrow(RangeError);
       expect(() =>

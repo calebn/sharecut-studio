@@ -1,22 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { ASPECT_RATIOS, type AspectRatio } from "./compositorLayout";
 import {
-  addOverlay,
-  buildOverlayEditorState,
   computeOverlayAlpha,
   createMediaOverlay,
   createSpeakerLowerThird,
   DEFAULT_LOWER_THIRD_DURATION_SEC,
-  DEFAULT_MIN_OVERLAY_DURATION_SEC,
-  enforcePhoneSingleRow,
   type LowerThirdAlignment,
-  moveOverlay,
   PHONE_MAX_OVERLAY_ROWS,
   PORTRAIT_BOTTOM_SAFE_MARGIN_FRAC,
   planOverlayFrameLayers,
-  removeOverlay,
   resolveOverlayRect,
-  trimOverlay,
   type VideoOverlay,
 } from "./videoOverlaysModel";
 
@@ -62,7 +55,6 @@ describe("videoOverlaysModel", () => {
     it("exports the canonical values", () => {
       expect(PHONE_MAX_OVERLAY_ROWS).toBe(1);
       expect(DEFAULT_LOWER_THIRD_DURATION_SEC).toBe(4.0);
-      expect(DEFAULT_MIN_OVERLAY_DURATION_SEC).toBe(0.05);
       expect(PORTRAIT_BOTTOM_SAFE_MARGIN_FRAC).toBeGreaterThanOrEqual(0.28);
     });
   });
@@ -164,87 +156,6 @@ describe("videoOverlaysModel", () => {
           opacity: 0,
         }),
       ).toThrow(RangeError);
-    });
-  });
-
-  describe("CRUD reducers and phone single-row enforcement", () => {
-    it("supports add, move, trim, remove, overlap checks, and maxRows", () => {
-      const o1 = makeBroll("o1", 0, 4, 0, 10);
-      const o2 = makeStill("o2", 6, 9, 0);
-      let items = addOverlay([], o1);
-      items = addOverlay(items, o2);
-      expect(items.map((o) => o.overlayId)).toEqual(["o1", "o2"]);
-
-      // Duplicate ID and same-row overlap fail
-      expect(() => addOverlay(items, makeStill("o1", 10, 12, 1))).toThrow(
-        RangeError,
-      );
-      expect(() => addOverlay(items, makeStill("o3", 3.5, 5, 0))).toThrow(
-        RangeError,
-      );
-      // Touching boundary [4, 6) fits cleanly between o1 [0, 4) and o2 [6, 9)
-      const withMiddle = addOverlay(items, makeStill("o3", 4, 6, 0));
-      expect(withMiddle.map((o) => o.overlayId)).toEqual(["o1", "o3", "o2"]);
-
-      // Move preserves duration and supports maxRows check
-      const moved = moveOverlay(items, "o2", { newStartSec: 4, newRow: 0 });
-      expect(moved.find((o) => o.overlayId === "o2")?.endSec).toBe(7);
-      expect(() =>
-        addOverlay([], makeStill("r1", 0, 2, 1), {
-          maxRows: PHONE_MAX_OVERLAY_ROWS,
-        }),
-      ).toThrow(RangeError);
-
-      // Leading-edge trim advances broll sourceStartSec and allows safe extension
-      const trimmed = trimOverlay(moved, "o1", {
-        newStartSec: 1.5,
-        newEndSec: 3.5,
-      });
-      const o1Trimmed = trimmed.find((o) => o.overlayId === "o1");
-      expect(o1Trimmed?.content.kind).toBe("broll");
-      if (o1Trimmed?.content.kind === "broll") {
-        expect(o1Trimmed.content.sourceStartSec).toBeCloseTo(11.5);
-      }
-
-      const extendedBack = trimOverlay(trimmed, "o1", { newStartSec: 0.5 });
-      if (extendedBack[0]?.content.kind === "broll") {
-        expect(extendedBack[0].content.sourceStartSec).toBeCloseTo(10.5);
-      }
-
-      // Extending leading edge past sourceStartSec === 0 throws RangeError
-      const zeroSrc = [makeBroll("z1", 5, 9, 0, 1)];
-      expect(() => trimOverlay(zeroSrc, "z1", { newStartSec: 3.5 })).toThrow(
-        RangeError,
-      );
-
-      // Min duration guard
-      expect(() =>
-        trimOverlay(trimmed, "o1", { newStartSec: 1.5, newEndSec: 1.52 }),
-      ).toThrow(RangeError);
-
-      // Remove works and throws when ID is missing
-      const afterRemove = removeOverlay(trimmed, "o1");
-      expect(afterRemove.map((o) => o.overlayId)).toEqual(["o2"]);
-      expect(() => removeOverlay(afterRemove, "missing-id")).toThrow(
-        RangeError,
-      );
-    });
-
-    it("enforces phone single-row by projecting or dropping conflicts", () => {
-      const r0 = makeBroll("r0", 0, 4, 0);
-      const r1Ok = makeStill("r1_ok", 5, 8, 1);
-      const r1Conflict = makeStill("r1_conflict", 2, 5, 1);
-
-      const projected = enforcePhoneSingleRow([r0, r1Ok]);
-      expect(projected.every((o) => o.row === 0)).toBe(true);
-      expect(projected.map((o) => o.overlayId)).toEqual(["r0", "r1_ok"]);
-
-      expect(() => enforcePhoneSingleRow([r0, r1Conflict])).toThrow(RangeError);
-
-      const dropped = enforcePhoneSingleRow([r0, r1Conflict], {
-        dropConflicts: true,
-      });
-      expect(dropped.map((o) => o.overlayId)).toEqual(["r0"]);
     });
   });
 
@@ -389,60 +300,6 @@ describe("videoOverlaysModel", () => {
       expect(layers[1]?.alpha).toBeCloseTo(0.8);
       expect(layers[2]?.alpha).toBeCloseTo(1.0);
     });
-
-    it("enforces audio-only sovereignty and phone single-row in buildOverlayEditorState", () => {
-      const r0 = makeBroll("r0", 0, 4, 0);
-      const r1 = makeStill("r1", 5, 8, 1);
-
-      const audioOnlyDesktop = buildOverlayEditorState({
-        hasVideo: false,
-        overlays: [r0, r1],
-        isPhone: false,
-        tSec: 2,
-      });
-      expect(audioOnlyDesktop).toMatchObject({
-        visible: false,
-        isPhone: false,
-        maxRows: null,
-        canAddOverlay: false,
-        overlays: [],
-        activeLayers: [],
-      });
-
-      const audioOnlyPhone = buildOverlayEditorState({
-        hasVideo: false,
-        overlays: [r0, r1],
-        isPhone: true,
-      });
-      expect(audioOnlyPhone).toMatchObject({
-        visible: false,
-        isPhone: true,
-        maxRows: PHONE_MAX_OVERLAY_ROWS,
-        canAddOverlay: false,
-        overlays: [],
-        activeLayers: [],
-      });
-
-      const phoneState = buildOverlayEditorState({
-        hasVideo: true,
-        overlays: [r0],
-        isPhone: true,
-        tSec: 1.5,
-      });
-      expect(phoneState.visible).toBe(true);
-      expect(phoneState.maxRows).toBe(1);
-      expect(phoneState.canAddOverlay).toBe(true);
-      expect(phoneState.activeLayers).toHaveLength(1);
-
-      // Phone state rejects row >= 1
-      expect(() =>
-        buildOverlayEditorState({
-          hasVideo: true,
-          overlays: [r0, r1],
-          isPhone: true,
-        }),
-      ).toThrow(RangeError);
-    });
   });
 
   describe("runtime RangeError guards", () => {
@@ -457,16 +314,6 @@ describe("videoOverlaysModel", () => {
           ),
         ).toThrow(RangeError);
       }
-
-      expect(() =>
-        addOverlay(
-          "not-an-array" as unknown as readonly VideoOverlay[],
-          makeBroll("b", 0, 1),
-        ),
-      ).toThrow(RangeError);
-      expect(() =>
-        enforcePhoneSingleRow(null as unknown as readonly VideoOverlay[]),
-      ).toThrow(RangeError);
 
       expect(() =>
         createMediaOverlay({

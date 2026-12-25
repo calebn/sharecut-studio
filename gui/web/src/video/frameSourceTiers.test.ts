@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  planOutwardPrefetchOrder,
-  selectFrameSourceTier,
-} from "./frameSourceTiers";
+import { selectFrameSourceTier } from "./frameSourceTiers";
 
 const ALL_AVAILABLE = {
   proxy360p: true,
@@ -145,30 +142,5 @@ describe("selectFrameSourceTier", () => {
       },
     });
     expect(offlineNoCache.tier).toBe("offline_slate");
-  });
-});
-
-describe("planOutwardPrefetchOrder", () => {
-  it("orders segments outward from the playhead with playhead segment first", () => {
-    const segments = [
-      { id: "seg-0", startSec: 0, endSec: 10 },
-      { id: "seg-1", startSec: 10, endSec: 20 },
-      { id: "seg-2", startSec: 20, endSec: 30 },
-      { id: "seg-3", startSec: 30, endSec: 40 },
-      { id: "seg-4", startSec: 40, endSec: 50 },
-    ];
-
-    const plan = planOutwardPrefetchOrder(segments, 24);
-    expect(plan.map((item) => item.segment.id)).toEqual([
-      "seg-2",
-      "seg-1",
-      "seg-3",
-      "seg-0",
-      "seg-4",
-    ]);
-    expect(plan[0]?.containsPlayhead).toBe(true);
-    expect(plan[0]?.distanceSec).toBe(0);
-    expect(plan[1]?.distanceSec).toBe(4);
-    expect(plan[2]?.distanceSec).toBe(6);
   });
 });

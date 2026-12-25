@@ -8,13 +8,10 @@ import {
   HEADER_PINNED_CONTROLS,
   MIN_TAP_TARGET_PX,
   PHONE_MAX_OVERLAY_ROWS,
-  PHONE_VIDEO_TOUCH_GESTURES,
   type PhoneAngleCameraInput,
-  type PhoneVideoGestureTwin,
   planCompactReframeRow,
   planPhoneAngleSheet,
   resolvePhoneEditorVideoTier,
-  verifyPhoneVideoGestureTwins,
 } from "./phoneEditControls";
 
 const SAMPLE_CAMERAS: readonly PhoneAngleCameraInput[] = [
@@ -390,51 +387,6 @@ describe("phoneEditControls", () => {
     });
   });
 
-  describe("touch gesture twin registry", () => {
-    it("verifies all 5 default phone video gestures pass the 44px twin audit", () => {
-      expect(PHONE_VIDEO_TOUCH_GESTURES).toHaveLength(5);
-      const audit = verifyPhoneVideoGestureTwins();
-      expect(audit).toEqual({
-        valid: true,
-        totalGestures: 5,
-        missingTwinIds: [],
-        subFloorTargetIds: [],
-      });
-      const pin = PHONE_VIDEO_TOUCH_GESTURES.find(
-        (g) => g.gestureId === "long_press_shot_pin",
-      );
-      expect(pin?.minHitWidthPx).toBe(56);
-    });
-
-    it("flags missing visible twin labels/IDs and sub-44px hit targets", () => {
-      const broken: readonly PhoneVideoGestureTwin[] = [
-        {
-          gestureId: "pinch_reframe_zoom",
-          touchHint: "Pinch preview",
-          visibleTwinButtonId: "",
-          visibleTwinLabel: "Zoom",
-          minHitWidthPx: 44,
-          minHitHeightPx: 44,
-          keyboardTwin: "+ / -",
-        },
-        {
-          gestureId: "drag_reframe_pan",
-          touchHint: "Drag preview",
-          visibleTwinButtonId: "pan_nudge",
-          visibleTwinLabel: "Pan",
-          minHitWidthPx: 40,
-          minHitHeightPx: 44,
-          keyboardTwin: "Arrow keys",
-        },
-      ];
-      const audit = verifyPhoneVideoGestureTwins(broken);
-      expect(audit.valid).toBe(false);
-      expect(audit.totalGestures).toBe(2);
-      expect(audit.missingTwinIds).toEqual(["pinch_reframe_zoom"]);
-      expect(audit.subFloorTargetIds).toEqual(["drag_reframe_pan"]);
-    });
-  });
-
   describe("resolvePhoneEditorVideoTier", () => {
     it("selects proxy_360p on playback and blocks proxy_1080p_local on share links", () => {
       const playing = resolvePhoneEditorVideoTier({
@@ -596,7 +548,6 @@ describe("phoneEditControls", () => {
           direction: bad("diagonal"),
         }),
       ).toThrow(RangeError);
-      expect(() => verifyPhoneVideoGestureTwins(bad({}))).toThrow(RangeError);
       expect(() =>
         resolvePhoneEditorVideoTier({
           mode: bad("fast"),
@@ -638,19 +589,6 @@ describe("phoneEditControls", () => {
             ],
             hasVideo: true,
           }),
-        ).toThrow(RangeError);
-        expect(() =>
-          verifyPhoneVideoGestureTwins([
-            {
-              gestureId: protoKey,
-              touchHint: "Tap",
-              visibleTwinButtonId: "btn",
-              visibleTwinLabel: "Btn",
-              minHitWidthPx: 44,
-              minHitHeightPx: 44,
-              keyboardTwin: "K",
-            },
-          ]),
         ).toThrow(RangeError);
         expect(() =>
           clampPhoneSheetHeightPx(

@@ -1,6 +1,6 @@
 /**
  * Pure phone edit angle sheet, half-detent script-floor clamp, compact reframe
- * row, touch-gesture button twin registry & 360p guard (`#6039` VID-12).
+ * row & 360p guard (`#6039` VID-12).
  */
 import {
   type AspectRatio,
@@ -129,21 +129,6 @@ export type CompactReframeButton = Readonly<{
 }>;
 export type CompactReframeRowPlan = Shell &
   Readonly<{ buttons: readonly CompactReframeButton[] }>;
-export type PhoneVideoGestureTwin = Readonly<{
-  gestureId: string;
-  touchHint: string;
-  visibleTwinButtonId: string;
-  visibleTwinLabel: string;
-  minHitWidthPx: number;
-  minHitHeightPx: number;
-  keyboardTwin: string;
-}>;
-export type GestureTwinAuditResult = Readonly<{
-  valid: boolean;
-  totalGestures: number;
-  missingTwinIds: readonly string[];
-  subFloorTargetIds: readonly string[];
-}>;
 export type PhoneEditorVideoTierInput = Readonly<{
   mode: MonitorInteractionMode;
   hasCameraMedia: boolean;
@@ -435,58 +420,6 @@ export function planCompactReframeRow(
     meetsAllTapFloors: buttons.every(
       (x) => x.hitWidthPx >= T && x.hitHeightPx >= T,
     ),
-  };
-}
-
-export const PHONE_VIDEO_TOUCH_GESTURES: readonly PhoneVideoGestureTwin[] = (
-  [
-    ["pinch_reframe_zoom", "Pinch", "zoom_in", "Zoom", "+/-"],
-    ["drag_reframe_pan", "Drag", "pan_nudge", "Pan", "Arrows"],
-    ["swipe_angle_sheet_detent", "Swipe", "angle_sheet_toggle", "Angles", "A"],
-    ["tap_monitor_size_toggle", "Tap", "monitor_size_toggle", "Monitor", "M"],
-    ["long_press_shot_pin", "Hold", "shot_pin_tile", "Pin shot", "P", W0],
-  ] as const
-).map((r) => ({
-  gestureId: r[0],
-  touchHint: r[1],
-  visibleTwinButtonId: r[2],
-  visibleTwinLabel: r[3],
-  minHitWidthPx: r[5] ?? T,
-  minHitHeightPx: T,
-  keyboardTwin: r[4],
-}));
-
-/** Verifies every phone touch gesture has a unique visible button twin >= 44x44 px. */
-export function verifyPhoneVideoGestureTwins(
-  gestures: readonly PhoneVideoGestureTwin[] = PHONE_VIDEO_TOUCH_GESTURES,
-): GestureTwinAuditResult {
-  if (!Array.isArray(gestures)) throw new RangeError("gestures");
-  const seen = new Set<string>();
-  const miss: string[] = [];
-  const sub: string[] = [];
-  let dup = false;
-  const mark = (k: string) => {
-    dup = dup || seen.has(k);
-    seen.add(k);
-  };
-  for (const item of gestures) {
-    const row = assertObj(item, "gesture");
-    const gid = reqStr(row.gestureId, "gid", false, true);
-    reqStr(row.touchHint, "hint");
-    const tid = reqStr(row.visibleTwinButtonId, "tid", true, true);
-    const lbl = reqStr(row.visibleTwinLabel, "lbl", true);
-    const key = reqStr(row.keyboardTwin, "key", true);
-    mark(`g:${gid}`);
-    if (!tid || !lbl || !key) miss.push(gid);
-    else mark(`t:${tid}`);
-    if (pos(row.minHitWidthPx, "w") < T || pos(row.minHitHeightPx, "h") < T)
-      sub.push(gid);
-  }
-  return {
-    valid: gestures.length > 0 && !dup && !miss.length && !sub.length,
-    totalGestures: gestures.length,
-    missingTwinIds: miss,
-    subFloorTargetIds: sub,
   };
 }
 
