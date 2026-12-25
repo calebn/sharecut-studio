@@ -170,9 +170,9 @@ def resampler_locality(from_rate: int, rate: int) -> tuple[int, int] | None:
     continuous run bit for bit. A period is ``resampler_grid(from_rate, rate)``: 6 input samples
     for 48 kHz into 8 kHz, 441 for 44.1 kHz; both widths are whole periods. The source rates in
     ``_LOCALITY_SOURCE_RATES`` into 8 and 16 kHz are calibrated. The result is measured on the
-    running ffmpeg build and cached per build. It is ``None`` when no width up to the ceiling (8192 samples, rounded down to a
-    whole period) works or when blocks stitched with the widths found differ from the continuous
-    run.
+    running ffmpeg build and cached per build. It is ``None`` when no width up to the ceiling
+    (8192 samples, rounded down to a whole period) works or when blocks stitched with the widths
+    found differ from the continuous run.
     """
     if from_rate not in _LOCALITY_SOURCE_RATES or rate not in _LOCALITY_RATES:
         return None

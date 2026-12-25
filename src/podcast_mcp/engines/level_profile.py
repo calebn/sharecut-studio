@@ -320,9 +320,8 @@ def track_profile(samples: Samples, sample_rate: int) -> LevelProfile:
 
 
 _RESAMPLE_CHUNK_SEC = 30.0
-# The source rates framed in chunks here. The chunks mix stereo as a float mean, not as the whole
-# decode does, and the profile is kept on disk, so a rate the resampler calibrates for
-# (``resampler_locality``) does not join this list by itself.
+# Not ``resampler_locality``'s source rates: the chunks here mix stereo as a float mean, unlike the
+# whole decode, and the profile is kept on disk.
 _CHUNKED_RESAMPLE_RATES = (44100, 48000)
 _MAX_RESAMPLED_NONZERO_CHUNKS = 6
 
