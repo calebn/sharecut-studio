@@ -353,3 +353,8 @@ def describe_set_outputs(payload: Mapping[str, Any]) -> Summary:
         for row in payload.get("outputs") or []
     ]
     return Summary(f"Export {', '.join(rates) or 'at the preset frame rates'}", None, ())
+
+
+def describe_write_feed(payload: Mapping[str, Any]) -> Summary:
+    line = f'Write the feed file for "{payload.get("show_title")}"'
+    return Summary(_clip(line), None, ())

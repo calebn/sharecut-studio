@@ -10,8 +10,10 @@ from pydantic import BeforeValidator
 from podcast_mcp.feed.grounded_copy import ProposalStatus
 from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.serialize import to_json
+from podcast_mcp.models.actor import agent_is_held
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import FeedService, FeedViewKind, GroundedCopyService
+from podcast_mcp.services.document_sync import submit_host_command_result
 
 
 def _text(value: object) -> object:
@@ -84,8 +86,22 @@ def feed_write(project_path: str) -> str:
     Refused while ``feed_read`` shows a blocker, such as no show, no hosting address or no
     exported MP3. Idempotent: a second call with nothing changed writes nothing. The export
     job also writes it. Returns the path, the files written and the file state.
+
+    At agent review `required` (the default) an assistant's call waits for the host unless a
+    write would change nothing: the reply is `pending_host_approval` and nothing is written
+    until the host approves, so stop and do not retry. A blocker refuses at once.
     """
-    service = FeedService(ProjectWorkspace.open(project_path))
+    ws = ProjectWorkspace.open(project_path)
+    service = FeedService(ws)
+    if agent_is_held(ws.project):
+        plan = service.plan_write()
+        if plan.request is None:
+            return to_json({"path": str(plan.path), "written": [], "file": "current"})
+        return to_json(
+            submit_host_command_result(
+                project_path, "WriteFeed", plan.request, client_id="mcp:host"
+            )
+        )
     result = service.write()
     return to_json(
         {

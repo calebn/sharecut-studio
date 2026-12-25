@@ -89,6 +89,7 @@ AGENT_HELD_TOOLS = (
     "record_assign_track_tool",
     "pipeline_run",
     "transcribe_track",
+    "feed_write",
 )
 
 AGENT_UNGATED_TOOLS = {
@@ -105,7 +106,6 @@ AGENT_UNGATED_TOOLS = {
             "episode_create",
             "model_download",
             "pipeline_set_config_tool",
-            "feed_write",
             "export_social_clips_tool",
             "export_video_tool",
             "kit_save_tool",

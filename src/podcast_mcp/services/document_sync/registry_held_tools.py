@@ -24,11 +24,13 @@ from podcast_mcp.services.document_sync.command_summary import (
     describe_set_transcript_vocabulary,
     describe_split_speakers,
     describe_stamp_review_gate,
+    describe_write_feed,
 )
 from podcast_mcp.services.document_sync.handlers import (
     context_writes,
     debleed,
     gates,
+    held_files,
     pipeline_runs,
     review_and_tracks,
     speaker_plans,
@@ -208,5 +210,17 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
             "before that only the stored choice changes and Undo does not reverse it"
         ),
         describe=describe_assign_record_track,
+    ),
+    "WriteFeed": CommandSpec(
+        payload=p.WriteFeedPayload,
+        handler=held_files.write_feed_file,
+        host_only_reason="the feed file names the show and takes the episode's number; a share link writes it only through its own guest route",
+        gui=NO_GUI_SENDER,
+        mcp=named("feed_write"),
+        cli=named("podcast feed write"),
+        generic_refusal="only feed_write works out what this changes",
+        agent=HOLD,
+        render_lock=True,
+        describe=describe_write_feed,
     ),
 }

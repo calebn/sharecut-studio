@@ -10,18 +10,19 @@ from __future__ import annotations
 
 import filecmp
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from podcast_mcp.feed.fields import cover_file_name
 from podcast_mcp.feed.inputs import feed_path, gather_inputs, show_art_source
-from podcast_mcp.feed.model import FeedView, ShowSource
+from podcast_mcp.feed.model import FeedInputs, FeedView, ShowSource
 from podcast_mcp.feed.render import render
 from podcast_mcp.feed.resolve import resolve
 from podcast_mcp.feed.show_store import ShowStore, default_directory
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.actor import agent_is_held
 from podcast_mcp.util.atomic_json import copy_file_atomic, write_text_atomic
 from podcast_mcp.util.atomic_render import render_atomic_all
 from podcast_mcp.util.coded_error import CodedValueError
@@ -46,6 +47,72 @@ def refuse_while_blocked(view: FeedView) -> None:
         raise CodedValueError(
             "The feed cannot be written yet: " + " ".join(found), code="feed_blocked"
         )
+
+
+@dataclass(frozen=True)
+class _Publication:
+    xml: str
+    destination: Path
+    art_from: Path | None
+    art_to: Path | None
+    current: bool
+
+
+def _publication(project: EpisodeProject, inputs: FeedInputs, view: FeedView) -> _Publication:
+    xml = render(view)
+    destination = feed_path(project)
+    art_from = show_art_source(inputs.show) if inputs.show_art is not None else None
+    art_to = (
+        destination.with_name(cover_file_name(project.name, str(art_from)))
+        if art_from is not None
+        else None
+    )
+    current = inputs.files.feed_xml == xml and (
+        art_to is None or (art_from is not None and _same_file(art_from, art_to))
+    )
+    return _Publication(xml, destination, art_from, art_to, current)
+
+
+@dataclass(frozen=True)
+class WritePlan:
+    """What a write would do now, worked out without writing anything."""
+
+    path: Path
+    # None when ``write_feed`` would change neither a file nor the episode.
+    request: dict[str, str | bool] | None
+
+
+def plan_write(project: EpisodeProject, shows: ShowSource) -> WritePlan:
+    """Raises ``CodedValueError`` (``feed_blocked``) while a blocker stands."""
+    inputs = gather_inputs(project, shows)
+    view = resolve(inputs, project.feed.pins)
+    refuse_while_blocked(view)
+    assert inputs.show is not None, "a listing without a show is blocked"
+    publication = _publication(project, inputs, view)
+    feed = project.feed
+    minted = None not in (feed.guid, feed.first_exported_at, feed.show_id)
+    if minted and publication.current:
+        return WritePlan(publication.destination, None)
+    show_id = inputs.show.id
+    return WritePlan(
+        publication.destination,
+        {
+            "show_id": show_id,
+            "show_title": next((s.title for s in inputs.shows if s.id == show_id), show_id),
+            "file_name": publication.destination.name,
+            "replaces": inputs.files.feed_xml is not None,
+        },
+    )
+
+
+def write_details(payload: Mapping[str, object]) -> list[str]:
+    """The host's card lines for a held write."""
+    name = payload.get("file_name")
+    return [
+        f"Replaces {name}." if payload.get("replaces") else f"New file: {name}.",
+        "Gives the episode its permanent ID and number if it has none.",
+        "Uploads nothing.",
+    ]
 
 
 def write_feed(
@@ -97,25 +164,20 @@ def _write_locked(
     inputs = gather_inputs(project, shows)
     view = resolve(inputs, project.feed.pins)
     refuse_while_blocked(view)
-    xml = render(view)
-    destination = feed_path(project)
-    art_from = show_art_source(inputs.show) if inputs.show_art is not None else None
-    art_to = (
-        destination.with_name(cover_file_name(project.name, str(art_from)))
-        if art_from is not None
-        else None
+    publication = _publication(project, inputs, view)
+    destination, art_from, art_to = (
+        publication.destination,
+        publication.art_from,
+        publication.art_to,
     )
-    current = inputs.files.feed_xml == xml and (
-        art_to is None or (art_from is not None and _same_file(art_from, art_to))
-    )
-    if current:
+    if publication.current:
         return FeedWrite(destination, ())
 
     # Artwork first: a crash between the two never leaves a feed pointing at missing art.
     paths = ([art_to] if art_to is not None else []) + [destination]
 
     def render_all(temps: list[Path]) -> None:
-        write_text_atomic(temps[-1], xml)
+        write_text_atomic(temps[-1], publication.xml)
         if art_from is not None:
             copy_file_atomic(art_from, temps[0])
 
@@ -144,11 +206,16 @@ def write_after_export(
 ) -> FeedWrite | None:
     """Refresh the feed file once the audio has published; never let it fail the export.
 
+    An assistant the host reviews writes no feed file and takes no episode number here: it
+    asks with ``feed_write``, which waits for the host.
+
     A blocker (no show yet, no hosting address) is the usual reason nothing is written. A
     file another program holds open, an unreadable show file or any other failure is logged
     and leaves the previous feed file, which then reads as stale until the next write.
     ``persist`` saves the project's new identity before the feed file is published.
     """
+    if agent_is_held(project):
+        return None
     try:
         return write_feed(project, shows or ShowStore(default_directory()), persist=persist)
     except CodedValueError as exc:

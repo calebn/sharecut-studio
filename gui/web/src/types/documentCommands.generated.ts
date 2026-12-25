@@ -147,7 +147,8 @@ export type DocumentCommandType =
   | "UpdateSegment"
   | "UpdateSocialClip"
   | "UpdateSocialClipDetails"
-  | "VerifyTranscript";
+  | "VerifyTranscript"
+  | "WriteFeed";
 
 /** Wire names, so a call site spells `DocumentCommand.MoveClips`, never a string. */
 export const DocumentCommand = {
@@ -298,6 +299,7 @@ export const DocumentCommand = {
   UpdateSocialClip: "UpdateSocialClip",
   UpdateSocialClipDetails: "UpdateSocialClipDetails",
   VerifyTranscript: "VerifyTranscript",
+  WriteFeed: "WriteFeed",
 } as const satisfies Record<DocumentCommandType, DocumentCommandType>;
 
 export interface AcceptSessionSuggestionPayload {
@@ -1714,6 +1716,15 @@ export interface WordTimingTargetPayload {
   end_word_index?: number | null;
 }
 
+export interface WriteFeedPayload {
+  /** The show; it must still be the show. */
+  show_id: string;
+  show_title: string;
+  file_name: string;
+  /** A feed file of this name existed when it was asked for. */
+  replaces: boolean;
+}
+
 /** The payload each command carries, by wire name. */
 export type DocumentCommandPayloads = {
   AcceptSessionSuggestion: AcceptSessionSuggestionPayload;
@@ -1863,4 +1874,5 @@ export type DocumentCommandPayloads = {
   UpdateSocialClip: UpdateSocialClipPayload;
   UpdateSocialClipDetails: UpdateSocialClipDetailsPayload;
   VerifyTranscript: VerifyTranscriptPayload;
+  WriteFeed: WriteFeedPayload;
 };

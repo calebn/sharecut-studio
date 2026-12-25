@@ -162,8 +162,9 @@ def test_episode_create_and_track_add(tmp_path, sample_wav, mcp_acts_as_host):
         pipe.return_value.export_audio.return_value = AudioExportResult([Path("/tmp/e.wav")], None)
         prev = json.loads(mcp_server.render_preview(path))
         assert "path" in prev
-        assert str(mcp_server.render_final(path)).endswith("f.wav")
-        ex = json.loads(mcp_server.export_audio_tool(path))
+        with acting_as(HOST_PERSON):
+            assert str(mcp_server.render_final(path)).endswith("f.wav")
+            ex = json.loads(mcp_server.export_audio_tool(path))
         assert ex == {"paths": ["/tmp/e.wav"], "master": None}
         ex2 = json.loads(mcp_server.export_audio_tool(path, formats=[{"format": "mp3"}]))
         assert ex2["paths"] == ["/tmp/e.wav"]

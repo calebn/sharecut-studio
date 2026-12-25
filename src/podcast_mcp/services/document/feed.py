@@ -32,7 +32,7 @@ from podcast_mcp.feed.resolve import (
     resolve,
 )
 from podcast_mcp.feed.show_store import ShowFile, ShowStore, default_directory, show_id_for
-from podcast_mcp.feed.writer import FeedWrite, write_feed
+from podcast_mcp.feed.writer import FeedWrite, WritePlan, plan_write, write_feed
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.feed import FieldValue, Pin, PinAuthor
 from podcast_mcp.models.timeline import ChapterMarker
@@ -284,6 +284,12 @@ class FeedService:
             return FeedShowLinkResult(show_id=show_id)
 
         return self.ws.mutate("before linking the show", "after linking the show", link)
+
+    def plan_write(self) -> WritePlan:
+        """What ``write`` would do now. Writes nothing; raises ``feed_blocked`` like ``write``."""
+        with _progress("check", "Checking the listing"):
+            self.ws.reload()
+            return plan_write(self.ws.project, self.shows)
 
     def write(self) -> FeedWrite:
         """Write ``<stem>.feed.xml``. Refused while a blocker stands; a second call changes nothing."""

@@ -154,6 +154,15 @@ def _resolve_track_ids(
     return (decision.track_id or ""), ids
 
 
+def _held_details(command_type: str, payload: Mapping[str, object]) -> list[str] | None:
+    from podcast_mcp.feed.writer import write_details
+    from podcast_mcp.services.pipeline import run_details
+
+    describers = {"RunPipeline": run_details, "WriteFeed": write_details}
+    describer = describers.get(command_type)
+    return describer(payload) if describer else None
+
+
 def _proposal_fields(project: EpisodeProject, decision: EditDecision) -> _ProposalFields:
     if decision.type == EditDecisionType.COMMAND and decision.command_proposal is not None:
         held = decision.command_proposal
@@ -166,10 +175,8 @@ def _proposal_fields(project: EpisodeProject, decision: EditDecision) -> _Propos
             "overrides_audio_checks": held.overrides_audio_checks,
             "changes_since": changes_since(project, held),
         }
-        if held.command_type == "RunPipeline":
-            from podcast_mcp.services.pipeline import run_details
-
-            command["details"] = run_details(held.payload)
+        if details := _held_details(held.command_type, held.payload):
+            command["details"] = details
         return command
     if decision.type == EditDecisionType.ADD_CHAPTER:
         ch = decision.chapter_proposal

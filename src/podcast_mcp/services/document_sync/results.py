@@ -106,6 +106,7 @@ DocumentCommandType = Literal[
     "SplitSpeakers",
     "MoveLaneSpan",
     "SetActiveReviewVersion",
+    "WriteFeed",
     "ClearReviewApproval",
     "AssignRecordTrack",
     "SetProgramMode",

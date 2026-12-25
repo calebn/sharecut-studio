@@ -25,6 +25,7 @@ import pytest
 from tests.video_fixtures import talk_project
 
 from actors import HOST_PERSON
+from feed_helpers import complete_show
 from pending_baseline import pending_baseline
 from podcast_mcp.edits.range_target import build_range_target
 from podcast_mcp.edits.speaker_plans import SplitPlan, recording_key
@@ -34,6 +35,9 @@ from podcast_mcp.edits.transcript_timing import WordTimingTarget
 from podcast_mcp.engines import source_proxy_audio
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.speaker_split import SpeakerAttribution, SpeakerTurn
+from podcast_mcp.export.names import sanitize_export_stem
+from podcast_mcp.feed.show_store import ShowStore, default_directory
+from podcast_mcp.feed.writer import plan_write
 from podcast_mcp.gui.assembler import dump_project_projection
 from podcast_mcp.models import (
     Clip,
@@ -620,6 +624,22 @@ def _segment_update_payload(rig: Rig, _target: Target) -> dict[str, Any]:
     return {"clip_id": clip.id, "version": second.version, "expected_revision": preview.revision}
 
 
+def _feed_show(rig: Rig, t: Target) -> None:
+    store = ShowStore(default_directory())
+    store.create("Show")
+    store.update("show", lambda show: show.pins.update(complete_show().pins))
+    store.update("show", lambda show: setattr(show, "media_url", complete_show().media_url))
+    rig.ws.project.export_dir().mkdir(parents=True, exist_ok=True)
+    stem = sanitize_export_stem(rig.ws.project.name)
+    (rig.ws.project.export_dir() / f"{stem}.mp3").write_bytes(b"x" * 100)
+
+
+def _feed_write_payload(rig: Rig, t: Target) -> dict[str, Any]:
+    plan = plan_write(rig.ws.project, ShowStore(default_directory()))
+    assert plan.request is not None
+    return dict(plan.request)
+
+
 def _approval(rig: Rig, t: Target) -> None:
     store = open_approval_store(rig.ws.project)
     assert store is not None
@@ -1079,6 +1099,7 @@ CASES: dict[str, Case] = {
     "SetActiveReviewVersion": _once(
         lambda r, t: ReviewService.version_plan(r.ws.project, None),
     ),
+    "WriteFeed": _once(_feed_write_payload, _feed_show),
     "ClearReviewApproval": _once(
         lambda r, t: {"approvals": LiveApprovalService.active_approvals(r.ws)}, _approval
     ),
@@ -1408,6 +1429,7 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     ),
     "SetActiveReviewVersion": Cannot("chooses a frozen review mix; no artifact reads it"),
     "ClearReviewApproval": Cannot("approvals are a sidecar record; no artifact reads them"),
+    "WriteFeed": Cannot("writes the feed file in export/; no audio artifact reads it"),
     "SetAgentReview": Cannot("a host setting the agent gate reads; no artifact reads it"),
     "SetJoinFadeLimit": Cannot("caps only fades the automatic join writers pick later"),
     "SetTrackFader": Cannot("the player applies the mix fader"),

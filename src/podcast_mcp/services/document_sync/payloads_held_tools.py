@@ -280,6 +280,22 @@ class AssignRecordTrackCommand(DocumentCommandEnvelope):
     payload: AssignRecordTrackPayload
 
 
+class WriteFeedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    show_id: str = Field(
+        min_length=1, max_length=_TEXT_MAX, description="The show; it must still be the show."
+    )
+    show_title: str
+    file_name: str = Field(min_length=1, max_length=_TEXT_MAX)
+    replaces: bool = Field(description="A feed file of this name existed when it was asked for.")
+
+
+class WriteFeedCommand(DocumentCommandEnvelope):
+    type: Literal["WriteFeed"] = "WriteFeed"
+    payload: WriteFeedPayload
+
+
 HeldToolCommand = (
     StampReviewGateCommand
     | SetTranscriptVocabularyCommand
@@ -295,4 +311,5 @@ HeldToolCommand = (
     | SetActiveReviewVersionCommand
     | ClearReviewApprovalCommand
     | AssignRecordTrackCommand
+    | WriteFeedCommand
 )

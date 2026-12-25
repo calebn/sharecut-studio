@@ -347,6 +347,9 @@ SAMPLES: dict[str, Sample] = {
     ),
     "MoveLaneSpan": _static(from_lane="a", to_lane="b", source_start=0.0, source_end=1.0),
     "SetActiveReviewVersion": lambda project: dict(ReviewService.version_plan(project, None)),
+    "WriteFeed": _static(
+        show_id="missing", show_title="Missing", file_name="missing.feed.xml", replaces=False
+    ),
     "ClearReviewApproval": _static(
         approvals=[
             {"share_id": "missing", "approved_at": "2026-01-01T00:00:00Z", "reviewer": "Dana"}
