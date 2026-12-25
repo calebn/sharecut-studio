@@ -1300,30 +1300,52 @@ clears the active version during the encode, those links play the new version. T
 host MCP tools only: until PR 10 the CLI twins and Studio's HTTP share and record routes are not
 limited.
 
-`pipeline_run` and `pipeline_set_config_tool` are still not held, but at `required` an agent
-cannot use them to get past a review. Its run treats both gates (`analysis.transcript_refine.mode`,
+`pipeline_run` submits `RunPipeline`, held for an agent by default. The held call runs nothing,
+downloads no freed original and leaves the working set as it was; the reply is
+`pending_host_approval`. The item carries the run it asks for: the selection, the resolved step
+list and every setting that differs from the shipped defaults, whoever staged it. The card names
+the steps and, when they are switched on, their effects (removes bleed, applies sound cuts,
+exports files and the feed), then lists each setting. A guest sees neither the card nor the
+settings. Approval starts an ordinary Studio `pipeline` job and returns at once. The job first
+checks the run against the project as it is then: the arguments still resolve to the listed
+steps (`pipeline_run_changed`), a gate the run goes past without its step is clear
+(`align_accept_required`, `transcript_refine_required`) and no hand-edited transcript would be
+replaced (`actor_not_permitted`). A failed check, Stop or Reject before the run starts leaves the
+project as it was, and after a failed check the item stays with the reason. Then the item is
+settled and exactly the listed steps run, credited to the agent in History; the journal shows the
+host approved. Host edits made while it runs are kept. After that there is nothing to reject:
+Stop works as for any run, finished steps stay and can be undone, and after a failed or stopped
+run the agent must ask again. The agent reads how it went from `pipeline_get_config_tool`'s `run`
+(`item_id` is the proposal id; null after a Studio restart, and a later run replaces it). Without
+Studio, `podcast edit approve` keeps the item (`approval_needs_studio`): approve it in Studio, or
+reject it and run `podcast pipeline run` yourself. Approving a run that includes `debleed_tracks`
+is the host's approval of that de-bleed, so it is not held a second time.
+
+`pipeline_set_config_tool` is still not held, but at `required` an agent cannot use it or
+`pipeline_run` to get past a review. The run treats both gates (`analysis.transcript_refine.mode`,
 `align.accept.mode`) as `require`, whatever the working set, `PODCAST_BATCH` or the default Batch
-mode say, without changing the working set. A gate step the run reaches stops it while the gate
-is not clear, including a step the host unticked. A run with a step after a gate in pipeline order
-but without that gate step (`from_step`, `only_step`, unticked) checks the gate before anything
-runs; if it is not clear the answer is `align_accept_required` or `transcript_refine_required`. `only_step` with
-`reconcile_transcript` counts at its first place, before the refine gate. Steps before a gate run
-as usual, and a cleared gate lets the run through. For the align gate, this check before the run
-accepts a `done` or `waived` record that `align_tracks` has not reset to pending and that still covers
-the align plans. It does not compare the clips, so host-approved cuts, clip moves, added media and a
-host undo of `align_tracks` do not re-arm it. The gate step itself stays strict: a run that reaches
-it judges the current clips, including when the run puts an unticked gate step back. Refused (`actor_not_permitted`): `unattended=true`,
-`reset=true`, skipping or turning off a gate step, a `config` that changes a gate mode or
-`analysis.speaker_id`'s speaker count or its source, and a run that would include
-`debleed_tracks` (`debleed_tracks_tool` waits for the host). A config an agent does send keeps the
-host's current values of those keys. At `off` both tools behave as for the host.
+mode say. A gate step the run reaches stops it while the gate is not clear, including a step the
+host unticked. A run with a step after a gate in pipeline order but without that gate step
+(`from_step`, `only_step`, unticked) checks the gate before anything is held and again when the
+job starts. `only_step` with `reconcile_transcript` counts at its first place, before the refine
+gate. Steps before a gate may be asked for before it is clear. For the align gate, this check
+accepts a `done` or `waived` record that `align_tracks` has not reset to pending and that still
+covers the align plans. It does not compare the clips, so host-approved cuts, clip moves, added
+media and a host undo of `align_tracks` do not re-arm it. The gate step itself stays strict: a run
+that reaches it judges the current clips, including when the run puts an unticked gate step back.
+Refused (`actor_not_permitted`): `unattended=true`, `reset=true`, skipping or turning off a gate
+step, and a `config` that changes a gate mode or `analysis.speaker_id`'s speaker count or its
+source. A config an agent does send keeps the host's current values of those keys. At `off` both
+tools behave as for the host, and a direct run is credited to the agent.
 
 At `required` an agent also cannot replace a hand-edited transcript. Refused
 (`actor_not_permitted`): setting `transcribe.overwrite_edited` through either pipeline tool, a
 `pipeline_run` whose transcribe step would replace an edited transcript (`force_transcribe`,
 `transcribe.overwrite` or changed audio), and a `transcribe_track` that names or includes one.
-An agent's run never carries an `overwrite_edited` already staged in the working set. Transcripts
-nobody edited are transcribed as before, and at `off` all three tools behave as for the host.
+An agent's run never carries an `overwrite_edited` already staged in the working set, and its
+transcribe step refuses to replace a transcript the host edits after approving
+(`transcript_overwrite_refused`). The host uses Studio Re-transcribe. Transcripts nobody edited
+are transcribed as before, and at `off` all three tools behave as for the host.
 
 `precorrect_transcript_tool` is held for an agent by default (not at `agent_review: off`) and only with `dry_run=false`: it submits the
 `PrecorrectTranscript` command. The default dry run writes
@@ -1341,10 +1363,10 @@ accepted plan digest) pinned in the payload. `set_transcript_vocabulary_tool`,
 `debleed_tracks_tool` and `set_track_debleed_tool` submit `DebleedTracks` and `SetTrackDebleed`, held for an agent by default (the host's approval in Studio starts a de-bleed job and the item stays until it lands as one History step, and `set_track_debleed_tool` pins the track id the agent named). `speaker_gate_track_tool` and `speaker_attribute_tool` submit `ApplySpeakerPlan` and `speaker_move_lane_span_tool` submits `MoveLaneSpan`, held for an agent by default. The two plan tools compute the words they would change outside every lock, on a copy of the project, and store that plan under `artifacts/held_plans/` named by its sha256 (an artifact, not part of the project file). The held item carries only the plan's digest and its counts by track name, so the host approves the words the agent saw; the approval checks the digest (`speaker_plan_mismatch`), that the transcripts, recordings and voiceprints are the ones the plan was computed from (`speaker_plan_stale`; the inputs are read before the plan is computed, a plan whose recordings or voiceprints changed during the run is computed once more, and a tool refuses a stale plan before holding it) and applies the words in one credited History step; the plan stays for a day after that, so an undone approval can be approved again. A dry run that would change a word returns `plan_token`, the same digest (null when the project folder cannot be written): pass it back with `dry_run=false` to apply exactly that plan. A plan that changes no word is answered without holding. A re-enrolled voiceprint with the same embeddings does not make a plan stale; a different one does. A plan no pending item names is dropped by the first plan tool call a day or more after it was written or last applied. `speaker_move_lane_span_tool` is cheap, so the move is worked out again when the host approves; the tool refuses a move that cannot run (same lane, lanes of different splits, an empty span) before holding. `speaker_split_tool` submits `SplitSpeakers`, held for an agent by default. It runs the split's checks and hears the speakers before holding, outside every lock, and stores the turns under `artifacts/held_plans/` like the plan tools; the item carries the plan's digest, the lane names, the speaker and turn counts and the crosstalk settings, so the host approves the voices the agent heard. The approval checks the digest and the names (`speaker_plan_mismatch`) and that the recording file is the one that was heard (`speaker_plan_stale`, also the answer, before holding, for a recording that is not a file inside the project folder), splits in one credited History step; the plan stays for a day after that, so an undone approval can be approved again. A dry run returns `plan_token` (null when the project folder cannot be written). `speaker_enroll_tool` writes only a voiceprint cache (derived), so it stays open to an
 agent, and `propose_grounded_copy_tool` already writes only pending proposals the host decides,
 so it is not held a second time; its `replace_pending` drops only agent-authored pending rows (all assistants share that author) and never a row the host wrote; an identical agent proposal leaves the host's row as it is. `set_active_review_version_tool` and `clear_review_approval_tool` submit `SetActiveReviewVersion` and `ClearReviewApproval`, held for an agent by default. The version item pins the active choice and what links that follow the latest version play before and after; if one of those differs at approval, the item stays pending (`review_version_changed`). The approval item names each reviewer and pins when each approved: if one was cleared or approved again, none is cleared (`review_approval_changed`), and an approval given after the hold stays. `record_assign_track_tool` submits `AssignRecordTrack`, held for an agent by default. The item pins the open room, the person, both tracks, whether takes are staged and whether a replace follows: another open room keeps the item pending (`record_room_changed`), and so does a plan that differs otherwise (`track_assignment_changed`, or the move's own refusal). A call to these three tools that would change nothing is answered at once. A guest reads the applied-edit record of an approved one as "Edited by host". The tools below are not
-yet held and stay open to an agent, apart from the `pipeline_run`, `pipeline_set_config_tool` and
+yet held and stay open to an agent, apart from the `pipeline_set_config_tool` and
 `transcribe_track` refusals above. PR 9 still decides jobs, publication,
 landing and storage sync:
-`pipeline_run`, `render_final`, `render_preview`, `export_audio_tool`,
+`render_final`, `render_preview`, `export_audio_tool`,
 `bounce_audio_tool`, `export_transcript`, `audio_diagnostics_tool`,
 `ingest_verify_alignment_tool`, `transcribe_track`, `ingest_import_folder_tool`,
 `episode_create`, `model_download`, `pipeline_set_config_tool`, `feed_write`,
