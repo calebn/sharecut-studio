@@ -3,6 +3,7 @@ import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StageFrame } from "../stage/frame/StageFrame";
 import { useDawStore } from "../state/dawStore";
+import { presenceProjectInitial } from "../state/presenceSlice";
 import { minimalProject } from "../test/fixtures";
 import { stubMatchMedia } from "../test/matchMedia";
 import type { SessionClient } from "../types/session";
@@ -59,6 +60,7 @@ beforeEach(() => {
   stubMatchMedia(false);
   useDawStore.getState().hydrate(PROJECT, minimalProject());
   useDawStore.setState({
+    ...presenceProjectInitial(),
     stage: "edit",
     guestMode: null,
     statusAnnouncement: "",
@@ -190,6 +192,15 @@ describe("episode roster announcements", () => {
     setRoleBubbleUp(true);
     silence();
     roster(ava());
+    expect(said()).toBe("");
+  });
+
+  it("never queues a leave that happened while a role bubble was up", () => {
+    roster(ava());
+    setRoleBubbleUp(true);
+    roster();
+    setRoleBubbleUp(false);
+    wait(GRACE_MS);
     expect(said()).toBe("");
   });
 

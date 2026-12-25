@@ -23,10 +23,7 @@ import {
   presencePeople,
 } from "../presence/presencePeople";
 import { sessionClientList } from "../presence/roster";
-import {
-  presenceIdsKey,
-  useLivePresenceClients,
-} from "../presence/useLivePresenceClients";
+import { useLivePresenceClients } from "../presence/useLivePresenceClients";
 import { usePresenceViewer } from "../presence/usePresenceViewer";
 import { useStableList } from "../presence/useStableList";
 import { useDawStore } from "../state/dawStore";
@@ -47,7 +44,6 @@ import { rulerStep, rulerTicks } from "../system/rulerMath";
 import { useRem } from "../system/useRem";
 import type { SessionClient } from "../types/session";
 import { RULER_HEIGHT, SHRUNK_LANE_MIN_PX } from "../utils/layout";
-import { roleBubbleUp } from "../utils/roleBubble";
 import { useStableCallback } from "../utils/useStableCallback";
 import {
   presenceEditingRegions,
@@ -95,39 +91,6 @@ const sameEditingRegion = (
   Object.is(a.end, b.end) &&
   a.colorIndex === b.colorIndex &&
   a.label === b.label;
-
-/**
- * Announces remote departures. A join is not spoken: the host is already there
- * when the roster lands, and the line would replace the first-visit sentence
- * in the one status slot. A leave is dropped, not queued, while a role bubble
- * is up, for the same reason. The effect keys on the live ids by value, so a
- * render that only replaces client objects (a cursor or playhead move) or
- * changes an unrelated prop does not re-run it.
- */
-function usePresenceAnnouncer(others: SessionClient[]): void {
-  const prevRef = useRef<Set<string> | null>(null);
-  const idsKey = presenceIdsKey(others);
-  const announceChanges = useEffectEvent(() => {
-    const ids = new Set(others.map((c) => c.client_id));
-    const prev = prevRef.current;
-    prevRef.current = ids;
-    if (prev == null) {
-      return;
-    }
-    for (const id of prev) {
-      if (!ids.has(id)) {
-        if (!roleBubbleUp()) {
-          useDawStore
-            .getState()
-            .announceStatus("Someone left", { toast: false });
-        }
-      }
-    }
-  });
-  useEffect(() => {
-    announceChanges();
-  }, [idsKey]);
-}
 
 /** Whether a remote playhead moves on its own: someone plays and is not riding another playhead. */
 function isPlayingRemote(client: SessionClient, followed: string | null) {
@@ -185,7 +148,7 @@ function usePlayingFrame(
  * Other people's playheads and selections over the whole time column
  * (OVL-PRESENCE): the system Presence leaf in the ruler's own window, fed by
  * the session roster and the project. It owns what the leaf leaves to its
- * host: who is live (and the leave announcement), the motion of a
+ * host: who is live, the motion of a
  * playing playhead, and each selection's lane and span.
  */
 export const TimelinePresence = memo(function TimelinePresence({
@@ -208,7 +171,6 @@ export const TimelinePresence = memo(function TimelinePresence({
     () => false,
   );
   const { others } = useLivePresenceClients(clients, localClientId);
-  usePresenceAnnouncer(others);
 
   const { left, width } = useRulerWindow(canvasWidthPx, viewportPx);
   const start = left / zoomPxPerSec;

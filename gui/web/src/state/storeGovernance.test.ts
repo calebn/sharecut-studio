@@ -471,6 +471,11 @@ const HOT_FIELD_ALLOWLIST: readonly AllowEntry[] = [
       "leaf that reads the presence roster itself, only while open, for its People rows",
   },
   {
+    file: "presence/useRosterJoinAnnouncements.ts",
+    reason:
+      "draws nothing; reads the presence roster to speak joins and leaves",
+  },
+  {
     file: "stage/frame/AvatarStack.tsx",
     reason: "leaf that reads the presence roster itself",
   },

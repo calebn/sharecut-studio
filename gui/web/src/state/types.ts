@@ -556,6 +556,11 @@ export interface DawState extends HistoryPreviewSliceState {
   /** One process-wide monotonic roster version (#598's client apply rule). */
   sessionRosterVersion: number;
   setSessionClients: (clients: SessionClient[], rosterVersion?: number) => void;
+  /** True from a full roster off the session socket until that socket closes. */
+  sessionRosterLive: boolean;
+  setSessionRosterOffline: () => void;
+  /** The leader whose leave ending Follow already announced. */
+  followedLeftClientId: string | null;
   /** Apply one `PresenceDelta`. Returns `true` when the caller should send a
    * `RosterRequest` (a stale/unknown version - `presence/roster.ts`'s `applyPresenceDelta`). */
   applyPresenceDelta: (

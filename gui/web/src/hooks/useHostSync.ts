@@ -522,6 +522,7 @@ export function useHostSync(
       },
       onClose: () => {
         sendRef.current = null;
+        useDawStore.getState().setSessionRosterOffline();
         stopViewerStateWait(viewerStateWait);
         bindRecordHostSend(null);
         setWsReady(false);

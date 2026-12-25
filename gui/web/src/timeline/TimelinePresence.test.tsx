@@ -564,88 +564,24 @@ describe("TimelinePresence", () => {
     });
   });
 
-  describe("announcer", () => {
-    it("announces a departed client and says nothing for one that joins", () => {
-      seed([]);
-      const { rerender } = render(<Host />);
-      act(() => {
-        useDawStore.setState({
-          sessionClients: sessionRoster([remote("bea")]),
-        });
-      });
-      rerender(<Host />);
-      expect(useDawStore.getState().statusAnnouncement).toBe("");
-      act(() => {
-        useDawStore.setState({ sessionClients: sessionRoster([]) });
-      });
-      rerender(<Host />);
-      expect(useDawStore.getState().statusAnnouncement).toBe("Someone left");
+  it("drops a client that stops heartbeating with no other store change", () => {
+    vi.useFakeTimers({ now: NOW });
+    const setIntervalSpy = vi.spyOn(window, "setInterval");
+    const clearIntervalSpy = vi.spyOn(window, "clearInterval");
+    seed([remote("bea", { last_seen_ns: Date.now() * 1e6 })]);
+    const { container } = render(<Host />);
+    expect(persons(container)).toHaveLength(1);
+    act(() => {
+      vi.advanceTimersByTime(35_000);
     });
-
-    it("drops a leave while a role bubble is up, and speaks the next one after it closes", () => {
-      seed([remote("bea"), remote("cal")]);
-      render(<Host />);
-      setRoleBubbleUp(true);
-      act(() => {
-        useDawStore.setState({
-          sessionClients: sessionRoster([
-            { client_id: "me", role: "viewer" },
-            remote("cal"),
-          ]),
-        });
-      });
-      expect(useDawStore.getState().statusAnnouncement).toBe("");
-      setRoleBubbleUp(false);
-      act(() => {
-        useDawStore.setState({
-          sessionClients: sessionRoster([{ client_id: "me", role: "viewer" }]),
-        });
-      });
-      expect(useDawStore.getState().statusAnnouncement).toBe("Someone left");
-    });
-
-    it("announces nothing when a present client only moves", () => {
-      seed([remote("bea")]);
-      render(<Host />);
-      const spy = vi.spyOn(useDawStore.getState(), "announceStatus");
-      act(() => {
-        useDawStore.setState({
-          sessionClients: sessionRoster([
-            { client_id: "me", role: "viewer" },
-            remote("bea", { playhead_sec: 9 }),
-          ]),
-        });
-      });
-      expect(spy).not.toHaveBeenCalled();
-      expect(useDawStore.getState().statusAnnouncement).toBe("");
-    });
-
-    it("announces a client already present at mount as nobody joining", () => {
-      seed([remote("bea")]);
-      render(<Host />);
-      expect(useDawStore.getState().statusAnnouncement).toBe("");
-    });
-
-    it("drops and announces a client that stops heartbeating with no other store change", () => {
-      vi.useFakeTimers({ now: NOW });
-      const setIntervalSpy = vi.spyOn(window, "setInterval");
-      const clearIntervalSpy = vi.spyOn(window, "clearInterval");
-      seed([remote("bea", { last_seen_ns: Date.now() * 1e6 })]);
-      const { container } = render(<Host />);
-      expect(persons(container)).toHaveLength(1);
-      act(() => {
-        vi.advanceTimersByTime(35_000);
-      });
-      expect(persons(container)).toHaveLength(0);
-      expect(useDawStore.getState().statusAnnouncement).toBe("Someone left");
-      const tickIds = setIntervalSpy.mock.calls.flatMap((call, i) =>
-        call[1] === 5_000 ? [setIntervalSpy.mock.results[i]!.value] : [],
-      );
-      expect(tickIds.length).toBeGreaterThan(0);
-      for (const id of tickIds) {
-        expect(clearIntervalSpy).toHaveBeenCalledWith(id);
-      }
-    });
+    expect(persons(container)).toHaveLength(0);
+    const tickIds = setIntervalSpy.mock.calls.flatMap((call, i) =>
+      call[1] === 5_000 ? [setIntervalSpy.mock.results[i]!.value] : [],
+    );
+    expect(tickIds.length).toBeGreaterThan(0);
+    for (const id of tickIds) {
+      expect(clearIntervalSpy).toHaveBeenCalledWith(id);
+    }
   });
 
   it("treats a just-seen client as stale when the server clock offset makes it look old", () => {

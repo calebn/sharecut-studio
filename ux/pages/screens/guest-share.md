@@ -184,9 +184,13 @@ each applied edit until it has been dismissed once for that link in that browser
 so a tab closed with it up sees it again after the next edit. The browser
 remembers the dismissal under a digest of the link, never the link itself.
 
-**"Someone left."** When another person's presence leaves the page, the status
-region says "Someone left" to the host and to an Editor on the Edit timeline (the other roles do not mount the announcer). It is skipped while a role or reminder
-bubble is up, and it is never queued.
+**Joins and leaves.** When the people on the episode change, the status region
+says "Sam joined" or "Sam left", under the name on their face, to the host and
+to every link role. A leave waits 5 seconds, so a reload stays quiet. The people
+already there when the page loads or reconnects are not read. Nothing is read on
+Deliver or while a role or reminder bubble is up, and a skipped line is never
+queued. A guest's second tab is a second face, so it is read too ("Sam 2
+joined"); the host's own tabs are not read to the host.
 
 **The guest list in Commands and shortcuts.** On a guest link Commands and shortcuts lists only what the
 role can run: the host-only, Project and Record rows are gone for every guest;
