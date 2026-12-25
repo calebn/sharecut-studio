@@ -7,6 +7,12 @@
 
   .edit-workspace[data-text="large"]
     .track-column-row
+    > .sys-track[data-form="default"] {
+    padding-inline: var(--space-0);
+  }
+
+  .edit-workspace[data-text="large"]
+    .track-column-row
     > .sys-track[data-form="default"]
     .sys-track-main {
     gap: var(--space-1);
