@@ -329,7 +329,7 @@ pub fn exit_gate(
     gate
 }
 
-/// The engine port other code trusts for navigation and microphone access
+/// The engine port other code trusts for navigation and capture access
 /// must not outlive the engine it named, or a squatter could inherit it.
 pub fn clear_engine_port(slot: &Mutex<Option<u16>>) {
     if let Ok(mut port) = slot.lock() {
