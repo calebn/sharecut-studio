@@ -1044,11 +1044,16 @@ def test_every_command_describes_its_payload_for_the_host() -> None:
 
 @pytest.mark.parametrize(
     "command_type",
-    ["SetProgramMode", "PinShot", "UnpinShots", "SetShotAngle", "MarkShotsReviewed"],
+    [
+        "SetProgramMode",
+        "SetDirectorParams",
+        "PinShot",
+        "UnpinShots",
+        "SetShotAngle",
+        "MarkShotsReviewed",
+    ],
 )
-def test_the_program_panel_sends_every_program_command_but_the_director_settings(
-    command_type: str,
-) -> None:
+def test_the_program_panel_sends_every_program_command(command_type: str) -> None:
     assert COMMANDS[command_type].gui is GUI_SENT
 
 
@@ -1071,7 +1076,3 @@ def test_the_overlays_panel_sends_every_overlay_command(command_type: str) -> No
 )
 def test_the_video_panels_send_framing_captions_and_outputs(command_type: str) -> None:
     assert COMMANDS[command_type].gui is GUI_SENT
-
-
-def test_no_gui_sends_the_director_settings() -> None:
-    assert COMMANDS["SetDirectorParams"].gui is NO_GUI_SENDER

@@ -5449,7 +5449,7 @@
         ]
       },
       "omit": {
-        "keyboard_reason": "CLI and MCP for now; the Program controls are a later slice"
+        "keyboard_reason": "Buttons in the Video studio's Program tab for how often the show switches cameras; CLI and MCP for every setting"
       },
       "tooltip": "Change shot lengths, cut lead and how far an edit re-cuts",
       "presence": {

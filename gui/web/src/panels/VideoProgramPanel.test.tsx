@@ -146,7 +146,10 @@ describe("VideoProgramPanel", () => {
       kind: "mode",
       payload: { mode: "auto" },
     });
+    const paces = { name: "How often the show switches cameras" };
+    expect(within(panel).queryByRole("group", paces)).toBeNull();
     serverProgram(DIRECTED);
+    expect(within(panel).getByRole("group", paces)).toBeVisible();
 
     const list = within(panel).getByRole("group", { name: "Program shots" });
     await user.click(within(list).getAllByRole("button")[0]!);
