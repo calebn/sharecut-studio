@@ -448,6 +448,14 @@ typed. A folder outside the project is scanned only for a host at that computer;
 listed with their whole paths, as an import takes them. A folder in it that may not be read is
 skipped.
 
+A camera's card can be scanned too, or a folder with a card's files for each person. The folders
+that a camera makes (`DCIM`, `PRIVATE/M4ROOT/CLIP`, `100CANON`) don't count toward the two folders
+deep that a scan goes, and the small copies that some cameras make (Sony's `SUB`, a `Proxy` folder
+beside its clips, `LRV_` files) are left out. A name that a camera or phone gave (`C0001`,
+`MVI_0001`, `GX010001`, `20250101_120000`) says nothing about who it is, so such a video is listed
+under the name that someone added to it (`IMG_1234_Alex`), or under the folder that has one, as
+`Alex` in `Alex/DCIM/100CANON`, or under **Camera**.
+
 A camera follows one person's track, picked under **Follows**. A scanned folder names the track of
 each person whose name matches one. **Import 3 cameras** takes everyone at once who has one
 recording and a track of their own: one check of all their files, then a job

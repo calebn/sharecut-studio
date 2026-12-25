@@ -198,7 +198,7 @@ def test_preflight_keeps_free_space_unknown_when_a_caller_probe_never_reports_it
     assert plan.has_sufficient_space is None
 
 
-def test_vendor_without_a_known_name_is_unknown_and_unlabelled_files_are_unmatched() -> None:
+def test_vendor_without_a_known_name_is_unknown_and_unlabelled_sound_is_unmatched() -> None:
     paths = [
         Path("Mystery Host.wav"),
         Path("Mystery Host.mp4"),
@@ -210,10 +210,11 @@ def test_vendor_without_a_known_name_is_unknown_and_unlabelled_files_are_unmatch
     plan = pair_vendor_folder_media(paths, folder_name="session export")
 
     assert plan.vendor == "unknown"
-    assert [p.speaker_label for p in plan.people] == ["Mystery Host"]
-    assert plan.people[0].audio_paths == (Path("Mystery Host.wav"),)
-    assert plan.people[0].video_paths == (Path("Mystery Host.mp4"),)
-    assert plan.unmatched_paths == (Path("audio.wav"), Path("20240131.mp4"), Path("notes.txt"))
+    assert [p.speaker_label for p in plan.people] == ["Camera", "Mystery Host"]
+    assert plan.people[0].video_paths == (Path("20240131.mp4"),)
+    assert plan.people[1].audio_paths == (Path("Mystery Host.wav"),)
+    assert plan.people[1].video_paths == (Path("Mystery Host.mp4"),)
+    assert plan.unmatched_paths == (Path("audio.wav"), Path("notes.txt"))
 
 
 def test_speaker_labels_keep_words_that_already_carry_inner_capitals() -> None:
