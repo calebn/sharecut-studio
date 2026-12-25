@@ -3266,8 +3266,8 @@ decides this; it needs the saved lease, the same link and the current room.
   the take has used. It sends a shortened copy of the bytes: the file on the device is never
   changed or reclaimed. A file the host already holds more parts of is sent again from part 0.
   A refused file or a take with no grant does not hold back the others. A discarded take is
-  owed nothing, so it does not count against **Saved**. A dropped send is retried while the page stays open,
-  and the ended page shows the saving and saved lines, or **Save my recording** and **Try
+  owed nothing, so it does not count against **Saved**. A dropped send is retried while the page
+  stays open, and the ended page shows the saving and saved lines, or **Save my recording** and **Try
   saving again** when something did not arrive. A guest who is only offline when the host
   removes them keeps **Save my recording** when the page hears.
 - **Ends** at the first of: 24 hours after the removal, End room, the link expiring or being

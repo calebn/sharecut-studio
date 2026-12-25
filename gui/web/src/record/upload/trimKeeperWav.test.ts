@@ -38,12 +38,7 @@ describe("sliceKeeperWav", () => {
 
 const pause = (at_ms: number, length_ms: number) => ({ at_ms, length_ms });
 
-/**
- * The cases of the server's `test_on_record_spans`, as the status reply puts
- * them: only pauses that recording resumed from, and a limit that is the take's
- * end plus the server's half second. Landing trims what is left past the end.
- */
-describe("recordedPieces", () => {
+describe("recordedPieces on the cases of test_on_record_spans", () => {
   it.each([
     [
       "a segment from after the pause",

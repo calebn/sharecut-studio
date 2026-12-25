@@ -68,9 +68,8 @@ export function planRemovedSend(
   for (const file of inOrder) {
     const { takeIndex } = file;
     const pcmBytes = segmentPcmBytes(file.byteLength);
-    const sendable = file.state === "complete";
     const lost = file.state === "recoverable" || file.state === "unrecoverable";
-    if (pcmBytes <= 0 || !(sendable || lost)) continue;
+    if (pcmBytes <= 0 || !(lost || file.state === "complete")) continue;
     if (grant.discarded_takes.includes(takeIndex)) continue;
     const row = rowOf(takeIndex, file.segmentIndex);
     const take = grant.takes.find((entry) => entry.take_index === takeIndex);
