@@ -524,7 +524,7 @@ class RemovedSend(NamedTuple):
 
     expires_wall_ms: int
     limits: Mapping[int, RemovedCut]
-    #: Take index -> its finished pauses. A page that missed one recorded through it.
+    #: Finished pauses by take index. A page that missed one recorded through it.
     pauses: Mapping[int, list[FinishedPause]]
     discarded: frozenset[int]
 

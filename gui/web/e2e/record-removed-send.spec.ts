@@ -67,7 +67,6 @@ async function removeGuest({ host, projectPath, guestId }: LiveTake) {
   );
 }
 
-/** The guest's landed clips in timeline order, each with where its file joined the take. */
 async function landedClips({ host, projectPath, guestId }: LiveTake) {
   const hostFile = await host.request.get("/api/record/upload", {
     params: { path: projectPath },

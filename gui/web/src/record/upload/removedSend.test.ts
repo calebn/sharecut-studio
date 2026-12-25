@@ -235,10 +235,10 @@ describe("planRemovedSend", () => {
 });
 
 const missedPause = (): Grant => {
-  const it = grant([0, 5_000, 5_500]);
-  for (const take of it.takes)
+  const paused = grant([0, 5_000, 5_500]);
+  for (const take of paused.takes)
     take.pauses = [{ at_ms: 3_000, length_ms: 10_000 }];
-  return it;
+  return paused;
 };
 
 describe("a pause the page missed", () => {
@@ -259,6 +259,7 @@ describe("a pause the page missed", () => {
     expect(await send(sink, transport)).toBe("saved");
     expect(puts).toHaveLength(2);
   });
+
   it("resumes with the second side when only the first arrived", async () => {
     const sink = new MemorySink();
     await seedKeeper(sink, { pcmLength: 18 * second });
@@ -271,6 +272,7 @@ describe("a pause the page missed", () => {
     expect(await send(sink, transport)).toBe("saved");
     expect(puts.map((p) => p.segmentIndex)).toEqual([0, 1]);
   });
+
   it("never reuses the index of a reclaimed segment", async () => {
     const sink = new MemorySink();
     await seedKeeper(sink, { pcmLength: 18 * second });
