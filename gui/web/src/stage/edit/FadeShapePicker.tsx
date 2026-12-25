@@ -39,7 +39,7 @@ export function FadeShapePicker({
             key={option}
             quiet
             pressed={option === curve}
-            title={fadeCurveTitle(option)}
+            tip={fadeCurveTitle(option)}
             aria-label={fadeCurveLabel(option)}
             aria-describedby={description}
             disabledReason={reason}

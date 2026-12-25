@@ -1,4 +1,5 @@
 import type { CSSProperties, Ref } from "react";
+import { tip } from "../ui/tip";
 import { SystemIcon } from "./SystemIcon";
 
 export type CoachTipBubbleProps = {
@@ -32,8 +33,8 @@ export function CoachTipBubble({
         type="button"
         className="sys-icon-btn sys-coach-close"
         aria-label="Dismiss hint"
-        title="Dismiss hint"
         onClick={onClose}
+        {...tip({ text: "Dismiss hint", drawnOnly: true })}
       >
         <SystemIcon name="x" size={16} />
       </button>

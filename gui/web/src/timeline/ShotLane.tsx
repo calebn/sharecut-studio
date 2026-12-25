@@ -19,6 +19,7 @@ import { useDaw } from "../state/useDaw";
 import { SystemIcon } from "../system/SystemIcon";
 import { useCoachTip } from "../system/useCoachTip";
 import type { ProgramShotView, ProgramView } from "../types/project.generated";
+import { tip } from "../ui/tip";
 import { clientXToTimelineSec } from "../utils/timelinePointer";
 import { cameraNameOf, shotName } from "../video/programBarCopy";
 import {
@@ -77,7 +78,7 @@ function useShotTip() {
     readonly anchor: RefObject<Element>;
     readonly point: { readonly x: number; readonly y: number };
   } | null>(null);
-  const tip = keys.shown ? keys : tap;
+  const coach = keys.shown ? keys : tap;
   return {
     teach: ({ currentTarget, clientX }: MouseEvent) => {
       const { left, height } = currentTarget.getBoundingClientRect();
@@ -91,14 +92,14 @@ function useShotTip() {
       tap.show();
     },
     hint:
-      tip.shown && at ? (
+      coach.shown && at ? (
         <TimelineCoachHint
           {...at}
           hint={{
-            text: tip.text,
+            text: coach.text,
             shown: true,
-            onDismiss: tip.dismiss,
-            onRelease: tip.release,
+            onDismiss: coach.dismiss,
+            onRelease: coach.release,
           }}
         />
       ) : null,
@@ -310,13 +311,13 @@ function ShotLaneRow({
             aria-label={name}
             aria-pressed={shot.id === selectedId}
             tabIndex={shot.id === tabStopId ? 0 : -1}
-            title={name}
             {...SPACE_PLAYS}
             onClick={(event) => {
               pressShot(event, shot);
               // A review shows the keys of its shot by itself.
               if (event.detail === 1 && !reviewing) teach(event);
             }}
+            {...tip({ text: name, drawnOnly: true })}
           >
             {label}
           </button>

@@ -126,7 +126,7 @@ export function ChaptersList({
     "chapter",
   );
   const addButton = (
-    <Button onClick={onAdd} title={`${add.label}${hintOf(add)}`}>
+    <Button onClick={onAdd} tip={`${add.label}${hintOf(add)}`}>
       <SystemIcon name={iconOf("addChapter")} size={14} />
       Add at playhead
     </Button>

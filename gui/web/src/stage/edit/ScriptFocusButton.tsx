@@ -15,7 +15,7 @@ export function ScriptFocusButton({
       quiet
       pressed={on}
       className="edit-corner-btn edit-script-focus-btn"
-      title={commandLabel("view.scriptFocus")}
+      tip={{ text: commandLabel("view.scriptFocus"), drawnOnly: true }}
       aria-label={commandLabel("view.scriptFocus")}
       onClick={({ currentTarget }) => {
         noteScriptFocusPress(currentTarget);

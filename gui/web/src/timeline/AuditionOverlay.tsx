@@ -1,3 +1,5 @@
+import { tip } from "../ui/tip";
+
 interface AuditionOverlayProps {
   className?: string;
   startSec: number;
@@ -21,7 +23,7 @@ export function AuditionOverlay({
     <div
       className={`audition-overlay ${className}`.trim()}
       style={{ left, width, height }}
-      title={label ?? `${startSec.toFixed(1)}–${endSec.toFixed(1)}s`}
+      {...tip(label ?? `${startSec.toFixed(1)}–${endSec.toFixed(1)}s`)}
     >
       {label && width > 80 && (
         <span className="audition-overlay-label">{label}</span>

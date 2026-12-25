@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { Menu, MenuItem } from "../ui";
+import { tip } from "../ui/tip";
 import type { StageBarProps } from "./StageBar";
 import { SystemIcon } from "./SystemIcon";
 import { stageBadge } from "./stageBadge";
@@ -48,8 +49,8 @@ export function StageMenu({
             type="button"
             className="sys-icon-btn sys-header-stage-button"
             aria-label={`Stage menu, ${current.label}`}
-            title="Stages"
             {...props}
+            {...tip("Stages")}
           >
             <SystemIcon name={current.icon} size={16} />
             <span className="sys-header-stage-label">{current.label}</span>
@@ -60,8 +61,8 @@ export function StageMenu({
             type="button"
             className="sys-icon-btn sys-header-more-button"
             aria-label="More"
-            title="More"
             {...props}
+            {...tip({ text: "More", drawnOnly: true })}
           >
             <SystemIcon name="ellipsis" size={16} />
           </button>

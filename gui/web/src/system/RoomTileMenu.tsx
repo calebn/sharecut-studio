@@ -19,7 +19,11 @@ export function RoomTileMenu({ id, name, onRemove }: Props) {
         onOpenChange={setOpen}
         label={label}
         trigger={(props) => (
-          <Button {...props} aria-label={label} title={label}>
+          <Button
+            {...props}
+            aria-label={label}
+            tip={{ text: label, drawnOnly: true }}
+          >
             <SystemIcon name="ellipsis" size={16} />
           </Button>
         )}

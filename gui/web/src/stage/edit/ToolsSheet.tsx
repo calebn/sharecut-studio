@@ -63,7 +63,10 @@ export function ToolsSheet() {
         <EditCorner showScript={!phone} />
       ) : null}
       {mixAllowed ? (
-        <Button title="Mix" onClick={() => setOpenSheet("mix")}>
+        <Button
+          tip={{ text: "Mix", drawnOnly: true }}
+          onClick={() => setOpenSheet("mix")}
+        >
           <SystemIcon name="sliders-vertical" size={20} />
           Mix
         </Button>

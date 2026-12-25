@@ -18,7 +18,7 @@ export function ToolsButton({ ref }: { ref?: Ref<HTMLButtonElement> }) {
     <Button
       ref={ref}
       className="header-tools-button"
-      title="Tools"
+      tip="Tools"
       aria-label={name}
       aria-haspopup="dialog"
       data-range-armed={armed || undefined}

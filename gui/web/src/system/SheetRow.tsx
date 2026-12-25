@@ -40,7 +40,7 @@ export function SheetRow({
               aria-label={action.name}
               aria-busy={action.busy || undefined}
               aria-disabled={action.busy || undefined}
-              title={action.busy ? BUSY_REASON : undefined}
+              tip={action.busy ? BUSY_REASON : undefined}
               onClick={action.busy ? undefined : () => onAction?.(action.kind)}
             >
               {action.label}

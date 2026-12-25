@@ -63,7 +63,7 @@ const WordRowItem = memo(function WordRowItem({ row, onRemove, at }: RowProps) {
       <Button
         className="ui-control--quiet sys-wordlist-remove"
         aria-label={`Remove “${row.match} → ${row.replace}” from the word list`}
-        title="Remove from word list"
+        tip="Remove from word list"
         onClick={() => onRemove(row, at)}
       >
         <SystemIcon name="x" size={12} />

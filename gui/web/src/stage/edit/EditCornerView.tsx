@@ -74,7 +74,7 @@ export function EditCornerView({
     <div className="edit-corner" role="group" aria-label="Timeline view">
       <Button
         className="edit-corner-btn"
-        title={commandLabel("view.fit")}
+        tip={{ text: commandLabel("view.fit"), drawnOnly: true }}
         aria-label={commandLabel("view.fit")}
         onClick={onFit}
       >
@@ -82,7 +82,7 @@ export function EditCornerView({
       </Button>
       <Button
         className="edit-corner-btn"
-        title={commandLabel("view.zoomOut")}
+        tip={{ text: commandLabel("view.zoomOut"), drawnOnly: true }}
         aria-label={commandLabel("view.zoomOut")}
         disabledReason={zoom.canZoomOut ? undefined : ZOOM_REASON.out}
         onClick={onZoomOut}
@@ -91,7 +91,7 @@ export function EditCornerView({
       </Button>
       <Button
         className="edit-corner-btn"
-        title={commandLabel("view.zoomIn")}
+        tip={{ text: commandLabel("view.zoomIn"), drawnOnly: true }}
         aria-label={commandLabel("view.zoomIn")}
         disabledReason={zoom.canZoomIn ? undefined : ZOOM_REASON.in}
         onClick={onZoomIn}
@@ -103,7 +103,7 @@ export function EditCornerView({
         quiet
         pressed={viewOpen}
         className="edit-corner-btn edit-corner-eye"
-        title="View options"
+        tip={{ text: "View options", drawnOnly: true }}
         aria-label="View options"
         aria-haspopup="dialog"
         aria-expanded={viewOpen}
@@ -137,7 +137,7 @@ export function EditCornerView({
               pressed={range.armed}
               className="edit-corner-btn edit-corner-range"
               disabledReason={range.reason}
-              title={commandLabel("range.arm")}
+              tip={commandLabel("range.arm")}
               aria-label={commandLabel("range.arm", "short")}
               onClick={range.onToggle}
             >
@@ -157,7 +157,7 @@ export function EditCornerView({
           quiet
           pressed={script.shown}
           className="edit-corner-btn edit-corner-script"
-          title={commandLabel("view.toggleScript")}
+          tip={{ text: commandLabel("view.toggleScript"), drawnOnly: true }}
           aria-label={commandLabel("view.toggleScript")}
           onClick={script.onToggle}
         >

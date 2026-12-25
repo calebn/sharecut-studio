@@ -9,6 +9,7 @@ import {
 import { Sheet } from "../../system/Sheet";
 import { SystemIcon } from "../../system/SystemIcon";
 import { MenuItem } from "../../ui";
+import { tip } from "../../ui/tip";
 import { useMenuKeyboard } from "../../ui/useMenuKeyboard";
 import { useStableCallback } from "../../utils/useStableCallback";
 import {
@@ -197,9 +198,12 @@ function CreateMenuView(props: CreateMenuProps) {
               type="button"
               className="sys-row-btn"
               {...{ [CREATE_ITEM_ATTR]: String(index) }}
-              title={row.note}
-              aria-describedby={row.note ? `${sheetId}-${row.id}` : undefined}
               onClick={() => onPick(row.id)}
+              {...tip(row.note, {
+                "aria-describedby": row.note
+                  ? `${sheetId}-${row.id}`
+                  : undefined,
+              })}
             >
               <span className="sys-row-label">
                 <SystemIcon name={row.icon} size={16} />

@@ -8,6 +8,7 @@ import {
 } from "react";
 import { SystemIcon } from "../../system/SystemIcon";
 import { InlineError } from "../../ui/InlineError";
+import { tip } from "../../ui/tip";
 import { useStableCallback } from "../../utils/useStableCallback";
 
 /** How the field closed: Enter, Tab (the host steps on to the next unsure word), a click or focus moving away, or Esc. */
@@ -243,8 +244,6 @@ export function FixTextField({
             tabIndex={-1}
             aria-label={cancelLabel}
             aria-disabled={busy || undefined}
-            aria-describedby={waiting ? waitId : undefined}
-            title={`${cancelLabel} (Esc)`}
             onMouseDown={(event) => event.preventDefault()}
             onPointerDown={(event) => {
               event.stopPropagation();
@@ -254,6 +253,9 @@ export function FixTextField({
             onClick={() => {
               if (!busy) void finish("escape");
             }}
+            {...tip(`${cancelLabel} (Esc)`, {
+              "aria-describedby": waiting ? waitId : undefined,
+            })}
           >
             <SystemIcon name="x" size={16} />
           </button>

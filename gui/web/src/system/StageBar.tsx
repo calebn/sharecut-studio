@@ -3,6 +3,7 @@ import { useDawStore } from "../state/dawStore";
 import type { StageId } from "../types/stage";
 import { afterPaint } from "../ui/afterPaint";
 import { TabList } from "../ui/Tabs";
+import { tip } from "../ui/tip";
 import type { RecordBadge, StageBadge } from "./StageBadgeViews";
 import { SystemIcon } from "./SystemIcon";
 import { stageBadge } from "./stageBadge";
@@ -81,9 +82,9 @@ export function StageBar({
           form === "tabs" && stage.id === (pick.id ?? active) ? "" : undefined
         }
         className="sys-stage-tab"
-        title={`${stage.label} (${chordLabel(stage.key)})`}
         aria-keyshortcuts={ariaChordOf(stage.key)}
         onClick={() => select(stage.id)}
+        {...tip(`${stage.label} (${chordLabel(stage.key)})`)}
       >
         <SystemIcon name={stage.icon} size={form === "tabs" ? 24 : 16} />
         <span className="sys-stage-label">{stage.label}</span>

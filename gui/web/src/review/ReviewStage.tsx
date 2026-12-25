@@ -27,6 +27,7 @@ import {
   unavailableReason,
 } from "../ui/disabledReason";
 import { overlayOpen } from "../ui/modalGate";
+import { tip } from "../ui/tip";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { stepUndecided } from "./advance";
 import { ContextStrip } from "./ContextStrip";
@@ -653,8 +654,8 @@ export function ReviewStage({
               className="sys-icon-btn"
               aria-haspopup="dialog"
               aria-label="Filter the queue"
-              title="Filter the queue"
               onClick={() => setSheetOpen(true)}
+              {...tip({ text: "Filter the queue", drawnOnly: true })}
             >
               <SystemIcon name="sliders-horizontal" size={16} />
             </button>

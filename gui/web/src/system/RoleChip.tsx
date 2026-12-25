@@ -1,4 +1,5 @@
 import { unavailableReason } from "../ui/disabledReason";
+import { tip } from "../ui/tip";
 import { type LinkRole, ROLES } from "./linkRoles";
 import { SystemIcon } from "./SystemIcon";
 
@@ -31,9 +32,9 @@ export function RoleChip({
             data-role={role.id}
             aria-pressed={role.id === entry.id}
             aria-label={`${role.label}: ${DESCRIPTION[role.id]}`}
-            title={reason ?? role.label}
             disabled={reason !== undefined}
             onClick={() => onChange(role.id)}
+            {...tip(reason ?? role.label)}
           >
             <SystemIcon name={role.icon} size={14} />
             {compact ? null : <span aria-hidden="true">{role.label}</span>}
@@ -48,7 +49,7 @@ export function RoleChip({
       data-role={entry.id}
       role="img"
       aria-label={`${entry.label}: ${DESCRIPTION[entry.id]}`}
-      title={entry.label}
+      {...tip(entry.label)}
     >
       <SystemIcon name={entry.icon} size={14} />
       {compact ? null : <span aria-hidden="true">{entry.label}</span>}

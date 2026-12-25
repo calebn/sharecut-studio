@@ -23,6 +23,7 @@ import {
   setTrackReorderData,
 } from "../../tracks/trackReorder";
 import type { TrackView } from "../../types/project";
+import { tip } from "../../ui/tip";
 import { RULER_HEIGHT } from "../../utils/layout";
 import { trackHasSourceAudio } from "../../utils/projectMedia";
 import {
@@ -309,10 +310,10 @@ function TrackColumnView({
       <button
         type="button"
         className="track-headers-well"
-        title={deselectTip}
         aria-label={deselectTip}
         tabIndex={-1}
         onClick={deselectAllTracks}
+        {...tip({ text: deselectTip, drawnOnly: true })}
       />
     </div>
   );

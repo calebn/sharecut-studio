@@ -178,7 +178,7 @@ export function ViewPopoverView({
             quiet
             className="view-popover-chip"
             pressed={layers[key]}
-            title={label}
+            tip={{ text: label, drawnOnly: true }}
             aria-label={label}
             onClick={() => onLayerChange(key, !layers[key])}
           >
@@ -189,7 +189,7 @@ export function ViewPopoverView({
           quiet
           className="view-popover-chip"
           pressed={postFader}
-          title="Waveforms post-fader"
+          tip={{ text: "Waveforms post-fader", drawnOnly: true }}
           aria-label="Waveforms post-fader"
           onClick={() => onPostFaderChange(!postFader)}
         >
@@ -200,7 +200,7 @@ export function ViewPopoverView({
             quiet
             className="view-popover-chip"
             pressed={picture.shown}
-            title="Picture"
+            tip={{ text: "Picture", drawnOnly: true }}
             aria-label="Picture"
             onClick={picture.onToggle}
           >
@@ -214,7 +214,7 @@ export function ViewPopoverView({
             key={m.id}
             quiet
             pressed={scale === m.id}
-            title={m.title}
+            tip={m.title}
             aria-label={m.label}
             onClick={() => onScaleChange(m.id)}
           >

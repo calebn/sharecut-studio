@@ -13,6 +13,7 @@ import { BrandLockup, BrandSymbol, Button } from "../ui";
 import type { DrawerDetent } from "../ui/BottomSheet";
 import { isUnavailable } from "../ui/disabledReason";
 import { Tab, TabList } from "../ui/Tabs";
+import { tip } from "../ui/tip";
 import { DeclinedScrim } from "./DeclinedScrim";
 import type { JoinBlocker } from "./joinSheetModel";
 import { NotesRail } from "./NotesRail";
@@ -454,7 +455,10 @@ export function RoomView({
       {embedded ? (
         <div className="sys-room-view-header sys-room-view-header--embedded">
           {sessionName ? (
-            <span className="sys-room-view-session" title={sessionName}>
+            <span
+              className="sys-room-view-session"
+              {...tip({ text: sessionName, drawnOnly: true })}
+            >
               {sessionName}
             </span>
           ) : null}

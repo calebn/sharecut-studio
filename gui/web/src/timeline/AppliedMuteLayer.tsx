@@ -8,6 +8,7 @@ import { appliedEditTitle } from "../utils/appliedRecords";
 import { hitTargetProps } from "./hitTargets";
 import type { LaneViewportWindow } from "./useLaneViewportWindow";
 import "./AppliedMuteLayer.css";
+import { tip } from "../ui/tip";
 
 interface AppliedMuteLayerProps {
   records: readonly AppliedEditRecord[];
@@ -92,7 +93,6 @@ export const AppliedMuteLayer = memo(function AppliedMuteLayer({
               {...SPACE_PLAYS}
               aria-label={label}
               aria-pressed={selected}
-              title={label}
               {...hitTargetProps(
                 "applied-mute",
                 mute.record.id,
@@ -111,6 +111,7 @@ export const AppliedMuteLayer = memo(function AppliedMuteLayer({
                 onSelect(mute.record.id);
                 runPointerCommand("edit.inspect", { open: true });
               }}
+              {...tip({ text: label, drawnOnly: true })}
             >
               <span className="applied-mute-pill" aria-hidden="true">
                 <SystemIcon name="volume-x" size={12} />

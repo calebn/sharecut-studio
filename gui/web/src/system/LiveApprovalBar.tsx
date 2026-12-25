@@ -1,6 +1,7 @@
 import type { LiveApprovalChangedBand } from "../api";
 import type { LiveApprovalModel } from "../hooks/useLiveApproval";
 import { Button, Pill } from "../ui";
+import { tip } from "../ui/tip";
 import { SystemIcon } from "./SystemIcon";
 
 export type LiveApprovalBarProps = {
@@ -111,7 +112,7 @@ export function LiveApprovalBar({ model }: LiveApprovalBarProps) {
           </Pill>
           <span className="sys-live-approval-detail">{hostDetail(model)}</span>
           {bands ? (
-            <span className="sys-live-approval-bands" title={bands.title}>
+            <span className="sys-live-approval-bands" {...tip(bands.title)}>
               {bands.text}
             </span>
           ) : null}
@@ -161,7 +162,7 @@ export function LiveApprovalBar({ model }: LiveApprovalBarProps) {
               {guestDetailText(model)}
             </span>
             {bands ? (
-              <span className="sys-live-approval-bands" title={bands.title}>
+              <span className="sys-live-approval-bands" {...tip(bands.title)}>
                 {bands.text}
               </span>
             ) : null}

@@ -9,6 +9,7 @@ import {
 } from "react";
 import { Button, Field } from "../ui";
 import { useDisabledReasonNote } from "../ui/disabledReason";
+import { tip } from "../ui/tip";
 import {
   type AnchorIntent,
   type ComposerAnchor,
@@ -239,8 +240,8 @@ export function Composer(props: ComposerProps) {
             type="button"
             className="sys-icon-btn sys-composer-close"
             aria-label="Close"
-            title="Close"
             onClick={onClose}
+            {...tip({ text: "Close", drawnOnly: true })}
           >
             <SystemIcon name="x" size={16} />
           </button>

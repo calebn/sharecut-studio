@@ -11,6 +11,7 @@ import { Avatar } from "../../ui/Avatar";
 import { Menu, MenuItem, MenuSection } from "../../ui/Menu";
 import { useMenuClose } from "../../ui/menuClose";
 import { Pill } from "../../ui/Pill";
+import { tip } from "../../ui/tip";
 import { overflowLabel } from "../../utils/format";
 import {
   cardLabel,
@@ -57,7 +58,7 @@ function PersonRows({
       <div
         className="avatar-card-head"
         aria-hidden="true"
-        title={cardTitle(card)}
+        {...tip(cardTitle(card))}
       >
         <span className="avatar-card-who">
           <span className="avatar-card-name">{card.name}</span>
@@ -116,10 +117,10 @@ function PersonFace({
           className="avatar-face"
           {...t}
           aria-label={label}
-          title={cardTitle(card)}
           data-following={card.following || undefined}
           data-person={card.id}
           style={colorStyle(card.colorIndex)}
+          {...tip(cardTitle(card))}
         >
           <PersonAvatar
             person={{ name: card.name, colorIndex: card.colorIndex }}
@@ -162,8 +163,8 @@ function MoreFaces({
           className="avatar-more"
           {...t}
           aria-label={overflowLabel(cards.length)}
-          title={overflowLabel(cards.length)}
           data-count={cards.length}
+          {...tip({ text: overflowLabel(cards.length), drawnOnly: true })}
         />
       )}
     >
@@ -204,8 +205,8 @@ function FollowingPill({
           type="button"
           className="sys-pill-x avatar-follow-x"
           aria-label={`Stop following ${card.srName}`}
-          title="Stop following"
           onClick={onUnfollow}
+          {...tip("Stop following")}
         >
           <SystemIcon name="x" size={12} />
         </button>

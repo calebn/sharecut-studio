@@ -43,6 +43,7 @@ import { type BulkProgress, BulkRow, GroupHeader } from "./ReviewGroupHeader";
 
 export type { BulkProgress };
 
+import { tip } from "../ui/tip";
 import {
   type ReviewDetailKind,
   reviewCompletenessOf,
@@ -378,7 +379,7 @@ function AttentionGroup({
             className="rv-bulk-action"
             aria-disabled={held || undefined}
             aria-describedby={held ? reasonId : undefined}
-            title={held ? dismissReason(attention) : undefined}
+            tip={held ? dismissReason(attention) : undefined}
             onClick={() => {
               if (!held) attention.onDismissAll();
             }}
@@ -692,7 +693,7 @@ export function ReviewQueue({
       className="rv-find-more"
       disabledReason={findMoreDisabled}
       onClick={onFindMore}
-      title={
+      tip={
         isUnavailable(findMoreDisabled)
           ? undefined
           : `Find more${hintOf(verbOf("propose"))}`
@@ -714,7 +715,7 @@ export function ReviewQueue({
                 quiet
                 pressed={effectiveFilter === id}
                 aria-label={`${label}, ${counts[id] ?? "count unavailable"}`}
-                title={label}
+                tip={label}
                 onClick={() => onFilter(id)}
               >
                 {icon}
@@ -741,7 +742,7 @@ export function ReviewQueue({
                 className="sys-icon-btn"
                 data-active={speaker !== null || byTime ? "true" : undefined}
                 aria-label={menuLabel}
-                title={menuLabel}
+                {...tip({ text: menuLabel, drawnOnly: true })}
               >
                 <SystemIcon name="ellipsis" size={16} />
               </button>
@@ -951,7 +952,7 @@ export function ReviewQueue({
             <Button
               className="rv-bulk"
               onClick={() => onBulkIds?.(lowRisk.ids)}
-              title={`${lowRiskLabel}${hintOf(verbOf("applyAll"))}`}
+              tip={`${lowRiskLabel}${hintOf(verbOf("applyAll"))}`}
             >
               <SystemIcon name={iconOf("approve")} size={14} />
               {lowRiskLabel}

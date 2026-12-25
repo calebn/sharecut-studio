@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type PointerEvent, useRef } from "react";
+import { tip } from "../../ui/tip";
 import { remToPx } from "../../utils/remToPx";
 import { SCRIPT_WIDTH_MAX_REM, SCRIPT_WIDTH_MIN_REM } from "./useScriptSize";
 
@@ -72,7 +73,9 @@ export function ScriptDivider({
       onPointerCancel={endDrag}
       onDoubleClick={onReset}
       onKeyDown={onKeyDown}
-      title="Drag or use the arrow keys to resize · Enter or double-click resets"
+      {...tip(
+        "Drag or use the arrow keys to resize · Enter or double-click resets",
+      )}
     >
       <span className="script-divider-grip" aria-hidden="true" />
     </div>

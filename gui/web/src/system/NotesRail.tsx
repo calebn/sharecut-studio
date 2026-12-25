@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useId, useRef } from "react";
 import { ToggleButton } from "../ui";
 import { BUSY_REASON, unavailableReason } from "../ui/disabledReason";
+import { tip } from "../ui/tip";
 import { WRITE_REASON } from "./composerBlock";
 import { isImeKey } from "./imeKey";
 import {
@@ -129,7 +130,7 @@ export function NotesRail({
             pressed={settingOn}
             aria-disabled={guestsSeeNotesBusy || undefined}
             aria-describedby={settingHelpId}
-            title={
+            tip={
               guestsSeeNotesBusy
                 ? BUSY_REASON
                 : "Off: guests see their own comments and everyone’s markers. On: they also see other people’s comments."
@@ -225,9 +226,10 @@ export function NotesRail({
             className="sys-notes-send"
             aria-label="Post"
             aria-disabled={canSend ? undefined : true}
-            title={canSend ? "Post" : reason}
-            aria-describedby={canSend ? undefined : reasonId}
             onClick={send}
+            {...tip(canSend ? "Post" : reason, {
+              "aria-describedby": canSend ? undefined : reasonId,
+            })}
           >
             <SystemIcon name="arrow-up" size={16} />
           </button>
@@ -242,7 +244,7 @@ export function NotesRail({
             quiet
             className="sys-notes-everyone"
             pressed={everyone}
-            title="On: everyone in the room sees this comment. Off: host and producers only."
+            tip="On: everyone in the room sees this comment. Off: host and producers only."
             onClick={() => onEveryoneChange(!everyone)}
           >
             Everyone

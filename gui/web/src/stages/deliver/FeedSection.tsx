@@ -328,7 +328,7 @@ export function FeedSection({
             <Button
               {...props}
               aria-label="More for Show notes and feed"
-              title="More"
+              tip="More"
             >
               <SystemIcon name={iconOf("more")} size={16} />
             </Button>

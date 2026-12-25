@@ -185,7 +185,7 @@ function Footer({
         onClick={primary.busy ? undefined : onJoin}
         aria-busy={primary.busy || undefined}
         aria-disabled={primary.busy || undefined}
-        title={primary.busy ? BUSY_REASON : undefined}
+        tip={primary.busy ? BUSY_REASON : undefined}
         aria-describedby={primary.reason ? reasonId : undefined}
         disabledReason={
           primary.busy ? undefined : (primary.reason ?? undefined)

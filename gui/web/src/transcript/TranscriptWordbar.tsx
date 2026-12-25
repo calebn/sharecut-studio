@@ -25,6 +25,7 @@ import type {
   TranscriptWordView,
 } from "../types/project";
 import { Button, InlineError } from "../ui";
+import { tip } from "../ui/tip";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { errorMessage, isAbortError } from "../utils/apiError";
 import { WORD_RUN_MAX_SEC } from "./wordRun";
@@ -469,12 +470,14 @@ function TimingEditor({
           .map((neighbor) => (
             <span
               key={neighbor.word_index}
-              title={`${neighbor.start.toFixed(3)}–${neighbor.end.toFixed(3)} source seconds`}
               style={
                 {
                   "--wordbar-position": `${Math.max(0, Math.min(100, ((neighbor.start - window.start) / span) * 100))}%`,
                 } as CSSProperties
               }
+              {...tip(
+                `${neighbor.start.toFixed(3)}–${neighbor.end.toFixed(3)} source seconds`,
+              )}
             >
               {neighbor.text}
             </span>

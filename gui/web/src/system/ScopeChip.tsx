@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { Icon } from "../ui/Icon";
 import { RippleMark } from "../ui/RippleMark";
+import { tip } from "../ui/tip";
 
 export type ScopeTrack = {
   readonly id: string;
@@ -60,8 +61,8 @@ export function ScopeChip({ tracks, all, ripple, onToggle }: ScopeChipProps) {
     <button
       type="button"
       className="sys-scope"
-      title="Change the tracks"
       onClick={onToggle}
+      {...tip("Change the tracks")}
     >
       {body}
     </button>

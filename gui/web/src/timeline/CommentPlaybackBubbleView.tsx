@@ -1,4 +1,5 @@
 import type { TimelineComment } from "../types/project";
+import { tip } from "../ui/tip";
 
 function truncate(body: string, max = 80): string {
   const t = body.trim();
@@ -31,8 +32,8 @@ export function CommentPlaybackBubbleView({
       type="button"
       className="comment-playback-bubble"
       style={{ left }}
-      title={`${comment.author}: ${comment.body}`}
       onClick={() => onSelect(comment)}
+      {...tip(`${comment.author}: ${comment.body}`)}
     >
       <span className="comment-playback-bubble-author">{comment.author}</span>
       <span className="comment-playback-bubble-body">

@@ -14,6 +14,7 @@ import { SPACE_PLAYS } from "../keymap/typing";
 import type { CoachHint } from "../system/CoachTip";
 import type { ClipRow } from "../types/project";
 import { RippleMark } from "../ui/RippleMark";
+import { tip } from "../ui/tip";
 import { describedBy } from "../ui/tipStore";
 import { clipLabels } from "../utils/clipLabels";
 import {
@@ -295,20 +296,18 @@ export function ClipBlockView({
         } as CSSProperties
       }
       aria-hidden={!interactive}
-      title={title}
+      {...tip(title)}
     >
       {interactive ? (
         <button
           type="button"
           className={`clip-hit${canMove ? " clip-hit-moveable" : ""}`}
           {...SPACE_PLAYS}
-          title={title}
           aria-label={labels.select}
           aria-pressed={selected}
           tabIndex={tabStop ? 0 : -1}
           data-lane-start={clip.timeline_start}
           data-lane-end={savedEnd}
-          {...describedBy(LANE_ITEM_HINT)}
           {...(canMove
             ? hitTargetProps("clip", clip.id, savedStart, {
                 selected,
@@ -324,6 +323,7 @@ export function ClipBlockView({
           onBlur={hitHandlers?.onBlur}
           onClick={hitHandlers?.onClick}
           onDoubleClick={hitHandlers?.onDoubleClick}
+          {...tip(title, describedBy(LANE_ITEM_HINT))}
         />
       ) : null}
       {landing ? (
@@ -388,12 +388,8 @@ export function ClipBlockView({
             },
           )}
           style={{ left: fadeInPx }}
-          title={FADE_TIP}
           tabIndex={-1}
           aria-label={`Fade in, ${fadeInMs} ms`}
-          {...describedBy(
-            `${FADE_TIP}. ${HANDLE_KEYS} The Inspector also sets the length.`,
-          )}
           onPointerDown={(e) => onHandlePointerDown?.("fade-in", e)}
           onFocus={(e) => onHandleFocus?.("fade-in", e)}
           onBlur={() => onHandleBlur?.("fade-in")}
@@ -404,6 +400,12 @@ export function ClipBlockView({
           onLostPointerCapture={onHandlePointerCancel}
           onPointerMove={onHandlePointerMove}
           onPointerUp={onHandlePointerUp}
+          {...tip(
+            FADE_TIP,
+            describedBy(
+              `${FADE_TIP}. ${HANDLE_KEYS} The Inspector also sets the length.`,
+            ),
+          )}
         />
       ) : null}
       {showFadeOut ? (
@@ -419,12 +421,8 @@ export function ClipBlockView({
             },
           )}
           style={{ right: fadeOutPx }}
-          title={FADE_TIP}
           tabIndex={-1}
           aria-label={`Fade out, ${fadeOutMs} ms`}
-          {...describedBy(
-            `${FADE_TIP}. ${HANDLE_KEYS} The Inspector also sets the length.`,
-          )}
           onPointerDown={(e) => onHandlePointerDown?.("fade-out", e)}
           onFocus={(e) => onHandleFocus?.("fade-out", e)}
           onBlur={() => onHandleBlur?.("fade-out")}
@@ -435,6 +433,12 @@ export function ClipBlockView({
           onLostPointerCapture={onHandlePointerCancel}
           onPointerMove={onHandlePointerMove}
           onPointerUp={onHandlePointerUp}
+          {...tip(
+            FADE_TIP,
+            describedBy(
+              `${FADE_TIP}. ${HANDLE_KEYS} The Inspector also sets the length.`,
+            ),
+          )}
         />
       ) : null}
       {fadeDragEdge ? (
@@ -454,12 +458,8 @@ export function ClipBlockView({
             type="button"
             className="trim-handle in"
             {...hitTargetProps("trim-in", clip.id, savedStart, { selected })}
-            title={`${TRIM_TIP} · start`}
             tabIndex={-1}
             aria-label="Trim start"
-            {...describedBy(
-              `${TRIM_TIP}, ripple: later clips move. ${HANDLE_KEYS}`,
-            )}
             onPointerDown={(e) => onHandlePointerDown?.("trim-in", e)}
             onFocus={(e) => onHandleFocus?.("trim-in", e)}
             onBlur={() => onHandleBlur?.("trim-in")}
@@ -470,6 +470,12 @@ export function ClipBlockView({
             onLostPointerCapture={onHandlePointerCancel}
             onPointerMove={onHandlePointerMove}
             onPointerUp={onHandlePointerUp}
+            {...tip(
+              `${TRIM_TIP} · start`,
+              describedBy(
+                `${TRIM_TIP}, ripple: later clips move. ${HANDLE_KEYS}`,
+              ),
+            )}
           />
           {selected && !moving && trimHint?.shown ? (
             <TrimHint anchor={blockRef} hint={trimHint} />
@@ -479,12 +485,8 @@ export function ClipBlockView({
             data-testid={timelineTestIds.trimOut}
             className="trim-handle out"
             {...hitTargetProps("trim-out", clip.id, savedEnd, { selected })}
-            title={`${TRIM_TIP} · end`}
             tabIndex={-1}
             aria-label="Trim end"
-            {...describedBy(
-              `${TRIM_TIP}, ripple: later clips move. ${HANDLE_KEYS}`,
-            )}
             onPointerDown={(e) => onHandlePointerDown?.("trim-out", e)}
             onFocus={(e) => onHandleFocus?.("trim-out", e)}
             onBlur={() => onHandleBlur?.("trim-out")}
@@ -495,6 +497,12 @@ export function ClipBlockView({
             onLostPointerCapture={onHandlePointerCancel}
             onPointerMove={onHandlePointerMove}
             onPointerUp={onHandlePointerUp}
+            {...tip(
+              `${TRIM_TIP} · end`,
+              describedBy(
+                `${TRIM_TIP}, ripple: later clips move. ${HANDLE_KEYS}`,
+              ),
+            )}
           />
         </>
       ) : null}
