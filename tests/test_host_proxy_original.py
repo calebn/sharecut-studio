@@ -230,7 +230,7 @@ def test_the_guest_manifest_body_has_no_mode(client, project, sample_wav):
     assert "mode" not in body
     host = _manifest(client, project, mode="edited")
     assert host.pop("mode") == "edited"
-    assert body["tracks"]["host"]["hash"] == host["tracks"]["host"]["hash"]
+    assert body["project_basis"] == host["project_basis"]
 
 
 @pytest.mark.parametrize(

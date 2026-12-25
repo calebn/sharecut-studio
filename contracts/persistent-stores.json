@@ -749,9 +749,11 @@
       "copied_on_duplicate": false,
       "copied_on_move": true,
       "literals": [
-        "proxy"
+        "proxy",
+        "guest-uploads.json",
+        "base.flac"
       ],
-      "note": "Browser proxy chunks for source media."
+      "note": "Browser proxy chunks for source media, with each guest's masked chunks, their lossless base and the list of bucket objects under guest/."
     },
     {
       "id": "proxy-original",

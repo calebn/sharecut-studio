@@ -408,7 +408,7 @@ registry backup's and the desktop app's own folders.
 | `room-tone-pools` | project | `artifacts/room_tone_pools/**` | `engines/room_tone.py` | derived | yes | no | yes | Candidate room-tone pools per track. |
 | `track-evidence` | project | `artifacts/track_evidence/**` | `engines/evidence_records.py` | derived | yes | no | yes | Bounded ring of per-track evidence records. |
 | `debleed` | project | `artifacts/debleed/**` | `engines/debleed_pipeline.py` | derived | yes | no | yes | De-bleed stems, restored audio, and the pre-room-tone stage kept until the room-tone run. |
-| `proxy-media` | project | `artifacts/proxy/**` | `services/media/proxy_media.py` | derived | yes | no | yes | Browser proxy chunks for source media. |
+| `proxy-media` | project | `artifacts/proxy/**` | `services/media/proxy_media.py` | derived | yes | no | yes | Browser proxy chunks for source media, with each guest's masked chunks, their lossless base and the list of bucket objects under guest/. |
 | `proxy-original` | project | `artifacts/proxy-original/**` | `services/media/proxy_original.py` | derived | yes | no | yes | Original-quality proxy artifacts, each with a descriptor.json written last. |
 | `video-cache` | project | `artifacts/video/**` | `engines/video_cache.py` | derived | yes | no | yes | Video analysis and render cache with a manifest. |
 | `video-export-pieces` | project | `cache/video_chunks/**` | `services/media/_video_piece_cache.py` | derived | yes | yes | yes | Rendered pieces of video exports, kept so that the next export makes only what changed. |

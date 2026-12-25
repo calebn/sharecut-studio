@@ -10,7 +10,7 @@ import re
 import tempfile
 import threading
 import wave
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -50,6 +50,7 @@ GUEST_DIR = "guest"
 OBJECT_PREFIX = "guest-proxy/"
 _UPLOADS = "guest-uploads.json"
 _MASK_REVISION = "guest-proxy-v1"
+_SILENCE_RATE = 48_000
 _CHUNK_ID = re.compile(r"(?:[0-9a-f]{16}|[0-9a-f]{64})\Z")
 
 Span = tuple[float, float]
@@ -199,7 +200,9 @@ def _guest_directory(project: EpisodeProject, context: str) -> Path:
 
 
 def guest_chunk_file(project: EpisodeProject, item: GuestArtifact, index: int) -> Path:
-    return _guest_directory(project, item.artifact.context_track_id) / f"{item.chunk_ids[index]}.mp3"
+    return (
+        _guest_directory(project, item.artifact.context_track_id) / f"{item.chunk_ids[index]}.mp3"
+    )
 
 
 def _lossless_base(
@@ -272,9 +275,6 @@ def _materialize_chunk(
             except OSError:
                 copy_file_atomic(host, staged)
         else:
-            info = engine.probe(host)
-            rate, channels = info.sample_rate, proxy_media.proxy_channel_count(info.channels)
-            frames = round(length * rate)
             if spans:
                 base = _lossless_base(project, artifact, engine, defaults)
                 source = engine.probe(base)
@@ -283,7 +283,8 @@ def _materialize_chunk(
                     base, round(start * rate), round(length * rate), rate, channels
                 )
             else:
-                samples = np.zeros((frames, channels), dtype=np.float32)
+                rate, channels = _SILENCE_RATE, 1
+                samples = np.zeros((round(length * rate), channels), dtype=np.float32)
             wav = Path(temporary) / "masked.wav"
             _write_masked_wav(wav, samples, rate, spans)
             proxy_media.encode_indexed_chunk(
@@ -368,7 +369,7 @@ def guest_manifest_payload(
     plan: GuestPlan,
     chunk_url: Callable[[str, str, int], str],
     *,
-    track_urls: dict[str, list[str]] | None = None,
+    track_urls: Mapping[str, list[str]] | None = None,
 ) -> ProxyManifest:
     def descriptor(item: GuestArtifact, urls: list[str] | None = None) -> ProxyDescriptor:
         artifact = item.artifact
@@ -430,7 +431,7 @@ def _save_uploaded(project: EpisodeProject, keys: set[str]) -> None:
     write_json_atomic(_proxy_root(project) / _UPLOADS, sorted(keys))
 
 
-def _current_keys(project: EpisodeProject, plan: GuestPlan) -> dict[str, Path]:
+def _current_keys(project: EpisodeProject, plan: GuestPlan) -> Mapping[str, Path]:
     return {
         f"{guest_object_prefix(project, tid)}{item.chunk_ids[index]}.mp3": guest_chunk_file(
             project, item, index
@@ -471,11 +472,7 @@ def sync_guest_objects(
         for key in wanted:
             if key in keys:
                 continue
-            try:
-                source = open_pinned_media(current[key])
-            except FileNotFoundError as exc:
-                raise FileNotFoundError(f"missing proxy chunk: {current[key]}") from exc
-            with source:
+            with open_pinned_media(current[key]) as source:
                 client.upload_fileobj(source, key)
             keys.add(key)
             _save_uploaded(project, keys)

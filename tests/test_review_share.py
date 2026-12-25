@@ -1871,7 +1871,7 @@ def test_proxy_manifest_presigned(minimal_project, sample_wav, tmp_workspace, mo
     r = client.get(f"/api/review/{share['token']}/daw/proxy/manifest")
     assert r.status_code == 200
     urls = r.json()["tracks"]["host"]["urls"]
-    assert urls[0].startswith("https://object-store.example.test/proxy/host/")
+    assert urls[0].startswith("https://object-store.example.test/guest-proxy/")
 
 
 @pytest.mark.usefixtures("live_review_view")

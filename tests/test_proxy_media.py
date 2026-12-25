@@ -24,6 +24,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.timeline import SegmentRef, SourceRecording
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.guest_proxy import guest_object_prefix
 from podcast_mcp.services.media.proxy_media import (
     chunk_count_for,
     chunk_window,
@@ -35,7 +36,6 @@ from podcast_mcp.services.media.proxy_media import (
     presigned_proxy_urls,
     proxy_chunk_key,
     proxy_dir,
-    proxy_object_prefix,
     upload_track_proxy_to_object_store,
 )
 from podcast_mcp.util.object_store import ObjectStoreConfig
@@ -159,7 +159,7 @@ def test_upload_and_presign_proxy(minimal_project, monkeypatch):
         lambda _cfg: fake,
     )
     prefix = upload_track_proxy_to_object_store(ws, track_id, object_store=cfg)
-    assert prefix == proxy_object_prefix(track_id, ws.project.track_by_id(track_id).proxy.hash)
+    assert prefix == guest_object_prefix(ws.project, track_id)
     assert fake.upload_fileobj.called
     urls = presigned_proxy_urls(ws.project, track_id, object_store=cfg)
     assert urls is not None
@@ -170,13 +170,13 @@ def test_upload_and_presign_proxy(minimal_project, monkeypatch):
 
 
 def test_proxy_upload_reads_pinned_chunk_after_path_swap(minimal_project, monkeypatch):
-    import podcast_mcp.services.media.proxy_media as proxy_media
+    import podcast_mcp.services.media.guest_proxy as guest_proxy
 
     ws = _seed_track(minimal_project)
-    proxy = ensure_track_proxy(ws, "host")
-    chunk = proxy_dir(ws, "host", proxy.hash) / "00000.mp3"
+    plan = guest_proxy.guest_manifest(ws)
+    chunk = guest_proxy.guest_chunk_file(ws.project, plan.tracks["host"], 0)
     original = chunk.read_bytes()
-    real_open = proxy_media.open_pinned_media
+    real_open = guest_proxy.open_pinned_media
 
     def swap_after_open(path):
         source = real_open(path)
@@ -188,8 +188,7 @@ def test_proxy_upload_reads_pinned_chunk_after_path_swap(minimal_project, monkey
     uploaded = []
     fake = MagicMock()
     fake.upload_fileobj.side_effect = lambda source, _key: uploaded.append(source.read())
-    monkeypatch.setattr(proxy_media, "ensure_track_proxy", lambda _ws, _tid: proxy)
-    monkeypatch.setattr(proxy_media, "open_pinned_media", swap_after_open)
+    monkeypatch.setattr(guest_proxy, "open_pinned_media", swap_after_open)
     upload_track_proxy_to_object_store(ws, "host", object_store=fake)
     assert uploaded[0] == original
     assert not fake.upload_file.called
@@ -313,34 +312,6 @@ def test_presign_no_client_after_prefix(minimal_project, monkeypatch):
         lambda config_path=None: None,
     )
     assert presigned_proxy_urls(ws.project, "host") is None
-
-
-def test_upload_missing_chunk_raises(minimal_project, monkeypatch):
-    ws = _seed_track(minimal_project)
-    monkeypatch.setattr("podcast_mcp.services.media.proxy_media.CHUNK_SEC", 0.5)
-    proxy = ensure_track_proxy(ws, "host")
-    out = proxy_dir(ws, "host", proxy.hash)
-    for f in out.glob("*.mp3"):
-        f.unlink()
-    # Avoid re-render; exercise the missing-file branch inside upload.
-    monkeypatch.setattr(
-        "podcast_mcp.services.media.proxy_media.ensure_track_proxy",
-        lambda _ws, _tid: proxy,
-    )
-    fake = MagicMock()
-    cfg = ObjectStoreConfig(
-        endpoint_url="https://s3.example.test",
-        region="us-test-1",
-        bucket="b",
-        access_key_id="k",
-        secret_access_key="s",
-    )
-    monkeypatch.setattr(
-        "podcast_mcp.services.media.proxy_media.ObjectStoreClient",
-        lambda _cfg: fake,
-    )
-    with pytest.raises(FileNotFoundError, match="missing proxy chunk"):
-        upload_track_proxy_to_object_store(ws, "host", object_store=cfg)
 
 
 def test_delete_skips_when_active_share(minimal_project, monkeypatch, tmp_workspace, sample_wav):
@@ -668,7 +639,7 @@ def test_ensure_and_delete_all_proxies_skip_media_none_dialogue_segment_lanes(
         ensure_and_upload_all_proxies(ws)
         delete_all_proxies_if_unused(ws)
 
-    assert ensured_tracks == ["host", "host"]
+    assert ensured_tracks == ["host"]
     assert uploaded_tracks == ["host"]
     assert deleted_tracks == ["host"]
     assert [r for r in caplog.records if r.name == "podcast_mcp.services.media.proxy_media"] == []
