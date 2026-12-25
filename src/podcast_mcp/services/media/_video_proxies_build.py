@@ -21,6 +21,7 @@ from podcast_mcp.engines.video_cache import (
     resolve_cache_bucket_path,
     validate_quick_fp,
 )
+from podcast_mcp.engines.video_colors import SourceColors, source_colors
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
 from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.engines.video_proxy_plan import (
@@ -108,7 +109,7 @@ class CameraVideoSource:
     height: int
     fps: float = 30.0
     codec: str = ""
-    hdr: bool = False
+    colors: SourceColors | None = None
     #: The parts of the file that the show uses, in seconds, for a file that needs no more than
     #: those and no filmstrip. A camera's file is prepared whole.
     only_spans: tuple[tuple[float, float], ...] | None = None
@@ -162,7 +163,7 @@ def video_source(
         *effective_display_dimensions(v.width, v.height, v.rotation),
         v.fps_num / v.fps_den,
         v.codec.lower(),
-        hdr=v.hdr is not None,
+        colors=source_colors(v),
         only_spans=only_spans,
     )
 
@@ -272,6 +273,7 @@ def build_job_argv(
             temp,
             sheet,
             keyframes_only=gap is not None and gap <= MAX_SPRITE_KEYFRAME_GAP_SEC,
+            colors=source.colors,
             ffmpeg_bin=bin_fn(),
         )
     probe = probe_fn()
@@ -281,12 +283,12 @@ def build_job_argv(
         source.source_path,
         temp,
         tier=job.tier,
-        source_width=source.width,
-        source_height=source.height,
+        source_dims=(source.width, source.height),
         probe=probe,
         fps=source.fps,
         start_sec=job.start_sec,
         duration_sec=job.end_sec - job.start_sec,
+        colors=source.colors,
         ffmpeg_bin=bin_fn(),
     )
 

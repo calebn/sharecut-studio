@@ -20,6 +20,7 @@ from podcast_mcp.engines.ffmpeg.video_composite_args import (
     compute_tile_cover_crop,
 )
 from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.video_colors import SourceColors, source_colors
 from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.engines.video_reframe import PixelCrop
 from podcast_mcp.models import EpisodeProject
@@ -64,6 +65,7 @@ class CompositeTileSlice:
     source_mode: ChunkSourceMode = "play"
     source_dims: tuple[int, int] | None = None
     crop: PixelCrop | None = None
+    colors: SourceColors | None = None
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,7 @@ class ResolvedSlice:
     source_mode: ChunkSourceMode = "play"
     tiles: tuple[CompositeTileSlice, ...] = ()
     crop: PixelCrop | None = None
+    colors: SourceColors | None = None
 
 
 def validate_cache_dir_rel(cache_dir_rel: str) -> str:
@@ -172,6 +175,16 @@ def _camera_source_dims(project: EpisodeProject, source_id: str) -> tuple[int, i
     return effective_display_dimensions(
         src_obj.video.width, src_obj.video.height, src_obj.video.rotation
     )
+
+
+def _colors(project: EpisodeProject, source_id: str) -> SourceColors:
+    src_obj = project.source_by_id(source_id)
+    return source_colors(src_obj.video if src_obj is not None else None)
+
+
+def _table_name(item: ResolvedSlice | CompositeTileSlice) -> str:
+    table = item.colors.table if item.colors is not None else None
+    return "" if table is None else table.name
 
 
 def _unique_shot_cameras(
@@ -352,6 +365,7 @@ def _resolve_composite_tile(
         source_mode=t_mode,
         source_dims=dims,
         crop=crop,
+        colors=_colors(project, t_sid),
     )
 
 
@@ -453,6 +467,7 @@ def _build_resolved_slices(
                     source_start_sec=pts,
                     source_mode=mode,
                     crop=crop,
+                    colors=None if mode == "slate" else _colors(project, sid),
                 )
             )
             continue
@@ -567,6 +582,7 @@ def chunk_sync_cache_key(base_hash: str, slices: Sequence[ResolvedSlice]) -> str
             f"{sl.source_mode}:{sl.source_id}:"
             f"{'' if sl.source_start_sec is None else f'{round(sl.source_start_sec, 6):.6f}'}"
             f"{'' if sl.crop is None else f'#{sl.crop.ffmpeg_filter()}'}"
+            f"{_table_name(sl)}"
             f"@{_slice_rel_span_token(sl, piece_start)}"
             for sl in slices
         )
@@ -580,6 +596,7 @@ def chunk_sync_cache_key(base_hash: str, slices: Sequence[ResolvedSlice]) -> str
             tokens.extend(("single", sl.source_mode, sl.source_id, pts_tok))
             if sl.crop is not None:
                 tokens.append(sl.crop.ffmpeg_filter())
+            tokens.append(_table_name(sl))
             continue
         tokens.append(f"composite:{len(sl.tiles)}")
         for tile in sl.tiles:
@@ -599,6 +616,7 @@ def chunk_sync_cache_key(base_hash: str, slices: Sequence[ResolvedSlice]) -> str
                     t_pts,
                     dims_tok,
                     crop_tok,
+                    _table_name(tile),
                 )
             )
     return hashlib.sha256("\0".join(tokens).encode("utf-8")).hexdigest()

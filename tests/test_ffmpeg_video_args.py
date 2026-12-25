@@ -142,8 +142,7 @@ class TestProxySpriteAndStillArgs:
             "media/cam_a.mov",
             "cache/proxies/540p/seg_00001.mp4",
             tier="proxy_540p",
-            source_width=3840,
-            source_height=2160,
+            source_dims=(3840, 2160),
             probe=_hw_probe(),
             fps=(30000, 1001),
             start_sec=10.0,
@@ -174,8 +173,7 @@ class TestProxySpriteAndStillArgs:
             "media/cam_a.mov",
             "cache/proxies/360p/seg_00000.mp4",
             tier="proxy_360p",
-            source_width=1920,
-            source_height=1080,
+            source_dims=(1920, 1080),
             probe=_sw_probe(),
             start_sec=0.0,
             duration_sec=10.0,
@@ -194,7 +192,7 @@ class TestProxySpriteAndStillArgs:
         )
         assert s0_argv[s0_argv.index("-vf") + 1] == (
             "setpts=max(PTS-0.000000/TB\\,0),tpad=stop_mode=clone:stop_duration=14.000000,"
-            "fps=fps=1/2:start_time=0,trim=end_frame=6,scale=160:90:flags=lanczos,tile=3x2"
+            "fps=fps=1/2:start_time=0,trim=end_frame=6,scale=160:90:flags=lanczos,scale=out_color_matrix=bt601:out_range=full,tile=3x2"
         )
         assert s0_argv[s0_argv.index("-frames:v") + 1] == "1"
         assert "-an" in s0_argv
@@ -210,7 +208,7 @@ class TestProxySpriteAndStillArgs:
         assert "-ss" not in s1_argv[i_idx + 1 :]
         assert s1_argv[s1_argv.index("-vf") + 1] == (
             "setpts=max(PTS-1.000000/TB\\,0),tpad=stop_mode=clone:stop_duration=10.000000,"
-            "fps=fps=1/2:start_time=0,trim=end_frame=4,scale=160:90:flags=lanczos,tile=3x2"
+            "fps=fps=1/2:start_time=0,trim=end_frame=4,scale=160:90:flags=lanczos,scale=out_color_matrix=bt601:out_range=full,tile=3x2"
         )
 
         fast_argv = build_sprite_sheet_args(
@@ -528,7 +526,10 @@ class TestChunkRenderMuxAndDigest:
         assert slate_argv[slate_argv.index("-i") + 1] == "color=c=black:s=1920x1080:r=30:d=0.500000"
         assert "media/master_cam.mov" not in slate_argv
         slate_fc = slate_argv[slate_argv.index("-filter_complex") + 1]
-        assert slate_fc == "[0:v]setsar=1[vbase]"
+        assert (
+            slate_fc
+            == "[0:v]setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,setsar=1[vbase]"
+        )
 
         # Slate with explicit path still avoids reading it and supports overlays cleanly
         slate_ov_argv = build_chunk_render_args(
@@ -545,7 +546,10 @@ class TestChunkRenderMuxAndDigest:
             ),
         )
         assert "media/unused.mov" not in slate_ov_argv
-        assert "[0:v]setsar=1[vbase];" in slate_ov_argv[slate_ov_argv.index("-filter_complex") + 1]
+        assert (
+            "[0:v]setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,setsar=1[vbase];"
+            in slate_ov_argv[slate_ov_argv.index("-filter_complex") + 1]
+        )
 
         bad_mode: Any = "freeze"
         with pytest.raises(CodedValueError):

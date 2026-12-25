@@ -9,6 +9,7 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
+from podcast_mcp.engines.video_colors import SourceColors
 from podcast_mcp.engines.video_encoder_tier import EncoderTier, VideoEncoderProbe
 from podcast_mcp.engines.video_export_presets import OPENH264_MAX_BITRATE_KBPS, VideoCodec
 from podcast_mcp.util.coded_error import CodedValueError
@@ -41,6 +42,10 @@ _L2_ESCAPES: tuple[tuple[str, str], ...] = (
 )
 _COMMON_HEAD: tuple[str, ...] = ("-hide_banner", "-nostdin", "-y")
 _EPS = 1e-9
+#: FFmpeg takes a picture that names no colors for BT.601, and changes those drawn onto it.
+BT709_TAG = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+#: The colors that a JPEG stands for.
+_JPEG_COLORS = "scale=out_color_matrix=bt601:out_range=full"
 
 
 def _invalid(message: str) -> CodedValueError:
@@ -132,6 +137,28 @@ def ass_filter(script: str | Path, *, see_through: bool = False) -> str:
     """
     options = f"filename={escape_ffmpeg_filter_path(script)}:fontsdir={_FONTS_DIR}"
     return f"ass={options}:alpha=1" if see_through else f"ass={options}"
+
+
+def bt709_steps(colors: SourceColors | None) -> list[str]:
+    """Filters that make the picture of a file with *colors* BT.709, none for ``None``.
+
+    They go after the scaling, where there are fewer pixels, and before anything is drawn on it.
+    """
+    if colors is None:
+        return []
+    if colors.table is None:
+        given = "" if colors.named else "in_color_matrix=bt709:"
+        return [f"scale={given}out_color_matrix=bt709:out_range=tv", BT709_TAG]
+    return [
+        # A phone's file says its own colors, but not every camera's does.
+        "scale=in_color_matrix=bt2020",
+        "format=gbrp10le",
+        f"lut3d=file={escape_ffmpeg_filter_path(colors.table)}:interp=tetrahedral",
+        "scale=out_color_matrix=bt709:out_range=tv",
+        "format=yuv420p",
+        BT709_TAG,
+        "sidedata=mode=delete",  # how bright the HDR picture was meant to be
+    ]
 
 
 def _reject_gpl_encoder(encoder: str | None) -> None:

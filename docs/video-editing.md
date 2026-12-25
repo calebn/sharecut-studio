@@ -578,6 +578,22 @@ and export on a phone.
 The probe picks only the first rung. When heat, battery or storage changes
 during a take, the keeper's pressure ladder steps down from there.
 
+### HDR cameras
+
+An iPhone records HLG with a Dolby Vision layer unless that is switched off, and other cameras
+record HDR10. Previews, filmstrips, stills, b-roll and exports are BT.709 pictures, so
+`engines/video_colors.py` gives each HDR file ordinary colors: HLG and PQ are read as BT.2100 says,
+and highlights ease into white (BT.2390's curve, from 1,000 nits to the 203 of white paper) while
+faces keep their brightness. FFmpeg does it with `lut3d` right after scaling, before titles and
+captions are drawn, from a table written once to the app's cache folder. `zscale` would need a
+library that our FFmpeg doesn't have. Dolby Vision goes by the curve of its base layer; a file
+without a usual one (profile 5) is left as it is. The hand-off files point at the originals, so
+an NLE does its own conversion. Previews made before this keep their old
+colors, so an HDR one jumps at a pause, until the video cache is cleared.
+
+Every other file is read by the colors it names, or as BT.709 when it names none. Previews and
+the whole of an export are BT.709, so they match, and so do the cameras of a grid.
+
 ## The director
 
 ### Decision: The director's shots are stored, and an edit re-cuts only a window
@@ -1094,9 +1110,8 @@ While paused, the monitor shows the playback file at the exact frame. Once the p
 rested for 250 ms, the original's full-resolution frame takes its place, for up to four cameras
 on screen, the lead camera first (`hooks/usePausedStills.ts`, `GET
 /api/video/still/{quick_fp}?keep=false`). It does not wait for a preview file that is being built. The playback file stays loaded under it, so nothing
-blinks when the still comes in or when playback goes on. Where the host has no such frame, more
-cameras are on screen, or the original is HDR, whose look a JPEG would change, the playback
-file stays. The still is the original's frame on screen at that moment, never the next one,
+blinks when the still comes in or when playback goes on. Where the host has no such frame, or
+more cameras are on screen, the playback file stays. The still is the original's frame on screen at that moment, never the next one,
 also in a phone file with uneven frame times or a screen recording that stood still. The host
 keeps the newest 24 of these stills per camera file and gives none of them to guests. **Capture
 frame** makes a still that stays and that a review link can show. Without a playback file there

@@ -44,7 +44,8 @@ from podcast_mcp.util.write_failure import is_disk_full
 Runner = Callable[[Sequence[str]], None]
 CancelCheck = Callable[[], bool]
 
-_RUN_TIMEOUT_SEC = 900.0
+#: A minute of 4K HDR at 60 frames a second can take most of this on a slow computer.
+_RUN_TIMEOUT_SEC = 1800.0
 
 
 def _err(message: str, code: str = "invalid_arguments") -> CodedValueError:
@@ -160,6 +161,7 @@ def render_single_slice(
             source_start_sec=sl.source_start_sec,
             source_mode=sl.source_mode,
             crop=sl.crop,
+            colors=sl.colors,
             subtitles_ass_path=ass_path,
             overlays=chunk_overlay_inputs(target.overlays, sl.chunk),
             allow_hevc_hardware=target.allow_hevc,
@@ -177,6 +179,7 @@ def render_single_slice(
                         source_mode=t.source_mode,
                         crop=t.crop,
                         source_dims=t.source_dims,
+                        colors=t.colors,
                     )
                     for t in sl.tiles
                 )

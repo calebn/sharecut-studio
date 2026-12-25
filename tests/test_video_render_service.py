@@ -2280,7 +2280,7 @@ def test_video_render_overlay_resolution_gating_and_cache_invalidation(
     assert r4.chunks_rendered == 1 and r4.cache_hits == 0 and len(calls) == 7
     ov_fc = calls[5][calls[5].index("-filter_complex") + 1]
     zoomed = OverlayCrop("16:9", 0.3, 0.5, 1.6).ffmpeg_filter()
-    assert f"{zoomed},scale=1920:1080:flags=lanczos[ov1]" in ov_fc
+    assert f"{zoomed},scale=1920:1080:flags=lanczos," in ov_fc
 
     # Social clip render also includes active overlays cleanly with 9:16 aspect-cover crop
     clip_calls: list[list[str]] = []
@@ -2298,7 +2298,7 @@ def test_video_render_overlay_resolution_gating_and_cache_invalidation(
     assert str(broll_file.resolve()) in clip_calls[0]
     assert str(still_file.resolve()) in clip_calls[0]
     assert (
-        f"{OverlayCrop('9:16').ffmpeg_filter()},scale=1080:1920:flags=lanczos[ov1]"
+        f"{OverlayCrop('9:16').ffmpeg_filter()},scale=1080:1920:flags=lanczos,"
         in clip_calls[0][clip_calls[0].index("-filter_complex") + 1]
     )
 
