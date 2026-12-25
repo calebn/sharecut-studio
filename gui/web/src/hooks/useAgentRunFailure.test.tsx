@@ -127,6 +127,11 @@ const SHAPES: [string, string | null, string][] = [
     "Run `podcast align done`.",
   ],
   ["changed steps", "pipeline_run_changed", "Reject it and ask again."],
+  [
+    "a removed track",
+    "track_not_found",
+    "track x not found or has no media. Pick a track that has media.",
+  ],
   ["a busy project", "project_busy", "The project is busy; try again."],
   ["unreadable files", "approval_files_unreadable", "Cannot read /a/b/c.wav"],
   ["a missing model", "model_needed", "Run: podcast bootstrap. Try again."],
