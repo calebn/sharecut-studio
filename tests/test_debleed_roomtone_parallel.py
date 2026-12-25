@@ -23,9 +23,9 @@ from podcast_mcp.engines.level_profile import track_profile
 SR = 16000
 IDS = ("t0", "t1", "t2", "t3")
 TURN_SEC = 7
-DELAY = SR // 200  # 5 ms of bleed delay
+BLEED_DELAY_5MS = SR // 200
 INCOHERENT = ("t0", "t2")
-SILENT_PEER = "t3"
+WORDLESS_PEER = "t3"
 
 
 def _voice(rng: np.random.Generator, size: int, pitch: float) -> np.ndarray:
@@ -36,7 +36,6 @@ def _voice(rng: np.random.Generator, size: int, pitch: float) -> np.ndarray:
 
 
 def _episode(seconds: int) -> tuple[dict[str, np.ndarray], dict[str, list[WordTiming]]]:
-    """Four speakers taking turns, each bleeding into the others; the last has no words."""
     rng = np.random.default_rng(6689)
     size = seconds * SR
     own = {tid: np.zeros(size) for tid in IDS}
@@ -45,7 +44,7 @@ def _episode(seconds: int) -> tuple[dict[str, np.ndarray], dict[str, list[WordTi
         tid = IDS[turn % len(IDS)]
         lo, hi = start * SR, (start + TURN_SEC - 1) * SR
         own[tid][lo:hi] = _voice(rng, hi - lo, 110 + 40 * IDS.index(tid))
-        if tid != SILENT_PEER:
+        if tid != WORDLESS_PEER:
             words[tid] += [
                 WordTiming(start + 0.4 * k, start + 0.4 * k + 0.3)
                 for k in range(int((TURN_SEC - 1) / 0.4))
@@ -55,7 +54,7 @@ def _episode(seconds: int) -> tuple[dict[str, np.ndarray], dict[str, list[WordTi
         mix = own[tid] + 0.0015 * rng.standard_normal(size)
         for other in IDS:
             if other != tid:
-                mix[DELAY:] += 0.18 * own[other][:-DELAY]
+                mix[BLEED_DELAY_5MS:] += 0.18 * own[other][:-BLEED_DELAY_5MS]
         tracks[tid] = mix.astype(np.float32)
     return tracks, words
 
@@ -110,14 +109,19 @@ def test_room_tone_on_four_threads_equals_one(monkeypatch: pytest.MonkeyPatch) -
 
 def test_a_given_envelope_lag_gives_the_same_similarity() -> None:
     episode, _ = _episode(28)
-    # The first turn only: the other mics hold nothing but its bleed, so the lag is not zero.
-    tracks = {tid: arr[: TURN_SEC * SR] for tid, arr in episode.items()}
+    first_turn_only = {tid: arr[: TURN_SEC * SR] for tid, arr in episode.items()}
     pairs = [("t0", "t1"), ("t1", "t0"), ("t2", "t0")]
-    lags = pair_env_lags(tracks, SR, pairs, max_workers=3)
-    profiles = {tid: track_profile(arr, SR) for tid, arr in tracks.items()}
+    lags = pair_env_lags(first_turn_only, SR, pairs, max_workers=3)
+    profiles = {tid: track_profile(arr, SR) for tid, arr in first_turn_only.items()}
     assert any(lags.values())
     for victim, peer in pairs:
-        args = (tracks[victim], tracks[peer], SR, profiles[victim], profiles[peer])
+        args = (
+            first_turn_only[victim],
+            first_turn_only[peer],
+            SR,
+            profiles[victim],
+            profiles[peer],
+        )
         want = compute_pair_similarity(*args, lag_ms=5.0)
         got = compute_pair_similarity(*args, lag_ms=5.0, env_lag_ms=lags[victim, peer])
         assert got.direction == want.direction
@@ -125,8 +129,9 @@ def test_a_given_envelope_lag_gives_the_same_similarity() -> None:
             np.testing.assert_array_equal(getattr(got, curve), getattr(want, curve))
 
 
-def _largest_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seconds: int):
-    """``(bytes, budget)`` of the largest victim plan, planned one at a time."""
+def _largest_plan_and_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seconds: int
+) -> tuple[int, int]:
     budgets: list[int] = []
     peaks: list[int] = []
 
@@ -164,8 +169,8 @@ def _largest_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seconds: int)
 def test_each_victim_plan_fits_the_bytes_budgeted_for_its_thread(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    short, short_budget = _largest_plan(tmp_path, monkeypatch, 56)
-    long, long_budget = _largest_plan(tmp_path, monkeypatch, 224)
+    short, short_budget = _largest_plan_and_budget(tmp_path, monkeypatch, 56)
+    long, long_budget = _largest_plan_and_budget(tmp_path, monkeypatch, 224)
 
     assert long <= long_budget, (long, long_budget)
     assert long - short <= long_budget - short_budget, (short, long)

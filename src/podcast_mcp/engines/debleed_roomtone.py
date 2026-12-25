@@ -303,22 +303,21 @@ class _RoomToneContext:
     env_lags: Mapping[Pair, float]
 
 
-def _compared_pairs(
+def _compared_peers(
+    victim_id: str,
     track_ids: Sequence[str],
     prof_map: Mapping[str, LevelProfile],
     couplings: Mapping[tuple[str, str], PairBleedCoupling],
-) -> list[Pair]:
-    """``(victim, peer)`` pairs a victim's plan may compare: both live, bleed coherent."""
-    out: list[Pair] = []
-    for victim_id in track_ids:
-        for peer_id in track_ids:
-            if peer_id == victim_id:
-                continue
-            if not prof_map[victim_id].live or not prof_map[peer_id].live:
-                continue
-            coupling = couplings.get((victim_id, peer_id))
-            if coupling is not None and coupling.coherent:
-                out.append((victim_id, peer_id))
+) -> list[str]:
+    if not prof_map[victim_id].live:
+        return []
+    out: list[str] = []
+    for peer_id in track_ids:
+        if peer_id == victim_id or not prof_map[peer_id].live:
+            continue
+        coupling = couplings.get((victim_id, peer_id))
+        if coupling is not None and coupling.coherent:
+            out.append(peer_id)
     return out
 
 
@@ -334,10 +333,8 @@ def _collect_peer_bleed_signals(
     matched_bleed = np.zeros(n_frames, dtype=bool)
     uncorr_own = np.zeros(n_frames, dtype=bool)
     per_peer_masks: dict[str, np.ndarray] = {}
-    for pair in _compared_pairs(ctx.track_ids, ctx.prof_map, ctx.couplings):
-        if pair[0] != victim_id:
-            continue
-        peer_id = pair[1]
+    for peer_id in _compared_peers(victim_id, ctx.track_ids, ctx.prof_map, ctx.couplings):
+        pair = (victim_id, peer_id)
         p_mask = _peer_turn_mask(
             ctx.words_by_track.get(peer_id, ()), n_frames, cfg.hop_sec, cfg.max_peer_word_gap_sec
         )
@@ -508,12 +505,16 @@ def apply_off_speaker_room_tone_replacement(
     )
     frames = total_samples // max(1, round(cfg.hop_sec * sample_rate))
     live = sum(1 for tid in track_ids if prof_map[tid].live)
-    # One thread plans one victim at a time, so this is what one victim's peers hold at once.
-    workers = ram_bounded_workers(live, (192 << 20) + 600 * frames)
+    bytes_per_victim_plan = (192 << 20) + 600 * frames
+    workers = ram_bounded_workers(live, bytes_per_victim_plan)
     env_lags = pair_env_lags(
         {tid: head(detect_src[tid], total_samples) for tid in track_ids},
         sample_rate,
-        _compared_pairs(track_ids, prof_map, resolved_cpls),
+        [
+            (victim_id, peer_id)
+            for victim_id in track_ids
+            for peer_id in _compared_peers(victim_id, track_ids, prof_map, resolved_cpls)
+        ],
         max_workers=workers,
     )
     ctx = _RoomToneContext(
