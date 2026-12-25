@@ -270,6 +270,58 @@ def test_move_segment_drops_the_origin_shots_and_covers_the_destination() -> Non
     assert spans_of(project.timeline.program) == [("a", 0.0, 10.0), ("c", 10.0, 30.0)]
 
 
+def title(overlay_id: str, start: float, end: float, z: int = 0) -> Overlay:
+    return Overlay(id=overlay_id, kind="lower_third", ref="host", start=start, end=end, z=z)
+
+
+@pytest.mark.parametrize(("to", "at"), [(25.0, 17.0), (2.0, 4.0)])
+def test_move_segment_takes_the_overlays_inside_it_along(to: float, at: float) -> None:
+    whole = [title("ana", 12.0, 14.0), title("pic", 10.0, 20.0, z=1)]
+    project = dual_lane_project(program_of(overlays=whole))
+    move_segment(project, 10.0, 20.0, to, defaults=load_defaults())
+    moved = project.timeline.program.overlays
+    assert [(o.id, o.start, o.end, o.z) for o in moved] == [
+        ("ana", at, at + 2.0, 0),
+        ("pic", at - 2.0, at + 8.0, 1),
+    ]
+
+
+def test_a_moved_overlay_may_end_a_hair_past_the_segment() -> None:
+    project = dual_lane_project(program_of(overlays=[title("ana", 9.9996, 20.0004)]))
+    move_segment(project, 10.0, 20.0, 25.0, defaults=load_defaults())
+    assert [(o.id, o.start, o.end) for o in project.timeline.program.overlays] == [
+        ("ana", 15.0, 25.0)
+    ]
+
+
+def test_moved_overlays_keep_which_one_covers_the_other() -> None:
+    low, high = title("low", 12.0, 16.0, z=1), title("high", 12.0, 14.0, z=2)
+    project = dual_lane_project(program_of(overlays=[low, high, title("there", 22.0, 28.0, z=1)]))
+    move_segment(project, 10.0, 20.0, 25.0, defaults=load_defaults())
+    assert {o.id: o.z for o in project.timeline.program.overlays} == {
+        "there": 1,
+        "low": 2,
+        "high": 3,
+    }
+
+
+def test_an_overlay_partly_in_a_moved_segment_stays_and_loses_that_part() -> None:
+    project = dual_lane_project(program_of(overlays=[title("bo", 8.0, 12.0)]))
+    move_segment(project, 10.0, 20.0, 30.0, defaults=load_defaults())
+    assert [(o.start, o.end) for o in project.timeline.program.overlays] == [(8.0, 10.0)]
+
+
+def test_a_moved_overlay_takes_a_free_row_where_another_one_goes_on() -> None:
+    project = dual_lane_project(
+        program_of(overlays=[title("ana", 12.0, 14.0), title("long", 22.0, 28.0)])
+    )
+    move_segment(project, 10.0, 20.0, 25.0, defaults=load_defaults())
+    assert [(o.id, o.start, o.end, o.z) for o in project.timeline.program.overlays] == [
+        ("long", 12.0, 28.0, 0),
+        ("ana", 17.0, 19.0, 1),
+    ]
+
+
 def test_a_duplicate_a_paste_and_a_trim_that_adds_time_shift_the_program() -> None:
     program = program_of(shot("a", 0.0, 10.0), shot("b", 10.0, 20.0))
     duplicated = dual_lane_project(program)

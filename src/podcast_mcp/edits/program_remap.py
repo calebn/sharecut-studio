@@ -10,6 +10,7 @@ from podcast_mcp.edits import interval_remap
 from podcast_mcp.models import EpisodeProject, Overlay, Program, Shot
 
 _EPS = 1e-9
+_FRAME = 0.02
 
 _Timed = TypeVar("_Timed", Shot, Overlay)
 _Place = tuple[float, float | None] | None
@@ -172,3 +173,43 @@ def remap_project_program_for_replace(
         project.timeline.program = remap_program_for_replace(
             program, from_sec, to_sec, new_length
         ).program
+
+
+def take_overlays_within(project: EpisodeProject, start: float, end: float) -> list[Overlay]:
+    """Take out the overlays that lie in ``[start, end)``, give or take a frame, before a move."""
+    program = project.timeline.program
+    inside = [
+        o
+        for o in program.overlays
+        if start - _FRAME <= o.start and o.end <= end + _FRAME and o.start < end and start < o.end
+    ]
+    if inside:
+        rest = [o for o in program.overlays if o not in inside]
+        project.timeline.program = program.model_copy(update={"overlays": rest})
+    return [
+        o.model_copy(update={"start": max(start, o.start), "end": min(end, o.end)}) for o in inside
+    ]
+
+
+def put_overlays_back(project: EpisodeProject, taken: list[Overlay], offset: float) -> None:
+    """Add what :func:`take_overlays_within` took, ``offset`` later."""
+    if not taken:
+        return
+    program = project.timeline.program
+    there = program.overlays
+    moved = [
+        o.model_copy(update={"start": max(0.0, o.start + offset), "end": o.end + offset})
+        for o in taken
+    ]
+    # An overlay across the place they land on can have a row of theirs, and a row holds one at
+    # a time. They go up together, so that what covers what stays.
+    up = 0
+    while any(
+        o.z == m.z + up and o.start < m.end - _EPS and m.start < o.end - _EPS
+        for m in moved
+        for o in there
+    ):
+        up += 1
+    overlays = [*there, *(m.model_copy(update={"z": m.z + up}) for m in moved)]
+    overlays.sort(key=lambda o: (o.z, o.start, o.end, o.id))
+    project.timeline.program = program.model_copy(update={"overlays": overlays})

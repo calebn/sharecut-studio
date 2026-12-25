@@ -22,6 +22,7 @@ import { expectNoA11yViolations } from "../test/a11y";
 import { programCamera, programShot } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
+  cutTimeline,
   showTimelines,
   videoCamera,
   videoCameraMedia,
@@ -357,6 +358,45 @@ describe("PhoneVideoControls playing the show", () => {
     expect(cropBoxOf(preview)).toBeNull();
     expect(within(preview).getByText("Host")).toBeVisible();
     expect(slotsOf(preview)).toHaveLength(1);
+  });
+
+  it("gives a picked camera the shape of its file on screen", async () => {
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          label: "Host",
+          media: [
+            videoCameraMedia({ quick_fp: "fp-wide" }),
+            videoCameraMedia({
+              media_id: "m-upright",
+              quick_fp: "fp-upright",
+              width: 1080,
+              height: 1920,
+            }),
+          ],
+        }),
+      ],
+    });
+    vi.mocked(fetchCameraTimelines).mockResolvedValue(
+      showTimelines(
+        {
+          "cam-a": cutTimeline({
+            files: ["fp-wide", "fp-upright"],
+            spans: [
+              [0, 5, 0, 0, 1],
+              [5, 10, 1, 0, 1],
+            ],
+          }),
+        },
+        PICTURE,
+      ),
+    );
+    const { preview, user } = await openPreview(2);
+    await user.click(pick("Host"));
+    expect(stageAspect(preview)).toBeCloseTo(16 / 9);
+    playTo(6);
+    expect(stageAspect(preview)).toBeCloseTo(9 / 16);
   });
 
   it("shows a reframe before it is saved, and takes it back when that fails", async () => {

@@ -71,37 +71,6 @@ export function syncedQuickFp(
   return primaryQuickFp({ ...camera, media: synced }) ?? primaryQuickFp(camera);
 }
 
-export function primaryMediaDimensions(camera: VideoCameraResponse): {
-  width: number;
-  height: number;
-} {
-  for (const item of camera.media) {
-    if (
-      typeof item.display_width === "number" &&
-      Number.isFinite(item.display_width) &&
-      item.display_width > 0 &&
-      typeof item.display_height === "number" &&
-      Number.isFinite(item.display_height) &&
-      item.display_height > 0
-    ) {
-      return { width: item.display_width, height: item.display_height };
-    }
-    if (
-      typeof item.width === "number" &&
-      Number.isFinite(item.width) &&
-      item.width > 0 &&
-      typeof item.height === "number" &&
-      Number.isFinite(item.height) &&
-      item.height > 0
-    ) {
-      return item.rotation === 90 || item.rotation === 270
-        ? { width: item.height, height: item.width }
-        : { width: item.width, height: item.height };
-    }
-  }
-  return { width: 16, height: 9 };
-}
-
 export function ownGet<V>(
   record: Readonly<Record<string, V>>,
   key: string,
