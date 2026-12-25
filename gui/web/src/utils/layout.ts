@@ -23,7 +23,7 @@ export function markerRowHeight(rootFontPx = DEFAULT_ROOT_FONT_PX): number {
 const SHOT_LANE_HEIGHT = 40;
 
 /** {@link SHOT_LANE_HEIGHT} scaled to the live root font size. */
-export function shotLaneHeight(rootFontPx: number): number {
+export function shotLaneHeight(rootFontPx = DEFAULT_ROOT_FONT_PX): number {
   return (SHOT_LANE_HEIGHT / DEFAULT_ROOT_FONT_PX) * rootFontPx;
 }
 /** Tallest a lane grows when few tracks fill the stage. */

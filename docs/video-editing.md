@@ -1184,14 +1184,15 @@ playhead. Shots under 4 px wide, or 24 px on a touch screen, are drawn as one st
 in, and a stretch without a picture is hatched. The first press of a shot shows a coach tip once: the
 number keys with a mouse, the double-tap with a finger.
 
-**Overlays on the timeline (#6045).** Under the shots, `timeline/OverlayLane.tsx` draws the show's
+**Overlays on the timeline (#6045).** Under the shots, `timeline/OverlayLane.tsx` (its drags are in `timeline/useOverlayDrag.ts`) draws the show's
 pictures, b-roll and name titles, one line for each row in use, the top one first, up to three
-lines (`video/overlayLane.ts`); more rows share those. It is there only while the show has an overlay. A press selects an overlay and
+lines (`timeline/overlayGeometry.ts`); more rows share those. It is there only while the show has an overlay. A press selects an overlay and
 goes to its start, unless the playhead is on it. A drag moves it and a drag on an edge trims it, as a clip on
 a lane: they snap to the playhead, the camera switches and other overlays (Alt turns that off), and
-stop where the host would refuse them, at a neighbour in the row, an end of the show or the first
-picture of the clip. Each is one `MoveOverlay` or `TrimOverlay`, sent on release, and the overlay
-stays there until the project has the result. With the keyboard, Alt+Right goes from a selected
+stop at a neighbour in the row and at the first picture of the clip, where the host would refuse
+more, and at the ends of the show. Each is one `MoveOverlay` or `TrimOverlay`, sent on release, one after the other, and the overlay
+stays there until the project has the result. The row is one Tab stop, on the
+overlay at the playhead or the next one, and Up and Down change rows. Alt+Right goes from a selected
 overlay to its edges and the arrows move an edge by 10 ms, 100 ms with Shift. Delete and **Remove**
 take the selected overlay off, and **Edit in Overlays** in the Inspector opens its form. Its row
 changes in that form only. The row draws `ProjectView.video.overlays`, so it follows every edit without a read of its own.
@@ -1418,7 +1419,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 - **Previews links still show (#6044):** a published or paused link can show a camera file the
   edit no longer has. `ReviewService.shared_picture_files` names those files (a link that was turned off counts while Undo is open), and the cache
   neither clears them, nor counts them as reclaimable, nor drops them to make room.
-- **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `avSyncCorrection`, `captionCues`, `drawnPictures`, `frameSourceTiers`, `mapReviewShareToPicture`, `monitorFrame`, `monitorSlotMedia`, `phoneEditControls`, `pictureClock`, `pictureNudge`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `overlayEdits`, `overlayLane`, `shotLane`, `shownPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
+- **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `avSyncCorrection`, `captionCues`, `drawnPictures`, `frameSourceTiers`, `mapReviewShareToPicture`, `monitorFrame`, `monitorSlotMedia`, `phoneEditControls`, `pictureClock`, `pictureNudge`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `overlayEdits`, `shotLane`, `shownPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
 
 ## Cross-browser compatibility matrix
 

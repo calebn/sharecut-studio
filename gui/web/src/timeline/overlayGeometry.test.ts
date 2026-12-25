@@ -6,7 +6,7 @@ import {
   overlayDragCommand,
   overlayLines,
   overlayRowsOf,
-} from "./overlayLane";
+} from "./overlayGeometry";
 
 const origin = programOverlay("o", 10, 14);
 const drag = (extra: Partial<OverlayDragInput>) =>
@@ -41,6 +41,15 @@ describe("draggedOverlay", () => {
       { start: 22, end: 60 },
     ];
     expect(drag({ deltaSec: 11, others })).toEqual({ start: 10, end: 14 });
+  });
+
+  it("keeps to a gap that it fills but for a rounding error", () => {
+    const tight = programOverlay("o", 10, 11.370000000000001);
+    const others = [
+      { start: 5, end: 10 },
+      { start: 11.37, end: 15 },
+    ];
+    expect(drag({ origin: tight, deltaSec: 0.2, others }).start).toBe(10);
   });
 
   it("stays put when it lies past the end of the show", () => {

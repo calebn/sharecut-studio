@@ -467,6 +467,8 @@ describe("stable callback source governance", () => {
       "timeline/MarkerLaneHost.tsx:begin",
       "timeline/MarkerLaneHost.tsx:commit",
       "timeline/MarkerLaneHost.tsx:onSelect",
+      "timeline/OverlayLane.tsx:onLaneStep",
+      "timeline/OverlayLane.tsx:onSelect",
       "timeline/TimelineCreateMenu.tsx:restoreFocus",
       "timeline/TimelinePresence.tsx:goTo",
       "timeline/TimelineView.tsx:fitFromRuler",

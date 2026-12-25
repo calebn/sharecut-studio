@@ -1,14 +1,16 @@
-import { type CSSProperties, memo, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type MouseEvent,
+  memo,
+  useMemo,
+  useRef,
+} from "react";
 import { runPointerCommand } from "../commands/pointer";
+import { useNextOverlayId } from "../hooks/useVideoProgram";
 import { useHostVideoProjectPath } from "../panels/useHostVideoProjectPath";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
-import {
-  Clip,
-  type ClipDrag,
-  type ClipGrip,
-  type ClipHandle,
-} from "../system/Clip";
+import { Clip } from "../system/Clip";
 import type {
   ProgramOverlayView,
   ProgramView,
@@ -16,30 +18,20 @@ import type {
 import { formatTime } from "../utils/time";
 import { clientXToTimelineSec } from "../utils/timelinePointer";
 import { useStableCallback } from "../utils/useStableCallback";
-import { editOverlay } from "../video/overlayEdits";
+import { overlayKindLabel } from "../video/videoOverlaysModel";
 import {
-  draggedOverlay,
-  overlayDragCommand,
   overlayLines,
   overlayRowsOf,
-  type Span,
-} from "../video/overlayLane";
-import { overlayKindLabel } from "../video/videoOverlaysModel";
+  overlayTrimLimits,
+  sharingRow,
+} from "./overlayGeometry";
 import { seekOnTimeline, selectOnTimeline } from "./selectOnTimeline";
-import { snapActive, uniqueTicks } from "./snapOverlay";
 import { useHoldTimelineMetrics } from "./timelineMetrics";
 import { useLaneViewportWindow } from "./useLaneViewportWindow";
+import { useOverlayDrag } from "./useOverlayDrag";
 
 /** Indexes of the presence colours the audio lanes don't use. */
 const COLOR_OF = { broll: 3, still: 6, lower_third: 7 } as const;
-
-type Held = {
-  readonly origin: ProgramOverlayView;
-  readonly grip: ClipGrip;
-  readonly span: Span;
-  /** The overlays when it was sent: newer ones hold the result, or a later edit. */
-  readonly sentOver: readonly ProgramOverlayView[] | null;
-};
 
 type OverlayLaneProps = {
   readonly width: number;
@@ -47,110 +39,15 @@ type OverlayLaneProps = {
   readonly endSec: number;
 };
 
-const sameSpan = (a: Span, b: Span) => a.start === b.start && a.end === b.end;
-
-/** Every edge an overlay can meet: the playhead, the camera switches and the other overlays. */
-function snapTicksFor(program: ProgramView, id: string): readonly number[] {
-  return uniqueTicks([
-    0,
-    useDawStore.getState().playheadSec,
-    ...program.shots.flatMap(({ start, end }) => [start, end]),
-    ...program.overlays
-      .filter((overlay) => overlay.id !== id)
-      .flatMap(({ start, end }) => [start, end]),
-  ]);
-}
-
-function useOverlayDrag(
-  projectPath: string,
-  program: ProgramView,
-  pxPerSec: number,
-  endSec: number,
-) {
-  const { overlays } = program;
-  const [held, setHeld] = useState<Held | null>(null);
-  const heldRef = useRef<Held | null>(null);
-  const hold = (next: Held | null) => {
-    heldRef.current = next;
-    setHeld(next);
-  };
-  const current = (id: string) => overlays.find((item) => item.id === id);
-
-  const begin = useStableCallback((id: string, grip: ClipGrip): Held | null => {
-    const origin = current(id);
-    // One edit at a time: the next would start from where this one was.
-    if (!origin || heldRef.current?.sentOver === overlays) return null;
-    const next = { origin, grip, span: origin, sentOver: null };
-    hold(next);
-    return next;
-  });
-
-  const place = (from: Held, deltaSec: number, snap: boolean) => {
-    const { origin, grip } = from;
-    const others = overlays.filter(
-      ({ id, row }) => row === origin.row && id !== origin.id,
-    );
-    const ticks = snap ? snapTicksFor(program, origin.id) : [];
-    const span = draggedOverlay({
-      origin,
-      grip,
-      deltaSec,
-      others,
-      endSec,
-      ticks,
-      pxPerSec,
-    });
-    hold({ ...from, span });
-  };
-
-  const finish = useStableCallback(
-    async (_id: string, _grip: ClipGrip, committed: boolean) => {
-      const done = heldRef.current;
-      if (!done || done.sentOver) return;
-      const now = current(done.origin.id);
-      const command =
-        committed && now && sameSpan(now, done.origin)
-          ? overlayDragCommand(done.origin, done.grip, done.span)
-          : null;
-      if (!command) return hold(null);
-      const sent = { ...done, sentOver: overlays };
-      hold(sent);
-      const reply = await editOverlay(projectPath, command);
-      const saved = reply?.changed && !reply.queued;
-      if (!saved && heldRef.current === sent) hold(null);
-    },
-  );
-
-  return {
-    /** The drag under way, or one just sent whose result isn't here yet. */
-    held: held && (!held.sentOver || held.sentOver === overlays) ? held : null,
-    onDragStart: useStableCallback((id: string, grip: ClipGrip) => {
-      if (!begin(id, grip)) return false;
-      selectOnTimeline({ kind: "overlay", id });
-      return true;
-    }),
-    onDrag: useStableCallback(
-      (_id: string, _grip: ClipGrip, { dx, alt }: ClipDrag) => {
-        const from = heldRef.current;
-        if (!from) return;
-        const { snapEnabled } = useDawStore.getState();
-        place(from, dx / pxPerSec, snapActive(snapEnabled, alt));
-      },
-    ),
-    onDragEnd: finish,
-    onNudge: useStableCallback((id: string, grip: ClipHandle, ms: number) => {
-      const open = heldRef.current;
-      const from = open && !open.sentOver ? open : begin(id, grip);
-      if (!from) return;
-      const { origin, span } = from;
-      const sofar =
-        grip === "trim-in" ? span.start - origin.start : span.end - origin.end;
-      place(from, sofar + ms / 1000, false);
-    }),
-    onNudgeEnd: useStableCallback(
-      (id: string, grip: ClipHandle) => void finish(id, grip, true),
-    ),
-  };
+/**
+ * The second press of a double-tap inspects what the first one selected, which may have moved
+ * the show, and with it another overlay or none, under the finger.
+ */
+function inspectSecondPress(event: MouseEvent): void {
+  const { selection } = useDawStore.getState();
+  if (event.detail !== 2 || selection?.kind !== "overlay") return;
+  event.stopPropagation();
+  runPointerCommand("edit.inspect", { open: true });
 }
 
 function OverlayLaneRow({
@@ -167,25 +64,21 @@ function OverlayLaneRow({
   const selectedId = useDawStore((s) =>
     s.selection?.kind === "overlay" ? s.selection.id : null,
   );
-  const { held, ...drag } = useOverlayDrag(
+  const { gesture, drawn, dragged, intents } = useOverlayDrag(
     projectPath,
     program,
     pxPerSec,
     endSec,
   );
-  useHoldTimelineMetrics(held !== null);
+  useHoldTimelineMetrics(gesture !== null);
   const window = useLaneViewportWindow(true, width);
   const rows = useMemo(() => overlayRowsOf(overlays), [overlays]);
-  const shown = overlays
-    .map((overlay) =>
-      overlay.id === held?.origin.id ? { ...overlay, ...held.span } : overlay,
-    )
-    .filter(
-      ({ id, start, end }) =>
-        id === held?.origin.id ||
-        !window ||
-        (end * pxPerSec >= window.leftPx && start * pxPerSec <= window.rightPx),
-    );
+  const shown = drawn.filter(
+    ({ id, start, end }) =>
+      id === gesture?.origin.id ||
+      !window ||
+      (end * pxPerSec >= window.leftPx && start * pxPerSec <= window.rightPx),
+  );
   const onSelect = useStableCallback((id: string) => {
     selectOnTimeline({ kind: "overlay", id });
     const overlay = overlays.find((item) => item.id === id);
@@ -198,20 +91,54 @@ function OverlayLaneRow({
     }
   });
   const lineShare = 100 / rows.length;
+  // One Tab stop: the overlay at the playhead or the next, the selected one before others.
+  const nextId = useNextOverlayId(selectedId);
+  const tabStopId = (shown.find(({ id }) => id === nextId) ?? shown[0])?.id;
+  const lane = useRef<HTMLDivElement>(null);
+  /** Up and Down go to the overlay of the next row that is nearest in time. */
+  const onLaneStep = useStableCallback((id: string, direction: -1 | 1) => {
+    const from = shown.find((overlay) => overlay.id === id);
+    if (!from) return;
+    const row = rows[rows.indexOf(from.row) + direction];
+    const nearest = shown
+      .filter((overlay) => overlay.row === row)
+      .toSorted(
+        (a, b) =>
+          Math.abs(a.start - from.start) - Math.abs(b.start - from.start),
+      )[0];
+    if (!nearest) return;
+    lane.current
+      ?.querySelector<HTMLElement>(
+        `[data-clip-id="${CSS.escape(nearest.id)}"] .sys-clip-body`,
+      )
+      ?.focus();
+  });
+  /** What the trim handles tell a screen reader they can reach. */
+  const roomOf = (overlay: ProgramOverlayView) => {
+    const others = sharingRow(drawn, overlay);
+    const limits = overlayTrimLimits({ origin: overlay, others, endSec });
+    return {
+      before: Math.max(0, overlay.start - limits.start),
+      after: Math.max(0, limits.end - overlay.end),
+    };
+  };
   const readout =
-    held && !held.sentOver
-      ? held.grip === "trim-out"
-        ? held.span.end
-        : held.span.start
-      : null;
+    gesture &&
+    (gesture.grip === "trim-out" ? gesture.now.end : gesture.now.start);
 
   return (
     <div
+      ref={lane}
       className="overlay-lane"
       style={{ width }}
       data-lines={overlayLines(overlays)}
       role="group"
       aria-label="Overlays"
+      onClickCapture={(event) => {
+        // A drag right after a press ends in a click that counts as the second.
+        if (!dragged.current) inspectSecondPress(event);
+        dragged.current = false;
+      }}
     >
       {/* Position-based seek underlay, as the row of camera shots has. */}
       <div
@@ -231,39 +158,44 @@ function OverlayLaneRow({
           selectOnTimeline(null);
         }}
       />
-      {shown.map(({ id, kind, label, start, end, row }) => (
-        <div
-          key={id}
-          className="overlay-lane-item"
-          role="presentation"
-          style={
-            {
-              left: start * pxPerSec,
-              top: `${rows.indexOf(row) * lineShare}%`,
-              height: `${lineShare}%`,
-            } as CSSProperties
-          }
-          onDoubleClick={() =>
-            runPointerCommand("edit.inspect", { open: true })
-          }
-        >
-          <Clip
-            id={id}
-            name={`${overlayKindLabel(kind)}: ${label}`}
-            colorIndex={COLOR_OF[kind]}
-            start={start}
-            duration={end - start}
-            pxPerSecond={pxPerSec}
-            slim
-            selected={id === selectedId}
-            dragging={
-              held?.origin.id === id && !held.sentOver ? held.grip : null
+      {shown.map((overlay) => {
+        const { id, kind, label, start, end, row } = overlay;
+        return (
+          <div
+            key={id}
+            className="overlay-lane-item"
+            role="presentation"
+            style={
+              {
+                left: start * pxPerSec,
+                top: `${rows.indexOf(row) * lineShare}%`,
+                height: `${lineShare}%`,
+              } as CSSProperties
             }
-            onSelect={onSelect}
-            {...drag}
-          />
-        </div>
-      ))}
+          >
+            <Clip
+              id={id}
+              name={`${overlayKindLabel(kind)}: ${label}`}
+              colorIndex={COLOR_OF[kind]}
+              start={start}
+              duration={end - start}
+              pxPerSecond={pxPerSec}
+              slim
+              selected={id === selectedId}
+              dragging={gesture?.origin.id === id ? gesture.grip : null}
+              room={roomOf(overlay)}
+              tabIndex={id === tabStopId ? 0 : -1}
+              onSelect={onSelect}
+              onLaneStep={onLaneStep}
+              onDragStart={intents.onDragStart}
+              onDrag={intents.onDrag}
+              onDragEnd={intents.onDragEnd}
+              onNudge={intents.onNudge}
+              onNudgeEnd={intents.onNudgeEnd}
+            />
+          </div>
+        );
+      })}
       {readout === null ? null : (
         <span
           className="overlay-lane-time"

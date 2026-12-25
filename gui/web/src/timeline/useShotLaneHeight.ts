@@ -2,7 +2,7 @@ import { useHostVideoProjectPath } from "../panels/useHostVideoProjectPath";
 import { useDawStore } from "../state/dawStore";
 import type { ProgramView } from "../types/project.generated";
 import { markerRowHeight, shotLaneHeight } from "../utils/layout";
-import { overlayLines } from "../video/overlayLane";
+import { overlayLines } from "./overlayGeometry";
 
 const hasPicture = (video: ProgramView | null | undefined): boolean =>
   video != null &&

@@ -1,8 +1,8 @@
 import { snapMoveDeltaSec } from "../edit/clipMove";
 import type { ClipGrip } from "../system/Clip";
-import { magnetSec } from "../timeline/snapOverlay";
 import type { ProgramOverlayView } from "../types/project.generated";
-import type { OverlayCommand } from "./overlayCommands";
+import type { OverlayCommand } from "../video/overlayCommands";
+import { magnetSec } from "./snapOverlay";
 
 export type Span = { readonly start: number; readonly end: number };
 
@@ -10,6 +10,13 @@ export type Span = { readonly start: number; readonly end: number };
 export const MIN_OVERLAY_SEC = 0.05;
 /** The lane grows by a line for each row of overlays, up to this many. */
 export const MAX_OVERLAY_LINES = 3;
+
+/** The overlays that share a row with *origin*: it may not overlap them. */
+export const sharingRow = (
+  overlays: readonly ProgramOverlayView[],
+  origin: ProgramOverlayView,
+): readonly ProgramOverlayView[] =>
+  overlays.filter(({ id, row }) => row === origin.row && id !== origin.id);
 
 /** The rows that hold an overlay, the one on top in the picture first. */
 export const overlayRowsOf = (
@@ -24,6 +31,9 @@ export const overlayLines = (
 const clamp = (value: number, lo: number, hi: number): number =>
   Math.min(Math.max(value, lo), Math.max(lo, hi));
 
+/** Spans computed from each other differ by less than this; the host allows as much. */
+const ROUNDING_SEC = 1e-9;
+
 /** The start nearest to *want* where *length* fits between *others*, which don't overlap. */
 function nearestFreeStart(
   want: number,
@@ -35,7 +45,7 @@ function nearestFreeStart(
   let from = 0;
   const around = others.toSorted((a, b) => a.start - b.start);
   for (const { start, end } of [...around, { start: endSec, end: endSec }]) {
-    if (start - from >= length) {
+    if (start - from >= length - ROUNDING_SEC) {
       const at = clamp(want, from, start - length);
       if (best === null || Math.abs(at - want) < Math.abs(best - want)) {
         best = at;
@@ -59,21 +69,33 @@ export type OverlayDragInput = {
   readonly pxPerSec: number;
 };
 
-/**
- * Where a drag puts an overlay. It stops where the host would refuse it: at its neighbours in
- * the row, the ends of the show and the first picture of its clip. A move jumps over a
- * neighbour when the room behind it is nearer.
- */
-export function draggedOverlay({
+/** How far each edge can be trimmed out: to its neighbours, the show's ends and its first picture. */
+export function overlayTrimLimits({
   origin,
-  grip,
-  deltaSec,
   others,
   endSec,
-  ticks,
-  pxPerSec,
-}: OverlayDragInput): Span {
-  const showEnd = Math.max(endSec, origin.end);
+}: Pick<OverlayDragInput, "origin" | "others" | "endSec">): Span {
+  const before = others
+    .filter(({ end }) => end <= origin.start + ROUNDING_SEC)
+    .map(({ end }) => end);
+  const after = others
+    .filter(({ start }) => start >= origin.end - ROUNDING_SEC)
+    .map(({ start }) => start);
+  const firstPicture =
+    origin.kind === "broll" ? origin.start - origin.source_start : 0;
+  return {
+    start: Math.max(0, firstPicture, ...before),
+    end: Math.min(Math.max(endSec, origin.end), ...after),
+  };
+}
+
+/**
+ * Where a drag puts an overlay. It stops at its neighbours in the row and at the first picture
+ * of its clip, as the host refuses more, and at the ends of the show. A move jumps over a
+ * neighbour when the room behind it is nearer.
+ */
+export function draggedOverlay(drag: OverlayDragInput): Span {
+  const { origin, grip, deltaSec, others, endSec, ticks, pxPerSec } = drag;
   if (grip === "move") {
     const snapped = snapMoveDeltaSec({
       anchorStart: origin.start,
@@ -84,34 +106,49 @@ export function draggedOverlay({
     });
     const length = origin.end - origin.start;
     const start =
-      nearestFreeStart(origin.start + snapped, length, others, showEnd) ??
-      origin.start;
+      nearestFreeStart(
+        origin.start + snapped,
+        length,
+        others,
+        Math.max(endSec, origin.end),
+      ) ?? origin.start;
     return { start, end: start + length };
   }
+  const limits = overlayTrimLimits(drag);
   const pulled = (sec: number) => magnetSec(sec, [...ticks], pxPerSec);
-  if (grip === "trim-in") {
-    const before = others
-      .filter(({ end }) => end <= origin.start)
-      .map(({ end }) => end);
-    const firstPicture =
-      origin.kind === "broll" ? origin.start - origin.source_start : 0;
-    const start = clamp(
-      pulled(origin.start + deltaSec),
-      Math.max(0, firstPicture, ...before),
-      origin.end - MIN_OVERLAY_SEC,
-    );
-    return { start, end: origin.end };
-  }
-  const after = others
-    .filter(({ start }) => start >= origin.end)
-    .map(({ start }) => start);
-  const end = clamp(
-    pulled(origin.end + deltaSec),
-    origin.start + MIN_OVERLAY_SEC,
-    Math.min(showEnd, ...after),
-  );
-  return { start: origin.start, end };
+  return grip === "trim-in"
+    ? {
+        start: clamp(
+          pulled(origin.start + deltaSec),
+          limits.start,
+          origin.end - MIN_OVERLAY_SEC,
+        ),
+        end: origin.end,
+      }
+    : {
+        start: origin.start,
+        end: clamp(
+          pulled(origin.end + deltaSec),
+          origin.start + MIN_OVERLAY_SEC,
+          limits.end,
+        ),
+      };
 }
+
+/** The overlay as a drag leaves it: a trimmed start takes the moment of its clip along. */
+export const overlayAfter = (
+  origin: ProgramOverlayView,
+  grip: ClipGrip,
+  { start, end }: Span,
+): ProgramOverlayView => ({
+  ...origin,
+  start,
+  end,
+  source_start:
+    grip === "trim-in" && origin.kind === "broll"
+      ? origin.source_start + start - origin.start
+      : origin.source_start,
+});
 
 /** What a drag sends: a move keeps the length, a trim names the one edge. Null when nothing moved. */
 export function overlayDragCommand(
