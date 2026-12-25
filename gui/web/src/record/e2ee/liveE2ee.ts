@@ -257,11 +257,11 @@ export class LiveE2ee {
     }
   }
 
-  /** What the peer connection must be made with (older Chromium's encoded streams). */
+  /** What the peer connection must be made with for a transform to get its frames. */
   get peerConfig(): Partial<RTCConfiguration> {
-    return this.mode === "legacy"
-      ? ({ encodedInsertableStreams: true } as Partial<RTCConfiguration>)
-      : {};
+    return this.mode === "none"
+      ? {}
+      : ({ encodedInsertableStreams: true } as Partial<RTCConfiguration>);
   }
 
   /** Seals what `sender` sends; false when this engine can't. */
