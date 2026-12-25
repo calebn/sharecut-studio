@@ -230,6 +230,32 @@ it("places beside the control's tip box, level with the control", () => {
   expect(bubble()!.style.top).toBe("250px");
 });
 
+it("keeps a box's hover tip while the pointer crosses a tipped control in it", async () => {
+  const box = document.createElement("div");
+  box.setAttribute("data-tip-box", "");
+  document.body.append(box);
+  const name = button({ "data-tip": "Maya" });
+  const mute = button({ "data-tip": "Mute" });
+  box.append(name, mute);
+  const outside = button({ "data-tip": "Zoom out" });
+  hoverOver(name);
+  await wait(HOVER_MS);
+  hoverOver(mute);
+  await wait(HOVER_MS - 1);
+  expect(bubble()).toHaveTextContent("Maya");
+  hoverOver(box);
+  await wait(HOVER_MS);
+  expect(bubble()).toHaveTextContent("Maya");
+  hoverOver(mute);
+  await wait(HOVER_MS);
+  expect(bubble()).toHaveTextContent("Mute");
+  hoverOver(name);
+  await wait(HOVER_MS);
+  hoverOver(mute);
+  hoverOver(outside);
+  expect(bubble()).toHaveTextContent("Zoom out");
+});
+
 it("keeps a hover tip that focus then lands on, until blur", async () => {
   const undo = button({ "data-tip": "Undo" });
   hoverOver(undo);

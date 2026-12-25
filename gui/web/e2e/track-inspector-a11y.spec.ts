@@ -557,10 +557,14 @@ for (const { viewport, short } of [
             expect((await response).ok()).toBe(true);
             for (const button of await buttons.all()) {
               await expect(button).toBeEnabled();
-              await expect(button).not.toHaveAttribute("aria-describedby");
+              await expect(button).toHaveAccessibleDescription(
+                (await button.getAttribute("data-tip")) ?? "",
+              );
             }
             for (const radio of await radios.all())
-              await expect(radio).not.toHaveAttribute("aria-describedby");
+              await expect(radio).toHaveAccessibleDescription(
+                (await radio.getAttribute("data-tip")) ?? "",
+              );
             await expect(status).toBeEmpty();
             await expect(
               dialog.getByText(META_WAIT, { exact: true }),

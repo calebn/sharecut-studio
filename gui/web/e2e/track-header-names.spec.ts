@@ -291,7 +291,7 @@ test.describe("laptop 1280x800, fine pointer", () => {
     );
     await expect(tip).toBeVisible();
 
-    await page.mouse.move(640, 700);
+    await page.mouse.move(400, 640);
     await expect(tip).toBeHidden();
   });
 
@@ -486,7 +486,7 @@ test.describe("laptop 1280x800, fine pointer", () => {
     const field = page.getByRole("textbox", { name: "Name", exact: true });
     await expect(field).toHaveValue(LONG);
     await expect(button).not.toBeFocused();
-    await page.mouse.move(640, 700);
+    await page.mouse.move(400, 640);
     await page.keyboard.press("Escape");
     await expect(field).toHaveCount(0);
     await expect(button).toBeFocused();
@@ -500,7 +500,7 @@ test.describe("laptop 1280x800, fine pointer", () => {
     await expect(tipTitle(page)).toHaveText(LONG);
   });
 
-  test("a name that fits shows only its status, and Mute and Solo show nothing", async ({
+  test("a name that fits shows only its status, and Mute and Solo show their own tips", async ({
     page,
   }) => {
     await openWithClock(page);
@@ -509,28 +509,32 @@ test.describe("laptop 1280x800, fine pointer", () => {
     await page.clock.runFor(500);
     await expect(tipTitle(page)).toHaveText(SHORT);
     await expect(tooltip(page).locator(".ui-tip-detail")).toHaveText(STALE);
-    await page.mouse.move(640, 700);
+    await page.mouse.move(400, 640);
     await expect(tooltip(page)).toHaveCount(0);
     await page.clock.runFor(300);
     await focusByTab(page, guest);
     await expect(tipTitle(page)).toHaveText(SHORT);
     await page.keyboard.press("Escape");
     await expect(tooltip(page)).toHaveCount(0);
-    await page.mouse.move(640, 700);
+    await page.mouse.move(400, 640);
     const long = await box(nameOf(longButton(page)));
     await page.mouse.move(long.x + long.width / 2, long.y + long.height / 2);
     await page.clock.runFor(499);
     await expect(tooltip(page)).toHaveCount(0);
     await page.clock.runFor(1);
     await expect(tipTitle(page)).toHaveText(LONG);
-    await page.mouse.move(640, 700);
+    await page.mouse.move(400, 640);
     await expect(tooltip(page)).toHaveCount(0);
-    await muteOf(longButton(page)).hover({ force: true });
-    await page.clock.runFor(1000);
-    await expect(tooltip(page)).toHaveCount(0);
-    await soloOf(longButton(page)).hover({ force: true });
-    await page.clock.runFor(1000);
-    await expect(tooltip(page)).toHaveCount(0);
+    for (const control of [muteOf, soloOf]) {
+      const button = control(longButton(page));
+      await button.hover({ force: true });
+      // The first move reveals the control; the engine reads the next one.
+      await button.hover({ position: { x: 4, y: 4 } });
+      await page.clock.runFor(1000);
+      await expect(tipTitle(page)).toHaveText(
+        (await button.getAttribute("data-tip"))!,
+      );
+    }
   });
 
   test("Escape cancels a level drag started under the open name tip, and nothing is saved", async ({
@@ -609,12 +613,12 @@ test.describe("laptop 1280x800, fine pointer", () => {
     await page.mouse.move(nameX, nameY);
     await page.clock.runFor(500);
     await page.mouse.move(muteX, muteY, { steps: 4 });
-    await page.mouse.move(640, 700, { steps: 4 });
+    await page.mouse.move(400, 640, { steps: 4 });
     await page.clock.runFor(500);
     await expect(tooltip(page)).toHaveCount(0);
     await page.mouse.move(muteX, muteY);
     await page.clock.runFor(500);
-    await page.mouse.move(640, 700);
+    await page.mouse.move(400, 640);
     await page.clock.runFor(500);
     await expect(tooltip(page)).toHaveCount(0);
     const [guestX, guestY] = centre(await box(nameOf(shortButton(page))));

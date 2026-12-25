@@ -163,7 +163,15 @@ class Tooltips {
   private movedAway(anchor: Element): boolean {
     if (!this.point) return false;
     const hit = this.doc.elementFromPoint(this.point.x, this.point.y);
-    return hit !== null && this.tipAt(hit, this.point) !== anchor;
+    if (hit === null) return false;
+    const at = this.tipAt(hit, this.point);
+    const { state } = this;
+    // A kept tip stays while the pointer is on the control that is arming.
+    const arming =
+      state.at === "arming" && state.keep?.anchor === anchor && at !== null
+        ? state.anchor
+        : anchor;
+    return at !== anchor && at !== arming;
   }
 
   private readonly onMove = (event: PointerEvent) => {
