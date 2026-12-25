@@ -404,7 +404,7 @@ registry backup's and the desktop app's own folders.
 | `join-labels` | project | `artifacts/join_labels.jsonl` | `edits/join_labels.py` | authoritative | no | no | yes | Append-only listener labels the join ranker trains on. |
 | `focus-outline` | project | `artifacts/focus_outline.json`<br>`artifacts/focus_outline.md` | `edits/focus.py` | derived | yes | no | yes | Narrative outline from a focus pass, as JSON and as Markdown for reading, kept for review. |
 | `speaker-profiles` | project | `artifacts/speaker_profiles/**` | `engines/speaker_id.py` | derived | yes | no | yes | Voiceprint and verdict caches for speaker attribution. |
-| `level-profiles` | project | `artifacts/level_profiles/**` | `engines/level_profile.py` | derived | yes | no | yes | Windowed level measurements and source caches. stems/ holds one checked 8 kHz level profile per fresh stem. |
+| `level-profiles` | project | `artifacts/level_profiles/**` | `engines/level_profile.py` | derived | yes | no | yes | Windowed level measurements and source caches. stems/ holds one 8 kHz level profile per stem that has been read whole. |
 | `room-tone-pools` | project | `artifacts/room_tone_pools/**` | `engines/room_tone.py` | derived | yes | no | yes | Candidate room-tone pools per track. |
 | `track-evidence` | project | `artifacts/track_evidence/**` | `engines/evidence_records.py` | derived | yes | no | yes | Bounded ring of per-track evidence records. |
 | `debleed` | project | `artifacts/debleed/**` | `engines/debleed_pipeline.py` | derived | yes | no | yes | De-bleed stems, restored audio, and the pre-room-tone stage kept until the room-tone run. |
