@@ -190,6 +190,9 @@ def test_pipeline_run_job_cancel_and_error(tmp_path, monkeypatch) -> None:
         lambda _p: FakeWs(),
     )
     monkeypatch.setattr("podcast_mcp.services.jobs.manager.PipelineService", lambda _ws: FakeSvc())
+    monkeypatch.setattr(
+        "podcast_mcp.services.jobs.pipeline_run_job.PipelineService", lambda _ws: FakeSvc()
+    )
     mgr._run_job(job)
     assert job.status == "cancelled"
 
@@ -274,7 +277,9 @@ def test_pipeline_run_job_cancel_and_error(tmp_path, monkeypatch) -> None:
         def run(self, **_kwargs):
             return None
 
-    monkeypatch.setattr("podcast_mcp.services.jobs.manager.PipelineService", lambda _ws: OkSvc())
+    monkeypatch.setattr(
+        "podcast_mcp.services.jobs.pipeline_run_job.PipelineService", lambda _ws: OkSvc()
+    )
     mgr._run_job(job3)
     assert job3.status == "cancelled"
 

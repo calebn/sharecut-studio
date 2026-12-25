@@ -586,7 +586,9 @@ def _patch_fake_pipeline(
     monkeypatch.setattr("podcast_mcp.mcp.tools.pipeline.ProjectWorkspace.open", FakeWs.open)
     monkeypatch.setattr("podcast_mcp.mcp.tools.pipeline.PipelineService", lambda _ws: FakeSvc())
     monkeypatch.setattr("podcast_mcp.services.jobs.manager.ProjectWorkspace.open", FakeWs.open)
-    monkeypatch.setattr("podcast_mcp.services.jobs.manager.PipelineService", lambda _ws: FakeSvc())
+    monkeypatch.setattr(
+        "podcast_mcp.services.jobs.pipeline_run_job.PipelineService", lambda _ws: FakeSvc()
+    )
     monkeypatch.setattr(
         "podcast_mcp.services.pipeline.config.config_store",
         lambda: type(
@@ -699,7 +701,7 @@ def _stops_after_align(monkeypatch, stop: BaseException) -> None:
             raise stop
 
     monkeypatch.setattr(
-        "podcast_mcp.services.jobs.manager.PipelineService", lambda _ws: StoppingSvc()
+        "podcast_mcp.services.jobs.pipeline_run_job.PipelineService", lambda _ws: StoppingSvc()
     )
 
 
@@ -831,7 +833,7 @@ def test_a_cancel_request_during_the_run_lists_the_steps_it_finished(tmp_path, m
             return PipelineRunResult(last_step="align_tracks", steps=[])
 
     monkeypatch.setattr(
-        "podcast_mcp.services.jobs.manager.PipelineService", lambda _ws: CancelledMidRun()
+        "podcast_mcp.services.jobs.pipeline_run_job.PipelineService", lambda _ws: CancelledMidRun()
     )
     shared_job_manager(reset=True)
     try:

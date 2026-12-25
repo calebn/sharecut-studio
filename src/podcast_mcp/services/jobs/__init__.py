@@ -14,7 +14,11 @@ if TYPE_CHECKING:
         job_listener_count,
         publish_job_event,
     )
-    from podcast_mcp.services.jobs.held_run_job import HeldRunConfig, live_held_run
+    from podcast_mcp.services.jobs.held_run_job import (
+        HeldApproval,
+        HeldRunConfig,
+        live_held_run,
+    )
     from podcast_mcp.services.jobs.job import (
         GUEST_EXPORT_KINDS,
         GUEST_PIPELINE_KINDS,
@@ -56,6 +60,7 @@ __all__ = [
     "BootstrapSlotBusyError",
     "GuestJob",
     "GuestJobsStatus",
+    "HeldApproval",
     "HeldRunConfig",
     "Job",
     "JobKind",
@@ -122,6 +127,7 @@ _MODULE_BY_NAME = {
     "shared_job_manager": "manager",
     "studio_job_manager": "manager",
     "hosted_job_manager": "manager",
+    "HeldApproval": "held_run_job",
     "HeldRunConfig": "held_run_job",
     "live_held_run": "held_run_job",
 }
