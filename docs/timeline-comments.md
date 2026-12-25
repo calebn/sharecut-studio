@@ -218,7 +218,7 @@ platforms without descriptor-relative directory operations, cleanup is skipped. 
 same-name replacement between the last identity check and deletion is a narrow remaining race.
 While `active_version_id` is set, new comments stamp `review_version_id`. Host play via
 `GET /api/audio?kind=review&review_version_id=…` (or `kind=review:<id>`). Link previews and guest agents
-use `GET /api/review/{token}/audio` (MP3; optional object storage 302 — see
+use `GET /api/review/{token}/audio` (MP3; a live link is refused after a cut, and a pinned link may 302 to object storage — see
 [host-online-relay.md](host-online-relay.md)).
 
 **Path containment**: `audio_relpath` and `mp3_relpath` must resolve inside `artifacts/review/`

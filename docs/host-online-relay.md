@@ -855,7 +855,7 @@ All under `/api/review/{token}/…` (proxied by the relay; **no** `?project=` pa
 | `GET …/daw/pipeline/jobs/{job_id}` | Editor | One job's status; unknown, other-project, path-less or other-kind ids all answer the same **404** `job_not_found`. |
 | `GET …/daw/pipeline/jobs/{job_id}/events` | Editor | SSE of the fixed-copy status; closes when the job ends or the link is revoked or expires; four open streams per link (**429** beyond). |
 | `POST …/daw/pipeline/jobs/{job_id}/cancel` | Editor | Cancel one job of this project; works with `PODCAST_GUEST_RENDER` off. |
-| `GET …/audio` | `play` | Frozen review mix for link previews and agents — prefers `mix.mp3`; **302** to an object-store presigned URL when configured |
+| `GET …/audio` | `play` | Frozen review mix for link previews and agents — prefers `mix.mp3`; a pinned link gets a **302** to an object-store presigned URL when configured. A live link is refused after a cut ([Guest mix downloads](share-tokens.md#guest-mix-downloads)) |
 | `POST …/comments` | `comment` | Timeline comment (body max **8000** chars) |
 | `POST …/comments/{id}/replies` | `reply` | Reply (same body max) |
 | `POST …/comments/{id}/actions/{aid}/done` | `action` | HTTP twin for MCP `guest_set_action_done` |
@@ -870,7 +870,7 @@ Publishing a review version writes both `artifacts/review/{id}/mix.wav` and `mix
 When an S3-compatible object store is configured on the **host**:
 
 1. Share create (and lazy first `/audio`) uploads `mix.mp3` to a private bucket.
-2. `/audio` returns **302** to a short-lived presigned GET URL (TTL clamped 1h–24h,
+2. On a pinned link `/audio` returns **302** to a short-lived presigned GET URL (TTL clamped 1h–24h,
    also bounded by share `expires_at`).
 3. The guest browser fetches audio **directly from object storage** — bytes do not traverse
    the WebSocket tunnel.
