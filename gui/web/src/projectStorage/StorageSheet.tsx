@@ -65,6 +65,7 @@ export type StorageSheetProps = {
     job: PipelineJobSnapshot | null;
   } | null;
   outcome: StorageOutcome | null;
+  spaceOutcome: StorageOutcome | null;
   busy: string | null;
   error: StorageSheetError | null;
   /** The last bucket check, by name. */
@@ -348,9 +349,7 @@ function CopiesSection({
           {note}
         </>
       )}
-      {!copying && outcome?.kind === "storage_sync" ? (
-        <Ending outcome={outcome} />
-      ) : null}
+      {!copying && outcome ? <Ending outcome={outcome} /> : null}
       {copyNotes(files, byo_profile ?? "the bucket").map((text) => (
         <Help key={text}>{text}</Help>
       ))}

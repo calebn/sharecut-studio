@@ -25,7 +25,7 @@ type Loaded = {
  */
 export function useStoragePanel(enabled: boolean, projectPath: string) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const { runs, outcomes } = useStorageRuns();
+  const { runs, outcomes, spaceOutcomes } = useStorageRuns();
   const controller = useRef<AbortController | null>(null);
 
   const reload = useCallback(async (): Promise<void> => {
@@ -86,6 +86,7 @@ export function useStoragePanel(enabled: boolean, projectPath: string) {
     failed: current?.failed ?? false,
     run: runs.get(projectPath) ?? null,
     outcome: outcomes.get(projectPath) ?? null,
+    spaceOutcome: spaceOutcomes.get(projectPath) ?? null,
     reload,
   };
 }

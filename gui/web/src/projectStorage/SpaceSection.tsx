@@ -10,7 +10,7 @@ import { freeView, getBackView, holdsBack } from "./storageModel";
 export function SpaceSection({
   panel,
   run,
-  outcome,
+  spaceOutcome,
   busy,
   error,
   onStop,
@@ -18,7 +18,7 @@ export function SpaceSection({
   onFree,
 }: Pick<
   StorageSheetProps,
-  "run" | "outcome" | "busy" | "error" | "onStop" | "onFetch" | "onFree"
+  "run" | "spaceOutcome" | "busy" | "error" | "onStop" | "onFetch" | "onFree"
 > & {
   panel: StoragePanelResponse;
 }) {
@@ -26,7 +26,6 @@ export function SpaceSection({
   const free = freeView(panel);
   const fetching = run?.kind === "storage_restore";
   const freeing = run?.kind === "storage_release";
-  const ended = outcome && outcome.kind !== "storage_sync" ? outcome : null;
   const [asking, setAsking] = useState(false);
   const confirm = asking && !holdsBack(run) ? free?.confirm : null;
   const sectionRef = useRef<HTMLElement>(null);
@@ -53,7 +52,7 @@ export function SpaceSection({
     "settings-sheet-help",
   );
   const running = fetching || freeing;
-  if (!view && !free && !running && !ended) return null;
+  if (!view && !free && !running && !spaceOutcome) return null;
   return (
     <Section label="Space on this computer" ref={sectionRef}>
       {running ? (
@@ -114,7 +113,7 @@ export function SpaceSection({
           ) : null}
         </>
       )}
-      {!running && ended ? <Ending outcome={ended} /> : null}
+      {!running && spaceOutcome ? <Ending outcome={spaceOutcome} /> : null}
       <Problems error={error} />
     </Section>
   );

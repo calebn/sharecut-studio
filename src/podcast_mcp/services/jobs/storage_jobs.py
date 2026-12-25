@@ -31,6 +31,7 @@ from podcast_mcp.util.progress import CancelledProgress, progress_task
 
 if TYPE_CHECKING:
     from podcast_mcp.services.jobs.auto_copy import AutoCopy
+    from podcast_mcp.services.jobs.catalog import JobCatalog
     from podcast_mcp.services.jobs.job import Job
     from podcast_mcp.services.jobs.reporter import JobProgressReporter
 
@@ -198,10 +199,20 @@ def run_storage_release(job: Job, reporter: JobProgressReporter) -> tuple[str, d
 
 
 class StorageJobStarts:
-    """The job manager's Storage starts, on its single-flight ``_spawn``."""
+    """The job manager's Storage starts, on its single-flight ``_spawn``, and a person's Stop."""
 
     _spawn: Callable[..., Job]
     auto_copy: AutoCopy
+    _catalog: JobCatalog
+    interrupt: Callable[[str | None], Job | None]
+
+    def cancel(self, job_id: str | None = None) -> Job | None:
+        """A person's Stop. ``interrupt`` cancels without meaning that."""
+        with self._catalog._lock:
+            job = self._catalog.slot_job_by_id_locked(job_id)
+        if job is not None and job.copies_originals:
+            return self.auto_copy.person_stop(job)
+        return self.interrupt(job_id)
 
     def start_copy(
         self, project_path: Path, *, verify_only: bool = False, automatic: bool = False

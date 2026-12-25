@@ -58,6 +58,7 @@ const meta: Meta<typeof StorageSheet> = {
     onFree: fn(),
     run: null,
     outcome: null,
+    spaceOutcome: null,
     busy: null,
     error: null,
     checked: null,

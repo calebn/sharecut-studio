@@ -50,7 +50,7 @@ const idle = (path: string): Scoped => ({
 function Storage({ projectPath }: { projectPath: string }) {
   const open = useDaw((s) => s.chrome.storageSheetOpen);
   const phone = useViewportClass() === "phone";
-  const { panel, failed, run, outcome, reload } = useStoragePanel(
+  const { panel, failed, run, outcome, spaceOutcome, reload } = useStoragePanel(
     open,
     projectPath,
   );
@@ -144,6 +144,7 @@ function Storage({ projectPath }: { projectPath: string }) {
       onRetry={() => void reload()}
       run={run}
       outcome={outcome}
+      spaceOutcome={spaceOutcome}
       busy={scoped.busy}
       error={scoped.error}
       checked={scoped.checked}
