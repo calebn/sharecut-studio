@@ -1490,3 +1490,42 @@ describe("buildSchedule plays a drifting clip at its rate (#5589)", () => {
     expect(slice?.envelope.timeScale).toBeUndefined();
   });
 });
+
+describe("per-chunk identity", () => {
+  const raw = (chunk_hashes?: unknown) => ({
+    revision: "r",
+    project_basis: { history_head_id: "h", render_hashes: {}, clips: {} },
+    tracks: {
+      host: {
+        hash: "a".repeat(64),
+        chunk_sec: 60,
+        overlap_ms: 200,
+        chunk_count: 2,
+        duration_sec: 90,
+        urls: ["/0", "/1"],
+        chunk_hashes,
+      },
+    },
+    artifacts: {},
+    occurrences: {},
+  });
+
+  it("keys each chunk by its own hash and falls back to the artifact's", () => {
+    const named = parseProxyManifest(raw(["b".repeat(64), "c".repeat(64)]));
+    expect(manifestChunkRefs(named).map((ref) => ref.hash)).toEqual([
+      "b".repeat(64),
+      "c".repeat(64),
+    ]);
+    const plain = parseProxyManifest(raw(null));
+    expect(manifestChunkRefs(plain).map((ref) => ref.hash)).toEqual([
+      "a".repeat(64),
+      "a".repeat(64),
+    ]);
+  });
+
+  it("refuses a chunk hash list of the wrong length", () => {
+    expect(() => parseProxyManifest(raw(["b".repeat(64)]))).toThrow(
+      "Invalid proxy chunk descriptor",
+    );
+  });
+});

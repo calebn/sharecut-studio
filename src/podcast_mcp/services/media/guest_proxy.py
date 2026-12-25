@@ -390,7 +390,15 @@ def guest_manifest_payload(
     signed = track_urls or {}
     generation = plan.generation
     return {
-        "revision": _digest([generation.revision, [item.hash for item in plan.all()]]),
+        "revision": _digest(
+            [
+                [(t, item.hash) for t, item in plan.tracks.items()],
+                sorted(
+                    (key, plan.artifacts[value.artifact_id].hash, value.output_track_id)
+                    for key, value in generation.occurrences.items()
+                ),
+            ]
+        ),
         "project_basis": generation.project_basis.model_dump(mode="json"),
         "tracks": {t: descriptor(item, signed.get(t)) for t, item in plan.tracks.items()},
         "artifacts": {item.hash: descriptor(item) for item in plan.artifacts.values()},
