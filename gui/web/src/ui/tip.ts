@@ -21,7 +21,7 @@ export type TipAttrs = {
   "aria-describedby"?: string;
 };
 
-export type Described = { "aria-describedby"?: string | undefined };
+type Described = { "aria-describedby"?: string | undefined };
 
 /**
  * `own` is the control's own description id, which wins over the tip's text. Pass a conditional one here rather than
