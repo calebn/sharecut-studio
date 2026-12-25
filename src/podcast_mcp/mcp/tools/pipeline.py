@@ -246,7 +246,10 @@ def pipeline_run(
     is ``pending_host_approval``, and ``config`` is not saved to the working set. Stop and wait; do
     not call it again. When the host approves in Studio, a background job runs exactly the listed
     steps with the settings on the card; read ``run`` from ``pipeline_get_config_tool`` to see how
-    it went. After a failed or stopped run, finished steps stay and you must ask again. Approving
+    it went. ``run`` is the project's newest pipeline job. It is yours only if ``run.item_id`` is
+    your proposal id; any other value, or null, means yours has not started or its record is gone.
+    If it failed or was stopped with no ``steps``, your request may still be waiting in Review: do
+    not ask again. If steps ran, they stay and you must ask again. Approving
     a run is not approving a review: the align and refine gates still stop it, and a run with a
     later step but no gate step (``from_step``, ``only_step``, unticked in the working set) is
     refused up front if that gate is unclear (``align_accept_required`` /
@@ -327,7 +330,7 @@ def pipeline_get_config_tool(project_path: str) -> str:
 
     ``run`` is the newest Studio pipeline job of the project as ``{item_id, status, error,
     error_code, steps}``, or null. ``item_id`` is the proposal id of the held ``pipeline_run`` it
-    carries out. It is null after a Studio restart, and a later run replaces it (a retry after a
+    carries out, so ``run`` is yours only when that is your proposal id. It is null after a Studio restart, and a later run replaces it (a retry after a
     model download has no ``item_id``); ``history_list`` still shows the finished steps.
     """
     from podcast_mcp.services.pipeline import build_config_payload
