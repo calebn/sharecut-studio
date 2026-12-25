@@ -483,6 +483,13 @@ button.sys-queue-row--decided {
   font-size: var(--font-size-body);
 }
 
+/* A file name or address has no spaces to break at; wrap it rather than let the card cut it off. */
+.sys-decision-excerpt,
+.sys-decision-comment p,
+.sys-decision-why {
+  overflow-wrap: anywhere;
+}
+
 .sys-dots {
   display: inline-flex;
   align-items: center;

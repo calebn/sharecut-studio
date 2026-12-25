@@ -15,6 +15,7 @@ from hold_support import held_items, host
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.feed import writer
 from podcast_mcp.feed.show_store import ShowStore, default_directory
+from podcast_mcp.gui.job_events import gui_agent_job_progress_sink
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import EpisodeProject, load_project, save_project
 from podcast_mcp.models.actor import HostAgent, acting_as, without_actor
@@ -23,6 +24,12 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import FeedService
 from podcast_mcp.services.document.pending_mapper import map_pending_edits_to_timeline
 from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.jobs import shared_job_manager
+from podcast_mcp.util.progress import (
+    RecordingProgress,
+    clear_progress_sinks,
+    register_progress_sink,
+)
 
 CLAUDE = Implementation(name="claude-code", version="1")
 SHOW = "the-long-river"
@@ -126,6 +133,25 @@ async def test_an_agent_write_waits_and_approval_writes_the_file(project: Path) 
     guid = load_project(project).feed.guid
     assert guid and guid in _feed(project).read_text(encoding="utf-8")
     assert _ledger() == {guid: 1}
+
+
+@pytest.mark.asyncio
+async def test_a_held_write_and_its_duplicate_are_not_recorded_as_failures(project: Path) -> None:
+    clear_progress_sinks()
+    jobs = shared_job_manager(reset=True)
+    events = RecordingProgress()
+    register_progress_sink(gui_agent_job_progress_sink)
+    register_progress_sink(lambda: events)
+    try:
+        for _ in range(2):
+            assert (await _ask(project))["status"] == "pending_host_approval"
+            job = jobs.status()["job"]
+            assert (job["tool_id"], job["status"], job["error"]) == ("feed_write", "ok", None)
+            assert job["message"] == "Waiting for the host to approve"
+        assert [e.kind for e in events.events if e.kind in ("end", "fail")] == ["end", "end"]
+    finally:
+        clear_progress_sinks()
+        shared_job_manager(reset=True)
 
 
 @pytest.mark.asyncio

@@ -87,7 +87,7 @@ with resolve_progress_task("transcribe", "Transcribing tracks", total=n, prefer_
 
 | Call | Role |
 |------|------|
-| `progress_task` | Context manager: `start` / `end`; on exception `fail` then re-raise; cooperative cancel → `cancel` |
+| `progress_task` | Context manager: `start` / `end`; on exception `fail` then re-raise; cooperative cancel → `cancel`; a `HandedOff` exception (an assistant's call held for the host) → `end` with its note, then re-raise |
 | `set_phase` | Stable phase id + user headline (immediate emit) |
 | `advance` | Honest unit progress |
 | `message` / `child` | Extra headline / nested task |

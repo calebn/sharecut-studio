@@ -54,6 +54,7 @@ from podcast_mcp.util.progress.sinks import (
 from podcast_mcp.util.progress.task import (
     CancelledProgress,
     FailDetail,
+    HandedOff,
     ProgressTask,
     bind_progress,
     current_progress,
@@ -72,6 +73,7 @@ __all__ = [
     "ComplianceRecord",
     "ElapsedProgressMixin",
     "FailDetail",
+    "HandedOff",
     "JsonProgressReporter",
     "McpNotificationProgress",
     "MultiProgress",

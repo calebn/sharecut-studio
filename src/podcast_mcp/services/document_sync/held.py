@@ -7,6 +7,7 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.models.actor import HostAgent, SubmitActor
 from podcast_mcp.services.document_sync.own_items import UNNAMED_AGENT_SLUGS
+from podcast_mcp.util.progress import HandedOff
 
 PENDING_STATUS = "pending_host_approval"
 HELD_MESSAGE = (
@@ -35,7 +36,9 @@ class HeldReplyFacts(TypedDict, total=False):
     proposal_ids: list[str]
 
 
-class HeldForHost(Exception):
+class HeldForHost(HandedOff):
+    progress_note = "Waiting for the host to approve"
+
     def __init__(self, envelope: Mapping[str, Any]) -> None:
         super().__init__(str(envelope["summary"]))
         self.envelope = dict(envelope)
