@@ -29,9 +29,11 @@ from podcast_mcp.services.media.storage_release import linked_in_place
 from podcast_mcp.services.media.storage_sync import (
     LedgerEntry,
     SyncState,
+    byo_target,
     ledger_path,
     read_ledger,
 )
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 
@@ -265,6 +267,21 @@ def file_problems(project: EpisodeProject, profiles: ByoProfileStore) -> list[Fi
     ]
 
 
+def originals_to_copy(
+    project: EpisodeProject, profiles: ByoProfileStore | None = None
+) -> tuple[bool, frozenset[tuple[str, int]]]:
+    """Whether a copy can run here, and each original no checked copy covers, with its size."""
+    store = profiles or ByoProfileStore()
+    try:
+        byo_target(project.storage, store, None)
+        usable = True
+    except CodedValueError:
+        usable = False
+    waiting = (FileState.HERE, FileState.CHANGED, FileState.FAILED)
+    originals = _originals(project, store)[0]
+    return usable, frozenset((path, o.size) for path, o in originals.items() if o.state in waiting)
+
+
 def _tally(originals: Iterable[_Original]) -> FileTally:
     sizes = [o.size for o in originals]
     return {"count": len(sizes), "bytes": sum(sizes)}
@@ -358,6 +375,7 @@ __all__ = [
     "cloud_only_paths",
     "file_problems",
     "freeable_paths",
+    "originals_to_copy",
     "read_panel",
     "read_status",
     "summarize_files",

@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -29,6 +30,7 @@ from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.progress import CancelledProgress, progress_task
 
 if TYPE_CHECKING:
+    from podcast_mcp.services.jobs.auto_copy import AutoCopy
     from podcast_mcp.services.jobs.job import Job
     from podcast_mcp.services.jobs.reporter import JobProgressReporter
 
@@ -199,23 +201,32 @@ class StorageJobStarts:
     """The job manager's Storage starts, on its single-flight ``_spawn``."""
 
     _spawn: Callable[..., Job]
+    auto_copy: AutoCopy
 
-    def start_copy(self, project_path: Path, *, verify_only: bool = False) -> Job:
+    def start_copy(
+        self, project_path: Path, *, verify_only: bool = False, automatic: bool = False
+    ) -> Job:
         def validate() -> None:
             refuse_while_recording(ProjectWorkspace.open(project_path, adopt=False))
 
-        return self._spawn(
+        start = partial(
+            self._spawn,
             project_path,
             kind="storage_sync",
             label="Check copies" if verify_only else "Copy originals",
-            config={"verify_only": verify_only},
+            config={"verify_only": verify_only, "automatic": automatic},
             validate=validate,
         )
+        if automatic:
+            return start()
+        with self.auto_copy.yielding():
+            return start()
 
     def start_release(self, project_path: Path) -> Job:
         def validate() -> None:
             check_can_release(ProjectWorkspace.open(project_path, adopt=False).project)
 
-        return self._spawn(
-            project_path, kind="storage_release", label="Free up space", validate=validate
-        )
+        with self.auto_copy.yielding(project_path):
+            return self._spawn(
+                project_path, kind="storage_release", label="Free up space", validate=validate
+            )

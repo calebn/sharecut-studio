@@ -173,3 +173,8 @@ export function regionFor(endpoint: string): string {
   if (named) return named[1]!;
   return /(?:^|\.)s3\.amazonaws\.com$/.test(host) ? "us-east-1" : "auto";
 }
+
+/** A job the person has to wait for or stop. Studio's own copy is not one. */
+export function holdsBack(run: { automatic?: boolean } | null): boolean {
+  return run !== null && !run.automatic;
+}

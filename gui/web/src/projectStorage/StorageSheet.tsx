@@ -24,6 +24,7 @@ import {
   copiesView,
   copyNotes,
   endpointHost,
+  holdsBack,
   unsupportedStorage,
   usesBucket,
 } from "./storageModel";
@@ -59,6 +60,8 @@ export type StorageSheetProps = {
   run: {
     kind: StorageJobKind;
     verifyOnly: boolean;
+    /** Studio's own copy: it holds nothing back, as an action stops it. */
+    automatic?: boolean;
     job: PipelineJobSnapshot | null;
   } | null;
   outcome: StorageOutcome | null;
@@ -175,7 +178,7 @@ function WhereSection({
       />
       <ModeRow
         label={BUCKET_LABEL}
-        help={`A checked copy goes to ${(inBucket && status.byo_profile) || bucket || "your bucket"} when you press Copy now. Originals stay here until you free up space.`}
+        help={`New originals are copied to ${(inBucket && status.byo_profile) || bucket || "your bucket"} automatically. They stay here until you free up space.`}
         checked={inBucket || connecting}
         disabled={frozen || noneToUse}
         describedBy={blocked || noneToUse ? reasonId : undefined}
@@ -480,7 +483,7 @@ function BucketsSection({
   const { buckets, can_manage_keys: canManage } = panel;
   const away = panel.status.files.cloud_only.count;
   const removeBlocked = (name: string) => {
-    if (run) return JOB_OPEN;
+    if (holdsBack(run)) return JOB_OPEN;
     if (panel.other_copy) {
       return storageCodeCopy("storage_copy_elsewhere", {
         episode: panel.other_copy,
@@ -575,7 +578,7 @@ function StorageBody(props: StorageSheetProps) {
       />
       <WhereSection
         panel={panel}
-        jobOpen={run !== null}
+        jobOpen={holdsBack(run)}
         busy={props.busy}
         note={props.note}
         error={at("where")}

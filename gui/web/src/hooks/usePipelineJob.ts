@@ -29,6 +29,8 @@ type Options = {
   setActivityRunningCount?: (count: number) => void;
   setVideoJob?: (job: PipelineJobSnapshot | null) => void;
   setDebleedJob?: (job: PipelineJobSnapshot | null) => void;
+  /** Every job a status read lists, for work followed apart from the chips. */
+  onStatusJobs?: (jobs: PipelineJobSnapshot[]) => void;
 };
 
 type StatusPayload = {
@@ -161,6 +163,7 @@ export function usePipelineJob(
 
   const apply = useStableCallback(
     (st: StatusPayload, opts?: { skipUnchanged?: boolean }) => {
+      options.onStatusJobs?.(statusJobs(st));
       options.setVideoJob?.(pickJob(st, isVideoJob));
       options.setDebleedJob?.(pickJob(st, isDebleedJob));
       const count =

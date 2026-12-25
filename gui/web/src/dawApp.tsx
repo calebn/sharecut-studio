@@ -27,6 +27,7 @@ import { ModelsSheet } from "./models";
 import { PictureWindowHost } from "./panels/PictureWindowHost";
 import { VideoStudioHost } from "./panels/VideoStudioHost";
 import { StorageHost } from "./projectStorage/StorageHost";
+import { followAutomaticCopies } from "./projectStorage/storageRuns";
 import {
   isHostRecordBusy,
   isHostRecordBusyNow,
@@ -222,6 +223,7 @@ export function DawApp({
     setActivityRunningCount,
     setVideoJob,
     setDebleedJob,
+    onStatusJobs: (jobs) => followAutomaticCopies(projectPath, jobs),
   });
 
   useHostSync(

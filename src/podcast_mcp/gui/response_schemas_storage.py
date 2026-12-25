@@ -24,6 +24,8 @@ class StorageJobRef(BaseModel):
     kind: Literal["storage_sync", "storage_restore", "storage_release"]
     #: A copy job that only re-checks what is already in the bucket.
     verify_only: bool
+    #: Studio started it by itself; a person's action stops it.
+    automatic: bool
 
 
 class StoragePanelResponse(BaseModel):

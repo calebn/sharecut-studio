@@ -344,7 +344,7 @@ describe("removing a bucket", () => {
     "waits for a running %s job",
     async (kind) => {
       panel = storagePanel({
-        job: { id: "job-1", kind, verify_only: false },
+        job: { id: "job-1", kind, verify_only: false, automatic: false },
       });
       await openSheet();
       expect(await remove()).toBeDisabled();
@@ -417,7 +417,12 @@ describe("checking copies", () => {
 
   it("shows a check as a check while it runs", async () => {
     panel = storagePanel({
-      job: { id: "job-1", kind: "storage_sync", verify_only: true },
+      job: {
+        id: "job-1",
+        kind: "storage_sync",
+        verify_only: true,
+        automatic: false,
+      },
     });
     await openSheet();
     expect(
@@ -473,7 +478,12 @@ describe("getting originals back", () => {
     const held = heldJob();
     panel = storagePanel({
       files: gone(1),
-      job: { id: "job-1", kind: "storage_restore", verify_only: false },
+      job: {
+        id: "job-1",
+        kind: "storage_restore",
+        verify_only: false,
+        automatic: false,
+      },
     });
     await openSheet();
     await screen.findByRole("button", { name: "Stop" });
@@ -599,7 +609,7 @@ describe("a transfer's progress line", () => {
     async (kind, message, spoken) => {
       panel = storagePanel({
         files: gone(1),
-        job: { id: "job-1", kind, verify_only: false },
+        job: { id: "job-1", kind, verify_only: false, automatic: false },
       });
       jobs.wait.mockImplementation(
         (_id: string, opts: { onJob: (job: PipelineJobSnapshot) => void }) => {

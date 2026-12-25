@@ -5,7 +5,7 @@ import { useDisabledReasonNote } from "../ui/disabledReason";
 import type { StorageSheetProps } from "./StorageSheet";
 import { Ending, Problems, RunLine, Section } from "./sheetParts";
 import { JOB_OPEN } from "./storageCopy";
-import { freeView, getBackView } from "./storageModel";
+import { freeView, getBackView, holdsBack } from "./storageModel";
 
 export function SpaceSection({
   panel,
@@ -28,7 +28,7 @@ export function SpaceSection({
   const freeing = run?.kind === "storage_release";
   const ended = outcome && outcome.kind !== "storage_sync" ? outcome : null;
   const [asking, setAsking] = useState(false);
-  const confirm = asking && !run ? free?.confirm : null;
+  const confirm = asking && !holdsBack(run) ? free?.confirm : null;
   const sectionRef = useRef<HTMLElement>(null);
   const askRef = useRef<HTMLButtonElement>(null);
   const kept = useRef(false);
@@ -37,7 +37,11 @@ export function SpaceSection({
     kept.current = false;
     askRef.current?.focus();
   }, [confirm]);
-  const waiting = run ? JOB_OPEN : busy !== null ? "Working." : undefined;
+  const waiting = holdsBack(run)
+    ? JOB_OPEN
+    : busy !== null
+      ? "Working."
+      : undefined;
   const reason =
     panel.status.effective_mode === "hybrid"
       ? view?.disabledReason

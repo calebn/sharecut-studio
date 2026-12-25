@@ -44,6 +44,7 @@ export function useStoragePanel(enabled: boolean, projectPath: string) {
           panel.job.kind,
           panel.status.byo_profile ?? "",
           panel.job.verify_only,
+          panel.job.automatic,
         );
       }
     } catch (error) {

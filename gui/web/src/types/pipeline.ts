@@ -40,6 +40,8 @@ export interface PipelineStepProgress {
 export interface PipelineJobSnapshot {
   id: string;
   retry_of?: string;
+  /** A copy Studio started by itself; a person's action stops it. */
+  automatic?: boolean;
   item_id?: string;
   /** An assistant asked for this run; Prepare never retries it (#3125). */
   agent_run?: boolean;
