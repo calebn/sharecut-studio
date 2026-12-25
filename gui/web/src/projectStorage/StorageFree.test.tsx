@@ -146,7 +146,7 @@ describe("Free up space", () => {
 describe("how freeing ended", () => {
   const ended = (
     status: string,
-    result: Record<string, unknown>,
+    result: Record<string, unknown> | null,
     errorCode: string | null = null,
   ) =>
     storageOutcome(
@@ -172,7 +172,7 @@ describe("how freeing ended", () => {
     [
       "ok",
       counts({ kept: 1, codes: ["storage_release_checksum_mismatch"] }),
-      "Freed 2.4 GB. 1 original was kept because its copy couldn't be checked.",
+      "Freed 2.4 GB. 1 original was kept because it couldn't be checked or deleted.",
       true,
     ],
     [
@@ -189,7 +189,25 @@ describe("how freeing ended", () => {
     [
       "ok",
       counts({ kept: 1, codes: ["storage_release_render_busy"] }),
-      "Freed 2.4 GB. Stopped because a render started. The other files are still here.",
+      "Freed 2.4 GB. Stopped because ShareCut stayed busy with this episode. The other files are still here.",
+      true,
+    ],
+    [
+      "ok",
+      counts({
+        released: 0,
+        kept: 2,
+        bytes_freed: 0,
+        codes: ["storage_release_render_busy"],
+      }),
+      "Nothing was deleted. ShareCut stayed busy with this episode. Try again.",
+      true,
+    ],
+    ["cancelled", counts({}), "Freed 2.4 GB.", false],
+    [
+      "cancelled",
+      counts({ kept: 1, codes: ["storage_release_local_changed"] }),
+      "Freed 2.4 GB. 1 original was kept because it couldn't be checked or deleted.",
       true,
     ],
     [
@@ -204,6 +222,7 @@ describe("how freeing ended", () => {
       "Stopped. Nothing was deleted.",
       false,
     ],
+    ["cancelled", null, "Stopped. Nothing was deleted.", false],
   ])("a %s job says what happened (%#)", (status, result, text, partial) => {
     const outcome = ended(status, result);
     expect([outcome.text, outcome.partial]).toEqual([text, partial]);
