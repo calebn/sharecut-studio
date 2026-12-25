@@ -169,9 +169,9 @@ browser as well.
     `VERSIONS` file and its `_ssl` module show.
   - Guest inbox (`docs/guest-inbox.md`): suite 2 wraps each envelope's key
     with HPKE over X-Wing (ML-KEM-768 and X25519), built in the engine and the
-    guest client, and new links are suite 2 only. Suite 1 (X25519, classical)
-    is kept for reading, and a suite 2 link or capability refuses it. The inbox
-    itself is still dormant: no broker or Studio mint exists yet.
+    guest client, and it is the only suite. Suite 1 (X25519, classical) was
+    removed before any link was minted, so there is no classical fallback. The
+    inbox itself is still dormant: no broker or Studio mint exists yet.
   - The link secret in the invite link's fragment is symmetric (HMAC-SHA256),
     which a quantum computer doesn't break; the link itself travels however
     the host sends it.
