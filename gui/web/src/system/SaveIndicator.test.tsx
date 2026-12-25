@@ -61,6 +61,15 @@ const NAMED: [string, SaveIndicatorProps, string][] = [
   ],
 ];
 
+const SAID_BY_ITS_WORDS = [
+  "away with nothing waiting",
+  "unreachable",
+  "unkept",
+  "failed unreadable",
+  "failed unknown",
+  "failed project unavailable",
+];
+
 describe("SaveIndicator light", () => {
   it.each(NAMED)(
     "is one button named for %s, with the name as its title",
@@ -69,7 +78,11 @@ describe("SaveIndicator light", () => {
       const button = screen.getByRole("button", { name });
       expect(screen.getAllByRole("button")).toHaveLength(1);
       expectTip(button, name);
-      expect(button).not.toHaveAccessibleDescription();
+      if (SAID_BY_ITS_WORDS.includes(_label)) {
+        expect(button).not.toHaveAccessibleDescription();
+      } else {
+        expect(button).toHaveAccessibleDescription(name);
+      }
       expect(button).toHaveAttribute("aria-haspopup", "dialog");
       expect(button).toHaveAttribute("aria-expanded", "false");
       expect(button.closest(".sys-save")).not.toBeNull();
