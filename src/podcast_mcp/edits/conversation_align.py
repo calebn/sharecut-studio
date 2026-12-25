@@ -66,6 +66,7 @@ from podcast_mcp.edits.align_speech import (
     build_bleed_ref,
     union_intervals,
 )
+from podcast_mcp.edits.split_align import fold_split_lanes, settle_split_lanes
 from podcast_mcp.engines import bleed_latency
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.transcript_align import WordToken, raise_if_cancelled
@@ -578,13 +579,15 @@ def run_conversation_align(
     *,
     defaults: EffectiveConfig,
 ) -> AlignResult:
-    result = plan_with_steadier_reference(project, defaults=defaults)
+    folded = fold_split_lanes(project)
+    result = plan_with_steadier_reference(folded.view, defaults=defaults)
     if result.skipped_reason:
         write_alignment_artifact(project, result)
         return result
     clips = [clip.model_copy(deep=True) for clip in project.clips]
     try:
-        apply_alignment_plans(project, result, defaults=defaults)
+        apply_alignment_plans(folded.view, result, defaults=defaults)
+        settle_split_lanes(folded, result)
         write_alignment_artifact(project, result)
     except Exception:
         project.clips = clips

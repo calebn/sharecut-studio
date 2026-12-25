@@ -2197,7 +2197,7 @@ def test_write_alignment_artifact_includes_candidate_fields(tmp_path: Path) -> N
 
 
 def test_equal_duration_dialogue_helper(tmp_path: Path) -> None:
-    from podcast_mcp.edits.align_clips import equal_duration_dialogue
+    from podcast_mcp.edits.split_align import equal_duration_dialogue
 
     assert equal_duration_dialogue(_project(tmp_path, [("host", 10.0, [])])) is None
     assert (

@@ -11,8 +11,8 @@ import pytest
 import bleed_helpers as bh
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.align_acoustic import AcousticOffset
-from podcast_mcp.edits.align_clips import equal_duration_dialogue
 from podcast_mcp.edits.conversation_align import plan_conversation_alignment, run_conversation_align
+from podcast_mcp.edits.split_align import equal_duration_dialogue
 from podcast_mcp.engines.bleed_latency import TrackLatency, measure_bleed_latency
 from podcast_mcp.models import (
     SpeakerIngestAlignment,
