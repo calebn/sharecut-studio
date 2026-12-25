@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import {
   type CameraDeviceOption,
   type CameraPermissionStatus,
@@ -57,6 +57,7 @@ export type RecordLiveKeeperViewProps = {
   readonly onRequestPersist?: () => void;
   readonly onRetryUploads?: () => void;
   readonly persisting?: boolean;
+  readonly videoCopies?: ReactNode;
 };
 
 const SECTION_LABEL = "Live room video";
@@ -428,6 +429,7 @@ export function RecordLiveVideoBody({
               onRetry={browserKeeper.onRetryUploads}
             />
           ) : null}
+          {browserKeeper.videoCopies}
 
           {browserKeeper.status &&
           !browserKeeper.status.videoStopped &&

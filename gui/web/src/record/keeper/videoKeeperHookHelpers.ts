@@ -21,6 +21,7 @@ import type {
   Measured4kProbe,
   VideoKeeperCapabilityReport,
 } from "./videoCapabilities";
+import type { VideoCopiesSource } from "./videoCopies";
 import type { ActiveVideoRungId } from "./videoKeeperJournal";
 import {
   createVideoKeeperRuntime,
@@ -103,6 +104,7 @@ export type UseVideoKeeperCaptureResult = {
   readonly storageMode: VideoKeeperStorageMode;
   readonly pacerSnapshot: UploadPacerSnapshot | null;
   readonly send: VideoSendView | null;
+  readonly copies: VideoCopiesSource;
   readonly audioUploadActive: boolean;
   readonly error: string | null;
   readonly runPreflight: () => Promise<VideoPreflightReport | null>;

@@ -15,6 +15,7 @@ import {
   type GuestVideoUploader,
   type LiveVideoSendCaps,
   type LocalLiveVideoMode,
+  liveTakeOpen,
   mapRoomToLiveVideo,
   parkedVideoSend,
   prefersReducedMotionNow,
@@ -33,6 +34,7 @@ import {
 } from "../record";
 import type { ViewerWidth } from "../system/roomViewModel";
 import { RecordLiveVideoPanel } from "./RecordLiveVideoPanel";
+import { VideoCopies } from "./VideoCopies";
 
 export type RecordRoomLiveVideoProps = {
   readonly snapshot: RecordSnapshot | null;
@@ -169,6 +171,8 @@ function RecordRoomLiveVideoActive({
     keeper.send,
     keeper.pacerSnapshot?.videoPausedReason ?? null,
   );
+  const [offered, setOffered] = useState(false);
+  if (sendSummary.unsentCount > 0 && !offered) setOffered(true);
   const sendReportRef = useRef({ summary: sendSummary, onSendSummary });
   const {
     phase,
@@ -423,6 +427,16 @@ function RecordRoomLiveVideoActive({
         onRequestPersist: handleRequestPersist,
         onRetryUploads: keeper.retryFailedUploads,
         persisting,
+        videoCopies:
+          offered && !liveTakeOpen(snapshot.state) ? (
+            <VideoCopies
+              key={snapshot.session_id}
+              place="room"
+              load={keeper.copies.load}
+              version={keeper.copies.version}
+              startOpen={phase === "held" || phase === "stopped" || pageOnly}
+            />
+          ) : undefined,
       }}
     />
   );

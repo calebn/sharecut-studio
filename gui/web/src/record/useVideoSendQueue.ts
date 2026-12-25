@@ -5,6 +5,11 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  listDeviceVideo,
+  type VideoCopiesSource,
+  type VideoCopyList,
+} from "./keeper/videoCopies";
 import type {
   SealedSegmentDescriptor,
   VideoWriterSink,
@@ -17,6 +22,7 @@ import {
 import { resumeVideoSegments } from "./keeper/videoSegmentResume";
 import {
   createVideoSendQueue,
+  offersCopy,
   type SendEntry,
   type VideoSendQueue,
   videoSendKey,
@@ -256,8 +262,52 @@ export function useVideoSendQueue(params: {
 
   const retry = useCallback(() => queueRef.current?.retry(), []);
 
+  const loadCopies = useCallback(
+    async (signal: AbortSignal): Promise<VideoCopyList> => {
+      const {
+        scansDisk,
+        opfsRoot,
+        sessionId: session,
+        participantId: person,
+      } = latest.current;
+      const all = queueRef.current?.entries() ?? [];
+      const onDisk = new Set(
+        all.filter((e) => e.durable && offersCopy(e)).map((e) => e.key),
+      );
+      const sent = new Set(
+        all.filter((e) => e.state === "sent").map((e) => e.key),
+      );
+      const root =
+        scansDisk && onDisk.size > 0 ? await openOpfsRoot(opfsRoot) : null;
+      if (!root || session === null || person === null) {
+        return { copies: [], sent, complete: true };
+      }
+      const disk = await listDeviceVideo({
+        root,
+        sessionId: session,
+        participantId: person,
+        locks: navigator.locks ?? null,
+        signal,
+      });
+      return {
+        copies: disk.copies.filter((copy) => onDisk.has(copy.key)),
+        sent: new Set([...disk.sent, ...sent]),
+        complete: disk.complete,
+      };
+    },
+    [],
+  );
+  const copies: VideoCopiesSource = {
+    version: entries
+      .filter(offersCopy)
+      .map((e) => e.key)
+      .sort()
+      .join(","),
+    load: loadCopies,
+  };
+
   const send: VideoSendView | null =
     enabled && params.uploader ? { entries, checking } : null;
 
-  return { send, signal, trackSegments, sealed, retry, reset };
+  return { send, copies, signal, trackSegments, sealed, retry, reset };
 }

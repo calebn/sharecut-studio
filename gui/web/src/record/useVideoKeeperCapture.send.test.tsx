@@ -751,3 +751,47 @@ describe("guest video reclaim", () => {
     });
   });
 });
+
+describe("guest video copies", () => {
+  const signal = () => new AbortController().signal;
+
+  const listed = async (hook: Hook) => {
+    const list = await hook.result.current.copies.load(signal());
+    return list.copies.map((copy) => `${copy.key} ${copy.where}`);
+  };
+
+  it("offers the unsent pieces on disk, and names sent ones", async () => {
+    const fs = disk();
+    seedSegment(fs, "sealed");
+    const host = server();
+    host.onStep(() => new Promise<never>(() => undefined));
+    const hook = mount(fs, host.make());
+    await waitFor(() => expect(states(hook)).toEqual(["queued"]));
+    expect(hook.result.current.copies.version).toBe("0:0");
+
+    expect(await listed(hook)).toEqual(["0:0 device"]);
+  });
+
+  it("changes the version and lists nothing once the piece is sent", async () => {
+    const fs = disk();
+    seedSegment(fs, "sealed");
+    const hook = mount(fs, server().make());
+    await waitFor(() => expect(states(hook)).toEqual(["sent"]));
+
+    expect(hook.result.current.copies.version).toBe("");
+    const list = await hook.result.current.copies.load(signal());
+    expect(list.copies).toEqual([]);
+    expect([...list.sent]).toEqual(["0:0"]);
+  });
+
+  it("never offers a piece still open", async () => {
+    const hook = mount(disk(), server(null).make());
+    await act(async () => {
+      await hook.result.current.startRecording();
+    });
+    expect(states(hook)).toEqual(["open"]);
+
+    expect(hook.result.current.copies.version).toBe("");
+    expect(await listed(hook)).toEqual([]);
+  });
+});

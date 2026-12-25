@@ -232,6 +232,7 @@ export function useVideoKeeperCapture(
 
   const {
     send,
+    copies,
     signal: uploadSignal,
     trackSegments,
     sealed: enqueueSealedSegment,
@@ -691,6 +692,7 @@ export function useVideoKeeperCapture(
     storageMode: enabled ? storageMode : "memory",
     pacerSnapshot: enabled ? pacerSnapshot : null,
     send,
+    copies,
     audioUploadActive: enabled ? audioUploadActive : false,
     error: enabled ? error : null,
     runPreflight,
