@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -470,9 +471,9 @@ def test_stop_on_free_up_space_leaves_the_copy_it_took_over_from_due(
     gate = threading.Event()
     held = storage_jobs.release_local
 
-    def slow_release(*args: object, **kwargs: object) -> object:
+    def slow_release(*args: Any, **kwargs: Any) -> Any:
         gate.wait(10)
-        return held(*args, **kwargs)  # type: ignore[arg-type]
+        return held(*args, **kwargs)
 
     monkeypatch.setattr(storage_jobs, "release_local", slow_release)
     release = jobs.start_release(project)

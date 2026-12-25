@@ -270,7 +270,6 @@ function withoutOutcomes(projectPath: string) {
   };
 }
 
-/** Each kind of ending has its own line in the sheet. */
 function withOutcome(
   projectPath: string,
   kind: StorageJobKind,
@@ -422,7 +421,6 @@ export function followStorageRun(
   };
   update({
     runs: withEntry(state.runs, projectPath, run),
-    // An automatic copy replaces only a copy's ending, never what the person asked for.
     ...(automatic
       ? withOutcome(projectPath, "storage_sync", null)
       : withoutOutcomes(projectPath)),

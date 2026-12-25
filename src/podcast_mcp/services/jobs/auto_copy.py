@@ -123,7 +123,7 @@ class AutoCopy:
             job.stopped_by_person = True
             stopped = self._jobs.interrupt(job.id)
             if job.project_path == self._project:
-                self._look(Path(job.project_path))  # a file the next tick has not seen yet
+                self._look(Path(job.project_path))
                 self._due = False
             return stopped
 
