@@ -85,7 +85,8 @@ def _opener(
         response_class = Response
 
         def _tunnel(self) -> None:
-            super()._tunnel()  # type: ignore[misc]  # typeshed has no _tunnel
+            parent: Any = super()  # typeshed has no _tunnel
+            parent._tunnel()
             # Reading the proxy's reply cut the socket's wait; TLS and sending get a whole step.
             self.sock.settimeout(self.timeout)
 
