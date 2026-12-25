@@ -14,8 +14,9 @@ from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_image_probe import probe_image_file
 from podcast_mcp.engines.video_plan_layers import layout_for
 from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
+from podcast_mcp.engines.video_sync import parse_smpte_timecode
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.video import Aspect, Camera, CameraMedia, FrameBox, Overlay
+from podcast_mcp.models.video import Aspect, Camera, CameraMedia, FrameBox, Overlay, VideoStreamInfo
 from podcast_mcp.services.media._lower_third_name import lower_third_name
 from podcast_mcp.services.media._video_export_paths import (
     _episode_duration_sec,
@@ -25,7 +26,9 @@ from podcast_mcp.services.media._video_export_paths import (
     normalize_shot_cameras,
     resolve_frame_box,
 )
+from podcast_mcp.services.media._video_export_rate import camera_frame_rate, footage_frame_rate
 from podcast_mcp.services.media._video_shown_camera import active_shot, shown_windows
+from podcast_mcp.util.coded_error import CodedValueError
 
 _HANDOFF_EPS = 1e-9
 
@@ -36,6 +39,25 @@ def _to_frames(sec: float, rate: Fraction) -> int:
 
 def _frames_to_sec(frames: int, rate: Fraction) -> float:
     return float(Fraction(frames, 1) / rate)
+
+
+def _footage_rate(video: VideoStreamInfo) -> Fraction:
+    """A phone's rate drifts, and editors know the usual ones, not its average of 29.7."""
+    usual = footage_frame_rate(video)
+    return usual.fraction if usual is not None else Fraction(video.fps_num, video.fps_den)
+
+
+def _file_start_sec(video: VideoStreamInfo | None) -> float:
+    """The timecode a camera wrote at the start of its file, 0 without one an editor can read.
+
+    Editors count a file's own time from there, so a clip that counts from 0 lies outside it.
+    """
+    if video is None or video.timecode is None:
+        return 0.0
+    try:
+        return parse_smpte_timecode(video.timecode, float(_footage_rate(video)))
+    except CodedValueError:
+        return 0.0
 
 
 def _canvas_aspect(width: int, height: int) -> Aspect:
@@ -90,7 +112,7 @@ def _media_asset(
     base_pts = 0.0
     if src.video is not None:
         v = src.video
-        rate = Fraction(v.fps_num, v.fps_den)
+        rate = _footage_rate(v)
         w, h = effective_display_dimensions(v.width, v.height, v.rotation)
         base_pts = float(v.start_pts_sec)
     existing = assets.get(src.id)
@@ -101,7 +123,7 @@ def _media_asset(
     ch, sr = (src.channels or 0, src.sample_rate or 0) if has_a else (0, 0)
     fp = src.storage.quick_fp if src.storage else None
     head = (src.id, src.label or res.name, res.as_uri(), adur, rate, w, h)
-    asset = _vh.HandoffMediaAsset(*head, True, has_a, ch, sr, 0.0, fp)
+    asset = _vh.HandoffMediaAsset(*head, True, has_a, ch, sr, _file_start_sec(src.video), fp)
     assets[src.id] = asset
     return asset, base_pts
 
@@ -277,17 +299,17 @@ def _allocate_overlay_asset(
     ov: Overlay,
     defaults: tuple[Fraction, int, int, float],
     assets: dict[str, _vh.HandoffMediaAsset],
-) -> tuple[str, float] | None:
+) -> tuple[str, float]:
     src = project.source_by_id(ov.ref)
     if src is None:
-        return None
+        raise _invalid(f"Overlay {ov.id!r} media source {ov.ref!r} is missing.", "missing_media")
     res = _resolve_contained_path(ws_root, src.path, label=f"overlay {ov.id}")
     if not res.is_file():
-        return None
+        raise _invalid(f"Overlay {ov.id!r} media file is absent on disk.", "missing_media")
     rate, w, h, dur = defaults
     if src.video is not None:
         v = src.video
-        o_rate = Fraction(v.fps_num, v.fps_den)
+        o_rate = _footage_rate(v)
         ow, oh = effective_display_dimensions(v.width, v.height, v.rotation)
     else:
         info = probe_image_file(res) if ov.kind == "still" else None
@@ -319,7 +341,7 @@ def _allocate_overlay_asset(
             has_a,
             ch,
             sr,
-            0.0,
+            _file_start_sec(src.video),
             fp,
         )
     return aid, assets[aid].duration_sec
@@ -380,12 +402,10 @@ def _collect_overlays(
             if s1_f > s0_f:
                 media_candidates.append((s0_f, ov.z, s1_f, ov.id, s0, s1, ov))
 
-    lanes: list[tuple[int, list[_vh.HandoffClip]]] = []
+    # A higher row covers a lower one, so its tracks come after all of those of the lower rows.
+    rows: dict[int, list[tuple[int, list[_vh.HandoffClip]]]] = {}
     for s0_f, _, s1_f, _, s0, _, ov in sorted(media_candidates, key=lambda item: item[:4]):
-        allocated = _allocate_overlay_asset(project, ws_root, ov, defaults, assets)
-        if allocated is None:
-            continue
-        aid, adur = allocated
+        aid, adur = _allocate_overlay_asset(project, ws_root, ov, defaults, assets)
         asset = assets[aid]
         src_s = ov.source_start + max(0.0, s0 - ov.start) if ov.kind == "broll" else 0.0
         a_rate = asset.frame_rate
@@ -413,6 +433,7 @@ def _collect_overlays(
             "video",
             metadata=ov_meta,
         )
+        lanes = rows.setdefault(ov.z, [])
         placed = False
         for idx, (last_end_f, lclips) in enumerate(lanes):
             if last_end_f <= s0_f:
@@ -425,7 +446,7 @@ def _collect_overlays(
 
     overlay_tracks = [
         _vh.HandoffVideoTrack(name=f"Overlay {idx + 1}", clips=tuple(lclips), lane=base_lane + idx)
-        for idx, (_, lclips) in enumerate(lanes)
+        for idx, (_, lclips) in enumerate(lane for z in sorted(rows) for lane in rows[z])
     ]
     return overlay_tracks, lt_markers
 
@@ -446,7 +467,8 @@ def build_handoff_spec(
         ),
         None,
     )
-    rate = Fraction(fv.fps_num, fv.fps_den) if fv else Fraction(30, 1)
+    usual = camera_frame_rate(project)
+    rate = usual.fraction if usual is not None else Fraction(30, 1)
     w, h = effective_display_dimensions(fv.width, fv.height, fv.rotation) if fv else (1920, 1080)
     defaults = (rate, w, h, dur)
     amap, vclips, extra_tracks = _handoff_video_parts(project, ws_root, defaults)

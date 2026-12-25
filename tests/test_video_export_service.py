@@ -760,12 +760,6 @@ class TestExportVideoHandoff:
                     label="Badge Still",
                     duration_sec=0.0,
                 ),
-                SourceRecording(
-                    id="src_missing_ov",
-                    path="raw/missing_overlay.mp4",
-                    label="Missing Overlay",
-                    duration_sec=5.0,
-                ),
             ]
         )
         ws.project.timeline.cameras[1].framing = {
@@ -801,7 +795,6 @@ class TestExportVideoHandoff:
                 framing={"16:9": FrameBox(aspect="16:9", cx=0.5, cy=0.4, zoom=1.1)},
             ),
             Overlay(id="ov_still", kind="still", start=4.0, end=7.0, ref="src_still", z=2),
-            Overlay(id="ov_missing", kind="broll", start=1.0, end=3.0, ref="src_missing_ov", z=0),
             Overlay(id="ov_lt", kind="lower_third", start=5.0, end=10.0, ref="t_host", z=5),
         ]
 
@@ -822,8 +815,8 @@ class TestExportVideoHandoff:
         v2_cam2 = tracks[1]["children"][0]
         assert v2_cam2["metadata"]["sharecut"]["camera_id"] == "cam2"
         assert v2_cam2["metadata"]["sharecut"]["framing_cx"] == 0.7
-        ov1_clips = [c for c in tracks[3]["children"] if c["OTIO_SCHEMA"] == "Clip.2"]
-        ov2_clips = [c for c in tracks[4]["children"] if c["OTIO_SCHEMA"] == "Clip.2"]
+        ov1_clips = [c for c in tracks[3]["children"] if c["OTIO_SCHEMA"] == "Clip.1"]
+        ov2_clips = [c for c in tracks[4]["children"] if c["OTIO_SCHEMA"] == "Clip.1"]
         assert (
             len(ov1_clips) == 1 and ov1_clips[0]["metadata"]["sharecut"]["overlay_kind"] == "broll"
         )
@@ -848,6 +841,13 @@ class TestExportVideoHandoff:
         assert root.find(".//md[@key='sharecut.overlay_kind'][@value='still']") is not None
         lt_xml = root.find(".//marker[@value='Lower Third: Host']")
         assert lt_xml is not None and lt_xml.attrib["duration"] == "5s"
+
+        # An overlay whose file is gone is named, as in the export, instead of left out.
+        broll_file.unlink()
+        with pytest.raises(CodedValueError, match="ov_broll") as gone:
+            export_video_handoff(ws, fmt="otio", output_path="gone.otio")
+        assert gone.value.code == "missing_media"
+        broll_file.write_bytes(b"broll-video-bytes")
 
         # Path-traversal overlay source is rejected instead of skipped silently.
         ws.project.sources.append(SourceRecording(id="src_evil", path="../secret.png"))

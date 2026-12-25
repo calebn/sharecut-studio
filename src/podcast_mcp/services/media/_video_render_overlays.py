@@ -12,7 +12,7 @@ from podcast_mcp.engines import video_overlays as _vo
 from podcast_mcp.engines.ffmpeg.video_args import ChunkOverlayInput, OverlayCrop
 from podcast_mcp.engines.video_colors import source_colors
 from podcast_mcp.models.episode import EpisodeProject
-from podcast_mcp.models.video import Overlay
+from podcast_mcp.models.video import Overlay, crop_for
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_render_sources import ResolvedSlice
 from podcast_mcp.services.media.video_export import _resolve_contained_path
@@ -58,7 +58,7 @@ def resolve_overlay_media(
     rect = _vo.resolve_overlay_rect(
         ov.kind, aspect=aspect, canvas_width=width, canvas_height=height, fit_mode="cover"
     )
-    box = ov.framing.get(aspect) if ov.framing and aspect in ("16:9", "9:16", "1:1") else None
+    box = crop_for(ov.framing, aspect)
     crop = OverlayCrop(aspect, box.cx, box.cy, box.zoom) if box is not None else OverlayCrop(aspect)
     source_start_sec = ov.source_start + max(0.0, s0 - ov.start) if ov.kind == "broll" else 0.0
     eng_ov = _vo.VideoOverlay(

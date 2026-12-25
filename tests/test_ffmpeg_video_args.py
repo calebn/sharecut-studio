@@ -373,7 +373,6 @@ class TestChunkRenderMuxAndDigest:
             "staging/chunks.txt",
             "export/mastered.wav",
             "export/clip.mp4",
-            shortest=True,
             audio_start_sec=0.5,
             audio_duration_sec=1.0,
         )
@@ -383,7 +382,6 @@ class TestChunkRenderMuxAndDigest:
         assert win_early[win_early.index("-af") + 1] == (
             "atrim=start=0.500000:duration=1.000000,asetpts=PTS-STARTPTS"
         )
-        assert "-shortest" in win_early
 
         # Mid-episode audio window > 1s uses MediaSeek input -ss/-t strictly before -i master_audio
         win_mid = build_mux_master_args(
@@ -404,6 +402,21 @@ class TestChunkRenderMuxAndDigest:
         assert win_mid[win_mid.index("-af") + 1] == (
             "atrim=start=1.000000:duration=10.000000,asetpts=PTS-STARTPTS"
         )
+
+        # Sound shorter than the picture goes on as silence, with or without a window
+        whole = build_mux_master_args(
+            "staging/chunks.txt", "export/mastered.wav", "export/show.mp4", picture_sec=30.0
+        )
+        assert whole[whole.index("-af") + 1] == "apad=whole_dur=30.000000"
+        part = build_mux_master_args(
+            "staging/chunks.txt",
+            "export/mastered.wav",
+            "export/clip_pad.mp4",
+            audio_start_sec=0.0,
+            audio_duration_sec=3.0,
+            picture_sec=3.0,
+        )
+        assert part[part.index("-af") + 1].endswith("asetpts=PTS-STARTPTS,apad=whole_dur=3.000000")
 
         # Open-ended seek and duration-only window
         seek_only = build_mux_master_args(

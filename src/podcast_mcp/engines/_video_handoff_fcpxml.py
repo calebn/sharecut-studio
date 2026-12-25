@@ -114,6 +114,11 @@ def _attach_clip_metadata(clip_el: ET.Element, clip: HandoffClip) -> None:
         ET.SubElement(meta_el, "md", {"key": key, "value": value})
 
 
+def _picture_only(clip: HandoffClip, vt: _ValidatedTimeline) -> dict[str, str]:
+    """Leave a camera's own sound out where the show's mix plays, or both would be heard."""
+    return {"srcEnable": "video"} if clip.media_kind == "video" and vt.spec.audio_clips else {}
+
+
 def _populate_fcpxml_spine(
     spine: ET.Element, vt: _ValidatedTimeline, asset_ref: dict[str, str], tc_fmt: str
 ) -> tuple[list[tuple[int, int, Fraction, ET.Element]], list[tuple[ET.Element, HandoffClip]], bool]:
@@ -144,6 +149,7 @@ def _populate_fcpxml_spine(
                     "start": _format_fcpxml_frac(start_frac),
                     "duration": dur_s,
                     "tcFormat": tc_fmt,
+                    **_picture_only(slot.clip, vt),
                 },
             )
             deferred_meta.append((el, slot.clip))
@@ -180,6 +186,7 @@ def _attach_connected_clip(
             "start": _format_fcpxml_frac(media_start_frac),
             "duration": _format_fcpxml_time(slot.duration_frames, rate),
             "tcFormat": tc_fmt,
+            **_picture_only(slot.clip, vt),
         },
     )
     _attach_clip_metadata(el, slot.clip)

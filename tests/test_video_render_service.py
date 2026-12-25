@@ -544,6 +544,7 @@ def test_chunked_video_render_cache_and_social_clip_with_mock_runner(
     ]
     ws.project.transcript_data.per_track[0].words = [
         TranscriptWord(text="Before", start=1.0, end=2.0),
+        TranscriptWord(text="Early", start=64.6, end=65.05),
         TranscriptWord(text="Inside", start=65.2, end=65.6),
         TranscriptWord(text="here", start=65.6, end=66.0),
         TranscriptWord(text="After", start=78.0, end=79.0),
@@ -582,9 +583,12 @@ def test_chunked_video_render_cache_and_social_clip_with_mock_runner(
     assert any("cam_b.mp4" in tok for tok in calls_top[0])
     assert any(
         tok == "atrim=start=1.000000:duration=10.000000,asetpts=PTS-STARTPTS"
+        ",apad=whole_dur=10.000000"
         for tok in calls_top[1]
     )
     assert "Before" not in captured_ass[0] and "After" not in captured_ass[0]
+    # It would share a line with "Inside", but was said before the clip starts.
+    assert "Inside" in captured_ass[0] and "Early" not in captured_ass[0]
     # Each word is marked in its turn, also in a piece that starts in the middle of one
     assert "0:00:00.20,0:00:00.60,Default" in captured_ass[0]
     assert "0:00:00.60,0:00:01.00,Default" in captured_ass[0]

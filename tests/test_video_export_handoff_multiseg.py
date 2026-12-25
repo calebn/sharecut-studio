@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import xml.etree.ElementTree as ET
+from fractions import Fraction
 from pathlib import Path
 from typing import Literal
 
 import pytest
 from tests.video_master_fixtures import trust_planted_master
 
+from podcast_mcp.engines.video_handoff import render_otio
 from podcast_mcp.models import (
     Camera,
     CameraMedia,
@@ -281,10 +283,10 @@ def test_multiseg_camera_resolves_second_segment_and_splits_across_boundary(
     otio_res = export_video_handoff(ws, fmt="otio", output_path="multiseg.otio")
     otio_doc = json.loads(Path(otio_res.output_path).read_text(encoding="utf-8"))
     v1_clips = [
-        c for c in otio_doc["tracks"]["children"][0]["children"] if c["OTIO_SCHEMA"] == "Clip.2"
+        c for c in otio_doc["tracks"]["children"][0]["children"] if c["OTIO_SCHEMA"] == "Clip.1"
     ]
     v2_clips = [
-        c for c in otio_doc["tracks"]["children"][1]["children"] if c["OTIO_SCHEMA"] == "Clip.2"
+        c for c in otio_doc["tracks"]["children"][1]["children"] if c["OTIO_SCHEMA"] == "Clip.1"
     ]
     assert [v1_clips[0]["metadata"]["clip_id"], v1_clips[-1]["metadata"]["clip_id"]] == [
         before[0],
@@ -523,3 +525,65 @@ def test_unclipped_project_applies_offset_lip_offset_ms_and_upper_clamping(tmp_p
     [stand_in] = [c for c in spec.video_clips if c.timeline_start_sec == pytest.approx(6.0)]
     assert stand_in.camera_id == "cam1"
     assert stand_in.source_start_sec == pytest.approx(8.04)
+
+
+def test_a_higher_overlay_row_stays_on_top_when_it_starts_first(tmp_path: Path) -> None:
+    ws = _seed_multiseg_workspace(tmp_path)
+
+    def stack(project: EpisodeProject) -> None:
+        project.sources.append(
+            SourceRecording(id="broll", path="raw/video/broll_rot.mp4", duration_sec=30.0)
+        )
+        project.timeline.program.overlays = [
+            Overlay(id="low", kind="broll", start=3.0, end=5.0, ref="broll", z=0),
+            Overlay(id="top", kind="broll", start=1.0, end=6.0, ref="broll", z=1),
+            Overlay(id="low_later", kind="broll", start=7.0, end=8.0, ref="broll", z=0),
+        ]
+
+    submit_system_mutation(ws, "stack overlays", stack, client_id="test:6038")
+    tracks = build_handoff_spec(ws.project, ws.path.parent, None).extra_video_tracks
+    overlays = [track for track in tracks if track.name.startswith("Overlay")]
+    assert [[clip.name for clip in track.clips] for track in overlays] == [
+        ["low", "low_later"],
+        ["top"],
+    ]
+
+
+def test_a_phone_with_a_drifting_rate_hands_off_at_the_usual_one(tmp_path: Path) -> None:
+    ws = _seed_multiseg_workspace(tmp_path)
+
+    def drift(project: EpisodeProject) -> None:
+        for source in project.sources:
+            if source.video is not None:
+                source.video.fps_num, source.video.fps_den, source.video.vfr = 297, 10, True
+
+    submit_system_mutation(ws, "drift", drift, client_id="test:6038")
+    spec = build_handoff_spec(ws.project, ws.path.parent, None)
+    assert spec.frame_rate == Fraction(30000, 1001)
+    assert {asset.frame_rate for asset in spec.assets if asset.has_video} == {spec.frame_rate}
+
+
+@pytest.mark.parametrize(
+    ("timecode", "start"),
+    [("01:00:00:15", 3600.5), (None, 0.0), ("01:00:00:45", 0.0)],  # 45 of 30 frames is no time
+)
+def test_clips_count_from_the_timecode_a_camera_wrote(
+    tmp_path: Path, timecode: str | None, start: float
+) -> None:
+    ws = _seed_multiseg_workspace(tmp_path)
+
+    def stamp(project: EpisodeProject) -> None:
+        for source in project.sources:
+            if source.video is not None:
+                source.video.timecode = timecode
+
+    submit_system_mutation(ws, "stamp", stamp, client_id="test:6038")
+    spec = build_handoff_spec(ws.project, ws.path.parent, None)
+    otio = json.loads(render_otio(spec))["tracks"]["children"][0]["children"]
+    clip, expected = otio[0], spec.video_clips[0]
+    available = clip["media_reference"]["available_range"]["start_time"]
+    assert available["value"] / available["rate"] == pytest.approx(start)
+    first = clip["source_range"]["start_time"]
+    assert first["value"] / first["rate"] == pytest.approx(
+        start + expected.source_start_sec, abs=0.02
+    )

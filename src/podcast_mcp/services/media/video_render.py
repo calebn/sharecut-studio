@@ -432,7 +432,13 @@ class VideoRenderService:
             prog.set_phase("mux", "Concatenating and muxing audio")
             raise_if_cancel_requested(cancel_cb, "Video render cancelled")
             size, mux_digest, muxed = mux_chunks_to_dest(
-                self._runner, self._bin(), run.chunk_paths, master_audio, out_dest, cache_dir
+                self._runner,
+                self._bin(),
+                run.chunk_paths,
+                master_audio,
+                out_dest,
+                cache_dir,
+                picture_sec=plan.chunks[-1].end_sec,
             )
             _veo.mark_mux_complete(run.job)
             with contextlib.suppress(OSError):
@@ -609,6 +615,7 @@ class VideoRenderService:
                 target.avail,
                 lower_thirds=target.lower_thirds,
                 highlight_active_word=opts.highlight_active_word,
+                window=(clip_plan.start_sec, clip_plan.end_sec),
             )
             target = replace(target, captions_ass=captions)
         with resolve_progress_task(
