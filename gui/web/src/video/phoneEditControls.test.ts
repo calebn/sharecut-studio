@@ -1,37 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  ANGLE_TILE_MIN_HEIGHT_PX,
-  ANGLE_TILE_MIN_WIDTH_PX,
   applyCompactReframeAction,
-  clampPhoneSheetHeightPx,
   createCompactReframeState,
-  HEADER_PINNED_CONTROLS,
-  MIN_TAP_TARGET_PX,
-  PHONE_MAX_OVERLAY_ROWS,
-  type PhoneAngleCameraInput,
   planCompactReframeRow,
-  planPhoneAngleSheet,
   resolvePhoneEditorVideoTier,
 } from "./phoneEditControls";
-
-const SAMPLE_CAMERAS: readonly PhoneAngleCameraInput[] = [
-  {
-    cameraId: "cam-host",
-    label: "Host",
-    speakerName: "Alex",
-    hasFaceThumbnail: true,
-    synced: true,
-    active: true,
-  },
-  {
-    cameraId: "cam-guest",
-    label: "Guest",
-    speakerName: "Sam",
-    hasFaceThumbnail: true,
-    synced: false,
-    active: false,
-  },
-];
 
 const ALL_AVAILABLE_TIERS = {
   proxy360p: true,
@@ -42,258 +15,6 @@ const ALL_AVAILABLE_TIERS = {
 } as const;
 
 describe("phoneEditControls", () => {
-  describe("canonical constants", () => {
-    it("exports #6039 accessibility & layout constants", () => {
-      expect(MIN_TAP_TARGET_PX).toBe(44);
-      expect(ANGLE_TILE_MIN_WIDTH_PX).toBe(56);
-      expect(ANGLE_TILE_MIN_HEIGHT_PX).toBe(44);
-      expect(PHONE_MAX_OVERLAY_ROWS).toBe(1);
-      expect(HEADER_PINNED_CONTROLS).toEqual(["undo", "redo"]);
-    });
-  });
-
-  describe("clampPhoneSheetHeightPx", () => {
-    it("preserves >= 4 script lines on 390x844 and clamps oversized half sheets", () => {
-      const normal = clampPhoneSheetHeightPx({
-        viewportWidth: 390,
-        viewportHeight: 844,
-        hasVideo: true,
-        sheetDetent: "half",
-      });
-      expect(normal.visible).toBe(true);
-      expect(normal.clamped).toBe(false);
-      expect(normal.visibleScriptLines).toBeGreaterThanOrEqual(4);
-      expect(normal.meetsScriptFloor).toBe(true);
-      expect(normal.headerPinnedControls).toEqual(["undo", "redo"]);
-
-      const oversized = clampPhoneSheetHeightPx({
-        viewportWidth: 390,
-        viewportHeight: 844,
-        hasVideo: true,
-        requestedMonitorSize: "full",
-        textScale: 2.0,
-        sheetDetent: "half",
-        sheetHalfHeightFraction: 0.78,
-      });
-      expect(oversized.clamped).toBe(true);
-      expect(oversized.monitor.effectiveSize).toBe("mini");
-      expect(oversized.sheetHeightPx).toBeLessThan(Math.round(844 * 0.78));
-      expect(oversized.visibleScriptLines).toBeGreaterThanOrEqual(4);
-      expect(oversized.meetsScriptFloor).toBe(true);
-
-      const biggerFrac = clampPhoneSheetHeightPx({
-        viewportWidth: 390,
-        viewportHeight: 844,
-        hasVideo: true,
-        requestedMonitorSize: "full",
-        textScale: 2.0,
-        sheetDetent: "half",
-        sheetHalfHeightFraction: 0.85,
-      });
-      expect(biggerFrac.monitor.effectiveSize).toBe("mini");
-      expect(biggerFrac.sheetHeightPx).toBe(oversized.sheetHeightPx);
-
-      const roundedCol = clampPhoneSheetHeightPx({
-        viewportWidth: 390,
-        viewportHeight: 844,
-        hasVideo: true,
-        sheetDetent: "collapsed",
-        sheetCollapsedHeightPx: 60.4,
-      });
-      expect(roundedCol.sheetHeightPx).toBe(60);
-      expect(roundedCol.monitor.availableScriptHeightPx).toBe(
-        844 - 48 - 64 - 60 - 88,
-      );
-    });
-
-    it("preserves >= 2 script lines and mini monitor on 320x568 and landscape viewports", () => {
-      const compact = clampPhoneSheetHeightPx({
-        viewportWidth: 320,
-        viewportHeight: 568,
-        hasVideo: true,
-        textScale: 2.0,
-        sheetDetent: "half",
-        sheetHalfHeightFraction: 0.5,
-      });
-      expect(compact.clamped).toBe(true);
-      expect(compact.monitor.effectiveSize).toBe("mini");
-      expect(compact.visibleScriptLines).toBeGreaterThanOrEqual(2);
-      expect(compact.meetsScriptFloor).toBe(true);
-
-      const landscape844 = clampPhoneSheetHeightPx({
-        viewportWidth: 844,
-        viewportHeight: 390,
-        hasVideo: true,
-        sheetDetent: "half",
-        sheetHalfHeightFraction: 0.42,
-      });
-      expect(landscape844.clamped).toBe(true);
-      expect(landscape844.monitor.effectiveSize).toBe("mini");
-      expect(landscape844.visibleScriptLines).toBeGreaterThanOrEqual(2);
-      expect(landscape844.meetsScriptFloor).toBe(true);
-
-      const landscape667 = clampPhoneSheetHeightPx({
-        viewportWidth: 667,
-        viewportHeight: 375,
-        hasVideo: true,
-        sheetDetent: "half",
-        sheetHalfHeightFraction: 0.42,
-      });
-      expect(landscape667.clamped).toBe(true);
-      expect(landscape667.monitor.effectiveSize).toBe("mini");
-      expect(landscape667.visibleScriptLines).toBeGreaterThanOrEqual(2);
-      expect(landscape667.meetsScriptFloor).toBe(true);
-    });
-
-    it("handles collapsed and expanded detents and zero collapsed height", () => {
-      const collapsed = clampPhoneSheetHeightPx({
-        viewportWidth: 390,
-        viewportHeight: 844,
-        hasVideo: true,
-        sheetDetent: "collapsed",
-        sheetCollapsedHeightPx: 56,
-      });
-      expect(collapsed.sheetHeightPx).toBe(56);
-      expect(collapsed.clamped).toBe(false);
-
-      const expanded = clampPhoneSheetHeightPx({
-        viewportWidth: 390,
-        viewportHeight: 844,
-        hasVideo: true,
-        sheetDetent: "expanded",
-        headerHeightPx: 48,
-      });
-      expect(expanded.sheetHeightPx).toBe(844 - 48);
-      expect(expanded.clamped).toBe(false);
-
-      const zeroCollapsedClamp = clampPhoneSheetHeightPx({
-        viewportWidth: 844,
-        viewportHeight: 280,
-        hasVideo: true,
-        textScale: 2.0,
-        sheetDetent: "half",
-        sheetCollapsedHeightPx: 0,
-        sheetHalfHeightFraction: 0.8,
-      });
-      expect(zeroCollapsedClamp.clamped).toBe(true);
-      expect(zeroCollapsedClamp.sheetHeightPx).toBeGreaterThanOrEqual(0);
-    });
-
-    it("hides sheet on audio-only projects while preserving pinned header undo/redo", () => {
-      const audioOnly = clampPhoneSheetHeightPx({
-        viewportWidth: 390,
-        viewportHeight: 844,
-        hasVideo: false,
-        requestedMonitorSize: "full",
-      });
-      expect(audioOnly.visible).toBe(false);
-      expect(audioOnly.sheetHeightPx).toBe(0);
-      expect(audioOnly.monitor.effectiveSize).toBe("off");
-      expect(audioOnly.headerPinnedControls).toEqual(["undo", "redo"]);
-      expect(audioOnly.clamped).toBe(false);
-    });
-  });
-
-  describe("planPhoneAngleSheet", () => {
-    it("builds >= 56x44 camera tiles and disables unsynced cameras", () => {
-      const plan = planPhoneAngleSheet({
-        viewportWidth: 390,
-        viewportHeight: 844,
-        cameras: SAMPLE_CAMERAS,
-        hasVideo: true,
-      });
-      expect(plan.visible).toBe(true);
-      expect(plan.overlayRowCount).toBe(1);
-      expect(plan.headerPinnedControls).toEqual(["undo", "redo"]);
-      expect(plan.meetsAllTapFloors).toBe(true);
-      expect(plan.tiles.map((t) => t.label)).toEqual(["Host", "Guest"]);
-
-      const hostTile = plan.tiles[0];
-      const guestTile = plan.tiles[1];
-      expect(hostTile?.active).toBe(true);
-      expect(hostTile?.disabled).toBe(false);
-      expect(hostTile?.hasFaceThumbnail).toBe(true);
-      expect(guestTile?.synced).toBe(false);
-      expect(guestTile?.disabled).toBe(true);
-
-      for (const tile of plan.tiles) {
-        expect(tile.tileWidthPx).toBeGreaterThanOrEqual(56);
-        expect(tile.tileHeightPx).toBeGreaterThanOrEqual(44);
-        expect(tile.overlayRowCount).toBe(1);
-        expect(tile.ariaLabel.length).toBeGreaterThan(0);
-      }
-    });
-
-    it("prefers wider readable columns at 200% text scale or <= 360px width", () => {
-      const fourCams: readonly PhoneAngleCameraInput[] = [
-        ...SAMPLE_CAMERAS,
-        {
-          cameraId: "cam-3",
-          label: "Desk",
-          hasFaceThumbnail: false,
-          synced: true,
-          active: false,
-        },
-        {
-          cameraId: "cam-4",
-          label: "Overhead",
-          hasFaceThumbnail: false,
-          synced: true,
-          active: false,
-        },
-      ];
-      const normal = planPhoneAngleSheet({
-        viewportWidth: 390,
-        viewportHeight: 844,
-        cameras: fourCams,
-        hasVideo: true,
-        textScale: 1.0,
-      });
-      const largeText = planPhoneAngleSheet({
-        viewportWidth: 390,
-        viewportHeight: 844,
-        cameras: fourCams,
-        hasVideo: true,
-        textScale: 2.0,
-      });
-      const narrow = planPhoneAngleSheet({
-        viewportWidth: 320,
-        viewportHeight: 568,
-        cameras: fourCams,
-        hasVideo: true,
-        textScale: 1.0,
-      });
-      expect(largeText.columns).toBeLessThan(normal.columns);
-      expect(narrow.columns).toBeLessThan(normal.columns);
-      expect(largeText.meetsAllTapFloors).toBe(true);
-      expect(narrow.meetsAllTapFloors).toBe(true);
-    });
-
-    it("supports empty cameras, and audio-only hiding", () => {
-      const noCameras = planPhoneAngleSheet({
-        viewportWidth: 390,
-        viewportHeight: 844,
-        cameras: [],
-        hasVideo: true,
-      });
-      expect(noCameras.visible).toBe(true);
-      expect(noCameras.tiles).toEqual([]);
-      expect(noCameras.columns).toBe(0);
-
-      const audioOnly = planPhoneAngleSheet({
-        viewportWidth: 390,
-        viewportHeight: 844,
-        cameras: SAMPLE_CAMERAS,
-        hasVideo: false,
-      });
-      expect(audioOnly.visible).toBe(false);
-      expect(audioOnly.tiles).toEqual([]);
-      expect(audioOnly.columns).toBe(0);
-      expect(audioOnly.overlayRowCount).toBe(0);
-      expect(audioOnly.headerPinnedControls).toEqual(["undo", "redo"]);
-    });
-  });
-
   describe("compact reframe row controller", () => {
     it("applies actions, clamps zoom in [1,4] & focal in [0,1], and resets", () => {
       let state = createCompactReframeState();
@@ -354,36 +75,19 @@ describe("phoneEditControls", () => {
       expect(state).toEqual(createCompactReframeState());
     });
 
-    it("plans >= 44x44 single-row buttons and hides on audio-only", () => {
+    it("plans the buttons, and none without video", () => {
       const initial = createCompactReframeState();
       const row = planCompactReframeRow({
         state: initial,
         hasVideo: true,
-        viewportWidth: 390,
       });
-      expect(row.visible).toBe(true);
-      expect(row.overlayRowCount).toBe(1);
-      expect(row.headerPinnedControls).toEqual(["undo", "redo"]);
-      expect(row.meetsAllTapFloors).toBe(true);
+      expect(row.find((b) => b.id === "zoom_out")?.disabled).toBe(true);
+      expect(row.find((b) => b.id === "reset")?.disabled).toBe(true);
+      expect(row.find((b) => b.id === "aspect:16:9")?.active).toBe(true);
 
-      for (const btn of row.buttons) {
-        expect(btn.hitWidthPx).toBeGreaterThanOrEqual(44);
-        expect(btn.hitHeightPx).toBeGreaterThanOrEqual(44);
-      }
-      expect(row.buttons.find((b) => b.id === "zoom_out")?.disabled).toBe(true);
-      expect(row.buttons.find((b) => b.id === "reset")?.disabled).toBe(true);
-      expect(row.buttons.find((b) => b.id === "aspect:16:9")?.active).toBe(
-        true,
-      );
-
-      const audioOnly = planCompactReframeRow({
-        state: initial,
-        hasVideo: false,
-      });
-      expect(audioOnly.visible).toBe(false);
-      expect(audioOnly.buttons).toEqual([]);
-      expect(audioOnly.overlayRowCount).toBe(0);
-      expect(audioOnly.headerPinnedControls).toEqual(["undo", "redo"]);
+      expect(
+        planCompactReframeRow({ state: initial, hasVideo: false }),
+      ).toEqual([]);
     });
   });
 
@@ -423,18 +127,7 @@ describe("phoneEditControls", () => {
         state: preDirty,
         hasVideo: true,
       });
-      expect(dirtyRow.buttons.find((b) => b.id === "reset")?.disabled).toBe(
-        false,
-      );
-
-      const hugeGrid = planPhoneAngleSheet({
-        viewportWidth: 1e308,
-        viewportHeight: 844,
-        tileGapPx: 1e308,
-        cameras: SAMPLE_CAMERAS,
-        hasVideo: true,
-      });
-      expect(hugeGrid.columns).toBe(2);
+      expect(dirtyRow.find((b) => b.id === "reset")?.disabled).toBe(false);
 
       const paused = resolvePhoneEditorVideoTier({
         mode: "paused",
@@ -470,68 +163,6 @@ describe("phoneEditControls", () => {
           hasVideo: true,
         }),
       ).toThrow(RangeError);
-      expect(() => clampPhoneSheetHeightPx(bad(null))).toThrow(RangeError);
-      expect(() => clampPhoneSheetHeightPx(bad([]))).toThrow(RangeError);
-      expect(() =>
-        clampPhoneSheetHeightPx({
-          viewportWidth: -1,
-          viewportHeight: 844,
-          hasVideo: true,
-        }),
-      ).toThrow(RangeError);
-      expect(() =>
-        clampPhoneSheetHeightPx({
-          viewportWidth: 390,
-          viewportHeight: Number.NaN,
-          hasVideo: true,
-        }),
-      ).toThrow(RangeError);
-      expect(() =>
-        clampPhoneSheetHeightPx({
-          viewportWidth: 390,
-          viewportHeight: Number.POSITIVE_INFINITY,
-          hasVideo: true,
-        }),
-      ).toThrow(RangeError);
-      expect(() =>
-        clampPhoneSheetHeightPx({
-          viewportWidth: 390,
-          viewportHeight: 844,
-          hasVideo: bad("yes"),
-        }),
-      ).toThrow(RangeError);
-      expect(() =>
-        clampPhoneSheetHeightPx({
-          viewportWidth: 390,
-          viewportHeight: 844,
-          hasVideo: true,
-          sheetDetent: bad("quarter"),
-        }),
-      ).toThrow(RangeError);
-      expect(() =>
-        planPhoneAngleSheet({
-          viewportWidth: 390,
-          viewportHeight: 844,
-          cameras: bad("not-array"),
-          hasVideo: true,
-        }),
-      ).toThrow(RangeError);
-      expect(() =>
-        planPhoneAngleSheet({
-          viewportWidth: 390,
-          viewportHeight: 844,
-          cameras: [
-            bad({
-              cameraId: "",
-              label: "A",
-              hasFaceThumbnail: true,
-              synced: true,
-              active: false,
-            }),
-          ],
-          hasVideo: true,
-        }),
-      ).toThrow(RangeError);
       expect(() => createCompactReframeState({ zoom: 5 })).toThrow(RangeError);
       expect(() => createCompactReframeState({ focalX: -0.1 })).toThrow(
         RangeError,
@@ -564,7 +195,7 @@ describe("phoneEditControls", () => {
       ).toThrow(RangeError);
     });
 
-    it("rejects Object.prototype keys in enums, IDs, and object payloads", () => {
+    it("rejects Object.prototype keys in enums", () => {
       for (const protoKey of [
         "__proto__",
         "constructor",
@@ -573,32 +204,6 @@ describe("phoneEditControls", () => {
       ]) {
         expect(() =>
           createCompactReframeState({ aspectRatio: bad(protoKey) }),
-        ).toThrow(RangeError);
-        expect(() =>
-          planPhoneAngleSheet({
-            viewportWidth: 390,
-            viewportHeight: 844,
-            cameras: [
-              {
-                cameraId: protoKey,
-                label: "Host",
-                hasFaceThumbnail: true,
-                synced: true,
-                active: false,
-              },
-            ],
-            hasVideo: true,
-          }),
-        ).toThrow(RangeError);
-        expect(() =>
-          clampPhoneSheetHeightPx(
-            bad({
-              viewportWidth: 390,
-              viewportHeight: 844,
-              hasVideo: true,
-              [protoKey]: 1,
-            }),
-          ),
         ).toThrow(RangeError);
       }
     });

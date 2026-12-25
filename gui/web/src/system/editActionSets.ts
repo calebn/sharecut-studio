@@ -23,7 +23,9 @@ export type MoreCommandId =
   | "fade"
   | "moveToTrack"
   | "adjustBounds"
-  | "seek";
+  | "seek"
+  | "angle"
+  | "markReviewed";
 
 export type SegmentedBarId = "joinType";
 
@@ -32,7 +34,12 @@ export type BarId = VerbId | MoreCommandId | SegmentedBarId;
 export type MoreRowId = MoreCommandId | "mute";
 
 export type Guard =
-  "holdsCut" | "hasGap" | "host" | "clipboardHasAudio" | "tappedWord";
+  | "holdsCut"
+  | "hasGap"
+  | "host"
+  | "clipboardHasAudio"
+  | "tappedWord"
+  | "shotUnreviewed";
 
 type Rule<Id> = { readonly id: Id; readonly when?: Guard };
 
@@ -44,6 +51,8 @@ export type ActionSet = {
 /** Design-system element 7 order, with the ids it leaves unplaced put where every set reads in spec order. */
 export const EDIT_ORDER: readonly BarId[] = [
   "selectWord",
+  "angle",
+  "markReviewed",
   "hear",
   "joinType",
   "hearBefore",
@@ -203,7 +212,10 @@ export const ACTION_SETS: Readonly<Record<EditKind, ActionSet>> = {
     bar: [bar("hearBefore"), bar("hearAfter"), bar("keep"), bar("inspect")],
     more: [],
   },
-  shot: { bar: [], more: [] },
+  shot: {
+    bar: [bar("angle"), bar("markReviewed", "shotUnreviewed"), bar("inspect")],
+    more: [],
+  },
   overlay: {
     bar: [bar("hear"), bar("remove"), bar("inspect")],
     more: [],
@@ -219,6 +231,7 @@ const GUARDS: Readonly<Record<Guard, (facts: EditFacts) => boolean>> = {
   host: (facts) => facts.role === "host",
   clipboardHasAudio: (facts) => facts.clipboardHasAudio,
   tappedWord: (facts) => facts.tappedWord,
+  shotUnreviewed: (facts) => facts.shotUnreviewed,
 };
 
 /** The verb a cut, shorten or lower suggestion's table default names; a suggestion that removes audio is Cut; every other suggestion is Approve. */
@@ -322,6 +335,8 @@ const MORE_COMMANDS: Readonly<
   moveToTrack: { label: "Move to track", icon: null },
   adjustBounds: { label: "Adjust bounds", icon: null },
   seek: { label: "Seek to start", icon: null },
+  angle: { label: "Angle", icon: "camera" },
+  markReviewed: { label: "Mark reviewed", icon: "circle-check" },
 };
 
 const SEGMENTED_DISPLAY: Readonly<

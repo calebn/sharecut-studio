@@ -78,13 +78,15 @@ test.describe("PhoneVideoControls ergonomics compat (Chromium & WebKit)", () => 
       await dialog.getByRole("radio", { name: "Mini", exact: true }).click();
       await expect(preview).toBeVisible();
       await expect(preview).toHaveAttribute("data-size", "mini");
+      const stage = preview.locator(".phone-video-preview-stage");
+      const mini = await stage.boundingBox();
 
-      await dialog
-        .getByRole("radio", { name: "Collapsed", exact: true })
-        .click();
       await dialog.getByRole("radio", { name: "Full", exact: true }).click();
       await expect(preview).toBeVisible();
       await expect(preview).toHaveAttribute("data-size", "full");
+      await expect
+        .poll(async () => (await stage.boundingBox())?.height ?? 0)
+        .toBeGreaterThan(mini?.height ?? Number.POSITIVE_INFINITY);
 
       await expectTapTargetsMin(panel);
       await expectNoHorizontalOverflow(page);
@@ -110,9 +112,6 @@ test.describe("PhoneVideoControls ergonomics compat (Chromium & WebKit)", () => 
       page.on("pageerror", (error) => pageErrors.push(error));
 
       const { dialog, panel } = await openPhoneVideoControls(page);
-      await dialog
-        .getByRole("radio", { name: "Collapsed", exact: true })
-        .click();
       await dialog.getByRole("radio", { name: "Full", exact: true }).click();
 
       const preview = panel.getByRole("region", {

@@ -25,6 +25,7 @@ const facts = (over: Partial<EditFacts>): EditFacts => ({
   pendingSplit: false,
   commentResolved: false,
   socialApproved: false,
+  shotUnreviewed: false,
   clipboardHasAudio: false,
   tappedWord: false,
   role: "host",
@@ -492,6 +493,8 @@ describe("EDIT_ORDER", () => {
   it("is the element 7 sequence, literally", () => {
     expect([...EDIT_ORDER]).toEqual([
       "selectWord",
+      "angle",
+      "markReviewed",
       "hear",
       "joinType",
       "hearBefore",

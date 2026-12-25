@@ -1,4 +1,4 @@
-/* Phone Edit Video Controls, Angle Sheet & Compact Reframe (panels/PhoneVideoControls.tsx). */
+/* Phone Edit Video Controls & Compact Reframe (panels/PhoneVideoControls.tsx). */
 .phone-video-panel {
   display: flex;
   flex-direction: column;
@@ -20,11 +20,11 @@
   min-inline-size: 0;
 }
 
-.phone-video-title {
-  margin: 0;
-  font-size: var(--font-size-small);
-  font-weight: 600;
-  color: var(--color-text-secondary);
+.phone-video-picture {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
 }
 
 .phone-video-section {
@@ -127,6 +127,13 @@
   overflow: hidden;
   /* Titles and captions stack inside the picture, not over the page. */
   isolation: isolate;
+}
+
+/* Full lets the picture use the whole width of the sheet, up to 16rem tall. */
+.phone-video-preview[data-size="full"] {
+  padding: 0;
+  border: 0;
+  background: none;
 }
 
 .phone-video-preview[data-size="full"] .phone-video-preview-stage {

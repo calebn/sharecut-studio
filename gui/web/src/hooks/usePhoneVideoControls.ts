@@ -10,11 +10,7 @@ import { useDaw } from "../state/useDaw";
 import { DocumentCommand } from "../types/documentCommands.generated";
 import type { ProgramFramingView } from "../types/project.generated";
 import { toastCopy } from "../utils/toastCatalog";
-import type {
-  AspectRatio,
-  PhoneMonitorSize,
-  PhoneSheetDetent,
-} from "../video/compositorLayout";
+import type { AspectRatio } from "../video/compositorLayout";
 import type {
   FrameSourceTierDecision,
   MonitorInteractionMode,
@@ -41,12 +37,9 @@ import {
   applyCompactReframeAction,
   type CompactReframeAction,
   type CompactReframeButton,
-  type CompactReframeRowPlan,
   type CompactReframeState,
   createCompactReframeState,
-  type PhoneAngleSheetPlan,
   planCompactReframeRow,
-  planPhoneAngleSheet,
   resolvePhoneEditorVideoTier,
 } from "../video/phoneEditControls";
 import { pictureSec } from "../video/pictureClock";
@@ -80,12 +73,21 @@ import { useVideoPrepare, type VideoPrepareModel } from "./useVideoPrepare";
 
 const WIRE_ASPECTS = new Set<string>(["16:9", "9:16", "1:1"]);
 
+/** How tall the preview is. */
+export type PhoneMonitorSize = "off" | "mini" | "full";
+
+/** A camera to pick while the show has no shots. */
+export type PhoneAngleTile = {
+  readonly cameraId: string;
+  readonly label: string;
+  readonly ariaLabel: string;
+  readonly active: boolean;
+  readonly synced: boolean;
+};
+
 export type UsePhoneVideoControlsOptions = {
   readonly enabled: boolean;
   readonly projectPath: string;
-  readonly viewportWidth?: number;
-  readonly viewportHeight?: number;
-  readonly caretInScript?: boolean;
   readonly mode?: MonitorInteractionMode;
   readonly online?: boolean;
 };
@@ -112,18 +114,15 @@ export type PhoneVideoControlsModel = {
   readonly loadingCameraIds: readonly string[];
   readonly prepare: VideoPrepareModel;
   readonly monitorSize: PhoneMonitorSize;
-  readonly sheetDetent: PhoneSheetDetent;
-  readonly angleSheet: PhoneAngleSheetPlan;
+  readonly angleTiles: readonly PhoneAngleTile[];
   readonly tierDecision: FrameSourceTierDecision;
   readonly reframeState: CompactReframeState;
-  readonly reframeRow: CompactReframeRowPlan;
   readonly reframeButtons: readonly CompactReframeButton[];
   /** The auto-frame result, while the crop on screen is still the one it gave. */
   readonly lastAutoReframe: AutoReframeResponse | null;
   /** Set while an auto-frame waits for the face model. */
   readonly faceModelAsk: FaceModelAsk | null;
   readonly setMonitorSize: (size: PhoneMonitorSize) => void;
-  readonly setSheetDetent: (detent: PhoneSheetDetent) => void;
   readonly selectCamera: (cameraId: string) => void;
   readonly followShow: () => void;
   /** Shows the show and its crops in another shape. It saves nothing. */
@@ -143,10 +142,6 @@ type CameraCrop = {
   readonly framing: ProgramFramingView | null;
   readonly own: boolean;
 };
-
-function safePositiveDim(value: number, fallback: number): number {
-  return Number.isFinite(value) && value > 0 ? value : fallback;
-}
 
 function stripControlChars(raw: string): string {
   let out = "";
@@ -201,31 +196,17 @@ function phoneTierOf(
 
 /**
  * Host-only Phone Edit Video Controls hook (`VID-12` Slice 1):
- * manages clamped phone monitor/sheet sizing, 360p mobile frame-source tier
- * selection, angle-sheet selection, and per-camera touch-twin compact camera
+ * manages the preview's size, 360p mobile frame-source tier selection, the
+ * camera to frame, and per-camera touch-twin compact camera
  * reframe actions with single-flight aborts and cross-project isolation.
  */
 export function usePhoneVideoControls(
   options: UsePhoneVideoControlsOptions,
 ): PhoneVideoControlsModel {
-  const {
-    enabled,
-    projectPath,
-    viewportWidth = 390,
-    viewportHeight = 844,
-    caretInScript = false,
-    mode = "playing",
-    online = true,
-  } = options;
-
-  const safeWidth = safePositiveDim(viewportWidth, 390);
-  const safeHeight = safePositiveDim(viewportHeight, 844);
+  const { enabled, projectPath, mode = "playing", online = true } = options;
 
   const [monitorSizeByPath, setMonitorSizeByPath] = useState<
     Readonly<Record<string, PhoneMonitorSize>>
-  >({});
-  const [detentByPath, setDetentByPath] = useState<
-    Readonly<Record<string, PhoneSheetDetent>>
   >({});
   const [selectedCameraByPath, setSelectedCameraByPath] = useState<
     Readonly<Record<string, string>>
@@ -257,9 +238,6 @@ export function usePhoneVideoControls(
   const monitorSize: PhoneMonitorSize = active
     ? (ownGet(monitorSizeByPath, projectPath) ?? "mini")
     : "mini";
-  const sheetDetent: PhoneSheetDetent = active
-    ? (ownGet(detentByPath, projectPath) ?? "half")
-    : "half";
 
   const pickedId = ownGet(selectedCameraByPath, projectPath);
   const pickedCamera =
@@ -272,43 +250,31 @@ export function usePhoneVideoControls(
     pickedCamera ?? cameras.find(cameraHasSyncedMedia) ?? cameras[0] ?? null;
   const fixedCameraId = followsShow ? null : (fixedCamera?.camera_id ?? null);
 
-  const angleSheet = useMemo(
+  const angleTiles = useMemo(
     () =>
-      planPhoneAngleSheet({
-        requestedMonitorSize: monitorSize,
-        hasVideo: visible,
-        viewportWidth: safeWidth,
-        viewportHeight: safeHeight,
-        sheetDetent,
-        caretInScript,
-        cameras: cameras.map((cam) => ({
-          cameraId: sanitizeDisplayText(cam.camera_id, "camera"),
-          label: sanitizeDisplayText(cam.label, cam.camera_id),
-          hasFaceThumbnail: false,
-          synced: cameraHasSyncedMedia(cam),
-          active: cam.camera_id === fixedCameraId,
-        })),
+      cameras.map((cam): PhoneAngleTile => {
+        const label = sanitizeDisplayText(cam.label, cam.camera_id);
+        const synced = cameraHasSyncedMedia(cam);
+        const active = cam.camera_id === fixedCameraId;
+        const state = synced ? (active ? ", active" : "") : ", syncing";
+        return {
+          cameraId: cam.camera_id,
+          label,
+          ariaLabel: `${label} camera${state}`,
+          active,
+          synced,
+        };
       }),
-    [
-      cameras,
-      caretInScript,
-      fixedCameraId,
-      monitorSize,
-      safeHeight,
-      safeWidth,
-      sheetDetent,
-      visible,
-    ],
+    [cameras, fixedCameraId],
   );
 
-  const effectiveMonitorSize = angleSheet.sheet.monitor.effectiveSize;
   const {
     timelines,
     picture,
     error: timelineError,
   } = useCameraTimelines(
     active &&
-      effectiveMonitorSize !== "off" &&
+      monitorSize !== "off" &&
       cameras.some((cam) => syncedQuickFp(cam) !== null),
     projectPath,
     reloadEpoch,
@@ -368,7 +334,7 @@ export function usePhoneVideoControls(
     });
   }, [aspect, autoFramed, ownCrop]);
 
-  const previewOn = active && visible && effectiveMonitorSize !== "off";
+  const previewOn = active && visible && monitorSize !== "off";
   const shownFiles = useShownFiles(timelines, pictureSec);
   const entries = useMemo<readonly CameraMonitorState[]>(() => {
     const wanted = shownPicture
@@ -472,25 +438,15 @@ export function usePhoneVideoControls(
     )
     .map((entry) => entry.camera.camera_id);
 
-  const reframeRow = useMemo(
-    () =>
-      planCompactReframeRow({
-        state: reframeState,
-        hasVideo: visible,
-        viewportWidth: safeWidth,
-      }),
-    [reframeState, safeWidth, visible],
-  );
-
   const reframeButtons = useMemo(
     () =>
-      reframeRow.buttons
+      planCompactReframeRow({ state: reframeState, hasVideo: visible })
         .filter((btn) => btn.kind !== "aspect" || WIRE_ASPECTS.has(btn.label))
         .map((btn) =>
           // Without a crop of its own the camera can show the center of another shape's.
           btn.kind === "reset" ? { ...btn, disabled: !activeCrop?.own } : btn,
         ),
-    [activeCrop?.own, reframeRow.buttons],
+    [activeCrop?.own, reframeState, visible],
   );
 
   const setMonitorSize = useCallback(
@@ -500,14 +456,6 @@ export function usePhoneVideoControls(
       if (size === "off") dropManifests(projectPath);
     },
     [active, dropManifests, projectPath],
-  );
-
-  const setSheetDetent = useCallback(
-    (detent: PhoneSheetDetent) => {
-      if (!active) return;
-      setDetentByPath((prev) => ({ ...prev, [projectPath]: detent }));
-    },
-    [active, projectPath],
   );
 
   const selectCamera = useCallback(
@@ -648,11 +596,9 @@ export function usePhoneVideoControls(
     loadingCameraIds,
     prepare,
     monitorSize,
-    sheetDetent,
-    angleSheet,
+    angleTiles,
     tierDecision,
     reframeState,
-    reframeRow,
     reframeButtons,
     lastAutoReframe,
     faceModelAsk: held && {
@@ -665,7 +611,6 @@ export function usePhoneVideoControls(
       },
     },
     setMonitorSize,
-    setSheetDetent,
     selectCamera,
     followShow,
     setAspect,

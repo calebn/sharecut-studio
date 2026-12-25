@@ -66,6 +66,8 @@ export interface EditFacts {
   readonly commentResolved: boolean;
   /** A social clip the host already approved, so Approve has nothing left to do. */
   readonly socialApproved: boolean;
+  /** A shot the director cut that nobody has looked at yet. */
+  readonly shotUnreviewed: boolean;
   readonly clipboardHasAudio: boolean;
   readonly tappedWord: boolean;
   readonly role: EditRole;
@@ -398,6 +400,13 @@ export function editFacts(
       selection?.kind === "social" &&
       (project.social_clips.find((clip) => clip.id === selection.id)
         ?.approved ??
+        false),
+    shotUnreviewed:
+      selection?.kind === "shot" &&
+      (project.video?.shots.some(
+        ({ id, source, reviewed }) =>
+          id === selection.id && source === "auto" && !reviewed,
+      ) ??
         false),
     clipboardHasAudio: ctx.clipboardHasAudio,
     tappedWord: ctx.tappedWord,

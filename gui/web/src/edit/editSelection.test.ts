@@ -208,6 +208,7 @@ describe("editFacts", () => {
     pendingSplit: false,
     commentResolved: false,
     socialApproved: false,
+    shotUnreviewed: false,
     clipboardHasAudio: false,
     tappedWord: false,
     role: "host",

@@ -92,6 +92,15 @@ describe("layoutShotLane", () => {
     const { shots } = lay(dense, 100, { fromPx: 1100, toPx: 1140 });
     expect(shots.map(({ shot }) => shot?.id)).toEqual(["s2", "s3"]);
   });
+
+  it("keeps the selected shot off the screen too, so its bar can point at it", () => {
+    const { shots } = lay(dense, 100, {
+      fromPx: 1100,
+      toPx: 1140,
+      keepId: "end",
+    });
+    expect(shots.map(({ shot }) => shot?.id)).toEqual(["s2", "s3", "end"]);
+  });
 });
 
 describe("shotThumbs", () => {

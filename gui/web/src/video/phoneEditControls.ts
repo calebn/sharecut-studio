@@ -1,16 +1,5 @@
-/**
- * Pure phone edit angle sheet, half-detent script-floor clamp, compact reframe
- * row & 360p guard (`#6039` VID-12).
- */
-import {
-  type AspectRatio,
-  PHONE_MONITOR_HEIGHTS_PX,
-  type PhoneMonitorLayoutInput,
-  type PhoneMonitorLayoutResult,
-  type PhoneMonitorSize,
-  type PhoneSheetDetent,
-  resolvePhoneMonitorLayout,
-} from "./compositorLayout";
+/** Pure compact reframe row and frame-source pick of the phone's video controls (`#6039` VID-12). */
+import type { AspectRatio } from "./compositorLayout";
 import {
   type AvailableVideoTiers,
   type FrameSourceTierDecision,
@@ -18,20 +7,7 @@ import {
   selectFrameSourceTier,
 } from "./frameSourceTiers";
 
-export const MIN_TAP_TARGET_PX = 44;
-export const ANGLE_TILE_MIN_WIDTH_PX = 56;
-export const ANGLE_TILE_MIN_HEIGHT_PX = 44;
-export const PHONE_MAX_OVERLAY_ROWS = 1;
-export const HEADER_PINNED_CONTROLS = ["undo", "redo"] as const;
-export type HeaderPinnedControl = (typeof HEADER_PINNED_CONTROLS)[number];
-
-const T = MIN_TAP_TARGET_PX;
-const W0 = ANGLE_TILE_MIN_WIDTH_PX;
-const H0 = ANGLE_TILE_MIN_HEIGHT_PX;
-const PIN = HEADER_PINNED_CONTROLS;
 const RATIOS = ["16:9", "9:16", "1:1", "4:5"] as const;
-const SIZES = ["off", "mini", "full"] as const;
-const DETENTS = ["collapsed", "half", "expanded"] as const;
 const MODES = ["playing", "paused", "scrubbing", "reframing"] as const;
 const PAN_DIRS = ["left", "right", "up", "down"] as const;
 const PROTO = new Set([
@@ -41,58 +17,6 @@ const PROTO = new Set([
 ]);
 
 export type PanDirection = (typeof PAN_DIRS)[number];
-type Shell = Readonly<{
-  visible: boolean;
-  overlayRowCount: number;
-  headerPinnedControls: readonly HeaderPinnedControl[];
-  meetsAllTapFloors: boolean;
-}>;
-type TileShared = Readonly<{
-  label: string;
-  hasFaceThumbnail: boolean;
-  synced: boolean;
-  active: boolean;
-}>;
-export type ClampPhoneSheetInput = Omit<
-  PhoneMonitorLayoutInput,
-  "requestedSize"
-> &
-  Readonly<{ requestedMonitorSize?: PhoneMonitorSize }>;
-export type ClampPhoneSheetResult = Readonly<{
-  visible: boolean;
-  sheetDetent: PhoneSheetDetent;
-  sheetHeightPx: number;
-  headerPinnedControls: readonly HeaderPinnedControl[];
-  monitor: PhoneMonitorLayoutResult;
-  clamped: boolean;
-  visibleScriptLines: number;
-  meetsScriptFloor: boolean;
-}>;
-export type PhoneAngleCameraInput = TileShared &
-  Readonly<{ cameraId: string; speakerName?: string }>;
-export type PlanPhoneAngleSheetInput = ClampPhoneSheetInput &
-  Readonly<{
-    cameras: readonly PhoneAngleCameraInput[];
-    sheetPaddingPx?: number;
-    tileGapPx?: number;
-  }>;
-export type PhoneAngleTile = TileShared &
-  Readonly<{
-    tileId: string;
-    cameraId: string;
-    speakerName: string | null;
-    ariaLabel: string;
-    disabled: boolean;
-    tileWidthPx: number;
-    tileHeightPx: number;
-    overlayRowCount: number;
-  }>;
-export type PhoneAngleSheetPlan = Shell &
-  Readonly<{
-    sheet: ClampPhoneSheetResult;
-    tiles: readonly PhoneAngleTile[];
-    columns: number;
-  }>;
 export type CompactReframeState = Readonly<{
   aspectRatio: AspectRatio;
   focalX: number;
@@ -115,7 +39,6 @@ export type CompactReframeAction =
 export type CompactReframeRowInput = Readonly<{
   state: CompactReframeState;
   hasVideo: boolean;
-  viewportWidth?: number;
 }>;
 export type CompactReframeButton = Readonly<{
   id: string;
@@ -124,11 +47,7 @@ export type CompactReframeButton = Readonly<{
   ariaLabel: string;
   active: boolean;
   disabled: boolean;
-  hitWidthPx: number;
-  hitHeightPx: number;
 }>;
-export type CompactReframeRowPlan = Shell &
-  Readonly<{ buttons: readonly CompactReframeButton[] }>;
 export type PhoneEditorVideoTierInput = Readonly<{
   mode: MonitorInteractionMode;
   hasCameraMedia: boolean;
@@ -160,152 +79,10 @@ const bnd = (v: unknown, k: string, min = 0, inc = false, max = 1 / 0) => {
   return v;
 };
 const pos = (v: unknown, k: string) => bnd(v, k, 0, false);
-const nonNeg = (v: unknown, k: string) => bnd(v, k, 0, true);
 const unit = (v: unknown, k: string) => bnd(v, k, 0, true, 1);
 const clamp = (n: number, lo: number, hi: number) =>
   Math.min(hi, Math.max(lo, n));
 const r4 = (n: number) => Math.round(n * 1e4) / 1e4;
-const reqStr = (v: unknown, k: string, allowEmpty = false, noProto = false) => {
-  if (typeof v !== "string") throw new RangeError(k);
-  for (let i = 0; i < v.length; i += 1)
-    if (v.charCodeAt(i) <= 0x1f || v.charCodeAt(i) === 0x7f)
-      throw new RangeError(k);
-  const s = v.trim();
-  if ((!allowEmpty && !s) || (noProto && PROTO.has(s))) throw new RangeError(k);
-  return s;
-};
-
-/** Clamps phone half-detent sheet height to preserve the Script line floor. */
-export function clampPhoneSheetHeightPx(
-  input: ClampPhoneSheetInput,
-): ClampPhoneSheetResult {
-  const o = assertObj(input, "input");
-  const colH = Math.round(nonNeg(o.sheetCollapsedHeightPx ?? 56, "col"));
-  const f = bnd(o.sheetHalfHeightFraction ?? 0.42, "f", 0, false, 1);
-  const p = {
-    requestedSize: oneOf(o.requestedMonitorSize ?? "mini", SIZES, "mon"),
-    hasVideo: bool(o.hasVideo, "hasVideo"),
-    viewportWidth: pos(o.viewportWidth, "vw"),
-    viewportHeight: pos(o.viewportHeight, "vh"),
-    sheetDetent: oneOf(o.sheetDetent ?? "half", DETENTS, "detent"),
-    caretInScript: bool(o.caretInScript, "caret", false),
-    textScale: pos(o.textScale ?? 1, "ts"),
-    baseLineHeightPx: pos(o.baseLineHeightPx ?? 24, "lh"),
-    headerHeightPx: nonNeg(o.headerHeightPx ?? 48, "hh"),
-    controlsHeightPx: nonNeg(o.controlsHeightPx ?? 64, "ch"),
-    sheetCollapsedHeightPx: colH,
-    sheetHalfHeightFraction: f,
-  };
-  const vh = p.viewportHeight;
-  const rawH = Math.round(vh * p.sheetHalfHeightFraction);
-  const monH = p.requestedSize === "off" ? 0 : PHONE_MONITOR_HEIGHTS_PX.mini;
-  const reqPx =
-    (p.viewportWidth <= 360 || vh <= 600 ? 2 : 4) *
-    p.baseLineHeightPx *
-    p.textScale;
-  const cap = Math.floor(
-    vh - p.headerHeightPx - p.controlsHeightPx - monH - reqPx,
-  );
-  const h = !p.hasVideo
-    ? 0
-    : p.sheetDetent === "half"
-      ? Math.min(rawH, Math.max(colH, cap))
-      : p.sheetDetent === "collapsed"
-        ? colH
-        : Math.max(rawH, Math.round(vh - p.headerHeightPx));
-  const clamped = p.hasVideo && p.sheetDetent === "half" && h < rawH;
-  const frac = h === 0 ? 1e-9 : Math.min(1, h / vh);
-  const m = resolvePhoneMonitorLayout(
-    clamped ? { ...p, sheetHalfHeightFraction: frac } : p,
-  );
-  return {
-    visible: p.hasVideo,
-    sheetDetent: p.sheetDetent,
-    sheetHeightPx: h,
-    headerPinnedControls: PIN,
-    monitor: m,
-    clamped,
-    visibleScriptLines: m.visibleScriptLines,
-    meetsScriptFloor: m.meetsScriptFloor,
-  };
-}
-
-function parseCameras(raw: unknown): readonly PhoneAngleCameraInput[] {
-  if (!Array.isArray(raw)) throw new RangeError("cameras");
-  const seen = new Set<string>();
-  return raw.map((item, i) => {
-    const c = assertObj(item, `c[${i}]`);
-    const id = reqStr(c.cameraId, "id", false, true);
-    if (seen.has(id)) throw new RangeError(id);
-    seen.add(id);
-    return {
-      cameraId: id,
-      label: reqStr(c.label, "lbl"),
-      speakerName:
-        c.speakerName === undefined ? undefined : reqStr(c.speakerName, "spk"),
-      hasFaceThumbnail: bool(c.hasFaceThumbnail, "face"),
-      synced: bool(c.synced, "sync"),
-      active: bool(c.active, "act"),
-    };
-  });
-}
-
-/** Plans the phone angle-switcher tile grid enforcing >= 56x44 px tiles. */
-export function planPhoneAngleSheet(
-  input: PlanPhoneAngleSheetInput,
-): PhoneAngleSheetPlan {
-  const o = assertObj(input, "input");
-  const cams = parseCameras(o.cameras);
-  const pad = nonNeg(o.sheetPaddingPx ?? 16, "pad");
-  const gap = nonNeg(o.tileGapPx ?? 8, "gap");
-  const sheet = clampPhoneSheetHeightPx(input);
-  const total = cams.length;
-  let tiles: PhoneAngleTile[] = [];
-  let cols = 0;
-  if (sheet.visible && total > 0) {
-    const vw = pos(o.viewportWidth, "vw");
-    const ts = pos(o.textScale ?? 1, "ts");
-    const innerW = Math.max(W0, vw - 2 * pad);
-    const colsFor = (cw: number) =>
-      innerW < cw ? 1 : 1 + Math.floor((innerW - cw) / (cw + gap));
-    cols = clamp(
-      Math.min(colsFor(W0), colsFor(ts >= 1.5 ? 104 : vw <= 360 ? 84 : 72)),
-      1,
-      total,
-    );
-    const tileWidthPx = Math.max(
-      W0,
-      Math.floor((innerW - gap * (cols - 1)) / cols),
-    );
-    const tileHeightPx = Math.max(H0, Math.round(H0 * clamp(ts, 1, 1.5)));
-    tiles = cams.map((c) => ({
-      tileId: `camera:${c.cameraId}`,
-      cameraId: c.cameraId,
-      label: c.label,
-      speakerName: c.speakerName ?? null,
-      ariaLabel: `${c.label} camera${!c.synced ? ", syncing" : c.active ? ", active" : ""}`,
-      hasFaceThumbnail: c.hasFaceThumbnail,
-      synced: c.synced,
-      active: c.active,
-      disabled: !c.synced,
-      tileWidthPx,
-      tileHeightPx,
-      overlayRowCount: PHONE_MAX_OVERLAY_ROWS,
-    }));
-  }
-  return {
-    visible: sheet.visible,
-    sheet,
-    tiles,
-    columns: cols,
-    overlayRowCount: sheet.visible ? PHONE_MAX_OVERLAY_ROWS : 0,
-    headerPinnedControls: PIN,
-    meetsAllTapFloors: tiles.every(
-      (t) => t.tileWidthPx >= W0 && t.tileHeightPx >= H0,
-    ),
-  };
-}
-
 function parseReframeState(v: unknown, strict: boolean): CompactReframeState {
   const o = assertObj(v, "state");
   const g = (k: keyof CompactReframeState, fb: unknown): unknown =>
@@ -373,14 +150,13 @@ export function applyCompactReframeAction(
   return done({ zoom: clamp(r4(cur.zoom + delta), 1, 4), autoFramed: false });
 }
 
-/** Plans single-row compact phone reframe controls (>= 44x44 px hit targets). */
+/** Plans single-row compact phone reframe controls. */
 export function planCompactReframeRow(
   input: CompactReframeRowInput,
-): CompactReframeRowPlan {
+): readonly CompactReframeButton[] {
   const o = assertObj(input, "input");
   const s = parseReframeState(o.state, true);
   const hasVideo = bool(o.hasVideo, "hasVideo");
-  if (o.viewportWidth !== undefined) pos(o.viewportWidth, "vw");
   const buttons: CompactReframeButton[] = [];
   if (hasVideo) {
     const add = (
@@ -388,7 +164,6 @@ export function planCompactReframeRow(
       kind: CompactReframeButton["kind"],
       label: string,
       disabled = false,
-      w = T,
       active = false,
     ) =>
       buttons.push({
@@ -398,29 +173,19 @@ export function planCompactReframeRow(
         ariaLabel: kind === "aspect" ? `Aspect ${label}` : label,
         active,
         disabled,
-        hitWidthPx: Math.max(T, w),
-        hitHeightPx: T,
       });
     for (const r of RATIOS)
-      add(`aspect:${r}`, "aspect", r, false, 48, s.aspectRatio === r);
+      add(`aspect:${r}`, "aspect", r, false, s.aspectRatio === r);
     add("zoom_out", "zoom", "Zoom out", s.zoom <= 1);
     add("zoom_in", "zoom", "Zoom in", s.zoom >= 4);
     const fl = [s.focalX <= 0, s.focalX >= 1, s.focalY <= 0, s.focalY >= 1];
     const lb = ["Left", "Right", "Up", "Down"];
     for (let i = 0; i < 4; i += 1)
       add(`pan_${PAN_DIRS[i] ?? "left"}`, "pan", lb[i] ?? "", fl[i]);
-    add("auto_frame", "auto_frame", "Auto-frame", false, 72, s.autoFramed);
-    add("reset", "reset", "Reset", !s.isDirty, 56);
+    add("auto_frame", "auto_frame", "Auto-frame", false, s.autoFramed);
+    add("reset", "reset", "Reset", !s.isDirty);
   }
-  return {
-    visible: hasVideo,
-    overlayRowCount: hasVideo ? 1 : 0,
-    headerPinnedControls: PIN,
-    buttons,
-    meetsAllTapFloors: buttons.every(
-      (x) => x.hitWidthPx >= T && x.hitHeightPx >= T,
-    ),
-  };
+  return buttons;
 }
 
 /** Resolves video frame source tier for a share-link phone editor (360p guard). */

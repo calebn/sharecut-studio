@@ -199,9 +199,10 @@ describe("PhoneVideoControls", () => {
       screen.queryByRole("button", { name: "Aspect 4:5" }),
     ).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("radio", { name: "Collapsed" }));
     await user.click(screen.getByRole("radio", { name: "Full" }));
-    expect(screen.getByText(/Monitor: full/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Phone video preview" }),
+    ).toHaveAttribute("data-size", "full");
 
     // One Program camera is nothing to switch, so a tile only picks the picture.
     expect(screen.queryByRole("group", { name: "Switch camera" })).toBeNull();

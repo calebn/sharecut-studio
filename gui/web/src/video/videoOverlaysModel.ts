@@ -8,9 +8,8 @@ import {
   type AspectRatio,
   type PixelRect,
 } from "./compositorLayout";
-import { PHONE_MAX_OVERLAY_ROWS } from "./phoneEditControls";
 
-export { PHONE_MAX_OVERLAY_ROWS };
+export const PHONE_MAX_OVERLAY_ROWS = 1;
 export const DEFAULT_LOWER_THIRD_DURATION_SEC = 4.0;
 export const PORTRAIT_BOTTOM_SAFE_MARGIN_FRAC = 0.3;
 

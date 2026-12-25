@@ -1,5 +1,6 @@
 import { type CSSProperties, type ReactNode, useMemo } from "react";
 import {
+  type PhoneMonitorSize,
   type PhoneVideoControlsModel,
   usePhoneVideoControls,
 } from "../hooks/usePhoneVideoControls";
@@ -14,12 +15,7 @@ import {
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import { toastCopy } from "../utils/toastCatalog";
-import {
-  ASPECT_RATIOS,
-  type AspectRatio,
-  type PhoneMonitorSize,
-  type PhoneSheetDetent,
-} from "../video/compositorLayout";
+import { ASPECT_RATIOS, type AspectRatio } from "../video/compositorLayout";
 import { type SlotBadge, slotBadgeAt } from "../video/monitorSlotMedia";
 import type {
   CompactReframeAction,
@@ -50,15 +46,6 @@ const MONITOR_SIZE_OPTIONS: readonly {
   { id: "off", label: "Off" },
   { id: "mini", label: "Mini" },
   { id: "full", label: "Full" },
-];
-
-const DETENT_OPTIONS: readonly {
-  readonly id: PhoneSheetDetent;
-  readonly label: string;
-}[] = [
-  { id: "collapsed", label: "Collapsed" },
-  { id: "half", label: "Half" },
-  { id: "expanded", label: "Expanded" },
 ];
 
 function tierLabel(tier: SlotBadge): string {
@@ -122,7 +109,6 @@ function PhoneVideoControlsView({
   const hasSyncedActiveCamera =
     model.activeCamera !== null &&
     model.activeCamera.media.some((media) => media.synced);
-  const effectiveMonitorSize = model.angleSheet.sheet.monitor.effectiveSize;
   const sourceAspect = deriveSourceAspect(model.activeCamera);
   const cropBox = useMemo(
     () =>
@@ -145,7 +131,7 @@ function PhoneVideoControlsView({
       sourceAspect,
     ],
   );
-  const previewOn = effectiveMonitorSize !== "off";
+  const previewOn = model.monitorSize !== "off";
   const previewEntry = previewOn ? model.activeEntry : null;
   const emptyBadge =
     previewOn && model.followsShow ? "no_picture" : model.tierDecision.tier;
@@ -160,59 +146,11 @@ function PhoneVideoControlsView({
       aria-label={SECTION_LABEL}
       aria-busy={model.busy || model.loading || undefined}
     >
-      <div className="phone-video-header">
-        <div className="phone-video-row">
-          <h3 className="phone-video-title">{SECTION_LABEL}</h3>
-          <Pill tone="ok">{tierLabel(badge)}</Pill>
-        </div>
-        <Button
-          disabledReason={
-            model.busy || model.loading ? "Refreshing cameras." : undefined
-          }
-          onClick={() => void model.refresh()}
-        >
-          Refresh cameras
-        </Button>
-      </div>
-
-      <div className="phone-video-section" aria-label="Phone monitor layout">
-        <div className="phone-video-row">
-          <SegmentedControl label="Phone monitor size" role="radiogroup">
-            {MONITOR_SIZE_OPTIONS.map((option) => (
-              <ToggleButton
-                key={option.id}
-                quiet
-                role="radio"
-                aria-checked={model.monitorSize === option.id}
-                pressed={model.monitorSize === option.id}
-                onClick={() => model.setMonitorSize(option.id)}
-              >
-                {option.label}
-              </ToggleButton>
-            ))}
-          </SegmentedControl>
-          <SegmentedControl label="Angle sheet height" role="radiogroup">
-            {DETENT_OPTIONS.map((option) => (
-              <ToggleButton
-                key={option.id}
-                quiet
-                role="radio"
-                aria-checked={model.sheetDetent === option.id}
-                pressed={model.sheetDetent === option.id}
-                onClick={() => model.setSheetDetent(option.id)}
-              >
-                {option.label}
-              </ToggleButton>
-            ))}
-          </SegmentedControl>
-        </div>
-        <p className="phone-video-meta">
-          {`Monitor: ${effectiveMonitorSize} · Script floor: ${model.angleSheet.sheet.visibleScriptLines} lines${model.angleSheet.sheet.clamped ? " (clamped)" : ""}`}
-        </p>
+      <div className="phone-video-picture" aria-label="Phone monitor layout">
         {previewOn && (model.showFrame || model.activeCamera) ? (
           <div
             className="phone-video-preview"
-            data-size={effectiveMonitorSize}
+            data-size={model.monitorSize}
             data-aspect={model.reframeState.aspectRatio}
             role="region"
             aria-label="Phone video preview"
@@ -268,27 +206,43 @@ function PhoneVideoControlsView({
             </div>
           </div>
         ) : null}
+        <div className="phone-video-row">
+          <SegmentedControl label="Phone monitor size" role="radiogroup">
+            {MONITOR_SIZE_OPTIONS.map((option) => (
+              <ToggleButton
+                key={option.id}
+                quiet
+                role="radio"
+                aria-checked={model.monitorSize === option.id}
+                pressed={model.monitorSize === option.id}
+                onClick={() => model.setMonitorSize(option.id)}
+              >
+                {option.label}
+              </ToggleButton>
+            ))}
+          </SegmentedControl>
+        </div>
         <VideoPrepareStatus model={model.prepare} />
       </div>
 
       <div className="phone-video-section" aria-label="Camera angle sheet">
-        <h4 className="phone-video-section-title">Camera angles</h4>
+        <h3 className="phone-video-section-title">Camera angles</h3>
         {switchesProgram ? (
           <PhoneProgramTiles onSwitch={model.followShow} />
         ) : (
           <div className="phone-video-angles-grid">
-            {model.angleSheet.tiles.map((tile) => (
+            {model.angleTiles.map((tile) => (
               <ToggleButton
-                key={tile.tileId}
+                key={tile.cameraId}
                 className="phone-video-angle-tile"
                 aria-label={tile.ariaLabel}
                 pressed={tile.active}
                 disabledReason={
                   model.busy
                     ? BUSY_REASON
-                    : tile.disabled
-                      ? "Camera media is still syncing."
-                      : undefined
+                    : tile.synced
+                      ? undefined
+                      : "Camera media is still syncing."
                 }
                 onClick={() => model.selectCamera(tile.cameraId)}
               >
@@ -303,7 +257,7 @@ function PhoneVideoControlsView({
         className="phone-video-section"
         aria-label="Compact reframe controls"
       >
-        <h4 className="phone-video-section-title">Compact reframe</h4>
+        <h3 className="phone-video-section-title">Compact reframe</h3>
         {switchesProgram ? <PhoneFramedCamera model={model} /> : null}
         <div className="phone-video-row">
           {model.reframeButtons.map((btn) => {
@@ -356,6 +310,18 @@ function PhoneVideoControlsView({
             for other shots.
           </p>
         ) : null}
+      </div>
+
+      <div className="phone-video-header">
+        <Pill tone="ok">{tierLabel(badge)}</Pill>
+        <Button
+          disabledReason={
+            model.busy || model.loading ? "Refreshing cameras." : undefined
+          }
+          onClick={() => void model.refresh()}
+        >
+          Refresh cameras
+        </Button>
       </div>
 
       {/* Phone browsers seldom tell how late their headphones play. */}
