@@ -322,20 +322,36 @@ describe("TimelineView follow auto-fit", () => {
 });
 
 describe("TimelineView pinch zoom", () => {
+  const spread = (half: number) => ({
+    touches: [
+      { clientX: 200 - half, clientY: 40 },
+      { clientX: 200 + half, clientY: 40 },
+    ],
+  });
+  function scrollerIn(container: HTMLElement) {
+    const scroller = container.querySelector(".timeline-scroll");
+    if (!scroller) throw new Error("timeline scroller missing");
+    return scroller;
+  }
+
   it("keeps zooming when the project updates during a pinch", () => {
     useDawStore.getState().hydrate("/tmp/pinch.sharecut", minimalProject());
-    const view = render(<TimelineView />);
-    const scroller = view.container.querySelector(".timeline-scroll");
-    if (!scroller) throw new Error("timeline scroller missing");
-    const spread = (half: number) => ({
-      touches: [
-        { clientX: 200 - half, clientY: 40 },
-        { clientX: 200 + half, clientY: 40 },
-      ],
-    });
+    const scroller = scrollerIn(render(<TimelineView />).container);
     const before = useDawStore.getState().zoomPxPerSec;
     fireEvent.touchStart(scroller, spread(40));
     act(() => useDawStore.getState().setProject(minimalProject()));
+    fireEvent.touchMove(scroller, spread(80));
+    expect(useDawStore.getState().zoomPxPerSec).toBeCloseTo(before * 2);
+  });
+
+  it("zooms on a pinch once a loading timeline has its project", () => {
+    useDawStore.getState().hydrate("/tmp/pinch.sharecut", minimalProject());
+    useDawStore.setState({ project: null });
+    const view = render(<TimelineView />);
+    act(() => useDawStore.getState().setProject(minimalProject()));
+    const scroller = scrollerIn(view.container);
+    const before = useDawStore.getState().zoomPxPerSec;
+    fireEvent.touchStart(scroller, spread(40));
     fireEvent.touchMove(scroller, spread(80));
     expect(useDawStore.getState().zoomPxPerSec).toBeCloseTo(before * 2);
   });
