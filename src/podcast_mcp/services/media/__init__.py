@@ -380,6 +380,7 @@ if TYPE_CHECKING:
         resolve_project_camera_source,
     )
     from podcast_mcp.services.media.video_reframe import (
+        AutoFraming,
         AutoReframeResult,
         FaceDetection,
         FaceLandmarks,
@@ -393,6 +394,7 @@ if TYPE_CHECKING:
         apply_font,
         apply_outputs,
         auto_reframe_camera,
+        find_auto_framing,
         render_project_captions,
     )
     from podcast_mcp.services.media.video_render import (
@@ -446,6 +448,7 @@ __all__ = [
     "SECRETS_FILENAME",
     "SPLIT_COMMAND",
     "AdminCredentials",
+    "AutoFraming",
     "AutoReframeResult",
     "BackgroundUploadStepResult",
     "BounceRequest",
@@ -670,6 +673,7 @@ __all__ = [
     "export_daw_archive",
     "export_reaper_session",
     "export_video_handoff",
+    "find_auto_framing",
     "find_landed_segment",
     "guest_check",
     "gui_media_chunk_max_bytes",

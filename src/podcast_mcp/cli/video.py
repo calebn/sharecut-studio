@@ -4,11 +4,12 @@ import json
 from collections.abc import Mapping
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import typer
 
 from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE, sigint_cancel
+from podcast_mcp.models.video import Aspect
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import camera_frame_probe, program_show
 from podcast_mcp.services.document_sync import DocumentCommandType, submit_host_command_result
@@ -16,6 +17,7 @@ from podcast_mcp.services.media import (
     SocialClipRenderOptions,
     VideoExportRequest,
     VideoRenderOptions,
+    find_auto_framing,
     list_project_overlays,
     render_video_export,
     social_clip_request,
@@ -372,6 +374,33 @@ def framing_camera_cmd(
     change = {"clear": True} if clear else {"framing": _crop(aspect, cx, cy, zoom)}
     done = f"{'cleared' if clear else 'framed'} {camera}"
     _picture_edit(project, "SetCameraFraming", done, json_out, {"camera_id": camera, **change})
+
+
+@framing_app.command("auto")
+def framing_auto_cmd(
+    project: Path = typer.Option(..., "--project"),
+    shot: str | None = typer.Option(None, "--shot", help="Frame this shot, which pins it"),
+    camera: str | None = typer.Option(None, "--camera", help="Or every shot of this camera"),
+    aspect: str = typer.Option("9:16", "--aspect", help="16:9, 9:16 or 1:1"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Find the faces and crop around them; with no clear face nothing changes."""
+    ws = ProjectWorkspace.open(project, adopt=False)
+    auto = find_auto_framing(ws, aspect=cast(Aspect, aspect), camera_id=camera, shot_id=shot)
+    found = auto.found
+    if auto.payload is None:
+        kept = {"changed": False, "summary": auto.why_unchanged, "found": dict(found.to_dict())}
+        typer.echo(json.dumps(kept, indent=2) if json_out else auto.why_unchanged)
+        return
+    command: DocumentCommandType = "SetCameraFraming" if shot is None else "SetShotFraming"
+    done = (
+        f"framed {shot or camera} {aspect} at {found.cx:.2f}, {found.cy:.2f}, zoom {found.zoom:.2f}"
+    )
+    result = submit_host_command_result(project, command, auto.payload)
+    if json_out:
+        typer.echo(json.dumps({**result, "found": dict(found.to_dict())}, indent=2))
+    else:
+        typer.echo(done if result["changed"] else "unchanged")
 
 
 @video_app.command("captions")

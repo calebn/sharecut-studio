@@ -254,6 +254,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Remove overlay | project | `video_overlay_tool` | `podcast video overlay remove` | — | — |
 | Frame shot | project | `video_picture_tool` | `podcast video framing shot` | — | — |
 | Frame camera | project | `video_picture_tool` | `podcast video framing camera` | — | — |
+| Auto-frame | project | `video_picture_tool` | `podcast video framing auto` | — | — |
 | Caption settings | project | `video_picture_tool` | `podcast video captions` | — | — |
 | Title and caption colors | project | `video_picture_tool` | `podcast video colors` | — | — |
 | Title and caption font | project | `video_picture_tool` | `podcast video font` | — | — |

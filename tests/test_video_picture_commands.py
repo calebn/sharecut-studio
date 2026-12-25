@@ -15,11 +15,20 @@ from podcast_mcp.cli.main import app
 from podcast_mcp.engines.video_export_presets import get_export_preset
 from podcast_mcp.mcp.tools.video import video_picture_tool, video_program_tool
 from podcast_mcp.models import EpisodeProject, FrameBox, Shot, load_project, save_project
+from podcast_mcp.models.actor import acting_as
 from podcast_mcp.models.video import ProgramOutput, VideoColors
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
+from podcast_mcp.services.document_sync.held import HeldForHost
 from podcast_mcp.services.document_sync.host_submit import submit_host_command_result
+from podcast_mcp.services.media import (
+    FaceDetection,
+    FaceLandmarks,
+    Point2D,
+    SampledFrameDetections,
+    video_reframe,
+)
 from podcast_mcp.services.media.video_export import _program_fps
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 
@@ -416,3 +425,93 @@ def test_the_cli_changes_the_picture(tmp_path: Path) -> None:
 def test_the_cli_says_how_to_write_a_rate(tmp_path: Path, args: list[str]) -> None:
     path = _episode(tmp_path)
     assert "ASPECT=FPS" in _cli(path, "outputs", *args, exit_code=2)
+
+
+def _faces(monkeypatch: pytest.MonkeyPatch, at: tuple[float, float] | None) -> list[str | None]:
+    """The face finder sees one face at *at* in every frame, or none; returns the shots asked for."""
+    asked: list[str | None] = []
+
+    def sample(_ws: Any, *, shot: Shot | None, **_: Any) -> list[SampledFrameDetections]:
+        asked.append(shot and shot.id)
+        faces = () if at is None else (_face(*at),)
+        return [SampledFrameDetections(time_sec=float(t), detections=faces) for t in range(5)]
+
+    monkeypatch.setattr(video_reframe, "sample_camera_face_detections", sample)
+    return asked
+
+
+def _face(x: float, y: float) -> FaceDetection:
+    eye = Point2D(x, y)
+    marks = FaceLandmarks(eye, eye, eye, eye, eye)
+    return FaceDetection(x=x - 0.05, y=y - 0.1, width=0.1, height=0.2, score=0.95, landmarks=marks)
+
+
+def test_auto_frame_crops_around_the_faces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = _episode(tmp_path)
+    asked = _faces(monkeypatch, (0.3, 0.4))
+    done = _tool(path, "auto_frame", shot_id="s1")
+    assert done["changed"] is True
+    assert done["found"]["source"] == "yunet"
+    framing = _shot(path).framing or {}
+    assert list(framing) == ["9:16"]
+    assert framing["9:16"].cx == pytest.approx(0.3, abs=0.02)
+
+    said = _cli(path, "framing", "auto", "--camera", "camA", "--aspect", "1:1")
+    assert said.startswith("framed camA 1:1 at 0.3")
+    crop = load_project(path).timeline.cameras[0].framing_default
+    assert crop is not None
+    assert crop.aspect == "1:1"
+    assert asked == ["s1", None]
+    again = json.loads(
+        _cli(path, "framing", "auto", "--camera", "camA", "--aspect", "1:1", "--json")
+    )
+    assert (again["changed"], again["found"]["camera_id"]) == (False, "camA")
+
+
+def test_an_unreadable_camera_keeps_its_crop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _episode(tmp_path)
+    monkeypatch.setattr(video_reframe, "sample_camera_face_detections", lambda *_a, **_k: [])
+    kept = _tool(path, "auto_frame", camera_id="camA")
+    assert kept["summary"] == "The camera's video can't be read, so the crop stays as it is"
+
+
+def test_an_agents_auto_frame_waits_for_the_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _episode(tmp_path)
+    _faces(monkeypatch, (0.3, 0.4))
+    with acting_as(HOST_AGENT), pytest.raises(HeldForHost, match=r"0\.3"):
+        _tool(path, "auto_frame", shot_id="s1")
+    assert _shot(path).framing is None
+
+
+def test_auto_frame_without_a_clear_face_changes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _episode(tmp_path)
+    _tool(path, "frame_shot", shot_id="s1", framing=BOX)
+    _faces(monkeypatch, None)
+    kept = _tool(path, "auto_frame", shot_id="s1")
+    assert (kept["changed"], kept["found"]["source"]) == (False, "fallback")
+    assert kept["summary"] == "No clear face, so the crop stays as it is"
+    assert _cli(path, "framing", "auto", "--shot", "s1") == kept["summary"] + "\n"
+    assert _shot(path).framing == {"9:16": FrameBox(aspect="9:16", cx=0.4, zoom=1.5)}
+
+
+@pytest.mark.parametrize(
+    ("given", "code"),
+    [
+        ({}, "invalid_arguments"),
+        ({"shot_id": "s1", "camera_id": "camA"}, "invalid_arguments"),
+        ({"shot_id": "gone"}, "shot_not_found"),
+        ({"camera_id": "gone"}, "camera_not_found"),
+        ({"shot_id": "s1", "aspect": "4:5"}, "invalid_aspect_ratio"),
+        ({"shot_id": "s1", "framing": BOX}, "invalid_payload"),
+    ],
+)
+def test_auto_frame_refuses_a_bad_target(tmp_path: Path, given: dict[str, Any], code: str) -> None:
+    with pytest.raises(CodedValueError) as refused:
+        _tool(_episode(tmp_path), "auto_frame", **given)
+    assert refused.value.code == code

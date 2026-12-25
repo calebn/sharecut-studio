@@ -707,7 +707,8 @@ counts as the usual rate just above its average, since dropped frames lower it
 export reads a value there that the aspect does not already decide. The rules live in
 `services/media/video_reframe.py` and `video_program.apply_shot_framing`. Auto framing
 (`POST /api/video/cameras/{camera_id}/auto-reframe`) only computes a crop, and Studio saves
-it with `SetCameraFraming`. `ProjectView.video` carries every crop, the caption settings and
+it with `SetCameraFraming`; `video_picture_tool` `auto_frame` and `podcast video framing auto` compute
+and save in one go (`find_auto_framing`). `ProjectView.video` carries every crop, the caption settings and
 the outputs, so the Reframe tab, the phone controls, the monitor and the Cameras tab follow
 Undo and other windows without a new read. In the Reframe tab only the values a person
 changed stay on screen until they are saved. A change made offline shows until the Program

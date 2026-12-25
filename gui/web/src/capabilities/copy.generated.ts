@@ -739,6 +739,10 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Frame camera",
     tooltip: "Crop every shot of a camera that has no crop of its own",
   },
+  "daw.video.autoFrame": {
+    label: "Auto-frame",
+    tooltip: "Find the faces in a shot or a camera and crop around them",
+  },
   "daw.video.captions": {
     label: "Caption settings",
     tooltip: "Turn burned-in captions on or off and set their style and lines",

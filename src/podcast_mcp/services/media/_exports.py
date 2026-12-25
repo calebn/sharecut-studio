@@ -237,9 +237,10 @@ for _mod, _syms in (
     ),
     (
         "video_reframe",
-        "AutoReframeResult FaceDetection FaceLandmarks Point2D ReframeConfig "
+        "AutoFraming AutoReframeResult FaceDetection FaceLandmarks Point2D ReframeConfig "
         "RenderedCaptionsResult SampledFrameDetections apply_camera_framing apply_captions "
-        "apply_colors apply_font apply_outputs auto_reframe_camera render_project_captions",
+        "apply_colors apply_font apply_outputs auto_reframe_camera find_auto_framing "
+        "render_project_captions",
     ),
     (
         "video_render",

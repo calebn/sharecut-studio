@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
-from typing import Any
+from typing import Any, get_args
 
 import numpy as np
 
@@ -47,6 +47,7 @@ from podcast_mcp.engines.video_reframe import (
 from podcast_mcp.export.heard_runs import heard_word_runs
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.video import (
+    Aspect,
     Camera,
     CaptionSettings,
     FrameBox,
@@ -67,6 +68,7 @@ _NO_VIDEO_MSG = "This project has no video."
 _INVALID = "invalid_arguments"
 
 __all__ = [
+    "AutoFraming",
     "AutoReframeResult",
     "FaceDetection",
     "FaceLandmarks",
@@ -80,6 +82,7 @@ __all__ = [
     "apply_font",
     "apply_outputs",
     "auto_reframe_camera",
+    "find_auto_framing",
     "render_project_captions",
 ]
 
@@ -102,6 +105,22 @@ class AutoReframeResult:
 
     def to_dict(self) -> Mapping[str, Any]:
         return {**asdict(self), "pixel_crop": dict(self.pixel_crop)}
+
+
+@dataclass(frozen=True)
+class AutoFraming:
+    """What an auto-frame saw, and the ``SetShotFraming`` or ``SetCameraFraming`` fields that save it.
+
+    ``payload`` is None when no face was clear enough: the crop then stays as it is.
+    """
+
+    found: AutoReframeResult
+    payload: Mapping[str, Any] | None
+
+    @property
+    def why_unchanged(self) -> str:
+        seen = "No clear face" if self.found.sampled_frames else "The camera's video can't be read"
+        return f"{seen}, so the crop stays as it is"
 
 
 @dataclass(frozen=True)
@@ -343,6 +362,37 @@ def auto_reframe_camera(
         outlier_count=outliers,
         confidence=plan.confidence,
     )
+
+
+def find_auto_framing(
+    ws: ProjectWorkspace,
+    *,
+    aspect: Aspect,
+    camera_id: str | None = None,
+    shot_id: str | None = None,
+) -> AutoFraming:
+    """Look for faces in one shot, or in all a camera shows, and say how to save the crop."""
+    _require_video(ws.project)
+    if (camera_id is None) == (shot_id is None):
+        raise _refuse("Give a camera_id or a shot_id, not both.")
+    if aspect not in get_args(Aspect):
+        raise _refuse("aspect must be 16:9, 9:16 or 1:1.", code="invalid_aspect_ratio")
+    if shot_id is None:
+        target = {"camera_id": _require_nonempty_str(camera_id, "camera_id")}
+        cam = target["camera_id"]
+    else:
+        target = {"shot_id": shot_id}
+        shot = next((s for s in ws.project.timeline.program.shots if s.id == shot_id), None)
+        if shot is None:
+            raise _refuse(f"No shot {shot_id!r}.", code="shot_not_found")
+        cam = shot.cam
+    found = auto_reframe_camera(ws, camera_id=cam, aspect=aspect, shot_id=shot_id)
+    if found.source == "fallback":
+        return AutoFraming(found, None)
+    box = FrameBox.model_validate(
+        {"aspect": found.aspect, "cx": found.cx, "cy": found.cy, "zoom": found.zoom}
+    )
+    return AutoFraming(found, {**target, "framing": box.model_dump()})
 
 
 def _timeline_caption_words(project: EpisodeProject) -> tuple[CaptionWord, ...]:
