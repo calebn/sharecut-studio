@@ -38,8 +38,13 @@ from podcast_mcp.gui.routes.guest_ws_common import (
     guest_ws_share_row,
 )
 from podcast_mcp.gui.routes.review_picture import mark_spent_picture
-from podcast_mcp.gui.routes.review_ws_guest import GuestAdmission
-from podcast_mcp.gui.routes.review_ws_pause import GuestDocPumpDeps, spawn_guest_doc_pump
+from podcast_mcp.gui.routes.review_ws_guest import (
+    GuestAdmission,
+    GuestQueues,
+    GuestResources,
+    GuestSocket,
+    GuestSocketPorts,
+)
 from podcast_mcp.gui.routes.session import apply_ws_client_message
 from podcast_mcp.gui.routes.share_common import audio_slot as _audio_slot
 from podcast_mcp.gui.routes.share_common import (
@@ -74,7 +79,6 @@ from podcast_mcp.services.collaboration import (
     FeedGuestEditRequest,
     ShareActionDoneRequest,
     ShareCommentRequest,
-    ShareFrozenState,
     ShareReplyRequest,
     admitted_share_workspace,
     episode_peaks,
@@ -149,12 +153,8 @@ from podcast_mcp.services.session_sync import (
     ROSTER_REQUEST,
     GuestSeat,
     SessionSyncService,
-    SyncCommand,
     authorize_share_token,
     get_hub,
-    guest_display_name,
-    guest_seat,
-    is_own_presence_echo,
     strip_link_roles,
 )
 from podcast_mcp.services.share_auth import access_required
@@ -1011,237 +1011,52 @@ async def _admit_review_socket(websocket: WebSocket, token: str) -> GuestAdmissi
     return GuestAdmission(row, ws_proj, share_id, viewer, conn)
 
 
-@router.websocket("/api/review/{token}/daw/ws")
-async def daw_ws(
+async def _serve_guest_socket(
     websocket: WebSocket,
+    participant: WsQuiesceParticipant,
+    admission: GuestAdmission,
+    *,
     token: str,
-    client_id: str | None = Query(None),
-    name: str | None = Query(None),
+    client_id: str | None,
+    name: str | None,
 ) -> None:
-    """Guest ShareCut Studio dual-plane fanout (Presence inbound; share-token auth)."""
-    admission = await _admit_review_socket(websocket, token)
-    if admission is None:
-        return
+    """Accept, subscribe and run one registered guest socket, then release all it holds."""
     row, ws_proj, conn = admission.row, admission.ws_proj, admission.conn
-    share_id, viewer = admission.share_id, admission.viewer
-
-    hub = get_hub()
-    ws_path = ws_proj.project.workspace_path()
-    session_key = str(ws_path)
-    doc_key = document_hub_key(ws_proj.project)
-    q_session = None
-    q_doc = None
-    q_progress = None
-    progress_hub = guest_progress_hub()
-    session_svc: SessionSyncService | None = None
-    doc_svc: DocumentSyncService | None = None
-    seat: GuestSeat | None = None
-    conn_gen: int | None = None
+    session_key = str(ws_proj.project.workspace_path())
+    document_key = document_hub_key(ws_proj.project)
+    resources = GuestResources(conn, participant)
     guard: GuestWsGuard | None = None
     loop = asyncio.get_running_loop()
-    participant = WsQuiesceParticipant(
-        participant_id=f"review-ws:{share_id}:{id(websocket)}",
-        loop=loop,
-        threadpool_runner=lambda fn, *a, **kw: run_in_threadpool(fn, *a, **kw),
-    )
-    try:
-        participant.register(ws_path)
-    except WorkspaceQuiescingError:
-        conn.release()
-        await guest_ws_reject(websocket, WS_CLOSE_BUSY, WS_CLOSE_BUSY_REASON)
-        return
-
-    tasks_stopped = False
-
-    async def _stop_tasks_once() -> None:
-        nonlocal tasks_stopped
-        if tasks_stopped:
-            return
-        try:
-            await conn.stop_tasks()
-        finally:
-            tasks_stopped = True
-
-    def _unsubscribe_queues() -> None:
-        nonlocal q_session, q_doc, q_progress
-        if q_session is not None:
-            hub.unsubscribe(session_key, q_session)
-            q_session = None
-        if q_doc is not None:
-            hub.unsubscribe(doc_key, q_doc)
-            q_doc = None
-        if q_progress is not None:
-            progress_hub.unsubscribe(token, q_progress)
-            q_progress = None
-
     try:
         guard = await conn.start(lambda: _recheck_review_ws(websocket, token))
-        q_session = hub.subscribe(session_key, loop)
-        q_doc = hub.subscribe(doc_key, loop)
-        q_progress = progress_hub.subscribe(token, loop)
+        hub = get_hub()
+        queues = GuestQueues(
+            session=resources.subscribe(hub, session_key, loop),
+            document=resources.subscribe(hub, document_key, loop),
+            progress=resources.subscribe(guest_progress_hub(), token, loop),
+        )
+        ports = GuestSocketPorts(
+            session_service=SessionSyncService,
+            handle_frame=_handle_guest_presence_frame,
+            session_frame=_guest_session_frame,
+            pump_progress=_pump_guest_progress,
+            log=log,
+        )
+        guest = GuestSocket(websocket, guard, participant, admission, token=token, ports=ports)
         # After subscribe, before the hello snapshots (#695): a foreign write in between
         # is in the snapshots or published by the watcher.
-        frozen_state = ShareFrozenState(row, ws_proj)
         await participant.run_in_threadpool(snapshot_for_share, row, ws_proj)
         async with cross_process_lease(ws_proj):
             try:
-                if not participant.is_draining and participant.is_admitting():
-                    session_svc = await participant.run_in_threadpool(
-                        SessionSyncService, ws_proj.project
-                    )
-                    doc_svc = await participant.run_in_threadpool(DocumentSyncService, ws_proj)
-                    seat = guest_seat(
-                        row, _guest_client_id(share_id, client_id), guest_display_name(name)
-                    )
-                    conn_gen = await participant.run_in_threadpool(
-                        session_svc.claim_client, seat.client_id
-                    )
-                    await participant.run_in_threadpool(
-                        session_svc.submit,
-                        SyncCommand(
-                            type="PresenceHeartbeat",
-                            payload={
-                                "label": seat.label,
-                                "playhead_sec": None,
-                                "meta": {"display_name": seat.label},
-                            },
-                            client_id=seat.client_id,
-                            role="viewer",
-                            client_seq=1,
-                            access=seat.access,
-                        ),
-                    )
-                    seq = 2
-                    await guard.send_json(
-                        _guest_session_frame(
-                            {
-                                "type": "Snapshot",
-                                "snapshot": await participant.run_in_threadpool(
-                                    session_svc.snapshot
-                                ),
-                            },
-                            seat=seat,
-                            frozen=await participant.run_in_threadpool(frozen_state.is_frozen),
-                        )
-                    )
-                    await guard.send_json(
-                        sanitize_guest_document_event(
-                            {
-                                "type": "Snapshot",
-                                "plane": "document",
-                                **await participant.run_in_threadpool(
-                                    frozen_guest_document_state, row, ws_proj, doc_svc, "shell"
-                                ),
-                            },
-                            viewer=viewer,
-                        )
-                    )
-
-                    async def _pump_session() -> None:
-                        assert q_session is not None and seat is not None
-                        assert guard is not None
-                        try:
-                            while True:
-                                event = await q_session.get()
-                                if is_own_presence_echo(event, seat.client_id):
-                                    continue
-                                frozen_now = await participant.run_in_threadpool(
-                                    frozen_state.is_frozen
-                                )
-                                await guard.send_json(
-                                    _guest_session_frame(event, seat=seat, frozen=frozen_now)
-                                )
-                        except (asyncio.CancelledError, WorkspaceQuiescingError):
-                            return
-                        except Exception:
-                            log.exception("guest session pump failed share=%s", share_id)
-                            with contextlib.suppress(Exception):
-                                await guard.close(1011, "presence pump failed")
-                            raise
-
-                    conn.spawn(_pump_session())
-                    spawn_guest_doc_pump(
-                        conn,
-                        q_doc,
-                        deps=GuestDocPumpDeps(
-                            token,
-                            share_id,
-                            seat,
-                            viewer,
-                            ws_proj,
-                            session_svc,
-                            doc_svc,
-                            frozen_state,
-                            participant.run_in_threadpool,
-                            guard.send_json,
-                            _guest_session_frame,
-                        ),
-                        close_ws=guard.close,
-                        ws_quiescing_exc=WorkspaceQuiescingError,
-                        logger=log,
-                    )
-                    conn.spawn(_pump_guest_progress(share_id, guard, q_progress))
-                    while (
-                        not guard.closed
-                        and not participant.is_draining
-                        and participant.is_admitting()
-                    ):
-                        try:
-                            text = await participant.receive(websocket.receive_text)
-                        except WebSocketDisconnect:
-                            break
-                        if (
-                            text is None
-                            or participant.is_draining
-                            or not participant.is_admitting()
-                        ):
-                            break
-                        if not await guard.share_ok_on_frame():
-                            await guard.close_invalid(GUEST_WS_REVOKED_REASON)
-                            break
-                        result = await participant.run_in_threadpool(
-                            _handle_guest_presence_frame,
-                            text,
-                            session_svc=session_svc,
-                            seat=seat,
-                            seq=seq,
-                            token=token,
-                            share_id=share_id,
-                            websocket=websocket,
-                            malformed=guard.malformed,
-                            is_frozen=frozen_state.is_frozen,
-                        )
-                        seq, guard.malformed = result.seq, result.malformed
-                        if result.reply is not None:
-                            # Sent directly, not via the hub queue: order vs hub frames is not
-                            # guaranteed; clients drop a full Presence older than their roster
-                            # version (presenceFrames.ts).
-                            await guard.send_json(result.reply)
-                        if guard.malformed > GUEST_MALFORMED_LIMIT:
-                            await guard.close(4400, "too many malformed frames")
-                            break
-                        if result.close_reason:
-                            await guard.close(4400, result.close_reason)
-                            break
+                await guest.run(queues, _guest_client_id(admission.share_id, client_id), name)
             except WorkspaceQuiescingError:
                 pass
             finally:
                 with CancelScope(shield=True):
                     try:
-                        _unsubscribe_queues()
-                        await participant.close_for_drain(guard)
-                        await _stop_tasks_once()
-                        await participant.wait_in_flight()
+                        await resources.release(guard)
                     finally:
-                        if (
-                            session_svc is not None
-                            and seat is not None
-                            and conn_gen is not None
-                            and participant.can_cleanup_presence()
-                        ):
-                            await run_in_threadpool(
-                                session_svc.remove_client, seat.client_id, generation=conn_gen
-                            )
+                        await guest.remove_presence()
     except (WebSocketDisconnect, WorkspaceQuiescingError):
         pass
     except Exception as exc:
@@ -1256,15 +1071,37 @@ async def daw_ws(
     finally:
         with CancelScope(shield=True):
             try:
-                _unsubscribe_queues()
-                await participant.close_for_drain(guard)
-                await _stop_tasks_once()
-                await participant.wait_in_flight()
+                await resources.release(guard)
             finally:
-                session_svc = None
-                doc_svc = None
                 conn.release()
                 participant.mark_drained()
+
+
+@router.websocket("/api/review/{token}/daw/ws")
+async def daw_ws(
+    websocket: WebSocket,
+    token: str,
+    client_id: str | None = Query(None),
+    name: str | None = Query(None),
+) -> None:
+    """Guest ShareCut Studio dual-plane fanout (Presence inbound; share-token auth)."""
+    admission = await _admit_review_socket(websocket, token)
+    if admission is None:
+        return
+    participant = WsQuiesceParticipant(
+        participant_id=f"review-ws:{admission.share_id}:{id(websocket)}",
+        loop=asyncio.get_running_loop(),
+        threadpool_runner=lambda fn, *a, **kw: run_in_threadpool(fn, *a, **kw),
+    )
+    try:
+        participant.register(admission.ws_proj.project.workspace_path())
+    except WorkspaceQuiescingError:
+        admission.conn.release()
+        await guest_ws_reject(websocket, WS_CLOSE_BUSY, WS_CLOSE_BUSY_REASON)
+        return
+    await _serve_guest_socket(
+        websocket, participant, admission, token=token, client_id=client_id, name=name
+    )
 
 
 @router.post("/api/review/{token}/daw/range-audio")
