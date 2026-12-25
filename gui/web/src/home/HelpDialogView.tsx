@@ -18,9 +18,8 @@ import { useDawStore } from "../state/dawStore";
 import type { HelpStep } from "../state/types";
 import type { SystemIconName } from "../system/icons";
 import { SystemIcon } from "../system/SystemIcon";
-import { Button, Dialog, InlineError } from "../ui";
+import { Button, Dialog, InlineError, tip } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
-import { tip } from "../ui/tip";
 
 export type { HelpStep };
 

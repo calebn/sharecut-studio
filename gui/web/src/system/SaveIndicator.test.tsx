@@ -69,6 +69,7 @@ describe("SaveIndicator light", () => {
       const button = screen.getByRole("button", { name });
       expect(screen.getAllByRole("button")).toHaveLength(1);
       expectTip(button, name);
+      expect(button).not.toHaveAccessibleDescription();
       expect(button).toHaveAttribute("aria-haspopup", "dialog");
       expect(button).toHaveAttribute("aria-expanded", "false");
       expect(button.closest(".sys-save")).not.toBeNull();

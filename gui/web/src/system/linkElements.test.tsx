@@ -27,6 +27,9 @@ describe("RoleChip", () => {
       screen.getByRole("img", { name: "Commenter: can comment" }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Commenter")).toBeNull();
+    expect(
+      screen.getByRole("img", { name: "Commenter: can comment" }),
+    ).toHaveAccessibleDescription("Commenter");
   });
 
   it.each(["", "   "])(
