@@ -1308,6 +1308,7 @@ the first and last step and, when they are switched on, the run's effects (remov
 sound cuts, exports files and the feed), then lists the steps it leaves out and every changed
 setting. A guest sees neither the card nor the
 settings. Approval starts an ordinary Studio `pipeline` job and returns at once. The job first
+restores freed originals, so the hand-edited transcript check reads the real audio, then
 checks the run against the project as it is then: the arguments still resolve to the listed
 steps (`pipeline_run_changed`), a gate the run goes past without its step is clear
 (`align_accept_required`, `transcript_refine_required`) and no hand-edited transcript would be

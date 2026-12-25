@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+import json
 import logging
 import shutil
 import threading
@@ -18,6 +19,8 @@ from tests.test_video_export_master import _PROBE, _Muxed
 from tests.test_video_export_master import episode as episode  # the fixture
 from typer.testing import CliRunner
 
+from hold_support import held_items
+from hold_support import host as host_command
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.range_target import RangeInterval, build_range_target
@@ -37,7 +40,6 @@ from podcast_mcp.models.actor import AgentSlug, HostAgent, HostPerson, acting_as
 from podcast_mcp.models.episode import SourceRecording
 from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, StorageTarget
 from podcast_mcp.project.store import WriteGrantKind, write_grant
-from podcast_mcp.services import jobs
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
@@ -48,8 +50,13 @@ from podcast_mcp.services.document.boundary import (
     TrimBoundaryTarget,
     boundary_context,
 )
-from podcast_mcp.services.document_sync import HeldForHost, submit_host_command_result
-from podcast_mcp.services.jobs import JobManager, shared_job_manager
+from podcast_mcp.services.document_sync import (
+    DocumentSyncService,
+    HeldForHost,
+    submit_host_command_result,
+)
+from podcast_mcp.services.jobs import manager as jobs_manager
+from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.services.media import (
     IngestService,
     RestoreUnderLockError,
@@ -1139,20 +1146,28 @@ def test_a_pinned_guest_link_plays_its_published_mp3_with_the_originals_freed(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("changed", [False, True])
 @pytest.mark.parametrize("job", [False, True])
 async def test_an_agent_run_restores_originals_before_checking_edited_transcripts(
-    freed: Freed, store: MemStore, monkeypatch: pytest.MonkeyPatch, job: bool
+    freed: Freed, store: MemStore, monkeypatch: pytest.MonkeyPatch, job: bool, changed: bool
 ) -> None:
     path, _, _ = freed
     made = load_project(path)
     made.tracks[0].media.path = "raw/orig.wav"
     words = [TranscriptWord(text="HAND", start=0.1, end=0.3)]
-    made.transcripts = [Transcript(track_id="host", words=words, user_edited=True)]
+    made.transcripts = [
+        Transcript(
+            track_id="host",
+            words=words,
+            user_edited=True,
+            audio_sha256="0" * 64 if changed else None,
+        )
+    ]
     save_project(made)
     monkeypatch.setattr(registry, "require_model", lambda *a, **k: None)
+    monkeypatch.setattr(jobs_manager, "_SHARED_JOBS", None)
     if job:
-        manager = JobManager()
-        monkeypatch.setattr(jobs, "studio_job_manager", lambda: manager)
+        shared_job_manager(reset=True, studio_host=True)
 
     with without_actor():
         async with Client(mcp_server.mcp, client_info=Implementation(name="x", version="1")) as c:
@@ -1161,8 +1176,27 @@ async def test_an_agent_run_restores_originals_before_checking_edited_transcript
             )
 
     assert not reply.is_error, reply.content[0].text
+    held = json.loads(reply.content[0].text)
+    assert held["status"] == "pending_host_approval"
+    assert store.downloads == [] and _released(path)
+
+    manager = shared_job_manager() if job else shared_job_manager(reset=True, studio_host=True)
+    item = held["proposal_ids"][0]
+    svc = DocumentSyncService.open(path)
+    assert host_command(svc, "ApproveEdits", ids=[item])["held"][0]["code"] == "running"
+    run = manager.get_job()
+    assert run is not None
+    manager.wait(run, timeout=60)
+
     _restored(freed, store)
     assert load_project(path).transcripts[0].words[0].text == "HAND"
+    pending = [e.id for e in held_items(DocumentSyncService.open(path))]
+    if changed:
+        assert (run.status, run.error_code) == ("error", "actor_not_permitted")
+        assert pending == [item] and run.steps == []
+    else:
+        assert run.status == "ok", run.error
+        assert pending == [] and run.result_steps
 
 
 def _extract_bed(path: Path) -> Any:
