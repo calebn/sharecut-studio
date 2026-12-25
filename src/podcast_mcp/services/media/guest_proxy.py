@@ -32,7 +32,7 @@ from podcast_mcp.services.media.proxy_variants import (
     capture_manifest_inputs,
     select_manifest,
 )
-from podcast_mcp.util.atomic_json import copy_file_atomic, write_json_atomic
+from podcast_mcp.util.atomic_json import copy_file_atomic, write_bytes_atomic, write_json_atomic
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 from podcast_mcp.util.hashing import short_digest
@@ -134,6 +134,54 @@ class GuestPlan:
 
     def all(self) -> list[GuestArtifact]:
         return [*self.tracks.values(), *self.artifacts.values()]
+
+    def payload(
+        self,
+        chunk_url: Callable[[str, str, int], str],
+        *,
+        track_urls: Mapping[str, list[str]] | None = None,
+    ) -> ProxyManifest:
+        def descriptor(item: GuestArtifact, urls: list[str] | None = None) -> ProxyDescriptor:
+            artifact = item.artifact
+            return {
+                "hash": item.hash,
+                "chunk_sec": artifact.chunk_sec,
+                "overlap_ms": artifact.overlap_ms,
+                "chunk_count": artifact.chunk_count,
+                "duration_sec": artifact.duration_sec,
+                "chunk_hashes": list(item.chunk_ids),
+                "urls": urls
+                if urls is not None
+                else [
+                    chunk_url(artifact.context_track_id, chunk_id, index)
+                    for index, chunk_id in enumerate(item.chunk_ids)
+                ],
+            }
+
+        signed = track_urls or {}
+        generation = self.generation
+        return {
+            "revision": _digest(
+                [
+                    [(t, item.hash) for t, item in self.tracks.items()],
+                    sorted(
+                        (key, self.artifacts[value.artifact_id].hash, value.output_track_id)
+                        for key, value in generation.occurrences.items()
+                    ),
+                ]
+            ),
+            "project_basis": generation.project_basis.model_dump(mode="json"),
+            "tracks": {t: descriptor(item, signed.get(t)) for t, item in self.tracks.items()},
+            "artifacts": {item.hash: descriptor(item) for item in self.artifacts.values()},
+            "occurrences": {
+                key: {
+                    "artifactId": self.artifacts[value.artifact_id].hash,
+                    "outputTrackId": value.output_track_id,
+                    "bakesMutes": value.bakes_mutes,
+                }
+                for key, value in generation.occurrences.items()
+            },
+        }
 
 
 def _lane_spans(
@@ -239,7 +287,7 @@ def _write_masked_wav(path: Path, samples: np.ndarray, rate: int, spans: list[Sp
     pcm = np.clip(np.rint(samples * 32768.0), -32768, 32767).astype("<i2")
     pcm[~kept] = 0
     header = pcm_wav_header(pcm.nbytes, sample_rate=rate, channels=pcm.shape[1])
-    path.write_bytes(header + pcm.tobytes())
+    write_bytes_atomic(path, header + pcm.tobytes())
 
 
 def _materialize_chunk(
@@ -353,55 +401,6 @@ def guest_chunk_path(ws: ProjectWorkspace, track_id: str, index: int, chunk_id: 
         snapshot = project.model_copy(deep=True)
     with render_lock(ws.project):
         return _materialize_chunk(snapshot, found, index, FFmpegEngine(), ws.effective_config())
-
-
-def guest_manifest_payload(
-    plan: GuestPlan,
-    chunk_url: Callable[[str, str, int], str],
-    *,
-    track_urls: Mapping[str, list[str]] | None = None,
-) -> ProxyManifest:
-    def descriptor(item: GuestArtifact, urls: list[str] | None = None) -> ProxyDescriptor:
-        artifact = item.artifact
-        return {
-            "hash": item.hash,
-            "chunk_sec": artifact.chunk_sec,
-            "overlap_ms": artifact.overlap_ms,
-            "chunk_count": artifact.chunk_count,
-            "duration_sec": artifact.duration_sec,
-            "chunk_hashes": list(item.chunk_ids),
-            "urls": urls
-            if urls is not None
-            else [
-                chunk_url(artifact.context_track_id, chunk_id, index)
-                for index, chunk_id in enumerate(item.chunk_ids)
-            ],
-        }
-
-    signed = track_urls or {}
-    generation = plan.generation
-    return {
-        "revision": _digest(
-            [
-                [(t, item.hash) for t, item in plan.tracks.items()],
-                sorted(
-                    (key, plan.artifacts[value.artifact_id].hash, value.output_track_id)
-                    for key, value in generation.occurrences.items()
-                ),
-            ]
-        ),
-        "project_basis": generation.project_basis.model_dump(mode="json"),
-        "tracks": {t: descriptor(item, signed.get(t)) for t, item in plan.tracks.items()},
-        "artifacts": {item.hash: descriptor(item) for item in plan.artifacts.values()},
-        "occurrences": {
-            key: {
-                "artifactId": plan.artifacts[value.artifact_id].hash,
-                "outputTrackId": value.output_track_id,
-                "bakesMutes": value.bakes_mutes,
-            }
-            for key, value in generation.occurrences.items()
-        },
-    }
 
 
 def guest_object_prefix(project: EpisodeProject, track_id: str) -> str:

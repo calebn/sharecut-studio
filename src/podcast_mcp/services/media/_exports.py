@@ -69,7 +69,6 @@ MODULE_BY_NAME: dict[str, str] = {
     "proxy_manifest_payload": "proxy_variants",
     "guest_chunk_path": "guest_proxy",
     "guest_manifest": "guest_proxy",
-    "guest_manifest_payload": "guest_proxy",
     "schedule_guest_object_prune": "guest_proxy",
     "BounceRequest": "bounce",
     "BounceService": "bounce",
