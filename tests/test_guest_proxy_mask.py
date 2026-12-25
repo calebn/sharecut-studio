@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import wave
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -9,7 +10,8 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 
-from aligned_share_world import UNCLE, AlignedShareWorld, build_aligned_share_world
+from aligned_share_world import MOODY, UNCLE, AlignedShareWorld, build_aligned_share_world
+from podcast_mcp.engines.clips_ops import crossfade_borrow_sec
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models import load_project
 from podcast_mcp.project.store import WriteGrantKind, write_grant
@@ -200,9 +202,7 @@ class _Bucket:
         )
 
 
-def test_bucket_holds_only_current_guest_chunks(
-    world: AlignedShareWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _bucket(monkeypatch: pytest.MonkeyPatch) -> _Bucket:
     from podcast_mcp.services.media import proxy_media
 
     bucket = _Bucket()
@@ -215,6 +215,15 @@ def test_bucket_holds_only_current_guest_chunks(
     )
     monkeypatch.setattr(proxy_media, "ObjectStoreClient", lambda _cfg: bucket.client)
     monkeypatch.setattr(proxy_media, "load_object_store_config", lambda: config)
+    return bucket
+
+
+def test_bucket_holds_only_current_guest_chunks(
+    world: AlignedShareWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.media import proxy_media
+
+    bucket = _bucket(monkeypatch)
     a, b = _tone_in_uncle(world)
     ws = ProjectWorkspace.open(world.path)
     proxy_media.upload_track_proxy_to_object_store(ws, "reference")
@@ -231,6 +240,149 @@ def test_bucket_holds_only_current_guest_chunks(
     path = tmp_path / "bucket.mp3"
     path.write_bytes(bucket.objects[new_key])
     assert _rms(_pcm(path), a, b) < 20
+
+
+def test_sync_resuming_after_the_cut_prune_uploads_and_signs_nothing(
+    world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.media import guest_manifest, proxy_media
+
+    bucket = _bucket(monkeypatch)
+    _tone_in_uncle(world)
+    proxy_media.upload_track_proxy_to_object_store(
+        ProjectWorkspace.open(world.path), "reference"
+    )
+    ws = ProjectWorkspace.open(world.path)
+    planned_before_the_cut = guest_manifest(ws)
+
+    _cut(world)
+    proxy_media.prune_guest_proxy_objects(ProjectWorkspace.open(world.path).project)
+    urls = proxy_media.guest_bucket_urls(ws, planned_before_the_cut)
+
+    assert bucket.objects == {}
+    assert urls == {}
+
+
+def test_edit_saved_while_the_guest_manifest_builds_still_serves_the_restored_audio(
+    world: AlignedShareWorld,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    save_audible_edit: Callable[[Path, str], None],
+) -> None:
+    from podcast_mcp.services.media import proxy_variants
+
+    a, b = _tone_in_uncle(world)
+    _cut(world)
+    _manifest(world)
+    _restore(world)
+    real_prepare = proxy_variants._prepare
+    moved: list[bool] = []
+
+    def prepare_then_move(*args: Any, **kwargs: Any) -> Any:
+        prepared = real_prepare(*args, **kwargs)
+        if not moved:
+            moved.append(True)
+            save_audible_edit(world.path, "clip_move")
+        return prepared
+
+    monkeypatch.setattr(proxy_variants, "_prepare", prepare_then_move)
+    manifest = _manifest(world)
+
+    assert moved
+    assert _rms(_chunk(world, _reference_url(manifest), tmp_path), a, b) > 3000
+
+
+def _occurrence_rms(
+    world: AlignedShareWorld, manifest: dict[str, Any], tmp_path: Path, span: tuple[float, float]
+) -> list[float]:
+    return [
+        _rms(_chunk(world, manifest["artifacts"][bound["artifactId"]]["urls"][0], tmp_path), *span)
+        for bound in manifest["occurrences"].values()
+        if bound["outputTrackId"] == "reference"
+    ]
+
+
+def _edit_reference_clips(world: AlignedShareWorld, edit: Callable[[Any], None]) -> None:
+    ws = ProjectWorkspace.open(world.path)
+    with write_grant(WriteGrantKind.DISPATCHER), ws.transaction():
+        for clip in ws.project.clips:
+            if clip.track_id == "reference":
+                edit(clip)
+        ws.save()
+
+
+def test_muted_range_is_silent_for_the_guest(world: AlignedShareWorld, tmp_path: Path) -> None:
+    a, b = _tone_in_uncle(world)
+    res = world.host("EditSelectedRange", {"action": "mute", "targets": [world.target(UNCLE)]})
+    assert res.status_code == 200, res.text
+    assert any(c.mute_regions for c in load_project(world.path).clips)
+
+    assert _rms(_chunk(world, _reference_url(_manifest(world)), tmp_path), a, b) < 20
+
+
+def test_ignored_word_is_silent_for_the_guest(world: AlignedShareWorld, tmp_path: Path) -> None:
+    a, b = _tone_in_uncle(world)
+    res = world.host(
+        "SetTranscriptWordsIgnored",
+        {
+            "track_id": "reference",
+            "start_word_index": UNCLE,
+            "end_word_index": UNCLE,
+            "ignored": True,
+        },
+    )
+    assert res.status_code == 200, res.text
+
+    assert _rms(_chunk(world, _reference_url(_manifest(world)), tmp_path), a, b) < 20
+
+
+def test_occurrence_artifact_is_silent_where_cut(
+    world: AlignedShareWorld, tmp_path: Path
+) -> None:
+    a, b = _tone_in_uncle(world)
+    _edit_reference_clips(world, lambda clip: setattr(clip, "auto_reduction", False))
+    before = _occurrence_rms(world, _manifest(world), tmp_path, (a, b))
+    assert before
+    assert min(before) > 3000
+
+    _cut(world)
+    assert max(_occurrence_rms(world, _manifest(world), tmp_path, (a, b))) < 20
+
+
+def test_crossfade_keeps_the_audio_it_borrows_past_a_cut_edge(
+    world: AlignedShareWorld, tmp_path: Path
+) -> None:
+    _write_reference(world, [(0.5, 8.0)])
+    res = world.host(
+        "EditSelectedRange",
+        {"action": "cut", "targets": [world.target(MOODY)], "mode": "ripple"},
+    )
+    assert res.status_code == 200, res.text
+    clips = sorted(
+        (c for c in load_project(world.path).clips if c.track_id == "reference"),
+        key=lambda c: c.source_start,
+    )
+    res = world.host(
+        "SetClipJoin",
+        {
+            "left_clip_id": clips[0].id,
+            "right_clip_id": clips[1].id,
+            "mode": "crossfade",
+            "length_ms": 200,
+        },
+    )
+    assert res.status_code == 200, res.text
+    project = load_project(world.path)
+    left, right = sorted(
+        (c for c in project.clips if c.track_id == "reference"), key=lambda c: c.source_start
+    )
+    borrow = crossfade_borrow_sec(project, left, right)
+    assert borrow >= 0.04
+
+    heard = _chunk(world, _reference_url(_manifest(world)), tmp_path)
+
+    assert _rms(heard, left.source_end + 0.005, left.source_end + borrow - 0.02) > 3000
+    assert _rms(heard, right.source_start - borrow + 0.02, right.source_start - 0.005) > 3000
 
 
 def test_snapshot_paused_before_chunks_were_masked_is_refused(world: AlignedShareWorld) -> None:
