@@ -44,7 +44,6 @@ def _make_show(name: str) -> str:
 
 @pytest.fixture
 def project(minimal_project: Path) -> Path:
-    """An episode with one complete show and an exported MP3, so nothing blocks the feed."""
     _make_show("The Long River")
     episode = load_project(minimal_project)
     episode.export_dir().mkdir(parents=True, exist_ok=True)

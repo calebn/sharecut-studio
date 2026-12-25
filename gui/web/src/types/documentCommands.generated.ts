@@ -1717,7 +1717,7 @@ export interface WordTimingTargetPayload {
 }
 
 export interface WriteFeedPayload {
-  /** The show; it must still be the show. */
+  /** The episode's show when asked; approval refuses another. */
   show_id: string;
   show_title: string;
   file_name: string;

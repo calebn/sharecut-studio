@@ -75,8 +75,6 @@ def _publication(project: EpisodeProject, inputs: FeedInputs, view: FeedView) ->
 
 @dataclass(frozen=True)
 class WritePlan:
-    """What a write would do now, worked out without writing anything."""
-
     path: Path
     # None when ``write_feed`` would change neither a file nor the episode.
     request: dict[str, str | bool] | None
@@ -106,7 +104,6 @@ def plan_write(project: EpisodeProject, shows: ShowSource) -> WritePlan:
 
 
 def write_details(payload: Mapping[str, object]) -> list[str]:
-    """The host's card lines for a held write."""
     name = payload.get("file_name")
     return [
         f"Replaces {name}." if payload.get("replaces") else f"New file: {name}.",

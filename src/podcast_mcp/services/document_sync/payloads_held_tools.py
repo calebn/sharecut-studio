@@ -284,7 +284,9 @@ class WriteFeedPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     show_id: str = Field(
-        min_length=1, max_length=_TEXT_MAX, description="The show; it must still be the show."
+        min_length=1,
+        max_length=_TEXT_MAX,
+        description="The episode's show when asked; approval refuses another.",
     )
     show_title: str
     file_name: str = Field(min_length=1, max_length=_TEXT_MAX)
