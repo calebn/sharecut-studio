@@ -13,7 +13,9 @@ import type {
 import { type AVSyncAction, evaluateAVSyncError } from "./avSyncCorrection";
 import {
   type CameraTimeline,
+  type FilePlace,
   type FileTime,
+  filePlaceAt,
   fileTimeAt,
 } from "./cameraTimeline";
 import {
@@ -75,6 +77,7 @@ export type MonitorVideoSurface = {
   readonly segmentEndSec: number;
   readonly tier: MonitorProxyTier;
   readonly quickFp?: string | null;
+  readonly place?: FilePlace;
 };
 
 export type MonitorSlotMediaSurface =
@@ -382,7 +385,11 @@ export function resolveSlotLayersAt(
   const held = [entry, entry?.nextFile].find(
     (item) => (item?.quickFp ?? null) === file.quickFp,
   );
-  return resolveSlotLayers(held ?? undefined, file.sec, failedUrls);
+  const layers = resolveSlotLayers(held ?? undefined, file.sec, failedUrls);
+  const place = filePlaceAt(entry?.timeline, showSec);
+  return layers.video && place
+    ? { ...layers, video: { ...layers.video, place } }
+    : layers;
 }
 
 /** The layer on top at `showSec`. */

@@ -446,6 +446,13 @@ describe("VideoMonitorSlotMedia", () => {
         [4.8, 20, 0, 33, 1],
       ],
     });
+    const CUT_IN_PIECE = cutTimeline({
+      files: ["fp-cam-a"],
+      spans: [
+        [0, 5, 0, 0, 1],
+        [5, 20, 0, 7, 1],
+      ],
+    });
     const slot = (
       timeline?: CameraMonitorState["timeline"],
       shownEntry = entry,
@@ -533,6 +540,39 @@ describe("VideoMonitorSlotMedia", () => {
       expect(secOf(next)).toBeCloseTo(3.3, 2);
     });
 
+    it("has a cut inside the same piece ready, and seeks where it is not", () => {
+      at(4);
+      const view = slot(
+        cutTimeline({
+          files: ["fp-cam-a"],
+          spans: [
+            [0, 5, 0, 0, 1],
+            [5, 5.3, 0, 8, 1],
+            [5.3, 20, 0, 2, 1],
+          ],
+        }),
+      );
+      load(view.on());
+      const [first, next] = [view.on(), view.off()];
+      expect(view.pieces()).toEqual(["0", "0"]);
+      load(next);
+      expect(secOf(next)).toBeCloseTo(8, 1);
+      at(4.95);
+      settle(first);
+      at(5.02);
+      expect(view.on()).toBe(next);
+      expect([stateOf(next).paused, stateOf(next).seeking]).toEqual([
+        false,
+        false,
+      ]);
+      // The first one is on its way to the next cut, which comes too soon for it.
+      expect(secOf(first)).toBeCloseTo(2, 1);
+      expect(stateOf(first).seeking).toBe(true);
+      at(5.35);
+      expect(view.on()).toBe(next);
+      expect(secOf(next)).toBeCloseTo(2.05, 5);
+    });
+
     it("has the camera's next recording ready before the show gets to it", () => {
       const timeline = cutTimeline({
         spans: [
@@ -567,6 +607,44 @@ describe("VideoMonitorSlotMedia", () => {
       expect(videos()).toEqual([next]);
       expect(next).not.toHaveAttribute("data-pending");
       expect(stateOf(next).paused).toBe(false);
+    });
+
+    it("keeps the picture on screen when the same file fails to load ahead", () => {
+      vi.useFakeTimers();
+      at(4);
+      const view = slot(CUT_IN_PIECE);
+      load(view.on());
+      const shown = view.on();
+      const failed = view.off();
+      fireEvent.error(failed);
+      expect(view.on()).toBe(shown);
+      at(4.5);
+      settle(shown);
+      // Not asked for again.
+      expect(view.off()).toBe(failed);
+      at(14);
+      load(view.off());
+      expect(view.pieces()[0]).toBe("1");
+      at(4);
+      const late = view.off();
+      act(() => {
+        vi.advanceTimersByTime(1500);
+      });
+      load(late);
+      vi.useRealTimers();
+      // It has played since, though its first frame took longer than the last one is held.
+      expect(view.pieces()).toEqual(["0", "0"]);
+    });
+
+    it("stands ready on the last frame of a file that ends early", () => {
+      vi.spyOn(HTMLMediaElement.prototype, "duration", "get").mockReturnValue(
+        2.9,
+      );
+      at(4);
+      const view = slot(CUT);
+      load(view.on());
+      load(view.off());
+      expect(secOf(view.off())).toBe(2.9);
     });
 
     it("stands ready at the right frame again after a rewind", () => {

@@ -11,6 +11,13 @@ export type FileTime = {
   readonly rate: number;
 };
 
+/** From `showSec` on, the show plays a file from its second `fileSec`, at `rate`. */
+export type FilePlace = {
+  readonly showSec: number;
+  readonly fileSec: number;
+  readonly rate: number;
+};
+
 /** The playhead stops up to this far past the end of the show. */
 export const HOLD_LAST_FRAME_SEC = 0.15;
 
@@ -60,6 +67,16 @@ export function fileTimeAt(
     sec: fileSec + (Math.min(showSec, end) - start) * rate,
     rate,
   };
+}
+
+/** Where the stretch at `showSec` starts; undefined for a file that runs with the show. */
+export function filePlaceAt(
+  timeline: CameraTimeline | null | undefined,
+  showSec: number,
+): FilePlace | undefined {
+  if (!timeline?.synced) return undefined;
+  const span = timeline.spans[spanIndexAt(timeline.spans, showSec)];
+  return span && { showSec: span[0], fileSec: span[3], rate: span[4] };
 }
 
 /** The file shown at `showSec`; without a picture there, the one shown before it. */
