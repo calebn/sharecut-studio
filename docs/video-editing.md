@@ -248,7 +248,6 @@ evidence:
 - #6027 and #6026, the video editing epic (owner go, 2026-12-18)
 enforced-by:
 - docs-sync: decision-video
-- tests/test_camera_frame.py::test_vfr_sampling_takes_the_largest_pts_at_or_before
 - tests/test_camera_frame.py::test_rational_frame_times_are_exact_for_ntsc_rates
 - tests/test_camera_frame.py::test_a_piece_shorter_than_two_frames_holds_the_previous_frame
 - tests/test_camera_frame.py::test_a_beep_lands_within_a_frame_of_its_flash_on_a_vfr_or_cfr_camera

@@ -138,10 +138,6 @@ class _Pick:
     pts: float
 
 
-def frame_index_at_or_before(pts_list: Sequence[float], pts: float) -> int:
-    return max(bisect_right(pts_list, pts) - 1, 0)
-
-
 def output_frame_time(fps_num: int, fps_den: int, n: int) -> Fraction:
     return Fraction(n * fps_den, fps_num)
 

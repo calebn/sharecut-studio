@@ -21,9 +21,6 @@ ExportPhase = (
     | Literal["completed", "cancelled", "failed", "queued_to_host"]
 )
 DeliverReadinessStatus = Literal["ready", "blocked", "warning"]
-IOS_MIN_MEMORY_4K_BYTES = 1_536 * 1024 * 1024
-IOS_MIN_MEMORY_1080P_BYTES = 768 * 1024 * 1024
-IOS_MIN_MEMORY_720P_BYTES = 512 * 1024 * 1024
 _DEFAULT_FPS, _PRESETS = _vp.FrameRate(30, 1), frozenset(_vp.VIDEO_EXPORT_PRESETS)
 _CTRL_RE, _SHA_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]"), re.compile(r"\A[0-9a-f]{64}\Z")
 _CLIP_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
@@ -458,37 +455,6 @@ def record_chunk_failure_and_fallback(
     j2 = replace(job, active_tier_index=nxt, tier_failures=fails, invalidated_for_codec_change=cchg)
     merged = {**dict(job.completed_artifacts), **extra}
     return _v.sync(j2, nenc, merged, cchg or require_uniform_encoder_for_concat)
-
-
-@dataclass(frozen=True)
-class IosChunkExportPolicy(_DictMixin):
-    mode: Literal["in_process_single_chunk", "queue_to_host"]
-    max_concurrent_chunks: int
-    use_bg_continued_processing: bool
-    required_memory_bytes: int
-    available_memory_bytes: int
-    reason: Literal["ok", "no_videotoolbox", "insufficient_ios_memory"]
-
-
-def evaluate_ios_chunk_export_policy(
-    *,
-    available_memory_bytes: int,
-    width: int,
-    height: int,
-    has_videotoolbox: bool,
-    ios_26_continued_processing_available: bool = False,
-) -> IosChunkExportPolicy:
-    avail, pol = _v.int_(available_memory_bytes, "available_memory_bytes"), IosChunkExportPolicy
-    _v.ints(1, width, height)
-    vt = _v.is_(has_videotoolbox, bool, "has_videotoolbox")
-    bg = _v.is_(ios_26_continued_processing_available, bool, "ios_26_continued_processing")
-    tiers = (IOS_MIN_MEMORY_720P_BYTES, IOS_MIN_MEMORY_1080P_BYTES, IOS_MIN_MEMORY_4K_BYTES)
-    req = tiers[(width * height > 1280 * 720) + (width * height > _vp.OPENH264_MAX_PIXELS)]
-    if not vt:
-        return pol("queue_to_host", 0, False, req, avail, "no_videotoolbox")
-    if avail < req:
-        return pol("queue_to_host", 0, False, req, avail, "insufficient_ios_memory")
-    return pol("in_process_single_chunk", 1, bg, req, avail, "ok")
 
 
 @dataclass(frozen=True)

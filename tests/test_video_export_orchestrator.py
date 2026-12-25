@@ -10,9 +10,6 @@ import pytest
 
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
 from podcast_mcp.engines.video_export_orchestrator import (
-    IOS_MIN_MEMORY_4K_BYTES,
-    IOS_MIN_MEMORY_720P_BYTES,
-    IOS_MIN_MEMORY_1080P_BYTES,
     ChunkOverlaySpec,
     ChunkShotSpan,
     DeliverReadinessRow,
@@ -20,7 +17,6 @@ from podcast_mcp.engines.video_export_orchestrator import (
     ExportChunkSpec,
     IncrementalChunkEntry,
     IncrementalRenderPlan,
-    IosChunkExportPolicy,
     SocialClipExportPlan,
     TierFailureRecord,
     VideoExportJobState,
@@ -28,7 +24,6 @@ from podcast_mcp.engines.video_export_orchestrator import (
     build_legal_encoder_ladder,
     compute_chunk_subplan_hash,
     create_export_job,
-    evaluate_ios_chunk_export_policy,
     evaluate_video_deliver_readiness,
     mark_mux_complete,
     plan_incremental_chunk_render,
@@ -685,89 +680,6 @@ def test_invalid_state_guards() -> None:
     ):
         with pytest.raises(CodedValueError) as exc:
             bad_state()
-        assert exc.value.code == "invalid_arguments"
-
-
-# ---------------------------------------------------------------------------
-# Section 3: iOS memory gate policy
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("w", "h", "threshold"),
-    [
-        (1280, 720, IOS_MIN_MEMORY_720P_BYTES),
-        (720, 1280, IOS_MIN_MEMORY_720P_BYTES),
-        (1920, 1080, IOS_MIN_MEMORY_1080P_BYTES),
-        (1080, 1920, IOS_MIN_MEMORY_1080P_BYTES),
-        (3840, 2160, IOS_MIN_MEMORY_4K_BYTES),
-    ],
-)
-def test_evaluate_ios_chunk_export_policy_thresholds(w: int, h: int, threshold: int) -> None:
-    ok = evaluate_ios_chunk_export_policy(
-        available_memory_bytes=threshold,
-        width=w,
-        height=h,
-        has_videotoolbox=True,
-        ios_26_continued_processing_available=True,
-    )
-    assert isinstance(ok, IosChunkExportPolicy)
-    assert ok.mode == "in_process_single_chunk"
-    assert ok.max_concurrent_chunks == 1
-    assert ok.use_bg_continued_processing is True
-    assert ok.required_memory_bytes == threshold
-    assert ok.reason == "ok"
-    assert ok.to_dict()["mode"] == "in_process_single_chunk"
-
-    low = evaluate_ios_chunk_export_policy(
-        available_memory_bytes=threshold - 1,
-        width=w,
-        height=h,
-        has_videotoolbox=True,
-        ios_26_continued_processing_available=True,
-    )
-    assert low.mode == "queue_to_host"
-    assert low.max_concurrent_chunks == 0
-    assert low.use_bg_continued_processing is False
-    assert low.reason == "insufficient_ios_memory"
-
-
-def test_evaluate_ios_chunk_export_policy_no_vt_and_validation() -> None:
-    no_vt = evaluate_ios_chunk_export_policy(
-        available_memory_bytes=IOS_MIN_MEMORY_4K_BYTES * 2,
-        width=1280,
-        height=720,
-        has_videotoolbox=False,
-        ios_26_continued_processing_available=True,
-    )
-    assert no_vt.mode == "queue_to_host"
-    assert no_vt.max_concurrent_chunks == 0
-    assert no_vt.use_bg_continued_processing is False
-    assert no_vt.reason == "no_videotoolbox"
-
-    dyn_int: Any = 1
-    for call in (
-        lambda: evaluate_ios_chunk_export_policy(
-            available_memory_bytes=-1, width=1280, height=720, has_videotoolbox=True
-        ),
-        lambda: evaluate_ios_chunk_export_policy(
-            available_memory_bytes=True, width=1280, height=720, has_videotoolbox=True
-        ),
-        lambda: evaluate_ios_chunk_export_policy(
-            available_memory_bytes=IOS_MIN_MEMORY_720P_BYTES,
-            width=0,
-            height=720,
-            has_videotoolbox=True,
-        ),
-        lambda: evaluate_ios_chunk_export_policy(
-            available_memory_bytes=IOS_MIN_MEMORY_720P_BYTES,
-            width=1280,
-            height=720,
-            has_videotoolbox=dyn_int,
-        ),
-    ):
-        with pytest.raises(CodedValueError) as exc:
-            call()
         assert exc.value.code == "invalid_arguments"
 
 

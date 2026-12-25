@@ -1,13 +1,11 @@
-"""Backend Guest Review Picture manifest, 10 s segment diff, pinning & egress service (VID-17)."""
+"""Backend Guest Review Picture manifest, pinning & egress service (VID-17)."""
 
 from __future__ import annotations
 
-import hashlib
 import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from fractions import Fraction
 from typing import Any, Literal
 from urllib.parse import unquote
 
@@ -217,20 +215,6 @@ class VersionedReviewPictureManifest:
 
 
 @dataclass(frozen=True)
-class ReviewSegmentDiff:
-    """Incremental 10 s content-addressed diff between frozen and live segment manifests."""
-
-    reused_hashes: tuple[str, ...]
-    reused_segments: tuple[ReviewSegmentDescriptor, ...]
-    changed_segments: tuple[ReviewSegmentDescriptor, ...]
-    removed_indices: tuple[int, ...]
-    reused_bytes: int
-    delta_bytes: int
-    total_live_bytes: int
-    saved_bytes: int
-
-
-@dataclass(frozen=True)
 class PinnedReviewPictureVersion:
     """Pinned ``ReviewMixVersion`` integrity contract for frozen guest picture links."""
 
@@ -416,56 +400,6 @@ def sanitize_guest_picture_manifest(
     )
 
 
-def plan_review_segments(
-    duration_sec: float,
-    segment_bytes: Sequence[int],
-    *,
-    content_tokens: Sequence[str | bytes] | None = None,
-    segment_duration_sec: float = REVIEW_SEGMENT_DURATION_SEC,
-) -> tuple[ReviewSegmentDescriptor, ...]:
-    """Partition *duration_sec* into 10 s content-addressed segments with SHA-256 digests."""
-    total_dur = _req_finite_number(duration_sec, "duration_sec", strict_gt=True)
-    step_dur = _req_finite_number(segment_duration_sec, "segment_duration_sec", strict_gt=True)
-    total_frac = Fraction(str(total_dur))
-    step_frac = Fraction(str(step_dur))
-    quot, rem = divmod(total_frac, step_frac)
-    count = int(quot) + (1 if rem > 0 else 0)
-    if len(segment_bytes) != count:
-        raise CodedValueError(
-            f"segment_bytes length ({len(segment_bytes)}) must match planned segments ({count}).",
-            code="invalid_input",
-        )
-    if content_tokens is not None and len(content_tokens) != count:
-        raise CodedValueError(
-            f"content_tokens length ({len(content_tokens)}) must match planned segments ({count}).",
-            code="invalid_input",
-        )
-    descriptors: list[ReviewSegmentDescriptor] = []
-    for idx in range(count):
-        seg_size = _req_int(segment_bytes[idx], f"segment_bytes[{idx}]", min_value=1)
-        start_val = round(float(Fraction(idx) * step_frac), 6)
-        end_val = round(min(total_dur, float(Fraction(idx + 1) * step_frac)), 6)
-        raw_token = (
-            content_tokens[idx]
-            if content_tokens is not None
-            else f"seg:{idx}:{start_val:.6f}-{end_val:.6f}:{seg_size}"
-        )
-        token_bytes = raw_token.encode("utf-8") if isinstance(raw_token, str) else raw_token
-        if not token_bytes:
-            raise CodedValueError(f"content_tokens[{idx}] cannot be empty.", code="invalid_input")
-        digest = hashlib.sha256(token_bytes).hexdigest()
-        descriptors.append(
-            ReviewSegmentDescriptor(
-                index=idx,
-                hash=digest,
-                bytes=seg_size,
-                start_sec=start_val,
-                end_sec=end_val,
-            )
-        )
-    return tuple(descriptors)
-
-
 def _validate_segment_sequence(
     segments: Sequence[ReviewSegmentDescriptor],
     label: str,
@@ -496,47 +430,6 @@ def _validate_segment_sequence(
         )
     validated.sort(key=lambda s: s.index)
     return tuple(validated)
-
-
-def _segments_from_input(
-    source: VersionedReviewPictureManifest | Sequence[ReviewSegmentDescriptor],
-    label: str,
-) -> tuple[ReviewSegmentDescriptor, ...]:
-    raw_segments = source.segments if isinstance(source, VersionedReviewPictureManifest) else source
-    return _validate_segment_sequence(raw_segments, label)
-
-
-def diff_review_segment_manifests(
-    frozen: VersionedReviewPictureManifest | Sequence[ReviewSegmentDescriptor],
-    live: VersionedReviewPictureManifest | Sequence[ReviewSegmentDescriptor],
-) -> ReviewSegmentDiff:
-    """Compute reused hashes, changed/new segments, removed indices, and byte delta."""
-    frozen_segs = _segments_from_input(frozen, "frozen")
-    live_segs = _segments_from_input(live, "live")
-    frozen_hashes = {seg.hash for seg in frozen_segs}
-    live_indices = {seg.index for seg in live_segs}
-    reused: list[ReviewSegmentDescriptor] = []
-    changed: list[ReviewSegmentDescriptor] = []
-    reused_bytes = 0
-    delta_bytes = 0
-    for seg in live_segs:
-        if seg.hash in frozen_hashes:
-            reused.append(seg)
-            reused_bytes += seg.bytes
-        else:
-            changed.append(seg)
-            delta_bytes += seg.bytes
-    removed = tuple(seg.index for seg in frozen_segs if seg.index not in live_indices)
-    return ReviewSegmentDiff(
-        reused_hashes=tuple(seg.hash for seg in reused),
-        reused_segments=tuple(reused),
-        changed_segments=tuple(changed),
-        removed_indices=removed,
-        reused_bytes=reused_bytes,
-        delta_bytes=delta_bytes,
-        total_live_bytes=reused_bytes + delta_bytes,
-        saved_bytes=reused_bytes,
-    )
 
 
 def build_pinned_review_version(
@@ -772,15 +665,12 @@ __all__ = [
     "ReviewPictureAspectRatio",
     "ReviewPictureManifestEntry",
     "ReviewSegmentDescriptor",
-    "ReviewSegmentDiff",
     "SanitizedGuestPictureManifest",
     "VersionedReviewPictureManifest",
     "build_guest_review_picture_payload",
     "build_guest_review_picture_result",
     "build_pinned_review_version",
-    "diff_review_segment_manifests",
     "evaluate_review_egress_budget",
     "is_safe_guest_picture_uri",
-    "plan_review_segments",
     "sanitize_guest_picture_manifest",
 ]
