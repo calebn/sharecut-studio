@@ -13,6 +13,7 @@ from podcast_mcp.services.record.state import (
     removed_send_limits,
 )
 from podcast_mcp.services.record.upload import RecordUploadService
+from podcast_mcp.util.workspace_admission import operation
 
 
 def removed_send(
@@ -21,7 +22,7 @@ def removed_send(
     """What a removed guest may still upload, or None. For the upload helpers only."""
     if participant_id == HOST_PARTICIPANT_ID:
         return None
-    with room._authority_lock:
+    with operation(room._workspace), room._authority_lock:
         snap = room._model()
         limits = removed_send_limits(snap, participant_id, now_wall_ms=time.time_ns() // 1_000_000)
         if not limits or not room._participants.matches(
