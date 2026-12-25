@@ -316,4 +316,4 @@ def test_deliver_status_twins_and_guest_scoping(minimal_project: Path, sample_wa
     assert json.loads(mcp_res["result"]["content"][0]["text"]) == guest_body
 
     loaded = load_project(ws.path)
-    assert loaded.version == "2.34"
+    assert loaded.version == "2.35"

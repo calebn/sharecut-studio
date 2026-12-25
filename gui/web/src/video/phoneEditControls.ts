@@ -2,7 +2,6 @@
  * Pure phone edit angle sheet, half-detent script-floor clamp, compact reframe
  * row, touch-gesture button twin registry & 360p guard (`#6039` VID-12).
  */
-import type { ProgramFramingView } from "../types/project.generated";
 import {
   type AspectRatio,
   PHONE_MONITOR_HEIGHTS_PX,
@@ -18,7 +17,6 @@ import {
   type MonitorInteractionMode,
   selectFrameSourceTier,
 } from "./frameSourceTiers";
-import { clampFramingDraft } from "./videoReframeMath";
 
 export const MIN_TAP_TARGET_PX = 44;
 export const ANGLE_TILE_MIN_WIDTH_PX = 56;
@@ -104,7 +102,6 @@ export type CompactReframeState = Readonly<{
   isDirty: boolean;
 }>;
 export type CompactReframeAction =
-  | Readonly<{ type: "set_aspect"; aspectRatio: AspectRatio }>
   | Readonly<{ type: "zoom_in" | "zoom_out"; step?: number }>
   | Readonly<{ type: "step_zoom"; delta: number }>
   | Readonly<{ type: "nudge_pan"; direction: PanDirection; step?: number }>
@@ -346,21 +343,6 @@ export const createCompactReframeState = (
   initial?: Partial<CompactReframeState>,
 ): CompactReframeState => parseReframeState(initial ?? {}, false);
 
-/** The compact phone reframe state of a camera's saved crop. */
-export function compactReframeOf(
-  saved: ProgramFramingView | null,
-): CompactReframeState {
-  if (!saved) return createCompactReframeState();
-  const { cx, cy, zoom } = clampFramingDraft(saved);
-  return createCompactReframeState({
-    aspectRatio: saved.aspect,
-    focalX: cx,
-    focalY: cy,
-    zoom,
-    autoFramed: false,
-  });
-}
-
 const isReframeDirty = (n: Omit<CompactReframeState, "isDirty">) =>
   n.aspectRatio !== "16:9" ||
   n.autoFramed ||
@@ -381,8 +363,6 @@ export function applyCompactReframeAction(
     return { ...n, isDirty: isReframeDirty(n) };
   };
   if (t === "reset") return createCompactReframeState();
-  if (t === "set_aspect")
-    return done({ aspectRatio: oneOf(act.aspectRatio, RATIOS, "ratio") });
   if (t === "auto_frame_face")
     return done({
       focalX: unit(act.focalX ?? 0.5, "fx"),

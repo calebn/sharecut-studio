@@ -228,9 +228,7 @@ def _handoff_video_parts(
             project, timeline, cam, ws_root, defaults, assets, (start, end)
         )
         trk = project.track_by_id(cam.follows_track_id)
-        meta = _framing_meta(
-            resolve_frame_box(shot.framing if shot else None, aspect, cam.framing_default)
-        )
+        meta = _framing_meta(resolve_frame_box(shot.framing if shot else None, aspect, cam))
         clips.extend(
             _build_camera_shot_clips(
                 base_clip_id=base_id,
@@ -254,7 +252,7 @@ def _handoff_video_parts(
                 (start, end),
             )
             sec_trk = project.track_by_id(sec_cam.follows_track_id)
-            sec_meta = _framing_meta(resolve_frame_box(None, aspect, sec_cam.framing_default))
+            sec_meta = _framing_meta(resolve_frame_box(None, aspect, sec_cam))
             sec_buckets.setdefault(lane_idx, []).extend(
                 _build_camera_shot_clips(
                     base_clip_id=f"{base_id}__also_{sec_id}",

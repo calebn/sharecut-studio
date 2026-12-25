@@ -86,7 +86,7 @@ def _save_project_fixture(workspace: Path, *, with_video: bool) -> Path:
                 id="cam1",
                 label="Host Cam",
                 follows_track_id="host",
-                framing_default=FrameBox(aspect="16:9", cx=0.5, cy=0.5, zoom=1.0),
+                framing={"16:9": FrameBox(aspect="16:9", cx=0.5, cy=0.5, zoom=1.0)},
                 media=[CameraMedia(id="m1", source_id="cam1_src")],
             )
         ]

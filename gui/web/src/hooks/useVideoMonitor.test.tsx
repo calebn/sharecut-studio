@@ -574,10 +574,10 @@ describe("useVideoMonitor", () => {
     showEpisode("/ep-framing", {
       cameras: [
         programCamera("cam-a", {
-          framing_default: { aspect: "16:9", cx: 0.25, cy: 0.75, zoom: 2 },
+          framing: [{ aspect: "16:9", cx: 0.25, cy: 0.75, zoom: 2 }],
         }),
         programCamera("cam-b", {
-          framing_default: { aspect: "9:16", cx: 0.5, cy: 0.2, zoom: 1.5 },
+          framing: [{ aspect: "16:9", cx: 0.5, cy: 0.2, zoom: 1.5 }],
         }),
       ],
     });

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import re
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -72,6 +73,21 @@ class FrameBox(SparseModel):
     cx: float = Field(default=0.5, ge=0, le=1, allow_inf_nan=False)
     cy: float = Field(default=0.5, ge=0, le=1, allow_inf_nan=False)
     zoom: float = Field(default=1.0, ge=1, allow_inf_nan=False)
+
+
+_CENTER_FROM: dict[str, tuple[Aspect, ...]] = {
+    "16:9": ("1:1", "9:16"),
+    "9:16": ("1:1", "16:9"),
+    "1:1": ("9:16", "16:9"),
+    "4:5": ("16:9",),
+}
+
+
+def crop_for(framing: Mapping[Aspect, FrameBox] | None, aspect: str) -> FrameBox | None:
+    """The crop made for *aspect*. A 4:5 picture borrows the one of 9:16, then of 1:1."""
+    held = {str(name): box for name, box in (framing or {}).items()}
+    wanted = ("9:16", "1:1") if aspect == "4:5" else (aspect,)
+    return next((held[name] for name in wanted if name in held), None)
 
 
 class VideoStreamInfo(SparseModel):
@@ -196,8 +212,21 @@ class Camera(SparseModel):
     label: str
     follows_track_id: EntityId
     media: list[CameraMedia] = Field(default_factory=list)
-    framing_default: FrameBox | None = None
+    #: The crops its shots use when they have none of their own, by the aspect each is for.
+    framing: dict[Aspect, FrameBox] | None = None
     wide: bool = False
+
+    def crop_for(self, aspect: str) -> FrameBox | None:
+        """Its crop for *aspect*, or the center of another one without its zoom.
+
+        So a zoom made for upright clips leaves the wide show alone, and a square clip still
+        looks at the face the upright crop was put on.
+        """
+        own = crop_for(self.framing, aspect)
+        if own is not None or not self.framing:
+            return own
+        near = next(self.framing[name] for name in _CENTER_FROM[aspect] if name in self.framing)
+        return near.model_copy(update={"zoom": 1.0})
 
     @property
     def is_synced(self) -> bool:

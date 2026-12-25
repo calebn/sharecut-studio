@@ -215,7 +215,7 @@ describe("VideoMonitor playing the show", () => {
       onOpenReframe,
       picture: [[0, 15, "cam-a", ["cam-b"]]],
       program: {
-        cameras: CAMERAS.map((cam) => ({ ...cam, framing_default: box(0.5) })),
+        cameras: CAMERAS.map((cam) => ({ ...cam, framing: [box(0.5)] })),
         shots: [
           programShot("one", 0, 5, "cam-a", { framing: [box(0.25)] }),
           // Saved for another shape, so the camera's own crop shows.

@@ -115,7 +115,7 @@ def _make_video_workspace(tmp_path: Path) -> ProjectWorkspace:
                 id="cam_host",
                 label="Host Camera",
                 follows_track_id="host",
-                framing_default=FrameBox(aspect="16:9", cx=0.5, cy=0.5, zoom=1.0),
+                framing={"16:9": FrameBox(aspect="16:9", cx=0.5, cy=0.5, zoom=1.0)},
             )
         )
 

@@ -162,11 +162,9 @@ def frame_shown_at(shown: EpisodeProject | PicturePlan, at_sec: float) -> tuple[
 def _derive_camera_aspect_ratio(
     cam: Camera, video: VideoStreamInfo | None
 ) -> ReviewPictureAspectRatio | None:
-    if cam.framing_default is not None:
-        aspect = cam.framing_default.aspect
-        for candidate in REVIEW_PICTURE_ASPECT_RATIOS:
-            if aspect == candidate:
-                return candidate
+    # Guests review the show, so a crop for upright clips does not make its picture upright.
+    if cam.framing and "16:9" in cam.framing:
+        return "16:9"
     if video is None:
         return None
     disp_w, disp_h = effective_display_dimensions(video.width, video.height, video.rotation)

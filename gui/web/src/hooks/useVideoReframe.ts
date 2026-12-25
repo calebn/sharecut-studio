@@ -40,6 +40,8 @@ import {
   asWireAspect,
   type CropScope,
   type CropSharpness,
+  cameraCropFor,
+  clampFramingDraft,
   cropScope,
   cropSharpness,
   cropSharpness4k,
@@ -53,12 +55,11 @@ import {
   type NormalizedFrameBox,
   normalizedBoxToFraming,
   normalizeFocusId,
-  resolveAppliedAutoBox,
   resolveSelectedCameraId,
   resolveSelectedShotId,
   type ShownCrop,
-  savedCameraFraming,
-  savedShotFraming,
+  savedCameraCrops,
+  savedCropFor,
   shownCameraCrop,
   stepFramingCenter,
   stepFramingZoom,
@@ -88,15 +89,18 @@ function shotIdNow(): string | null {
 }
 
 type CropDrag = { readonly from: CropScope; readonly framing: FramingDraft };
-type FramingEdits = Readonly<Record<string, LocalEdits<ShownCrop>>>;
+type FramingEdits = Readonly<Record<string, LocalEdits<FramingDraft>>>;
 /** One crop change to send, and the unsaved values it saves. */
 type FramingSave = {
   readonly key: string;
-  readonly sent: Partial<ShownCrop>;
+  readonly sent: Partial<FramingDraft>;
   /** What `key` holds once this is saved, to show while it waits offline. */
-  readonly values: Partial<ShownCrop>;
+  readonly values: Partial<FramingDraft>;
   /** The shot that showed a camera's crop, whose unsaved values are saved with it. */
-  readonly shot?: { readonly key: string; readonly sent: Partial<ShownCrop> };
+  readonly shot?: {
+    readonly key: string;
+    readonly sent: Partial<FramingDraft>;
+  };
   readonly done: string;
   readonly send: (path: string) => Promise<VideoEditReply>;
 };
@@ -211,6 +215,11 @@ export function useVideoReframe(
     readonly projectPath: string;
     readonly expected: string | null;
   } | null>(null);
+  /** The shape being framed, the same from camera to camera. */
+  const [aspectByPath, setAspectByPath] = useState<
+    Readonly<Record<string, CropReframeAspect>>
+  >({});
+  const aspect = ownGet(aspectByPath, projectPath) ?? "9:16";
   const [framingEdits, setFramingEdits] = useState<FramingEdits>({});
   const framingEditsRef = useRef(framingEdits);
   const dragRef = useRef<CropDrag | null>(null);
@@ -301,6 +310,7 @@ export function useVideoReframe(
       of?.shots.find(
         (shot) => shot.id === shotId && shot.cam === selectedCameraId,
       ) ?? null,
+      aspect,
     );
   /** The crop an action changes, read when it runs and not when the panel last drew. */
   const scopeNow = () =>
@@ -315,12 +325,9 @@ export function useVideoReframe(
     program,
     selectedShotId ?? playheadShotId,
   );
-  const { aspect, ...framing }: ShownCrop = {
-    ...scope.crop,
-    ...(drag?.from.cameraKey === scope.cameraKey
-      ? { aspect: drag.from.crop.aspect, ...drag.framing }
-      : {}),
-  };
+  const { cx, cy, zoom } =
+    drag?.from.cameraKey === scope.cameraKey ? drag.framing : scope.crop;
+  const framing: FramingDraft = { cx, cy, zoom };
   const firstFile = selectedCamera ? primaryQuickFp(selectedCamera) : null;
   const { timelines, error: previewError } = useCameraTimelines(
     firstFile !== null,
@@ -338,9 +345,10 @@ export function useVideoReframe(
     sourceAspect,
   });
   const shotInView = shots.find((shot) => shot.id === scope.shotId);
-  const shotFraming = shotInView && savedShotFraming(shotInView, aspect);
+  const shotFraming = shotInView && savedCropFor(shotInView.framing, aspect);
   const autoResult = scoped?.autoResult ?? null;
-  const savedFraming = savedCameraFraming(program, selectedCameraId);
+  const cameraCrops = savedCameraCrops(program, selectedCameraId);
+  const savedFraming = savedCropFor(cameraCrops, aspect);
   // On a shot with its own crop, an applied auto frame shows only in the camera's.
   const autoShown =
     autoResult?.camera_id === selectedCameraId &&
@@ -378,7 +386,7 @@ export function useVideoReframe(
   );
 
   const editFraming = (
-    change: (cur: ShownCrop) => Partial<FramingDraft>,
+    change: (cur: FramingDraft) => Partial<FramingDraft>,
   ): void => {
     if (!active) return;
     const now = programNow();
@@ -391,11 +399,7 @@ export function useVideoReframe(
 
   const setAspect = (next: CropReframeAspect): void => {
     if (!active) return;
-    const now = programNow();
-    changeFraming((prev) => {
-      const { key, saved } = scopeOf(prev, now, null);
-      return editOver(prev, key, now, saved, () => ({ aspect: next }));
-    });
+    setAspectByPath((prev) => ({ ...prev, [projectPath]: next }));
   };
   const nudgeCenter = (dx: number, dy: number) =>
     editFraming((cur) => stepFramingCenter(cur, dx, dy));
@@ -453,18 +457,26 @@ export function useVideoReframe(
     }
   };
 
-  /** Saves the camera's crop, or clears it. `at` is the crop on screen. */
+  /** Saves the camera's crop for one aspect, or clears it. `at` is the crop on screen. */
   const cameraSave = (
     at: CropScope,
     camera_id: string,
-    framing: FramingBox | null,
+    aspect: FramingBox["aspect"],
+    framing: FramingDraft | null,
     edits = framingEditsRef.current,
   ): FramingSave => {
     const now = programNow();
+    const others = savedCameraCrops(now, camera_id).filter(
+      (box) => box.aspect !== aspect,
+    );
+    const { cx, cy, zoom } = shownCameraCrop(
+      framing ?? cameraCropFor(others, aspect),
+      aspect,
+    );
     return {
       key: at.cameraKey,
       sent: shownEdits(edits, at.cameraKey, now),
-      values: shownCameraCrop(framing && { ...DEFAULT_FRAMING, ...framing }),
+      values: { cx, cy, zoom },
       // A shot with its own crop does not take the camera's, so its changes stay unsaved.
       ...(at.own
         ? {}
@@ -476,7 +488,9 @@ export function useVideoReframe(
         sendVideoEdit(
           path,
           DocumentCommand.SetCameraFraming,
-          framing ? { camera_id, framing } : { camera_id, clear: true },
+          framing
+            ? { camera_id, framing: { aspect, cx, cy, zoom } }
+            : { camera_id, clear: aspect },
         ),
     };
   };
@@ -509,13 +523,14 @@ export function useVideoReframe(
     const at = scopeNow();
     const aspect = asWireAspect(at.crop.aspect);
     if (!aspect || !at.cameraId) return;
-    const save = cameraSave(at, at.cameraId, { ...at.crop, aspect });
+    const save = cameraSave(at, at.cameraId, aspect, at.crop);
     await runAction((path) => sendFraming(path, save));
   };
   const clearCameraReframe = async (): Promise<void> => {
     const at = scopeNow();
-    if (!at.cameraId) return;
-    const save = cameraSave(at, at.cameraId, null);
+    const aspect = asWireAspect(at.crop.aspect);
+    if (!aspect || !at.cameraId) return;
+    const save = cameraSave(at, at.cameraId, aspect, null);
     await runAction((path) => sendFraming(path, save));
   };
   const sendShot = async (clear: boolean): Promise<void> => {
@@ -586,7 +601,7 @@ export function useVideoReframe(
         projectPath,
         shotId
           ? shotSave(from, shotId, aspect, dragged)
-          : cameraSave(from, from.cameraId, { ...dragged, aspect }),
+          : cameraSave(from, from.cameraId, aspect, dragged),
       );
     } catch (failure: unknown) {
       setDragError({ projectPath, message: errorMessage(failure) });
@@ -595,7 +610,9 @@ export function useVideoReframe(
       const lost = !shotId && from.own;
       changeFraming((prev) =>
         editOver(prev, from.key, programNow(), savedNow(from), (cur) =>
-          lost && isSameCrop(cur, from.crop) ? dragged : {},
+          lost && isSameCrop({ ...from.crop, ...cur }, from.crop)
+            ? dragged
+            : {},
         ),
       );
     }
@@ -611,7 +628,8 @@ export function useVideoReframe(
   ): Promise<void> => {
     const at = scopeNow();
     const cameraId = at.cameraId;
-    if (!cameraId || (applyToCamera && !asWireAspect(at.crop.aspect))) return;
+    const aspect = asWireAspect(at.crop.aspect);
+    if (!cameraId || (applyToCamera && !aspect)) return;
     const edits = framingEditsRef.current;
     const newest = newestSaveRef.current;
     const lastShot = newest.get(at.key);
@@ -642,14 +660,14 @@ export function useVideoReframe(
           tone: result.sampled_frames > 0 ? undefined : "error",
         });
       if (noFace) return;
-      const { framing, box } = resolveAppliedAutoBox(
-        result,
-        asWireAspect(at.crop.aspect),
-      );
+      const framing = clampFramingDraft(result);
       // A crop dragged while this ran is newer, so it stays.
       if (newest.get(at.cameraKey) !== lastCamera) return;
-      if (applyToCamera) {
-        await sendFraming(path, cameraSave(at, cameraId, box, edits));
+      if (applyToCamera && aspect) {
+        await sendFraming(
+          path,
+          cameraSave(at, cameraId, aspect, framing, edits),
+        );
       } else if (newest.get(at.key) === lastShot) {
         changeFraming((prev) =>
           editOver(prev, at.key, programNow(), savedNow(at), () => framing),
@@ -719,7 +737,7 @@ export function useVideoReframe(
       autoShown &&
       autoResult.source !== "fallback" &&
       savedFraming !== null &&
-      isSameCrop(autoResult, shownCameraCrop(savedFraming)),
+      isSameCrop(autoResult, shownCameraCrop(savedFraming, aspect)),
     faceModelAsk: held && { model: held.model, again: framesAgain },
     ...captions,
     renderedCaptions: scoped?.renderedCaptions ?? null,

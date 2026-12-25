@@ -75,3 +75,29 @@ def migrate_snapshot_dict(data: dict[str, Any]) -> None:
     strip_legacy_bleed_fields(data)
     agent_suggestions_to_agent_reason(data)
     add_word_text_source(data)
+
+
+def camera_crops_by_aspect(data: dict[str, Any]) -> None:
+    """2.34 to 2.35: a camera's one crop goes under the aspect it was made for (#6037).
+
+    An agent's crop that waits for the host named no aspect to clear, so it gets the one that
+    its camera's crop had.
+    """
+    timeline = data.get("timeline")
+    cameras = timeline.get("cameras") if isinstance(timeline, dict) else None
+    aspects: dict[object, object] = {}
+    for camera in cameras if isinstance(cameras, list) else ():
+        crop = camera.pop("framing_default", None) if isinstance(camera, dict) else None
+        if isinstance(crop, dict):
+            aspects[camera.get("id")] = crop.get("aspect")
+            camera["framing"] = {crop.get("aspect"): crop}
+    editorial = data.get("editorial")
+    decisions = editorial.get("edit_decisions") if isinstance(editorial, dict) else None
+    for decision in decisions if isinstance(decisions, list) else ():
+        held = decision.get("command_proposal") if isinstance(decision, dict) else None
+        if isinstance(held, dict) and held.get("command_type") == "SetCameraFraming":
+            asked = held.get("payload")
+            if isinstance(asked, dict):
+                clears = asked.pop("clear", False)
+                if clears:
+                    asked["clear"] = aspects.get(asked.get("camera_id"), "9:16")

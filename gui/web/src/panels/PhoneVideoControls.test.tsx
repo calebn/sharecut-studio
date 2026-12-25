@@ -77,6 +77,7 @@ function clearHostProject() {
 
 describe("PhoneVideoControls", () => {
   beforeEach(() => {
+    window.localStorage.clear();
     clearHostProject();
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(
@@ -510,7 +511,7 @@ describe("PhoneVideoControls", () => {
   it("initializes crop-box preview directly from the camera's saved framing", async () => {
     setHostProject([
       programCamera("cam-saved", {
-        framing_default: { aspect: "9:16", cx: 0.4, cy: 0.45, zoom: 1.25 },
+        framing: [{ aspect: "9:16", cx: 0.4, cy: 0.45, zoom: 1.25 }],
       }),
     ]);
     vi.mocked(fetchVideoCameras).mockResolvedValue({
@@ -539,6 +540,7 @@ describe("PhoneVideoControls", () => {
     const preview = await screen.findByRole("region", {
       name: "Phone video preview",
     });
+    await userEvent.click(screen.getByRole("button", { name: "Aspect 9:16" }));
     expect(preview).toHaveAttribute("data-aspect", "9:16");
     const cropBox = preview.querySelector(
       ".phone-video-crop-box",

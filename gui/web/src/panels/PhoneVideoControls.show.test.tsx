@@ -27,11 +27,7 @@ import {
   videoCameraMedia,
   videoManifest,
 } from "../test/videoMonitorFixtures";
-import {
-  moveProgram,
-  pictureHost,
-  showEpisode,
-} from "../test/videoReframeFixtures";
+import { pictureHost, showEpisode } from "../test/videoReframeFixtures";
 import type { ProgramView } from "../types/project.generated";
 import { PhoneVideoControls } from "./PhoneVideoControls";
 
@@ -109,7 +105,7 @@ async function openPreview(
     isPlaying: true,
     programSession: emptyProgramSession(PATH),
   });
-  const { container } = render(
+  const { container, unmount } = render(
     <ModelsContext.Provider value={models}>
       <Profiler id="phone" onRender={onRender}>
         <PhoneVideoControls />
@@ -120,7 +116,7 @@ async function openPreview(
     name: "Phone video preview",
   });
   await waitFor(() => expect(preview.querySelector("video")).not.toBeNull());
-  return { container, preview, user: userEvent.setup() };
+  return { container, preview, unmount, user: userEvent.setup() };
 }
 
 const playTo = (playheadSec: number) =>
@@ -150,6 +146,7 @@ const pick = (name: string) =>
 
 describe("PhoneVideoControls playing the show", () => {
   beforeEach(() => {
+    window.localStorage.clear();
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockReturnValue();
     vi.mocked(fetchCameraTimelines).mockResolvedValue(
@@ -322,7 +319,7 @@ describe("PhoneVideoControls playing the show", () => {
 
   it("crops the lead as its shot says and the others by their camera", async () => {
     const { preview } = await openPreview(6, {
-      cameras: CAMERAS.map((cam) => ({ ...cam, framing_default: box(0.5) })),
+      cameras: CAMERAS.map((cam) => ({ ...cam, framing: [box(0.5)] })),
       shots: [
         programShot("one", 0, 5, "cam-a"),
         programShot("two", 5, 10, "cam-b", {
@@ -385,7 +382,7 @@ describe("PhoneVideoControls playing the show", () => {
   it("keeps the chosen aspect from camera to camera", async () => {
     const { preview, user } = await openPreview(2, {
       cameras: CAMERAS.map((cam, index) =>
-        index === 2 ? { ...cam, framing_default: box(0.5) } : cam,
+        index === 2 ? { ...cam, framing: [box(0.5)] } : cam,
       ),
     });
     expect(stageAspect(preview)).toBeCloseTo(16 / 9);
@@ -403,50 +400,13 @@ describe("PhoneVideoControls playing the show", () => {
     expect(stageAspect(preview)).toBeCloseTo(9 / 16);
   });
 
-  it("takes the frame back when an aspect press fails or is undone", async () => {
-    const cameras = CAMERAS.map((cam, index) => ({
-      ...cam,
-      framing_default:
-        index === 0 ? null : box(0.5, index === 1 ? "16:9" : "9:16"),
-    }));
-    const { preview, user } = await openPreview(2, { cameras });
-    vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
-      new Error("Save failed"),
-    );
-    await user.click(press("Aspect 9:16"));
-    expect(screen.getByRole("alert")).toHaveTextContent("Save failed");
-    expect(stageAspect(preview)).toBeCloseTo(16 / 9);
-
+  it("changes no crop with an aspect press, and remembers it on this device", async () => {
+    const { user, preview, unmount } = await openPreview(2);
     await user.click(press("Aspect 1:1"));
-    await user.click(press("Aspect 9:16"));
-    expect(stageAspect(preview)).toBeCloseTo(9 / 16);
-    const [host, ...others] = cameras;
-    if (!host) throw new Error("A camera expected.");
-    const square = { ...box(0.5), aspect: "1:1" } as const;
-    act(() => {
-      moveProgram({
-        cameras: [{ ...host, framing_default: square }, ...others],
-      });
-    });
     expect(stageAspect(preview)).toBe(1);
-    act(() => {
-      moveProgram({ cameras });
-    });
-    expect(stageAspect(preview)).toBeCloseTo(16 / 9);
-  });
-
-  it("takes the aspect of the shots' own crops when no camera has one", async () => {
-    const { preview } = await openPreview(2, {
-      shots: [
-        programShot("one", 0, 5, "cam-a"),
-        programShot("two", 5, 10, "cam-b", { framing: [box(0.25, "9:16")] }),
-      ],
-    });
-    expect(stageAspect(preview)).toBeCloseTo(9 / 16);
-    playTo(6);
-    expect(stageAspect(preview)).toBeCloseTo(9 / 16);
-    expect(screen.getByText(/This shot has its own crop/)).toBeVisible();
     expect(submitDocumentCommand).not.toHaveBeenCalled();
+    unmount();
+    expect(stageAspect((await openPreview(2)).preview)).toBe(1);
   });
 
   it("names a grid tile that has no video yet", async () => {

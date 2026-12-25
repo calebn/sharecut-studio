@@ -309,8 +309,7 @@ def describe_framing(payload: Mapping[str, Any]) -> Summary:
     shot, framing = payload.get("shot_id"), payload.get("framing")
     target = f"shot {shot}" if shot else f"camera {payload.get('camera_id')}"
     if not framing:
-        aspect = f"{payload.get('clear')} " if shot else ""
-        return Summary(_clip(f"Clear the {aspect}framing of {target}"), None, ())
+        return Summary(_clip(f"Clear the {payload.get('clear')} framing of {target}"), None, ())
     box = FrameBox.model_validate(framing)
     crop = f"center {box.cx:g}, {box.cy:g}, zoom {box.zoom:g}"
     return Summary(_clip(f"Frame {target} at {box.aspect}: {crop}"), None, ())

@@ -2,15 +2,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { CropReframeAspect } from "../api";
-import {
-  programCamera,
-  programShot,
-  programView,
-} from "../test/programFixtures";
+import { programCamera, programView } from "../test/programFixtures";
 import { SRC_ROOT } from "../test/sourceFiles";
 import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
+import type { ProgramFramingView } from "../types/project.generated";
 import {
-  autoFrameAspect,
+  cameraCropFor,
   cameraFramingScopeKey,
   clampNormalizedFrameBox,
   cropSharpness,
@@ -22,27 +19,42 @@ import {
   framingToNormalizedBox,
   MIN_CROP_SPAN,
   normalizedBoxToFraming,
-  savedCameraFraming,
-  savedShotFraming,
+  savedCameraCrops,
+  savedCropFor,
   shownCameraCrop,
   TARGET_ASPECT_RATIOS,
   targetAspectRatio,
 } from "./videoReframeMath";
 
+/** The same cases as tests/test_video_plan_layers.py reads. */
+const crops = JSON.parse(
+  readFileSync(
+    join(SRC_ROOT, "../../../tests/fixtures/camera_crops.json"),
+    "utf8",
+  ),
+) as {
+  readonly crops: Readonly<Record<string, ProgramFramingView>>;
+  readonly cases: readonly {
+    readonly why: string;
+    readonly has: readonly string[];
+    readonly for: CropReframeAspect;
+    readonly gives: string | null;
+    readonly whole: boolean;
+  }[];
+};
+
 describe("videoReframeMath", () => {
-  it("finds the crop an export takes from a shot", () => {
-    const tall = { aspect: "9:16", cx: 0.4, cy: 0.5, zoom: 1.2 } as const;
-    const square = { ...tall, aspect: "1:1" } as const;
-    const both = programShot("s", 0, 9, "camA", { framing: [square, tall] });
-    expect(savedShotFraming(both, "4:5")).toEqual(tall);
-    expect(savedShotFraming(both, "16:9")).toBeNull();
-    expect(
-      savedShotFraming(
-        programShot("s", 0, 9, "camA", { framing: [square] }),
-        "4:5",
-      ),
-    ).toEqual(square);
-  });
+  it.each(crops.cases)(
+    "gives $for from $has the crop the export takes: $why",
+    ({ has, for: aspect, gives, whole }) => {
+      const box = crops.crops[gives ?? ""] ?? null;
+      const held = has.flatMap((name) => crops.crops[name] ?? []);
+      expect(cameraCropFor(held, aspect)).toEqual(
+        box && !whole ? { ...box, zoom: 1 } : box,
+      );
+      expect(savedCropFor(held, aspect)).toEqual(whole ? box : null);
+    },
+  );
 
   describe("cropSharpness", () => {
     const uhd = { width: 3840, height: 2160 };
@@ -234,21 +246,6 @@ describe("videoReframeMath", () => {
     });
   });
 
-  it.each([
-    ["16:9", "9:16", 16 / 9, "9:16"],
-    ["9:16", "16:9", 16 / 9, "9:16"],
-    ["1:1", "16:9", 16 / 9, "1:1"],
-    ["9:16", "16:9", 9 / 16, "16:9"],
-    ["9:16", "9:16", 16 / 9, "9:16"],
-  ] as const)(
-    "auto-frames a crop saved at %s and shown at %s from a %f picture at %s",
-    (saved, shown, source, expected) => {
-      expect(autoFrameAspect<CropReframeAspect>(saved, shown, source)).toBe(
-        expected,
-      );
-    },
-  );
-
   describe("framingToNormalizedBox", () => {
     it("keeps 1-arg backward compatibility with 16:9 on 16:9", () => {
       expect(framingToNormalizedBox({ cx: 0.5, cy: 0.5, zoom: 1 })).toEqual({
@@ -393,29 +390,24 @@ describe("videoReframeMath", () => {
   });
 
   it("reads a camera's saved framing from the Program and brings it into range", () => {
-    expect(cameraFramingScopeKey("/ep.sharecut", "cam-a")).toBe(
-      "/ep.sharecut\0cam-a",
+    expect(cameraFramingScopeKey("/ep.sharecut", "cam-a", "9:16")).toBe(
+      ["/ep.sharecut", "cam-a", "9:16"].join("\0"),
     );
-    const framing_default = {
-      aspect: "9:16",
-      cx: 1.4,
-      cy: -0.2,
-      zoom: 6,
-    } as const;
+    const box = { aspect: "9:16", cx: 1.4, cy: -0.2, zoom: 6 } as const;
     const program = programView({
-      cameras: [programCamera("cam-a", { framing_default })],
+      cameras: [programCamera("cam-a", { framing: [box] })],
     });
-    expect(savedCameraFraming(program, "cam-a")).toBe(framing_default);
-    expect(savedCameraFraming(program, "cam-b")).toBeNull();
-    expect(savedCameraFraming(null, null)).toBeNull();
-    expect(shownCameraCrop(framing_default)).toEqual({
+    expect(savedCameraCrops(program, "cam-a")).toEqual([box]);
+    expect(savedCameraCrops(program, "cam-b")).toEqual([]);
+    expect(savedCameraCrops(null, null)).toEqual([]);
+    expect(shownCameraCrop(box, "9:16")).toEqual({
       aspect: "9:16",
       cx: 1,
       cy: 0,
       zoom: 4,
     });
-    expect(shownCameraCrop(null)).toEqual({
-      aspect: "9:16",
+    expect(shownCameraCrop(null, "1:1")).toEqual({
+      aspect: "1:1",
       cx: 0.5,
       cy: 0.5,
       zoom: 1,

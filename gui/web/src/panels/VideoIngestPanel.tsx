@@ -18,7 +18,7 @@ import {
   resolveTrackDisplayName,
   type VideoIngestTrackOption,
 } from "../video/videoIngestTracks";
-import { savedCameraFraming } from "../video/videoReframeMath";
+import { savedCameraCrops } from "../video/videoReframeMath";
 import { PickPathsButton } from "./PickPathsButton";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoCollectMedia } from "./VideoCollectMedia";
@@ -242,7 +242,7 @@ function VideoIngestPanelView({
             {model.cameras.map((cam) => {
               const title = cameraName(cam, model.cameras);
               const framingBadge = framingBadgeLabel(
-                savedCameraFraming(program, cam.camera_id),
+                savedCameraCrops(program, cam.camera_id),
               );
               return (
                 <li key={cam.camera_id} className="video-ingest-card">

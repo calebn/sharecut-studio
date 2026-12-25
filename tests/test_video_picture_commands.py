@@ -146,13 +146,18 @@ def test_the_director_keeps_a_framed_shot_when_it_cuts_the_show_again(tmp_path: 
     assert _shot(path, framed.id) == kept
 
 
-def test_a_camera_has_one_crop_that_clear_removes(tmp_path: Path) -> None:
+def test_a_camera_keeps_one_crop_per_aspect_and_clear_removes_one(tmp_path: Path) -> None:
     path = _episode(tmp_path)
+    wide = {"aspect": "16:9", "cx": 0.6, "zoom": 1.2}
     _send(path, "SetCameraFraming", {"camera_id": "camA", "framing": BOX})
-    cameras = {c.id: c.framing_default for c in load_project(path).timeline.cameras}
-    assert cameras == {"camA": FrameBox(aspect="9:16", cx=0.4, zoom=1.5), "camB": None}
-    _send(path, "SetCameraFraming", {"camera_id": "camA", "clear": True})
-    assert load_project(path).timeline.cameras[0].framing_default is None
+    _send(path, "SetCameraFraming", {"camera_id": "camA", "framing": wide})
+    cameras = {c.id: c.framing for c in load_project(path).timeline.cameras}
+    upright, show = FrameBox(aspect="9:16", cx=0.4, zoom=1.5), FrameBox.model_validate(wide)
+    assert cameras == {"camA": {"9:16": upright, "16:9": show}, "camB": None}
+    _send(path, "SetCameraFraming", {"camera_id": "camA", "clear": "16:9"})
+    assert load_project(path).timeline.cameras[0].framing == {"9:16": upright}
+    _send(path, "SetCameraFraming", {"camera_id": "camA", "clear": "9:16"})
+    assert load_project(path).timeline.cameras[0].framing is None
 
 
 def test_captions_change_only_what_is_named(tmp_path: Path) -> None:
@@ -318,7 +323,11 @@ def test_an_agent_edit_says_what_it_does_and_waits_for_the_host(
     ("command", "payload", "said"),
     [
         ("SetShotFraming", {"shot_id": "s1", "clear": "9:16"}, "Clear the 9:16 framing of shot s1"),
-        ("SetCameraFraming", {"camera_id": "camA", "clear": True}, "framing of camera camA"),
+        (
+            "SetCameraFraming",
+            {"camera_id": "camA", "clear": "1:1"},
+            "the 1:1 framing of camera camA",
+        ),
         ("SetOutputs", {"clear": True}, "Export at the preset frame rates"),
     ],
 )
@@ -360,9 +369,9 @@ def test_the_mcp_tools_change_and_show_the_picture(tmp_path: Path) -> None:
         [{"aspect": "9:16", "cx": 0.4, "cy": 0.5, "zoom": 1.5}],
         [],
     ]
-    assert [c["framing_default"] for c in shown["cameras"]] == [
-        None,
-        {"aspect": "16:9", "cx": 0.5, "cy": 0.5, "zoom": 2.0},
+    assert [c["framing"] for c in shown["cameras"]] == [
+        [],
+        [{"aspect": "16:9", "cx": 0.5, "cy": 0.5, "zoom": 2.0}],
     ]
     assert shown["captions"] == {"enabled": True, "style_id": None, "max_lines": 2}
     assert shown["colors"] == {"text": "#FFFFFF", "box": "#102030", "highlight": "#FFD400"}
@@ -370,9 +379,9 @@ def test_the_mcp_tools_change_and_show_the_picture(tmp_path: Path) -> None:
     assert shown["outputs"] == [RATES[0], {**RATES[1], "fps_den": 1}]
 
     _tool(path, "frame_shot", shot_id="s1", clear="9:16")
-    _tool(path, "frame_camera", camera_id="camB", clear=True)
+    _tool(path, "frame_camera", camera_id="camB", clear="16:9")
     assert _shot(path).framing is None
-    assert load_project(path).timeline.cameras[1].framing_default is None
+    assert load_project(path).timeline.cameras[1].framing is None
 
 
 def test_the_mcp_tool_refuses_a_field_the_action_does_not_take(tmp_path: Path) -> None:
@@ -399,8 +408,10 @@ def test_the_cli_changes_the_picture(tmp_path: Path) -> None:
     assert _shot(path).framing == {"9:16": FrameBox(aspect="9:16", cx=0.4, zoom=1.5)}
     cleared = _cli(path, "framing", "shot", "s1", "--aspect", "9:16", "--clear")
     assert cleared == "cleared s1 9:16\n"
-    assert _cli(path, "framing", "camera", "camA", *crop) == "framed camA\n"
-    assert _cli(path, "framing", "camera", "camA", "--clear") == "cleared camA\n"
+    assert _cli(path, "framing", "camera", "camA", *crop) == "framed camA 9:16\n"
+    assert _cli(path, "framing", "camera", "camA", "--clear") == "unchanged\n"
+    cleared = _cli(path, "framing", "camera", "camA", "--aspect", "9:16", "--clear")
+    assert cleared == "cleared camA 9:16\n"
     assert _cli(path, "captions", "--on", "--style", "bold") == "captions changed\n"
     assert load_project(path).timeline.program.captions.style_id == "bold"
     assert _cli(path, "colors", "--box", "102030", "--text", "#ffee00") == "colors changed\n"
@@ -458,9 +469,9 @@ def test_auto_frame_crops_around_the_faces(tmp_path: Path, monkeypatch: pytest.M
 
     said = _cli(path, "framing", "auto", "--camera", "camA", "--aspect", "1:1")
     assert said.startswith("framed camA 1:1 at 0.3")
-    crop = load_project(path).timeline.cameras[0].framing_default
+    crop = load_project(path).timeline.cameras[0].framing
     assert crop is not None
-    assert crop.aspect == "1:1"
+    assert list(crop) == ["1:1"]
     assert asked == ["s1", None]
     again = json.loads(
         _cli(path, "framing", "auto", "--camera", "camA", "--aspect", "1:1", "--json")

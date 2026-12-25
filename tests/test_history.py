@@ -1057,7 +1057,7 @@ def test_write_snapshot_bit_for_bit_parity_and_invalidation(tmp_path):
         assert zlib.decompress((tmp_path / rel).read_bytes()) == b"".join(
             snapshot_json_chunks(snap)
         )
-        assert zlib.decompress((tmp_path / rel).read_bytes()).startswith(b'{"version":"2.34",')
+        assert zlib.decompress((tmp_path / rel).read_bytes()).startswith(b'{"version":"2.35",')
 
     # Snapshot taken BEFORE mutating transcript still writes the pre-mutation state.
     snap_before = snapshot_from_project(project)

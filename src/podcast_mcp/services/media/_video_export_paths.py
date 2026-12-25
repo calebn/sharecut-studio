@@ -12,7 +12,7 @@ from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.engines.video_plan_layers import MAX_SHOT_CAMERAS
 from podcast_mcp.models import EpisodeProject, SourceRecording
-from podcast_mcp.models.video import Aspect, FrameBox
+from podcast_mcp.models.video import Aspect, Camera, FrameBox, crop_for
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_paths import resolve_within
 
@@ -150,24 +150,17 @@ def _master_audio_file(ws_root: Path, master: Path | str, *, strict: bool = Fals
 
 
 def resolve_frame_box(
-    framing: Mapping[Aspect, FrameBox] | None,
-    aspect: str,
-    fallback: FrameBox | None = None,
+    framing: Mapping[Aspect, FrameBox] | None, aspect: str, camera: Camera | None = None
 ) -> FrameBox | None:
-    """Resolve active ``FrameBox`` for *aspect* (mapping portrait ``4:5`` to ``9:16``/``1:1``)."""
-    if framing:
-        targets = (aspect, "9:16", "1:1") if aspect == "4:5" else (aspect,)
-        for target in targets:
-            box = next((b for k, b in framing.items() if k == target), None)
-            if box is not None:
-                return box
-    return fallback
+    """The crop a shot or an overlay shows at *aspect*: its own, or its camera's."""
+    own = crop_for(framing, aspect)
+    return own if own is not None or camera is None else camera.crop_for(aspect)
 
 
 def _framing_key(
-    framing: Mapping[Aspect, FrameBox] | None, aspect: str, fb: FrameBox | None = None
+    framing: Mapping[Aspect, FrameBox] | None, aspect: str, camera: Camera | None = None
 ) -> str:
-    c = resolve_frame_box(framing, aspect, fb)
+    c = resolve_frame_box(framing, aspect, camera)
     return "" if c is None else f"{c.aspect}:{c.cx:.4f}:{c.cy:.4f}:{c.zoom:.4f}"
 
 

@@ -3265,7 +3265,7 @@ def test_a_still_is_cropped_to_the_shape_of_the_video(tmp_path: Path) -> None:
     ]
 
 
-def test_composite_tile_framing_default_shot_framing_cache_and_rotated_dims(
+def test_composite_tile_camera_and_shot_framing_cache_and_rotated_dims(
     tmp_path: Path,
 ) -> None:
     ws_dir = tmp_path / "ep_comp_framing"
@@ -3318,16 +3318,16 @@ def test_composite_tile_framing_default_shot_framing_cache_and_rotated_dims(
             Clip(id="c_b", track_id="t_b", source_start=0.0, source_end=2.0, timeline_start=0.0),
         ]
     )
-    ws.project.timeline.cameras[0].framing_default = FrameBox(
-        aspect="16:9", cx=0.9, cy=0.5, zoom=1.0
-    )
+    ws.project.timeline.cameras[0].framing = {
+        "16:9": FrameBox(aspect="16:9", cx=0.9, cy=0.5, zoom=1.0)
+    }
     ws.project.timeline.cameras.extend(
         [
             Camera(
                 id="cam_b",
                 label="B",
                 follows_track_id="t1",
-                framing_default=FrameBox(aspect="16:9", cx=0.2, cy=0.5, zoom=2.0),
+                framing={"16:9": FrameBox(aspect="16:9", cx=0.2, cy=0.5, zoom=2.0)},
                 media=[
                     CameraMedia(
                         id="cm_b",
@@ -3349,7 +3349,7 @@ def test_composite_tile_framing_default_shot_framing_cache_and_rotated_dims(
                 id="cam_c",
                 label="C",
                 follows_track_id="t1",
-                framing_default=FrameBox(aspect="16:9", cx=0.5, cy=0.2, zoom=1.0),
+                framing={"16:9": FrameBox(aspect="16:9", cx=0.5, cy=0.2, zoom=1.0)},
                 media=[
                     CameraMedia(
                         id="cm_c",
@@ -3390,7 +3390,7 @@ def test_composite_tile_framing_default_shot_framing_cache_and_rotated_dims(
             ),
         ]
     )
-    # 2-up landscape: Shot.framing overrides cam_a default; cam_b uses its framing_default
+    # 2-up landscape: Shot.framing overrides cam_a default; cam_b uses its framing
     ws.project.timeline.program.shots = [
         Shot(
             id="s1",
@@ -3421,11 +3421,11 @@ def test_composite_tile_framing_default_shot_framing_cache_and_rotated_dims(
     assert sl_land[1].tiles[0].crop is not None and sl_land[1].tiles[0].crop.x > 0
     assert sl_land[0].tiles[1].crop is not None and sl_land[0].tiles[1].crop.width == 480
 
-    # Changing co-camera framing_default invalidates chunk_sync_cache_key.
+    # Changing co-camera framing invalidates chunk_sync_cache_key.
     k_before = vsrc.chunk_sync_cache_key(plan.render_plan.entries[0].chunk_hash, sl_land)
-    ws.project.timeline.cameras[1].framing_default = FrameBox(
-        aspect="16:9", cx=0.8, cy=0.5, zoom=2.0
-    )
+    ws.project.timeline.cameras[1].framing = {
+        "16:9": FrameBox(aspect="16:9", cx=0.8, cy=0.5, zoom=2.0)
+    }
     sl_right = vsrc.resolve_chunk_shot_slices(
         ws.project, srcs, tl, plan.chunks[0], plan.render_plan.entries[0]
     )
@@ -3624,9 +3624,9 @@ def test_real_ffmpeg_composite_co_camera_framing_shift_pixels(tmp_path: Path) ->
     ]
 
     def _tile_b_pixel(cx: float) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
-        ws.project.timeline.cameras[1].framing_default = FrameBox(
-            aspect="16:9", cx=cx, cy=0.5, zoom=2.0
-        )
+        ws.project.timeline.cameras[1].framing = {
+            "16:9": FrameBox(aspect="16:9", cx=cx, cy=0.5, zoom=2.0)
+        }
         save_project(ws.project, ws.path)
         out_file = ws_dir / "export" / f"split_{int(cx * 10)}.mp4"
         svc.render_project_video(
@@ -3711,9 +3711,9 @@ def test_single_camera_shot_framing_cover_crop_coalescing_and_cache_key(
     assert sl_vert[0].crop == vsrc.PixelCrop(656, 0, 608, 1080)
 
     # Mid-chunk Shot.framing change prevents coalescing and invalidates cache key.
-    ws.project.timeline.cameras[0].framing_default = FrameBox(
-        aspect="16:9", cx=0.9, cy=0.5, zoom=1.5
-    )
+    ws.project.timeline.cameras[0].framing = {
+        "16:9": FrameBox(aspect="16:9", cx=0.9, cy=0.5, zoom=1.5)
+    }
     ws.project.timeline.program.shots = [
         Shot(
             id="s_left",
@@ -3742,7 +3742,7 @@ def test_single_camera_shot_framing_cover_crop_coalescing_and_cache_key(
         "h" * 64, [replace(sl_split[0], crop=None), replace(sl_split[1], crop=None)]
     )
 
-    # 4:5 portrait fallback maps Shot.framing["9:16"]; uncovered gaps use camera framing_default.
+    # 4:5 portrait fallback maps Shot.framing["9:16"]; uncovered gaps use camera framing.
     ws.project.timeline.program.shots = [
         Shot(
             id="s_mid",
@@ -3763,13 +3763,13 @@ def test_single_camera_shot_framing_cover_crop_coalescing_and_cache_key(
     )
     assert len(sl_port) == 2
     assert sl_port[0].crop is not None and sl_port[0].crop.x == 0
-    # Uncovered gap [1.0, 2.0] falls back to cam_a.framing_default (cx=0.9, zoom=1.5)
-    assert sl_port[1].crop is not None and sl_port[1].crop.x > 0 and sl_port[1].crop.height == 720
+    # Uncovered gap [1.0, 2.0] falls back to the center of cam_a's 16:9 crop (cx=0.9)
+    assert sl_port[1].crop is not None and sl_port[1].crop.x > 0 and sl_port[1].crop.height == 1080
 
     # Rotated 90deg source (effective 1080x1920): slate -> None, 9:16 -> None, 16:9 -> vertical crop.
     assert ws.project.sources[1].video is not None
     ws.project.sources[1].video.rotation = 90
-    ws.project.timeline.cameras[0].framing_default = None
+    ws.project.timeline.cameras[0].framing = None
     ws.project.timeline.program.shots = [Shot(id="s_rot", start=0.0, end=2.0, cam="cam_a")]
     save_project(ws.project, ws.path)
     sl_rot_v = vsrc.resolve_social_shot_slices(
@@ -3797,9 +3797,9 @@ def test_single_camera_shot_framing_cover_crop_coalescing_and_cache_key(
 
     # Render invocation forwards crop= into single-cam FFmpeg argv.
     ws.project.sources[1].video.rotation = 0
-    ws.project.timeline.cameras[0].framing_default = FrameBox(
-        aspect="16:9", cx=0.2, cy=0.5, zoom=1.5
-    )
+    ws.project.timeline.cameras[0].framing = {
+        "9:16": FrameBox(aspect="9:16", cx=0.2, cy=0.5, zoom=1.5)
+    }
     save_project(ws.project, ws.path)
     calls: list[list[str]] = []
     svc.render_project_social_clip(
@@ -3884,9 +3884,9 @@ def test_real_ffmpeg_single_camera_vertical_reframe_shift_pixels(tmp_path: Path)
     ws.project.timeline.program.shots = [Shot(id="s_v", start=0.0, end=1.0, cam="cam_a")]
 
     def _render_center_pixel(clip_id: str, cx: float) -> tuple[int, int, int]:
-        ws.project.timeline.cameras[0].framing_default = FrameBox(
-            aspect="16:9", cx=cx, cy=0.5, zoom=1.5
-        )
+        ws.project.timeline.cameras[0].framing = {
+            "16:9": FrameBox(aspect="16:9", cx=cx, cy=0.5, zoom=1.5)
+        }
         save_project(ws.project, ws.path)
         res = svc.render_project_social_clip(
             ws,

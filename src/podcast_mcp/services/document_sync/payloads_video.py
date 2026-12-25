@@ -302,9 +302,13 @@ class SetCameraFramingPayload(BaseModel):
 
     camera_id: str = Field(min_length=1, description="The camera to frame.")
     framing: FramingBox | None = Field(
-        default=None, description="The crop for this camera's shots that have none of their own."
+        default=None,
+        description="The crop, for its aspect, of this camera's shots that have none of their own. "
+        "The camera's other aspects keep theirs.",
     )
-    clear: bool = Field(default=False, description="Instead of framing: remove the camera's crop.")
+    clear: Aspect | None = Field(
+        default=None, description="Instead of framing: the aspect whose crop to remove."
+    )
 
     @model_validator(mode="after")
     def _one_change(self) -> SetCameraFramingPayload:

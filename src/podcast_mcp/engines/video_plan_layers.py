@@ -7,7 +7,7 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.engines.video_reframe import NormalizedRect
 from podcast_mcp.models import Camera, Shot
-from podcast_mcp.models.video import Aspect, FrameBox, ProgramOutput, VideoStreamInfo
+from podcast_mcp.models.video import Aspect, FrameBox, ProgramOutput, VideoStreamInfo, crop_for
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.contracts import load_contract
 
@@ -72,7 +72,7 @@ def framing_for(
     aspect: Aspect, camera: Camera, shot: Shot | None, output: ProgramOutput
 ) -> FrameBox | None:
     own = shot.framing if shot is not None and shot.cam == camera.id else None
-    return (own or {}).get(aspect) or camera.framing_default or output.framing_default
+    return crop_for(own, aspect) or camera.crop_for(aspect) or output.framing_default
 
 
 def pixel_crop(stream: VideoStreamInfo, dest: Rect, box: FrameBox | None) -> Rect:

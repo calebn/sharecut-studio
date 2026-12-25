@@ -166,7 +166,7 @@ enforced-by:
 
 Cameras live in `timeline.cameras[]`, not in
 `TrackRole`. A `Camera` has `id`, `label`, `follows_track_id`, `media` (a list
-of `CameraMedia`), `framing_default` and `wide` (the angle the director falls
+of `CameraMedia`), `framing` (its crops, by aspect) and `wide` (the angle the director falls
 back to). A camera holds no clips. A lane with a recording and no clips plays it whole from the
 start, in the sound and in the picture alike. The picture
 at time `t` comes from `SessionTimeline.camera_frame_at(project, camera, t)`,
@@ -709,8 +709,10 @@ the shot's other aspects keep theirs. `SetShotAngle` to another camera drops the
 which framed the old camera's picture. A crop pins the shot as `SetShotAngle` does: a re-cut
 replaces unlocked shots, so without the pin the director could drop a crop someone set.
 Clearing a crop leaves the pin, and an unpin hands the shot back to the director.
-`SetCameraFraming` sets the one crop that a camera's shots without their own use, and pins
-nothing. `SetCaptions` changes any of `enabled`, `style_id` and `max_lines` and keeps the
+`SetCameraFraming` does the same for the crops that a camera's shots without their own use, and
+pins nothing. A camera without a crop for an aspect takes the center of its nearest other one and
+not the zoom (`Camera.crop_for`, `cameraCropFor` in the GUI): a zoom made for upright clips leaves
+the wide show alone, and a square clip still looks at the same face. `SetCaptions` changes any of `enabled`, `style_id` and `max_lines` and keeps the
 rest. `SetVideoColors` does the same for `program.colors`. `SetVideoFont` sets `program.font`. `SetOutputs` sets the frame rate of the aspects it names and keeps the others, or clears
 them all; an export takes
 the rate of its preset's aspect, and an aspect not listed uses the preset's own rate. 4:5 takes the rate of 9:16.
@@ -736,7 +738,8 @@ at the playhead**, follows the playhead, and **Reframe…** on a shot picks that
 a shot goes to its start when the playhead is not in it, so the picture is its own; the pick
 then stays while the show plays on. Coming back to the tab with the playhead outside the
 picked shot follows the playhead again. The tab shows the shot's own crop, or the camera's
-when the shot has none, and keeps unsaved changes apart for each shot and aspect. Without a
+when the shot has none, for the aspect picked in the tab, which starts at 9:16 and stays from
+camera to camera. Unsaved changes are kept apart for each shot and aspect. Without a
 shot of that camera at the playhead, the shot buttons are off and say why.
 Dragging the crop frame moves it, and letting go saves it once: to the shot the drag began
 on, which the hint names while the drag lasts, or with Shift held to the camera, whose crop
@@ -1068,11 +1071,9 @@ an export draws them (`panels/ShowLayers.tsx`, which the monitor uses too), b-ro
 
 The reframe buttons act on the lead camera, and the picture shows the new crop before it is
 saved. A shot with its own crop keeps it, and a line under the buttons says so. The frame
-keeps one aspect from cut to cut: the one last pressed in the reframe row, for as long as the
-camera it was pressed for has it, so the frame goes back when the press is not saved or is
-undone. Before a press it is that of the first camera with a crop, then of the first shot with
-one, then 16:9. Only an aspect press changes the aspect a camera's crop is saved with. Zoom,
-pan and **Auto-frame** keep it, and give a camera without a crop the frame's aspect.
+keeps one aspect from cut to cut: the one last pressed in the reframe row on this device, and
+16:9 before that (`useMonitorAspect`, which the monitor uses too). An aspect press saves nothing.
+Zoom, pan, **Auto-frame** and **Reset** change the camera's crop for the aspect on screen.
 
 Picking a camera in "Camera to reframe" shows all of its picture with a crop box over it, and
 **Show** there goes back to the show. A project without a Program always shows one camera
@@ -1195,8 +1196,8 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   than the plan's slot where a cut falls on an odd pixel), and `build_composite_chunk_render_args`
   overlays each tile on a black canvas. The NLE handoff gives each camera its own
   video track (V1 to V9) tagged with the layout name.
-- **Cover crops (`Camera.framing_default`, `Shot.framing`):** `resolve_frame_box`
-  and `compute_tile_cover_crop` apply per-camera defaults and shot overrides
+- **Cover crops (`Camera.framing`, `Shot.framing`):** `resolve_frame_box`
+  and `compute_tile_cover_crop` apply per-camera crops and shot overrides
   across `16:9`, `9:16`, `1:1`, and `4:5`, accounting for rotated sources.
 - **Freeze-frames & black slates:** `_slice_pts_from_span` and
   `_base_video_input_and_steps` emit `tpad=stop_mode=clone` for `hold` spans

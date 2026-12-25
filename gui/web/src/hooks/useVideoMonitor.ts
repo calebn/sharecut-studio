@@ -37,7 +37,6 @@ import {
   needsNewManifest,
   omitRecordKey,
   ownGet,
-  parseStoredAspectRatio,
   parseStoredLayout,
   primaryQuickFp,
 } from "../video/monitorHelpers";
@@ -46,9 +45,10 @@ import { gridOf, gridSize, isGrid } from "../video/programGrids";
 import { mostCamerasShown } from "../video/shownPicture";
 import { programShown } from "../video/videoProgramViewModel";
 import {
+  cameraCropFor,
   normalizeFocusId,
   resolveSelectedCameraId,
-  savedCameraFraming,
+  savedCameraCrops,
 } from "../video/videoReframeMath";
 import { useCameraListRefresh } from "./useCameraListRefresh";
 import {
@@ -56,11 +56,11 @@ import {
   useShownFiles,
   useShownPicture,
 } from "./useCameraTimelines";
+import { useMonitorAspect } from "./useMonitorAspect";
 import { usePausedStills } from "./usePausedStills";
 import { useProjectMutation } from "./useProjectMutation";
 import { useVideoPrepare, type VideoPrepareModel } from "./useVideoPrepare";
 
-const ASPECT_STORAGE_KEY = "sharecut:videoMonitor:aspectRatio";
 const LAYOUT_STORAGE_KEY = "sharecut:videoMonitor:layout";
 const LOAD_FAILED = "Couldn't read the project cameras. Try again.";
 
@@ -214,9 +214,7 @@ export function useVideoMonitor(
   const [busyPath, setBusyPath] = useState<string | null>(null);
   const [loadingPath, setLoadingPath] = useState<string | null>(null);
   const [reloadEpoch, setReloadEpoch] = useState(0);
-  const [aspectRatio, setAspectRatioState] = useState<AspectRatio>(() =>
-    parseStoredAspectRatio(readLocal(ASPECT_STORAGE_KEY)),
-  );
+  const [aspectRatio, setAspectRatio] = useMonitorAspect();
   const [chosenLayout, setChosenLayout] = useState<MonitorLayout>(
     () => parseStoredLayout(readLocal(LAYOUT_STORAGE_KEY)) ?? "program",
   );
@@ -547,8 +545,9 @@ export function useVideoMonitor(
   );
   const cropOf = useCallback<CropOf>(
     (cameraId, isLead) =>
-      (isLead ? leadCrop : null) ?? savedCameraFraming(program, cameraId),
-    [leadCrop, program],
+      (isLead ? leadCrop : null) ??
+      cameraCropFor(savedCameraCrops(program, cameraId), aspectRatio),
+    [aspectRatio, leadCrop, program],
   );
 
   const drawnLayout =
@@ -604,11 +603,6 @@ export function useVideoMonitor(
     },
     [active, normalizedInitialCameraId, onSelectCamera, playsShow, projectPath],
   );
-
-  const setAspectRatio = useCallback((next: AspectRatio) => {
-    setAspectRatioState(next);
-    writeLocal(ASPECT_STORAGE_KEY, next);
-  }, []);
 
   const setLayout = useCallback((next: MonitorLayout) => {
     setChosenLayout(next);

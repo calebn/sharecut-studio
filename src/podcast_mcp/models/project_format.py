@@ -15,6 +15,7 @@ from podcast_mcp.models.omitted_fields import omit_unset
 from podcast_mcp.models.project_steps import (
     add_word_text_source,
     agent_suggestions_to_agent_reason,
+    camera_crops_by_aspect,
     strip_legacy_bleed_fields,
     transcripts_to_objects,
 )
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
     from podcast_mcp.models.timeline import TimelineSection, Track
     from podcast_mcp.models.transcript import TranscriptWord
 
-SUPPORTED_PROJECT_VERSION = "2.34"
+SUPPORTED_PROJECT_VERSION = "2.35"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -181,6 +182,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.31": ("2.32", _add_seam_levels),
     "2.32": ("2.33", _add_seam_sessions),
     "2.33": ("2.34", _additive_only),
+    "2.34": ("2.35", camera_crops_by_aspect),
 }
 
 

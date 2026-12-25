@@ -20,7 +20,7 @@
     ],
     "SetCameraFraming": [
       { "camera_id": "camA", "framing": { "aspect": "9:16", "cx": 0.4, "cy": 0.5, "zoom": 1.5 } },
-      { "camera_id": "camA", "clear": true }
+      { "camera_id": "camA", "clear": "9:16" }
     ],
     "SetCaptions": [{ "enabled": true }, { "style_id": "bold", "max_lines": 3 }]
   },

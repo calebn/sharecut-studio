@@ -8,12 +8,10 @@ import {
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import { DocumentCommand } from "../types/documentCommands.generated";
-import type {
-  ProgramFramingView,
-  ProgramView,
-} from "../types/project.generated";
+import type { ProgramFramingView } from "../types/project.generated";
 import { toastCopy } from "../utils/toastCatalog";
 import type {
+  AspectRatio,
   PhoneMonitorSize,
   PhoneSheetDetent,
 } from "../video/compositorLayout";
@@ -28,12 +26,10 @@ import {
   shownEdits,
 } from "../video/localEdits";
 import {
-  type AspectPress,
   type CropOf,
   camerasOutOfSight,
   leadShotCrop,
   planMonitorFrame,
-  showAspectOf,
 } from "../video/monitorFrame";
 import {
   dropProjectKeys,
@@ -47,7 +43,6 @@ import {
   type CompactReframeButton,
   type CompactReframeRowPlan,
   type CompactReframeState,
-  compactReframeOf,
   createCompactReframeState,
   type PhoneAngleSheetPlan,
   planCompactReframeRow,
@@ -59,12 +54,13 @@ import { gridOf } from "../video/programGrids";
 import { announceVideoEdit, sendVideoEdit } from "../video/videoEdits";
 import { programShown } from "../video/videoProgramViewModel";
 import {
-  autoFrameAspect,
-  deriveSourceAspect,
+  cameraCropFor,
+  clampFramingDraft,
   isSameCrop,
-  resolveAppliedAutoBox,
   type ShownCrop,
-  savedCameraFraming,
+  savedCameraCrops,
+  savedCropFor,
+  shownCameraCrop,
 } from "../video/videoReframeMath";
 import {
   useCameraTimelines,
@@ -72,6 +68,7 @@ import {
   useShownPicture,
 } from "./useCameraTimelines";
 import { type FaceModelAsk, useFaceModelAsk } from "./useFaceModelAsk";
+import { useMonitorAspect } from "./useMonitorAspect";
 import {
   cameraScopedKey,
   usePhoneManifestLoads,
@@ -129,20 +126,23 @@ export type PhoneVideoControlsModel = {
   readonly setSheetDetent: (detent: PhoneSheetDetent) => void;
   readonly selectCamera: (cameraId: string) => void;
   readonly followShow: () => void;
+  /** Shows the show and its crops in another shape. It saves nothing. */
+  readonly setAspect: (aspect: AspectRatio) => void;
   readonly stepReframe: (action: CompactReframeAction) => Promise<void>;
   readonly refresh: () => Promise<void>;
   readonly reloadEpoch: number;
 };
-
-const NO_PRESSES: readonly AspectPress[] = [];
-const NO_SHOTS: ProgramView["shots"] = [];
 
 type PhoneFaceRequest = {
   readonly action: CompactReframeAction;
   readonly crop: ShownCrop;
 };
 
-type FramingEdit = { readonly framing: ProgramFramingView | null };
+/** The crop a camera shows for one shape, and whether it was made for that shape. */
+type CameraCrop = {
+  readonly framing: ProgramFramingView | null;
+  readonly own: boolean;
+};
 
 function safePositiveDim(value: number, fallback: number): number {
   return Number.isFinite(value) && value > 0 ? value : fallback;
@@ -165,6 +165,14 @@ function sanitizeDisplayText(raw: string, fallback: string): string {
 
 function asWireAspect(aspect: string): WireReframeAspect {
   return WIRE_ASPECTS.has(aspect) ? (aspect as WireReframeAspect) : "16:9";
+}
+
+function cropKey(
+  projectPath: string,
+  cameraId: string,
+  aspect: WireReframeAspect,
+): string {
+  return `${cameraScopedKey(projectPath, cameraId)}\0${aspect}`;
 }
 
 function cameraHasSyncedMedia(cam: VideoCameraResponse): boolean {
@@ -222,13 +230,11 @@ export function usePhoneVideoControls(
   const [selectedCameraByPath, setSelectedCameraByPath] = useState<
     Readonly<Record<string, string>>
   >({});
-  /** Newest first, each once. */
-  const [aspectPressesByPath, setAspectPressesByPath] = useState<
-    Readonly<Record<string, readonly AspectPress[]>>
-  >({});
+  const [monitorAspect, setAspect] = useMonitorAspect();
+  const aspect = asWireAspect(monitorAspect);
   /** Crops being saved or sent while offline; a saved one shows from the Program. */
   const [editsByKey, setEditsByKey] = useState<
-    Readonly<Record<string, LocalEdits<FramingEdit>>>
+    Readonly<Record<string, LocalEdits<CameraCrop>>>
   >({});
   const [lastAutoReframeByKey, setLastAutoReframeByKey] = useState<
     Readonly<Record<string, AutoReframeResponse>>
@@ -246,8 +252,7 @@ export function usePhoneVideoControls(
     [dropManifests],
   );
   const requests = usePhoneVideoRequests(active, projectPath, dropRead);
-  const { visible, cameras, reloadEpoch, isActing, runAction, showError } =
-    requests;
+  const { visible, cameras, reloadEpoch, isActing, runAction } = requests;
 
   const monitorSize: PhoneMonitorSize = active
     ? (ownGet(monitorSizeByPath, projectPath) ?? "mini")
@@ -320,22 +325,21 @@ export function usePhoneVideoControls(
   const activeCameraId = activeCamera?.camera_id ?? null;
 
   /** The crop each camera shows, with what is not saved yet. */
-  const framings = useMemo(
+  const crops = useMemo(
     () =>
       new Map(
         cameras.map(({ camera_id }) => {
-          const key = cameraScopedKey(projectPath, camera_id);
-          const saved = { framing: savedCameraFraming(program, camera_id) };
-          const shown = { ...saved, ...shownEdits(editsByKey, key, program) };
-          return [camera_id, shown.framing] as const;
+          const saved = savedCameraCrops(program, camera_id);
+          const key = cropKey(projectPath, camera_id, aspect);
+          const shown: CameraCrop = {
+            framing: cameraCropFor(saved, aspect),
+            own: savedCropFor(saved, aspect) !== null,
+            ...shownEdits(editsByKey, key, program),
+          };
+          return [camera_id, shown] as const;
         }),
       ),
-    [cameras, editsByKey, program, projectPath],
-  );
-  const showAspect = showAspectOf(
-    ownGet(aspectPressesByPath, projectPath) ?? NO_PRESSES,
-    framings,
-    program?.shots ?? NO_SHOTS,
+    [aspect, cameras, editsByKey, program, projectPath],
   );
   const autoReframe =
     activeCameraId !== null
@@ -344,30 +348,25 @@ export function usePhoneVideoControls(
           cameraScopedKey(projectPath, activeCameraId),
         ) ?? null)
       : null;
-  const activeFraming = framings.get(activeCameraId ?? "") ?? null;
-  const savedAspect = activeFraming?.aspect ?? showAspect;
-  const ownCrop = useMemo<ShownCrop>(() => {
-    const own = compactReframeOf(activeFraming);
-    return {
-      aspect: own.aspectRatio,
-      cx: own.focalX,
-      cy: own.focalY,
-      zoom: own.zoom,
-    };
-  }, [activeFraming]);
+  const activeCrop = crops.get(activeCameraId ?? "");
+  const activeFraming = activeCrop?.framing ?? null;
+  const ownCrop = useMemo(
+    () => shownCameraCrop(activeFraming, aspect),
+    [activeFraming, aspect],
+  );
   // The last answer counts for the crop it left, saved or alone.
   const lastAutoReframe = isSameCrop(autoReframe, ownCrop) ? autoReframe : null;
   const autoFramed =
     lastAutoReframe !== null && lastAutoReframe.source !== "fallback";
   const reframeState = useMemo<CompactReframeState>(() => {
     return createCompactReframeState({
-      aspectRatio: followsShow ? showAspect : savedAspect,
+      aspectRatio: aspect,
       focalX: ownCrop.cx,
       focalY: ownCrop.cy,
       zoom: ownCrop.zoom,
       autoFramed,
     });
-  }, [autoFramed, followsShow, ownCrop, savedAspect, showAspect]);
+  }, [aspect, autoFramed, ownCrop]);
 
   const previewOn = active && visible && effectiveMonitorSize !== "off";
   const shownFiles = useShownFiles(timelines, pictureSec);
@@ -419,23 +418,23 @@ export function usePhoneVideoControls(
     activeEntry?.tierDecision ?? phoneTierOf(null, null, mode, online);
 
   const shotCrop = useMemo(
-    () => leadShotCrop(program, shownPicture, showAspect),
-    [program, showAspect, shownPicture],
+    () => leadShotCrop(program, shownPicture, aspect),
+    [aspect, program, shownPicture],
   );
   const showFrame = useMemo<MonitorFrame | null>(() => {
     if (!shownPicture || !previewOn) return null;
     const cropOf: CropOf = (cameraId, isLead) =>
-      (isLead ? shotCrop : null) ?? framings.get(cameraId) ?? null;
+      (isLead ? shotCrop : null) ?? crops.get(cameraId)?.framing ?? null;
     const framePlan = planMonitorFrame({
       layout: gridOf(shownPicture.cameras.length) ?? "single",
-      aspectRatio: showAspect,
+      aspectRatio: aspect,
       cameraIds: shownPicture.cameras,
       cameras: entries,
       cropOf,
     });
     const hiddenCameraIds = camerasOutOfSight(framePlan, shownPicture.near);
     return { cameras: entries, framePlan, hiddenCameraIds, cropOf };
-  }, [entries, framings, previewOn, shotCrop, showAspect, shownPicture]);
+  }, [aspect, crops, entries, previewOn, shotCrop, shownPicture]);
 
   const previewFps = useMemo(
     () =>
@@ -488,12 +487,10 @@ export function usePhoneVideoControls(
       reframeRow.buttons
         .filter((btn) => btn.kind !== "aspect" || WIRE_ASPECTS.has(btn.label))
         .map((btn) =>
-          // The row has the show's aspect, which can be another camera's.
-          btn.kind === "reset"
-            ? { ...btn, disabled: activeFraming === null }
-            : btn,
+          // Without a crop of its own the camera can show the center of another shape's.
+          btn.kind === "reset" ? { ...btn, disabled: !activeCrop?.own } : btn,
         ),
-    [activeFraming, reframeRow.buttons],
+    [activeCrop?.own, reframeRow.buttons],
   );
 
   const setMonitorSize = useCallback(
@@ -529,7 +526,7 @@ export function usePhoneVideoControls(
   );
 
   const { held, findFaces, drop } = useFaceModelAsk<PhoneFaceRequest>(
-    cameraScopedKey(projectPath, activeCameraId ?? ""),
+    cropKey(projectPath, activeCameraId ?? "", aspect),
   );
   const runReframe = useCallback(
     async (action: CompactReframeAction, again: boolean): Promise<void> => {
@@ -541,41 +538,19 @@ export function usePhoneVideoControls(
       ) {
         return;
       }
-      if (
-        action.type === "set_aspect" &&
-        !WIRE_ASPECTS.has(action.aspectRatio)
-      ) {
-        showError("Camera reframe supports 16:9, 9:16, or 1:1 aspects.");
-        return;
-      }
-
       const targetPath = projectPath;
       const targetCameraId = activeCamera.camera_id;
-      const targetKey = cameraScopedKey(targetPath, targetCameraId);
-      if (action.type === "set_aspect") {
-        const press = { cameraId: targetCameraId, aspect: action.aspectRatio };
-        setAspectPressesByPath((prev) => {
-          const older = (ownGet(prev, targetPath) ?? NO_PRESSES).filter(
-            ({ cameraId, aspect }) =>
-              cameraId !== press.cameraId || aspect !== press.aspect,
-          );
-          return { ...prev, [targetPath]: [press, ...older] };
-        });
-      }
+      const cameraKey = cameraScopedKey(targetPath, targetCameraId);
+      const targetKey = cropKey(targetPath, targetCameraId, aspect);
 
       await runAction(async (signal, isCurrent) => {
         let framing: ProgramFramingView | null = null;
         if (action.type === "auto_frame_face") {
-          const aspect = asWireAspect(savedAspect);
           const found = await findFaces(
             {
               projectPath: targetPath,
               cameraId: targetCameraId,
-              aspect: autoFrameAspect(
-                aspect,
-                asWireAspect(reframeState.aspectRatio),
-                deriveSourceAspect(activeCamera),
-              ),
+              aspect,
               signal,
             },
             { action, crop: ownCrop },
@@ -583,37 +558,39 @@ export function usePhoneVideoControls(
           );
           signal.throwIfAborted();
           if (!found) return;
-          // Without a face the line goes with the crop it leaves alone.
-          const result =
-            found.source === "fallback"
-              ? { ...found, ...ownCrop }
-              : { ...found, aspect };
+          const noFace = found.source === "fallback";
           setLastAutoReframeByKey((prev) => ({
             ...prev,
-            [targetKey]: result,
+            // Without a face the line goes with the crop it leaves alone.
+            [cameraKey]: noFace ? { ...found, ...ownCrop } : found,
           }));
-          if (result.source === "fallback") return;
-          framing = resolveAppliedAutoBox(result, aspect).box;
+          if (noFace) return;
+          framing = { aspect, ...clampFramingDraft(found) };
         } else if (action.type !== "reset") {
           const next = applyCompactReframeAction(reframeState, action);
           framing = {
-            aspect: asWireAspect(
-              action.type === "set_aspect" ? next.aspectRatio : savedAspect,
-            ),
+            aspect,
             cx: next.focalX,
             cy: next.focalY,
             zoom: next.zoom,
           };
         }
         const camera_id = targetCameraId;
-        const sent: FramingEdit = { framing };
-        let queued: LocalEdits<FramingEdit>["queued"];
+        const others = savedCameraCrops(
+          useDawStore.getState().project?.video,
+          camera_id,
+        ).filter((box) => box.aspect !== aspect);
+        const sent: CameraCrop = {
+          framing: framing ?? cameraCropFor(others, aspect),
+          own: framing !== null,
+        };
+        let queued: LocalEdits<CameraCrop>["queued"];
         setEditsByKey((prev) => holdEdits(prev, targetKey, sent));
         try {
           const reply = await sendVideoEdit(
             targetPath,
             DocumentCommand.SetCameraFraming,
-            framing ? { camera_id, framing } : { camera_id, clear: true },
+            framing ? { camera_id, framing } : { camera_id, clear: aspect },
           );
           if (isCurrent()) {
             const over = useDawStore.getState().project?.video;
@@ -640,14 +617,13 @@ export function usePhoneVideoControls(
     [
       active,
       activeCamera,
+      aspect,
       findFaces,
       isActing,
       ownCrop,
       projectPath,
       reframeState,
       runAction,
-      savedAspect,
-      showError,
     ],
   );
   const stepReframe = useCallback(
@@ -692,6 +668,7 @@ export function usePhoneVideoControls(
     setSheetDetent,
     selectCamera,
     followShow,
+    setAspect,
     stepReframe,
     refresh: requests.refresh,
     reloadEpoch,

@@ -472,7 +472,7 @@ export function VideoReframePanelView({
           Save camera framing
         </Button>
         <Button
-          disabledReason={model.busy ? BUSY_REASON : noCameraReason}
+          disabledReason={framingDisabledReason}
           onClick={() => void model.clearCameraReframe()}
         >
           Clear camera framing

@@ -413,11 +413,11 @@ def test_review_project_emits_canonical_aspect_ratio_over_http(
     assert res_rot.json()["review_picture"]["aspectRatio"] == "9:16"
 
     proj_after = load_project(ws.path)
-    proj_after.timeline.cameras[0].framing_default = FrameBox(aspect="1:1")
+    proj_after.timeline.cameras[0].framing = {"16:9": FrameBox(aspect="16:9")}
     save_project(proj_after, ws.path)
     res_framed = client.get(f"/api/review/{token}/project")
     assert res_framed.status_code == 200
-    assert res_framed.json()["review_picture"]["aspectRatio"] == "1:1"
+    assert res_framed.json()["review_picture"]["aspectRatio"] == "16:9"
 
 
 def _pictures(client: TestClient, token: str) -> list[tuple[float, float, float]] | None:
