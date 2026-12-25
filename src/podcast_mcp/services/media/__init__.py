@@ -219,7 +219,6 @@ if TYPE_CHECKING:
     from podcast_mcp.services.media.storage_record import released_paths
     from podcast_mcp.services.media.storage_release import (
         ReleaseResult,
-        ReleaseStep,
         check_can_release,
         release_local,
     )
@@ -561,7 +560,6 @@ __all__ = [
     "ReframeConfig",
     "RefusedCamera",
     "ReleaseResult",
-    "ReleaseStep",
     "RelinkVideoMediaResult",
     "RemoveCameraResult",
     "RenderedCaptionsResult",
