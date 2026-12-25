@@ -267,6 +267,23 @@ describe("VideoCopies", () => {
     expect(first.release).not.toHaveBeenCalled();
   });
 
+  it.each(["sent", "gone"] as const)(
+    "drops the count once the only row kept is %s",
+    async (kind) => {
+      const h = copyOf();
+      h.open.mockResolvedValue({ kind });
+      await mount({ load: loading(listOf([h.copy])) });
+
+      await userEvent.click(saveButton());
+
+      expect(
+        screen.getByRole("heading", { name: "Video parts" }),
+      ).toBeInTheDocument();
+      expect(screen.getAllByRole("listitem")).toHaveLength(1);
+      expect(screen.queryByText(/not sent yet/)).toBeNull();
+    },
+  );
+
   it("does not release a hold when it unmounts", async () => {
     const h = copyOf();
     const view = await mount({ load: loading(listOf([h.copy])) });
