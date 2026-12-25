@@ -405,6 +405,34 @@ def test_stop_on_a_copy_the_room_already_stopped_is_not_undone(
     assert _tick(jobs) is None
 
 
+def test_stop_is_kept_when_no_tick_has_settled_the_room_stopped_copy(
+    project: Path, store: SlowStore, room: list[str]
+) -> None:
+    jobs = _served(project)
+    store.on_chunk = lambda: room.append("sess")
+    jobs.auto_copy.tick()
+    automatic = jobs.auto_copy.job
+    assert automatic is not None and jobs.wait(automatic, timeout=10).status == "ok"
+    room.clear()
+    store.on_chunk = lambda: None
+    store.hold.set()
+
+    _stop(jobs, store, jobs.start_copy(project))
+
+    assert _tick(jobs) is None
+
+
+def test_stop_is_kept_when_no_tick_has_looked_at_the_project_yet(
+    project: Path, store: SlowStore
+) -> None:
+    jobs = _served(project)
+    store.hold.set()
+
+    _stop(jobs, store, jobs.start_copy(project))
+
+    assert _tick(jobs) is None
+
+
 @pytest.mark.parametrize(
     "action",
     [lambda j, p: j.start_release(p), lambda j, p: j.start_copy(p, verify_only=True)],
