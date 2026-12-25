@@ -177,6 +177,8 @@ test.describe("video in Edit across browsers", () => {
       await page.mouse.up();
     };
 
+    const directorNote = page.getByText(/Director made/);
+    await expect(directorNote).toBeVisible();
     const before = await overlay.boundingBox();
     if (!before) throw new Error("The overlay has no box");
     const y = before.y + before.height / 2;
@@ -193,6 +195,7 @@ test.describe("video in Edit across browsers", () => {
 
     await page.reload();
     await expect(overlay).toBeVisible();
+    await expect(directorNote).toBeVisible();
     const again = await overlay.boundingBox();
     if (!again) throw new Error("The overlay has no box");
     await drag(again.x + again.width - 2, y, again.width / 2);
