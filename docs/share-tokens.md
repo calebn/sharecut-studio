@@ -1303,7 +1303,9 @@ limited.
 `pipeline_run` submits `RunPipeline`, held for an agent by default. The held call runs nothing,
 downloads no freed original and leaves the working set as it was; the reply is
 `pending_host_approval`. The item carries the run it asks for: the selection, the resolved step
-list and every setting that differs from the shipped defaults, whoever staged it. The card names
+list and every setting that differs from the defaults, whoever staged it. The defaults are the
+shipped ones with the host's Whisper model pick applied, so a `transcribe.model` equal to that pick
+is not listed, and the run uses the pick in force when it starts. The card names
 the first and last step and, when they are switched on, the run's effects (removes bleed, applies
 sound cuts, exports files and the feed), then lists the steps it leaves out and every changed
 setting. A guest sees neither the card nor the
@@ -1320,15 +1322,19 @@ Stop works as for any run, and finished steps stay and can be undone. The agent 
 went from `pipeline_get_config_tool`'s `run`, the project's newest pipeline job. It is the agent's
 own only if `run.item_id` is its proposal id; any other value, or null, means its run has not
 started or the record is gone (a Studio restart, a later run). After a failed or stopped run with
-no `steps` the request may still be waiting in Review, so the agent does not ask again; once steps
-ran, it must ask again. Without
+no `steps` the agent reads `list_edit_decisions_tool`: while its proposal id is listed the request
+is still waiting in Review, so it does not ask again; once it is gone (a run that fails after it was
+approved and before its first step leaves no item) the request is closed, and it asks again only if
+the host wants it. Once steps ran, it must ask again. Without
 Studio, `podcast edit approve` keeps the item (`approval_needs_studio`): approve it in Studio, or
 reject it and run `podcast pipeline run` yourself. Approving a run that includes `debleed_tracks`
 is the host's approval of that de-bleed, so it is not held a second time.
 With Studio open, `podcast edit approve` says the run started and exits 0. A job an assistant
 asked for carries `agent_run`: once any step of it has run, Prepare reports a failure or stop
 (never all done), and offers no retry for it, because Prepare's own run is every
-step, unattended.
+step, unattended. When such a run fails or is stopped, Studio replaces its running toast with a
+plain line in the host's words: what failed and what the host can do, or that it stopped. It never
+repeats the server's advice to whoever ran the pipeline.
 
 `pipeline_set_config_tool` is still not held, but at `required` an agent cannot use it or
 `pipeline_run` to get past a review. The run treats both gates (`analysis.transcript_refine.mode`,

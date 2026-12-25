@@ -1143,7 +1143,7 @@ export interface RunPipelinePayload {
   skip_steps?: Array<string>;
   /** What runs, resolved and in order. */
   steps: Array<string>;
-  /** Nested config, only what differs from the shipped defaults. */
+  /** Nested config, only what differs from the defaults this install loads. */
   settings: Record<string, JsonValue>;
   /** The one track a run is for. */
   track_label?: string | null;
