@@ -66,7 +66,8 @@ export type RelinkVideoCameraOptions = {
   readonly projectPath: string;
   readonly cameraId: string;
   readonly mediaId: string;
-  readonly searchRoots: readonly string[];
+  /** Leave it out to go on with the changed file that is in the place of the imported one. */
+  readonly searchRoots?: readonly string[];
   readonly signal?: AbortSignal;
 };
 
@@ -483,7 +484,9 @@ export async function relinkVideoCamera(
 ): Promise<VideoCameraRelinkResponse> {
   const cameraId = requireNonEmpty(options.cameraId, "camera ID");
   const mediaId = requireNonEmpty(options.mediaId, "media ID");
-  const searchRoots = requirePathList(options.searchRoots, "search folder");
+  const searchRoots =
+    options.searchRoots &&
+    requirePathList(options.searchRoots, "search folder");
 
   const res = await apiFetch(
     options.projectPath,

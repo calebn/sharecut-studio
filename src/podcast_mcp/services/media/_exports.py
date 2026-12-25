@@ -210,6 +210,7 @@ for _mod, _syms in (
         "sync_camera_to_track",
     ),
     ("camera_remove", "remove_camera"),
+    ("camera_use_changed", "use_changed_file"),
     ("camera_sound_sync", "CameraSoundSyncResult sync_cameras_from_sound"),
     ("_video_import_plan", "CameraImportPlan plan_camera_import"),
     ("_video_piece_cache", "clear_pieces piece_storage"),
@@ -230,13 +231,13 @@ for _mod, _syms in (
     ),
     (
         "video_clip_previews",
-        "ClipFile preview_file_seconds project_clip_files project_clip_quick_fps "
+        "preview_file_seconds project_clip_files project_clip_quick_fps "
         "project_preview_quick_fps project_preview_sources resolve_preview_source",
     ),
     ("camera_timeline", "camera_file_seconds camera_timelines picture_rows"),
     (
         "video_prepare",
-        "CameraPrepareStatus PrepareState VideoPrepareQueue video_prepare_queue",
+        "PrepareState VideoPrepareQueue video_prepare_queue",
     ),
     (
         "video_proxies",

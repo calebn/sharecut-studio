@@ -307,7 +307,7 @@ function VideoIngestPanelView({
                         {media.file_state === "missing" ? (
                           <Pill tone="warning">Offline: relink to use</Pill>
                         ) : media.file_state === "changed" ? (
-                          <Pill tone="warning">Changed: relink to use</Pill>
+                          <Pill tone="warning">Changed on disk</Pill>
                         ) : media.file_state === "released" ? (
                           <Pill tone="neutral">In your bucket</Pill>
                         ) : null}
@@ -330,6 +330,23 @@ function VideoIngestPanelView({
                             }
                           >
                             {`Sync ${media.label?.trim() || media.media_id}`}
+                          </Button>
+                        ) : null}
+                        {media.file_state === "changed" ? (
+                          <Button
+                            aria-label={`Use the changed ${media.label?.trim() || media.media_id}`}
+                            disabledReason={
+                              model.busy ? BUSY_REASON : undefined
+                            }
+                            onClick={() =>
+                              void model.relinkMedia(
+                                cam.camera_id,
+                                media.media_id,
+                                true,
+                              )
+                            }
+                          >
+                            Use changed file
                           </Button>
                         ) : null}
                         <Button
@@ -687,7 +704,9 @@ function VideoIngestPanelView({
       ) : null}
       {model.lastRelink ? (
         <p className="video-ingest-meta" role="status">
-          {`Relinked ${model.lastRelink.media_id} (${model.lastRelink.verified_by}).`}
+          {model.lastRelink.verified_by === "recording"
+            ? "The show uses the changed file now. Its sync and shots stay. If the picture is off, press Sync."
+            : `Relinked ${model.lastRelink.media_id} (${model.lastRelink.verified_by}).`}
         </p>
       ) : null}
       {model.lastSync ? (

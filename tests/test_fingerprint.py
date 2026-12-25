@@ -63,6 +63,7 @@ STAMPED = {
     "podcast_mcp/services/document_sync/snapshot_cache.py",
     "podcast_mcp/services/media/_camera_files.py",
     "podcast_mcp/services/media/_video_file_check.py",
+    "podcast_mcp/services/media/camera_use_changed.py",
     "podcast_mcp/services/media/proxy_original.py",
     "podcast_mcp/services/media/storage_collect.py",
     "podcast_mcp/services/media/storage_release.py",

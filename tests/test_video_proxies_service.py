@@ -208,7 +208,7 @@ def test_another_file_with_the_same_name_gets_no_previews(tmp_path: Path) -> Non
         lambda: service.build_camera_proxies(source),
         lambda: service.extract_full_res_still(source, 1.0),
     ):
-        with pytest.raises(CodedValueError, match="Relink the original") as error:
+        with pytest.raises(CodedValueError, match="Use changed file") as error:
             refused()
         assert error.value.code == "video_file_changed"
     assert runner.calls == []

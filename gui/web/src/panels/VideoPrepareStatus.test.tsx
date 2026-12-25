@@ -83,7 +83,7 @@ describe("VideoPrepareStatus", () => {
     [
       "video_file_changed",
       "A camera file changed since it was imported",
-      "3 of 10 previews ready. Relink the original in Cameras, or import the new file.",
+      "3 of 10 previews ready. Press Use changed file in Cameras if it is the same recording, or relink the original.",
     ],
   ])(
     "says what helps when the host can tell why it stopped (%s)",

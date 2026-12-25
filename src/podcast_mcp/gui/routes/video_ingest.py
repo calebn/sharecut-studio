@@ -46,6 +46,7 @@ from podcast_mcp.services.media import (
     shown_media_path,
     stored_media_path,
     sync_camera_to_track,
+    use_changed_file,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.redact import mentions_host_path
@@ -83,7 +84,8 @@ class VideoCameraPreflightRequest(_StrictInput):
 
 class VideoCameraRelinkRequest(BaseModel):
     media_id: StrictStr = Field(..., min_length=1)
-    search_roots: list[StrictStr] = Field(..., min_length=1)
+    #: Leave it out to go on with the changed file that is in the place of the imported one.
+    search_roots: list[StrictStr] | None = Field(default=None, min_length=1)
 
 
 class VideoCameraRemoveRequest(_StrictInput):
@@ -512,17 +514,21 @@ def video_camera_relink(
     project_path = require_project(request, path)
     _video_project(project_path)
     workspace = project_path.parent
-    roots = answered(
-        lambda: resolve_input_paths(body.search_roots, workspace, field_name="search_roots")
-    )
-    result = answered(
-        lambda: relink_camera_media(
-            ProjectWorkspace.open(project_path),
-            camera_id=camera_id,
-            media_id=body.media_id,
-            search_roots=roots,
+    ws, raw_roots = ProjectWorkspace.open(project_path), body.search_roots
+    if raw_roots is None:
+        probe = _base_options(request).probe
+        result = answered(
+            lambda: use_changed_file(ws, camera_id=camera_id, media_id=body.media_id, probe=probe)
         )
-    )
+    else:
+        roots = answered(
+            lambda: resolve_input_paths(raw_roots, workspace, field_name="search_roots")
+        )
+        result = answered(
+            lambda: relink_camera_media(
+                ws, camera_id=camera_id, media_id=body.media_id, search_roots=roots
+            )
+        )
     return VideoCameraRelinkResponse(
         camera_id=result.camera_id,
         media_id=result.media_id,

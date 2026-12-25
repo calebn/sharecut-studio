@@ -535,8 +535,13 @@ the megabytes copied and **Cancel**, also after it was closed and opened again, 
 its other camera actions wait. A cancel removes the copies made so far and leaves
 the project as it was. A camera file whose original is gone, or that
 this computer cannot read, shows **Offline: relink to use**. One whose place another
-file took shows **Changed: relink to use**, and one freed to your bucket shows **In your
-bucket**. Its previews play on. Where one is missing, the video status says **A camera file is
+file took shows **Changed on disk**, and one freed to your bucket shows **In your
+bucket**. **Use changed file** goes on with it (`search_roots` left out of
+`POST /api/video/cameras/{camera_id}/relink`, `services/media/camera_use_changed.py`), for a file that got a
+title or a location: its sync, shots and crops stay, and previews are made again. A file with another
+length (by more than a frame, or 0.1 s), shape or timecode is another recording and is refused, as is
+one that lost its sound or that a camera already has. Two recordings that agree in all of that can't be
+told apart, so the panel says to press **Sync** if the picture is off. Its previews play on. Where one is missing, the video status says **A camera file is
 only in your bucket** and leads to Storage (`file_state`: `present`, `missing`, `changed` or `released`). The list compares
 only the size, and an answer that this process already has, because reading the file could
 download it from a cloud drive. A changed file gets no previews. One kept outside the project

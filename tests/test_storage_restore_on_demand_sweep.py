@@ -242,6 +242,7 @@ CLI_ARGS: dict[str, list[list[str]]] = {
     "episode set-join-fade-limit": [["--ms", "20"]],
     "transcript context set": [["--show-title", "Sweep"]],
     "video outputs": [["--clear"]],
+    "video camera relink": [["--use-changed"]],
 }
 
 

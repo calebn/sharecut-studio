@@ -622,14 +622,14 @@ export function useVideoIngest(
   ]);
 
   const relinkMedia = useCallback(
-    async (cameraId: string, mediaId: string) => {
+    async (cameraId: string, mediaId: string, useChanged = false) => {
       await runAction(
         async (targetPath, signal) =>
           relinkVideoCamera({
             projectPath: targetPath,
             cameraId,
             mediaId,
-            searchRoots: splitLines(searchRootsText),
+            searchRoots: useChanged ? undefined : splitLines(searchRootsText),
             signal,
           }),
         (targetPath, relinked, refreshed) => {
