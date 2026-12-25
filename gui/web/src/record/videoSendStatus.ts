@@ -174,8 +174,31 @@ export function asksBeforeLeave(summary: VideoSendSummary): boolean {
   return (
     summary.phase === "sending" ||
     summary.phase === "waiting" ||
+    (summary.phase === "held" && summary.reason === "other") ||
     summary.pageOnly
   );
+}
+
+export function videoDockLine(
+  { phase, reason, percent, pageOnly }: VideoSendSummary,
+  host: string,
+): string | undefined {
+  if (reason === "gone" || reason === "discarded") return undefined;
+  switch (phase) {
+    case "sending":
+    case "waiting":
+      return `Saving video · ${percent}% · keep this page open`;
+    case "held":
+      return reason === "no_bucket" && !pageOnly
+        ? "Video not sent · still on this device"
+        : "Video not sent yet · keep this page open";
+    case "stopped":
+      return `Video couldn't be sent · let ${host || "the host"} know`;
+    case "none":
+    case "checking":
+    case "sent":
+      return undefined;
+  }
 }
 
 const CLOSE_PAGE = "You can close this page.";

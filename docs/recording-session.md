@@ -1045,10 +1045,19 @@ segments from the records on device storage.
   page. The panel then reads "not saved to device", and the relay notice asks the
   person to keep the page open instead of saying the video is safe.
 - **While video is unsent.** A guest whose audio is saved does not read Saved
-  yet: the page reads `Saving · N% · keep this page open` while video sends or
-  waits, and `Recording ended.` while it is held, stopped or not yet checked. Leave stays
+  yet: the pill reads `Saving · N%` while video sends or
+  waits, and `Recording ended.` while it is held, stopped or not yet checked.
+  The guest's dock line takes the place of Mute and Comments:
+  `Saving video · N% · keep this page open` while it sends or waits,
+  `Video not sent yet · keep this page open` while it is held,
+  `Video not sent · still on this device` while the host is not set up to
+  receive video and every unsent piece is on the device, and
+  `Video couldn't be sent · let {host} know` when it stopped. There is no video
+  line while the send is unchecked, and audio that is still saving, partly saved
+  or not recorded keeps its own line. Leave stays
   available when only video is left. After the take, Leave asks first while video
-  is sending or waiting, or exists only on the page. Leaving, or the host ending the room, stops sending.
+  is sending or waiting, is held for any reason other than a host that is not set
+  up to receive video, or exists only on the page. Leaving, or the host ending the room, stops sending.
   The guest can [save a copy](#saving-a-copy-of-unsent-video) of each unsent piece.
 - **Bucket origin.** The browser sends each part straight to the bucket, so the
   page's `connect-src` has to allow the bucket's origin. Studio's own policy

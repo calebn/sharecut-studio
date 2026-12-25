@@ -97,6 +97,7 @@ import { useRosterAnnouncer } from "./useRosterAnnouncer";
 import {
   videoAllowsClose,
   videoCover,
+  videoDockLine,
   videoRoomPhase,
 } from "./videoSendStatus";
 
@@ -722,6 +723,10 @@ function GuestRoomSession({
           ...deviceWork(outcome, producer ? null : upload, room.local),
           finishing: !room.captureSettled,
           capturingTone: roomTone.status === "capturing",
+          videoLine:
+            roomPhase === phase
+              ? undefined
+              : videoDockLine(video.summary, host),
         }}
         onLeave={handleLeave}
         onDone={handleDone}

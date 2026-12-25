@@ -1356,3 +1356,23 @@ describe("roomViewModel during Quiet please", () => {
     );
   });
 });
+
+describe("roomViewModel dock while video is unsent", () => {
+  const videoLine = "Video not sent yet · keep this page open";
+  const dockFor = (role: "guest" | "host") =>
+    roomViewModel({
+      role,
+      people: [],
+      phase: { kind: "recording-ended" },
+      viewerWidth: "desktop",
+      device: { videoLine },
+    }).dock;
+
+  it("shows the guest the video line in place of the controls", () => {
+    expect(dockFor("guest")).toEqual({ kind: "status", text: videoLine });
+  });
+
+  it("leaves the host's controls alone", () => {
+    expect(dockFor("host")).toEqual({ kind: "controls" });
+  });
+});

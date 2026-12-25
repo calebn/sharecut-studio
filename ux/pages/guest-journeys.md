@@ -485,9 +485,13 @@ flowchart TD
    the file the dock reads "Saved to project. You can close this page." with
    **Done**, which leaves the room. In a room with video, that waits for the
    video too: while it sends or waits the pill reads "Saving · N%" and the dock
-   "Saving · N% · keep this page open", and while it is held, stopped or not yet checked it reads
-   "Recording ended." Leave stays available when only video is left. After the
-   take, while video is sending or waiting or exists only on the page, it asks first, "Some of your video is
+   "Saving video · N% · keep this page open", and while it is held, stopped or not yet checked the pill reads
+   "Recording ended." The dock then reads "Video not sent yet · keep this page
+   open" while it is held, "Video not sent · still on this device" while the host
+   is not set up to receive video, or "Video couldn't be sent · let {host} know"
+   when it stopped. Leave stays available when only video is left. After the
+   take, while video is sending or waiting, is held for any reason other than a
+   host that is not set up to receive it, or exists only on the page, it asks first, "Some of your video is
    still on this device. The host doesn’t have it yet." or "Some of your video is
    only on this page. It will be lost if you leave.", with **Finish sending** and
    **Leave anyway**; **Done** after a short take asks the same, and the browser
