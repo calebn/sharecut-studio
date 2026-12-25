@@ -3,11 +3,13 @@ AES-256-GCM seals the content (#6557).
 
 Studio opens no suite 1 envelope: its keys are X-Wing keys, so a suite 1 header names a key id
 Studio never has and is never unwrapped. ``cryptography`` is imported where it is used, so the
-package imports on a host without it; using the cipher on such a host raises ``HostSetupError``.
+package imports on a host without it. On a host without it, or whose backend lacks ML-KEM, building
+the cipher or deriving a key raises ``HostSetupError`` (``inbox_no_xwing``).
 """
 
 from __future__ import annotations
 
+from functools import cache
 from typing import Any
 
 from podcast_mcp.engines.guest_inbox_ports import InboxCipherError
@@ -21,14 +23,27 @@ _NO_XWING = (
 )
 
 
+@cache
+def _backend_has_mlkem() -> bool:
+    """A wheel or build without ML-KEM still defines the classes; only using one tells."""
+    from cryptography.exceptions import UnsupportedAlgorithm
+    from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
+
+    try:
+        MLKEM768PrivateKey.from_seed_bytes(bytes(64))
+    except UnsupportedAlgorithm:
+        return False
+    return True
+
+
 def _hpke() -> Any:
     """cryptography's HPKE module, provided it has X-Wing and its backend has ML-KEM."""
     try:
         from cryptography.hazmat.primitives import hpke
-        from cryptography.hazmat.primitives.asymmetric import mlkem
+        from cryptography.hazmat.primitives.asymmetric import mlkem  # noqa: F401
     except ImportError:
         raise HostSetupError(_NO_XWING, code="inbox_no_xwing") from None
-    if not hasattr(hpke.KEM, "MLKEM768_X25519") or not hasattr(mlkem, "MLKEM768PrivateKey"):
+    if not hasattr(hpke.KEM, "MLKEM768_X25519") or not _backend_has_mlkem():
         raise HostSetupError(_NO_XWING, code="inbox_no_xwing")
     return hpke
 
@@ -45,6 +60,21 @@ def _private_keys(seed: bytes) -> tuple[Any, Any]:
     except UnsupportedAlgorithm:
         raise HostSetupError(_NO_XWING, code="inbox_no_xwing") from None
     return mlkem, X25519PrivateKey.from_private_bytes(x25519_sk)
+
+
+def is_xwing_public_key(public_key: bytes) -> bool:
+    """Whether *public_key* is a 1216-byte X-Wing key whose ML-KEM and X25519 halves load."""
+    _hpke()
+    from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
+
+    try:
+        pk_m, pk_x = split_public_key(public_key)
+        MLKEM768PublicKey.from_public_bytes(pk_m)
+        X25519PublicKey.from_public_bytes(pk_x)
+    except ValueError:
+        return False
+    return True
 
 
 def xwing_public_key(seed: bytes) -> bytes:
@@ -71,8 +101,9 @@ class Suite2Cipher:
         from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
         from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
 
+        hpke = _hpke()
         pk_m, pk_x = split_public_key(public_key)
-        key = _hpke().MLKEM768X25519PublicKey(
+        key = hpke.MLKEM768X25519PublicKey(
             MLKEM768PublicKey.from_public_bytes(pk_m), X25519PublicKey.from_public_bytes(pk_x)
         )
         return bytes(self._suite.encrypt(ck, key, info=info))
