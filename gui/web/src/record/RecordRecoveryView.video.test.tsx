@@ -122,9 +122,9 @@ function mount(
   );
 }
 
-function mountSaved(row: Record<string, unknown> = ackedRow) {
+function mountSaved() {
   const bootstrap = makeBootstrap({
-    uploads: { session_id: "sess-1", segments: [row as typeof ackedRow] },
+    uploads: { session_id: "sess-1", segments: [ackedRow] },
   });
   return mount(bootstrap, idleTransport(bootstrap.uploads));
 }
