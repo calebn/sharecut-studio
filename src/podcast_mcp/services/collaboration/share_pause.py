@@ -488,7 +488,6 @@ def paused_premix_audio_path(
 def resolve_snapshot_proxy_chunk_path(
     row: Mapping[str, Any], ws: Any, track_id: str, chunk_idx: int, *, proxy_hash: str | None
 ) -> Path:
-    """Return paused snapshot proxy chunk if paused, else the live guest chunk."""
     from podcast_mcp.services.media import guest_chunk_path
 
     paused_chunk = paused_proxy_chunk_path(row, ws, track_id, chunk_idx, proxy_hash=proxy_hash)

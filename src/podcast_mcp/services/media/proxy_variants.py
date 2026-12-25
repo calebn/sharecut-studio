@@ -854,31 +854,24 @@ def accepted_proxy_chunk_path(
 def proxy_manifest_payload(
     generation: ProxyManifestGeneration,
     chunk_url: Callable[[str, str, int], str],
-    *,
-    legacy_urls: dict[str, list[str]] | None = None,
 ) -> ProxyManifest:
-    def descriptor(
-        artifact: ProxyPublishedArtifact, urls: list[str] | None = None
-    ) -> ProxyDescriptor:
+    def descriptor(artifact: ProxyPublishedArtifact) -> ProxyDescriptor:
         return {
             "hash": artifact.hash,
             "chunk_sec": artifact.chunk_sec,
             "overlap_ms": artifact.overlap_ms,
             "chunk_count": artifact.chunk_count,
             "duration_sec": artifact.duration_sec,
-            "urls": urls
-            if urls is not None
-            else [
+            "urls": [
                 chunk_url(artifact.context_track_id, artifact.hash, index)
                 for index in range(artifact.chunk_count)
             ],
         }
 
-    urls = legacy_urls or {}
     return {
         "revision": generation.revision,
         "project_basis": generation.project_basis.model_dump(mode="json"),
-        "tracks": {t: descriptor(a, urls.get(t)) for t, a in generation.tracks.items()},
+        "tracks": {t: descriptor(a) for t, a in generation.tracks.items()},
         "artifacts": {key: descriptor(artifact) for key, artifact in generation.artifacts.items()},
         "occurrences": {
             key: {
