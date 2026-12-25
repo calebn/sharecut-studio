@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,8 +19,8 @@ from tests.test_record_upload import (
     _room,
 )
 from tests.test_record_upload_direct import _FakeMemoryStore
-from tests.test_record_video_upload_routes import assert_refused, calls
-from tests.video_guest_fixtures import video_room
+from tests.test_record_video_upload_routes import PAYLOAD, calls
+from tests.video_guest_fixtures import VideoRoom, consent, video_room
 
 import podcast_mcp.gui.routes.record_upload_direct as upload_direct_route
 import podcast_mcp.gui.routes.record_upload_http as upload_http
@@ -42,6 +42,7 @@ from podcast_mcp.services.record.state import (
     find_participant,
 )
 from podcast_mcp.services.record.upload import RecordUploadError, sha256_hex
+from podcast_mcp.services.remote_mcp.limits import reset_host_limiters_for_tests
 from podcast_mcp.util.wav import pcm_wav_header
 
 _BYTES_PER_MS = 96
@@ -710,21 +711,165 @@ def test_a_partial_upload_that_can_no_longer_be_sent_is_stalled_at_once(send: _S
     assert (unsaved.saving, unsaved.stalled) == (0, 1)
 
 
-def test_video_stays_refused_while_the_audio_send_is_open(
+@pytest.fixture
+def videos(
     minimal_project: Path, sample_wav: Path, tmp_workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[VideoRoom]:
+    """A video room with two guests who accepted and no take yet started."""
+    reset_host_limiters_for_tests()
+    with video_room(
+        minimal_project, sample_wav, monkeypatch, guests=2, stop=False, start_ms=_now() - 30_000
+    ) as built:
+        _host_cmd(built.service(), "Stop", now=_now() - 29_000)
+        yield built
+
+
+def _take(videos: VideoRoom, started_ago_ms: int, *commands: tuple[str, int]) -> int:
+    """Start take 1 that long ago, then run ``commands`` at their offsets from its start."""
+    started = _now() - started_ago_ms
+    _host_cmd(videos.service(), "Start", now=started)
+    for name, offset in commands:
+        _host_cmd(videos.service(), name, now=started + offset)
+    return started
+
+
+def _remove(videos: VideoRoom, at: int | None = None) -> None:
+    _host_cmd(
+        videos.service(),
+        "RemoveParticipant",
+        now=_now() - 100 if at is None else at,
+        payload={"participant_id": videos.guests[0].pid},
+    )
+
+
+def _span(videos: VideoRoom, start: float, duration: float, *, segment: int = 0, take: int = 1):
+    return videos.presign(
+        PAYLOAD,
+        take_index=take,
+        segment_index=segment,
+        start_session_sec=start,
+        duration_sec=duration,
+    )
+
+
+def _assert_taken(videos: VideoRoom, start: float, duration: float, **where: int) -> None:
+    res = _span(videos, start, duration, **where)
+    assert res.status_code == 200, res.text
+    assert res.json()["state"] == "open"
+
+
+def _assert_past(videos: VideoRoom, start: float, duration: float, **where: int) -> None:
+    held = videos.store().rows_for_participant(videos.sid, videos.guests[0].pid)
+    res = _span(videos, start, duration, **{"segment": 9, **where})
+    assert res.status_code == 403, res.text
+    assert res.headers["x-sharecut-error-code"] == "record_consent_required"
+    assert videos.store().rows_for_participant(videos.sid, videos.guests[0].pid) == held
+
+
+def test_a_removed_guest_sends_video_up_to_a_mid_take_removal(videos: VideoRoom) -> None:
+    removed_at = _now() - 100
+    _host_cmd(videos.service(), "Start", now=removed_at - 3_000)
+    _remove(videos, removed_at)
+    response = videos.upload(PAYLOAD, take_index=1, start_session_sec=1.0, duration_sec=2.0)
+    assert response.json()["state"] == "open"
+    done = videos.complete(PAYLOAD, take_index=1)
+    assert done.status_code == 202, done.text
+    assert videos.status().json()["segments"][0]["state"] == "uploaded"
+    _assert_past(videos, 2.0, 2.0)
+    _assert_past(videos, 4.0, 1.0)
+
+
+def test_a_removal_after_stop_ends_video_at_the_takes_length(videos: VideoRoom) -> None:
+    _take(videos, 21_000, ("Stop", 20_000))
+    _remove(videos)
+    _assert_taken(videos, 18.5, 2.0)
+    _assert_past(videos, 21.0, 2.0)
+    _assert_past(videos, 0.0, 300.0)
+    _assert_past(videos, 600.0, 300.0)
+
+
+def test_a_removal_during_a_pause_allows_the_recorder_overrun(videos: VideoRoom) -> None:
+    started = _take(videos, 10_000, ("Pause", 3_000))
+    _remove(videos)
+    _host_cmd(videos.service(), "Stop", now=started + 9_950)
+    _assert_taken(videos, 1.0, 2.4)
+    _assert_past(videos, 1.0, 2.6)
+
+
+@pytest.mark.parametrize("why", ["declined", "started_after"])
+def test_a_take_a_removed_guest_did_not_record_takes_no_video(videos: VideoRoom, why: str) -> None:
+    if why == "declined":
+        _take(videos, 5_000)
+        consent(videos.service(), videos.guests[0], False)
+        _host_cmd(videos.service(), "Stop", now=_now() - 200)
+        _remove(videos)
+    else:
+        _remove(videos, _now() - 5_000)
+        _take(videos, 3_000, ("Stop", 2_000))
+    _assert_past(videos, 0.0, 1.0)
+    _assert_taken(videos, 0.0, 1.0, take=0)
+
+
+def test_a_discarded_take_answers_take_discarded_to_a_removed_guests_video(
+    videos: VideoRoom,
 ) -> None:
-    with video_room(minimal_project, sample_wav, monkeypatch) as built:
-        guest = built.guests[0]
-        _host_cmd(
-            built.service(),
-            "RemoveParticipant",
-            now=_now(),
-            payload={"participant_id": guest.pid},
-        )
-        status = built.http.get(f"/api/rec/{built.token}/upload", headers=guest.headers)
-        assert status.status_code == 200, status.text
-        assert status.json()["removed_send"]["takes"]
-        assert_refused(built, calls(built, built.token, guest.headers), 403, "invalid_lease")
+    _take(videos, 5_000, ("Stop", 3_000))
+    _remove(videos)
+    RecordControlService(videos.ws).discard_take(1)
+    res = _span(videos, 0.0, 1.0)
+    assert res.status_code == 409, res.text
+    assert res.headers["x-sharecut-error-code"] == "take_discarded"
+
+
+@pytest.mark.parametrize(("duration", "status"), [(2.0, 202), (30.0, 403)])
+def test_a_removal_during_video_complete_applies_the_cut(
+    videos: VideoRoom, monkeypatch: pytest.MonkeyPatch, duration: float, status: int
+) -> None:
+    _take(videos, 5_000)
+    consent_span = {"take_index": 1, "start_session_sec": 0.0, "duration_sec": duration}
+    videos.upload(PAYLOAD, **consent_span)
+    real = videos.client.list_parts
+
+    def remove_then_list(*args: Any, **kwargs: Any) -> Any:
+        monkeypatch.setattr(videos.client, "list_parts", real)
+        _remove(videos)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(videos.client, "list_parts", remove_then_list)
+    res = videos.complete(PAYLOAD, take_index=1)
+    assert res.status_code == status, res.text
+    row = videos.row(take=1)
+    assert row is not None
+    assert row.state == ("uploaded" if status == 202 else "open")
+
+
+@pytest.mark.parametrize("why", ["others_lease", "end_room", "other_link", "a_day_later"])
+def test_a_removed_guests_video_send_closes_like_their_audio(videos: VideoRoom, why: str) -> None:
+    removed_at = _now() - 100 - (REMOVED_SEND_MS if why == "a_day_later" else 0)
+    _host_cmd(videos.service(), "Start", now=removed_at - 3_000)
+    _remove(videos, removed_at)
+    headers = dict(videos.guests[0].headers)
+    token = videos.token
+    if why == "others_lease":
+        headers["X-Record-Lease"] = videos.guests[1].lease
+    elif why == "end_room":
+        ShareService(videos.ws).revoke_room(videos.sid)
+    elif why == "other_link":
+        token = ShareService(videos.ws).replace_closed_record_invite(token)["token"]
+    responses = calls(videos, token, headers)
+    for name, response in responses.items():
+        assert response.status_code in (403, 404), (name, response.text)
+    assert videos.store().rows_for_participant(videos.sid, videos.guests[0].pid) == []
+
+
+def test_a_removed_guests_video_status_lists_only_their_rows(videos: VideoRoom) -> None:
+    _take(videos, 5_000)
+    assert _span(videos, 0.0, 1.0).status_code == 200
+    other = videos.presign(PAYLOAD, guest=1, take_index=1, segment_index=4, duration_sec=1.0)
+    assert other.status_code == 200, other.text
+    _remove(videos)
+    (row,) = videos.status().json()["segments"]
+    assert (row["take_index"], row["segment_index"]) == (1, 0)
 
 
 def _stopped_take(send: _Send, recorded_ms: int) -> int:

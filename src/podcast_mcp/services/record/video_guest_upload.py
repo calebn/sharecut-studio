@@ -14,7 +14,11 @@ from podcast_mcp.services.record.state import RecordSnapshot, find_participant
 from podcast_mcp.services.record.upload import RecordUploadError
 from podcast_mcp.services.record.upload_direct import plan_video_multipart, video_segment_object_key
 from podcast_mcp.services.record.video_kept import kept_segments
-from podcast_mcp.services.record.video_landing_authority import outside_consent
+from podcast_mcp.services.record.video_landing_authority import (
+    outside_consent,
+    past_cut,
+    removed_cut,
+)
 from podcast_mcp.services.record.video_segment_store import (
     VideoSegmentKey,
     VideoSegmentReason,
@@ -360,18 +364,22 @@ def guest_video_consented(
     """Whether the person had agreed to be recorded for all of ``span`` (start, length).
 
     The same consent windows decide what lands, so a guest who declined mid-take can
-    still send what was recorded before. Without a span, any agreed time in the take counts.
+    still send what was recorded before. A guest the host removed also needs the take to
+    end for them at the removal. Without a span, any agreed time in the take counts.
     """
     snap = RecordSnapshot.model_validate(session.snapshot())
     person = find_participant(snap, participant_id)
     take = next((item for item in snap.takes if item.take_index == take_index), None)
-    if person is None or person.removed or take is None:
+    if person is None or take is None:
+        return False
+    cut = removed_cut(snap, person, take_index)
+    if person.removed and cut is None:
         return False
     if span is None:
         return participant_id in take.consented_participant_ids or bool(
             take.consent_windows.get(participant_id)
         )
-    return not outside_consent(take, participant_id, *span)
+    return not (outside_consent(take, participant_id, *span) or past_cut(cut, *span))
 
 
 def presign_guest_video(

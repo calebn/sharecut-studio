@@ -561,7 +561,7 @@ class VideoLandingCycle:
             if not moved.applied or moved.row is None:
                 return False
             return self._complete(moved.row, client)
-        if verdict.removed:
+        if verdict.send_closed(self.now()):
             done = self.store().transition(
                 row.key,
                 row.sha256,

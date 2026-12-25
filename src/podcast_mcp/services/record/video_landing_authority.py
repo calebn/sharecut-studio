@@ -10,11 +10,14 @@ from podcast_mcp.services.record.service import RecordSessionService, _store_for
 from podcast_mcp.services.record.sessions import load_session_recovery_state
 from podcast_mcp.services.record.state import (
     RECORDED_ROLES,
+    REMOVED_SEND_MS,
     ParticipantState,
     RecordSnapshot,
+    RemovedCut,
     TakeState,
     find_participant,
     recording_ms_at,
+    removed_send_limits,
     take_consent_bounds,
     take_recording_duration_ms,
 )
@@ -45,10 +48,15 @@ class Verdict:
     reason: VideoSegmentReason | None = None
     take: TakeState | None = None
     person: ParticipantState | None = None
+    #: When a removed person's send of this take closes; None when they have none.
+    send_until_wall_ms: int | None = None
 
-    @property
-    def removed(self) -> bool:
-        return self.person is not None and self.person.removed
+    def send_closed(self, now_ns: int) -> bool:
+        """Whether the host removed this person and they can no longer send this take."""
+        if self.person is None or not self.person.removed:
+            return False
+        until = self.send_until_wall_ms
+        return until is None or now_ns >= until * 1_000_000
 
 
 def take_live(project: EpisodeProject) -> bool:
@@ -116,10 +124,25 @@ def outside_consent(
     return False
 
 
-def _outside_consent(take: TakeState, row: VideoSegmentRow) -> bool:
-    probed = row.probe_json
-    length = None if probed is None else VideoSegmentFacts.from_json(probed).duration_sec
-    return outside_consent(take, row.participant_id, row.start_session_sec, length)
+def removed_cut(
+    snap: RecordSnapshot, person: ParticipantState, take_index: int
+) -> RemovedCut | None:
+    """Where the removal ends ``take_index`` for this person, also once their send has closed."""
+    if person.removed_wall_ms is None:
+        return None
+    limits = removed_send_limits(snap, person.participant_id, now_wall_ms=person.removed_wall_ms)
+    return limits.get(take_index)
+
+
+def past_cut(cut: RemovedCut | None, start_sec: float, duration_sec: float | None) -> bool:
+    """Whether a segment runs on after ``cut``.
+
+    Consent windows alone do not: one that was never closed leaves a take that stopped
+    before the removal open-ended.
+    """
+    if cut is None:
+        return False
+    return (start_sec + (duration_sec or 0)) * 1000 > cut.end_ms + ROUNDING_MS
 
 
 def decide(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
@@ -143,9 +166,16 @@ def decide(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
         return wait
     if person.role not in RECORDED_ROLES:
         return Verdict(VerdictKind.REFUSED, VideoSegmentReason.NOT_RECORDED_ROLE)
-    if _outside_consent(take, row):
+    probed = row.probe_json
+    length = None if probed is None else VideoSegmentFacts.from_json(probed).duration_sec
+    cut = removed_cut(snap, person, take.take_index)
+    start = row.start_session_sec
+    if outside_consent(take, row.participant_id, start, length) or past_cut(cut, start, length):
         return Verdict(VerdictKind.REFUSED, VideoSegmentReason.CONSENT_WITHDRAWN)
-    return Verdict(VerdictKind.GO, take=take, person=person)
+    until = None
+    if cut is not None and person.removed_wall_ms is not None:
+        until = person.removed_wall_ms + REMOVED_SEND_MS
+    return Verdict(VerdictKind.GO, take=take, person=person, send_until_wall_ms=until)
 
 
 __all__ = [
@@ -154,5 +184,7 @@ __all__ = [
     "VerdictKind",
     "decide",
     "outside_consent",
+    "past_cut",
+    "removed_cut",
     "take_live",
 ]
