@@ -4,7 +4,7 @@
  * the device are only read, apart from finishing one a crash left open.
  */
 import { isPermanentRejection } from "../../utils/apiError";
-import { trimClipRegions } from "../keeper/clipRegions";
+import { sliceClipRegions } from "../keeper/clipRegions";
 import type { ByteSink } from "../keeper/store";
 import { keeperPcmParts } from "./chunker";
 import { isSegmentRefusal } from "./http";
@@ -20,16 +20,21 @@ import {
   segmentPcmBytes,
 } from "./recoveryRows";
 import type { RecordUploadStatus, RecordUploadTransport } from "./transport";
-import { KEEPER_BYTES_PER_MS, trimKeeperWav } from "./trimKeeperWav";
+import {
+  KEEPER_BYTES_PER_MS,
+  type KeeperPiece,
+  recordedPieces,
+  sliceKeeperWav,
+} from "./trimKeeperWav";
 
 type Grant = NonNullable<RecordUploadStatus["removed_send"]>;
 type Rows = RecordUploadStatus["segments"];
 
-export type RemovedSegment = {
+export type RemovedSegment = KeeperPiece & {
   file: ScannedKeeperSegment;
-  joinOffsetMs: number;
-  /** PCM bytes of the file to send; the rest was recorded past the cut. */
-  keptBytes: number;
+  /** The file's own index, or a free one for a stretch after a missed pause. */
+  segmentIndex: number;
+  bytes: number;
 };
 
 export type RemovedPlan = {
@@ -39,63 +44,92 @@ export type RemovedPlan = {
 };
 
 /**
- * Which files to send and how much of each: up to the take's last recording
- * clock ms, and no more audio in the take than its total. Files the host
- * already holds in full are done.
+ * Which stretches of which files to send: up to the take's last recording clock
+ * ms, without the pauses this page missed, and no more audio in the take than
+ * its total. What the host already holds in full is done.
  */
 export function planRemovedSend(
-  files: readonly ScannedKeeperSegment[],
-  takes: Grant["takes"],
+  scanned: readonly ScannedKeeperSegment[],
+  grant: Pick<Grant, "takes" | "discarded_takes">,
   rows: Rows,
   participantId: string,
 ): RemovedPlan {
-  const budgets = new Map(
-    takes.map((take) => [take.take_index, take.total_ms * KEEPER_BYTES_PER_MS]),
+  const plan: RemovedPlan = { send: [], refused: 0 };
+  const inOrder = [...scanned].sort(
+    (a, b) => a.takeIndex - b.takeIndex || a.segmentIndex - b.segmentIndex,
   );
-  const local = new Set(
-    files.map((file) => `${file.takeIndex}:${file.segmentIndex}`),
+  const nextFree = new Map<number, number>();
+  for (const file of inOrder) {
+    nextFree.set(file.takeIndex, file.segmentIndex + 1);
+  }
+  const rowOf = (takeIndex: number, segmentIndex: number) =>
+    findRemoteRow(rows, takeIndex, segmentIndex, participantId);
+  const pieces: RemovedSegment[] = [];
+  for (const file of inOrder) {
+    const { takeIndex } = file;
+    const pcmBytes = segmentPcmBytes(file.byteLength);
+    const sendable = file.state === "complete";
+    const lost = file.state === "recoverable" || file.state === "unrecoverable";
+    if (pcmBytes <= 0 || !(sendable || lost)) continue;
+    if (grant.discarded_takes.includes(takeIndex)) continue;
+    const row = rowOf(takeIndex, file.segmentIndex);
+    const take = grant.takes.find((entry) => entry.take_index === takeIndex);
+    if (lost || !take) {
+      if (lost || !row?.file_ack) plan.refused += 1;
+      continue;
+    }
+    const cut = recordedPieces(
+      file.joinOffsetMs ?? 0,
+      pcmBytes / KEEPER_BYTES_PER_MS,
+      take.limit_ms,
+      take.pauses,
+    ).map((piece, at) => {
+      const free = nextFree.get(takeIndex) ?? 0;
+      if (at > 0) nextFree.set(takeIndex, free + 1);
+      return {
+        ...piece,
+        file,
+        segmentIndex: at > 0 ? free : file.segmentIndex,
+        bytes: Math.round((piece.endMs - piece.startMs) * KEEPER_BYTES_PER_MS),
+      };
+    });
+    const heldWhole =
+      row?.file_ack &&
+      (row.byte_length == null || row.byte_length >= file.byteLength);
+    if (!heldWhole) pieces.push(...cut);
+  }
+  const unfinished = new Set(
+    pieces.map((piece) => `${piece.file.takeIndex}:${piece.segmentIndex}`),
+  );
+  const budgets = new Map(
+    grant.takes.map((take) => [
+      take.take_index,
+      take.total_ms * KEEPER_BYTES_PER_MS,
+    ]),
   );
   for (const row of rows) {
     const budget = budgets.get(row.take_index);
     if (budget === undefined || row.participant_id !== participantId) continue;
     const resent =
-      !row.file_ack && local.has(`${row.take_index}:${row.segment_index}`);
+      !row.file_ack && unfinished.has(`${row.take_index}:${row.segment_index}`);
     if (resent) continue;
     const held = row.byte_length
       ? segmentPcmBytes(row.byte_length)
       : ackedBytesForSegment(Number.MAX_SAFE_INTEGER, row.acked_parts);
     budgets.set(row.take_index, budget - held);
   }
-  const plan: RemovedPlan = { send: [], refused: 0 };
-  const inOrder = [...files].sort(
-    (a, b) => a.takeIndex - b.takeIndex || a.segmentIndex - b.segmentIndex,
-  );
-  for (const file of inOrder) {
-    const row = findRemoteRow(
-      rows,
-      file.takeIndex,
-      file.segmentIndex,
-      participantId,
+  for (const piece of pieces) {
+    const { takeIndex } = piece.file;
+    if (rowOf(takeIndex, piece.segmentIndex)?.file_ack) continue;
+    const budget = Math.max(0, budgets.get(takeIndex) ?? 0);
+    const bytes = Math.min(
+      piece.bytes,
+      budget - (budget % KEEPER_BYTES_PER_MS),
     );
-    if (row?.file_ack) continue;
-    const take = takes.find((entry) => entry.take_index === file.takeIndex);
-    if (!take) {
-      plan.refused += 1;
-      continue;
-    }
-    const joinOffsetMs = file.joinOffsetMs ?? 0;
-    const budget = budgets.get(file.takeIndex) ?? 0;
-    const roomBytes =
-      Math.max(0, Math.floor(take.limit_ms - joinOffsetMs)) *
-      KEEPER_BYTES_PER_MS;
-    const keptBytes = Math.min(
-      segmentPcmBytes(file.byteLength),
-      roomBytes,
-      Math.max(0, budget - (budget % KEEPER_BYTES_PER_MS)),
-    );
-    if (keptBytes <= 0) continue;
-    budgets.set(file.takeIndex, budget - keptBytes);
-    plan.send.push({ file, joinOffsetMs, keptBytes });
+    if (bytes <= 0) continue;
+    budgets.set(takeIndex, budget - bytes);
+    const endMs = piece.startMs + bytes / KEEPER_BYTES_PER_MS;
+    plan.send.push({ ...piece, bytes, endMs });
   }
   return plan;
 }
@@ -139,40 +173,38 @@ export async function sendRemovedAudio(args: {
     lastGranted,
   );
   signal.throwIfAborted();
-  const withAudio = scan.segments.filter(
-    (file) => segmentPcmBytes(file.byteLength) > 0,
+  const onDevice = scan.segments.some(
+    (file) =>
+      segmentPcmBytes(file.byteLength) > 0 &&
+      file.state !== "pruned" &&
+      file.state !== "reclaimed",
   );
-  const complete = withAudio.filter((file) => file.state === "complete");
-  const unsendable = withAudio.filter(
-    (file) => file.state === "unrecoverable" || file.state === "recoverable",
-  );
-  if (complete.length === 0 && unsendable.length === 0) return "none";
+  if (!onDevice) return "none";
   watch.onFiles({ sessionId, lastTakeIndex: scan.maxTakeIndex });
 
   const plan = planRemovedSend(
-    complete,
-    grant.takes,
+    scan.segments,
+    grant,
     remote.segments,
     participantId,
   );
-  let refused = plan.refused + unsendable.length;
-  const totalBytes = plan.send.reduce((sum, item) => sum + item.keptBytes, 0);
+  let refused = plan.refused;
+  const totalBytes = plan.send.reduce((sum, item) => sum + item.bytes, 0);
   let doneBytes = 0;
   const sent: RemovedSegment[] = [];
   for (const item of plan.send) {
     signal.throwIfAborted();
-    const { file, joinOffsetMs, keptBytes } = item;
+    const { file, segmentIndex, startMs, endMs, joinOffsetMs, bytes } = item;
     const wav = await sink.read(file.wavPath);
-    const keptMs = keptBytes / KEEPER_BYTES_PER_MS;
-    const cut = wav && trimKeeperWav(wav, joinOffsetMs, joinOffsetMs + keptMs);
-    if (!cut) {
+    if (!wav) {
       refused += 1;
       continue;
     }
+    const cut = sliceKeeperWav(wav, startMs, endMs);
     const row = findRemoteRow(
       remote.segments,
       file.takeIndex,
-      file.segmentIndex,
+      segmentIndex,
       participantId,
     );
     const recut =
@@ -182,14 +214,14 @@ export async function sendRemovedAudio(args: {
       await uploadKeeperWav({
         wav: cut,
         takeIndex: file.takeIndex,
-        segmentIndex: file.segmentIndex,
+        segmentIndex,
         transport,
         ackedParts: recut ? [] : (row?.acked_parts ?? []),
         fileAck: false,
         joinOffsetMs,
         clippingRegions:
           file.clippingRegions &&
-          trimClipRegions(file.clippingRegions, Math.ceil(keptMs)),
+          sliceClipRegions(file.clippingRegions, startMs, Math.ceil(endMs)),
         clippingTruncated: file.clippingTruncated,
         signal,
         onProgress: (progress) =>
@@ -200,7 +232,7 @@ export async function sendRemovedAudio(args: {
       if (!isSegmentRefusal(error)) throw error;
       refused += 1;
     }
-    doneBytes += keptBytes;
+    doneBytes += bytes;
   }
 
   if (sent.length > 0) {
@@ -211,11 +243,11 @@ export async function sendRemovedAudio(args: {
       if (!isPermanentRejection(error)) throw error;
       return "unsent";
     }
-    const unconfirmed = sent.some(({ file }) => {
+    const unconfirmed = sent.some(({ file, segmentIndex }) => {
       const row = findRemoteRow(
         verified.segments,
         file.takeIndex,
-        file.segmentIndex,
+        segmentIndex,
         participantId,
       );
       return !row?.file_ack;

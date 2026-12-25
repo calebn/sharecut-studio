@@ -2678,7 +2678,9 @@ identity, unless the token's invite is closed (below). A page that hears of a re
 local microphone capture and, after capture settles, sends the audio recorded before the
 removal; the full-quality recording stays on the device
 ([Removed guests](#removed-guests-6521)). The removal confirmation says that audio can
-still arrive.
+still arrive. A 4403 close alone does not say who was removed (End room sends it too), so the
+ended page treats the guest as removed only after a `participant_removed` error or a status
+reply that grants the send. Until then it shows the recovery-link notice.
 Join validates saved leases under the same room authority as removal, so a
 concurrent removal cannot be misreported to the browser as lease expiry.
 **Decision (#370): removal closes that invite to new identities.** When the host
@@ -3232,8 +3234,10 @@ decides this; it needs the saved lease, the same link and the current room.
   removal, that started after it, that was discarded, or that has no consent windows has no
   limit. A producer, and a guest removed by a build that stored no `removed_wall_ms`, have none.
 - **Status.** `GET /api/rec/{token}/upload` answers with the guest's own upload rows plus
-  `removed_send: {expires_wall_ms, takes: [{take_index, limit_ms, total_ms}]}`, where
-  `total_ms` is all the audio the take accepts from them. No roster, name or room
+  `removed_send: {expires_wall_ms, takes: [{take_index, limit_ms, total_ms, pauses}],
+  discarded_takes}`, where `total_ms` is all the audio the take accepts from them, `pauses` is
+  `[{at_ms, length_ms}]` (each pause that recording resumed from before the removal and the
+  Stop) and `discarded_takes` lists the takes the host discarded. No roster, name or room
   state. With nothing to send it answers `403 invalid_lease`.
 - **Parts.** `POST .../upload` accepts keeper parts under the ingest lock, before anything is
   written, only if each carries `join_offset_ms`, the offset matches the one stored for the
@@ -3256,10 +3260,13 @@ decides this; it needs the saved lease, the same link and the current room.
   sending the segments it has finished. It does not trim, so a segment that crosses the cut is
   refused whole until the page hears. A page that heard of the removal, or was reloaded after
   it, asks for the status once capture has settled, finishes any file a crash left open, and
-  sends each file cut at `limit_ms`, keeping each take within `total_ms`. It sends a shortened
-  copy of the bytes: the file on the device is never changed or reclaimed. A file the host
-  already holds more parts of is sent again from part 0. A refused file or a take with no
-  grant does not hold back the others. A dropped send is retried while the page stays open,
+  sends each file cut at `limit_ms`, keeping each take within `total_ms`. A file that runs
+  through a pause the page missed is sent as one segment per recorded stretch, without the
+  pause: the first keeps the file's index and each later one takes the next index no file of
+  the take has used. It sends a shortened copy of the bytes: the file on the device is never
+  changed or reclaimed. A file the host already holds more parts of is sent again from part 0.
+  A refused file or a take with no grant does not hold back the others. A discarded take is
+  owed nothing, so it does not count against **Saved**. A dropped send is retried while the page stays open,
   and the ended page shows the saving and saved lines, or **Save my recording** and **Try
   saving again** when something did not arrive. A guest who is only offline when the host
   removes them keeps **Save my recording** when the page hears.
@@ -3272,9 +3279,10 @@ decides this; it needs the saved lease, the same link and the current room.
   claimed position and the total length, not when the sound was captured, so a modified page
   could send later audio in place of earlier audio, never more than the agreed length plus
   500 ms. The page's recording clock also starts one network delay after the server's.
-  A page that missed a Pause and its Resume records through the pause in one file, and the
-  cut is by position in that file, so up to the pause's length of audio from just before the
-  removal is not sent. It stays on the device.
+  A recording is split into a new file every 20 minutes, and each later file's offset counts
+  the file time before it. After a missed pause, those later files claim a position late by
+  the pause's length: that much audio before the removal can be left out, and a file that
+  begins during the pause is not cut there.
 
 ### Participant leases
 

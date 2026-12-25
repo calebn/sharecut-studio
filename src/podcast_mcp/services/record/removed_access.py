@@ -10,6 +10,7 @@ from podcast_mcp.services.record.state import (
     REMOVED_SEND_MS,
     RemovedSend,
     find_participant,
+    finished_pauses,
     removed_send_limits,
 )
 from podcast_mcp.services.record.upload import RecordUploadService
@@ -36,4 +37,10 @@ def removed_send(
     person = find_participant(snap, participant_id)
     if not takes or person is None or person.removed_wall_ms is None:
         return None
-    return RemovedSend(person.removed_wall_ms + REMOVED_SEND_MS, takes)
+    removed_at = person.removed_wall_ms
+    pauses = {
+        take.take_index: finished_pauses(take, before_wall_ms=removed_at)
+        for take in snap.takes
+        if take.take_index in takes
+    }
+    return RemovedSend(removed_at + REMOVED_SEND_MS, takes, pauses, frozenset(discarded))

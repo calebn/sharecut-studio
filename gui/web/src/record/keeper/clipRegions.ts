@@ -142,16 +142,17 @@ export function parseClipRegions(value: unknown): KeeperClipRegion[] | null {
   return out;
 }
 
-/** Regions of a segment that was cut to its first `keptMs`. */
-export function trimClipRegions(
+/** Regions of the stretch of a segment from `fromMs` to `toMs`, counted from its start. */
+export function sliceClipRegions(
   regions: KeeperClipRegion[],
-  keptMs: number,
+  fromMs: number,
+  toMs: number,
 ): KeeperClipRegion[] {
   return regions
-    .filter((region) => region.startMs < keptMs)
+    .filter((region) => region.startMs < toMs && region.endMs > fromMs)
     .map((region) => ({
-      startMs: region.startMs,
-      endMs: Math.min(region.endMs, keptMs),
+      startMs: Math.max(region.startMs, fromMs) - fromMs,
+      endMs: Math.min(region.endMs, toMs) - fromMs,
     }));
 }
 

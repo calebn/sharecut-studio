@@ -4,8 +4,8 @@ import {
   MAX_CLIP_REGIONS,
   parseClipRegions,
   serializeClipRegions,
+  sliceClipRegions,
   takeRelativeMs,
-  trimClipRegions,
 } from "./clipRegions";
 import { KEEPER_SAMPLE_RATE } from "./pcm";
 
@@ -174,20 +174,21 @@ describe("takeRelativeMs", () => {
   });
 });
 
-describe("trimClipRegions", () => {
+describe("sliceClipRegions", () => {
   it("drops regions past the cut and ends the one that crosses it", () => {
     expect(
-      trimClipRegions(
+      sliceClipRegions(
         [
           { startMs: 0, endMs: 100 },
           { startMs: 400, endMs: 900 },
           { startMs: 500, endMs: 600 },
         ],
+        50,
         500,
       ),
     ).toEqual([
-      { startMs: 0, endMs: 100 },
-      { startMs: 400, endMs: 500 },
+      { startMs: 0, endMs: 50 },
+      { startMs: 350, endMs: 450 },
     ]);
   });
 });

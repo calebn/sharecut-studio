@@ -3130,10 +3130,17 @@ export interface RecordRecoveryWarningResponse {
   message: string;
 }
 
+/** A finished pause: where it falls on the recording clock, and how long it lasted. */
+export interface RecordRemovedSendPauseResponse {
+  at_ms: number;
+  length_ms: number;
+}
+
 /** A removed guest's open send of what was recorded before the removal. */
 export interface RecordRemovedSendResponse {
   expires_wall_ms: number;
   takes: Array<RecordRemovedSendTakeResponse>;
+  discarded_takes: Array<number>;
 }
 
 /** How much of one take a removed guest may still send. */
@@ -3141,6 +3148,7 @@ export interface RecordRemovedSendTakeResponse {
   take_index: number;
   limit_ms: number;
   total_ms: number;
+  pauses: Array<RecordRemovedSendPauseResponse>;
 }
 
 /** Replace-range landing target. */

@@ -354,6 +354,18 @@ def test_a_discarded_take_is_refused(send: _Send) -> None:
     assert status.json()["detail"] == _REFUSED
 
 
+def test_the_status_reply_names_a_discarded_take(send: _Send) -> None:
+    now = _now()
+    _host_cmd(send.svc, "Start", now=now - 9_000)
+    _host_cmd(send.svc, "Stop", now=now - 7_000)
+    _host_cmd(send.svc, "Start", now=now - 3_000)
+    send.remove(now - 100)
+    RecordControlService(send.ws).discard_take(0)
+    body = send.status().json()["removed_send"]
+    assert [take["take_index"] for take in body["takes"]] == [1]
+    assert body["discarded_takes"] == [0]
+
+
 def test_the_host_can_discard_a_take_a_removed_guest_left_unfinished(send: _Send) -> None:
     now = _now()
     _host_cmd(send.svc, "Start", now=now - 3_100)
@@ -511,7 +523,8 @@ def test_status_shows_only_the_callers_rows_and_the_limits(send: _Send) -> None:
     assert {row["participant_id"] for row in body["segments"]} == {send.pid}
     assert body["removed_send"] == {
         "expires_wall_ms": now - 100 + REMOVED_SEND_MS,
-        "takes": [{"take_index": 0, "limit_ms": 3_000, "total_ms": 3_500}],
+        "takes": [{"take_index": 0, "limit_ms": 3_000, "total_ms": 3_500, "pauses": []}],
+        "discarded_takes": [],
     }
     present = send.status(send.headers(send.other_pid, send.other_lease)).json()
     assert "removed_send" not in present
@@ -774,18 +787,32 @@ def test_a_finished_segment_is_not_recut(send: _Send) -> None:
     assert before[0]["file_ack"] is True
 
 
-def test_a_file_holding_a_pause_the_page_missed_keeps_the_audio_before_it(send: _Send) -> None:
+def test_the_status_reply_lets_a_page_that_missed_a_pause_send_both_sides(send: _Send) -> None:
     now = _now()
     _host_cmd(send.svc, "Start", now=now - 15_100)
     _host_cmd(send.svc, "Pause", now=now - 12_100)
     _host_cmd(send.svc, "Resume", now=now - 2_100)
     send.remove(now - 100)
     (take,) = send.status().json()["removed_send"]["takes"]
-    assert take == {"take_index": 0, "limit_ms": 5_000, "total_ms": 5_500}
-    res = send.post(_pcm(take["limit_ms"]), final=True)
-    assert res.status_code == 200, res.text
-    assert res.json()["landed"] is True
-    clips = [c for c in load_project(send.ws.path).clips if c.track_id == send.pid]
+    assert take == {
+        "take_index": 0,
+        "limit_ms": 5_000,
+        "total_ms": 5_500,
+        "pauses": [{"at_ms": 3_000, "length_ms": 10_000}],
+    }
+    (pause,) = take["pauses"]
+    for segment, (offset, end) in enumerate(
+        [(0, pause["at_ms"]), (pause["at_ms"], take["limit_ms"])]
+    ):
+        res = send.post(_pcm(end - offset, segment), segment=segment, offset=offset, final=True)
+        assert res.status_code == 200, res.text
+        assert res.json()["landed"] is True
+    clips = sorted(
+        (c for c in load_project(send.ws.path).clips if c.track_id == send.pid),
+        key=lambda c: c.timeline_start,
+    )
     assert [(c.source_start, c.source_end) for c in clips] == [
-        (pytest.approx(0.0, abs=0.01), pytest.approx(3.0, abs=0.01))
+        (pytest.approx(0.0, abs=0.01), pytest.approx(3.0, abs=0.01)),
+        (pytest.approx(0.0, abs=0.01), pytest.approx(2.0, abs=0.01)),
     ]
+    assert clips[1].timeline_start - clips[0].timeline_start == pytest.approx(3.0, abs=0.01)

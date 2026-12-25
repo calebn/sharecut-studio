@@ -563,9 +563,15 @@ def get_record_upload_status(
             status["removed_send"] = {
                 "expires_wall_ms": send.expires_wall_ms,
                 "takes": [
-                    {"take_index": index, "limit_ms": cut.end_ms, "total_ms": cut.total_ms}
+                    {
+                        "take_index": index,
+                        "limit_ms": cut.end_ms,
+                        "total_ms": cut.total_ms,
+                        "pauses": [pause._asdict() for pause in send.pauses[index]],
+                    }
                     for index, cut in sorted(send.limits.items())
                 ],
+                "discarded_takes": sorted(send.discarded),
             }
         return status
 

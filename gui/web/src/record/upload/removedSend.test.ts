@@ -22,7 +22,9 @@ function grant(...takes: [number, number, number][]): Grant {
       take_index,
       limit_ms,
       total_ms,
+      pauses: [],
     })),
+    discarded_takes: [],
   };
 }
 
@@ -210,14 +212,12 @@ describe("planRemovedSend", () => {
     ];
     const plan = planRemovedSend(
       [file(0, 0, 1_000), file(1, 1_000, 2_000), file(2, 3_000, 2_000)],
-      grant([0, 9_000, 4_000]).takes,
+      grant([0, 9_000, 4_000]),
       rows,
       PARTICIPANT,
     );
     expect(plan.refused).toBe(0);
-    expect(
-      plan.send.map((item) => [item.file.segmentIndex, item.keptBytes]),
-    ).toEqual([
+    expect(plan.send.map((item) => [item.segmentIndex, item.bytes])).toEqual([
       [1, 2 * second],
       [2, second],
     ]);
@@ -226,10 +226,88 @@ describe("planRemovedSend", () => {
   it("leaves out what starts past the cut without calling it refused", () => {
     const plan = planRemovedSend(
       [file(0, 5_000, 1_000)],
-      grant([0, 5_000, 5_000]).takes,
+      grant([0, 5_000, 5_000]),
       [],
       PARTICIPANT,
     );
     expect(plan).toEqual({ send: [], refused: 0 });
+  });
+});
+
+const missedPause = (): Grant => {
+  const it = grant([0, 5_000, 5_500]);
+  for (const take of it.takes)
+    take.pauses = [{ at_ms: 3_000, length_ms: 10_000 }];
+  return it;
+};
+
+describe("a pause the page missed", () => {
+  it("sends both sides of it, lines them up, and a second pass sends nothing", async () => {
+    const sink = new MemorySink();
+    const { wav } = await seedKeeper(sink, { pcmLength: 18 * second });
+    const { transport, puts } = removedGuestHost(missedPause());
+    expect(await send(sink, transport)).toBe("saved");
+    expect(
+      puts.map((p) => [p.segmentIndex, p.joinOffsetMs, p.data.byteLength]),
+    ).toEqual([
+      [0, 0, 3 * second],
+      [1, 3_000, 2 * second],
+    ]);
+    expect(puts[1]?.data).toEqual(
+      wav.subarray(44 + 13 * second, 44 + 15 * second),
+    );
+    expect(await send(sink, transport)).toBe("saved");
+    expect(puts).toHaveLength(2);
+  });
+  it("resumes with the second side when only the first arrived", async () => {
+    const sink = new MemorySink();
+    await seedKeeper(sink, { pcmLength: 18 * second });
+    let refuse = true;
+    const { transport, puts } = removedGuestHost(missedPause(), (a) =>
+      refuse && a.segmentIndex === 1 ? new ApiError("x", "y", 400) : null,
+    );
+    expect(await send(sink, transport)).toBe("unsent");
+    refuse = false;
+    expect(await send(sink, transport)).toBe("saved");
+    expect(puts.map((p) => p.segmentIndex)).toEqual([0, 1]);
+  });
+  it("never reuses the index of a reclaimed segment", async () => {
+    const sink = new MemorySink();
+    await seedKeeper(sink, { pcmLength: 18 * second });
+    const { wavPath } = await seedKeeper(sink, {
+      segmentIndex: 1,
+      pcmLength: second,
+      joinOffsetMs: 4_000,
+    });
+    await sink.remove(wavPath);
+    const { transport, puts } = removedGuestHost(missedPause());
+    expect(await send(sink, transport)).toBe("saved");
+    expect(puts.map((p) => p.segmentIndex)).toEqual([0, 2]);
+  });
+});
+
+describe("a take the guest has no grant for", () => {
+  const seedTwoTakes = async () => {
+    const sink = new MemorySink();
+    await seedKeeper(sink, { takeIndex: 0, pcmLength: second });
+    await seedKeeper(sink, { takeIndex: 1, pcmLength: second });
+    return sink;
+  };
+
+  it("owes nothing when the host discarded it", async () => {
+    const sink = await seedTwoTakes();
+    const { transport, puts } = removedGuestHost({
+      ...grant([1, 1_000, 1_000]),
+      discarded_takes: [0],
+    });
+    expect(await send(sink, transport)).toBe("saved");
+    expect(puts.map((p) => p.takeIndex)).toEqual([1]);
+  });
+
+  it("is unsent when the host did not discard it", async () => {
+    const sink = await seedTwoTakes();
+    const { transport, puts } = removedGuestHost(grant([1, 1_000, 1_000]));
+    expect(await send(sink, transport)).toBe("unsent");
+    expect(puts.map((p) => p.takeIndex)).toEqual([1]);
   });
 });
