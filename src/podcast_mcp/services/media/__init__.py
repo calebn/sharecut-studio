@@ -224,7 +224,7 @@ if TYPE_CHECKING:
         ByoProfileError,
         ByoProfileStore,
     )
-    from podcast_mcp.services.media.storage_record import freed_sound_paths
+    from podcast_mcp.services.media.storage_record import freed_sound_paths, hold_freed_originals
     from podcast_mcp.services.media.storage_release import (
         ReleaseResult,
         check_can_release,
@@ -624,6 +624,7 @@ __all__ = [
     "guest_check",
     "gui_media_chunk_max_bytes",
     "gui_media_max_bytes",
+    "hold_freed_originals",
     "import_camera",
     "import_cameras",
     "import_folder_report_to_dict",

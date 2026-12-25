@@ -71,7 +71,7 @@ def _heard_lines(heard: Mapping[str, Any]) -> list[str]:
     said = {
         "synced": "In sync",
         "not_heard": "Sound does not match, set --offset",
-        "missing": "File not on this computer",
+        "missing": "Its file, or the recording it follows, is not on this computer",
     }
     return [f"{text}: {', '.join(heard[key])}" for key, text in said.items() if heard[key]]
 

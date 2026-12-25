@@ -104,6 +104,24 @@ def _validate_track_names(*, label: str | None, speaker: str | None) -> None:
             )
 
 
+def _refuse_followed(project: EpisodeProject, track_id: str) -> None:
+    """A camera shows where it was by the clips of its track, so it can't lose that track."""
+    names = [
+        camera.label.strip() or camera.id
+        for camera in project.timeline.cameras
+        if camera.follows_track_id == track_id
+    ]
+    if not names:
+        return
+    one = len(names) == 1
+    raise CodedValueError(
+        f"{'The camera' if one else 'The cameras'} {', '.join(names)} "
+        f"{'follows' if one else 'follow'} this track. In Cameras, pick another track under "
+        f"Follows or remove {'it' if one else 'them'}, then delete the track.",
+        code="track_followed_by_camera",
+    )
+
+
 class EpisodeService:
     def __init__(self, workspace: ProjectWorkspace) -> None:
         self.ws = workspace
@@ -432,6 +450,7 @@ class EpisodeService:
         track = self.ws.project.track_by_id(track_id)
         if track is None:
             raise unknown_track(track_id)
+        _refuse_followed(self.ws.project, track_id)
         label = track.label or None
 
         def mutate(p: EpisodeProject) -> None:

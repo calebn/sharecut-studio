@@ -55,7 +55,7 @@ from podcast_mcp.project.io import (
 from podcast_mcp.services.app import recent_peaks
 from podcast_mcp.services.app.recent_cards_results import RecentCard, RecentCardBase, RecentChip
 from podcast_mcp.services.app.workspace import resolve_workspace_dir
-from podcast_mcp.services.media import video_prepare_queue
+from podcast_mcp.services.media import hold_freed_originals, video_prepare_queue
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.atomic_file import atomic_write, read_text_shared
 from podcast_mcp.util.coded_error import CodedError
@@ -543,4 +543,5 @@ def duplicate_project(project_path: Path | str) -> tuple[Path, str]:
     with video_prepare_queue().paused(source.parent):
         copied = copy_relocated_workspace(source, reserved, name=name, reservation=reservation)
     record_recent(copied)
+    hold_freed_originals(copied)
     return copied, name

@@ -22,7 +22,7 @@ _KEPT_COMMANDS = frozenset({"RemoveTrack", "AddTrack", "ImportMediaBatch"})
 
 
 def forget_track(project: EpisodeProject, track_id: str) -> None:
-    """Take ``track_id`` out of the waiting suggestions and the applied edits.
+    """Take ``track_id`` out of the waiting suggestions, the applied edits and the name titles.
 
     Call it while the track's clips are still in ``project``.
     """
@@ -43,6 +43,11 @@ def forget_track(project: EpisodeProject, track_id: str) -> None:
         for piece in seam.removed
     )
     project.editorial.edit_log = [_restorable_without(r, track_id, clip_ids) for r in log]
+    track = project.track_by_id(track_id)
+    shown = (track.speaker or track.label or "").strip() if track is not None else ""
+    for overlay in project.timeline.program.overlays:
+        if overlay.kind == "lower_third" and overlay.ref == track_id and not overlay.name:
+            overlay.name = shown or overlay.name  # a name title goes on saying who it was
 
 
 def _names_any(payload: Mapping[str, Any], track_id: str, clip_ids: Collection[str]) -> bool:

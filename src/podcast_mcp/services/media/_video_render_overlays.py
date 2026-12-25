@@ -52,6 +52,16 @@ def resolve_overlay_media(
         )
     media_path = _resolve_contained_path(ws_root, src.path, label=f"overlay {ov.id}")
     if not media_path.is_file():
+        if (
+            src.storage is not None
+            and src.storage.remote is not None
+            and src.storage.remote.released
+        ):
+            raise CodedValueError(
+                f"The original of {src.label or media_path.name} is only in your bucket. "
+                "Get originals back in Storage.",
+                code="source_released",
+            )
         raise CodedValueError(
             f"Overlay {ov.id!r} media file is absent on disk.",
             code="missing_media",
