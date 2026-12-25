@@ -556,7 +556,8 @@ flowchart TD
    sidecar crash that never sent Leave still pauses on the next host Join.
    Reminting a new room while REC/PAUSED is refused until the take is Stopped.
    An unfinished upload counts as saving until 10 minutes pass after the guest's latest
-   trusted Stop, saved chunk or rejoin, unless the guest was removed.
+   trusted Stop, saved chunk or rejoin. A removed guest who may still send gets
+   the same window from the removal.
    The host sees you disconnect after your last room tab closes. Closing one
    guest tab leaves another tab joined as the same guest connected.
    If the host removes a guest, that guest's live room connection closes and
@@ -565,11 +566,13 @@ flowchart TD
    removal close, and a reload retains the revoked identity. The host's removal
    closes that invite link to new people ("Invite link closed"); guests who
    already joined keep their saved lease, and new people need a fresh link.
-   A page that hears of the removal also stops saving earlier stopped takes
-   that are still in progress. A page that has not heard of it (left with
+   A page that hears of the removal, or is reloaded after it, sends what was
+   recorded before the removal by itself, for 24 hours: the ended page reads
+   "Saving · 40% · keep this page open", then "Saved to project. You can close
+   this page." A page that has not heard of it (left with
    **Leave and finish later**, or cut off from the room) keeps sending what it
-   has finished. The server accepts only audio recorded before the removal,
-   for 24 hours. Each take has an explicit
+   has finished. The server accepts only audio recorded before the removal, and
+   the file on the device is never changed. Each take has an explicit
    consent roster. A guest can save a full-quality recording only for a take
    whose roster includes them. Time between a guest's Not now and their next
    Join recording in the same take is theirs, not missing audio, so it never
@@ -578,7 +581,8 @@ flowchart TD
    the dock line, not only the worst one. The pill and own tile keep the
    worst take's word, so they agree with each other. The host should wait for
    "Saved to project" before removal when those parts matter.
-   Removal during REC stops microphone capture and saving, then shows the Cover
+   Removal during REC stops microphone capture, then sends the earlier audio.
+   When it cannot, the Cover reads
    "Your recording didn't finish saving" for the full-quality recording kept on this
    device, with **Save my recording** and **Try saving again** once capture has
    settled and the device holds something to save, and no Join again (a guest
