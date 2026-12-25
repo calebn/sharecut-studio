@@ -1,5 +1,5 @@
 import type { RoomPhase } from "../system/roomPhase";
-import type { SendEntry } from "./keeper/videoSendQueue";
+import { isDiscardedCode, type SendEntry } from "./keeper/videoSendQueue";
 import type { VideoPausedReason } from "./keeper/videoUploadPacer";
 
 export type VideoSendPhase =
@@ -48,8 +48,7 @@ export const VIDEO_SEND_UNKNOWN: VideoSendSummary = {
 };
 
 const isDiscarded = (entry: SendEntry): boolean =>
-  entry.state === "stopped" &&
-  (entry.code === "discarded" || entry.code === "take_discarded");
+  entry.state === "stopped" && isDiscardedCode(entry.code);
 
 function phaseOf(
   { entries, checking }: VideoSendView,

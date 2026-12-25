@@ -35,12 +35,12 @@ export type ResumeVideoDeps = {
   readonly signal: AbortSignal;
 };
 
-const SEGMENT_FILE = /^video-(\d+)\.(?:mp4|json)$/;
+export const SEGMENT_FILE = /^video-(\d+)\.(?:mp4|json)$/;
 
 export const isNamed = (error: unknown, name: string): boolean =>
   error instanceof DOMException && error.name === name;
 
-async function orMissing<T>(work: Promise<T>): Promise<T | null> {
+export async function orMissing<T>(work: Promise<T>): Promise<T | null> {
   try {
     return await work;
   } catch (error) {
@@ -49,7 +49,7 @@ async function orMissing<T>(work: Promise<T>): Promise<T | null> {
   }
 }
 
-async function names(
+export async function names(
   dir: FileSystemDirectoryHandle,
   pattern: RegExp,
 ): Promise<number[]> {
@@ -61,7 +61,7 @@ async function names(
   return [...found].sort((a, b) => a - b);
 }
 
-async function fileIn(
+export async function fileIn(
   dir: FileSystemDirectoryHandle,
   name: string,
 ): Promise<File | null> {
