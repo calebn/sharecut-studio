@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { fetchProjectStorage, type StoragePanelResponse } from "../../api";
 import { copiesToBucket } from "../../projectStorage/storageModel";
-import { type RecordSnapshot, StorageHeadroomWarning } from "../../record";
-import { useRoomLiveVideoCapable } from "../../record/useRoomLiveVideoCapable";
+import {
+  type RecordSnapshot,
+  StorageHeadroomWarning,
+  useRoomLiveVideoCapable,
+} from "../../record";
 import { useDaw } from "../../state/useDaw";
 
 function RecordStorageLine({
