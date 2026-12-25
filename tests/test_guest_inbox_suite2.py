@@ -1,9 +1,10 @@
-"""Suite 2: X-Wing keys, the pinned link, the longer header and no downgrade (#6557)."""
+"""Suite 2, the only suite: X-Wing keys, the pinned link, its header and no downgrade (#6557)."""
 
 from __future__ import annotations
 
 import base64
 import json
+import struct
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -12,12 +13,11 @@ from typing import Literal
 import pytest
 from tests.guest_inbox_fixtures import (
     NOW,
+    BindingCipher,
     decision,
     make_cap_state,
     make_capability,
-    plain_header,
 )
-from tests.guest_inbox_reference_cipher import ReferenceCipher, golden_inputs, public_key_of
 from tests.guest_inbox_suite2_cipher import (
     Suite2Cipher,
     hpke_open_by_hand,
@@ -58,16 +58,15 @@ from podcast_mcp.engines.guest_inbox_suite2 import (
 )
 from podcast_mcp.engines.guest_inbox_wire import (
     FRAGMENT_LEN,
+    HEADER_CORE_LEN,
     HEADER_LEN_2,
-    LABEL_INBOX_KEM,
-    SUITE_1,
+    MAGIC,
     SUITE_2,
     WRAP_LEN_2,
     CapabilityId,
     EnvelopeId,
     InboxHeader,
     KeyId,
-    LinkFragment,
     PinnedLinkFragment,
     Sha256,
     SuiteId,
@@ -76,7 +75,6 @@ from podcast_mcp.engines.guest_inbox_wire import (
     encode_header,
     envelope_id_for,
     header_hash,
-    hkdf_sha256,
     key_id,
     link_root_for,
     link_secret_for,
@@ -188,13 +186,12 @@ def test_suite_2_keys_derive_from_the_same_root_and_seed() -> None:
     g = suite2_inputs()
     assert g.inbox_sk == inbox_kem_seed(g.inbox_root)
     assert g.recovery_sk == recovery_kem_seed(g.recovery_seed)
-    suite1_inbox = public_key_of(hkdf_sha256(g.inbox_root, LABEL_INBOX_KEM))
-    assert key_id(g.public_keys.inbox_pk) != key_id(suite1_inbox)
     assert key_id(g.public_keys.inbox_pk) == sha256(g.public_keys.inbox_pk)[:8]
-    # A suite 2 link root is keyed by the X-Wing key id, so a suite 1 header cannot borrow it.
-    assert link_root_for(g.recovery_seed, key_id(suite1_inbox)) != link_root_for(
-        g.recovery_seed, key_id(g.public_keys.inbox_pk)
-    )
+    # The link root is keyed by the X-Wing inbox key id.
+    link_root = link_root_for(g.recovery_seed, key_id(g.public_keys.inbox_pk))
+    assert link_secret_for(link_root, g.capability_id, g.manifest.participant_id) == g.link_secret
+    other = link_root_for(g.recovery_seed, key_id(xwing_public_key(b"\x05" * 32)))
+    assert other != link_root
 
 
 def test_the_recovery_code_alone_recovers_a_suite_2_envelope() -> None:
@@ -290,10 +287,8 @@ def test_fragment_versions_are_strict() -> None:
     )
     text = encode_fragment(pinned)
     assert text.startswith("Ag") and parse_fragment(text) == pinned
-    plain = LinkFragment(b"\x01" * 32, capability, b"\x03" * 32, b"\x04" * 32)
-    assert parse_fragment(encode_fragment(plain)) == plain
-    assert parse_fragment(encode_fragment(plain)).suite_id == SUITE_1
-    for bad in ("Aw" + text[2:], "AA" + text[2:], text[:-4], text + "AAAA", text + "="):
+    assert parse_fragment(text).suite_id == SUITE_2
+    for bad in ("AQ" + text[2:], "Aw" + text[2:], "AA" + text[2:], text[:-4], text + "AAAA"):
         _refused("inbox_bad_fragment", parse_fragment, bad)
     _refused(
         "inbox_bad_field", encode_fragment, replace(pinned, inbox_pk_sha256=Sha256(b"\x03" * 31))
@@ -313,10 +308,13 @@ def test_the_suite_2_header_parse_is_strict() -> None:
     cases = {
         "short": (good[:-1], "inbox_bad_header"),
         "long": (good + b"\x00", "inbox_bad_header"),
-        "suite 1 at the suite 2 length": (_patched(good, 5, b"\x01"), "inbox_bad_header"),
+        "removed suite 1 at the suite 2 length": (
+            _patched(good, 5, b"\x01"),
+            "inbox_unknown_suite",
+        ),
         "unknown suite": (_patched(good, 5, b"\x03"), "inbox_unknown_suite"),
         "reserved": (_patched(good, 6, b"\x00\x01"), "inbox_bad_header"),
-        "suite 2 cut to the suite 1 length": (good[:276], "inbox_bad_header"),
+        "cut to the old suite 1 length": (good[:276], "inbox_bad_header"),
     }
     for name, (raw, code) in cases.items():
         with pytest.raises(CodedValueError) as raised:
@@ -357,18 +355,30 @@ def test_tampering_with_any_bound_header_byte_fails(offset: int) -> None:
 # --- No downgrade -------------------------------------------------------------------------
 
 
-def test_a_suite_2_capability_refuses_a_suite_1_header_and_the_other_way_round() -> None:
-    cap2 = _suite2_capability()
-    header1 = plain_header()
-    header2 = _fresh_header(Suite2Cipher())
-    assert in_scope(cap2, header1) == Refused("unknown_suite")
-    granted = decide_intent(decision(), cap2, make_cap_state(), header1, NOW)
-    assert granted == Refused("unknown_suite")
-    cap1 = make_capability()
-    assert in_scope(cap1, header2) == Refused("unknown_suite")
-    assert decide_intent(decision(), cap1, make_cap_state(), header2, NOW) == Refused(
-        "unknown_suite"
-    )
+def _old_suite_1_header() -> bytes:
+    """What a suite 1 header would look like: suite id 1 and two 80-byte X25519 wraps."""
+    good = bytes.fromhex(str(_vector()["header_hex"]))
+    core = MAGIC + struct.pack(">BBH", 1, 1, 0) + good[8:HEADER_CORE_LEN]
+    return core + b"\x01" * 80 + b"\x02" * 80
+
+
+def test_an_old_suite_1_header_or_fragment_is_refused() -> None:
+    old = _old_suite_1_header()
+    assert len(old) == 276
+    _refused("inbox_bad_header", parse_header, old)
+    good = bytes.fromhex(str(_vector()["header_hex"]))
+    _refused("inbox_unknown_suite", parse_header, _patched(good, 5, b"\x01"))
+    text = str(_vector()["fragment"])
+    version_1 = base64.urlsafe_b64encode(b"\x01" + base64.urlsafe_b64decode(text + "=")[1:])
+    _refused("inbox_bad_fragment", parse_fragment, version_1.decode().rstrip("="))
+    # A header that names suite 1 is refused by the capability, the seal and the cipher.
+    cap = _suite2_capability()
+    header = replace(_fresh_header(Suite2Cipher()), suite_id=SuiteId(1))
+    assert in_scope(cap, header) == Refused("unknown_suite")
+    assert decide_intent(decision(), cap, make_cap_state(), header, NOW) == Refused("unknown_suite")
+    _refused("inbox_unknown_suite", encode_header, header)
+    with pytest.raises(InboxCipherError, match="another cipher suite"):
+        unwrap_content_key(Suite2Cipher(), header, suite2_inputs().inbox_sk, "inbox")
 
 
 def test_a_suite_2_capability_grants_its_own_suite() -> None:
@@ -379,7 +389,6 @@ def test_a_suite_2_capability_grants_its_own_suite() -> None:
     assert isinstance(granted, IntentGrant)
     assert granted.reservation > HEADER_LEN_2
     assert capability_public_keys(cap2) == encode_public_keys(g.public_keys)
-    assert capability_public_keys(make_capability()) is None
 
 
 def test_registration_holds_the_suite_to_its_keys() -> None:
@@ -393,30 +402,33 @@ def test_registration_holds_the_suite_to_its_keys() -> None:
         replace(make_capability(), public_keys=g.public_keys),
     ):
         _refused("inbox_bad_keys", checked_capability, bad)
-    _refused(
-        "inbox_unknown_suite", checked_capability, replace(make_capability(), suite_id=SuiteId(3))
-    )
+    for suite in (SuiteId(1), SuiteId(3)):
+        _refused("inbox_unknown_suite", checked_capability, replace(cap2, suite_id=suite))
 
 
-def test_keys_of_one_suite_never_get_the_other_suites_wraps() -> None:
+class _Suite1Cipher(BindingCipher):
+    """A layout-only cipher that claims the removed suite 1."""
+
+    suite_id = SuiteId(1)
+
+
+def test_a_key_that_is_not_an_x_wing_key_never_gets_a_wrap() -> None:
     g = suite2_inputs()
-    x25519 = PublicKeys(public_key_of(b"\x11" * 32), public_key_of(b"\x12" * 32))
-    mixed = PublicKeys(g.public_keys.inbox_pk, x25519.recovery_pk)
+    classical = PublicKeys(b"\x11" * 32, b"\x12" * 32)
+    mixed = PublicKeys(g.public_keys.inbox_pk, classical.recovery_pk)
+    for keys in (classical, mixed):
+        with pytest.raises(CodedValueError) as raised:
+            _fresh_header(Suite2Cipher(), keys)
+        assert raised.value.code == "inbox_unknown_suite"
     with pytest.raises(CodedValueError) as raised:
-        _fresh_header(Suite2Cipher(), x25519)
-    assert raised.value.code == "inbox_unknown_suite"
-    with pytest.raises(CodedValueError) as raised:
-        _fresh_header(Suite2Cipher(), mixed)
-    assert raised.value.code == "inbox_unknown_suite"
-    with pytest.raises(CodedValueError) as raised:
-        _fresh_header(ReferenceCipher(), g.public_keys)
+        _fresh_header(_Suite1Cipher(), g.public_keys)
     assert raised.value.code == "inbox_unknown_suite"
 
 
 def test_a_header_opens_only_under_its_own_suite() -> None:
     header = parse_header(bytes.fromhex(str(_vector()["header_hex"])))
-    with pytest.raises(InboxCipherError):
-        unwrap_content_key(ReferenceCipher(), header, suite2_inputs().inbox_sk, "inbox")
+    with pytest.raises(InboxCipherError, match="another cipher suite"):
+        unwrap_content_key(_Suite1Cipher(), header, suite2_inputs().inbox_sk, "inbox")
 
 
 def test_the_envelope_id_is_bound_to_the_suite_2_link() -> None:
@@ -429,47 +441,45 @@ def test_the_envelope_id_is_bound_to_the_suite_2_link() -> None:
 # --- Review follow-ups --------------------------------------------------------------------
 
 
-def test_a_secret_of_another_suite_or_recipient_never_reaches_unwrap() -> None:
+def test_a_secret_of_another_recipient_never_reaches_unwrap() -> None:
     g = suite2_inputs()
-    golden = golden_inputs()
-    suite1 = ReferenceCipher()
-    header1 = make_header(
-        suite1,
-        golden.ck,
-        envelope_id=EnvelopeId(b"\x01" * 16),
-        capability_id=golden.capability_id,
-        take_ref=golden.take_ref,
-        segment_index=0,
-        wav_byte_length=len(golden.wav),
-        saved_commit=Sha256(b"\x02" * 32),
-        inbox_pk=golden.inbox_pk,
-        recovery_pk=golden.recovery_pk,
-    )
-    assert unwrap_content_key(suite1, header1, golden.inbox_sk, "inbox") == golden.ck
-    # A suite 1 header that names an X-Wing key id, opened with that X-Wing seed.
-    forged = replace(header1, inbox_key_id=key_id(g.public_keys.inbox_pk))
+    header = parse_header(bytes.fromhex(str(_vector()["header_hex"])))
+    cipher = Suite2Cipher()
+    stranger = b"\x05" * 32
+    for secret, recipient in (
+        (stranger, "inbox"),
+        (g.inbox_sk, "recovery"),
+        (g.recovery_sk, "inbox"),
+    ):
+        with pytest.raises(InboxCipherError, match="recipient key"):
+            unwrap_content_key(cipher, header, secret, recipient)  # type: ignore[arg-type]
+    # A header that names another X-Wing key id, opened with the inbox seed.
+    forged = replace(header, inbox_key_id=key_id(xwing_public_key(stranger)))
     with pytest.raises(InboxCipherError, match="recipient key"):
-        unwrap_content_key(suite1, forged, g.inbox_sk, "inbox")
+        unwrap_content_key(cipher, forged, g.inbox_sk, "inbox")
+    # A cipher whose public key is not an X-Wing key fails closed with a cipher error.
+
+    class _ShortKeys(BindingCipher):
+        def public_key(self, recipient_sk: bytes) -> bytes:
+            return b"\x00" * 32
+
     with pytest.raises(InboxCipherError, match="recipient key"):
-        unwrap_content_key(suite1, header1, golden.recovery_sk, "inbox")
-    header2 = parse_header(bytes.fromhex(str(_vector()["header_hex"])))
-    with pytest.raises(InboxCipherError, match="recipient key"):
-        unwrap_content_key(Suite2Cipher(), header2, golden.inbox_sk, "inbox")
-    with pytest.raises(InboxCipherError, match="recipient key"):
-        unwrap_content_key(Suite2Cipher(), header2, g.inbox_sk, "recovery")
+        unwrap_content_key(_ShortKeys(), header, g.inbox_sk, "inbox")
 
 
-def test_a_capability_has_no_default_suite() -> None:
+def test_a_capability_has_no_default_suite_or_keys() -> None:
     fields = {f: getattr(make_capability(), f) for f in ("capability_id", "workspace_ref")}
-    with pytest.raises(TypeError):
-        InboxCapability(
-            **fields,
-            take_refs=frozenset(),
-            max_segments_per_take=1,
-            max_bytes=1,
-            inbox_key_id=KeyId(b"\x00" * 8),
-            recovery_key_id=KeyId(b"\x00" * 8),
-        )
+    for extra in ({}, {"suite_id": SUITE_2}):
+        with pytest.raises(TypeError):
+            InboxCapability(
+                **fields,
+                **extra,
+                take_refs=frozenset(),
+                max_segments_per_take=1,
+                max_bytes=1,
+                inbox_key_id=KeyId(b"\x00" * 8),
+                recovery_key_id=KeyId(b"\x00" * 8),
+            )
 
 
 def test_every_decision_refuses_a_malformed_capability() -> None:

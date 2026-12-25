@@ -28,26 +28,28 @@ from tests.guest_inbox_fixtures import (
 
 from podcast_mcp.engines.guest_inbox_wire import (
     FRAGMENT_LEN,
-    HEADER_LEN,
+    HEADER_LEN_2,
     LABEL_BODY,
     LABEL_CAP_TOKEN,
     LABEL_ENVELOPE_ID,
-    LABEL_INBOX_KEM,
+    LABEL_INBOX_KEM_2,
     LABEL_LINK,
     LABEL_LINK_ROOT,
     LABEL_MANIFEST,
     LABEL_MANIFEST_SALT,
     LABEL_ORIGIN,
-    LABEL_RECOVERY_KEM,
+    LABEL_RECOVERY_KEM_2,
     LABEL_SAVED,
     LABEL_TAKE_REF,
     MAX_PARTS,
     MAX_WAV_BYTES,
     ROOM_TONE_MAX_PCM_BYTES,
     ROOM_TONE_TAKE_INDEX,
+    XWING_PK_LEN,
     CapabilityId,
     EnvelopeId,
-    LinkFragment,
+    PinnedLinkFragment,
+    Sha256,
     SuiteId,
     cap_token_for,
     decode_recovery_code,
@@ -93,7 +95,7 @@ def _patched(data: bytes, at: int, value: bytes) -> bytes:
 def test_wire_round_trip(variant: str) -> None:
     header = plain_header(segment_index=7)
     encoded = encode_header(header)
-    assert len(encoded) == HEADER_LEN == 276
+    assert len(encoded) == HEADER_LEN_2 == 2452
     assert parse_header(encoded) == header
     variants: dict[str, dict[str, Any]] = {
         "plain": {},
@@ -115,8 +117,8 @@ def test_header_layout_offsets() -> None:
     header = plain_header()
     raw = encode_header(header)
     assert raw[84:116] == header.saved_commit
-    assert raw[116:196] == header.wrap_inbox
-    assert raw[196:276] == header.wrap_recovery
+    assert raw[116:1284] == header.wrap_inbox
+    assert raw[1284:2452] == header.wrap_recovery
 
 
 @pytest.mark.parametrize(
@@ -126,7 +128,8 @@ def test_header_layout_offsets() -> None:
         (lambda d: _patched(d, 4, b"\x02"), "inbox_bad_header"),
         (lambda d: _patched(d, 5, b"\x03"), "inbox_unknown_suite"),
         (lambda d: _patched(d, 5, b"\x00"), "inbox_unknown_suite"),
-        (lambda d: _patched(d, 5, b"\x02"), "inbox_bad_header"),
+        (lambda d: _patched(d, 5, b"\x01"), "inbox_unknown_suite"),
+        (lambda d: d[:276], "inbox_bad_header"),
         (lambda d: _patched(d, 6, b"\x00\x01"), "inbox_bad_header"),
         (lambda d: d + b"\x00", "inbox_bad_header"),
         (lambda d: d[:-1], "inbox_bad_header"),
@@ -243,7 +246,7 @@ def test_envelope_id_and_macs() -> None:
 
 def test_link_secrets_derive_per_participant_from_the_recovery_seed() -> None:
     assert link_root_for(RECOVERY_SEED, INBOX_KEY_ID) == LINK_ROOT
-    assert link_root_for(RECOVERY_SEED, key_id(b"\x09" * 32)) != LINK_ROOT
+    assert link_root_for(RECOVERY_SEED, key_id(b"\x09" * XWING_PK_LEN)) != LINK_ROOT
     assert link_secret_for(LINK_ROOT, CAPABILITY_ID, PARTICIPANT) == LINK_SECRET
     assert secret_for("p_deadbeef") != LINK_SECRET
     other_cap = CapabilityId(b"\x07" * 16)
@@ -267,8 +270,8 @@ def test_subkeys_are_distinct() -> None:
         LABEL_BODY,
         LABEL_MANIFEST_SALT,
         LABEL_MANIFEST,
-        LABEL_INBOX_KEM,
-        LABEL_RECOVERY_KEM,
+        LABEL_INBOX_KEM_2,
+        LABEL_RECOVERY_KEM_2,
     ]
     assert len(set(labels)) == len(labels)
     assert len({hkdf_sha256(b"\x05" * 32, label) for label in labels}) == len(labels)
@@ -279,7 +282,9 @@ def test_subkeys_are_distinct() -> None:
 
 
 def test_fragment_and_recovery_code() -> None:
-    fragment = LinkFragment(b"\x01" * 32, CapabilityId(b"\x04" * 16), b"\x02" * 32, b"\x03" * 32)
+    fragment = PinnedLinkFragment(
+        b"\x01" * 32, CapabilityId(b"\x04" * 16), Sha256(b"\x02" * 32), Sha256(b"\x03" * 32)
+    )
     text = encode_fragment(fragment)
     assert FRAGMENT_LEN == 113
     assert len(text) == 151
@@ -325,9 +330,10 @@ def test_misused_parsers_and_derivations_raise_coded_errors() -> None:
     _refused("inbox_bad_field", link_secret_for, LINK_ROOT, CAPABILITY_ID, "p_/../x")
 
 
-def test_header_encoding_refuses_an_unknown_suite_and_suite_1_wraps_under_suite_2() -> None:
-    _refused("inbox_unknown_suite", encode_header, replace(plain_header(), suite_id=SuiteId(3)))
-    _refused("inbox_bad_field", encode_header, replace(plain_header(), suite_id=SuiteId(2)))
+def test_header_encoding_refuses_an_unknown_suite_and_short_wraps() -> None:
+    for suite in (SuiteId(1), SuiteId(3)):
+        _refused("inbox_unknown_suite", encode_header, replace(plain_header(), suite_id=suite))
+    _refused("inbox_bad_field", encode_header, replace(plain_header(), wrap_inbox=b"\x01" * 80))
 
 
 def test_boundary_errors_are_coded() -> None:

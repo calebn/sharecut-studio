@@ -30,16 +30,18 @@ import {
   ROOM_TONE_MAX_PCM_BYTES,
   ROOM_TONE_TAKE_INDEX,
   toHex,
+  XWING_PK_LEN,
 } from "./wire";
 
-const inputs = vector().inputs;
+const { inputs, public_keys_hex } = vector();
+const keys = bytes(public_keys_hex);
 
 const link: LinkRecord = {
   key: "link",
   capabilityId: inputs.capability_id_hex,
   linkSecret: bytes(inputs.link_secret_hex),
-  inboxPk: bytes(inputs.inbox_pk_hex),
-  recoveryPk: bytes(inputs.recovery_pk_hex),
+  inboxPk: keys.slice(0, XWING_PK_LEN),
+  recoveryPk: keys.slice(XWING_PK_LEN),
   sessionId: SESSION,
   participantId: PARTICIPANT,
   accepted: { textSha256: "t", atMs: 0 },

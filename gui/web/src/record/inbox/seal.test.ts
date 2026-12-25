@@ -1,12 +1,12 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { describe, expect, it } from "vitest";
-import { bytes, fixture, vector, vectorPcm } from "../../test/inbox/fixtures";
+import { bytes, vector, vectorPcm } from "../../test/inbox/fixtures";
 import {
   openManifest,
   openPart,
   unwrapContentKey,
 } from "../../test/inbox/hostOpen";
-import { sealBase, wrapContentKey } from "./hpke";
+import { wrapContentKey } from "./hpke";
 import {
   capTokenFor,
   constantTimeEqual,
@@ -24,11 +24,12 @@ import {
   encodeHeaderCore,
   encodeManifest,
   encodeManifestBody,
-  fromHex,
   type InboxManifest,
   PCM_PART_BYTES,
   parseHeader,
+  SUITE_2,
   toHex,
+  XWING_PK_LEN,
 } from "./wire";
 
 const v = vector();
@@ -37,6 +38,7 @@ const header = parseHeader(bytes(v.header_hex));
 const pcm = vectorPcm(v);
 const linkSecret = bytes(inputs.link_secret_hex);
 const ck = bytes(inputs.ck_hex);
+const publicKeys = bytes(v.public_keys_hex);
 
 function vectorParts(): Uint8Array[] {
   const out: Uint8Array[] = [];
@@ -69,8 +71,9 @@ function vectorManifest(): InboxManifest {
   return { ...unsigned, originMac: mac };
 }
 
-describe("suite 1 golden vector", () => {
+describe("golden vector (suite 2, the only suite)", () => {
   it("derives every id and proof", () => {
+    expect(header.suiteId).toBe(SUITE_2);
     const take = takeRefFor(
       linkSecret,
       inputs.manifest.session_id,
@@ -131,7 +134,7 @@ describe("suite 1 golden vector", () => {
   });
 });
 
-describe("suite 1 sealing", () => {
+describe("sealing", () => {
   it("makes wraps that both keys open and no two alike", async () => {
     const args = {
       ck,
@@ -141,8 +144,8 @@ describe("suite 1 sealing", () => {
       segmentIndex: header.segmentIndex,
       wavByteLength: header.wavByteLength,
       savedCommit: header.savedCommit,
-      inboxPk: bytes(inputs.inbox_pk_hex),
-      recoveryPk: bytes(inputs.recovery_pk_hex),
+      inboxPk: publicKeys.slice(0, XWING_PK_LEN),
+      recoveryPk: publicKeys.slice(XWING_PK_LEN),
     };
     const one = await makeHeader(args);
     const two = await makeHeader(args);
@@ -159,29 +162,10 @@ describe("suite 1 sealing", () => {
     ).rejects.toThrow();
   });
 
-  it("refuses a low-order recipient key", async () => {
+  it("refuses a recipient key that is not an X-Wing key", async () => {
     await expect(
       wrapContentKey(new Uint8Array(32), new Uint8Array(1), ck),
-    ).rejects.toThrow();
-  });
-
-  it("matches the CFRG vector for this suite", async () => {
-    const c = fixture<{
-      info: string;
-      ikmE: string;
-      pkRm: string;
-      enc: string;
-      encryption: { aad: string; ct: string; pt: string };
-    }>("cfrg_hpke_x25519_aes256gcm.json");
-    const out = await sealBase(
-      fromHex(c.pkRm),
-      fromHex(c.info),
-      fromHex(c.encryption.pt),
-      fromHex(c.encryption.aad),
-      fromHex(c.ikmE),
-    );
-    expect(toHex(out.enc)).toBe(c.enc);
-    expect(toHex(out.ct)).toBe(c.encryption.ct);
+    ).rejects.toMatchObject({ code: "inbox_bad_field" });
   });
 
   it("refuses to seal plaintext that changed since it was hashed", async () => {

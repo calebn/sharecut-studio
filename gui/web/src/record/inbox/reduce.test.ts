@@ -4,6 +4,7 @@ import { savedMacFor } from "./keys";
 import type { Refused, WireState } from "./policy";
 import type { Attempt, LinkRecord } from "./records";
 import { linkReplied, type ReplyEvent, reduce, stateRank } from "./reduce";
+import { XWING_PK_LEN } from "./wire";
 
 const linkSecret = new Uint8Array(32).fill(1);
 const envelopeId = new Uint8Array(16).fill(2);
@@ -256,8 +257,8 @@ const link: LinkRecord = {
   key: "k",
   capabilityId: "c",
   linkSecret,
-  inboxPk: new Uint8Array(32),
-  recoveryPk: new Uint8Array(32),
+  inboxPk: new Uint8Array(XWING_PK_LEN),
+  recoveryPk: new Uint8Array(XWING_PK_LEN),
   sessionId: "s",
   participantId: "p",
   accepted: null,

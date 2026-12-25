@@ -88,7 +88,7 @@ describe("a WAV the direct route reclaimed", () => {
     await r.run(10 * MINUTE);
     expect(items(inbox)).toEqual([]);
     expect(reads - before).toBeLessThanOrEqual(1);
-    expect(r.broker.log).toEqual([]);
+    expect(r.broker.log.filter(({ method }) => method !== "keys")).toEqual([]);
   });
 
   it("has no row once its attempt is pruned", async () => {

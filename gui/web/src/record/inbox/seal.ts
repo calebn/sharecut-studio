@@ -18,7 +18,7 @@ import {
   partBounds,
   partCount,
   partNonce,
-  SUITE_1,
+  SUITE_2,
   suiteOfPublicKey,
   wrapLen,
 } from "./wire";
@@ -43,24 +43,27 @@ export type HeaderFields = Omit<
 > & { inboxPk: Uint8Array; recoveryPk: Uint8Array };
 
 /**
- * The suite is the keys': X25519 keys make a suite 1 header, X-Wing keys a
- * suite 2 one, and a mixed pair is refused. A suite 2 link stores only X-Wing
- * keys, so it can never make a suite 1 envelope.
+ * Every header is suite 2, the only suite: both keys must be X-Wing keys, and
+ * a key of any other length is refused before any wrap.
  */
 export async function makeHeader(
   fields: HeaderFields & { ck: Uint8Array },
 ): Promise<InboxHeader> {
   const { ck, inboxPk, recoveryPk, ...rest } = fields;
-  const suite = suiteOfPublicKey(inboxPk);
-  if (suiteOfPublicKey(recoveryPk) !== suite) {
-    throw new InboxFormatError(
-      "inbox_unknown_suite",
-      "the two keys are of different suites",
-    );
+  for (const publicKey of [inboxPk, recoveryPk]) {
+    try {
+      suiteOfPublicKey(publicKey);
+    } catch {
+      throw new InboxFormatError(
+        "inbox_unknown_suite",
+        "a key is not an X-Wing key",
+      );
+    }
   }
+  const suite = SUITE_2;
   const blank = new Uint8Array(wrapLen(suite));
   const draft: InboxHeader = {
-    ...(suite === SUITE_1 ? {} : { suiteId: suite }),
+    suiteId: suite,
     ...rest,
     inboxKeyId: keyId(inboxPk),
     recoveryKeyId: keyId(recoveryPk),

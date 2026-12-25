@@ -9,7 +9,6 @@ from typing import Literal
 from podcast_mcp.engines.guest_inbox_ports import EntitlementDecision
 from podcast_mcp.engines.guest_inbox_suite2 import PublicKeys, encode_public_keys
 from podcast_mcp.engines.guest_inbox_wire import (
-    SUITE_2,
     TAG_LEN,
     WAV_HEADER_LEN,
     CapabilityId,
@@ -71,29 +70,26 @@ class InboxCapability:
     max_bytes: int
     inbox_key_id: KeyId
     recovery_key_id: KeyId
-    # The one suite its headers may use, with no default: a stored capability that lost it must
-    # not read as suite 1. Studio registers suite 2 with both X-Wing keys, which the broker hands
-    # to the guest; a suite 1 capability carries its keys in the link itself.
+    # The one suite its headers may use, with no default: a stored capability that lost it is
+    # refused, not read as some suite. Suite 2 is the only suite; Studio registers it with both
+    # X-Wing keys, which the broker hands to the guest.
     suite_id: SuiteId
-    public_keys: PublicKeys | None = None
+    public_keys: PublicKeys
 
 
 def checked_capability(cap: InboxCapability) -> InboxCapability:
-    """What the broker accepts at registration: a known suite, and for suite 2 both public keys,
-    whose key ids are the capability's."""
-    suite = known_suite(cap.suite_id)
+    """What the broker accepts at registration: a known suite (suite 2, the only one) and both
+    X-Wing public keys, whose key ids are the capability's."""
+    known_suite(cap.suite_id)
     keys = cap.public_keys
-    if suite == SUITE_2:
-        if keys is None:
-            raise CodedValueError("a suite 2 capability needs its keys", code="inbox_bad_keys")
-        encode_public_keys(keys)
-        if (key_id(keys.inbox_pk), key_id(keys.recovery_pk)) != (
-            cap.inbox_key_id,
-            cap.recovery_key_id,
-        ):
-            raise CodedValueError("keys do not match the key ids", code="inbox_bad_keys")
-    elif keys is not None:
-        raise CodedValueError("a suite 1 link carries its own keys", code="inbox_bad_keys")
+    if not isinstance(keys, PublicKeys):
+        raise CodedValueError("a capability needs its keys", code="inbox_bad_keys")
+    encode_public_keys(keys)
+    if (key_id(keys.inbox_pk), key_id(keys.recovery_pk)) != (
+        cap.inbox_key_id,
+        cap.recovery_key_id,
+    ):
+        raise CodedValueError("keys do not match the key ids", code="inbox_bad_keys")
     return cap
 
 
@@ -106,11 +102,10 @@ def capability_refusal(cap: InboxCapability) -> Refused | None:
     return None
 
 
-def capability_public_keys(cap: InboxCapability) -> bytes | None:
+def capability_public_keys(cap: InboxCapability) -> bytes:
     """The broker's answer to a guest's key request (authenticated by `cap_token` like every
-    other call): `inbox_pk || recovery_pk`, or None for a suite 1 capability."""
-    keys = checked_capability(cap).public_keys
-    return None if keys is None else encode_public_keys(keys)
+    other call): `inbox_pk || recovery_pk`."""
+    return encode_public_keys(checked_capability(cap).public_keys)
 
 
 @dataclass(frozen=True)
@@ -153,7 +148,7 @@ def register_capability(
     existing: CapabilityState | None = None,
 ) -> CapabilityState:
     """How the broker registers (or re-registers) a capability: it is checked first, so a
-    capability without a known suite, or a suite 2 one without matching keys, never lands."""
+    capability without a known suite, or without keys matching its key ids, never lands."""
     checked_capability(cap)
     return register(now_ns, requested_not_after_ns, existing)
 
@@ -221,8 +216,8 @@ def entitlement_refusal(decision: EntitlementDecision) -> Refused | None:
 
 
 def in_scope(cap: InboxCapability, header: InboxHeader) -> Refused | None:
-    # No downgrade: a header of any suite but the capability's is refused, so a suite 2 link
-    # never stages a suite 1 envelope.
+    # No downgrade: a header of any suite but the capability's is refused (fail closed), so a
+    # header that names a removed or unknown suite never stages.
     refusal = capability_refusal(cap)
     if refusal:
         return refusal

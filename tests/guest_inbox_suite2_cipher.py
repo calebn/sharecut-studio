@@ -1,22 +1,23 @@
-"""Suite 2 test helpers: Studio's cipher gated for tests, X-Wing by hand, and golden inputs.
+"""Suite 2 test helpers: Studio's cipher gated for tests, X-Wing by hand, and the golden inputs.
 
 `Suite2Cipher` is Studio's own (`services/record/inbox/cipher.py`), which wraps through
 cryptography's HPKE with the MLKEM768-X25519 (X-Wing) KEM; here it skips outside CI when that KEM
 is missing. The functions below rebuild X-Wing and the RFC 9180 key schedule by hand from
 ML-KEM-768, X25519 and SHA3-256, so a test can show the library's KEM is the X-Wing the browser
-uses.
+uses. Suite 2 is the only suite; there is no suite 1 cipher or vector.
 """
 
 from __future__ import annotations
 
 import hashlib
 import hmac
+import importlib
 import os
+import struct
 from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from tests.guest_inbox_reference_cipher import _hpke, _seed, golden_inputs
 
 from podcast_mcp.engines.guest_inbox_suite2 import (
     XWING_KEM_ID,
@@ -29,13 +30,17 @@ from podcast_mcp.engines.guest_inbox_suite2 import (
     xwing_expand,
 )
 from podcast_mcp.engines.guest_inbox_wire import (
+    PCM_PART_BYTES,
+    WAV_HEADER_LEN,
     XWING_ENC_LEN,
     CapabilityId,
     InboxManifest,
+    Sha256,
     TakeRef,
     key_id,
     link_root_for,
     link_secret_for,
+    sha256,
     take_ref_for,
 )
 from podcast_mcp.services.record.inbox.cipher import Suite2Cipher as StudioSuite2Cipher
@@ -46,10 +51,35 @@ _AES_256_GCM = 0x0002
 HPKE_SUITE_ID = b"HPKE" + bytes.fromhex(f"{XWING_KEM_ID:04x}{_HKDF_SHA256:04x}{_AES_256_GCM:04x}")
 
 
+HPKE_SKIP_REASON = (
+    "cryptography lacks RFC 9180 HPKE (cryptography.hazmat.primitives.hpke); suite 2 tests skipped"
+)
 XWING_SKIP_REASON = (
     "cryptography lacks HPKE's X-Wing KEM (hpke.KEM.MLKEM768_X25519; pyproject requires >=48, "
     "the lock has 51.0.1); suite 2 tests skipped"
 )
+
+
+def wav_header(pcm_len: int) -> bytes:
+    return (
+        b"RIFF"
+        + struct.pack("<I", 36 + pcm_len)
+        + b"WAVEfmt "
+        + struct.pack("<IHHIIHH", 16, 1, 1, 48_000, 96_000, 2, 16)
+        + b"data"
+        + struct.pack("<I", pcm_len)
+    )
+
+
+def _hpke() -> Any:
+    module = "cryptography.hazmat.primitives.hpke"
+    if os.environ.get("CI"):
+        return importlib.import_module(module)
+    return pytest.importorskip(module, reason=HPKE_SKIP_REASON)
+
+
+def _seed(name: str) -> bytes:
+    return hashlib.sha256(f"sharecut-guest-inbox-golden/{name}".encode()).digest()
 
 
 def _xwing_hpke() -> Any:
@@ -161,26 +191,51 @@ class Suite2Inputs:
 
     @property
     def pcm_parts(self) -> list[bytes]:
-        return golden_inputs().pcm_parts
+        pcm = self.wav[WAV_HEADER_LEN:]
+        return [pcm[i : i + PCM_PART_BYTES] for i in range(0, len(pcm), PCM_PART_BYTES)]
+
+
+def _golden_manifest(wav: bytes) -> InboxManifest:
+    pcm = wav[WAV_HEADER_LEN:]
+    parts = [pcm[i : i + PCM_PART_BYTES] for i in range(0, len(pcm), PCM_PART_BYTES)]
+    return InboxManifest(
+        kind="keeper",
+        take_index=3,
+        file_sha256=sha256(wav),
+        join_offset_ms=1500,
+        session_id="sess-golden.1",
+        participant_id="p_1a2b3c4d",
+        input_device="usb-mic_1",
+        clipping="100-250,900-1000",
+        clipping_truncated=True,
+        part_sha256=tuple(Sha256(sha256(p)) for p in parts),
+        origin_mac=b"\x00" * 32,
+    )
 
 
 def suite2_inputs() -> Suite2Inputs:
-    """The suite 1 golden take and seed, under suite 2 keys from the same root and seed."""
-    g = golden_inputs()
+    """The golden take (three parts, the last short) under X-Wing keys from the golden root and
+    recovery seed."""
+    pcm_len = 2 * PCM_PART_BYTES + 1000
+    pcm = hashlib.shake_256(b"sharecut-guest-inbox-golden/pcm").digest(pcm_len)
+    wav = wav_header(pcm_len) + pcm
+    manifest = _golden_manifest(wav)
+    recovery_seed = _seed("recovery_seed")
+    capability_id = CapabilityId(_seed("capability_id")[:16])
     inbox_root = _seed("inbox_root")
     inbox_sk = inbox_kem_seed(inbox_root)
-    link_root = link_root_for(g.recovery_seed, key_id(xwing_public_key(inbox_sk)))
-    link_secret = link_secret_for(link_root, g.capability_id, g.manifest.participant_id)
+    link_root = link_root_for(recovery_seed, key_id(xwing_public_key(inbox_sk)))
+    link_secret = link_secret_for(link_root, capability_id, manifest.participant_id)
     return Suite2Inputs(
         inbox_root=inbox_root,
-        recovery_seed=g.recovery_seed,
+        recovery_seed=recovery_seed,
         inbox_sk=inbox_sk,
-        recovery_sk=recovery_kem_seed(g.recovery_seed),
+        recovery_sk=recovery_kem_seed(recovery_seed),
         link_secret=link_secret,
-        capability_id=g.capability_id,
-        take_ref=take_ref_for(link_secret, g.manifest.session_id, g.manifest.take_index),
-        segment_index=g.segment_index,
+        capability_id=capability_id,
+        take_ref=take_ref_for(link_secret, manifest.session_id, manifest.take_index),
+        segment_index=2,
         ck=_seed("ck-suite-2"),
-        wav=g.wav,
-        manifest=g.manifest,
+        wav=wav,
+        manifest=manifest,
     )

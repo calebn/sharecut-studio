@@ -134,6 +134,7 @@ describe("acceptance", () => {
       keysChanged: false,
     });
     r.clock.advance(1000);
+    r.broker.offerKeys(swapped());
     await r.client().openLink(fragmentOf(swapped()));
     const { DISCLOSURE_SHA } = await import("../../test/inbox/rig");
     await first.acceptDisclosure(shown?.linkKey ?? "", "Sam", DISCLOSURE_SHA);

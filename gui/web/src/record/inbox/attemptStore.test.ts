@@ -10,7 +10,7 @@ import {
 import type { Snapshot } from "./broker";
 import type { RefusalReason, RevocationKind } from "./policy";
 import type { Frozen, Sealing } from "./records";
-import { toHex } from "./wire";
+import { toHex, XWING_PK_LEN } from "./wire";
 
 const KEY = "s/p/1/0/aa";
 
@@ -53,8 +53,8 @@ async function freeze(
     key: linkKey,
     capabilityId: "c1",
     linkSecret: bytes(1),
-    inboxPk: bytes(2),
-    recoveryPk: bytes(3),
+    inboxPk: bytes(2, XWING_PK_LEN),
+    recoveryPk: bytes(3, XWING_PK_LEN),
     sessionId: "s",
     participantId: "p",
     openedAtMs: 1,
@@ -137,8 +137,8 @@ describe("what was last said of a link", () => {
       key: "s/p/c1/k1",
       capabilityId: "c1",
       linkSecret: bytes(1),
-      inboxPk: bytes(2),
-      recoveryPk: bytes(3),
+      inboxPk: bytes(2, XWING_PK_LEN),
+      recoveryPk: bytes(3, XWING_PK_LEN),
       sessionId: "s",
       participantId: "p",
       openedAtMs: 9,
@@ -327,8 +327,8 @@ describe("the other transactions", () => {
     const link = {
       capabilityId: "c1",
       linkSecret: bytes(1),
-      inboxPk: bytes(2),
-      recoveryPk: bytes(3),
+      inboxPk: bytes(2, XWING_PK_LEN),
+      recoveryPk: bytes(3, XWING_PK_LEN),
       sessionId: "s",
       participantId: "p",
       openedAtMs: 1,
@@ -396,8 +396,8 @@ describe("pruning", () => {
     const link = {
       capabilityId: "c1",
       linkSecret: bytes(1),
-      inboxPk: bytes(2),
-      recoveryPk: bytes(3),
+      inboxPk: bytes(2, XWING_PK_LEN),
+      recoveryPk: bytes(3, XWING_PK_LEN),
       sessionId: "s",
       participantId: "p",
       openedAtMs: 0,
@@ -418,8 +418,8 @@ describe("pruning", () => {
       key: "s/p/c1/k1",
       capabilityId: "c1",
       linkSecret: bytes(1),
-      inboxPk: bytes(2),
-      recoveryPk: bytes(3),
+      inboxPk: bytes(2, XWING_PK_LEN),
+      recoveryPk: bytes(3, XWING_PK_LEN),
       sessionId: "s",
       participantId: "p",
       openedAtMs: 0,

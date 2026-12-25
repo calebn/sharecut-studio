@@ -72,7 +72,8 @@ describe("sending", () => {
     await inbox.openLink(fragmentOf(LINK));
     await inbox.start();
     await r.settle();
-    expect(r.broker.log).toEqual([]);
+    expect(calls(r, "keys")).toBe(1);
+    expect(r.broker.log.filter(({ method }) => method !== "keys")).toEqual([]);
     const asked = inbox.getSnapshot().needsAcceptance;
     expect(asked?.capabilityId).toBe(toHex(LINK.capabilityId));
     await inbox.acceptDisclosure(asked?.linkKey ?? "", "Sam", DISCLOSURE_SHA);
@@ -96,7 +97,7 @@ describe("sending", () => {
     }
     await r.settle();
     expect(inbox.getSnapshot().needsAcceptance?.linkKey).toBe(id);
-    expect(r.broker.log).toEqual([]);
+    expect(r.broker.log.filter(({ method }) => method !== "keys")).toEqual([]);
     const shown = inbox.disclosure("Alex");
     await inbox.acceptDisclosure(id, "Alex", shown.textSha256);
     await r.settle();
@@ -113,6 +114,7 @@ describe("sending", () => {
       recoveryPk: LINK.inboxPk,
     };
     const before = r.broker.envelopes.size;
+    r.broker.offerKeys(attacker);
     await inbox.openLink(fragmentOf(attacker));
     await seedKeeper(r.sink, { takeIndex: 1, seed: 7 });
     r.filesChanged();
@@ -208,7 +210,7 @@ describe("a file that cannot be sent", () => {
       offersLocalSave: true,
       offersRetry: false,
     });
-    expect(r.broker.log).toEqual([]);
+    expect(r.broker.log.filter(({ method }) => method !== "keys")).toEqual([]);
   });
 });
 

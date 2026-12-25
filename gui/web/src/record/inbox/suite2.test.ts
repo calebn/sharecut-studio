@@ -30,7 +30,6 @@ import {
   InboxFormatError,
   type InboxHeader,
   type InboxManifest,
-  isPinned,
   PCM_PART_BYTES,
   type PinnedLinkFragment,
   parseFragment,
@@ -87,9 +86,7 @@ function codeOf(run: () => unknown): string {
 }
 
 function pinned(): PinnedLinkFragment {
-  const fragment = parseFragment(v.fragment);
-  if (!isPinned(fragment)) throw new Error("not a version 2 fragment");
-  return fragment;
+  return parseFragment(v.fragment);
 }
 
 const PCM = Uint8Array.from({ length: 1000 }, (_, i) => (i * 11) % 253);
@@ -260,10 +257,11 @@ describe("suite 2 vector from Python", () => {
     expect(
       codeOf(() => parseHeader(concatBytes(good, new Uint8Array(1)))),
     ).toBe("inbox_bad_header");
-    expect(codeOf(() => parseHeader(patched(5, 1)))).toBe("inbox_bad_header");
-    expect(codeOf(() => parseHeader(patched(5, 3)))).toBe(
-      "inbox_unknown_suite",
-    );
+    for (const suite of [1, 3]) {
+      expect(codeOf(() => parseHeader(patched(5, suite)))).toBe(
+        "inbox_unknown_suite",
+      );
+    }
     expect(codeOf(() => parseHeader(patched(7, 1)))).toBe("inbox_bad_header");
     expect(codeOf(() => parseHeader(good.subarray(0, 276)))).toBe(
       "inbox_bad_header",
@@ -290,8 +288,8 @@ describe("suite 2 sealing in the browser", () => {
     }
   });
 
-  it("never mixes suites in one header", async () => {
-    const x25519 = new Uint8Array(32).fill(4);
+  it("never wraps to a key that is not an X-Wing key", async () => {
+    const classical = new Uint8Array(32).fill(4);
     const fields = {
       envelopeId: new Uint8Array(16),
       capabilityId: new Uint8Array(16),
@@ -302,14 +300,14 @@ describe("suite 2 sealing in the browser", () => {
       ck: new Uint8Array(32),
     };
     await expect(
-      makeHeader({ ...fields, inboxPk, recoveryPk: x25519 }),
+      makeHeader({ ...fields, inboxPk, recoveryPk: classical }),
     ).rejects.toMatchObject({ code: "inbox_unknown_suite" });
     await expect(
-      makeHeader({ ...fields, inboxPk: x25519, recoveryPk }),
+      makeHeader({ ...fields, inboxPk: classical, recoveryPk }),
     ).rejects.toMatchObject({ code: "inbox_unknown_suite" });
     await expect(
       makeHeader({ ...fields, inboxPk: new Uint8Array(33), recoveryPk }),
-    ).rejects.toMatchObject({ code: "inbox_bad_field" });
+    ).rejects.toMatchObject({ code: "inbox_unknown_suite" });
   });
 
   it("fails to open once any bound header byte changes", async () => {

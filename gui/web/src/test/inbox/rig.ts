@@ -2,7 +2,7 @@
 
 import { sha256 } from "@noble/hashes/sha2.js";
 import { IDBFactory } from "fake-indexeddb";
-import vectorFile from "../../../../../tests/fixtures/guest_inbox/suite1_vector.json";
+import vectorFile from "../../../../../tests/fixtures/guest_inbox/suite2_vector.json";
 import {
   type AttemptStore,
   createAttemptStore,
@@ -13,7 +13,12 @@ import type { InboxDeps } from "../../record/inbox/ports";
 import { browserChannel } from "../../record/inbox/ports";
 import { disclosureText } from "../../record/inbox/receipt";
 import type { Signal } from "../../record/inbox/schedule";
-import { encodeFragment, fromHex, toHex } from "../../record/inbox/wire";
+import {
+  encodeFragment,
+  fromHex,
+  toHex,
+  XWING_PK_LEN,
+} from "../../record/inbox/wire";
 import { MemorySink } from "../../record/keeper/store";
 import { FakeBroker, type LinkKeys } from "./fakeBroker";
 import { FakeClock } from "./fakeClock";
@@ -22,18 +27,27 @@ import { queue } from "./oneQueue";
 
 const { inputs } = vectorFile;
 const bytes = fromHex;
+const keys = bytes(vectorFile.public_keys_hex);
+/** The golden inbox key's X-Wing seed. */
 export const INBOX_SK = bytes(inputs.inbox_sk_hex);
 
+/** The golden link: its capability and secret under the golden X-Wing keys. */
 export const LINK: LinkKeys = {
   capabilityId: bytes(inputs.capability_id_hex),
   linkSecret: bytes(inputs.link_secret_hex),
-  inboxPk: bytes(inputs.inbox_pk_hex),
-  recoveryPk: bytes(inputs.recovery_pk_hex),
+  inboxPk: keys.slice(0, XWING_PK_LEN),
+  recoveryPk: keys.slice(XWING_PK_LEN),
   sessionId: SESSION,
 };
 
+/** The version 2 fragment that pins this link's keys. */
 export function fragmentOf(link: LinkKeys): string {
-  return encodeFragment(link);
+  return encodeFragment({
+    linkSecret: link.linkSecret,
+    capabilityId: link.capabilityId,
+    inboxPkSha256: sha256(link.inboxPk),
+    recoveryPkSha256: sha256(link.recoveryPk),
+  });
 }
 
 export const DISCLOSURE_SHA = toHex(

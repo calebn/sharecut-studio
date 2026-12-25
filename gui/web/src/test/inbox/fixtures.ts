@@ -13,8 +13,12 @@ export function fixture<T>(name: string): T {
   return JSON.parse(fixtureText(name)) as T;
 }
 
+/** `suite2_vector.json`: the golden envelope of suite 2, the only suite. */
 export type SuiteVector = {
   suite_id: number;
+  kem_id: number;
+  fragment: string;
+  public_keys_hex: string;
   header_hex: string;
   wrap_info_hex: string;
   envelope_id_hex: string;
@@ -25,12 +29,12 @@ export type SuiteVector = {
   part_ciphertext_lengths: number[];
   manifest_ciphertext_hex: string;
   inputs: {
+    inbox_root_hex: string;
     recovery_seed_hex: string;
+    recovery_code: string;
     link_secret_hex: string;
     inbox_sk_hex: string;
-    inbox_pk_hex: string;
     recovery_sk_hex: string;
-    recovery_pk_hex: string;
     ck_hex: string;
     capability_id_hex: string;
     take_ref_hex: string;
@@ -50,10 +54,11 @@ export type SuiteVector = {
       part_sha256_hex: string[];
     };
   };
+  xwing: { seed_hex: string; pk_hex: string; ct_hex: string; ss_hex: string }[];
 };
 
 export function vector(): SuiteVector {
-  return fixture<SuiteVector>("suite1_vector.json");
+  return fixture<SuiteVector>("suite2_vector.json");
 }
 
 export function vectorPcm(v: SuiteVector): Uint8Array {

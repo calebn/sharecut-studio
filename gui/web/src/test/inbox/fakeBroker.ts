@@ -29,8 +29,6 @@ import {
   parseHeader,
   partCount,
   ROOM_TONE_TAKE_INDEX,
-  SUITE_1,
-  SUITE_2,
   suiteOfPublicKey,
   toHex,
   wrapLen,
@@ -58,6 +56,8 @@ type Registered = {
   state: CapabilityState;
   token: string;
   linkSecret: Uint8Array;
+  /** The keys the key call hands out: the registered link's, until `offerKeys`. */
+  keys: Uint8Array;
 };
 
 type Stored = {
@@ -90,8 +90,13 @@ export class FakeBroker implements InboxBroker {
   presignRefusal: string | null = null;
   /** Makes every put answer this without storing. */
   putAnswer: PutResult | null = null;
-  /** Hands out these bytes as a suite 2 link's keys, as a lying broker would. */
+  /** Hands out these bytes as a link's keys, as a lying broker would. */
   keysOverride: Uint8Array | null = null;
+  /**
+   * Answers the key call even while `offline`, as for a page that fetched a
+   * link's keys before the broker went away. Tests of the key call turn it off.
+   */
+  keysWhileOffline = true;
   readonly log: { method: string; values: unknown[] }[] = [];
   readonly bucket = new Map<string, Uint8Array>();
   private readonly digests = new WeakMap<Uint8Array, string>();
@@ -111,8 +116,10 @@ export class FakeBroker implements InboxBroker {
     const takeRefs = [...Array(takes).keys(), ROOM_TONE_TAKE_INDEX].map(
       (take) => toHex(takeRefFor(link.linkSecret, link.sessionId, take)),
     );
+    const keys = concatBytes(link.inboxPk, link.recoveryPk);
     this.capabilities.set(id, {
       linkSecret: link.linkSecret,
+      keys,
       token: toHex(capTokenFor(link.linkSecret)),
       state: newCapabilityState(this.now() + CAPABILITY_TTL_MS),
       cap: {
@@ -123,16 +130,20 @@ export class FakeBroker implements InboxBroker {
         max_bytes: 10 ** 10,
         inbox_key_id: toHex(keyId(link.inboxPk)),
         recovery_key_id: toHex(keyId(link.recoveryPk)),
-        ...(suite === SUITE_2
-          ? {
-              suite_id: SUITE_2,
-              public_keys_hex: toHex(
-                concatBytes(link.inboxPk, link.recoveryPk),
-              ),
-            }
-          : {}),
+        suite_id: suite,
       },
     });
+  }
+
+  /**
+   * The key call hands out this link's keys from now on, as after a re-key,
+   * while the capability's scope keeps the key ids it was registered with.
+   */
+  offerKeys(link: LinkKeys): void {
+    this.owner(link.capabilityId).keys = concatBytes(
+      link.inboxPk,
+      link.recoveryPk,
+    );
   }
 
   renew(capabilityId: Uint8Array): void {
@@ -365,16 +376,12 @@ export class FakeBroker implements InboxBroker {
 
   async keys(auth: Auth, _signal?: AbortSignal): Promise<KeysReply> {
     this.record("keys", [auth.capabilityId, auth.capToken]);
-    if (this.offline) return { kind: "unreachable", retryAfterMs: null };
-    const { cap } = this.authorize(auth);
-    if (this.keysOverride) {
-      return decodeKeys({ kind: "ok", publicKeys: toHex(this.keysOverride) });
+    if (this.offline && !this.keysWhileOffline) {
+      return { kind: "unreachable", retryAfterMs: null };
     }
-    return decodeKeys(
-      cap.public_keys_hex
-        ? { kind: "ok", publicKeys: cap.public_keys_hex }
-        : { kind: "refused", refused: { reason: "unknown_suite" } },
-    );
+    // A lying broker answers whatever it is asked, token or not.
+    const keys = this.keysOverride ?? this.authorize(auth).keys;
+    return decodeKeys({ kind: "ok", publicKeys: toHex(keys) });
   }
 
   private record(method: string, values: unknown[]): void {
@@ -462,7 +469,7 @@ export class FakeBroker implements InboxBroker {
   ): Reply<T> {
     const stored = this.envelopes.get(attempt);
     const view = stored ? stateView(stored.envelope) : null;
-    const blank = new Uint8Array(wrapLen(header.suiteId ?? SUITE_1));
+    const blank = new Uint8Array(wrapLen(header.suiteId));
     const fresh = encodeHeader({
       ...header,
       wrapInbox: blank,

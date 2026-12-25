@@ -195,6 +195,7 @@ describe("6: accepting a changed link keeps a withdrawal", () => {
     const r = rig();
     await seedKeeper(r.sink);
     const inbox = await started(r);
+    r.broker.offerKeys(swapped());
     await inbox.openLink(fragmentOf(swapped()));
     await inbox.withdraw(0);
     await openAndAccept(inbox, swapped());

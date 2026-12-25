@@ -20,6 +20,7 @@ from podcast_mcp.engines.guest_inbox_wire import (
     encode_manifest,
     header_hash,
     key_id,
+    known_suite,
     manifest_key_for,
     manifest_nonce,
     manifest_salt_for,
@@ -27,8 +28,8 @@ from podcast_mcp.engines.guest_inbox_wire import (
     part_bounds,
     part_ciphertext_len,
     part_nonce,
+    public_key_len,
     sha256,
-    suite_of_public_key,
     wrap_info,
     wrap_len,
 )
@@ -48,12 +49,13 @@ def make_header(
     inbox_pk: bytes,
     recovery_pk: bytes,
 ) -> InboxHeader:
-    # The suite is the cipher's, and both keys must be keys of that suite: X-Wing keys never
-    # get a suite 1 wrap, and an X25519 key never gets a suite 2 one.
-    suite = cipher.suite_id
+    # The suite is the cipher's, which must be a known suite (suite 2, the only one), and both
+    # keys must be keys of that suite: a key that is not an X-Wing key never gets a wrap.
+    suite = known_suite(cipher.suite_id)
     blank = b"\x00" * wrap_len(suite)
-    if {suite_of_public_key(inbox_pk), suite_of_public_key(recovery_pk)} != {suite}:
-        raise CodedValueError("keys are not keys of this suite", code="inbox_unknown_suite")
+    for public_key in (inbox_pk, recovery_pk):
+        if not isinstance(public_key, bytes) or len(public_key) != public_key_len(suite):
+            raise CodedValueError("keys are not keys of this suite", code="inbox_unknown_suite")
     draft = InboxHeader(
         envelope_id=envelope_id,
         capability_id=capability_id,
@@ -83,11 +85,17 @@ def unwrap_content_key(
 ) -> bytes:
     if cipher.suite_id != header.suite_id:
         raise InboxCipherError("the header is of another cipher suite")
-    # Both suites' secrets are 32 untyped bytes, so the secret is held to the header by its
-    # public key: a key of another suite, or another recipient's key, never reaches unwrap.
+    # An X-Wing secret is 32 untyped bytes (its seed), so the secret is held to the header by
+    # its public key: another recipient's key, or one that is not an X-Wing key, never reaches
+    # unwrap.
     expected = header.inbox_key_id if recipient == "inbox" else header.recovery_key_id
     public_key = cipher.public_key(recipient_sk)
-    if suite_of_public_key(public_key) != header.suite_id or key_id(public_key) != expected:
+    size = public_key_len(header.suite_id)
+    if (
+        not isinstance(public_key, bytes)
+        or len(public_key) != size
+        or key_id(public_key) != expected
+    ):
         raise InboxCipherError("the secret key is not this header's recipient key")
     wrapped = header.wrap_inbox if recipient == "inbox" else header.wrap_recovery
     return cipher.unwrap(recipient_sk, wrap_info(header), wrapped)

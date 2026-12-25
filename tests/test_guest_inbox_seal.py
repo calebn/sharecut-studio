@@ -1,4 +1,4 @@
-"""Sealing and opening of parts and manifests, and the suite 1 golden vector (#5268)."""
+"""Sealing and opening of parts and manifests, and the golden vector (#5268, #6557)."""
 
 from __future__ import annotations
 
@@ -15,13 +15,10 @@ from tests.guest_inbox_fixtures import (
     make_manifest,
     plain_header,
 )
-from tests.guest_inbox_reference_cipher import (
+from tests.guest_inbox_suite2_cipher import (
     HPKE_SKIP_REASON,
-    ReferenceCipher,
-    golden_envelope_id,
-    golden_inputs,
-    golden_saved_commit,
-    signed_golden_manifest,
+    Suite2Cipher,
+    suite2_inputs,
     wav_header,
 )
 
@@ -35,21 +32,25 @@ from podcast_mcp.engines.guest_inbox_seal import (
     unwrap_content_key,
 )
 from podcast_mcp.engines.guest_inbox_wire import (
+    HEADER_LEN_2,
     PCM_PART_BYTES,
-    EnvelopeId,
+    WRAP_LEN_2,
     InboxHeader,
     InboxManifest,
     Sha256,
     encode_header,
     encode_manifest,
+    envelope_id_for,
     header_hash,
     parse_header,
+    saved_commit_for,
     saved_mac_for,
     sha256,
+    sign_manifest,
     wrap_info,
 )
 
-VECTOR = Path(__file__).parent / "fixtures" / "guest_inbox" / "suite1_vector.json"
+VECTOR = Path(__file__).parent / "fixtures" / "guest_inbox" / "suite2_vector.json"
 CK = b"k" * 32
 SMALL_WAV = 44 + 10
 
@@ -91,7 +92,7 @@ def test_seal_part_refuses_plaintext_outside_its_digest() -> None:
 def test_rebuilt_header_changes_the_body_key() -> None:
     plaintext, digests = _small_parts()
     first = plain_header(SMALL_WAV)
-    second = replace(first, wrap_inbox=b"\x05" * 80)
+    second = replace(first, wrap_inbox=b"\x05" * WRAP_LEN_2)
     cipher = BindingCipher()
     seal_part(cipher, CK, first, 0, plaintext, digests)
     seal_part(cipher, CK, second, 0, plaintext, digests)
@@ -107,7 +108,7 @@ def test_rebuilt_header_changes_the_body_key() -> None:
 
 
 def test_two_manifests_never_share_a_keystream() -> None:
-    cipher = ReferenceCipher()
+    cipher = Suite2Cipher()
     header = plain_header(SMALL_WAV)
     one = replace(make_manifest(header), input_device="a")
     two = replace(make_manifest(header), input_device="b")
@@ -148,15 +149,37 @@ def test_two_attempts_have_distinct_header_hashes() -> None:
     assert header_hash(first) != header_hash(second)
 
 
-def test_golden_vector_suite_1() -> None:
-    cipher = ReferenceCipher()
+def _golden_header(cipher: Suite2Cipher) -> InboxHeader:
+    g = suite2_inputs()
+    envelope_id = envelope_id_for(
+        g.link_secret, g.take_ref, g.segment_index, g.manifest.file_sha256
+    )
+    return make_header(
+        cipher,
+        g.ck,
+        envelope_id=envelope_id,
+        capability_id=g.capability_id,
+        take_ref=g.take_ref,
+        segment_index=g.segment_index,
+        wav_byte_length=len(g.wav),
+        saved_commit=saved_commit_for(g.link_secret, envelope_id, g.manifest.file_sha256),
+        inbox_pk=g.public_keys.inbox_pk,
+        recovery_pk=g.public_keys.recovery_pk,
+    )
+
+
+def test_golden_vector() -> None:
+    cipher = Suite2Cipher()
     vector = json.loads(VECTOR.read_text())
-    g = golden_inputs()
+    g = suite2_inputs()
     header = parse_header(bytes.fromhex(vector["header_hex"]))
-    assert len(bytes.fromhex(vector["header_hex"])) == 276
+    assert len(bytes.fromhex(vector["header_hex"])) == HEADER_LEN_2
     assert encode_header(header).hex() == vector["header_hex"]
-    assert header.envelope_id == golden_envelope_id(g)
-    assert header.saved_commit == golden_saved_commit(g)
+    expected = envelope_id_for(g.link_secret, g.take_ref, g.segment_index, g.manifest.file_sha256)
+    assert header.envelope_id == expected
+    assert header.saved_commit == saved_commit_for(
+        g.link_secret, header.envelope_id, g.manifest.file_sha256
+    )
     assert wrap_info(header).hex() == vector["wrap_info_hex"]
     recipients: list[tuple[Literal["inbox", "recovery"], bytes]] = [
         ("inbox", g.inbox_sk),
@@ -165,7 +188,7 @@ def test_golden_vector_suite_1() -> None:
     for recipient, sk in recipients:
         assert unwrap_content_key(cipher, header, sk, recipient) == g.ck
 
-    manifest = signed_golden_manifest(g, header)
+    manifest = sign_manifest(g.link_secret, header, g.manifest)
     assert manifest.origin_mac.hex() == vector["origin_mac_hex"]
     saved = saved_mac_for(g.link_secret, header.envelope_id, manifest.file_sha256)
     assert saved.hex() == vector["saved_mac_hex"]
@@ -186,23 +209,12 @@ def test_golden_vector_suite_1() -> None:
 
 
 def test_fresh_header_wraps_open_with_both_keys() -> None:
-    cipher = ReferenceCipher()
-    g = golden_inputs()
+    cipher = Suite2Cipher()
+    g = suite2_inputs()
     vector = json.loads(VECTOR.read_text())
-    fresh: InboxHeader = make_header(
-        cipher,
-        g.ck,
-        envelope_id=EnvelopeId(golden_envelope_id(g)),
-        capability_id=g.capability_id,
-        take_ref=g.take_ref,
-        segment_index=g.segment_index,
-        wav_byte_length=len(g.wav),
-        saved_commit=Sha256(golden_saved_commit(g)),
-        inbox_pk=g.inbox_pk,
-        recovery_pk=g.recovery_pk,
-    )
+    fresh = _golden_header(cipher)
     assert wrap_info(fresh).hex() == vector["wrap_info_hex"]
-    assert len(fresh.wrap_inbox) == len(fresh.wrap_recovery) == 80
+    assert len(fresh.wrap_inbox) == len(fresh.wrap_recovery) == WRAP_LEN_2
     recipients: list[tuple[Literal["inbox", "recovery"], bytes]] = [
         ("inbox", g.inbox_sk),
         ("recovery", g.recovery_sk),

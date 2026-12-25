@@ -5,9 +5,9 @@ Usage:
   python3 scripts/export_guest_inbox_fixtures.py          # rewrite tests/fixtures/guest_inbox
   python3 scripts/export_guest_inbox_fixtures.py --check  # fail when a file is stale
 
-The HPKE wraps in `suite1_vector.json` and `suite2_vector.json` (and the X-Wing encapsulations in
-the latter) are random, so the committed values are read back and kept; every other value is
-recomputed from the golden inputs.
+The HPKE wraps and the X-Wing encapsulations in `suite2_vector.json` are random, so the committed
+values are read back and kept while they still open; every other value is recomputed from the
+golden inputs. Suite 2 is the only suite.
 """
 
 from __future__ import annotations
@@ -27,96 +27,18 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tests import guest_inbox_fixtures as fx
-from tests.guest_inbox_reference_cipher import (
-    ReferenceCipher,
-    golden_envelope_id,
-    golden_inputs,
-    golden_saved_commit,
-    signed_golden_manifest,
-)
 from tests.guest_inbox_suite2_vector import suite2_vector_fixture
 from tests.guest_inbox_traces import NS_PER_MS, document, traces_fixture
 
 from podcast_mcp.engines import guest_inbox as inbox
 from podcast_mcp.engines import guest_inbox_capability as capability
 from podcast_mcp.engines import guest_inbox_receipt as receipt
-from podcast_mcp.engines import guest_inbox_seal as seal
 from podcast_mcp.engines import guest_inbox_wire as wire
 from podcast_mcp.util.coded_error import CodedValueError
 
 OUT = ROOT / "tests" / "fixtures" / "guest_inbox"
-VECTOR_NAME = "suite1_vector.json"
 SUITE2_NAME = "suite2_vector.json"
-PCM_SEED = "sharecut-guest-inbox-golden/pcm"
 COPIES: tuple[inbox.LocalCopy, ...] = ("present", "absent", "unknown")
-
-
-def vector_fixture(committed: dict[str, Any]) -> str:
-    cipher = ReferenceCipher()
-    g = golden_inputs()
-    header = wire.parse_header(bytes.fromhex(committed["header_hex"]))
-    blank = b"\x00" * wire.WRAP_LEN
-    expected_core = wire.InboxHeader(
-        envelope_id=wire.EnvelopeId(golden_envelope_id(g)),
-        capability_id=g.capability_id,
-        take_ref=g.take_ref,
-        segment_index=g.segment_index,
-        wav_byte_length=len(g.wav),
-        inbox_key_id=wire.key_id(g.inbox_pk),
-        recovery_key_id=wire.key_id(g.recovery_pk),
-        saved_commit=wire.Sha256(golden_saved_commit(g)),
-        wrap_inbox=blank,
-        wrap_recovery=blank,
-    )
-    if wire.encode_header_core(header) != wire.encode_header_core(expected_core):
-        raise ValueError("the committed vector header no longer matches the golden inputs")
-    manifest = signed_golden_manifest(g, header)
-    digests = manifest.part_sha256
-    sealed = [
-        seal.seal_part(cipher, g.ck, header, i, part, digests) for i, part in enumerate(g.pcm_parts)
-    ]
-    envelope_id = header.envelope_id
-    saved = wire.saved_mac_for(g.link_secret, envelope_id, manifest.file_sha256)
-    inputs = {
-        "recovery_seed_hex": g.recovery_seed.hex(),
-        "link_secret_hex": g.link_secret.hex(),
-        "inbox_sk_hex": g.inbox_sk.hex(),
-        "inbox_pk_hex": g.inbox_pk.hex(),
-        "recovery_sk_hex": g.recovery_sk.hex(),
-        "recovery_pk_hex": g.recovery_pk.hex(),
-        "ck_hex": g.ck.hex(),
-        "capability_id_hex": g.capability_id.hex(),
-        "take_ref_hex": g.take_ref.hex(),
-        "cap_token_hex": wire.cap_token_for(g.link_secret).hex(),
-        "segment_index": g.segment_index,
-        "wav_byte_length": len(g.wav),
-        "pcm": {"xof": "shake256", "seed": PCM_SEED, "length": len(g.wav) - wire.WAV_HEADER_LEN},
-        "manifest": {
-            "kind": manifest.kind,
-            "take_index": manifest.take_index,
-            "join_offset_ms": manifest.join_offset_ms,
-            "session_id": manifest.session_id,
-            "participant_id": manifest.participant_id,
-            "input_device": manifest.input_device,
-            "clipping": manifest.clipping,
-            "clipping_truncated": manifest.clipping_truncated,
-            "part_sha256_hex": [d.hex() for d in digests],
-        },
-    }
-    out = {
-        "suite_id": int(header.suite_id),
-        "header_hex": wire.encode_header(header).hex(),
-        "wrap_info_hex": wire.wrap_info(header).hex(),
-        "envelope_id_hex": envelope_id.hex(),
-        "origin_mac_hex": manifest.origin_mac.hex(),
-        "saved_mac_hex": saved.hex(),
-        "file_sha256_hex": manifest.file_sha256.hex(),
-        "part_ciphertext_sha256_hex": [wire.sha256(c).hex() for c in sealed],
-        "part_ciphertext_lengths": [len(c) for c in sealed],
-        "manifest_ciphertext_hex": seal.seal_manifest(cipher, g.ck, header, manifest).hex(),
-        "inputs": inputs,
-    }
-    return json.dumps(out, indent=2) + "\n"
 
 
 def _next_attempts() -> dict[str, receipt.NextAttempt]:
@@ -252,10 +174,8 @@ def receipts_fixture() -> str:
 
 def constants_fixture() -> str:
     names = (
-        "HEADER_LEN",
         "HEADER_LEN_2",
         "HEADER_CORE_LEN",
-        "WRAP_LEN",
         "WRAP_LEN_2",
         "XWING_PK_LEN",
         "XWING_ENC_LEN",
@@ -272,11 +192,9 @@ def constants_fixture() -> str:
         "MAX_PARTICIPANT_ID",
         "MAX_INPUT_DEVICE",
         "FRAGMENT_LEN",
-        "FRAGMENT_VERSION",
         "FRAGMENT_VERSION_2",
         "FORMAT_VERSION",
         "MANIFEST_VERSION",
-        "SUITE_1",
         "SUITE_2",
         "ROOM_TONE_TAKE_INDEX",
         "ROOM_TONE_MAX_PCM_BYTES",
@@ -321,7 +239,12 @@ def _code_of(run: Callable[[], object]) -> str:
 
 def _fragment_rejects() -> list[dict[str, str]]:
     good = wire.encode_fragment(
-        wire.LinkFragment(b"\x01" * 32, wire.CapabilityId(b"\x02" * 16), b"\x03" * 32, b"\x04" * 32)
+        wire.PinnedLinkFragment(
+            b"\x01" * 32,
+            wire.CapabilityId(b"\x02" * 16),
+            wire.Sha256(b"\x03" * 32),
+            wire.Sha256(b"\x04" * 32),
+        )
     )
     cases = {
         "empty": "",
@@ -334,6 +257,7 @@ def _fragment_rejects() -> list[dict[str, str]]:
         "non canonical last character": good[:-1] + ("B" if good[-1] != "B" else "C"),
         "unknown version": "Aw" + good[2:],
         "version zero": "AA" + good[2:],
+        "version 1 (removed suite 1)": "AQ" + good[2:],
     }
     return [
         {"name": name, "text": text, "code": _code_of(partial(wire.parse_fragment, text))}
@@ -353,7 +277,8 @@ def _header_rejects() -> list[dict[str, str]]:
         "magic": patch(0, b"SCIC"),
         "version": patch(4, b"\x02"),
         "suite": patch(5, b"\x03"),
-        "suite 2 at the suite 1 length": patch(5, b"\x02"),
+        "removed suite 1": patch(5, b"\x01"),
+        "suite 1 length": good[: wire.HEADER_CORE_LEN + 2 * 80],
         "reserved": patch(6, b"\x00\x01"),
         "wav too short": patch(60, struct.pack(">Q", 44)),
         "wav too long": patch(60, struct.pack(">Q", wire.MAX_WAV_BYTES + 1)),
@@ -419,11 +344,9 @@ def wire_rejects_fixture() -> str:
 
 
 def build_fixtures() -> dict[str, str]:
-    committed = json.loads((OUT / VECTOR_NAME).read_text())
     suite2_path = OUT / SUITE2_NAME
     suite2 = json.loads(suite2_path.read_text()) if suite2_path.exists() else None
     return {
-        VECTOR_NAME: vector_fixture(committed),
         SUITE2_NAME: suite2_vector_fixture(suite2),
         "broker_traces.json": traces_fixture(),
         "constants.json": constants_fixture(),

@@ -28,8 +28,11 @@ import {
   fromHex,
   type InboxHeader,
   partCiphertextLen,
+  SUITE_2,
   sealedManifestMaxLen,
   toHex,
+  WRAP_LEN_2,
+  XWING_PK_LEN,
 } from "../../record/inbox/wire";
 import {
   apply,
@@ -54,8 +57,8 @@ export const LINK: LinkRecord = {
   key: `${GUEST}/cap/keys`,
   capabilityId: "02".repeat(16),
   linkSecret: new Uint8Array(32).fill(1),
-  inboxPk: new Uint8Array(32),
-  recoveryPk: new Uint8Array(32),
+  inboxPk: new Uint8Array(XWING_PK_LEN),
+  recoveryPk: new Uint8Array(XWING_PK_LEN),
   sessionId: "sess-1",
   participantId: "p_0a1b2c3d",
   accepted: { textSha256: "", atMs: 1 },
@@ -66,6 +69,7 @@ const FILE_SHA = new Uint8Array(32).fill(3);
 const TAKE = new Uint8Array(16).fill(4);
 const HASH = "ab".repeat(32);
 const HEADER: InboxHeader = {
+  suiteId: SUITE_2,
   envelopeId: new Uint8Array(16).fill(5),
   capabilityId: fromHex(LINK.capabilityId),
   takeRef: TAKE,
@@ -74,8 +78,8 @@ const HEADER: InboxHeader = {
   inboxKeyId: new Uint8Array(8).fill(6),
   recoveryKeyId: new Uint8Array(8).fill(7),
   savedCommit: new Uint8Array(32),
-  wrapInbox: new Uint8Array(80),
-  wrapRecovery: new Uint8Array(80),
+  wrapInbox: new Uint8Array(WRAP_LEN_2),
+  wrapRecovery: new Uint8Array(WRAP_LEN_2),
 };
 const PROOF = savedMacFor(LINK.linkSecret, HEADER.envelopeId, FILE_SHA);
 
@@ -129,6 +133,7 @@ function decide(broker: Broker, ask: "fresh" | "intent" | "presign") {
     max_bytes: trouble.spent ? reservationFor(HEADER) - 1 : 1e12,
     inbox_key_id: toHex(trouble.rekeyed ? TAKE.slice(0, 8) : HEADER.inboxKeyId),
     recovery_key_id: toHex(HEADER.recoveryKeyId),
+    suite_id: SUITE_2,
   };
   const over = envelope?.kind === "closed" || envelope?.kind === "saved";
   const state: CapabilityState = {

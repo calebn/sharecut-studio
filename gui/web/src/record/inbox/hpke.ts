@@ -1,6 +1,5 @@
 import { Aes256Gcm, CipherSuite, HkdfSha256 } from "@hpke/core";
-import { DhkemX25519HkdfSha256 } from "@hpke/dhkem-x25519";
-import { concatBytes, fixedBytes, SUITE_1, suiteOfPublicKey } from "./wire";
+import { concatBytes, fixedBytes, suiteOfPublicKey } from "./wire";
 import { XWing } from "./xwing";
 
 function buffer(data: Uint8Array): ArrayBuffer {
@@ -10,23 +9,20 @@ function buffer(data: Uint8Array): ArrayBuffer {
 }
 
 /**
- * RFC 9180 base mode, single shot, with HKDF-SHA256 and AES-256-GCM. The KEM
- * is the suite's: DHKEM(X25519, HKDF-SHA256) for suite 1, X-Wing for suite 2.
- * The key's length names the suite, so an X-Wing key never gets a classical
- * wrap.
+ * RFC 9180 base mode, single shot, with the X-Wing KEM, HKDF-SHA256 and
+ * AES-256-GCM: suite 2, the only suite. A key that is not an X-Wing key is
+ * refused before any wrap, so there is no classical fallback.
  */
 export function hpkeSuite(publicKey: Uint8Array): CipherSuite {
+  suiteOfPublicKey(publicKey);
   return new CipherSuite({
-    kem:
-      suiteOfPublicKey(publicKey) === SUITE_1
-        ? new DhkemX25519HkdfSha256()
-        : new XWing(),
+    kem: new XWing(),
     kdf: new HkdfSha256(),
     aead: new Aes256Gcm(),
   });
 }
 
-/** `ekm` fixes the encapsulation (32 bytes, or 64 for X-Wing): tests only. */
+/** `ekm` fixes the encapsulation (64 bytes for X-Wing): tests only. */
 export async function sealBase(
   publicKey: Uint8Array,
   info: Uint8Array,
@@ -47,10 +43,7 @@ export async function sealBase(
   return { enc: new Uint8Array(sender.enc), ct: new Uint8Array(ct) };
 }
 
-/**
- * `enc || ct(32) || tag(16)`, the header's wrap of a content key: 80 bytes in
- * suite 1, 1168 in suite 2.
- */
+/** `enc || ct(32) || tag(16)`, the header's 1168-byte wrap of a content key. */
 export async function wrapContentKey(
   publicKey: Uint8Array,
   info: Uint8Array,

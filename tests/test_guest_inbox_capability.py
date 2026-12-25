@@ -183,7 +183,7 @@ def test_capacity_is_decided_at_open_not_halfway() -> None:
 def test_reservation_counts_every_byte_that_will_be_staged() -> None:
     header = plain_header()
     pcm = header.wav_byte_length - 44
-    assert reservation(header) == pcm + 3 * 16 + 276 + manifest_max_len(3) + 48
+    assert reservation(header) == pcm + 3 * 16 + 2452 + manifest_max_len(3) + 48
 
 
 @pytest.mark.parametrize(

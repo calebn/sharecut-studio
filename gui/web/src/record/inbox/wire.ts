@@ -6,18 +6,18 @@
 export const MAGIC = "SCIB";
 export const FORMAT_VERSION = 1;
 export const MANIFEST_VERSION = 1;
-export const FRAGMENT_VERSION = 1;
 export const FRAGMENT_VERSION_2 = 2;
-export const SUITE_1 = 1;
+/**
+ * Suite 2 (HPKE with the X-Wing KEM) is the only suite. Suite 1 (classical
+ * DHKEM(X25519)) was removed before any link was minted, so its id, its
+ * header length and fragment version 1 are refused as unknown.
+ */
 export const SUITE_2 = 2;
-export type SuiteId = typeof SUITE_1 | typeof SUITE_2;
-export const HEADER_LEN = 276;
+export type SuiteId = typeof SUITE_2;
 export const HEADER_CORE_LEN = 116;
-export const WRAP_LEN = 80;
-export const X25519_PK_LEN = 32;
 /** An X-Wing public key, `pk_M(1184) || pk_X(32)`. */
 export const XWING_PK_LEN = 1216;
-/** An X-Wing ciphertext, `ct_M(1088) || ct_X(32)`: HPKE's `enc` in suite 2. */
+/** An X-Wing ciphertext, `ct_M(1088) || ct_X(32)`: HPKE's `enc`. */
 export const XWING_ENC_LEN = 1120;
 export const WRAP_LEN_2 = XWING_ENC_LEN + 32 + 16;
 export const HEADER_LEN_2 = HEADER_CORE_LEN + 2 * WRAP_LEN_2;
@@ -49,8 +49,6 @@ export const LABELS = {
   LABEL_BODY: `${PREFIX}body`,
   LABEL_MANIFEST_SALT: `${PREFIX}manifest-salt`,
   LABEL_MANIFEST: `${PREFIX}manifest`,
-  LABEL_INBOX_KEM: `${PREFIX}kem/x25519`,
-  LABEL_RECOVERY_KEM: `${PREFIX}recovery/x25519`,
   LABEL_INBOX_KEM_2: `${PREFIX}kem/xwing`,
   LABEL_RECOVERY_KEM_2: `${PREFIX}recovery/xwing`,
   WRAP_INFO_PREFIX: `${PREFIX}wrap`,
@@ -152,17 +150,10 @@ function base64urlEncode(data: Uint8Array): string {
     .replace(/=+$/, "");
 }
 
-/** Version 1: suite 1, both X25519 public keys carried whole. */
-export type LinkFragment = {
-  linkSecret: Uint8Array;
-  capabilityId: Uint8Array;
-  inboxPk: Uint8Array;
-  recoveryPk: Uint8Array;
-};
-
 /**
- * Version 2: suite 2. The X-Wing keys are too long for a link, so it pins the
- * SHA-256 of each and the broker hands over the keys (`checkedPublicKeys`).
+ * Version 2, the only version: suite 2. The X-Wing keys are too long for a
+ * link, so it pins the SHA-256 of each and the broker hands over the keys
+ * (`checkedPublicKeys`).
  */
 export type PinnedLinkFragment = {
   linkSecret: Uint8Array;
@@ -171,33 +162,19 @@ export type PinnedLinkFragment = {
   recoveryPkSha256: Uint8Array;
 };
 
-export function isPinned(
-  fragment: LinkFragment | PinnedLinkFragment,
-): fragment is PinnedLinkFragment {
-  return "inboxPkSha256" in fragment;
-}
-
-export function encodeFragment(f: LinkFragment | PinnedLinkFragment): string {
-  const [version, first, second, names] = isPinned(f)
-    ? [
-        FRAGMENT_VERSION_2,
-        f.inboxPkSha256,
-        f.recoveryPkSha256,
-        ["inbox_pk_sha256", "recovery_pk_sha256"],
-      ]
-    : [FRAGMENT_VERSION, f.inboxPk, f.recoveryPk, ["inbox_pk", "recovery_pk"]];
+export function encodeFragment(f: PinnedLinkFragment): string {
   return base64urlEncode(
     concatBytes(
-      u8(version),
+      u8(FRAGMENT_VERSION_2),
       fixedBytes(f.linkSecret, 32, "link_secret"),
       fixedBytes(f.capabilityId, 16, "capability_id"),
-      fixedBytes(first, 32, names[0] ?? ""),
-      fixedBytes(second, 32, names[1] ?? ""),
+      fixedBytes(f.inboxPkSha256, 32, "inbox_pk_sha256"),
+      fixedBytes(f.recoveryPkSha256, 32, "recovery_pk_sha256"),
     ),
   );
 }
 
-export function parseFragment(text: string): LinkFragment | PinnedLinkFragment {
+export function parseFragment(text: string): PinnedLinkFragment {
   const bad = (message: string) => refuse("inbox_bad_fragment", message);
   if (!/^[A-Za-z0-9_-]*$/.test(text) || text.length % 4 === 1) {
     throw bad("link fragment is not base64url");
@@ -207,32 +184,22 @@ export function parseFragment(text: string): LinkFragment | PinnedLinkFragment {
   if (raw.length !== FRAGMENT_LEN || base64urlEncode(raw) !== text) {
     throw bad("link fragment is not 113 bytes of base64url");
   }
-  const linkSecret = raw.slice(1, 33);
-  const capabilityId = raw.slice(33, 49);
-  if (raw[0] === FRAGMENT_VERSION_2) {
-    return {
-      linkSecret,
-      capabilityId,
-      inboxPkSha256: raw.slice(49, 81),
-      recoveryPkSha256: raw.slice(81, 113),
-    };
+  // A version 1 fragment (the removed suite 1) is refused like any other.
+  if (raw[0] !== FRAGMENT_VERSION_2) {
+    throw bad("unknown link fragment version");
   }
-  if (raw[0] !== FRAGMENT_VERSION) throw bad("unknown link fragment version");
   return {
-    linkSecret,
-    capabilityId,
-    inboxPk: raw.slice(49, 81),
-    recoveryPk: raw.slice(81, 113),
+    linkSecret: raw.slice(1, 33),
+    capabilityId: raw.slice(33, 49),
+    inboxPkSha256: raw.slice(49, 81),
+    recoveryPkSha256: raw.slice(81, 113),
   };
 }
 
-const WRAP_LENS: Record<SuiteId, number> = {
-  [SUITE_1]: WRAP_LEN,
-  [SUITE_2]: WRAP_LEN_2,
-};
+const WRAP_LENS: Record<SuiteId, number> = { [SUITE_2]: WRAP_LEN_2 };
 
 export function isSuite(value: unknown): value is SuiteId {
-  return value === SUITE_1 || value === SUITE_2;
+  return value === SUITE_2;
 }
 
 /** Each wrap's length in a header of this suite. */
@@ -244,16 +211,12 @@ export function headerLen(suite: SuiteId): number {
   return HEADER_CORE_LEN + 2 * wrapLen(suite);
 }
 
-/** Suite 1 keys are X25519 points; suite 2 keys are X-Wing keys. */
+/** Suite 2 keys are X-Wing keys; a key of any other length has no suite. */
 export function suiteOfPublicKey(publicKey: Uint8Array): SuiteId {
-  if (publicKey instanceof Uint8Array) {
-    if (publicKey.length === X25519_PK_LEN) return SUITE_1;
-    if (publicKey.length === XWING_PK_LEN) return SUITE_2;
+  if (publicKey instanceof Uint8Array && publicKey.length === XWING_PK_LEN) {
+    return SUITE_2;
   }
-  throw refuse(
-    "inbox_bad_field",
-    "public key is neither an X25519 nor an X-Wing key",
-  );
+  throw refuse("inbox_bad_field", "public key is not an X-Wing key");
 }
 
 export function partCount(wavByteLength: number): number {
@@ -306,8 +269,7 @@ export function sealedManifestMaxLen(parts: number): number {
 }
 
 export type InboxHeader = {
-  /** Absent means suite 1, as every header written before suite 2. */
-  suiteId?: SuiteId;
+  suiteId: SuiteId;
   envelopeId: Uint8Array;
   capabilityId: Uint8Array;
   takeRef: Uint8Array;
@@ -321,7 +283,7 @@ export type InboxHeader = {
 };
 
 function suiteOf(h: InboxHeader): SuiteId {
-  const suite = h.suiteId ?? SUITE_1;
+  const suite: unknown = h.suiteId;
   if (!isSuite(suite)) {
     throw refuse("inbox_unknown_suite", "unknown cipher suite");
   }
@@ -368,9 +330,7 @@ function readInt(data: Uint8Array, at: number, width: number): number {
 
 export function parseHeader(raw: Uint8Array): InboxHeader {
   const bad = (message: string) => refuse("inbox_bad_header", message);
-  if (raw.length !== HEADER_LEN && raw.length !== HEADER_LEN_2) {
-    throw bad("header must be 276 or 2452 bytes");
-  }
+  if (raw.length !== HEADER_LEN_2) throw bad("header must be 2452 bytes");
   if (ascii(MAGIC).some((byte, i) => raw[i] !== byte)) {
     throw bad("unknown header magic");
   }
@@ -385,7 +345,7 @@ export function parseHeader(raw: Uint8Array): InboxHeader {
   }
   const wraps = HEADER_CORE_LEN + wrapLen(suite);
   const header: InboxHeader = {
-    ...(suite === SUITE_1 ? {} : { suiteId: suite }),
+    suiteId: suite,
     envelopeId: raw.slice(8, 24),
     capabilityId: raw.slice(24, 40),
     takeRef: raw.slice(40, 56),

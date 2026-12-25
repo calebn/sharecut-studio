@@ -628,6 +628,7 @@ export async function createModelWorld(options: {
       const plain = link(guest, which);
       const made = change ? swapped(plain) : plain;
       await act(async () => {
+        r.broker.offerKeys(made);
         await inbox.openLink(fragmentOf(made));
         if (!agree) return;
         agreed(made);
