@@ -733,7 +733,7 @@ def test_a_removed_guests_unfinished_video_is_refused_a_day_after_removal(world:
 
 def test_unfinished_video_of_a_take_with_no_limit_is_refused_at_once(world: World) -> None:
     _removed_after_stop(world, declined=True)
-    key = world.row(0, 0, world.mp4(2.0), duration=0.001, state=_S.OPEN, upload=False)
+    key = world.row(0, 0, world.mp4(2.0), duration=0.001, state=_S.OPEN, upload=False, age_s=120)
     world.drain(world.worker())
     row = world.get(key)
     assert (row.state, row.reason) == (_S.REFUSED, "person_removed")
@@ -769,6 +769,67 @@ def test_a_failing_part_listing_waits_for_a_removed_guest(world: World) -> None:
     world.client.list_parts = down
     world.drain(world.worker())
     assert world.get(key).state is _S.OPEN
+
+
+#: ``age_s`` of a row reserved before the removal in ``_removed_after_stop``, and after it.
+_BEFORE_REMOVAL, _AFTER_REMOVAL = 120, 0
+
+
+@pytest.mark.parametrize("sent", [_S.UPLOADED, _S.OPEN], ids=["uploaded", "parts_stored"])
+@pytest.mark.parametrize(
+    ("age_s", "state"), [(_BEFORE_REMOVAL, _S.LANDED), (_AFTER_REMOVAL, _S.REFUSED)]
+)
+def test_video_reserved_before_the_removal_may_pass_the_takes_limit(
+    world: World, sent: VideoSegmentState, age_s: int, state: VideoSegmentState
+) -> None:
+    _removed_after_stop(world)
+    key = world.row(0, 0, world.mp4(3.0), start=18.0, duration=3.0, state=sent, age_s=age_s)
+    world.drain(world.worker())
+    row = world.get(key)
+    assert row.state is state
+    if state is _S.REFUSED:
+        assert row.reason == "consent_withdrawn"
+
+
+@pytest.mark.parametrize(
+    ("age_s", "state"), [(_BEFORE_REMOVAL, _S.LANDED), (_AFTER_REMOVAL, _S.REFUSED)]
+)
+def test_video_from_before_a_decline_lands_after_a_removal_only_if_already_reserved(
+    world: World, age_s: int, state: VideoSegmentState
+) -> None:
+    world.wall = world.clock() // 1_000_000 - 90_000
+    world.start_take()
+    world.ack_audio(0, ((0, 0, 4.0),))
+    _consent_at(world, False, 4_000)
+    world.stop_take()
+    world.land_audio()
+    world.svc.submit(
+        _cmd("RemoveParticipant", payload={"participant_id": world.guest}), now_wall_ms=world.wall
+    )
+    key = world.row(0, 0, world.mp4(2.0), age_s=age_s)
+    world.drain(world.worker())
+    assert world.get(key).state is state
+
+
+def test_a_removal_with_no_time_keeps_video_already_sent(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.record import video_landing_authority as authority
+
+    _removed_after_stop(world)
+    real = authority._roster
+
+    def untimed(project: Any, session_id: str) -> Any:
+        snap = real(project, session_id)
+        assert snap is not None
+        for person in snap.participants:
+            person.removed_wall_ms = None
+        return snap
+
+    monkeypatch.setattr(authority, "_roster", untimed)
+    key = world.row(0, 0, world.mp4(2.0))
+    world.drain(world.worker())
+    assert world.get(key).state is _S.LANDED
 
 
 @pytest.mark.parametrize("start", ["open", "completing", "uploaded", "staged", "land_failed"])

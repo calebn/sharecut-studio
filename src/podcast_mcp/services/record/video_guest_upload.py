@@ -15,9 +15,8 @@ from podcast_mcp.services.record.upload import RecordUploadError
 from podcast_mcp.services.record.upload_direct import plan_video_multipart, video_segment_object_key
 from podcast_mcp.services.record.video_kept import kept_segments
 from podcast_mcp.services.record.video_landing_authority import (
-    outside_consent,
-    past_cut,
     removed_cut,
+    segment_agreed,
 )
 from podcast_mcp.services.record.video_segment_store import (
     VideoSegmentKey,
@@ -348,10 +347,10 @@ def guest_video_span(
     participant_id: str,
     take_index: int,
     segment_index: int,
-) -> tuple[float, float] | None:
-    """Start and length of a reserved segment, from the ledger; None when there is no row."""
+) -> tuple[float, float, int] | None:
+    """Start, length and ``resumed_ns`` of a reserved segment; None when there is no row."""
     row = _store(ws).get(VideoSegmentKey(session_id, take_index, participant_id, segment_index))
-    return None if row is None else (row.start_session_sec, row.duration_sec)
+    return None if row is None else (row.start_session_sec, row.duration_sec, row.resumed_ns)
 
 
 def guest_video_consented(
@@ -360,6 +359,7 @@ def guest_video_consented(
     *,
     take_index: int,
     span: tuple[float, float] | None,
+    reserved_ns: int | None = None,
 ) -> bool:
     """Whether the person had agreed to be recorded for all of ``span`` (start, length).
 
@@ -372,14 +372,13 @@ def guest_video_consented(
     take = next((item for item in snap.takes if item.take_index == take_index), None)
     if person is None or take is None:
         return False
-    cut = removed_cut(snap, person, take_index)
-    if person.removed and cut is None:
-        return False
     if span is None:
+        if person.removed and removed_cut(snap, person, take_index) is None:
+            return False
         return participant_id in take.consented_participant_ids or bool(
             take.consent_windows.get(participant_id)
         )
-    return not (outside_consent(take, participant_id, *span) or past_cut(cut, *span))
+    return segment_agreed(snap, person, take, *span, reserved_ns=reserved_ns)
 
 
 def presign_guest_video(

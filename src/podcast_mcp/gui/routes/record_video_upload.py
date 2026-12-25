@@ -118,15 +118,23 @@ def _store_client() -> ObjectStoreClient | None:
 def _require_segment_consent(
     access: GuestVideoAccess, session: RecordSessionService, segment: GuestVideoSegment
 ) -> None:
-    span = segment.span or guest_video_span(
-        access.ws,
-        session_id=access.session_id,
-        participant_id=access.participant_id,
-        take_index=segment.take_index,
-        segment_index=segment.segment_index,
-    )
+    span, reserved_ns = segment.span, None
+    if span is None:
+        held = guest_video_span(
+            access.ws,
+            session_id=access.session_id,
+            participant_id=access.participant_id,
+            take_index=segment.take_index,
+            segment_index=segment.segment_index,
+        )
+        if held is not None:
+            span, reserved_ns = held[:2], held[2]
     if not guest_video_consented(
-        session, access.participant_id, take_index=segment.take_index, span=span
+        session,
+        access.participant_id,
+        take_index=segment.take_index,
+        span=span,
+        reserved_ns=reserved_ns,
     ):
         raise CodedPermissionError("consent required", code="record_consent_required")
 

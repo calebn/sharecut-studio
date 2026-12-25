@@ -796,6 +796,34 @@ def test_a_removal_during_a_pause_allows_the_recorder_overrun(videos: VideoRoom)
     _assert_past(videos, 1.0, 2.6)
 
 
+def test_video_reserved_before_the_removal_completes_past_the_takes_limit(
+    videos: VideoRoom,
+) -> None:
+    _take(videos, 21_000, ("Stop", 20_000))
+    span = {"take_index": 1, "start_session_sec": 18.0, "duration_sec": 3.5}
+    assert videos.upload(PAYLOAD, **span).json()["state"] == "open"
+    _remove(videos, _now())
+    _assert_past(videos, 18.0, 3.5, segment=0)
+    _assert_past(videos, 18.0, 3.5, segment=1)
+    done = videos.complete(PAYLOAD, take_index=1)
+    assert done.status_code == 202, done.text
+
+
+def test_a_removal_during_a_pause_keeps_its_overrun_after_resume_and_stop(
+    videos: VideoRoom,
+) -> None:
+    started = _take(videos, 10_000, ("Pause", 3_000))
+    _remove(videos, started + 5_000)
+    _assert_taken(videos, 0.0, 3.4)
+    _assert_past(videos, 0.0, 3.6)
+    _host_cmd(videos.service(), "Resume", now=started + 6_000)
+    _assert_taken(videos, 0.0, 3.4, segment=1)
+    _assert_past(videos, 4.0, 1.0)
+    _host_cmd(videos.service(), "Stop", now=started + 9_950)
+    _assert_taken(videos, 0.0, 3.4, segment=2)
+    _assert_past(videos, 3.0, 1.0)
+
+
 @pytest.mark.parametrize("why", ["declined", "started_after"])
 def test_a_take_a_removed_guest_did_not_record_takes_no_video(videos: VideoRoom, why: str) -> None:
     if why == "declined":
