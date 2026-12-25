@@ -161,7 +161,7 @@ def run_storage_release(job: Job, reporter: JobProgressReporter) -> tuple[str, d
             def report(step: ReleaseStep) -> None:
                 line = WAITING_TO_FREE if step.waiting else copy_line(step, "Freeing")
                 task.advance_to(step.done_bytes, total=step.total_bytes)
-                task.message(line)  # unthrottled, so a wait never goes unsaid
+                task.message(line)
 
             result = release_local(
                 str(ws.path),

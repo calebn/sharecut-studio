@@ -98,7 +98,7 @@ ON_DEMAND = (
 )
 # Brief holds (Studio's playback proxy check after each project write) pass unremarked. After a
 # longer one (a render, or Studio's background transcript reconcile) the run says it is waiting,
-# waits, and checks the file again, so no old check of its copy stands for a delete.
+# waits, and checks the file again, so a delete never rests on a check made before the wait.
 _RENDER_GRACE_SEC = 5.0
 _RENDER_WAIT_SEC = RENDER_LOCK_TIMEOUT_SEC
 STOPPED = "storage_release_stopped: stopped early. The files not listed were not touched."
@@ -185,7 +185,10 @@ class ReleaseResult:
 
 @dataclass(frozen=True)
 class ReleaseStep:
-    """Where a run is, said before each file; bytes are the sizes on disk when it started."""
+    """Where a run is, said before each file and around a wait.
+
+    Bytes are the sizes on disk when the run started.
+    """
 
     index: int
     files: int

@@ -94,8 +94,6 @@ def test_release_stops_on_the_requests_own_cancel(
 
 
 class Counted(MemStore):
-    """Counts HEADs."""
-
     def __init__(self, inner: MemStore) -> None:
         super().__init__()
         self.objects = inner.objects

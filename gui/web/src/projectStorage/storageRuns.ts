@@ -83,7 +83,6 @@ function freeOutcome(bucket: string, job: PipelineJobSnapshot): Ended {
     failed: false,
     partial,
   });
-  // A cancelled job with no result never ran.
   if (job.status === "cancelled" && !job.result) {
     return said(toastCopy("storage.freeStoppedEmpty"));
   }
@@ -97,7 +96,6 @@ function freeOutcome(bucket: string, job: PipelineJobSnapshot): Ended {
   const released = result.released ?? 0;
   const kept = result.kept ?? 0;
   const size = formatStorageBytes(result.bytes_freed ?? 0);
-  // Not the job's status: a Stop after the last delete cancels the job but keeps nothing.
   if (result.stopped) {
     return said(
       released > 0
