@@ -23,6 +23,7 @@ import {
 } from "../../utils/prepareRows";
 import { formatTimeShort } from "../../utils/time";
 import { timeLeftText } from "../../utils/timeLeft";
+import type { StoppedRun } from "./agentRun";
 import { endedAgentRun, ownFailure, sessionFailed } from "./agentRun";
 import type { CleanupSettings } from "./PrepareView";
 import type { PreparePhase } from "./prepareAnnouncement";
@@ -1099,11 +1100,6 @@ export function readyRows(input: ReadyInput): ReadyRowData[] {
   return rows;
 }
 
-export type StoppedRun = {
-  status: "error" | "cancelled";
-  error: string | null;
-};
-
 export function readySummary(
   rows: readonly ReadyRowData[],
   newAudio = false,
@@ -1195,6 +1191,7 @@ export function preparePhase(input: PhaseInput): PhaseResult {
           (input.stoppedRun.status === "cancelled"
             ? "The run was stopped."
             : "The run did not finish."),
+        retry: input.stoppedRun.retry,
       },
     };
   }

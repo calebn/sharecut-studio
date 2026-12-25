@@ -23,6 +23,7 @@ import {
   withParam,
   withStepSwitch,
 } from "./advancedModel";
+import type { StoppedRun } from "./agentRun";
 import { takeSoundScanStartFailure } from "./applySoundScanStart";
 import type { PrepareViewProps } from "./PrepareView";
 import {
@@ -43,7 +44,6 @@ import {
   readyRows,
   readySummary,
   reuseNote,
-  type StoppedRun,
   sourceTracks,
   trackLabel,
   transcriptIndex,
@@ -330,11 +330,12 @@ export function usePrepareModel(): PrepareModel {
     !run.model &&
     !run.keepFixes &&
     !run.startError &&
-    !job?.agent_run &&
+    !(job?.agent_run && job.steps.length === 0) &&
     (job?.status === "error" || job?.status === "cancelled")
       ? {
           status: job.status === "cancelled" ? "cancelled" : "error",
           error: job.error,
+          ...(job.agent_run ? { retry: false } : {}),
         }
       : undefined;
   const { phase, failure } = preparePhase({

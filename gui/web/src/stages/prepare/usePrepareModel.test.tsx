@@ -2,6 +2,7 @@ import {
   act,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
 } from "@testing-library/react";
@@ -750,3 +751,45 @@ it("links the done Clean and level row to Edit Track Inspector when a restorable
     clearRegisteredCommands();
   }
 });
+
+it.each([
+  ["require_transcript_refine", "Transcript refine is required"],
+  ["export_deliverables", "File exists"],
+  [null, "Transcript refine is required"],
+])(
+  "reports an assistant's run that failed at %s without a retry (#3125)",
+  (failedStep, error) => {
+    useDawStore.setState({
+      pipelineJob: pipelineJobSnapshot({
+        id: "assistant",
+        status: "error",
+        agent_run: true,
+        error,
+        steps: failedStep
+          ? [{ name: failedStep, status: "error", elapsed_sec: 1, error }]
+          : [],
+      }),
+    });
+    const { result } = renderHook(() => usePrepareModel(), {
+      wrapper: ({ children }) => (
+        <ModelsContext.Provider value={modelsApi({ status: modelStatus([]) })}>
+          {children}
+        </ModelsContext.Provider>
+      ),
+    });
+
+    const { phase, failure, readySummary } = result.current.view;
+    if (failedStep) {
+      expect(phase).toBe("failed");
+      expect(failure).toEqual({
+        step: "Processing",
+        cause: error,
+        retry: false,
+      });
+      expect(readySummary).toBe("Getting ready: processing failed");
+    } else {
+      expect(phase).toBe("done");
+      expect(failure).toBeUndefined();
+    }
+  },
+);
