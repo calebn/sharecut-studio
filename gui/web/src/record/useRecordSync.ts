@@ -153,6 +153,7 @@ export function useRecordSync(
   const [meId, setMeId] = useState<string | null>(null);
   const [lease, setLease] = useState<string | null>(null);
   const [removedSeat, setRemovedSeat] = useState<RemovedSeat | null>(null);
+  const [removedByHost, setRemovedByHost] = useState(false);
   const [counted, setCounted] = useState(false);
   const sendRef = useRef<WsSender | null>(null);
   const clientIdRef = useRef(documentClientId());
@@ -362,6 +363,9 @@ export function useRecordSync(
               msg.code === "participant_removed" ||
               msg.code === "forbidden"
             ) {
+              if (msg.code === "participant_removed") {
+                setRemovedByHost(true);
+              }
               if (!joined) {
                 endAccess(RECORD_ACCESS_REMOVED, ctx);
               } else {
@@ -496,6 +500,7 @@ export function useRecordSync(
     echoed,
     lease,
     removedSeat,
+    removedByHost,
     counted,
     socketMode: mode,
   };

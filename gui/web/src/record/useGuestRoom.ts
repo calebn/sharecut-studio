@@ -226,6 +226,7 @@ export function useGuestRoom(
     echoed,
     lease,
     removedSeat,
+    removedByHost,
     counted,
     socketMode,
   } = useRecordSync(
@@ -645,7 +646,7 @@ export function useGuestRoom(
     failure,
     clearError,
     accessEnded,
-    removed: error === RECORD_ACCESS_REMOVED,
+    removed: removedByHost || removedSend.found !== null,
     removedSend,
     inviteClosed,
     mic,
