@@ -512,11 +512,38 @@ class RemovedCut(NamedTuple):
     total_ms: int
 
 
+class FinishedPause(NamedTuple):
+    """Where a pause falls on the recording clock, and how long it lasted."""
+
+    at_ms: int
+    length_ms: int
+
+
 class RemovedSend(NamedTuple):
     """A removed guest's open send: when it ends, and the cut for each take."""
 
     expires_wall_ms: int
     limits: Mapping[int, RemovedCut]
+    #: Take index -> its finished pauses. A page that missed one recorded through it.
+    pauses: Mapping[int, list[FinishedPause]]
+    discarded: frozenset[int]
+
+
+def finished_pauses(take: TakeState, *, before_wall_ms: int) -> list[FinishedPause]:
+    """Pauses that recording resumed from before ``before_wall_ms`` and before the stop."""
+    end = (
+        before_wall_ms
+        if take.stopped_wall_ms is None
+        else min(before_wall_ms, take.stopped_wall_ms)
+    )
+    return [
+        FinishedPause(
+            recording_ms_at(take, wall_ms=entry.pause_wall_ms),
+            entry.resume_wall_ms - entry.pause_wall_ms,
+        )
+        for entry in sorted(take.pauses, key=lambda row: row.pause_wall_ms)
+        if entry.resume_wall_ms is not None and entry.resume_wall_ms < end
+    ]
 
 
 def removed_send_limits(

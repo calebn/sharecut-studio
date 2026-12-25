@@ -14,6 +14,7 @@ from podcast_mcp.services.record.state import (
     RecordSnapshot,
     empty_record_snapshot,
     find_participant,
+    finished_pauses,
     removed_send_limits,
 )
 
@@ -166,3 +167,39 @@ def test_a_person_removed_without_a_removal_time_stays_refused() -> None:
     room.snap = RecordSnapshot.model_validate(stored)
     assert room.limits(22_000) == {}
     assert room.remove(30_000).limits(30_000) == {}
+
+
+@pytest.mark.parametrize(
+    ("room", "expected"),
+    [
+        pytest.param(
+            lambda: (
+                _started()
+                .do(3_000, "Pause")
+                .do(6_000, "Resume")
+                .do(8_000, "Pause")
+                .do(12_000, "Resume")
+                .remove(14_000)
+            ),
+            [(2_000, 3_000), (4_000, 4_000)],
+            id="two_pauses",
+        ),
+        pytest.param(lambda: _started().do(3_000, "Pause").remove(6_000), [], id="still_paused"),
+        pytest.param(
+            lambda: _started().do(3_000, "Pause").do(6_000, "Stop").remove(9_000),
+            [],
+            id="closed_by_stop",
+        ),
+        pytest.param(
+            lambda: _started().do(3_000, "Pause").remove(5_000).do(6_000, "Resume"),
+            [],
+            id="resumed_after_the_removal",
+        ),
+    ],
+)
+def test_only_a_pause_that_recording_resumed_from_is_finished(
+    room: Any, expected: list[tuple[int, int]]
+) -> None:
+    snap = room().snap
+    person = find_participant(snap, _AVA)
+    assert finished_pauses(snap.takes[0], before_wall_ms=person.removed_wall_ms) == expected

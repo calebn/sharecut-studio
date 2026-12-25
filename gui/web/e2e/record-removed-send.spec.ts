@@ -67,37 +67,53 @@ async function removeGuest({ host, projectPath, guestId }: LiveTake) {
   );
 }
 
-async function landedClipEnd({ host, projectPath, guestId }: LiveTake) {
+/** The guest's landed clips in timeline order, each with where its file joined the take. */
+async function landedClips({ host, projectPath, guestId }: LiveTake) {
   const hostFile = await host.request.get("/api/record/upload", {
     params: { path: projectPath },
   });
   const { segments } = (await hostFile.json()) as {
     segments: {
       participant_id: string;
+      segment_index: number;
       join_offset_ms?: number | null;
-      byte_length?: number | null;
       landed?: boolean;
     }[];
   };
-  const row = segments.find((entry) => entry.participant_id === guestId);
-  expect(row?.landed, JSON.stringify(segments)).toBe(true);
+  const rows = segments
+    .filter((entry) => entry.participant_id === guestId)
+    .sort((a, b) => a.segment_index - b.segment_index);
+  expect(
+    rows.every((row) => row.landed),
+    JSON.stringify(segments),
+  ).toBe(true);
   const res = await host.request.get("/api/project", {
     params: { path: projectPath, phase: "full" },
   });
   expect(res.ok(), await res.text()).toBeTruthy();
   const body = (await res.json()) as {
     clips: {
-      tracks: Record<string, { source_start: number; source_end: number }[]>;
+      tracks: Record<
+        string,
+        { source_start: number; source_end: number; timeline_start: number }[]
+      >;
     };
   };
-  const clips = body.clips.tracks[guestId] ?? [];
-  expect(clips).toHaveLength(1);
-  const clip = clips[0];
-  return (
-    (clip?.source_end ?? 0) -
-    (clip?.source_start ?? 0) +
-    (row?.join_offset_ms ?? 0) / 1000
+  const clips = (body.clips.tracks[guestId] ?? []).sort(
+    (a, b) => a.timeline_start - b.timeline_start,
   );
+  expect(clips).toHaveLength(rows.length);
+  return clips.map((clip, at) => ({
+    joinSec: (rows[at]?.join_offset_ms ?? 0) / 1000,
+    lengthSec: clip.source_end - clip.source_start,
+    timelineSec: clip.timeline_start,
+  }));
+}
+
+async function landedClipEnd(take: LiveTake) {
+  const clips = await landedClips(take);
+  expect(clips).toHaveLength(1);
+  return (clips[0]?.joinSec ?? 0) + (clips[0]?.lengthSec ?? 0);
 }
 
 test.describe("a guest the host removes mid-take", () => {
@@ -155,6 +171,69 @@ test.describe("a guest the host removes mid-take", () => {
       const end = await landedClipEnd(take);
       expect(end).toBeLessThan(removedAtSec + 0.1);
       expect(end).toBeGreaterThan(removedAtSec - SEAL_LAG_SEC);
+      expect(await deviceFileHash(guest, guestKeeper)).toBe(before);
+    });
+  });
+
+  test("leaves out a pause the page never heard of, and keeps both sides of it", async ({
+    browser,
+  }) => {
+    test.setTimeout(300_000);
+    await withLiveTake(browser, LAPTOP, async (take) => {
+      const { guest, host, projectPath, guestKeeper, guestNet } = take;
+      const recordsSeconds = async (seconds: number) => {
+        const from = await keeperSegmentWavBytes(guest, guestKeeper, 0);
+        await expect
+          .poll(() => keeperSegmentWavBytes(guest, guestKeeper, 0), {
+            timeout: 60_000,
+          })
+          .toBeGreaterThan(from + seconds * ONE_SECOND_KEEPER_PCM_BYTES);
+      };
+      const upload = await blockUploads(guest);
+      await guestNet.drop();
+      await ensureHostRecordCommand(host, projectPath, "Pause", "paused");
+      await recordsSeconds(3);
+      await ensureHostRecordCommand(host, projectPath, "Resume", "recording");
+      await recordsSeconds(3);
+      const removedWallSec = await removeGuest(take);
+      await recordsSeconds(1);
+      await ensureHostRecordCommand(host, projectPath, "Stop", "stopped");
+      const [pause] =
+        (await hostRecordSnapshot(host, projectPath)).takes?.[0]?.pauses ?? [];
+      const pauseSec =
+        ((pause?.resume_wall_ms ?? 0) - (pause?.pause_wall_ms ?? 0)) / 1000;
+      expect(pauseSec).toBeGreaterThan(2);
+
+      guestNet.restore();
+      await expect(
+        guest.getByRole("button", { name: "Save my recording" }),
+      ).toBeVisible({ timeout: 60_000 });
+      const before = await deviceFileHash(guest, guestKeeper);
+      upload.blocked = false;
+      await expect(guest.getByText(SAVED)).toBeVisible({ timeout: 60_000 });
+
+      const clips = await landedClips(take);
+      expect(clips).toHaveLength(2);
+      const [first, second] = clips as [
+        (typeof clips)[number],
+        (typeof clips)[number],
+      ];
+      const pausedAtSec = second.joinSec;
+      expect(
+        Math.abs(first.joinSec + first.lengthSec - pausedAtSec),
+      ).toBeLessThan(0.1);
+      expect(
+        Math.abs(
+          second.joinSec + second.lengthSec - (removedWallSec - pauseSec),
+        ),
+      ).toBeLessThan(0.1);
+      expect(
+        Math.abs(
+          second.timelineSec -
+            first.timelineSec -
+            (pausedAtSec - first.joinSec),
+        ),
+      ).toBeLessThan(0.1);
       expect(await deviceFileHash(guest, guestKeeper)).toBe(before);
     });
   });

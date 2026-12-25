@@ -320,12 +320,20 @@ class RecordRoomToneStatusResponse(RecordUploadSegmentStatusResponse):
     kind: str
 
 
+class RecordRemovedSendPauseResponse(BaseModel):
+    """A finished pause: where it falls on the recording clock, and how long it lasted."""
+
+    at_ms: int
+    length_ms: int
+
+
 class RecordRemovedSendTakeResponse(BaseModel):
     """How much of one take a removed guest may still send."""
 
     take_index: int
     limit_ms: int
     total_ms: int
+    pauses: list[RecordRemovedSendPauseResponse]
 
 
 class RecordRemovedSendResponse(BaseModel):
@@ -333,6 +341,7 @@ class RecordRemovedSendResponse(BaseModel):
 
     expires_wall_ms: int
     takes: list[RecordRemovedSendTakeResponse]
+    discarded_takes: list[int]
 
 
 class RecordUploadStatusResponse(BaseModel):
