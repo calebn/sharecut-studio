@@ -58,12 +58,12 @@ def owning(ids: Iterable[str]) -> Iterator[None]:
 
 
 def replays_in_background(item: EditDecision) -> bool:
-    """Whether the item is a held command of a ``CommandSpec.background`` type."""
+    """Whether the item is a held command with a ``CommandSpec.background`` runner."""
     from podcast_mcp.services.document_sync.registry import COMMANDS
 
     proposal = item.command_proposal
     spec = None if proposal is None else COMMANDS.get(proposal.command_type)
-    return spec is not None and spec.background
+    return spec is not None and spec.background is not None
 
 
 def is_prepared(item: EditDecision) -> bool:
@@ -88,6 +88,7 @@ def start_held_run(
 ) -> HeldEditSummary:
     """Start, or join, the job for an approved item; the reply says why it is still pending."""
     from podcast_mcp.services.jobs import (
+        HeldApproval,
         HeldRunConfig,
         JobSlotBusyError,
         hosted_job_manager,
@@ -111,14 +112,16 @@ def start_held_run(
         if live is None:
             manager.start_held_run(
                 svc.ws.path,
-                HeldRunConfig(
+                HeldApproval(
                     item_id=item.id,
-                    command_type=proposal.command_type,
-                    payload=dict(payload),
                     client_id=approve.client_id,
                     role=approve.role,
                     surface=actor.surface,
                     approve_command_id=approve.command_id,
+                ),
+                HeldRunConfig(
+                    command_type=proposal.command_type,
+                    payload=dict(payload),
                     switched_off=debleed_switch(svc.ws.project, payload),
                 ),
             )

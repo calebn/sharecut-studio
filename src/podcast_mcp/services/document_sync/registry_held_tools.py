@@ -107,7 +107,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         cli=named("podcast edit debleed"),
         agent=HOLD,
         render_lock=True,
-        background=True,
+        background="debleed",
         describe=describe_debleed_tracks,
     ),
     "SetTrackDebleed": CommandSpec(
@@ -119,7 +119,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         cli=named("podcast edit set-debleed"),
         agent=HOLD,
         render_lock=True,
-        background=True,
+        background="debleed",
         describe=describe_set_track_debleed,
     ),
     "ApplySpeakerPlan": CommandSpec(

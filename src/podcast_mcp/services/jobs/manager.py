@@ -21,7 +21,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs.catalog import JobCatalog, assert_job_workspace_admitted
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES, TERMINAL_JOB_STATUSES
 from podcast_mcp.services.jobs.file_runs import run_bounce, run_export
-from podcast_mcp.services.jobs.held_run_job import HeldRunConfig
+from podcast_mcp.services.jobs.held_run_job import HeldApproval, HeldRunConfig
 from podcast_mcp.services.jobs.job import (
     KIND_META,
     BootstrapSlotBusyError,
@@ -314,8 +314,14 @@ class JobManager:
         """Import a camera for each person; *cfg* is for ``import_cameras``."""
         return self._spawn(project_path, kind="video_import", label="Import cameras", config=cfg)
 
-    def start_held_run(self, project_path: Path, cfg: HeldRunConfig) -> Job:
-        return self._spawn(project_path, kind="debleed", label=cfg.label, config=asdict(cfg))
+    def start_held_run(self, project_path: Path, held: HeldApproval, cfg: HeldRunConfig) -> Job:
+        return self._spawn(
+            project_path,
+            kind="debleed",
+            label=cfg.label,
+            config=asdict(cfg),
+            origin=JobOrigin(held=held),
+        )
 
     def start_export(
         self,
@@ -693,6 +699,7 @@ class JobManager:
                     share_id=src.share_id,
                     author=src.author,
                     before_commit=src.before_commit,
+                    held=src.held,
                     _retry_source=retry_source,
                     _workspace_ref=WorkspaceRef(
                         workspace.path, workspace.generation, project_path.name
@@ -847,46 +854,15 @@ class JobManager:
         svc = PipelineService(ws)
         if job.kind == "export":
             return run_export(svc, job, variant_target, cancel_check)
-        if job.kind == "render_preview":
-            info = svc.render_preview(
-                rerender=True,
-                progress=reporter,
-                cancel_check=cancel_check,
-                defer_reconcile=True,
-            )
-            if isinstance(info, Mapping) and not info.get("ok", True):
-                raise RuntimeError(
-                    str(info.get("error") or "Render preview failed (premix missing)")
-                )
-            return "Render preview complete", None
-
-        def capture_retry(state: PipelineRunIntent | PipelineRetryUnavailable) -> None:
-            with job._lock:
-                job._retry_state = state
-
-        if job._retry_source is not None:
-            run_result = svc.retry(
-                job._retry_source,
-                progress=reporter,
-                cancel_check=cancel_check,
-                on_model_wait=capture_retry,
-                on_step_reuse=reporter.record_step_reuse,
-            )
-        else:
-            run_result = svc.run(
-                from_step=job.from_step,
-                only_step=job.only_step,
-                skip_steps=job.skip_steps or None,
-                progress=reporter,
-                unattended=job.unattended,
-                config=job.config,
-                cancel_check=cancel_check,
-                on_model_wait=capture_retry,
-                on_step_reuse=reporter.record_step_reuse,
-            )
-        job.result_step, job.result_steps = run_result.last_step, list(run_result.steps)
-        job_result = run_result.job_result()
-        return "Pipeline complete", None if job_result is None else dict(job_result)
+        info = svc.render_preview(
+            rerender=True,
+            progress=reporter,
+            cancel_check=cancel_check,
+            defer_reconcile=True,
+        )
+        if isinstance(info, Mapping) and not info.get("ok", True):
+            raise RuntimeError(str(info.get("error") or "Render preview failed (premix missing)"))
+        return "Render preview complete", None
 
 
 _SHARED_JOBS: JobManager | None = None

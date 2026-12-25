@@ -128,7 +128,7 @@ class CommandSpec:
     (Hold, HoldIf and Propose become Allow, the rest stay).
     ``render_lock`` marks a command whose handler rerenders stems: ``_submit`` and
     ``approve_held`` take the render lock before the project lock, which lock order requires.
-    ``background`` marks a held command whose approval Studio runs as a job.
+    ``background`` names the job runner Studio starts when the host approves a held command.
     ``guest_capability`` is the capability a comments-family command needs from a share.
     ``commenter_own_only`` limits a Commenter to the author's own pending edits.
     ``describe`` summarises a payload for the host; it defaults to the generic describer.
@@ -149,7 +149,7 @@ class CommandSpec:
     agent_off: AgentRule | None = field(default=None, kw_only=True)
     render_lock: bool = field(default=False, kw_only=True)
     reads_originals: bool = field(default=False, kw_only=True)
-    background: bool = field(default=False, kw_only=True)
+    background: Literal["debleed"] | None = field(default=None, kw_only=True)
     guest_capability: GuestCapability | None = field(default=None, kw_only=True)
     commenter_own_only: bool = field(default=False, kw_only=True)
     describe: Describer = field(default=default_describer, kw_only=True)

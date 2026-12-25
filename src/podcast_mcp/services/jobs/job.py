@@ -41,6 +41,7 @@ from podcast_mcp.util.coded_error import CodedError
 
 if TYPE_CHECKING:
     from podcast_mcp.models import PipelineStepLog
+    from podcast_mcp.services.jobs.held_run_job import HeldApproval
     from podcast_mcp.util.workspace_admission import WorkspaceRef
 
 JobKind = Literal[SlotJobKind, "bootstrap"]
@@ -339,11 +340,15 @@ class StepTiming:
 
 @dataclass(frozen=True)
 class JobOrigin:
-    """Share attribution and commit guard for a guest-started job; never in ``snapshot()``."""
+    """Who a job is for: share attribution, commit guard and held approval.
+
+    Only the held item's id reaches ``snapshot()``.
+    """
 
     share_id: str | None = None
     author: str | None = None
     before_commit: Callable[[], None] | None = None
+    held: HeldApproval | None = None
 
 
 @dataclass
@@ -387,6 +392,7 @@ class Job:
     share_id: str | None = None
     author: str | None = None
     before_commit: Callable[[], None] | None = field(default=None, repr=False)
+    held: HeldApproval | None = field(default=None, repr=False)
     _step_own: tuple[int, int] | None = field(default=None, repr=False)
     _step_live: dict[str, tuple[int, int]] = field(default_factory=dict, repr=False)
     _step_settled: tuple[int, int] = field(default=(0, 0), repr=False)
@@ -570,8 +576,7 @@ class Job:
             progress: LiveStepProgress = (
                 {"step_progress": step_progress} if step_progress is not None else {}
             )
-            item = (self.config or {}).get("item_id") if self.kind == "debleed" else None
-            held: HeldItemRef = {} if item is None else {"item_id": str(item)}
+            held: HeldItemRef = {} if self.held is None else {"item_id": self.held.item_id}
             return {
                 "id": self.id,
                 **retry,

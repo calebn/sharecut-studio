@@ -21,6 +21,7 @@ from podcast_mcp.gui.routes.diagnostics import _job_snapshots
 from podcast_mcp.gui.schemas import DawExportStarted
 from podcast_mcp.services.jobs import (
     GUEST_RENDER_KINDS,
+    HeldApproval,
     Job,
     JobManager,
     StepTiming,
@@ -178,7 +179,8 @@ def test_slot_snapshot_wire_order_by_state() -> None:
     assert list(retried)[:3] == ["id", "retry_of", "project_path"]
     _assert_ordered(retried, SlotJobSnapshot)
 
-    held = Job(id="d", project_path="/p.json", kind="debleed", config={"item_id": "cmd_1"})
+    approval = HeldApproval("cmd_1", "host", "editor", "studio", "click")
+    held = Job(id="d", project_path="/p.json", kind="debleed", held=approval)
     assert list(held.snapshot())[:3] == ["id", "item_id", "project_path"]
     _assert_ordered(held.snapshot(), SlotJobSnapshot)
 
