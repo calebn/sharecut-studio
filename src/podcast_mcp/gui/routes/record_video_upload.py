@@ -23,7 +23,7 @@ from podcast_mcp.gui.response_schemas_record_video import (
 )
 from podcast_mcp.gui.routes.deps import NO_STORE, coded_http_error
 from podcast_mcp.gui.routes.guest_errors import guest_boundary
-from podcast_mcp.gui.routes.record_upload_http import require_guest_lease
+from podcast_mcp.gui.routes.record_upload_http import require_guest_or_removed_sender
 from podcast_mcp.gui.routes.share_common import (
     check_share_token,
     is_direct_loopback,
@@ -145,12 +145,15 @@ def authorize_guest_video_upload(
     if not session_id:
         raise CodedKeyError("no active record room", code="record_room_not_found")
     session = RecordSessionService(ws.project, session_id=session_id)
-    pid = require_guest_lease(session, share_id_of(row), participant_id, lease)
+    pid, _removed = require_guest_or_removed_sender(
+        session, share_id_of(row), participant_id, lease
+    )
     access = GuestVideoAccess(ws, session_id, pid)
     if segment is not None:
-        _require_segment_consent(access, session, segment)
+        # Discard first: a removed guest's limits leave discarded takes out.
         if segment.take_index in RecordUploadService(ws.project).tombstoned_takes(session_id):
             raise RecordUploadError("the take was discarded", code="take_discarded")
+        _require_segment_consent(access, session, segment)
     return access
 
 

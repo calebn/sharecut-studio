@@ -30,7 +30,12 @@ from podcast_mcp.services.document_sync import submit_system_mutation
 from podcast_mcp.services.record import VideoLandingWorker
 from podcast_mcp.services.record.landing import RecordLandingService, room_land_lock
 from podcast_mcp.services.record.service import apply_record_ws_message
-from podcast_mcp.services.record.state import ConsentWindow, PauseEntry, TakeState
+from podcast_mcp.services.record.state import (
+    REMOVED_SEND_MS,
+    ConsentWindow,
+    PauseEntry,
+    TakeState,
+)
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.upload_direct import (
     plan_video_multipart,
@@ -132,6 +137,7 @@ class World:
         self.wall = 0
         self.mp4_cache: dict[tuple[float, bool, int, float, str], bytes] = {}
         self.tmp = Path(ws.project.workspace_dir).parent
+        self.slots: dict[VideoSegmentKey, Slot] = {}
 
     @property
     def path(self) -> Path:
@@ -229,6 +235,7 @@ class World:
         slot = Slot(self.client, self.sid, self.guest, take, seg, payload)
         slot._ident = (self.sid, self.guest, take, seg)
         key = VideoSegmentKey(self.sid, take, self.guest, seg)
+        self.slots[key] = slot
         store = self.store()
         held = store.get(key)
         store.reserve(
@@ -681,6 +688,70 @@ def test_a_guest_removed_after_stop_is_refused_when_parts_are_missing(world: Wor
     world.drain(world.worker())
     row = world.get(key)
     assert (row.state, row.reason) == (_S.REFUSED, "person_removed")
+
+
+def _removed_after_stop(world: World, *, audio=((0, 0, 4.0),), declined: bool = False) -> None:
+    """A take that stopped a minute ago and a removal after it, so their send is open."""
+    world.wall = world.clock() // 1_000_000 - 90_000
+    if declined:
+        world.start_take()
+        world.ack_audio(0, audio)
+        world.consent(False)
+        world.stop_take()
+        world.land_audio()
+    else:
+        landed_world(world, audio=audio)
+    world.svc.submit(
+        _cmd("RemoveParticipant", payload={"participant_id": world.guest}), now_wall_ms=world.wall
+    )
+
+
+def test_a_removed_guests_unfinished_video_waits_and_lands_once_sent(world: World) -> None:
+    _removed_after_stop(world)
+    payload = world.mp4(2.0)
+    key = world.row(0, 0, payload, state=_S.OPEN, upload=False)
+    worker = world.worker()
+    world.drain(worker)
+    assert world.get(key).state is _S.OPEN
+    world.slots[key].upload(world.client)
+    world.clock.advance(3600)
+    world.drain(worker)
+    assert world.get(key).state is _S.LANDED
+
+
+def test_a_removed_guests_unfinished_video_is_refused_a_day_after_removal(world: World) -> None:
+    _removed_after_stop(world)
+    key = world.row(0, 0, world.mp4(2.0), state=_S.OPEN, upload=False)
+    worker = world.worker()
+    world.drain(worker)
+    assert world.get(key).state is _S.OPEN
+    world.clock.advance(REMOVED_SEND_MS / 1000)
+    world.drain(worker)
+    row = world.get(key)
+    assert (row.state, row.reason) == (_S.REFUSED, "person_removed")
+
+
+def test_unfinished_video_of_a_take_with_no_limit_is_refused_at_once(world: World) -> None:
+    _removed_after_stop(world, declined=True)
+    key = world.row(0, 0, world.mp4(2.0), duration=0.001, state=_S.OPEN, upload=False)
+    world.drain(world.worker())
+    row = world.get(key)
+    assert row.state is _S.REFUSED
+
+
+@pytest.mark.parametrize(("start", "state"), [(18.5, _S.LANDED), (19.0, _S.REFUSED)])
+def test_the_probed_length_bounds_a_removed_guests_video(
+    world: World, start: float, state: VideoSegmentState
+) -> None:
+    _removed_after_stop(world)
+    key = world.row(0, 0, world.mp4(2.0 if start == 18.5 else 3.0), start=start, duration=1.0)
+    object_key = world.get(key).object_key
+    world.drain(world.worker(probe=_measured(world, 2.0 if start == 18.5 else 3.0)))
+    row = world.get(key)
+    assert row.state is state
+    if state is _S.REFUSED:
+        assert row.reason == "consent_withdrawn"
+        assert world.client.head_object(object_key) is None
 
 
 def test_a_failing_part_listing_waits_for_a_removed_guest(world: World) -> None:

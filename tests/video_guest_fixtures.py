@@ -215,6 +215,7 @@ def video_room(
     profile: str = "s3",
     guests: int = 1,
     stop: bool = True,
+    start_ms: int = 0,
 ) -> Iterator[VideoRoom]:
     monkeypatch.setenv("PODCAST_VIDEO", "1")
     _isolate()
@@ -223,9 +224,9 @@ def video_room(
     svc = RecordSessionService(ws.project, session_id=room["session_id"])
     svc.join(role="host", display_name="Host", client_id="host", connection_id="h1")
     joined = [join_guest(svc, room["guest"]["id"], f"g{index}") for index in range(guests)]
-    svc.submit(_cmd("Start"), now_wall_ms=0)
+    svc.submit(_cmd("Start"), now_wall_ms=start_ms)
     if stop:
-        svc.submit(_cmd("Stop"), now_wall_ms=20_000)
+        svc.submit(_cmd("Stop"), now_wall_ms=start_ms + 20_000)
     with FakeS3Server(profile) as server:
         client = server.client()
         monkeypatch.setattr(route, "_store_client", lambda: client)

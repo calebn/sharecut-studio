@@ -155,7 +155,7 @@ def require_guest_lease(
 def require_guest_or_removed_sender(
     svc: RecordSessionService, share_id: str, participant_id: str, lease: str | None
 ) -> tuple[str, RemovedSend | None]:
-    """A live lease, or a removed guest's send. Only the upload status and part routes use it."""
+    """A live lease, or a removed guest's send. For audio status and parts, and the video routes."""
     pid = parse_participant_id(participant_id)
     if lease and svc.verify_lease(pid, lease, share_id=share_id):
         return pid, None

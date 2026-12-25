@@ -1,4 +1,4 @@
-"""Whether a saved lease still lets a removed guest send audio (#6521)."""
+"""Whether a saved lease still lets a removed guest send their recording (#6521)."""
 
 from __future__ import annotations
 
