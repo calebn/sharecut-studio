@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import stat
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from typing import TypeVar
@@ -92,7 +93,10 @@ def resolve_input_path(raw: str, workspace: Path, *, field_name: str) -> Path:
         )
     if not expanded.is_absolute():
         try:
-            linked = (workspace / expanded).is_symlink()
+            # Not is_symlink: from Python 3.14 on it says no to a path it can't read.
+            linked = stat.S_ISLNK((workspace / expanded).lstat().st_mode)
+        except (FileNotFoundError, NotADirectoryError):
+            linked = False
         except OSError as exc:  # such as a name longer than a disk allows
             raise CodedValueError(
                 f"{field_name} entries must be paths that can be read.", code="invalid_arguments"

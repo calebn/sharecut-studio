@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import stat
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -93,7 +94,12 @@ def _reading(path: Path) -> Iterator[None]:
 def read_overlay_file(path: Path, kind: OverlayMediaKind | None = None) -> OverlayFile:
     """What the file is, by its content. Refuses one that an overlay, or this *kind*, can't show."""
     with _reading(path):
-        if not path.is_file():
+        # Not is_file: from Python 3.14 on it says no to a path it can't read.
+        try:
+            is_file = stat.S_ISREG(path.stat().st_mode)
+        except (FileNotFoundError, NotADirectoryError):
+            is_file = False
+        if not is_file:
             raise _refuse(f"{path.name} isn't a file on this computer.", "missing_media")
         with path.open("rb"):
             pass
