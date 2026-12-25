@@ -29,7 +29,7 @@ from podcast_mcp.engines.audio_audit import (
     compute_word_audibility_map,
 )
 from podcast_mcp.engines.bleed_text_match import pair_word, pair_word_key
-from podcast_mcp.engines.off_record import heard_transcripts
+from podcast_mcp.engines.off_record import heard_project, heard_transcripts
 from podcast_mcp.engines.transcribe import collect_anomalous_asr_duration_flags
 from podcast_mcp.models import EpisodeProject, TranscriptWord
 from podcast_mcp.project.transcript_context import (
@@ -166,13 +166,14 @@ def run_glossary_pass(
         progress=progress,
     ) as task:
         scanned = 0
-        for tr in project.transcripts:
+        for tr, view in zip(project.transcripts, heard_transcripts(project), strict=True):
             fixes, held, held_unknown = plan_transcript(
-                tr, rules, preserve, ctx, build_token_index(tr.words), only_learned=False
+                view, rules, preserve, ctx, build_token_index(view.words), only_learned=False
             )
             plan.held_back += held
             plan.held_back_unknown += held_unknown
             if fixes.count:
+                fixes.transcript = tr
                 plan.transcripts.append(fixes)
             scanned += len(tr.words)
             if scanned % 50 == 0 or scanned == total_words:
@@ -237,12 +238,13 @@ def run_cross_track_sync(
     on any other pair is two people talking, neither fixed nor deferred (#774).
     """
     pol = policy or AnalysisPolicy.from_defaults(defaults=defaults)
-    caches = build_reconciliation_caches(project, defaults=defaults)
+    heard = heard_project(project)
+    caches = build_reconciliation_caches(heard, defaults=defaults)
     rows = compute_word_audibility_map(
-        project, policy=pol, progress=progress, caches=caches, defaults=defaults
+        heard, policy=pol, progress=progress, caches=caches, defaults=defaults
     )
     report = overlap_duplicate_report(
-        project,
+        heard,
         policy=pol,
         audibility=rows,
         include_suppressed_bleed=True,
@@ -255,6 +257,7 @@ def run_cross_track_sync(
         p
         for p in report.get("pairs", [])
         if not p.get("text_match")
+        and all((p.get("text_a"), p.get("text_b")))
         and float(p.get("overlap_sec", 0)) >= cfg.min_overlap_sec
         and frozenset((p["track_a"], p["track_b"])) in bleed_pairs
     ]
@@ -351,7 +354,7 @@ def run_cross_track_sync(
 def _bleed_stats(project: EpisodeProject) -> tuple[int, float]:
     bleed = 0
     total = 0
-    for tr in project.transcripts:
+    for tr in heard_transcripts(project):
         for w in tr.words:
             if w.ignored:
                 continue
@@ -411,6 +414,20 @@ def _scan_garble_hits(project: EpisodeProject, patterns: list[str]) -> list[dict
                         }
                     )
     return hits
+
+
+def _stretched_word_deferrals(
+    project: EpisodeProject, max_word_sec: float, *, mutate: bool
+) -> list[dict[str, Any]]:
+    flags = collect_anomalous_asr_duration_flags(
+        heard_project(project), max_word_sec=max_word_sec, mutate=mutate
+    )
+    keys = ("track_id", "word_index", "text", "start", "end", "duration_sec")
+    return [
+        {"kind": "anomalous_word_duration", **{key: flag.get(key) for key in keys}}
+        for flag in flags
+        if flag.get("text")
+    ]
 
 
 def run_precorrect_transcript(
@@ -484,22 +501,9 @@ def run_precorrect_transcript(
                 }
             )
         pol = policy or AnalysisPolicy.from_defaults(defaults=defaults)
-        for flag in collect_anomalous_asr_duration_flags(
-            project,
-            max_word_sec=pol.max_word_audibility_sec,
-            mutate=not dry_run,
-        ):
-            deferred.append(
-                {
-                    "kind": "anomalous_word_duration",
-                    "track_id": flag.get("track_id"),
-                    "word_index": flag.get("word_index"),
-                    "text": flag.get("text"),
-                    "start": flag.get("start"),
-                    "end": flag.get("end"),
-                    "duration_sec": flag.get("duration_sec"),
-                }
-            )
+        deferred += _stretched_word_deferrals(
+            project, pol.max_word_audibility_sec, mutate=not dry_run
+        )
         garble_hits = _scan_garble_hits(project, ctx.garble_patterns)
 
         report = {

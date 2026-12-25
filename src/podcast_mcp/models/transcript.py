@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Hashable, Iterable
 from typing import Any, SupportsIndex, TypeVar, cast
 
 from pydantic import BaseModel, Field, field_validator, model_serializer
@@ -145,14 +145,17 @@ class TranscriptWords(list[TranscriptWord]):
 
     def __init__(self, words: Iterable[TranscriptWord] = ()) -> None:
         super().__init__(words)
-        self._memo: dict[str, tuple[int, object]] = {}
+        self._memo: dict[str, tuple[int, Hashable, object]] = {}
 
     def __reduce_ex__(self, _protocol: SupportsIndex) -> tuple[Any, ...]:
         # deepcopy/pickle rebuild via __init__: no per-item append, so no revision bump.
         return (type(self), (list(self),))
 
-    def memoized(self, key: str, compute: Callable[[], _T]) -> _T:
+    def memoized(self, key: str, compute: Callable[[], _T], *, inputs: Hashable = None) -> _T:
         """``compute()``, reused until any transcript words change in this process.
+
+        ``inputs`` names what the value depends on besides the words: a different value
+        recomputes and replaces the entry under ``key``.
 
         The value is stored and returned by reference, so memoize only immutable values
         (``str``, ``int``, tuples); mutating a returned list or dict would corrupt the
@@ -167,10 +170,10 @@ class TranscriptWords(list[TranscriptWord]):
         """
         revision = words_revision()  # stamp before computing: a concurrent edit then misses
         hit = self._memo.get(key)
-        if hit is not None and hit[0] == revision:
-            return cast(_T, hit[1])
+        if hit is not None and hit[0] == revision and hit[1] == inputs:
+            return cast(_T, hit[2])
         value = compute()
-        self._memo[key] = (revision, value)
+        self._memo[key] = (revision, inputs, value)
         return value
 
     __setitem__ = bumps_words_revision(list.__setitem__)
@@ -246,7 +249,7 @@ class Transcript(BaseModel):
         super().__setattr__(name, TranscriptWords(value))
         bump_words_revision()
 
-    def memoize_words(self, key: str, compute: Callable[[], _T]) -> _T:
+    def memoize_words(self, key: str, compute: Callable[[], _T], *, inputs: Hashable = None) -> _T:
         """``compute()`` cached on ``self.words`` until any transcript words change (#729).
 
         ``key`` names the derived value (e.g. ``"prosody.words_fingerprint"``); the value is
@@ -255,7 +258,7 @@ class Transcript(BaseModel):
         """
         words = self.words
         if isinstance(words, TranscriptWords):
-            return words.memoized(key, compute)
+            return words.memoized(key, compute, inputs=inputs)
         return compute()
 
     @property

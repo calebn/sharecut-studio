@@ -52,6 +52,7 @@ from podcast_mcp.engines.audition_plot import publish_audition_png
 from podcast_mcp.engines.bleed_echo import EchoConfig, EchoPairProfile, echo_profiles
 from podcast_mcp.engines.bleed_echo_window import echo_profiles_from_windows
 from podcast_mcp.engines.clips_ops import clips_for_track, is_session_join
+from podcast_mcp.engines.off_record import heard_transcript
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.render_status import render_status_report
 from podcast_mcp.engines.session_timeline import SessionTimeline
@@ -1732,11 +1733,7 @@ def _has_any_words(
     tr = project.transcript_for_track(track_id)
     if not tr or not tr.words or not spans:
         return False
-    for w in tr.words:
-        for a, b in spans:
-            if w.end > float(a) and w.start < float(b):
-                return True
-    return False
+    return any(w.end > float(a) and w.start < float(b) for w in tr.words for a, b in spans)
 
 
 def _words_in_source_spans(
@@ -1748,7 +1745,7 @@ def _words_in_source_spans(
     if not tr or not tr.words or not spans:
         return []
     out = []
-    for w in tr.words:
+    for w in heard_transcript(project, tr).words:
         if w.suppressed:
             continue
         for a, b in spans:
