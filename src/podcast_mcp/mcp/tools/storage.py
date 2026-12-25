@@ -146,8 +146,10 @@ def storage_release_tool(
     ``rerender``. Other tools do not download and may fail or skip a freed source;
     ``storage_restore_tool`` fetches them all. With ``apply=true`` it is refused with
     ``storage_release_restoring`` while a restore is running and ``storage_sync_running`` while a
-    sync is. Once a stem, mix or master render (previews, bounce and video export are not held
-    off) or a project move starts, the files left are kept with ``storage_release_render_busy``.
+    sync is. A stem, mix or master render (previews, bounce and video
+    export are not held off) or a project move that holds the render lock for more than 5 seconds
+    keeps the files left with ``storage_release_render_busy``. Cancelling the request stops
+    between files and adds a ``storage_release_stopped`` warning.
     Returns
     ``{profile, apply, would_release, released, already_released, skipped_reference, skipped_video, local_missing, not_synced,
     local_changed, missing_remote, checksum_mismatch, failed, failures, bytes_freed,

@@ -455,8 +455,8 @@ def release_local(
     path the project does not have. With ``apply`` it is refused while a sync
     (``storage_sync_running``) or a restore (``storage_release_restoring``) of the project runs.
     A file is recorded and deleted only while this run holds the render lock, which stem, mix and
-    master renders take (previews, bounce and video export do not). Once one holds it, or the
-    project is being moved, the files left on disk are kept with ``storage_release_render_busy``.
+    master renders take (previews, bounce and video export do not). Once one holds it for longer
+    than a few seconds, or the project is being moved, the files left on disk are kept with ``storage_release_render_busy``.
     Each source is checked on its own and a skipped one carries a coded reason; the rest continue.
     ``cancel_check`` (by default the request's own) stops between files, keeping the rest.
     """
