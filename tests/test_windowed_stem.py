@@ -51,12 +51,9 @@ def _read(path: Path) -> tuple[np.ndarray, int]:
         return pcm.astype(np.float64) / 32767, handle.getframerate()
 
 
-# --- the window holds the bits a whole read holds ----------------------------------------
-
-
 def _noise_stem(path: Path, rate: int, *, channels: int = 1, seconds: int = 60) -> Path:
     audio = np.random.default_rng(3).normal(0.0, 0.05, seconds * rate)
-    audio[20 * rate : 25 * rate] = 0.0  # digital silence
+    audio[20 * rate : 25 * rate] = 0.0
     _wav(path, audio, rate, channels=channels)
     return path
 
@@ -145,9 +142,6 @@ def test_a_stem_the_resampler_cannot_window_is_refused(
     assert cut_proof._stem_window(path, 10.0, 20.0) is None
 
 
-# --- the verdict -------------------------------------------------------------------------
-
-
 def _render_stems(project: EpisodeProject) -> None:
     defaults = load_defaults()
     for track in project.tracks:
@@ -224,20 +218,20 @@ def _gate_with_fill(tmp_path: Path) -> EpisodeProject:
 def _held_pause(tmp_path: Path) -> EpisodeProject:
     project = _one_cut(tmp_path)
     words = project.transcripts[0].words
-    words[:] = [w for w in words if w.start != CUTS[4]]  # the host is quiet from 69.35 to 71.0
+    words[:] = [w for w in words if w.start != CUTS[4]]
     _cut(project, 69.9, 70.4, reason="pause:1.65s")
     return project
 
 
 def _peer_speech(tmp_path: Path) -> EpisodeProject:
     project = _one_cut(tmp_path)
-    _cut(project, 38.2, 38.55, scope="session")  # the guest speaks there
+    _cut(project, 38.2, 38.55, scope="session")
     return project
 
 
 def _unsafe_edge(tmp_path: Path) -> EpisodeProject:
     project = _one_cut(tmp_path)
-    _cut(project, 42.15, 42.25, reason="nl:range")  # both edges inside a voiced word
+    _cut(project, 42.15, 42.25, reason="nl:range")
     return project
 
 
@@ -352,7 +346,6 @@ def test_a_windowed_one_cut_approve_passes_the_full_check(
         _stereo_stems(project)
     routes = _Routes(monkeypatch)
 
-    # under the verify flag every check is also made on whole stems and compared
     assert _approve(project, intent).startswith(outcomes[_INTENTS.index(intent)])
 
     assert routes.verified > 0
@@ -411,9 +404,6 @@ def test_the_full_check_catches_a_window_that_holds_other_samples(
 
     with pytest.raises(AssertionError, match="differs from a full check"):
         _approve(project, CutIntent.PROGRAMMATIC)
-
-
-# --- what is read ------------------------------------------------------------------------
 
 
 def _whole_reads(monkeypatch: pytest.MonkeyPatch, project: EpisodeProject) -> list[str]:
