@@ -769,6 +769,22 @@
       "note": "Video analysis and render cache with a manifest."
     },
     {
+      "id": "video-export-pieces",
+      "scope": "project",
+      "paths": [
+        "cache/video_chunks/**"
+      ],
+      "owner": "src/podcast_mcp/services/media/_video_piece_cache.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": true,
+      "copied_on_move": true,
+      "literals": [
+        "cache/video_chunks"
+      ],
+      "note": "Rendered pieces of video exports, kept so that the next export makes only what changed."
+    },
+    {
       "id": "waveform-pyramids",
       "scope": "project",
       "paths": [
@@ -1349,6 +1365,22 @@
         "config.json"
       ],
       "note": "Downloaded ASR and aligner model files with their config, tokenizer and vocabulary."
+    },
+    {
+      "id": "video-export-pieces-host",
+      "scope": "host",
+      "paths": [
+        "<cache>/video-exports/**"
+      ],
+      "owner": "src/podcast_mcp/services/media/_video_piece_cache.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "video-exports"
+      ],
+      "note": "The export pieces of projects that a cloud drive syncs."
     },
     {
       "id": "request-audit-log",

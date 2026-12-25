@@ -22,7 +22,7 @@ from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_export_handoff import build_handoff_spec
-from podcast_mcp.services.media._video_export_notes import black_warning
+from podcast_mcp.services.media._video_export_notes import black_warning, pieces_warning
 from podcast_mcp.services.media._video_export_paths import (
     _episode_duration_sec,
     _framing_key,
@@ -44,7 +44,12 @@ from podcast_mcp.services.media._video_master import (
     has_audible_track,
     planned_master,
 )
-from podcast_mcp.services.media._video_piece_cache import PIECE_DIR_REL, piece_bytes
+from podcast_mcp.services.media._video_piece_cache import (
+    PIECE_DIR_REL,
+    other_piece_disk,
+    piece_bytes,
+    piece_root,
+)
 from podcast_mcp.services.media._video_shown_camera import (
     find_camera_files,
     sync_refusal,
@@ -209,13 +214,14 @@ def check_video_export_readiness(
     sound = math.ceil(dur * preset.audio_bitrate_kbps * 1000 / 8) if dur > 0.0 else 0
     # The picture is written twice: as pieces, which stay for the next export, and in the file.
     # How many of them this edit can use again isn't known here, so they only ever warn.
-    pieces = max(0, picture - piece_bytes(ws_root / PIECE_DIR_REL))
+    pieces = max(0, picture - piece_bytes(piece_root(ws_root) / PIECE_DIR_REL))
+    other_disk = other_piece_disk(ws_root)
     r = _vo.evaluate_video_deliver_readiness(
         master_audio_present=has_a,
         encoder_probe=p,
         available_disk_bytes=int(disk_usage(ws_root).free),
         estimated_output_bytes=picture + sound,
-        estimated_cache_bytes=pieces,
+        estimated_cache_bytes=pieces if other_disk is None else 0,
     )
     av = _vp.resolve_preset_availability(preset, p)
     bl, st = r.blockers, r.status
@@ -235,7 +241,13 @@ def check_video_export_readiness(
     )
     # An unsynced camera has no picture either, and the refusal above already names it.
     black = None if unsynced else black_warning(project, 0.0, dur)
-    if told := tuple(filter(None, (black, frame_rate_warning(camera_fps, fps)))):
+    room = None
+    if other_disk is not None:
+        # A mix can't be linked onto another disk, so the render copies it there.
+        mix = None if master_audio_path else planned_master(ws, None)
+        needed = pieces + (mix.stat().st_size if mix else 0)
+        room = pieces_warning(needed, int(disk_usage(other_disk).free))
+    if told := tuple(filter(None, (room, black, frame_rate_warning(camera_fps, fps)))):
         warnings, st = (*warnings, *told), "warning" if st == "ready" else st
     missing = len(files.missing) or int(not files.found)
     args = (preset.id, st, bl, warnings, has_a, len(unsynced), missing, r.estimated_output_bytes)

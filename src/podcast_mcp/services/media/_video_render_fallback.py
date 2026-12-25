@@ -59,7 +59,7 @@ class _TierCacheIndex:
 class ChunkRenderContext:
     """Invariant workspace, timeline, and progress collaborators for chunked export."""
 
-    ws_root: Path
+    piece_root: Path
     cache_rel: str
     timeline: SessionTimeline
     bin_cmd: str
@@ -163,7 +163,7 @@ def _index_tier_cache(
         )
         slices, full_key = ctx.entry_key_fn(ctx.timeline, spec, entry, target)
         rel = f"{ctx.cache_rel}/{full_key}.mp4"
-        cpath = _resolve_contained_path(ctx.ws_root, rel, label="chunk_path")
+        cpath = _resolve_contained_path(ctx.piece_root, rel, label="chunk_path")
         slices_by_idx[spec.index] = slices
         rel_by_idx[spec.index] = rel
         if _published_size(cpath) > 0:
@@ -206,7 +206,7 @@ def render_chunks_with_fallback(
 ) -> ChunkFallbackRun:
     """Render/reuse chunks under *ladder*, stepping down uniformly on render failure."""
     cache_rel = validate_cache_dir_rel(ctx.cache_rel)
-    ass_dir = (ctx.ws_root / cache_rel).resolve()
+    ass_dir = (ctx.piece_root / cache_rel).resolve()
     tier_idx = _index_tier_cache(base_chunks, ladder[0], ctx)
     job = _veo.create_export_job(
         "video_render",
@@ -235,7 +235,7 @@ def render_chunks_with_fallback(
             if idx not in job.pending_chunk_indices:
                 continue
             rel = tier_idx.rel_by_idx[idx]
-            cpath = _resolve_contained_path(ctx.ws_root, rel, label="chunk_path")
+            cpath = _resolve_contained_path(ctx.piece_root, rel, label="chunk_path")
             ctx.prog.set_phase("render_chunks", f"{fallback_tag}Rendering part {pos} of {total}")
             try:
                 render_slices_to_dest(
@@ -281,7 +281,7 @@ def render_chunks_with_fallback(
 
     artifact_map = dict(job.chunk_artifacts)
     paths = tuple(
-        _resolve_contained_path(ctx.ws_root, artifact_map[i], label="chunk_path")
+        _resolve_contained_path(ctx.piece_root, artifact_map[i], label="chunk_path")
         for i in range(total)
     )
     return ChunkFallbackRun(job, tier_idx.target, tier_idx.candidate, paths)

@@ -1289,7 +1289,11 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   an edit renders only what changed. After each export of the whole program,
   `_video_piece_cache.py` drops the pieces unused for longest until the folder fits the
   camera preview budget (20 GB or a tenth of the disk, whichever is less). The pieces of
-  the export that just ran always stay.
+  the export that just ran always stay. When a cloud drive syncs the project folder, the pieces go to
+  this computer's own cache instead (`piece_root`), like the camera previews, so the drive
+  doesn't upload gigabytes that only this computer uses. An export there also removes the pieces
+  the project kept in its own folder before it was synced, and those of other synced projects that
+  were not used for 30 days, because they don't go with a project that is deleted.
   Settings, Video cache shows the space they take, and **Clear unused cache** removes them
   too, unless a render in any process counts on them (`video_pieces_marker`).
 - **Free disk space (#6038):** readiness blocks when the file itself has no room, and
