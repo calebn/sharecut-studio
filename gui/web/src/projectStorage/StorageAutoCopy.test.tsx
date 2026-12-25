@@ -4,9 +4,11 @@ import type { StoragePanelResponse } from "../api/projectStorage";
 import { useDawStore } from "../state/dawStore";
 import { storagePanel } from "../test/storageFixtures";
 import type { PipelineJobSnapshot } from "../types/pipeline";
+import { toastCopy } from "../utils/toastCatalog";
 import { StorageHost } from "./StorageHost";
 import {
   followAutomaticCopies,
+  followStorageRun,
   resetStorageRunsForTests,
   storageRunsState,
 } from "./storageRuns";
@@ -214,6 +216,53 @@ describe("an automatic copy", () => {
       expect(after).toBe(before + (automatic ? 1 : 0));
       expect(reads()).toBe(after);
       expect(toast()).toBeNull();
+    },
+  );
+
+  it.each([
+    ["succeeds", { status: "ok", result: { total: 2, stored: 2 } }],
+    [
+      "fails",
+      {
+        status: "ok",
+        result: { total: 2, stored: 1, codes: ["storage_sync_upload_failed"] },
+      },
+    ],
+  ] as const)(
+    "keeps what Free up space said while it runs and after it %s",
+    async (_name, change) => {
+      const held = { done: (_job: PipelineJobSnapshot) => {} };
+      jobs.wait.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            held.done = resolve;
+          }),
+      );
+      useDawStore.getState().setStorageSheetOpen(true);
+      render(<StorageHost />);
+      const dialog = await screen.findByRole("dialog", { name: "Storage" });
+      act(() => followStorageRun(PATH, "free-1", "storage_release", "studio"));
+      await act(async () => {
+        held.done(
+          snapshot({
+            id: "free-1",
+            kind: "storage_release",
+            automatic: undefined,
+            status: "ok",
+            result: { released: 0, kept: 0 },
+          }),
+        );
+      });
+      const said = toastCopy("storage.nothingToFree");
+      expect(within(dialog).getByText(said)).toBeInTheDocument();
+
+      act(() => followAutomaticCopies(PATH, [snapshot()]));
+      expect(within(dialog).getByText(said)).toBeInTheDocument();
+      await act(async () => {
+        held.done(snapshot(change));
+      });
+
+      expect(within(dialog).getByText(said)).toBeInTheDocument();
     },
   );
 
