@@ -211,7 +211,7 @@ describe("RecordRecoveryView with video on this device", () => {
     stubStorage(() => root);
     const { container } = mountSaved();
 
-    await heading("Saved to project");
+    await heading("Audio saved to project");
     expect(screen.getByText(SAVED_AUDIO)).toBeInTheDocument();
     expect(text(container)).not.toMatch(CLOSE);
 
@@ -379,5 +379,83 @@ describe("RecordRecoveryView with video on this device", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(AUDIO_ONLY)).toBeInTheDocument();
     expect(text(container)).not.toMatch(CLOSE);
+  });
+
+  it("says only the audio of a take is missing while its video is here", async () => {
+    device("sealed");
+    const bootstrap = makeBootstrap({
+      uploads: {
+        session_id: "sess-1",
+        segments: [{ ...ackedRow, byte_length: 44 }],
+      },
+    });
+    const { container } = mount(bootstrap, idleTransport(bootstrap.uploads));
+
+    await screen.findByRole("heading", { name: LIST });
+    expect(
+      await screen.findByText(
+        "Take 1's audio wasn't recorded on this device. Let the host know.",
+      ),
+    ).toBeInTheDocument();
+    expect(text(container)).not.toContain("Take 1 wasn't recorded");
+    expect(text(container)).not.toMatch(CLOSE);
+  });
+
+  it("keeps a guest here when the audio can't be read but the video can", async () => {
+    device("sealed");
+    const { container } = render(
+      <RecordRecoveryView
+        bootstrap={makeBootstrap()}
+        token="recover-tok"
+        uploadOptions={{
+          sinkFactory: async () => {
+            throw new Error("locked");
+          },
+          transport: idleTransport({ session_id: "sess-1", segments: [] }),
+        }}
+      />,
+    );
+
+    const status = "Couldn't check this device for unsent audio";
+    await waitFor(() =>
+      expect(container.querySelector("[data-phase]")).toHaveTextContent(status),
+    );
+    expect(live(container)).toHaveTextContent(status);
+    expect(
+      screen.getByText(
+        "If this recording is open in another tab, let that tab finish first. Then retry, or check browser storage permissions.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: LIST })).toBeInTheDocument();
+    expect(text(container)).not.toContain("Browser storage couldn't be read");
+    expect(text(container)).not.toContain("device you recorded on");
+  });
+
+  it("keeps listed parts when a later read fails", async () => {
+    const { fs, locks, getDirectory } = device("open");
+    let finish: () => void = () => undefined;
+    void locks.request(
+      videoSegmentLockName("sess-1", 0, "p_guest", 0),
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    mountSaved();
+    await screen.findByText("Finishing this part…");
+
+    getDirectory.mockRejectedValueOnce(new Error("broken"));
+    await screen.findByText(UNREAD, undefined, { timeout: 4000 });
+    expect(screen.getByRole("heading", { name: LIST })).toBeInTheDocument();
+    expect(screen.getByText(AUDIO_ONLY)).toBeInTheDocument();
+
+    seedPiece(fs, "sealed");
+    finish();
+    await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(
+      await screen.findByRole("button", {
+        name: "Save a copy of take 1, part 1",
+      }),
+    ).toBeInTheDocument();
   });
 });

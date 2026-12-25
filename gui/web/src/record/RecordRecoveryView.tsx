@@ -30,12 +30,11 @@ import { type RecoveryVideo, useRecoveryVideo } from "./useRecoveryVideo";
 
 const AUDIO_ONLY = "This page sends audio only. It doesn't send your video.";
 const AUDIO_SAVED = "Audio saved to project";
+const AUDIO_UNREAD = "Couldn't check this device for unsent audio";
 const NO_UNSENT_AUDIO = "No unsent audio found in this browser or profile";
 
 function savedTitle(video: RecoveryVideo): string {
-  return video === "held" || video === "unread"
-    ? AUDIO_SAVED
-    : "Saved to project";
+  return video === "none" ? "Saved to project" : AUDIO_SAVED;
 }
 
 function closing(text: string, video: RecoveryVideo): string {
@@ -85,7 +84,9 @@ function statusLineText(
         ? NO_UNSENT_AUDIO
         : "No full-quality recording found in this browser or profile";
     case "unreadable-storage":
-      return "Browser storage couldn't be read";
+      return video === "held"
+        ? AUDIO_UNREAD
+        : "Browser storage couldn't be read";
     case "no-takes":
       return "Nothing waiting to send";
     case "link-ended":
@@ -117,7 +118,9 @@ function phaseAnnouncementText(
         ? NO_UNSENT_AUDIO
         : "No full-quality recording found in this browser or profile";
     case "unreadable-storage":
-      return "Browser storage couldn't be read";
+      return video === "held"
+        ? AUDIO_UNREAD
+        : "Browser storage couldn't be read";
     case "no-takes":
       return "Nothing to send";
     case "link-ended":
@@ -183,6 +186,9 @@ function phaseBody(
       }
       return "No full-quality recording files were found in this browser or profile. Open this same link in the browser and device you recorded on to finish sending.";
     case "unreadable-storage":
+      if (video === "held") {
+        return "If this recording is open in another tab, let that tab finish first. Then retry, or check browser storage permissions.";
+      }
       return "Browser storage couldn't be read in this browser or profile. Open this link in the browser and device you recorded on, or check browser storage permissions, then retry.";
     case "no-takes":
       return closing(
@@ -226,7 +232,12 @@ const SHORT_HEADING = "Part of your recording is missing";
  * never "Saved to project", which would read as the whole take.
  */
 function shortCopy(shortfalls: readonly TakeShortfall[], video: RecoveryVideo) {
-  const lead = `${shortfalls.map(shortfallSentence).join(" ")} Let the host know.`;
+  const sentences = shortfalls.map((shortfall) =>
+    shortfall.kind === "not-recorded" && video !== "none"
+      ? `Take ${shortfall.take}'s audio wasn't recorded on this device.`
+      : shortfallSentence(shortfall),
+  );
+  const lead = `${sentences.join(" ")} Let the host know.`;
   return {
     heading: SHORT_HEADING,
     statusLine: "Everything the host received is saved to the project",
