@@ -2203,8 +2203,23 @@ diagnosticTest(
       const token = await createReviewShare(page, projectPath, "editor");
       phase = "open-local-editor-role";
       const guest = await guestContext.newPage();
+      const servedManifest = () =>
+        guest
+          .waitForResponse(
+            (candidate) =>
+              candidate.url().endsWith("/daw/proxy/manifest") && candidate.ok(),
+          )
+          .then(
+            (response) =>
+              response.json() as Promise<{
+                revision: string;
+                project_basis: { history_head_id: string };
+              }>,
+          );
+      const firstManifest = servedManifest();
       await openGuestShare(guest, token);
       await guest.getByRole("tab", { name: "Edit", exact: true }).click();
+      const initial = await firstManifest;
       await expect
         .poll(
           () =>
@@ -2257,17 +2272,17 @@ diagnosticTest(
       ).toBe(false);
 
       const reloadFromManifest = async () => {
-        const response = guest.waitForResponse(
-          (candidate) =>
-            candidate.url().endsWith("/daw/proxy/manifest") && candidate.ok(),
-        );
+        const manifest = servedManifest();
         await guest.reload();
         await expect(guest.locator(".stage-frame--guest")).toBeVisible();
-        return (await response).json() as Promise<{ revision: string }>;
+        return manifest;
       };
       phase = "reload-after-comment";
       const unchanged = await reloadFromManifest();
-      expect(unchanged.revision).toBe(previousGeneration?.revision);
+      expect(unchanged.revision).toBe(initial.revision);
+      expect(unchanged.project_basis.history_head_id).toBe(
+        previousGeneration?.project_basis.history_head_id,
+      );
       expect(read().bytes).toBe(before.bytes);
 
       phase = "change-fixture-media";
