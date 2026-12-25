@@ -7,7 +7,6 @@ import os
 import re
 import tempfile
 import threading
-import wave
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,6 +39,7 @@ from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.object_store import ObjectStoreClient
 from podcast_mcp.util.pinned_media import open_pinned_media
 from podcast_mcp.util.project_state import render_lock
+from podcast_mcp.util.wav import pcm_wav_header
 from podcast_mcp.util.workspace_admission import operation, project_ref
 
 log = logging.getLogger(__name__)
@@ -238,11 +238,8 @@ def _write_masked_wav(path: Path, samples: np.ndarray, rate: int, spans: list[Sp
         kept[math.ceil(start * rate - 1e-6) : math.floor(end * rate + 1e-6)] = True
     pcm = np.clip(np.rint(samples * 32768.0), -32768, 32767).astype("<i2")
     pcm[~kept] = 0
-    with wave.open(str(path), "wb") as handle:
-        handle.setnchannels(pcm.shape[1])
-        handle.setsampwidth(2)
-        handle.setframerate(rate)
-        handle.writeframes(pcm.tobytes())
+    header = pcm_wav_header(pcm.nbytes, sample_rate=rate, channels=pcm.shape[1])
+    path.write_bytes(header + pcm.tobytes())
 
 
 def _materialize_chunk(
