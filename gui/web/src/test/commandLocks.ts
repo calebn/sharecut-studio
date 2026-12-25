@@ -3,7 +3,11 @@ export function commandLocks(): LockManager {
     string,
     { shared: number; exclusive: boolean; pending: (() => void)[] }
   >();
+  const held: { name: string; mode: LockMode }[] = [];
   const manager = {
+    async query() {
+      return { held: [...held], pending: [] };
+    },
     request(
       name: string,
       optionsOrCallback: LockOptions | ((lock: Lock | null) => unknown),
@@ -36,10 +40,13 @@ export function commandLocks(): LockManager {
           state.pending.shift();
           if (shared) state.shared++;
           else state.exclusive = true;
+          const grant = { name, mode: options.mode ?? "exclusive" };
+          held.push(grant);
           Promise.resolve()
-            .then(() => callback({ name, mode: options.mode ?? "exclusive" }))
+            .then(() => callback(grant))
             .then(resolve, reject)
             .finally(() => {
+              held.splice(held.indexOf(grant), 1);
               if (shared) state.shared--;
               else state.exclusive = false;
               state.pending[0]?.();

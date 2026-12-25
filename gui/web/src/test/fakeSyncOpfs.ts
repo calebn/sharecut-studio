@@ -76,13 +76,16 @@ export class FakeFile {
   readonly size: number;
   readonly lastModified: number;
   readonly name = "fake";
+  readonly type: string;
   private readonly data: Uint8Array;
   private readonly check: () => void;
   constructor(
     data: Uint8Array,
     lastModified: number,
     check: () => void = () => undefined,
+    type = "",
   ) {
+    this.type = type;
     this.data = copy(data);
     this.size = data.byteLength;
     this.lastModified = lastModified;
@@ -92,11 +95,12 @@ export class FakeFile {
     this.check();
     return copy(this.data).buffer as ArrayBuffer;
   }
-  slice(start?: number, end?: number): FakeFile {
+  slice(start?: number, end?: number, type?: string): FakeFile {
     return new FakeFile(
       this.data.slice(start, end),
       this.lastModified,
       this.check,
+      type,
     );
   }
 }

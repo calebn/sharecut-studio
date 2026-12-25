@@ -65,6 +65,18 @@ function factsOf(facts: SegmentFacts): SegmentFacts {
   return { bytes, durationSec, sha256 };
 }
 
+export function isDiscardedCode(code: string): boolean {
+  return code === "discarded" || code === "take_discarded";
+}
+
+export function offersCopy(entry: SendEntry): boolean {
+  return (
+    entry.state === "queued" ||
+    entry.state === "held" ||
+    (entry.state === "stopped" && !isDiscardedCode(entry.code))
+  );
+}
+
 type SentEntry = SendEntry & { readonly state: "sent" };
 
 const AFTER_RECLAIM: Record<ReclaimOutcome, DeviceCopy> = {
@@ -316,6 +328,12 @@ export function createVideoSendQueue(deps: {
     },
 
     entries: (): readonly SendEntry[] => [...entries.values()],
+
+    pageSource(key: string): UploadSource | null {
+      const entry = entries.get(key);
+      if (!entry || entry.durable || !offersCopy(entry)) return null;
+      return backings.get(key)?.source ?? null;
+    },
 
     reclaimable,
 
