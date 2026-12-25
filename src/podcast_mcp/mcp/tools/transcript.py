@@ -9,6 +9,7 @@ from podcast_mcp.edits.transcript_timing import WordTimingTarget
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.mcp.tools.pipeline import hold_run
+from podcast_mcp.models.actor import agent_is_held
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import export_slot
 from podcast_mcp.services.document import AnalysisService, TranscriptService
@@ -24,7 +25,6 @@ from podcast_mcp.services.media import (
     TranscriptRefineService,
 )
 from podcast_mcp.services.pipeline import (
-    agent_is_held,
     plan_track_transcribe,
     run_defaults_for,
 )

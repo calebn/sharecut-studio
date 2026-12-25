@@ -10,13 +10,12 @@ from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.models import PipelineStepLog
-from podcast_mcp.models.actor import HostAgent, author_of, peek_actor
+from podcast_mcp.models.actor import HostAgent, agent_is_held, author_of, peek_actor
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs import JobOrigin, current_job_manager
 from podcast_mcp.services.pipeline import (
     OnnxOverrideUnsupportedError,
     PipelineService,
-    agent_is_held,
     ensure_whisper_cached_for_run,
     ensure_word_aligner_for_run,
     ensure_word_aligner_override_supported_for_run,

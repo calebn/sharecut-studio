@@ -4,7 +4,6 @@ from podcast_mcp.util.lazy_exports import resolve_export
 
 if TYPE_CHECKING:
     from podcast_mcp.services.pipeline.agent_limits import (
-        agent_is_held,
         held_agent_config,
         held_agent_run_config,
         held_agent_skip_steps,
@@ -129,7 +128,6 @@ __all__ = [
     "WhisperWeightsMissingError",
     "WordAlignerMissingError",
     "admit_agent_run",
-    "agent_is_held",
     "analyze_working_set",
     "asr_options_for",
     "build_config_payload",
@@ -241,7 +239,6 @@ _MODULE_BY_NAME = {
     "run_summary": "agent_runs",
     "run_details": "agent_runs",
     "run_doing": "agent_runs",
-    "agent_is_held": "agent_limits",
     "held_agent_config": "agent_limits",
     "refuse_held_agent_dropped_gates": "agent_limits",
     "refuse_held_agent_run_settings": "agent_limits",

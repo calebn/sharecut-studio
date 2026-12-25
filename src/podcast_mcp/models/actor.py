@@ -5,9 +5,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Literal, NewType
+from typing import TYPE_CHECKING, Literal, NewType
 
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
+
+if TYPE_CHECKING:
+    from podcast_mcp.models.episode import EpisodeProject
 
 HOST_AUTHOR = "host"
 AGENT_AUTHOR = "agent"
@@ -108,6 +111,11 @@ def without_actor() -> Iterator[None]:
 
 def peek_actor() -> Actor | None:
     return _actor.get()
+
+
+def agent_is_held(project: EpisodeProject) -> bool:
+    """Whether this call is an assistant's in an episode whose host reviews its work first."""
+    return isinstance(peek_actor(), HostAgent) and project.meta.agent_review == "required"
 
 
 def current_history_author() -> str:
