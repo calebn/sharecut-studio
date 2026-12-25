@@ -7,7 +7,8 @@ import ctypes
 from podcast_mcp.util import host_platform
 
 _M_MMAP_THRESHOLD = -3
-_MMAP_THRESHOLD_BYTES = 128 * 1024  # glibc's own starting value
+# Under a memory limit, 8 MiB and up still got the run killed; 128 KiB cost more analysis time.
+_MMAP_THRESHOLD_BYTES = 1 << 20
 
 
 def return_large_frees_to_os() -> None:
