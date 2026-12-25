@@ -59,6 +59,7 @@ from podcast_mcp.engines.asr_options import normalize_language
 from podcast_mcp.engines.lane_window import pin_ignored_word_regions
 from podcast_mcp.engines.models.whisper import ENGLISH_ONLY_PROBE_SKIP, WhisperWeightsMissingError
 from podcast_mcp.engines.mute_regions import muted_source_spans
+from podcast_mcp.engines.off_record import heard_transcripts
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EditDecision, EpisodeProject, Transcript
 from podcast_mcp.util.batch_scope import batch_scope
@@ -302,7 +303,7 @@ def propose_tighten_edits(
         acoustic_cfg = AcousticGapConfig.from_tighten(cfg.get("tighten"))
         # The iterator only reads transcript words. Each gather owns its iterator
         # after this first peek, including the first gap it found.
-        scans = [(t, _eligible_acoustic_gaps(t, acoustic_cfg)) for t in project.transcripts]
+        scans = [(t, _eligible_acoustic_gaps(t, acoustic_cfg)) for t in heard_transcripts(project)]
         has_acoustic_gaps = any(gaps is not None for _, gaps in scans)
         track_ids = {*dialogue_track_ids(project), *(t.track_id for t in project.transcripts)}
         configured_workers = cfg.get("performance", {}).get("max_workers") or 0

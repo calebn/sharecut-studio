@@ -1110,11 +1110,29 @@ the file. If the segment also holds audio from after Resume, it lands as two
 clips of the same file, so later speech stays in time. Audio past Stop is left
 off when the segment overruns the take by more than 0.5 s
 (`OVERRUN_TOLERANCE_SEC`). The clips are non-destructive: dragging an edge
-brings the audio back, and the project folder and its copies still hold it.
-Transcription reads whole files, so words said in that stretch can be in the
-file's transcript. A staged (`insert` or `replace`) session holds only a
+brings the audio back. A staged (`insert` or `replace`) session holds only a
 segment's first stretch, before the pause; later speech in that segment stays in
 the file.
+
+**What the hidden audio still reaches.** Transcription reads whole files, so the
+words are stored in the project's transcript. Readers skip a word of a
+record-room recording when no clip (and no pending staged take) plays more than
+half of it (`engines/off_record.py`). That covers the transcript views for host
+and guests, search, the agent transcript tools (read, search, low confidence,
+refine brief, review triage, replace preview, word timing and join neighbours),
+caption and transcript exports and burned-in captions. Word positions do not
+change: the raw transcript read returns such a word with empty text and
+`suppressed`. Dragging the audio back shows the words again. Timeline audio
+(mix, stems, bounces, exports, pinned review links) plays clips only. The hidden
+audio or words are still in:
+
+- the project folder (`raw/` recordings and video, `transcripts/`, analysis
+  files under `artifacts/`), and every copy or backup of it;
+- live share links that can play: the guest's player receives a compressed copy
+  of the **whole** recording (the source proxy) and plays only the clips, so
+  someone who saves those downloads can hear the hidden audio;
+- transcript or caption files written before the audio was hidden.
+
 Later segments are **not** padded with leading zeros in the file (that would
 double-offset). In-file pad is only an optional encoding of **segment 0** when
 you insist on a clip that starts at take origin.
@@ -1300,7 +1318,7 @@ the timeline — no gap, no zeros written. No re-consent on resume; a guest who
 arrives during a pause consents and starts on resume. A connected client
 discards audio captured while the host was paused. A client that was cut off
 and did not can still upload it: landing leaves it off the timeline but keeps it
-in the file (see [Clock and landing](#clock-and-landing-on-the-timeline)).
+in the file, which is not the same as discarding it (see [Clock and landing](#clock-and-landing-on-the-timeline)).
 Audio missed after resume is a documented gap. Guests cannot pause. **Pause wins** over the 30 s same-segment resume: if
 a pause interval intersects the drop, finalize/trim and open a new segment at
 resume.

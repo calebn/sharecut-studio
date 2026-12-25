@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Mapping
 from typing import NamedTuple
 
+from podcast_mcp.engines.off_record import RECORD_SOURCE_ID
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.services.record.state import (
@@ -18,7 +18,6 @@ from podcast_mcp.services.record.upload import KEEPER_SAMPLE_RATE
 from podcast_mcp.util.coded_error import CodedValueError
 
 TAKE_GAP_MS = 2000
-_RECORD_SOURCE = re.compile(r"^rec-([0-9a-f]{12})-\d+-")
 ALIGN_DRIFT_MS = 50
 DRIFT_WINDOW_S = 60.0
 #: How far a file's measured length may run past the declared one.
@@ -181,7 +180,7 @@ def session_end_origin_s(
         src = clip.source_id or ""
         if src.startswith(prefix):
             continue
-        found = _RECORD_SOURCE.match(src)
+        found = RECORD_SOURCE_ID.match(src)
         if found and found.group(1) in later_sessions:
             continue
         if earliest_own is not None and float(clip.timeline_start) >= earliest_own - 1e-3:
@@ -220,7 +219,7 @@ def session_numbered(project: EpisodeProject, session_id: str) -> bool:
 def session_landed_before(project: EpisodeProject, session_id: str) -> bool:
     """True when the session has a stored number or clips landed before numbering existed."""
     return session_numbered(project, session_id) or any(
-        (found := _RECORD_SOURCE.match(clip.source_id or "")) and found.group(1) == session_id
+        (found := RECORD_SOURCE_ID.match(clip.source_id or "")) and found.group(1) == session_id
         for clip in project.clips
     )
 
@@ -236,7 +235,7 @@ def record_session_number(project: EpisodeProject, session_id: str) -> int:
             return row.number
     others = {row.session_id for row in stored}
     for clip in project.clips:
-        found = _RECORD_SOURCE.match(clip.source_id or "")
+        found = RECORD_SOURCE_ID.match(clip.source_id or "")
         if found:
             others.add(found.group(1))
     others.discard(session_id)

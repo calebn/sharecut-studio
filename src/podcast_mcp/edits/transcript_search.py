@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines import TranscriptionEngine
 from podcast_mcp.engines.main_play import main_play
+from podcast_mcp.engines.off_record import heard_transcripts
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.transcript_sync import merge_transcripts_via_engine
 from podcast_mcp.engines.utterance_runs import combined_transcript_rows, placement_ids
@@ -131,7 +132,7 @@ def search_transcript(
                 )
             )
 
-    for transcript in project.transcripts:
+    for transcript in heard_transcripts(project):
         if track_id and transcript.track_id != track_id:
             continue
         words = transcript.words

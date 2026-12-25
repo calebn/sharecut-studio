@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from itertools import islice
 from typing import Any
 
+from podcast_mcp.engines.off_record import heard_transcripts, is_off_record
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     SourceSpanMapper,
@@ -51,6 +52,15 @@ def utterance_runs(
     if words:
         runs.append(range(start, len(words)))
     return runs
+
+
+def shown_runs(words: Sequence[TranscriptWord]) -> list[list[int]]:
+    """``utterance_runs`` without off-record positions, and without the runs that leaves empty."""
+    return [
+        shown
+        for run in utterance_runs(words)
+        if (shown := [i for i in run if not is_off_record(words[i])])
+    ]
 
 
 def utterance_speaker(project: EpisodeProject, track_id: str) -> str:
@@ -122,10 +132,12 @@ def _memoized_track_spans(transcript: Transcript) -> tuple[tuple[float, float, s
     )
 
 
-def _compute_combined_rows(project: EpisodeProject) -> tuple[CombinedRow, ...]:
+def _compute_combined_rows(
+    project: EpisodeProject, transcripts: Sequence[Transcript]
+) -> tuple[CombinedRow, ...]:
     rows: list[CombinedRow] = []
     speakers = {tr.id: tr.speaker or tr.id for tr in project.tracks}
-    for transcript in project.transcripts:
+    for transcript in transcripts:
         if not transcript.words:
             continue
         speaker = speakers.get(transcript.track_id, transcript.track_id)
@@ -143,11 +155,11 @@ def combined_transcript_rows(project: EpisodeProject) -> tuple[CombinedRow, ...]
     Reuses the cached tuple while the transcript objects, words revision, and track speaker
     labels are unchanged; falls back to fresh computation if any transcript holds a plain list.
     """
-    transcripts = tuple(project.transcripts)
+    transcripts = tuple(heard_transcripts(project))
     if not transcripts:
         return ()
     if not all(isinstance(t.words, TranscriptWords) for t in transcripts):
-        return _compute_combined_rows(project)
+        return _compute_combined_rows(project, transcripts)
     key = _MergedKey(
         revision=words_revision(),
         transcripts=tuple((id(t), t.track_id, t.source_id) for t in transcripts),
@@ -156,7 +168,7 @@ def combined_transcript_rows(project: EpisodeProject) -> tuple[CombinedRow, ...]
     cached = _MERGED_ROWS_CACHE.get(key)
     if cached is not None and cached.are_of(transcripts):
         return cached.rows
-    rows = _compute_combined_rows(project)
+    rows = _compute_combined_rows(project, transcripts)
     if words_revision() == key.revision:
         _MERGED_ROWS_CACHE.put(key, _MergedRows(rows, tuple(weakref.ref(t) for t in transcripts)))
     return rows
@@ -188,7 +200,7 @@ def transcript_word_runs(project: EpisodeProject) -> list[TranscriptWordRun]:
     projects the words differently, so the words themselves stay in the result.
     """
     out: list[TranscriptWordRun] = []
-    for transcript in project.transcripts:
+    for transcript in heard_transcripts(project):
         if not transcript.words:
             continue
         speaker = utterance_speaker(project, transcript.track_id)

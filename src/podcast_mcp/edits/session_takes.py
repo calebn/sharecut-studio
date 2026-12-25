@@ -13,6 +13,7 @@ from podcast_mcp.edits.session_suggestions import (
     find_session_suggestion,
     staged_span_s,
 )
+from podcast_mcp.engines.off_record import heard_transcripts
 from podcast_mcp.models import EpisodeProject, SessionSuggestion, StagedTake, TranscriptWord
 from podcast_mcp.util.coded_error import CodedError
 
@@ -29,7 +30,7 @@ def _take_words(project: EpisodeProject, takes: list[StagedTake]) -> list[Transc
     found = False
     words: list[TranscriptWord] = []
     for take in sorted(takes, key=lambda item: (item.offset_s, item.segment_index)):
-        for transcript in project.transcripts:
+        for transcript in heard_transcripts(project):
             if transcript.track_id == take.track_id and transcript.source_id == take.source_id:
                 found = True
                 words.extend(word for word in transcript.words if not word.suppressed)

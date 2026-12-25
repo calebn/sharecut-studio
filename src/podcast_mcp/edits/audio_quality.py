@@ -23,6 +23,7 @@ from podcast_mcp.engines.audio_audit import (
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.lane_words import requested_word_keys, transcript_word_key, word_key
 from podcast_mcp.engines.mastering import LOUDNESS_GATE_FLOOR_LUFS, LOUDNESS_GATE_SEC
+from podcast_mcp.engines.off_record import heard_project
 from podcast_mcp.engines.play_audit import fresh_stem_hash, stem_hash_matches
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.reconciliation_state import mark_reconciliation_fresh
@@ -47,6 +48,7 @@ def low_audibility_words(
     progress: ProgressReporter | None = None,
     defaults: EffectiveConfig,
 ) -> list[dict[str, Any]]:
+    project = heard_project(project)
     return list_low_audibility_words(
         project, track_id=track_id, progress=progress, defaults=defaults
     )
@@ -307,6 +309,7 @@ def cleanup_analysis_report(
     progress: ProgressReporter | None = None,
     defaults: EffectiveConfig,
 ) -> dict[str, Any]:
+    project = heard_project(project)
     return analyze_cleanup(
         project, track_id=track_id, policy=policy, progress=progress, defaults=defaults
     )
@@ -402,6 +405,7 @@ def gate_overreach_report(
     progress: ProgressReporter | None = None,
     defaults: EffectiveConfig,
 ) -> dict[str, Any]:
+    project = heard_project(project)
     return analyze_gate_overreach(
         project, track_id, policy=policy, progress=progress, defaults=defaults
     )
@@ -431,6 +435,7 @@ def bleed_words(
     progress: ProgressReporter | None = None,
     defaults: EffectiveConfig,
 ) -> list[dict[str, Any]]:
+    project = heard_project(project)
     pol = policy or AnalysisPolicy.from_defaults(defaults=defaults)
     rows = [
         row

@@ -26,6 +26,7 @@ from podcast_mcp.edits.audio_cache import (
 from podcast_mcp.edits.join_splice_dsp import is_room_tone_pad_clip
 from podcast_mcp.engines.align import AudioWindowUnavailableError, load_mono_window
 from podcast_mcp.engines.clips_ops import clips_for_track, splice_joins
+from podcast_mcp.engines.off_record import heard_transcript
 from podcast_mcp.engines.room_tone_pads import logged_pad_spans
 from podcast_mcp.models import Clip, EpisodeProject, TranscriptWord
 from podcast_mcp.util.coded_error import CodedError
@@ -217,7 +218,9 @@ def _words_for_source(
     project: EpisodeProject, track_id: str, source_id: str | None
 ) -> list[TranscriptWord]:
     tr = project.transcript_for_source(track_id, source_id)
-    return [w for w in tr.words if not w.suppressed] if tr and tr.words else []
+    if tr is None or not tr.words:
+        return []
+    return [w for w in heard_transcript(project, tr).words if not w.suppressed]
 
 
 def _asr_neighbours(

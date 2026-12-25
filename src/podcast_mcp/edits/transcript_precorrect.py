@@ -29,6 +29,7 @@ from podcast_mcp.engines.audio_audit import (
     compute_word_audibility_map,
 )
 from podcast_mcp.engines.bleed_text_match import pair_word, pair_word_key
+from podcast_mcp.engines.off_record import heard_transcripts
 from podcast_mcp.engines.transcribe import collect_anomalous_asr_duration_flags
 from podcast_mcp.models import EpisodeProject, TranscriptWord
 from podcast_mcp.project.transcript_context import (
@@ -395,7 +396,7 @@ def _scan_garble_hits(project: EpisodeProject, patterns: list[str]) -> list[dict
             rx = re.compile(pattern, re.IGNORECASE)
         except re.error:
             continue
-        for tr in project.transcripts:
+        for tr in heard_transcripts(project):
             for i, w in enumerate(tr.words):
                 if w.suppressed:
                     continue
