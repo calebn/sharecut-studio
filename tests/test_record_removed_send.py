@@ -826,8 +826,8 @@ def test_a_removal_during_video_complete_applies_the_cut(
     videos: VideoRoom, monkeypatch: pytest.MonkeyPatch, duration: float, status: int
 ) -> None:
     _take(videos, 5_000)
-    consent_span = {"take_index": 1, "start_session_sec": 0.0, "duration_sec": duration}
-    videos.upload(PAYLOAD, **consent_span)
+    span = {"take_index": 1, "start_session_sec": 0.0, "duration_sec": duration}
+    videos.upload(PAYLOAD, **span)
     real = videos.client.list_parts
 
     def remove_then_list(*args: Any, **kwargs: Any) -> Any:

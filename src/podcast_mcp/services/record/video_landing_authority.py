@@ -135,11 +135,7 @@ def removed_cut(
 
 
 def past_cut(cut: RemovedCut | None, start_sec: float, duration_sec: float | None) -> bool:
-    """Whether a segment runs on after ``cut``.
-
-    Consent windows alone do not: one that was never closed leaves a take that stopped
-    before the removal open-ended.
-    """
+    """Whether a segment runs on after ``cut``."""
     if cut is None:
         return False
     return (start_sec + (duration_sec or 0)) * 1000 > cut.end_ms + ROUNDING_MS
