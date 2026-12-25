@@ -669,8 +669,10 @@ overlays by time alone, through `edits/program_remap.py`, so a hole, a mute and 
 gap-mode punch leave the Program as it was. An insert that lands where one shot
 ends and the next begins extends the earlier shot and shifts the later one, so
 inserted audio is never an uncovered gap. A duplicate, a ripple paste and a ripple
-trim that drags an edge out are inserts too. One limit stays: `move_segment` cuts the
-Program at the origin and opens it at the destination, so the shots of the moved
+trim that drags an edge out are inserts too. `move_segment` cuts the Program at the origin
+and opens it at the destination. An overlay that lies wholly in the moved part goes with it,
+one row up where another overlay goes on across the destination, and one that only partly
+lies in it loses that part, as in a cut. One limit stays: the shots of the moved
 part itself are gone and a shot at the destination covers it. Time added before the
 first shot or after the last one has no stored shot; there the picture falls back as
 in any hole.
@@ -723,7 +725,7 @@ stays where it was, and a trim goes back no further than the clip's first frame.
 old ones, a cut and an insert leave it alone. Near the end of its clip b-roll holds the last
 frame, in the app and in an export. The rules live in
 `services/media/video_overlays.py` over the pure `engines/video_overlays.py`, and
-`edits/program_remap.py` moves overlays with every cut, insert and replace. The Overlays
+`edits/program_remap.py` moves overlays with every cut, insert, replace and move. The Overlays
 tab sends a move or a trim when that is all a Save did, else an update
 (`video/overlayCommands.ts`), shows a toast with Undo, and reads the list again whenever the
 history moves. A phone edits row 0 only. All five are host only and an agent's edit waits for
@@ -754,7 +756,8 @@ Clearing a crop leaves the pin, and an unpin hands the shot back to the director
 `SetCameraFraming` does the same for the crops that a camera's shots without their own use, and
 pins nothing. A camera without a crop for an aspect takes the center of its nearest other one and
 not the zoom (`Camera.crop_for`, `cameraCropFor` in the GUI): a zoom made for upright clips leaves
-the wide show alone, and a square clip still looks at the same face. `SetCaptions` changes any of `enabled`, `style_id` and `max_lines` and keeps the
+the wide show alone, and a square clip still looks at the same face. 4:5 has no crop
+of its own: cameras, shots, b-roll and stills borrow the one of 9:16 there, then of 1:1. `SetCaptions` changes any of `enabled`, `style_id` and `max_lines` and keeps the
 rest. `SetVideoColors` does the same for `program.colors`. `SetVideoFont` sets `program.font`. `SetOutputs` sets the frame rate of the aspects it names and keeps the others, or clears
 them all; an export takes
 the rate of its preset's aspect, and an aspect not listed uses the preset's own rate. 4:5 takes the rate of 9:16.
@@ -1111,7 +1114,8 @@ monitor, phone preview, Reframe tab and Cameras tab read the cameras again by th
 (`hooks/useCameraListRefresh.ts`). A new file, or another offset, for a camera they already show still needs **Refresh**.
 
 On a project that shows a Program, the monitor plays the edited show: at every cut it
-switches camera and grid, with the shot's own crop on the lead camera. It follows
+switches camera and grid, with the shot's own crop on the lead camera. Each crop is worked
+out from the camera's file on screen, as one camera can hold files of different shapes. It follows
 `SessionTimeline.picture_spans`, the same rule export uses (#6038). This is the **Program** layout, the first of the monitor's layout buttons and the
 one it opens in until you choose another. The same request gives its `picture` rows: from
 when to when, the lead camera, and the cameras beside it. A row without a camera shows the

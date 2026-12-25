@@ -210,8 +210,11 @@ def move_review_anchors_with_segment(
 ) -> None:
     """Follow ``[start, end)`` to ``insert_at``, a time on the timeline without it (mutates project).
 
-    A chapter in the segment moves with it, and so does a comment or a waiting suggestion.
+    A chapter in the segment moves with it, and so does a comment, a waiting suggestion or an
+    overlay on the picture.
     """
+    from podcast_mcp.edits.program_remap import put_overlays_back, take_overlays_within
+
     offset = insert_at - start
     if abs(offset) <= _EPS:
         follow_move(project, start, end, insert_at)
@@ -245,9 +248,11 @@ def move_review_anchors_with_segment(
     times = [landed(ch.time) for ch in chapters]
     dropped = collapse_shared_seconds(chapters, times)
     project.editorial.chapters = []
+    overlays = take_overlays_within(project, start, end)
     # What follows the audio itself goes in one step below, not through these two.
     remap_review_anchors_for_cuts(project, [(start, end)], sync=False, track_ids=())
     shift_review_anchors_for_insert(project, insert_at, end - start, sync=False, track_ids=())
+    put_overlays_back(project, overlays, offset)
     follow_move(project, start, end, insert_at)
     project.editorial.chapters = sorted(
         (

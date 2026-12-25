@@ -110,7 +110,10 @@ function PhoneVideoControlsView({
   const hasSyncedActiveCamera =
     model.activeCamera !== null &&
     model.activeCamera.media.some((media) => media.synced);
-  const sourceAspect = deriveSourceAspect(model.activeCamera);
+  const sourceAspect = deriveSourceAspect(
+    model.activeCamera,
+    model.activeEntry?.quickFp,
+  );
   const cropBox = useMemo(
     () =>
       framingToNormalizedBox(

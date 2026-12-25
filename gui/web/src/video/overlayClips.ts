@@ -6,6 +6,7 @@ import {
   type NormalizedUvRect,
 } from "./compositorLayout";
 import type { MonitorSlotFraming } from "./monitorSlotMedia";
+import { savedCropFor } from "./videoReframeMath";
 
 type ClipFile = NonNullable<OverlayEntryResponse["clip"]>;
 type ClipFraming = NonNullable<OverlayEntryResponse["framing"]>;
@@ -68,7 +69,7 @@ export function overlayClipCrop(
   readonly framing: MonitorSlotFraming;
   readonly sourceUv: NormalizedUvRect;
 } {
-  const box = aspect === "4:5" ? undefined : framing[aspect];
+  const box = savedCropFor(Object.values(framing), aspect);
   const { cx, cy, zoom } = box ?? { cx: 0.5, cy: 0.5, zoom: 1 };
   const { sourceUv } = computeCameraFitGeometry({
     sourceWidth: width,

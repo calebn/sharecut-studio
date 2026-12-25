@@ -18,10 +18,10 @@ import {
   planCompositorFrame,
 } from "./compositorLayout";
 import type { VideoFrameSourceTier } from "./frameSourceTiers";
-import { primaryMediaDimensions } from "./monitorHelpers";
 import type { ShownPicture } from "./shownPicture";
 import {
   clampFramingDraft,
+  deriveSourceSize,
   type FramingDraft,
   savedCropFor,
 } from "./videoReframeMath";
@@ -31,6 +31,8 @@ const CANVAS_LONG_SIDE_PX = 640;
 
 type FrameCamera = {
   readonly camera: VideoCameraResponse;
+  /** Its file on screen. */
+  readonly quickFp: string | null;
   readonly tierDecision: { readonly tier: VideoFrameSourceTier };
 };
 
@@ -67,13 +69,13 @@ export function planMonitorFrame({
       if (entry.tierDecision.tier === "offline_slate") {
         return { cameraId, slate: "offline" };
       }
-      const dims = primaryMediaDimensions(entry.camera);
+      const size = deriveSourceSize(entry.camera, entry.quickFp);
       const crop = cropOf(cameraId, index === 0);
       const framing = crop && clampFramingDraft(crop);
       return {
         cameraId,
-        sourceWidth: dims.width,
-        sourceHeight: dims.height,
+        sourceWidth: size?.width ?? 16,
+        sourceHeight: size?.height ?? 9,
         fit: "cover",
         ...(framing
           ? { focalX: framing.cx, focalY: framing.cy, zoom: framing.zoom }
