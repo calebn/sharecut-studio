@@ -108,8 +108,9 @@ browser as well.
   for anyone.** Each frame is encrypted in the browser (SFrame) before it
   leaves. Browser support needs two code paths: `RTCRtpScriptTransform`
   (Safari 15.4+, Firefox 117+, current Chromium) and the older
-  `createEncodedStreams` with `encodedInsertableStreams: true` (older
-  Chromium). SFrame itself is written in JS or WASM. The chosen SFU must still
+  `createEncodedStreams` (older Chromium). Sealed rooms make the connection with
+  `encodedInsertableStreams: true` in both modes, or Chrome ignores a late
+  transform. SFrame itself is written in JS or WASM. The chosen SFU must still
   forward simulcast and switch layers when the payload is encrypted; this is
   checked in the test before choosing for good.
 - **Keys.** Each person's browser makes a key pair, and the host wraps the room
@@ -228,8 +229,9 @@ browser as well.
   wait for their key, so a first key frame isn't lost. `record/e2ee/liveE2ee.ts`
   puts it on the media server connection: engines with `RTCRtpScriptTransform`
   run it in `liveCrypto.worker.ts`, where posted room keys are moved, not
-  copied; older Chromium uses `createEncodedStreams` on the page, with the
-  connection made `encodedInsertableStreams`; an engine with neither attaches
+  copied; older Chromium uses `createEncodedStreams` on the page. Both modes make
+  the connection `encodedInsertableStreams`, or Chrome ignores a late
+  transform; an engine with neither attaches
   nothing (`mode` `"none"`; script mode also needs the `transform` property,
   so a bare constructor never means frames in the clear). Senders are narrowed
   to VP8 or Opus (no audio RED) with `setCodecPreferences`, and a track the
