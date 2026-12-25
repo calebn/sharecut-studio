@@ -55,6 +55,7 @@ from podcast_mcp.services.collaboration.share_capabilities import (
     review_role_for_capabilities,
     share_id_of,
 )
+from podcast_mcp.services.collaboration.share_pause import is_share_paused, refuse_if_paused
 from podcast_mcp.services.collaboration.share_results import GuestLiveApprovalResult
 from podcast_mcp.services.session_sync import get_hub, guest_display_name
 from podcast_mcp.util.coded_error import (
@@ -423,6 +424,13 @@ def _guest_status_for_share(
     )
 
 
+def _as_paused(row: Mapping[str, Any], status: GuestLiveApprovalResult) -> GuestLiveApprovalResult:
+    """*status* without where the show was edited since, for a guest who is not to see it."""
+    if not is_share_paused(row):
+        return status
+    return {**status, "can_approve": False, "changed_bands": []}
+
+
 class LiveApprovalService:
     """Host and guest operations for live and pinned-version episode approvals."""
 
@@ -538,8 +546,11 @@ class LiveApprovalService:
             share_id,
             admitted,
         ):
-            return _guest_status_for_share(
-                row, ws, role=role, share_id=share_id, workspace_ref=admitted
+            return _as_paused(
+                row,
+                _guest_status_for_share(
+                    row, ws, role=role, share_id=share_id, workspace_ref=admitted
+                ),
             )
 
     @staticmethod
@@ -558,7 +569,8 @@ class LiveApprovalService:
         ):
             return None
         try:
-            return _guest_status_for_share(row, ws, role=role, share_id=raw_id.strip())
+            status = _guest_status_for_share(row, ws, role=role, share_id=raw_id.strip())
+            return _as_paused(row, status)
         except CodedValueError:
             return None
 
@@ -571,6 +583,7 @@ class LiveApprovalService:
             share_id,
             admitted,
         ):
+            refuse_if_paused(row, "Approving")
             project = ws.project
             defaults = ws.effective_config()
             current_head = project.history.edit_head_id()

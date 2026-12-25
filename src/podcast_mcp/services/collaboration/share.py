@@ -1718,7 +1718,9 @@ def _resolve_requested_version_id(row: Mapping[str, Any], requested_version_id: 
     if requested_version_id is None:
         return current
     vid = _validate_requested_version_id(requested_version_id)
-    if not row.get("follow_latest") and vid != current:
+    # A paused link has its own version too: one published since would show what the pause hides.
+    fixed = not row.get("follow_latest") or _sp.is_share_paused(row)
+    if fixed and vid != current:
         raise CodedKeyError("review version not found", code="review_version_not_found")
     return vid
 
@@ -2032,8 +2034,8 @@ def share_daw_waveform_status(token: str) -> WaveformStatusResult:
     """
     from podcast_mcp.services.media import waveform_status
 
-    _row, ws = require_share_cap(token, CAP_VIEW)
-    return waveform_status(ws.path, "raw")
+    row, ws = require_share_cap(token, CAP_VIEW)
+    return _sp.waveforms_shown(row, ws, waveform_status(ws.path, "raw"))
 
 
 def share_daw_waveform_tiles(
@@ -2069,7 +2071,7 @@ def share_daw_waveform_tiles(
             "guests may only read track: and source: waveforms", code="invalid_waveform_request"
         )
     entry = media_index(project_path).refs.get(ref)
-    if entry is None or live_key(entry) != key:
+    if entry is None or live_key(entry) != key or not _sp.shows_waveform(row, ref):
         raise CodedKeyError("waveform not found", code="waveform_not_found")
     return tile_bytes(project_path, ref, key, level, start, count)
 
