@@ -226,6 +226,51 @@ def test_sent_bytes_and_position_cannot_change(send: _Send) -> None:
     assert send.stored() == [(0, 0, [0])]
 
 
+@pytest.mark.parametrize(("ms", "offset", "status"), [(1_000, 2_000, 200), (1_501, 0, 400)])
+def test_a_late_accepter_sends_no_more_than_the_agreed_time(
+    send: _Send, ms: int, offset: int, status: int
+) -> None:
+    now = _now()
+    _guest_consent(send.svc, send.pid, name="Ava", accepted=False, seq=4)
+    _host_cmd(send.svc, "Start", now=now - 3_100)
+    send.svc.submit(
+        RecordCommand.parse(
+            command_type="Consent",
+            payload={"accepted": True, "display_name": "Ava"},
+            client_id="Ava",
+            role="guest",
+            participant_id=send.pid,
+            client_seq=5,
+        ),
+        capabilities=["join", "monitor"],
+        now_wall_ms=now - 1_100,
+    )
+    send.remove(now - 100)
+    res = send.post(_pcm(ms), offset=offset, final=True)
+    assert res.status_code == status, res.text
+    assert len(send.stored()) == (1 if status == 200 else 0)
+
+
+def test_an_empty_final_for_a_segment_that_holds_nothing_writes_no_row(send: _Send) -> None:
+    _cut_at(send, 3_000)
+    _host_cmd(send.svc, "Stop", now=_now())
+    stalled = unsaved_takes(send.ws.project).stalled
+    for segment in (0, 7):
+        res = send.post(b"", segment=segment, final=True)
+        assert res.status_code == 400, res.text
+    assert send.stored() == []
+    assert unsaved_takes(send.ws.project).stalled == stalled
+
+
+def test_an_empty_final_completes_a_held_segment(send: _Send) -> None:
+    _cut_at(send, 3_000)
+    data = _pcm(500)
+    assert send.post(data, parts=1).status_code == 200
+    res = send.post(b"", final=True, file_sha=sha256_hex(pcm_wav_header(len(data)) + data))
+    assert res.status_code == 200, res.text
+    assert res.json()["file_ack"] is True
+
+
 def test_room_tone_is_refused(send: _Send) -> None:
     _cut_at(send, 3_000)
     res = send.post(_pcm(100), offset=None, final=True, kind="room_tone")
@@ -267,6 +312,30 @@ def test_a_discarded_take_is_refused(send: _Send) -> None:
     status = send.status()
     assert status.status_code == 403
     assert status.json()["detail"] == _REFUSED
+
+
+def test_the_host_can_discard_a_take_a_removed_guest_left_unfinished(send: _Send) -> None:
+    now = _now()
+    _host_cmd(send.svc, "Start", now=now - 3_100)
+    assert send.post(_pcm(200), parts=2).status_code == 200
+    _host_cmd(send.svc, "Stop", now=now - 2_000)
+    send.remove(now - 100)
+    RecordControlService(send.ws).discard_take(0)
+    assert send.stored() == []
+    assert send.post(_pcm(200, 3), seq=1, parts=2).status_code == 403
+    assert send.status().status_code == 403
+
+
+@pytest.mark.parametrize(("lease", "status"), [("nope", 403), (None, 200)])
+def test_an_upload_does_not_wait_for_a_room_command(
+    send: _Send, lease: str | None, status: int
+) -> None:
+    _cut_at(send, 3_000)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with send.svc._authority_lock:
+            posted = pool.submit(send.post, _pcm(100), parts=2, headers=send.headers(lease=lease))
+            res = posted.result(timeout=5)
+    assert res.status_code == status, res.text
 
 
 def test_two_parallel_parts_that_only_fit_alone_store_one(send: _Send) -> None:
