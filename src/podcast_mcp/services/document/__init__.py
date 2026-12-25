@@ -133,6 +133,11 @@ if TYPE_CHECKING:
         score_golden_ear,
     )
     from podcast_mcp.services.document.grounded_copy import GroundedCopyService
+    from podcast_mcp.services.document.heard_words import (
+        boundary_word_index,
+        heard_project,
+        is_off_record,
+    )
     from podcast_mcp.services.document.history import (
         HISTORY_RERENDER_ERRORS,
         HistoryService,
@@ -506,6 +511,7 @@ __all__ = [
     "apply_deliver_skip",
     "authored_inputs",
     "await_room_tone_pools",
+    "boundary_word_index",
     "build_golden_ear",
     "camera_frame_probe",
     "cancel_level_profile",
@@ -518,8 +524,10 @@ __all__ = [
     "drain_approval_warm",
     "encode_bounded_audio_clip",
     "extract_bounded_audio_clip",
+    "heard_project",
     "idle_debleed",
     "insert_saved_segment",
+    "is_off_record",
     "map_pending_edits_to_timeline",
     "parse_deliver_skip_output",
     "parse_range",
@@ -665,6 +673,9 @@ _MODULE_BY_NAME = {
     "score_retake_census": "retake_census",
     "RETAKE_ANSWERS_FILENAME": "retake_census",
     "RETAKE_CLASSES": "retake_census",
+    "boundary_word_index": "heard_words",
+    "heard_project": "heard_words",
+    "is_off_record": "heard_words",
     "HISTORY_RERENDER_ERRORS": "history",
     "HistoryService": "history",
     "EmptyHistoryDiffResult": "history_results",

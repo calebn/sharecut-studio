@@ -61,6 +61,7 @@ TEXT_WRITERS_ALLOWED: dict[str, str] = {
     "engines/whisper_cpp.py": "builds ASR words from engine drafts and joins subword pieces",
     "edits/transcript_correct.py": "build_phrase_replacement builds rewritten words with a source",
     "models/stored_transcripts.py": "decodes stored word blobs back into the words they were packed from",
+    "engines/off_record.py": "blanks words no clip plays in a read view; stored words are not written",
     "util/wer.py": "loads reference words from files for scoring, never into a project",
 }
 

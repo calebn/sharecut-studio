@@ -9,7 +9,6 @@ from podcast_mcp.edits.timeline_span import (
     timeline_span_dicts,
 )
 from podcast_mcp.engines.clips_ops import clips_for_track
-from podcast_mcp.engines.off_record import boundary_word_index, heard_project, is_off_record
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     SourceSpanMapper,
@@ -32,7 +31,13 @@ from podcast_mcp.models import (
     Transcript,
 )
 from podcast_mcp.services.collaboration import GuestWords
-from podcast_mcp.services.document import LaneRecording, LaneRecordings
+from podcast_mcp.services.document import (
+    LaneRecording,
+    LaneRecordings,
+    boundary_word_index,
+    heard_project,
+    is_off_record,
+)
 from podcast_mcp.services.document import (
     map_pending_edits_to_timeline as map_pending_edits_to_timeline,
 )
