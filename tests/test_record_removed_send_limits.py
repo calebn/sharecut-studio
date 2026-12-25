@@ -56,7 +56,7 @@ class _Room:
     def remove(self, at: int) -> _Room:
         return self.do(at, "RemoveParticipant", payload={"participant_id": _AVA})
 
-    def limits(self, now: int) -> dict[int, int]:
+    def limits(self, now: int) -> dict[int, tuple[int, int]]:
         return removed_send_limits(self.snap, _AVA, now_wall_ms=now)
 
 
@@ -70,20 +70,20 @@ _SLACK = REMOVED_SEND_SLACK_MS
 @pytest.mark.parametrize(
     ("room", "expected"),
     [
-        pytest.param(lambda: _started().remove(61_000), {0: 60_000}, id="mid_take"),
+        pytest.param(lambda: _started().remove(61_000), {0: (60_000, 60_500)}, id="mid_take"),
         pytest.param(
             lambda: _started().do(31_000, "Pause").remove(61_000),
-            {0: 30_000 + _SLACK},
+            {0: (30_000 + _SLACK, 30_000 + _SLACK)},
             id="during_pause",
         ),
         pytest.param(
             lambda: _started().do(11_000, "Pause").do(21_000, "Resume").remove(31_000),
-            {0: 20_000},
+            {0: (20_000, 20_000 + _SLACK)},
             id="after_resume",
         ),
         pytest.param(
             lambda: _started().do(21_000, "Stop").remove(61_000),
-            {0: 20_000 + _SLACK},
+            {0: (20_000 + _SLACK, 20_000 + _SLACK)},
             id="after_stop",
         ),
         pytest.param(
@@ -91,8 +91,18 @@ _SLACK = REMOVED_SEND_SLACK_MS
         ),
         pytest.param(
             lambda: _started().consent(11_000, False).consent(21_000).remove(31_000),
-            {0: 30_000},
+            {0: (30_000, 20_000 + _SLACK)},
             id="declined_then_accepted",
+        ),
+        pytest.param(
+            lambda: (
+                _Room()
+                .do(1_000, "Start", payload={"without": [_AVA], "expected_take_index": -1})
+                .consent(21_000)
+                .remove(31_000)
+            ),
+            {0: (30_000, 10_000 + _SLACK)},
+            id="accepted_late",
         ),
         pytest.param(lambda: _Room().consent(500).remove(900), {}, id="before_any_take"),
         pytest.param(
@@ -106,17 +116,17 @@ _SLACK = REMOVED_SEND_SLACK_MS
         ),
         pytest.param(
             lambda: _started().do(11_000, "Stop").do(21_000, "Start").remove(31_000),
-            {0: 10_000 + _SLACK, 1: 10_000},
+            {0: (10_000 + _SLACK, 10_000 + _SLACK), 1: (10_000, 10_000 + _SLACK)},
             id="earlier_take_and_removal_take",
         ),
         pytest.param(
             lambda: _started().do(11_000, "Stop").remove(21_000).do(31_000, "Start"),
-            {0: 10_000 + _SLACK},
+            {0: (10_000 + _SLACK, 10_000 + _SLACK)},
             id="take_started_later",
         ),
     ],
 )
-def test_limits(room, expected: dict[int, int]) -> None:
+def test_limits(room, expected: dict[int, tuple[int, int]]) -> None:
     assert room().limits(62_000) == expected
 
 
@@ -137,14 +147,14 @@ def test_a_present_guest_has_no_limits() -> None:
 
 def test_the_send_ends_24_hours_after_the_removal() -> None:
     room = _started().remove(61_000)
-    assert room.limits(61_000 + REMOVED_SEND_MS - 1) == {0: 60_000}
+    assert room.limits(61_000 + REMOVED_SEND_MS - 1) == {0: (60_000, 60_500)}
     assert room.limits(61_000 + REMOVED_SEND_MS) == {}
 
 
 def test_a_second_removal_moves_neither_the_end_nor_the_cut() -> None:
     room = _started().remove(61_000).do(90_000, "Stop").do(100_000, "Start").remove(200_000)
     assert find_participant(room.snap, _AVA).removed_wall_ms == 61_000
-    assert room.limits(200_000) == {0: 60_000}
+    assert room.limits(200_000) == {0: (60_000, 60_500)}
     assert room.limits(61_000 + REMOVED_SEND_MS) == {}
 
 
