@@ -100,6 +100,7 @@ if TYPE_CHECKING:
         guest_chunk_path,
         guest_manifest,
         guest_manifest_payload,
+        schedule_guest_object_prune,
     )
     from podcast_mcp.services.media.import_staging import (
         PublishedStagedMedia,
@@ -708,6 +709,7 @@ __all__ = [
     "restore_local",
     "review_guest_audio_path",
     "run_restore_job",
+    "schedule_guest_object_prune",
     "schedule_stem_waveforms",
     "schedule_track_waveforms",
     "segment_media_take_id",
