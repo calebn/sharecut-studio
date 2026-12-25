@@ -559,8 +559,8 @@ export interface DawState extends HistoryPreviewSliceState {
   /** True from a full roster off the session socket until that socket closes. */
   sessionRosterLive: boolean;
   setSessionRosterOffline: () => void;
-  /** The leader whose leave ending Follow already announced. */
-  followedLeftClientId: string | null;
+  /** Leaders whose leave Follow announced, until the roster announcer sees each one. */
+  followedLeftClientIds: string[];
   /** Apply one `PresenceDelta`. Returns `true` when the caller should send a
    * `RosterRequest` (a stale/unknown version - `presence/roster.ts`'s `applyPresenceDelta`). */
   applyPresenceDelta: (

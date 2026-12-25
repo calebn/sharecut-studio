@@ -29,7 +29,7 @@ type PresenceSlice = Pick<
   | "setSessionClients"
   | "sessionRosterLive"
   | "setSessionRosterOffline"
-  | "followedLeftClientId"
+  | "followedLeftClientIds"
   | "applyPresenceDelta"
   | "localClientId"
   | "setLocalClientId"
@@ -99,7 +99,7 @@ export function presenceProjectInitial() {
     sessionClients: EMPTY_ROSTER,
     sessionRosterVersion: 0,
     sessionRosterLive: false,
-    followedLeftClientId: null as string | null,
+    followedLeftClientIds: [] as string[],
     localClientId: null as string | null,
     followingClientId: null as string | null,
     followingName: null as string | null,
@@ -169,7 +169,6 @@ export const createPresenceSlice: StateCreator<
       followingClientId: clientId,
       followingName: name,
       followingSrName: srName,
-      followedLeftClientId: null,
     });
     get().announceStatus(toastCopy("presence.following", srName), {
       toast: false,
@@ -188,7 +187,14 @@ export const createPresenceSlice: StateCreator<
       followingSrName: null,
       playbackRate: effectiveChosen(get()),
       followDegraded: {},
-      followedLeftClientId: reason === "left" ? followingClientId : null,
+      ...(reason === "left"
+        ? {
+            followedLeftClientIds: [
+              ...get().followedLeftClientIds,
+              followingClientId,
+            ],
+          }
+        : {}),
     });
     const text =
       reason === "left"
