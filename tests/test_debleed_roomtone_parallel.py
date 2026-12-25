@@ -169,7 +169,8 @@ def _largest_plan_and_budget(
 def test_each_victim_plan_fits_the_bytes_budgeted_for_its_thread(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    short, short_budget = _largest_plan_and_budget(tmp_path, monkeypatch, 56)
+    # Both lengths fill two 30 s feature chunks, so only the whole-track arrays differ.
+    short, short_budget = _largest_plan_and_budget(tmp_path, monkeypatch, 84)
     long, long_budget = _largest_plan_and_budget(tmp_path, monkeypatch, 224)
 
     assert long <= long_budget, (long, long_budget)
