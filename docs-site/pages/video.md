@@ -86,6 +86,8 @@ On the Edit timeline, the row under the ruler shows the camera shots with their 
 | `GET` | `/api/video/overlays` | `host_gate` | List configured `Overlay` items (`broll`, `still`, `lower_third`) |
 | `GET` | `/api/video/overlays/{overlay_id}/picture` | `host_gate` | Draw one overlay alone in the frame, as an export puts it there |
 | `POST` | `/api/video/overlays/layout` | `host_gate` | Plan which overlays show at a second, and where (writes nothing) |
+| `POST` | `/api/video/overlays/pick` | `host_gate` | Ask for the picture or video of an overlay in the file window of the computer that runs the Studio |
+| `POST` | `/api/video/overlays/files` | `host_gate` | Keep the file of an overlay in the project folder, and answer its `ref` and `media_path` |
 
 ### Export & social clips
 

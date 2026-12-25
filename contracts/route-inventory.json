@@ -1830,9 +1830,21 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_overlay_files:video_overlays_file",
+      "method": "POST",
+      "path": "/api/video/overlays/files"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_overlays:video_overlays_layout",
       "method": "POST",
       "path": "/api/video/overlays/layout"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_overlay_files:video_overlays_pick",
+      "method": "POST",
+      "path": "/api/video/overlays/pick"
     },
     {
       "gate": "host",

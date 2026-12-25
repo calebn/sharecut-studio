@@ -204,6 +204,11 @@ for _mod, _syms in (
         "plan_vendor_video_folder",
     ),
     (
+        "video_overlay_files",
+        "KeptOverlayFile OverlayFile OverlayMediaKind keep_overlay_file overlay_file_types "
+        "read_overlay_file",
+    ),
+    (
         "video_overlays",
         "OverlayEditOutcome OverlayPlanOptions OverlayEntryView OverlayListResult "
         "OverlayLayoutItemView OverlayLayoutPlanResult apply_add_overlay apply_move_overlay "

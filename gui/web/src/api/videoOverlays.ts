@@ -1,12 +1,15 @@
 import type {
   OverlayEntryResponse,
+  OverlayFileResponse,
   OverlayFrameBoxResponse,
   OverlayLayoutItemResponse,
   OverlayLayoutPlanResponse,
   OverlayListResponse,
   OverlayRectResponse,
 } from "../types/api.generated";
-import { apiFetch } from "./http";
+import { withAbortTimeout } from "../utils/abortTimeout";
+import { apiFetch, HOST_KEY } from "./http";
+import { HOST_PICKER_TIMEOUT_MS } from "./project";
 
 export type {
   OverlayEntryResponse,
@@ -354,4 +357,97 @@ export async function drawOverlayPicture(
     { signal, cache: "no-store" },
   );
   return res.blob();
+}
+
+/** The kinds of overlay that show a file. */
+export type OverlayMediaKind = OverlayFileResponse["kind"];
+
+/** A picture or video on this computer. Nothing has copied it yet. */
+export type OverlayFileChoice = {
+  readonly path: string;
+  readonly kind: OverlayMediaKind;
+  /** A picture has none. */
+  readonly durationSec: number | null;
+};
+
+export type OverlayPickResult =
+  | { readonly chosen: OverlayFileChoice }
+  | { readonly cancelled: true }
+  | { readonly unavailable: true };
+
+function isMediaKind(value: unknown): value is OverlayMediaKind {
+  return value === "broll" || value === "still";
+}
+
+/**
+ * Asks for the picture or video of an overlay in the file window of the computer that
+ * runs the Studio (`POST /api/video/overlays/pick`), of one *kind* or of either.
+ */
+export function pickOverlayFile(
+  kind?: OverlayMediaKind,
+): Promise<OverlayPickResult> {
+  return withAbortTimeout<OverlayPickResult>(
+    HOST_PICKER_TIMEOUT_MS,
+    "The file window did not answer.",
+    async (signal) => {
+      const res = await apiFetch(
+        HOST_KEY,
+        { host: `${OVERLAYS_PATH}/pick` },
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(kind ? { kind } : {}),
+          signal,
+        },
+      );
+      const body: unknown = await res.json();
+      if (isRecord(body)) {
+        if (body.unavailable === true) return { unavailable: true };
+        if (body.cancelled === true) return { cancelled: true };
+        const { path, kind: found, duration_sec: seconds } = body;
+        if (
+          typeof path === "string" &&
+          isMediaKind(found) &&
+          (seconds === null || isFiniteNum(seconds))
+        ) {
+          return { chosen: { path, kind: found, durationSec: seconds } };
+        }
+      }
+      throw new Error("The file window's answer was unreadable.");
+    },
+  );
+}
+
+/**
+ * Keeps the file of an overlay in the project folder, copying it when it is somewhere
+ * else, and answers the `ref` and `media_path` that an overlay command takes
+ * (`POST /api/video/overlays/files`).
+ */
+export async function keepOverlayFile(
+  projectPath: string,
+  file: string,
+  kind: OverlayMediaKind,
+  signal?: AbortSignal,
+): Promise<OverlayFileResponse> {
+  const clean = requireProjectPath(projectPath);
+  const res = await apiFetch(
+    clean,
+    { host: withProjectPath(`${OVERLAYS_PATH}/files`, clean) },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ file, kind }),
+      signal,
+    },
+  );
+  const body: unknown = await res.json();
+  if (
+    !isRecord(body) ||
+    typeof body.ref !== "string" ||
+    typeof body.media_path !== "string" ||
+    !isMediaKind(body.kind)
+  ) {
+    throw new Error("The overlay file's answer was unreadable.");
+  }
+  return { ref: body.ref, media_path: body.media_path, kind: body.kind };
 }

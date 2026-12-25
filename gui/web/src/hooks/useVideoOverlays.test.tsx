@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetchVideoOverlays,
+  keepOverlayFile,
   planVideoOverlayLayout,
   submitDocumentCommand,
 } from "../api";
@@ -17,6 +18,7 @@ import { useVideoOverlays } from "./useVideoOverlays";
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   fetchVideoOverlays: vi.fn(),
+  keepOverlayFile: vi.fn(),
   planVideoOverlayLayout: vi.fn(),
   submitDocumentCommand: vi.fn(),
 }));
@@ -115,10 +117,14 @@ describe("useVideoOverlays", () => {
 
     act(() => {
       result.current.setKind("broll");
-      result.current.setRef("clip-broll");
       result.current.setStartText("10");
       result.current.setEndText("15");
       result.current.setMediaPath("broll/desk.mp4");
+    });
+    vi.mocked(keepOverlayFile).mockResolvedValue({
+      ref: "clip-broll",
+      media_path: "broll/desk.mp4",
+      kind: "broll",
     });
     serve([late, early, added]);
     await act(async () => {
@@ -220,14 +226,21 @@ describe("useVideoOverlays", () => {
       expect(result.current.visible).toBe(true);
     });
 
+    vi.mocked(keepOverlayFile).mockResolvedValue({
+      ref: "card",
+      media_path: "card.png",
+      kind: "still",
+    });
     act(() => {
       result.current.setKind("still");
+      result.current.setMediaPath("card.png");
     });
     let pendingPromise!: Promise<void>;
     act(() => {
       pendingPromise = result.current.addOverlay();
     });
     expect(result.current.busy).toBe(true);
+    await waitFor(() => expect(submitDocumentCommand).toHaveBeenCalled());
 
     rerender({ path: PROJECT_B });
     expect(result.current.busy).toBe(false);
@@ -303,6 +316,7 @@ describe("useVideoOverlays", () => {
       subtitle: "",
       alignment: "left",
       ref: "speaker-1",
+      mediaPath: "speaker-1",
     });
 
     // Invalid bounds & bad z & control chars are blocked without sending a command
@@ -403,6 +417,179 @@ describe("useVideoOverlays", () => {
     });
     expect(result.current.editingOverlayId).toBeNull();
     expect(result.current.editDraft).toBeNull();
+  });
+
+  it("takes a chosen file's kind and length, and adds it once the show has it", async () => {
+    let kept!: (file: Awaited<ReturnType<typeof keepOverlayFile>>) => void;
+    vi.mocked(keepOverlayFile).mockReturnValue(
+      new Promise((resolve) => {
+        kept = resolve;
+      }),
+    );
+    const { result } = renderHook(() =>
+      useVideoOverlays({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => {
+      result.current.setStartText("10");
+      result.current.setSourceStartText("3");
+    });
+    const file = "/Users/ada/Movies/Beach.mov";
+    act(() =>
+      result.current.chooseFile({ path: file, kind: "broll", durationSec: 6 }),
+    );
+    expect(result.current.draft).toMatchObject({
+      kind: "broll",
+      mediaPath: file,
+      endText: "16",
+      sourceStartText: "0",
+    });
+
+    let adding!: Promise<void>;
+    act(() => {
+      adding = result.current.addOverlay();
+    });
+    await waitFor(() => expect(result.current.copying).toBe(true));
+    expect(keepOverlayFile).toHaveBeenCalledWith(
+      PROJECT_A,
+      file,
+      "broll",
+      expect.any(AbortSignal),
+    );
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
+    await act(async () => {
+      kept({
+        ref: "beach",
+        media_path: "raw/overlays/Beach.mov",
+        kind: "broll",
+      });
+      await adding;
+    });
+    expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+      PROJECT_A,
+      "AddOverlay",
+      {
+        kind: "broll",
+        ref: "beach",
+        start: 10,
+        end: 16,
+        z: 0,
+        media_path: "raw/overlays/Beach.mov",
+      },
+    );
+    expect(result.current.copying).toBe(false);
+    expect(result.current.draft.mediaPath).toBe("");
+  });
+
+  it("adds nothing when the file can't be kept, and keeps what was typed", async () => {
+    vi.mocked(keepOverlayFile).mockRejectedValue(
+      new Error("notes.txt isn't a picture or video that ShareCut can show."),
+    );
+    const { result } = renderHook(() =>
+      useVideoOverlays({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => {
+      result.current.setKind("still");
+      result.current.setMediaPath("notes.txt");
+    });
+    await act(async () => {
+      await result.current.addOverlay();
+    });
+    expect(result.current.error).toContain("isn't a picture or video");
+    expect(result.current.copying).toBe(false);
+    expect(result.current.draft.mediaPath).toBe("notes.txt");
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing to a show that was left while its file was copied", async () => {
+    let kept!: (file: Awaited<ReturnType<typeof keepOverlayFile>>) => void;
+    vi.mocked(keepOverlayFile).mockReturnValue(
+      new Promise((resolve) => {
+        kept = resolve;
+      }),
+    );
+    const { result, rerender } = renderHook(
+      ({ path }: { readonly path: string }) =>
+        useVideoOverlays({ enabled: true, projectPath: path }),
+      { initialProps: { path: PROJECT_A } },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => {
+      result.current.setKind("still");
+      result.current.setMediaPath("a.png");
+    });
+    let adding!: Promise<void>;
+    act(() => {
+      adding = result.current.addOverlay();
+    });
+    await waitFor(() => expect(result.current.copying).toBe(true));
+    rerender({ path: PROJECT_B });
+    expect(result.current.copying).toBe(false);
+    await act(async () => {
+      kept({ ref: "a", media_path: "a.png", kind: "still" });
+      await adding;
+    });
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
+    expect(result.current.error).toBeNull();
+  });
+
+  it("gives an overlay another file, and only when it was changed", async () => {
+    const still = overlayEntry({
+      id: "ov-still",
+      kind: "still",
+      ref: "card",
+      media_path: "raw/card.png",
+      start_sec: 1,
+      end_sec: 5,
+    });
+    serve([still]);
+    vi.mocked(keepOverlayFile).mockResolvedValue({
+      ref: "logo",
+      media_path: "raw/overlays/logo.png",
+      kind: "still",
+    });
+    const { result } = renderHook(() =>
+      useVideoOverlays({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.overlays).toHaveLength(1));
+    act(() => result.current.startEditingOverlay("ov-still"));
+    expect(result.current.editDraft?.mediaPath).toBe("raw/card.png");
+    act(() => result.current.setEditEndText("6"));
+    await act(() => result.current.saveOverlayEdit());
+    expect(keepOverlayFile).not.toHaveBeenCalled();
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_A,
+      "TrimOverlay",
+      { overlay_id: "ov-still", end: 6 },
+    );
+
+    act(() => result.current.startEditingOverlay("ov-still"));
+    act(() => result.current.setEditMediaPath("/Users/ada/logo.png"));
+    await act(() => result.current.saveOverlayEdit());
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_A,
+      "UpdateOverlay",
+      {
+        overlay_id: "ov-still",
+        ref: "logo",
+        media_path: "raw/overlays/logo.png",
+      },
+    );
+    expect(result.current.editingOverlayId).toBeNull();
+
+    // The same file under another path changes nothing, so there is no edit to undo.
+    vi.mocked(submitDocumentCommand).mockClear();
+    vi.mocked(keepOverlayFile).mockResolvedValue({
+      ref: "card",
+      media_path: "raw/card.png",
+      kind: "still",
+    });
+    act(() => result.current.startEditingOverlay("ov-still"));
+    act(() => result.current.setEditMediaPath("raw/../raw/card.png"));
+    await act(() => result.current.saveOverlayEdit());
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
+    expect(result.current.editingOverlayId).toBeNull();
   });
 
   it("sends a move when a b-roll keeps its length", async () => {

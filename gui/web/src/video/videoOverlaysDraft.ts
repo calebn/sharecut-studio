@@ -1,5 +1,6 @@
 import type {
   LowerThirdAlignWire,
+  OverlayCanvasAspect,
   OverlayEntryResponse,
   OverlayKindWire,
 } from "../api";
@@ -19,8 +20,23 @@ export type VideoOverlayEditDraft = LowerThirdTextDraft & {
   readonly endText: string;
   readonly zText: string;
   readonly ref: string;
+  /** Where the picture or video is: chosen in the file window, or typed. */
+  readonly mediaPath: string;
   /** The second of its clip that b-roll starts at. */
   readonly sourceStartText: string;
+};
+
+/** The form of a new overlay, and of the layout preview under it. */
+export type VideoOverlayDraft = LowerThirdTextDraft & {
+  readonly kind: OverlayKindWire;
+  readonly ref: string;
+  readonly startText: string;
+  readonly endText: string;
+  readonly mediaPath: string;
+  readonly sourceStartText: string;
+  readonly zText: string;
+  readonly layoutTSecText: string;
+  readonly layoutAspect: OverlayCanvasAspect;
 };
 
 export type VideoOverlaySpeakerOption = {
@@ -31,6 +47,7 @@ export type VideoOverlaySpeakerOption = {
 export type OverlayTimeAndZInput = {
   readonly kind: OverlayKindWire;
   readonly ref: string;
+  readonly mediaPath: string;
   readonly startText: string;
   readonly endText: string;
   readonly zText: string;
@@ -40,7 +57,6 @@ export type OverlayTimeAndZInput = {
 export type OverlayTimeAndZValidation =
   | {
       readonly ok: true;
-      readonly ref: string;
       readonly startSec: number;
       readonly endSec: number;
       readonly z: number;
@@ -59,25 +75,30 @@ export function hasControlChars(value: string): boolean {
   return false;
 }
 
-/** Shared validator for overlay ref, start/end bounds, and row (`z`) across add and inline edit. */
+const NO_FILE = {
+  broll: "Choose a video.",
+  still: "Choose a picture.",
+} as const;
+
+/** Shared validator for overlay ref or file, start/end bounds, and row (`z`) across add and inline edit. */
 export function validateOverlayTimeAndZ(
   input: OverlayTimeAndZInput,
   options?: { readonly phoneSingleRow?: boolean },
 ): OverlayTimeAndZValidation {
-  const trimmed = input.ref.trim();
+  const speaks = input.kind === "lower_third";
+  const trimmed = (speaks ? input.ref : input.mediaPath).trim();
   if (!trimmed) {
     return {
       ok: false,
-      reason:
-        input.kind === "lower_third"
-          ? "Enter a speaker ID."
-          : "Enter a media ID.",
+      reason: speaks ? "Enter a speaker ID." : NO_FILE[input.kind],
     };
   }
   if (hasControlChars(trimmed)) {
     return {
       ok: false,
-      reason: "Target ID cannot contain control characters.",
+      reason: speaks
+        ? "Target ID cannot contain control characters."
+        : "The file's path cannot contain control characters.",
     };
   }
   const startRaw = input.startText.trim();
@@ -105,14 +126,14 @@ export function validateOverlayTimeAndZ(
     return { ok: false, reason: "Start in clip must be zero or greater." };
   }
   if (options?.phoneSingleRow) {
-    return { ok: true, ref: trimmed, startSec, endSec, z: 0, sourceStartSec };
+    return { ok: true, startSec, endSec, z: 0, sourceStartSec };
   }
   const zRaw = input.zText.trim();
   const z = zRaw === "" ? 0 : Number(zRaw);
   if (!Number.isSafeInteger(z) || z < 0) {
     return { ok: false, reason: "Overlay row must be zero or greater." };
   }
-  return { ok: true, ref: trimmed, startSec, endSec, z, sourceStartSec };
+  return { ok: true, startSec, endSec, z, sourceStartSec };
 }
 
 /** Validate the "Add overlay" form inputs. */
@@ -133,6 +154,7 @@ export function validateEditInputs(
     {
       kind,
       ref: draft.ref,
+      mediaPath: draft.mediaPath,
       startText: draft.startText,
       endText: draft.endText,
       zText: draft.zText,
@@ -162,17 +184,18 @@ export function extractTrackSpeakerOptions(
 
 /**
  * Resolve a human-readable display label for an overlay summary:
- * maps `lower_third` speaker refs to matching dialogue track labels when
- * available, falling back to `overlay.ref` for unmatched refs, `broll`, or `still`.
+ * `broll` and `still` by the name of their file, `lower_third` speaker refs by the
+ * matching dialogue track's label, and any other by its `ref`.
  */
 export function resolveOverlayRefLabel(
-  overlay: Pick<OverlayEntryResponse, "kind" | "ref" | "name">,
+  overlay: Pick<OverlayEntryResponse, "kind" | "ref" | "name" | "media_path">,
   speakerOptions?: readonly VideoOverlaySpeakerOption[],
 ): string {
   if (overlay.name) return overlay.name;
-  if (overlay.kind !== "lower_third" || !speakerOptions?.length) {
-    return overlay.ref;
+  if (overlay.kind !== "lower_third") {
+    return overlay.media_path?.split("/").at(-1) || overlay.ref;
   }
+  if (!speakerOptions?.length) return overlay.ref;
   const target = overlay.ref.trim();
   if (!target) return overlay.ref;
   const match = speakerOptions.find((opt) => opt.id.trim() === target);
@@ -199,6 +222,20 @@ export function formatPlayheadRange(
     startText: start.toFixed(1),
     endText: end.toFixed(1),
   };
+}
+
+const STILL_SEC = 5;
+
+/** Where a chosen file ends when it starts at *startText*: a video at its own end. */
+export function chosenEndText(
+  startText: string,
+  durationSec: number | null,
+): string {
+  const start = Number(startText);
+  // Rounded down, so a clip doesn't hold its last frame.
+  const length = Math.floor((durationSec ?? STILL_SEC) * 10) / 10;
+  const from = Number.isFinite(start) && start >= 0 ? start : 0;
+  return String(Math.round((from + Math.max(0.1, length)) * 1000) / 1000);
 }
 
 const DEFAULT_PREVIEW_FADE_IN_SEC = 0.25;
@@ -233,4 +270,67 @@ export function overlayPreviewSeekSec(
     return (safeStart + safeEnd) / 2;
   }
   return rounded;
+}
+
+export function seedEditDraft(
+  overlay: OverlayEntryResponse,
+): VideoOverlayEditDraft {
+  return {
+    startText: String(overlay.start_sec),
+    endText: String(overlay.end_sec),
+    zText: String(overlay.z),
+    ref: overlay.ref,
+    mediaPath: overlay.media_path ?? overlay.ref,
+    sourceStartText: String(overlay.source_start ?? 0),
+    name: overlay.name ?? "",
+    subtitle: overlay.subtitle ?? "",
+    alignment: overlay.align ?? "left",
+  };
+}
+
+export function defaultDraft(defaultSpeakerId: string): VideoOverlayDraft {
+  return {
+    kind: "lower_third",
+    ref: defaultSpeakerId.trim() || "speaker-1",
+    startText: "0",
+    endText: "4",
+    mediaPath: "",
+    sourceStartText: "0",
+    name: "",
+    subtitle: "",
+    alignment: "left",
+    zText: "0",
+    layoutTSecText: "1",
+    layoutAspect: "16:9",
+  };
+}
+
+export function sortOverlays(
+  overlays: readonly OverlayEntryResponse[],
+): readonly OverlayEntryResponse[] {
+  return [...overlays].sort((a, b) => {
+    if (a.z !== b.z) return a.z - b.z;
+    if (a.start_sec !== b.start_sec) return a.start_sec - b.start_sec;
+    if (a.end_sec !== b.end_sec) return a.end_sec - b.end_sec;
+    return a.id.localeCompare(b.id);
+  });
+}
+
+export function validateLayoutInput(
+  draft: VideoOverlayDraft,
+):
+  | { readonly ok: true; readonly tSec: number }
+  | { readonly ok: false; readonly reason: string } {
+  const raw = draft.layoutTSecText.trim();
+  if (!raw) {
+    return { ok: false, reason: "Enter a preview timestamp in seconds." };
+  }
+  const tSec = Number(raw);
+  if (!Number.isFinite(tSec) || tSec < 0) {
+    return {
+      ok: false,
+      reason: "Preview timestamp must be zero or greater.",
+    };
+  }
+  return { ok: true, tSec };
 }

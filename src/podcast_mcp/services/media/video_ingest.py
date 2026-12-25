@@ -214,21 +214,26 @@ def _inspect(
     )
 
 
+def stream_descriptor(path: Path, meta: VideoProbeMetadata) -> VideoStreamDescriptor:
+    """What the codec policy needs to know about one probed file."""
+    return VideoStreamDescriptor(
+        codec_name=meta.codec_name,
+        codec_tag=meta.codec_tag or "",
+        pix_fmt=meta.color.pix_fmt or "",
+        color_transfer=meta.color.color_transfer or "",
+        color_primaries=meta.color.color_primaries or "",
+        color_space=meta.color.color_space or "",
+        container_ext=path.suffix.lower(),
+    )
+
+
 def preflight_input(path: Path, size_bytes: int, meta: VideoProbeMetadata) -> VideoPreflightInput:
     """What the planner needs to know about one probed file."""
     return VideoPreflightInput(
         path=path,
         size_bytes=size_bytes,
         duration_sec=meta.duration_sec,
-        stream=VideoStreamDescriptor(
-            codec_name=meta.codec_name,
-            codec_tag=meta.codec_tag or "",
-            pix_fmt=meta.color.pix_fmt or "",
-            color_transfer=meta.color.color_transfer or "",
-            color_primaries=meta.color.color_primaries or "",
-            color_space=meta.color.color_space or "",
-            container_ext=path.suffix.lower(),
-        ),
+        stream=stream_descriptor(path, meta),
     )
 
 

@@ -337,6 +337,14 @@ if TYPE_CHECKING:
         evaluate_native_capture_session,
         inspect_native_capture_backend,
     )
+    from podcast_mcp.services.media.video_overlay_files import (
+        KeptOverlayFile,
+        OverlayFile,
+        OverlayMediaKind,
+        keep_overlay_file,
+        overlay_file_types,
+        read_overlay_file,
+    )
     from podcast_mcp.services.media.video_overlay_pictures import draw_overlay_picture
     from podcast_mcp.services.media.video_overlays import (
         OverlayEditOutcome,
@@ -506,6 +514,7 @@ __all__ = [
     "IngestService",
     "IosPrivacyAuditResult",
     "IosPrivacyAuditSpec",
+    "KeptOverlayFile",
     "LandVideoSegmentResult",
     "MultipartPartPlanResult",
     "MultipartRecordingKeySpec",
@@ -522,9 +531,11 @@ __all__ = [
     "OpenH264Transport",
     "OverlayEditOutcome",
     "OverlayEntryView",
+    "OverlayFile",
     "OverlayLayoutItemView",
     "OverlayLayoutPlanResult",
     "OverlayListResult",
+    "OverlayMediaKind",
     "OverlayPlanOptions",
     "PicturePlan",
     "PlanKind",
@@ -683,6 +694,7 @@ __all__ = [
     "import_video_camera",
     "inspect_native_capture_backend",
     "is_reserved_raw_path",
+    "keep_overlay_file",
     "land_video_segment",
     "list_profiles",
     "list_project_overlays",
@@ -695,6 +707,7 @@ __all__ = [
     "media_type_for_path",
     "original_proxy_chunk_path",
     "original_proxy_manifest",
+    "overlay_file_types",
     "parse_mode",
     "parse_stage_id",
     "parse_target",
@@ -726,6 +739,7 @@ __all__ = [
     "project_preview_sources",
     "proxy_manifest_payload",
     "publish_staged_items",
+    "read_overlay_file",
     "read_panel",
     "read_status",
     "record_raw_path",

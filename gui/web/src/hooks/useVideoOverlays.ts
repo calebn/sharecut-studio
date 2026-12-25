@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchVideoOverlays,
+  keepOverlayFile,
   type OverlayCanvasAspect,
   type OverlayEntryResponse,
+  type OverlayFileChoice,
   type OverlayKindWire,
   type OverlayLayoutPlanResponse,
+  type OverlayMediaKind,
   planVideoOverlayLayout,
 } from "../api";
 import { errorMessage, isAbortError } from "../utils/apiError";
@@ -17,15 +20,25 @@ import {
 } from "../video/overlayCommands";
 import { announceVideoEdit } from "../video/videoEdits";
 import {
+  chosenEndText,
+  defaultDraft,
   type LowerThirdTextDraft,
+  seedEditDraft,
+  sortOverlays,
+  type VideoOverlayDraft,
   type VideoOverlayEditDraft,
   type VideoOverlaySpeakerOption,
   validateAddInputs,
   validateEditInputs,
+  validateLayoutInput,
 } from "../video/videoOverlaysDraft";
 import { useProjectMutation } from "./useProjectMutation";
 
-export type { VideoOverlayEditDraft, VideoOverlaySpeakerOption };
+export type {
+  VideoOverlayDraft,
+  VideoOverlayEditDraft,
+  VideoOverlaySpeakerOption,
+};
 
 const DONE_TOAST = {
   add: "overlay.added",
@@ -43,18 +56,6 @@ type OverlaysSnapshot = {
   readonly overlays: readonly OverlayEntryResponse[];
   readonly overlaysDigest: string;
   readonly lastLayout: OverlayLayoutPlanResponse | null;
-};
-
-export type VideoOverlayDraft = LowerThirdTextDraft & {
-  readonly kind: OverlayKindWire;
-  readonly ref: string;
-  readonly startText: string;
-  readonly endText: string;
-  readonly mediaPath: string;
-  readonly sourceStartText: string;
-  readonly zText: string;
-  readonly layoutTSecText: string;
-  readonly layoutAspect: OverlayCanvasAspect;
 };
 
 export type UseVideoOverlaysOptions = {
@@ -85,6 +86,10 @@ export type VideoOverlaysModel = {
   readonly setStartText: (value: string) => void;
   readonly setEndText: (value: string) => void;
   readonly setMediaPath: (value: string) => void;
+  /** Takes the chosen file, its kind, and an end that fits its length. */
+  readonly chooseFile: (file: OverlayFileChoice) => void;
+  /** A file is being copied into the project folder. */
+  readonly copying: boolean;
   readonly setText: (text: Partial<LowerThirdTextDraft>) => void;
   readonly setSourceStartText: (value: string) => void;
   readonly setZText: (value: string) => void;
@@ -96,6 +101,7 @@ export type VideoOverlaysModel = {
   readonly setEditEndText: (value: string) => void;
   readonly setEditZText: (value: string) => void;
   readonly setEditRef: (value: string) => void;
+  readonly setEditMediaPath: (value: string) => void;
   readonly setEditSourceStartText: (value: string) => void;
   readonly setEditText: (text: Partial<LowerThirdTextDraft>) => void;
   readonly saveOverlayEdit: () => Promise<void>;
@@ -112,66 +118,6 @@ function ownValue<T>(
   key: string,
 ): T | undefined {
   return Object.hasOwn(record, key) ? record[key] : undefined;
-}
-
-function seedEditDraft(overlay: OverlayEntryResponse): VideoOverlayEditDraft {
-  return {
-    startText: String(overlay.start_sec),
-    endText: String(overlay.end_sec),
-    zText: String(overlay.z),
-    ref: overlay.ref,
-    sourceStartText: String(overlay.source_start ?? 0),
-    name: overlay.name ?? "",
-    subtitle: overlay.subtitle ?? "",
-    alignment: overlay.align ?? "left",
-  };
-}
-
-function defaultDraft(defaultSpeakerId: string): VideoOverlayDraft {
-  return {
-    kind: "lower_third",
-    ref: defaultSpeakerId.trim() || "speaker-1",
-    startText: "0",
-    endText: "4",
-    mediaPath: "",
-    sourceStartText: "0",
-    name: "",
-    subtitle: "",
-    alignment: "left",
-    zText: "0",
-    layoutTSecText: "1",
-    layoutAspect: "16:9",
-  };
-}
-
-function sortOverlays(
-  overlays: readonly OverlayEntryResponse[],
-): readonly OverlayEntryResponse[] {
-  return [...overlays].sort((a, b) => {
-    if (a.z !== b.z) return a.z - b.z;
-    if (a.start_sec !== b.start_sec) return a.start_sec - b.start_sec;
-    if (a.end_sec !== b.end_sec) return a.end_sec - b.end_sec;
-    return a.id.localeCompare(b.id);
-  });
-}
-
-function validateLayoutInput(
-  draft: VideoOverlayDraft,
-):
-  | { readonly ok: true; readonly tSec: number }
-  | { readonly ok: false; readonly reason: string } {
-  const raw = draft.layoutTSecText.trim();
-  if (!raw) {
-    return { ok: false, reason: "Enter a preview timestamp in seconds." };
-  }
-  const tSec = Number(raw);
-  if (!Number.isFinite(tSec) || tSec < 0) {
-    return {
-      ok: false,
-      reason: "Preview timestamp must be zero or greater.",
-    };
-  }
-  return { ok: true, tSec };
 }
 
 /**
@@ -194,6 +140,7 @@ export function useVideoOverlays(
   const [settledKey, setSettledKey] = useState<string | null>(null);
   const [errorOwner, setErrorOwner] = useState<string | null>(null);
   const [busyPath, setBusyPath] = useState<string | null>(null);
+  const [copying, setCopying] = useState(false);
   const [loadingPath, setLoadingPath] = useState<string | null>(null);
   const [draftByPath, setDraftByPath] = useState<
     Readonly<Record<string, VideoOverlayDraft>>
@@ -401,6 +348,16 @@ export function useVideoOverlays(
     (mediaPath: string) => updateDraft({ mediaPath }),
     [updateDraft],
   );
+  const chooseFile = useCallback(
+    (file: OverlayFileChoice) =>
+      updateDraft({
+        kind: file.kind,
+        mediaPath: file.path,
+        endText: chosenEndText(draft.startText, file.durationSec),
+        sourceStartText: "0",
+      }),
+    [draft.startText, updateDraft],
+  );
   const setSourceStartText = useCallback(
     (sourceStartText: string) => updateDraft({ sourceStartText }),
     [updateDraft],
@@ -562,6 +519,11 @@ export function useVideoOverlays(
     [updateEditDraft],
   );
 
+  const setEditMediaPath = useCallback(
+    (mediaPath: string) => updateEditDraft({ mediaPath }),
+    [updateEditDraft],
+  );
+
   const addValidation = useMemo(
     () => validateAddInputs(draft, { phoneSingleRow: isPhone }),
     [draft, isPhone],
@@ -577,12 +539,50 @@ export function useVideoOverlays(
     [activeEditingOverlay, editDraft, isPhone],
   );
 
+  /** The file of an overlay in the project folder, copied there when it is not in it. */
+  const keepFile = useCallback(
+    async (
+      targetPath: string,
+      file: string,
+      kind: OverlayMediaKind,
+      signal: AbortSignal,
+    ) => {
+      setCopying(true);
+      try {
+        return await keepOverlayFile(targetPath, file, kind, signal);
+      } finally {
+        if (mountedRef.current) setCopying(false);
+      }
+    },
+    [],
+  );
+
   const sendCommand = useCallback(
-    async (command: OverlayCommand): Promise<void> => {
+    async (
+      make: (
+        targetPath: string,
+        signal: AbortSignal,
+      ) => Promise<OverlayCommand | null> | OverlayCommand,
+    ): Promise<void> => {
       let applied = false;
       await runAction(
-        (targetPath) => sendOverlayCommand(targetPath, command),
-        (targetPath, reply) => {
+        async (targetPath, signal) => {
+          const command = await make(targetPath, signal);
+          // Another show may have opened while the file was copied.
+          signal.throwIfAborted();
+          return (
+            command && {
+              command,
+              reply: await sendOverlayCommand(targetPath, command),
+            }
+          );
+        },
+        (targetPath, sent) => {
+          if (sent === null) {
+            clearEditingForPath(targetPath);
+            return;
+          }
+          const { command, reply } = sent;
           applied = !reply.queued;
           announceVideoEdit(reply, {
             done: toastCopy(DONE_TOAST[command.kind]),
@@ -593,7 +593,7 @@ export function useVideoOverlays(
             if (command.payload.kind === "lower_third") {
               updateDraft({ name: "", subtitle: "" });
             } else {
-              updateDraft({ sourceStartText: "0" });
+              updateDraft({ mediaPath: "", sourceStartText: "0" });
             }
           } else if (
             ownValue(editingIdByPathRef.current, targetPath) ===
@@ -615,23 +615,44 @@ export function useVideoOverlays(
       setError(addValidation.reason);
       return;
     }
-    const { ref, startSec, endSec, z, sourceStartSec } = addValidation;
-    const mediaPath =
-      draft.kind === "lower_third" ? "" : draft.mediaPath.trim();
-    await sendCommand({
-      kind: "add",
-      payload: {
-        kind: draft.kind,
-        ref,
-        start: startSec,
-        end: endSec,
-        z,
-        ...(mediaPath ? { media_path: mediaPath } : {}),
-        ...(sourceStartSec > 0 ? { source_start: sourceStartSec } : {}),
-        ...(draft.kind === "lower_third" ? lowerThirdTextPayload(draft) : {}),
-      },
+    const { startSec, endSec, z, sourceStartSec } = addValidation;
+    const { kind } = draft;
+    const times = { start: startSec, end: endSec, z };
+    await sendCommand(async (targetPath, signal) => {
+      if (kind === "lower_third") {
+        const text = lowerThirdTextPayload(draft);
+        return {
+          kind: "add",
+          payload: { kind, ref: draft.ref.trim(), ...times, ...text },
+        };
+      }
+      const file = draft.mediaPath.trim();
+      const { ref, media_path } = await keepFile(
+        targetPath,
+        file,
+        kind,
+        signal,
+      );
+      return {
+        kind: "add",
+        payload: {
+          kind,
+          ref,
+          ...times,
+          media_path,
+          ...(sourceStartSec > 0 ? { source_start: sourceStartSec } : {}),
+        },
+      };
     });
-  }, [active, addValidation, draft, projectPath, sendCommand, setError]);
+  }, [
+    active,
+    addValidation,
+    draft,
+    keepFile,
+    projectPath,
+    sendCommand,
+    setError,
+  ]);
 
   const saveOverlayEdit = useCallback(async (): Promise<void> => {
     if (!active || !activeEditingOverlay || !editDraft || !editValidation) {
@@ -642,13 +663,29 @@ export function useVideoOverlays(
       setError(editValidation.reason);
       return;
     }
-    const command = overlayEditCommand(activeEditingOverlay, {
+    const overlay = activeEditingOverlay;
+    const next = {
       ...editValidation,
       sourceStartTyped:
         ownValue(typedByPath, projectPath)?.sourceStartText !== undefined,
       text: editDraft,
+    };
+    const { kind } = overlay;
+    const file = editDraft.mediaPath.trim();
+    if (kind !== "lower_third" && file !== seedEditDraft(overlay).mediaPath) {
+      await sendCommand(async (targetPath, signal) =>
+        overlayEditCommand(overlay, {
+          ...next,
+          ...(await keepFile(targetPath, file, kind, signal)),
+        }),
+      );
+      return;
+    }
+    const command = overlayEditCommand(overlay, {
+      ...next,
+      ref: kind === "lower_third" ? editDraft.ref.trim() : overlay.ref,
     });
-    if (command) await sendCommand(command);
+    if (command) await sendCommand(() => command);
     else clearEditingForPath(projectPath);
   }, [
     active,
@@ -656,6 +693,7 @@ export function useVideoOverlays(
     clearEditingForPath,
     editDraft,
     editValidation,
+    keepFile,
     projectPath,
     sendCommand,
     setError,
@@ -664,7 +702,10 @@ export function useVideoOverlays(
 
   const removeOverlay = useCallback(
     (overlayId: string): Promise<void> =>
-      sendCommand({ kind: "remove", payload: { overlay_id: overlayId } }),
+      sendCommand(() => ({
+        kind: "remove",
+        payload: { overlay_id: overlayId },
+      })),
     [sendCommand],
   );
 
@@ -732,6 +773,8 @@ export function useVideoOverlays(
     setStartText,
     setEndText,
     setMediaPath,
+    chooseFile,
+    copying: busy && copying,
     setText: updateDraft,
     setSourceStartText,
     setZText,
@@ -743,6 +786,7 @@ export function useVideoOverlays(
     setEditEndText,
     setEditZText,
     setEditRef,
+    setEditMediaPath,
     setEditText: updateEditDraft,
     setEditSourceStartText,
     saveOverlayEdit,
