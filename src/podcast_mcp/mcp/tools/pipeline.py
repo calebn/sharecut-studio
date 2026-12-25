@@ -477,11 +477,18 @@ def render_preview(project_path: str, rerender: bool = True) -> str:
     return to_json(info)
 
 
+FEED_NOT_WRITTEN = "Feed not written. Call feed_write."
+
+
 def render_final(project_path: str) -> str:
-    """Render the final mastered export and return its path."""
+    """Render the final mastered export and return its path.
+
+    At agent review `required` (the default) an assistant's render writes no feed file; a second
+    line of the reply says to call `feed_write`.
+    """
     ws = ProjectWorkspace.open(project_path)
     path = PipelineService(ws).render_final()
-    return str(path)
+    return f"{path}\n{FEED_NOT_WRITTEN}" if agent_is_held(ws.project) else str(path)
 
 
 def export_audio_tool(
@@ -516,6 +523,9 @@ def export_audio_tool(
     ``export_part_name_reserved``. ``overwrite=true`` replaces the whole earlier set of that name
     but never the episode's files; ask the user before passing it. The result adds ``part``
     (``number``, ``name``, ``replaced``) and ``file_ids``.
+
+    At agent review `required` (the default) an assistant's export of the episode (no range, no
+    ``target``) writes no feed file; the result's ``feed`` says to call ``feed_write``.
     """
     parsed_target = parse_export_target(target)
     part_request = parse_part_request(start_s, end_s, name, overwrite)
@@ -539,7 +549,8 @@ def export_audio_tool(
         )
         return to_json(variant.job_result())
     result = service.export_audio(formats, cancel_check=current_cancel_check())
-    return to_json(result.job_result())
+    note = {"feed": FEED_NOT_WRITTEN} if agent_is_held(ws.project) else {}
+    return to_json({**result.job_result(), **note})
 
 
 def cancel_export_tool(project_path: str) -> str:

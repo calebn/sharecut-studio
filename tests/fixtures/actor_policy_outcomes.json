@@ -592,5 +592,9 @@
   "VerifyTranscript|guest_commenter": "refused:share_capability_required",
   "VerifyTranscript|guest_editor": "applied",
   "VerifyTranscript|guest_viewer": "refused:share_capability_required",
-  "VerifyTranscript|host_person": "applied"
+  "VerifyTranscript|host_person": "applied",
+  "WriteFeed|guest_commenter": "refused:share_capability_required",
+  "WriteFeed|guest_editor": "refused:share_capability_required",
+  "WriteFeed|guest_viewer": "refused:share_capability_required",
+  "WriteFeed|host_person": "handler_error:feed_show_changed"
 }

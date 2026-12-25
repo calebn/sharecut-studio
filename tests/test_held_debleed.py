@@ -262,8 +262,8 @@ async def test_a_track_removed_after_the_hold_takes_the_item_along(
     assert held_items(svc) == []
 
 
-def test_only_the_debleed_commands_take_the_render_lock_and_both_hold_for_an_agent() -> None:
-    assert {t for t, spec in COMMANDS.items() if spec.render_lock} == set(DEBLEED)
+def test_debleed_commands_and_the_feed_write_take_the_render_lock_and_debleed_holds() -> None:
+    assert {t for t, spec in COMMANDS.items() if spec.render_lock} == {*DEBLEED, "WriteFeed"}
     for command_type in DEBLEED:
         assert verdict("host_agent", command_type) is Verdict.HOLD
         assert verdict("host_agent", command_type, agent_review="off") is Verdict.ALLOW

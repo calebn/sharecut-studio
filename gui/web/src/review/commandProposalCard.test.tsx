@@ -97,6 +97,17 @@ describe("a held agent command in the Review Queue", () => {
     ]);
   });
 
+  it("lists a held feed write's details without the pipeline run's stop note", () => {
+    const { content } = entryOf({
+      command_type: "WriteFeed",
+      details: ["New file: ep12.feed.xml.", "Uploads nothing."],
+    });
+    expect(content.card.notes).toEqual([
+      "New file: ep12.feed.xml.",
+      "Uploads nothing.",
+    ]);
+  });
+
   it("says why a held run failed before it took its item, on that card only", () => {
     const job = {
       id: "j1",

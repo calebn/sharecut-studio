@@ -419,6 +419,7 @@ def test_the_service_has_one_show_source_for_the_caller_and_the_handler() -> Non
         "unset",
         "apply",
         "write",
+        "plan_write",
         "set_field",
         "clear_field",
         "set_show_link",

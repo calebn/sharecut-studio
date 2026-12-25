@@ -424,8 +424,9 @@ function entryOf(
                 ]
               : []),
           ...(edit.overrides_audio_checks ? ["Overrides audio checks."] : []),
-          ...(edit.details
-            ? [...edit.details, "Steps that finish stay if you stop it."]
+          ...(edit.details ?? []),
+          ...(edit.command_type === "RunPipeline"
+            ? ["Steps that finish stay if you stop it."]
             : []),
         ]
       : [];

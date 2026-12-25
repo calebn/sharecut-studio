@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from feed_helpers import complete_show
 from podcast_mcp.cli.main import app
 from podcast_mcp.feed.model import NoShows, Person
@@ -20,6 +21,7 @@ from podcast_mcp.feed.show_store import ShowStore, default_directory
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools import feed as mcp_feed
 from podcast_mcp.models import ChapterMarker, Track, TrackRole, load_project, save_project
+from podcast_mcp.models.actor import acting_as
 from podcast_mcp.models.feed import Pin
 from podcast_mcp.models.transcript import Transcript, TranscriptWord
 from podcast_mcp.services.document import feed as feed_service
@@ -807,12 +809,14 @@ def test_show_link_and_unlink_use_the_named_command_on_each_host_surface(
 
 
 def test_mcp_feed_write_returns_the_path_and_the_file_state(writable: Path) -> None:
-    result = json.loads(mcp_feed.feed_write(str(writable)))
+    with acting_as(HOST_PERSON):
+        result = json.loads(mcp_feed.feed_write(str(writable)))
 
     assert result["path"].endswith("test_episode.feed.xml")
     assert [Path(p).name for p in result["written"]] == ["test_episode.feed.xml"]
     assert result["file"] == "current"
-    assert json.loads(mcp_feed.feed_write(str(writable)))["written"] == []
+    with acting_as(HOST_PERSON):
+        assert json.loads(mcp_feed.feed_write(str(writable)))["written"] == []
 
 
 def test_post_write_writes_and_refuses_with_its_code(writable: Path, minimal_project: Path) -> None:

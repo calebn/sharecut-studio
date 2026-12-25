@@ -32,7 +32,7 @@ Cuts and replace keep the rule too: when a cut or a session replace squeezes two
 
 1. `search_transcript_tool("interview starts")` → use match **`timeline_start`** (the mapped deliverable clock), not `start` (source clock). If `timeline_start` is `null`, that span was cut — pick another anchor.
 2. `add_chapter_tool(project_path, at_time=timeline_start, title="Interview")` (by default a pending proposal, so tell the host to approve it in Studio Review; check `status`, which reads `applied` when the host lets assistants apply directly)
-3. `render_final` or full pipeline to refresh export
+3. `render_final` or full pipeline to refresh export (at agent review `required` your `render_final` writes no feed file: call `feed_write` after it)
 
 Using `start` (source seconds) here would place chapters at the wrong point on the edited audio whenever cuts precede the anchor.
 

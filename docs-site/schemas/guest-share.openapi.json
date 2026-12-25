@@ -30277,6 +30277,141 @@
         ],
         "title": "WordTimingTargetWire",
         "type": "object"
+      },
+      "WriteFeedCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/WriteFeedPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "WriteFeed",
+            "default": "WriteFeed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "WriteFeedCommand",
+        "type": "object"
+      },
+      "WriteFeedPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "file_name": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "File Name",
+            "type": "string"
+          },
+          "replaces": {
+            "description": "A feed file of this name existed when it was asked for.",
+            "title": "Replaces",
+            "type": "boolean"
+          },
+          "show_id": {
+            "description": "The show; it must still be the show.",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Show Id",
+            "type": "string"
+          },
+          "show_title": {
+            "title": "Show Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "show_id",
+          "show_title",
+          "file_name",
+          "replaces"
+        ],
+        "title": "WriteFeedPayload",
+        "type": "object"
       }
     }
   },
@@ -31913,7 +32048,8 @@
                     "UpdateSegment": "#/components/schemas/UpdateSegmentCommand",
                     "UpdateSocialClip": "#/components/schemas/UpdateSocialClipCommand",
                     "UpdateSocialClipDetails": "#/components/schemas/UpdateSocialClipDetailsCommand",
-                    "VerifyTranscript": "#/components/schemas/VerifyTranscriptCommand"
+                    "VerifyTranscript": "#/components/schemas/VerifyTranscriptCommand",
+                    "WriteFeed": "#/components/schemas/WriteFeedCommand"
                   },
                   "propertyName": "type"
                 },
@@ -32277,6 +32413,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/AssignRecordTrackCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WriteFeedCommand"
                   },
                   {
                     "$ref": "#/components/schemas/SetAgentReviewCommand"

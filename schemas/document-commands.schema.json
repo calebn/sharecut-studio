@@ -22343,6 +22343,147 @@
       ],
       "title": "WordTimingTargetPayload",
       "type": "object"
+    },
+    "WriteFeedCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/WriteFeedPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "WriteFeed",
+          "default": "WriteFeed",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "WriteFeedCommand",
+      "type": "object"
+    },
+    "WriteFeedPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "file_name": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "File Name",
+          "type": "string"
+        },
+        "replaces": {
+          "description": "A feed file of this name existed when it was asked for.",
+          "title": "Replaces",
+          "type": "boolean"
+        },
+        "show_id": {
+          "description": "The show; it must still be the show.",
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Show Id",
+          "type": "string"
+        },
+        "show_title": {
+          "title": "Show Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "show_id",
+        "show_title",
+        "file_name",
+        "replaces"
+      ],
+      "title": "WriteFeedPayload",
+      "type": "object"
     }
   },
   "$id": "https://github.com/calebn/sharecut-studio/schemas/document-commands.schema.json",
@@ -22496,7 +22637,8 @@
       "UpdateSegment": "#/$defs/UpdateSegmentCommand",
       "UpdateSocialClip": "#/$defs/UpdateSocialClipCommand",
       "UpdateSocialClipDetails": "#/$defs/UpdateSocialClipDetailsCommand",
-      "VerifyTranscript": "#/$defs/VerifyTranscriptCommand"
+      "VerifyTranscript": "#/$defs/VerifyTranscriptCommand",
+      "WriteFeed": "#/$defs/WriteFeedCommand"
     },
     "propertyName": "type"
   },
@@ -22860,6 +23002,9 @@
     },
     {
       "$ref": "#/$defs/AssignRecordTrackCommand"
+    },
+    {
+      "$ref": "#/$defs/WriteFeedCommand"
     },
     {
       "$ref": "#/$defs/SetAgentReviewCommand"
