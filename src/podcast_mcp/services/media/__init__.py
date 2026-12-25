@@ -217,7 +217,12 @@ if TYPE_CHECKING:
         ByoProfileStore,
     )
     from podcast_mcp.services.media.storage_record import released_paths
-    from podcast_mcp.services.media.storage_release import ReleaseResult, release_local
+    from podcast_mcp.services.media.storage_release import (
+        ReleaseResult,
+        ReleaseStep,
+        check_can_release,
+        release_local,
+    )
     from podcast_mcp.services.media.storage_relocate import add_profile
     from podcast_mcp.services.media.storage_restore import (
         RestoreResult,
@@ -231,6 +236,7 @@ if TYPE_CHECKING:
         StorageReport,
         StorageReportWire,
         cloud_only_paths,
+        freeable_paths,
         read_panel,
         read_status,
     )
@@ -555,6 +561,7 @@ __all__ = [
     "ReframeConfig",
     "RefusedCamera",
     "ReleaseResult",
+    "ReleaseStep",
     "RelinkVideoMediaResult",
     "RemoveCameraResult",
     "RenderedCaptionsResult",
@@ -651,6 +658,7 @@ __all__ = [
     "ceiling_for",
     "check_bucket_cors",
     "check_bucket_lifecycle",
+    "check_can_release",
     "check_profile",
     "check_video_export",
     "check_video_export_readiness",
@@ -660,6 +668,7 @@ __all__ = [
     "coerce_enrollment",
     "collect_media",
     "connect_profile",
+    "freeable_paths",
     "cors_blocked_message",
     "cors_rule",
     "daw_format_blocker",

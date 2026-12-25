@@ -240,6 +240,12 @@ def cloud_only_paths(project: EpisodeProject, profiles: ByoProfileStore) -> set[
     return {path for path, o in originals.items() if o.state is FileState.CLOUD_ONLY}
 
 
+def freeable_paths(project: EpisodeProject, profiles: ByoProfileStore | None = None) -> list[str]:
+    """The originals "Free up space" deletes: copied, inside the project, and not linked."""
+    originals = _originals(project, profiles or ByoProfileStore())[0]
+    return [path for path, o in originals.items() if o.freeable]
+
+
 def file_problems(project: EpisodeProject, profiles: ByoProfileStore) -> list[FileProblem]:
     """The originals a person has to hear about by name: failed to copy, or changed since."""
     originals = _originals(project, profiles)[0]
@@ -308,6 +314,7 @@ class StoragePanel(TypedDict):
     status: StorageReportWire
     problems: list[FileProblem]
     free_bytes: int | None
+    freeable_count: int
 
 
 def read_panel(project_path: str, *, profiles: ByoProfileStore | None = None) -> StoragePanel:
@@ -317,10 +324,13 @@ def read_panel(project_path: str, *, profiles: ByoProfileStore | None = None) ->
         free: int | None = shutil.disk_usage(project.workspace_path()).free
     except OSError:
         free = None
+    status = read_status(project_path, profiles=store)
+    local = status.effective_mode == ProjectStorageMode.LOCAL.value
     return StoragePanel(
-        status=read_status(project_path, profiles=store).wire(),
+        status=status.wire(),
         problems=file_problems(project, store),
         free_bytes=free,
+        freeable_count=0 if local else len(freeable_paths(project, store)),
     )
 
 
@@ -334,6 +344,7 @@ __all__ = [
     "StorageReportWire",
     "cloud_only_paths",
     "file_problems",
+    "freeable_paths",
     "read_panel",
     "read_status",
     "summarize_files",

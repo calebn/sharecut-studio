@@ -54,7 +54,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 router = APIRouter()
 
 KEYS_LOCAL_ONLY = "Connect or change buckets on the computer that runs ShareCut."
-_STORAGE_KINDS = ("storage_sync", "storage_restore")
+_STORAGE_KINDS = ("storage_sync", "storage_restore", "storage_release")
 _NAME = r"^[a-z0-9][a-z0-9_-]{0,63}$"
 
 
@@ -196,6 +196,15 @@ def project_storage_fetch(body: ProjectBody, request: Request) -> dict[str, str]
     if job_id is None:
         raise coded_http_error(409, "Wait for the current job to finish.", code="job_running")
     return {"job_id": job_id}
+
+
+@router.post("/api/project/storage/free", status_code=202, response_model=StorageJobStartedResponse)
+def project_storage_free(body: ProjectBody, request: Request) -> dict[str, str]:
+    """Delete the copied originals from this computer; each copy is checked first."""
+    project_path = resolve_project(body.path, request)
+    with _refusals():
+        job = _jobs(request).start_release(project_path)
+    return {"job_id": job.id}
 
 
 @router.post("/api/storage/buckets", response_model=StorageBucketSavedResponse)

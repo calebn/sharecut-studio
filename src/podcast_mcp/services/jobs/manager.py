@@ -37,7 +37,7 @@ from podcast_mcp.services.jobs.pipeline_retry import check_retry_still_valid
 from podcast_mcp.services.jobs.reporter import JobProgressReporter, SsePublishReporter
 from podcast_mcp.services.jobs.restore_job import refuse_while_restoring, run_restore, start_restore
 from podcast_mcp.services.jobs.status_results import JobsStatus
-from podcast_mcp.services.jobs.storage_jobs import start_copy
+from podcast_mcp.services.jobs.storage_jobs import start_copy, start_release
 from podcast_mcp.services.media import (
     BounceRequest,
     BounceService,
@@ -201,6 +201,9 @@ class JobManager:
 
     def start_copy(self, project_path: Path, *, verify_only: bool = False) -> Job:
         return start_copy(self._spawn, project_path, verify_only=verify_only)
+
+    def start_release(self, project_path: Path) -> Job:
+        return start_release(self._spawn, project_path)
 
     def start_analyze(self, project_path: Path, *, apply: bool) -> Job:
         """Heuristic Analyze via ``analyze_working_set`` (same single-flight slot as pipeline)."""

@@ -1,6 +1,7 @@
-"""The Studio job that copies a project's originals to its bucket (``storage_sync``).
+"""The Studio jobs that copy a project's originals to its bucket (``storage_sync``) and delete
+the copied ones from this computer (``storage_release``).
 
-Its snapshot goes into diagnostics, so it holds counts, bytes and codes only: every message here
+Their snapshots goes into diagnostics, so it holds counts, bytes and codes only: every message here
 is fixed copy, and a failure keeps its code but never its text, which can name a bucket, an
 endpoint or a profile.
 """
@@ -14,7 +15,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media import SyncResult, SyncStep, sync_project
+from podcast_mcp.services.media import (
+    ReleaseResult,
+    ReleaseStep,
+    SyncResult,
+    SyncStep,
+    check_can_release,
+    freeable_paths,
+    release_local,
+    sync_project,
+)
 from podcast_mcp.services.record import room_in_use
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.progress import CancelledProgress, progress_task
@@ -29,6 +39,7 @@ RECORDING_OPEN = "Copy after the take stops and guests leave the recording room.
 STOPPED_FOR_RECORDING = "Stopped copying because the recording room is in use."
 CHECK_STOPPED_FOR_RECORDING = "Stopped checking because the recording room is in use."
 COPY_FAILED = "The copy could not run."
+FREE_FAILED = "Freeing up space could not run."
 _ROOM_CHECK_SEC = 1.0
 
 
@@ -61,7 +72,7 @@ def _size(value: int) -> str:
     return f"{amount:.1f} {unit}"
 
 
-def copy_line(step: SyncStep, verb: str) -> str:
+def copy_line(step: SyncStep | ReleaseStep, verb: str) -> str:
     return (
         f"{verb} {step.index} of {step.files} · "
         f"{_size(step.done_bytes)} of {_size(step.total_bytes)}"
@@ -138,3 +149,54 @@ def start_copy(spawn: Any, project_path: Path, *, verify_only: bool) -> Job:
         validate=validate,
     )
     return start()
+
+
+def _freed(result: ReleaseResult) -> tuple[str, dict[str, Any]]:
+    wire = result.wire()
+    released, kept = wire["released"], wire["failures"]
+    counts: dict[str, Any] = {
+        "released": released,
+        "kept": kept,
+        "bytes_freed": wire["bytes_freed"],
+        # A kept file's code; the items themselves name paths and keys.
+        "codes": sorted({i["error"] for i in result.items if i["error"] is not None}),
+        "stopped": result.stopped,
+    }
+    left = f" {kept} {'was' if kept == 1 else 'were'} kept." if kept else ""
+    return f"Freed {_originals(released)}.{left}", counts
+
+
+def run_storage_release(job: Job, reporter: JobProgressReporter) -> tuple[str, dict[str, Any]]:
+    ws = ProjectWorkspace.open(Path(job.project_path), adopt=False)
+    try:
+        if job.cancel_requested:
+            raise CancelledProgress("cancelled before it started")
+        with progress_task("storage-free", "Freeing up space", reporter=reporter) as task:
+
+            def report(step: ReleaseStep) -> None:
+                task.advance_to(
+                    step.done_bytes, total=step.total_bytes, message=copy_line(step, "Freeing")
+                )
+
+            result = release_local(
+                str(ws.path),
+                sources=freeable_paths(ws.project),
+                apply=True,
+                cancel_check=lambda: job.cancel_requested,
+                on_step=report,
+            )
+    except CancelledProgress:
+        raise
+    except CodedError as exc:
+        raise CodedValueError(FREE_FAILED, code=exc.code) from None
+    except Exception as exc:
+        log.warning("storage release job failed: %s", type(exc).__name__)
+        raise CodedValueError(FREE_FAILED, code="storage_release_failed") from None
+    return _freed(result)
+
+
+def start_release(spawn: Any, project_path: Path) -> Job:
+    def validate() -> None:
+        check_can_release(ProjectWorkspace.open(project_path, adopt=False).project)
+
+    return spawn(project_path, kind="storage_release", label="Free up space", validate=validate)

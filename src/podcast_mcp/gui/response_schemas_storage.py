@@ -21,7 +21,7 @@ class StorageBucketResponse(BaseModel):
 
 class StorageJobRef(BaseModel):
     id: str
-    kind: Literal["storage_sync", "storage_restore"]
+    kind: Literal["storage_sync", "storage_restore", "storage_release"]
     #: A copy job that only re-checks what is already in the bucket.
     verify_only: bool
 
@@ -32,6 +32,8 @@ class StoragePanelResponse(BaseModel):
     status: StorageReportWire
     problems: list[FileProblem]
     free_bytes: int | None
+    #: How many originals "Free up space" would delete; ``status.files.freeable_bytes`` is their size.
+    freeable_count: int
     buckets: list[StorageBucketResponse]
     #: The key file to make private, set only while it is readable by other users.
     secrets_file: str | None
