@@ -910,14 +910,14 @@ side (`engines/pcm_cache.recording_samples`). An agent's approval of a source re
 with no hand-set edges still decodes every dialogue track at both rates, unless it reuses an earlier check.
 
 Approving a single cut reads only the stretch around it of each fresh stem (`edits/cut_proof.py`,
-`CarriedTimelineRms`), bit-identical to the whole decode there and on the same level profile. That needs every
-dialogue track with no active effects chain to have a fresh mono or stereo PCM stem, at 16, 22.05, 24,
-32, 44.1, 48, 88.2 or 96 kHz, whose profile the server already holds (the idle warm's checks leave it).
-A stereo window goes through the whole decode's own mono mix in FFmpeg, one more short process per
-read, so it is exact too. Otherwise, so for a stem at another rate (8 kHz), with more than two channels
-or truncated, or after a restart until the server has read that stem, every track is read whole, and so
-is a check that reads past the stretch (a word longer than it). Batches of two or more and the warm
-itself read whole.
+`CarriedTimelineRms`), bit-identical to the whole decode there and on the same level profile. That
+needs every dialogue track with no active effects chain to have a fresh mono or stereo PCM stem, at
+16, 22.05, 24, 32, 44.1, 48, 88.2 or 96 kHz, whose profile the server already holds (the idle warm's
+checks leave it). A stereo window goes through the whole decode's own mono mix in FFmpeg, one more
+short process per read, so it is exact too. Otherwise, so for a stem at another rate (such as 8 kHz),
+with more than two channels or truncated, or after a restart until the server has read that stem,
+every track is read whole, and so is a check that reads past the stretch (a word longer than it).
+Batches of two or more and the warm itself read whole.
 
 ### Keeping propose's track evidence until Approve (#2359)
 
