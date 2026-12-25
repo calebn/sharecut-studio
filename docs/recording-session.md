@@ -747,7 +747,7 @@ When the host configures an S3-compatible object store (`object_store:` in `rela
     - `presign` takes `take_index`, `segment_index`, `sha256`, `declared_bytes`, `start_session_sec`, `duration_sec`, `rung_id` (`4k60`, `4k30`, `1080p60`, `1080p30`, `720p30`, `360p30`) and up to 16 `{n, digest_b64}` parts; any other field is 422. It answers `{mode: "unavailable"}` on direct loopback, with no bucket, when signing fails or when the bucket's CORS does not allow `PUT` with the exact part header (`x-amz-checksum-sha256` or `Content-MD5`); no row is made. Otherwise it answers `mode: "direct"` with the row `state`, the checksum mode, the part size and count, the part numbers already stored and a presigned `PUT` with headers for each asked part that is not stored. A presign for a `failed` row with fewer than 3 attempts, or for an `expired` row whose purge is done, reopens it as `open` (with the same sha256 or another) and answers with parts. A `failed` row at 3 attempts is `video_attempts_exceeded`, and an `expired` row still owed a purge is `video_store_error`. Any other row past `open` answers its state with no parts for the same sha256 and size, and is `video_segment_conflict` for other bytes. A replacement aborts the old upload before the row changes.
     - `complete` re-checks the token, lease, consent and discard between listing the parts and completing them.
     - **Consent.** Both POSTs ask the landing rule below (`outside_consent`), with the declared start and length (`complete` reads them from the ledger row): a segment inside time the guest had agreed to is taken, also after a mid-take decline, and one that overlaps any other time is `record_consent_required` before a byte is sent. Everything after the last Decline counts as declined, past the end of a stopped take too; only someone who left in the final pause may run over that end, by the 0.5 s any measured length may. `complete` for a slot with no row is refused only for a guest who agreed to none of the take.
-    - `GET` returns the caller's own rows without paths, keys or upload ids, and never wakes the worker. Each row has `kept` (`services/record/video_kept.py`): true when the row is `landed`, no take is live, a camera in the current project holds that take, segment and SHA-256 in a file inside the project, and the file has the declared size and that SHA-256. A digest is cached while the file's size, times and inode are unchanged. Once one request has spent 5 s hashing, the rows left read `false` and a later request gets further.
+    - `GET` returns the caller's own rows without paths, keys or upload ids, and never wakes the worker. Each row has `kept` (`services/record/video_kept.py`): true when the row is `landed`, no take is live, a camera in the current project holds that take, segment and SHA-256 in a file inside the project, and the file has the declared size and that SHA-256. A digest is cached while the file's size, times and inode are unchanged. Once one request has spent 5 s hashing, the rows left read `false` and a later request gets further. The cache holds 256 digests and rows are read in the same order, so past 256 landed files in one host process the later rows may never read `true`.
     - Codes: 409 `take_discarded`, `video_segment_conflict`, `video_attempts_exceeded`, `video_parts_missing`, `video_upload_gone`, `video_object_rejected`; 413 `video_segment_too_large`, `video_quota_exceeded`; 503 with `Retry-After: 15` `video_store_error`.
     - A presigned part `PUT` lives up to 15 minutes after consent is withdrawn. The consent windows above still decide what is kept: `complete` finishes a segment inside time the guest had agreed to and refuses one that overlaps declined time. The worker completes an `open` row whose parts are all stored, or a `completing` row, unless the segment starts in declined time; a segment that only runs into declined time is refused once it is staged, as under Authority. A process death between a late Complete and the purge mark leaves an object until the bucket's 14-day rule. A project the Studio is not serving keeps its rows waiting.
 
@@ -1003,8 +1003,9 @@ and the bucket already holds most of the take if the device loses its copy.
   records but still takes the lock. A custom writer and the memory fallback do
   neither. Resume
   (`keeper/videoSegmentResume.ts`) reads the records only when an `uploader` is
-  passed. A `sent` record whose MP4 is gone is listed as sent, with no copy left
-  on the device.
+  passed. A `sent` record whose MP4 is gone is listed as sent and landed, with no
+  copy left on the device, so a later discard of the take does not read as video
+  that was never sent.
 
 **Browser video keeper queue.** The guest room passes an `uploader`
 (`useGuestVideoUploader`) when the build can upload and the viewer is not a
@@ -1079,11 +1080,14 @@ file. The `video-{n}.json` stays, so the number is not used again.
   already gone, so the host's disk may hold the only copy.
 - **Host undo or discard.** An Undo made after the delete takes the video out of
   the project and leaves its file under `media/video_segments/`; Redo puts it
-  back. Discard take leaves the file there too, and Undo puts it back.
+  back until the host makes another edit, after which the project no longer
+  names the file. Discard take leaves the file there too, and Undo puts it back.
 - **Files that stay.** The checks need the guest's page in the room with its
   join link live. A guest who leaves, or a host who ends the room, before the
   video has landed leaves the files on the device. So do segments of another
-  session or an earlier participant id, and a file longer than what was sent.
+  session or an earlier participant id, segments the host refused or whose take
+  it discarded before landing, records that fail the check, and a file whose
+  length differs from what was sent.
 - **Two tabs as one guest.** One tab can free a file the other still lists as
   unsent. That tab says so until it is reloaded.
 

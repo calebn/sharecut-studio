@@ -173,7 +173,7 @@ export async function resumeVideoSegments(
             ...entry,
             ...facts,
             state: "sent",
-            landed: false,
+            landed: !onDisk,
             kept: false,
             device,
           },
