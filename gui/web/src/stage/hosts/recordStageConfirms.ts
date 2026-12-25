@@ -20,7 +20,7 @@ export function confirmRemovePerson(id: string, name: string): void {
   void askConfirm({
     title: `Remove ${name} from the room?`,
     message:
-      "They leave the room and their link stops working. Anything they have not finished uploading will not reach the project.",
+      "They leave the room and can't rejoin with their link. Audio they recorded before now can still arrive if their page is able to send it. Nothing they record after this will.",
     keepLabel: "Keep in room",
     actionLabel: "Remove",
     danger: true,

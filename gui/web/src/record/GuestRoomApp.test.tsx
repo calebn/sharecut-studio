@@ -16,6 +16,7 @@ import { expectNoA11yViolations } from "../test/a11y";
 import { at } from "../test/at";
 import { deferred } from "../test/deferred";
 import { createFakeSyncOpfs, loopbackSyncWriter } from "../test/fakeSyncOpfs";
+import { seedKeeper } from "../test/inbox/keeperRig";
 import { seedPendingKeeper } from "../test/keepers";
 import { stubMatchMedia } from "../test/matchMedia";
 import { urlOf } from "../test/urlOf";
@@ -2282,6 +2283,44 @@ describe("GuestRoomApp", () => {
         screen.queryByRole("button", { name: "Join and record" }),
       ).toBeNull();
     });
+
+    // A removed guest's page relies on this (docs/recording-session.md, Removed guests).
+    it.each(["left to finish later", "cut off from the room"])(
+      "keeps sending a finished segment from a page %s",
+      async (how) => {
+        const puts = stubUploadFetch();
+        let sink: MemorySink;
+        if (how === "left to finish later") {
+          sink = await leaveWithUnsentTake(Date.now() - DAY);
+        } else {
+          sink = new MemorySink();
+          vi.mocked(loadRecordParticipant).mockResolvedValue({
+            participant_id: "p_g",
+            lease: "lease-1",
+          });
+          vi.mocked(createOpfsSink).mockResolvedValue(sink);
+          render(<GuestRoomApp token="guest-tok" />);
+          await waitFor(() => expect(sockets).toHaveLength(1));
+          sockets[0]?.onmessage?.(
+            snapshotMessage(
+              { state: "stopped", take_index: 0, takes: roster },
+              true,
+            ),
+          );
+          stubWebSocket(sockets, "silent");
+          sockets[0]?.onclose?.({ code: 1006 });
+        }
+        expect(puts).toHaveLength(0);
+        await seedKeeper(sink, {
+          sessionId: "room1",
+          participantId: "p_g",
+          segmentIndex: 1,
+        });
+        await waitFor(() => expect(puts.length).toBeGreaterThan(0));
+        expect(puts[0]).toContain("segment_index=1");
+        expect(puts[0]).toContain("join_offset_ms=0");
+      },
+    );
 
     it("does not rejoin on a press once the lease passed six days while the page stayed open", async () => {
       stubUploadFetch();

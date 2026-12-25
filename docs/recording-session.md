@@ -343,8 +343,9 @@ gets the full window from the later trusted time of Stop, a rejoin, or that pers
 chunk, even when that chunk arrived before Stop. This partial-upload rule applies to the host's recording
 too. After the window it is stalled: reported ("N recordings never
 finished uploading and cannot be saved") but it no longer blocks. A partial upload of a
-guest the host removed is stalled at once, although the server still accepts their earlier audio
-([Removed guests](#removed-guests-6521)), because no shipped page sends it yet. A removed guest
+guest the host removed is stalled at once, although a page of theirs that was left open may
+still send their earlier audio ([Removed guests](#removed-guests-6521)). So a new room with
+"land first" does not wait for it, and opening that room ends the send. A removed guest
 with no upload row at all is not
 known and is not reported. Timestamps more than a minute in
 the future are not trusted (that upload falls back to the Stop time, or reads as stalled),
@@ -2583,8 +2584,9 @@ connection, so it does not learn that the host stopped the take until the guest 
 Join again, which opens a fresh connection: that is the one route to the stopped take. The
 segments the keeper already finished keep uploading on their own while the page stays open;
 Join again is how the page sees the room again, including a segment that still needs
-finishing. A guest removed while away, or an
-invite closed while away, learns it only after the press and lands on the removed-access
+finishing. A guest removed while away keeps
+sending those finished segments ([Removed guests](#removed-guests-6521)). That guest, or one
+whose invite closed while away, learns it only after the press and lands on the removed-access
 or "Invite link closed" Cover; the page keeps the session, take and participant of the
 recording it left across the remount so that Cover still offers **Save my recording**.
 
@@ -2622,17 +2624,21 @@ connection before Start (without being removed) is still in the new take's
 roster. That way a brief network drop at Start does not cost them the take, and
 they still need a valid lease to upload. The guest route checks lease and
 consent again after it reads the request body and before it writes the part,
-so removal or a Decline that lands mid-upload stops that chunk.
+so a Decline that lands mid-upload stops that chunk. A removal that lands mid-upload
+applies the removal cut: a chunk recorded before it is stored, and one that crosses it
+is refused.
 An already joined removed participant's record WebSocket closes with 4403:
 inbound commands (including Signal, Heartbeat, and Comment), outbound room
 events, and idle connections recheck membership. Other guests stay connected.
 The browser treats a 4403 close or explicit removed-participant error as terminal
 and keeps that identity on reload; it does not automatically join as a new
 participant. An expired or otherwise invalid lease can rejoin with a fresh
-identity, unless the token's invite is closed (below). Removal during a take stops local microphone capture and upload; the
-guest can download the retained full-quality recording after capture settles. The web client
-does not send it yet, so the removal confirmation still says unfinished uploads will not
-reach the project.
+identity, unless the token's invite is closed (below). A page that hears of a removal during
+a take stops local microphone capture and upload; the
+guest can download the retained full-quality recording after capture settles. A page that has
+not heard of it can still send audio from before the removal
+([Removed guests](#removed-guests-6521)), so the removal confirmation says that audio may
+still arrive.
 Join validates saved leases under the same room authority as removal, so a
 concurrent removal cannot be misreported to the browser as lease expiry.
 **Decision (#370): removal closes that invite to new identities.** When the host
@@ -3201,9 +3207,16 @@ decides this; it needs the saved lease, the same link and the current room.
 - **Still refused.** WebSocket, Join, Signal, Live, comments and every other room command,
   room-tone upload and delete, video, recovery links and the guest inbox. `bootstrap`,
   `ice-servers` and `features` take no participant and answer the link as they did.
+- **Which pages send it.** A page that has not heard of the removal and can still reach the
+  host: one left with **Leave and finish later**, or one that lost its room connection. It
+  keeps sending the segments it has finished. It does not trim, so a segment that crosses the
+  cut is refused whole. A page that heard of the removal, or was reloaded after it, sends
+  nothing: the web client does not use `removed_send` yet.
 - **Ends** at the first of: 24 hours after the removal, End room, the link expiring or being
-  revoked, a new room, or (for one take) the host discarding it. Discard works while their
-  upload is unfinished. It survives a page reload, a host restart and a replacement invite.
+  revoked, a new room, or (for one take) the host discarding it. Undoing End room while the
+  room can still be restored reopens the send until the 24 hours are up. Discard works while
+  their upload is unfinished. The send survives a page reload, a host restart and a
+  replacement invite.
 - **Limit of the guarantee.** `join_offset_ms` is the client's claim. The server bounds the
   claimed position and the total length, not when the sound was captured, so a modified page
   could send later audio in place of earlier audio, never more than the agreed length plus

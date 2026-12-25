@@ -554,9 +554,11 @@ flowchart TD
    removal close, and a reload retains the revoked identity. The host's removal
    closes that invite link to new people ("Invite link closed"); guests who
    already joined keep their saved lease, and new people need a fresh link.
-   The page also stops saving earlier stopped takes that are still in progress.
-   The server accepts audio recorded before the removal for 24 hours, but the
-   page does not send it yet. Each take has an explicit
+   A page that hears of the removal also stops saving earlier stopped takes
+   that are still in progress. A page that has not heard of it (left with
+   **Leave and finish later**, or cut off from the room) keeps sending what it
+   has finished. The server accepts only audio recorded before the removal,
+   for 24 hours. Each take has an explicit
    consent roster. A guest can save a full-quality recording only for a take
    whose roster includes them. Time between a guest's Not now and their next
    Join recording in the same take is theirs, not missing audio, so it never
