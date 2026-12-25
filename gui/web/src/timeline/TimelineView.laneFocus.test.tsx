@@ -238,6 +238,6 @@ describe("TimelineView lane focus rules", () => {
       [cut("r15", "reference", [{ start: 15, end: 15.4 }])],
     );
     for (const el of lane("reference"))
-      expect(el.getAttribute("aria-description")).toMatch(/\].*Up or Down/);
+      expect(el).toHaveAccessibleDescription(/\].*Up or Down/);
   });
 });

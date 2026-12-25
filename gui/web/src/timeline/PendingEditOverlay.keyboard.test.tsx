@@ -80,14 +80,12 @@ describe("PendingEditOverlay keyboard stops", () => {
     expect(end).toHaveAttribute("tabindex", "-1");
   });
 
-  it("names the edges briefly and keeps the instructions in aria-description", () => {
+  it("names the edges briefly and keeps the instructions in the description", () => {
     const { start, end } = mount();
     expect(start).toHaveAccessibleName("Start edge");
     expect(end).toHaveAccessibleName("End edge");
     for (const handle of [start, end]) {
-      expect(handle.getAttribute("aria-description") ?? "").toMatch(
-        /inspector/i,
-      );
+      expect(handle).toHaveAccessibleDescription(/inspector/i);
     }
   });
 

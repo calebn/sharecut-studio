@@ -273,8 +273,9 @@ export function Seam(props: SeamProps) {
         {...SPACE_PLAYS}
         aria-label={name}
         aria-pressed={selected}
-        aria-describedby={words ? wordsId : undefined}
-        {...tip(tipOfSeam(props))}
+        {...tip(tipOfSeam(props), {
+          "aria-describedby": words ? wordsId : undefined,
+        })}
         tabIndex={tabIndex}
         onClick={() => {
           if (!(diamond && gesture.consumeMoved())) onSelect();

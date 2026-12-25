@@ -2,6 +2,7 @@
  * Tooltips are `data-tip` attributes, never `title`, so the browser draws no box of its own. `tooltip.ts` shows the
  * one bubble for them on hover and on keyboard focus.
  */
+import { describedBy } from "./tipStore";
 
 export type TipText = {
   text: string;
@@ -10,25 +11,36 @@ export type TipText = {
   side?: "above" | "beside";
 };
 
-/** A string is drawn and is the control's description; `drawnOnly` is for what its name or description already says. */
+/** A string is drawn and is the control's description; `drawnOnly` is for what its name or visible text already says. */
 export type TipSpec = string | (TipText & { drawnOnly: true });
 
 export type TipAttrs = {
   "data-tip"?: string;
   "data-tip-detail"?: string;
   "data-tip-side"?: "above" | "beside";
-  "aria-description"?: string;
+  "aria-describedby"?: string;
 };
 
-export function tip(spec: TipSpec | null | undefined): TipAttrs {
+export type Described = { "aria-describedby"?: string | undefined };
+
+/**
+ * `own` is the control's own description id, which wins over the tip's text. Pass a conditional one here rather than
+ * writing it beside the spread: an `undefined` written after the spread erases the tip's id.
+ */
+export function tip(
+  spec: TipSpec | null | undefined,
+  own?: Described,
+): TipAttrs {
+  const id = own?.["aria-describedby"];
+  const kept = id ? { "aria-describedby": id } : undefined;
   const { text, detail, side } =
     typeof spec === "string" ? { text: spec } : (spec ?? { text: "" });
-  if (!text.trim()) return {};
+  if (!text.trim()) return { ...kept };
   return {
     "data-tip": text,
     ...(detail?.trim() ? { "data-tip-detail": detail } : {}),
     ...(side ? { "data-tip-side": side } : {}),
-    ...(typeof spec === "string" ? { "aria-description": text } : {}),
+    ...(kept ?? (typeof spec === "string" ? describedBy(text) : {})),
   };
 }
 

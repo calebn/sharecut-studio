@@ -18,9 +18,5 @@ export function returnFocusOnEscape(
   }
 }
 
-export function ariaDescription(text: string): { "aria-description": string } {
-  return { "aria-description": text };
-}
-
 export const LANE_ITEM_HINT =
   "Press ] for its handles, Up or Down for other lanes, PageDown for ten items later.";
