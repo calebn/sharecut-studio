@@ -424,6 +424,9 @@ function entryOf(
                 ]
               : []),
           ...(edit.overrides_audio_checks ? ["Overrides audio checks."] : []),
+          ...(edit.details
+            ? [...edit.details, "Steps that finish stay if you stop it."]
+            : []),
         ]
       : [];
   const speaker = edit.track_id

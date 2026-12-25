@@ -437,6 +437,7 @@ _NOT_REPLAYABLE_ON_THE_FIXTURE = {
     "UnpinShots": "the fixture has no video",
     "UpdateOverlay": "the fixture has no video",
     "UpdateSegment": "no segment library",
+    "RunPipeline": "only its own Studio job approves it (test_held_pipeline_run)",
 }
 
 _HELD_TYPES = sorted(

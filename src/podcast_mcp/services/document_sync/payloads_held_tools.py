@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from podcast_mcp.edits.review_gate import check_gate_text_length
 from podcast_mcp.edits.speaker_plans import PlanCounts, PlanKind, SplitCounts
@@ -199,6 +199,26 @@ class ReviewVersionRef(BaseModel):
     label: str
 
 
+class RunPipelinePayload(BaseModel):
+    """A planned run. Frozen once shipped: a new knob goes inside ``settings``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    from_step: str | None = None
+    only_step: str | None = None
+    skip_steps: list[str] = Field(default_factory=list)
+    steps: list[str] = Field(min_length=1, description="What runs, resolved and in order.")
+    settings: dict[str, JsonValue] = Field(
+        description="Nested config, only what differs from the shipped defaults."
+    )
+    track_label: str | None = Field(default=None, description="The one track a run is for.")
+
+
+class RunPipelineCommand(DocumentCommandEnvelope):
+    type: Literal["RunPipeline"] = "RunPipeline"
+    payload: RunPipelinePayload
+
+
 class SetActiveReviewVersionPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -268,6 +288,7 @@ HeldToolCommand = (
     | SetExpectedSpeakerCountCommand
     | DebleedTracksCommand
     | SetTrackDebleedCommand
+    | RunPipelineCommand
     | ApplySpeakerPlanCommand
     | SplitSpeakersCommand
     | MoveLaneSpanCommand

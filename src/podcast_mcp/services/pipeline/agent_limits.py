@@ -13,8 +13,6 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import HostAgent, peek_actor
 from podcast_mcp.pipeline.meta import set_by_path
 from podcast_mcp.pipeline.runner import STEP_NAMES, TRANSCRIBE_STEP, select_pipeline_steps
-from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media import restore_freed
 from podcast_mcp.services.pipeline.config import (
     default_enabled_steps,
     merge_pipeline_config,
@@ -22,7 +20,6 @@ from podcast_mcp.services.pipeline.config import (
 )
 from podcast_mcp.util.coded_error import CodedPermissionError
 from podcast_mcp.util.dicts import get_by_path
-from podcast_mcp.util.project_state import current_cancel_check
 
 _GATE_MODE_PATHS = ("analysis.transcript_refine.mode", "align.accept.mode")
 _HOST_SETTING_PATHS = (
@@ -32,8 +29,8 @@ _HOST_SETTING_PATHS = (
 )
 _GATES = {"require_align_accept": ALIGN_GATE, "require_transcript_refine": REFINE_GATE}
 _GATE_STEPS = frozenset(_GATES)
-_DEBLEED_STEP = "debleed_tracks"
 _OVERWRITE_EDITED_PATH = "transcribe.overwrite_edited"
+_PROTECT_EDITED_PATH = "transcribe.protect_edited"
 
 
 def agent_is_held(project: EpisodeProject) -> bool:
@@ -107,22 +104,6 @@ def refuse_held_agent_dropped_gates(
         raise _refuse(f"{', '.join(dropped)} is a review gate; only the host can turn it off")
 
 
-def refuse_held_agent_debleed(
-    from_step: str | None, only_step: str | None, skip_steps: list[str] | None
-) -> None:
-    selected = select_pipeline_steps(from_step, only_step, set(skip_steps or ()))
-    if all(name != _DEBLEED_STEP for name, _ in selected):
-        return
-    message = (
-        "this run would de-bleed without the host's approval. Call debleed_tracks_tool, which "
-        "waits for the host"
-    )
-    if only_step != _DEBLEED_STEP:
-        skip = sorted({*(skip_steps or ()), _DEBLEED_STEP} - _GATE_STEPS)
-        message += f", and run the other steps with skip_steps={skip}"
-    raise _refuse(message)
-
-
 def held_agent_skip_steps(
     project: EpisodeProject,
     config: Mapping[str, Any],
@@ -151,32 +132,41 @@ def held_agent_skip_steps(
 
 
 def held_agent_run_config(config: Mapping[str, Any]) -> Mapping[str, Any]:
-    """A copy of one run's ``config`` with both review gates required and no confirmation
-    to replace hand-edited transcripts."""
+    """A copy of one run's ``config`` with both review gates required, no confirmation to
+    replace hand-edited transcripts, and the transcribe step refusing to replace one even
+    in an attended run."""
     out = copy.deepcopy(dict(config))
     for path in _GATE_MODE_PATHS:
         set_by_path(out, path, "require")
     set_by_path(out, _OVERWRITE_EDITED_PATH, False)
+    set_by_path(out, _PROTECT_EDITED_PATH, True)
     return out
 
 
 def refuse_held_agent_transcript_overwrite(
-    ws: ProjectWorkspace,
+    project: EpisodeProject,
     config: Mapping[str, Any],
     from_step: str | None,
     only_step: str | None,
     skip_steps: list[str] | None,
 ) -> None:
+    """Refuse a run whose transcribe step would replace a hand-edited transcript.
+
+    Downloads nothing: while a recording is not on disk (a freed original) it cannot tell,
+    and the caller checks again once the run has restored it.
+    """
     selected = select_pipeline_steps(from_step, only_step, set(skip_steps or ()))
     if all(name != TRANSCRIBE_STEP for name, _ in selected) or not any(
-        t.user_edited for t in ws.project.transcripts
+        t.user_edited for t in project.transcripts
     ):
         return
-    project = restore_freed(ws, cancel_check=current_cancel_check())
+    jobs = dialogue_transcribe_jobs(project)
+    if not all(job.audio.is_file() for job in jobs):
+        return
     try:
         plan_transcription(
             project,
-            dialogue_transcribe_jobs(project),
+            jobs,
             overwrite=bool(config.get("transcribe", {}).get("overwrite")),
             unattended=True,
             language=AsrOptions.from_defaults(dict(config)).language,

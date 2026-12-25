@@ -7028,6 +7028,7 @@
       "title": "InsertSegmentPayload",
       "type": "object"
     },
+    "JsonValue": {},
     "KeepRoomToneBedCommand": {
       "properties": {
         "causation_id": {
@@ -12253,6 +12254,185 @@
         "end_s"
       ],
       "title": "RoomToneFill",
+      "type": "object"
+    },
+    "RunPipelineCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/RunPipelinePayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "RunPipeline",
+          "default": "RunPipeline",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "RunPipelineCommand",
+      "type": "object"
+    },
+    "RunPipelinePayload": {
+      "additionalProperties": false,
+      "description": "A planned run. Frozen once shipped: a new knob goes inside ``settings``.",
+      "properties": {
+        "from_step": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "From Step"
+        },
+        "only_step": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Only Step"
+        },
+        "settings": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "description": "Nested config, only what differs from the shipped defaults.",
+          "title": "Settings",
+          "type": "object"
+        },
+        "skip_steps": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Skip Steps",
+          "type": "array"
+        },
+        "steps": {
+          "description": "What runs, resolved and in order.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Steps",
+          "type": "array"
+        },
+        "track_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The one track a run is for.",
+          "title": "Track Label"
+        }
+      },
+      "required": [
+        "steps",
+        "settings"
+      ],
+      "title": "RunPipelinePayload",
       "type": "object"
     },
     "SaveSnapshotCommand": {
@@ -22249,6 +22429,7 @@
       "RestoreHistory": "#/$defs/RestoreHistoryCommand",
       "RippleDeleteText": "#/$defs/RippleDeleteTextCommand",
       "RollClipJoin": "#/$defs/RollClipJoinCommand",
+      "RunPipeline": "#/$defs/RunPipelineCommand",
       "SaveSnapshot": "#/$defs/SaveSnapshotCommand",
       "SelectSessionTake": "#/$defs/SelectSessionTakeCommand",
       "SetActionDone": "#/$defs/SetActionDoneCommand",
@@ -22658,6 +22839,9 @@
     },
     {
       "$ref": "#/$defs/SetTrackDebleedCommand"
+    },
+    {
+      "$ref": "#/$defs/RunPipelineCommand"
     },
     {
       "$ref": "#/$defs/ApplySpeakerPlanCommand"

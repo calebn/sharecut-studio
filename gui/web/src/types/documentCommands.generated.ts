@@ -80,6 +80,7 @@ export type DocumentCommandType =
   | "RestoreHistory"
   | "RippleDeleteText"
   | "RollClipJoin"
+  | "RunPipeline"
   | "SaveSnapshot"
   | "SelectSessionTake"
   | "SetActionDone"
@@ -229,6 +230,7 @@ export const DocumentCommand = {
   RestoreHistory: "RestoreHistory",
   RippleDeleteText: "RippleDeleteText",
   RollClipJoin: "RollClipJoin",
+  RunPipeline: "RunPipeline",
   SaveSnapshot: "SaveSnapshot",
   SelectSessionTake: "SelectSessionTake",
   SetActionDone: "SetActionDone",
@@ -811,6 +813,8 @@ export interface InsertSegmentPayload {
   expected_revision?: string | null;
 }
 
+export type JsonValue = unknown;
+
 export interface KeepRoomToneBedPayload {
   /** The record session that holds the room-tone bed. */
   session_id: string;
@@ -1130,6 +1134,19 @@ export interface RoomToneFill {
   start_s: number;
   end_s: number;
   source_id?: string | null;
+}
+
+/** A planned run. Frozen once shipped: a new knob goes inside ``settings``. */
+export interface RunPipelinePayload {
+  from_step?: string | null;
+  only_step?: string | null;
+  skip_steps?: Array<string>;
+  /** What runs, resolved and in order. */
+  steps: Array<string>;
+  /** Nested config, only what differs from the shipped defaults. */
+  settings: Record<string, JsonValue>;
+  /** The one track a run is for. */
+  track_label?: string | null;
 }
 
 export interface SaveSnapshotPayload {
@@ -1778,6 +1795,7 @@ export type DocumentCommandPayloads = {
   RestoreHistory: RestoreHistoryPayload;
   RippleDeleteText: RippleDeleteTextPayload;
   RollClipJoin: RollClipJoinPayload;
+  RunPipeline: RunPipelinePayload;
   SaveSnapshot: SaveSnapshotPayload;
   SelectSessionTake: SelectSessionTakePayload;
   SetActionDone: SetActionDonePayload;

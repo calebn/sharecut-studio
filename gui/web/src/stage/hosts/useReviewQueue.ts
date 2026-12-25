@@ -100,6 +100,7 @@ import {
   rangeOf,
   UNSURE_REASON,
   withDebleed,
+  withFailedRun,
   withHeld,
 } from "./reviewHeld";
 import {
@@ -163,6 +164,7 @@ export function useReviewQueue(guestShare = false) {
   const comments = useReviewComments(guest);
   const side = useDawStore((s) => auditionSideOf(s.auditionMode));
   const debleed = useDebleedJob();
+  const pipelineRun = useDawStore((s) => s.pipelineJob);
   const attention = useReviewAttention(projectPath);
   const head = project?.history.head_id ?? null;
   const status = useHostTranscriptCheck(
@@ -303,9 +305,9 @@ export function useReviewQueue(guestShare = false) {
             card: { ...content.card, why: HOST_CHECKS_WORD },
           },
         };
-      return withDebleed(
-        withHeld({ item, content }, held.get(item.id)),
-        debleed,
+      return withFailedRun(
+        withDebleed(withHeld({ item, content }, held.get(item.id)), debleed),
+        pipelineRun,
       );
     });
     const check = status && checkEntryOf(status, activeWordCount, utterances);
@@ -348,6 +350,7 @@ export function useReviewQueue(guestShare = false) {
     pending,
     held,
     debleed,
+    pipelineRun,
     status,
     utterances,
     activeWordCount,

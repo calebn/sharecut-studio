@@ -63,3 +63,19 @@ it("gives up on a status read that never answers", async () => {
   expect(useDawStore.getState().activityJob).toBeNull();
   timeout.mockRestore();
 });
+
+it("shows a held pipeline run in the Pipeline panel", async () => {
+  const run = {
+    id: "j2",
+    kind: "pipeline",
+    item_id: "cmd_1",
+    status: "running",
+  };
+  vi.mocked(loadPipelineStatus).mockResolvedValue({
+    running: true,
+    job: run as PipelineJobSnapshot,
+  });
+  await followHeldRun(PATH, ["cmd_1"]);
+  expect(useDawStore.getState().pipelineJob?.id).toBe("j2");
+  expect(useDawStore.getState().debleedJob).toBeNull();
+});

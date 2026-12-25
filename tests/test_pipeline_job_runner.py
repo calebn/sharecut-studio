@@ -12,7 +12,7 @@ from podcast_mcp.services.jobs import Job, JobManager
 from podcast_mcp.services.pipeline import PipelineRunResult, PipelineService
 
 
-@pytest.mark.parametrize("author", [None, "guest:abc"])
+@pytest.mark.parametrize("author", [None, "share:abc"])
 def test_a_pipeline_job_opens_as_its_author_and_records_the_run(
     minimal_project: str, monkeypatch: pytest.MonkeyPatch, author: str | None
 ) -> None:

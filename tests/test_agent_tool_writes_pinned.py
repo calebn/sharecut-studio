@@ -87,12 +87,12 @@ AGENT_HELD_TOOLS = (
     "set_active_review_version_tool",
     "clear_review_approval_tool",
     "record_assign_track_tool",
+    "pipeline_run",
 )
 
 AGENT_UNGATED_TOOLS = {
     **dict.fromkeys(
         (
-            "pipeline_run",
             "render_final",
             "render_preview",
             "export_audio_tool",

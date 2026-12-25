@@ -101,6 +101,7 @@ DocumentCommandType = Literal[
     "SetExpectedSpeakerCount",
     "DebleedTracks",
     "SetTrackDebleed",
+    "RunPipeline",
     "ApplySpeakerPlan",
     "SplitSpeakers",
     "MoveLaneSpan",

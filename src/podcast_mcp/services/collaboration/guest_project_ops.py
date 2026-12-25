@@ -30,6 +30,7 @@ from podcast_mcp.services.jobs import (
     GuestJobsStatus,
     Job,
     JobManager,
+    JobOrigin,
     guest_job_projection,
     guest_job_view,
     guest_status_view,
@@ -204,7 +205,7 @@ def guest_start_pipeline_run(
             skip_steps=skip_steps,
             unattended=True,
             config=run_config,
-            share_id=share_id,
+            origin=JobOrigin(share_id=share_id),
         )
     projected = guest_job_view(job, ws.path, GUEST_PIPELINE_KINDS, share_id=share_id)
     if projected is None:
