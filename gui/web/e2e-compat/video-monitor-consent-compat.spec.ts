@@ -202,7 +202,7 @@ test.describe("video monitor, ingest & consent compat (Chromium & WebKit)", () =
     await expect(
       ingestRegion.getByText("Studio Main Cam", { exact: true }),
     ).toBeVisible();
-    await expect(ingestRegion.getByText("16:9 · 1.50x")).toBeVisible();
+    await expect(ingestRegion.getByText("16:9 1.50x")).toBeVisible();
     expect(camerasCalls).toBeGreaterThanOrEqual(2);
 
     if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
