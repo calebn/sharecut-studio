@@ -1048,12 +1048,47 @@ segments from the records on device storage.
   waits, and `Recording ended.` while it is held, stopped or not yet checked. Leave stays
   available when only video is left. After the take, Leave asks first while video
   is sending or waiting, or exists only on the page. Leaving, or the host ending the room, stops sending.
+  The guest can [save a copy](#saving-a-copy-of-unsent-video) of each unsent piece.
 - **Bucket origin.** The browser sends each part straight to the bucket, so the
   page's `connect-src` has to allow the bucket's origin. Studio's own policy
   allows only itself and loopback, and the relay's guest policy only itself, so
   enforcing either one blocks the parts to any other bucket host. The relay's is
   report-only unless `PODCAST_RELAY_CSP_ENFORCE=1`
   ([Guest page headers](host-online-relay.md#guest-page-headers)).
+
+### Saving a copy of unsent video
+
+A guest whose video has not reached the host can take each unsent piece off the
+browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
+
+- **Where.** In the room, under the send row, between and after takes and never
+  while a take is recording or paused. The list opens by itself the first time
+  the send is held, stopped or only on the page; while video is sending or
+  waiting it stays closed. The "You left the room" and "session has ended" covers
+  show it open while video is unsent or unchecked and the device holds a piece.
+- **What is offered.** Every piece the host does not have, except those of a
+  discarded take. In the room a piece still being salvaged after a reload is
+  offered once it is sealed or given up on. A cover lists a piece the keeper is
+  still writing as "Finishing this part…" until its lock is free.
+- **What is read.** Saving a copy never writes or deletes a record or an MP4, and
+  changes nothing about what is sent. The copy is the recorded length, or the
+  whole file when there is no usable record ("may end early"). It has no sound:
+  the camera recording has none, and the audio is recorded separately. The host
+  imports it as a new video and lines it up by eye.
+- **Handover.** The share sheet on a touch device that can share the file,
+  otherwise a download. The browser does not say when a download has finished,
+  so nothing says the video was saved. Each copy needs free space of its own.
+- **Hold.** A device piece is read under its segment lock, shared, for 5 minutes
+  plus one second for every 5 MB, so [freeing](#freeing-the-guests-video-copy)
+  waits. The download URL lives as long. A piece being freed or written reads
+  "This part is in use." Without Web Locks nothing is held, and nothing is ever
+  freed. A guest who copies a piece that was never sealed and rejoins on the same
+  page has its salvage wait for the hold.
+- **Limits.** A page-only piece is copied in memory, needs room for one more
+  copy of it, and is offered only in the room: leaving the page loses it. The
+  recovery link page offers audio only, and an ended or dead link opened after a
+  reload knows no session, so neither offers video. A piece whose `sent` record
+  failed to write is offered although the host has it.
 
 ### Freeing the guest's video copy
 
@@ -2283,7 +2318,8 @@ its local copy waits to be reclaimed, a recording the keeper store can still sav
 recover shows the didn't-finish-saving Cover with **Save my recording** and **Try saving
 again** (and **Join again**, below), and anything else says "You can close this page."
 While video is unsent or unchecked, the left and ended covers say so in place of that line
-([While video is unsent](#progressive-upload-and-recovery)).
+([While video is unsent](#progressive-upload-and-recovery)) and offer
+[a copy of each piece](#saving-a-copy-of-unsent-video) the device holds.
 
 On a guest or producer's landscape phone, the right-edge dock fits its
 controls. Saving and saved status text wraps inside the dock. If the controls
