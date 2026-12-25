@@ -5,6 +5,7 @@ import re
 import unicodedata
 from pathlib import Path
 
+from podcast_mcp.edits.audio_replacement import replace_track_audio
 from podcast_mcp.edits.track_removal import forget_track
 from podcast_mcp.engines.render_invalidations import record_invalidation
 from podcast_mcp.engines.room_tone import schedule_room_tone_pool
@@ -273,7 +274,7 @@ class EpisodeService:
                     raise unknown_track(track_id)
                 if copied:
                     refuse_reserved_name(p, store)
-                apply_full_span_media_asset(p, track, media)
+                replace_track_audio(p, track, media)
                 record_invalidation(p, track_ids=[track_id], reason="other")
 
             try:

@@ -1,0 +1,402 @@
+"""Replacing a track's audio keeps its cuts, so the people beside it stay in step."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from pause_policy_public_helpers import RATE, room, write_wav
+from podcast_mcp.edits.audio_replacement import replace_track_audio
+from podcast_mcp.gui.server import create_app
+from podcast_mcp.models import (
+    AppliedEditRecord,
+    Clip,
+    CommentSourceAnchor,
+    CommentTimeMention,
+    EdgeFade,
+    EpisodeProject,
+    MediaAsset,
+    ReinsertClips,
+    SourceEdge,
+    SourceRecording,
+    TimelineComment,
+    TrackSeam,
+    UnmuteSource,
+    UnmuteSpan,
+)
+from podcast_mcp.models.clip_timing import ClipTiming, QuietSpan, TimingStep
+from podcast_mcp.models.timeline import ClipMuteRegion, RoomToneFill
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import EditService, EpisodeService, HistoryService
+from ripple_restore_helpers import build, cut, workspace
+from test_atomic_media_import import _stage_http
+
+
+def _clip(clip_id: str, start: float, end: float, at: float, **fields: object) -> Clip:
+    return Clip(
+        id=clip_id,
+        track_id="guest",
+        source_start=start,
+        source_end=end,
+        timeline_start=at,
+        **fields,
+    )
+
+
+def _guest(project: EpisodeProject) -> list[tuple[str | None, float, float, float]]:
+    return [
+        (c.source_id, c.source_start, c.source_end, c.timeline_start)
+        for c in sorted(project.clips, key=lambda c: c.timeline_start)
+        if c.track_id == "guest"
+    ]
+
+
+def _copies(clips: list[Clip]) -> list[Clip]:
+    return [clip.model_copy(deep=True) for clip in clips]
+
+
+def _replace(
+    tmp_path: Path, clips: list[Clip], length: float, log: Sequence[AppliedEditRecord] = ()
+) -> EpisodeProject:
+    project = build(tmp_path)
+    project.editorial.edit_log = list(log)
+    project.clips = [c for c in project.clips if c.track_id != "guest"] + clips
+    write_wav(tmp_path / "raw" / "new.wav", room(length, seed=5))
+    track = project.track_by_id("guest")
+    media = MediaAsset(path="raw/new.wav", duration_sec=length, sample_rate=RATE, channels=1)
+    replace_track_audio(project, track, media)
+    assert track.media == media
+    return project
+
+
+def test_a_cleaned_copy_goes_where_the_old_file_was(tmp_path, monkeypatch):
+    project = build(tmp_path)
+    project.edit_decisions.append(cut("x", 1.0, 1.9))
+    ws = workspace(project, monkeypatch, tmp_path)
+    cleaned = tmp_path / "outside" / "guest-clean.wav"
+    write_wav(cleaned, room(12.0, seed=5))
+    with write_grant(WriteGrantKind.DISPATCHER):
+        assert EditService(ws).approve(["x"]) == 1
+        before = [c.model_dump() for c in ws.project.clips]
+        old = ws.project.track_by_id("guest").media.path
+
+        EpisodeService(ws).set_track_media("guest", str(cleaned))
+        assert ws.project.track_by_id("guest").media.path != old
+        assert [c.model_dump() for c in ws.project.clips] == before
+        [record] = ws.project.editorial.edit_log
+        assert EditService(ws).revert_applied([record.id])["status"] == "restored"
+
+        HistoryService(ws).undo()
+        HistoryService(ws).undo()
+    assert ws.project.track_by_id("guest").media.path == old
+
+
+CUT = [_clip("a", 0.0, 3.0, 0.0), _clip("b", 5.0, 12.0, 3.0)]
+
+
+@pytest.mark.parametrize(
+    ("clips", "length", "now"),
+    [
+        (CUT, 12.6, [(None, 0.0, 3.0, 0.0), (None, 5.0, 12.0, 3.0)]),
+        (CUT, 11.4, [(None, 0.0, 3.0, 0.0), (None, 5.0, 11.4, 3.0)]),
+        ([_clip("a", 0.0, 12.0, 2.5)], 11.5, [(None, 0.0, 11.5, 2.5)]),
+        ([*CUT, _clip("c", 11.5, 12.0, 10.0)], 11.4, [(None, 0.0, 11.4, 0.0)]),
+        (CUT, 13.1, [(None, 0.0, 13.1, 0.0)]),
+        (CUT, 10.9, [(None, 0.0, 10.9, 0.0)]),
+        ([*CUT, _clip("c", 13.0, 15.0, 10.0)], 12.0, [(None, 0.0, 12.0, 0.0)]),
+        ([], 12.0, [(None, 0.0, 12.0, 0.0)]),
+    ],
+    ids=[
+        "a bit longer: nothing moves",
+        "a bit shorter: it ends there",
+        "a moved track keeps its place",
+        "a clip has nothing left to play: starts over",
+        "another recording, longer: starts over",
+        "another recording, shorter: starts over",
+        "a clip past the end of both files: starts over",
+        "no clips: starts over",
+    ],
+)
+def test_a_file_of_another_length(tmp_path, clips, length, now):
+    assert _guest(_replace(tmp_path, _copies(clips), length)) == [
+        (source, *(pytest.approx(v) for v in times)) for source, *times in now
+    ]
+
+
+def test_mutes_fades_and_the_clock_stay(tmp_path):
+    timing = ClipTiming(
+        steps=[TimingStep(at=4.0, delta_sec=0.02), TimingStep(at=11.3, delta_sec=0.02)]
+    )
+    mute = ClipMuteRegion(start_s=1.0, end_s=2.0)
+    clip = _clip(
+        "a", 0.0, 12.0, 0.0, timing=timing, mute_regions=[mute], fade_in_ms=40, fade_out_ms=3000
+    )
+    project = _replace(tmp_path, [clip], 11.2)
+    [now] = [c for c in project.clips if c.track_id == "guest"]
+    assert (now.id, now.fade_in_ms, now.source_end) == ("a", 40, pytest.approx(11.2))
+    assert [s.at for s in now.timing.steps] == [4.0]
+    assert [(m.start_s, m.end_s) for m in now.mute_regions] == [(1.0, 2.0)]
+
+
+def test_a_pasted_take_from_another_file_stays(tmp_path):
+    take = _clip("take", 0.0, 2.0, 3.0, source_id="pickup")
+    project = build(tmp_path)
+    project.sources.append(SourceRecording(id="pickup", path="raw/host.wav", duration_sec=12.0))
+    project.clips = [c for c in project.clips if c.track_id != "guest"] + [
+        _clip("a", 0.0, 3.0, 0.0),
+        take,
+        _clip("b", 3.0, 12.0, 5.0),
+    ]
+    write_wav(tmp_path / "raw" / "new.wav", room(12.0, seed=5))
+    media = MediaAsset(path="raw/new.wav", duration_sec=12.0, sample_rate=RATE, channels=1)
+    replace_track_audio(project, project.track_by_id("guest"), media)
+    assert _guest(project) == [
+        (None, 0.0, 3.0, 0.0),
+        ("pickup", 0.0, 2.0, 3.0),
+        (None, 3.0, 12.0, 5.0),
+    ]
+
+
+def test_a_recorded_track_of_several_takes_starts_over(tmp_path):
+    project = build(tmp_path)
+    project.sources.append(SourceRecording(id="take", path="raw/guest.wav", duration_sec=12.0))
+    project.clips = [c for c in project.clips if c.track_id != "guest"] + [
+        _clip("a", 0.0, 3.0, 1.0, source_id="take"),
+        _clip("b", 0.0, 3.0, 5.0, source_id="take2"),
+    ]
+    project.sources.append(SourceRecording(id="take2", path="raw/host.wav", duration_sec=12.0))
+    write_wav(tmp_path / "raw" / "new.wav", room(12.0, seed=5))
+    media = MediaAsset(path="raw/new.wav", duration_sec=12.0, sample_rate=RATE, channels=1)
+    replace_track_audio(project, project.track_by_id("guest"), media)
+    assert _guest(project) == [(None, 0.0, 12.0, 0.0)]
+
+
+def test_a_fade_out_stays_when_the_file_is_a_little_shorter(tmp_path):
+    clip = _clip("a", 0.0, 12.0, 0.0, fade_out_ms=3000, fade_out_curve="equal_power")
+    [now] = [c for c in _replace(tmp_path, [clip], 11.99).clips if c.track_id == "guest"]
+    assert (now.fade_out_ms, now.fade_out_curve) == (3000, "equal_power")
+    clips = [_clip("a", 0.0, 10.0, 0.0), _clip("b", 10.0, 12.0, 10.0, fade_out_ms=1500)]
+    now = _replace(tmp_path, clips, 11.2).clips[-1]
+    assert (now.id, now.fade_out_ms) == ("b", pytest.approx(1200, abs=1))
+
+
+def test_a_file_that_is_over_inside_a_skipped_span_ends_before_it(tmp_path):
+    timing = ClipTiming(
+        steps=[
+            TimingStep(at=4.0, delta_sec=0.02),
+            TimingStep(at=11.0, delta_sec=-0.5, quiet=QuietSpan(start_s=10.9, end_s=11.6)),
+        ]
+    )
+    [now] = [
+        c
+        for c in _replace(tmp_path, [_clip("a", 0.0, 12.0, 0.0, timing=timing)], 11.2).clips
+        if c.track_id == "guest"
+    ]
+    assert (now.source_end, now.timeline_end) == (11.0, pytest.approx(11.02))
+
+
+def test_a_mute_is_silent_when_its_room_tone_is_past_the_new_end(tmp_path):
+    clip = _clip("a", 0.0, 12.0, 0.0)
+    fills = [
+        RoomToneFill(start_s=5.0, end_s=5.5),
+        RoomToneFill(start_s=11.3, end_s=11.6),
+        RoomToneFill(start_s=11.4, end_s=11.9, source_id="bed"),
+    ]
+    clip.mute_regions = [
+        ClipMuteRegion(start_s=n, end_s=n + 0.5, fill=fill) for n, fill in enumerate(fills)
+    ]
+    [now] = [c for c in _replace(tmp_path, [clip], 11.5).clips if c.track_id == "guest"]
+    assert [m.fill for m in now.mute_regions] == [fills[0], None, fills[2]]
+
+
+def _cut_then_replace(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    clips: list[Clip],
+    span: tuple[float, float],
+    *lengths: float,
+) -> ProjectWorkspace:
+    """The guest plays *clips*, loses *span* and gets a file of each length in turn."""
+    project = build(tmp_path)
+    project.sources.append(
+        SourceRecording(id="own", path=project.track_by_id("guest").media.path, duration_sec=12.0)
+    )
+    project.clips = [c for c in project.clips if c.track_id != "guest"] + clips
+    project.edit_decisions.append(cut("x", *span))
+    ws = workspace(project, monkeypatch, tmp_path)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        assert EditService(ws).approve(["x"]) == 1
+        for n, length in enumerate(lengths):
+            path = tmp_path / "outside" / f"new{n}.wav"
+            write_wav(path, room(length, seed=5 + n))
+            EpisodeService(ws).set_track_media("guest", str(path))
+    return ws
+
+
+def _restored(ws: ProjectWorkspace) -> tuple[str, list[tuple[float, float, float]]]:
+    """Restore the one cut: how that went, and what the guest plays then."""
+    [record] = ws.project.editorial.edit_log
+    with write_grant(WriteGrantKind.DISPATCHER):
+        status = EditService(ws).revert_applied([record.id])["status"]
+    return status, [(start, end, at) for _, start, end, at in _guest(ws.project)]
+
+
+WHOLE = [_clip("a", 0.0, 12.0, 0.0)]
+
+
+def test_restore_brings_back_no_more_than_the_new_file_has(tmp_path, monkeypatch):
+    ws = _cut_then_replace(tmp_path, monkeypatch, _copies(WHOLE), (10.0, 12.0), 11.5)
+    assert _guest(ws.project) == [(None, 0.0, 10.0, 0.0)]
+    assert _restored(ws) == ("restored", [(0.0, 10.0, 0.0), (10.0, 11.5, 10.0)])
+
+
+def test_a_copy_of_the_same_length_keeps_a_sliver_at_the_end(tmp_path, monkeypatch):
+    ws = _cut_then_replace(tmp_path, monkeypatch, _copies(WHOLE), (5.0, 11.996), 12.0)
+    assert [row[1:] for row in _guest(ws.project)] == [(0.0, 5.0, 0.0), (11.996, 12.0, 5.0)]
+
+
+@pytest.mark.parametrize(
+    ("track", "source", "end"),
+    [("guest", None, 11.5), ("guest", "bed", 11.0), ("host", None, 11.0)],
+    ids=["beside a cut: starts over", "in another file: stays", "on another track: stays"],
+)
+def test_a_file_without_the_audio_beside_a_cut_that_was_cut_too(tmp_path, track, source, end):
+    # Nothing on the timeline plays from 11.8 any more, but Restore needs it to find the cut.
+    seam = TrackSeam(track_id=track, post=SourceEdge(source_id=source, sec=11.8))
+    inverse = ReinsertClips(duration_sec=0.2, tracks=[seam])
+    log = [AppliedEditRecord(id="x", applied_at="", operation="x", inverse=inverse)]
+    project = _replace(tmp_path, [_clip("a", 0.0, 11.0, 0.0)], 11.5, log)
+    assert _guest(project) == [(None, 0.0, end, 0.0)]
+
+
+@pytest.mark.parametrize(
+    "lengths",
+    [(11.5,), (5.5,), (4.0, 12.0)],
+    ids=["the audio after the cut is gone", "over inside the cut", "a wrong file first"],
+)
+def test_a_file_without_the_audio_beside_a_cut_starts_over(tmp_path, monkeypatch, lengths):
+    ws = _cut_then_replace(tmp_path, monkeypatch, _copies(WHOLE), (5.0, 11.6), *lengths)
+    whole = [(0.0, lengths[-1], 0.0)]
+    assert [row[1:] for row in _guest(ws.project)] == whole
+    assert _restored(ws) == ("conflict", whole)
+
+
+def test_only_the_replaced_track_is_renamed_in_the_edit_log(tmp_path):
+    project = build(tmp_path)
+    for track in ("host", "guest"):
+        path = project.track_by_id(track).media.path
+        project.sources.append(SourceRecording(id=f"{track}-file", path=path, duration_sec=12.0))
+    # Both lanes of a split recording play one file.
+    project.track_by_id("host").media = project.track_by_id("guest").media
+
+    def spans(host: str | None, guest: str | None) -> UnmuteSource:
+        return UnmuteSource(
+            spans=[
+                UnmuteSpan(track_id="host", source_id=host, start=1.0, end=2.0),
+                UnmuteSpan(track_id="guest", source_id=guest, start=1.0, end=2.0),
+            ]
+        )
+
+    def seams(host: str | None, guest: str | None) -> ReinsertClips:
+        return ReinsertClips(
+            duration_sec=1.0,
+            tracks=[
+                TrackSeam(track_id=t, pre=SourceEdge(source_id=s, sec=1.0))
+                for t, s in (("host", host), ("guest", guest))
+            ],
+            edges=[
+                EdgeFade(track_id=t, side="out", source_id=s, source_sec=1.0, fade_ms=5)
+                for t, s in (("host", host), ("guest", guest))
+            ],
+        )
+
+    def anchors(guest: str | None) -> list[CommentSourceAnchor]:
+        named = (("host", "guest-file"), ("guest", guest), ("guest", "pickup"))
+        return [CommentSourceAnchor(track_id=t, source_id=s, source_start=1.0) for t, s in named]
+
+    project.review.comments = [
+        TimelineComment(
+            id="c",
+            body="",
+            author="host",
+            created_at="",
+            timeline_start=1.0,
+            source_anchors=anchors("guest-file"),
+            time_mentions=[
+                CommentTimeMention(
+                    char_start=0,
+                    char_end=4,
+                    original_text="0:01",
+                    timeline_sec=1.0,
+                    source_anchors=anchors("guest-file"),
+                )
+            ],
+        )
+    ]
+    named = ("guest-file", "guest-file")
+    project.editorial.edit_log = [
+        AppliedEditRecord(id=str(n), applied_at="", operation="x", inverse=make(*named))
+        for n, make in enumerate((spans, seams))
+    ]
+    write_wav(tmp_path / "raw" / "new.wav", room(12.0, seed=5))
+    media = MediaAsset(path="raw/new.wav", duration_sec=12.0, sample_rate=RATE, channels=1)
+    replace_track_audio(project, project.track_by_id("guest"), media)
+    assert [record.inverse for record in project.editorial.edit_log] == [
+        spans("guest-file", None),
+        seams("guest-file", None),
+    ]
+    [comment] = project.review.comments
+    assert comment.source_anchors == anchors(None)
+    assert comment.time_mentions[0].source_anchors == anchors(None)
+    assert any(source.path == "raw/new.wav" for source in project.sources)
+
+
+@pytest.mark.parametrize("pinned", [("b",), ("a", "b", "c")], ids=["one clip", "every clip"])
+@pytest.mark.parametrize("span", [(5.0, 6.0), (5.3, 5.8)], ids=["all of it", "inside it"])
+def test_restore_plays_the_new_file_where_a_clip_named_the_old_one(
+    tmp_path, monkeypatch, pinned, span
+):
+    # A clip dragged to another track and back names its file.
+    clips = [_clip("a", 0.0, 5.0, 0.0), _clip("b", 5.0, 6.0, 5.0), _clip("c", 6.0, 12.0, 6.0)]
+    for clip in clips:
+        clip.source_id = "own" if clip.id in pinned else None
+    ws = _cut_then_replace(tmp_path, monkeypatch, clips, span, 12.0)
+    status, now = _restored(ws)
+    assert status == "restored"
+    assert {source for source, *_ in _guest(ws.project)} == {None}
+    assert all(start == pytest.approx(at) for start, _, at in now)
+    assert sum(end - start for start, end, _ in now) == pytest.approx(12.0)
+
+
+def test_a_file_dropped_on_the_track_keeps_its_cuts_too(tmp_path):
+    with write_grant(WriteGrantKind.DISPATCHER):
+        path = ProjectWorkspace.create(tmp_path / "ep", name="ep").path
+    client = TestClient(create_app(served_project=None))
+
+    def drop(n: int, item: dict[str, object]) -> ProjectWorkspace:
+        write_wav(tmp_path / "guest.wav", room(3.0, seed=n))
+        data = (tmp_path / "guest.wav").read_bytes()
+        batch = f"aa11bb22cc33000{n}"
+        staged = _stage_http(client, path, batch_id=batch, filename=f"guest{n}.wav", data=data)
+        command = {
+            "type": "ImportMediaBatch",
+            "client_id": "tab-host",
+            "role": "viewer",
+            "client_seq": n,
+            "command_id": f"drop-{n}",
+            "payload": {"batch_id": batch, "items": [{"stage_id": staged["stage_id"], **item}]},
+        }
+        answer = client.post(f"/api/document/command?path={path}", json=command)
+        assert answer.status_code == 200, answer.text
+        return ProjectWorkspace.open(path)
+
+    ws = drop(1, {"track_id": "guest", "replace_existing": False})
+    cuts = [_clip("a", 0.0, 1.0, 0.0), _clip("b", 2.0, 3.0, 1.0)]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate("before", "cut", lambda project: setattr(project, "clips", cuts))
+    now = drop(2, {"track_id": "guest", "replace_existing": True})
+    assert _guest(now.project) == [(None, 0.0, 1.0, 0.0), (None, 2.0, 3.0, 1.0)]
