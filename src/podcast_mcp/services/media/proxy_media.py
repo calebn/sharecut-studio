@@ -213,14 +213,15 @@ def _delete_host_objects(project: EpisodeProject, client: ObjectStoreClient, tra
     track = project.track_by_id(track_id)
     if track is None or track.proxy is None:
         return
-    if not (track.proxy.object_store_prefix or "").startswith(f"proxy/{track_id}/"):
+    stored = track.proxy.object_store_prefix or ""
+    if not stored.startswith(f"proxy/{track_id}/"):
         return
     known = {track.proxy.hash: track.proxy.chunk_count}
     for generation in project.render.proxy_manifests:
         artifact = generation.tracks.get(track_id)
         if artifact is not None:
             known[artifact.hash] = artifact.chunk_count
-    old = track.proxy.object_store_prefix.rstrip("/").rsplit("/", 1)[-1]
+    old = stored.rstrip("/").rsplit("/", 1)[-1]
     known.setdefault(old, track.proxy.chunk_count)
     for hash_, count in known.items():
         for index in range(count):

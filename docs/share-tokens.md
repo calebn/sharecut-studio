@@ -538,6 +538,17 @@ enforced-by:
 - docs-sync: decision-sharing
 -->
 
+### Guest proxy audio
+
+A guest's proxy chunks hold only the audio that a clip on the shared timeline plays. Samples of a
+cut or deleted span, an unused take, a fully muted span, an ignored word and a muted track are zero.
+Clip gain, fades, the volume envelope and a Lower mute leave the audio in, because it plays.
+The audio a blending crossfade borrows past a clip edge is kept too. A paused link holds the chunks
+of its snapshot; a link paused before guest chunks were masked answers
+`409 paused_review_view_unavailable` until the host resumes and pauses it again. Audio a guest
+already downloaded cannot be recalled. The review MP3, premix, stems, audition images, waveform
+tiles and transcript text are separate routes that this rule does not cover yet (#6760).
+
 Only a **pinned** Viewer or Commenter link (a share row with `follow_latest=False`,
 minted with `freeze: true` or a `review_version_id` pin) and a Deliver Listen
 link get the frozen published snapshot. An **unpinned** (`follow_latest=True`) Viewer, Commenter or Editor link is live: the live project and document state, live WebSocket deltas, live host and peer presence (including the calm `"Being edited"` region indicator while the host holds an active edit selection/range, cleared on idle/blur/pause/disconnect), and live audio through `ProxyEngine`. The host can temporarily **Pause sharing** (`POST /api/shares/{token}/pause`, CLI `podcast review pause-share`, MCP `set_review_share_paused_tool`) to hold the link at a frozen timeline/proxy snapshot (`"Updates paused"`) without revoking or rotating it while keeping live comments open; **Resume sharing** restores live sync without reloading. A paused link never serves live audio. Pause builds the proxy manifest and copies every piece into the snapshot, and it fails with `share_pause_audio_unavailable` when it cannot (a damaged or missing piece, an edit that lands during the build, a full disk). When a recording is missing from the host's computer or freed to a bucket, so the live link cannot build its audio either, the link pauses with no saved proxy audio, so the web timeline does not play: it answers `409 paused_review_view_unavailable` for proxy requests, also after the recording returns, and pausing fetches nothing from the bucket. A premix saved at pause is still served. Restore the recording, resume and pause again to save the proxy audio. An episode with no recording pauses with an empty manifest. A link paused by an earlier version with no saved manifest answers `409 paused_review_view_unavailable` for proxy requests; resume it and pause again. An unpinned Commenter can **Suggest a cut** again while live; a Viewer stays listen-only. A pinned link keeps `frozen_review_view` (`403`) on document commands, `?v=` exact-version audio, no host presence (never showing `"Being edited"`) and live comments, and refuses Pause sharing (`409 share_pause_not_live`). See [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
