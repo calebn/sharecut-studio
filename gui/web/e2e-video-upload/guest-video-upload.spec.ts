@@ -221,7 +221,7 @@ async function downloadFirstPart(guest: Page) {
   );
   const bytes = await readFile(await download.path());
   await expect(
-    guest.getByRole("button", { name: "Save take 1, part 1 again" }),
+    guest.getByRole("button", { name: "Save again: take 1, part 1" }),
   ).toBeVisible();
   return {
     size: bytes.length,
@@ -478,13 +478,17 @@ test("a guest saves a copy of unsent video from the room and after leaving", asy
           { timeout: 60_000 },
         )
         .toBeGreaterThanOrEqual(2);
-      await expect(guest.getByText(/^Video not sent yet/)).toHaveCount(0);
+      await expect(guest.getByText(/^Unsent video on this device/)).toHaveCount(
+        0,
+      );
       await stopHostTake(host, roomDlg, projectPath);
       await waitForSegmentsAcked(host, projectPath, [guestId], {
         timeout: 90_000,
       });
 
-      const list = guest.getByText(/^Video not sent yet \(\d+ parts\)$/);
+      const list = guest.getByText(
+        /^Unsent video on this device \(\d+ parts\)$/,
+      );
       await expect(list).toBeVisible({ timeout: 90_000 });
       const save = guest.getByRole("button", {
         name: "Save a copy of take 1, part 1",
@@ -521,7 +525,7 @@ test("a guest saves a copy of unsent video from the room and after leaving", asy
         guest.getByRole("heading", { name: "You left the room" }),
       ).toBeVisible();
       await expect(
-        guest.getByRole("heading", { name: /^Video not sent yet/ }),
+        guest.getByRole("heading", { name: /^Unsent video on this device/ }),
       ).toBeVisible();
 
       const fromCover = await downloadFirstPart(guest);

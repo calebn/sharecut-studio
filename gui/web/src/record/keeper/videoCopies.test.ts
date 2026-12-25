@@ -7,18 +7,14 @@ import {
   type FakeSyncOpfs,
   unreadableTake,
 } from "../../test/fakeSyncOpfs";
-import { videoSource } from "../../test/videoSend";
 import {
   copyHoldMs,
   listDeviceVideo,
-  pageVideoCopy,
   type VideoCopy,
   videoCopyName,
 } from "./videoCopies";
 import { reclaimVideoSegment } from "./videoSegmentReclaim";
 import { createSegmentRecorder } from "./videoSegmentRecord";
-
-vi.mock("./videoUploadPacer", () => ({ VIDEO_UPLOAD_PART_BYTES: 5 }));
 
 const ROOT = "Sharecut Recordings/s1";
 const dirOf = (take: number, person = "p1") => `${ROOT}/${take}/${person}`;
@@ -119,7 +115,6 @@ describe("listDeviceVideo", () => {
       null,
       { startSec: 300, durationSec: 2 },
     ]);
-    expect(result.copies.every((copy) => copy.where === "device")).toBe(true);
   });
 
   it("omits sent, discarded and empty pieces and other people and sessions", async () => {
@@ -153,6 +148,25 @@ describe("listDeviceVideo", () => {
     const result = await list(unreadableTake(fs.root, "0"));
 
     expect(keys(result.copies)).toEqual(["1:0"]);
+    expect(result.complete).toBe(false);
+  });
+
+  it("offers the other pieces of a take when one cannot be read", async () => {
+    const fs = createFakeSyncOpfs();
+    seed(fs, 0, 0, record(0, 0, "sealed"));
+    seed(fs, 0, 1, record(0, 1, "sealed"));
+    seed(fs, 0, 2, record(0, 2, "sealed"));
+    fs.inject({
+      path: "video-1.mp4",
+      op: "getFile",
+      run: () => {
+        throw new DOMException("disk", "NotReadableError");
+      },
+    });
+
+    const result = await list(fs.root);
+
+    expect(keys(result.copies)).toEqual(["0:0", "0:2"]);
     expect(result.complete).toBe(false);
   });
 
@@ -395,66 +409,16 @@ describe("the hold and reclaim", () => {
   });
 });
 
-describe("pageVideoCopy", () => {
-  const bytes = new Uint8Array(12).map((_, i) => i);
-
-  function source(short = false) {
-    const read = vi.fn(async (start: number, end: number) =>
-      bytes.slice(start, short ? end - 1 : end),
-    );
-    const base = videoSource(
-      1,
-      2,
-      { bytes: bytes.length, startSec: 65, durationSec: 5 },
-      false,
-    );
-    return { read, source: { ...base, read } };
-  }
-
-  it("reads one part at a time, in order", async () => {
-    const h = source();
-    const copy = pageVideoCopy(h.source);
-
-    const opened = await ready(copy);
-
-    expect(h.read.mock.calls).toEqual([
-      [0, 5],
-      [5, 10],
-      [10, 12],
-    ]);
-    expect(await bytesOf(opened.blob)).toEqual(bytes);
-    expect(opened.blob.type).toBe("video/mp4");
-    expect(copy).toMatchObject({
-      key: "1:2",
-      where: "page",
-      writing: false,
-      span: { startSec: 65, durationSec: 5 },
-    });
-    opened.release();
-  });
-
-  it("reuses the joined copy until it is released", async () => {
-    const h = source();
-    const copy = pageVideoCopy(h.source);
-    const first = await ready(copy);
-    const second = await ready(copy);
-    expect(second.blob).toBe(first.blob);
-    expect(h.read).toHaveBeenCalledTimes(3);
-
-    second.release();
-    await ready(copy);
-    expect(h.read).toHaveBeenCalledTimes(6);
-  });
-
-  it("rejects a short read", async () => {
-    await expect(pageVideoCopy(source(true).source).open()).rejects.toThrow();
-  });
-});
-
 describe("videoCopyName", () => {
-  const copy = pageVideoCopy(
-    videoSource(1, 0, { startSec: 3_725, durationSec: 5 }, false),
-  );
+  const copy: VideoCopy = {
+    key: "1:0",
+    take: 1,
+    segment: 0,
+    bytes: 8,
+    span: { startSec: 3_725, durationSec: 5 },
+    writing: false,
+    open: async () => ({ kind: "gone" }),
+  };
 
   it("names the take, part and start", () => {
     expect(videoCopyName(copy)).toBe("video-take-2-part-1-from-62m05s.mp4");

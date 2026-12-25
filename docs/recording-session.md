@@ -1063,32 +1063,34 @@ browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
 
 - **Where.** In the room, under the send row, between and after takes and never
   while a take is recording or paused. The list opens by itself the first time
-  the send is held, stopped or only on the page; while video is sending or
-  waiting it stays closed. The "You left the room" and "session has ended" covers
-  show it open while video is unsent or unchecked and the device holds a piece.
-- **What is offered.** Every piece the host does not have, except those of a
-  discarded take. In the room a piece still being salvaged after a reload is
+  the send is held or stopped; while video is sending or waiting it stays
+  closed. The "You left the room" and "session has ended" covers show it open
+  while video is unsent or unchecked and the device holds a piece.
+- **What is offered.** Every piece on the device that has not been sent, except
+  discarded ones. In the room a piece still being salvaged after a reload is
   offered once it is sealed or given up on. A cover lists a piece the keeper is
   still writing as "Finishing this part…" until its lock is free.
 - **What is read.** Saving a copy never writes or deletes a record or an MP4, and
   changes nothing about what is sent. The copy is the recorded length, or the
-  whole file when there is no usable record ("may end early"). It has no sound:
-  the camera recording has none, and the audio is recorded separately. The host
-  imports it as a new video and lines it up by eye.
+  whole file when there is no usable record ("may end early"). It has no sound,
+  because the camera recording has none. The host imports it as a new video and
+  lines it up by eye. A piece or folder that cannot be read, or storage the
+  browser refuses, leaves the rest of the list and shows that not everything was
+  read, with **Check again**.
 - **Handover.** The share sheet on a touch device that can share the file,
   otherwise a download. The browser does not say when a download has finished,
   so nothing says the video was saved. Each copy needs free space of its own.
-- **Hold.** A device piece is read under its segment lock, shared, for 5 minutes
+- **Hold.** A piece is read under its segment lock, shared, for 5 minutes
   plus one second for every 5 MB, so [freeing](#freeing-the-guests-video-copy)
   waits. The download URL lives as long. A piece being freed or written reads
   "This part is in use." Without Web Locks nothing is held, and nothing is ever
   freed. A guest who copies a piece that was never sealed and rejoins on the same
   page has its salvage wait for the hold.
-- **Limits.** A page-only piece is copied in memory, needs room for one more
-  copy of it, and is offered only in the room: leaving the page loses it. The
+- **Limits.** Video held only on the page has no copy button, because building
+  a copy in memory could get the tab killed and lose the only copy. The
   recovery link page offers audio only, and an ended or dead link opened after a
   reload knows no session, so neither offers video. A piece whose `sent` record
-  failed to write is offered although the host has it.
+  failed to write is offered although it was sent.
 
 ### Freeing the guest's video copy
 

@@ -34,11 +34,11 @@ const MESSAGES: Record<Outcome, string> = {
   idle: "",
   preparing: "",
   downloaded:
-    "Download started. Keep this page open until your browser says it's finished.",
+    "Check your downloads. Keep this page open until the video has finished downloading.",
   shared:
     "Check that the video is in Photos or Files before you close this page.",
   busy: "This part is in use. Try again in a moment.",
-  sent: "The host already has this part.",
+  sent: "This part has been sent.",
   gone: "This part is no longer on this device.",
   failed: "We couldn't read this part. Try again.",
 };
@@ -48,14 +48,13 @@ const clock = (seconds: number): string => {
   return `${String(Math.floor(whole / 60))}:${String(whole % 60).padStart(2, "0")}`;
 };
 
-function partLine({ take, segment, bytes, span, where, writing }: VideoCopy) {
+function partLine({ take, segment, bytes, span, writing }: VideoCopy) {
   return [
     `Take ${String(take + 1)}, part ${String(segment + 1)}`,
     span
       ? `${clock(span.startSec)} to ${clock(span.startSec + span.durationSec)}`
       : null,
     formatByteCount(bytes),
-    where === "page" ? "only on this page" : null,
     span || writing ? null : "may end early",
   ]
     .filter(Boolean)
@@ -110,6 +109,16 @@ export function VideoCopies({
         if (signal.aborted) return;
         setList(next);
         setUnread(!next.complete);
+        setPressed((rows) => {
+          const unsent = new Map(rows);
+          for (const { key } of next.copies) {
+            const row = unsent.get(key);
+            if (row && SPENT.has(row.outcome)) {
+              unsent.set(key, { ...row, outcome: "idle" });
+            }
+          }
+          return unsent;
+        });
       },
       () => {
         if (!signal.aborted) setUnread(true);
@@ -177,14 +186,13 @@ export function VideoCopies({
   const heading =
     unsent === 0
       ? "Video parts"
-      : `Video not sent yet (${String(unsent)} ${unsent === 1 ? "part" : "parts"})`;
+      : `Unsent video on this device (${String(unsent)} ${unsent === 1 ? "part" : "parts"})`;
   const saidRow = rows.find((copy) => copy.key === said);
 
   const body = (
     <>
       <p className="video-copies-text">
-        Save a copy in case the host needs it. It has no sound: your audio is
-        recorded separately.
+        Save a copy in case the host needs it. The copy has no sound.
       </p>
       <p className="video-copies-text">
         Each copy needs its own free space on this device.
@@ -207,7 +215,7 @@ export function VideoCopies({
                     waiting
                       ? undefined
                       : handed
-                        ? `Save ${name} again`
+                        ? `Save again: ${name}`
                         : `Save a copy of ${name}`
                   }
                   aria-disabled={busy || spent || undefined}
@@ -255,7 +263,7 @@ export function VideoCopies({
           <p className="video-copies-text">
             We couldn't read all the video on this device.
           </p>
-          <Button onClick={() => setRound((n) => n + 1)}>Try again</Button>
+          <Button onClick={() => setRound((n) => n + 1)}>Check again</Button>
         </div>
       ) : null}
     </div>

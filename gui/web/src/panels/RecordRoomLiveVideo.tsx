@@ -434,7 +434,7 @@ function RecordRoomLiveVideoActive({
               place="room"
               load={keeper.copies.load}
               version={keeper.copies.version}
-              startOpen={phase === "held" || phase === "stopped" || pageOnly}
+              startOpen={phase === "held" || phase === "stopped"}
             />
           ) : undefined,
       }}

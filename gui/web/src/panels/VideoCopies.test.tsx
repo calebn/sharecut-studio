@@ -11,8 +11,7 @@ vi.mock("../utils/shareOrSave", () => ({ shareOrSave: vi.fn() }));
 const MIB = 1_048_576;
 const blob = new Blob(["mp4"], { type: "video/mp4" });
 
-const INTRO =
-  "Save a copy in case the host needs it. It has no sound: your audio is recorded separately.";
+const INTRO = "Save a copy in case the host needs it. The copy has no sound.";
 const SPACE = "Each copy needs its own free space on this device.";
 const LIST_FAILED = "We couldn't read all the video on this device.";
 
@@ -30,7 +29,6 @@ function copyOf(over: Partial<VideoCopy> = {}) {
     segment: 0,
     bytes: 357.6 * MIB,
     span: { startSec: 0, durationSec: 300 },
-    where: "device",
     writing: false,
     open,
     ...over,
@@ -91,7 +89,9 @@ describe("VideoCopies", () => {
     });
 
     expect(
-      screen.getByRole("heading", { name: "Video not sent yet (2 parts)" }),
+      screen.getByRole("heading", {
+        name: "Unsent video on this device (2 parts)",
+      }),
     ).toBeInTheDocument();
     expect(screen.getByText(INTRO)).toBeInTheDocument();
     expect(screen.getByText(SPACE)).toBeInTheDocument();
@@ -104,17 +104,14 @@ describe("VideoCopies", () => {
     await expectNoA11yViolations(view.container);
   });
 
-  it("counts one part and marks page-only video", async () => {
-    await mount({
-      load: loading(listOf([copyOf({ where: "page" }).copy])),
-    });
+  it("counts one part", async () => {
+    await mount();
 
     expect(
-      screen.getByRole("heading", { name: "Video not sent yet (1 part)" }),
+      screen.getByRole("heading", {
+        name: "Unsent video on this device (1 part)",
+      }),
     ).toBeInTheDocument();
-    expect(rows()).toEqual([
-      "Take 2, part 1 · 0:00 to 5:00 · 357.6 MiB · only on this page",
-    ]);
   });
 
   it("renders nothing for an empty, complete list", async () => {
@@ -137,7 +134,7 @@ describe("VideoCopies", () => {
     expect(screen.queryAllByRole("listitem")).toHaveLength(
       name === "rejects" ? 0 : 1,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await userEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(load).toHaveBeenCalledTimes(2);
   });
 
@@ -159,7 +156,7 @@ describe("VideoCopies", () => {
   it.each([
     [
       { kind: "downloaded", filename: "f", afterShare: false },
-      "Download started. Keep this page open until your browser says it's finished.",
+      "Check your downloads. Keep this page open until the video has finished downloading.",
     ],
     [
       { kind: "shared" },
@@ -172,7 +169,7 @@ describe("VideoCopies", () => {
     await userEvent.click(saveButton());
 
     expect(spoken()).toBe(message);
-    const again = saveButton("Save take 2, part 1 again");
+    const again = saveButton("Save again: take 2, part 1");
     expect(again).toHaveTextContent("Save again");
     expect(view.container.textContent).not.toMatch(/saved/i);
   });
@@ -191,7 +188,7 @@ describe("VideoCopies", () => {
 
   it.each([
     ["busy", "This part is in use. Try again in a moment."],
-    ["sent", "The host already has this part."],
+    ["sent", "This part has been sent."],
     ["gone", "This part is no longer on this device."],
   ] as const)("says the piece is %s", async (kind, message) => {
     const h = copyOf();
@@ -258,7 +255,7 @@ describe("VideoCopies", () => {
     const [row, ...rest] = screen.getAllByRole("listitem");
     expect(rest).toEqual([]);
     expect(
-      within(row!).getByText("The host already has this part."),
+      within(row!).getByText("This part has been sent."),
     ).toBeInTheDocument();
     expect(within(row!).getByRole("button")).toHaveAttribute(
       "aria-disabled",
@@ -280,9 +277,60 @@ describe("VideoCopies", () => {
         screen.getByRole("heading", { name: "Video parts" }),
       ).toBeInTheDocument();
       expect(screen.getAllByRole("listitem")).toHaveLength(1);
-      expect(screen.queryByText(/not sent yet/)).toBeNull();
+      expect(screen.queryByText(/Unsent video/)).toBeNull();
     },
   );
+
+  it.each(["sent", "gone"] as const)(
+    "offers a row again when its piece is unsent after reading %s",
+    async (kind) => {
+      const message =
+        kind === "sent"
+          ? "This part has been sent."
+          : "This part is no longer on this device.";
+      const h = copyOf();
+      h.open.mockResolvedValueOnce({ kind });
+      const view = await mount({ load: loading(listOf([h.copy])) });
+      await userEvent.click(saveButton());
+
+      await view.change({ version: "v2", load: loading(listOf([])) });
+      expect(spoken()).toBe(message);
+
+      await view.change({ version: "v3", load: loading(listOf([h.copy])) });
+      expect(spoken()).toBe("");
+      expect(screen.queryByText(message)).toBeNull();
+      expect(saveButton()).not.toHaveAttribute("aria-disabled");
+
+      await userEvent.click(saveButton());
+      expect(h.open).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("keeps Save again when a later share is cancelled", async () => {
+    const h = copyOf();
+    await mount({ load: loading(listOf([h.copy])) });
+    await userEvent.click(saveButton());
+    outcome({ kind: "cancelled" });
+
+    await userEvent.click(saveButton("Save again: take 2, part 1"));
+
+    expect(saveButton("Save again: take 2, part 1")).toHaveTextContent(
+      "Save again",
+    );
+    expect(spoken()).toBe("");
+  });
+
+  it("ignores a read that lands after a newer one replaced it", async () => {
+    let finish: (list: VideoCopyList) => void = () => undefined;
+    const view = await mount({
+      load: () => new Promise<VideoCopyList>((done) => (finish = done)),
+    });
+    await view.change({ version: "v2", load: loading(listOf([])) });
+
+    await act(async () => finish(listOf([copyOf().copy])));
+
+    expect(view.container).toBeEmptyDOMElement();
+  });
 
   it("does not release a hold when it unmounts", async () => {
     const h = copyOf();
@@ -331,7 +379,8 @@ describe("VideoCopies", () => {
 
 describe("VideoCopies in the room", () => {
   const details = () => document.querySelector("details")!;
-  const summary = () => screen.getByText("Video not sent yet (1 part)");
+  const summary = () =>
+    screen.getByText("Unsent video on this device (1 part)");
 
   it("starts closed, opens once when asked to, then stays as left", async () => {
     const view = await mount({ place: "room" });

@@ -329,12 +329,6 @@ export function createVideoSendQueue(deps: {
 
     entries: (): readonly SendEntry[] => [...entries.values()],
 
-    pageSource(key: string): UploadSource | null {
-      const entry = entries.get(key);
-      if (!entry || entry.durable || !offersCopy(entry)) return null;
-      return backings.get(key)?.source ?? null;
-    },
-
     reclaimable,
 
     async reclaim(

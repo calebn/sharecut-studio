@@ -1,4 +1,3 @@
-import type { UploadSource } from "../upload/videoSegmentUpload";
 import { KEEPER_OPFS_ROOT, opfsDirHandle } from "./opfsPath";
 import {
   videoSegmentFileName,
@@ -10,7 +9,6 @@ import {
 } from "./videoSegmentRecord";
 import { fileIn, names, orMissing, SEGMENT_FILE } from "./videoSegmentResume";
 import { isDiscardedCode, videoSendKey } from "./videoSendQueue";
-import { VIDEO_UPLOAD_PART_BYTES } from "./videoUploadPacer";
 
 const MP4_TYPE = "video/mp4";
 const HOLD_BASE_MS = 5 * 60_000;
@@ -34,7 +32,6 @@ export type VideoCopy = {
     readonly startSec: number;
     readonly durationSec: number;
   } | null;
-  readonly where: "device" | "page";
   readonly writing: boolean;
   open(): Promise<OpenedCopy>;
 };
@@ -157,7 +154,6 @@ export async function listDeviceVideo(params: {
       segment,
       bytes,
       span,
-      where: "device",
       writing: writers.has(lockName),
       async open() {
         let unlock: () => void = () => undefined;
@@ -195,69 +191,37 @@ export async function listDeviceVideo(params: {
     try {
       const dir = await openTake(take);
       if (!dir) continue;
-      const found: VideoCopy[] = [];
       for (const segment of await names(dir, SEGMENT_FILE)) {
-        const { record, file, whole } = await pieceIn(dir, take, segment);
-        if (record?.state === "sent") {
-          sent.add(videoSendKey(take, segment));
-        } else if (
-          file?.size &&
-          !(record?.state === "stopped" && isDiscardedCode(record.code))
-        ) {
-          found.push(
-            copyOf(
-              take,
-              segment,
-              whole ? whole.bytes : file.size,
-              whole
-                ? {
-                    startSec: whole.startSec,
-                    durationSec: whole.durationSec,
-                  }
-                : null,
-            ),
-          );
+        try {
+          const { record, file, whole } = await pieceIn(dir, take, segment);
+          if (record?.state === "sent") {
+            sent.add(videoSendKey(take, segment));
+          } else if (
+            file?.size &&
+            !(record?.state === "stopped" && isDiscardedCode(record.code))
+          ) {
+            copies.push(
+              copyOf(
+                take,
+                segment,
+                whole ? whole.bytes : file.size,
+                whole
+                  ? {
+                      startSec: whole.startSec,
+                      durationSec: whole.durationSec,
+                    }
+                  : null,
+              ),
+            );
+          }
+        } catch {
+          complete = false;
         }
       }
-      copies.push(...found);
     } catch {
       complete = false;
     }
   }
   signal.throwIfAborted();
   return { copies, sent, complete };
-}
-
-async function joinParts(source: UploadSource): Promise<Blob> {
-  const { bytes } = source.segment;
-  const parts: Blob[] = [];
-  for (let start = 0; start < bytes; start += VIDEO_UPLOAD_PART_BYTES) {
-    const end = Math.min(bytes, start + VIDEO_UPLOAD_PART_BYTES);
-    const part = await source.read(start, end);
-    if (part.byteLength !== end - start) {
-      throw new Error("short read of page-only video");
-    }
-    parts.push(new Blob([part as Uint8Array<ArrayBuffer>]));
-  }
-  return new Blob(parts, { type: MP4_TYPE });
-}
-
-export function pageVideoCopy(source: UploadSource): VideoCopy {
-  const { take, segment, bytes, startSec, durationSec } = source.segment;
-  let joined: Blob | null = null;
-  return {
-    key: videoSendKey(take, segment),
-    take,
-    segment,
-    bytes,
-    span: { startSec, durationSec },
-    where: "page",
-    writing: false,
-    async open() {
-      joined ??= await joinParts(source);
-      return ready(joined, () => {
-        joined = null;
-      });
-    },
-  };
 }

@@ -601,7 +601,7 @@ function seedPiece(fs: FakeSyncOpfs, state: "open" | "sealed" | "sent") {
 }
 
 describe("GuestRoomApp offers a copy of unsent video on the covers", () => {
-  const HEADING = "Video not sent yet (1 part)";
+  const HEADING = "Unsent video on this device (1 part)";
 
   function device(state: "open" | "sealed" | "sent" | null) {
     const fs = createFakeSyncOpfs();
