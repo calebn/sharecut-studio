@@ -18,8 +18,8 @@ if TYPE_CHECKING:
         admit_agent_run,
         plan_agent_run,
         rebuild_config,
+        run_details,
         run_summary,
-        settings_lines,
     )
     from podcast_mcp.services.pipeline.bootstrap import (
         BootstrapRequest,
@@ -174,8 +174,8 @@ __all__ = [
     "resolve_whisper_model",
     "run_bootstrap",
     "run_defaults_for",
+    "run_details",
     "run_summary",
-    "settings_lines",
     "skip_steps_from_enabled",
     "stale_stream_notices",
     "suggest_pipeline_tuning",
@@ -236,7 +236,7 @@ _MODULE_BY_NAME = {
     "plan_agent_run": "agent_runs",
     "rebuild_config": "agent_runs",
     "run_summary": "agent_runs",
-    "settings_lines": "agent_runs",
+    "run_details": "agent_runs",
     "agent_is_held": "agent_limits",
     "held_agent_config": "agent_limits",
     "refuse_held_agent_dropped_gates": "agent_limits",

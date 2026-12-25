@@ -11,7 +11,7 @@ from typing_extensions import TypedDict
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.pipeline.meta import step_meta, step_noop_reason
-from podcast_mcp.pipeline.runner import select_pipeline_steps
+from podcast_mcp.pipeline.runner import STEP_NAMES, select_pipeline_steps
 from podcast_mcp.services.pipeline.agent_limits import (
     held_agent_run_config,
     held_agent_skip_steps,
@@ -127,6 +127,14 @@ def run_summary(steps: list[str], settings: Mapping[str, Any]) -> str:
         said for step, said in _EFFECTS if step in steps and step_noop_reason(step, config) is None
     ]
     return f"{text}: {', '.join(effects)}" if effects else text
+
+
+def run_details(payload: Mapping[str, Any]) -> list[str]:
+    """The card's lines: the steps the run leaves out, then each changed setting."""
+    skipped = payload["skip_steps"]
+    left_out = [step_meta(n).title for n in dict.fromkeys(STEP_NAMES) if n in skipped]
+    lines = [f"Leaves out: {', '.join(left_out)}"] if left_out else []
+    return lines + settings_lines(payload["settings"])
 
 
 def settings_lines(settings: Mapping[str, Any], prefix: str = "") -> list[str]:
