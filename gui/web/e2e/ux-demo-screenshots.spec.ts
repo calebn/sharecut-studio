@@ -31,9 +31,12 @@ function loadGuestTokens(): GuestTokens | null {
   return JSON.parse(fs.readFileSync(guestTokensPath, "utf8")) as GuestTokens;
 }
 
-async function expectLoadedDemo(page: Page): Promise<void> {
+async function expectLoadedDemo(
+  page: Page,
+  stage: "Edit" | "Review",
+): Promise<void> {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "ShareCut Studio UX demo",
+    `${stage} - ShareCut Studio UX demo`,
   );
   await expect(page.locator(".sys-player-total").first()).toContainText(
     "01:00.000",
@@ -46,7 +49,7 @@ async function expectLoadedDemo(page: Page): Promise<void> {
 /** The phone Commenter's Listen layout: the transcript, the dock and its Comment button, no field. */
 async function expectLoadedListenDemo(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "ShareCut Studio UX demo",
+    "Review - ShareCut Studio UX demo",
   );
   await expect(page.locator(".sys-listen-dock-total")).toContainText("1:00");
   await expect(
@@ -82,7 +85,7 @@ test.describe("UX demo screenshots", () => {
     });
     await openProject(phone, project);
     await expect(phone.locator(".stage-frame--phone")).toBeVisible();
-    await expectLoadedDemo(phone);
+    await expectLoadedDemo(phone, "Edit");
     await stagePhone.showListen(phone);
     await phone.screenshot({
       path: path.join(screensDir, "phone-listen.png"),
@@ -109,7 +112,7 @@ test.describe("UX demo screenshots", () => {
     });
     await openProject(desktop, project);
     await expect(desktop.locator(".stage-frame--desktop")).toBeVisible();
-    await expectLoadedDemo(desktop);
+    await expectLoadedDemo(desktop, "Edit");
     await expectLoadedTimeline(desktop);
     await expect(desktop.locator(".sys-script-word").first()).toBeVisible();
     await desktop.screenshot({
@@ -152,7 +155,7 @@ test.describe("UX demo screenshots", () => {
       timeout: 30_000,
     });
     await expect(desktop.locator(".sys-role")).toBeVisible();
-    await expectLoadedDemo(desktop);
+    await expectLoadedDemo(desktop, "Review");
     await expect(desktop.locator(".sys-script-word").first()).toBeVisible();
     await desktop.screenshot({
       path: path.join(screensDir, "guest-sharecut-desktop.png"),
