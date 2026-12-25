@@ -66,7 +66,6 @@ _EVENT_SNAPSHOT_KEYS = (
     "server_seq",
     "state_token",
     "comments",
-    "active_version_id",
     "history",
     "file",
     "file_before",
@@ -319,7 +318,8 @@ def frozen_document_snapshot(
     *comments_snapshot* is the live ``comments`` projection (sequence, comments, history
     wire), so command sequencing and live comments keep working.
     """
-    out = dict(comments_snapshot)
+    # The live version can be one that this guest is not to hear of.
+    out = {k: v for k, v in comments_snapshot.items() if k != "active_version_id"}
     history = out.get("history") if isinstance(out.get("history"), dict) else {}
     view: Mapping[str, Any] = snapshot["view"]
     if projection == ViewProjection.DETAIL.value:

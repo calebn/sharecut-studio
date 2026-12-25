@@ -10,6 +10,7 @@ export const REFINE_GATE_GUI_MESSAGE =
 export const SOURCE_RELEASED_CODE = "source_released";
 export const SOURCE_RESTORING_CODE = "source_restoring";
 export const FROZEN_REVIEW_VIEW_CODE = "frozen_review_view";
+export const PAUSED_VIEW_UNAVAILABLE_CODE = "paused_review_view_unavailable";
 export const PROXY_ARTIFACT_DAMAGED_CODE = "proxy_artifact_damaged";
 export const CUT_SCOPE_CHANGED_CODE = "cut_scope_changed";
 export const STALE_CLIP_CODES: ReadonlySet<string | null> = new Set([

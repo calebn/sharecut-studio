@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -37,7 +40,7 @@ from podcast_mcp.services.collaboration.share_pause import (
     paused_snapshot_dir,
 )
 from podcast_mcp.services.collaboration.share_registry import SqliteShareRegistry
-from podcast_mcp.services.media import ensure_proxy_manifest
+from podcast_mcp.services.media import ensure_proxy_manifest, live_key, media_index
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import CalledProcessError, TimeoutExpired
 from podcast_mcp.util.project_state import ProjectBusyError
@@ -627,6 +630,118 @@ def test_a_failing_pause_keeps_the_snapshot_an_overlapping_pause_saved(
     res = world.client.get(_api(world, "live_viewer", "daw/proxy/manifest"))
     assert res.status_code == 200, res.text
     assert GuestProxyManifestResponse.model_validate(res.json()).tracks
+
+
+def test_a_paused_link_plays_no_version_published_since(world: AlignedShareWorld) -> None:
+    def ask(version_id: str) -> int:
+        return world.client.get(
+            _api(world, "live_viewer", "daw/audio"), params={"kind": "review", "v": version_id}
+        ).status_code
+
+    def shown() -> str:
+        return world.client.get(_api(world, "live_viewer", "daw/document/state")).text
+
+    before = load_project(world.path).review.active_version_id
+    assert before
+    assert _pause_res(world, "live_viewer").status_code == 200
+    ReviewService(ProjectWorkspace.open(world.path)).publish(label="After pause")
+    after = load_project(world.path).review.active_version_id
+    assert after and after != before
+
+    assert after not in shown()
+    assert ask(after) == 404
+    assert ask(before) != 404
+    assert _pause_res(world, "live_viewer", paused=False).status_code == 200
+    assert ask(after) != 404
+
+
+def test_two_pauses_of_a_link_that_end_together_both_work(
+    world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = world.tokens["live_viewer"]
+    together = threading.Barrier(2, timeout=30)
+    write = share_pause.write_json_atomic
+
+    def wait_for_the_other(path: Path, data: object) -> None:
+        write(path, data)
+        if path.name == PAUSED_META_NAME:
+            together.wait()
+
+    monkeypatch.setattr(share_pause, "write_json_atomic", wait_for_the_other)
+
+    def pause(_number: int) -> object:
+        return ShareService(ProjectWorkspace.open(world.path)).set_paused(token, paused=True)
+
+    with ThreadPoolExecutor(2) as pool:
+        assert len(list(pool.map(pause, range(2)))) == 2
+    res = world.client.get(_api(world, "live_viewer", "daw/proxy/manifest"))
+    assert res.status_code == 200, res.text
+
+
+def test_a_paused_guest_learns_nothing_of_later_edits(world: AlignedShareWorld) -> None:
+    link = "live_commenter"
+    approval = _api(world, link, "approval")
+    assert world.client.post(approval, json={}).status_code == 200
+    recordings = _api(world, link, "daw/waveform/status")
+    before = world.client.get(recordings).json()["media"]
+    assert before
+    assert _pause_res(world, link).status_code == 200
+    _cut(world)
+    project = load_project(world.path)
+    late = project.tracks[0].model_copy(update={"id": "late_guest"})
+    with write_grant(WriteGrantKind.DISPATCHER):
+        project.timeline.tracks.append(late)
+        save_project(project, world.path)
+
+    status = world.client.get(approval).json()
+    assert (status["can_approve"], status["changed_bands"]) == (False, [])
+    refused = world.client.post(approval, json={})
+    assert refused.headers.get("X-Sharecut-Error-Code") == "share_paused"
+    during = world.client.get(recordings).json()["media"]
+    assert set(during) == set(before)
+
+    def tiles(late_key: str) -> int:
+        params = {"ref": "track:late_guest", "level": 0, "start": 0, "count": 1}
+        url = _api(world, link, f"daw/waveform/tiles/{late_key}")
+        return world.client.get(url, params=params).status_code
+
+    key = live_key(media_index(world.path).refs["track:late_guest"])
+    assert key
+    assert tiles(key) == 404
+    assert _pause_res(world, link, paused=False).status_code == 200
+    after = world.client.get(recordings).json()["media"]
+    assert "track:late_guest" in after
+    assert tiles(key) == 200
+
+
+def test_a_resume_during_a_pause_never_leaves_a_link_paused_and_empty(
+    world: AlignedShareWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = world.tokens["live_viewer"]
+    capture = share_pause.capture_paused_snapshot
+    captures: list[None] = []
+
+    def resumed_meanwhile(ws: ProjectWorkspace, *args: object, **kw: object) -> Path:
+        made = capture(ws, *args, **kw)
+        captures.append(None)
+        if len(captures) == 1:
+            ShareService(ProjectWorkspace.open(world.path)).set_paused(token, paused=False)
+        return made
+
+    monkeypatch.setattr(share_pause, "capture_paused_snapshot", resumed_meanwhile)
+    assert _pause_res(world, "live_viewer").status_code == 200
+    assert world.client.get(_api(world, "live_viewer", "daw/proxy/manifest")).status_code == 200
+
+
+def test_a_pause_that_was_killed_leaves_nothing_for_long(world: AlignedShareWorld) -> None:
+    share_id = str(get_share_registry().get_active(world.tokens["live_viewer"])["id"])
+    folder = paused_snapshot_dir(load_project(world.path), share_id).parent
+    old, running = folder / ".gone.1", folder / ".other.2"
+    for staging in (old, running):
+        staging.mkdir(parents=True)
+    os.utime(old, (0, 0))
+    assert _pause_res(world, "live_viewer").status_code == 200
+    assert not old.exists() and running.exists()
 
 
 def test_pause_reports_a_busy_project_as_busy(

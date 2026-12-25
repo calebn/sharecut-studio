@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
 import shutil
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from filelock import Timeout
@@ -40,9 +42,13 @@ from podcast_mcp.util.coded_error import (
     CodedKeyError,
     CodedValueError,
 )
+from podcast_mcp.util.file_locks import hold_shared_file_lock
 from podcast_mcp.util.process import CalledProcessError, TimeoutExpired
 from podcast_mcp.util.workspace_admission import operation, project_ref
 from podcast_mcp.util.workspace_paths import resolve_under_workspace, resolve_within
+
+if TYPE_CHECKING:
+    from podcast_mcp.services.media import WaveformStatusResult
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +56,9 @@ PAUSED_META_NAME = "meta.json"
 PAUSED_PREMIX_NAME = "premix.wav"
 PAUSED_PROXY_DIR = "proxy"
 PAUSED_SNAPSHOT_FORMAT = 1
+_SWAP_WAIT_SEC = 30.0
+#: No capture runs this long.
+_CAPTURE_ABANDONED_SEC = 24 * 3600.0
 _SAFE_SHARE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _SAFE_TRACK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _PROXY_HASH_RE = re.compile(r"^(?:[0-9a-f]{16}|[0-9a-f]{64})$")
@@ -107,6 +116,10 @@ def paused_snapshot_dir(project: EpisodeProject, share_id: str) -> Path:
     return workspace_artifacts_dir(project.workspace_path()) / "review" / "paused" / cleaned
 
 
+def _swap_lock_path(directory: Path) -> Path:
+    return directory.parent / "swap.lock"
+
+
 def cleanup_paused_snapshot(project: EpisodeProject, share_id: str | None) -> None:
     """Remove any saved pause snapshot for *share_id* when resuming or finalizing revoke."""
     cleaned = str(share_id or "").strip()
@@ -115,6 +128,16 @@ def cleanup_paused_snapshot(project: EpisodeProject, share_id: str | None) -> No
     directory = paused_snapshot_dir(project, cleaned)
     if directory.exists():
         shutil.rmtree(directory, ignore_errors=True)
+    _remove_abandoned_captures(directory.parent)
+
+
+def _remove_abandoned_captures(folder: Path) -> None:
+    """Remove what a pause left behind when ShareCut was closed or killed in the middle of it."""
+    before = time.time() - _CAPTURE_ABANDONED_SEC
+    for staging in folder.glob(".*.*"):
+        with contextlib.suppress(OSError):
+            if staging.is_dir() and staging.stat().st_mtime < before:
+                shutil.rmtree(staging, ignore_errors=True)
 
 
 def _copy_snapshot_file(src: Path, dst: Path) -> None:
@@ -238,6 +261,7 @@ def capture_paused_snapshot(
     directory = paused_snapshot_dir(ws.project, share_id)
     # An overlapping pause of the same link must not write into or remove this capture.
     staging = directory.with_name(f".{directory.name}.{uuid4().hex}")
+    _remove_abandoned_captures(directory.parent)
     staging.mkdir(parents=True)
     try:
         dumped, _ = dump_projection_locked(
@@ -258,8 +282,10 @@ def capture_paused_snapshot(
                 "proxy_manifest": proxy_manifest,
             },
         )
-        shutil.rmtree(directory, ignore_errors=True)
-        staging.replace(directory)
+        # Two pauses of one link can end at the same moment; the later one's snapshot stays.
+        with hold_shared_file_lock(_swap_lock_path(directory), timeout=_SWAP_WAIT_SEC):
+            shutil.rmtree(directory, ignore_errors=True)
+            staging.replace(directory)
     except BaseException as exc:
         shutil.rmtree(staging, ignore_errors=True)
         # A busy project (``filelock.Timeout``, an ``OSError``) keeps its own retry answer.
@@ -495,6 +521,38 @@ def resolve_snapshot_audio_path(
     ) or review_guest_audio_path(ws.project, resolve_version())
 
 
+def _paused_waveform_refs(row: Mapping[str, Any], ws: Any) -> set[str] | None:
+    """The recordings that a paused link's timeline has, or ``None`` when live."""
+    snapshot = paused_snapshot_for(row, ws)
+    if snapshot is None:
+        return None
+    view = snapshot["view"]
+    return {f"track:{track.get('id')}" for track in view.get("tracks") or []} | {
+        f"source:{clip.get('source_id')}" for clip in (view.get("clips") or {}).get("clips", [])
+    }
+
+
+def waveforms_shown(
+    row: Mapping[str, Any], ws: Any, status: WaveformStatusResult
+) -> WaveformStatusResult:
+    """*status* without the recordings that came after a pause."""
+    refs = _paused_waveform_refs(row, ws)
+    if refs is None:
+        return status
+    media = {ref: entry for ref, entry in status.media.items() if ref in refs}
+    return status.model_copy(update={"media": media})
+
+
+def shows_waveform(row: Mapping[str, Any], ref: str) -> bool:
+    """Whether a guest may read the waveform *ref*: not of a recording that came after a pause."""
+    from podcast_mcp.services.collaboration.share import open_resolved_share_workspace
+
+    if not is_share_paused(row):
+        return True
+    refs = _paused_waveform_refs(*open_resolved_share_workspace(row))
+    return refs is None or ref in refs
+
+
 def snapshot_for_share(row: Mapping[str, Any], ws: Any) -> TimelineSnapshot | None:
     """Return pinned frozen snapshot OR pause snapshot when active, else ``None``."""
     from podcast_mcp.services.collaboration.frozen_view import frozen_snapshot_for
@@ -612,6 +670,8 @@ def set_share_paused(
         raise CodedValueError("share has no share id", code="share_not_found")
 
     was_paused = bool(merged.get("paused"))
+    # A resume that ends during a pause must not leave the link paused without its snapshot.
+    lock_path = _swap_lock_path(paused_snapshot_dir(ws.project, share_id))
     if paused:
         existing_dir = paused_snapshot_dir(ws.project, share_id)
         needs_capture = (
@@ -624,27 +684,33 @@ def set_share_paused(
             if was_paused and not needs_capture
             else utc_now().isoformat()
         )
-        if needs_capture:
-            capture_paused_snapshot(ws, share_id, row=merged, paused_at=paused_at)
-        updated = reg.set_paused(
-            token,
-            project_workspace=str(workspace),
-            paused=True,
-            paused_at=paused_at,
-        )
+        while True:
+            if needs_capture:
+                capture_paused_snapshot(ws, share_id, row=merged, paused_at=paused_at)
+            with hold_shared_file_lock(lock_path, timeout=_SWAP_WAIT_SEC):
+                needs_capture = not (existing_dir / PAUSED_META_NAME).is_file()
+                if not needs_capture:
+                    updated = reg.set_paused(
+                        token,
+                        project_workspace=str(workspace),
+                        paused=True,
+                        paused_at=paused_at,
+                    )
+                    break
         update_sidecar_share_pause(workspace, share_id, paused=True, paused_at=paused_at)
         merged_out: dict[str, Any] = {**side, **updated, "token": token, "revoked": False}
         if not was_paused:
             _publish_pause_event(ws, share_id, True)
     else:
-        updated = reg.set_paused(
-            token,
-            project_workspace=str(workspace),
-            paused=False,
-            paused_at=None,
-        )
+        with hold_shared_file_lock(lock_path, timeout=_SWAP_WAIT_SEC):
+            updated = reg.set_paused(
+                token,
+                project_workspace=str(workspace),
+                paused=False,
+                paused_at=None,
+            )
+            cleanup_paused_snapshot(ws.project, share_id)
         update_sidecar_share_pause(workspace, share_id, paused=False, paused_at=None)
-        cleanup_paused_snapshot(ws.project, share_id)
         merged_out = {**side, **updated, "token": token, "revoked": False}
         merged_out.pop("paused", None)
         merged_out.pop("paused_at", None)

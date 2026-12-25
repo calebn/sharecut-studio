@@ -3,6 +3,8 @@ import { cachedFetchArrayBuffer } from "../audio/chunkCache";
 import { loadRecordBootstrap } from "../record/recordBootstrap";
 import { guestRecordUploadTransport } from "../record/upload/http";
 import {
+  audioErrorLabel,
+  PAUSED_WITHOUT_SOUND,
   RELEASED_AUDIO_ASK_HOST,
   RELEASED_AUDIO_PRESS_PLAY,
 } from "../utils/audioErrorLabel";
@@ -417,6 +419,25 @@ describe("a guest's proxy manifest for freed originals", () => {
       "/api/review/tok%2F1/daw/proxy/manifest?restore=true",
     ]);
   });
+});
+
+it("says why a link that was paused without its sound is silent", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response("{}", {
+          status: 409,
+          headers: {
+            "X-Sharecut-Error-Code": "paused_review_view_unavailable",
+          },
+        }),
+    ),
+  );
+  await expect(loadProxyManifest(GUEST)).rejects.toMatchObject({
+    message: PAUSED_WITHOUT_SOUND,
+  });
+  expect(audioErrorLabel(PAUSED_WITHOUT_SOUND)).toBe("Paused without sound");
 });
 
 describe("the host's proxy manifest for freed originals", () => {

@@ -13,11 +13,13 @@ import type {
 import {
   ApiError,
   ERROR_CODE_HEADER,
+  PAUSED_VIEW_UNAVAILABLE_CODE,
   PROXY_ARTIFACT_DAMAGED_CODE,
   readApiFailure,
   SOURCE_RELEASED_CODE,
 } from "../utils/apiError";
 import {
+  PAUSED_WITHOUT_SOUND,
   RELEASED_AUDIO_ASK_HOST,
   RELEASED_AUDIO_PRESS_PLAY,
 } from "../utils/audioErrorLabel";
@@ -38,6 +40,8 @@ export async function loadProxyManifest(
     if (!res.ok) {
       const code = res.headers.get(ERROR_CODE_HEADER);
       if (code === PROXY_ARTIFACT_DAMAGED_CODE) throw await readApiFailure(res);
+      if (code === PAUSED_VIEW_UNAVAILABLE_CODE)
+        throw new ApiError(PAUSED_WITHOUT_SOUND, code, res.status);
       if (code !== SOURCE_RELEASED_CODE) return null;
       throw new ApiError(
         restore ? RELEASED_AUDIO_ASK_HOST : RELEASED_AUDIO_PRESS_PLAY,
