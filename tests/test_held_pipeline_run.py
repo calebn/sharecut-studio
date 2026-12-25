@@ -11,8 +11,10 @@ from typing import Any
 import pytest
 from mcp.client import Client
 from mcp.types import Implementation
+from typer.testing import CliRunner
 
 from hold_support import held_items, host, journal
+from podcast_mcp.cli.main import app
 from podcast_mcp.edits.align_accept_status import ALIGN_GATE
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.engines.models import registry
@@ -531,3 +533,36 @@ async def test_no_one_submits_a_run_but_the_tool(project: Path) -> None:
     assert reply.is_error
     assert "pipeline_run" in reply.content[0].text
     assert _pending(project) == []
+
+
+def _cli_approve(path: Path, item: str) -> Any:
+    return CliRunner().invoke(app, ["edit", "approve", "--project", str(path), "--ids", item])
+
+
+@pytest.mark.asyncio
+async def test_cli_approve_says_the_run_started(
+    project: Path, steps: Steps, jobs: jobs_manager.JobManager
+) -> None:
+    item = await _hold(project, only_step="ingest_tracks")
+
+    result = _cli_approve(project, item)
+
+    assert (result.exit_code, _finish(jobs).status) == (0, "ok"), result.output
+    assert f"Started {item}: Run the pipeline step Ingest tracks" in result.output
+    assert "Held" not in result.output
+    assert "--override-audio-checks" not in result.output
+
+
+@pytest.mark.asyncio
+async def test_cli_approve_without_studio_gives_no_audio_check_hint(
+    project: Path, steps: Steps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(jobs_manager, "_SHARED_JOBS", None)
+    item = await _hold(project, only_step="ingest_tracks")
+
+    result = _cli_approve(project, item)
+
+    assert result.exit_code == 1
+    assert "Open ShareCut Studio and approve it there" in result.output
+    assert "yourself.)." not in result.output
+    assert "--override-audio-checks" not in result.output
