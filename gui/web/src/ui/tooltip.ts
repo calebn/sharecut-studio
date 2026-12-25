@@ -267,6 +267,7 @@ class Tooltips {
     }
     const bubble = this.bubble!;
     bubble.by = wanted.by;
+    if (wanted.by === "focus") bubble.at = null;
     const lines = [
       ["ui-tip-text", wanted.drawn.text],
       ["ui-tip-detail", wanted.drawn.detail],
