@@ -332,6 +332,13 @@ describe("PhoneVideoControls playing the show", () => {
     await waitFor(() => expect(videoOf(preview, "cam-a")).not.toBeNull());
     expect(cropOf(preview, "cam-b")).not.toEqual(cropOf(preview, "cam-a"));
     expect(screen.getByText(/This shot has its own crop/)).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Frame this shot" }),
+    );
+    expect(useDawStore.getState().programSession?.studioIntent).toMatchObject({
+      tab: "reframe",
+      shotId: "two",
+    });
     playTo(2);
     expect(cropOf(preview, "cam-a")).toEqual(["-50.0000%", "200.0000%"]);
     expect(screen.queryByText(/This shot has its own crop/)).toBeNull();

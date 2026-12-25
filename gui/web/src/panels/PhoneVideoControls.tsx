@@ -23,6 +23,7 @@ import type {
   PanDirection,
 } from "../video/phoneEditControls";
 import { pictureRuns, pictureSec } from "../video/pictureClock";
+import { openStudioFor } from "../video/programShotActions";
 import { programShown } from "../video/videoProgramViewModel";
 import {
   deriveSourceAspect,
@@ -304,11 +305,24 @@ function PhoneVideoControlsView({
           </p>
         </div>
         <FaceModelNeed ask={model.faceModelAsk} />
-        {model.shotHasOwnCrop ? (
-          <p className="phone-video-meta">
-            This shot has its own crop. These buttons change the camera's crop
-            for other shots.
-          </p>
+        {model.shotWithOwnCrop ? (
+          <>
+            <p className="phone-video-meta">
+              This shot has its own crop. These buttons change the camera's crop
+              for other shots.
+            </p>
+            <Button
+              onClick={() =>
+                openStudioFor({
+                  tab: "reframe",
+                  shotId: model.shotWithOwnCrop,
+                  cameraId: model.activeCameraId,
+                })
+              }
+            >
+              Frame this shot
+            </Button>
+          </>
         ) : null}
       </div>
 

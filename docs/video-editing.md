@@ -1099,7 +1099,7 @@ an export draws them (`panels/ShowLayers.tsx`, which the monitor uses too), b-ro
 360p files. One camera shown alone has none of them.
 
 The reframe buttons act on the lead camera, and the picture shows the new crop before it is
-saved. A shot with its own crop keeps it, and a line under the buttons says so. The frame
+saved. A shot with its own crop keeps it, and a line under the buttons says so, with **Frame this shot**, which opens Reframe at it. The frame
 keeps one aspect from cut to cut: the one last pressed in the reframe row on this device, and
 16:9 before that (`useMonitorAspect`, which the monitor uses too). An aspect press saves nothing.
 Zoom, pan, **Auto-frame** and **Reset** change the camera's crop for the aspect on screen.
