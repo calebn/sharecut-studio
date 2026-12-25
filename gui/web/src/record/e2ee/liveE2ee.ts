@@ -11,8 +11,8 @@ import { type EncodedFrameLike, LiveKeyring } from "./liveKeyring";
  * Puts end-to-end encryption on the media server connection's senders and
  * receivers (#6557, docs/record-sfu.md "Privacy"). Engines with
  * `RTCRtpScriptTransform` (Safari, Firefox, current Chromium) transform frames
- * in a worker; older Chromium uses `createEncodedStreams`, which needs the
- * connection made with `encodedInsertableStreams` and transforms on the page.
+ * in a worker; older Chromium uses `createEncodedStreams` on the page. Both ask
+ * for `encodedInsertableStreams`, or Chrome ignores a transform set late.
  * An engine with neither can't take part: `mode` is `"none"` and nothing is
  * attached, so the caller keeps such a browser off the encrypted room.
  *
