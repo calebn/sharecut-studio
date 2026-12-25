@@ -453,6 +453,12 @@ function GuestRoomSession({
   });
   const loadCoverCopies = useCoverVideoCopies(keeperIdentity, video.summary);
   const roomPhase = videoRoomPhase(phase, video.summary);
+  const videoLine =
+    roomPhase === phase ? undefined : videoDockLine(video.summary, host);
+  const spokenVideoLine =
+    video.summary.phase === "held" || video.summary.phase === "stopped"
+      ? videoLine
+      : undefined;
   const lostTake = producer ? null : lostTakeDockLine(phase, host);
   const alerts = guestRoomAlerts(
     {
@@ -723,10 +729,7 @@ function GuestRoomSession({
           ...deviceWork(outcome, producer ? null : upload, room.local),
           finishing: !room.captureSettled,
           capturingTone: roomTone.status === "capturing",
-          videoLine:
-            roomPhase === phase
-              ? undefined
-              : videoDockLine(video.summary, host),
+          videoLine,
         }}
         onLeave={handleLeave}
         onDone={handleDone}
@@ -824,6 +827,7 @@ function GuestRoomSession({
         {monitor.hearing && connected ? <p>{HEARING_COPY}</p> : null}
         {keeperActions.notice ? <p>{keeperActions.notice}</p> : null}
         {lostTake ? <p>{lostTake}</p> : null}
+        {spokenVideoLine ? <p>{spokenVideoLine}</p> : null}
         {announcement.text ? (
           <p key={`roster-${announcement.seq}`}>{announcement.text}</p>
         ) : null}

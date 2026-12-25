@@ -1052,7 +1052,9 @@ segments from the records on device storage.
   `Video not sent yet · keep this page open` while it is held,
   `Video not sent · still on this device` while the host is not set up to
   receive video and every unsent piece is on the device, and
-  `Video couldn't be sent · let {host} know` when it stopped. There is no video
+  `Video couldn't be sent · let {host} know` when it stopped. Screen readers
+  hear the held, on-device and stopped lines; the sending line and its moving
+  percent are not spoken. There is no video
   line while the send is unchecked, and audio that is still saving, partly saved
   or not recorded keeps its own line. Leave stays
   available when only video is left. After the take, Leave asks first while video

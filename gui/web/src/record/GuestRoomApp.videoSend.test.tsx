@@ -382,6 +382,22 @@ describe("GuestRoomApp never says the page can close over unsent video", () => {
     expect(dockLine()).toBe(line);
   });
 
+  const announced = () =>
+    [...document.querySelectorAll('[aria-live="polite"]')]
+      .map((region) => region.textContent)
+      .join(" ");
+
+  it.each([
+    ["held", SUMMARIES.held, "Video not sent yet · keep this page open"],
+    ["no bucket", noBucket, "Video not sent · still on this device"],
+    ["stopped", SUMMARIES.stopped, "Video couldn't be sent · let Hana know"],
+  ])("announces the dock line when video is %s", (_, video, line) => {
+    mount({}, SUMMARIES.sending);
+    expect(announced()).not.toMatch(/video/i);
+    report(video);
+    expect(announced()).toContain(line);
+  });
+
   it.each([
     ["saving", "Saving · 0 of 1 · keep this page open"],
     ["partly-saved", /Part of take 1 is missing/],
