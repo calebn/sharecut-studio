@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+import wave
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+import numpy as np
+import pytest
+
+from aligned_share_world import UNCLE, AlignedShareWorld, build_aligned_share_world
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.models import load_project
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.review import ReviewService
+from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.collaboration.share_page import render_share_spa_html
+from podcast_mcp.services.document import PlayService
+from test_share_frozen_timeline import _api, _cut
+
+RATE = 48_000
+STALE_REVIEW = "review_mix_out_of_date"
+STALE_AUDIO = "shared_audio_out_of_date"
+
+
+@pytest.fixture
+def world(tmp_path: Path, tmp_workspace: Path) -> AlignedShareWorld:
+    built = build_aligned_share_world(
+        tmp_path,
+        {
+            "viewer": capabilities_for_role("viewer"),
+            "editor": capabilities_for_role("editor"),
+            "pinned": capabilities_for_role("viewer"),
+        },
+        unpinned={"viewer", "editor"},
+    )
+    _tone_in_uncle(built)
+    return built
+
+
+def _tone_in_uncle(world: AlignedShareWorld) -> None:
+    project = load_project(world.path)
+    word = project.transcripts[0].words[UNCLE]
+    raw = project.workspace_path() / "raw" / "reference.wav"
+    with wave.open(str(raw)) as handle:
+        rate, frames, channels = handle.getframerate(), handle.getnframes(), handle.getnchannels()
+    seconds = np.arange(frames) / rate
+    wanted = (seconds >= word.start) & (seconds < word.end)
+    tone = np.where(wanted, 12_000 * np.sin(2 * np.pi * 440 * seconds), 0)
+    for path in (raw, project.artifacts_dir() / "premix.wav"):
+        with wave.open(str(path), "wb") as handle:
+            handle.setnchannels(channels)
+            handle.setsampwidth(2)
+            handle.setframerate(rate)
+            handle.writeframes(np.repeat(tone.astype("<i2"), channels).tobytes())
+
+
+def _publish(world: AlignedShareWorld) -> str:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        return ReviewService(ProjectWorkspace.open(world.path)).publish(label="tone")["id"]
+
+
+def _render(world: AlignedShareWorld) -> None:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        PlayService(ProjectWorkspace.open(world.path)).resolve_transport_path(
+            "premix", rerender=True
+        )
+
+
+def _undo(world: AlignedShareWorld) -> None:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ProjectWorkspace.open(world.path).undo()
+
+
+def _get(world: AlignedShareWorld, link: str, suffix: str) -> Any:
+    return world.client.get(_api(world, link, suffix))
+
+
+def _loudness(world: AlignedShareWorld, link: str, suffix: str, tmp_path: Path) -> float:
+    res = _get(world, link, suffix)
+    assert res.status_code == 200, res.text
+    path = tmp_path / "download"
+    path.write_bytes(res.content)
+    samples = FFmpegEngine().decode_full_f32(path, sample_rate=RATE, layout=["-ac", "1"]) * 32768
+    word = load_project(world.path).transcripts[0].words[UNCLE]
+    part = samples[int((word.start + 0.05) * RATE) : int((word.end - 0.05) * RATE)]
+    return float(np.sqrt(np.mean(np.square(part))))
+
+
+def _refusal(world: AlignedShareWorld, link: str, suffix: str) -> str:
+    res = _get(world, link, suffix)
+    assert res.status_code == 409, (suffix, res.status_code, res.content[:80])
+    return res.headers["X-Sharecut-Error-Code"]
+
+
+@pytest.mark.parametrize("link", ["viewer", "editor"])
+def test_live_link_refuses_a_review_mix_holding_cut_audio_until_undo(
+    world: AlignedShareWorld, tmp_path: Path, link: str
+) -> None:
+    version = _publish(world)
+    routes = ["audio", "daw/audio?kind=review", f"daw/audio?kind=review&v={version}"]
+    for route in routes:
+        assert _loudness(world, link, route, tmp_path) > 3000
+    assert _get(world, link, "peaks").json()
+
+    _cut(world)
+    for route in routes:
+        assert _refusal(world, link, route) == STALE_REVIEW
+    assert _get(world, link, "peaks").json() == []
+
+    _undo(world)
+    for route in routes:
+        assert _loudness(world, link, route, tmp_path) > 3000
+
+
+def test_cut_drops_the_stale_mix_from_the_link_preview(world: AlignedShareWorld) -> None:
+    _publish(world)
+
+    def page() -> str:
+        return render_share_spa_html(
+            world.tokens["viewer"],
+            index_html="<html><head></head><body></body></html>",
+            public_origin="https://share.example.test",
+        )
+
+    assert "og:audio" in page()
+    _cut(world)
+    assert "og:audio" not in page()
+
+
+def test_pinned_link_keeps_its_own_version(world: AlignedShareWorld, tmp_path: Path) -> None:
+    before = _loudness(world, "pinned", "audio", tmp_path)
+    _cut(world)
+    assert _loudness(world, "pinned", "audio", tmp_path) == before
+    assert _get(world, "pinned", "daw/audio?kind=premix").status_code == 200
+
+
+def test_live_link_refuses_stale_premix_and_stems_while_the_host_keeps_them(
+    world: AlignedShareWorld, tmp_path: Path
+) -> None:
+    _render(world)
+    routes = ["daw/audio?kind=premix", "daw/audio?kind=stem&track_id=reference"]
+    for route in routes:
+        assert _loudness(world, "viewer", route, tmp_path) > 1000
+
+    _cut(world)
+    for route in routes:
+        assert _refusal(world, "viewer", route) == STALE_AUDIO
+    host = world.client.get(f"/api/audio?path={quote(str(world.path))}&kind=premix")
+    assert host.status_code == 200
+
+
+def test_muted_track_stem_is_not_shared(world: AlignedShareWorld) -> None:
+    _render(world)
+    stem = "daw/audio?kind=stem&track_id=reference"
+    assert _get(world, "viewer", stem).status_code == 200
+    res = world.host("SetTrackMute", {"track_id": "reference", "muted": True})
+    assert res.status_code == 200, res.text
+    assert _refusal(world, "viewer", stem) == "shared_track_muted"
+
+
+def _pause(world: AlignedShareWorld, link: str) -> None:
+    res = world.client.post(
+        f"/api/shares/{world.tokens[link]}/pause", json={"path": str(world.path)}
+    )
+    assert res.status_code == 200, res.text
+
+
+def test_paused_link_serves_only_audio_of_its_paused_timeline(
+    world: AlignedShareWorld, tmp_path: Path
+) -> None:
+    _publish(world)
+    _pause(world, "viewer")
+    _cut(world)
+    assert _loudness(world, "viewer", "audio", tmp_path) > 3000
+
+
+def test_link_paused_after_a_cut_refuses_the_older_mixes(world: AlignedShareWorld) -> None:
+    _publish(world)
+    _cut(world)
+    _pause(world, "viewer")
+    assert _refusal(world, "viewer", "audio") == STALE_REVIEW
+    assert _refusal(world, "viewer", "daw/audio?kind=review") == STALE_REVIEW
+    assert _refusal(world, "viewer", "daw/audio?kind=premix") == STALE_REVIEW
