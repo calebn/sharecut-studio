@@ -3,7 +3,8 @@ import type { StoragePanelResponse } from "../api";
 import { Button, InlineConfirm } from "../ui";
 import { useDisabledReasonNote } from "../ui/disabledReason";
 import type { StorageSheetProps } from "./StorageSheet";
-import { Ending, JOB_OPEN, Problems, RunLine, Section } from "./sheetParts";
+import { Ending, Problems, RunLine, Section } from "./sheetParts";
+import { JOB_OPEN } from "./storageCopy";
 import { freeView, getBackView } from "./storageModel";
 
 export function SpaceSection({

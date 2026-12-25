@@ -113,3 +113,5 @@ const FILE_REASONS: Readonly<Record<string, string>> = {
 export function fileReason(code: string | null | undefined): string {
   return (code && FILE_REASONS[code]) || "it couldn't be copied";
 }
+
+export const JOB_OPEN = storageCodeCopy("storage_job_running");

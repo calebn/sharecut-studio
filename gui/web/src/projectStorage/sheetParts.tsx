@@ -2,10 +2,7 @@ import type { ReactNode, Ref } from "react";
 import { InlineError } from "../ui";
 import { jobPhaseLine } from "../utils/pipelineProgress";
 import type { StorageSheetError } from "./StorageSheet";
-import { storageCodeCopy } from "./storageCopy";
 import type { StorageOutcome } from "./storageRuns";
-
-export const JOB_OPEN = storageCodeCopy("storage_job_running");
 
 export function Problems({ error }: { error: StorageSheetError | null }) {
   if (!error) return null;
