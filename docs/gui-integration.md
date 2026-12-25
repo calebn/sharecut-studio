@@ -554,7 +554,7 @@ track's current render and mix state. Guest range Play never renders stems and
 requires a fresh published mix (on a published copy, Viewer and Commenter links are refused `403` `frozen_review_view` on `daw/range-audio` and play the published review mix from the Player instead). Host isolated and guest full-mix extracts use
 separate private paths and atomic publication.
 
-Reviewed exact MUTE proposals require interactive host approval. Rendered pending previews, host processed timeline playback, and published review mixes (for approved mutes) honor clip-local mute envelopes; live guest source-proxy timeline playback (unpinned links and links without a published review version) currently omits them. See [reviewed bleed ranges](transcript-reconcile.md#reviewed-bleed-ranges).
+Reviewed exact MUTE proposals require interactive host approval. Rendered pending previews, host processed timeline playback, and published review mixes (for approved mutes) honor clip-local mute envelopes. Live guest source-proxy timeline playback (unpinned links and links without a published review version) is silent over them too, because the guest chunks are zero there. See [reviewed bleed ranges](transcript-reconcile.md#reviewed-bleed-ranges).
 
 ### Applied edit recovery
 
