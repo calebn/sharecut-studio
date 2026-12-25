@@ -321,6 +321,26 @@ describe("TimelineView follow auto-fit", () => {
   });
 });
 
+describe("TimelineView pinch zoom", () => {
+  it("keeps zooming when the project updates during a pinch", () => {
+    useDawStore.getState().hydrate("/tmp/pinch.sharecut", minimalProject());
+    const view = render(<TimelineView />);
+    const scroller = view.container.querySelector(".timeline-scroll");
+    if (!scroller) throw new Error("timeline scroller missing");
+    const spread = (half: number) => ({
+      touches: [
+        { clientX: 200 - half, clientY: 40 },
+        { clientX: 200 + half, clientY: 40 },
+      ],
+    });
+    const before = useDawStore.getState().zoomPxPerSec;
+    fireEvent.touchStart(scroller, spread(40));
+    act(() => useDawStore.getState().setProject(minimalProject()));
+    fireEvent.touchMove(scroller, spread(80));
+    expect(useDawStore.getState().zoomPxPerSec).toBeCloseTo(before * 2);
+  });
+});
+
 describe("TimelineView scroll to playhead", () => {
   const { fitToWindow, stopFollow } = useDawStore.getState();
   let raf: ReturnType<typeof stubRaf>;
