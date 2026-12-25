@@ -85,6 +85,12 @@ def record_source_prefix(session_id: str) -> str:
     return f"rec-{session_id}-"
 
 
+def record_source_id(
+    session_id: str, take_index: int, participant_id: str, segment_index: int
+) -> str:
+    return f"{record_source_prefix(session_id)}{take_index}-{participant_id}-{segment_index}"
+
+
 def session_origin_s(
     clips: Iterable[Clip],
     session_id: str,

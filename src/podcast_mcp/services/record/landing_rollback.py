@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
+from podcast_mcp.edits.cut_replay import forget_source
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
@@ -191,6 +192,7 @@ def revert_registration(project: EpisodeProject, prior: PriorRegistration) -> bo
 
     if prior_source is None:
         project.sources = [src for src in project.sources if src.id != prior.source_id]
+        forget_source(project, prior.source_id)
     else:
         idx = next((i for i, src in enumerate(project.sources) if src.id == prior.source_id), None)
         if idx is not None:

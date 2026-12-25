@@ -19,7 +19,7 @@ from podcast_mcp.edits.comment_remap import chapter_fates_for_cut, shift_review_
 from podcast_mcp.edits.envelope_ripple import cut_levels, restore_levels
 from podcast_mcp.edits.interval_remap import remap_interval_for_cut, span_back_home
 from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_track_ids
-from podcast_mcp.edits.seam_lanes import SRC_EPS, SeamLanes, SourceSide
+from podcast_mcp.edits.seam_lanes import SRC_EPS, SeamLanes, SourceSide, pad_shifts
 from podcast_mcp.edits.timeline_follow import follow_restore
 from podcast_mcp.edits.waiting_sessions import (
     captured_sessions,
@@ -245,7 +245,7 @@ def _audio_at(
     pad: ReinsertPad | None = None,
 ) -> tuple[str, SourceEdge, int] | None:
     pad_ids = set(pad.clip_ids) if pad is not None else set()
-    shift_left, shift_right = _pad_shifts(pad)
+    shift_left, shift_right = pad_shifts(pad)
     seam_edge = seam + (shift_left if before_seam else shift_right)
     for tid in dialogue_track_ids(project):
         clips = [c for c in clips_for_track(project, tid) if c.id not in pad_ids]
@@ -301,14 +301,6 @@ class SeamLocation:
     ripple_tracks: tuple[str, ...]
 
 
-def _pad_shifts(pad: ReinsertPad | None) -> tuple[float, float]:
-    """How far the pad moved the left and right seam clips: both when it sits left of the seam."""
-    if pad is None:
-        return 0.0, 0.0
-    offset = pad.offset_from_seam
-    return (pad.sec if offset < -1e-9 else 0.0), (pad.sec if offset <= 1e-9 else 0.0)
-
-
 def locate_seam(
     project: EpisodeProject,
     record: AppliedEditRecord,
@@ -328,7 +320,7 @@ def locate_seam(
                 seam.track_id,
             )
         # The pad is inserted on dialogue tracks only; an edited track beside them stays put.
-        shift_left, shift_right = _pad_shifts(inverse.pad if seam.track_id in padded else None)
+        shift_left, shift_right = pad_shifts(inverse.pad if seam.track_id in padded else None)
         left = right = None
         sides: tuple[tuple[SourceEdge | None, SourceSide], ...] = (
             (seam.pre, "source_end"),
@@ -372,9 +364,12 @@ def locate_seam(
     if not times:
         return SeamConflict("seam_not_found", "This cut has no clip left to anchor it on.")
     if max(times) - min(times) > _TL_EPS:
-        return SeamConflict(
-            "seam_misaligned", "The tracks no longer meet at one point for this cut."
-        )
+        shared = lanes.shared_seam(inverse, skip=pad_ids)
+        if shared is None:
+            return SeamConflict(
+                "seam_misaligned", "The tracks no longer meet at one point for this cut."
+            )
+        times = [shared]
     ripple = tuple(ripple_track_ids(project, record.track_ids))
     pad_conflict = _check_pad(lanes, inverse, times[0], [t for t in ripple if t in padded])
     if pad_conflict is not None:
@@ -692,7 +687,7 @@ def _approx_seam_time(
     for seam in seams:
         if project.track_by_id(seam.track_id) is None:
             continue
-        shift_left, shift_right = _pad_shifts(inverse.pad if seam.track_id in padded else None)
+        shift_left, shift_right = pad_shifts(inverse.pad if seam.track_id in padded else None)
         if seam.pre is not None and (
             left := lanes.find(seam.track_id, seam.pre, "source_end", skip=pad_ids)
         ):

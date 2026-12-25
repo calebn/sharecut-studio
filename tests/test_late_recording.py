@@ -248,6 +248,20 @@ def test_an_episode_that_starts_late_and_a_cut_beside_a_hole(tmp_path, monkeypat
     assert _played(late, "guest") == _played(there, "guest") == [(0.0, 5.0, 0.5), (6.5, 12.0, 5.5)]
 
 
+def test_a_cut_that_begins_before_anybody_does(tmp_path, monkeypatch):
+    there = _episode(tmp_path)
+    late, guest = _without_guest(there), there.model_copy(deep=True)
+    for project in (there, late):
+        for clip in project.clips:
+            clip.timeline_start += 2.0
+        update_timeline_duration(project)
+        _range_cut(project, "x", 1.0, 4.0)
+    _guest_arrives(late, guest)
+    _found(monkeypatch, 0.0)
+    assert join_earlier_cuts(late, defaults=DEFAULTS) == ["guest"]
+    assert _played(late, "guest") == _played(there, "guest") == [(2.0, LENGTH, 1.0)]
+
+
 def test_a_cut_where_the_reference_has_nothing(tmp_path, monkeypatch):
     late = build(tmp_path, layout="hole-left")
     guest = late.model_copy(deep=True)

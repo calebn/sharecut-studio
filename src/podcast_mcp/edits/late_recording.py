@@ -7,54 +7,34 @@ measured against the episode as it was recorded, and the edit log's cuts are mad
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import NamedTuple
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.align_clips import pick_reference_track
 from podcast_mcp.edits.align_plan import UNSURE_METHODS
 from podcast_mcp.edits.conversation_align import plan_conversation_alignment
-from podcast_mcp.edits.reinsert import capture_seams
-from podcast_mcp.edits.ripple import ripple_insert_clips
+from podcast_mcp.edits.cut_replay import EPS, ZERO, Bench, Cut, lag_behind, log_seams, place_on
 from podcast_mcp.edits.split_align import fold_split_lanes
 from podcast_mcp.engines.clips_ops import (
     clips_for_track,
-    remove_timeline_range_from_clips,
     set_track_clips,
     slice_timeline_range_from_clips,
 )
-from podcast_mcp.engines.session_timeline import shift_at
 from podcast_mcp.engines.track_media import full_span_clip, refresh_timeline_duration
 from podcast_mcp.engines.transcript_sync import words_follow_clips
 from podcast_mcp.models import (
     Clip,
-    EdgeFade,
     EpisodeProject,
     ReinsertClips,
-    ReinsertPad,
     Track,
     TrackRole,
-    TrackSeam,
 )
 
-_EPS = 1e-3
-_FOREVER = 1e6
-_CLOCK = "clock"
 _NOT_PLACED = UNSURE_METHODS | {"manual"}
 """Line up's answers that leave a file where it is."""
 
 _AGREES = 0.9
 """How much of the reference has to play where the edit log's cuts alone would put it."""
-
-
-class _Cut(NamedTuple):
-    """A cut of the edit log: ``start`` is on the clock of its moment, after the cuts before it."""
-
-    record_id: str
-    start: float
-    duration: float
-    pad: ReinsertPad | None
 
 
 @dataclass(frozen=True)
@@ -63,7 +43,7 @@ class _Session:
 
     reference: Track
     lead: float
-    cuts: list[_Cut]
+    cuts: list[Cut]
     now: list[Clip]
     """Where each second of the reference's file is after the cuts, without the lead."""
 
@@ -117,8 +97,8 @@ def _is_late(project: EpisodeProject, track: Track) -> bool:
     if len(clips) != 1 or clips != _own_clips(project, track):
         return False
     [clip] = clips
-    starts = clip.source_start <= _EPS and clip.timeline_start <= _EPS
-    return starts and clip.timing is None and clip.source_end >= _length(track) - _EPS
+    starts = clip.source_start <= EPS and clip.timeline_start <= EPS
+    return starts and clip.timing is None and clip.source_end >= _length(track) - EPS
 
 
 def _own_clips(project: EpisodeProject, track: Track) -> list[Clip]:
@@ -152,23 +132,23 @@ def _session(
         if (replayed := _replay_log(project, track, defaults)) is None:
             continue
         cuts, now = replayed
-        lead, share = _lag(clips, now)
+        lead, share = lag_behind(clips, now)
         if share >= _AGREES:
-            return _Session(track, lead, cuts, now)
+            return _Session(track, lead + ZERO, cuts, now)
     return None
 
 
 def _replay_log(
     project: EpisodeProject, reference: Track, defaults: EffectiveConfig
-) -> tuple[list[_Cut], list[Clip]] | None:
+) -> tuple[list[Cut], list[Clip]] | None:
     """The log's cuts in order, and the reference's clock after them.
 
     A cut moves everybody, and is found by the reference's seconds in its record, as Restore
     finds it. None when the reference had stopped by one of them, or had not begun.
     """
     own = project.equivalent_source_ids(reference.id, None)
-    clock = _Bench(project, full_span_clip(_CLOCK, _FOREVER), defaults)
-    cuts: list[_Cut] = []
+    clock = Bench.clock(project, defaults)
+    cuts: list[Cut] = []
     for record in project.editorial.edit_log:
         inverse = record.inverse
         if not isinstance(inverse, ReinsertClips):
@@ -179,41 +159,16 @@ def _replay_log(
         known = [(c.source_start, c.timeline_start) for c in seam.removed if c.source_id in own]
         if seam.post is not None and seam.post.source_id in own:
             known.append((seam.post.sec, inverse.duration_sec))
-        starts = [at - after for sec, after in known if (at := _at(clock.clips, sec)) is not None]
+        starts = [
+            at - after for sec, after in known if (at := place_on(clock.clips, sec)) is not None
+        ]
         if not starts:
             return None
-        cut = _Cut(record.id, starts[0], inverse.duration_sec, inverse.pad)
-        clock.make(cut)
+        start = round(starts[0] - ZERO, 9) + 0.0
+        cut = Cut(record.id, start, inverse.duration_sec, inverse.pad)
+        clock.make(cut._replace(start=start + ZERO))
         cuts.append(cut)
     return (cuts, clock.clips) if cuts else None
-
-
-def _at(clock: Sequence[Clip], sec: float) -> float | None:
-    """Where second *sec* of the reference's file is on *clock*."""
-    for clip in clock:
-        if clip.source_start - _EPS <= sec < clip.source_end - _EPS:
-            return sec + shift_at(clip, sec)
-    return None
-
-
-def _lag(clips: Sequence[Clip], clock: Sequence[Clip]) -> tuple[float, float]:
-    """How much later than on *clock* most of *clips* plays, and the share that does."""
-    lags: list[tuple[float, float]] = []
-    total = 0.0
-    for clip in clips:
-        length = clip.source_end - clip.source_start
-        total += length
-        middle = clip.source_start + length / 2
-        if (at := _at(clock, middle)) is not None:
-            lags.append((clip.timeline_start + length / 2 - at, length))
-    lags.sort()
-    lag, passed = 0.0, 0.0
-    for other, length in lags:
-        if passed < total / 2:
-            lag = other
-        passed += length
-    agreeing = sum(length for other, length in lags if abs(other - lag) <= _EPS)
-    return lag, agreeing / total if total else 0.0
 
 
 def _as_recorded(
@@ -222,8 +177,8 @@ def _as_recorded(
     """A copy to measure on: every recording whole, on one clock, with all its words."""
     clips: list[Clip] = []
     for track in there:
-        lag, _share = _lag(_own_clips(project, track), session.now)
-        offset = lag - session.lead
+        lag, _share = lag_behind(_own_clips(project, track), session.now)
+        offset = lag + ZERO - session.lead
         place = {"source_start": max(0.0, -offset), "timeline_start": max(0.0, offset)}
         clips.append(full_span_clip(track.id, _length(track)).model_copy(update=place))
     clips += [clip for track in late for clip in clips_for_track(project, track.id)]
@@ -246,40 +201,6 @@ def _as_recorded(
     return project.model_copy(update={"timeline": timeline, "transcript_data": data})
 
 
-class _Bench:
-    """One recording alone, for making the log's cuts on it."""
-
-    def __init__(self, project: EpisodeProject, whole: Clip, defaults: EffectiveConfig) -> None:
-        self._lane = whole.track_id
-        self._defaults = defaults
-        alone = project.timeline.model_copy(update={"clips": [whole]})
-        self._project = project.model_copy(update={"timeline": alone})
-
-    @property
-    def clips(self) -> list[Clip]:
-        return clips_for_track(self._project, self._lane)
-
-    def make(self, cut: _Cut) -> tuple[list[TrackSeam], list[EdgeFade]]:
-        """Make *cut* and its gap; what Restore has to know of it."""
-        before, end = self.clips, cut.start + cut.duration
-        after = remove_timeline_range_from_clips(before, cut.start, end, defaults=self._defaults)
-        set_track_clips(self._project, self._lane, after)
-        held = capture_seams(
-            {self._lane: before}, self._project, cut.start, end, defaults=self._defaults
-        )
-        if cut.pad is not None:
-            at = cut.start + cut.pad.offset_from_seam
-            ripple_insert_clips(
-                self._project,
-                at,
-                cut.pad.sec,
-                [self._lane],
-                defaults=self._defaults,
-                levels=False,
-            )
-        return held
-
-
 def _cut_like_the_others(
     project: EpisodeProject, session: _Session, whole: Clip, defaults: EffectiveConfig
 ) -> None:
@@ -288,24 +209,11 @@ def _cut_like_the_others(
         [whole] = slice_timeline_range_from_clips(
             [whole], 0.0, whole.timeline_end, defaults=defaults
         )
-    bench = _Bench(project, whole, defaults)
+    bench = Bench(project, [whole], defaults)
     made = {
         cut.record_id: bench.make(cut._replace(start=cut.start + session.lead))
         for cut in session.cuts
     }
     with words_follow_clips(project, {track_id}):
         set_track_clips(project, track_id, bench.clips)
-    log = []
-    for record in project.editorial.edit_log:
-        if record.id in made and isinstance(record.inverse, ReinsertClips):
-            seams, edges = made[record.id]
-            inverse = record.inverse.model_copy(
-                update={
-                    "tracks": [*record.inverse.tracks, *seams],
-                    "edges": [*record.inverse.edges, *edges],
-                }
-            )
-            ids = [*record.track_ids, track_id]
-            record = record.model_copy(update={"track_ids": ids, "inverse": inverse})
-        log.append(record)
-    project.editorial.edit_log = log
+    log_seams(project, track_id, made)
