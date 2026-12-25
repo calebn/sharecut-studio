@@ -354,7 +354,7 @@ test.describe("video studio cross-browser compatibility", () => {
       name: "Video cameras",
     });
     await expect(camerasRegion).toBeVisible();
-    await expect(camerasRegion.getByText("9:16 · 1.40x")).toBeVisible();
+    await expect(camerasRegion.getByText("9:16 1.40x")).toBeVisible();
     await expect(camerasRegion.getByText("Rotated 90°")).toBeVisible();
 
     const discoverGroup = camerasRegion.getByRole("group", {
