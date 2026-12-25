@@ -1038,7 +1038,7 @@ fn main() {
                 forward_project_file_from_args(app.handle(), std::env::args_os().skip(1), &cwd);
             }
             if let Some(win) = app.get_webview_window("main") {
-                media_capture::install_engine_microphone_handler(&win, engine_port.clone());
+                media_capture::install_engine_media_handler(&win, engine_port.clone());
             }
             let handle = app.handle().clone();
             let engine_port = engine_port.clone();

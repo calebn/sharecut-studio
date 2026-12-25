@@ -378,8 +378,9 @@ into it; there is no sidecar process.
   any wheel ships its own `.xcprivacy`, so none is moved into a framework. The reason codes were
   written from memory; `contracts/ios-privacy.json` records that they are not confirmed against
   Apple's page (it would not load as text), so validate and Apple's processing mail are the check.
-  The desktop `Info.plist`'s `NSMicrophoneUsageDescription` is merged into the iOS app by tauri and
-  ships: an unused usage string is harmless, and recording arrives in a later stage.
+  The desktop `Info.plist`'s `NSMicrophoneUsageDescription` and `NSCameraUsageDescription` are
+  merged into the iOS app by tauri and ship: an unused usage string is harmless, and recording
+  arrives in a later stage.
 - **Lifecycle.** `src/lifecycle.rs` is a pure reducer (`Starting`, `Serving`, `Rechecking`,
   `Failed`; events `Bound`, `Healthy`, `Unhealthy` (both carry the probe's generation, and a
   result older than the current recheck is ignored), `StartFailed`, `NavigationFailed`, `Tick`,
@@ -1663,20 +1664,21 @@ WKWebView on macOS 14 and later and WebView2 provide the API. The app
 feature-detects it. WebViews without the API use a fixed-position panel,
 which a clipping ancestor can crop.
 
-## Record microphone (WebView)
+## Record microphone and camera (WebView)
 
 Recording in the packaged WebView is the same Worklet path as the browser
-guest. macOS TCC needs a usage string; hardened runtime needs an audio-input
-entitlement. Merge files (Tauri 2 looks next to `tauri.conf.json` and also
+guest. The host's camera on the Record stage (live video, behind
+`PODCAST_VIDEO`) is opened by the same page. macOS TCC needs a usage string for
+each; hardened runtime needs the audio-input and camera entitlements. Merge files (Tauri 2 looks next to `tauri.conf.json` and also
 accepts `bundle.macOS.infoPlist` /
 [`bundle.macOS.entitlements`](https://v2.tauri.app/reference/config/#macosconfig)):
 
 | File | Why |
 |------|-----|
-| [`gui/desktop/src-tauri/Info.plist`](../gui/desktop/src-tauri/Info.plist) | `NSMicrophoneUsageDescription` only. Camera usage is omitted until video v1. |
-| [`gui/desktop/src-tauri/Entitlements.plist`](../gui/desktop/src-tauri/Entitlements.plist) | `com.apple.security.device.audio-input` plus the usual WebView/sidecar CS exceptions (JIT, unsigned executable memory, disable library validation). Not App Sandbox. |
+| [`gui/desktop/src-tauri/Info.plist`](../gui/desktop/src-tauri/Info.plist) | `NSMicrophoneUsageDescription` and `NSCameraUsageDescription`. |
+| [`gui/desktop/src-tauri/Entitlements.plist`](../gui/desktop/src-tauri/Entitlements.plist) | `com.apple.security.device.audio-input` and `com.apple.security.device.camera` plus the usual WebView/sidecar CS exceptions (JIT, unsigned executable memory, disable library validation). Not App Sandbox. |
 
-The WebView permission **handler** allows microphone only for the discovered
+The WebView permission **handler** allows microphone and camera only for the discovered
 engine origin `http://127.0.0.1:{port}` (`sharecut::decide_webview_media`,
 unit-tested, no Tauri imports). The
 [desktop lockfile](../gui/desktop/src-tauri/Cargo.lock) records the resolved
@@ -1692,8 +1694,8 @@ to check each request's origin against the engine origin:
 - macOS WKWebView: `WKUIDelegate` `requestMediaCapturePermissionForOrigin`
   (forwards other selectors to wry’s delegate via `respondsToSelector:` /
   `methodSignatureForSelector:` / `forwardingTargetForSelector:`).
-- Windows WebView2: `PermissionRequested` → allow `Microphone` iff the origin
-  predicate passes; deny everything else. COM errors call `SetState(DENY)` so
+- Windows WebView2: `PermissionRequested` → allow `Microphone` and `Camera` iff the
+  origin predicate passes; deny everything else. COM errors call `SetState(DENY)` so
   the request does not hang.
 - **Linux / AppImage: unsupported for the loopback allowlist.** No
   `webkit_permission_request` adapter ships; WebKitGTK’s default prompt applies.
@@ -1701,9 +1703,9 @@ to check each request's origin against the engine origin:
   `decide_webview_media` onto WebKitGTK is follow-up.
 
 Do **not** widen `capabilities/default.json` or add `remote.urls`. Full
-deny-by-default for camera / geolocation / notifications remains
+deny-by-default for geolocation / notifications remains
 [v1](../ROADMAP.md#packaging--trust). Handler install failures log to stderr
-(`ShareCut Studio: failed to install WebView microphone handler`).
+(`Sharecut Studio: failed to install WebView media handler`).
 
 ## Deep links
 

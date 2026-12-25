@@ -1,4 +1,4 @@
-//! WebView microphone allowlist adapters (Tauri `with_webview`).
+//! WebView microphone and camera allowlist adapters (Tauri `with_webview`).
 //!
 //! Origin checks live in [`sharecut::decide_webview_media`]. Tauri 2.11 has no
 //! `on_permission_request` (that lands in 2.12 / wry `with_permission_handler`).
@@ -8,10 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use tauri::WebviewWindow;
 
-pub fn install_engine_microphone_handler(
-    win: &WebviewWindow,
-    engine_port: Arc<Mutex<Option<u16>>>,
-) {
+pub fn install_engine_media_handler(win: &WebviewWindow, engine_port: Arc<Mutex<Option<u16>>>) {
     if let Err(err) = win.with_webview(move |webview| {
         #[cfg(windows)]
         install_windows(webview, engine_port.clone());
@@ -21,12 +18,12 @@ pub fn install_engine_microphone_handler(
         {
             let _ = (webview, engine_port);
             eprintln!(
-                "Sharecut Studio: WebView microphone allowlist is not installed on this OS \
+                "Sharecut Studio: WebView capture allowlist is not installed on this OS \
                  (Linux uses WebKitGTK defaults; record-in-browser is the supported guest path)."
             );
         }
     }) {
-        eprintln!("Sharecut Studio: failed to install WebView microphone handler: {err}");
+        eprintln!("Sharecut Studio: failed to install WebView media handler: {err}");
     }
 }
 
@@ -82,8 +79,9 @@ fn decide_windows_inner(
     use webview2_com::{
         take_pwstr,
         Microsoft::Web::WebView2::Win32::{
-            COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
-            COREWEBVIEW2_PERMISSION_STATE_ALLOW, COREWEBVIEW2_PERMISSION_STATE_DENY,
+            COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_CAMERA,
+            COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+            COREWEBVIEW2_PERMISSION_STATE_DENY,
         },
     };
     use windows_core::PWSTR;
@@ -100,6 +98,8 @@ fn decide_windows_inner(
     let origin = take_pwstr(uri);
     let mapped = if kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE {
         WebviewMediaKind::Microphone
+    } else if kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA {
+        WebviewMediaKind::Camera
     } else {
         WebviewMediaKind::Other
     };
@@ -164,6 +164,8 @@ mod macos_ui {
             ) {
                 let kind = if r#type == WKMediaCaptureType::Microphone {
                     WebviewMediaKind::Microphone
+                } else if r#type == WKMediaCaptureType::Camera {
+                    WebviewMediaKind::Camera
                 } else {
                     WebviewMediaKind::Other
                 };
@@ -246,7 +248,7 @@ fn install_macos(webview: tauri::webview::PlatformWebview, engine_port: Arc<Mute
     use objc2_web_kit::WKWebView;
 
     let Some(mtm) = MainThreadMarker::new() else {
-        eprintln!("Sharecut Studio: microphone handler needs the main thread");
+        eprintln!("Sharecut Studio: media handler needs the main thread");
         return;
     };
     unsafe {

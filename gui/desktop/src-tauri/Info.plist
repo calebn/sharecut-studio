@@ -4,5 +4,7 @@
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>ShareCut Studio records your microphone for podcast takes in this window.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>ShareCut Studio uses your camera to show your live video in a recording room.</string>
 </dict>
 </plist>
