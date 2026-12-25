@@ -18,7 +18,7 @@ from podcast_mcp.engines.level_profile import file_level_profile, held_file_prof
 from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache
 from podcast_mcp.engines.play_audit import stem_path, write_stem_hash
 from podcast_mcp.engines.timeline_render import render_track_from_timeline
-from podcast_mcp.engines.windowed_rms import WindowedTrackRmsCache, WindowMiss
+from podcast_mcp.engines.windowed_rms import WindowedTrackRmsCache
 from podcast_mcp.models import (
     CutIntent,
     EditDecision,
@@ -27,6 +27,7 @@ from podcast_mcp.models import (
     GateFill,
     ProcessingChain,
     ProcessingEffect,
+    TranscriptWord,
 )
 from podcast_mcp.models.edit_inverses import GateFillSource
 from test_windowed_approve import CUTS, SECONDS, _project
@@ -455,16 +456,18 @@ def test_without_held_profiles_each_stem_is_read_whole_once(
 def test_a_window_miss_reads_each_stem_once_and_decides_the_same(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    project = _rendered(tmp_path)
+    project = _one_cut(tmp_path)
+    guest = next(t for t in project.transcripts if t.track_id == "guest")
+    kept = [w for w in guest.words if w.end <= 33 or w.start >= 60]
+    long_word = TranscriptWord(text="long", start=33.0, end=60.0)
+    guest.words = sorted([*kept, long_word], key=lambda w: w.start)
+    _render_stems(project)
+    for tid in TRACKS:
+        _held(stem_path(project, tid))
+    routes = _Routes(monkeypatch)
     reads = _whole_reads(monkeypatch, project)
-
-    def miss(*args: Any) -> None:
-        raise WindowMiss("forced")
-
-    monkeypatch.setattr(WindowedTrackRmsCache, "window", miss)
-
     assert _approve(project, CutIntent.PROGRAMMATIC) == "applied"
-
+    assert routes.windowed == [True]
     assert sorted(reads) == ["guest", "host"]
 
 
