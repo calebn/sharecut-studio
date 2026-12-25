@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from podcast_mcp.gui.response_schemas import RecordLandResultSummary
 from podcast_mcp.gui.response_schemas_record_inbox import RecordInboxItemResponse
+from podcast_mcp.gui.response_schemas_record_removed_send import RecordRemovedSendResponse
 from podcast_mcp.gui.schemas import ProjectView
 from podcast_mcp.services.record import (
     CLIPPING_PARAM_MAX_CHARS,
@@ -318,30 +319,6 @@ class RecordRoomToneStatusResponse(RecordUploadSegmentStatusResponse):
     """Upload status for a participant's room-tone recording."""
 
     kind: str
-
-
-class RecordRemovedSendPauseResponse(BaseModel):
-    """A finished pause: where it falls on the recording clock, and how long it lasted."""
-
-    at_ms: int
-    length_ms: int
-
-
-class RecordRemovedSendTakeResponse(BaseModel):
-    """How much of one take a removed guest may still send."""
-
-    take_index: int
-    limit_ms: int
-    total_ms: int
-    pauses: list[RecordRemovedSendPauseResponse]
-
-
-class RecordRemovedSendResponse(BaseModel):
-    """A removed guest's open send of what was recorded before the removal."""
-
-    expires_wall_ms: int
-    takes: list[RecordRemovedSendTakeResponse]
-    discarded_takes: list[int]
 
 
 class RecordUploadStatusResponse(BaseModel):
