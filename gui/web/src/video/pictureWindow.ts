@@ -8,6 +8,9 @@ import { shareFramesOf } from "../utils/pageFrames";
 const WINDOW_NAME = "sharecut-picture";
 const WINDOW_SIZE = "popup=yes,width=960,height=540";
 
+/** How often this page looks whether the window still shows its part. */
+const LOOK_MS = 500;
+
 type Leave = () => void;
 
 let open: { readonly view: Window; readonly leave: readonly Leave[] } | null =
@@ -52,6 +55,22 @@ function dressWindow(view: Window): Leave {
   return () => observer.disconnect();
 }
 
+/** Safari can empty or close the window without a word, which would leave no picture at all. */
+function watchForLoss(view: Window): Leave {
+  const { document: drawnIn } = view;
+  const lost = () => {
+    try {
+      return view.closed || view.document !== drawnIn;
+    } catch {
+      return true; // It shows another site.
+    }
+  };
+  const timer = window.setInterval(() => {
+    if (lost()) closePictureWindow();
+  }, LOOK_MS);
+  return () => window.clearInterval(timer);
+}
+
 /**
  * Opens the window, or brings it to the front. Call it from a press, because
  * browsers refuse a window that nobody asked for. False when it was refused.
@@ -72,10 +91,10 @@ export function openPictureWindow(): boolean {
       shareFramesOf(view),
       // Closed by the user, or reloaded, which empties it.
       listen(view, "pagehide", closePictureWindow),
-      // Where a browser says nothing when the window closes.
-      listen(window, "focus", () => {
-        if (view.closed) closePictureWindow();
-      }),
+      watchForLoss(view),
+      // A link or a file dropped here would take the window to another page.
+      listen(view, "dragover", (event) => event.preventDefault()),
+      listen(view, "drop", (event) => event.preventDefault()),
       listen(window, "pagehide", closePictureWindow),
     ],
   };
@@ -91,6 +110,10 @@ export function closePictureWindow(): void {
   // Takes the page's part out before the window it is in goes.
   changed();
   view.close();
+  // Safari ends a reload that is under way in spite of it, and leaves an empty window.
+  window.setTimeout(() => {
+    if (open?.view !== view) view.close();
+  }, LOOK_MS);
 }
 
 export function pictureWindowOpen(): boolean {
