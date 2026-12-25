@@ -1679,6 +1679,25 @@
         "host_person": "allow"
       }
     },
+    "SetCameraFollows": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
     "SetCameraFraming": {
       "agent": {
         "rule": "hold"

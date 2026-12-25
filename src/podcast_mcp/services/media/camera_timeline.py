@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from podcast_mcp.edits.program_direct import duration_of
-from podcast_mcp.engines.camera_frame import CameraFrame, CameraSpan
+from podcast_mcp.engines.camera_frame import CameraFrame, CameraSpan, camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.models.episode import EpisodeProject
@@ -67,7 +67,7 @@ def camera_timelines(project: EpisodeProject) -> tuple[CameraTimeline, ...]:
             for span in timeline.camera_spans(camera, 0.0, end)
             if isinstance(span, CameraSpan) and span.media_id in order
         )
-        synced = any(row.usable for media in camera.media for row in media.sync)
+        synced = bool(camera_syncs(project, camera))
         out.append(CameraTimeline(camera.id, synced, tuple(f.quick_fp for f in files), spans))
     return tuple(out)
 

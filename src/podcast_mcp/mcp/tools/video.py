@@ -56,11 +56,11 @@ def _steer(
     mode: str | None,
     director: dict[str, float] | None,
     shot_ids: list[str] | None,
-    shot_id: str | None,
     cam: str | None,
     also: list[str] | None,
     start: float | None,
     end: float | None,
+    track_id: str | None,
 ) -> tuple[DocumentCommandType, dict[str, object]]:
     if action == "mode":
         _need(action, mode=mode)
@@ -71,6 +71,9 @@ def _steer(
     if action in {"wide", "not_wide"}:
         _need(action, cam=cam)
         return "SetCameraWide", {"camera_id": cam, "wide": action == "wide"}
+    if action == "follow":
+        _need(action, cam=cam, track_id=track_id)
+        return "SetCameraFollows", {"camera_id": cam, "track_id": track_id}
     if action == "pin":
         _need(action, cam=cam, start=start)
         span = {"start": start} if end is None else {"start": start, "end": end}
@@ -78,8 +81,10 @@ def _steer(
     if action == "unpin":
         return "UnpinShots", {"shot_ids": shot_ids, "start": start, "end": end}
     if action == "angle":
-        _need(action, shot_id=shot_id, cam=cam)
-        return "SetShotAngle", {"shot_id": shot_id, "cam": cam, "also": also or []}
+        _need(action, shot_ids=shot_ids, cam=cam)
+        if shot_ids is None or len(shot_ids) != 1:
+            raise CodedValueError("action angle takes one shot", code="invalid_arguments")
+        return "SetShotAngle", {"shot_id": shot_ids[0], "cam": cam, "also": also or []}
     if action == "review":
         return "MarkShotsReviewed", {"shot_ids": shot_ids}
     raise CodedValueError(f"unknown action {action}", code="invalid_arguments")
@@ -88,20 +93,29 @@ def _steer(
 def video_program_tool(
     project_path: str,
     action: Literal[
-        "show", "mode", "params", "wide", "not_wide", "pin", "unpin", "angle", "review"
+        "show",
+        "mode",
+        "params",
+        "wide",
+        "not_wide",
+        "follow",
+        "pin",
+        "unpin",
+        "angle",
+        "review",
     ],
     mode: Literal["auto", "manual"] | None = None,
     director: dict[str, float] | None = None,
     shot_ids: list[str] | None = None,
-    shot_id: str | None = None,
     cam: str | None = None,
     also: list[str] | None = None,
     start: float | None = None,
     end: float | None = None,
+    track_id: str | None = None,
 ) -> str:
     if action == "show":
         return to_json(program_show(project_path))
-    command, payload = _steer(action, mode, director, shot_ids, shot_id, cam, also, start, end)
+    command, payload = _steer(action, mode, director, shot_ids, cam, also, start, end, track_id)
     return to_json(submit_host_command_result(project_path, command, payload))
 
 
@@ -234,7 +248,10 @@ def register(mcp: MCPServer) -> None:
             "dict of min_shot_sec, max_shot_sec, interjection_sec, lead_in_sec, "
             "recut_window_sec; in auto a shot-length change re-cuts the show. action wide: cam is "
             "a camera that shows everyone (not_wide: it no longer is), which the director uses "
-            "to cover cuts and break up long shots; in auto it re-cuts the show. action pin: "
+            "to cover cuts and break up long shots; in auto it re-cuts the show. action follow: "
+            "cam and track_id, the dialogue track of the person that camera films, as after a "
+            "speaker split; the camera needs a new sync only when that track plays another "
+            "recording, and in auto the show is re-cut. action pin: "
             "cam, start and optional end (and also for a split or grid) pins that range to a "
             "camera; with no end the pin runs to the next cut: the end of the shot under start, "
             "else the next shot's start, else the episode end. In "
@@ -242,7 +259,7 @@ def register(mcp: MCPServer) -> None:
             "whatever lies under its range. Each change replies shot_id, the shot a pin made or "
             "an angle changed. action unpin: shot_ids or start and end; it "
             "frees pinned or reviewed shots, and still_locked lists those an open comment "
-            "holds. action angle: shot_id, cam (and also) re-angles one shot and pins "
+            "holds. action angle: shot_ids with one shot, cam (and also) re-angles it and pins "
             "it; another cam drops the shot's crops. action review: shot_ids, or none for every unreviewed director shot; do not "
             "call review as an agent, because reviewed means a person watched the shot. "
             "The director never re-cuts pinned, reviewed or open-comment shots. Host-only; "

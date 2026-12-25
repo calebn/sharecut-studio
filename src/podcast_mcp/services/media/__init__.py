@@ -57,6 +57,7 @@ if TYPE_CHECKING:
         SyncCameraResult,
         SyncEvidence,
         camera_file_name,
+        camera_syncs,
         sync_camera_to_track,
     )
     from podcast_mcp.services.media.camera_timeline import (
@@ -373,6 +374,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.media.video_program import (
         ProgramEditOutcome,
         ProgramMode,
+        apply_camera_follows,
         apply_camera_wide,
         apply_director_params,
         apply_pin_edit,
@@ -625,6 +627,7 @@ __all__ = [
     "announcing_restores",
     "applied_report",
     "apply_add_overlay",
+    "apply_camera_follows",
     "apply_camera_framing",
     "apply_camera_wide",
     "apply_captions",
@@ -645,6 +648,7 @@ __all__ = [
     "cached_guest_put_cors",
     "camera_file_name",
     "camera_file_seconds",
+    "camera_syncs",
     "camera_timelines",
     "cancel_staged_batch",
     "ceiling_for",

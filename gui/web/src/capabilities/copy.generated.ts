@@ -661,6 +661,11 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip:
       "Use a camera that shows everyone to cover cuts and break up long shots",
   },
+  "daw.video.cameraFollows": {
+    label: "Track a camera follows",
+    tooltip:
+      "Choose whose picture a camera has, so the show uses it when they talk",
+  },
   "daw.video.pinShot": {
     label: "Switch to camera",
     tooltip:

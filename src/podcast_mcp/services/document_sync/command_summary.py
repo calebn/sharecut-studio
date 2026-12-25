@@ -323,6 +323,11 @@ def describe_set_camera_wide(payload: Mapping[str, Any]) -> Summary:
     return Summary(_clip(line), None, ())
 
 
+def describe_set_camera_follows(payload: Mapping[str, Any]) -> Summary:
+    line = f"Make camera {payload.get('camera_id')} follow track {payload.get('track_id')}"
+    return Summary(_clip(line), None, ())
+
+
 def describe_set_video_colors(payload: Mapping[str, Any]) -> Summary:
     named = [
         f"{part} {payload[part]}" for part in ("text", "box", "highlight") if payload.get(part)

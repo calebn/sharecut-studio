@@ -419,6 +419,7 @@ _NOT_REPLAYABLE_ON_THE_FIXTURE = {
     "RollClipJoin": "stale join",
     "SelectSessionTake": "no session",
     "SetCameraFraming": "the fixture has no video",
+    "SetCameraFollows": "the fixture has no video",
     "SetCameraWide": "the fixture has no video",
     "SetCaptions": "the fixture has no video",
     "SetDirectorParams": "the fixture has no video",

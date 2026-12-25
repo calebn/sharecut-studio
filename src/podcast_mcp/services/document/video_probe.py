@@ -13,7 +13,7 @@ from podcast_mcp.edits.program_direct import (
     locks,
     switch_count,
 )
-from podcast_mcp.engines.camera_frame import CameraFrame, Hole, Picture
+from podcast_mcp.engines.camera_frame import CameraFrame, Hole, Picture, camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Director, EpisodeProject
 from podcast_mcp.models.video import (
@@ -182,6 +182,7 @@ def program_view(project: EpisodeProject) -> ProgramView:
     held = locks(project)
     commented = comment_holds(project)
     count = switch_count(program.shots)
+    in_sync = [(cam, camera_syncs(project, cam)) for cam in project.timeline.cameras]
     return ProgramView(
         mode="auto" if program.director.enabled else "manual",
         director={name: getattr(program.director, name) for name in Director.model_fields},
@@ -193,12 +194,12 @@ def program_view(project: EpisodeProject) -> ProgramView:
                 label=cam.label,
                 follows_track_id=cam.follows_track_id,
                 wide=cam.wide,
-                synced=cam.is_synced,
+                synced=bool(syncs),
                 media_ids=[media.id for media in cam.media],
-                synced_media_ids=[m.id for m in cam.media if any(row.usable for row in m.sync)],
+                synced_media_ids=list(syncs),
                 framing=[_framing_view(box) for box in (cam.framing or {}).values()],
             )
-            for cam in project.timeline.cameras
+            for cam, syncs in in_sync
         ],
         shots=[
             ProgramShotView(

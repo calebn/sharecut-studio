@@ -82,6 +82,7 @@ CODED_PAYLOAD_TYPES = frozenset(
         "SetProgramMode",
         "SetDirectorParams",
         "SetCameraWide",
+        "SetCameraFollows",
         "PinShot",
         "UnpinShots",
         "SetShotAngle",

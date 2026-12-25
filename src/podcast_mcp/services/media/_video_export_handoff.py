@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from podcast_mcp.engines import video_handoff as _vh
-from podcast_mcp.engines.camera_frame import CameraSpan
+from podcast_mcp.engines.camera_frame import CameraSpan, camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_image_probe import probe_image_file
 from podcast_mcp.engines.video_plan_layers import layout_for
@@ -165,7 +165,7 @@ def _resolve_camera_shot_segments(
         if segments:
             return segments
 
-    has_usable_sync = any(row.usable for m in cam.media for row in m.sync) and any(
+    has_usable_sync = bool(camera_syncs(project, cam)) and any(
         (s := project.source_by_id(m.source_id)) is not None and s.video is not None
         for m in cam.media
     )

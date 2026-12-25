@@ -231,7 +231,7 @@ def check_video_export_readiness(
     text = (
         text_blocker(project, p, captions=captions, span=(0.0, dur)) if p.tier != "none" else None
     )
-    of_episode = tuple(filter(None, (files.refusal, sync_refusal(unsynced), text)))
+    of_episode = tuple(filter(None, (files.refusal, sync_refusal(project, unsynced), text)))
     if of_episode:
         bl, st = (*bl, *of_episode), "blocked"
     warnings, fps, camera_fps = (

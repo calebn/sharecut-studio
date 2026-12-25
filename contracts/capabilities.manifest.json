@@ -5482,6 +5482,30 @@
       }
     },
     {
+      "id": "daw.video.cameraFollows",
+      "label": "Track a camera follows",
+      "effect": "project",
+      "service": "video_program.apply_camera_follows (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video program follow",
+        "mcp": [
+          "video_program_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "A picker on the camera in the Video studio's Cameras tab; CLI and MCP"
+      },
+      "tooltip": "Choose whose picture a camera has, so the show uses it when they talk",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.video.pinShot",
       "label": "Switch to camera",
       "effect": "project",

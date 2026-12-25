@@ -64,6 +64,7 @@ PROGRAM_COMMANDS = (
     "SetProgramMode",
     "SetDirectorParams",
     "SetCameraWide",
+    "SetCameraFollows",
     "PinShot",
     "UnpinShots",
     "SetShotAngle",
@@ -199,6 +200,7 @@ def test_the_program_commands_change_only_video_and_history(tmp_path: Path) -> N
         ("PinShot", {"cam": "camB", "start": 1.0, "end": 2.0}),
         ("SetShotAngle", lambda p: {"shot_id": p.timeline.program.shots[-1].id, "cam": "camA"}),
         ("MarkShotsReviewed", {}),
+        ("SetCameraFollows", {"camera_id": "camB", "track_id": "track-0"}),
         ("UnpinShots", {"start": 0.0, "end": 100.0}),
     ]
     assert {kind for kind, _ in steps} == set(PROGRAM_COMMANDS)

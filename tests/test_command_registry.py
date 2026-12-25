@@ -369,6 +369,7 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
         "refuse",
     ),
     "SetCameraWide": ("SetCameraWidePayload", "video.set_camera_wide", "host", "hold"),
+    "SetCameraFollows": ("SetCameraFollowsPayload", "video.set_camera_follows", "host", "hold"),
     "AddOverlay": ("AddOverlayPayload", "video.add_overlay", "host", "hold"),
     "MoveOverlay": ("MoveOverlayPayload", "video.move_overlay", "host", "hold"),
     "TrimOverlay": ("TrimOverlayPayload", "video.trim_overlay", "host", "hold"),
@@ -543,7 +544,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 145
+    assert len(SNAPSHOT) == 146
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))
@@ -1068,6 +1069,7 @@ def test_the_overlays_panel_sends_every_overlay_command(command_type: str) -> No
         "SetShotFraming",
         "SetCameraFraming",
         "SetCameraWide",
+        "SetCameraFollows",
         "SetCaptions",
         "SetVideoColors",
         "SetVideoFont",

@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from podcast_mcp.engines.camera_frame import CameraSpan, HoleSpan
+from podcast_mcp.engines.camera_frame import CameraSpan, HoleSpan, camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject, Shot
 from podcast_mcp.models.video import Camera, CameraMedia
@@ -109,17 +109,18 @@ def _name(camera: Camera) -> str:
     return camera.label.strip() or camera.id
 
 
-def _name_to_sync(camera: Camera) -> str:
+def _name_to_sync(project: EpisodeProject, camera: Camera) -> str:
     """The camera's name, with its files that need a sync when the others don't."""
-    files = unsynced_files(camera)
+    files = unsynced_files(project, camera)
     if len(files) == len(camera.media):
         return _name(camera)
     return f"{_name(camera)} ({', '.join(camera_file_name(camera, media) for media in files)})"
 
 
-def unsynced_files(camera: Camera) -> list[CameraMedia]:
+def unsynced_files(project: EpisodeProject, camera: Camera) -> list[CameraMedia]:
     """The camera's files that can't show a picture, since nothing says where they belong."""
-    return [media for media in camera.media if not any(row.usable for row in media.sync)]
+    in_sync = camera_syncs(project, camera)
+    return [media for media in camera.media if media.id not in in_sync]
 
 
 def _lacks_picture(
@@ -151,7 +152,7 @@ def _to_sync(project: EpisodeProject) -> list[Camera]:
         camera
         for camera in project.timeline.cameras
         if (camera.id in chosen or (camera.media and not shots))
-        and (not camera.media or unsynced_files(camera))
+        and (not camera.media or unsynced_files(project, camera))
     ]
 
 
@@ -165,7 +166,7 @@ def unsynced_cameras(project: EpisodeProject) -> list[Camera]:
     return [
         camera
         for camera in _to_sync(project)
-        if len(unsynced_files(camera)) == len(camera.media)
+        if len(unsynced_files(project, camera)) == len(camera.media)
         or _lacks_picture(project, timeline, camera, 0.0, math.inf)
     ]
 
@@ -183,12 +184,12 @@ def unsynced_cameras_in(project: EpisodeProject, start: float, end: float) -> li
     ]
 
 
-def sync_refusal(cameras: Sequence[Camera]) -> str | None:
+def sync_refusal(project: EpisodeProject, cameras: Sequence[Camera]) -> str | None:
     """Why an export can't start with these ``unsynced_cameras``, or ``None`` without any."""
     empty = [_name(camera) for camera in cameras if not camera.media]
     if empty:
         return f"{_names(empty)} has no video. Choose another camera for those shots."
-    to_sync = [_name_to_sync(camera) for camera in cameras]
+    to_sync = [_name_to_sync(project, camera) for camera in cameras]
     return f"First sync {_names(to_sync)} in Cameras." if to_sync else None
 
 

@@ -40,6 +40,17 @@ class SetCameraWidePayload(BaseModel):
     )
 
 
+class SetCameraFollowsPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    camera_id: str = Field(min_length=1, description="The camera.")
+    track_id: str = Field(
+        min_length=1,
+        description="The dialogue track of the person it films. The director shows the camera when "
+        "they talk, and its picture is lined up with that track's recording.",
+    )
+
+
 class SetDirectorParamsPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -423,6 +434,11 @@ class SetCameraWideCommand(DocumentCommandEnvelope):
     payload: SetCameraWidePayload
 
 
+class SetCameraFollowsCommand(DocumentCommandEnvelope):
+    type: Literal["SetCameraFollows"] = "SetCameraFollows"
+    payload: SetCameraFollowsPayload
+
+
 class SetDirectorParamsCommand(DocumentCommandEnvelope):
     type: Literal["SetDirectorParams"] = "SetDirectorParams"
     payload: SetDirectorParamsPayload
@@ -507,6 +523,7 @@ VideoCommand = (
     SetProgramModeCommand
     | SetDirectorParamsCommand
     | SetCameraWideCommand
+    | SetCameraFollowsCommand
     | PinShotCommand
     | UnpinShotsCommand
     | SetShotAngleCommand

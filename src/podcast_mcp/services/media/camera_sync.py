@@ -12,6 +12,7 @@ from typing import Any, TypeVar
 
 from podcast_mcp.edits.program_direct import camera_media_spans, redirect_after_media
 from podcast_mcp.engines.camera_frame import PAD_SOURCE_PREFIXES
+from podcast_mcp.engines.camera_frame import camera_syncs as camera_syncs
 from podcast_mcp.engines.video_sync import (
     CameraSyncMeasurement,
     ClapFlashEvidence,
@@ -225,7 +226,9 @@ def _put_row(
     row = sync_row(measured, f"{media.id}_sync")
     slot = next((i for i, r in enumerate(media.sync) if r.lead_source_id == lead.id), None)
     if slot is None:
-        media.sync.append(row)
+        taken = {r.id for r in media.sync}  # one for another track that it followed
+        row_id = next_id(f"{row.id}_", taken) if row.id in taken else row.id
+        media.sync.append(row.model_copy(update={"id": row_id}))
     else:
         found = media.sync[slot]
         if row.method == "manual" and found.usable:

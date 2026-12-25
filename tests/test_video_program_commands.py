@@ -4,26 +4,44 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.video_fixtures import lane_clip, make_camera, media_file, sync_to, talk_project
+from tests.video_fixtures import (
+    TALK_SEC,
+    TALK_TURN_SEC,
+    lane_clip,
+    lane_project,
+    make_camera,
+    media_file,
+    sync_to,
+    talk_project,
+    talk_words,
+)
 
 from actors import HOST_AGENT, guest_actor
 from podcast_mcp.edits.program_direct import locks, redirect_after_edit
+from podcast_mcp.edits.speaker_split import SplitMediaIdentity, split_track_by_speaker
+from podcast_mcp.engines.camera_frame import camera_syncs
+from podcast_mcp.engines.speaker_split import SpeakerAttribution, SpeakerTurn
+from podcast_mcp.gui.routes.video_ingest import _camera_view
 from podcast_mcp.models import (
     EpisodeProject,
     Program,
     TimelineComment,
+    TrackRole,
+    Transcript,
     load_project,
     save_project,
 )
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.document import program_view
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.host_submit import (
     submit_host_command_result,
     submit_host_document_command,
 )
+from podcast_mcp.services.media.camera_sync import SyncEvidence, sync_camera_to_track
 from podcast_mcp.util.coded_error import CodedError
 from ripple_helpers import ripple_cut
 
@@ -223,6 +241,153 @@ def test_a_wide_camera_in_manual_keeps_the_shots(tmp_path: Path) -> None:
     assert _send(path, "SetCameraWide", {"camera_id": "camC", "wide": True})["changed"] is True
     assert _program(path).shots == shots
     assert _refused(path, "SetCameraWide", {"camera_id": "x", "wide": True}) == "camera_not_found"
+
+
+def _split_mic(tmp_path: Path) -> Path:
+    """Two cameras on one microphone, whose two people were then split into a lane each."""
+    cameras = [
+        make_camera(cam, [media_file(f"{cam}-m0", sync_to(f"{cam}-m0"))])
+        for cam in ("camA", "camB")
+    ]
+    project = lane_project([lane_clip("c0", 0.0, 0.0, TALK_SEC)], cameras=cameras)
+    project.transcripts = [Transcript(track_id="track-0", words=talk_words(0, tracks=1))]
+    turns = tuple(
+        SpeakerTurn(i * TALK_TURN_SEC, (i + 1) * TALK_TURN_SEC, (i % 2,), 0.9) for i in range(30)
+    )
+    media = project.timeline.tracks[0].media
+    assert media is not None
+    split_track_by_speaker(
+        project,
+        "track-0",
+        SpeakerAttribution(2, 600.0, turns, "test", "enroll"),
+        media_identity=SplitMediaIdentity.capture(media),
+        names=["Ann", "Ben"],
+    )
+    return _saved(tmp_path, project)
+
+
+def test_after_a_speaker_split_a_camera_can_follow_the_new_lane(tmp_path: Path) -> None:
+    path = _split_mic(tmp_path)
+    ben = load_project(path).timeline.tracks[1].id
+    _send(path, "SetProgramMode", {"mode": "auto"})
+    before = _program(path).shots
+
+    def on_screen(at: float) -> str:
+        return next(shot.cam for shot in _program(path).shots if shot.start <= at < shot.end)
+
+    assert on_screen(23.0) == "camA"  # Ben talks, and no camera is his
+
+    reply = _send(path, "SetCameraFollows", {"camera_id": "camB", "track_id": ben})
+
+    assert set(reply) == REPLY_KEYS
+    assert reply["changed"] is True
+    project = load_project(path)
+    camera = project.timeline.cameras[1]
+    assert (camera.follows_track_id, list(camera_syncs(project, camera))) == (ben, ["camB-m0"])
+    assert [on_screen(at) for at in (3.0, 23.0, 43.0, 63.0)] == ["camA", "camB", "camA", "camB"]
+    entries = _entries(path)
+    again = _send(path, "SetCameraFollows", {"camera_id": "camB", "track_id": ben})
+    assert (again["changed"], _entries(path)) == (False, entries)
+    _undo(path)
+    assert load_project(path).timeline.cameras[1].follows_track_id == "track-0"
+    assert _program(path).shots == before
+
+
+def test_a_camera_on_another_recording_waits_for_a_sync_and_keeps_its_old_one(
+    tmp_path: Path,
+) -> None:
+    path = _saved(tmp_path, talk_project())
+    rows = load_project(path).timeline.cameras[1].media[0].sync
+
+    _send(path, "SetCameraFollows", {"camera_id": "camB", "track_id": "track-0"})
+
+    project = load_project(path)
+    camera = project.timeline.cameras[1]
+    assert camera.media[0].sync == rows
+    assert camera_syncs(project, camera) == {}
+    assert [row.synced for row in program_view(project).cameras] == [True, False]
+    (media,) = _camera_view(project, camera, tmp_path).media
+    assert (media.synced, [row.synced for row in media.sync]) == (False, [False])
+    assert {shot.cam for shot in project.timeline.program.shots} == {"camA"}
+    pin = {"cam": "camB", "start": 2.0, "end": 4.0}
+    assert _refused(path, "PinShot", pin) == "camera_unsynced"
+    _send(path, "SetCameraFollows", {"camera_id": "camB", "track_id": "track-1"})
+    assert _send(path, "PinShot", pin)["changed"] is True
+
+
+def test_a_moved_camera_can_be_lined_up_with_its_new_recording(tmp_path: Path) -> None:
+    project = talk_project()
+    media = project.timeline.cameras[1].media[0]
+    media.sync[0].id = "camB-m0_sync"
+    path = _saved(tmp_path, project)
+    _send(path, "SetCameraFollows", {"camera_id": "camB", "track_id": "track-0"})
+
+    sync_camera_to_track(
+        ProjectWorkspace.open(path),
+        camera_id="camB",
+        media_id="camB-m0",
+        evidence=SyncEvidence(manual_offset_sec=1.0),
+    )
+
+    project = load_project(path)
+    camera = project.timeline.cameras[1]
+    assert [(row.id, row.lead_source_id) for row in camera.media[0].sync] == [
+        ("camB-m0_sync", "lead-1"),
+        ("camB-m0_sync_1", "lead-0"),
+    ]
+    (used,) = camera_syncs(project, camera)["camB-m0"]
+    assert used.lead_source_id == "lead-0"
+
+
+def test_a_recorded_part_stays_in_sync_while_its_take_is_cut_from_every_lane() -> None:
+    project = talk_project()
+    camera = project.timeline.cameras[1]
+    camera.media[0].kind = "segment"
+    project.timeline.clips[0].source_id = "lead-0"
+    project.timeline.clips[1].source_id = "lead-0"
+    assert list(camera_syncs(project, camera)) == ["camB-m0"]
+    camera.media[0].kind = "file"
+    assert camera_syncs(project, camera) == {}
+
+
+def test_a_camera_moved_to_a_track_whose_recording_is_unknown_needs_a_sync() -> None:
+    project = talk_project()
+    project.sources = [source for source in project.sources if source.id != "lead-0"]
+    camera = project.timeline.cameras[1]
+    assert list(camera_syncs(project, camera)) == ["camB-m0"]
+    camera.follows_track_id = "track-0"
+    assert camera_syncs(project, camera) == {}
+
+
+def test_an_unused_take_does_not_keep_a_moved_camera_in_sync() -> None:
+    project = talk_project()
+    camera = project.timeline.cameras[1]
+    unused, _source = media_file("unused", sync_to("unused", "lead-9"))
+    camera.media = [camera.media[0].model_copy(update={"kind": "segment"}), unused]
+    unused.kind = "segment"
+    assert list(camera_syncs(project, camera)) == ["camB-m0", "unused"]
+    camera.follows_track_id = "track-0"
+    assert camera_syncs(project, camera) == {}
+
+
+def test_a_camera_follows_only_a_dialogue_track_and_manual_keeps_the_shots(tmp_path: Path) -> None:
+    project = talk_project(enabled=False)
+    music = project.timeline.tracks[1].model_copy(
+        update={"id": "music", "label": "Music", "role": TrackRole.MUSIC}
+    )
+    project.timeline.tracks.append(music)
+    path = _saved(tmp_path, project)
+    shots, entries = _program(path).shots, _entries(path)
+    for camera_id, track_id, code in (
+        ("camB", "music", "invalid_arguments"),
+        ("camB", "nobody", "invalid_arguments"),
+        ("x", "track-0", "camera_not_found"),
+    ):
+        payload = {"camera_id": camera_id, "track_id": track_id}
+        assert _refused(path, "SetCameraFollows", payload) == code
+    assert _entries(path) == entries
+    _send(path, "SetCameraFollows", {"camera_id": "camB", "track_id": "track-0"})
+    assert _program(path).shots == shots
 
 
 def test_a_host_agent_change_waits_for_the_host(tmp_path: Path) -> None:
@@ -850,6 +1015,7 @@ def test_an_edit_next_to_a_pin_leaves_the_pin_alone(tmp_path: Path) -> None:
     ("command", "payload"),
     [
         ("SetCameraWide", {"camera_id": "camB", "wide": True}),
+        ("SetCameraFollows", {"camera_id": "camB", "track_id": "track-0"}),
         ("PinShot", {"cam": "camB", "start": 2.0, "end": 4.0}),
         ("UnpinShots", {"shot_ids": ["shot-0001"]}),
         ("SetShotAngle", {"shot_id": "shot-0001", "cam": "camB"}),

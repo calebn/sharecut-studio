@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from podcast_mcp.edits.program_direct import redirect_program
-from podcast_mcp.engines.camera_frame import CameraSpan
+from podcast_mcp.engines.camera_frame import CameraSpan, camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject, Shot
 from podcast_mcp.models.video import Camera, CameraMedia
@@ -102,7 +102,7 @@ def _without(project: EpisodeProject, camera_id: str) -> list[Shot]:
     that of the shot before."""
     shots = sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end))
     # One in sync first: the show can't be exported with a shot of another.
-    left = sorted(project.timeline.cameras, key=lambda camera: not camera.is_synced)
+    left = sorted(project.timeline.cameras, key=lambda camera: not camera_syncs(project, camera))
     if not left:
         return []
     shown = [cam for shot in shots for cam in (shot.cam, *shot.also) if cam != camera_id]

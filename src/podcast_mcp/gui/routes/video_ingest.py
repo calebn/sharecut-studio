@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import Literal
@@ -21,13 +22,21 @@ from podcast_mcp.gui.routes._video_ingest_common import (
     resolve_input_paths,
     video_error,
 )
-from podcast_mcp.models import Camera, CameraMedia, EpisodeProject, SourceRecording, load_project
+from podcast_mcp.models import (
+    Camera,
+    CameraMedia,
+    CameraSync,
+    EpisodeProject,
+    SourceRecording,
+    load_project,
+)
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs import JobManager
 from podcast_mcp.services.media import (
     SyncEvidence,
     VideoImportOptions,
     camera_file_name,
+    camera_syncs,
     collect_media,
     import_video_camera,
     plan_camera_import,
@@ -307,7 +316,11 @@ def _outside_project(source: SourceRecording | None, workspace: Path) -> bool:
 
 
 def _media_view(
-    project: EpisodeProject, camera: Camera, media: CameraMedia, workspace: Path
+    project: EpisodeProject,
+    camera: Camera,
+    media: CameraMedia,
+    workspace: Path,
+    in_sync: Sequence[CameraSync],
 ) -> VideoCameraMediaResponse:
     source = project.source_by_id(media.source_id)
     storage = source.storage if source is not None else None
@@ -322,7 +335,7 @@ def _media_view(
             method=row.method,
             confidence=row.confidence,
             confirmed=row.confirmed,
-            synced=row.usable,
+            synced=row in in_sync,
         )
         for row in media.sync
     ]
@@ -355,18 +368,21 @@ def _media_view(
         codec=video.codec if video is not None else None,
         file_state=_file_state(source, workspace),
         outside_project=_outside_project(source, workspace),
-        synced=any(row.usable for row in media.sync),
+        synced=bool(in_sync),
         sync=sync_rows,
     )
 
 
 def _camera_view(project: EpisodeProject, camera: Camera, workspace: Path) -> VideoCameraResponse:
+    syncs = camera_syncs(project, camera)
     return VideoCameraResponse(
         camera_id=camera.id,
         label=camera.label,
         follows_track_id=camera.follows_track_id,
         wide=camera.wide,
-        media=[_media_view(project, camera, m, workspace) for m in camera.media],
+        media=[
+            _media_view(project, camera, m, workspace, syncs.get(m.id, ())) for m in camera.media
+        ],
     )
 
 
