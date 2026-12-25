@@ -114,10 +114,9 @@ def plan_track_transcribe(
     transcribe: dict[str, Any] = {"overwrite": True, "reuse_asr_cache": True}
     if track_id:
         transcribe["track_ids"] = [track_id]
-    staged = dict(current.get("transcribe", {}))
-    staged.pop("track_ids", None)
-    staged.pop("retime_words", None)
-    config = held_agent_run_config({**current, "transcribe": {**staged, **transcribe}})
+    config = held_agent_run_config(
+        {**current, "transcribe": {**current.get("transcribe", {}), **transcribe}}
+    )
     refuse_held_agent_transcript_overwrite(project, config, None, TRANSCRIBE_STEP, None)
     plan = plan_agent_run(config, from_step=None, only_step=TRANSCRIBE_STEP, skip_steps=None)
     if track_id:
@@ -153,7 +152,7 @@ def _transcribe_again_summary(payload: Mapping[str, Any]) -> str | None:
         or bool(transcribe.get("track_ids")) != bool(label)
     ):
         return None
-    return f"Transcribe {label or 'all dialogue tracks'} again"
+    return f"Transcribe {label or 'all dialogue tracks'}"
 
 
 def run_summary(payload: Mapping[str, Any]) -> str:
@@ -188,8 +187,11 @@ def run_details(payload: Mapping[str, Any]) -> list[str]:
     left_out = [step_meta(n).title for n in dict.fromkeys(STEP_NAMES) if n in skipped]
     lines = [f"Leaves out: {', '.join(left_out)}"] if left_out else []
     if _transcribe_again_summary(payload):
-        plural = "" if payload.get("track_label") else "s"
-        lines.append(f"Replaces the current transcript{plural}")
+        lines.append(
+            "Replaces the transcript if there is one"
+            if payload.get("track_label")
+            else "Replaces any transcripts they have"
+        )
         transcribe = {
             key: value
             for key, value in settings["transcribe"].items()

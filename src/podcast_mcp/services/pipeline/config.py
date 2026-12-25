@@ -469,12 +469,12 @@ class PipelineConfigStore:
         unattended: bool | None,
         reset: bool,
     ) -> WorkingSet:
-        """``put`` body; caller holds ``self._lock``."""
-        merged = (
-            dict(merge_pipeline_config(config, base=load_defaults()))
-            if config is not None
-            else None
-        )
+        """``put`` body; caller holds ``self._lock``. Run-only transcribe keys are not kept."""
+        merged: dict[str, Any] | None = None
+        if config is not None:
+            merged = dict(merge_pipeline_config(config, base=load_defaults()))
+            for name in ("track_ids", "reuse_asr_cache", "retime_words", "protect_edited"):
+                merged.get("transcribe", {}).pop(name, None)
         if reset or key not in self._by_path:
             base = load_defaults()
             self._by_path[key] = WorkingSet(

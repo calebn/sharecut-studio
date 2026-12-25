@@ -1328,7 +1328,8 @@ is still waiting in Review, so it does not ask again; once it is gone (a run tha
 approved and before its first step leaves no item) the request is closed, and it asks again only if
 the host wants it. Once steps ran, it must ask again. A run that stopped for a missing model
 (`model_needed`) is the exception: Studio runs it again after the download, under the same
-`item_id`, so the agent does not ask again. Without
+`item_id`, if the host downloads it with the project open, so the agent does not ask again. If
+`run` still says `model_needed`, it asks the host before asking again. Without
 Studio, `podcast edit approve` keeps the item (`approval_needs_studio`): approve it in Studio, or
 reject it and run `podcast pipeline run` (or `podcast transcribe`)
 yourself. Approving a run that includes `debleed_tracks`
@@ -1343,7 +1344,8 @@ repeats the server's advice to whoever ran the pipeline.
 `transcribe_track` submits the same `RunPipeline`, held for an agent by default: the transcribe
 step alone, with `transcribe.overwrite`, `transcribe.reuse_asr_cache` (unchanged audio, model and
 prompt run no Whisper) and, for a named track of any role, `transcribe.track_ids`. The card says
-which track, or all dialogue tracks, is transcribed again and lists those settings. It follows the
+which track, or all dialogue tracks, is transcribed, states that it replaces the transcript, and
+lists any other changed setting. It follows the
 rules above: a track gone by the time the job starts keeps the item (`track_not_found`), and so does
 a transcript hand-edited by then (`actor_not_permitted`). The host's edits made while it runs are
 kept, and the new transcripts are one Undo step. Unlike the direct call, the run restores every
