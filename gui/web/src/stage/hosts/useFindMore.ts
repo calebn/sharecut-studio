@@ -158,7 +158,9 @@ export function useFindMore(enabled: boolean) {
             title:
               pipelineJob?.id === mine?.jobId
                 ? "Finding more suggestions"
-                : "Finding suggestions",
+                : pipelineJob?.agent_run
+                  ? "Running the pipeline"
+                  : "Finding suggestions",
             progress: percent === null ? undefined : percent / 100,
           }
         : undefined;
