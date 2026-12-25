@@ -413,6 +413,7 @@ describe("clip bleed occurrence session", () => {
     const changedClip = {
       ...clip(),
       bleed_restore: { regions: [{ start_s: 2, end_s: 4 }] },
+      range_seal: "5ea1ed",
     };
     const current = project([changedClip]);
     replaceProject({
@@ -569,6 +570,7 @@ describe("clip bleed occurrence session", () => {
       clipping_regions: [],
       clipping_truncated: false,
       bleed_restore: { regions: [{ start_s: 2, end_s: 4 }] },
+      range_seal: "5ea1ed",
     };
     const next = { ...project([materialized]), tracks: [lane] };
     replaceProject({ ...next, history: { ...next.history, head_id: head } });
