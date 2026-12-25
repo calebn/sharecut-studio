@@ -55,7 +55,7 @@ def test_cancelled_queued_waveform_releases_its_admission(minimal_project, tmp_p
         "track:host", key, audio, out, workspace=workspace
     )
     try:
-        assert waveform_pyramid.pyramid_build_pending(slug, key)
+        assert waveform_pyramid.pyramid_build_pending(out)
         with (
             pytest.raises(WorkspaceBusyError),
             exclusive_relocation(workspace, tmp_path / "elsewhere", timeout=0),
@@ -63,6 +63,6 @@ def test_cancelled_queued_waveform_releases_its_admission(minimal_project, tmp_p
             pytest.fail("relocation entered while a waveform build was queued")
     finally:
         assert work.cancel()
-    assert not waveform_pyramid.pyramid_build_pending(slug, key)
+    assert not waveform_pyramid.pyramid_build_pending(out)
     with exclusive_relocation(workspace, tmp_path / "elsewhere", timeout=0):
         pass

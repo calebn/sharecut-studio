@@ -1614,18 +1614,18 @@ def test_schedule_dedupes_pending_jobs(tmp_path):
 
     with patch("podcast_mcp.engines.waveform_pyramid.decode_media", side_effect=_blocked):
         try:
-            assert pyramid_build_pending("track-host", key) is False
+            assert pyramid_build_pending(out) is False
             assert schedule_pyramid_build("track:host", key, audio, out) is True
             assert schedule_pyramid_build("track:host", key, audio, out) is True
-            assert pyramid_build_pending("track-host", key) is True
+            assert pyramid_build_pending(out) is True
             assert not out.exists()
         finally:
             release.set()
             wait_pyramid_jobs()
     assert len(calls) == 1
-    assert pyramid_build_pending("track-host", key) is False
+    assert pyramid_build_pending(out) is False
     assert out.exists()  # not pending implies the file is in place (#421)
-    assert pyramid_build_failed(key) is False
+    assert pyramid_build_failed(peaks, key) is False
 
 
 def test_schedule_remembers_failed_keys(tmp_path):
@@ -1636,8 +1636,8 @@ def test_schedule_remembers_failed_keys(tmp_path):
     with patch("podcast_mcp.engines.waveform_pyramid.decode_media", side_effect=RuntimeError("x")):
         assert schedule_pyramid_build("track:host", key, audio, out) is True
         wait_pyramid_jobs()
-    assert pyramid_build_failed(key) is True
-    assert pyramid_build_pending("track-host", key) is False
+    assert pyramid_build_failed(peaks, key) is True
+    assert pyramid_build_pending(out) is False
     with patch("podcast_mcp.engines.waveform_pyramid.decode_media") as decode:
         assert schedule_pyramid_build("track:host", key, audio, out) is False
     decode.assert_not_called()
@@ -1646,27 +1646,27 @@ def test_schedule_remembers_failed_keys(tmp_path):
         "track:host", fresh, audio, pyramid_path(peaks, "track-host", fresh)
     )
     wait_pyramid_jobs()
-    assert pyramid_build_failed(fresh) is False
+    assert pyramid_build_failed(peaks, fresh) is False
 
 
-def test_failed_key_memory_is_bounded(monkeypatch):
+def test_failed_key_memory_is_bounded(tmp_path, monkeypatch):
     monkeypatch.setattr(wp, "_FAILED_MAX", 3)
     keys = [_key() for _ in range(5)]
     for key in keys:
-        wp._remember_failed(key)
-    assert [pyramid_build_failed(k) for k in keys] == [False, False, True, True, True]
+        wp._remember_failed(tmp_path, key)
+    assert [pyramid_build_failed(tmp_path, k) for k in keys] == [False, False, True, True, True]
     for key in keys:
-        wp._FAILED.pop(key, None)
+        wp._FAILED.pop((tmp_path, key), None)
 
 
-def test_failure_count_resets_after_a_long_idle_period():
+def test_failure_count_resets_after_a_long_idle_period(tmp_path):
     key = _key()
-    wp._FAILED[key] = (time.monotonic() - 7200, 5)
+    wp._FAILED[(tmp_path, key)] = (time.monotonic() - 7200, 5)
     try:
-        failures, window = wp._remember_failed(key)
+        failures, window = wp._remember_failed(tmp_path, key)
         assert (failures, window) == (1, 300.0)
     finally:
-        wp._FAILED.pop(key, None)
+        wp._FAILED.pop((tmp_path, key), None)
 
 
 def test_failed_key_is_logged_and_retried_after_the_window(tmp_path, caplog):
@@ -1681,17 +1681,17 @@ def test_failed_key_is_logged_and_retried_after_the_window(tmp_path, caplog):
         wait_pyramid_jobs()
     assert "waveform pyramid build failed for track:host" in caplog.text
     assert "ENOSPC" in caplog.text
-    assert pyramid_build_failed(key) is True
-    assert wp._FAILED[key][0] > 0
-    assert wp._FAILED[key][1] == 1
-    wp._FAILED[key] = (0.0, 1)  # retry window elapsed
-    assert pyramid_build_failed(key) is False
-    assert wp._FAILED[key] == (0.0, 1)  # count kept for the next window
+    assert pyramid_build_failed(out.parent, key) is True
+    assert wp._FAILED[(out.parent, key)][0] > 0
+    assert wp._FAILED[(out.parent, key)][1] == 1
+    wp._FAILED[(out.parent, key)] = (0.0, 1)  # retry window elapsed
+    assert pyramid_build_failed(out.parent, key) is False
+    assert wp._FAILED[(out.parent, key)] == (0.0, 1)  # count kept for the next window
     assert schedule_pyramid_build("track:host", key, audio, out) is True
     wait_pyramid_jobs()
     assert out.exists()
-    assert pyramid_build_failed(key) is False
-    assert key not in wp._FAILED  # a success forgets the key
+    assert pyramid_build_failed(out.parent, key) is False
+    assert (out.parent, key) not in wp._FAILED  # a success forgets the key
 
 
 def test_repeated_failures_back_off_and_log_at_debug(tmp_path, caplog):
@@ -1707,16 +1707,16 @@ def test_repeated_failures_back_off_and_log_at_debug(tmp_path, caplog):
             before = time.monotonic()
             assert schedule_pyramid_build("track:host", key, audio, out) is True
             wait_pyramid_jobs()
-            retry_at, failures = wp._FAILED[key]
+            retry_at, failures = wp._FAILED[(out.parent, key)]
             assert failures == n
-            assert pyramid_build_failed(key) is True
+            assert pyramid_build_failed(out.parent, key) is True
             windows.append(retry_at - before)
-            wp._FAILED[key] = (time.monotonic() - 1, failures)
+            wp._FAILED[(out.parent, key)] = (time.monotonic() - 1, failures)
     for got, want in zip(windows, [300, 600, 1200, 2400, 3600, 3600], strict=True):
         assert want <= got < want + 5
     records = [r for r in caplog.records if "waveform pyramid build failed" in r.getMessage()]
     assert [r.levelno for r in records] == [logging.WARNING] + [logging.DEBUG] * 5
-    wp._FAILED.pop(key, None)
+    wp._FAILED.pop((out.parent, key), None)
 
 
 def test_schedule_submit_failure_clears_pending(tmp_path):
@@ -1729,7 +1729,7 @@ def test_schedule_submit_failure_clears_pending(tmp_path):
         pytest.raises(RuntimeError),
     ):
         schedule_pyramid_build("track:host", key, tmp_path / "a.wav", out)
-    assert pyramid_build_pending("track-host", key) is False
+    assert pyramid_build_pending(out) is False
 
 
 def test_shutdown_pool_then_reschedule(tmp_path):
