@@ -156,6 +156,17 @@ def test_a_frame_over_the_largest_limit_is_refused_before_it_is_parsed():
         _guest_frame("[" * (RECORD_GUEST_FRAME_MAX_BYTES + 1))
 
 
+@pytest.mark.parametrize("command_type", ["Live", "Signal"])
+def test_before_join_every_frame_keeps_the_plain_limit_unparsed(command_type, monkeypatch):
+    assert _guest_frame(_padded(command_type, GUEST_FRAME_MAX_BYTES), joined=False)
+    parsed: list[str] = []
+    real_loads = json.loads
+    monkeypatch.setattr(json, "loads", lambda text: parsed.append(text) or real_loads(text))
+    with pytest.raises(ValueError, match="frame too large"):
+        _guest_frame(_padded(command_type, GUEST_FRAME_MAX_BYTES + 1), joined=False)
+    assert parsed == []
+
+
 # --- over the record socket ----------------------------------------------------------------
 
 
@@ -319,16 +330,17 @@ def test_live_bytes_past_the_budget_are_refused_on_the_record_socket(_client, _c
     assert _LARGEST - GUEST_FRAME_MAX_BYTES < size <= _LARGEST
     fits = int(get_host_limiters().guest_ws_record_live_bytes.burst // size)
     with client.websocket_connect(f"/api/rec/{token}/ws?name=Ava") as sock:
-        # Before the Join, a Live frame is refused and spends nobody's byte budget.
-        for _ in range(fits + 1):
-            sock.send_json(frame)
-            assert _until(sock, lambda m: "code" in m) == {
-                "plane": "record",
-                "type": "Error",
-                "code": "join_first",
-                "command_type": "Live",
-                "request_id": "big",
-            }
+        # Before the Join, a large frame is dropped unparsed and a small Live request is
+        # refused by name; neither spends anybody's byte budget.
+        sock.send_json(frame)
+        sock.send_json(live_frame({"op": "list", "request_id": "early"}))
+        assert _until(sock, lambda m: "code" in m) == {
+            "plane": "record",
+            "type": "Error",
+            "code": "join_first",
+            "command_type": "Live",
+            "request_id": "early",
+        }
         _join(sock)
         for _ in range(fits):
             sock.send_json(frame)

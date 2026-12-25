@@ -655,8 +655,11 @@ peer to peer, with no SFU. The camera never touches the audio path:
   room may send 4 MiB of `Live` frames at once, earned back at 4 MiB a minute
   (`PODCAST_GUEST_WS_RECORD_LIVE_BYTES_BURST` / `_RPM`), shared by all their sockets. A socket
   spends it only once it has joined (every record socket holds `monitor`, which live media
-  needs), so a socket that has not joined, or a reconnect, never spends or resets anyone's.
-  There is no link-wide byte budget, so one person's flood refuses only them. A whole 10-person
+  needs), and before its Join a socket's frames are held to 4 KiB unparsed. A reconnect that
+  rejoins with its lease keeps the person's budget; a Join without a lease is a new person in
+  the room, with a budget of its own, so the room's cap bounds the total. The host keeps no
+  link-wide byte budget, so on the host one person's flood refuses only them; over the relay,
+  the link's 8 MiB tunnel byte budget is shared by everyone on the link. A whole 10-person
   offer is about 100 KB and joining such a room about 1 MB, so only a flood runs out. A frame
   needs room in every bucket it uses (its connection's and its link's message buckets, and for
   `Live` its person's bytes) and spends from all of them or none. A refused frame is answered
