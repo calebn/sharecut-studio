@@ -31,6 +31,24 @@ _PRIMARY_RANK: Mapping[JobKind, int] = MappingProxyType(
 )
 
 
+# Jobs in different slots that still may not run together on one episode: freeing space deletes
+# originals that a copy or a video export reads. Each says what a refused start is told.
+_EXCLUDED_BY_FREEING: Mapping[JobKind, str] = MappingProxyType(
+    {"storage_sync": "A copy to your bucket", "video_export": "A video export"}
+)
+
+
+def _clash(starting: JobKind, live: JobKind) -> str | None:
+    """What a start of *starting* is told while a *live* job of the same episode forbids it."""
+    if starting == "storage_release":
+        what = _EXCLUDED_BY_FREEING.get(live)
+    elif live == "storage_release" and starting in _EXCLUDED_BY_FREEING:
+        what = "Freeing up space"
+    else:
+        what = None
+    return None if what is None else f"{what} is still running. Try again when it finishes."
+
+
 def _busy_message(kind: JobKind) -> str:
     """What a start of *kind* is told while the slot it needs is taken."""
     what = (
@@ -265,6 +283,11 @@ class JobCatalog:
         current = self.slot_job_locked(kind)
         if current is not None and current.status in LIVE_JOB_STATUSES:
             raise JobSlotBusyError(_busy_message(kind))
+        scope = str(Path(project_path).resolve())
+        for job in self._slot_jobs_locked():
+            if job.status in LIVE_JOB_STATUSES and job.project_path == scope:
+                if (refusal := _clash(kind, job.kind)) is not None:
+                    raise JobSlotBusyError(refusal)
 
     def adopt_agent_job(
         self,

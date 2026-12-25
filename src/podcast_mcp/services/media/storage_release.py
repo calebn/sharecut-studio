@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 import os
 import stat
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -49,7 +49,7 @@ from podcast_mcp.services.media.storage_sync import (
 from podcast_mcp.util.datetime_utils import now_iso
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.object_store import ObjectStoreClient
-from podcast_mcp.util.project_state import render_lock
+from podcast_mcp.util.project_state import current_cancel_check, render_lock
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 log = logging.getLogger(__name__)
@@ -91,6 +91,7 @@ ON_DEMAND = (
     "export or render, so your bucket must be reachable then. podcast storage restore-local "
     "brings every freed original back now."
 )
+STOPPED = "storage_release_stopped: stopped early. The files not listed were not touched."
 
 
 class StorageReleaseError(StorageSyncError):
@@ -132,6 +133,8 @@ class ReleaseResult:
     apply: bool
     items: list[ReleaseItem]
     warnings: list[str] = field(default_factory=list)
+    #: ``cancel_check`` ended the run before every file was looked at.
+    stopped: bool = False
 
     @property
     def failures(self) -> int:
@@ -168,6 +171,16 @@ class ReleaseResult:
             "warnings": list(self.warnings),
             "items": list(self.items),
         }
+
+
+@dataclass(frozen=True)
+class ReleaseStep:
+    """Where a run is, said before each file; bytes are the sizes on disk when it started."""
+
+    index: int
+    files: int
+    done_bytes: int
+    total_bytes: int
 
 
 @dataclass(frozen=True)
@@ -364,6 +377,18 @@ def _stored(entry: LedgerEntry | None) -> bool:
     )
 
 
+def _size_here(project: EpisodeProject, path: str) -> int:
+    try:
+        return os.stat(project.workspace_path() / path).st_size
+    except OSError:
+        return 0
+
+
+def check_can_release(project: EpisodeProject) -> None:
+    """Refuse, with ``release_local``'s codes, a project with no usable bucket."""
+    byo_target(project.storage, ByoProfileStore(), None)
+
+
 def _groups(project: EpisodeProject) -> Mapping[str, list[SourceRecording]]:
     grouped: dict[str, list[SourceRecording]] = {}
     for source in project.sources:
@@ -389,6 +414,26 @@ def _no_restore(project: EpisodeProject) -> Iterator[None]:
         lock.__exit__(None, None, None)
 
 
+def _visit(
+    run: _Run,
+    paths: Sequence[str],
+    grouped: Mapping[str, list[SourceRecording]],
+    cancel_check: Callable[[], bool] | None,
+    on_step: Callable[[ReleaseStep], None] | None,
+) -> bool:
+    """Look at each file in turn; true when a cancel ended the run before the last one."""
+    sizes = [_size_here(run.project, path) for path in paths]
+    done = 0
+    for index, (path, size) in enumerate(zip(paths, sizes, strict=True), start=1):
+        if cancel_check is not None and cancel_check():
+            return True
+        if on_step is not None:
+            on_step(ReleaseStep(index, len(paths), done, sum(sizes)))
+        run.visit(path, grouped[path])
+        done += size
+    return False
+
+
 def release_local(
     project_path: str,
     *,
@@ -397,6 +442,8 @@ def release_local(
     profiles: ByoProfileStore | None = None,
     client_factory: ClientFactory | None = None,
     features: Collection[str] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+    on_step: Callable[[ReleaseStep], None] | None = None,
 ) -> ReleaseResult:
     """Free the originals this project has safely copied to its bucket; a dry run unless ``apply``.
 
@@ -408,6 +455,7 @@ def release_local(
     master renders take (previews, bounce and video export do not). Once one holds it, or the
     project is being moved, the files left on disk are kept with ``storage_release_render_busy``.
     Each source is checked on its own and a skipped one carries a coded reason; the rest continue.
+    ``cancel_check`` (by default the request's own) stops between files, keeping the rest.
     """
     store = profiles or ByoProfileStore()
     ws = ProjectWorkspace.open(project_path, adopt=apply)
@@ -426,12 +474,13 @@ def release_local(
     ):
         if apply:  # read the ledger only once no sync can be changing it
             run.entries, run.warnings = read_ledger(ledger_path(ws.project))
-        for path in wanted:
-            run.visit(path, grouped[path])
+        stopped = _visit(run, wanted, grouped, cancel_check or current_cancel_check(), on_step)
     warnings = list(run.warnings)
+    if stopped:
+        warnings.append(STOPPED)
     if any(i["status"] in ("would_release", "released", "already_released") for i in run.items):
         warnings.append(ON_DEMAND)
-    return ReleaseResult(name, apply, run.items, warnings)
+    return ReleaseResult(name, apply, run.items, warnings, stopped)
 
 
 __all__ = [
@@ -439,7 +488,9 @@ __all__ = [
     "ReleaseResult",
     "ReleaseResultWire",
     "ReleaseStatus",
+    "ReleaseStep",
     "StorageReleaseError",
+    "check_can_release",
     "linked_in_place",
     "release_local",
 ]
