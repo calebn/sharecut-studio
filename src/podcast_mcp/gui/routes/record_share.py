@@ -91,6 +91,7 @@ from podcast_mcp.services.record import (
 from podcast_mcp.services.remote_mcp import get_host_limiters, host_rate_limit_enabled
 from podcast_mcp.services.session_sync import get_hub
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
+from podcast_mcp.util.rate_limit import Spend, allow_all
 from podcast_mcp.util.ws_limits import (
     GUEST_FRAME_MAX_BYTES,
     RECORD_GUEST_FRAME_MAX_BYTES,
@@ -171,41 +172,46 @@ def _parse_record_role(raw: object) -> RecordRole | None:
     return None
 
 
-def _guest_frame(text: str) -> Any:
-    """The parsed frame. ``ValueError`` when it is malformed or over the limit for its kind."""
-    if len(text) > RECORD_GUEST_FRAME_MAX_BYTES:
+def _guest_frame(text: str) -> tuple[Any, int]:
+    """The parsed frame and its size in UTF-8 bytes. ``ValueError`` when it is malformed or over
+    the limit for its kind: only a ``Record`` frame's ``Signal`` or ``Live`` may pass the plain
+    guest limit."""
+    if len(text) > RECORD_GUEST_FRAME_MAX_BYTES:  # every character is at least a byte
+        raise ValueError("frame too large")
+    size = len(text) if text.isascii() else len(text.encode("utf-8"))
+    if size > RECORD_GUEST_FRAME_MAX_BYTES:
         raise ValueError("frame too large")
     try:
         msg = json.loads(text)
     except RecursionError as exc:
         raise ValueError("frame nested too deeply") from exc
-    command_type = msg.get("command_type") if isinstance(msg, dict) else None
     limit = GUEST_FRAME_MAX_BYTES
-    if isinstance(command_type, str):
-        limit = _FRAME_MAX_BYTES.get(command_type, GUEST_FRAME_MAX_BYTES)
-    if len(text) > limit:
+    if isinstance(msg, dict) and msg.get("type") == "Record":
+        command_type = msg.get("command_type")
+        if isinstance(command_type, str):
+            limit = _FRAME_MAX_BYTES.get(command_type, GUEST_FRAME_MAX_BYTES)
+    if size > limit:
         raise ValueError("frame too large")
-    return msg
+    return msg, size
 
 
-def _within_rate_limits(command_type: str, token: str, conn_key: str, frame_bytes: int) -> bool:
-    """Whether a guest command fits its connection's and its link's buckets. A ``Live`` frame
-    also spends its bytes, as one may be far larger than any other."""
+def _rate_spends(
+    command_type: str, token: str, conn_key: str, person: str | None, frame_bytes: int
+) -> list[Spend]:
+    """Every bucket a guest command needs, all spent or none: its connection's and its link's
+    message buckets, and for a ``Live`` frame its person's byte budget, shared by all their
+    sockets. A socket that has not joined spends no byte budget: its frame is refused unrun.
+    (Every record socket holds ``monitor``, which live media needs.)"""
     lim = get_host_limiters()
     if command_type not in _SDP_COMMANDS:
-        return (
-            lim.guest_ws_record.allow(conn_key).allowed
-            and lim.guest_ws_record_token.allow(token).allowed
-        )
-    if not (
-        lim.guest_ws_record_signal.allow(conn_key).allowed
-        and lim.guest_ws_record_signal_token.allow(token).allowed
-    ):
-        return False
-    return command_type != "Live" or (
-        lim.guest_ws_record_live_bytes.allow(conn_key, frame_bytes).allowed
-        and lim.guest_ws_record_live_bytes_token.allow(token, frame_bytes).allowed
-    )
+        return [Spend(lim.guest_ws_record, conn_key), Spend(lim.guest_ws_record_token, token)]
+    spends = [
+        Spend(lim.guest_ws_record_signal, conn_key),
+        Spend(lim.guest_ws_record_signal_token, token),
+    ]
+    if command_type == "Live" and person is not None:
+        spends.append(Spend(lim.guest_ws_record_live_bytes, f"{token}:{person}", frame_bytes))
+    return spends
 
 
 async def _keepalive(guard: GuestWsGuard, send_lock: asyncio.Lock) -> None:
@@ -382,7 +388,7 @@ async def record_ws(
                 await guard.close_invalid("participant removed or share revoked")
                 break
             try:
-                msg = _guest_frame(text)
+                msg, frame_bytes = _guest_frame(text)
             except ValueError:
                 if guard.note_malformed():
                     await guard.close(4400, "too many malformed frames")
@@ -397,9 +403,15 @@ async def record_ws(
             if (
                 host_rate_limit_enabled()
                 and command_type not in ("Heartbeat", "HeadphonesAck")
-                and not _within_rate_limits(
-                    command_type, token, f"{token}:{connection_id}", len(text.encode("utf-8"))
-                )
+                and not allow_all(
+                    _rate_spends(
+                        command_type,
+                        token,
+                        f"{token}:{connection_id}",
+                        attachment.participant_id,
+                        frame_bytes,
+                    )
+                ).allowed
             ):
                 await guard.send_json({"plane": "record", "type": "Error", "code": "rate_limited"})
                 continue

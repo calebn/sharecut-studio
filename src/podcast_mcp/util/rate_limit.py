@@ -185,14 +185,14 @@ def allow_all(spends: Sequence[Spend]) -> RateLimitDecision:
     """Spend from every bucket or from none: when one refuses, what the earlier ones took goes
     back, so a refused request never uses up another bucket. The refusal is the first one met."""
     taken: list[Spend] = []
+    decision = RateLimitDecision(allowed=True, bucket="")
     for spend in spends:
         decision = spend.limiter.allow(spend.key, spend.n)
         if not decision.allowed:
             refund_all(taken)
             return decision
         taken.append(spend)
-    bucket = spends[-1].limiter.bucket_name if spends else ""
-    return RateLimitDecision(allowed=True, bucket=bucket)
+    return decision
 
 
 def refund_all(spends: Sequence[Spend]) -> None:

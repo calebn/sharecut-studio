@@ -1253,7 +1253,7 @@ def test_record_ws_rate_limit_skips_frames(minimal_project, sample_wav, tmp_work
             return None
 
     class _Lim:
-        def allow(self, _key: str) -> _Dec:
+        def allow(self, _key: str, _n: float = 1.0) -> _Dec:
             return _Dec(False)
 
     class _Limiters:
@@ -1278,13 +1278,19 @@ def test_record_ws_rate_limit_skips_frames(minimal_project, sample_wav, tmp_work
         def __init__(self) -> None:
             self.n = 0
 
-        def allow(self, _key: str) -> _Dec:
+        def allow(self, _key: str, _n: float = 1.0) -> _Dec:
             self.n += 1
             return _Dec(self.n > 1)
 
+        def refund(self, _key: str, _n: float = 1.0) -> None:
+            return None
+
     class _Always:
-        def allow(self, _key: str) -> _Dec:
+        def allow(self, _key: str, _n: float = 1.0) -> _Dec:
             return _Dec(True)
+
+        def refund(self, _key: str, _n: float = 1.0) -> None:
+            return None
 
     class _Open:
         def try_enter(self, _token: str) -> _Dec:

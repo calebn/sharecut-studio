@@ -54,6 +54,10 @@ class GuestRecordAttachment:
     def joined(self) -> bool:
         return self._participant_id is not None
 
+    @property
+    def participant_id(self) -> str | None:
+        return self._participant_id
+
     def refuse_move_while_open(self) -> None:
         record = self.record
         if record is not None:

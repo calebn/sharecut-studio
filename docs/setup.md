@@ -1012,10 +1012,8 @@ read pipeline settings.
 | `PODCAST_RATE_LIMIT_AUDIO_CONCURRENT` | `8` | In-flight audio requests allowed. |
 | `PODCAST_REVIEW_PICTURE_BYTES_BURST` | `5000000000` | Video bytes one review link may send before its guests get stills. |
 | `PODCAST_REVIEW_PICTURE_BYTES_RPM` | `3500000` | Video bytes per minute a review link earns back. |
-| `PODCAST_GUEST_WS_RECORD_LIVE_BYTES_BURST` | `4194304` | Media server Live frame bytes one recording connection may send at once. |
-| `PODCAST_GUEST_WS_RECORD_LIVE_BYTES_RPM` | `4194304` | Live frame bytes per minute a recording connection earns back. |
-| `PODCAST_GUEST_WS_RECORD_LIVE_BYTES_TOKEN_BURST` | `16777216` | Live frame bytes one recording link's guests may send at once. |
-| `PODCAST_GUEST_WS_RECORD_LIVE_BYTES_TOKEN_RPM` | `16777216` | Live frame bytes per minute a recording link earns back. |
+| `PODCAST_GUEST_WS_RECORD_LIVE_BYTES_BURST` | `4194304` | Media server Live frame bytes one recording participant may send at once. |
+| `PODCAST_GUEST_WS_RECORD_LIVE_BYTES_RPM` | `4194304` | Live frame bytes per minute a recording participant earns back. |
 | `PODCAST_GUEST_WS_CONCURRENT` | `8` | Concurrent guest websockets per share token. |
 | `PODCAST_RELAY_TOKEN_CONCURRENT` | `24` | Relay in-flight requests per share token. |
 | `PODCAST_RELAY_HOST_CONCURRENT` | `96` | Relay in-flight requests per host. |

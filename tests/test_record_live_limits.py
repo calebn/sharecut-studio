@@ -22,7 +22,7 @@ from tests.record_sdp import (
     video_section,
 )
 
-from podcast_mcp.gui.routes.record_share import _guest_frame, _within_rate_limits
+from podcast_mcp.gui.routes.record_share import _guest_frame, _rate_spends
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
@@ -31,6 +31,7 @@ from podcast_mcp.services.record import live_media
 from podcast_mcp.services.record.service import reset_record_runtime_for_tests
 from podcast_mcp.services.record.sfu_cloudflare import LocalTrack, TrackResult, TracksResult
 from podcast_mcp.services.remote_mcp.limits import get_host_limiters, reset_host_limiters_for_tests
+from podcast_mcp.util.rate_limit import allow_all
 from podcast_mcp.util.ws_limits import (
     GUEST_FRAME_MAX_BYTES,
     RECORD_GUEST_FRAME_MAX_BYTES,
@@ -74,7 +75,7 @@ def test_a_full_rooms_offer_fits_a_live_frame(people, screens):
     offer = room_offer(people, screens=screens)
     frame = json.dumps(live_frame(publish(offer)))
     assert len(frame) <= RECORD_LIVE_FRAME_MAX_BYTES
-    assert _guest_frame(frame)["payload"]["offer"] == offer
+    assert _guest_frame(frame)[0]["payload"]["offer"] == offer
     assert live_media._parse(publish(offer)).op == "publish"
 
 
@@ -102,17 +103,18 @@ def test_the_longest_description_fits_one_live_frame_however_it_escapes():
     for payload in (publish(sdp, tracks=live_media.MAX_PUBLISHED_TRACKS), answer):
         frame = json.dumps(live_frame(payload))
         assert len(frame) <= RECORD_LIVE_FRAME_MAX_BYTES
-        assert _guest_frame(frame)["payload"] == payload
+        assert _guest_frame(frame)[0]["payload"] == payload
         assert live_media._parse(payload).op == payload["op"]
     with pytest.raises(ValueError, match="invalid live media request"):
         live_media._parse(publish(sdp + "a"))
 
 
-def _padded(command_type: object, size: int) -> str:
-    """A frame of exactly ``size`` characters."""
-    base = json.dumps({"type": "Record", "command_type": command_type, "payload": {"pad": ""}})
-    text = base.replace('"pad": ""', '"pad": "' + "a" * (size - len(base)) + '"')
-    assert len(text) == size
+def _padded(command_type: object, size: int, *, kind: str = "Record", pad: str = "a") -> str:
+    """A frame of exactly ``size`` UTF-8 bytes (``pad`` is one character)."""
+    base = json.dumps({"type": kind, "command_type": command_type, "payload": {"pad": ""}})
+    count, rest = divmod(size - len(base), len(pad.encode("utf-8")))
+    text = base.replace('"pad": ""', '"pad": "' + pad * count + "a" * rest + '"')
+    assert len(text.encode("utf-8")) == size
     return text
 
 
@@ -128,9 +130,25 @@ def _padded(command_type: object, size: int) -> str:
     ],
 )
 def test_the_host_holds_each_guest_frame_to_its_commands_limit(command_type, limit):
-    assert _guest_frame(_padded(command_type, limit))["command_type"] == command_type
+    msg, size = _guest_frame(_padded(command_type, limit))
+    assert (msg["command_type"], size) == (command_type, limit)
     with pytest.raises(ValueError, match="frame too large"):
         _guest_frame(_padded(command_type, limit + 1))
+
+
+@pytest.mark.parametrize("command_type", ["Live", "Signal"])
+def test_only_a_record_frame_takes_the_larger_limits(command_type):
+    assert _guest_frame(_padded(command_type, GUEST_FRAME_MAX_BYTES, kind="Comment"))
+    with pytest.raises(ValueError, match="frame too large"):
+        _guest_frame(_padded(command_type, GUEST_FRAME_MAX_BYTES + 1, kind="Comment"))
+
+
+def test_a_frames_size_is_its_utf8_bytes():
+    text = _padded("Heartbeat", GUEST_FRAME_MAX_BYTES, pad="\u00e9")
+    assert len(text) < GUEST_FRAME_MAX_BYTES
+    assert _guest_frame(text)[1] == GUEST_FRAME_MAX_BYTES
+    with pytest.raises(ValueError, match="frame too large"):
+        _guest_frame(_padded("Heartbeat", GUEST_FRAME_MAX_BYTES + 2, pad="\u00e9"))
 
 
 def test_a_frame_over_the_largest_limit_is_refused_before_it_is_parsed():
@@ -240,36 +258,56 @@ def _clock(monkeypatch):
 
 
 def test_the_byte_budget_always_has_room_for_the_largest_frames(_clock):
+    assert get_host_limiters().guest_ws_record_live_bytes.burst >= 2 * _LARGEST
+
+
+def _signal_buckets_left(conn_key: str) -> int:
+    """How many more Signal messages the connection's bucket takes (spending them)."""
     lim = get_host_limiters()
-    for bucket in (lim.guest_ws_record_live_bytes, lim.guest_ws_record_live_bytes_token):
-        assert bucket.burst >= 2 * _LARGEST
-    assert lim.guest_ws_record_live_bytes_token.burst > lim.guest_ws_record_live_bytes.burst
+    left = 0
+    while lim.guest_ws_record_signal.allow(conn_key).allowed:
+        left += 1
+    return left
 
 
-def test_a_connections_live_bytes_run_out_and_come_back(_clock):
+def _live(person: str | None, conn: str = "tok:a", size: int = _LARGEST) -> bool:
+    return allow_all(_rate_spends("Live", "tok", conn, person, size)).allowed
+
+
+def test_a_persons_live_bytes_run_out_and_come_back(_clock):
     fits = int(get_host_limiters().guest_ws_record_live_bytes.burst // _LARGEST)
     assert fits >= 2
-    assert all(_within_rate_limits("Live", "tok", "tok:a", _LARGEST) for _ in range(fits))
-    assert not _within_rate_limits("Live", "tok", "tok:a", _LARGEST)
-    # Signal and every other command keep their own buckets; another connection has its own.
-    assert _within_rate_limits("Signal", "tok", "tok:a", RECORD_SIGNAL_FRAME_MAX_BYTES)
-    assert _within_rate_limits("Comment", "tok", "tok:a", GUEST_FRAME_MAX_BYTES)
-    assert _within_rate_limits("Live", "tok", "tok:b", _LARGEST)
+    assert all(_live("p_ava") for _ in range(fits))
+    assert not _live("p_ava")
+    assert not _live("p_ava", conn="tok:b"), "all of one person's sockets share it"
+    # Another person on the same link has their own; a socket that has not joined spends none.
+    assert _live("p_bea") and _live(None)
+    # Signal and every other command keep their own buckets.
+    assert allow_all(_rate_spends("Signal", "tok", "tok:a", "p_ava", _LARGEST)).allowed
+    assert allow_all(_rate_spends("Comment", "tok", "tok:a", "p_ava", 10)).allowed
     _clock.now += 60.0
-    assert _within_rate_limits("Live", "tok", "tok:a", _LARGEST)
+    assert _live("p_ava")
 
 
-def test_one_links_live_bytes_run_out_across_its_connections(_clock):
-    lim = get_host_limiters()
-    per_conn = int(lim.guest_ws_record_live_bytes.burst // _LARGEST)
-    per_link = int(lim.guest_ws_record_live_bytes_token.burst // _LARGEST)
-    sent = 0
-    for conn in range(per_link // per_conn + 1):
-        while _within_rate_limits("Live", "tok", f"tok:{conn}", _LARGEST):
-            sent += 1
-    assert sent == per_link
-    assert not _within_rate_limits("Live", "tok", "tok:fresh", _LARGEST)
-    assert _within_rate_limits("Live", "other", "other:a", _LARGEST)
+def test_a_frame_the_byte_budget_refuses_spends_no_message_bucket(_clock):
+    full = _signal_buckets_left("tok:fresh")
+    while _live("p_ava", conn="tok:other"):
+        pass
+    for _ in range(5):
+        assert not _live("p_ava")
+    assert _signal_buckets_left("tok:a") == full
+
+
+def test_a_frame_the_links_bucket_refuses_spends_nothing_from_its_connections(monkeypatch):
+    monkeypatch.setenv("PODCAST_GUEST_WS_RECORD_SIGNAL_TOKEN_BURST", "1")
+    monkeypatch.setenv("PODCAST_GUEST_WS_RECORD_SIGNAL_TOKEN_RPM", "0")
+    reset_host_limiters_for_tests(clock=_Clock())
+    full = _signal_buckets_left("tok:fresh")
+    assert allow_all(_rate_spends("Signal", "tok", "tok:a", "p_ava", 10)).allowed
+    refused = allow_all(_rate_spends("Signal", "tok", "tok:a", "p_ava", 10))
+    assert (refused.allowed, refused.bucket) == (False, "guest_ws_record_signal_token")
+    assert _signal_buckets_left("tok:a") == full - 1  # only the frame that passed spent
+    reset_host_limiters_for_tests()
 
 
 def test_live_bytes_past_the_budget_are_refused_on_the_record_socket(_client, _clock):
@@ -281,6 +319,10 @@ def test_live_bytes_past_the_budget_are_refused_on_the_record_socket(_client, _c
     assert _LARGEST - GUEST_FRAME_MAX_BYTES < size <= _LARGEST
     fits = int(get_host_limiters().guest_ws_record_live_bytes.burst // size)
     with client.websocket_connect(f"/api/rec/{token}/ws?name=Ava") as sock:
+        # Before the Join, a Live frame is refused and spends nobody's byte budget.
+        for _ in range(fits + 1):
+            sock.send_json(frame)
+            assert _until(sock, lambda m: "code" in m)["code"] == "join_first"
         _join(sock)
         for _ in range(fits):
             sock.send_json(frame)
