@@ -42,6 +42,11 @@ from podcast_mcp.services.collaboration.frozen_view import (
     refuse_if_frozen,
     require_frozen_timeline,
 )
+from podcast_mcp.services.collaboration.guest_audio import (
+    live_share_audio_path,
+    require_current_range_mix,
+    shared_review_audio_path,
+)
 from podcast_mcp.services.collaboration.review_shares import (
     create_review_share,
     create_share,
@@ -105,7 +110,6 @@ from podcast_mcp.services.document_sync import (
 from podcast_mcp.services.media import (
     WaveformStatusResult,
     restore_freed,
-    review_guest_audio_path,
     upload_review_version_to_object_store,
 )
 from podcast_mcp.services.session_sync import GUEST_CLIENT_ID_PREFIX, guest_display_name
@@ -2152,22 +2156,15 @@ def share_proxy_chunk_path(
 
 
 def share_selected_range_audio(token: str, target: ExactRangeTarget) -> Path:
-    from podcast_mcp.engines.play_audit import mix_gains, premix_is_stale, stem_is_fresh
     from podcast_mcp.services.document import PlayService
 
     row, ws = require_share_cap(token, CAP_VIEW)
     _sp.refuse_frozen_or_paused(row, ws, "Playing a selected range")
     restore_freed(ws, wait=False, guest=True)
-    mix = share_daw_audio_path(token, kind="premix")
     defaults = ws.effective_config()
     with ws.transaction() as project:
-        if premix_is_stale(project, defaults) or any(
-            not stem_is_fresh(project, tid, defaults=defaults) for tid in mix_gains(project)
-        ):
-            raise CodedValueError(
-                "Mix out of date. Ask the host to Refresh before playing this range.",
-                code="mix_out_of_date",
-            )
+        require_current_range_mix(project, defaults)
+        mix = share_daw_audio_path(token, kind="premix")
         return PlayService(ws).play_selected_range(target, full_mix_path=mix)
 
 
@@ -2179,8 +2176,6 @@ def share_daw_audio_path(
     requested_version_id: str | None = None,
 ) -> Path:
     """Resolve guest DAW audio. Whitelists kinds; never rerenders."""
-    from podcast_mcp.gui.audio import resolve_viewer_audio
-
     kind_norm = (kind or "premix").strip().lower()
     if kind_norm not in _DAW_AUDIO_KINDS:
         raise CodedPermissionError(
@@ -2191,7 +2186,7 @@ def share_daw_audio_path(
         _validate_requested_version_id(requested_version_id)
     if kind_norm == "review":
         vid = _resolve_requested_version_id(row, requested_version_id)
-        return review_guest_audio_path(ws.project, vid)
+        return shared_review_audio_path(row, ws, vid)
     if (
         snap_audio := _sp.resolve_snapshot_audio_path(
             row,
@@ -2202,16 +2197,7 @@ def share_daw_audio_path(
         )
     ) is not None:
         return snap_audio
-    if kind_norm in ("stem", "processed") and track_id:
-        known = {t.id for t in ws.project.tracks}
-        if track_id not in known:
-            raise CodedKeyError("track not found", code="track_not_found")
-    return resolve_viewer_audio(
-        ws,
-        kind=kind_norm,
-        track_id=track_id,
-        rerender=False,
-    )
+    return live_share_audio_path(ws, kind_norm, track_id)
 
 
 def _require_pending_preview_caps(
@@ -2606,7 +2592,7 @@ def share_audio_path(token: str) -> Path:
         raise CodedPermissionError(
             "share does not allow playback", code="share_capability_required"
         )
-    return review_guest_audio_path(ws.project, row["review_version_id"])
+    return shared_review_audio_path(row, ws, str(row["review_version_id"]))
 
 
 def resolve_share_audio_redirect(token: str) -> str | None:
@@ -2620,6 +2606,8 @@ def resolve_share_audio_redirect(token: str) -> str | None:
         raise CodedPermissionError(
             "share does not allow playback", code="share_capability_required"
         )
+    if not is_pinned_frozen(row):
+        return None
     with operation(project_ref(ws.project)):
         vid = str(row["review_version_id"])
         try:

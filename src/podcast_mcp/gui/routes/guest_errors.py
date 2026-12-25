@@ -61,6 +61,9 @@ def guest_http_error(
         "paused_review_view_unavailable",
         "share_paused",
         "share_pause_not_live",
+        "review_mix_out_of_date",
+        "shared_audio_out_of_date",
+        "shared_track_muted",
     }:
         status = 409
     elif isinstance(cause, HostSetupError) or refusal.code == "feed_write_failed":

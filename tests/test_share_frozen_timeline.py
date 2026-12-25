@@ -20,7 +20,13 @@ from typing import Any
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
-from aligned_share_world import MOODY, UNCLE, AlignedShareWorld, build_aligned_share_world
+from aligned_share_world import (
+    MOODY,
+    UNCLE,
+    AlignedShareWorld,
+    build_aligned_share_world,
+    render_stems,
+)
 from guest_helpers import mcp_ok, mcp_refusal
 from podcast_mcp.gui import assembler
 from podcast_mcp.models import load_project, save_project
@@ -346,6 +352,7 @@ def _published_mp3(world, version_id: str) -> bytes:
 
 
 def test_frozen_premix_is_the_review_mp3(world):
+    render_stems(world)
     version = load_project(world.path).review.versions[0]
     mp3 = _published_mp3(world, version.id)
     premix = load_project(world.path).artifacts_dir() / "premix.wav"
@@ -808,6 +815,7 @@ def test_a_review_mp3_outside_the_project_is_refused_not_replaced(world, tmp_pat
 
 
 def test_unpinned_audio_is_live_and_review_kind_honors_v_version_key(world, tmp_path):
+    render_stems(world)
     v1 = load_project(world.path).review.versions[0]
     with write_grant(WriteGrantKind.DISPATCHER):
         ws = ProjectWorkspace.open(world.path)
@@ -884,6 +892,7 @@ def test_pinned_audio_rejects_mismatched_v_and_allows_matching_v(world):
 
 
 def test_live_editor_audio_preserves_live_premix_and_stem_cache_keys(world):
+    render_stems(world)
     v1 = load_project(world.path).review.versions[0]
     premix = load_project(world.path).artifacts_dir() / "premix.wav"
     premix.write_bytes(premix.read_bytes() + b"\2\2" * 32)

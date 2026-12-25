@@ -284,7 +284,7 @@ def get_review_peaks(
         raise no_store_error(exc) from exc
     try:
         with operation(project_ref(project)):
-            peaks = episode_peaks(project, vid)
+            peaks = [] if vid is None else episode_peaks(project, vid)
     except Exception as exc:
         raise no_store_error(guest_http_error(exc, logger=log, operation="review peaks")) from exc
     finally:

@@ -9,6 +9,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.config.runtime import load_relay_config
+from podcast_mcp.services.collaboration.frozen_view import is_pinned_frozen
+from podcast_mcp.services.collaboration.guest_audio import review_mix_is_shareable
 from podcast_mcp.services.collaboration.review_versions import get_version
 from podcast_mcp.services.collaboration.share_capabilities import CAP_PLAY, has_capability
 
@@ -185,6 +187,8 @@ def share_audio_url_for_preview(
     vid = str(row.get("review_version_id") or "")
     if not vid:
         return api_url
+    if not is_pinned_frozen(row):
+        return api_url
     try:
         from podcast_mcp.services.media import presigned_review_audio_url
 
@@ -239,12 +243,13 @@ def render_share_spa_html(
             except Exception:
                 log.debug("Share SPA review version label lookup failed", exc_info=True)
                 description = f"Review of {title}"
-            audio_url = share_audio_url_for_preview(
-                token,
-                public_origin=public_origin,
-                row=row,
-                project=ws.project,
-            )
+            if review_mix_is_shareable(row, ws, str(row["review_version_id"])):
+                audio_url = share_audio_url_for_preview(
+                    token,
+                    public_origin=public_origin,
+                    row=row,
+                    project=ws.project,
+                )
         if audio_url:
             try:
                 from podcast_mcp.services.media import (

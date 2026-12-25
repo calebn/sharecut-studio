@@ -315,6 +315,7 @@ class TimelineSnapshot(TypedDict):
     format: int
     view: dict[str, Any]
     picture: NotRequired[Mapping[str, Any]]  # a PicturePlan; older versions have none
+    heard: NotRequired[Mapping[str, list[tuple[float, float]]]]
 
 
 TIMELINE_SNAPSHOT_NAME = "timeline.json"

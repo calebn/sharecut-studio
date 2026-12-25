@@ -6,7 +6,13 @@ from typing import Any
 
 import pytest
 
-from aligned_share_world import MOODY, UNCLE, AlignedShareWorld, build_aligned_share_world
+from aligned_share_world import (
+    MOODY,
+    UNCLE,
+    AlignedShareWorld,
+    build_aligned_share_world,
+    render_stems,
+)
 from podcast_mcp.models import load_project
 from podcast_mcp.services.collaboration.frozen_view import is_pinned_frozen
 from podcast_mcp.services.collaboration.share import share_project_view
@@ -174,6 +180,7 @@ def test_pinned_commenter_suggestion_is_refused_as_frozen(world):
 
 
 def test_audio_route_is_live_for_unpinned_and_exact_version_for_pinned(world):
+    render_stems(world)
     version = load_project(world.path).review.versions[0]
     pinned = world.client.get(_api(world, "viewer", f"daw/audio?kind=premix&v={version.id}"))
     assert pinned.status_code == 200, pinned.text

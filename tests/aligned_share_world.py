@@ -20,6 +20,7 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.document import PlayService
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
 
 UNCLE = 1
@@ -102,3 +103,12 @@ def build_aligned_share_world(
             for link, capabilities in links.items()
         }
     return AlignedShareWorld(TestClient(create_app()), path, tokens)
+
+
+def render_stems(world: AlignedShareWorld) -> None:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        workspace = ProjectWorkspace.open(world.path)
+        for track in workspace.project.tracks:
+            PlayService(workspace).ensure_stem(track.id)
+    premix = load_project(world.path).artifacts_dir() / "premix.wav"
+    premix.write_bytes(premix.read_bytes())
