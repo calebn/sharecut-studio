@@ -280,6 +280,32 @@ describe("VideoStorageSection", () => {
       ).toBeInTheDocument();
     },
   );
+  it("says what it cleared after a project without cameras has nothing left", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoStorage)
+      .mockResolvedValueOnce(
+        videoStorageStatus({ reclaimable_bytes: 700 * MB, pinned_bytes: 0 }),
+      )
+      .mockResolvedValue({ visible: false });
+    vi.mocked(fetchActiveVideoQuickFps).mockResolvedValue([]);
+    vi.mocked(evictVideoStorage).mockResolvedValue(
+      videoEvictionResult({ bytes_freed: 700 * MB }),
+    );
+
+    renderSection(true);
+    const section = await screen.findByRole("region", { name: "Video cache" });
+    await userEvent
+      .setup()
+      .click(
+        within(section).getByRole("button", { name: "Clear unused cache" }),
+      );
+    const notice = await screen.findByText(
+      "Cleared 700.0 MB of unused video cache.",
+    );
+    expect(notice).toHaveFocus();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
   it("disables Clear unused cache when reclaimable_bytes is 0", async () => {
     setHostProject();
     vi.mocked(fetchVideoStorage).mockResolvedValue(

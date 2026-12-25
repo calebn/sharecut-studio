@@ -135,7 +135,8 @@ does today:
 - Settings show video options only after video is first used, and nothing
   downloads for video until then.
 - Removing the last camera hides all video UI again. Audio edits and history do
-  not change.
+  not change. Only **Video cache** in Settings stays while the cameras left previews or
+  export parts that can be cleared. Previews that a review link still shows don't count.
 - Video MCP tools and CLI commands answer "this project has no video".
 
 A Playwright and axe suite checks that audio-only projects render the same
@@ -520,9 +521,13 @@ the slot of the video exports, so the mix can still be refreshed meanwhile. The 
 the megabytes copied and **Cancel**, also after it was closed and opened again, and
 its other camera actions wait. A cancel removes the copies made so far and leaves
 the project as it was. A camera file whose original is gone, or that
-this computer cannot read, shows **Offline: relink to use**, and one freed to
-your bucket shows **In your bucket** (`file_state`: `present`, `missing` or
-`released`).
+this computer cannot read, shows **Offline: relink to use**. One whose place another
+file took shows **Changed: relink to use**, and one freed to your bucket shows **In your
+bucket** (`file_state`: `present`, `missing`, `changed` or `released`). The list compares
+only the size, and an answer that this process already has, because reading the file could
+download it from a cloud drive. A changed file gets no previews. One kept outside the project
+folder doesn't export either. A copy inside it does, since a tool that writes a title or a
+location changes the file too.
 
 ## Encoding and 4K
 
@@ -1040,6 +1045,17 @@ cameras still miss in `VideoPrepareQueue` (`services/media/video_prepare.py`):
   turn of every camera (`services/media/video_clip_previews.py`): only the ten second pieces
   that the show uses, without a filmstrip. The project keeps no `quick_fp` for them, so it is
   read from the file, and a replaced file gets previews of its own. Review links serve none.
+- **Only the imported file (#6034):** before and after each preview, filmstrip and still the host
+  compares the file's `quick_fp` with the recorded one (`_video_file_check.py`, read again only
+  when the file's stamp changed). Another file under the same name stops that camera with
+  `video_file_changed`, and nothing made from it is kept. Previews made before stay. A relink
+  removes them, to be made again, when another file is where the camera's was, or when it finds
+  the camera's own file back in that place, because an earlier version may have made them from
+  the wrong file. After a file only moved they stay.
+- **At most 60 fps:** a faster camera file, such as slow motion at 120 or 240 fps, gets playback files
+  at 60 fps with the same times. A camera that has playback files from before this limit goes on
+  at its own rate, so that it never plays a mix (`playback_limited` in the entry's
+  `manifest.json` marks the others).
 - **Filmstrips:** each file covers 200 seconds. When an HEVC camera file has a keyframe
   at least every 2.5 seconds there, FFmpeg decodes only the keyframes, so a tile can show
   a picture up to about a second and a half from its time. Longer gaps and other codecs
@@ -1055,7 +1071,10 @@ cameras still miss in `VideoPrepareQueue` (`services/media/video_prepare.py`):
   for a request with `include_1080p`, so a phone never waits for them.
 - **Stopping:** `POST /api/video/prepare/cancel` ends the running FFmpeg process
   and keeps finished files. A cancelled or failed camera starts again only with
-  `retry: true`. Three failures in a row stop a camera. With `only_1080p=true` it only
+  `retry: true`, or, for a failed one, once its path or its file is another than the one it
+  failed on, such as after a relink. Three failures in a row stop a camera. A camera or b-roll
+  that the project no longer has is dropped after the file being made, also when an undo or
+  another program took it out. With `only_1080p=true` it only
   takes the 1080p files out of the queue, for every project.
 - **Disk budget:** before the first file and then every 20 files, the queue removes
   the least recently used previews of cameras the project no longer has, to stay
@@ -1063,7 +1082,16 @@ cameras still miss in `VideoPrepareQueue` (`services/media/video_prepare.py`):
   of the project's cameras go next. If the project's own cameras fill it, preparation stops
   with `video_cache_full`. It also keeps 5 GiB (5% of a small disk) free, giving up
   old previews first, and stops with `video_disk_low` when that is not enough.
-  Opening the monitor again tries both of these again.
+  Opening the monitor again tries both of these again. Making room and **Clear unused cache**
+  also remove the half made files (`part-*`) that a killed build left more than an hour ago.
+  They only ever touch a folder whose `manifest.json` has the folder's name as its `quick_fp`.
+- **Synced folders:** when a cloud drive syncs the project folder, previews are kept in this
+  computer's own cache. **Move** takes the previews along to where the moved project looks for
+  them, by a rename. What is on another disk stays when the project goes into a synced folder,
+  where review links still read it, and is copied when the project comes out of one. **Video
+  cache** counts what a synced project still has in `artifacts/video`, and **Clear unused cache**
+  removes it, also for cameras in use. Previews that a review link shows, and this computer's
+  cache lacks, stay, and the link reads them there.
 
 ### The show in a camera's file
 

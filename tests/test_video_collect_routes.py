@@ -22,7 +22,7 @@ from podcast_mcp.models.video import (
     VideoStreamInfo,
 )
 from podcast_mcp.services.jobs import Job, JobManager
-from podcast_mcp.services.media import storage_collect
+from podcast_mcp.services.media import _video_file_check, storage_collect
 from podcast_mcp.services.pipeline import PipelineService
 
 PAYLOAD = b"camera-frames-" * 512
@@ -132,6 +132,39 @@ def test_a_missing_original_shows_offline_and_is_not_collected(tmp_path: Path) -
     assert _media(client, project)["file_state"] == "missing"
     plan = client.post("/api/video/cameras/collect", params={"path": str(project)}).json()
     assert (plan["offline"], plan["failures"], plan["would_collect"]) == (1, 1, 0)
+
+
+@pytest.mark.parametrize("kept_in", ["the project", "its own folder"])
+def test_another_file_in_its_place_shows_as_changed_until_the_original_is_back(
+    tmp_path: Path, kept_in: str
+) -> None:
+    project, camera = _project(tmp_path)
+    client, _ = _make_client(served_project=project)
+    if kept_in == "the project":
+        _collect(client, project)
+        camera = project.parent / "raw/video/cam.mov"
+    camera.write_bytes(b"another film")
+    assert _media(client, project)["file_state"] == "changed"
+    camera.write_bytes(PAYLOAD)
+    assert _media(client, project)["file_state"] == "present"
+
+
+def test_the_camera_list_never_reads_a_camera_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, camera = _project(tmp_path)
+    client, _ = _make_client(served_project=project)
+    camera.write_bytes(PAYLOAD.upper())  # as large as the imported one
+
+    def downloads_it(_path: Path) -> None:
+        raise AssertionError("a cloud drive would download the file now")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_video_file_check, "compute_quick_fp", downloads_it)
+        assert _media(client, project)["file_state"] == "present"
+    # A preview was asked for, which has to read it.
+    assert _video_file_check.is_another_file(camera, compute_quick_fp(project).digest)
+    assert _media(client, project)["file_state"] == "changed"
 
 
 def test_a_file_freed_to_the_bucket_reads_as_released(tmp_path: Path) -> None:

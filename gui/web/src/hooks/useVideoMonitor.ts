@@ -31,6 +31,7 @@ import {
 } from "../video/monitorFrame";
 import {
   availableTiersFor,
+  cameraFilesKey,
   hasFullHdPreviews,
   layoutForCameras,
   type MonitorLayout,
@@ -474,9 +475,7 @@ export function useVideoMonitor(
     [normalizedInitialCameraId, projectPath, scoped, selectedCameraByPath],
   );
 
-  const quickFpKey = scoped?.visible
-    ? scoped.cameras.map(primaryQuickFp).filter(Boolean).join("\n")
-    : "";
+  const filesKey = scoped?.visible ? cameraFilesKey(scoped.cameras) : "";
   const manifests = scoped?.manifests;
   const loadedCameras = scoped?.cameras;
   const onPreviewsBuilt = useCallback(
@@ -508,9 +507,9 @@ export function useVideoMonitor(
     ],
   );
   const prepare = useVideoPrepare({
-    enabled: active && quickFpKey !== "",
+    enabled: active && filesKey !== "",
     projectPath,
-    mediaKey: quickFpKey,
+    mediaKey: filesKey,
     fullHd: hostLocal1080pOptIn,
     getTargetSec: readTargetSec,
     onProgress: onPreviewsBuilt,

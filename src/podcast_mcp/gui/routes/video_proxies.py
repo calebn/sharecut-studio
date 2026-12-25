@@ -43,7 +43,7 @@ media_router = APIRouter()
 _T = TypeVar("_T")
 
 _NOT_FOUND_CODES = frozenset({"camera_media_missing", "not_found"})
-_CONFLICT_CODES = frozenset({"no_video", "video_metadata_missing"})
+_CONFLICT_CODES = frozenset({"no_video", "video_metadata_missing", "video_file_changed"})
 _SERVER_ERROR_CODES = frozenset(
     {"video_still_failed", "ffmpeg_unavailable", "video_encoder_unavailable"}
 )
@@ -252,18 +252,18 @@ def video_storage_status(
     if project_path is None:
         return VideoProxyStorageResponse(visible=False)
     project = load_project(project_path)
-    if not project_has_cameras(project):
-        return VideoProxyStorageResponse(visible=False)
+    linked = _shared_quick_fps(project, project_path)
     status = _call(
         lambda: _service(request, project_path.parent).inspect_video_cache_storage(
-            active_quick_fps={
-                *project_preview_quick_fps(project, project_path.parent),
-                *_shared_quick_fps(project, project_path),
-            },
+            active_quick_fps={*project_preview_quick_fps(project, project_path.parent), *linked},
+            linked_quick_fps=linked,
             keep_1080p=keep_1080p,
         )
     )
     pieces = piece_storage(project_path.parent)
+    # Without a camera there is only what can still be cleared: a link keeps its own previews.
+    if not (project_has_cameras(project) or status.reclaimable_bytes or pieces.bytes):
+        return VideoProxyStorageResponse(visible=False)
     return VideoProxyStorageResponse.model_validate(status).model_copy(
         update={
             "visible": True,
@@ -280,18 +280,18 @@ def video_storage_evict(
     _require_video_enabled()
     project, project_path = _load_active_project(request, path)
     workspace = project_path.parent
-    if not project_has_cameras(project):
-        raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
     # A screen that spares the files in use names its cameras. B-roll in use goes with them.
+    linked = _shared_quick_fps(project, project_path)
     keep = {
         *body.active_quick_fps,
         *(project_clip_quick_fps(project, workspace) if body.active_quick_fps else ()),
-        *_shared_quick_fps(project, project_path),
+        *linked,
     }
     result = _call(
         lambda: _service(request, workspace).evict_video_cache(
             target_bytes=body.target_bytes,
             active_quick_fps=keep,
+            linked_quick_fps=linked,
             keep_1080p=body.keep_1080p,
         )
     )
@@ -363,19 +363,17 @@ def _prepare_response(
     )
 
 
-def _prepare_context(
-    request: Request, path: str | None
-) -> tuple[EpisodeProject, Path, VideoProxyService, list[CameraVideoSource]]:
-    _require_video_enabled()
-    project, project_path = _load_active_project(request, path)
-    workspace = project_path.parent
+def _prepare_answer(
+    request: Request, project: EpisodeProject, workspace: Path, include_1080p: bool
+) -> VideoPrepareResponse:
+    """How far each camera of *project* is; hidden once it has none."""
     if not project_has_cameras(project):
-        raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
-    return (
-        project,
-        project_path,
+        return VideoPrepareResponse()
+    return _prepare_response(
         _service(request, workspace),
         project_preview_sources(project, workspace),
+        project_ref(project),
+        include_1080p,
     )
 
 
@@ -389,16 +387,7 @@ def video_prepare_status(
     project_path = _active_project_path(request, path)
     if project_path is None:
         return VideoPrepareResponse()
-    project = load_project(project_path)
-    if not project_has_cameras(project):
-        return VideoPrepareResponse()
-    workspace = project_path.parent
-    return _prepare_response(
-        _service(request, workspace),
-        project_preview_sources(project, workspace),
-        project_ref(project),
-        include_1080p,
-    )
+    return _prepare_answer(request, load_project(project_path), project_path.parent, include_1080p)
 
 
 @router.post("/api/video/prepare", response_model=VideoPrepareResponse)
@@ -406,7 +395,12 @@ def video_prepare_start(
     body: VideoPrepareRequest, request: Request, path: str | None = Query(None)
 ) -> VideoPrepareResponse:
     """Build the missing previews of every camera in the background, nearest the playhead first."""
-    project, project_path, svc, sources = _prepare_context(request, path)
+    _require_video_enabled()
+    project, project_path = _load_active_project(request, path)
+    if not project_has_cameras(project):
+        raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
+    svc = _service(request, project_path.parent)
+    sources = project_preview_sources(project, project_path.parent)
     workspace = project_ref(project)
     playhead_sec = float(body.playhead_sec)
     _call(
@@ -432,13 +426,14 @@ def video_prepare_cancel(
     path: str | None = Query(None),
 ) -> VideoPrepareResponse:
     """Stop building previews, or only 1080p ones (of every project), and keep finished files."""
-    project, _path, svc, sources = _prepare_context(request, path)
+    _require_video_enabled()
+    project, project_path = _load_active_project(request, path)
     workspace = project_ref(project)
     if only_1080p:
         video_prepare_queue().leave_out_1080p()
     else:
         video_prepare_queue().cancel(workspace)
-    return _prepare_response(svc, sources, workspace, include_1080p)
+    return _prepare_answer(request, project, project_path.parent, include_1080p)
 
 
 @router.get("/api/video/still/{quick_fp}", response_model=VideoStillResponse)

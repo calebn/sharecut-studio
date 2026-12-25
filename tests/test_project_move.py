@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 import pytest
 from fastapi.testclient import TestClient
 
+from podcast_mcp.engines.video_cache import ensure_cache_entry, resolve_video_cache_location
 from podcast_mcp.gui.host_file_dialog import HOST_PICK_LOCK, HostPickResult
 from podcast_mcp.gui.routes import project as project_routes
 from podcast_mcp.gui.server import create_app
@@ -116,6 +117,27 @@ def test_move_carries_the_whole_folder_and_the_project_loads_there(episode, dest
     moved = ProjectWorkspace.open(new_file).project
     assert Path(moved.workspace_dir).resolve() == new_folder
     assert app.state.served_project == new_file
+
+
+def test_a_move_into_a_synced_folder_takes_the_camera_previews_out_of_it(
+    episode, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    synced = tmp_path / "Dropbox"
+    synced.mkdir()
+    old_cache = resolve_video_cache_location(episode.parent).cache_root
+    preview = Path("abcd1234efgh/proxies/540p/seg_00000.mp4")
+    ensure_cache_entry(old_cache, "abcd1234efgh")
+    (old_cache / preview).write_bytes(b"made before")
+
+    res = _move(_client(_app(episode)), episode, synced)
+
+    assert res.status_code == 200, res.text
+    moved = Path(res.json()["project_path"]).parent
+    new_cache = resolve_video_cache_location(moved).cache_root
+    assert not new_cache.is_relative_to(moved)
+    assert (new_cache / preview).read_bytes() == b"made before"
+    assert not list(moved.rglob("seg_*"))
 
 
 def test_the_new_folder_is_numbered_when_the_name_is_taken(episode, dest_parent) -> None:

@@ -224,6 +224,7 @@ for _mod, _syms in (
         "ClipFile preview_file_seconds project_clip_files project_clip_quick_fps "
         "project_preview_quick_fps project_preview_sources resolve_preview_source",
     ),
+    ("_video_file_check", "looks_changed"),
     ("camera_timeline", "CameraTimeline camera_file_seconds camera_timelines picture_rows"),
     (
         "video_prepare",

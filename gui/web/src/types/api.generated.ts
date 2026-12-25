@@ -4599,7 +4599,7 @@ export interface VideoCameraMediaResponse {
   display_width?: number | null;
   display_height?: number | null;
   codec?: string | null;
-  file_state?: "present" | "missing" | "released";
+  file_state?: "present" | "changed" | "missing" | "released";
   outside_project?: boolean;
   synced: boolean;
   sync: Array<VideoCameraSyncSummaryResponse>;

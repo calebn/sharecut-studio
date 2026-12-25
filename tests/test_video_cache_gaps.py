@@ -166,17 +166,17 @@ def test_assert_safe_rel_segments_rejects_dotdot_escape(tmp_path: Path) -> None:
 
 def test_storage_counts_unbucketed_files_and_ignores_special_files(tmp_path: Path) -> None:
     location = resolve_video_cache_location(tmp_path / "show_other")
-    entry = location.cache_root / "fp_other_bytes01"
-    entry.mkdir(parents=True)
+    entry = ensure_cache_entry(location.cache_root, "fp_other_bytes01")
+    manifest_bytes = (entry / "manifest.json").stat().st_size
     (entry / "stray.bin").write_bytes(b"y" * 123)
     os.mkfifo(entry / "pipe.fifo")
 
     summary = inspect_cache_storage(location, disk_usage=fake_disk_usage(1_000_000, 500_000))
 
     assert summary.entry_count == 1
-    assert summary.buckets.other_bytes == 123
+    assert summary.buckets.other_bytes == 123 + manifest_bytes
     assert summary.buckets.proxies_540p_bytes == 0
-    assert summary.total_used_bytes == 123
+    assert summary.total_used_bytes == 123 + manifest_bytes
 
 
 def test_storage_treats_unreadable_directories_as_empty(
@@ -203,8 +203,8 @@ def test_storage_treats_unreadable_directories_as_empty(
     assert summary.buckets.stills_bytes == 0
 
 
-@pytest.mark.parametrize("manifest_kind", ["symlink", "corrupt", "missing"])
-def test_entries_with_unusable_manifests_sort_as_oldest_and_are_evicted_first(
+@pytest.mark.parametrize("manifest_kind", ["symlink", "corrupt", "missing", "another name"])
+def test_only_a_folder_whose_manifest_has_its_name_is_an_entry(
     tmp_path: Path, manifest_kind: str
 ) -> None:
     location = resolve_video_cache_location(tmp_path / f"show_{manifest_kind}")
@@ -224,19 +224,23 @@ def test_entries_with_unusable_manifests_sort_as_oldest_and_are_evicted_first(
         manifest.symlink_to(decoy)
     elif manifest_kind == "corrupt":
         manifest.write_text("{not json")
+    elif manifest_kind == "another name":
+        manifest.write_text((location.cache_root / good_fp / "manifest.json").read_text())
 
-    total = inspect_cache_storage(location, disk_usage=probe).total_used_bytes
+    assert inspect_cache_storage(location, disk_usage=probe).entry_count == 1
 
     result = evict_lru(
         location.cache_root,
-        target_bytes=total - 1,
+        target_bytes=0,
         disk_usage=probe,
         workspace_root=location.workspace_root,
     )
 
-    assert result.evicted_quick_fps == (bad_fp,)
-    assert (location.cache_root / good_fp).exists()
-    assert not (location.cache_root / bad_fp).exists()
+    assert (result.evicted_quick_fps, result.skipped_unsafe_entries) == ((good_fp,), (bad_fp,))
+    assert (location.cache_root / bad_fp / "stills" / "s.jpg").exists()
+    if manifest_kind != "symlink":  # building there again makes it one
+        touch_entry(location.cache_root, bad_fp)
+        assert inspect_cache_storage(location, disk_usage=probe).entry_count == 1
 
 
 def test_evict_on_missing_cache_root_is_a_no_op(tmp_path: Path) -> None:

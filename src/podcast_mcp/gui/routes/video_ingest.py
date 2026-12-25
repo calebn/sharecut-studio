@@ -39,6 +39,7 @@ from podcast_mcp.services.media import (
     camera_syncs,
     collect_media,
     import_video_camera,
+    looks_changed,
     plan_camera_import,
     relink_camera_media,
     remove_camera,
@@ -49,6 +50,9 @@ from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.video_gate import video_enabled
 
 router = APIRouter()
+
+#: "changed" is another file in the place of the imported one.
+CameraFileState = Literal["present", "changed", "missing", "released"]
 
 _DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
 
@@ -141,7 +145,7 @@ class VideoCameraMediaResponse(BaseModel):
     display_width: int | None = None
     display_height: int | None = None
     codec: str | None = None
-    file_state: Literal["present", "missing", "released"] = "present"
+    file_state: CameraFileState = "present"
     outside_project: bool = False
     synced: bool
     sync: list[VideoCameraSyncSummaryResponse]
@@ -278,10 +282,8 @@ def _base_options(request: Request) -> VideoImportOptions:
     return opts if isinstance(opts, VideoImportOptions) else VideoImportOptions()
 
 
-def _file_state(
-    source: SourceRecording | None, workspace: Path
-) -> Literal["present", "missing", "released"]:
-    """Whether a camera file is on this computer: the offline slate reads it.
+def _file_state(source: SourceRecording | None, workspace: Path) -> CameraFileState:
+    """Whether a camera file is on this computer and still the imported one: Cameras says so.
 
     A file this computer cannot reach (no permission, a stale network mount) reads as
     missing; the check never fails the camera list.
@@ -290,11 +292,12 @@ def _file_state(
         return "missing"
     remote = source.storage.remote if source.storage is not None else None
     try:
-        found = _stored_path(source, workspace).is_file()
+        path, storage = _stored_path(source, workspace), source.storage
+        if path.is_file():
+            changed = storage and looks_changed(path, storage.quick_fp, storage.size_bytes)
+            return "changed" if changed else "present"
     except (OSError, RuntimeError, ValueError):
-        found = False
-    if found:
-        return "present"
+        pass
     return "released" if remote is not None and remote.released else "missing"
 
 

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote
 
 from podcast_mcp.engines.video_cache import CacheBucket, VideoCacheLocation
+from podcast_mcp.engines.video_cache_project import link_location
 from podcast_mcp.engines.video_proxy_plan import PROXY_TIER_SPECS, ProxyTier
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.services.media.review_picture_plan import (
@@ -178,11 +179,12 @@ class _PictureScan:
             _tier_published,
         )
 
+        location = link_location(self._cache_loc, file.fp)
         if tier == "full_res_still":
-            directory = _bucket_dir(self._cache_loc, file.fp, "stills")
+            directory = _bucket_dir(location, file.fp, "stills")
             return _still_ranges(file, _scan_bucket(directory, _STILL_RE))
         spec = PROXY_TIER_SPECS[tier]
-        found = _tier_published(self._cache_loc, file.fp, spec)
+        found = _tier_published(location, file.fp, spec)
         return _segment_ranges(file, spec.segment_duration_sec, found)
 
 

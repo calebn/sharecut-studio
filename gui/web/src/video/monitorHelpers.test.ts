@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { videoManifest, videoPrepareRow } from "../test/videoMonitorFixtures";
 import {
+  videoCamera,
+  videoCameraMedia,
+  videoManifest,
+  videoPrepareRow,
+} from "../test/videoMonitorFixtures";
+import {
+  cameraFilesKey,
   hasFullHdPreviews,
   layoutForCameras,
   needsNewManifest,
@@ -15,6 +21,20 @@ describe("hasFullHdPreviews", () => {
     [null, null, true],
   ])("%s x %s: %s", (display_width, display_height, expected) => {
     expect(hasFullHdPreviews({ display_width, display_height })).toBe(expected);
+  });
+});
+
+describe("cameraFilesKey", () => {
+  const key = (file_state: "present" | "changed", quick_fp = "fp-1") =>
+    cameraFilesKey([
+      videoCamera({ media: [videoCameraMedia({ quick_fp, file_state })] }),
+    ]);
+
+  it("changes with a camera's file, and when the imported one is back", () => {
+    expect(key("present")).toBe(key("present"));
+    expect(key("present")).not.toBe(key("present", "fp-2"));
+    expect(key("present")).not.toBe(key("changed"));
+    expect(key("present", " ")).toBe("");
   });
 });
 

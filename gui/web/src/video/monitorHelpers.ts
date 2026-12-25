@@ -51,6 +51,17 @@ export function primaryQuickFp(camera: VideoCameraResponse): string | null {
   return null;
 }
 
+/** Changes when the previews have to be asked for: another file, or one that is back. */
+export function cameraFilesKey(
+  cameras: readonly VideoCameraResponse[],
+): string {
+  return cameras
+    .flatMap(({ media }) => media)
+    .filter((item) => item.quick_fp?.trim())
+    .map((item) => `${item.quick_fp} ${item.file_state ?? "present"}`)
+    .join("\n");
+}
+
 /** Like {@link primaryQuickFp}, but a file that is in sync comes first. */
 export function syncedQuickFp(
   camera: VideoCameraResponse | null,

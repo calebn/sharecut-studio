@@ -20,7 +20,7 @@ import stat
 import threading
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
@@ -32,13 +32,21 @@ from podcast_mcp.engines.video_cache import (
     CacheBucket,
     DiskUsageFn,
     VideoCacheLocation,
-    compute_cache_budget_bytes,
     evict_lru,
     inspect_cache_storage,
+    limits_playback,
+    missing_free_bytes,
     resolve_cache_bucket_path,
     resolve_video_cache_location,
     touch_entry,
     validate_quick_fp,
+)
+from podcast_mcp.engines.video_cache import EvictionResult as CacheEvictionResult
+from podcast_mcp.engines.video_cache_project import (
+    clear_left_in_project,
+    drop_everywhere,
+    link_location,
+    previews_left_in_project,
 )
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.engines.video_proxy_plan import (
@@ -61,14 +69,23 @@ from podcast_mcp.engines.video_proxy_plan import (
 )
 from podcast_mcp.engines.video_reframe import PixelCrop
 from podcast_mcp.models.episode import EpisodeProject
+from podcast_mcp.services.media._video_file_check import require_same_file
+from podcast_mcp.services.media._video_proxies_build import (
+    MAX_PREVIEW_FPS,
+    _default_runner,
+    _invalid,
+    _plain_path,
+    _published_size,
+    _run_and_publish,
+    execute_proxy_build_queue,
+    run_proxy_job,
+    video_source,
+)
 from podcast_mcp.services.media._video_proxies_build import (
     MAX_SOURCE_DIMENSION as MAX_SOURCE_DIMENSION,
 )
 from podcast_mcp.services.media._video_proxies_build import (
     MAX_SOURCE_DURATION_SEC as MAX_SOURCE_DURATION_SEC,
-)
-from podcast_mcp.services.media._video_proxies_build import (
-    MAX_SOURCE_FPS as MAX_SOURCE_FPS,
 )
 from podcast_mcp.services.media._video_proxies_build import (
     MIN_SOURCE_FPS as MIN_SOURCE_FPS,
@@ -87,16 +104,6 @@ from podcast_mcp.services.media._video_proxies_build import (
 )
 from podcast_mcp.services.media._video_proxies_build import (
     Runner as Runner,
-)
-from podcast_mcp.services.media._video_proxies_build import (
-    _default_runner,
-    _invalid,
-    _plain_path,
-    _published_size,
-    _run_and_publish,
-    execute_proxy_build_queue,
-    run_proxy_job,
-    video_source,
 )
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
@@ -133,7 +140,6 @@ _ASSET_MIME_TYPES: Mapping[str, str] = MappingProxyType(
 CACHE_FULL = "video_cache_full"
 DISK_LOW = "video_disk_low"
 NO_ROOM_CODES = frozenset({CACHE_FULL, DISK_LOW})
-MIN_FREE_BYTES = 5 * 1024**3  # left free on the disk (5% of a small one) by background builds
 
 # The monitor re-reads a manifest while previews are being built; hashing a long camera's
 # published segments again each time would read gigabytes.
@@ -159,17 +165,6 @@ class CachedVideoAsset:
     media_type: str
     asset_key: str
     size_bytes: int
-
-
-@dataclass(frozen=True, slots=True)
-class CacheEvictionResult:
-    evicted_quick_fps: tuple[str, ...]
-    skipped_active_quick_fps: tuple[str, ...]
-    skipped_unsafe_entries: tuple[str, ...]
-    bytes_freed: int
-    bytes_before: int
-    bytes_after: int
-    budget_bytes: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,6 +208,11 @@ def _open_entry(loc: VideoCacheLocation, quick_fp: str) -> None:
     """Make the entry's folders and note its use; previews and stills share its manifest file."""
     with _entry_lock(loc.cache_root, quick_fp, "entry"):
         touch_entry(loc.cache_root, quick_fp, workspace_root=loc.workspace_root)
+
+
+def _limits_playback(loc: VideoCacheLocation, quick_fp: str) -> bool:
+    with _entry_lock(loc.cache_root, quick_fp, "entry"):
+        return limits_playback(loc.cache_root, quick_fp, workspace_root=loc.workspace_root)
 
 
 def _asset_sha256(path: Path) -> str:
@@ -420,13 +420,15 @@ class VideoProxyService:
         except CodedValueError:
             return None
 
-    def _run_and_publish(
-        self, argv: Sequence[str], temp: Path, dest: Path, cap: int | None
-    ) -> tuple[int, str | None]:
-        """Render to *temp*, then publish to *dest*; return ``(byte_size, failure_reason)``."""
-        return _run_and_publish(
-            self._runner, argv, temp, dest, cap, publish_fn=publish_completed_file
-        )
+    def _runner_for(self, source: CameraVideoSource) -> Runner:
+        """Run ffmpeg on *source*, and drop what it made when another file took its place."""
+
+        def run(argv: Sequence[str]) -> None:
+            require_same_file(source.source_path, source.quick_fp)
+            self._runner(argv)
+            require_same_file(source.source_path, source.quick_fp)
+
+        return run
 
     def _run_job(
         self,
@@ -440,7 +442,7 @@ class VideoProxyService:
             source,
             loc,
             grid,
-            runner=self._runner,
+            runner=self._runner_for(source),
             bin_fn=self._bin,
             probe_fn=self._probe,
             keyframe_gap_fn=lambda job: self._keyframe_gap(source, job),
@@ -472,6 +474,8 @@ class VideoProxyService:
         loc = self.cache_location()
         with _entry_lock(loc.cache_root, fp, "previews"):
             _open_entry(loc, fp)
+            if source.fps > MAX_PREVIEW_FPS and _limits_playback(loc, fp):
+                source = replace(source, fps=MAX_PREVIEW_FPS)
             cached = _cached_assets(loc, fp)
             queue = tuple(
                 job
@@ -563,7 +567,9 @@ class VideoProxyService:
                 ffmpeg_bin=self._bin(),
             )
             started = time.monotonic()
-            size, failure = self._run_and_publish(argv, temp, dest, None)
+            size, failure = _run_and_publish(
+                self._runner_for(source), argv, temp, dest, None, publish_fn=publish_completed_file
+            )
             elapsed_ms = (time.monotonic() - started) * 1000.0
             if not keep:
                 _drop_old_paused_stills(dest.parent)
@@ -622,11 +628,14 @@ class VideoProxyService:
         *,
         target_bytes: int | None = None,
         active_quick_fps: Iterable[str] = (),
+        linked_quick_fps: Iterable[str] | None = None,
         keep_1080p: bool = True,
     ) -> CacheEvictionResult:
         """Evict least-recently-used inactive entries; raw media and exports are never touched.
 
         Without *keep_1080p*, the 1080p files of active entries go next, if that is not enough.
+        *linked_quick_fps* are the active ones that review links show. With them, what a synced
+        project still has in its own folder goes too.
         """
         loc = self.cache_location()
         result = evict_lru(
@@ -637,15 +646,16 @@ class VideoProxyService:
             workspace_root=loc.workspace_root,
             keep_1080p=keep_1080p,
         )
-        return CacheEvictionResult(
-            result.evicted_quick_fps,
-            result.skipped_active_quick_fps,
-            result.skipped_unsafe_entries,
-            result.bytes_freed,
-            result.bytes_before,
-            result.bytes_after,
-            result.budget_bytes,
-        )
+        if linked_quick_fps is not None:
+            linked = _validate_active_quick_fps(linked_quick_fps)
+            result = clear_left_in_project(loc, linked, result, keep_1080p=keep_1080p)
+        return result
+
+    def drop_previews(self, quick_fp: str) -> None:
+        """Remove what was made from *quick_fp*, for a file that has to be read again."""
+        loc = self.cache_location()
+        with _entry_lock(loc.cache_root, quick_fp, "previews"):
+            drop_everywhere(loc, quick_fp)
 
     def make_room(self, keep_quick_fps: Iterable[str], *, keep_1080p: bool = True) -> str | None:
         """Evict old entries until there is room to build; an error code when there is none.
@@ -668,23 +678,25 @@ class VideoProxyService:
         return DISK_LOW if missing > 0 else None
 
     def _missing_free_bytes(self) -> int:
-        """How far the disk is below the free space background builds leave on it."""
-        _budget, total, free = compute_cache_budget_bytes(
-            self.cache_location().cache_root, disk_usage=self._disk_usage
-        )
-        return min(MIN_FREE_BYTES, total // 20) - free
+        return missing_free_bytes(self.cache_location().cache_root, disk_usage=self._disk_usage)
 
     def inspect_video_cache_storage(
-        self, *, active_quick_fps: Iterable[str] = (), keep_1080p: bool = True
+        self,
+        *,
+        active_quick_fps: Iterable[str] = (),
+        linked_quick_fps: Iterable[str] = (),
+        keep_1080p: bool = True,
     ) -> VideoProxyStorageStatus:
         """Report per-bucket usage, the budget and what `evict_video_cache` could reclaim."""
+        loc = self.cache_location()
+        linked = _validate_active_quick_fps(linked_quick_fps)
         summary = inspect_cache_storage(
-            self.cache_location(),
+            loc,
             active_quick_fps=_validate_active_quick_fps(active_quick_fps),
+            left_in_project=previews_left_in_project(loc, linked),
             disk_usage=self._disk_usage,
             keep_1080p=keep_1080p,
         )
-        b = summary.buckets
         return VideoProxyStorageStatus(
             summary.cache_root,
             summary.redirected_for_cloud_sync,
@@ -697,15 +709,12 @@ class VideoProxyService:
             summary.pinned_bytes,
             summary.over_budget,
             summary.entry_count,
-            b.proxies_540p_bytes,
-            b.proxies_360p_bytes,
-            b.proxies_1080p_bytes,
-            b.sprites_bytes,
-            b.stills_bytes,
-            b.other_bytes,
+            *astuple(summary.buckets),
         )
 
-    def resolve_cached_video_asset(self, quick_fp: str, asset_key: str) -> CachedVideoAsset:
+    def resolve_cached_video_asset(
+        self, quick_fp: str, asset_key: str, *, location: VideoCacheLocation | None = None
+    ) -> CachedVideoAsset:
         """Resolve and validate a regular proxy/sprite/still file inside ``{quick_fp}`` cache."""
         fp = validate_quick_fp(quick_fp)
         key = validate_relative_asset_key(asset_key)
@@ -720,7 +729,7 @@ class VideoProxyService:
         media_type = _ASSET_MIME_TYPES.get(ext)
         if media_type is None:
             raise _invalid(f"unsupported video asset extension for {key!r}")
-        loc = self.cache_location()
+        loc = location or self.cache_location()
         asset_path = resolve_cache_bucket_path(
             loc.cache_root, fp, bucket, filename, workspace_root=loc.workspace_root
         )
@@ -753,7 +762,8 @@ class VideoProxyService:
             _PAUSED_STILL
         ):
             raise CodedValueError(f"asset not allowed for guest: {key!r}", code="forbidden")
-        return self.resolve_cached_video_asset(fp, key)
+        loc = link_location(self.cache_location(), fp)
+        return self.resolve_cached_video_asset(fp, key, location=loc)
 
     def build_guest_review_picture(
         self,

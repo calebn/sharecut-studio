@@ -34,8 +34,13 @@ from podcast_mcp.util.workspace_paths import resolve_within
 CacheBucket = Literal["proxies_540p", "proxies_360p", "proxies_1080p", "sprites", "stills"]
 
 MAX_CACHE_BUDGET_BYTES = 20 * 1024 * 1024 * 1024
+MIN_FREE_BYTES = 5 * 1024**3
 CACHE_BUDGET_VOLUME_FRACTION = 0.10
 CACHE_MANIFEST_SCHEMA_VERSION = 1
+#: Set in the manifest of an entry whose playback files are made with a limit on their frame rate.
+_PLAYBACK_LIMITED = "playback_limited"
+#: A crash can leave a "part-" file behind. A build is stopped long before this.
+_STALE_PART_SEC = 60 * 60.0
 
 QUICK_FP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$")
 SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$")
@@ -239,6 +244,10 @@ def workspace_cache_key(workspace: Path) -> str:
     return hashlib.sha256(str(workspace.expanduser().resolve()).encode("utf-8")).hexdigest()[:16]
 
 
+def cache_in_project(workspace_root: Path) -> Path:
+    return workspace_artifacts_dir(workspace_root) / "video"
+
+
 def resolve_video_cache_location(
     workspace: Path, *, home: Path | None = None, local_cache_base: Path | None = None
 ) -> VideoCacheLocation:
@@ -247,9 +256,7 @@ def resolve_video_cache_location(
     ws_key = workspace_cache_key(ws_resolved)
     provider = detect_cloud_sync_provider(ws_resolved)
     if provider is None:
-        return VideoCacheLocation(
-            ws_resolved, workspace_artifacts_dir(ws_resolved) / "video", False, None, ws_key
-        )
+        return VideoCacheLocation(ws_resolved, cache_in_project(ws_resolved), False, None, ws_key)
     base = (
         local_cache_base.expanduser().resolve()
         if local_cache_base is not None
@@ -268,6 +275,12 @@ def compute_cache_budget_bytes(
     usage = disk_usage(existing)
     total, free = max(0, int(usage.total)), max(0, int(usage.free))
     return min(MAX_CACHE_BUDGET_BYTES, int(CACHE_BUDGET_VOLUME_FRACTION * total)), total, free
+
+
+def missing_free_bytes(probe_path: Path, *, disk_usage: DiskUsageFn = shutil.disk_usage) -> int:
+    """How far the disk is below the free space that previews leave on it (5% of a small one)."""
+    _budget, total, free = compute_cache_budget_bytes(probe_path, disk_usage=disk_usage)
+    return min(MIN_FREE_BYTES, total // 20) - free
 
 
 def _default_now_ms() -> int:
@@ -300,7 +313,7 @@ def _lexical_rel_to_workspace(
     return None
 
 
-def _validate_cache_root(
+def validate_cache_root(
     cache_root: Path, workspace_root: Path | None, *, create: bool = False
 ) -> Path:
     """Validate *cache_root* before resolving, rejecting symlinks and workspace escapes."""
@@ -373,12 +386,29 @@ def _assert_entry_under_cache_root(
     cache_root: Path, quick_fp: str, *, workspace_root: Path | None = None
 ) -> Path:
     validate_quick_fp(quick_fp)
-    root_resolved = _validate_cache_root(cache_root, workspace_root, create=False)
+    root_resolved = validate_cache_root(cache_root, workspace_root, create=False)
     if (root_resolved / quick_fp).is_symlink():
         raise CodedValueError(
             f"refusing symlinked cache entry: {quick_fp}", code="unsafe_video_cache_path"
         )
     return resolve_within(root_resolved, quick_fp)
+
+
+def _read_manifest(entry_dir: Path) -> dict[str, Any] | None:
+    """The manifest of *entry_dir*, or None where there is none that can be read."""
+    path = entry_dir / "manifest.json"
+    with suppress(ValueError):
+        return None if path.is_symlink() else load_json_object(path)
+    return None
+
+
+def _is_entry(path: Path) -> bool:
+    """Whether ShareCut made this folder: its manifest has the folder's name."""
+    return (
+        QUICK_FP_RE.fullmatch(path.name) is not None
+        and not path.is_symlink()
+        and (_read_manifest(path) or {}).get("quick_fp") == path.name
+    )
 
 
 def _default_manifest_payload(quick_fp: str, now_ms: int) -> dict[str, Any]:
@@ -407,13 +437,13 @@ def ensure_cache_entry(
     """Create the validated ``{quick_fp}`` directory tree and atomic ``manifest.json``."""
     validate_quick_fp(quick_fp)
     ts = now_ms if now_ms is not None else _default_now_ms()
-    root_resolved = _validate_cache_root(cache_root, workspace_root, create=True)
+    root_resolved = validate_cache_root(cache_root, workspace_root, create=True)
     entry_dir = _assert_safe_rel_segments(root_resolved, (quick_fp,), create_dirs=True)
     for rel_parts in CACHE_BUCKET_RELPATHS.values():
         _assert_safe_rel_segments(entry_dir, rel_parts, create_dirs=True)
 
     manifest_path = _assert_safe_rel_segments(entry_dir, ("manifest.json",))
-    if load_json_object(manifest_path) is None:
+    if _read_manifest(entry_dir) is None:
         write_json_atomic(manifest_path, _default_manifest_payload(quick_fp, ts))
     return entry_dir
 
@@ -429,7 +459,7 @@ def touch_entry(
     ts = now_ms if now_ms is not None else _default_now_ms()
     entry_dir = ensure_cache_entry(cache_root, quick_fp, now_ms=ts, workspace_root=workspace_root)
     manifest_path = _assert_safe_rel_segments(entry_dir, ("manifest.json",))
-    payload = load_json_object(manifest_path) or _default_manifest_payload(quick_fp, ts)
+    payload = _read_manifest(entry_dir) or _default_manifest_payload(quick_fp, ts)
     payload["last_accessed_ms"] = ts
     payload.setdefault("created_ms", ts)
     payload["quick_fp"] = quick_fp
@@ -493,15 +523,7 @@ def _measure_entry_buckets(entry_dir: Path) -> VideoCacheBucketStats:
 
 
 def _read_entry_timestamps(entry_dir: Path) -> tuple[int, int]:
-    manifest_path = entry_dir / "manifest.json"
-    if manifest_path.is_symlink():
-        return 0, 0
-    try:
-        manifest = load_json_object(manifest_path)
-    except ValueError:
-        return 0, 0
-    if manifest is None:
-        return 0, 0
+    manifest = _read_manifest(entry_dir) or {}
     raw_access, raw_created = manifest.get("last_accessed_ms"), manifest.get("created_ms")
     return (
         int(raw_access) if isinstance(raw_access, (int, float)) else 0,
@@ -519,7 +541,7 @@ def _is_contained_non_protected(
     )
 
 
-def _scan_cache_entries(
+def scan_cache_entries(
     cache_root: Path,
     *,
     active_quick_fps: Iterable[str] = (),
@@ -530,7 +552,7 @@ def _scan_cache_entries(
     if not expanded.exists() and not expanded.is_symlink():
         return None, [], []
     try:
-        root_resolved = _validate_cache_root(cache_root, workspace_root, create=False)
+        root_resolved = validate_cache_root(cache_root, workspace_root, create=False)
     except CodedValueError:
         return None, [], [str(expanded)]
 
@@ -542,7 +564,7 @@ def _scan_cache_entries(
             if (
                 dirent.is_symlink()
                 or not dirent.is_dir(follow_symlinks=False)
-                or not QUICK_FP_RE.fullmatch(dirent.name)
+                or not _is_entry(entry_path)
                 or not _is_contained_non_protected(
                     root_resolved, entry_path.resolve(), workspace_root
                 )
@@ -589,6 +611,8 @@ def _safe_delete_cache_entry(
         with os.scandir(current) as it:
             for item in it:
                 item_path = Path(item.path)
+                if item_path == entry_resolved / "manifest.json":
+                    continue  # last, so that what can't go now still counts as an entry
                 if item.is_symlink() or not item.is_dir(follow_symlinks=False):
                     item_path.unlink(missing_ok=True)  # a build may just have published it
                 else:
@@ -596,19 +620,64 @@ def _safe_delete_cache_entry(
 
     for directory in subdirs_postorder:
         if directory.resolve().is_relative_to(cache_root_resolved):
+            if directory == entry_resolved:
+                (directory / "manifest.json").unlink(missing_ok=True)
             directory.rmdir()
     return True
 
 
-def _delete_1080p_files(cache_root_resolved: Path, entry_dir: Path) -> None:
-    folder = entry_dir.joinpath(*CACHE_BUCKET_RELPATHS["proxies_1080p"])
+def bucket_files(
+    cache_root_resolved: Path, entry_dir: Path, bucket: CacheBucket, pattern: str
+) -> list[Path]:
+    folder = entry_dir.joinpath(*CACHE_BUCKET_RELPATHS[bucket])
     if folder.resolve() != cache_root_resolved / folder.relative_to(entry_dir.parent):
-        return  # a symlink somewhere on the way
-    if not folder.is_dir():
-        return
-    for file in folder.glob("seg_*"):  # a "part-" file is one that a build is writing
+        return []  # a symlink somewhere on the way
+    return list(folder.glob(pattern))
+
+
+def _delete_1080p_files(cache_root_resolved: Path, entry_dir: Path) -> None:
+    # A "part-" file is one that a build is writing.
+    for file in bucket_files(cache_root_resolved, entry_dir, "proxies_1080p", "seg_*"):
         with suppress(OSError):  # a player is using it; the next eviction tries again
             file.unlink()
+
+
+def _drop_stale_parts(cache_root: Path, workspace_root: Path | None) -> None:
+    """Remove what a killed build left half made."""
+    before = time.time() - _STALE_PART_SEC
+    with suppress(OSError, CodedValueError):
+        root = validate_cache_root(cache_root, workspace_root)
+        for entry_dir in [path for path in root.iterdir() if _is_entry(path)]:
+            for bucket in CACHE_BUCKET_RELPATHS:
+                for part in bucket_files(root, entry_dir, bucket, "part-*"):
+                    with suppress(OSError):
+                        if part.lstat().st_mtime < before:
+                            part.unlink()
+
+
+def limits_playback(cache_root: Path, quick_fp: str, *, workspace_root: Path | None = None) -> bool:
+    """Whether new playback files of the entry get the limit on their frame rate.
+
+    An entry with files from before there was a limit goes on without it, so that it never plays
+    a mix. Any other is marked before its first file.
+    """
+    entry_dir = ensure_cache_entry(cache_root, quick_fp, workspace_root=workspace_root)
+    payload = _read_manifest(entry_dir) or _default_manifest_payload(quick_fp, _default_now_ms())
+    if payload.get(_PLAYBACK_LIMITED) is True:
+        return True
+    playback: tuple[CacheBucket, ...] = ("proxies_540p", "proxies_360p", "proxies_1080p")
+    if any(bucket_files(entry_dir.parent, entry_dir, bucket, "seg_*") for bucket in playback):
+        return False
+    write_json_atomic(entry_dir / "manifest.json", {**payload, _PLAYBACK_LIMITED: True})
+    return True
+
+
+def drop_entry(cache_root: Path, quick_fp: str, *, workspace_root: Path | None = None) -> None:
+    """Remove the entry of *quick_fp* where that can be done; Windows keeps a file in use."""
+    with suppress(OSError, CodedValueError):
+        entry = _assert_entry_under_cache_root(cache_root, quick_fp, workspace_root=workspace_root)
+        if _is_entry(entry):
+            _safe_delete_cache_entry(entry.parent, entry, workspace_root)
 
 
 def evict_lru(
@@ -624,8 +693,9 @@ def evict_lru(
 
     Without *keep_1080p*, the 1080p files of active entries follow when that is not enough.
     """
+    _drop_stale_parts(cache_root, workspace_root)
     pinned_tuple = tuple(active_quick_fps)
-    root_resolved, entries, skipped_unsafe = _scan_cache_entries(
+    root_resolved, entries, skipped_unsafe = scan_cache_entries(
         cache_root,
         active_quick_fps=pinned_tuple,
         workspace_root=workspace_root,
@@ -677,22 +747,29 @@ def inspect_cache_storage(
     location: VideoCacheLocation,
     *,
     active_quick_fps: Iterable[str] = (),
+    left_in_project: tuple[Path, tuple[str, ...]] | None = None,
     disk_usage: DiskUsageFn = shutil.disk_usage,
     keep_1080p: bool = True,
 ) -> VideoCacheStorageSummary:
     """Compute per-bucket cache usage and budget metrics for the Storage panel.
 
     Without *keep_1080p*, the 1080p files of active entries count as reclaimable.
+    What `previews_left_in_project` tells of counts too.
     """
     pinned_tuple = tuple(active_quick_fps)
     budget_bytes, vol_total, vol_free = compute_cache_budget_bytes(
         location.cache_root, disk_usage=disk_usage
     )
-    _, entries, _ = _scan_cache_entries(
+    _, entries, _ = scan_cache_entries(
         location.cache_root,
         active_quick_fps=pinned_tuple,
         workspace_root=location.workspace_root,
     )
+    if left_in_project is not None:
+        root, spared = left_in_project
+        entries += scan_cache_entries(
+            root, active_quick_fps=spared, workspace_root=location.workspace_root
+        )[1]
     buckets = VideoCacheBucketStats(
         proxies_540p_bytes=sum(e.buckets.proxies_540p_bytes for e in entries),
         proxies_360p_bytes=sum(e.buckets.proxies_360p_bytes for e in entries),

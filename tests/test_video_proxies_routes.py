@@ -15,10 +15,12 @@ from tests.disk_usage_fake import DiskUsage
 from tests.polling import wait_for
 from tests.video_fixtures import dialogue_track, lane_clip, lead_source, sync_to
 
+from podcast_mcp.engines.video_cache import ensure_cache_entry
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, SourceRecording, Track, load_project, save_project
 from podcast_mcp.models.video import Camera, CameraMedia, MediaStorage, VideoStreamInfo
+from podcast_mcp.services.collaboration import ReviewService
 from podcast_mcp.services.media import VideoProxyService, video_prepare_queue
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.export_marker import video_pieces_marker
@@ -225,11 +227,14 @@ def test_audio_only_project_hides_storage_and_refuses_without_creating_cache(
     assert client.get("/api/video/timeline").json() == {**hidden, "picture": []}
     assert not (tmp_path / "audio_ep" / "artifacts" / "video").exists()
 
+    freed = client.post("/api/video/storage/evict", json={}).json()
+    assert (freed["bytes_freed"], freed["export_pieces_bytes_freed"]) == (0, 0)
+    assert client.post("/api/video/prepare/cancel", json={}).json() == hidden
+    assert not (tmp_path / "audio_ep" / "artifacts" / "video").exists()
+
     for method, url, payload in (
-        ("POST", "/api/video/storage/evict", {}),
         ("GET", f"/api/video/manifest/{FP}", None),
         ("POST", "/api/video/prepare", {}),
-        ("POST", "/api/video/prepare/cancel", {}),
         ("GET", f"/api/video/still/{FP}?source_sec=1.0", None),
         ("GET", f"/api/video/assets/{FP}/proxies/540p/seg_00000.mp4", None),
     ):
@@ -237,6 +242,82 @@ def test_audio_only_project_hides_storage_and_refuses_without_creating_cache(
         assert res.status_code == 409
         assert res.headers["X-Sharecut-Error-Code"] == "no_video"
         assert str(tmp_path) not in res.text
+
+
+def test_what_the_last_camera_left_can_be_cleared(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    episode = _save_video_project(tmp_path / "ep")
+    client, _ = _make_client(tmp_path, served_project=episode)
+    assert client.post("/api/video/prepare", json={}).status_code == 200
+    _wait_prepared(client)
+    project = load_project(episode)
+    project.timeline.cameras = []
+    save_project(project, episode)
+
+    left = client.get("/api/video/storage").json()
+    assert left["visible"] is True
+    assert left["reclaimable_bytes"] == left["total_used_bytes"] > 0
+    freed = client.post("/api/video/storage/evict", json={"target_bytes": 0}).json()
+    assert freed["bytes_freed"] == left["total_used_bytes"]
+    assert client.get("/api/video/storage").json()["visible"] is False
+
+
+def test_without_cameras_a_links_own_previews_do_not_keep_the_section(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    episode = _save_video_project(tmp_path / "ep")
+    client, app = _make_client(tmp_path, served_project=episode)
+    client.post("/api/video/prepare", json={})
+    _wait_prepared(client)
+    project = load_project(episode)
+    project.timeline.cameras = []
+    save_project(project, episode)
+    monkeypatch.setattr(ReviewService, "shared_picture_files", lambda _self: frozenset({FP}))
+
+    assert client.get("/api/video/storage").json()["visible"] is True  # the other camera's
+    client.post("/api/video/storage/evict", json={"target_bytes": 0})
+    assert client.get("/api/video/storage").json()["visible"] is False
+    service = app.state.video_proxy_service
+    assert service.inspect_video_cache_storage().entry_count == 1
+
+
+def test_clearing_takes_what_a_synced_project_still_has_in_its_own_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    episode = _save_video_project(tmp_path / "Dropbox" / "ep")
+    client, app = _make_client(tmp_path, served_project=episode)
+    left = episode.parent / "artifacts" / "video"
+    for quick_fp in (FP, FP_B):
+        ensure_cache_entry(left, quick_fp)
+        (left / quick_fp / "proxies/540p/seg_00000.mp4").write_bytes(b"x" * 5000)
+    monkeypatch.setattr(ReviewService, "shared_picture_files", lambda _self: frozenset({FP_B}))
+
+    storage = client.get("/api/video/storage").json()
+    assert storage["proxies_540p_bytes"] == 10_000
+    assert 5000 <= storage["reclaimable_bytes"] < 10_000
+    # Both cameras are in use, and a link shows the second one, which only this folder has.
+    clear = {"target_bytes": 0, "active_quick_fps": [FP, FP_B]}
+    freed = client.post("/api/video/storage/evict", json=clear).json()
+    assert freed["bytes_freed"] == storage["reclaimable_bytes"]
+    assert [path.name for path in left.iterdir()] == [FP_B]
+
+    service = app.state.video_proxy_service
+
+    def shown_by_the_link() -> bytes:
+        found = service.resolve_guest_review_picture_asset(FP_B, "proxies/540p/seg_00000.mp4")
+        return bytes(found.path.read_bytes())
+
+    assert shown_by_the_link() == b"x" * 5000
+    local = service.cache_location().cache_root
+    ensure_cache_entry(local, FP_B)
+    (local / FP_B / "proxies/540p/seg_00000.mp4").write_bytes(b"y")
+    client.post("/api/video/storage/evict", json=clear)
+    assert list(left.iterdir()) == []
+    assert shown_by_the_link() == b"y"
 
 
 # --- full Format 2.22 video lifecycle ----------------------------------------------------------

@@ -76,8 +76,8 @@ function evictionNotice(bytesFreed: number): string {
 /** A disabled button drops focus to the page; give it back once cleanup ends. */
 function useRestoreButtonFocus(
   working: boolean,
-  primary: RefObject<HTMLButtonElement | null>,
-  fallback?: RefObject<HTMLButtonElement | null>,
+  primary: RefObject<HTMLElement | null>,
+  fallback?: RefObject<HTMLElement | null>,
 ) {
   const was = useRef(false);
   useLayoutEffect(() => {
@@ -103,13 +103,36 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
   const helpId = useId();
   const fullHdHelpId = useId();
   const clearRef = useRef<HTMLButtonElement>(null);
+  const clearedRef = useRef<HTMLParagraphElement>(null);
   const refreshRef = useRef<HTMLButtonElement>(null);
   const retryRef = useRef<HTMLButtonElement>(null);
-  useRestoreButtonFocus(busy, clearRef);
+  useRestoreButtonFocus(busy, clearRef, clearedRef);
   useRestoreButtonFocus(loading, retryRef, refreshRef);
 
   if (status === null && error === null) return null;
-  if (status !== null && !status.visible) return null;
+
+  const cleared = lastEviction ? (
+    <p
+      ref={clearedRef}
+      className="settings-sheet-help"
+      role="status"
+      tabIndex={-1}
+    >
+      {evictionNotice(
+        lastEviction.bytes_freed +
+          nonNeg(lastEviction.export_pieces_bytes_freed),
+      )}
+    </p>
+  ) : null;
+  // The project has no cameras, and what can go of what they left was just cleared.
+  if (status !== null && !status.visible) {
+    return cleared ? (
+      <section className="settings-sheet-section" aria-label={SECTION_LABEL}>
+        <h3 className="settings-sheet-label">{SECTION_LABEL}</h3>
+        {cleared}
+      </section>
+    ) : null;
+  }
 
   const changeFullHd = (on: boolean) => {
     setFullHdPreviews(on);
@@ -304,14 +327,7 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
             {SAFE_CACHE_NOTE}
             {exportPartBytes > 0 ? ` ${EXPORT_PARTS_NOTE}` : null}
           </p>
-          {lastEviction ? (
-            <p className="settings-sheet-help" role="status">
-              {evictionNotice(
-                lastEviction.bytes_freed +
-                  nonNeg(lastEviction.export_pieces_bytes_freed),
-              )}
-            </p>
-          ) : null}
+          {cleared}
         </>
       ) : null}
       <InlineError message={error} />
