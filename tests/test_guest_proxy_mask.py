@@ -11,6 +11,7 @@ import pytest
 from aligned_share_world import UNCLE, AlignedShareWorld, build_aligned_share_world
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models import load_project
+from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.util.object_store import ObjectStoreConfig
@@ -79,9 +80,8 @@ def _manifest(world: AlignedShareWorld, link: str = "viewer") -> dict[str, Any]:
 
 
 def _restore(world: AlignedShareWorld) -> None:
-    ids = [edit.id for edit in load_project(world.path).editorial.edit_log]
-    res = world.host("RestoreAppliedEdit", {"ids": ids[-1:]})
-    assert res.status_code == 200, res.text
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ProjectWorkspace.open(world.path).undo()
 
 
 def _chunk(world: AlignedShareWorld, url: str, tmp_path: Path) -> np.ndarray:

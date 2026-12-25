@@ -1,6 +1,6 @@
 from typing import Any
 
-from typing_extensions import TypedDict
+from typing_extensions import NotRequired, TypedDict
 
 
 class ObjectStoreUploaded(TypedDict):
@@ -27,6 +27,7 @@ class ProxyDescriptor(TypedDict):
     chunk_count: int
     duration_sec: float
     urls: list[str]
+    chunk_hashes: NotRequired[list[str]]
 
 
 class ProxyOccurrence(TypedDict):

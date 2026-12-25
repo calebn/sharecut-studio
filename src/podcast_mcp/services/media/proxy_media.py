@@ -6,6 +6,7 @@ import logging
 import math
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.media_seek import MediaSeek
@@ -31,6 +32,9 @@ from podcast_mcp.util.pinned_media import open_pinned_media
 from podcast_mcp.util.process import run
 from podcast_mcp.util.tracks import dialogue_track_ids
 from podcast_mcp.util.workspace_admission import operation, project_ref
+
+if TYPE_CHECKING:
+    from podcast_mcp.services.media.guest_proxy import GuestPlan
 
 log = logging.getLogger(__name__)
 
@@ -156,25 +160,27 @@ def upload_track_proxy_to_object_store(
     *,
     object_store: ObjectStoreConfig | ObjectStoreClient | None = None,
 ) -> str | None:
-    """Upload proxy chunks to object storage when configured; persist prefix on the track."""
+    """Upload a track's guest chunks when object storage is configured; persist the prefix."""
+    from podcast_mcp.services.media.guest_proxy import (
+        guest_manifest,
+        guest_object_prefix,
+        sync_guest_objects,
+    )
+
     client = _object_store_client(object_store)
     if client is None:
         return None
     with operation(project_ref(ws.project)):
-        proxy = ensure_track_proxy(ws, track_id)
-        if proxy.object_store_prefix and proxy.object_store_uploaded_at:
-            return proxy.object_store_prefix
-
-        prefix = proxy_object_prefix(track_id, proxy.hash)
-        out_dir = proxy_dir(ws, track_id, proxy.hash)
-        for i in range(proxy.chunk_count):
-            path = out_dir / f"{i:05d}.mp3"
-            try:
-                source = open_pinned_media(path)
-            except FileNotFoundError as exc:
-                raise FileNotFoundError(f"missing proxy chunk: {path}") from exc
-            with source:
-                client.upload_fileobj(source, proxy_chunk_key(track_id, proxy.hash, i))
+        plan = guest_manifest(ws)
+        if track_id not in plan.tracks:
+            raise KeyError(f"track proxy missing: {track_id}")
+        sync_guest_objects(ws.project, plan, client, track_id)
+        _delete_host_objects(ws.project, client, track_id)
+        prefix = guest_object_prefix(ws.project, track_id)
+        track = ws.project.track_by_id(track_id)
+        if track is not None and track.proxy is not None:
+            if track.proxy.object_store_prefix == prefix:
+                return prefix
         uploaded_at = _now_iso()
 
         def mutate(p: EpisodeProject) -> ObjectStoreUploaded:
@@ -202,26 +208,82 @@ def upload_track_proxy_to_object_store(
         return prefix
 
 
+def _delete_host_objects(project: EpisodeProject, client: ObjectStoreClient, track_id: str) -> None:
+    """Delete the unmasked ``proxy/`` objects an earlier upload left in the bucket."""
+    track = project.track_by_id(track_id)
+    if track is None or track.proxy is None:
+        return
+    if not (track.proxy.object_store_prefix or "").startswith(f"proxy/{track_id}/"):
+        return
+    known = {track.proxy.hash: track.proxy.chunk_count}
+    for generation in project.render.proxy_manifests:
+        artifact = generation.tracks.get(track_id)
+        if artifact is not None:
+            known[artifact.hash] = artifact.chunk_count
+    old = track.proxy.object_store_prefix.rstrip("/").rsplit("/", 1)[-1]
+    known.setdefault(old, track.proxy.chunk_count)
+    for hash_, count in known.items():
+        for index in range(count):
+            client.delete_object(proxy_chunk_key(track_id, hash_, index))
+
+
 def presigned_proxy_urls(
     project: EpisodeProject,
     track_id: str,
     *,
     expires_at: str | None = None,
     object_store: ObjectStoreConfig | ObjectStoreClient | None = None,
+    keys: list[str] | None = None,
 ) -> list[str] | None:
-    """Return per-chunk presigned GET URLs when object storage upload is recorded."""
+    """Presigned GET URLs for ``keys``, or for every uploaded guest chunk of the track."""
+    from podcast_mcp.services.media.guest_proxy import guest_object_prefix, uploaded_keys
+
     track = project.track_by_id(track_id)
     if track is None or track.proxy is None or not track.proxy.object_store_prefix:
         return None
+    if keys is None:
+        prefix = guest_object_prefix(project, track_id)
+        keys = sorted(k for k in uploaded_keys(project) if k.startswith(prefix))
     client = _object_store_client(object_store)
-    if client is None:
+    if client is None or not keys:
         return None
     ttl = presign_ttl_seconds(expires_at)
-    proxy = track.proxy
-    return [
-        client.presigned_get_url(proxy_chunk_key(track_id, proxy.hash, i), expires_in=ttl)
-        for i in range(proxy.chunk_count)
-    ]
+    return [client.presigned_get_url(key, expires_in=ttl) for key in keys]
+
+
+def guest_bucket_urls(
+    ws: ProjectWorkspace, plan: GuestPlan, *, expires_at: str | None = None
+) -> dict[str, list[str]]:
+    """Bring the bucket up to ``plan`` and sign it, per track that uploads there."""
+    from podcast_mcp.services.media.guest_proxy import sync_guest_objects
+
+    urls: dict[str, list[str]] = {}
+    for tid in plan.tracks:
+        track = ws.project.track_by_id(tid)
+        if track is None or track.proxy is None or not track.proxy.object_store_prefix:
+            continue
+        client = _object_store_client(None)
+        if client is None:
+            break
+        try:
+            if track.proxy.object_store_prefix.startswith("proxy/"):
+                upload_track_proxy_to_object_store(ws, tid)
+            keys = sync_guest_objects(ws.project, plan, client, tid)
+        except Exception:
+            log.warning("Proxy upload failed for track %s; guests use the share", tid, exc_info=True)
+            continue
+        signed = presigned_proxy_urls(ws.project, tid, expires_at=expires_at, keys=keys)
+        if signed is not None:
+            urls[tid] = signed
+    return urls
+
+
+def prune_guest_proxy_objects(project: EpisodeProject) -> None:
+    from podcast_mcp.services.media.guest_proxy import prune_guest_objects
+
+    client = _object_store_client(None)
+    if client is not None:
+        prune_guest_objects(project, client)
 
 
 def delete_proxy_objects_if_unused(
@@ -231,6 +293,12 @@ def delete_proxy_objects_if_unused(
     object_store: ObjectStoreConfig | ObjectStoreClient | None = None,
 ) -> bool:
     """Best-effort delete object storage proxy objects when no active view/play shares remain."""
+    from podcast_mcp.services.media.guest_proxy import (
+        delete_guest_objects,
+        guest_object_prefix,
+        uploaded_keys,
+    )
+
     track = ws.project.track_by_id(track_id)
     if track is None or track.proxy is None or not track.proxy.object_store_prefix:
         return False
@@ -250,14 +318,15 @@ def delete_proxy_objects_if_unused(
     if client is None:
         return False
 
-    proxy = track.proxy
-    for i in range(proxy.chunk_count):
-        key = proxy_chunk_key(track_id, proxy.hash, i)
-        try:
-            client.delete_object(key)
-        except Exception:
-            log.warning("Failed to delete object storage proxy object %s", key, exc_info=True)
-            return False
+    try:
+        _delete_host_objects(ws.project, client, track_id)
+    except Exception:
+        log.warning("Failed to delete old proxy objects of %s", track_id, exc_info=True)
+        return False
+    prefix = guest_object_prefix(ws.project, track_id)
+    mine = {k for k in uploaded_keys(ws.project) if k.startswith(prefix)}
+    if not delete_guest_objects(ws.project, client, mine):
+        return False
 
     def mutate(p: EpisodeProject) -> ProxyCleared:
         t = p.track_by_id(track_id)

@@ -2108,11 +2108,7 @@ def share_proxy_manifest(
     ``restore`` says the guest pressed Play: a live link then fetches freed originals back.
     """
     from podcast_mcp.services.collaboration.share_page import object_store_cors_blocked
-    from podcast_mcp.services.media import (
-        ensure_proxy_manifest,
-        presigned_proxy_urls,
-        proxy_manifest_payload,
-    )
+    from podcast_mcp.services.media import guest_bucket_urls, guest_manifest, guest_manifest_payload
 
     row, ws = require_share_cap(token, CAP_VIEW)
     if not has_capability(row.get("capabilities"), CAP_PLAY):
@@ -2122,27 +2118,18 @@ def share_proxy_manifest(
         return paused_manifest
     if restore and not _sp.is_share_paused(row):
         restore_freed(ws, wait=False, guest=True)
-    generation = ensure_proxy_manifest(ws)
-    urls = {}
-    with ws.transaction() as project:
-        for tid, artifact in generation.tracks.items():
-            track = project.track_by_id(tid)
-            if track is not None and track.proxy is not None and track.proxy.hash == artifact.hash:
-                signed = presigned_proxy_urls(project, tid, expires_at=row.get("expires_at"))
-                if signed is not None:
-                    urls[tid] = signed
+    plan = guest_manifest(ws)
+    urls = guest_bucket_urls(ws, plan, expires_at=row.get("expires_at"))
 
     def chunk_url(tid: str, proxy_hash: str, index: int) -> str:
         return f"/api/review/{token}/daw/proxy/{tid}/{proxy_hash}/{index}"
 
-    out: dict[str, Any] = dict(proxy_manifest_payload(generation, chunk_url, legacy_urls=urls))
-    store_tracks = {
-        tid: (generation.tracks[tid].hash, generation.tracks[tid].chunk_count) for tid in urls
-    }
+    out: dict[str, Any] = dict(guest_manifest_payload(plan, chunk_url, track_urls=urls))
+    store_tracks = {tid: plan.tracks[tid].chunk_ids for tid in urls}
     blocked = None if loopback_page else object_store_cors_blocked(out["tracks"], store_tracks)
     if loopback_page or blocked is not None:
-        for tid, (proxy_hash, count) in store_tracks.items():
-            out["tracks"][tid]["urls"] = [chunk_url(tid, proxy_hash, i) for i in range(count)]
+        for tid, ids in store_tracks.items():
+            out["tracks"][tid]["urls"] = [chunk_url(tid, chunk, i) for i, chunk in enumerate(ids)]
     if blocked is not None:
         out["object_store_cors"] = {"status": "blocked", "origin": blocked.origin}
     return out
