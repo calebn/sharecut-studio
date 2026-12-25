@@ -183,6 +183,26 @@ describe("focus", () => {
   });
 });
 
+describe("focus on a control hover opened", () => {
+  it("takes the bubble over, so it outlives the pointer and ends on blur", () => {
+    const taken = step(hovered(), focus(a));
+    expect(taken).toMatchObject({ at: "open", by: "focus", under: true });
+    const left = step(taken, over(null, 600));
+    expect(shown(left)).toBe(a);
+    expect(step(left, blur(a)).at).toBe("idle");
+  });
+
+  it("changes nothing for a focus tip the pointer then rests on", () => {
+    const rested = run(focus(a), over(a));
+    expect(step(rested, focus(a))).toBe(rested);
+  });
+
+  it("stays quiet for script focus on a pressed control", () => {
+    const pressed = run(over(a), press(a));
+    expect(step(pressed, focus(a))).toBe(pressed);
+  });
+});
+
 describe("what a focus bubble holds", () => {
   it("holds its area only while the pointer is on its control or came from it", () => {
     const open = run(focus(a));

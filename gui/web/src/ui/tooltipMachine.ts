@@ -152,11 +152,13 @@ export function step(state: State, event: TooltipEvent): State {
       const { anchor, drawn } = event;
       const silenced = state.quiet === "all" || state.quiet === anchor;
       if (silenced && !state.navKey) return state;
-      if (state.at === "open" && state.anchor === anchor) return state;
+      const takeover = state.at === "open" && state.anchor === anchor;
+      if (takeover && state.by === "focus") return state;
       return {
         at: "open",
         by: "focus",
-        under: false,
+        // Focus that lands on a hovered control keeps the hover's hold on the bubble.
+        under: takeover,
         anchor,
         drawn,
         quiet: silenced ? null : state.quiet,
