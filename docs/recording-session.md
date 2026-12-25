@@ -3197,7 +3197,7 @@ decides this; it needs the saved lease, the same link and the current room.
   state. With nothing to send it answers `403 invalid_lease`.
 - **Parts.** `POST .../upload` accepts keeper parts under the ingest lock, before anything is
   written, only if each carries `join_offset_ms`, the offset matches the one stored for the
-  segment, `segment_index` is under 5000, the segment ends at or before the take's limit
+  segment, `segment_index` is under 1000, the segment ends at or before the take's limit
   (1 ms rounding), and all the guest's audio for the take is at most the time they agreed to
   (their consent windows) plus 500 ms. A part that had fully arrived and passed its check
   before the removal counts as sent before it.
