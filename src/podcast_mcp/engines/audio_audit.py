@@ -229,12 +229,13 @@ def build_track_rms_caches(
                 _LOG.warning(
                     "reconcile evidence for track %s keeps its effects chain: %s", tid, exc
                 )
-        proc = _fresh_stem_path(project, tid, defaults=defaults)
-        if proc is not None:
+        if (proc := _fresh_stem_path(project, tid, defaults=defaults)) is not None:
             caches[tid] = TrackRmsCache.from_timeline_stem(
                 proc,
                 reuse_published=identity is not None and not private_copy and tid not in chained,
-                record_dir=None if tid in chained else project.artifacts_dir() / "level_profiles",
+                record_dir=project.artifacts_dir() / "level_profiles"
+                if unprocessed and tid not in chained
+                else None,
             )
             continue
 

@@ -1,6 +1,8 @@
 """A pipeline run records each track's level profile, so a later process reads it back (#2359).
 
-Planning paths read ``artifacts/level_profiles`` but never write it; the pipeline writes it.
+Planning paths read a recording's profile from ``artifacts/level_profiles`` but never write it; the
+pipeline writes it. A stem's profile (``stems/``) is written by the cut checks and reconcile that
+read it whole.
 """
 
 from __future__ import annotations
@@ -562,14 +564,14 @@ def test_a_stem_record_that_is_not_the_one_written_is_refused(tmp_path: Path, da
     assert _read_stem(records, stem) is None
 
 
-@pytest.mark.parametrize("change", ["moved", "ffmpeg", "rate"])
+@pytest.mark.parametrize("change", ["copied", "ffmpeg", "rate"])
 def test_a_stem_record_is_bound_to_the_file_the_decoder_and_the_rate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
     records, stem, _ = _recorded_stem(tmp_path)
     rate = JUMP_SAMPLE_RATE
 
-    if change == "moved":
+    if change == "copied":
         copy = tmp_path / "copy"
         shutil.copytree(records, copy / "records")
         (copy / "stems").mkdir()
@@ -643,3 +645,23 @@ def test_a_silent_stem_is_recorded(tmp_path: Path) -> None:
     TrackRmsCache.from_timeline_stem(stem, record_dir=tmp_path / "records")
 
     assert _read_stem(tmp_path / "records", stem) == level_profile.SILENT
+
+
+def test_a_change_to_the_recorded_profile_needs_a_new_stem_record_rev() -> None:
+    t = np.arange(64_000) / 8_000
+    gain = np.where(t % 2 < 1, 0.2, 0.002) * (1 + 0.5 * np.sin(2 * np.pi * 0.3 * t))
+    samples = (gain * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+
+    profile = level_profile.track_profile(samples, 8_000)
+
+    changed = "a stem's recorded profile changed: bump STEM_RECORD_REV and update these values"
+    assert vars(profile) == pytest.approx(
+        {
+            "room_db": -59.610690,
+            "speech_db": -13.828810,
+            "loud_db": -13.259445,
+            "dynamic_range_db": 8.780536,
+        },
+        abs=1e-3,
+    ), changed
+    assert level_profile.STEM_RECORD_REV == 1, changed

@@ -723,6 +723,17 @@ def test_a_record_with_an_intact_checksum_decides_and_an_edited_one_is_not_read(
     assert _approve(project, CutIntent.PROGRAMMATIC).startswith(outcome)
 
 
+def test_only_a_cut_check_or_reconcile_read_records(tmp_path: Path) -> None:
+    project = _one_cut(tmp_path)
+    _render_stems(project)
+
+    build_track_rms_caches(project, defaults=load_defaults())
+    assert not _stem_records(project).exists()
+
+    _read_every_stem_whole(project)
+    assert sorted(p.name for p in _stem_records(project).iterdir()) == ["guest.json", "host.json"]
+
+
 def test_an_unwritable_records_folder_does_not_fail_the_approval(tmp_path: Path) -> None:
     project = _one_cut(tmp_path)
     _render_stems(project)
