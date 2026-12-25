@@ -72,11 +72,9 @@ from podcast_mcp.services.record.state import (
     HOST_HEARTBEAT_STALE_MS,
     HOST_OFFLINE_PAUSE_MS,
     HOST_PARTICIPANT_ID,
-    REMOVED_SEND_MS,
     TAKE_OPEN_REMINT_MSG,
     RecordRole,
     RecordSnapshot,
-    RemovedSend,
     SessionTarget,
     empty_record_snapshot,
     find_participant,
@@ -85,7 +83,6 @@ from podcast_mcp.services.record.state import (
     pre_roll_left_ms,
     recording_ms,
     recording_ms_at,
-    removed_send_limits,
     room_tone_countdown_left_ms,
     start_blockers,
     take_containing_wall,
@@ -618,28 +615,6 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
             share_id=share_id,
             session_id=self.session_id,
         )
-
-    def removed_send(self, participant_id: str, lease: str, *, share_id: str) -> RemovedSend | None:
-        """What a removed guest may still upload, or None. For the upload helpers only."""
-        if participant_id == HOST_PARTICIPANT_ID:
-            return None
-        with operation(self._workspace), self._authority_lock:
-            snap = self._model()
-            limits = removed_send_limits(
-                snap, participant_id, now_wall_ms=time.time_ns() // 1_000_000
-            )
-            if not limits or not self._participants.matches(
-                participant_id, lease, share_id=share_id, session_id=self.session_id
-            ):
-                return None
-        discarded = cached_record_upload_store(
-            sync_db_path(self.project), workspace_ref=project_ref(self.project)
-        ).tombstoned_takes(parse_session_id(self.session_id))
-        takes = {index: limit for index, limit in limits.items() if index not in discarded}
-        person = find_participant(snap, participant_id)
-        if not takes or person is None or person.removed_wall_ms is None:
-            return None
-        return RemovedSend(person.removed_wall_ms + REMOVED_SEND_MS, takes)
 
     def participant_active(self, participant_id: str) -> bool:
         """Whether a joined participant still belongs to this room."""

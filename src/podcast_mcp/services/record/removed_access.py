@@ -1,0 +1,36 @@
+"""Whether a saved lease still lets a removed guest send audio (#6521)."""
+
+from __future__ import annotations
+
+import time
+
+from podcast_mcp.services.record.service import RecordSessionService
+from podcast_mcp.services.record.state import (
+    HOST_PARTICIPANT_ID,
+    REMOVED_SEND_MS,
+    RemovedSend,
+    find_participant,
+    removed_send_limits,
+)
+from podcast_mcp.services.record.upload import RecordUploadService
+
+
+def removed_send(
+    room: RecordSessionService, participant_id: str, lease: str, *, share_id: str
+) -> RemovedSend | None:
+    """What a removed guest may still upload, or None. For the upload helpers only."""
+    if participant_id == HOST_PARTICIPANT_ID:
+        return None
+    with room._authority_lock:
+        snap = room._model()
+        limits = removed_send_limits(snap, participant_id, now_wall_ms=time.time_ns() // 1_000_000)
+        if not limits or not room._participants.matches(
+            participant_id, lease, share_id=share_id, session_id=room.session_id
+        ):
+            return None
+    discarded = RecordUploadService(room.project).tombstoned_takes(room.session_id)
+    takes = {index: limit for index, limit in limits.items() if index not in discarded}
+    person = find_participant(snap, participant_id)
+    if not takes or person is None or person.removed_wall_ms is None:
+        return None
+    return RemovedSend(person.removed_wall_ms + REMOVED_SEND_MS, takes)

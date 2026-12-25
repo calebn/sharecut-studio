@@ -45,6 +45,7 @@ from podcast_mcp.services.record import (
     parse_input_device,
     parse_participant_id,
     parse_upload_kind,
+    removed_send,
     room_tone_waiting_reason,
 )
 from podcast_mcp.util.body_limits import (
@@ -157,7 +158,7 @@ def require_guest_or_removed_sender(
     pid = parse_participant_id(participant_id)
     if lease and svc.verify_lease(pid, lease, share_id=share_id):
         return pid, None
-    send = svc.removed_send(pid, lease, share_id=share_id) if lease else None
+    send = removed_send(svc, pid, lease, share_id=share_id) if lease else None
     if send is None:
         raise CodedPermissionError("invalid lease", code="invalid_lease")
     return pid, send
@@ -368,6 +369,8 @@ async def complete_record_upload_part(
     extras: UploadPartExtras = {}
     if meta.input_device and parsed_kind == UPLOAD_KIND_ROOM_TONE:
         extras["input_device"] = meta.input_device
+    if meta.removed_limit_ms is not None:
+        extras["removed_limit_ms"] = meta.removed_limit_ms
     ack = await asyncio.to_thread(
         uploader.ingest_part,
         session_id=meta.session_id,
@@ -384,7 +387,6 @@ async def complete_record_upload_part(
         kind=parsed_kind,
         clipping=meta.clipping,
         clipping_truncated=meta.clipping_truncated,
-        removed_limit_ms=meta.removed_limit_ms,
         **extras,
     )
     return await finalize_record_upload_part_ack(uploader, meta=meta, ack=ack)
