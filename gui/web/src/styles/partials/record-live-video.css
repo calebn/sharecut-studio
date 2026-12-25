@@ -185,7 +185,6 @@
   background: var(--color-bg-surface);
 }
 
-/* A guest's copies of unsent video (panels/VideoCopies.tsx), in the room and on the covers. */
 .video-copies {
   container-type: inline-size;
   container-name: video-copies;
