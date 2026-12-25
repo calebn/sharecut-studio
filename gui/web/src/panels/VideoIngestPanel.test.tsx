@@ -242,6 +242,9 @@ describe("VideoIngestPanel", () => {
     );
 
     await user.type(within(panel).getByLabelText("Manual offset (sec)"), "1.5");
+    expect(
+      within(panel).getByRole("button", { name: "cam-a shows everyone" }),
+    ).toBeEnabled();
     await user.click(within(panel).getByRole("button", { name: "Sync cam-a" }));
     await waitFor(() =>
       expect(syncVideoCameras).toHaveBeenCalledWith(

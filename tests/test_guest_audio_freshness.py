@@ -1212,6 +1212,9 @@ CASES: dict[str, Case] = {
     "SetDirectorParams": _once(
         lambda r, t: {"recut_window_sec": 10.0}, build=_open_video_workspace
     ),
+    "SetCameraWide": _once(
+        lambda r, t: {"camera_id": "camB", "wide": True}, build=_open_video_workspace
+    ),
     "PinShot": _once(
         lambda r, t: {"cam": "camB", "start": 2.0, "end": 4.0}, build=_open_video_workspace
     ),
@@ -1400,6 +1403,7 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "VerifyTranscript": Cannot(WORD_TEXT),
     "SetProgramMode": Cannot(PICTURE),
     "SetDirectorParams": Cannot(PICTURE),
+    "SetCameraWide": Cannot(PICTURE),
     "PinShot": Cannot(PICTURE),
     "UnpinShots": Cannot(PICTURE),
     "SetShotAngle": Cannot(PICTURE),

@@ -109,6 +109,7 @@ DocumentCommandType = Literal[
     "AssignRecordTrack",
     "SetProgramMode",
     "SetDirectorParams",
+    "SetCameraWide",
     "PinShot",
     "UnpinShots",
     "SetShotAngle",

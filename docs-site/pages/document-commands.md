@@ -116,6 +116,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetActiveReviewVersion` | `active_version_id` (string \| null), `plays_after` (object \| null), `plays_now` (object \| null), `version_id` (string \| null) | — |
 | `SetAgentReview` | `mode` (required \| off) | — |
 | `SetCameraFraming` | `camera_id` (string) | `clear` (16:9 \| 9:16 \| 1:1 \| null), `framing` (object \| null) |
+| `SetCameraWide` | `camera_id` (string), `wide` (boolean) | — |
 | `SetCaptions` | — | `enabled` (boolean \| null), `max_lines` (integer \| null), `style_id` (default \| bold \| clean \| null) |
 | `SetClipAutoReduction` | `auto_reduction` (boolean), `clip_id` (string), `expected` (object) | — |
 | `SetClipFade` | `clip_id` (string), `expected` (object), `fade_in_ms` (integer), `fade_out_ms` (integer) | `fade_in_curve` (linear \| equal_power \| s \| null), `fade_out_curve` (linear \| equal_power \| s \| null) |
@@ -176,7 +177,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 
-_Generated 144 command types._
+_Generated 145 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

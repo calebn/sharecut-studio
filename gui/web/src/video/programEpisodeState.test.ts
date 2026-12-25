@@ -97,7 +97,9 @@ describe("reduceSwitchIntent", () => {
       PROGRAM,
       false,
     );
-    expect(wide.notice).toBe("No synced wide camera is set.");
+    expect(wide.notice).toBe(
+      "No camera shows everyone yet. Set one in Video, Cameras.",
+    );
     const grid = reduceSwitchIntent(
       session(),
       { kind: "pin_grid" },

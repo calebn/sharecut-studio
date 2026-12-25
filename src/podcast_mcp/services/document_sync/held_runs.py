@@ -40,7 +40,14 @@ _NOT_APPLIED_TO: dict[str, Any] = {
 }
 _COMMENT_COMMANDS = frozenset({"ResolveComment", "SetActionDone"})
 _OPEN_COMMENT_COMMANDS = frozenset(
-    {"SetProgramMode", "SetDirectorParams", "PinShot", "UnpinShots", "SetShotAngle"}
+    {
+        "SetProgramMode",
+        "SetDirectorParams",
+        "SetCameraWide",
+        "PinShot",
+        "UnpinShots",
+        "SetShotAngle",
+    }
 )
 
 

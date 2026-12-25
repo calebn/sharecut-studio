@@ -30,6 +30,16 @@ class SetProgramModePayload(BaseModel):
     )
 
 
+class SetCameraWidePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    camera_id: str = Field(min_length=1, description="The camera.")
+    wide: bool = Field(
+        description="Whether it shows everyone. The director uses such a camera to cover cuts and "
+        "to break up long shots, and as a person's angle only when they have no other."
+    )
+
+
 class SetDirectorParamsPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -408,6 +418,11 @@ class SetProgramModeCommand(DocumentCommandEnvelope):
     payload: SetProgramModePayload
 
 
+class SetCameraWideCommand(DocumentCommandEnvelope):
+    type: Literal["SetCameraWide"] = "SetCameraWide"
+    payload: SetCameraWidePayload
+
+
 class SetDirectorParamsCommand(DocumentCommandEnvelope):
     type: Literal["SetDirectorParams"] = "SetDirectorParams"
     payload: SetDirectorParamsPayload
@@ -491,6 +506,7 @@ class SetOutputsCommand(DocumentCommandEnvelope):
 VideoCommand = (
     SetProgramModeCommand
     | SetDirectorParamsCommand
+    | SetCameraWideCommand
     | PinShotCommand
     | UnpinShotsCommand
     | SetShotAngleCommand

@@ -19675,6 +19675,128 @@
         "title": "SetCameraFramingPayload",
         "type": "object"
       },
+      "SetCameraWideCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/SetCameraWidePayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "SetCameraWide",
+            "default": "SetCameraWide",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "SetCameraWideCommand",
+        "type": "object"
+      },
+      "SetCameraWidePayload": {
+        "additionalProperties": false,
+        "properties": {
+          "camera_id": {
+            "description": "The camera.",
+            "minLength": 1,
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "wide": {
+            "description": "Whether it shows everyone. The director uses such a camera to cover cuts and to break up long shots, and as a person's angle only when they have no other.",
+            "title": "Wide",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "camera_id",
+          "wide"
+        ],
+        "title": "SetCameraWidePayload",
+        "type": "object"
+      },
       "SetCaptionsCommand": {
         "properties": {
           "causation_id": {
@@ -31396,6 +31518,7 @@
                     "SetActiveReviewVersion": "#/components/schemas/SetActiveReviewVersionCommand",
                     "SetAgentReview": "#/components/schemas/SetAgentReviewCommand",
                     "SetCameraFraming": "#/components/schemas/SetCameraFramingCommand",
+                    "SetCameraWide": "#/components/schemas/SetCameraWideCommand",
                     "SetCaptions": "#/components/schemas/SetCaptionsCommand",
                     "SetClipAutoReduction": "#/components/schemas/SetClipAutoReductionCommand",
                     "SetClipFade": "#/components/schemas/SetClipFadeCommand",
@@ -31725,6 +31848,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/SetDirectorParamsCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SetCameraWideCommand"
                   },
                   {
                     "$ref": "#/components/schemas/PinShotCommand"

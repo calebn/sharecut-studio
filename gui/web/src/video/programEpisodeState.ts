@@ -30,7 +30,8 @@ export type ProgramStep = {
 
 const REFUSAL_NOTICE: Readonly<Record<PickRefusal, string>> = {
   camera_unsynced: "",
-  no_wide_camera: "No synced wide camera is set.",
+  no_wide_camera: "No camera shows everyone yet. Set one in Video, Cameras.",
+  wide_unsynced: "The camera that shows everyone isn't synced yet.",
   too_few_cameras: "A grid needs at least 2 synced cameras.",
 };
 

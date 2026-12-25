@@ -315,6 +315,14 @@ def describe_framing(payload: Mapping[str, Any]) -> Summary:
     return Summary(_clip(f"Frame {target} at {box.aspect}: {crop}"), None, ())
 
 
+def describe_set_camera_wide(payload: Mapping[str, Any]) -> Summary:
+    camera = f"camera {payload.get('camera_id')}"
+    line = (
+        f"Use {camera} as the wide" if payload.get("wide") else f"Stop using {camera} as the wide"
+    )
+    return Summary(_clip(line), None, ())
+
+
 def describe_set_video_colors(payload: Mapping[str, Any]) -> Summary:
     named = [
         f"{part} {payload[part]}" for part in ("text", "box", "highlight") if payload.get(part)

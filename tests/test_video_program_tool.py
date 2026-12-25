@@ -100,6 +100,23 @@ def test_cli_mode_and_params_print_one_line(tmp_path: Path) -> None:
     assert (director.recut_window_sec, director.lead_in_sec) == (8.0, 0.1)
 
 
+def test_mcp_and_cli_say_which_camera_shows_everyone(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+
+    def wide() -> list[bool]:
+        return [cam.wide for cam in load_project(path).timeline.cameras]
+
+    assert _mcp(path, "wide", cam="camB")["changed"] is True
+    assert wide() == [False, True]
+    assert _cli("wide", "camB", "--off", "--project", str(path)).startswith("camB is not the wide")
+    assert _cli("wide", "camA", "--project", str(path)).startswith("camA is the wide")
+    assert wide() == [True, False]
+    assert _mcp(path, "not_wide", cam="camA")["changed"] is True
+    assert wide() == [False, False]
+    with pytest.raises(CodedValueError, match="cam"):
+        _mcp(path, "wide")
+
+
 def _program(path: Path) -> str:
     return load_project(path).timeline.program.model_dump_json()
 

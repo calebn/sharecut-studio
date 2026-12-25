@@ -19,6 +19,7 @@ import {
   type VideoIngestTrackOption,
 } from "../video/videoIngestTracks";
 import { savedCameraCrops } from "../video/videoReframeMath";
+import { CameraWideToggle } from "./CameraWideToggle";
 import { PickPathsButton } from "./PickPathsButton";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoCollectMedia } from "./VideoCollectMedia";
@@ -260,6 +261,11 @@ function VideoIngestPanelView({
                     >
                       {`Sync ${title}`}
                     </Button>
+                    <CameraWideToggle
+                      cameraId={cam.camera_id}
+                      name={title}
+                      disabledReason={model.busy ? BUSY_REASON : undefined}
+                    />
                     {onOpenMonitor ? (
                       <Button
                         aria-label={`Open ${title} in Monitor`}

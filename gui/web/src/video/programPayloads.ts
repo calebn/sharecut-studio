@@ -29,12 +29,13 @@ export type UnpinShots =
   | { readonly start: number; readonly end: number };
 
 export type PickRefusal =
-  "camera_unsynced" | "no_wide_camera" | "too_few_cameras";
+  "camera_unsynced" | "no_wide_camera" | "wide_unsynced" | "too_few_cameras";
 
 /** Why a camera, wide or grid button cannot be pressed. */
 export const PICK_REFUSED: Readonly<Record<PickRefusal, string>> = {
   camera_unsynced: "Still syncing",
-  no_wide_camera: "No wide camera is set",
+  no_wide_camera: "No camera shows everyone yet. Set one in Video, Cameras.",
+  wide_unsynced: "The camera that shows everyone isn't synced yet",
   too_few_cameras: "Needs more synced cameras",
 };
 
@@ -85,8 +86,10 @@ export function resolvePick(
     return { cam: camera.id, also: [] };
   }
   if (want.kind === "wide") {
-    const wide = cameras.find((c) => c.wide && c.synced);
-    return wide ? { cam: wide.id, also: [] } : "no_wide_camera";
+    const wides = cameras.filter((c) => c.wide);
+    const wide = wides.find((c) => c.synced);
+    if (wide) return { cam: wide.id, also: [] };
+    return wides.length > 0 ? "wide_unsynced" : "no_wide_camera";
   }
   const synced = cameras.filter((c) => c.synced);
   const lead = synced.find((c) => c.id === leadCam) ?? synced[0] ?? null;

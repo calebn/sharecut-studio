@@ -106,6 +106,20 @@ def program_params_cmd(
     _echo("director settings", result, json_out)
 
 
+@program_app.command("wide")
+def program_wide_cmd(
+    camera: str = typer.Argument(..., help="Camera id"),
+    project: Path = typer.Option(..., "--project"),
+    off: bool = typer.Option(False, "--off", help="Use it as one person's angle again"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Say that a camera shows everyone, so the director uses it as the wide."""
+    result = submit_host_command_result(
+        project, "SetCameraWide", {"camera_id": camera, "wide": not off}
+    )
+    _echo(f"{camera} {'is not' if off else 'is'} the wide", result, json_out)
+
+
 @program_app.command("pin")
 def program_pin_cmd(
     cam: str = typer.Argument(..., help="Camera id"),

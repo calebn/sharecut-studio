@@ -166,8 +166,9 @@ enforced-by:
 
 Cameras live in `timeline.cameras[]`, not in
 `TrackRole`. A `Camera` has `id`, `label`, `follows_track_id`, `media` (a list
-of `CameraMedia`), `framing` (its crops, by aspect) and `wide` (the angle the director falls
-back to). A camera holds no clips. A lane with a recording and no clips plays it whole from the
+of `CameraMedia`), `framing` (its crops, by aspect) and `wide` (it shows everyone). `SetCameraWide` sets that, from
+**Shows everyone** on a camera in the Cameras tab. The director covers cuts and breaks up long shots
+with such a camera, W switches to it, and it is a person's own angle only when they have no other. A camera holds no clips. A lane with a recording and no clips plays it whole from the
 start, in the sound and in the picture alike. The picture
 at time `t` comes from `SessionTimeline.camera_frame_at(project, camera, t)`,
 which returns a camera media and a PTS, or a hole. It reuses the clip mapping of
@@ -626,7 +627,7 @@ enforced-by:
 - tests/test_video_program_commands.py::test_a_pin_overwrites_the_pin_a_reviewed_shot_and_a_commented_shot_under_it
 - tests/test_video_program_commands.py::test_pins_in_auto_leave_no_sliver_between_them
 - tests/test_video_program_commands.py::test_unpin_frees_a_pinned_and_reviewed_shot_and_re_cuts_in_auto
-- tests/test_program_projection.py::test_the_six_commands_change_only_video_and_history
+- tests/test_program_projection.py::test_the_program_commands_change_only_video_and_history
 - tests/test_program_projection.py::test_slice_commands_never_move_the_program
 - tests/test_program_projection.py::test_comments_snapshot_carries_the_program_and_lock_state
 - tests/test_program_projection.py::test_the_guest_sanitizer_drops_video_and_an_emptied_patch

@@ -86,6 +86,7 @@ export type DocumentCommandType =
   | "SetActiveReviewVersion"
   | "SetAgentReview"
   | "SetCameraFraming"
+  | "SetCameraWide"
   | "SetCaptions"
   | "SetClipAutoReduction"
   | "SetClipFade"
@@ -233,6 +234,7 @@ export const DocumentCommand = {
   SetActiveReviewVersion: "SetActiveReviewVersion",
   SetAgentReview: "SetAgentReview",
   SetCameraFraming: "SetCameraFraming",
+  SetCameraWide: "SetCameraWide",
   SetCaptions: "SetCaptions",
   SetClipAutoReduction: "SetClipAutoReduction",
   SetClipFade: "SetClipFade",
@@ -1182,6 +1184,13 @@ export interface SetCameraFramingPayload {
   clear?: "16:9" | "9:16" | "1:1" | null;
 }
 
+export interface SetCameraWidePayload {
+  /** The camera. */
+  camera_id: string;
+  /** Whether it shows everyone. The director uses such a camera to cover cuts and to break up long shots, and as a person's angle only when they have no other. */
+  wide: boolean;
+}
+
 export interface SetCaptionsPayload {
   /** Burn captions into the picture. */
   enabled?: boolean | null;
@@ -1766,6 +1775,7 @@ export type DocumentCommandPayloads = {
   SetActiveReviewVersion: SetActiveReviewVersionPayload;
   SetAgentReview: SetAgentReviewPayload;
   SetCameraFraming: SetCameraFramingPayload;
+  SetCameraWide: SetCameraWidePayload;
   SetCaptions: SetCaptionsPayload;
   SetClipAutoReduction: SetClipAutoReductionPayload;
   SetClipFade: SetClipFadePayload;

@@ -5458,6 +5458,30 @@
       }
     },
     {
+      "id": "daw.video.wideCamera",
+      "label": "Camera shows everyone",
+      "effect": "project",
+      "service": "video_program.apply_camera_wide (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video program wide",
+        "mcp": [
+          "video_program_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "A button on the camera in the Video studio's Cameras tab; CLI and MCP"
+      },
+      "tooltip": "Use a camera that shows everyone to cover cuts and break up long shots",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.video.pinShot",
       "label": "Switch to camera",
       "effect": "project",

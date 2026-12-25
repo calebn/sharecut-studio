@@ -11,6 +11,7 @@ from podcast_mcp.services.document_sync.command_spec import (
 )
 from podcast_mcp.services.document_sync.command_summary import (
     describe_framing,
+    describe_set_camera_wide,
     describe_set_outputs,
     describe_set_video_colors,
     describe_set_video_font,
@@ -39,6 +40,16 @@ VIDEO_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("video_program_tool"),
         cli=named("podcast video program params"),
         agent=HOLD,
+    ),
+    "SetCameraWide": CommandSpec(
+        payload=p.SetCameraWidePayload,
+        handler=video.set_camera_wide,
+        host_only_reason=_HOST_ONLY,
+        gui=GUI_SENT,
+        mcp=named("video_program_tool"),
+        cli=named("podcast video program wide"),
+        agent=HOLD,
+        describe=describe_set_camera_wide,
     ),
     "PinShot": CommandSpec(
         payload=p.PinShotPayload,
