@@ -18,6 +18,7 @@ from podcast_mcp.export.part import PartRequest, check_part_target
 from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.project.history.author import SYSTEM_AUTHOR, history_author
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.jobs.auto_copy import AutoCopy
 from podcast_mcp.services.jobs.catalog import JobCatalog, assert_job_workspace_admitted
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES, TERMINAL_JOB_STATUSES
 from podcast_mcp.services.jobs.file_runs import run_bounce, run_export
@@ -80,6 +81,7 @@ class JobManager(StorageJobStarts):
         self._host_tool_lock = threading.Lock()
         self._host_tool_calls: set[object] = set()
         self._removing_model = False
+        self.auto_copy = AutoCopy(self, lambda: self._catalog.served_project)
 
     @property
     def _job(self) -> Job | None:
@@ -441,7 +443,7 @@ class JobManager(StorageJobStarts):
     @contextmanager
     def model_removal(self) -> Iterator[None]:
         """Exclude job admission through removal, without blocking status or cancellation."""
-        with self._model_removal_lock:
+        with self.auto_copy.yielding(), self._model_removal_lock:
             with self._host_tool_lock:
                 if self._host_tool_calls:
                     raise JobSlotBusyError("A job is running; remove the model when it finishes")

@@ -97,6 +97,11 @@ class JobCatalog:
                 str(Path(project_path).expanduser().resolve()) if project_path is not None else None
             )
 
+    @property
+    def served_project(self) -> str | None:
+        with self._lock:
+            return self._served_project
+
     def slot_job_locked(self, kind: JobKind) -> Job | None:
         """The latest job in the slot that *kind* uses."""
         slot = SIDE_SLOTS.get(kind)

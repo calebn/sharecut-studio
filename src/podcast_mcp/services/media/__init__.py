@@ -250,6 +250,7 @@ if TYPE_CHECKING:
         StorageReportWire,
         cloud_only_paths,
         freeable_paths,
+        originals_to_copy,
         read_panel,
         read_status,
     )
@@ -654,6 +655,7 @@ __all__ = [
     "media_type_for_path",
     "original_proxy_chunk_path",
     "original_proxy_manifest",
+    "originals_to_copy",
     "overlay_file_types",
     "overlay_label",
     "parse_mode",

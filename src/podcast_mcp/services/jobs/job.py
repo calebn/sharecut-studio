@@ -26,6 +26,7 @@ from podcast_mcp.services.jobs.events import (
 )
 from podcast_mcp.services.jobs.job_results import (
     AgentRunRef,
+    AutomaticRef,
     BootstrapJobSnapshot,
     GuestJob,
     GuestJobsStatus,
@@ -595,11 +596,15 @@ class Job:
             agent: AgentRunRef = (
                 {"agent_run": True} if agent_slug_of(self.author) is not None else {}
             )
+            automatic: AutomaticRef = (
+                {"automatic": True} if (self.config or {}).get("automatic") else {}
+            )
             return {
                 "id": self.id,
                 **retry,
                 **held,
                 **agent,
+                **automatic,
                 "project_path": "" if self.kind == "agent" else self.project_path,
                 "from_step": self.from_step,
                 "only_step": self.only_step,

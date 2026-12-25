@@ -3860,6 +3860,7 @@ export interface SlotJobSnapshot {
   retry_of?: string;
   item_id?: string;
   agent_run?: boolean;
+  automatic?: boolean;
   project_path: string;
   from_step: string | null;
   only_step: string | null;
@@ -4076,6 +4077,7 @@ export interface StorageJobRef {
   id: string;
   kind: "storage_sync" | "storage_restore" | "storage_release";
   verify_only: boolean;
+  automatic: boolean;
 }
 
 export interface StorageJobStartedResponse {

@@ -75,11 +75,16 @@ class AgentRunRef(TypedDict, total=False):
     agent_run: bool
 
 
+class AutomaticRef(TypedDict, total=False):
+    automatic: bool
+
+
 class SlotJobSnapshot(TypedDict):
     id: str
     retry_of: NotRequired[str]
     item_id: NotRequired[str]
     agent_run: NotRequired[bool]
+    automatic: NotRequired[bool]
     project_path: str
     from_step: str | None
     only_step: str | None

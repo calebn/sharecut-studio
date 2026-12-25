@@ -36,6 +36,7 @@ MODULE_BY_NAME: dict[str, str] = {
     "ReleaseResult": "storage_release",
     "check_can_release": "storage_release",
     "freeable_paths": "storage_summary",
+    "originals_to_copy": "storage_summary",
     "release_local": "storage_release",
     "RestoreResult": "storage_restore",
     "restore_local": "storage_restore",

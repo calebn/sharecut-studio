@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import math
 import re
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -373,17 +374,21 @@ def move_project_folder(
                 code="project_path_not_allowed",
             )
 
+    jobs = getattr(app.state, "jobs", None)
     try:
-        moved = move_episode_folder(
-            path,
-            body.dest_parent,
-            jobs=getattr(app.state, "jobs", None),
-            caller_client_id=body.client_id,
-            serve=(lambda target: set_served_project(app, target)) if pinned else (lambda _t: None),
-            on_moved=lambda old, new, source: _follow_setup_runs(app, old, new, source),
-            verify_served=_verify_served if pinned else None,
-            finalize_served=(lambda _t: finalize_served_project(app)) if pinned else None,
-        )
+        with jobs.auto_copy.yielding(path) if jobs is not None else nullcontext():
+            moved = move_episode_folder(
+                path,
+                body.dest_parent,
+                jobs=jobs,
+                caller_client_id=body.client_id,
+                serve=(lambda target: set_served_project(app, target))
+                if pinned
+                else (lambda _t: None),
+                on_moved=lambda old, new, source: _follow_setup_runs(app, old, new, source),
+                verify_served=_verify_served if pinned else None,
+                finalize_served=(lambda _t: finalize_served_project(app)) if pinned else None,
+            )
     except MovePartial as exc:
         detail = {"detail": str(exc), "project_path": str(exc.project_path)}
         raise coded_http_error(409, detail, code=exc.code) from exc

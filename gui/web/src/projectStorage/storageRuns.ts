@@ -8,11 +8,17 @@ import { cancelPipelineRun, waitForPipelineJob } from "../api";
 import { runPointerCommand } from "../commands/pointer";
 import { useDawStore } from "../state/dawStore";
 import type { PipelineJobSnapshot } from "../types/pipeline";
+import { getTab, setTab } from "../utils/tabStorage";
 import { toastCopy } from "../utils/toastCatalog";
 import { formatStorageBytes } from "../video/videoStorageModel";
 import { storageCodeCopy } from "./storageCopy";
 
 const DWELL_MS = 24 * 60 * 60_000;
+/** Automatic copies this tab has already reported, so a reload says nothing twice. */
+const REPORTED_KEY = "sharecut.storage.reportedCopies";
+const REPORTED_MAX = 20;
+/** The status does not name the bucket, and no job carries it. */
+const UNNAMED_BUCKET = "your bucket";
 
 export type StorageJobKind =
   "storage_sync" | "storage_restore" | "storage_release";
@@ -24,6 +30,8 @@ export type StorageRun = {
   bucket: string;
   /** A copy job that only re-checks the copies. */
   verifyOnly: boolean;
+  /** Studio started it: no start toast, and no word unless it fails. */
+  automatic: boolean;
   job: PipelineJobSnapshot | null;
 };
 
@@ -240,22 +248,15 @@ export function watchStorage(projectPath: string): () => void {
       update({ outcomes: withEntry(state.outcomes, projectPath, null) });
     }
     const run = state.runs.get(projectPath);
-    if (run) showRunning(run);
+    if (run && !run.automatic) showRunning(run);
   };
 }
 
-function finish(run: StorageRun, job: PipelineJobSnapshot | null): void {
-  dropToast(run.projectPath);
-  const outcome = job ? storageOutcome(run, job) : null;
-  update({
-    runs: withEntry(state.runs, run.projectPath, null),
-    outcomes: withEntry(state.outcomes, run.projectPath, outcome),
-    finished: state.finished + 1,
-  });
+/** How it ended, for the person: a toast, or nothing while the sheet shows it. */
+function say(projectPath: string, outcome: StorageOutcome): void {
   if (
-    !outcome ||
-    watched.has(run.projectPath) ||
-    useDawStore.getState().projectPath !== run.projectPath
+    watched.has(projectPath) ||
+    useDawStore.getState().projectPath !== projectPath
   ) {
     return;
   }
@@ -272,12 +273,100 @@ function finish(run: StorageRun, job: PipelineJobSnapshot | null): void {
   });
 }
 
+function reported(): string[] {
+  try {
+    const ids: unknown = JSON.parse(getTab(REPORTED_KEY) ?? "[]");
+    return Array.isArray(ids) ? (ids as string[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** An automatic copy is heard of only when something was not copied, and once. */
+function automaticOutcome(
+  run: Pick<StorageRun, "kind" | "bucket" | "verifyOnly">,
+  job: PipelineJobSnapshot,
+): StorageOutcome | null {
+  setTab(
+    REPORTED_KEY,
+    JSON.stringify(
+      [...reported().filter((id) => id !== job.id), job.id].slice(
+        -REPORTED_MAX,
+      ),
+    ),
+  );
+  const outcome = storageOutcome(run, job);
+  const bad = job.status !== "cancelled" && (outcome.failed || outcome.partial);
+  return bad ? outcome : null;
+}
+
+function finish(run: StorageRun, job: PipelineJobSnapshot | null): void {
+  dropToast(run.projectPath);
+  const outcome = !job
+    ? null
+    : run.automatic
+      ? automaticOutcome(run, job)
+      : storageOutcome(run, job);
+  update({
+    runs: withEntry(state.runs, run.projectPath, null),
+    outcomes: withEntry(state.outcomes, run.projectPath, outcome),
+    finished: state.finished + 1,
+  });
+  if (outcome) say(run.projectPath, outcome);
+}
+
+/**
+ * The copies Studio started by itself, as the job status lists them: a running
+ * one is followed like any other, without a toast, and one that already failed
+ * is said once. A job the person started keeps the project's one run.
+ */
+export function followAutomaticCopies(
+  projectPath: string,
+  jobs: readonly PipelineJobSnapshot[],
+): void {
+  for (const job of jobs) {
+    if (
+      job.kind !== "storage_sync" ||
+      !job.automatic ||
+      job.project_path !== projectPath
+    ) {
+      continue;
+    }
+    const current = state.runs.get(projectPath);
+    if (job.status === "queued" || job.status === "running") {
+      if (!current || current.automatic) {
+        followStorageRun(
+          projectPath,
+          job.id,
+          "storage_sync",
+          UNNAMED_BUCKET,
+          false,
+          true,
+        );
+      }
+    } else if (current?.jobId !== job.id && !reported().includes(job.id)) {
+      useDawStore.getState().expectJobResult(job.id);
+      const outcome = automaticOutcome(
+        { kind: "storage_sync", bucket: UNNAMED_BUCKET, verifyOnly: false },
+        job,
+      );
+      if (!outcome) continue;
+      update({
+        outcomes: withEntry(state.outcomes, projectPath, outcome),
+        finished: state.finished + 1,
+      });
+      say(projectPath, outcome);
+    }
+  }
+}
+
 export function followStorageRun(
   projectPath: string,
   jobId: string,
   kind: StorageJobKind,
   bucket: string,
   verifyOnly = false,
+  automatic = false,
 ): void {
   if (state.runs.get(projectPath)?.jobId === jobId) return;
   const run: StorageRun = {
@@ -286,6 +375,7 @@ export function followStorageRun(
     kind,
     bucket,
     verifyOnly,
+    automatic,
     job: null,
   };
   update({
@@ -294,7 +384,7 @@ export function followStorageRun(
   });
   // The sheet and the toast say how it ended, so the activity chip adds no line of its own.
   useDawStore.getState().expectJobResult(jobId);
-  if (!watched.has(projectPath)) showRunning(run);
+  if (!automatic && !watched.has(projectPath)) showRunning(run);
   const current = () => state.runs.get(projectPath)?.jobId === jobId;
   waitForPipelineJob(jobId, {
     timeoutMs: DWELL_MS,

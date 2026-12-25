@@ -317,7 +317,7 @@ def test_the_sheet_can_switch_mode_and_move_the_episode_during_an_automatic_copy
 def test_moving_the_episode_is_not_refused_for_an_automatic_copy(
     project: Path, store: SlowStore, tmp_path: Path
 ) -> None:
-    client = TestClient(create_app(served_project=project))
+    client = TestClient(create_app(served_project=project), client=("127.0.0.1", 5000))
     jobs: JobManager = client.app.state.jobs  # type: ignore[attr-defined]
     store.hold.set()
     jobs.auto_copy.tick()

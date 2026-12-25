@@ -110,17 +110,25 @@ def _live_storage_job(jobs: JobManager, project_path: Path) -> dict[str, Any] | 
                 "id": job["id"],
                 "kind": str(job.get("kind")),
                 "verify_only": bool(config.get("verify_only")),
+                "automatic": bool(config.get("automatic")),
             }
     return None
 
 
 def _other_copy(jobs: JobManager, project_path: Path) -> str | None:
-    """The episode, by folder name, whose copy holds the copy slot, unless it is this one."""
+    """The episode, by folder name, whose copy holds the copy slot, unless it is this one.
+
+    An automatic copy holds nothing against a person: it stops for theirs.
+    """
     for job in jobs.status()["jobs"]:
         if job.get("kind") != "storage_sync" or job["status"] not in LIVE_JOB_STATUSES:
             continue
         running = jobs.get_job(job["id"])
-        if running is not None and running.project_path != str(project_path):
+        if (
+            running is not None
+            and running.project_path != str(project_path)
+            and not (running.config or {}).get("automatic")
+        ):
             return Path(running.project_path).parent.name
     return None
 
@@ -165,9 +173,9 @@ def project_storage(request: Request, response: Response, path: str = Query(...)
 @router.post("/api/project/storage/mode", response_model=StorageModeResponse)
 def project_storage_mode(body: ModeBody, request: Request) -> dict[str, bool]:
     project_path = resolve_project(body.path, request)
-    if _live_storage_job(_jobs(request), project_path) is not None:
-        _refuse_while_storage_job()
-    with _refusals():
+    with _jobs(request).auto_copy.yielding(project_path), _refusals():
+        if _live_storage_job(_jobs(request), project_path) is not None:
+            _refuse_while_storage_job()
         result = set_mode(
             str(project_path),
             parse_mode(body.mode),
@@ -227,34 +235,35 @@ def delete_bucket(name: str, request: Request, path: str = Query(...)) -> dict[s
     """Forget a bucket's key, unless a job is using it or this episode cannot do without it."""
     _require_keys_here(request)
     project_path = resolve_project(path, request)
-    _refuse_copy_elsewhere(_jobs(request), project_path)
-    live = [j for j in _jobs(request).status()["jobs"] if j["status"] in LIVE_JOB_STATUSES]
-    if any(j.get("kind") in _STORAGE_KINDS for j in live):
-        _refuse_while_storage_job()
-    with _refusals():
-        project = ProjectWorkspace.open(project_path, adopt=False).project
-        only_there = (
-            project.storage is not None
-            and project.storage.byo_profile == name
-            and cloud_only_paths(project, ByoProfileStore())
-        )
-    if only_there:
-        message = "Some originals are only in this bucket. Get them back first."
-        raise coded_http_error(
-            409,
-            {"detail": message, "projects": [project_path.parent.name]},
-            code="storage_released_sources",
-        )
-    try:
-        removed = remove_profile(name)
-    except CodedValueError as exc:
-        holders = sorted({Path(p).parent.name for p in ByoProfileStore().holds(name)})
-        raise coded_http_error(
-            409, {"detail": str(exc), "projects": holders}, code=exc.code
-        ) from exc
-    if not removed:
-        raise coded_http_error(404, f"No bucket named {name}.", code="storage_profile_unknown")
-    return {"removed": True}
+    with _jobs(request).auto_copy.yielding():
+        _refuse_copy_elsewhere(_jobs(request), project_path)
+        live = [j for j in _jobs(request).status()["jobs"] if j["status"] in LIVE_JOB_STATUSES]
+        if any(j.get("kind") in _STORAGE_KINDS for j in live):
+            _refuse_while_storage_job()
+        with _refusals():
+            project = ProjectWorkspace.open(project_path, adopt=False).project
+            only_there = (
+                project.storage is not None
+                and project.storage.byo_profile == name
+                and cloud_only_paths(project, ByoProfileStore())
+            )
+        if only_there:
+            message = "Some originals are only in this bucket. Get them back first."
+            raise coded_http_error(
+                409,
+                {"detail": message, "projects": [project_path.parent.name]},
+                code="storage_released_sources",
+            )
+        try:
+            removed = remove_profile(name)
+        except CodedValueError as exc:
+            holders = sorted({Path(p).parent.name for p in ByoProfileStore().holds(name)})
+            raise coded_http_error(
+                409, {"detail": str(exc), "projects": holders}, code=exc.code
+            ) from exc
+        if not removed:
+            raise coded_http_error(404, f"No bucket named {name}.", code="storage_profile_unknown")
+        return {"removed": True}
 
 
 @router.post("/api/storage/buckets/{name}/check", response_model=StorageBucketCheckResponse)
