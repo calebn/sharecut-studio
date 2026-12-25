@@ -38,7 +38,7 @@ from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.object_store import ObjectStoreClient
 from podcast_mcp.util.pinned_media import open_pinned_media
-from podcast_mcp.util.project_state import render_lock
+from podcast_mcp.util.project_state import project_file_path, render_lock
 from podcast_mcp.util.wav import pcm_wav_header
 from podcast_mcp.util.workspace_admission import operation, project_ref
 
@@ -489,9 +489,10 @@ def sync_guest_objects(
 
 
 def prune_guest_objects(project: EpisodeProject, client: ObjectStoreClient) -> None:
-    if not uploaded_keys(project):
-        return
     with render_lock(project):
+        if not uploaded_keys(project):
+            return
+        project = load_project(project_file_path(project.workspace_path()))
         generations = project.render.proxy_manifests
         current = (
             set(_current_keys(project, plan_guest(project, generations[0])))
