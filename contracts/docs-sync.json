@@ -859,6 +859,7 @@
           "src/podcast_mcp/gui/routes/remote_mcp.py",
           "src/podcast_mcp/gui/routes/auth.py",
           "src/podcast_mcp/gui/routes/review_share.py",
+          "src/podcast_mcp/gui/routes/review_ws_guest.py",
           "src/podcast_mcp/gui/routes/shares.py",
           "src/podcast_mcp/gui/routes/share_common.py",
           "src/podcast_mcp/gui/routes/guest_ws_common.py",
