@@ -20,6 +20,7 @@ export type SessionBed = {
 
 const STATE_LABEL: Partial<Record<RoomToneState, string>> = {
   saved: "current",
+  held: "not saved yet",
   sending: "not saved yet",
   failed: "not saved yet",
   ask: "new, waiting for you",

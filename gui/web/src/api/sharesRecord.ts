@@ -1,5 +1,6 @@
 import { hostFetch } from "../api/documentTransport";
 import type {
+  InboxItem,
   LandConflictMode,
   LandConflictReason,
   RecordSessionParticipant,
@@ -381,6 +382,10 @@ type RawRecordSessionParticipant = Omit<
   | "landed_takes"
   | "land_failed_takes"
   | "not_recorded_takes"
+  | "held_takes"
+  | "inbox"
+  | "absent_takes"
+  | "partly_absent_takes"
   | "conflict_reason"
   | "recovery_link"
   | "room_tone"
@@ -393,6 +398,10 @@ type RawRecordSessionParticipant = Omit<
       | "landed_takes"
       | "land_failed_takes"
       | "not_recorded_takes"
+      | "held_takes"
+      | "inbox"
+      | "absent_takes"
+      | "partly_absent_takes"
       | "conflict_reason"
       | "recovery_link"
       | "room_tone"
@@ -409,17 +418,29 @@ function normalizeSessionParticipant(
     landed_takes: participant.landed_takes ?? [],
     land_failed_takes: participant.land_failed_takes ?? [],
     not_recorded_takes: participant.not_recorded_takes ?? [],
+    held_takes: participant.held_takes ?? [],
+    inbox: participant.inbox ?? [],
+    absent_takes: participant.absent_takes ?? [],
+    partly_absent_takes: participant.partly_absent_takes ?? [],
     conflict_reason: participant.conflict_reason ?? null,
     recovery_link: participant.recovery_link ?? null,
     room_tone: participant.room_tone ?? null,
   };
 }
 
-export async function loadHostRecordSessions(
+/** The host's record-session list with what waits in temporary storage. */
+export type HostRecordFeed = {
+  sessions: RecordSessionSummary[];
+  /** Items no listed person matches. */
+  inboxOther: InboxItem[];
+  inboxCheckedAt: string | null;
+};
+
+export async function loadHostRecordFeed(
   projectPath: string,
-): Promise<RecordSessionSummary[]> {
+): Promise<HostRecordFeed> {
   if (isShareProjectKey(projectPath)) {
-    return [];
+    return { sessions: [], inboxOther: [], inboxCheckedAt: null };
   }
   const res = await hostFetch(
     `/api/record/sessions?path=${encodeURIComponent(projectPath)}`,
@@ -431,11 +452,23 @@ export async function loadHostRecordSessions(
     sessions: (Omit<RecordSessionSummary, "participants"> & {
       participants: RawRecordSessionParticipant[];
     })[];
+    inbox_other?: InboxItem[];
+    inbox_checked_at?: string | null;
   };
-  return data.sessions.map((session) => ({
-    ...session,
-    participants: session.participants.map(normalizeSessionParticipant),
-  }));
+  return {
+    sessions: data.sessions.map((session) => ({
+      ...session,
+      participants: session.participants.map(normalizeSessionParticipant),
+    })),
+    inboxOther: data.inbox_other ?? [],
+    inboxCheckedAt: data.inbox_checked_at ?? null,
+  };
+}
+
+export async function loadHostRecordSessions(
+  projectPath: string,
+): Promise<RecordSessionSummary[]> {
+  return (await loadHostRecordFeed(projectPath)).sessions;
 }
 
 function requireHost(projectPath: string): void {

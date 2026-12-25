@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type {
+  InboxItem,
   RecordSessionParticipant,
   RecordSessionSummary,
 } from "../../record";
@@ -50,7 +51,11 @@ const names = new Map([["t1", "Ava"]]);
 
 const mount = (over: Partial<RecordSessionSummary> = {}) =>
   render(
-    <EndedSessionCard session={{ ...base, ...over }} trackNames={names} />,
+    <EndedSessionCard
+      now={Date.now()}
+      session={{ ...base, ...over }}
+      trackNames={names}
+    />,
   );
 
 describe("EndedSessionCard", () => {
@@ -96,6 +101,7 @@ describe("EndedSessionCard", () => {
   it("says Not recorded for a guest whose browser reported no audio for a take, and keeps the recovery link", () => {
     render(
       <EndedSessionCard
+        now={Date.now()}
         session={{
           ...base,
           participants: [
@@ -187,6 +193,7 @@ describe("EndedSessionCard", () => {
     expect(screen.getByText("2 people · 0 takes · 0:00")).toBeInTheDocument();
     rerender(
       <EndedSessionCard
+        now={Date.now()}
         session={{
           ...base,
           takes: [{ take_index: 0, recording_ms: 3_725_000 }],
@@ -205,6 +212,7 @@ describe("EndedSessionCard", () => {
       const onEdit = vi.fn();
       const view = render(
         <EndedSessionCard
+          now={Date.now()}
           session={{ ...base, ...over }}
           trackNames={names}
           hasClips
@@ -259,6 +267,7 @@ describe("EndedSessionCard", () => {
       const onReviewPickup = vi.fn();
       const view = render(
         <EndedSessionCard
+          now={Date.now()}
           session={{ ...base, ...over }}
           trackNames={names}
           onReviewPickup={onReviewPickup}
@@ -306,6 +315,7 @@ describe("EndedSessionCard", () => {
       const onRemap = vi.fn();
       const view = render(
         <EndedSessionCard
+          now={Date.now()}
           session={{ ...base, ...over }}
           trackNames={new Map(tracks.map((t) => [t.id, t.label]))}
           tracks={tracks}
@@ -415,6 +425,7 @@ describe("EndedSessionCard", () => {
       const onRename = vi.fn();
       const view = render(
         <EndedSessionCard
+          now={Date.now()}
           session={{ ...base, ...over }}
           trackNames={names}
           onRename={onRename}
@@ -441,6 +452,7 @@ describe("EndedSessionCard", () => {
       for (const over of [{ landed: false }, { number: null }]) {
         const { unmount } = render(
           <EndedSessionCard
+            now={Date.now()}
             session={{ ...base, ...over }}
             trackNames={names}
             onRename={vi.fn()}
@@ -522,6 +534,7 @@ describe("EndedSessionCard", () => {
     it("leaves Rename shut while a change is in flight", () => {
       render(
         <EndedSessionCard
+          now={Date.now()}
           session={base}
           trackNames={names}
           onRename={vi.fn()}
@@ -553,6 +566,7 @@ describe("EndedSessionCard", () => {
     it("shows Incomplete, Sending, Received, and Needs attention badges and omits producers", async () => {
       const { container } = render(
         <EndedSessionCard
+          now={Date.now()}
           session={{
             ...base,
             participants: [
@@ -614,6 +628,7 @@ describe("EndedSessionCard", () => {
       const onRevoke = vi.fn();
       const { container } = render(
         <EndedSessionCard
+          now={Date.now()}
           session={{
             ...base,
             participants: [
@@ -677,6 +692,7 @@ describe("EndedSessionCard", () => {
 
       const { rerender } = render(
         <EndedSessionCard
+          now={Date.now()}
           session={incompleteSession}
           trackNames={names}
           tunnel={tunnel("online")}
@@ -689,6 +705,7 @@ describe("EndedSessionCard", () => {
 
       rerender(
         <EndedSessionCard
+          now={Date.now()}
           session={incompleteSession}
           trackNames={names}
           tunnel={tunnel("off")}
@@ -705,6 +722,7 @@ describe("EndedSessionCard", () => {
       const onResolve = vi.fn();
       const { container } = render(
         <EndedSessionCard
+          now={Date.now()}
           session={{
             ...base,
             target_kind: "end",
@@ -770,6 +788,7 @@ describe("EndedSessionCard", () => {
     it("shows plain cause for suggestion_closed conflicts and manual-copy box when provided", async () => {
       const { container } = render(
         <EndedSessionCard
+          now={Date.now()}
           session={{
             ...base,
             participants: [
@@ -810,6 +829,7 @@ describe("EndedSessionCard", () => {
       } as unknown as RecordSessionParticipant;
       const { container } = render(
         <EndedSessionCard
+          now={Date.now()}
           session={{ ...base, participants: [partialParticipant] }}
           trackNames={names}
           onCopyRecoveryLink={vi.fn()}
@@ -870,6 +890,112 @@ describe("EndedSessionCard", () => {
           screen.queryByRole("button", { name: "Keep current" }),
         ).not.toBeInTheDocument();
       },
+    );
+  });
+
+  const stored = (over: Partial<InboxItem> = {}): InboxItem => ({
+    envelope_id: "e1",
+    state: "needs_attention",
+    reason: "other",
+    kind: "take",
+    take_index: 1,
+    session_id: "s1",
+    sent_at: "2026-12-24T09:12:00+00:00",
+    delete_by: "2999-01-09T14:05:00+00:00",
+    duration_ms: 60_000,
+    ...over,
+  });
+
+  const card = (who: Partial<RecordSessionParticipant>) => (
+    <EndedSessionCard
+      now={Date.now()}
+      session={{ ...base, participants: [person(who)] }}
+      trackNames={names}
+      inboxCheckedAt="2026-12-24T14:05:00+00:00"
+      onCopyRecoveryLink={vi.fn()}
+      onResolveConflict={vi.fn()}
+    />
+  );
+
+  const PLACEMENT = /^(Review|Add alongside|Replace|Try placing)/;
+
+  it("gives a held take the recovery link and none of the placement buttons", () => {
+    render(
+      card({
+        recovery_status: "incomplete",
+        missing_takes: [1],
+        held_takes: [1],
+      }),
+    );
+    expect(
+      screen.getByText(
+        "1 take arrived but ShareCut hasn't finished adding it to the timeline.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Copy recovery link for Ava" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: PLACEMENT })).toBeNull();
+    expect(screen.queryByText(/^Last checked/)).toBeNull();
+  });
+
+  it("keeps the placement buttons for an ordinary failure", () => {
+    render(card({ recovery_status: "needs_attention" }));
+    expect(
+      screen.getByRole("button", { name: /^Try placing/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("adds nothing to a card with no stored item", () => {
+    const plain = render(card({})).container.innerHTML;
+    document.body.innerHTML = "";
+    const empty = render(card({ inbox: [], held_takes: [] })).container
+      .innerHTML;
+    expect(empty.replace(/_r_\w+_/g, "")).toBe(plain.replace(/_r_\w+_/g, ""));
+  });
+
+  it("describes the link with the line that asks for it, and marks attention without colour", async () => {
+    const { container } = render(
+      card({
+        recovery_status: "incomplete",
+        missing_takes: [1],
+        inbox: [
+          stored(),
+          stored({
+            envelope_id: "e2",
+            state: "waiting",
+            reason: "queued",
+            take_index: 0,
+          }),
+        ],
+      }),
+    );
+    const button = screen.getByRole("button", {
+      name: "Copy recovery link for Ava",
+    });
+    expect(button).toHaveAccessibleDescription(
+      /^Needs attention: Take 2 is in temporary storage.*Copy the recovery link.*Temporary copy deleted by/,
+    );
+    expect(button).not.toHaveAccessibleDescription(/waiting to be added/);
+    expect(container.querySelector("time")).toHaveAttribute(
+      "datetime",
+      "2999-01-09T14:05:00+00:00",
+    );
+    expect(screen.queryByText(/not received yet/)).toBeNull();
+    expect(screen.getByText(/^Last checked Thu 24 Dec/)).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
+  it("moves focus to the card when the focused recovery link goes", () => {
+    const view = render(
+      card({ recovery_status: "incomplete", missing_takes: [1] }),
+    );
+    screen.getByRole("button", { name: "Copy recovery link for Ava" }).focus();
+
+    view.rerender(card({}));
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("region", { name: /^Session 2/ }),
     );
   });
 });

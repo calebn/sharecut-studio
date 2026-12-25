@@ -28,10 +28,16 @@ from podcast_mcp.services.record.landing_math import (
 from podcast_mcp.services.record.names import named_wall, with_labels
 from podcast_mcp.services.record.recovery_results import RecoveryLinkSummary
 from podcast_mcp.services.record.service import RecordSessionService
+from podcast_mcp.services.record.sessions_inbox import InboxFactsBuilder
 from podcast_mcp.services.record.sessions_room_tone import session_upload_facts, with_room_tone
-from podcast_mcp.services.record.sessions_uploads import classify_upload_rows, recovery_status
+from podcast_mcp.services.record.sessions_uploads import (
+    classify_upload_rows,
+    recovery_status,
+    sort_takes,
+)
 from podcast_mcp.services.record.sessions_video import removed_people, session_videos, with_video
 from podcast_mcp.services.record.state import (
+    MAX_KEEPER_SEGMENTS,
     RECORDED_ROLES,
     ParticipantState,
     PauseEntry,
@@ -49,6 +55,7 @@ from podcast_mcp.services.record.upload import (
     parse_participant_id,
     parse_session_id,
 )
+from podcast_mcp.services.record.upload_marks import ROOM_TONE_TAKE_INDEX
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedKeyError, CodedPermissionError
 
@@ -559,6 +566,7 @@ def _attach_recovery_fields(
     typed_snap: RecordSnapshot | None,
     consented_by_pid: Mapping[str, list[int]],
     upload_segments: Sequence[Mapping[str, Any]],
+    inbox: InboxFactsBuilder,
     recovery_rows: Sequence[Mapping[str, Any]],
     tombstoned: set[int],
     public_base_url: str | None,
@@ -597,72 +605,50 @@ def _attach_recovery_fields(
         have_max_by_take = rowset.have_max_by_take
         conflict_reason = rowset.conflict_reason
 
-        for take_idx, seg_idx in project_landed_segs:
+        # A segment pickup saw is owed like any other, though nothing of it is stored.
+        noted_segs = {
+            (n.take_index, n.segment_index)
+            for n in inbox.noted
+            if n.participant_id == pid
+            and n.take_index != ROOM_TONE_TAKE_INDEX
+            and n.take_index not in tombstoned
+        }
+        for take_idx, seg_idx in project_landed_segs | noted_segs:
             have_max_by_take[take_idx] = max(have_max_by_take.get(take_idx, -1), seg_idx)
 
-        landed_segs = (rowset.landed | project_landed_segs) - land_failed_segs - sending_segs
-        candidate_takes = sorted(
-            set(consented)
-            | {t for t, _ in landed_segs}
-            | {t for t, _ in land_failed_segs}
-            | {t for t, _ in sending_segs}
+        # Held beats a clip: pickup can place a file and die before marking it.
+        landed_segs = (
+            (rowset.landed | project_landed_segs) - land_failed_segs - sending_segs - rowset.held
         )
-
-        landed_takes: list[int] = []
-        land_failed_takes: list[int] = []
-        missing_takes: list[int] = []
-        sending_takes: list[int] = []
-        not_recorded_takes: list[int] = []
-
-        for take_idx in candidate_takes:
-            take_failed = any(t == take_idx for t, _ in land_failed_segs)
-            take_sending = any(t == take_idx for t, _ in sending_segs)
-            take_landed_segs = {s for t, s in landed_segs if t == take_idx}
-            owed = 0
-            reported_none = False
-            if take_idx in consented:
-                take_state = takes_by_index.get(take_idx)
-                reported_none = take_state is not None and take_state.segment_reports.get(pid) == 0
-                if take_state is not None and person_state is not None:
-                    owed = owed_segments(
-                        take_state, person_state, have_max_by_take.get(take_idx, -1)
-                    )
-                elif role == "guest":
-                    owed = max(1, have_max_by_take.get(take_idx, -1) + 1)
-
-            if take_failed:
-                land_failed_takes.append(take_idx)
-                if take_idx in consented:
-                    missing_takes.append(take_idx)
-                continue
-            if take_sending:
-                sending_takes.append(take_idx)
-                if take_idx in consented:
-                    missing_takes.append(take_idx)
-                continue
-            if owed > 0:
-                if all(seg_idx in take_landed_segs for seg_idx in range(owed)):
-                    landed_takes.append(take_idx)
-                else:
-                    missing_takes.append(take_idx)
-            elif take_landed_segs:
-                landed_takes.append(take_idx)
-            elif reported_none:
-                # The device said it opened no segment for this consented take.
-                # It may have recorded elsewhere, so the link stays offered.
-                not_recorded_takes.append(take_idx)
+        owed: dict[int, int] = {}
+        reported_none: set[int] = set()
+        for take_idx in consented:
+            take_state = takes_by_index.get(take_idx)
+            if take_state is not None and take_state.segment_reports.get(pid) == 0:
+                reported_none.add(take_idx)
+            if take_state is not None and person_state is not None:
+                owed[take_idx] = owed_segments(
+                    take_state, person_state, have_max_by_take.get(take_idx, -1)
+                )
+            elif role == "guest":
+                owed[take_idx] = min(
+                    max(1, have_max_by_take.get(take_idx, -1) + 1), MAX_KEEPER_SEGMENTS
+                )
+        takes = sort_takes(rowset, landed_segs, consented, owed, reported_none)
+        inbox.person(pid, rows, landed_segs, rowset.held | land_failed_segs | sending_segs, owed)
 
         status = recovery_status(
-            land_failed_takes, sending_takes, missing_takes, not_recorded_takes
+            takes.land_failed, takes.sending, takes.missing, takes.not_recorded
         )
         enriched.append(
             {
                 **person,
                 "recovery_status": status,
-                "missing_takes": missing_takes,
-                "landed_takes": landed_takes,
-                "land_failed_takes": land_failed_takes,
-                "not_recorded_takes": not_recorded_takes,
+                "missing_takes": takes.missing,
+                "landed_takes": takes.landed,
+                "land_failed_takes": takes.land_failed,
+                "not_recorded_takes": takes.not_recorded,
+                "held_takes": sorted({t for t, _ in rowset.held}),
                 "conflict_reason": conflict_reason,
                 "recovery_link": _active_recovery_link(
                     recovery_rows, pid, public_base_url=public_base_url
@@ -712,7 +698,7 @@ def list_record_sessions(
         share_rows = rows.get(sid, [])
         live_rows = [row for row in share_rows if is_live_record_role(row.get("role"))]
         recovery_rows = [row for row in share_rows if is_recovery_record_role(row.get("role"))]
-        tombstoned, upload_segments, room_tone_rows = session_upload_facts(uploader, sid)
+        tombstoned, upload_segments, room_tone_rows, noted = session_upload_facts(uploader, sid)
         typed_snap: RecordSnapshot | None = None
         if snap:
             typed_snap = RecordSnapshot.model_validate(
@@ -722,6 +708,14 @@ def list_record_sessions(
             typed_snap, _ = _snapshot_from_summary(sid, saved)
         base_people = with_labels(base_people, typed_snap)
         consented_by_pid = _consented_takes_by_participant(snap, saved, tombstoned)
+        inbox = InboxFactsBuilder(
+            noted,
+            tombstoned,
+            frozenset(p.participant_id for p in typed_snap.participants if p.removed)
+            if typed_snap
+            else frozenset(),
+            room_tone_rows,
+        )
         people = with_room_tone(
             _attach_recovery_fields(
                 project,
@@ -730,6 +724,7 @@ def list_record_sessions(
                 typed_snap=typed_snap,
                 consented_by_pid=consented_by_pid,
                 upload_segments=upload_segments,
+                inbox=inbox,
                 recovery_rows=recovery_rows,
                 tombstoned=tombstoned,
                 public_base_url=public_base_url,
@@ -753,6 +748,7 @@ def list_record_sessions(
             "state": "ended" if ended else "open",
             "target_kind": target,
             "takes": takes,
+            "inbox_facts": inbox.facts(),
             "participants": with_video(people, typed_snap, videos, tombstoned),
             "removed_people": with_labels(
                 removed_people(typed_snap, videos, tombstoned), typed_snap

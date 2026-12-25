@@ -355,7 +355,7 @@
       "literals": [
         "sync.db"
       ],
-      "note": "DAW session journal and presence, plus the record-session and review-approval tables that share this file."
+      "note": "DAW session journal and presence, plus the record-session, upload, guest inbox segment note (record_inbox_segments) and review-approval tables that share this file."
     },
     {
       "id": "document-log-db",
@@ -404,6 +404,22 @@
         "record_session_summaries.json"
       ],
       "note": "Per-session takes, consent rosters and landing targets that let recovery links work after a room ends."
+    },
+    {
+      "id": "record-inbox-view",
+      "scope": "project",
+      "paths": [
+        "artifacts/record/inbox_view.json"
+      ],
+      "owner": "src/podcast_mcp/services/record/inbox/view.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "inbox_view.json"
+      ],
+      "note": "What the last guest inbox pickup pass left in temporary storage (mode 0600, no names, keys or digests); the next pass rewrites it. No shipped build writes it yet (#5268)."
     },
     {
       "id": "record-room",

@@ -107,13 +107,15 @@ class Rig:
         folder = load_project(self.project_file).workspace_path() / "artifacts" / "record"
         return list((folder / "inbox-staging").glob("*"))
 
-    def direct_upload(self, pcm: bytes = PCM, *, final: bool = True) -> None:
+    def direct_upload(
+        self, pcm: bytes = PCM, *, final: bool = True, segment_index: int = 0
+    ) -> None:
         wav = self.seal(pcm).wav
         self.uploader().ingest_part(
             session_id=self.session_id,
             take_index=0,
             participant_id=self.guest,
-            segment_index=0,
+            segment_index=segment_index,
             part_seq=0,
             data=pcm,
             digest=sha256_hex(pcm),

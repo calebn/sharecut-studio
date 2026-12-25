@@ -1,5 +1,6 @@
 import type {
   RecordedUntil,
+  RecordInboxItemResponse,
   RemovedPerson,
   SessionVideo,
 } from "../types/api.generated";
@@ -187,6 +188,9 @@ export type RecoveryLink = {
   expires_at: string | null;
 };
 
+/** One recording that is in temporary storage and not on the episode. */
+export type InboxItem = RecordInboxItemResponse;
+
 /** One person of a session in the host's read model, with where their audio stands. */
 export type RecordSessionParticipant = {
   participant_id: string;
@@ -202,6 +206,13 @@ export type RecordSessionParticipant = {
   land_failed_takes: number[];
   /** Consented takes the person's device reported opening no audio for: nothing to receive. */
   not_recorded_takes?: number[];
+  /** Takes with audio that arrived by the guest inbox and is not on the timeline. */
+  held_takes?: number[];
+  /** Their recordings in temporary storage, as of the last inbox pickup. */
+  inbox?: InboxItem[];
+  /** Takes of which nothing, or only part, has arrived, leaving out what has a line. */
+  absent_takes?: number[];
+  partly_absent_takes?: number[];
   conflict_reason: LandConflictReason | null;
   recovery_link: RecoveryLink | null;
   room_tone?: SessionRoomTone | null;
@@ -212,7 +223,8 @@ export type RecordSessionParticipant = {
 };
 
 export type SessionRoomTone = {
-  state: "sending" | "saved" | "failed" | "ask" | "kept";
+  /** ``held``: stored from temporary storage and not on the track yet. */
+  state: "held" | "sending" | "saved" | "failed" | "ask" | "kept";
   track_id: string | null;
 };
 

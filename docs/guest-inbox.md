@@ -1,12 +1,12 @@
 # Guest inbox: encrypted upload staging for a closed Studio
 
-Status: slices 1 to 3 and 4a of #5268, and cipher suite 2 (hybrid post-quantum, #6557), which is the only cipher suite: suite 1 (classical X25519) was removed from the engine, the guest client and the fixtures before any link was minted or any envelope staged. This page is the design and the byte contract. The pure engine, the browser guest client and Studio's [pickup](#pickup-studio) service with its key and capability stores exist, each with its tests. No broker or broker adapter exists, and no build constructs the pickup service or creates a key. There is no worker, command, tool or screen for it. The [recovery page](#recovery-page) can run the client, but its screen is dormant in every build and no audio is staged anywhere today.
+Status: slices 1 to 3, 4a and the [host screen](#what-the-host-sees) of 4b of #5268, and cipher suite 2 (hybrid post-quantum, #6557), which is the only cipher suite: suite 1 (classical X25519) was removed from the engine, the guest client and the fixtures before any link was minted or any envelope staged. This page is the design and the byte contract. The pure engine, the browser guest client and Studio's [pickup](#pickup-studio) service with its key and capability stores exist, each with its tests. No broker or broker adapter exists, and no build constructs the pickup service or creates a key. There is no worker, command or tool for it, so the host screen never has anything to show. The [recovery page](#recovery-page) can run the client, but its screen is dormant in every build and no audio is staged anywhere today.
 
 ## Goal and non-goals
 
 A paid host's guest finishes sending a lossless take while the host's Studio is closed. The broker (a later slice) holds only ciphertext, never decides "Saved", and writes nothing to the cloud for a host without entitlement.
 
-Not in these slices: presign or bucket I/O, Cloudflare keys, billing, video, push or email, any UI. The guest client adds one web runtime dependency, `@hpke/core`; its X-Wing KEM uses `@noble/post-quantum`, which the live rooms already depend on. Not changed: the relay. The direct upload path does change: uploads take a lock that holds across processes, and a file [pickup](#pickup-studio) holds is not acked until it is sent whole.
+Not in these slices: presign or bucket I/O, Cloudflare keys, billing, video, push or email. The guest client adds one web runtime dependency, `@hpke/core`; its X-Wing KEM uses `@noble/post-quantum`, which the live rooms already depend on. Not changed: the relay. The direct upload path does change: uploads take a lock that holds across processes, and a file [pickup](#pickup-studio) holds is not acked until it is sent whole.
 
 How this relates to existing docs:
 
@@ -355,7 +355,7 @@ The authoritative list of refusal reasons is `RefusalReason` in `guest_inbox_cap
 `InboxPickup.pickup_once` (`services/record/inbox/pickup.py`) makes one pass over the broker's listing into the open project. Nothing constructs it yet. It keeps no ledger: the listing and the project's upload store say where each envelope stands, so a pass after a crash resumes there. Its results are the types in `outcomes.py`. Only one pass runs per computer, and without a key file the broker is not asked. Keepers go before room tone. For each attempt:
 
 1. The listing must agree with itself (header hash, ids, object names and lengths), else the attempt waits and nothing is reported.
-2. Ownership. With a capability row the project must have its session, else nothing is downloaded or reported. With no row, the manifest is opened if a key fits, and only a project that has that session reports on it. So opening one episode never reports on another episode's audio.
+2. Ownership. With a capability row the project must have its session, else nothing is downloaded or reported. With no row, the manifest is opened if a key fits, and only a project that has that session reports on it: an opened envelope naming another session is `Elsewhere`, one that does not open is `Unmatched`. So opening one episode never reports on another episode's audio.
 3. `held_file` checks the header, the capability row and the stored digests to see whether the upload store already holds this exact file. Landed audio is proved at once (step 9). An `Uploading` or `Closed` attempt gets that Saved proof or nothing, and a withdrawn one gets nothing.
 4. An envelope whose session has a take recording or paused waits. After that, a stored file that has not landed goes to step 8 without a download.
 5. The manifest is fetched and the verdict runs on its digests. Only `Accept` goes on to fetch parts.
@@ -363,10 +363,12 @@ The authoritative list of refusal reasons is `RefusalReason` in `guest_inbox_cap
 7. Under the room's land lock the facts are read again and `store_verified_file` (`upload_verified.py`) stores the whole file. It never replaces stored audio, takes no discarded take and does not count against the live upload quota. Direct uploads and pickup share a lock per participant and kind that also holds across processes, so a newer direct file is either seen or waits.
 8. `HostFetched` is reported again, so a withdrawal since the last answer still stops it. Then `land_acked` lands it, the same call the direct route uses. A withdrawal after that answer is not seen, and `HostLanded` gives `Saved`.
 
-   Until it lands, a file pickup stored is held. Listings show it as not stored, so no other landing, on this pass or a later one, after a crash or by the host, can put it on the timeline. Only the envelope's own step 8 lands it, after the checks before it have passed again. A withdrawal or refusal deletes the held file and its rows. So does a pass that reads the whole listing and finds the envelope closed or gone. Discarding a take also removes its held take files, but not room tone. Sending the same file over the direct route releases the hold and lands it. A file the direct route stored first is never held or deleted.
+   Until it lands, a file pickup stored is held. Upload status shows it as not stored, and the host's session list counts its take as incomplete (`held_takes`), never as sending or failed, so no other landing, on this pass or a later one, after a crash or by the host, can put it on the timeline. Only the envelope's own step 8 lands it, after the checks before it have passed again. A withdrawal or refusal deletes the held file and its rows. So does a pass that reads the whole listing and finds the envelope closed or gone. Discarding a take also removes its held take files, but not room tone. Sending the same file over the direct route releases the hold and lands it. A file the direct route stored first is never held or deleted.
 9. `held_file` runs once more and is the only source of `saved_mac`. Only a `Saved` answer to `HostLanded` counts.
 
 The guest's copy is released only by a landed row with the envelope's exact file digest, which includes a staged session suggestion, as on the direct route. A stored file that did not land keeps it (review `land_failed`), and so does room tone waiting for the host or the first take (no event). A later pass tries the land again. The host cannot land or choose a held file in Studio, so a conflict or a bed that waits on the host's choice is cleared by the guest's direct upload or, for a take file only, by discarding the take. Otherwise the envelope expires, the next pass deletes the held file, and the guest still has the local copy.
+
+A review report that the broker answers with a closed envelope is `not_staged`, not a review.
 
 A refusal deletes the remote copy, so Studio never refuses on the strength of something it cannot read. An unreadable key file or project store, or a broker that does not answer, ends the pass. A damaged capability row or key generation, a listing fault or a busy lock leaves that envelope for a later pass. A session without that person or keeper take counts as unknown. Room tone counts as consented when the person consented to any take that was not discarded.
 
@@ -394,6 +396,32 @@ A transfer that differs from the broker's digest is tried once more; twice gives
 ### Studio storage
 
 Keys and capability rows live in `guest-inbox/` under the config folder, not in the episode ([persistence.md](persistence.md)). `keys.json` (version 2) holds one generation per `inbox_key_id` (`inbox_root`, `link_root`, and `recovery_pk`, the 1216-byte X-Wing key); the recovery seed never enters it. The inbox key id is that of the X-Wing key derived from `inbox_root`. A version 1 file, which held X25519 keys and which no build wrote, reads as damaged. `add` checks the two 32-byte roots and that the recovery key is an X-Wing key before anything is written (`inbox_keys_bad_input`), because a written generation is never repaired. Each capability has one write-once file naming its session, participant and takes. A row is written only if its key generation is here and its recovery key id is that generation's. It reads back as a suite 2 capability carrying the generation's two public keys, and a stored row whose key ids are not that generation's reads as damaged. Key and capability files are 0600 in a 0700 folder. On POSIX a file that others can read is refused. Every row carries a checksum, because a damaged `link_root` would otherwise refuse good envelopes, and a damaged file is reported, never repaired. Host revocations come through the `HostInboxRevocations` port, which has no implementation yet. The production cipher is `Suite2Cipher` (`cipher.py`), and Studio has no suite 1 cipher. Where `cryptography` lacks the X-Wing KEM or its backend lacks ML-KEM, building the cipher, and so the pickup service, refuses with `inbox_no_xwing`; a key generation read on such a host is unreadable, so nothing is ever opened another way. iOS builds ship without `cryptography` and have no pickup.
+
+## What the host sees
+
+The Record stage shows what the last pass left in temporary storage. It is dormant: with no broker and no worker, no shipped build writes anything for it to show.
+
+- A pass that finishes writes `artifacts/record/inbox_view.json` under its lock (`inbox/view.py`, `shown_as` says which outcomes are listed). It is a display file: pickup reads neither the view nor the segment notes it writes (`record_inbox_segments`, one per envelope whose segment pickup could identify), an empty pass removes it, and an unreadable one shows nothing. It holds no token, key, digest, capability id, name or path.
+- A person is named only from a capability row, or for `recovered` from a manifest whose origin holds. `recovered_unverified` and `unmatched` are never named.
+- The session list counts per segment (`sessions.py`, `sessions_uploads.sort_takes`). A held file is never landed, whatever is on the timeline. A noted segment is owed until it lands, even after its envelope is gone; a withdrawal, a `guest_withdrew`, `bad_origin` or `scope_mismatch` refusal, or discarding the take removes the note. `segment_index` is below `MAX_KEEPER_SEGMENTS` (1000, the browser keeper's own bound: its scan and recovery read no index past it). Every audio ingest route refuses a higher one, no note is kept for it, and no person is owed more, so no count grows with a number a sender chose. A take with an owed or held segment is never `received`.
+- `GET /api/record/sessions` places each item on its person, else in `inbox_other`. It drops an item only when that exact segment is landed with the digest the note holds (room tone: the saved bed has it), or the host discarded the take or removed the person (`sessions_inbox.py`). Never from a take's status, another segment or different audio, so an envelope that was never opened stays listed until the next pass.
+- The pill reads **Received** only when the server says `received` and no live line is about a take (`shownStatus` in `recoveryModel.ts`). A recording this computer cannot open, from a person who owes nothing it could be (a missing or not-recorded take), lights no badge; it reads **Not confirmed** in place of **Received**, and **Not recorded** stays. An unreadable record that names no session lights no badge either. Room tone is no take: such a line says room tone, is quiet only once their room tone is saved, and otherwise needs attention. Room tone that is stored but not on the track (held by pickup, sending, failed or waiting for the host) is not **Received** either. Room tone alone, stored there or in temporary storage, reads **Takes received** only for a person with a take on the timeline; with none it reads **Room tone waiting**, or **Needs attention** when an item in temporary storage asks for the host.
+- The words, the grouping and what lights the Record badge are in `gui/web/src/record/inboxModel.ts`. Items sit on the ended session's card (`EndedSessionCard`), and the rest in `InboxGroup` below the cards. The lines have no buttons: no verdict accepts a host override. The card's **Copy recovery link** is the one action, since sending the same audio over the direct route releases a held file.
+
+Limits:
+
+- The worker must bump `recordSessionsRev` after each pass, or an open page does not refresh.
+- An unmatched envelope that does not open can show in every episode that ran a pass. An opened one for another episode is shown only by that episode's pass.
+- A withdrawal between passes stays listed until the next pass or its date.
+- The screen explains `recovered` and `landed_different`; it does not solve them.
+- Studio counts only the segments it was told of. Audio that is only on the guest's device, never reported and never staged, does not stop **Received**. The direct route has the same limit.
+- An envelope whose key, capability row or sender cannot be read leaves no note. It has its line and date while staged, and nothing after.
+- After a `landed_different` copy expires the person reads **Received**: that segment did land, and the other copy is gone.
+- An envelope that was never opened stays listed after the same audio lands directly, until the next pass. The worker should run a pass after a direct land for a session with items.
+- The broker sees `take_ref`, so a dishonest one could invent a segment and hold a person at **Incomplete**, up to the capability's segment cap. It cannot cause a false **Received**.
+- A capability for a session this project does not know is shown nowhere.
+- Deletion dates are the broker's; hiding uses this computer's clock.
+- `preflight.unsaved_takes` does not read the notes and still counts a held file as saving or stalled.
 
 ## Time limits
 
@@ -476,7 +504,7 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 2. Host keys and capability mint in Studio: key store, recovery code setup and confirmation, adding a key to the store, mint at recovery link creation, a revocation outbox written in the same transaction as the host action, renewal on open, rotation, keychain.
 3. Guest client wiring (the client and the [recovery page](#recovery-page) screen are built): the real broker adapter, the host's name in the disclosure, Withdraw, and a device matrix for the golden vector.
 4. Studio pickup wiring, with the real broker: the adapter, a worker, MCP and CLI status and pickup twins, manifest rows and a skill (the [pickup](#pickup-studio) service is built).
-5. Host inbox UI: durable activity rows, an `inbox` field on recovery rows (no new recovery status value), a "what will be deleted and when" list, Needs attention for a missing key.
+5. Host inbox UI: durable activity rows and a "what will be deleted and when" list across episodes. The per-episode [host screen](#what-the-host-sees) is built.
 
 ## Code map
 
@@ -489,7 +517,9 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 - `src/podcast_mcp/engines/guest_inbox_seal.py`: header, part and manifest seal and open through the cipher port.
 - `src/podcast_mcp/engines/guest_inbox_pickup.py`: Studio pickup verdicts and `held_file`.
 - `src/podcast_mcp/engines/guest_inbox_host_port.py`: the broker as Studio sees it.
-- `src/podcast_mcp/services/record/inbox/`: `pickup` (the pass), `download`, `facts`, `keys`, `capabilities`, `private_json`, `cipher` and `outcomes`.
+- `src/podcast_mcp/services/record/inbox/`: `pickup` (the pass), `download`, `facts`, `keys`, `capabilities`, `private_json`, `cipher`, `outcomes` and `view`.
+- `src/podcast_mcp/services/record/sessions_inbox.py`: items placed beside the record sessions.
+- `gui/web/src/record/inboxModel.ts`, `inboxItems.ts`; `gui/web/src/stage/hosts/InboxLines.tsx`, `InboxGroup.tsx`: the host screen.
 - `src/podcast_mcp/services/record/`: `upload_verified` (the store step), `upload_lock` and `acked_landing`.
 - `gui/web/src/record/`: `useGuestInbox` runs the client behind `RecordRecoveryView`, `inboxSurface` decides what the page says and `GuestInboxPanel` shows the card and rows.
 - `gui/web/src/record/inbox/`: the guest client. `brokerSource` returns the page's broker (none yet) and `browserDeps` assembles the client in a browser; `pageHold` publishes a tab's hold without a client. `wire`, `keys`, `hpke`, `xwing` and `seal` are the byte contract; `policy` holds the reason classes, `receipt` the words and `view` which of them a row shows; `broker` the port and its decoder; `attemptStore` and `records` the database, `reduce`, `order` and `renewal` the rules for one attempt; `source`, `digest.worker`, `digestClient` and `prepare` turn files into attempts; `plan` decides what happens next; `loop`, `effects`, `world` and `memory` run it, with `send`, `release` and `schedule`; `presence` combines what the tabs see; `ports` and `inbox` are the edge.

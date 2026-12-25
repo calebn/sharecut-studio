@@ -6,6 +6,7 @@ import hmac
 import re
 from dataclasses import dataclass
 
+from podcast_mcp.services.record.segment_index import parse_segment_index
 from podcast_mcp.services.record.upload import (
     RECORD_UPLOAD_MAX_PARTS,
     UPLOAD_KIND_KEEPER,
@@ -52,7 +53,7 @@ def direct_upload_object_key(
         raise RecordUploadError("invalid kind")
     pid = parse_participant_id(participant_id)
     take_idx = _non_neg_int(take_index, name="take_index")
-    seg_idx = _non_neg_int(segment_index, name="segment_index")
+    seg_idx = parse_segment_index(_non_neg_int(segment_index, name="segment_index"))
     part_idx = _non_neg_int(part_seq, name="part_seq")
     if part_idx >= RECORD_UPLOAD_MAX_PARTS:
         raise RecordUploadError("part_seq exceeds max parts")

@@ -15,16 +15,24 @@ class UploadRowSet:
     sending: set[tuple[int, int]] = field(default_factory=set)
     landed: set[tuple[int, int]] = field(default_factory=set)
     have_max_by_take: dict[int, int] = field(default_factory=dict)
+    held: set[tuple[int, int]] = field(default_factory=set)
     conflict_reason: str | None = None
 
 
 def classify_upload_rows(rows: Sequence[Mapping[str, Any]]) -> UploadRowSet:
-    """Sort one participant's upload rows into failed, sending and landed segments."""
+    """Sort one participant's upload rows into failed, sending, landed and held segments.
+
+    A held row (a guest inbox file that has not landed) is only counted as held, though it still
+    raises the take's segment count.
+    """
     out = UploadRowSet()
     for seg in rows:
         take_idx = int(seg["take_index"])
         seg_idx = int(seg["segment_index"])
         out.have_max_by_take[take_idx] = max(out.have_max_by_take.get(take_idx, -1), seg_idx)
+        if seg.get("held"):
+            out.held.add((take_idx, seg_idx))
+            continue
         if seg.get("land_failed"):
             out.land_failed.add((take_idx, seg_idx))
             if out.conflict_reason is None and seg.get("land_conflict_reason"):
@@ -33,6 +41,52 @@ def classify_upload_rows(rows: Sequence[Mapping[str, Any]]) -> UploadRowSet:
             out.landed.add((take_idx, seg_idx))
         elif seg.get("file_ack") or seg.get("acked_parts"):
             out.sending.add((take_idx, seg_idx))
+    return out
+
+
+@dataclass
+class TakeLists:
+    landed: list[int] = field(default_factory=list)
+    land_failed: list[int] = field(default_factory=list)
+    missing: list[int] = field(default_factory=list)
+    sending: list[int] = field(default_factory=list)
+    not_recorded: list[int] = field(default_factory=list)
+
+
+def sort_takes(
+    rowset: UploadRowSet,
+    landed_segs: set[tuple[int, int]],
+    consented: Sequence[int],
+    owed: Mapping[int, int],
+    reported_none: set[int],
+) -> TakeLists:
+    """Put each of one participant's takes in its list.
+
+    ``owed`` is how many segments each consented take is expected to have, ``reported_none``
+    the takes the device said it opened no segment for. A take with a held segment is missing,
+    consented or not.
+    """
+    out = TakeLists()
+    failed = {t for t, _ in rowset.land_failed}
+    sending = {t for t, _ in rowset.sending}
+    held = {t for t, _ in rowset.held}
+    for take in sorted(set(consented) | {t for t, _ in landed_segs} | failed | sending | held):
+        have = {s for t, s in landed_segs if t == take}
+        count = owed.get(take, 0)
+        if take in failed or take in sending:
+            (out.land_failed if take in failed else out.sending).append(take)
+            if take in consented or take in held:
+                out.missing.append(take)
+        elif take in held:
+            out.missing.append(take)
+        elif count > 0:
+            complete = all(seg in have for seg in range(count))
+            (out.landed if complete else out.missing).append(take)
+        elif have:
+            out.landed.append(take)
+        elif take in reported_none:
+            # It may have recorded elsewhere, so the link stays offered.
+            out.not_recorded.append(take)
     return out
 
 

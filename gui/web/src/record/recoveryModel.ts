@@ -1,6 +1,14 @@
+import {
+  asksAttention,
+  cannotTell,
+  countsForBadge,
+  inboxTakes,
+  liveItems,
+} from "./inboxItems";
 import { participantName } from "./participantName";
 import { sessionOwesVideo } from "./sessionVideo";
 import type {
+  InboxItem,
   RecordSessionParticipant,
   RecordSessionSummary,
   RecoveryStatus,
@@ -10,13 +18,20 @@ import type {
 export const RECOVERY_POLL_MS = 5000;
 export const LIVE_POLL_MS = 10_000;
 
+/** What the pill reads: the server's status, corrected by what is in temporary storage. */
+export type ShownStatus =
+  RecoveryStatus | "takes_received" | "not_confirmed" | "room_tone_waiting";
+
 /** What each status reads as, beside a person's name. */
-export const RECOVERY_LABEL: Readonly<Record<RecoveryStatus, string>> = {
+export const RECOVERY_LABEL: Readonly<Record<ShownStatus, string>> = {
   incomplete: "Incomplete",
   sending: "Sending",
   received: "Received",
   needs_attention: "Needs attention",
   not_recorded: "Not recorded",
+  takes_received: "Takes received",
+  not_confirmed: "Not confirmed",
+  room_tone_waiting: "Room tone waiting",
 };
 
 const CONFLICT_CAUSE: Readonly<Record<string, string>> = {
@@ -42,6 +57,51 @@ function statusOf(person: RecordSessionParticipant): RecoveryStatus {
   return person.recovery_status ?? "received";
 }
 
+/** Their room tone is stored and neither on the track nor kept aside by the host. */
+function roomToneOut(person: RecordSessionParticipant): boolean {
+  const state = person.room_tone?.state;
+  return state !== undefined && state !== "saved" && state !== "kept";
+}
+
+/**
+ * The status the host reads. Actions, link rules and polling use the server's
+ * ``recovery_status``; only what is said may differ, and never towards Received.
+ */
+export function shownStatus(
+  person: RecordSessionParticipant,
+  now: number,
+): ShownStatus {
+  const status = statusOf(person);
+  if (status !== "received" && status !== "not_recorded") {
+    return status;
+  }
+  const items = liveItems(person.inbox, now);
+  const takes = items.filter((item) => item.kind !== "room_tone");
+  if (takes.some((item) => asksAttention(item, person))) {
+    return "needs_attention";
+  }
+  if (takes.some((item) => item.state === "waiting")) {
+    return "incomplete";
+  }
+  // "Not confirmed" would hide that a take reported as not recorded is still owed.
+  if (status === "received" && takes.some((item) => cannotTell(item, person))) {
+    return "not_confirmed";
+  }
+  // Only room tone can be left: in temporary storage, or stored and not on the track.
+  if (status !== "received" || (items.length === 0 && !roomToneOut(person))) {
+    return status;
+  }
+  if ((person.landed_takes?.length ?? 0) > 0) {
+    return "takes_received";
+  }
+  if (items.some((item) => asksAttention(item, person))) {
+    return "needs_attention";
+  }
+  return items.some((item) => cannotTell(item, person))
+    ? "not_confirmed"
+    : "room_tone_waiting";
+}
+
 /** Whether the person has takes to account for; a producer or a lone listener has none. */
 export function hasRecoveryTakes(person: RecordSessionParticipant): boolean {
   return (
@@ -54,8 +114,11 @@ export function hasRecoveryTakes(person: RecordSessionParticipant): boolean {
 }
 
 /** Whether a participant row displays a recovery status badge. */
-export function showsRecoveryStatus(person: RecordSessionParticipant): boolean {
-  return statusOf(person) !== "received" || hasRecoveryTakes(person);
+export function showsRecoveryStatus(
+  person: RecordSessionParticipant,
+  now: number,
+): boolean {
+  return shownStatus(person, now) !== "received" || hasRecoveryTakes(person);
 }
 
 /**
@@ -74,14 +137,26 @@ export function owesAudio(person: RecordSessionParticipant): boolean {
 /**
  * A guest whose recovery link can be copied: audio not yet received, and
  * incomplete or sending, or reported as not recorded, since that report may
- * come from a browser other than the one that recorded.
+ * come from a browser other than the one that recorded. A take held from the
+ * guest inbox, or in temporary storage and still missing, keeps the link too
+ * when another take needs attention, since sending the same audio again releases it.
  */
-export function canOfferLink(person: RecordSessionParticipant): boolean {
+export function canOfferLink(
+  person: RecordSessionParticipant,
+  now: number,
+): boolean {
   return (
     person.role === "guest" &&
     (person.recovery_status === "incomplete" ||
       person.recovery_status === "sending" ||
-      person.recovery_status === "not_recorded")
+      person.recovery_status === "not_recorded" ||
+      (person.recovery_status === "needs_attention" &&
+        ((person.held_takes?.length ?? 0) > 0 ||
+          liveItems(person.inbox, now).some(
+            (item) =>
+              item.take_index !== null &&
+              person.missing_takes?.includes(item.take_index),
+          ))))
   );
 }
 
@@ -129,16 +204,24 @@ export function newestEnded(
 
 /**
  * Ended sessions that belong on the Record stage:
- * - While a newer room is open: only ended sessions still owing audio or camera video.
- * - When no room is open: every ended session still owing either plus the newest
- *   ended session worth summarising, deduplicated.
+ * - While a newer room is open: only ended sessions still owing audio or camera video,
+ *   or with a recording in temporary storage.
+ * - When no room is open: every such session plus the newest ended session worth
+ *   summarising, deduplicated.
  */
 export function endedSessionsToDisplay(
   sessions: readonly RecordSessionSummary[],
   roomOpen: boolean,
+  now: number,
 ): RecordSessionSummary[] {
   const owing = sessions.filter(
-    (session) => sessionOwesAudio(session) || sessionOwesVideo(session),
+    (session) =>
+      sessionOwesAudio(session) ||
+      sessionOwesVideo(session) ||
+      (session.state === "ended" &&
+        session.participants.some(
+          (person) => liveItems(person.inbox, now).length > 0,
+        )),
   );
   if (roomOpen) {
     return owing;
@@ -154,28 +237,77 @@ function takeCountCopy(count: number): string {
   return count === 1 ? "1 take" : `${count} takes`;
 }
 
+/** "take 2" or "takes 1 and 3", from take indexes. */
+function takeNames(takes: readonly number[]): string {
+  const numbers = takes.map((take) => take + 1);
+  const head = numbers.slice(0, -1).join(", ");
+  const listed = head ? `${head} and ${numbers.at(-1)}` : String(numbers[0]);
+  return `${numbers.length > 1 ? "takes" : "take"} ${listed}`;
+}
+
+function heldCopy(what: string, many: boolean): string {
+  return `${what} arrived but ShareCut hasn't finished adding ${many ? "them" : "it"} to the timeline.`;
+}
+
+/**
+ * What the lines about temporary storage leave unsaid: held takes, and takes
+ * of which nothing, or only part, has arrived. Null when that is nothing.
+ */
+function outstandingDetail(
+  person: RecordSessionParticipant,
+  now: number,
+): string | null {
+  const stored = inboxTakes(person, now);
+  const held = (person.held_takes ?? []).filter((take) => !stored.has(take));
+  const absent = person.absent_takes ?? [];
+  const partly = person.partly_absent_takes ?? [];
+  const whole = held.filter((take) => !partly.includes(take)).length;
+  const part = held.filter((take) => partly.includes(take));
+  const lines = [
+    whole > 0 ? heldCopy(takeCountCopy(whole), whole > 1) : null,
+    part.length > 0
+      ? heldCopy(`Part of ${takeNames(part)}`, part.length > 1)
+      : null,
+    absent.length > 0
+      ? `${takeCountCopy(absent.length)} not received yet.`
+      : null,
+    partly.length > 0 ? `Part of ${takeNames(partly)} not received yet.` : null,
+  ].filter((line) => line !== null);
+  return lines.length > 0 ? lines.join(" ") : null;
+}
+
 /** One plain line under the status: what is missing, or why the audio was not placed; null when nothing needs saying. */
 export function recoveryDetail(
   person: RecordSessionParticipant,
+  now: number,
 ): string | null {
   switch (statusOf(person)) {
     case "incomplete": {
-      const missing = person.missing_takes?.length ?? 0;
-      return missing > 0
-        ? `${takeCountCopy(missing)} not received yet.`
-        : "Not received yet.";
+      const said = outstandingDetail(person, now);
+      // Nothing is named: a line about temporary storage says it, or nothing is known.
+      return said === null &&
+        (person.missing_takes?.length ?? 0) === 0 &&
+        inboxTakes(person, now).size === 0
+        ? "Not received yet."
+        : said;
     }
     case "sending":
-      return "Sending now. Their page has to stay open until it finishes.";
+      return andOutstanding(
+        "Sending now. Their page has to stay open until it finishes.",
+        person,
+        now,
+      );
     case "needs_attention":
-      return conflictCause(person);
+      return andOutstanding(conflictCause(person), person, now);
     case "not_recorded": {
-      const takes = person.not_recorded_takes ?? [];
+      const stored = inboxTakes(person, now);
+      const takes = (person.not_recorded_takes ?? []).filter(
+        (take) => !stored.has(take),
+      );
       const [only] = takes;
+      if (only === undefined) return null;
       const which =
-        takes.length === 1 && only !== undefined
-          ? `take ${only + 1}`
-          : takeCountCopy(takes.length);
+        takes.length === 1 ? `take ${only + 1}` : takeCountCopy(takes.length);
       // A report of no audio comes from the browser that last opened the link,
       // which may not be the one that recorded, so the link stays on offer.
       return person.role === "guest"
@@ -185,6 +317,15 @@ export function recoveryDetail(
     case "received":
       return null;
   }
+}
+
+function andOutstanding(
+  cause: string,
+  person: RecordSessionParticipant,
+  now: number,
+): string {
+  const said = outstandingDetail(person, now);
+  return said === null ? cause : `${cause} ${said}`;
 }
 
 /** Why a received recording was not placed, in the words the Review panel opens with. */
@@ -203,21 +344,40 @@ export function isPlacementConflict(person: RecordSessionParticipant): boolean {
 }
 
 /** The ready-to-send message a host copies for a guest with their recovery link. */
-export function recoveryInstructions(name: string, url: string): string {
+export function recoveryInstructions(
+  person: RecordSessionParticipant,
+  url: string,
+  now: number,
+): string {
+  const arrived =
+    (person.held_takes?.length ?? 0) > 0 ||
+    liveItems(person.inbox, now).some((item) => !cannotTell(item, person));
   return [
-    `Hi ${name}, your recording hasn't finished sending.`,
+    `Hi ${recoveryName(person)}, your recording ${
+      arrived ? "isn't saved in my project yet" : "hasn't finished sending"
+    }.`,
     "",
     "Open this link in the same browser and on the same device you recorded on, and keep the page open while it sends:",
     url,
   ].join("\n");
 }
 
-export type RecoveryEvent = {
-  kind: "received" | "needs_attention";
-  sessionId: string;
-  participantId: string;
-  name: string;
-};
+export type RecoveryEvent =
+  | {
+      kind: "received";
+      sessionId: string;
+      participantId: string;
+      name: string;
+      /** Their takes are in; room tone of theirs is still in temporary storage. */
+      takesOnly: boolean;
+    }
+  | {
+      kind: "needs_attention";
+      sessionId: string | null;
+      participantId: string | null;
+      /** Null when nothing says whose recording it is. */
+      name: string | null;
+    };
 
 function endedStatusByKey(
   sessions: readonly RecordSessionSummary[],
@@ -235,14 +395,79 @@ function endedStatusByKey(
   return map;
 }
 
+type Attention = Extract<RecoveryEvent, { kind: "needs_attention" }>;
+
+/** Every item that lights the badge, with whose it is where known. */
+function attentionItems(
+  sessions: readonly RecordSessionSummary[],
+  inboxOther: readonly InboxItem[],
+  now: number,
+): Map<string, Omit<Attention, "kind">> {
+  const map = new Map<string, Omit<Attention, "kind">>();
+  const add = (
+    items: readonly InboxItem[] | undefined,
+    who: Omit<Attention, "kind">,
+    person: RecordSessionParticipant | null,
+  ) => {
+    for (const item of liveItems(items, now)) {
+      if (!countsForBadge(item, person)) continue;
+      map.set(item.envelope_id, who);
+    }
+  };
+  for (const session of sessions) {
+    for (const person of session.participants) {
+      add(
+        person.inbox,
+        {
+          sessionId: session.session_id,
+          participantId: person.participant_id,
+          name: recoveryName(person),
+        },
+        person,
+      );
+    }
+  }
+  add(inboxOther, { sessionId: null, participantId: null, name: null }, null);
+  return map;
+}
+
+/** At most one event for the items that are new since the last read. */
+function newItemEvent(
+  before: Map<string, unknown>,
+  after: Map<string, Omit<Attention, "kind">>,
+): Attention | null {
+  const fresh = [...after]
+    .filter(([envelope]) => !before.has(envelope))
+    .map(([, who]) => who);
+  const [first] = fresh;
+  if (!first) return null;
+  const onePerson = fresh.every(
+    (who) =>
+      who.participantId === first.participantId &&
+      who.sessionId === first.sessionId,
+  );
+  return onePerson
+    ? { kind: "needs_attention", ...first }
+    : {
+        kind: "needs_attention",
+        sessionId: null,
+        participantId: null,
+        name: null,
+      };
+}
+
 /**
- * What changed for a person of an ended session between two reads: audio that
- * was incomplete or sending has now arrived, or a recording now needs attention.
- * Callers establish a baseline on the first read so loading a page never speaks.
+ * What changed between two reads: an ended session's audio that was incomplete
+ * or sending has arrived, a recording now needs attention, or a new one in
+ * temporary storage does. Callers establish a baseline on the first read so
+ * loading a page never speaks.
  */
 export function recoveryEvents(
   before: readonly RecordSessionSummary[],
   after: readonly RecordSessionSummary[],
+  beforeOther: readonly InboxItem[],
+  afterOther: readonly InboxItem[],
+  now: number,
 ): RecoveryEvent[] {
   const was = endedStatusByKey(before);
   const events: RecoveryEvent[] = [];
@@ -261,7 +486,14 @@ export function recoveryEvents(
         prior !== "received" &&
         prior !== "needs_attention"
       ) {
-        events.push({ kind: "received", ...base });
+        const shown = shownStatus(person, now);
+        if (shown === "received" || shown === "takes_received") {
+          events.push({
+            kind: "received",
+            ...base,
+            takesOnly: shown === "takes_received",
+          });
+        }
       } else if (
         person.recovery_status === "needs_attention" &&
         prior !== "needs_attention"
@@ -270,26 +502,51 @@ export function recoveryEvents(
       }
     }
   }
+  const item = newItemEvent(
+    attentionItems(before, beforeOther, now),
+    attentionItems(after, afterOther, now),
+  );
+  const told = events.some(
+    (event) =>
+      event.kind === "needs_attention" &&
+      event.sessionId === item?.sessionId &&
+      event.participantId === item?.participantId,
+  );
+  if (item && !told) {
+    events.push(item);
+  }
   return events;
 }
 
-export function receivedCopy(name: string): string {
-  return `Recording received from ${name}.`;
+export function receivedCopy(name: string, takesOnly = false): string {
+  return takesOnly
+    ? `Takes received from ${name}.`
+    : `Recording received from ${name}.`;
 }
 
-export function attentionCopy(name: string, onRecord = false): string {
-  return onRecord
-    ? `Recording from ${name} needs attention.`
-    : `Recording from ${name} needs attention. Open Record to review it.`;
+export function attentionCopy(name: string | null, onRecord = false): string {
+  const said =
+    name === null
+      ? "A recording needs attention."
+      : `Recording from ${name} needs attention.`;
+  if (onRecord) return said;
+  return name === null
+    ? `${said} Open Record to see it.`
+    : `${said} Open Record to review it.`;
 }
 
-/** Whether any ended session has someone whose recording needs the host. */
+/** Whether anything about a recording needs the host: an ended session's person or a stored item. */
 export function anyNeedsAttention(
   sessions: readonly RecordSessionSummary[],
+  inboxOther: readonly InboxItem[],
+  now: number,
 ): boolean {
-  return sessions.some(
-    (s) =>
-      s.state === "ended" &&
-      s.participants.some((p) => p.recovery_status === "needs_attention"),
+  return (
+    attentionItems(sessions, inboxOther, now).size > 0 ||
+    sessions.some(
+      (s) =>
+        s.state === "ended" &&
+        s.participants.some((p) => p.recovery_status === "needs_attention"),
+    )
   );
 }

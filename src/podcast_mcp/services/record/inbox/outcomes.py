@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from podcast_mcp.engines.guest_inbox import NeedsReviewReason, RefusalKind
@@ -11,6 +11,7 @@ from podcast_mcp.engines.guest_inbox_host_port import AttemptRef
 WaitingFor = Literal["room_tone_host", "room_tone_first_take"]
 DeferredFor = Literal[
     "take_open",
+    "unchecked",
     "land_busy",
     "disk_full",
     "listing_damaged",
@@ -21,6 +22,16 @@ DeferredFor = Literal[
     "key_unreadable",
     "proof_rejected",
 ]
+
+
+@dataclass(frozen=True)
+class About:
+    """Whose recording an envelope is. Set only when proven."""
+
+    session_id: str
+    participant_id: str
+    take_index: int | None = None
+    """None when not known; ``ROOM_TONE_TAKE_INDEX`` for room tone."""
 
 
 @dataclass(frozen=True)
@@ -36,6 +47,9 @@ class Waiting:
 @dataclass(frozen=True)
 class InReview:
     reason: NeedsReviewReason
+    about: About | None = field(default=None, compare=False)
+    already_landed: bool = field(default=False, compare=False)
+    """The episode already holds this exact audio."""
 
 
 @dataclass(frozen=True)
@@ -45,7 +59,7 @@ class Refused:
 
 @dataclass(frozen=True)
 class Elsewhere:
-    """A capability for a session this project does not have."""
+    """An envelope for a session this project does not have."""
 
 
 @dataclass(frozen=True)

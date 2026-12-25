@@ -36,6 +36,8 @@ const person = (
   ...over,
 });
 
+const NOW = Date.parse("2026-12-24T12:00:00Z");
+
 const session = (
   id: string,
   over: Partial<RecordSessionSummary> = {},
@@ -61,6 +63,9 @@ describe("recoveryModel", () => {
       received: "Received",
       needs_attention: "Needs attention",
       not_recorded: "Not recorded",
+      takes_received: "Takes received",
+      not_confirmed: "Not confirmed",
+      room_tone_waiting: "Room tone waiting",
     });
   });
 
@@ -70,15 +75,16 @@ describe("recoveryModel", () => {
       landed_takes: [],
       not_recorded_takes: [1],
     });
-    expect(showsRecoveryStatus(one)).toBe(true);
+    expect(showsRecoveryStatus(one, NOW)).toBe(true);
     expect(owesAudio(one)).toBe(false);
-    expect(canOfferLink(one)).toBe(true);
-    expect(recoveryDetail(one)).toBe(
+    expect(canOfferLink(one, NOW)).toBe(true);
+    expect(recoveryDetail(one, NOW)).toBe(
       "Their browser reported no audio for take 2. If they recorded in another browser, send them a recovery link.",
     );
     expect(
       recoveryDetail(
         person({ recovery_status: "not_recorded", not_recorded_takes: [0, 2] }),
+        NOW,
       ),
     ).toBe(
       "Their browser reported no audio for 2 takes. If they recorded in another browser, send them a recovery link.",
@@ -90,10 +96,14 @@ describe("recoveryModel", () => {
           recovery_status: "not_recorded",
           not_recorded_takes: [0],
         }),
+        NOW,
       ),
     ).toBe("This device reported no audio for take 1.");
     expect(
-      canOfferLink(person({ role: "host", recovery_status: "not_recorded" })),
+      canOfferLink(
+        person({ role: "host", recovery_status: "not_recorded" }),
+        NOW,
+      ),
     ).toBe(false);
     expect(
       sessionsOwingAudio([session("s1", { participants: [one] })]),
@@ -117,6 +127,9 @@ describe("recoveryModel", () => {
       recoveryEvents(
         [session("s1", { participants: [linked] })],
         [session("s1", { participants: [person()] })],
+        [],
+        [],
+        NOW,
       ).map((event) => event.kind),
     ).toEqual(["received"]);
   });
@@ -129,28 +142,42 @@ describe("recoveryModel", () => {
           landed_takes: [],
           recovery_status: "received",
         }),
+        NOW,
       ),
     ).toBe(false);
-    expect(showsRecoveryStatus(person({ landed_takes: [0] }))).toBe(true);
+    expect(showsRecoveryStatus(person({ landed_takes: [0] }), NOW)).toBe(true);
     expect(
       showsRecoveryStatus(
         person({ landed_takes: [], recovery_status: "incomplete" }),
+        NOW,
       ),
     ).toBe(true);
   });
 
   it("offers recovery links only to incomplete, sending or not recorded guests", () => {
-    expect(canOfferLink(person({ recovery_status: "incomplete" }))).toBe(true);
-    expect(canOfferLink(person({ recovery_status: "sending" }))).toBe(true);
-    expect(canOfferLink(person({ recovery_status: "received" }))).toBe(false);
-    expect(canOfferLink(person({ recovery_status: "needs_attention" }))).toBe(
+    expect(canOfferLink(person({ recovery_status: "incomplete" }), NOW)).toBe(
+      true,
+    );
+    expect(canOfferLink(person({ recovery_status: "sending" }), NOW)).toBe(
+      true,
+    );
+    expect(canOfferLink(person({ recovery_status: "received" }), NOW)).toBe(
       false,
     );
     expect(
-      canOfferLink(person({ role: "host", recovery_status: "incomplete" })),
+      canOfferLink(person({ recovery_status: "needs_attention" }), NOW),
     ).toBe(false);
     expect(
-      canOfferLink(person({ role: "producer", recovery_status: "incomplete" })),
+      canOfferLink(
+        person({ role: "host", recovery_status: "incomplete" }),
+        NOW,
+      ),
+    ).toBe(false);
+    expect(
+      canOfferLink(
+        person({ role: "producer", recovery_status: "incomplete" }),
+        NOW,
+      ),
     ).toBe(false);
   });
 
@@ -177,30 +204,42 @@ describe("recoveryModel", () => {
       sessionsOwingAudio([s1, s2Ended, s3Open]).map((s) => s.session_id),
     ).toEqual(["s1"]);
     expect(
-      endedSessionsToDisplay([s1, s2Ended], false).map((s) => s.session_id),
+      endedSessionsToDisplay([s1, s2Ended], false, NOW).map(
+        (s) => s.session_id,
+      ),
     ).toEqual(["s1", "s2"]);
     expect(
-      endedSessionsToDisplay([s1, s2Ended, s3Open], true).map(
+      endedSessionsToDisplay([s1, s2Ended, s3Open], true, NOW).map(
         (s) => s.session_id,
       ),
     ).toEqual(["s1"]);
     expect(
-      endedSessionsToDisplay([s2Ended, s3Open], true).map((s) => s.session_id),
+      endedSessionsToDisplay([s2Ended, s3Open], true, NOW).map(
+        (s) => s.session_id,
+      ),
     ).toEqual([]);
   });
 
   it("formats recovery details, conflict causes, placement guidance, and ready-to-send instructions", () => {
     expect(
       recoveryDetail(
-        person({ recovery_status: "incomplete", missing_takes: [0, 1] }),
+        person({
+          recovery_status: "incomplete",
+          missing_takes: [0, 1],
+          absent_takes: [0, 1],
+        }),
+        NOW,
       ),
     ).toBe("2 takes not received yet.");
     expect(
       recoveryDetail(
         person({ recovery_status: "sending", missing_takes: [0] }),
+        NOW,
       ),
     ).toContain("stay open");
-    expect(recoveryDetail(person({ recovery_status: "received" }))).toBeNull();
+    expect(
+      recoveryDetail(person({ recovery_status: "received" }), NOW),
+    ).toBeNull();
 
     const partial = person({
       recovery_status: "needs_attention",
@@ -219,9 +258,16 @@ describe("recoveryModel", () => {
     expect(LATE_PLACEMENT_NOTE).toContain("original timeline position");
 
     const msg = recoveryInstructions(
-      "Ava",
+      person(),
       "https://share.example.test/rec/abc",
+      NOW,
     );
+    expect(msg).toContain("Hi Ava, your recording hasn't finished sending.");
+    expect(
+      recoveryInstructions(person({ held_takes: [0] }), "u", NOW).split(
+        "\n",
+      )[0],
+    ).toBe("Hi Ava, your recording isn't saved in my project yet.");
     expect(msg).toContain("https://share.example.test/rec/abc");
     expect(msg).toContain("same browser");
     expect(msg).toContain("same device");
@@ -279,12 +325,13 @@ describe("recoveryModel", () => {
         ],
       }),
     ];
-    expect(recoveryEvents(before, after)).toEqual([
+    expect(recoveryEvents(before, after, [], [], NOW)).toEqual([
       {
         kind: "received",
         sessionId: "s1",
         participantId: "p_ava",
         name: "Ava",
+        takesOnly: false,
       },
       {
         kind: "needs_attention",
@@ -300,8 +347,8 @@ describe("recoveryModel", () => {
     expect(attentionCopy("Ben", true)).toBe(
       "Recording from Ben needs attention.",
     );
-    expect(anyNeedsAttention(after)).toBe(true);
-    expect(anyNeedsAttention([session("s2")])).toBe(false);
+    expect(anyNeedsAttention(after, [], NOW)).toBe(true);
+    expect(anyNeedsAttention([session("s2")], [], NOW)).toBe(false);
   });
 });
 
@@ -329,5 +376,32 @@ describe("liveRoomToneAsks", () => {
     expect(liveRoomToneAsks([live("open", "ask")])).toHaveLength(1);
     expect(liveRoomToneAsks([live("open", "sending")])).toHaveLength(0);
     expect(liveRoomToneAsks([live("ended", "ask")])).toHaveLength(0);
+  });
+
+  it("says a held take arrived, and counts only the others as not received", () => {
+    const held = (missing: number[], takes: number[]) =>
+      person({
+        recovery_status: "incomplete",
+        landed_takes: [],
+        missing_takes: missing,
+        held_takes: takes,
+        absent_takes: missing.filter((take) => !takes.includes(take)),
+      });
+    expect(recoveryDetail(held([0], [0]), NOW)).toBe(
+      "1 take arrived but ShareCut hasn't finished adding it to the timeline.",
+    );
+    expect(recoveryDetail(held([0, 1], [0, 1]), NOW)).toBe(
+      "2 takes arrived but ShareCut hasn't finished adding them to the timeline.",
+    );
+    expect(recoveryDetail(held([0, 1], [0]), NOW)).toBe(
+      "1 take arrived but ShareCut hasn't finished adding it to the timeline. 1 take not received yet.",
+    );
+    expect(canOfferLink(held([0], [0]), NOW)).toBe(true);
+    const attention = person({
+      recovery_status: "needs_attention",
+      land_failed_takes: [1],
+    });
+    expect(canOfferLink(attention, NOW)).toBe(false);
+    expect(canOfferLink({ ...attention, held_takes: [0] }, NOW)).toBe(true);
   });
 });

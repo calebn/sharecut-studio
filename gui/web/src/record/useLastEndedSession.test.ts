@@ -6,6 +6,11 @@ const loadHostRecordSessions = vi.fn();
 vi.mock("../api", () => ({
   loadHostRecordSessions: (...args: unknown[]) =>
     loadHostRecordSessions(...args),
+  loadHostRecordFeed: async (...args: unknown[]) => ({
+    sessions: await loadHostRecordSessions(...args),
+    inboxOther: [],
+    inboxCheckedAt: null,
+  }),
 }));
 
 import { LIVE_POLL_MS } from "./recoveryModel";

@@ -20,6 +20,7 @@ import {
 import {
   addTrackCommand,
   landHostRecordSession,
+  loadHostRecordFeed,
   loadHostRecordSessions,
   loadHostRecordState,
   mintRecordRecoveryLink,
@@ -143,6 +144,7 @@ vi.mock("../../api", () => ({
   addTrackCommand: vi.fn(),
   setRecordSessionNameCommand: vi.fn(),
   loadHostRecordSessions: vi.fn(async () => []),
+  loadHostRecordFeed: vi.fn(),
   mintRecordRecoveryLink: vi.fn(),
   revokeRecordRecoveryLink: vi.fn(async () => undefined),
   landHostRecordSession: vi.fn(async () => ({ clips: [], conflicts: [] })),
@@ -235,6 +237,11 @@ beforeEach(() => {
   uploadStatus.mockResolvedValue({ segments: [] });
   vi.mocked(loadHostRecordSessions).mockReset();
   vi.mocked(loadHostRecordSessions).mockResolvedValue([]);
+  vi.mocked(loadHostRecordFeed).mockImplementation(async (path) => ({
+    sessions: await loadHostRecordSessions(path),
+    inboxOther: [],
+    inboxCheckedAt: null,
+  }));
   vi.mocked(mintRecordRecoveryLink).mockReset();
   vi.mocked(revokeRecordRecoveryLink).mockReset();
   vi.mocked(revokeRecordRecoveryLink).mockResolvedValue(undefined);

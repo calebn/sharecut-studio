@@ -5,7 +5,9 @@ from __future__ import annotations
 import sqlite3
 import threading
 import time
+from dataclasses import dataclass
 
+from podcast_mcp.services.record.state import MAX_KEEPER_SEGMENTS
 from podcast_mcp.services.session_sync import store_access
 from podcast_mcp.util.sqlite_tx import immediate_transaction
 from podcast_mcp.util.workspace_admission import WorkspaceRef
@@ -15,6 +17,18 @@ ROOM_TONE_SEGMENT_INDEX = 0
 ROOM_TONE_HELD_REASON = "room_tone_replace_needed"
 ROOM_TONE_KEPT_REASON = "room_tone_kept"
 ROOM_TONE_WAITING_REASONS = (ROOM_TONE_HELD_REASON, ROOM_TONE_KEPT_REASON)
+
+
+@dataclass(frozen=True)
+class InboxSegment:
+    """A segment guest inbox pickup has seen an envelope for."""
+
+    envelope_id: str
+    take_index: int
+    participant_id: str
+    segment_index: int
+    file_sha256: str | None
+    """None until the envelope opened and its origin held."""
 
 
 class LandMarks:
@@ -233,6 +247,16 @@ class LandMarks:
             ).fetchall()
         return [(str(r[0]), int(r[1]), str(r[2]), int(r[3])) for r in rows]
 
+    def held_segments(self, session_id: str) -> set[tuple[int, str, int]]:
+        """The session's held files as ``(take_index, participant_id, segment_index)``."""
+        with store_access(self._workspace_ref, self._lock):
+            rows = self._conn.execute(
+                "SELECT take_index, participant_id, segment_index FROM record_upload_files "
+                "WHERE session_id = ? AND inbox_hold IS NOT NULL AND landed_ns IS NULL",
+                (session_id,),
+            ).fetchall()
+        return {(int(r[0]), str(r[1]), int(r[2])) for r in rows}
+
     def held_envelopes(self) -> set[str]:
         with store_access(self._workspace_ref, self._lock):
             rows = self._conn.execute(
@@ -261,6 +285,54 @@ class LandMarks:
                 """,
                 key,
             )
+
+    def note_inbox_segment(
+        self, envelope: str, key: tuple[str, int, str, int], file_sha256: str | None
+    ) -> None:
+        """A segment past ``MAX_KEEPER_SEGMENTS`` is not noted: nothing owed can be that one."""
+        if key[3] >= MAX_KEEPER_SEGMENTS:
+            return
+        with store_access(self._workspace_ref, self._lock):
+            self._conn.execute(
+                """
+                INSERT INTO record_inbox_segments (
+                  envelope_id, session_id, take_index, participant_id, segment_index, file_sha256
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(envelope_id) DO UPDATE SET
+                  file_sha256 = COALESCE(excluded.file_sha256, record_inbox_segments.file_sha256)
+                """,
+                (envelope, *key, file_sha256),
+            )
+
+    def forget_inbox_segment(self, envelope: str) -> None:
+        with store_access(self._workspace_ref, self._lock):
+            self._conn.execute(
+                "DELETE FROM record_inbox_segments WHERE envelope_id = ?", (envelope,)
+            )
+
+    def inbox_segments(self, session_id: str) -> list[InboxSegment]:
+        with store_access(self._workspace_ref, self._lock):
+            rows = self._conn.execute(
+                "SELECT envelope_id, take_index, participant_id, segment_index, file_sha256 "
+                "FROM record_inbox_segments WHERE session_id = ?",
+                (session_id,),
+            ).fetchall()
+        return [
+            InboxSegment(
+                str(r[0]), int(r[1]), str(r[2]), int(r[3]), None if r[4] is None else str(r[4])
+            )
+            for r in rows
+        ]
+
+    def _forget_take_leftovers(self, session_id: str, take_index: int) -> None:
+        """A discarded take's deferred rollbacks and inbox notes."""
+        key = (session_id, take_index)
+        self._conn.execute(
+            "DELETE FROM record_land_rollbacks WHERE session_id = ? AND take_index = ?", key
+        )
+        self._conn.execute(
+            "DELETE FROM record_inbox_segments WHERE session_id = ? AND take_index = ?", key
+        )
 
     def note_room_tone_revoked(self, session_id: str, participant_id: str) -> None:
         with store_access(self._workspace_ref, self._lock):

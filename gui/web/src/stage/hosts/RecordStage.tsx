@@ -94,11 +94,7 @@ import {
   type SrNote,
 } from "./RecordStageView";
 import { RecordTargetChip } from "./RecordTargetChip";
-import {
-  remapMoves,
-  sessionClipSignature,
-  sessionHandoff,
-} from "./recordRemapModel";
+import { remapMoves, sessionHandoff } from "./recordRemapModel";
 import { confirmRemovePerson, confirmStopTake } from "./recordStageConfirms";
 import { buildEndedSessionCards } from "./recordStageEndedCards";
 import {
@@ -112,6 +108,7 @@ import {
 import { ANOTHER_CHANGE, Flow, type ShareFlow } from "./shareFlowContext";
 import { useCloseHiddenStartPrompt } from "./useCloseHiddenStartPrompt";
 import { usePendingRecordTarget } from "./usePendingRecordTarget";
+import { useRereadMovedSessions } from "./useRereadMovedSessions";
 import { useSoloRoomStart } from "./useSoloRoomStart";
 import { useTunnelStatus } from "./useTunnelStatus";
 
@@ -200,6 +197,8 @@ function RecordStageBody({
   const {
     session: lastSession,
     sessions: allSessions,
+    now,
+    inbox,
     refresh: refreshLastSession,
   } = useLastEndedSession(projectPath, lookup === "none" || lookup === "found");
   const sessionName = useOpenSessionName(
@@ -210,14 +209,16 @@ function RecordStageBody({
   const displayedSessions = useMemo(
     () =>
       lookup === "none" || lookup === "found"
-        ? endedSessionsToDisplay(allSessions, lookup === "found")
+        ? endedSessionsToDisplay(allSessions, lookup === "found", now)
         : [],
-    [allSessions, lookup],
+    [allSessions, lookup, now],
   );
   const tunnelOffered = useHasFeature(FEATURE_TUNNEL_STATUS);
   const needsTunnel =
     tunnelOffered &&
-    displayedSessions.some((s) => s.participants.some(canOfferLink));
+    displayedSessions.some((s) =>
+      s.participants.some((p) => canOfferLink(p, now)),
+    );
   const { status: tunnel } = useTunnelStatus(needsTunnel);
   const tunnelPending = needsTunnel && tunnel === null;
 
@@ -229,26 +230,12 @@ function RecordStageBody({
     () => (project?.tracks ?? []).map((t) => ({ id: t.id, label: t.label })),
     [project?.tracks],
   );
-  // Any move of a shown session's clips (the card's own, Undo, Redo, another editor)
-  // re-reads the cards; the first signature seen for a session set is only recorded.
-  const shownIds = displayedSessions.map((s) => s.session_id).join(",");
-  // The history head moves with every undo, redo and edit, so a rename that is
-  // undone or redone (the name is not in the client project) re-reads the cards too.
-  const historyHead = project?.history?.head_id ?? null;
-  const signature = shownIds
-    ? `${displayedSessions.map((s) => `${s.session_id}:${sessionClipSignature(clipTracks, s.session_id)}`).join(",")}|${historyHead}`
-    : null;
-  const seen = useRef<{ ids: string; signature: string | null }>({
-    ids: "",
-    signature: null,
-  });
-  useEffect(() => {
-    const prev = seen.current;
-    seen.current = { ids: shownIds, signature };
-    if (shownIds && prev.ids === shownIds && prev.signature !== signature) {
-      refreshLastSession();
-    }
-  }, [shownIds, signature, refreshLastSession]);
+  useRereadMovedSessions(
+    displayedSessions,
+    clipTracks,
+    project?.history?.head_id ?? null,
+    refreshLastSession,
+  );
   const announceError = (message: string) =>
     announceStatus(message, { tone: "error" });
   const errText = (e: unknown) =>
@@ -381,7 +368,7 @@ function RecordStageBody({
           participantId,
         );
     const textPromise = linkPromise.then((link) =>
-      recoveryInstructions(name, link.url),
+      recoveryInstructions(person, link.url, now),
     );
     // Start the clipboard write synchronously inside the click gesture.
     const copying = copyWhenReady(textPromise);
@@ -962,6 +949,7 @@ function RecordStageBody({
 
   const endedCards = buildEndedSessionCards({
     displayedSessions,
+    now,
     project,
     clipTracks,
     projectTracks,
@@ -992,7 +980,9 @@ function RecordStageBody({
       transportError={room.transportError}
       room={roomProps}
       lastSession={lastSession}
+      now={now}
       endedCards={endedCards}
+      inbox={inbox}
       storage={
         <StorageHeadroomWarning
           visible={state === "lobby" || state === "stopped"}

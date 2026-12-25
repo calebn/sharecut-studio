@@ -210,6 +210,7 @@ def test_list_record_sessions_reads_saved_summaries(minimal_project, monkeypatch
             "landed_takes": [],
             "land_failed_takes": [],
             "not_recorded_takes": [],
+            "held_takes": [],
             "conflict_reason": None,
             "recovery_link": None,
             "room_tone": None,

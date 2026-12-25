@@ -86,6 +86,11 @@ vi.mock("../../api", () => ({
   addTrackCommand: vi.fn(),
   setRecordSessionNameCommand: vi.fn(),
   loadHostRecordSessions: vi.fn(async () => []),
+  loadHostRecordFeed: vi.fn(async () => ({
+    sessions: [],
+    inboxOther: [],
+    inboxCheckedAt: null,
+  })),
   mintRecordRecoveryLink: vi.fn(),
   revokeRecordRecoveryLink: vi.fn(async () => undefined),
   landHostRecordSession: vi.fn(async () => ({

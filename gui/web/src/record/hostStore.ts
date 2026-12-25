@@ -10,6 +10,7 @@ import type { TakeClipping } from "./keeper/clipRegions";
 import type { ByteSink } from "./keeper/store";
 import type { CantHearReason } from "./monitor/e2eeBus";
 import { startPromptFor } from "./startPrompt";
+import type { InboxItem } from "./types";
 import {
   type CaptureHealth,
   type RecordSessionSummary,
@@ -86,11 +87,19 @@ type RecordHostState = {
   /** Host-wide record sessions snapshot published by `useHostRecordRecovery`. */
   recoverySessions: readonly RecordSessionSummary[];
   recoverySessionsProject: string | null;
+  /** The same read's stored items with no listed person, and when the inbox was last checked. */
+  recoveryInboxOther: readonly InboxItem[];
+  recoveryInboxCheckedAt: string | null;
+  /** The feed's time, which the lines and the badge are told at. */
+  recoveryNow: number;
   recoveryFeedActive: boolean;
   recoveryRefreshTick: number;
   setRecoverySessions: (
     projectPath: string | null,
     sessions: readonly RecordSessionSummary[],
+    now: number,
+    inboxOther?: readonly InboxItem[],
+    inboxCheckedAt?: string | null,
   ) => void;
   setRecoveryFeedActive: (active: boolean) => void;
   bumpRecoveryRefresh: () => void;
@@ -278,10 +287,25 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
     })),
   recoverySessions: [],
   recoverySessionsProject: null,
+  recoveryInboxOther: [],
+  recoveryInboxCheckedAt: null,
+  recoveryNow: 0,
   recoveryFeedActive: false,
   recoveryRefreshTick: 0,
-  setRecoverySessions: (recoverySessionsProject, recoverySessions) =>
-    set({ recoverySessionsProject, recoverySessions }),
+  setRecoverySessions: (
+    recoverySessionsProject,
+    recoverySessions,
+    recoveryNow,
+    recoveryInboxOther = [],
+    recoveryInboxCheckedAt = null,
+  ) =>
+    set({
+      recoverySessionsProject,
+      recoverySessions,
+      recoveryNow,
+      recoveryInboxOther,
+      recoveryInboxCheckedAt,
+    }),
   setRecoveryFeedActive: (recoveryFeedActive) => set({ recoveryFeedActive }),
   bumpRecoveryRefresh: () =>
     set((state) => ({ recoveryRefreshTick: state.recoveryRefreshTick + 1 })),

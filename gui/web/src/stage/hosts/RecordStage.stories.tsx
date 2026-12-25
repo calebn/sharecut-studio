@@ -12,6 +12,7 @@ import { MIRA } from "../../test/episodeFixture";
 import { recordParticipant, recordSnapshot } from "../../test/fixtures";
 import { episodeBeforeEach, withEpisode } from "../../test/withEpisode";
 import { StageFrame } from "../frame/StageFrame";
+import { CHECKED_AT, storedItem } from "./inboxStoryData";
 import { StageHost, type StageHostProps } from "./StageHost";
 import { loadAllStages } from "./stageCode";
 
@@ -242,6 +243,89 @@ export const HostEndedSessionSummary: Story = {
     ).toEqual(["Ava Lindgren → to Mira", "Sam → to New track"]);
     await expect(
       canvas.getByRole("button", { name: "Start Session 2" }),
+    ).toBeVisible();
+  },
+};
+
+const storedSessions = (state: "open" | "ended") => ({
+  sessions: [
+    {
+      session_id: "s1",
+      number: 1,
+      planned_number: 1,
+      name: null,
+      state,
+      target_kind: null,
+      takes: [{ take_index: 0, recording_ms: 420_000 }],
+      participants: [
+        {
+          participant_id: "p_ava",
+          display_name: "Ava Lindgren",
+          role: "guest",
+          track_id: null,
+          recovery_status: "incomplete",
+          missing_takes: [0],
+          inbox: [storedItem({ take_index: 0 })],
+        },
+      ],
+      landed: false,
+      ended_at: state === "ended" ? "2026-10-25T18:00:00Z" : null,
+    },
+  ],
+  inbox_other: [
+    storedItem({
+      envelope_id: "e2",
+      state: "needs_attention",
+      reason: "unmatched",
+      kind: null,
+      take_index: null,
+      session_id: null,
+    }),
+  ],
+  inbox_checked_at: CHECKED_AT,
+});
+
+const storageGroup = async (canvasElement: HTMLElement) => {
+  const group = await within(canvasElement).findByRole("region", {
+    name: "Recordings in temporary storage",
+  });
+  await expect(group).toBeInTheDocument();
+  return group;
+};
+
+export const StoredWithNoRoom: Story = {
+  parameters: {
+    episode: {
+      state: { stage: "record" as const },
+      noContent: [STATE],
+      responses: { "GET /api/record/sessions": storedSessions("ended") },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await storageGroup(canvasElement);
+    await expect(
+      within(canvasElement).getByRole("button", {
+        name: "Copy recovery link for Ava Lindgren",
+      }),
+    ).toBeInTheDocument();
+  },
+};
+
+export const StoredUnderOpenRoom: Story = {
+  parameters: {
+    episode: {
+      ...withRoom(room({ state: "recording", recording_ms: 70_000 })).episode,
+      responses: {
+        [STATE]: room({ state: "recording", recording_ms: 70_000 }),
+        "GET /api/record/sessions": storedSessions("open"),
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const group = await storageGroup(canvasElement);
+    await expect(group).toHaveTextContent("Ava Lindgren, Session 1");
+    await expect(
+      within(canvasElement).getByRole("button", { name: "Stop take" }),
     ).toBeVisible();
   },
 };

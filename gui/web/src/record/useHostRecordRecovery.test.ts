@@ -11,6 +11,11 @@ const refreshDocumentProject = vi.fn(async (_path: string) => undefined);
 vi.mock("../api", () => ({
   loadHostRecordSessions: (...args: unknown[]) =>
     loadHostRecordSessions(...args),
+  loadHostRecordFeed: async (...args: unknown[]) => ({
+    sessions: await loadHostRecordSessions(...args),
+    inboxOther: [],
+    inboxCheckedAt: null,
+  }),
 }));
 
 vi.mock("../document/applyDocumentUpdate", () => ({
@@ -174,6 +179,38 @@ describe("useHostRecordRecovery", () => {
       vi.advanceTimersByTime(RECOVERY_POLL_MS * 3);
     });
     expect(loadHostRecordSessions).toHaveBeenCalledTimes(2);
+  });
+
+  it("is silent about a stored item on first load and announces a new one once", async () => {
+    const item = {
+      envelope_id: "e1",
+      state: "needs_attention" as const,
+      reason: "other" as const,
+      kind: "take" as const,
+      take_index: 0,
+      session_id: "s1",
+      sent_at: "2026-12-24T09:12:00+00:00",
+      delete_by: "2999-01-09T14:05:00+00:00",
+      duration_ms: 1,
+    };
+    loadHostRecordSessions
+      .mockResolvedValueOnce([endedSession([participant()])])
+      .mockResolvedValue([endedSession([participant({ inbox: [item] })])]);
+
+    renderHook(() => useHostRecordRecovery("/tmp/ep.sharecut", true));
+    await flushMicrotasks();
+    expect(useDawStore.getState().statusAnnouncement).toBe("");
+
+    act(() => useRecordHostStore.getState().bumpRecoveryRefresh());
+    await flushMicrotasks();
+
+    expect(useDawStore.getState().statusAnnouncement).toContain(
+      "Recording from Ava needs attention. Open Record to review it.",
+    );
+    useDawStore.setState({ statusAnnouncement: "" });
+    act(() => useRecordHostStore.getState().bumpRecoveryRefresh());
+    await flushMicrotasks();
+    expect(useDawStore.getState().statusAnnouncement).toBe("");
   });
 
   it("does not poll when every participant is already received on initial load", async () => {

@@ -1,19 +1,27 @@
-import { useId, useState } from "react";
+import {
+  type ComponentProps,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   canOfferLink,
+  inboxLines,
   isPlacementConflict,
   LATE_PLACEMENT_NOTE,
   type LandConflictMode,
   RECOVERY_LABEL,
   type RecordSessionParticipant,
   type RecordSessionSummary,
-  type RecoveryStatus,
   recordedUntilLines,
   recoveryDetail,
   recoveryName,
   removedPersonLabel,
   roomToneAskOf,
+  type ShownStatus,
   sessionVideoLines,
+  shownStatus,
   showsRecoveryStatus,
 } from "../../record";
 import { reachOf } from "../../stages/deliver/shareLogic";
@@ -34,6 +42,7 @@ import {
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { RoomToneAskRow } from "../edit/RoomToneAskRow";
 import { localOnlyNoteOf } from "../frame/invite/inviteLogic";
+import { InboxCheckedLine, InboxLines } from "./InboxLines";
 
 const DATE = new Intl.DateTimeFormat("en-GB", {
   weekday: "short",
@@ -71,15 +80,18 @@ function totalClock({ takes }: RecordSessionSummary): string {
   return clock(takes.reduce((sum, t) => sum + t.recording_ms, 0));
 }
 
-function recoveryTone(status: RecoveryStatus): PillTone {
+function recoveryTone(status: ShownStatus): PillTone {
   switch (status) {
     case "received":
+    case "takes_received":
       return "ok";
     case "sending":
       return "neutral";
     case "incomplete":
     case "needs_attention":
     case "not_recorded":
+    case "not_confirmed":
+    case "room_tone_waiting":
       return "warning";
   }
 }
@@ -87,8 +99,9 @@ function recoveryTone(status: RecoveryStatus): PillTone {
 function participantIsLocalOnly(
   person: RecordSessionParticipant,
   tunnel: TunnelStatus | null | undefined,
+  now: number,
 ): boolean {
-  if (!canOfferLink(person)) {
+  if (!canOfferLink(person, now)) {
     return false;
   }
   const url =
@@ -113,8 +126,29 @@ function PersonLines({
   ));
 }
 
+/**
+ * The recovery button can leave while it has focus (the audio arrived, or the
+ * stored copy passed its date): focus then moves to the card, not to the page.
+ */
+function RecoveryLinkButton(props: ComponentProps<typeof Button>) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = ref.current;
+    return () => {
+      if (button && button === document.activeElement) {
+        button.closest("section")?.focus();
+      }
+    };
+  }, []);
+  return <Button ref={ref} {...props} />;
+}
+
 export type EndedSessionCardProps = {
   session: RecordSessionSummary;
+  /** The feed's time: a line or a link goes when its copy's date passes. */
+  now: number;
+  /** When the guest inbox was last checked, shown when someone has a line about it. */
+  inboxCheckedAt?: string | null;
   trackNames: ReadonlyMap<string, string>;
   /** The project's tracks, offered by each participant's change menu. */
   tracks?: readonly { id: string; label: string }[];
@@ -220,6 +254,8 @@ function TrackMenu({
 
 export function EndedSessionCard({
   session,
+  now,
+  inboxCheckedAt = null,
   trackNames,
   tracks = NO_TRACKS,
   movable,
@@ -263,7 +299,8 @@ export function EndedSessionCard({
 
   const localOnly =
     !tunnelPending &&
-    session.participants.some((p) => participantIsLocalOnly(p, tunnel));
+    session.participants.some((p) => participantIsLocalOnly(p, tunnel, now));
+  const stored = session.participants.map((p) => inboxLines(p, now));
 
   return (
     <div className="stage-host-record-empty">
@@ -281,7 +318,7 @@ export function EndedSessionCard({
         handoffVariant="primary"
       >
         <ul className="stage-host-list">
-          {session.participants.map((p) => {
+          {session.participants.map((p, personIndex) => {
             const name = recoveryName(p);
             const several =
               session.landed &&
@@ -299,9 +336,19 @@ export function EndedSessionCard({
               !!onRemap &&
               (tracks.length > 1 || !!onNewTrack) &&
               movable?.has(p.participant_id);
-            const showStatus = showsRecoveryStatus(p);
-            const detail = recoveryDetail(p);
-            const offerLink = canOfferLink(p) && !!onCopyRecoveryLink;
+            const showStatus = showsRecoveryStatus(p, now);
+            const shown = shownStatus(p, now);
+            const detail = recoveryDetail(p, now);
+            const lines = stored[personIndex] ?? [];
+            const lineId = (index: number) =>
+              `${baseId}-inbox-${p.participant_id}-${index}`;
+            const describedBy = [
+              ...lines.flatMap((line, index) =>
+                line.usesLink ? [lineId(index)] : [],
+              ),
+              ...(localOnly ? [localNoteId] : []),
+            ].join(" ");
+            const offerLink = canOfferLink(p, now) && !!onCopyRecoveryLink;
             const offerRevoke =
               p.role === "guest" &&
               p.recovery_link != null &&
@@ -361,8 +408,8 @@ export function EndedSessionCard({
                   {showStatus ? (
                     <>
                       {" "}
-                      <Pill tone={recoveryTone(p.recovery_status)}>
-                        {RECOVERY_LABEL[p.recovery_status]}
+                      <Pill tone={recoveryTone(shown)}>
+                        {RECOVERY_LABEL[shown]}
                       </Pill>
                     </>
                   ) : null}
@@ -372,6 +419,7 @@ export function EndedSessionCard({
                     {detail}
                   </p>
                 ) : null}
+                <InboxLines lines={lines} idFor={lineId} />
                 <PersonLines
                   recorded_until={p.recorded_until}
                   video={p.video}
@@ -385,15 +433,15 @@ export function EndedSessionCard({
                 {hasActions ? (
                   <div className="stage-host-actions stage-host-participant-actions">
                     {offerLink ? (
-                      <Button
+                      <RecoveryLinkButton
                         aria-label={`Copy recovery link for ${name}`}
-                        aria-describedby={localOnly ? localNoteId : undefined}
+                        aria-describedby={describedBy || undefined}
                         aria-busy={rowBusy || undefined}
                         disabledReason={rowBusy ? BUSY_REASON : undefined}
                         onClick={() => onCopyRecoveryLink?.(p.participant_id)}
                       >
                         Copy recovery link
-                      </Button>
+                      </RecoveryLinkButton>
                     ) : null}
                     {offerRevoke ? (
                       <Button
@@ -513,6 +561,9 @@ export function EndedSessionCard({
             </li>
           ))}
         </ul>
+        {stored.some((lines) => lines.length > 0) ? (
+          <InboxCheckedLine at={inboxCheckedAt} />
+        ) : null}
         {localOnly ? (
           <p
             id={localNoteId}

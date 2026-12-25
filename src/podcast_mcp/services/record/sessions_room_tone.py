@@ -15,31 +15,50 @@ from podcast_mcp.services.record.upload import (
     ROOM_TONE_KEPT_REASON,
     RecordUploadService,
 )
+from podcast_mcp.services.record.upload_marks import InboxSegment
 
 log = logging.getLogger(__name__)
 
 
+RoomToneHostState = Literal["held", "sending", "saved", "failed", "ask", "kept"]
+
+
 class RoomToneSummary(TypedDict):
-    state: Literal["sending", "saved", "failed", "ask", "kept"]
+    state: RoomToneHostState
     track_id: str | None
 
 
 def session_upload_facts(
     uploader: RecordUploadService, session_id: str
-) -> tuple[set[int], list[dict[str, Any]], list[dict[str, Any]]]:
-    """The session's tombstoned takes, keeper segments and room-tone rows; empty when unreadable."""
+) -> tuple[set[int], list[dict[str, Any]], list[dict[str, Any]], list[InboxSegment]]:
+    """The session's tombstoned takes, keeper segments, room-tone rows and inbox notes; empty
+    when unreadable.
+
+    A held row (see ``LandMarks.held_segments``), keeper or room tone, is marked ``held`` here
+    only, so the upload-status bodies never carry it.
+    """
     try:
         tombstones = uploader.tombstoned_takes(session_id)
         segments = uploader.status(session_id=session_id)["segments"]
+        held = uploader._store.held_segments(session_id)
+        noted = uploader._store.inbox_segments(session_id)
+        for row in segments:
+            key = (int(row["take_index"]), str(row["participant_id"]), int(row["segment_index"]))
+            if key in held:
+                row["held"] = True
     except Exception:
         log.debug("Could not read upload status for record session %s", session_id, exc_info=True)
-        return set(), [], []
+        return set(), [], [], []
     try:
         room_tone = uploader.room_tone_status(session_id=session_id)
     except Exception:
         log.debug("Could not read room tone for record session %s", session_id, exc_info=True)
         room_tone = []
-    return tombstones, segments, room_tone
+    for row in room_tone:
+        key = (int(row["take_index"]), str(row["participant_id"]), int(row["segment_index"]))
+        if key in held:
+            row["held"] = True
+    return tombstones, segments, room_tone, noted
 
 
 def _another_bed_holds(
@@ -61,14 +80,19 @@ def room_tone_summary(
     project: EpisodeProject | None = None,
     session_id: str | None = None,
 ) -> RoomToneSummary | None:
-    """A kept bed's state for the host: ``saved`` once on the track, ``ask`` while the host chooses."""
+    """A kept bed's state for the host: ``saved`` once on the track, ``ask`` while the host chooses.
+
+    ``held`` is a guest inbox file that is stored but has not landed; it beats every other state.
+    """
+    if row.get("held"):
+        return {"state": "held", "track_id": track_id}
     if not row.get("file_ack"):
         return None
     reason = row.get("land_conflict_reason")
     landed_elsewhere = bool(row.get("landed")) and _another_bed_holds(
         project, track_id, session_id or "", str(row.get("participant_id", ""))
     )
-    state: Literal["sending", "saved", "failed", "ask", "kept"] = (
+    state: RoomToneHostState = (
         "kept"
         if landed_elsewhere
         else "saved"

@@ -35,13 +35,15 @@ const session = (
 });
 
 const publish = (next: RecordSessionSummary) =>
-  act(() => useRecordHostStore.getState().setRecoverySessions("/p", [next]));
+  act(() =>
+    useRecordHostStore.getState().setRecoverySessions("/p", [next], Date.now()),
+  );
 const ASK: SessionRoomTone = { state: "ask", track_id: "t_ava" };
 const GONE = null;
 
 describe("LiveRoomToneAsks", () => {
   beforeEach(() => {
-    useRecordHostStore.getState().setRecoverySessions(null, []);
+    useRecordHostStore.getState().setRecoverySessions(null, [], 0);
   });
 
   it("shows nothing for a guest who never asked, and drops the row once the room ends or the ask is answered", () => {

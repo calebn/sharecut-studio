@@ -51,6 +51,16 @@ CREATE TABLE IF NOT EXISTS record_room_tone_revoked (
   PRIMARY KEY (session_id, participant_id)
 );
 
+-- One per envelope whose segment guest inbox pickup could identify. A row outlives its envelope.
+CREATE TABLE IF NOT EXISTS record_inbox_segments (
+  envelope_id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  take_index INTEGER NOT NULL,
+  participant_id TEXT NOT NULL,
+  segment_index INTEGER NOT NULL,
+  file_sha256 TEXT  -- NULL until the envelope opened and its origin held
+);
+
 CREATE TABLE IF NOT EXISTS record_land_rollbacks (
   session_id TEXT NOT NULL,
   take_index INTEGER NOT NULL,

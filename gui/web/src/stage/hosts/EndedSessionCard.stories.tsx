@@ -7,6 +7,7 @@ import {
   viewportStoryParameters,
 } from "../../storybook/storyLayout";
 import { EndedSessionCard } from "./EndedSessionCard";
+import { CHECKED_AT, LONG_NAME, storedItem } from "./inboxStoryData";
 
 const session: RecordSessionSummary = {
   session_id: "s1",
@@ -69,6 +70,7 @@ const meta: Meta<typeof EndedSessionCard> = {
     },
   },
   args: {
+    now: Date.now(),
     session,
     trackNames: new Map(tracks.map((t) => [t.id, t.label])),
     tracks,
@@ -232,5 +234,181 @@ export const NewTrackWithOneTrack: Story = {
     );
     await userEvent.click(menu.getByRole("menuitem", { name: "New track" }));
     await expect(args.onNewTrack).toHaveBeenCalledWith("p_ava");
+  },
+};
+
+const stored = (
+  ...over: Partial<(typeof session.participants)[number]>[]
+): RecordSessionSummary => ({
+  ...session,
+  landed: false,
+  participants: over.map((person) => ({ ...firstParticipant, ...person })),
+});
+
+const storageArgs = {
+  hasClips: false,
+  inboxCheckedAt: CHECKED_AT,
+  onCopyRecoveryLink: fn(),
+};
+
+const waiting = {
+  recovery_status: "incomplete" as const,
+  landed_takes: [0],
+  missing_takes: [1],
+  inbox: [storedItem()],
+};
+
+const attention = {
+  participant_id: "p_sam",
+  display_name: "Sam",
+  recovery_status: "incomplete" as const,
+  landed_takes: [],
+  missing_takes: [0, 1],
+  inbox: [
+    storedItem({
+      envelope_id: "e2",
+      state: "needs_attention",
+      reason: "other",
+      take_index: 0,
+    }),
+    storedItem({
+      envelope_id: "e3",
+      state: "needs_attention",
+      reason: "disk_full",
+    }),
+  ],
+};
+
+export const StorageWaiting: Story = {
+  args: { ...storageArgs, session: stored(waiting) },
+};
+
+export const StorageAttention: Story = {
+  args: { ...storageArgs, session: stored(attention) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("button", { name: "Copy recovery link for Sam" }),
+    ).toHaveAccessibleDescription(/Copy the recovery link and ask Sam/);
+  },
+};
+
+export const StorageMixed: Story = {
+  args: { ...storageArgs, session: stored(waiting, attention) },
+};
+
+export const StorageHeldWithoutCheck: Story = {
+  args: {
+    ...storageArgs,
+    inboxCheckedAt: null,
+    session: stored({
+      recovery_status: "incomplete",
+      landed_takes: [0],
+      missing_takes: [1],
+      held_takes: [1],
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByText(
+        "1 take arrived but ShareCut hasn't finished adding it to the timeline.",
+      ),
+    ).toBeVisible();
+  },
+};
+
+export const StorageLongNamePhone: Story = {
+  args: {
+    ...storageArgs,
+    session: stored({ ...attention, display_name: LONG_NAME }),
+  },
+  globals: { viewport: { value: "mobile360", isRotated: false } },
+};
+
+const received = {
+  recovery_status: "received" as const,
+  landed_takes: [0, 1],
+  missing_takes: [],
+};
+
+const says = (...texts: string[]): Story["play"] =>
+  async function play({ canvasElement }) {
+    for (const text of texts) {
+      await expect(within(canvasElement).getByText(text)).toBeVisible();
+    }
+  };
+
+export const StorageNotConfirmed: Story = {
+  args: {
+    ...storageArgs,
+    session: stored({
+      ...received,
+      inbox: [
+        storedItem({
+          state: "needs_attention",
+          reason: "no_key",
+          take_index: 0,
+        }),
+      ],
+    }),
+  },
+  play: says("Not confirmed"),
+};
+
+export const StorageTakesReceived: Story = {
+  args: {
+    ...storageArgs,
+    session: stored({
+      ...received,
+      inbox: [
+        storedItem({
+          reason: "room_tone_exists",
+          kind: "room_tone",
+          take_index: null,
+        }),
+      ],
+    }),
+  },
+  play: says("Takes received"),
+};
+
+export const StoragePartlyAbsent: Story = {
+  args: {
+    ...storageArgs,
+    inboxCheckedAt: null,
+    session: stored({
+      recovery_status: "incomplete",
+      landed_takes: [],
+      missing_takes: [0, 1],
+      held_takes: [0],
+      partly_absent_takes: [0],
+      absent_takes: [1],
+    }),
+  },
+  play: says(
+    "Part of take 1 arrived but ShareCut hasn't finished adding it to the timeline. 1 take not received yet. Part of take 1 not received yet.",
+  ),
+};
+
+export const StorageDifferentAudio: Story = {
+  args: {
+    ...storageArgs,
+    session: stored({
+      ...received,
+      inbox: [
+        storedItem({
+          state: "needs_attention",
+          reason: "landed_different",
+          take_index: 0,
+        }),
+      ],
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const card = within(canvasElement);
+    await expect(card.queryByText("Received")).toBeNull();
+    await expect(
+      card.queryByRole("button", { name: /Review|Try placing/ }),
+    ).toBeNull();
   },
 };

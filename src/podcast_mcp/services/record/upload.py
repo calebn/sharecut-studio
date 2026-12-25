@@ -17,6 +17,7 @@ from typing import IO, Any, Literal, NamedTuple, Unpack
 from typing_extensions import TypedDict
 
 from podcast_mcp.models import EpisodeProject, record_artifacts_dir
+from podcast_mcp.services.record.segment_index import parse_segment_index
 from podcast_mcp.services.record.state import (
     ROOM_TONE_DURATION_SEC,
     RecordSnapshot,
@@ -629,10 +630,7 @@ class RecordUploadStore(LandMarks, PartRows):
                 """,
                 (session_id, take_index),
             )
-            self._conn.execute(
-                "DELETE FROM record_land_rollbacks WHERE session_id = ? AND take_index = ?",
-                (session_id, take_index),
-            )
+            self._forget_take_leftovers(session_id, take_index)
             if already is None:
                 self._conn.execute(
                     "UPDATE record_upload_files SET landed_ns = NULL WHERE session_id = ?",
@@ -904,7 +902,7 @@ class RecordUploadService:
         pid = parse_participant_id(participant_id)
         upload_kind = parse_upload_kind(kind)
         parse_upload_index(take_index, name="take_index")
-        parse_upload_index(segment_index, name="segment_index")
+        parse_segment_index(segment_index)
         seq = parse_upload_index(part_seq, name="part_seq")
         with operation(project_ref(self._project)), self.ingest_lock(sid, upload_kind, pid):
             return self._ingest_part_locked(
@@ -953,7 +951,7 @@ class RecordUploadService:
                 raise RecordUploadError("clipping not allowed for room tone")
         else:
             take = parse_upload_index(take_index, name="take_index")
-            segment = parse_upload_index(segment_index, name="segment_index")
+            segment = parse_segment_index(segment_index)
         declared_parts = (
             parse_upload_index(expected_parts, name="expected_parts")
             if expected_parts is not None

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from fastapi import APIRouter, Query, Request, Response
@@ -35,6 +36,7 @@ from podcast_mcp.gui.routes.record_upload_http import (
     UploadKindParam,
     ingest_record_upload_request,
 )
+from podcast_mcp.models import record_artifacts_dir
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
     IceServersBundle,
@@ -59,6 +61,8 @@ from podcast_mcp.services.record import (
     SessionLandResult,
     list_record_sessions,
     parse_upload_kind,
+    read_view,
+    with_inbox,
     with_unsaved_takes,
 )
 from podcast_mcp.util.coded_error import CodedKeyError, CodedPermissionError, CodedValueError
@@ -118,7 +122,9 @@ def get_record_sessions(
 ) -> dict[str, Any]:
     ws = ProjectWorkspace.open(resolve_project(path, request))
     origin = share_public_origin(str(request.base_url))
-    return {"sessions": list_record_sessions(ws.project, public_base_url=origin)}
+    view = read_view(record_artifacts_dir(ws.project.workspace_dir), time.time_ns())
+    sessions = list_record_sessions(ws.project, public_base_url=origin)
+    return dict(with_inbox(sessions, view))
 
 
 class RecordRecoveryLinkBody(BaseModel):

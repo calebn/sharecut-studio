@@ -6,6 +6,8 @@ import { movableParticipants, sessionHandoff } from "./recordRemapModel";
 type Handoff = NonNullable<ReturnType<typeof sessionHandoff>>;
 
 export type BuildEndedSessionCardsInput = {
+  /** The session feed's time. */
+  readonly now: number;
   readonly displayedSessions: readonly RecordSessionSummary[];
   readonly project: ProjectView | null;
   readonly clipTracks: NonNullable<ProjectView["clips"]>["tracks"] | undefined;
@@ -52,6 +54,7 @@ export function buildEndedSessionCards(
 ): EndedSessionCardProps[] {
   const {
     displayedSessions,
+    now,
     project,
     clipTracks,
     projectTracks,
@@ -90,6 +93,7 @@ export function buildEndedSessionCards(
       : null;
     return {
       session: cardSession,
+      now,
       trackNames,
       tracks: projectTracks,
       movable: cardMovable,

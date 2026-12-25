@@ -1,20 +1,37 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { loadHostRecordSessions } from "../api";
+import { loadHostRecordFeed } from "../api";
 import {
   LIVE_POLL_MS,
   RECOVERY_POLL_MS,
   sessionsOwingAudio,
 } from "./recoveryModel";
 import { sessionOwesVideo } from "./sessionVideo";
-import type { RecordSessionSummary } from "./types";
+import type { InboxItem, RecordSessionSummary } from "./types";
 
 type Loaded = {
   projectPath: string;
   sessions: RecordSessionSummary[];
+  inboxOther: InboxItem[];
+  inboxCheckedAt: string | null;
   ok: boolean;
 };
 
+/** The soonest deletion date later than ``now``, so a skewed clock cannot loop. */
+function nextDeletion(
+  { sessions, inboxOther }: Loaded,
+  now: number,
+): number | null {
+  const later = [
+    ...sessions.flatMap((s) => s.participants.flatMap((p) => p.inbox ?? [])),
+    ...inboxOther,
+  ]
+    .map((item) => Date.parse(item.delete_by))
+    .filter((at) => at > now);
+  return later.length > 0 ? Math.min(...later) : null;
+}
+
 const NONE: readonly RecordSessionSummary[] = [];
+const NO_ITEMS: readonly InboxItem[] = [];
 
 export function useRecordSessionFeed(
   projectPath: string | null,
@@ -22,11 +39,16 @@ export function useRecordSessionFeed(
   refreshKey = "",
 ): {
   sessions: readonly RecordSessionSummary[];
+  inboxOther: readonly InboxItem[];
+  inboxCheckedAt: string | null;
+  /** The time the lines are told at: moved on by each load and each deletion date. */
+  now: number;
   loaded: boolean;
   refresh: () => void;
 } {
   const [state, setState] = useState<Loaded | null>(null);
   const [round, setRound] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
   const refresh = useCallback(() => setRound((n) => n + 1), []);
   const owing = useRef(false);
   const live = useRef(false);
@@ -48,22 +70,36 @@ export function useRecordSessionFeed(
       }
       timer = setTimeout(bump, owing.current ? RECOVERY_POLL_MS : LIVE_POLL_MS);
     };
-    loadHostRecordSessions(projectPath).then(
-      (sessions) => {
+    loadHostRecordFeed(projectPath).then(
+      ({ sessions, inboxOther, inboxCheckedAt }) => {
         if (stale) return;
         owing.current = sessionsOwingAudio(sessions).length > 0;
         live.current = sessions.some(
           (s) => s.state === "open" || sessionOwesVideo(s),
         );
-        setState({ projectPath, sessions, ok: true });
+        setNow(Date.now());
+        setState({
+          projectPath,
+          sessions,
+          inboxOther,
+          inboxCheckedAt,
+          ok: true,
+        });
         again();
       },
       () => {
         if (stale) return;
-        setState((now) =>
-          now && now.projectPath === projectPath
-            ? now
-            : { projectPath, sessions: [], ok: false },
+        setNow(Date.now());
+        setState((last) =>
+          last && last.projectPath === projectPath
+            ? last
+            : {
+                projectPath,
+                sessions: [],
+                inboxOther: [],
+                inboxCheckedAt: null,
+                ok: false,
+              },
         );
         again();
       },
@@ -84,8 +120,29 @@ export function useRecordSessionFeed(
     [enabled, projectPath],
   );
   const current = enabled && state?.projectPath === projectPath ? state : null;
+  const deletion = current ? nextDeletion(current, now) : null;
+  // A line goes when its date passes, whether or not the next read succeeds.
+  useEffect(() => {
+    if (deletion === null) return;
+    const timer = setTimeout(
+      () => {
+        setNow(Date.now());
+        setRound((n) => n + 1);
+      },
+      Math.max(0, deletion - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [deletion, now]);
+  useEffect(() => {
+    const tell = () => setNow(Date.now());
+    document.addEventListener("visibilitychange", tell);
+    return () => document.removeEventListener("visibilitychange", tell);
+  }, []);
   return {
     sessions: current ? current.sessions : NONE,
+    inboxOther: current ? current.inboxOther : NO_ITEMS,
+    inboxCheckedAt: current?.inboxCheckedAt ?? null,
+    now,
     loaded: current?.ok === true,
     refresh,
   };
