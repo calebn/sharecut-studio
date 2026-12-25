@@ -5,15 +5,7 @@ import { readLocal, writeLocal } from "../utils/storage";
 import { normalizeFocusId } from "../video/videoReframeMath";
 
 export type VideoWorkspaceTabId =
-  | "monitor"
-  | "cameras"
-  | "program"
-  | "reframe"
-  | "overlays"
-  | "export"
-  | "segments"
-  | "multipart"
-  | "capture";
+  "monitor" | "cameras" | "program" | "reframe" | "overlays" | "export";
 
 export type VideoWorkspaceTabSpec = {
   readonly id: VideoWorkspaceTabId;
@@ -27,9 +19,6 @@ export const VIDEO_WORKSPACE_TABS: readonly VideoWorkspaceTabSpec[] = [
   { id: "reframe", label: "Reframe" },
   { id: "overlays", label: "Overlays" },
   { id: "export", label: "Export" },
-  { id: "segments", label: "Segments" },
-  { id: "multipart", label: "Multipart" },
-  { id: "capture", label: "Capture" },
 ];
 
 const VALID_TABS = new Set<string>(VIDEO_WORKSPACE_TABS.map((t) => t.id));

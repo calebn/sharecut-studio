@@ -278,24 +278,6 @@ for _mod, _syms in (
         "SegmentLedgerAnchor VideoSegmentSpec audit_camera_segment_continuity "
         "find_landed_segment land_video_segment segment_media_take_id",
     ),
-    (
-        "video_multipart",
-        "BucketEvaluationRequest BucketLifecycleRuleSummary BucketPartLimits "
-        "CompleteMultipartPartResult DownloadPauseSnapshotResult MultipartPartPlanResult "
-        "MultipartRecordingKeySpec MultipartSessionQuotaResult MultipartUploadRequest "
-        "RangeChunkFetcher RangeChunkResponse RecordingBucketEvaluationResult "
-        "RecordingMultipartPlanResult StreamedDownloadServiceResult StreamedDownloadSpec "
-        "UploadedPartRecord evaluate_recording_bucket plan_recording_multipart_upload "
-        "verify_and_assemble_streamed_download",
-    ),
-    (
-        "video_native_capture",
-        "DEFAULT_PRESIGN_REFRESH_LEAD_SEC DEFAULT_PRESIGN_TTL_SEC BackgroundUploadStepResult "
-        "IdleTimerDecisionResult IosPrivacyAuditResult IosPrivacyAuditSpec "
-        "NativeCaptureBackendResult NativeCaptureSessionDecision NativeCaptureSessionRequest "
-        "ThermalPolicyDecisionResult audit_ios_privacy_manifest "
-        "evaluate_native_capture_session inspect_native_capture_backend",
-    ),
 ):
     for _sym in _syms.split():
         MODULE_BY_NAME[_sym] = _mod

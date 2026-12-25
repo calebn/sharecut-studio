@@ -11,12 +11,9 @@ import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoExportPanel } from "./VideoExportPanel";
 import { VideoIngestPanel } from "./VideoIngestPanel";
 import { VideoMonitor } from "./VideoMonitor";
-import { VideoMultipartPanel } from "./VideoMultipartPanel";
-import { VideoNativeCapturePanel } from "./VideoNativeCapturePanel";
 import { VideoOverlaysPanel } from "./VideoOverlaysPanel";
 import { VideoProgramPanel } from "./VideoProgramPanel";
 import { VideoReframePanel } from "./VideoReframePanel";
-import { VideoSegmentLandingPanel } from "./VideoSegmentLandingPanel";
 
 const WORKSPACE_LABEL = "Video studio";
 
@@ -111,23 +108,6 @@ function renderDefaultPanel(model: VideoWorkspaceModel): ReactNode {
           )}
         />
       );
-    case "segments":
-      return (
-        <VideoSegmentLandingPanel
-          initialCameraId={model.focusedCameraId}
-          onSelectCamera={model.selectCamera}
-          onOpenMonitor={model.openMonitorForCamera}
-          onOpenReframe={model.openReframeForCamera}
-          emptyFallback={renderEmptyCamerasFallback(
-            "Add or link a camera in Cameras to inspect landed video segments.",
-            () => model.selectTab("cameras"),
-          )}
-        />
-      );
-    case "multipart":
-      return <VideoMultipartPanel />;
-    case "capture":
-      return <VideoNativeCapturePanel />;
   }
 }
 

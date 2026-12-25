@@ -34,7 +34,7 @@ describe("useVideoWorkspace", () => {
     );
     expect(disabled.result.current.activeTab).toBe("monitor");
     act(() => {
-      disabled.result.current.selectTab("capture");
+      disabled.result.current.selectTab("export");
     });
     expect(disabled.result.current.activeTab).toBe("monitor");
     expect(localStorage.length).toBe(0);
@@ -81,9 +81,9 @@ describe("useVideoWorkspace", () => {
     expect(result.current.activeTab).toBe("monitor");
 
     act(() => {
-      result.current.selectTab("capture");
+      result.current.selectTab("export");
     });
-    expect(result.current.activeTab).toBe("capture");
+    expect(result.current.activeTab).toBe("export");
 
     rerender({ path: ep1 });
     expect(result.current.activeTab).toBe("overlays");
@@ -91,7 +91,7 @@ describe("useVideoWorkspace", () => {
     const remounted = renderHook(() =>
       useVideoWorkspace({ enabled: true, projectPath: ep2 }),
     );
-    expect(remounted.result.current.activeTab).toBe("capture");
+    expect(remounted.result.current.activeTab).toBe("export");
   });
 
   it("ignores invalid persisted storage values and falls back cleanly", () => {

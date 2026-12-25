@@ -1698,12 +1698,6 @@
     },
     {
       "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_segment_landing:video_camera_segments_continuity_get",
-      "method": "GET",
-      "path": "/api/video/cameras/{camera_id}/segments/continuity"
-    },
-    {
-      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_reframe:video_captions_cues",
       "method": "GET",
       "path": "/api/video/captions/cues"
@@ -1767,36 +1761,6 @@
       "handler": "podcast_mcp.gui.routes.video_proxies:video_manifest",
       "method": "GET",
       "path": "/api/video/manifest/{quick_fp}"
-    },
-    {
-      "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_multipart:video_multipart_bucket_evaluate_post",
-      "method": "POST",
-      "path": "/api/video/multipart/bucket/evaluate"
-    },
-    {
-      "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_multipart:video_multipart_plan_post",
-      "method": "POST",
-      "path": "/api/video/multipart/plan"
-    },
-    {
-      "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_native_capture:video_native_capture_backend_get",
-      "method": "GET",
-      "path": "/api/video/native-capture/backend"
-    },
-    {
-      "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_native_capture:video_native_capture_ios_privacy_audit_post",
-      "method": "POST",
-      "path": "/api/video/native-capture/ios-privacy/audit"
-    },
-    {
-      "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_native_capture:video_native_capture_session_evaluate_post",
-      "method": "POST",
-      "path": "/api/video/native-capture/session/evaluate"
     },
     {
       "gate": "host",

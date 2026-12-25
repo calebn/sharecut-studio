@@ -100,20 +100,6 @@ export interface AutoReframeResponse {
   confidence: number;
 }
 
-export interface BackgroundUploadStepResponse {
-  action:
-    | "upload_next_part"
-    | "refresh_presign_urls"
-    | "wait_for_network"
-    | "wait_for_unmetered_network"
-    | "complete_multipart";
-  next_part_number?: number | null;
-  remaining_parts: number;
-  presign_remaining_sec: number;
-  continue_while_suspended: boolean;
-  reason: string;
-}
-
 export interface BleedRegion {
   kind: "late_gate" | "bleed_mute:off_speaker";
   actual_source: SourceSpan;
@@ -283,27 +269,6 @@ export interface BoundaryLimits {
 export interface BoundaryPosition {
   source_sec: number;
   timeline_sec: number;
-}
-
-export interface BucketLifecycleRuleSummaryResponse {
-  rule_id: string;
-  status: string;
-  prefix: string;
-  days_after_initiation?: number | null;
-  expiration_days?: number | null;
-}
-
-export interface CameraContinuityAuditResponse {
-  visible?: boolean;
-  take_id?: string;
-  camera_id?: string;
-  spans?: Array<SegmentContinuitySpanResponse>;
-  rung_sequence?: Array<string>;
-  rung_transition_count?: number;
-  missing_segment_indices?: Array<number>;
-  has_gaps?: boolean;
-  total_playable_duration_sec?: number;
-  remux_required?: boolean;
 }
 
 export interface CaptionCueResponse {
@@ -500,12 +465,6 @@ export interface CommentTimeMention {
   timeline_sec: number;
   audio_removed?: boolean;
   source_anchors?: Array<CommentSourceAnchor>;
-}
-
-export interface CompleteMultipartPartResponse {
-  part_number: number;
-  etag: string;
-  checksum_sha256?: string | null;
 }
 
 export interface Credit {
@@ -1833,11 +1792,6 @@ export interface IceServerResponse {
   credential?: string | null;
 }
 
-export interface IdleTimerDecisionResponse {
-  disable_idle_timer: boolean;
-  reason: string;
-}
-
 /** Wire payload for ``DELETE /api/import/inbox/{inbox_id}``. */
 export interface ImportInboxDropResponse {
   dropped: string;
@@ -1909,17 +1863,6 @@ export interface InsertAnchorWire {
   source_sec: number | null;
   side: "before" | "after" | null;
   offset_s: number;
-}
-
-export interface IosPrivacyAuditResponse {
-  valid: boolean;
-  info_plist_relpath?: string | null;
-  privacy_manifest_relpath?: string | null;
-  missing_keys: Array<string>;
-  invalid_keys: Array<string>;
-  missing_categories: Array<string>;
-  invalid_categories: Array<string>;
-  issues: Array<string>;
 }
 
 /** Outcome of saving or importing a show kit. */
@@ -2101,51 +2044,6 @@ export interface MediaUploadCancelResponse {
 export interface Minted {
   kind?: "minted";
   at: string;
-}
-
-export interface MultipartPartPlanResponse {
-  part_number: number;
-  start_byte: number;
-  end_byte_inclusive: number;
-  size_bytes: number;
-}
-
-export interface MultipartSessionQuotaResponse {
-  allowed: boolean;
-  reason: string;
-  media_kind: "video" | "audio";
-  quota_bytes?: number | null;
-  used_bytes: number;
-  candidate_bytes: number;
-  remaining_bytes?: number | null;
-}
-
-export interface NativeCaptureBackendResponse {
-  visible?: boolean;
-  platform_name?: string;
-  host_family?: "ios" | "macos" | "windows" | "linux" | null;
-  backend?:
-    | "avfoundation_cmaf"
-    | "media_foundation_sink"
-    | "ffmpeg_v4l2"
-    | null;
-  container_format?: string;
-  fragment_duration_sec?: number;
-  supports_background_urlsession?: boolean;
-  supports_idle_timer?: boolean;
-  requires_thermal_monitoring?: boolean;
-  required_privacy_keys?: Array<string>;
-}
-
-export interface NativeCaptureSessionDecisionResponse {
-  participant_id: string;
-  thermal: ThermalPolicyDecisionResponse;
-  idle_timer: IdleTimerDecisionResponse;
-  background_upload: BackgroundUploadStepResponse;
-  audio_protected: boolean;
-  video_active: boolean;
-  flush_required_now: boolean;
-  disable_idle_timer: boolean;
 }
 
 export interface NoShow {
@@ -3437,39 +3335,6 @@ export interface RecordedUntil {
   recording_ms: number;
 }
 
-export interface RecordingBucketEvaluationResponse {
-  provider: "s3" | "r2" | "minio" | "custom";
-  ready: boolean;
-  checksum_mode?: "sha256" | "content_md5" | null;
-  cors_ok: boolean;
-  lifecycle_ok: boolean;
-  part_size_ok: boolean;
-  blockers: Array<string>;
-  warnings: Array<string>;
-  lifecycle_status: "up_to_date" | "needs_update";
-  lifecycle_prefix: string;
-  missing_rule_ids: Array<string>;
-  drifted_rule_ids: Array<string>;
-  preserved_rule_count: number;
-  expected_rules: Array<BucketLifecycleRuleSummaryResponse>;
-  merged_rule_ids: Array<string>;
-  merged_rules_count: number;
-}
-
-export interface RecordingMultipartPlanResponse {
-  object_key: string;
-  media_kind: "video" | "audio";
-  checksum_mode: "sha256" | "content_md5";
-  total_bytes: number;
-  part_size_bytes: number;
-  part_count: number;
-  quota: MultipartSessionQuotaResponse;
-  parts: Array<MultipartPartPlanResponse>;
-  missing_parts: Array<MultipartPartPlanResponse>;
-  ready_to_complete: boolean;
-  complete_manifest: Array<CompleteMultipartPartResponse>;
-}
-
 export interface RecoveryLinkSummary {
   id: string;
   token: string;
@@ -3588,19 +3453,6 @@ export interface SegmentClip {
   fade_out_ms?: number;
   join_in_mode?: ClipJoinMode;
   lane?: number;
-}
-
-export interface SegmentContinuitySpanResponse {
-  segment_index: number;
-  media_id: string;
-  rung_id: string;
-  width: number;
-  height: number;
-  fps: number;
-  timeline_start_sec: number;
-  timeline_end_sec: number;
-  is_rung_transition: boolean;
-  gap_before_sec: number;
 }
 
 /** Healthy segment row in ``GET /api/segments`` and payload for ``GET /api/segments/{segment_id}``. */
@@ -4269,34 +4121,6 @@ export interface TakeTrackWire {
   track_label: string;
   duration_s: number;
   segments: number;
-}
-
-export interface ThermalPolicyDecisionResponse {
-  current_rung:
-    | "4k30"
-    | "1080p60"
-    | "1080p30"
-    | "720p30"
-    | "360p30"
-    | "audio-only";
-  target_rung:
-    | "4k30"
-    | "1080p60"
-    | "1080p30"
-    | "720p30"
-    | "360p30"
-    | "audio-only";
-  thermal_state: "nominal" | "fair" | "serious" | "critical";
-  stop_video: boolean;
-  keep_audio: boolean;
-  flush_fragment_now: boolean;
-  flush_durable_before_stop: boolean;
-  notice_code:
-    | "thermal_ok"
-    | "thermal_serious_stepped_down"
-    | "thermal_serious_floor"
-    | "thermal_critical_video_stopped_audio_kept";
-  user_message: string;
 }
 
 /** Review feedback anchored to the session/timeline clock (and source recordings). */
@@ -5143,11 +4967,9 @@ export interface ApiRouteResponses {
   readonly "GET /api/transcript/vocabulary": TranscriptVocabularyResponse;
   readonly "GET /api/tunnel/status": TunnelStatusResponse;
   readonly "GET /api/video/cameras": VideoCamerasResponse;
-  readonly "GET /api/video/cameras/{camera_id}/segments/continuity": CameraContinuityAuditResponse;
   readonly "GET /api/video/captions/cues": CaptionCuesResponse;
   readonly "GET /api/video/export/readiness": VideoExportReadinessResponse;
   readonly "GET /api/video/manifest/{quick_fp}": VideoManifestResponse;
-  readonly "GET /api/video/native-capture/backend": NativeCaptureBackendResponse;
   readonly "GET /api/video/openh264/status": OpenH264StatusResponse;
   readonly "GET /api/video/overlays": OverlayListResponse;
   readonly "GET /api/video/overlays/files/{copy_id}": OverlayCopyResponse;
@@ -5315,10 +5137,6 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/export/render": ExportJobStartedResponse;
   readonly "POST /api/video/export/social-clip": SocialVideoClipPlanResponse;
   readonly "POST /api/video/export/social-clip/render": ExportJobStartedResponse;
-  readonly "POST /api/video/multipart/bucket/evaluate": RecordingBucketEvaluationResponse;
-  readonly "POST /api/video/multipart/plan": RecordingMultipartPlanResponse;
-  readonly "POST /api/video/native-capture/ios-privacy/audit": IosPrivacyAuditResponse;
-  readonly "POST /api/video/native-capture/session/evaluate": NativeCaptureSessionDecisionResponse;
   readonly "POST /api/video/openh264/disable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/enable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/uninstall": OpenH264MutationResponse;
