@@ -54,6 +54,7 @@ from podcast_mcp.edits.align_plan import (
     ClipAlignPlan,
     large_move_sec_from_defaults,
 )
+from podcast_mcp.edits.align_settle import keep_cut_lanes
 from podcast_mcp.edits.align_speech import (
     BLEED_MIN_SHARE,
     MAX_WORD_AUDIBILITY_SEC,
@@ -584,6 +585,8 @@ def run_conversation_align(
     if result.skipped_reason:
         write_alignment_artifact(project, result)
         return result
+    if not (defaults.get("align") or {}).get("realign"):
+        keep_cut_lanes(folded.view, result)
     clips = [clip.model_copy(deep=True) for clip in project.clips]
     try:
         apply_alignment_plans(folded.view, result, defaults=defaults)

@@ -87,7 +87,6 @@
   "python_functions": {
     "cli/review.py::review_share_cmd": 166,
     "edits/align_acoustic.py::acoustic_clip_offset": 127,
-    "edits/align_apply.py::apply_alignment_plans": 132,
     "edits/audition_context.py::build_audition_context": 248,
     "edits/conversation_align.py::plan_conversation_alignment": 208,
     "edits/cut_application.py::_write_source_remove": 133,
