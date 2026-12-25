@@ -451,6 +451,17 @@ describe("endRoomReadiness", () => {
     ).toBe("waiting");
   });
 
+  it("lets the host end without a removed guest whose send has not finished", () => {
+    const removed = room({
+      participants: [host, { ...gone, removed: true }],
+    });
+    const rows = [row("p_host"), row("g1", { file_ack: false, landed: false })];
+    const unsaved = { takes: 1, saving: 1, stalled: 0 };
+
+    expect(status(removed, rows, { unsaved })).toBe("lost");
+    expect(status(removed, rows, { unsaved, excuse: ["g1"] })).toBe("ready");
+  });
+
   describe("a discarded take", () => {
     const rows1 = [
       row("p_host", { take_index: 1, landed: true, file_ack: true }),

@@ -14,6 +14,13 @@ import type { TakeInput } from "../system/takesTrayModel";
 import { dbToFraction } from "../ui/metering";
 import { NETWORK_COVER_COPY } from "./bootCopy";
 import {
+  downloadedCover,
+  page,
+  removedSendCover,
+  runningLabel,
+  unsentRecordingCover,
+} from "./guestDeviceCovers";
+import {
   coversLocalTakes,
   type OwnTakeOutcome,
   serverTake,
@@ -41,6 +48,7 @@ import type { KeeperRecoveryActions } from "./upload/useKeeperRecoveryActions";
 import type { LocalKeeper } from "./upload/useLocalKeeper";
 import type { RecordUploadProgress } from "./upload/useRecordUpload";
 import type { GuestRoom } from "./useGuestRoom";
+import type { RemovedSend } from "./useRemovedSend";
 
 const LOST_STATUSES: readonly MicPermissionStatus[] = [
   "lost",
@@ -432,16 +440,8 @@ type CoverSource = {
   leaseFresh?: boolean;
   leaseStillFresh?: () => boolean;
   onRetry?: () => void;
+  removedSend?: RemovedSend;
 };
-
-const page = { size: "page" } as const;
-
-const SAVING_LABEL = "Saving…";
-
-const JOIN_AGAIN_COPY = "Or join again from this page.";
-
-const UNREADABLE_DEVICE_COPY =
-  "We couldn't check this device. Try saving it again, or save a copy.";
 
 function guardedJoinAgain(
   join: () => void,
@@ -451,49 +451,6 @@ function guardedJoinAgain(
     if (stillFresh?.() ?? true) {
       join();
     }
-  };
-}
-
-function unsentRecordingCover(
-  source: CoverSource,
-  host: string,
-  joinAgain: (() => void) | undefined,
-): CoverProps {
-  if (source.keeperActions.downloaded) {
-    return downloadedCover(source.keeperActions, host);
-  }
-  const { download, recover } = source.keeperActions;
-  const offerJoinAgain = source.localUnreadable ? undefined : joinAgain;
-  return {
-    ...page,
-    glyph: "door-open",
-    title: "Your recording didn't finish saving",
-    children: source.localUnreadable
-      ? UNREADABLE_DEVICE_COPY
-      : `It's safe on this device. Save it and send it to ${host}.${offerJoinAgain ? ` ${JOIN_AGAIN_COPY}` : ""}`,
-    primary: download
-      ? {
-          label: "Save my recording",
-          onClick: download,
-          busy: source.keeperActions.busy,
-          busyLabel: runningLabel(source.keeperActions, "download"),
-        }
-      : undefined,
-    secondary: recover
-      ? {
-          label: "Try saving again",
-          onClick: recover,
-          busy: source.keeperActions.busy,
-          busyLabel: runningLabel(source.keeperActions, "recover"),
-        }
-      : undefined,
-    tertiary: offerJoinAgain
-      ? {
-          label: "Join again",
-          onClick: offerJoinAgain,
-          busy: source.keeperActions.busy,
-        }
-      : undefined,
   };
 }
 
@@ -518,13 +475,6 @@ const BOOT_COVERS: Record<BootFailure, BootCover> = {
   },
 };
 
-function runningLabel(
-  actions: KeeperRecoveryActions,
-  kind: "download" | "recover",
-): string | undefined {
-  return actions.running === kind ? SAVING_LABEL : undefined;
-}
-
 export function guestCovers(source: CoverSource): CoverProps | null {
   const named = source.host?.trim();
   const host = named && named !== DEFAULT_HOST_NAME ? named : "the host";
@@ -538,6 +488,14 @@ export function guestCovers(source: CoverSource): CoverProps | null {
           ? { label: "Try again", onClick: source.onRetry }
           : undefined,
     };
+  }
+  if (
+    source.accessEnded &&
+    source.stake !== "finishing" &&
+    source.removedSend &&
+    source.removedSend.phase.kind !== "none"
+  ) {
+    return removedSendCover(source, source.removedSend, host);
   }
   if (
     source.accessEnded &&
@@ -636,26 +594,6 @@ export function guestCovers(source: CoverSource): CoverProps | null {
   return null;
 }
 
-function downloadedCover(
-  actions: KeeperRecoveryActions,
-  host: string,
-): CoverProps {
-  return {
-    ...page,
-    glyph: "download",
-    title: "Check your downloads",
-    children: `Look for the zip file of your recording and send it to ${host}. If it isn't there, save it again.`,
-    secondary: actions.download
-      ? {
-          label: "Save it again",
-          onClick: actions.download,
-          busy: actions.busy,
-          busyLabel: runningLabel(actions, "download"),
-        }
-      : undefined,
-  };
-}
-
 function lostTakeNote(
   outcome: OwnTakeOutcome | null | undefined,
   host: string,
@@ -701,6 +639,7 @@ type CoverRoom = Pick<
   | "recordedHere"
   | "snapshot"
 > & {
+  removedSend?: RemovedSend;
   upload: Pick<RecordUploadProgress, "takes">;
   keeperIdentity?: { takeIndex: number } | null;
   leaseStillFresh?: () => boolean;
@@ -728,14 +667,19 @@ export function guestCoverProps(
       coversLocalTakes(room.upload, room.local)
     ) &&
     (room.localRecording || (room.local.kind !== "read" && room.recordedHere));
-  const keeperActions = hasLocalCopy
-    ? room.keeperActions
-    : {
-        ...room.keeperActions,
-        download: undefined,
-        recover: undefined,
-        downloaded: false,
-      };
+  // A removed guest's send that has not finished still has the device's file.
+  const sending =
+    room.removedSend?.phase.kind === "sending" ||
+    room.removedSend?.phase.kind === "unsent";
+  const keeperActions =
+    hasLocalCopy || sending
+      ? room.keeperActions
+      : {
+          ...room.keeperActions,
+          download: undefined,
+          recover: undefined,
+          downloaded: false,
+        };
   return guestCovers({
     bootError: room.bootError,
     error: room.error,
@@ -754,6 +698,7 @@ export function guestCoverProps(
     leaseFresh: room.leaseFresh,
     leaseStillFresh: room.leaseStillFresh,
     onRetry: options.onRetry,
+    removedSend: room.removedSend,
   });
 }
 

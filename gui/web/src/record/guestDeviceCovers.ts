@@ -1,0 +1,122 @@
+import type { CoverProps } from "../system/Cover";
+import { SAVED_DOCK_LINE, savingPercentLine } from "../system/roomViewModel";
+import type { KeeperRecoveryActions } from "./upload/useKeeperRecoveryActions";
+import type { RemovedSend } from "./useRemovedSend";
+
+/** The covers over a recording still on this device. */
+type UnsentSource = {
+  keeperActions: KeeperRecoveryActions;
+  localUnreadable?: boolean;
+};
+
+export const page = { size: "page" } as const;
+
+const SAVING_LABEL = "Saving…";
+
+const JOIN_AGAIN_COPY = "Or join again from this page.";
+
+const UNREADABLE_DEVICE_COPY =
+  "We couldn't check this device. Try saving it again, or save a copy.";
+
+export function runningLabel(
+  actions: KeeperRecoveryActions,
+  kind: "download" | "recover",
+): string | undefined {
+  return actions.running === kind ? SAVING_LABEL : undefined;
+}
+
+export function downloadedCover(
+  actions: KeeperRecoveryActions,
+  host: string,
+): CoverProps {
+  return {
+    ...page,
+    glyph: "download",
+    title: "Check your downloads",
+    children: `Look for the zip file of your recording and send it to ${host}. If it isn't there, save it again.`,
+    secondary: actions.download
+      ? {
+          label: "Save it again",
+          onClick: actions.download,
+          busy: actions.busy,
+          busyLabel: runningLabel(actions, "download"),
+        }
+      : undefined,
+  };
+}
+
+export function unsentRecordingCover(
+  source: UnsentSource,
+  host: string,
+  joinAgain: (() => void) | undefined,
+): CoverProps {
+  if (source.keeperActions.downloaded) {
+    return downloadedCover(source.keeperActions, host);
+  }
+  const { download, recover } = source.keeperActions;
+  const offerJoinAgain = source.localUnreadable ? undefined : joinAgain;
+  return {
+    ...page,
+    glyph: "door-open",
+    title: "Your recording didn't finish saving",
+    children: source.localUnreadable
+      ? UNREADABLE_DEVICE_COPY
+      : `It's safe on this device. Save it and send it to ${host}.${offerJoinAgain ? ` ${JOIN_AGAIN_COPY}` : ""}`,
+    primary: download
+      ? {
+          label: "Save my recording",
+          onClick: download,
+          busy: source.keeperActions.busy,
+          busyLabel: runningLabel(source.keeperActions, "download"),
+        }
+      : undefined,
+    secondary: recover
+      ? {
+          label: "Try saving again",
+          onClick: recover,
+          busy: source.keeperActions.busy,
+          busyLabel: runningLabel(source.keeperActions, "recover"),
+        }
+      : undefined,
+    tertiary: offerJoinAgain
+      ? {
+          label: "Join again",
+          onClick: offerJoinAgain,
+          busy: source.keeperActions.busy,
+        }
+      : undefined,
+  };
+}
+
+/** The ended cover of a removed guest whose earlier audio the host still takes. */
+export function removedSendCover(
+  source: UnsentSource,
+  send: RemovedSend,
+  host: string,
+): CoverProps {
+  if (send.phase.kind === "unsent") {
+    return unsentRecordingCover(
+      {
+        ...source,
+        localUnreadable: false,
+        keeperActions: {
+          ...source.keeperActions,
+          recover: send.retry,
+          busy: false,
+          running: null,
+        },
+      },
+      host,
+      undefined,
+    );
+  }
+  return {
+    ...page,
+    glyph: "door-open",
+    title: "This session has ended",
+    children:
+      send.phase.kind === "sending"
+        ? savingPercentLine(send.phase.percent)
+        : SAVED_DOCK_LINE,
+  };
+}

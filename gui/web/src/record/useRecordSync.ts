@@ -75,6 +75,8 @@ type RecordMsg = {
 
 /** Guest was removed (or forbidden before joining); GuestRoomApp shows "Recording access ended". */
 export const RECORD_ACCESS_REMOVED = "access_removed";
+
+export type RemovedSeat = { participantId: string; lease: string };
 /** Removed participant's invite link is closed to new identities; GuestRoomApp shows "Invite link closed". */
 export const RECORD_INVITE_CLOSED = "invite_closed";
 
@@ -150,6 +152,8 @@ export function useRecordSync(
   const [echoed, setEchoed] = useState(false);
   const [meId, setMeId] = useState<string | null>(null);
   const [lease, setLease] = useState<string | null>(null);
+  // The saved place of a guest the host removed: it can still send earlier audio.
+  const [removedSeat, setRemovedSeat] = useState<RemovedSeat | null>(null);
   const [counted, setCounted] = useState(false);
   const sendRef = useRef<WsSender | null>(null);
   const clientIdRef = useRef(documentClientId());
@@ -244,6 +248,13 @@ export function useRecordSync(
       ctx?: PlaneSocketContext,
     ) => {
       accessEnded = true;
+      const saved = cachedRef.current;
+      if (reason === RECORD_ACCESS_REMOVED && saved?.lease) {
+        setRemovedSeat({
+          participantId: saved.participant_id,
+          lease: saved.lease,
+        });
+      }
       setFailure({ code: reason });
       ctx?.close();
     };
@@ -485,6 +496,7 @@ export function useRecordSync(
     relinks,
     echoed,
     lease,
+    removedSeat,
     counted,
     socketMode: mode,
   };

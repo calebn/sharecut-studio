@@ -79,6 +79,7 @@ type Overrides = {
   left?: boolean;
   leaseFresh?: boolean;
   accessEnded?: boolean;
+  removed?: boolean;
   roomTone?: Partial<GuestRoom["roomTone"]>;
   captureSettled?: boolean;
   localRecording?: boolean;
@@ -144,6 +145,8 @@ function fakeRoom(over: Overrides = {}) {
     clearError: vi.fn(),
     accessEnded: over.accessEnded ?? false,
     inviteClosed: false,
+    removed: over.removed ?? false,
+    removedSend: { phase: { kind: "none" }, found: null, retry: vi.fn() },
     mic: {
       status: "granted",
       request: vi.fn(),
@@ -1584,6 +1587,26 @@ describe("GuestRoomApp after Leave", () => {
       screen.getByRole("button", { name: "Save my recording" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Join again" })).toBeNull();
+  });
+
+  it("offers a removed guest no recovery link, which the host cannot make", () => {
+    const over = {
+      me: { ...me, consented: null },
+      localRecording: true,
+      accessEnded: true,
+      keeperActions: { download: vi.fn() },
+    };
+    fakeRoom(over);
+    const { unmount } = render(<GuestRoomApp token="t" />);
+    expect(screen.getByText(/fresh recovery link/)).toBeInTheDocument();
+    unmount();
+
+    fakeRoom({ ...over, removed: true });
+    render(<GuestRoomApp token="t" />);
+    expect(screen.queryByText(/fresh recovery link/)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Save my recording" }),
+    ).toBeInTheDocument();
   });
 
   it("holds Join again with the other actions while a save runs", () => {

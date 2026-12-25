@@ -142,6 +142,19 @@ export function parseClipRegions(value: unknown): KeeperClipRegion[] | null {
   return out;
 }
 
+/** Regions of a segment that was cut to its first `keptMs`. */
+export function trimClipRegions(
+  regions: KeeperClipRegion[],
+  keptMs: number,
+): KeeperClipRegion[] {
+  return regions
+    .filter((region) => region.startMs < keptMs)
+    .map((region) => ({
+      startMs: region.startMs,
+      endMs: Math.min(region.endMs, keptMs),
+    }));
+}
+
 /** Shift segment-relative regions into take time. */
 export function takeRelativeMs(
   segmentIndex: number,

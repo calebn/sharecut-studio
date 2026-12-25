@@ -1,9 +1,12 @@
+import type { RecordRemovedSendResponse } from "../../types/api.generated";
 import type { KeeperClipRegion } from "../keeper/clipRegions";
 import { ROOM_TONE_HELD_REASON } from "../roomToneReasons";
 import type { SegmentAckRow } from "../saveStatus";
 
 export type RecordUploadStatus = {
   session_id?: string;
+  /** Present for a removed guest who may still send what came before the removal. */
+  removed_send?: RecordRemovedSendResponse | null;
   segments: SegmentAckRow[];
   room_tone_status?: {
     participant_id: string;

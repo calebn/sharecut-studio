@@ -42,10 +42,12 @@ import { useOutputDevice } from "./useOutputDevice";
 import { useRecordLiveComments } from "./useRecordLiveComments";
 import {
   isRecordAccessEnded,
+  RECORD_ACCESS_REMOVED,
   RECORD_INVITE_CLOSED,
   type RecordSocketMode,
   useRecordSync,
 } from "./useRecordSync";
+import { useLastSeenTake, useRemovedSend } from "./useRemovedSend";
 import { useRoomToneCapture } from "./useRoomToneCapture";
 import { usePastTakeClipping, useTakeClipping } from "./useTakeClipping";
 
@@ -223,6 +225,7 @@ export function useGuestRoom(
     relinks,
     echoed,
     lease,
+    removedSeat,
     counted,
     socketMode,
   } = useRecordSync(
@@ -464,10 +467,26 @@ export function useGuestRoom(
   useEffect(() => {
     if (keeper.recordingLocally) setRecordedThisPage(true);
   }, [keeper.recordingLocally]);
-  const keeperSessionId = snapshot?.session_id ?? carried?.sessionId ?? null;
+  const removedSend = useRemovedSend({
+    token,
+    seat: producer ? null : removedSeat,
+    settled: captureSettled,
+    sink,
+  });
+  // A removal can clear the snapshot. A page that learns of it on reconnect
+  // still offers its file, and a reloaded one learns its takes from the send.
+  const lastSeen = useLastSeenTake(snapshot);
+  const found = removedSend.found;
+  const held = found ?? (error === RECORD_ACCESS_REMOVED ? lastSeen : null);
+  const keeperSessionId =
+    snapshot?.session_id ?? carried?.sessionId ?? held?.sessionId ?? null;
   const keeperParticipantId =
-    me?.participant_id ?? carried?.participantId ?? null;
-  const keeperTakeIndex = snapshot?.take_index ?? carried?.takeIndex ?? null;
+    me?.participant_id ??
+    carried?.participantId ??
+    removedSeat?.participantId ??
+    null;
+  const keeperTakeIndex =
+    snapshot?.take_index ?? carried?.takeIndex ?? held?.lastTakeIndex ?? null;
   const keeperIdentity = useMemo(
     () =>
       keeperSessionId &&
@@ -622,6 +641,8 @@ export function useGuestRoom(
     failure,
     clearError,
     accessEnded,
+    removed: error === RECORD_ACCESS_REMOVED,
+    removedSend,
     inviteClosed,
     mic,
     staleMic,

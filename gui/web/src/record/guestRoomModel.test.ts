@@ -38,6 +38,7 @@ import { nameKey } from "./participantName";
 import { roomPeople } from "./roomPeople";
 import type { SegmentAckRow } from "./saveStatus";
 import type { LocalKeeper } from "./upload/useLocalKeeper";
+import type { RemovedSend } from "./useRemovedSend";
 
 const actions = {
   busy: false,
@@ -719,6 +720,56 @@ describe("guestCovers", () => {
         title: "This session has ended",
         children: "Finishing your full-quality recording… Keep this page open.",
       });
+    });
+  });
+
+  describe("a removed guest whose earlier audio the host still takes", () => {
+    const retry = vi.fn();
+    const coverFor = (
+      phase: RemovedSend["phase"],
+      over: Partial<Parameters<typeof guestCovers>[0]> = {},
+    ) =>
+      guestCovers({
+        ...coverSource,
+        accessEnded: true,
+        stake: "unsent",
+        keeperActions: { ...actions, download: vi.fn(), recover: vi.fn() },
+        removedSend: { phase, found: null, retry },
+        ...over,
+      });
+
+    it("says the saving and saved lines", () => {
+      expect(coverFor({ kind: "sending", percent: 40 })).toMatchObject({
+        title: "This session has ended",
+        children: "Saving · 40% · keep this page open",
+      });
+      expect(coverFor({ kind: "saved" })).toMatchObject({
+        title: "This session has ended",
+        children: "Saved to project. You can close this page.",
+      });
+    });
+
+    it("sends again from Try saving again when something did not arrive", () => {
+      const cover = coverFor({ kind: "unsent" });
+      expect(cover).toMatchObject({
+        title: "Your recording didn't finish saving",
+        primary: { label: "Save my recording" },
+        secondary: { label: "Try saving again" },
+      });
+      cover?.secondary?.onClick();
+      expect(retry).toHaveBeenCalledOnce();
+    });
+
+    it("keeps today's cover with nothing to send, and while capture settles", () => {
+      expect(coverFor({ kind: "none" })).toMatchObject({
+        title: "Your recording didn't finish saving",
+      });
+      expect(coverFor({ kind: "saved" }, { stake: "finishing" })).toMatchObject(
+        {
+          children:
+            "Finishing your full-quality recording… Keep this page open.",
+        },
+      );
     });
   });
 
