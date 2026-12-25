@@ -881,13 +881,25 @@ tunnel (still much smaller than WAV).
 ### Proxy media (ShareCut Studio `view`)
 
 Guests with `play`+`view` prefer **FX source-clock proxy chunks** (64 kbps mono MP3,
-60 s windows with 200 ms overlap) instead of live WAV stems/premix:
+60 s windows with 200 ms overlap) instead of live WAV stems/premix. A guest chunk carries only
+the audio a clip on the shared timeline plays (see
+[share-tokens.md § Guest proxy audio](share-tokens.md#guest-proxy-audio)):
 
 1. Host renders `artifacts/proxy/{track_id}/{proxy_render_hash}/{i:05d}.mp3` (processing
    chain + optional transcript gate; **no** timeline edits — those are scheduled client-side).
-2. Share create / lazy `GET /api/review/{token}/daw/proxy/manifest` uploads chunks to object storage
-   when configured and returns per-chunk URLs (presigned or local fallback
-   `/api/review/{token}/daw/proxy/{track_id}/{hash}/{i}`). A pinned Viewer or Commenter link is refused the manifest (`frozen_review_view`) and plays the review MP3.
+   These host chunks are never served to a guest and never go to object storage.
+2. Share create / lazy `GET /api/review/{token}/daw/proxy/manifest` builds the guest chunks
+   (`artifacts/proxy/{track_id}/guest/{chunk_id}.mp3`), uploads the track ones to object storage
+   when configured (`guest-proxy/{workspace digest}/{track_id}/{chunk_id}.mp3`) and returns
+   per-chunk URLs (presigned or local fallback
+   `/api/review/{token}/daw/proxy/{track_id}/{chunk_id}/{i}`). The descriptor lists the ids as
+   `chunk_hashes`; an id names the chunk's render and the spans kept in it, so an edit changes only
+   the chunks it touches. A chunk that needs zeroing is encoded from a lossless render of the
+   artifact kept beside the guest chunks, never from the MP3. The chunk route serves an id only
+   while the timeline still calls for it (else 404 `proxy_generation_unavailable`), and
+   superseded bucket objects are deleted after each edit and before each manifest answer.
+   Unmasked `proxy/` objects from an earlier upload are deleted at the next upload. A pinned
+   Viewer or Commenter link is refused the manifest (`frozen_review_view`) and plays the review MP3.
    On a live link, when the host has freed originals to their bucket, opening the link downloads
    nothing: the manifest answers 404 `source_released` and the guest reads that Play fetches the
    recording back. The Play after that answer sends `?restore=true`, which starts the host's restore of
@@ -899,7 +911,8 @@ Guests with `play`+`view` prefer **FX source-clock proxy chunks** (64 kbps mono 
 3. Guest ShareCut Studio (`useProxyTransport`) decodes a sliding window via Web Audio and
    schedules clips from the project file. Host lossless WAV remains the only mixdown/export path.
 4. The host reads the same generation by project path (#5713): `GET /api/proxy/manifest?path=`
-   (host gate, `mode=edited` by default) returns the same body plus `"mode": "edited"`, with chunk URLs
+   (host gate, `mode=edited` by default) returns the same shape plus `"mode": "edited"`, over the
+   unmasked host chunks, with chunk URLs
    `/api/proxy/{track_id}/{hash}/{i}?path=` (media host gate, HTTP Range; a 64-hex content hash
    names the bytes, so its chunk is `Cache-Control: private, max-age=31536000, immutable`). As on
    the guest route, a hash the project has moved past gets 404 `proxy_generation_unavailable` and
@@ -916,14 +929,16 @@ Guests with `play`+`view` prefer **FX source-clock proxy chunks** (64 kbps mono 
 
 The host probes the first signed track chunk for the public guest origin. A blocked bucket
 adds `object_store_cors` metadata and replaces signed track URLs with authenticated share URLs
-for the same accepted hash. Occurrence artifacts always use immutable authenticated share URLs.
+for the same chunk ids. Occurrence artifacts always use authenticated share URLs.
 
 Every manifest carries its project basis and generation, including projects without occurrence
 artifacts. The guest retains timeline ownership on loading or playback failure so an older WAV
 cannot play in place of the displayed project or its Restore choices. A live guest matches
 a manifest on the artifact key, the basis's render hashes alone (clip placement, fades, gains and
-joins are left out), so a layout-only change reschedules in place from the new clip rows. An artifact
-change fetches the new manifest while the old schedule keeps playing, then swaps at the playhead.
+joins are left out), so a layout-only change reschedules in place from the new clip rows. When the
+clips, mutes, ignored words or muted tracks change what the guest may hear, the guest also fetches a
+new manifest behind playback, which is what brings restored, unmuted or trimmed-out audio back. An
+artifact change fetches the new manifest while the old schedule keeps playing, then swaps at the playhead.
 Playback stops only on a failed fetch or a manifest that still mismatches after 10 s.
 An unknown probe result or a previously allowed origin that later blocks browser fetches can
 still stop guest playback. These failures retain proxy ownership and show an audio error.
