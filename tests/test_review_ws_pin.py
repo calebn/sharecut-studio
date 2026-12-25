@@ -92,8 +92,8 @@ def _closed(socket) -> tuple[int, str]:
     raise AssertionError("socket was not closed")
 
 
-def _refusal(token: str, query: str = "", **kwargs) -> tuple[list[str], tuple[int, str]]:
-    with _connect(token, query, **kwargs) as (socket, wire):
+def _refusal(token: str, **kwargs) -> tuple[list[str], tuple[int, str]]:
+    with _connect(token, **kwargs) as (socket, wire):
         close = _closed(socket)
         assert wire.finished.wait(5)
     return [m["type"] for m in wire.sent], close

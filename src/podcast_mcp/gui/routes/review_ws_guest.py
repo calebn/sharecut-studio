@@ -142,7 +142,6 @@ class GuestSocket:
         await self._read_frames()
 
     async def _join(self, client_id: str, name: str | None) -> None:
-        """Open the services and claim this guest's presence row."""
         run = self.participant.run_in_threadpool
         self.session_svc = await run(self.ports.session_service, self.admission.ws_proj.project)
         self.doc_svc = await run(DocumentSyncService, self.admission.ws_proj)
