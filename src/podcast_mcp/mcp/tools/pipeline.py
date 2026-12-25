@@ -10,8 +10,9 @@ from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.models import PipelineStepLog
+from podcast_mcp.models.actor import HostAgent, author_of, peek_actor
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.jobs import current_job_manager
+from podcast_mcp.services.jobs import JobOrigin, current_job_manager
 from podcast_mcp.services.pipeline import (
     OnnxOverrideUnsupportedError,
     PipelineService,
@@ -25,7 +26,7 @@ from podcast_mcp.services.pipeline import (
     held_agent_run_config,
     held_agent_skip_steps,
     parse_export_target,
-    refuse_held_agent_debleed,
+    plan_agent_run,
     refuse_held_agent_dropped_gates,
     refuse_held_agent_run_settings,
     refuse_held_agent_transcript_overwrite,
@@ -38,7 +39,8 @@ from podcast_mcp.util.project_state import current_cancel_check
 
 if TYPE_CHECKING:
     from podcast_mcp.pipeline.meta import WorkingSet
-    from podcast_mcp.services.jobs import StepTiming
+    from podcast_mcp.services.jobs import JobManager, StepTiming
+    from podcast_mcp.services.pipeline import AgentRunPlan
 
 
 def _run_message(
@@ -113,13 +115,108 @@ def _run_configs(
 
     run_config = transcribe_run_config(staged, force=force_transcribe, retime_words=retime_words)
     if held:
-        refuse_held_agent_debleed(from_step, only_step, skip_steps)
         run_config = held_agent_run_config(
             run_config if run_config is not None else run_defaults_for(ws.path)
         )
         skip_steps = held_agent_skip_steps(ws.project, run_config, from_step, only_step, skip_steps)
-        refuse_held_agent_transcript_overwrite(ws, run_config, from_step, only_step, skip_steps)
+        refuse_held_agent_transcript_overwrite(
+            ws.project, run_config, from_step, only_step, skip_steps
+        )
     return staged, skip_steps, run_config
+
+
+def _agent_origin() -> JobOrigin:
+    """Credit a Studio run an assistant starts directly to that assistant."""
+    actor = peek_actor()
+    return JobOrigin(author=author_of(actor) if isinstance(actor, HostAgent) else None)
+
+
+_HELD_RUN_NOTE = (
+    " The run starts when the host approves. To see how it went, call pipeline_get_config_tool "
+    "and read `run`."
+)
+
+
+def _hold_run(ws: ProjectWorkspace, planned: AgentRunPlan) -> str:
+    """Submit a planned run for the host: the reply is the held envelope."""
+    from podcast_mcp.services.document_sync import HeldForHost, submit_host_command_result
+
+    try:
+        return to_json(submit_host_command_result(str(ws.path), "RunPipeline", planned))
+    except HeldForHost as held:
+        held.envelope["message"] += _HELD_RUN_NOTE
+        raise
+
+
+def _last_run(project_path: str) -> dict[str, Any] | None:
+    """The project's newest Studio pipeline job, as the assistant may read it."""
+    from podcast_mcp.services.jobs import studio_job_manager
+
+    manager = studio_job_manager()
+    if manager is None:
+        return None
+    jobs = manager.status(project_path)["jobs"]
+    job = next((j for j in jobs if j["kind"] == "pipeline"), None)
+    if job is None:
+        return None
+    return {
+        "item_id": job.get("item_id"),
+        "status": job["status"],
+        "error": job["error"],
+        "error_code": job["error_code"],
+        "steps": job["steps"],
+    }
+
+
+def _studio_run(
+    jobs: JobManager,
+    ws: ProjectWorkspace,
+    *,
+    from_step: str | None,
+    only_step: str | None,
+    skip_steps: list[str] | None,
+    unattended: bool,
+    run_config: Mapping[str, Any] | None,
+) -> str:
+    """Run as a Studio job and wait for it, so the Pipeline pane shows it."""
+    ensure_word_aligner_override_supported_for_run(
+        run_config, from_step=from_step, only_step=only_step, skip_steps=skip_steps
+    )
+    ensure_whisper_cached_for_run(
+        config=run_config, from_step=from_step, only_step=only_step, skip_steps=skip_steps
+    )
+    ensure_word_aligner_for_run(
+        run_config, from_step=from_step, only_step=only_step, skip_steps=skip_steps
+    )
+    job = jobs.start(
+        ws.path,
+        from_step=from_step,
+        only_step=only_step,
+        skip_steps=skip_steps,
+        unattended=unattended,
+        config=run_config,
+        origin=_agent_origin(),
+    )
+    jobs.wait(job)
+    with job._lock:  # status is set before error and message in one locked step
+        status, message, steps = job.status, job.message, list(job.steps)
+        error, error_code, error_model = job.error, job.error_code, job.error_model
+        error_detail = job.error_detail
+    if status == "error":
+        if error_model is not None:
+            raise ModelMissing(**error_model)
+        # A coded failure's message is written for the host, so it goes whole. Otherwise
+        # job.error is the cleaned first line (no traceback or host path); job.message can
+        # fall back to the raw exception text, which must not reach the client.
+        text = error_detail or error or "Pipeline failed"
+        if error_code == OnnxOverrideUnsupportedError.code:
+            raise OnnxOverrideUnsupportedError(text)
+        code = error_code or "pipeline_failed"
+        raise PipelineRunError(_with_finished_steps(text, steps), code=code)
+    if status == "cancelled":
+        text = _with_finished_steps(message or "Pipeline cancelled", steps)
+        raise PipelineRunError(text, code="pipeline_cancelled")
+    return _run_message(job.result_step or "", job.result, _stale_notices(ws), job.result_steps)
 
 
 def pipeline_run(
@@ -149,16 +246,20 @@ def pipeline_run(
     ``forced_alignment.reason`` in ``transcript_timing.json`` says what a run resolved to.
     Replacing edited transcripts is refused when
     ``unattended``; the host runs attended, or confirms with Studio Re-transcribe.
-    While the host's ``agent_review`` is ``required``, an assistant's run cannot waive the align or
-    refine gate. A run stops at an unclear gate step. One with a later step but no gate step
-    (``from_step``, ``only_step``, unticked in the working set) is refused up front if that gate is
-    unclear (``align_accept_required`` / ``transcript_refine_required``). For align, that check
-    accepts a done or waived review of the current align plans that ``align_tracks`` has not reset,
-    so host-approved cuts, clip moves, added media and a host undo of ``align_tracks`` do not re-arm
-    it. The gate step stays strict, even an unticked one the run puts back. ``unattended=true``,
-    skipping a gate step, changing a gate mode or ``analysis.speaker_id``'s speaker count, setting
-    ``transcribe.overwrite_edited``, a run that would replace a hand-edited transcript, and a run
-    that includes ``debleed_tracks`` are refused (``actor_not_permitted``).
+    While the host's ``agent_review`` is ``required``, the call runs nothing: it is held, the reply
+    is ``pending_host_approval``, and ``config`` is not saved to the working set. Stop and wait; do
+    not call it again. When the host approves in Studio, a background job runs exactly the listed
+    steps with the settings on the card; read ``run`` from ``pipeline_get_config_tool`` to see how
+    it went. After a failed or stopped run, finished steps stay and you must ask again. Approving
+    a run is not approving a review: the align and refine gates still stop it, and a run with a
+    later step but no gate step (``from_step``, ``only_step``, unticked in the working set) is
+    refused up front if that gate is unclear (``align_accept_required`` /
+    ``transcript_refine_required``; for align, a done or waived review of the current align plans
+    that ``align_tracks`` has not reset counts, so host-approved cuts, clip moves, added media and
+    a host undo of ``align_tracks`` do not re-arm it). ``unattended=true``, skipping a gate step,
+    changing a gate mode or ``analysis.speaker_id``'s speaker count, setting
+    ``transcribe.overwrite_edited`` and a run that would replace a hand-edited transcript are
+    refused (``actor_not_permitted``).
     Returns ``Completed through <step>``, then one ``  <status> <step>[: <summary>]`` line
     per step this run logged (an align summary carries notes such as an uncorrected clock
     drift); when this run exported, the next lines are the export QC verdict (same as CLI
@@ -183,6 +284,11 @@ def pipeline_run(
         force_transcribe=force_transcribe,
         retime_words=retime_words,
     )
+    if agent_is_held(ws.project) and run_config is not None:
+        planned = plan_agent_run(
+            run_config, from_step=from_step, only_step=only_step, skip_steps=skip_steps
+        )
+        return _hold_run(ws, planned)
 
     if use_working_set:
         store.put(ws.path, config=staged, unattended=unattended)
@@ -195,43 +301,15 @@ def pipeline_run(
 
     jobs = studio_job_manager()
     if jobs is not None:
-        ensure_word_aligner_override_supported_for_run(
-            run_config, from_step=from_step, only_step=only_step, skip_steps=skip_steps
-        )
-        ensure_whisper_cached_for_run(
-            config=run_config, from_step=from_step, only_step=only_step, skip_steps=skip_steps
-        )
-        ensure_word_aligner_for_run(
-            run_config, from_step=from_step, only_step=only_step, skip_steps=skip_steps
-        )
-        job = jobs.start(
-            ws.path,
+        return _studio_run(
+            jobs,
+            ws,
             from_step=from_step,
             only_step=only_step,
             skip_steps=skip_steps,
             unattended=run_unattended,
-            config=run_config,
+            run_config=run_config,
         )
-        jobs.wait(job)
-        with job._lock:  # status is set before error and message in one locked step
-            status, message, steps = job.status, job.message, list(job.steps)
-            error, error_code, error_model = job.error, job.error_code, job.error_model
-            error_detail = job.error_detail
-        if status == "error":
-            if error_model is not None:
-                raise ModelMissing(**error_model)
-            # A coded failure's message is written for the host, so it goes whole. Otherwise
-            # job.error is the cleaned first line (no traceback or host path); job.message can
-            # fall back to the raw exception text, which must not reach the client.
-            text = error_detail or error or "Pipeline failed"
-            if error_code == OnnxOverrideUnsupportedError.code:
-                raise OnnxOverrideUnsupportedError(text)
-            code = error_code or "pipeline_failed"
-            raise PipelineRunError(_with_finished_steps(text, steps), code=code)
-        if status == "cancelled":
-            text = _with_finished_steps(message or "Pipeline cancelled", steps)
-            raise PipelineRunError(text, code="pipeline_cancelled")
-        return _run_message(job.result_step or "", job.result, _stale_notices(ws), job.result_steps)
 
     result = PipelineService(ws).run(
         from_step=from_step,
@@ -250,11 +328,16 @@ def pipeline_get_config_tool(project_path: str) -> str:
     ``forced_alignment`` is the resolved Precise word boundaries state (``enabled``,
     ``requested``, ``installed``, ``blocked``, ``reason``): on by default when the word
     aligner is downloaded, unavailable until then (#780).
+
+    ``run`` is the newest Studio pipeline job of the project as ``{item_id, status, error,
+    error_code, steps}``, or null. ``item_id`` is the proposal id of the held ``pipeline_run`` it
+    carries out. It is null after a Studio restart, and a later run replaces it (a retry after a
+    model download has no ``item_id``); ``history_list`` still shows the finished steps.
     """
     from podcast_mcp.services.pipeline import build_config_payload
 
     ws = ProjectWorkspace.open(project_path)
-    return to_json(build_config_payload(ws.path))
+    return to_json({**build_config_payload(ws.path), "run": _last_run(str(ws.path))})
 
 
 def pipeline_set_config_tool(

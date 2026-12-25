@@ -856,7 +856,9 @@ async def test_a_failed_pipeline_run_reaches_the_mcp_client_with_its_finished_st
 
     proj = tmp_path / "ep.json"
     proj.write_text("{}")
-    _patch_fake_pipeline(monkeypatch, proj, None)
+    direct = EpisodeProject.create("fake", str(tmp_path))
+    direct.meta.agent_review = "off"
+    _patch_fake_pipeline(monkeypatch, proj, None, direct)
     _stops_after_align(monkeypatch, RuntimeError("encoder crashed"))
     shared_job_manager(reset=True)
     try:

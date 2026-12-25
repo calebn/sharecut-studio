@@ -3,6 +3,7 @@ import type { DebleedJob } from "../../hooks/useDebleedJob";
 import type { ReviewContent } from "../../review/ReviewQueue";
 import { type ReviewEntry, reviewIdOf } from "../../review/reviewItems";
 import { useDawStore } from "../../state/dawStore";
+import type { PipelineJobSnapshot } from "../../types/pipeline";
 import type { PendingEditView } from "../../types/project";
 import {
   debleedEndReason,
@@ -92,6 +93,17 @@ export function withHeld(
       card: { ...content.card, why: heldReasonText(reason) },
     },
   };
+}
+
+/** A run that failed before it took its item leaves the reason on that card. */
+export function withFailedRun(
+  entry: ReviewEntry,
+  job: PipelineJobSnapshot | null,
+): ReviewEntry {
+  const id = job?.status === "error" ? job.item_id : undefined;
+  if (!job || !id || entry.item.id !== reviewIdOf(id)) return entry;
+  const reason = heldCopy(job.error_code, job.error ?? job.message);
+  return { item: entry.item, content: noted(entry.content, reason) };
 }
 
 export function withDebleed(

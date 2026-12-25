@@ -1,9 +1,11 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { withFailedRun } from "../stage/hosts/reviewHeld";
 import { DecisionCard } from "../system/DecisionCard";
 import { expectNoA11yViolations } from "../test/a11y";
 import { pendingEditView } from "../test/fixtures";
+import type { PipelineJobSnapshot } from "../types/pipeline";
 import { ReviewQueue } from "./ReviewQueue";
 import { reviewEntriesOf } from "./reviewItems";
 
@@ -81,6 +83,33 @@ describe("a held agent command in the Review Queue", () => {
     expect(entryOf({ changes_since: null }).content.card.notes).toEqual([
       "The episode changed since this was proposed.",
     ]);
+  });
+
+  it("lists every setting of a held pipeline run and says finished steps stay", () => {
+    const { content } = entryOf({
+      command_type: "RunPipeline",
+      details: ["tighten.enabled = true", "align.max_offset_sec = 30"],
+    });
+    expect(content.card.notes).toEqual([
+      "tighten.enabled = true",
+      "align.max_offset_sec = 30",
+      "Steps that finish stay if you stop it.",
+    ]);
+  });
+
+  it("says why a held run failed before it took its item, on that card only", () => {
+    const job = {
+      id: "j1",
+      kind: "pipeline",
+      status: "error",
+      item_id: "cmd_1",
+      error_code: "pipeline_run_changed",
+    } as PipelineJobSnapshot;
+    expect(withFailedRun(entryOf(), job).content.card.notes).toEqual([
+      "The pipeline's steps changed since this was proposed. Reject it and ask again.",
+    ]);
+    const other = { ...job, item_id: "cmd_2" };
+    expect(withFailedRun(entryOf(), other).content.card.notes).toBeUndefined();
   });
 
   it("renders the card with the author, the span, the notes and passes axe", async () => {

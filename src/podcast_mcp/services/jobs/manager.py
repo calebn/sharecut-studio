@@ -177,7 +177,7 @@ class JobManager(StorageJobStarts):
         skip_steps: list[str] | None = None,
         unattended: bool = False,
         config: Mapping[str, Any] | None = None,
-        share_id: str | None = None,
+        origin: JobOrigin | None = None,
     ) -> Job:
         return self._spawn(
             project_path,
@@ -187,7 +187,7 @@ class JobManager(StorageJobStarts):
             skip_steps=skip_steps,
             unattended=unattended,
             config=None if config is None else dict(config),
-            origin=JobOrigin(share_id=share_id),
+            origin=origin,
         )
 
     def start_render_preview(self, project_path: Path, *, share_id: str | None = None) -> Job:
@@ -641,7 +641,7 @@ class JobManager(StorageJobStarts):
                     skip_steps=list(state.skip_steps),
                     unattended=state.unattended,
                     retry=(state, original.id),
-                    origin=JobOrigin(share_id=original.share_id),
+                    origin=JobOrigin(share_id=original.share_id, author=original.author),
                     validate=lambda: check_retry_still_valid(path, state),
                     workspace_ref=original._workspace_ref,
                 )

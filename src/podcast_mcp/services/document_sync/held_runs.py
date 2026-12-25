@@ -20,6 +20,7 @@ from podcast_mcp.services.document import DebleedCommand, debleed_switch, prepar
 from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.edit_handler_results import HeldEditSummary
+from podcast_mcp.services.document_sync.handlers.pipeline_runs import NEEDS_STUDIO
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -65,6 +66,11 @@ def owning(ids: Iterable[str]) -> Iterator[None]:
         _OWNED.reset(token)
 
 
+def owns_a_run() -> bool:
+    """Whether this thread is the job of an approved item."""
+    return bool(_OWNED.get())
+
+
 def replays_in_background(item: EditDecision) -> bool:
     """Whether the item is a held command with a ``CommandSpec.background`` runner."""
     from podcast_mcp.services.document_sync.registry import COMMANDS
@@ -91,6 +97,12 @@ def _stays(item: EditDecision, reason: str, code: str) -> HeldEditSummary:
     return {"id": item.id, "label": item.command_proposal.summary, "reason": reason, "code": code}
 
 
+def _background(command_type: str) -> str | None:
+    from podcast_mcp.services.document_sync.registry import COMMANDS
+
+    return COMMANDS[command_type].background
+
+
 def start_held_run(
     svc: DocumentSyncService, item: EditDecision, approve: DocumentCommand, actor: SubmitActor
 ) -> HeldEditSummary:
@@ -98,6 +110,7 @@ def start_held_run(
     from podcast_mcp.services.jobs import (
         HeldApproval,
         HeldRunConfig,
+        JobOrigin,
         JobSlotBusyError,
         hosted_job_manager,
         live_held_run,
@@ -105,6 +118,8 @@ def start_held_run(
 
     proposal = item.command_proposal
     assert proposal is not None
+    pipeline = _background(proposal.command_type) == "pipeline"
+    failed = "pipeline_failed" if pipeline else "debleed_failed"
 
     try:
         payload = validate_payload(proposal.command_type, proposal.payload)
@@ -112,35 +127,49 @@ def start_held_run(
         assert manager is not None and isinstance(actor, HostPerson)
         live = live_held_run(manager, svc.ws.path, item.id)
         if live is not None and live.cancel_requested:
+            doing = "The pipeline run" if pipeline else "Bleed removal"
             return _stays(
                 item,
-                "Bleed removal is still stopping; approve it again in a moment",
+                f"{doing} is still stopping; approve it again in a moment",
                 "job_slot_busy",
             )
         if live is None:
-            manager.start_held_run(
-                svc.ws.path,
-                HeldApproval(
-                    item_id=item.id,
-                    client_id=approve.client_id,
-                    role=approve.role,
-                    surface=actor.surface,
-                    approve_command_id=approve.command_id,
-                ),
-                HeldRunConfig(
-                    command_type=proposal.command_type,
-                    payload=dict(payload),
-                    switched_off=debleed_switch(svc.ws.project, payload),
-                ),
+            held = HeldApproval(
+                item_id=item.id,
+                client_id=approve.client_id,
+                role=approve.role,
+                surface=actor.surface,
+                approve_command_id=approve.command_id,
             )
+            if pipeline:
+                manager.start(
+                    svc.ws.path,
+                    from_step=payload["from_step"],
+                    only_step=payload["only_step"],
+                    skip_steps=list(payload["skip_steps"]),
+                    origin=JobOrigin(author=item.author, held=held),
+                )
+            else:
+                manager.start_held_run(
+                    svc.ws.path,
+                    held,
+                    HeldRunConfig(
+                        command_type=proposal.command_type,
+                        payload=dict(payload),
+                        switched_off=debleed_switch(svc.ws.project, payload),
+                    ),
+                )
     except JobSlotBusyError:
         return _stays(
             item, "Another job is running; approve it again when it finishes", "job_slot_busy"
         )
     except Exception as exc:
         log.warning("held command %s could not start its job", item.id, exc_info=True)
-        return _stays(item, str(exc), getattr(exc, "code", None) or "debleed_failed")
-    doing = "Removing bleed" if payload.get("enabled", True) else "Turning off bleed removal"
+        return _stays(item, str(exc), getattr(exc, "code", None) or failed)
+    if pipeline:
+        doing = "Running the pipeline"
+    else:
+        doing = "Removing bleed" if payload.get("enabled", True) else "Turning off bleed removal"
     return _stays(item, f"{doing} in the background", "running")
 
 
@@ -213,9 +242,14 @@ def applied_to_digest(
 
 
 def prepare_held(svc: DocumentSyncService, item: EditDecision) -> HeldEditSummary | None:
-    """Prepare an approved held de-bleed with no lock held; why it stays pending if that fails."""
+    """Prepare an approved held de-bleed with no lock held; why it stays pending if that fails.
+
+    A pipeline run has nothing to prepare here: only Studio's job runs it.
+    """
     proposal = item.command_proposal
     assert proposal is not None
+    if _background(proposal.command_type) == "pipeline":
+        return _stays(item, NEEDS_STUDIO, "approval_needs_studio")
     try:
         payload = validate_payload(proposal.command_type, proposal.payload)
         idle = prepare_debleed(svc.ws, cast(DebleedCommand, proposal.command_type), payload)

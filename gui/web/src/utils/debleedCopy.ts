@@ -22,9 +22,15 @@ const HELD_COPY: Readonly<Record<string, string>> = {
     "Bleed removal failed. Nothing changed. Approve again to retry.",
   replay_not_applied:
     "There was nothing to change, so it is still waiting. Reject it, or change what it needs and approve again.",
+  approval_needs_studio:
+    "Open ShareCut Studio and approve it there, or reject it and run the pipeline yourself.",
+  pipeline_run_changed:
+    "The pipeline's steps changed since this was proposed. Reject it and ask again.",
   approval_files_unreadable:
     "A file the approval needs could not be read. Check that it opens, then approve again.",
 };
+
+const FAILED = "That did not run. Nothing changed. Approve again to retry.";
 
 const STOPPED = "Bleed removal stopped. Approve again to redo it.";
 
@@ -37,7 +43,7 @@ export function heldCopy(
 ): string {
   const known = codedCopy(code);
   if (known) return known;
-  return reason ? plainError(reason) : HELD_COPY.debleed_failed!;
+  return reason ? plainError(reason) : FAILED;
 }
 
 export const runningToast = (reason: string) =>

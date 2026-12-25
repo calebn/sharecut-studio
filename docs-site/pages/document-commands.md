@@ -110,6 +110,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `RestoreHistory` | `expected_head_id` (string), `target` (object) | — |
 | `RippleDeleteText` | `query` (string) | `override_audio_checks` (boolean), `use_inaudible_opt` (boolean \| null) |
 | `RollClipJoin` | `delta_sec` (number), `expected_token` (string), `left_clip_id` (string), `right_clip_id` (string) | — |
+| `RunPipeline` | `settings` (object), `steps` (array[string]) | `from_step` (string \| null), `only_step` (string \| null), `skip_steps` (array[string]), `track_label` (string \| null) |
 | `SaveSnapshot` | `name` (string) | `entry_id` (string \| null) |
 | `SelectSessionTake` | `suggestion_id` (string), `take_index` (integer) | — |
 | `SetActionDone` | `action_id` (string), `by` (string), `comment_id` (string) | `done` (boolean) |
@@ -178,7 +179,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 
-_Generated 146 command types._
+_Generated 147 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

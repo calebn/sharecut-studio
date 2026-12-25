@@ -194,7 +194,7 @@ def transcribe_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> Step
         project,
         jobs,
         overwrite=overwrite,
-        unattended=is_unattended(defaults=defaults),
+        unattended=is_unattended(defaults=defaults) or bool(cfg.get("protect_edited")),
         allow_edited=bool(cfg.get("overwrite_edited", False)),
         language=options.language,
     )

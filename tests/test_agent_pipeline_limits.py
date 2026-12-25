@@ -9,6 +9,7 @@ import pytest
 from mcp.client import Client
 from mcp.types import Implementation
 
+from hold_support import host as host_approves
 from podcast_mcp.edits.align_accept_status import ALIGN_GATE
 from podcast_mcp.engines import transcribe
 from podcast_mcp.engines.models import registry
@@ -30,6 +31,8 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services import jobs as jobs_module
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import transcript as transcript_service
+from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.jobs.job import Job
 from podcast_mcp.services.pipeline import config_store
 
 pytestmark = pytest.mark.refine_gate
@@ -70,6 +73,19 @@ async def _ok(path: Path, tool: str, **arguments: Any) -> str:
     return text
 
 
+async def _approved(path: Path, monkeypatch: pytest.MonkeyPatch, **arguments: Any) -> Job:
+    """The agent's held run, approved by the host and run to its end in Studio."""
+    manager = jobs_module.JobManager(studio_host=True)
+    for name in ("studio_job_manager", "hosted_job_manager"):
+        monkeypatch.setattr(jobs_module, name, lambda: manager)
+    held = json.loads(await _ok(path, "pipeline_run", **arguments))
+    assert held["status"] == "pending_host_approval"
+    host_approves(DocumentSyncService.open(path), "ApproveEdits", ids=held["proposal_ids"])
+    job = manager.get_job()
+    assert job is not None
+    return manager.wait(job, timeout=60)
+
+
 def _waivers(path: Path) -> list[str]:
     artifacts = ProjectWorkspace.open(path).project.artifacts_dir()
     return [name for name in SIDECARS if (artifacts / name).exists()]
@@ -88,21 +104,19 @@ def _staged(path: Path) -> tuple[Any, ...]:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("step", GATES)
-async def test_an_agent_run_stops_at_a_gate_the_default_batch_mode_would_waive(
-    project: Path, step: str
+async def test_an_agent_run_past_the_align_gate_is_refused_before_it_is_held(
+    project: Path,
 ) -> None:
-    await _refused(project, "pipeline_run", only_step=step)
+    await _refused(project, "pipeline_run", only_step=GATES[0])
     assert _waivers(project) == []
 
 
 @pytest.mark.asyncio
-async def test_a_studio_job_an_agent_starts_stops_at_the_gate(
+async def test_an_approved_run_stops_at_a_gate_the_default_batch_mode_would_waive(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    manager = jobs_module.JobManager()
-    monkeypatch.setattr(jobs_module, "studio_job_manager", lambda: manager)
-    await _refused(project, "pipeline_run", only_step=GATES[0])
+    job = await _approved(project, monkeypatch, only_step=GATES[1])
+    assert (job.status, job.error_code) == ("error", _ALIGN_CODE)
     assert _waivers(project) == []
 
 
@@ -138,7 +152,8 @@ async def test_an_agent_config_keeps_the_hosts_stricter_gate_mode(project: Path,
     extra = {"only_step": "ingest_tracks"} if tool == "pipeline_run" else {}
     await _ok(project, tool, config={"align": {"max_offset_sec": 30}}, **extra)
     staged = config_store().get(project).config["align"]
-    assert (staged["accept"]["mode"], staged["max_offset_sec"]) == ("require", 30)
+    assert staged["accept"]["mode"] == "require"
+    assert (staged["max_offset_sec"] == 30) is (tool == "pipeline_set_config_tool")
 
 
 @pytest.mark.asyncio
@@ -168,9 +183,12 @@ async def test_an_agent_cannot_take_a_gate_out_of_the_steps(project: Path, step:
 
 
 @pytest.mark.asyncio
-async def test_an_agent_run_passes_a_gate_the_host_cleared(project: Path) -> None:
+async def test_an_agent_run_passes_a_gate_the_host_cleared(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _clear(project, *reversed(GATES))
-    assert "fingerprint ok" in await _ok(project, "pipeline_run", only_step=GATES[0])
+    job = await _approved(project, monkeypatch, only_step=GATES[0])
+    assert job.status == "ok", job.error
 
 
 _REFINE_CODE = "transcript_refine_required"
@@ -225,10 +243,12 @@ async def test_a_run_past_the_refine_gate_needs_it_clear(project: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_run_past_cleared_gates_goes_ahead(project: Path) -> None:
+async def test_a_run_past_cleared_gates_goes_ahead(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _clear(project, *reversed(GATES))
-    await _ok(project, "pipeline_run", only_step="merge_transcript")
-    await _ok(project, "pipeline_run", from_step="assemble_timeline", only_step="ingest_tracks")
+    await _approved(project, monkeypatch, only_step="merge_transcript")
+    await _approved(project, monkeypatch, from_step="assemble_timeline", only_step="ingest_tracks")
     assert _ran(project)[-2:] == ["merge_transcript", "ingest_tracks"]
 
 
@@ -245,15 +265,15 @@ def _clips(path: Path) -> None:
 @pytest.mark.unscoped_ok
 @pytest.mark.asyncio
 async def test_a_host_cut_does_not_undo_the_align_review_for_a_later_agent_run(
-    edited: Path,
+    edited: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _clips(edited)
     mcp_server.align_done_tool(str(edited))
     mcp_server.transcript_refine_done_tool(str(edited))
     mcp_server.ripple_delete_tool(str(edited), 0.6, 0.8, override_audio_checks=True)
     assert not ALIGN_GATE.is_clear(load_project(edited))
-    await _ok(edited, "pipeline_run", from_step="assemble_timeline")
-    await _ok(edited, "pipeline_run", only_step="export_deliverables")
+    await _approved(edited, monkeypatch, from_step="assemble_timeline")
+    await _approved(edited, monkeypatch, only_step="export_deliverables")
     assert _ran(edited)[-1] == "export_deliverables"
 
 
@@ -269,7 +289,7 @@ async def test_an_align_review_reset_by_align_tracks_holds_an_agent_again(edited
 
 
 @pytest.mark.asyncio
-async def test_steps_before_a_gate_stay_open_to_an_agent(project: Path) -> None:
+async def test_steps_before_a_gate_may_be_asked_for_before_it_is_clear(project: Path) -> None:
     await _ok(project, "pipeline_run", only_step="ingest_tracks")
 
 
@@ -282,43 +302,14 @@ async def test_gates_the_host_unticked_still_hold_an_agent(project: Path) -> Non
 
 @pytest.mark.asyncio
 async def test_an_unticked_gate_is_checked_again_when_the_run_reopens_it(
-    edited: Path,
+    edited: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _clips(edited)
     config_store().put(edited, enabled_steps=_REOPENING)
     mcp_server.align_done_tool(str(edited))
-    assert await _code(edited, from_step="align_tracks") == _ALIGN_CODE
+    job = await _approved(edited, monkeypatch, from_step="align_tracks")
+    assert job.error_code == _ALIGN_CODE
     assert "merge_transcript" not in _ran(edited)
-
-
-@pytest.mark.asyncio
-async def test_the_debleed_hint_leaves_out_unticked_gates(project: Path) -> None:
-    kept = [*_REOPENING, "require_align_accept", "debleed_tracks"]
-    config_store().put(project, enabled_steps=kept)
-    text = await _refused(project, "pipeline_run")
-    hint = text.split("skip_steps=")[1]
-    assert "debleed_tracks" in hint
-    assert "require_" not in hint
-
-
-@pytest.mark.asyncio
-async def test_debleed_alone_offers_no_skip_and_the_empty_run_is_coded(project: Path) -> None:
-    text = await _refused(project, "pipeline_run", only_step="debleed_tracks")
-    assert "skip_steps" not in text
-    empty = {"only_step": "debleed_tracks", "skip_steps": ["debleed_tracks"]}
-    assert await _code(project, **empty) == "pipeline_no_steps"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "selection", [{"only_step": "debleed_tracks"}, {"from_step": "debleed_tracks"}, {}]
-)
-async def test_an_agent_run_that_would_debleed_is_refused(
-    project: Path, selection: dict[str, str]
-) -> None:
-    text = await _refused(project, "pipeline_run", **selection)
-    assert "debleed_tracks_tool" in text
-    assert ProjectWorkspace.open(project).project.pipeline_runs == []
 
 
 @pytest.mark.asyncio

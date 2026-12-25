@@ -325,6 +325,13 @@ SAMPLES: dict[str, Sample] = {
     "SetExpectedSpeakerCount": _static(count=2),
     "DebleedTracks": _static(force=False),
     "SetTrackDebleed": _static(track_id="a", enabled=False),
+    "RunPipeline": _static(
+        from_step=None,
+        only_step="ingest_tracks",
+        skip_steps=[],
+        steps=["ingest_tracks"],
+        settings={},
+    ),
     "ApplySpeakerPlan": _static(
         kind="gate",
         plan_digest="0" * 64,

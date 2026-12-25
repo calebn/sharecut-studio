@@ -53,6 +53,7 @@ class _ProposalFields(TypedDict, total=False):
     command_type: str
     overrides_audio_checks: bool
     changes_since: int | None
+    details: list[str]
 
 
 class PendingEditTimelineRow(TypedDict, total=False):
@@ -98,6 +99,7 @@ class PendingEditTimelineRow(TypedDict, total=False):
     command_type: str
     overrides_audio_checks: bool
     changes_since: int | None
+    details: list[str]
     why: str | None
 
 
@@ -155,7 +157,7 @@ def _resolve_track_ids(
 def _proposal_fields(project: EpisodeProject, decision: EditDecision) -> _ProposalFields:
     if decision.type == EditDecisionType.COMMAND and decision.command_proposal is not None:
         held = decision.command_proposal
-        return {
+        command: _ProposalFields = {
             "kind": "proposal",
             "sound_kind": None,
             "label": held.summary,
@@ -164,6 +166,11 @@ def _proposal_fields(project: EpisodeProject, decision: EditDecision) -> _Propos
             "overrides_audio_checks": held.overrides_audio_checks,
             "changes_since": changes_since(project, held),
         }
+        if held.command_type == "RunPipeline":
+            from podcast_mcp.services.pipeline import settings_lines
+
+            command["details"] = settings_lines(held.payload["settings"])
+        return command
     if decision.type == EditDecisionType.ADD_CHAPTER:
         ch = decision.chapter_proposal
         return {
