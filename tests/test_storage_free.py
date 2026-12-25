@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -25,7 +27,7 @@ from podcast_mcp.services.media.storage_profiles import ByoProfileStore
 from podcast_mcp.services.media.storage_release import ReleaseStep
 from podcast_mcp.services.media.storage_summary import freeable_paths, read_panel
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.project_state import render_cancel_scope
+from podcast_mcp.util.project_state import render_cancel_scope, render_lock_path
 
 __all__ = ["profiles"]
 
@@ -291,3 +293,26 @@ def test_the_route_frees_and_the_sheet_follows_its_job(project: Path, held: Held
     jobs = app.state.jobs
     assert jobs.wait(jobs.get_job(started.json()["job_id"]), timeout=10).status == "ok"
     assert _here(project) == []
+
+
+_HOLD = """
+import sys, time, filelock
+with filelock.FileLock(sys.argv[1]):
+    print("held", flush=True)
+    time.sleep(0.6)
+"""
+
+
+def test_a_brief_hold_on_the_render_lock_does_not_stop_freeing(
+    project: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    """Studio's own playback proxies take the lock for a moment after each release."""
+    lock = render_lock_path(load_project(project))
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with subprocess.Popen(
+        [sys.executable, "-c", _HOLD, str(lock)], stdout=subprocess.PIPE, text=True
+    ) as holder:
+        assert holder.stdout is not None and holder.stdout.readline().strip() == "held"
+        result = _release(project, profiles, store)
+
+    assert _statuses(result) == {"raw/a.wav": "released", "raw/b.wav": "released"}
