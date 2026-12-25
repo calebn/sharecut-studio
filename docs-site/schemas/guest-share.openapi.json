@@ -15690,9 +15690,35 @@
         "title": "RecordRecoveryDeclinedSpanResponse",
         "type": "object"
       },
+      "RecordRemovedSendPauseResponse": {
+        "description": "A finished pause: where it falls on the recording clock, and how long it lasted.",
+        "properties": {
+          "at_ms": {
+            "title": "At Ms",
+            "type": "integer"
+          },
+          "length_ms": {
+            "title": "Length Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at_ms",
+          "length_ms"
+        ],
+        "title": "RecordRemovedSendPauseResponse",
+        "type": "object"
+      },
       "RecordRemovedSendResponse": {
         "description": "A removed guest's open send of what was recorded before the removal.",
         "properties": {
+          "discarded_takes": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Discarded Takes",
+            "type": "array"
+          },
           "expires_wall_ms": {
             "title": "Expires Wall Ms",
             "type": "integer"
@@ -15707,7 +15733,8 @@
         },
         "required": [
           "expires_wall_ms",
-          "takes"
+          "takes",
+          "discarded_takes"
         ],
         "title": "RecordRemovedSendResponse",
         "type": "object"
@@ -15719,14 +15746,27 @@
             "title": "Limit Ms",
             "type": "integer"
           },
+          "pauses": {
+            "items": {
+              "$ref": "#/components/schemas/RecordRemovedSendPauseResponse"
+            },
+            "title": "Pauses",
+            "type": "array"
+          },
           "take_index": {
             "title": "Take Index",
+            "type": "integer"
+          },
+          "total_ms": {
+            "title": "Total Ms",
             "type": "integer"
           }
         },
         "required": [
           "take_index",
-          "limit_ms"
+          "limit_ms",
+          "total_ms",
+          "pauses"
         ],
         "title": "RecordRemovedSendTakeResponse",
         "type": "object"
