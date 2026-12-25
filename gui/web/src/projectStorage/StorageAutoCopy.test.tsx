@@ -190,6 +190,33 @@ describe("an automatic copy", () => {
     },
   );
 
+  it.each([
+    ["automatic", true],
+    ["started by the person", undefined],
+  ] as const)(
+    "rereads the open sheet once for a finished %s copy it never saw running",
+    async (_name, automatic) => {
+      useDawStore.getState().setStorageSheetOpen(true);
+      render(<StorageHost />);
+      await screen.findByRole("dialog", { name: "Storage" });
+      const done = snapshot({
+        automatic,
+        status: "ok",
+        result: { total: 3, stored: 3 },
+      });
+      const reads = () => vi.mocked(fetch).mock.calls.length;
+      const before = reads();
+
+      await act(async () => followAutomaticCopies(PATH, [done]));
+      const after = reads();
+      await act(async () => followAutomaticCopies(PATH, [done]));
+
+      expect(after).toBe(before + (automatic ? 1 : 0));
+      expect(reads()).toBe(after);
+      expect(toast()).toBeNull();
+    },
+  );
+
   it("ignores a copy the person started, and another episode's", () => {
     followAutomaticCopies(PATH, [
       snapshot({ automatic: undefined }),
