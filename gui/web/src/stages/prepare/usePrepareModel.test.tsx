@@ -783,7 +783,7 @@ it.each([
       expect(phase).toBe("failed");
       expect(failure).toEqual({
         step: "Processing",
-        cause: error,
+        cause: `${error}.`,
         retry: false,
       });
       expect(readySummary).toBe("Getting ready: processing failed");
@@ -824,6 +824,6 @@ it("speaks a refused gate in the card's plain words (#3125)", () => {
   });
 
   expect(result.current.view.failure?.cause).toBe(
-    "The transcript isn't checked yet. Check it, then try again.",
+    "The transcript isn't checked yet. Check it.",
   );
 });

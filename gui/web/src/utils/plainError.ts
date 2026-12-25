@@ -31,9 +31,13 @@ const namePath = (text: string) =>
  * variable name, a path, an id, a machine code or stack text are replaced:
  * a path alone becomes "the file", a first sentence keeps the words before
  * its colon, anything else goes. Later clean sentences stay, and when the
- * cause was lost with no next step left, the diagnostics step is added.
+ * cause was lost with no next step left, the diagnostics step is added unless
+ * `nextStep` is false.
  */
-export function plainError(message: string): string {
+export function plainError(
+  message: string,
+  { nextStep = true }: { nextStep?: boolean } = {},
+): string {
   if (!carriesInternals(message)) return message;
   const sentences = message.split(/(?<=[.!?])\s+/);
   const kept: string[] = [];
@@ -57,6 +61,6 @@ export function plainError(message: string): string {
   const text = kept
     .map((sentence) => sentence.replace(/^./, (c) => c.toUpperCase()))
     .map((sentence) => (/[.!?]$/.test(sentence) ? sentence : `${sentence}.`));
-  if (changed && !advice) text.push(NEXT_STEP);
+  if (changed && !advice && nextStep) text.push(NEXT_STEP);
   return text.join(" ");
 }
