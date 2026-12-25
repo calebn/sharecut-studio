@@ -19,6 +19,8 @@ from tests.test_record_upload import (
     _room,
 )
 from tests.test_record_upload_direct import _FakeMemoryStore
+from tests.test_record_video_upload_routes import assert_refused, calls
+from tests.video_guest_fixtures import video_room
 
 import podcast_mcp.gui.routes.record_upload_direct as upload_direct_route
 import podcast_mcp.gui.routes.record_upload_http as upload_http
@@ -572,3 +574,20 @@ def test_a_partial_send_counts_as_saving_then_stalled(send: _Send) -> None:
     assert (fresh.saving, fresh.stalled) == (1, 0)
     late = unsaved_takes(send.ws.project, now_wall_ms=now + 11 * 60 * 1000)
     assert (late.saving, late.stalled) == (0, 1)
+
+
+def test_video_stays_refused_while_the_audio_send_is_open(
+    minimal_project: Path, sample_wav: Path, tmp_workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with video_room(minimal_project, sample_wav, monkeypatch) as built:
+        guest = built.guests[0]
+        _host_cmd(
+            built.service(),
+            "RemoveParticipant",
+            now=_now(),
+            payload={"participant_id": guest.pid},
+        )
+        status = built.http.get(f"/api/rec/{built.token}/upload", headers=guest.headers)
+        assert status.status_code == 200, status.text
+        assert status.json()["removed_send"]["takes"]
+        assert_refused(built, calls(built, built.token, guest.headers), 403, "invalid_lease")
