@@ -58,7 +58,7 @@ from podcast_mcp.engines.video_proxy_plan import (
     SpriteSheetPlan,
     compute_proxy_dimensions,
 )
-from podcast_mcp.engines.video_reframe import ASPECT_RATIO_VALUES, AspectRatio, PixelCrop
+from podcast_mcp.engines.video_reframe import OverlayCrop, PixelCrop
 
 
 def build_proxy_transcode_args(
@@ -271,7 +271,8 @@ def build_thumbnail_args(
     seek, frame = _shown_frame(_flt(at_sec, "at_sec") + _FRAME_SNAP_SEC, length_sec)
     bin_cmd = validate_cli_path(ffmpeg_bin, "ffmpeg_bin", allow_in_process_bin=True)
     source = ("-noaccurate_seek", *seek.input_args(), "-i", validate_cli_path(clip_path, "clip"))
-    vf = f"{frame}scale=-2:{h}:flags=lanczos:out_color_matrix=bt601:out_range=full"
+    size = f"trunc({h}*dar/2)*2:{h}"
+    vf = f"{frame}scale={size}:flags=lanczos:out_color_matrix=bt601:out_range=full,setsar=1"
     output = ("-an", "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2pipe")
     out = validate_cli_path(output_path, "output_path")
     return (bin_cmd, *_COMMON_HEAD, "-loglevel", "error", *source, "-vf", vf, *output, out)
@@ -306,28 +307,6 @@ def build_full_res_still_args(
     )
     head = [bin_cmd, *_COMMON_HEAD, "-noaccurate_seek", *seek.input_args(), "-i", src]
     return (*head, "-an", "-vf", vf, "-frames:v", "1", "-q:v", str(q), out)
-
-
-@dataclass(frozen=True, slots=True)
-class OverlayCrop:
-    """The part of b-roll or a still to show, as large as *aspect* lets it be, then zoomed.
-
-    FFmpeg works it out from the picture it decoded. That can be turned upright by an Exif
-    note, so a size read from the file beforehand need not be the one it has.
-    """
-
-    aspect: AspectRatio
-    cx: float = 0.5
-    cy: float = 0.5
-    zoom: float = 1.0
-
-    def ffmpeg_filter(self) -> str:
-        """The ``crop`` filter, which itself keeps the box inside the picture."""
-        w, h = ASPECT_RATIO_VALUES[self.aspect]
-        return (
-            f"crop=w=min(iw\\,ih*{w}/{h})/{self.zoom:.6f}:h=min(ih\\,iw*{h}/{w})/{self.zoom:.6f}"
-            f":x=iw*{self.cx:.6f}-ow/2:y=ih*{self.cy:.6f}-oh/2"
-        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -782,7 +761,6 @@ __all__ = [
     "ChunkOverlayInput",
     "ChunkRenderOptions",
     "ChunkSourceMode",
-    "OverlayCrop",
     "build_chunk_render_args",
     "build_concat_video_args",
     "build_full_res_still_args",

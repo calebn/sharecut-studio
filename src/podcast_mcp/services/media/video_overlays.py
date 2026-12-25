@@ -18,7 +18,6 @@ from podcast_mcp.engines import video_overlays as _vo
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.video_image_probe import probe_image_file
 from podcast_mcp.engines.video_probe_parser import (
-    effective_display_dimensions,
     parse_video_probe_payload,
     video_stream_info_from_probe,
 )
@@ -453,9 +452,7 @@ def _overlay_source_dims(
     project: EpisodeProject, ws_root: Path, overlays: Sequence[_vo.VideoOverlay]
 ) -> Mapping[str, tuple[int, int]]:
     sdims: dict[str, tuple[int, int]] = {
-        s.id: effective_display_dimensions(s.video.width, s.video.height, s.video.rotation)
-        for s in project.sources
-        if s.video is not None
+        s.id: s.video.shown_size for s in project.sources if s.video is not None
     }
     for ov in overlays:
         if ov.kind != "still" or not isinstance(ov.content, _vo.MediaOverlayContent):

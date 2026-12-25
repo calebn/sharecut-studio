@@ -27,7 +27,7 @@ SHARED_FIELDS: dict[str, str] = {
     "SyncStep": ("at_sec delta_sec"),
     "VideoColors": ("box highlight text"),
     "VideoStreamInfo": (
-        "codec color duration_sec fps_den fps_num frame_count hdr height pix_fmt rotation start_pts_sec timecode vfr width"
+        "codec color duration_sec fps_den fps_num frame_count hdr height pix_fmt rotation sar_den sar_num start_pts_sec timecode vfr width"
     ),
     "AppliedEditRecord": (
         "applied_at applied_by boundary_mode crossfade_ms cut_confidence decision_ids id inverse operation "

@@ -146,6 +146,8 @@ class HandoffMediaAsset:
     audio_sample_rate: int = 48000
     start_tc_sec: float = 0.0
     quick_fp: str | None = None
+    #: The picture in the file where its pixels are oblong: its size, and their shape.
+    oblong: tuple[int, int, Fraction] | None = None
 
     def __post_init__(self) -> None:
         if not self.has_video and not self.has_audio:

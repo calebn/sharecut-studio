@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.35" },
+    "version": { "const": "2.36" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -124,6 +124,12 @@
         "fps_den": { "type": "integer", "exclusiveMinimum": 0 },
         "vfr": { "type": "boolean" },
         "rotation": { "enum": [0, 90, 180, 270] },
+        "sar_num": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "description": "How wide a pixel is for its height, over sar_den, before the rotation; 1 when absent (format 2.36)."
+        },
+        "sar_den": { "type": "integer", "exclusiveMinimum": 0 },
         "duration_sec": { "type": "number", "minimum": 0 },
         "start_pts_sec": { "type": "number" },
         "frame_count": { "type": ["integer", "null"], "minimum": 0 },

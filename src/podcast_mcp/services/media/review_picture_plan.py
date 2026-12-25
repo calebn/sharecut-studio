@@ -17,7 +17,6 @@ from podcast_mcp.engines.camera_frame import CameraSpan
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.engines.video_cache import validate_quick_fp
-from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.video import Camera, VideoStreamInfo
 from podcast_mcp.services.media.video_review_picture import (
@@ -167,7 +166,7 @@ def _derive_camera_aspect_ratio(
         return "16:9"
     if video is None:
         return None
-    disp_w, disp_h = effective_display_dimensions(video.width, video.height, video.rotation)
+    disp_w, disp_h = video.shown_size
     ratio = disp_w / disp_h
     return min(_CANONICAL_ASPECT_TARGETS, key=lambda item: abs(math.log(ratio / item[1])))[0]
 

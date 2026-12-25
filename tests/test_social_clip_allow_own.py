@@ -293,12 +293,12 @@ def test_pre_2_27_project_with_uncredited_clip_upgrades_cleanly_without_author(
     svc.ws.path.write_text(json.dumps(raw), encoding="utf-8")
 
     upgraded = load_project(svc.ws.path)
-    assert upgraded.version == "2.35"
+    assert upgraded.version == "2.36"
     assert upgraded.social_clip_candidates[0].author is None
     with write_grant(WriteGrantKind.DISPATCHER):
         save_project(upgraded)
     resaved = json.loads(svc.ws.path.read_text(encoding="utf-8"))
-    assert resaved["version"] == "2.35"
+    assert resaved["version"] == "2.36"
     assert "author" not in resaved["social"]["clip_candidates"][0]
 
     reopened = DocumentSyncService.open(svc.ws.path)

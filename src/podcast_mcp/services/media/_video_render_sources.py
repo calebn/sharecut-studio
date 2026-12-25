@@ -21,10 +21,9 @@ from podcast_mcp.engines.ffmpeg.video_composite_args import (
 )
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_colors import SourceColors, source_colors
-from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.engines.video_reframe import PixelCrop
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.video import Shot
+from podcast_mcp.models.video import FrameBox, Shot
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_shown_camera import (
     WINDOW_EPS,
@@ -172,9 +171,24 @@ def _camera_source_dims(project: EpisodeProject, source_id: str) -> tuple[int, i
     src_obj = project.source_by_id(source_id)
     if src_obj is None or src_obj.video is None:
         return None
-    return effective_display_dimensions(
-        src_obj.video.width, src_obj.video.height, src_obj.video.rotation
-    )
+    return src_obj.video.shown_size
+
+
+def _squared(project: EpisodeProject, source_id: str) -> tuple[int, int] | None:
+    src_obj = project.source_by_id(source_id)
+    return src_obj.video.square_pixel_size if src_obj and src_obj.video else None
+
+
+def _cover_crop(
+    project: EpisodeProject,
+    source_id: str,
+    dims: tuple[int, int],
+    rect: CompositeTileRect,
+    box: FrameBox | None,
+) -> PixelCrop | None:
+    cx, cy, zoom = (0.5, 0.5, 1.0) if box is None else (box.cx, box.cy, box.zoom)
+    crop = compute_tile_cover_crop(dims, rect, cx=cx, cy=cy, zoom=zoom)
+    return None if crop is None else replace(crop, squared=_squared(project, source_id))
 
 
 def _colors(project: EpisodeProject, source_id: str) -> SourceColors:
@@ -355,8 +369,8 @@ def _resolve_composite_tile(
             aspect,
             cam,
         )
-        if box is not None:
-            crop = compute_tile_cover_crop(dims, rect, cx=box.cx, cy=box.cy, zoom=box.zoom)
+        if box is not None or _squared(project, t_sid) is not None:
+            crop = _cover_crop(project, t_sid, dims, rect, box)
     return CompositeTileSlice(
         camera_id=cid,
         src_file=t_path,
@@ -388,9 +402,7 @@ def _single_slice_crop(
         aspect,
         cam,
     )
-    if box is None:
-        return compute_tile_cover_crop(dims, rect)
-    return compute_tile_cover_crop(dims, rect, cx=box.cx, cy=box.cy, zoom=box.zoom)
+    return _cover_crop(project, source_id, dims, rect, box)
 
 
 def _coalesce_slices(slices: Sequence[ResolvedSlice]) -> tuple[ResolvedSlice, ...]:

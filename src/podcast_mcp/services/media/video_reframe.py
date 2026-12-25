@@ -35,7 +35,6 @@ from podcast_mcp.engines.video_captions import (
     render_vtt,
 )
 from podcast_mcp.engines.video_face_yunet import FaceDetection, FaceLandmarks, Point2D
-from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.engines.video_reframe import (
     AspectRatio,
     ReframeConfig,
@@ -173,9 +172,7 @@ def _camera_dimensions(project: EpisodeProject, camera: Camera) -> tuple[int, in
     for media in camera.media:
         source = project.source_by_id(media.source_id)
         if source is not None and source.video is not None:
-            return effective_display_dimensions(
-                source.video.width, source.video.height, source.video.rotation
-            )
+            return source.video.shown_size
     raise _refuse(
         f"Camera {camera.id!r} has no probed video dimensions.",
         code="video_metadata_missing",

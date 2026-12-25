@@ -13,7 +13,6 @@ from podcast_mcp.engines.camera_frame import CameraSpan, camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_image_probe import probe_image_file
 from podcast_mcp.engines.video_plan_layers import layout_for
-from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.engines.video_sync import parse_smpte_timecode
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.video import Aspect, Camera, CameraMedia, FrameBox, Overlay, VideoStreamInfo
@@ -110,10 +109,15 @@ def _media_asset(
     res = camera_source_path(ws_root, src, cam.id)
     rate, w, h, dur = defaults
     base_pts = 0.0
+    oblong = None
     if src.video is not None:
         v = src.video
         rate = _footage_rate(v)
-        w, h = effective_display_dimensions(v.width, v.height, v.rotation)
+        w, h = v.shown_size
+        if v.square_pixel_size is not None:
+            shape = Fraction(v.sar_num, v.sar_den)
+            turned = v.rotation in (90, 270)
+            oblong = (v.height, v.width, 1 / shape) if turned else (v.width, v.height, shape)
         base_pts = float(v.start_pts_sec)
     existing = assets.get(src.id)
     if existing is not None:
@@ -123,7 +127,8 @@ def _media_asset(
     ch, sr = (src.channels or 0, src.sample_rate or 0) if has_a else (0, 0)
     fp = src.storage.quick_fp if src.storage else None
     head = (src.id, src.label or res.name, res.as_uri(), adur, rate, w, h)
-    asset = _vh.HandoffMediaAsset(*head, True, has_a, ch, sr, _file_start_sec(src.video), fp)
+    start = _file_start_sec(src.video)
+    asset = _vh.HandoffMediaAsset(*head, True, has_a, ch, sr, start, fp, oblong)
     assets[src.id] = asset
     return asset, base_pts
 
@@ -310,7 +315,7 @@ def _allocate_overlay_asset(
     if src.video is not None:
         v = src.video
         o_rate = _footage_rate(v)
-        ow, oh = effective_display_dimensions(v.width, v.height, v.rotation)
+        ow, oh = v.shown_size
     else:
         info = probe_image_file(res) if ov.kind == "still" else None
         o_rate = rate
@@ -469,7 +474,7 @@ def build_handoff_spec(
     )
     usual = camera_frame_rate(project)
     rate = usual.fraction if usual is not None else Fraction(30, 1)
-    w, h = effective_display_dimensions(fv.width, fv.height, fv.rotation) if fv else (1920, 1080)
+    w, h = fv.shown_size if fv else (1920, 1080)
     defaults = (rate, w, h, dur)
     amap, vclips, extra_tracks = _handoff_video_parts(project, ws_root, defaults)
     base_ov_lane = max((t.lane for t in extra_tracks), default=0) + 1

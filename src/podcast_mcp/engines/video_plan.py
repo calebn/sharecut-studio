@@ -49,6 +49,7 @@ _ASPECT_SIDES: dict[Aspect, tuple[int, int]] = {"16:9": (16, 9), "9:16": (9, 16)
 @dataclass(frozen=True)
 class MediaRef:
     key: str
+    #: With square pixels, before its rotation.
     w: int
     h: int
     fps: Fraction
@@ -170,7 +171,7 @@ def _size(output: ProgramOutput, stream: VideoStreamInfo) -> tuple[int, int]:
                 code="plan_preset_aspect_mismatch",
             )
         return preset.width, preset.height
-    short = 2160 if min(stream.width, stream.height) >= 2160 else 1080
+    short = 2160 if min(stream.shown_size) >= 2160 else 1080
     a, b = _ASPECT_SIDES[output.aspect]
     long = short * max(a, b) // min(a, b)
     return (long, short) if a >= b else (short, long)
@@ -287,8 +288,7 @@ class _Builder:
             self.media.append(
                 MediaRef(
                     _media_key(source),
-                    stream.width,
-                    stream.height,
+                    *stream.model_copy(update={"rotation": 0}).shown_size,
                     Fraction(stream.fps_num, stream.fps_den),
                     stream.vfr,
                     stream.rotation,

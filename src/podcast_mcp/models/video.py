@@ -4,6 +4,7 @@ import itertools
 import re
 from collections.abc import Mapping
 from datetime import datetime
+from fractions import Fraction
 from functools import cache
 from typing import Annotated, Any, Literal
 
@@ -99,6 +100,15 @@ def crop_for(framing: Mapping[Aspect, FrameBox] | None, aspect: str) -> FrameBox
     return next((held[name] for name in wanted if name in held), None)
 
 
+def shown_dimensions(
+    width: int, height: int, rotation: int, pixel_shape: Fraction
+) -> tuple[int, int]:
+    """The size of a stored picture once its pixels are square and it is turned upright."""
+    if pixel_shape != 1:
+        width = max(2, 2 * round(width * pixel_shape / 2))
+    return (height, width) if rotation in (90, 270) else (width, height)
+
+
 class VideoStreamInfo(SparseModel):
     codec: str
     width: int = Field(gt=0)
@@ -107,6 +117,9 @@ class VideoStreamInfo(SparseModel):
     fps_den: int = Field(default=1, gt=0)
     vfr: bool = False
     rotation: Literal[0, 90, 180, 270] = 0
+    #: How wide a pixel is for its height, before the rotation. HDV and AVCHD have 4:3 ones.
+    sar_num: int = Field(default=1, gt=0)
+    sar_den: int = Field(default=1, gt=0)
     duration_sec: NonNegativeSeconds
     #: The time on the clock inside the file at which the file starts, not its first picture.
     start_pts_sec: Seconds = 0.0
@@ -115,6 +128,19 @@ class VideoStreamInfo(SparseModel):
     hdr: Literal["hlg", "pq", "dv"] | None = None
     color: dict[str, str] | None = None
     timecode: str | None = None
+
+    @property
+    def shown_size(self) -> tuple[int, int]:
+        """The size of the picture as people see it, which every crop and layout counts in."""
+        shape = Fraction(self.sar_num, self.sar_den)
+        return shown_dimensions(self.width, self.height, self.rotation, shape)
+
+    @property
+    def square_pixel_size(self) -> tuple[int, int] | None:
+        """What to scale a picture with oblong pixels to before a crop, else ``None``."""
+        size = self.shown_size
+        stored = shown_dimensions(self.width, self.height, self.rotation, Fraction(1))
+        return None if size == stored else size
 
 
 SHA256_HEX = re.compile(r"[0-9a-f]{64}")

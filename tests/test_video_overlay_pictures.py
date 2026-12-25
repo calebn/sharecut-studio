@@ -17,7 +17,6 @@ from tests.text_ffmpeg import needs_text_ffmpeg
 
 from podcast_mcp.engines.ffmpeg.video_args import (
     ChunkOverlayInput,
-    OverlayCrop,
     _append_overlays_and_ass,
     build_clip_picture_args,
 )
@@ -28,6 +27,7 @@ from podcast_mcp.engines.video_overlays import (
     OverlayRect,
     VideoOverlay,
 )
+from podcast_mcp.engines.video_reframe import OverlayCrop
 from podcast_mcp.models import EpisodeProject, Overlay, SourceRecording, load_project, save_project
 from podcast_mcp.models.video import FrameBox, VideoStreamInfo
 from podcast_mcp.services.media import draw_overlay_picture

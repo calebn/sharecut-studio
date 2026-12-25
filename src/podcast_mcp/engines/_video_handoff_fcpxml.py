@@ -36,9 +36,12 @@ def _build_fcpxml_resources(
     root: ET.Element, spec: HandoffTimelineSpec, rate: Fraction
 ) -> dict[str, str]:
     resources = ET.SubElement(root, "resources")
-    fmt_ids: dict[tuple[int, int, Fraction], str] = {(spec.width, spec.height, rate): "r1"}
+    square = Fraction(1)
+    first = (spec.width, spec.height, square, rate)
+    fmt_ids: dict[tuple[int, int, Fraction, Fraction], str] = {first: "r1"}
 
-    def _add_format(fid: str, w: int, h: int, r: Fraction) -> None:
+    def _add_format(fid: str, w: int, h: int, shape: Fraction, r: Fraction) -> None:
+        pixels = {"paspH": str(shape.numerator), "paspV": str(shape.denominator)}
         ET.SubElement(
             resources,
             "format",
@@ -48,11 +51,12 @@ def _build_fcpxml_resources(
                 "frameDuration": _format_fcpxml_time(1, r),
                 "width": str(w),
                 "height": str(h),
+                **(pixels if shape != 1 else {}),
                 "colorSpace": "1-1-1 (Rec. 709)",
             },
         )
 
-    _add_format("r1", spec.width, spec.height, rate)
+    _add_format("r1", *first)
     asset_ref: dict[str, str] = {}
     for idx, asset in enumerate(sorted(spec.assets, key=lambda a: a.asset_id), start=2):
         rid = f"r{idx}"
@@ -67,10 +71,10 @@ def _build_fcpxml_resources(
             "hasAudio": "1" if asset.has_audio else "0",
         }
         if asset.has_video:
-            key = (asset.width, asset.height, a_rate)
+            key = (*(asset.oblong or (asset.width, asset.height, square)), a_rate)
             if key not in fmt_ids:
                 fmt_ids[key] = f"rf{len(fmt_ids) + 1}"
-                _add_format(fmt_ids[key], asset.width, asset.height, a_rate)
+                _add_format(fmt_ids[key], *key)
             attrs["format"] = fmt_ids[key]
         if asset.has_audio:
             attrs.update(

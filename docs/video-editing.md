@@ -1307,6 +1307,12 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 - **Cover crops (`Camera.framing`, `Shot.framing`):** `resolve_frame_box`
   and `compute_tile_cover_crop` apply per-camera crops and shot overrides
   across `16:9`, `9:16`, `1:1`, and `4:5`, accounting for rotated sources.
+- **Oblong pixels (`VideoStreamInfo.sar_num`, `sar_den`):** an HDV or AVCHD file stores 1440x1080
+  pixels that are 4:3 each and shows 1920x1080. `VideoStreamInfo.shown_size` is that size, turned
+  upright, and every crop, layout, preview, sharpness line and hand-off file counts in it. An
+  export scales such a file to it before it crops (`squared` of `PixelCrop` and `OverlayCrop`). A
+  file with square pixels gets no extra step. Files imported before format 2.36 have no shape
+  stored and count as square until they are taken out of their camera and imported again.
 - **Freeze-frames & black slates:** `_slice_pts_from_span` and
   `_base_video_input_and_steps` emit `tpad=stop_mode=clone` for `hold` spans
   and `lavfi` `color=c=black` for `HoleSpan` gaps.

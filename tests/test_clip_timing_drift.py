@@ -203,7 +203,7 @@ def test_a_2_14_project_upgrades_and_a_drifting_one_saves_as_2_15(tmp_path: Path
     project = _project([_clip()])
     path = save_project(project, tmp_path / "episode.sharecut")
     written = json.loads(path.read_text(encoding="utf-8"))
-    assert written["version"] == "2.35"
+    assert written["version"] == "2.36"
     reloaded = load_project(path)
     assert reloaded.clips[0].timing == project.clips[0].timing
 
@@ -212,5 +212,5 @@ def test_a_2_14_project_upgrades_and_a_drifting_one_saves_as_2_15(tmp_path: Path
         clip.pop("timing")
     path.write_text(json.dumps(written), encoding="utf-8")
     old = load_project(path)
-    assert old.version == "2.35"
+    assert old.version == "2.36"
     assert old.clips[0].timing is None

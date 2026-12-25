@@ -16,9 +16,9 @@ from tests.video_master_fixtures import trust_planted_master
 from podcast_mcp.engines import video_export_orchestrator as _vo
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.ffmpeg.video_args import OverlayCrop
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
+from podcast_mcp.engines.video_reframe import OverlayCrop
 from podcast_mcp.models import (
     Camera,
     CameraMedia,

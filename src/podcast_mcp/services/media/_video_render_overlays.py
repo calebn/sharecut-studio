@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines import video_overlays as _vo
-from podcast_mcp.engines.ffmpeg.video_args import ChunkOverlayInput, OverlayCrop
+from podcast_mcp.engines.ffmpeg.video_args import ChunkOverlayInput
 from podcast_mcp.engines.video_colors import source_colors
+from podcast_mcp.engines.video_reframe import OverlayCrop
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.video import Overlay, crop_for
 from podcast_mcp.services.app import ProjectWorkspace
@@ -60,6 +61,7 @@ def resolve_overlay_media(
     )
     box = crop_for(ov.framing, aspect)
     crop = OverlayCrop(aspect, box.cx, box.cy, box.zoom) if box is not None else OverlayCrop(aspect)
+    crop = replace(crop, squared=src.video.square_pixel_size if src.video else None)
     source_start_sec = ov.source_start + max(0.0, s0 - ov.start) if ov.kind == "broll" else 0.0
     eng_ov = _vo.VideoOverlay(
         overlay_id=ov.id,
