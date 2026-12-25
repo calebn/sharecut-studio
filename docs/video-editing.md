@@ -1185,7 +1185,10 @@ a hidden Script back. It takes at most 40% of the window's height. A narrow wind
 tablet and a phone show none and leave out the chip, and while the Video studio is open only the studio's monitor plays.
 
 The Edit timeline has a row of the show's camera shots between the ruler and the markers
-(`timeline/ShotLane.tsx`, #6035), on every screen but a phone held sideways. Each shot has its
+(`timeline/ShotLane.tsx`, #6035), on every screen but a phone held sideways. Where a finger is
+the main pointer, this row and each line of overlays are 3 rem tall, so a press on either has the
+44 px floor inside; three lines of overlays share the room of two, so that a phone keeps room for
+the tracks (`pictureRowHeights` in `utils/layout.ts` and `shot-lane.css`, #6039). Each shot has its
 camera's name, a line in the colour of the track that camera follows, a pin where it is pinned, and
 pictures from the filmstrips of the cameras really on screen (`video/shotLane.ts`,
 `hooks/useShotLanePictures.ts`). The row starts no build of its own: it draws the filmstrips that are

@@ -1,4 +1,5 @@
-import { markerRowHeight, shotLaneHeight } from "../utils/layout";
+import { useCoarsePointer } from "../hooks/useCoarsePointer";
+import { pictureRowHeights } from "../utils/layout";
 import { OverlayLane } from "./OverlayLane";
 import { ShotLane } from "./ShotLane";
 import { useOverlayLines } from "./useShotLaneHeight";
@@ -14,8 +15,9 @@ export function PictureLanes({
   readonly pxPerSec: number;
   readonly endSec: number;
 }) {
-  const overlays = (useOverlayLines() ?? 0) * markerRowHeight();
-  const shots = shotLaneHeight();
+  const lines = useOverlayLines() ?? 0;
+  const { shots, overlayLine } = pictureRowHeights(useCoarsePointer(), lines);
+  const overlays = lines * overlayLine;
   return (
     <>
       <ShotLane heightPx={(heightPx * shots) / (shots + overlays)} {...lane} />

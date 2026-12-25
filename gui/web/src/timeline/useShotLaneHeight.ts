@@ -1,7 +1,8 @@
+import { useCoarsePointer } from "../hooks/useCoarsePointer";
 import { useHostVideoProjectPath } from "../panels/useHostVideoProjectPath";
 import { useDawStore } from "../state/dawStore";
 import type { ProgramView } from "../types/project.generated";
-import { markerRowHeight, shotLaneHeight } from "../utils/layout";
+import { pictureRowHeights } from "../utils/layout";
 import { overlayLines } from "./overlayGeometry";
 
 const hasPicture = (video: ProgramView | null | undefined): boolean =>
@@ -27,8 +28,9 @@ export function useOverlayLines(): number | null {
  * and on a phone held sideways.
  */
 export function useShotLaneHeight(remPx: number, shortScreen: boolean): number {
+  const touch = useCoarsePointer();
   const lines = useOverlayLines();
-  return lines === null || shortScreen
-    ? 0
-    : shotLaneHeight(remPx) + lines * markerRowHeight(remPx);
+  if (lines === null || shortScreen) return 0;
+  const { shots, overlayLine } = pictureRowHeights(touch, lines, remPx);
+  return shots + lines * overlayLine;
 }

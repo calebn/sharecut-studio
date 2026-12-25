@@ -9,11 +9,7 @@ import {
 import { buildCommandContext, evaluateWhen } from "../commands/context";
 import { runPointerCommand } from "../commands/pointer";
 import { reviewShot } from "../commands/videoReview";
-import {
-  matchesMedia,
-  mediaQuerySubscription,
-  useMediaQueryStore,
-} from "../hooks/useMediaQueryStore";
+import { useCoarsePointer } from "../hooks/useCoarsePointer";
 import { useShotLanePictures } from "../hooks/useShotLanePictures";
 import { usePlayheadShotId } from "../hooks/useVideoProgram";
 import { SPACE_PLAYS } from "../keymap/typing";
@@ -23,7 +19,6 @@ import { useDaw } from "../state/useDaw";
 import { SystemIcon } from "../system/SystemIcon";
 import { useCoachTip } from "../system/useCoachTip";
 import type { ProgramShotView, ProgramView } from "../types/project.generated";
-import { COARSE_POINTER_MQ } from "../utils/handheldScreen";
 import { clientXToTimelineSec } from "../utils/timelinePointer";
 import { cameraNameOf, shotName } from "../video/programBarCopy";
 import {
@@ -43,9 +38,6 @@ import { useLaneViewportWindow } from "./useLaneViewportWindow";
 
 /** Narrower than this, a name is only its first letter. */
 const MIN_LABEL_PX = 40;
-
-const subscribeTouch = mediaQuerySubscription([COARSE_POINTER_MQ]);
-const readTouch = () => matchesMedia(COARSE_POINTER_MQ);
 
 /** While switches are reviewed, a press moves the review: the keys act on its shot. */
 function selectShot(shot: ProgramShotView): void {
@@ -142,7 +134,7 @@ function ShotLaneRow({
   const toPx = window?.rightPx ?? width;
 
   const blocks = useMemo(() => shotBlocks(program, endSec), [program, endSec]);
-  const touch = useMediaQueryStore(subscribeTouch, readTouch, () => false);
+  const touch = useCoarsePointer();
   const minPx = touch ? MIN_TOUCH_SHOT_PX : MIN_SHOT_PX;
   const { shots, stretches } = useMemo(
     () =>
