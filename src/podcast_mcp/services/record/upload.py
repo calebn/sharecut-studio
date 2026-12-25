@@ -989,9 +989,8 @@ class RecordUploadService:
         if payload and digest != sha256_hex(payload):
             raise RecordUploadError("sha256 mismatch")
         if (cut := extras.get("removed_cut")) is not None:
-            self._store.refuse_past_removal(
-                (sid, take, pid, segment), seq, len(payload), offset, cut
-            )
+            key = (sid, take, pid, segment)
+            self._admit_removed(key, seq, len(payload), offset, cut, declared_parts)
         if payload:
             # Before anything is written: a refused part must not pin the part count.
             self.refuse_changed_part((sid, take, pid, segment), seq, digest, upload_kind)
@@ -1122,6 +1121,27 @@ class RecordUploadService:
             "rearmed": rearmed,
             "kind": upload_kind,
         }
+
+    def _admit_removed(
+        self,
+        key: tuple[str, int, str, int],
+        seq: int,
+        size: int,
+        join_offset_ms: int | None,
+        cut: RemovedCut,
+        declared_parts: int | None,
+    ) -> None:
+        """Bound a removed guest's part, and let a re-cut file replace an unfinished one."""
+        if not self._store.refuse_past_removal(key, seq, size, join_offset_ms, cut, declared_parts):
+            return
+        session_id, take_index, participant_id, segment_index = key
+        self._store.delete_segment(
+            session_id=session_id,
+            take_index=take_index,
+            participant_id=participant_id,
+            segment_index=segment_index,
+        )
+        self.drop_part_files(session_id, take_index, participant_id, segment_index)
 
     def refuse_changed_part(
         self, key: tuple[str, int, str, int], seq: int, digest: str | int, kind: str

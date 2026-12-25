@@ -33,6 +33,7 @@ from podcast_mcp.services.record import (
     unsaved_takes,
 )
 from podcast_mcp.services.record.commands import RecordCommand
+from podcast_mcp.services.record.preflight import UPLOAD_GRACE_MS
 from podcast_mcp.services.record.service import RecordSessionService, next_record_client_seq
 from podcast_mcp.services.record.state import (
     REMOVED_SEND_MS,
@@ -510,7 +511,7 @@ def test_status_shows_only_the_callers_rows_and_the_limits(send: _Send) -> None:
     assert {row["participant_id"] for row in body["segments"]} == {send.pid}
     assert body["removed_send"] == {
         "expires_wall_ms": now - 100 + REMOVED_SEND_MS,
-        "takes": [{"take_index": 0, "limit_ms": 3_000}],
+        "takes": [{"take_index": 0, "limit_ms": 3_000, "total_ms": 3_500}],
     }
     present = send.status(send.headers(send.other_pid, send.other_lease)).json()
     assert "removed_send" not in present
@@ -670,7 +671,7 @@ def test_a_late_segment_lands_where_it_was_recorded(send: _Send) -> None:
     assert ava.timeline_start - bea_clip.timeline_start == pytest.approx(1.0, abs=0.01)
 
 
-def test_a_partial_upload_is_stalled_at_once_while_the_send_is_open(send: _Send) -> None:
+def test_a_partial_upload_keeps_the_normal_window_while_the_send_is_open(send: _Send) -> None:
     now = _now()
     _guest_consent(send.svc, send.other_pid, name="Bea", accepted=False, seq=4)
     _host_cmd(send.svc, "Start", now=now - 3_100)
@@ -678,6 +679,20 @@ def test_a_partial_upload_is_stalled_at_once_while_the_send_is_open(send: _Send)
     _host_cmd(send.svc, "Stop", now=now - 2_000)
     send.remove(now - 100)
     assert send.status().json()["removed_send"]["takes"]
+    unsaved = unsaved_takes(send.ws.project)
+    assert (unsaved.saving, unsaved.stalled) == (1, 0)
+    quiet = unsaved_takes(send.ws.project, now_wall_ms=_now() + UPLOAD_GRACE_MS + 1_000)
+    assert (quiet.saving, quiet.stalled) == (0, 1)
+
+
+def test_a_partial_upload_that_can_no_longer_be_sent_is_stalled_at_once(send: _Send) -> None:
+    now = _now()
+    _guest_consent(send.svc, send.other_pid, name="Bea", accepted=False, seq=4)
+    _host_cmd(send.svc, "Start", now=now - 3_100)
+    assert send.post(_pcm(200), parts=2).status_code == 200
+    _guest_consent(send.svc, send.pid, name="Ava", accepted=False, seq=5)
+    _host_cmd(send.svc, "Stop", now=now - 100)
+    send.remove(now - 50)
     unsaved = unsaved_takes(send.ws.project)
     assert (unsaved.saving, unsaved.stalled) == (0, 1)
 
@@ -697,3 +712,80 @@ def test_video_stays_refused_while_the_audio_send_is_open(
         assert status.status_code == 200, status.text
         assert status.json()["removed_send"]["takes"]
         assert_refused(built, calls(built, built.token, guest.headers), 403, "invalid_lease")
+
+
+def _stopped_take(send: _Send, recorded_ms: int) -> int:
+    now = _now()
+    _host_cmd(send.svc, "Start", now=now - recorded_ms - 1_000)
+    _host_cmd(send.svc, "Stop", now=now - 1_000)
+    return now
+
+
+def test_a_recut_file_with_fewer_parts_replaces_an_unfinished_segment(send: _Send) -> None:
+    now = _stopped_take(send, 10_000)
+    assert send.post(_pcm(5_000), parts=3).status_code == 200
+    send.remove(now - 100)
+    cut = _pcm(10_500)
+    whole = sha256_hex(pcm_wav_header(len(cut)) + cut)
+    first, rest = cut[: 6_000 * _BYTES_PER_MS], cut[6_000 * _BYTES_PER_MS :]
+    res = send.post(first, parts=2)
+    assert res.status_code == 200, res.text
+    res = send.post(rest, seq=1, final=True, file_sha=whole)
+    assert res.status_code == 200, res.text
+    assert res.json()["file_ack"] is True
+    assert res.json()["landed"] is True
+    (clip,) = [c for c in load_project(send.ws.path).clips if c.track_id == send.pid]
+    assert clip.source_end - clip.source_start == pytest.approx(10.5, abs=0.01)
+
+
+@pytest.mark.parametrize(
+    ("ms", "seq", "parts"),
+    [
+        pytest.param(10_502, 0, 1, id="past-the-cut"),
+        pytest.param(100, 1, 2, id="not-from-part-0"),
+        pytest.param(100, 0, 4, id="more-parts"),
+    ],
+)
+def test_a_refused_recut_keeps_what_is_held(send: _Send, ms: int, seq: int, parts: int) -> None:
+    now = _stopped_take(send, 10_000)
+    assert send.post(_pcm(5_000), parts=3).status_code == 200
+    send.remove(now - 100)
+    assert send.post(_pcm(ms, 3), seq=seq, parts=parts).status_code == 400
+    assert send.stored() == [(0, 0, [0])]
+
+
+def test_a_finished_segment_is_not_recut(send: _Send) -> None:
+    now = _stopped_take(send, 3_000)
+    whole = _pcm(2_000)
+    assert send.post(whole[:96_000], parts=2).status_code == 200
+    assert (
+        send.post(
+            whole[96_000:],
+            seq=1,
+            final=True,
+            file_sha=sha256_hex(pcm_wav_header(len(whole)) + whole),
+        ).status_code
+        == 200
+    )
+    send.remove(now - 100)
+    before = send.status().json()["segments"]
+    assert send.post(_pcm(500, 9), parts=1).status_code == 400
+    assert send.status().json()["segments"] == before
+    assert before[0]["file_ack"] is True
+
+
+def test_a_file_holding_a_pause_the_page_missed_keeps_the_audio_before_it(send: _Send) -> None:
+    now = _now()
+    _host_cmd(send.svc, "Start", now=now - 15_100)
+    _host_cmd(send.svc, "Pause", now=now - 12_100)
+    _host_cmd(send.svc, "Resume", now=now - 2_100)
+    send.remove(now - 100)
+    (take,) = send.status().json()["removed_send"]["takes"]
+    assert take == {"take_index": 0, "limit_ms": 5_000, "total_ms": 5_500}
+    res = send.post(_pcm(take["limit_ms"]), final=True)
+    assert res.status_code == 200, res.text
+    assert res.json()["landed"] is True
+    clips = [c for c in load_project(send.ws.path).clips if c.track_id == send.pid]
+    assert [(c.source_start, c.source_end) for c in clips] == [
+        (pytest.approx(0.0, abs=0.01), pytest.approx(3.0, abs=0.01))
+    ]
