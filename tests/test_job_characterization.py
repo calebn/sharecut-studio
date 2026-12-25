@@ -171,7 +171,7 @@ def test_slot_snapshot_wire_order_by_state() -> None:
     assert list(bare) == [
         k
         for k in SlotJobSnapshot.__annotations__
-        if k not in {"retry_of", "item_id", "agent_run", "step_progress"}
+        if k not in {"retry_of", "item_id", "agent_run", "automatic", "step_progress"}
     ]
     _assert_ordered(bare, SlotJobSnapshot)
 
