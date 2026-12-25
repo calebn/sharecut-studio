@@ -1315,9 +1315,12 @@ replaced (`actor_not_permitted`). A failed check, Stop or Reject before the run 
 project as it was, and after a failed check the item stays with the reason. Then the item is
 settled and exactly the listed steps run, credited to the agent in History; the journal shows the
 host approved. Host edits made while it runs are kept. After that there is nothing to reject:
-Stop works as for any run, finished steps stay and can be undone, and after a failed or stopped
-run the agent must ask again. The agent reads how it went from `pipeline_get_config_tool`'s `run`
-(`item_id` is the proposal id; null after a Studio restart, and a later run replaces it). Without
+Stop works as for any run, and finished steps stay and can be undone. The agent reads how it
+went from `pipeline_get_config_tool`'s `run`, the project's newest pipeline job. It is the agent's
+own only if `run.item_id` is its proposal id; any other value, or null, means its run has not
+started or the record is gone (a Studio restart, a later run). After a failed or stopped run with
+no `steps` the request may still be waiting in Review, so the agent does not ask again; once steps
+ran, it must ask again. Without
 Studio, `podcast edit approve` keeps the item (`approval_needs_studio`): approve it in Studio, or
 reject it and run `podcast pipeline run` yourself. Approving a run that includes `debleed_tracks`
 is the host's approval of that de-bleed, so it is not held a second time.
