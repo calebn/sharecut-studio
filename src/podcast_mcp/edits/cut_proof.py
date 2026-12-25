@@ -123,9 +123,9 @@ def _stem_window(
 ) -> WindowedTrackRmsCache | None:
     """``[lo, hi]`` of a fresh stem, as a whole read of this file revision holds it.
 
-    ``None`` unless the profile of this revision is already held or recorded in ``record_dir``, and
-    the stem is a mono or stereo WAV at another rate than the cache's: a truncated stem at the cache's own rate would report
-    the header's length.
+    ``None`` unless the profile of this revision is already held or recorded in ``record_dir``,
+    and the stem is a mono or stereo WAV at another rate than the cache's: a truncated stem at the
+    cache's own rate would report the header's length.
     """
     try:
         revision = file_revision(path)

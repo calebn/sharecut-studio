@@ -714,7 +714,6 @@ def _forge(project: EpisodeProject, *, signed: bool) -> None:
 def test_a_record_with_an_intact_checksum_decides_and_an_edited_one_is_not_read(
     tmp_path: Path, signed: bool, outcome: str
 ) -> None:
-    """The signed case is the control: it shows that the approval does read the record."""
     project = _peer_speech(tmp_path)
     _render_stems(project)
     _read_every_stem_whole(project)
