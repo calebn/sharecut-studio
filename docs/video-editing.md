@@ -1368,7 +1368,21 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   social clip when its own **Burn captions** is. **Mark the word being said** is on for a clip
   unless turned off. Its script then has one event per word, each up until the next one starts.
   A piece without words keeps its key, so turning captions on makes only the pieces with words again
-  (`chunk_caption_cache_key`). A caption moves above a name title that is up in
+  (`chunk_caption_cache_key`). Words that the mix leaves silent get no caption: ignored ones,
+  those on a muted track and those mostly under a full mute (`export/heard_runs.py`). Only one
+  caption is up at a time. When two people talk at once, the one who began keeps theirs until it
+  is said and the other's comes after it, at most about 2 seconds late: then it takes the place of
+  the first one, also before that is said. A late caption gets a second where it can. When more
+  people talk than anyone can read, each stays only until the next is due, or for 0.3 seconds,
+  so captions never fall further behind. At the end of the episode or clip, the last captions
+  share the time that is left, so that none comes after the picture has ended. Up to 0.8 seconds
+  said mostly over another person's words gets no caption. An answer in their pause gets one, and
+  theirs is split around it (`build_caption_cues`). People are told apart by their track, not by
+  their name. A short caption stays for a second, or until the next one.
+  Chinese and Japanese have no spaces between words and break between letters, but no line starts
+  with closing punctuation or a small kana (`engines/video_caption_text.py`). In a line that mixes
+  Hebrew or Arabic with Latin letters no word is marked, since a mark would break its order.
+  A caption moves above a name title that is up in
   its place, for all of its time (`raised_margins`). An FFmpeg without libass can't
   draw text: readiness then blocks a video that needs it, before anything is rendered.
 - **Master mix (`_video_master.py`, #6038):** a render muxes `artifacts/mastered.wav`,

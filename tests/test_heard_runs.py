@@ -6,10 +6,18 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.timeline_ops import duplicate_segment, insert_gap, move_segment
+from podcast_mcp.engines.video_caption_text import columns
+from podcast_mcp.engines.video_captions import default_caption_style
 from podcast_mcp.export.heard_runs import heard_word_runs, plays_out_of_order
-from podcast_mcp.export.transcript import captions_match, timeline_utterances, utterances_to_srt
+from podcast_mcp.export.transcript import (
+    CaptionLimits,
+    captions_match,
+    timeline_utterances,
+    utterances_to_srt,
+)
 from podcast_mcp.models import (
     Clip,
+    ClipMuteRegion,
     EpisodeProject,
     MediaAsset,
     SourceRecording,
@@ -18,7 +26,10 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
-from podcast_mcp.services.media.video_reframe import _timeline_caption_words
+from podcast_mcp.services.media.video_reframe import (
+    _timeline_caption_words,
+    program_caption_cues,
+)
 from ripple_helpers import ripple_cut
 
 WORDS = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel"]
@@ -92,6 +103,80 @@ def test_no_caption_runs_on_over_a_part_put_in_its_middle(project):
         (2.0, 3.9, "alpha bravo charlie delta"),
         (4.0, 6.4, "alpha echo foxtrot golf hotel"),
     ]
+
+
+def _captioned(p: EpisodeProject) -> list[str]:
+    """The words of the burned-in captions, which are those of the caption file."""
+    burned = [w.text for w in _timeline_caption_words(p)]
+    file = [line for line in utterances_to_srt(p).splitlines() if line[:1].isalpha()]
+    assert " ".join(file).split() == burned
+    return burned
+
+
+def test_a_muted_track_has_no_captions_but_stays_in_the_transcript(project):
+    project.tracks[0].muted = True
+    assert _captioned(project) == []
+    assert timeline_utterances(project, load_defaults())[0].text == " ".join(WORDS)
+    assert timeline_utterances(project, load_defaults(), (0.0, 30.0))[0].text == " ".join(WORDS)
+
+
+def test_captions_leave_out_words_that_are_mostly_muted(project):
+    """charlie and delta are silent; echo loses its start, and a lowered golf is still heard."""
+    project.clips[0].mute_regions = [
+        ClipMuteRegion(start_s=2.95, end_s=4.1),
+        ClipMuteRegion(start_s=5.0, end_s=5.4, gain_db=-12.0),
+    ]
+    project.transcripts[0].words[7].ignored = True
+    assert _captioned(project) == ["alpha", "bravo", "echo", "foxtrot", "golf"]
+    assert [len(words) for _, words in heard_word_runs(project)] == [2, 3]
+
+
+def test_a_mute_past_the_end_of_its_clip_silences_nothing_there(project):
+    clip = project.clips[0]
+    after = clip.model_copy(update={"id": "d", "source_start": 4.0, "timeline_start": 4.0})
+    clip.source_end = 4.0
+    clip.mute_regions = [ClipMuteRegion(start_s=3.5, end_s=5.0)]
+    project.timeline.clips.append(after)
+    assert _captioned(project) == [word for word in WORDS if word != "delta"]
+
+
+def test_a_muted_word_with_a_gap_put_in_its_middle_stays_out(project):
+    insert_gap(project, 3.2, 2.0, defaults=load_defaults())
+    assert "charlie" in _captioned(project)
+    project.tracks[0].muted = True
+    assert _captioned(project) == []
+
+
+def test_a_muted_track_without_clips_has_no_captions(project):
+    project.clips.clear()
+    assert _captioned(project) == WORDS
+    project.tracks[0].muted = True
+    assert _captioned(project) == []
+
+
+def test_two_people_with_one_name_keep_their_own_captions(project):
+    project.tracks.append(project.tracks[0].model_copy(update={"id": "guest"}))
+    project.clips.append(project.clips[0].model_copy(update={"id": "g", "track_id": "guest"}))
+    said = [
+        TranscriptWord(text=text, start=2.1 + n / 2, end=2.5 + n / 2)
+        for n, text in enumerate(["uno", "dos", "tres"])
+    ]
+    project.transcripts.append(Transcript(track_id="guest", words=said))
+    cues = program_caption_cues(project, default_caption_style())
+    assert [cue.text.split() for cue in cues] == [WORDS, ["uno", "dos", "tres"]]
+
+
+def test_a_caption_file_has_no_spaces_between_chinese_letters(project):
+    said = ["今天", "我们", "用", "iPhone", "来", "谈谈", "New", "York"]
+    for word, text in zip(project.transcripts[0].words, said, strict=True):
+        word.text = text
+    assert "\n今天我们用 iPhone 来谈谈 New York\n" in utterances_to_srt(project)
+    for room in (4, 8, 42):
+        srt = utterances_to_srt(project, limits=CaptionLimits(max_chars_per_line=room))
+        assert captions_match(srt, project), srt
+    assert max(map(columns, srt.splitlines()[2::4])) <= 42
+    project.transcripts[0].words[1].text = "你们"
+    assert not captions_match(srt, project)
 
 
 def test_a_word_split_by_a_move_is_captioned_once_where_most_of_it_plays(project):

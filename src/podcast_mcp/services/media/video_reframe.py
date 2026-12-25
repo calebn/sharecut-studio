@@ -403,13 +403,13 @@ def find_auto_framing(
 def _timeline_caption_words(project: EpisodeProject) -> tuple[CaptionWord, ...]:
     words: list[CaptionWord] = []
     for run, heard in heard_word_runs(project):
-        speaker = run.speaker or run.track_id
         for item in heard:
             text = " ".join(item.word.text.split())
-            if text and not item.word.ignored:
+            if text:
+                # By track, since two people can have the same name.
                 words.append(
                     CaptionWord(
-                        text=text, start_sec=item.start, end_sec=item.end, speaker_id=speaker
+                        text=text, start_sec=item.start, end_sec=item.end, speaker_id=run.track_id
                     )
                 )
     words.sort(key=lambda w: (w.start_sec, w.end_sec))
