@@ -400,8 +400,8 @@ windows look for a part too short for the others, down to about 3 seconds betwee
 some such parts are still missed. Where the camera hears something around a jump that the
 track does not account for, the camera is left unsynced. With two speakers and a track that
 carries only one, this often happens for a single pause in the other speaker's turn. A camera
-reported synced can still have a pause that was missed: within about 14 seconds of the start of
-its file or 10 seconds of the end, in a part of less than about 25 seconds next to sound that
+reported synced can still have a pause that was missed: within about 14 seconds of the start or
+the end of its file, in a part of less than about 25 seconds next to sound that
 the recording does not have, or while the track's speaker is silent. Check such a camera
 against the sound. Only those windows are read, so a camera file of many gigabytes takes seconds
 to a few minutes, not a full read.
